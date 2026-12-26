@@ -23,6 +23,7 @@ var mayReplace = map[string]string{
 	"agent.restoreSite: overwriting":     "only for a restore of the files and the databases together, whose question says so",
 	"agent.recreateSite: overwriting":    "the site is not on this server, so nothing of it belongs to somebody",
 	"agent.applyCron: overwriting":       "the units and the table are the jobs that somebody has just chosen; the slice and the script of all sites are left out",
+	"agent.setPrograms: overwriting":     "the units are the programs that somebody has just chosen; the slice and the scripts of all programs are left out",
 	"agent.setRedis: overwriting":        "the files of the instances are what somebody has just chosen; the slice of the site is left out",
 	"agent.overwriting: overwriting":     "this is the context",
 	"agent.mustWrite: overwriting":       "asks whether it is one",

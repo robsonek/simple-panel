@@ -22,8 +22,8 @@ import (
 
 // An extension is a package of a version of PHP. All sites with this version have it: the package
 // turns it on for PHP-FPM and for the command line. Programs that start from then on have it, such as
-// a cron job, but the PHP-FPM of a site has read its extensions at its start. No file of it was
-// replaced, so Refresh sees no reason to restart it, and this does that itself.
+// a cron job, but the PHP-FPM of a site and its programs have read their extensions at their start. No file
+// of them was replaced, so Refresh sees no reason to restart them, and this does that itself.
 
 // countedExtension is an operation that adds or removes an extension, with the limit for those.
 func (a *Agent) countedExtension(h func(context.Context, api.PHPExtensionRef, rpc.Progress) (struct{}, error)) func(context.Context, api.PHPExtensionRef, rpc.Progress) (struct{}, error) {
@@ -352,13 +352,20 @@ func (a *Agent) restartWithVersion(ctx context.Context, domain ident.Domain, ver
 	if !runsPHP(spec) || spec.PHP.Version != version {
 		return restartOutcome{} // the same
 	}
+	programs := func() restartOutcome {
+		if err := a.restartSitePrograms(ctx, spec.User.String()); err != nil {
+			slog.Error("the programs of a site were not restarted", "site", domain.String(), "error", err)
+			return restartOutcome{reason: "its programs could not be restarted. Restart them on the tab Programs"}
+		}
+		return restartOutcome{}
+	}
 	unit := fpmUnit(spec.User.String()) + ".service"
 	states, err := a.mainProcesses(ctx, []string{unit})
 	if err != nil {
 		return problem(err)
 	}
 	if state := states[unit]; !state.running() || state.pid <= 0 {
-		return restartOutcome{} // it has the present extensions once it starts
+		return programs() // PHP has the present extensions once it starts
 	}
 	defer a.begin(domain)()
 	if err := a.testPool(ctx, spec, uid); err != nil {
@@ -371,7 +378,7 @@ func (a *Agent) restartWithVersion(ctx context.Context, domain ident.Domain, ver
 		outcome.others = domain.String() + " did not come back"
 		return outcome
 	}
-	return restartOutcome{}
+	return programs()
 }
 
 // isGone reports whether a site was deleted, or whether that has begun.

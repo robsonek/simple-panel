@@ -125,6 +125,10 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 		return a.keys(site)
 	case api.OpRedisStatus:
 		return a.redis(site)
+	case api.OpProgramsStatus:
+		return a.programs(site)
+	case api.OpProgramOutput:
+		return a.programOutput(site)
 	case api.OpCronStatus:
 		return a.cron(site)
 	case api.OpCronOutput:

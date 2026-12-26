@@ -11,13 +11,14 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
-// A site has lists, of its cron jobs, its SSH keys and its instances of Redis,
-// that are changed apart from its settings and from each other. Every change goes
+// A site has lists, of its cron jobs, its SSH keys, its instances of Redis and its
+// programs, that are changed apart from its settings and from each other. Every change goes
 // to the agent with the whole list, by a job whose ID is in a column of the site.
 const (
-	cronJobColumn  = "cron_job_id"
-	sshJobColumn   = "ssh_job_id"
-	redisJobColumn = "redis_job_id"
+	cronJobColumn    = "cron_job_id"
+	sshJobColumn     = "ssh_job_id"
+	redisJobColumn   = "redis_job_id"
+	programJobColumn = "program_job_id"
 )
 
 // Applied tells how a list of a site got to the server.

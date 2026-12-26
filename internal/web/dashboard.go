@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -73,7 +74,8 @@ type health struct {
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 	Settings     *api.ServerSettings
-	Redis        []siteRedis // of the sites that have any
+	Redis        []siteRedis    // of the sites that have any
+	Programs     []sitePrograms // the same
 
 	Advice, Hidden []advice    // see adviceOf; Hidden is what somebody does not want to see
 	NotKnown       []unchecked // of Settings
@@ -110,6 +112,49 @@ func ask[Resp any](ctx context.Context, s *server, all *sync.WaitGroup, op strin
 	})
 }
 
+// maxSiteQuestions is how many questions about single sites the dashboard asks at the same time. For each of
+// them the agent starts a process, and it answers at most 64 requests at once.
+const maxSiteQuestions = 16
+
+// siteQuestion is something to ask the agent about one site. late notes that there was no turn for it.
+type siteQuestion struct {
+	ask  func(context.Context)
+	late func(error)
+}
+
+// errLate is for a site about which nobody was asked, because the others took all the time.
+var errLate = errors.New("there was no time to ask about this site")
+
+// noAnswer explains why nothing is known about a site.
+func noAnswer(err error) string {
+	if errors.Is(err, errLate) {
+		return "The server did not answer in time."
+	}
+	return agentProblem(err)
+}
+
+// askAboutSites asks these questions in the background. All of them share the time that a page has.
+func (s *server) askAboutSites(ctx context.Context, all *sync.WaitGroup, questions []siteQuestion) {
+	all.Go(func() {
+		ctx, cancel := context.WithTimeout(ctx, s.agentTimeout)
+		defer cancel()
+		room := make(chan struct{}, maxSiteQuestions)
+		var asked sync.WaitGroup
+		for _, question := range questions {
+			asked.Go(func() {
+				select {
+				case room <- struct{}{}:
+					defer func() { <-room }()
+					question.ask(ctx)
+				case <-ctx.Done():
+					question.late(errLate)
+				}
+			})
+		}
+		asked.Wait()
+	})
+}
+
 // health asks for everything at once, so it takes as long as the slowest answer.
 func (s *server) health(ctx context.Context) (*health, error) {
 	h := new(health)
@@ -125,6 +170,10 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	if err != nil {
 		return nil, err
 	}
+	programs, err := s.Store.SitesWithPrograms(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var all sync.WaitGroup
 	problems := make([]error, 10)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
@@ -137,7 +186,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
 	ask(ctx, s, &all, api.OpNginxCheck, struct{}{}, &h.Nginx, &problems[8])
 	ask(ctx, s, &all, api.OpServerSettings, struct{}{}, &h.Settings, &problems[9])
-	s.askRedis(ctx, &all, h, redis)
+	s.askAboutSites(ctx, &all, append(s.askRedis(h, redis), s.askPrograms(h, programs)...))
 	all.Wait()
 	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx", "the settings of the server"} {
 		if problems[i] != nil {
@@ -167,6 +216,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
 	h.aboutRedis()
+	h.aboutPrograms()
 	h.aboutUpdates(s.now())
 	h.aboutFiles()
 	h.aboutEmail()

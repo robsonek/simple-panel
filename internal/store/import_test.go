@@ -28,6 +28,7 @@ func siteRecord(t *testing.T, names ...string) api.SiteRecord {
 		CronJobs: []api.CronJob{{ID: 7, Schedule: schedule, Command: "one", Enabled: true, Overlap: true}, {ID: 9, Schedule: schedule, Command: "two"}},
 		SSHKeys:  []api.SSHKey{{Name: "laptop", Key: key}},
 		Redis:    []api.RedisInstance{{Name: mainRedis, MemoryMB: 128}, {Name: secondRedis, MemoryMB: 64, Refuse: true}},
+		Programs: []api.Program{{Name: programNamed(t, "bot"), Command: "php bot", StopMinutes: 1}, {Name: programNamed(t, "queue"), Command: "php worker", StopMinutes: 60, Enabled: true}},
 	}
 }
 
@@ -54,6 +55,9 @@ func TestImportSite(t *testing.T) {
 	}
 	if list := redisList(t, s, site.ID); !slices.Equal(list.Instances, siteRecord(t, "a.example").Redis) || list.Apply != nil {
 		t.Errorf("Redis = %+v", list)
+	}
+	if list := programList(t, s, site.ID); !slices.Equal(list.Programs, siteRecord(t, "a.example").Programs) || list.Apply != nil {
+		t.Errorf("programs = %+v", list)
 	}
 	// Nothing is left to do on the server.
 	if _, err := claimOldest(s, t.Context(), testTime); !errors.Is(err, ErrNotFound) {
@@ -167,6 +171,10 @@ func restoredSite(t *testing.T, s *Store, status JobStatus) Site {
 		t.Fatal(err)
 	}
 	finish(t, s, JobFailed)
+	if _, err := s.AddProgram(t.Context(), site.ID, 0, program(t, "queue", "php of the panel"), false, "x", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, s, JobFailed)
 	req := api.SiteRestore{Site: site.Spec.Domain, Place: api.BackupLocal, Snapshot: "x"}
 	if _, err := s.RestoreSite(t.Context(), site.ID, site.Version(), req, "Restore a.example", 0, testTime); err != nil {
 		t.Fatal(err)
@@ -202,6 +210,9 @@ func TestReplaceSite(t *testing.T) {
 		}
 		if list := redisList(t, s, site.ID); !slices.Equal(list.Instances, siteRecord(t, "a.example").Redis) || list.Apply != nil {
 			t.Errorf("%s: Redis = %+v", status, list)
+		}
+		if list := programList(t, s, site.ID); !slices.Equal(list.Programs, siteRecord(t, "a.example").Programs) || list.Apply != nil {
+			t.Errorf("%s: programs = %+v", status, list)
 		}
 		if _, err := claimOldest(s, t.Context(), testTime); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: a job waits: %v", status, err)
@@ -268,7 +279,8 @@ func TestARestoredSiteIsNotAppliedAsItWas(t *testing.T) {
 	_, jobs := s.ApplyCron(t.Context(), site.ID, cron.Version(), "x", 0, testTime)
 	_, access := s.ApplySSHKeys(t.Context(), site.ID, keys.Version(), "x", 0, testTime)
 	_, redis := s.ApplyRedis(t.Context(), site.ID, redisList(t, s, site.ID).Version(), "x", 0, testTime)
-	for what, err := range map[string]error{"settings": settings, "cron jobs": jobs, "keys": access, "Redis": redis} {
+	_, programs := s.ApplyPrograms(t.Context(), site.ID, programList(t, s, site.ID).Version(), "x", 0, testTime)
+	for what, err := range map[string]error{"settings": settings, "cron jobs": jobs, "keys": access, "Redis": redis, "programs": programs} {
 		if !errors.Is(err, ErrSiteChanged) {
 			t.Errorf("%s: %v", what, err)
 		}

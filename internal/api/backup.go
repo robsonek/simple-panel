@@ -208,4 +208,6 @@ type SiteRecord struct {
 	// Redis has the instances, without their data. Without any it is left out: versions before 0.3
 	// refuse a record with a field that they do not know.
 	Redis []RedisInstance `json:",omitempty"`
+	// Programs are left out without any, for the same reason.
+	Programs []Program `json:",omitempty"`
 }

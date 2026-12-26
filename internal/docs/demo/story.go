@@ -219,6 +219,21 @@ func (s *story) redis(when time.Time, who, name string, instance api.RedisInstan
 	})
 }
 
+// program adds a program that runs all the time to a site.
+func (s *story) program(when time.Time, who, name, program, command string) {
+	site := s.site(name)
+	c := change{at: when, who: who, op: api.OpProgramsApply, title: "Add the program " + program + " to " + name, took: time.Second, log: []string{"Setting up the programs of " + name}}
+	c.about = fmt.Sprintf("%s program %s added: %s", name, program, command)
+	s.done(c, func(user int64) (int64, error) {
+		list, err := s.db.Programs(s.ctx, site.ID)
+		if err != nil {
+			return 0, err
+		}
+		added := api.Program{Name: must(ident.ParseProgramName(program)), Command: command, StopMinutes: api.DefaultStopMinutes, Enabled: true}
+		return s.db.AddProgram(s.ctx, site.ID, list.Version(), added, false, c.title, user, when)
+	})
+}
+
 // key adds an SSH key to a site.
 func (s *story) key(when time.Time, who, name, owner string) {
 	site, key := s.site(name), exampleKey(owner)
@@ -314,6 +329,7 @@ func (s *story) past() *http.Cookie {
 	s.redis(at(time.October, 6, 12, 2), support, shopSite, api.RedisInstance{Name: ident.RedisNames()[0], MemoryMB: 256}, "removes data when it is full",
 		"Checking the package repository of Redis", "Installing Redis")
 	s.redis(at(time.October, 6, 12, 5), support, shopSite, api.RedisInstance{Name: ident.RedisNames()[1], MemoryMB: 128, Refuse: true}, "refuses new data when it is full")
+	s.program(at(time.October, 6, 12, 14), support, shopSite, "horizon", programHorizon)
 
 	s.created(at(time.October, 8, 12, 15), admin, api.SiteSpec{Domain: domain(wikiSite), Kind: api.KindPHP, PHP: php("8.4", api.PresetGeneral), PublicDir: publicDir(""), TLS: letsEncrypt})
 	s.noted(at(time.October, 8, 12, 17), admin, api.OpDBCreate, wikiSite+" wiki_example_com", "ok")

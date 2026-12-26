@@ -25,8 +25,8 @@ type RedisList struct {
 	Applied
 }
 
-// ErrNeedsPHP means that a site without PHP was to get an instance of Redis.
-var ErrNeedsPHP = errors.New("only a site with PHP can have Redis")
+// ErrNeedsPHP means that a site without PHP was to get an instance of Redis or a program.
+var ErrNeedsPHP = errors.New("only a site with PHP can have Redis and programs")
 
 // ErrHasRedis means that a site with instances of Redis was to be one without PHP.
 var ErrHasRedis = errors.New("the site has Redis, which only sites with PHP can have")

@@ -516,6 +516,9 @@ func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied m
 		if err := a.followCron(ctx, spec, uid); err != nil {
 			return err
 		}
+		if err := a.followPrograms(ctx, spec, uid); err != nil {
+			return err
+		}
 		if trouble != nil {
 			return trouble
 		}
@@ -527,8 +530,8 @@ func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied m
 // renewMarker is that of a site whose files are being written again.
 func renewMarker(domain ident.Domain) string { return "renew:" + domain.String() }
 
-// staleSite reports whether a site has a file that has to be written again, or an instance of Redis whose
-// last change was cut off or has failed, whoever has made that.
+// staleSite reports whether a site has a file that has to be written again, or an instance of Redis or a
+// program whose last change was cut off or has failed, whoever has made that.
 func (a *Agent) staleSite(ctx context.Context, domain ident.Domain) (due bool, err error) {
 	mine, err := a.unfinished(renewMarker(domain))
 	if err != nil {
@@ -546,6 +549,23 @@ func (a *Agent) staleSite(ctx context.Context, domain ident.Domain) (due bool, e
 	}
 	for _, name := range ident.RedisNames() {
 		if kind, err := a.unfinished(redisMarker(spec.User.String(), name)); err != nil || kind != "" {
+			return err == nil, err
+		}
+	}
+	programs, gone, err := a.loadPrograms(spec.User.String())
+	if err != nil || len(gone) > 0 {
+		return err == nil, err
+	}
+	if kind, err := a.unfinished(sitePrograms(spec.User.String())); err != nil {
+		return false, err
+	} else if kind != "" {
+		// Whoever has stopped them may still be at it.
+		if held, err := a.isHeld(siteLock(domain)); err != nil || !held {
+			return err == nil, err
+		}
+	}
+	for _, program := range programs {
+		if kind, err := a.unfinished(programMarker(spec.User.String(), program.Name.String())); err != nil || kind != "" {
 			return err == nil, err
 		}
 	}
@@ -590,6 +610,11 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 		return nil, err
 	}
 	files = append(files, redisFilesOf(spec, acct.UID, instances)...)
+	programs, _, err := a.loadPrograms(spec.User.String())
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, programFilesOf(spec, programs)...)
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
 		return nil, err

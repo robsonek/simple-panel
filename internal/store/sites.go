@@ -72,7 +72,7 @@ func (s Site) New() bool {
 }
 
 // Restored reports whether the last job was to bring the site back from a backup. Once that has
-// ended, the settings, cron jobs, SSH keys and instances of Redis here are those from before. Nothing
+// ended, the settings, cron jobs, SSH keys, instances of Redis and programs here are those from before. Nothing
 // may apply them then: if the site is back, those of the server take their place, see ReplaceSite.
 func (s Site) Restored() bool { return s.Job.Op == api.OpSiteRestore }
 
@@ -166,7 +166,7 @@ func (s *Store) createSite(ctx context.Context, req api.SiteApply, title string,
 //
 // version is the Site.Version that the user saw. If the site has another one by
 // now, the error is ErrSiteChanged and nothing happens. The error can also be
-// ErrNotFound, ErrSiteBusy, ErrHasRedis and *ErrDomainTaken.
+// ErrNotFound, ErrSiteBusy, ErrHasRedis, ErrHasPrograms and *ErrDomainTaken.
 //
 // Names that the site gives up stay its own until the job has succeeded, because the
 // server answers for them until then, and goes on to do so if the job fails.
@@ -209,6 +209,12 @@ func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*
 				return err
 			} else if len(redis) > 0 {
 				return ErrHasRedis
+			}
+			// Also one that still goes: without PHP there would be no tab on which to delete it again.
+			if list, err := readPrograms(ctx, tx, id); err != nil {
+				return err
+			} else if len(list.Programs)+len(list.Going) > 0 {
+				return ErrHasPrograms
 			}
 		}
 		data, err := json.Marshal(spec)

@@ -12,6 +12,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
 - **Databases:** MariaDB, with databases and users that belong to a site.
 - **Redis:** one or two for each site, for its cache and for its queue and sessions, which no other site reaches.
+- **Programs that run all the time,** such as Laravel Horizon or a queue worker: they survive crashes and restarts, get the new code after a deployment, and finish their job first.
 - **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.
 - **Backups:** encrypted, every day, on the server and at S3 or SFTP. You restore a site, only its files or only its databases, or all sites on a new server.
 - **Firewall**, services, pending updates, a restart of the server, and an audit log of who has done what.

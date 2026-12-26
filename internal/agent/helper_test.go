@@ -160,6 +160,7 @@ type server struct {
 	// installs does what the service with "run-updates" does.
 	installs func(id string) error
 	redis    redisFake
+	programs programFake
 	// context sees the context of every call before it is made.
 	context func(ctx context.Context, c sysrun.Cmd)
 }
@@ -170,7 +171,7 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, loaded: map[string]string{}, held: map[string]bool{}, shells: map[string]string{}, redis: redisFake{}.clone()}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, loaded: map[string]string{}, held: map[string]bool{}, shells: map[string]string{}, redis: redisFake{}.clone(), programs: newProgramFake()}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }
@@ -535,6 +536,10 @@ func (s *server) readPool(unit string) {
 
 func (s *server) systemctlCall(args []string) sysrun.Result {
 	args = append(args[:1:1], s.known(args[1:])...)
+	if i := slices.IndexFunc(args, ofProgram); i > 0 && slices.Contains([]string{"start", "stop", "restart", "try-restart", "kill"}, args[0]) {
+		s.programCall(args[0], args[1:i], args[i:])
+		return sysrun.Result{}
+	}
 	units := args[1:]
 	for _, unit := range units {
 		switch args[0] {

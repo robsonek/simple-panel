@@ -315,8 +315,8 @@ func TestRestoreABackup(t *testing.T) {
 	}{
 		{"no code", "local " + snapID, "both", p.version(), "", 200, "Replaced: all files in /var/www/a.example, and the content of its databases, also of one that was deleted"},
 		{"what somebody has changed", "local " + snapID, "both", p.version(), "", 200, "Changes by hand to the files of its configuration go as well"},
-		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "Stays: its settings, cron jobs, SSH keys and databases."},
-		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "Stays: its files, settings, cron jobs and SSH keys, and a database that is not in the backup. "},
+		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "Stays: its settings, cron jobs, programs, SSH keys and databases."},
+		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "Stays: its files, settings, cron jobs, programs and SSH keys, and a database that is not in the backup. "},
 		{"what is lost meanwhile", "local " + snapID, "both", p.version(), "", 200, "Can be lost: what changes there while this runs, such as a new order. That can take an hour for a large site. If it matters, disable the site"},
 		{"files", "local " + snapID, "files", p.version(), "", 200, "the databases get the passwords that they had then"},
 		{"databases", "local " + snapID, "databases", p.version(), "", 200, "Replaced: the content of its databases, also of one that was deleted since then. Stays: its files, settings"},
@@ -341,8 +341,11 @@ func TestRestoreABackup(t *testing.T) {
 			points++
 		}
 	}
-	for most, redis := range map[int]hasRedis{135: {}, 150: {Names: ident.RedisNames()}} {
-		if words := len(strings.Fields(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0]), redis))); points != 4 || words > most {
+	for most, has := range map[int]struct {
+		redis    hasRedis
+		programs hasPrograms
+	}{135: {}, 150: {redis: hasRedis{Names: ident.RedisNames()}}, 165: {hasRedis{Names: ident.RedisNames()}, hasPrograms{some: true}}} {
+		if words := len(strings.Fields(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0]), has.redis, has.programs))); points != 4 || words > most {
 			t.Errorf("nobody reads %d points with %d words", points, words)
 		}
 	}

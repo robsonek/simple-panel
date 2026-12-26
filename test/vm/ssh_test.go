@@ -677,6 +677,7 @@ time.sleep(1)
 		"touch /etc/x", "touch /var/www/x", "cat /etc/shadow",
 		"ls /etc/simple-panel/ssh", "ls /etc/simple-panel/cron", "ls /etc/simple-panel/fpm", "ls /etc/simple-panel/sites", "cat /etc/simple-panel/setup.json",
 		"touch /etc/simple-panel/x", "ln -sf /bin/true /etc/simple-panel/bin/" + a.User.String() + "/php", "ls /etc/simple-panel/bin/" + b.User.String(),
+		"ls /etc/simple-panel/programs/" + b.User.String(), "touch /etc/simple-panel/programs/" + a.User.String() + "/x",
 		"cat /etc/ssh/authorized_keys.d/" + b.User.String(), "ls /etc/ssh/authorized_keys.d", "echo x >>/etc/ssh/authorized_keys.d/" + a.User.String(),
 		"cat /var/log/simple-panel/sites/b.test/access.log", "touch /var/log/simple-panel/sites/x", "ls /var/lib/simple-panel",
 		"ls -d /proc/" + pidB, "kill " + pidB, "cat /proc/" + pidB + "/cmdline",

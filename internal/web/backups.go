@@ -455,11 +455,15 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 	if err != nil {
 		return "", false, err
 	}
-	return restoreQuestion(site, req, backup, redis), true, nil
+	programs, err := s.hasPrograms(r.Context(), site)
+	if err != nil {
+		return "", false, err
+	}
+	return restoreQuestion(site, req, backup, redis, programs), true, nil
 }
 
 // restoreQuestion says in a few points what a restore does. The page "Backups" of the documentation has the rest.
-func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, redis hasRedis) string {
+func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, redis hasRedis, programs hasPrograms) string {
 	const databases = "the content of its databases, also of one that was deleted since then"
 	files := "all files in " + path.Join(api.WebDir, site.Spec.Domain.String())
 	replaced := files + ", and " + databases
@@ -467,16 +471,16 @@ func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, 
 	switch {
 	case req.Files && req.Databases:
 		replaced += ". Changes by hand to the files of its configuration go as well"
-		stays = "its settings, cron jobs and SSH keys, and a database that is not in the backup"
+		stays = "its settings, cron jobs, programs and SSH keys, and a database that is not in the backup"
 	case req.Files:
 		replaced = files
-		stays = "its settings, cron jobs, SSH keys and databases. But the databases get the passwords that they had then, because the files have those"
+		stays = "its settings, cron jobs, programs, SSH keys and databases. But the databases get the passwords that they had then, because the files have those"
 		if redis.some() {
 			stays += ". Its Redis stays with all of its data"
 		}
 	default:
 		replaced = databases
-		stays = "its files, settings, cron jobs and SSH keys, and a database that is not in the backup"
+		stays = "its files, settings, cron jobs, programs and SSH keys, and a database that is not in the backup"
 	}
 	points := []string{
 		"This restores " + site.Spec.Domain.String() + " from the backup of " + backup.label() + ". The site is off for a moment at the end.",
@@ -488,6 +492,9 @@ func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, 
 			emptied += ", if it has any"
 		}
 		points = append(points, "- Emptied: "+emptied+", with the jobs and sessions in it. No backup has them.")
+	}
+	if site.Spec.Enabled && (programs.some || programs.unknown) {
+		points = append(points, "- Cut off: what its programs do not finish within 30 seconds.")
 	}
 	if site.Spec.Enabled {
 		points = append(points, "- Can be lost: what changes there while this runs, such as a new order. That can take an hour for a large site. If it matters, disable the site under Settings first, and enable it again afterwards.")

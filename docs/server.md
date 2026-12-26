@@ -20,13 +20,15 @@ Every change of the server runs as a job. After you have saved something, the pa
 
 The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. **Restart** first tests whether the service can start again with its present files. For one that has stopped, the button is **Start**.
 
-A restart of nginx interrupts all sites and the panel for a moment. One of PHP cuts off the requests of this site that it is answering. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-site-reload-comes-last) for that, which lets them end. A restart of MariaDB takes the databases away for some seconds.
+A restart of nginx interrupts all sites and the panel for a moment. One of PHP cuts off the requests of this site that it is answering. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-site-reload-comes-last) for that, which lets them end. A restart of MariaDB takes the databases away for some seconds. It does not wait for the programs of the sites, so a job that is at work has to cope with that.
 
-The [Redis](redis.md) of a site is on the tab **Redis** of the site, and not in the list. SSH and the firewall are not there either, because a mistake with them would lock you out.
+The [Redis](redis.md) and the [programs](programs.md) of a site are on their tabs of the site, and not in the list. SSH and the firewall are not there either, because a mistake with them would lock you out.
 
 ## Restarting the server
 
 Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page **Server**, choose **Restart the server** and enter a code. For a minute or two, neither the sites nor the panel can be reached.
+
+If a site has [programs](programs.md) that are at work, it can take up to ten minutes longer: they may finish their job first, and until then their databases and Redis stay. Do not cut the power meanwhile. Many providers do just that if you restart the server on their page.
 
 The panel can do that only once the server has run for 15 minutes, so that there is always time to log in over SSH. On the server, `sudo systemctl reboot` works at any time.
 
@@ -62,7 +64,7 @@ sudo simple-panel server swap
 
 It makes the file `/swapfile` with 2 GB, which is also used after a restart of the server. If there is such a file already, it uses that. If that is not possible, or if others than root could have opened the file, it makes a new one and deletes the previous one. It needs 4 GB of free space, and the page recommends it from 6 GB on; [The disk is full](backups.md#the-disk-is-full) says how to make room.
 
-Each site can use at most 512 MB of the swap for its PHP, cron jobs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
+Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
 
 ### The memory of MariaDB
 

@@ -10,7 +10,7 @@ Several versions of PHP can be installed next to each other, and each site uses 
 
 The page **PHP** says until when each version gets security fixes. Take the newest one that your application supports. The panel warns about a site whose version gets none any more.
 
-Cron jobs and SSH sessions use the version of the site, too.
+Cron jobs, programs and SSH sessions use the version of the site, too.
 
 **Remove** takes a version off the server, if no site uses it. **Repair** is there if packages of a version are missing or half installed.
 
@@ -27,13 +27,13 @@ The tab **PHP** of a site has these limits:
 | **Processes** | 5 | 1 to 200 | How many requests PHP handles at the same time, while others wait. |
 
 - **"Allowed memory size exhausted" in the log:** raise **Memory limit (MB)**.
-- **The site is slow when many people are there:** raise **Processes**. PHP, the cron jobs and the [Redis](redis.md) of a site together can have 75% of the memory of the server, and the panel warns if the processes of PHP alone can be more than that.
+- **The site is slow when many people are there:** raise **Processes**. PHP, the cron jobs, the [programs](programs.md) and the [Redis](redis.md) of a site together can have 75% of the memory of the server, and the panel warns if the processes of PHP alone can be more than that.
 
 After a change of the limits, requests that PHP is answering have up to 10 seconds to end, and new ones wait for that long. What takes longer is cut off, so change limits at a quiet time.
 
 ## Extensions
 
-Each version has what WordPress and Laravel need. The page **PHP** lists some more under **Extensions**, and says what each of them is for. Choose one beside the version, and then **Add**. All sites with this version get it, also in their cron jobs and SSH sessions, and their PHP is restarted for that.
+Each version has what WordPress and Laravel need. The page **PHP** lists some more under **Extensions**, and says what each of them is for. Choose one beside the version, and then **Add**. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that.
 
 Think twice about imagick if a site accepts uploads: it reads hundreds of formats, and security holes are found in it again and again.
 

@@ -3,7 +3,6 @@ package web
 import (
 	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
 	"net/url"
 	"path"
@@ -42,48 +41,6 @@ var cronPresets = []option{
 	{Value: "@daily", Label: "Every day at midnight"},
 	{Value: "@weekly", Label: "Every Sunday at midnight"},
 	{Value: "@monthly", Label: "On the first day of every month"},
-}
-
-// cronJobPreset is a job that sites with some software need. It is only a link that fills the form
-// for a new job, which somebody then looks at, changes and confirms like any other.
-type cronJobPreset struct {
-	Key, Name string
-	About     template.HTML // what somebody should know who uses it
-	of        string        // api.PHPSpec.Preset
-	schedule  string        // one of cronPresets
-	overlap   bool
-	command   func(publicDir string) string
-}
-
-// cronFillField names a cronJobPreset in the address of the Cron tab.
-const cronFillField = "fill"
-
-var cronJobPresets = []cronJobPreset{
-	{
-		Key: "laravel-scheduler", Name: "Laravel scheduler", of: api.PresetLaravel, schedule: "* * * * *", overlap: true,
-		About: "The scheduler of Laravel looks every minute for the tasks of the project that are due. A task that must not run twice at the same time says so in the project, with <code>withoutOverlapping()</code>.",
-		// It is next to the public directory, for example in current.
-		command: func(dir string) string { return "php " + path.Join(path.Dir(dir), "artisan") + " schedule:run" },
-	},
-	{
-		Key: "wordpress-cron", Name: "WordPress cron", of: api.PresetWordPress, schedule: "*/5 * * * *",
-		About:   "WordPress does what is due only when somebody opens a page. To have only this job do it, and in time, put the line <code>define('DISABLE_WP_CRON', true);</code> into <code>wp-config.php</code>, above the comment that says to stop editing.",
-		command: func(dir string) string { return "php " + path.Join(dir, "wp-cron.php") },
-	},
-}
-
-func (p cronJobPreset) form(site store.Site) cronForm {
-	return cronForm{Filled: p.Name, Preset: p.schedule, Command: p.command(site.Spec.PublicDir.String()), Enabled: true, Overlap: p.overlap}
-}
-
-// cronJobPresetsOf returns the presets that a site can use.
-func cronJobPresetsOf(site store.Site) (presets []cronJobPreset) {
-	for _, p := range cronJobPresets {
-		if site.Spec.PHP != nil && site.Spec.PHP.Preset == p.of {
-			presets = append(presets, p)
-		}
-	}
-	return presets
 }
 
 // describeSchedule says in words when a job runs, or returns "" for a schedule
@@ -170,6 +127,18 @@ func visible(data []byte) string {
 }
 
 var signalNames = map[int]string{1: "SIGHUP", 2: "SIGINT", 6: "SIGABRT", 9: "SIGKILL", 11: "SIGSEGV", 13: "SIGPIPE", 15: "SIGTERM"}
+
+func signalName(signal int) string {
+	if name, ok := signalNames[signal]; ok {
+		return name
+	}
+	return "signal " + strconv.Itoa(signal)
+}
+
+// exitCode names the code with which a command has ended, and what bash means with it.
+func exitCode(code int) string {
+	return fmt.Sprintf("exit code %d%s", code, map[int]string{126: " (not executable)", 127: " (command not found)"}[code])
+}
 
 func duration(d time.Duration) string {
 	switch s := int(d.Round(time.Second) / time.Second); {
@@ -262,17 +231,13 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 		}
 		switch {
 		case last.Signal != 0:
-			name, ok := signalNames[last.Signal]
-			if !ok {
-				name = "signal " + strconv.Itoa(last.Signal)
-			}
+			name := signalName(last.Signal)
 			label("Killed by "+name+took, "status-red")
 			if name == "SIGKILL" {
 				run.Note = "This happens when the job takes too much memory, or was stopped."
 			}
 		case last.ExitCode != 0:
-			meaning := map[int]string{126: " (not executable)", 127: " (command not found)"}[last.ExitCode]
-			label(fmt.Sprintf("Failed with exit code %d%s%s", last.ExitCode, meaning, took), "status-red")
+			label(fmt.Sprintf("Failed with %s%s", exitCode(last.ExitCode), took), "status-red")
 		default:
 			label("Succeeded"+took, "status-green")
 		}
@@ -483,7 +448,7 @@ func (s *server) siteCronPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	form := cronForm{Enabled: true}
 	for _, preset := range cronJobPresetsOf(site) {
-		if preset.Key == r.URL.Query().Get(cronFillField) && len(list.Jobs) < api.MaxCronJobs {
+		if preset.Key == r.URL.Query().Get(fillField) && len(list.Jobs) < api.MaxCronJobs {
 			form = preset.form(site)
 		}
 	}
@@ -540,11 +505,15 @@ func (s *server) cronQueued(w http.ResponseWriter, r *http.Request, op, what str
 
 // auditedJob names a job and the start of its command for the audit log.
 func auditedJob(site store.Site, job api.CronJob, did string) string {
-	command := job.Command
+	return fmt.Sprintf("%s job %d%s: %s", site.Spec.Domain, job.ID, did, startOf(job.Command))
+}
+
+// startOf is what the audit log repeats of a command.
+func startOf(command string) string {
 	if runes := []rune(command); len(runes) > auditedCommand {
-		command = string(runes[:auditedCommand]) + "…"
+		return string(runes[:auditedCommand]) + "…"
 	}
-	return fmt.Sprintf("%s job %d%s: %s", site.Spec.Domain, job.ID, did, command)
+	return command
 }
 
 func cronTitle(site store.Site) string {

@@ -60,7 +60,7 @@ func menuPage(path string) resultPage {
 // siteJobTabs are the tabs that show the result of a job about a site.
 var siteJobTabs = map[string]string{
 	api.OpSiteApply: "", api.OpSiteDelete: "", api.OpTLSIssue: "/tls", api.OpDBDrop: "/databases",
-	api.OpCronApply: "/cron", api.OpCronRun: "/cron", api.OpCronStop: "/cron", api.OpSSHKeysApply: "/ssh", api.OpRedisApply: "/redis",
+	api.OpCronApply: "/cron", api.OpCronRun: "/cron", api.OpCronStop: "/cron", api.OpSSHKeysApply: "/ssh", api.OpRedisApply: "/redis", api.OpProgramsApply: "/programs", api.OpProgramRestart: "/programs",
 	api.OpBackupRun: "/backups", api.OpBackupRestore: "/backups", api.OpSiteRestore: "/backups",
 }
 
@@ -115,6 +115,13 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 			return none, fmt.Errorf("job %d: %w", job.ID, err)
 		}
 		return resultPage{fmt.Sprintf("/sites/%d/cron/%d/output", site.ID, ref.ID), "Show the output"}, nil
+	}
+	if job.Op == api.OpProgramRestart {
+		var ref struct{ Name ident.ProgramName }
+		if err := json.Unmarshal(job.Payload, &ref); err != nil {
+			return none, fmt.Errorf("job %d: %w", job.ID, err)
+		}
+		return resultPage{fmt.Sprintf("/sites/%d/program/%s", site.ID, ref.Name), "Go to the program " + ref.Name.String()}, nil
 	}
 	page := resultPage{fmt.Sprintf("/sites/%d%s", site.ID, tab), "Go to " + site.Spec.Domain.String()}
 	for _, t := range siteTabs {

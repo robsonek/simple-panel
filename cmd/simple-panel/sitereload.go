@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,12 +48,13 @@ func siteReloadCommand(ctx context.Context, uid int, args []string, stdout, stde
 	if _, err := ident.ParseSiteUser(u.Username); err != nil {
 		return fail(1, u.Username+" is not the user of a site")
 	}
-	return reloadClient{socket: api.ReloadSocket(u.Username), limit: siteReloadLimit, pause: siteReloadPause}.report(ctx, stdout, stderr)
+	return reloadClient{socket: api.ReloadSocket(u.Username), programs: filepath.Join(api.ProgramDir, u.Username), limit: siteReloadLimit, pause: siteReloadPause}.report(ctx, stdout, stderr)
 }
 
-// reloadClient asks systemd at the socket of a site to reload its PHP.
+// reloadClient asks systemd at the socket of a site to reload its PHP and restart its programs.
 type reloadClient struct {
 	socket       string
+	programs     string // the directory with the commands of the programs of the site, if it has any
 	limit, pause time.Duration
 }
 
@@ -62,6 +64,9 @@ func (c reloadClient) report(ctx context.Context, stdout, stderr io.Writer) int 
 		return 1
 	}
 	fmt.Fprintln(stdout, "PHP of this site has been reloaded.")
+	if commands, err := filepath.Glob(filepath.Join(c.programs, "*.command")); err == nil && len(commands) > 0 {
+		fmt.Fprintln(stdout, "Its programs start again with the new files, each once it has finished what it is doing.")
+	}
 	return 0
 }
 
