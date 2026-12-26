@@ -674,6 +674,10 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/databases":              never, // a new and empty one, which nobody reaches from outside
 		"POST /sites/{id}/databases/password":     always,
 		"POST /sites/{id}/databases/delete":       always,
+		"POST /sites/{id}/redis":                  never, // a new and empty one, which only the site reaches
+		"POST /sites/{id}/redis/apply":            never, // only what somebody has confirmed before
+		"POST /sites/{id}/redis/{name}":           never, // nothing that must stay is lost
+		"POST /sites/{id}/redis/{name}/remove":    always,
 		"POST /sites/{id}/cron":                   always,
 		"POST /sites/{id}/cron/apply":             never, // only what somebody has confirmed before
 		"POST /sites/{id}/cron/{job}":             always,

@@ -79,7 +79,7 @@ Point the DNS of the domain to the server first. The site then gets its certific
    php current/artisan queue:work --stop-when-empty
    ```
 
-The panel installs no Redis server, and no program of a site can run all the time in this version. So Horizon, Octane and Reverb do not work. Keep the queue in the database, and let the job above work on it.
+No program of a site can run all the time in this version. So Horizon, Octane and Reverb do not work. Keep the queue in the database or in [Redis](redis.md), and let the job above work on it.
 
 ## A new version of the project
 

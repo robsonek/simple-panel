@@ -60,7 +60,7 @@ func menuPage(path string) resultPage {
 // siteJobTabs are the tabs that show the result of a job about a site.
 var siteJobTabs = map[string]string{
 	api.OpSiteApply: "", api.OpSiteDelete: "", api.OpTLSIssue: "/tls", api.OpDBDrop: "/databases",
-	api.OpCronApply: "/cron", api.OpCronRun: "/cron", api.OpCronStop: "/cron", api.OpSSHKeysApply: "/ssh",
+	api.OpCronApply: "/cron", api.OpCronRun: "/cron", api.OpCronStop: "/cron", api.OpSSHKeysApply: "/ssh", api.OpRedisApply: "/redis",
 	api.OpBackupRun: "/backups", api.OpBackupRestore: "/backups", api.OpSiteRestore: "/backups",
 }
 
