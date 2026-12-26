@@ -34,6 +34,10 @@ import (
 const (
 	programsVersionField = "programs_version" // see sitePrograms.version
 
+	// programTicksField is in a form that asks whether a program is restarted for new code. The one of a page from
+	// before version 0.4 does not, and that it says nothing about it is no answer.
+	programTicksField = "asks_newcode"
+
 	programsChanged = "The programs of this site were changed meanwhile, so nothing was done."
 
 	// youngProgram is how long after its start a program is looked at again and again. After a minute, one
@@ -82,13 +86,11 @@ func (all sitePrograms) version() string {
 	}
 	type present struct {
 		api.Program
-		// Always there, unlike in api.Program: the form of a page from before version 0.4 does not have it, and would
-		// say otherwise that every program is apart.
-		Apart, Unfinished bool
+		Unfinished bool
 	}
 	programs := make([]present, 0, len(all.server))
 	for _, one := range all.server {
-		programs = append(programs, present{one.Program, one.Apart, one.Unfinished})
+		programs = append(programs, present{one.Program, one.Unfinished})
 	}
 	data, err := json.Marshal(programs)
 	if err != nil {
@@ -468,7 +470,7 @@ func programFormOf(program api.Program) programForm {
 
 func readProgramForm(values url.Values) programForm {
 	return programForm{Name: strings.TrimSpace(values.Get("name")), Command: strings.Trim(values.Get("command"), " "),
-		Minutes: strings.TrimSpace(values.Get("minutes")), Enabled: values.Has("enabled"), NewCode: values.Has("newcode")}
+		Minutes: strings.TrimSpace(values.Get("minutes")), Enabled: values.Has("enabled"), NewCode: values.Has("newcode") || !values.Has(programTicksField)}
 }
 
 // fill puts the form into a program, but for the name of one that is there. It returns false and says why
@@ -767,7 +769,7 @@ func (s *server) refusePrograms(r *http.Request, all sitePrograms) (notice strin
 	if s.programsState(r, all).Closed() {
 		return "", false
 	}
-	if r.PostForm.Get(programsVersionField) != all.version() {
+	if r.PostForm.Get(programsVersionField) != all.version() || r.PostForm.Has("command") && !r.PostForm.Has(programTicksField) {
 		return programsChanged, false
 	}
 	return "", true

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -393,17 +392,32 @@ func TestAProgramThatIsApart(t *testing.T) {
 }
 
 // A page that somebody has open while the panel is updated to 0.4 has a form that does not ask whether the program
-// is apart. That it says nothing is no answer.
+// is restarted for new code. That it says nothing is no answer, and the page comes back with the tick.
 func TestAFormFromBeforeProgramsCouldBeApart(t *testing.T) {
 	p := newProgramsPanel(t)
-	site, _ := p.open()
-	p.add(site, "queue", "a")
-	version := p.programs(site).Version()
-	data := `[{"Name":"queue","Command":"a","StopMinutes":10,"Enabled":true,"Unfinished":false}]`
+	site, path := p.open()
+	refused := func(action string, res response) {
+		t.Helper()
+		if form := res.form(action); res.StatusCode != 409 || !strings.Contains(res.text(), "What you typed is still in the form.") || form.Get("command") != "a" || form.Get("newcode") != "on" {
+			t.Errorf("%s: %d, the form has %v", action, res.StatusCode, form)
+		}
+	}
 	jobs := p.jobs()
-	res := p.post(pageOf(site, "queue"), "programs_version", fmt.Sprintf("%d-%x", version, sha256.Sum256([]byte(data))), "command", "a", "minutes", "11", "enabled", "on")
-	if res.StatusCode != 409 || p.jobs() != jobs {
-		t.Errorf("%d %s", res.StatusCode, res.text())
+	// A site without programs has the same version before and after the update.
+	refused(path, p.post(path, "programs_version", p.programsVersion(site), "name", "queue", "command", "a", "minutes", "10", "enabled", "on"))
+	if p.jobs() != jobs {
+		t.Error("it was added")
+	}
+	p.add(site, "queue", "a")
+	jobs = p.jobs()
+	own := pageOf(site, "queue")
+	refused(own, p.post(own, "programs_version", p.programsVersion(site), "command", "a", "minutes", "11", "enabled", "on"))
+	if p.jobs() != jobs {
+		t.Error("it was changed")
+	}
+	// The other forms ask for nothing like that.
+	if res := p.post(own+"/restart", "programs_version", p.programsVersion(site)); res.StatusCode != 303 {
+		t.Errorf("a restart: %d", res.StatusCode)
 	}
 }
 
