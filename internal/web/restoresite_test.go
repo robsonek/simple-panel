@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -640,6 +641,37 @@ func TestARestoreThatGoesOnIsNotDisturbed(t *testing.T) {
 		if !res.isQuestion() {
 			t.Errorf("%s after it: %d %s", what, res.StatusCode, res.text())
 		}
+	}
+}
+
+// A restore creates the site first, so the server has it long before all of it is back. The agent would
+// wait for the end, and then delete what has just come back.
+func TestASiteThatIsHalfBackIsNotDeleted(t *testing.T) {
+	p := newBackupPanel(t)
+	path := sitePath(p.activeSite(missingName))
+	p.lose()
+	p.confirm(p.panel.change(p.get(path+"/backups"), missingPath))
+	p.finish(store.JobInterrupted, "")
+	p.comeBack(t)
+	restoring := func(is bool) { p.change(func() { p.records, p.list.Restoring = nil, is }) }
+	restoring(false)
+	deletion := p.get(path + "/settings").form(path + "/delete")
+	deletion.Set("confirm_domain", missingName)
+	question := p.submit(path+"/delete", deletion)
+	if !question.isQuestion() {
+		t.Fatalf("not restored at the moment: %d %.300s", question.StatusCode, question.text())
+	}
+	confirmed := question.form(path + "/delete")
+	confirmed.Set(codeField, p.code())
+	restoring(true)
+	jobs := p.jobs()
+	for what, form := range map[string]url.Values{"asked": deletion, "confirmed": confirmed} {
+		if res := p.submit(path+"/delete", form); res.StatusCode != 409 || !strings.Contains(res.text(), "A restore of this site is running, so nothing was done.") {
+			t.Errorf("%s: %d %.300s", what, res.StatusCode, res.text())
+		}
+	}
+	if p.jobs() != jobs {
+		t.Errorf("queued: %+v", p.lastJob(t))
 	}
 }
 

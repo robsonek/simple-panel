@@ -334,13 +334,10 @@ func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want si
 
 const restoreGoesOnNotice = "A restore of this site is running, so nothing was done. Load this page again once it has ended."
 
-// restoreGoesOn reports whether a site that the server does not have is being restored, although no
-// job says so: the panel was restarted meanwhile, or root does it. Without an answer it is false,
-// and the agent looks itself.
+// restoreGoesOn reports whether a site is being restored, although no job says so: the panel was
+// restarted meanwhile, or root does it. The server can seem to have the site by then, because a restore
+// creates it first. Without an answer it is false, and the agent looks itself.
 func (s *server) restoreGoesOn(ctx context.Context, domain ident.Domain) bool {
-	if !s.absent(ctx, domain) {
-		return false
-	}
 	list, err := s.backupsOf(ctx, domain)
 	return err == nil && list.Restoring
 }
