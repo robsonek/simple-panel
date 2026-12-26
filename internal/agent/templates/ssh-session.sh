@@ -25,6 +25,7 @@ echo 500 >/proc/self/oom_score_adj
 ulimit -Hn 16384 2>/dev/null # fails if it is lower already
 
 bin=/etc/simple-panel/bin/$user # its php is the version of the site
+programs=/etc/simple-panel/programs/$user # site-reload looks there whether the site has any
 export PATH="$bin:/usr/local/bin:/usr/bin:/bin" SHELL=/bin/bash
 
 set -- --unshare-user --unshare-pid --unshare-ipc --die-with-parent --ro-bind / / --dev /dev --proc /proc
@@ -73,7 +74,7 @@ logs=$(/usr/bin/readlink -f /var/log/simple-panel)
 log=$logs/sites/${HOME##*/}
 set -- "$@" --tmpfs "${site%/*}" --bind "$site" "$site" --remount-ro "${site%/*}" \
 	--tmpfs "$logs" --bind-try "$log" "$log" --remount-ro "$logs"
-set -- "$@" --ro-bind-try "$bin" "$bin" --remount-ro /etc/simple-panel
+set -- "$@" --ro-bind-try "$bin" "$bin" --ro-bind-try "$programs" "$programs" --remount-ro /etc/simple-panel
 
 # What system calls may do, see filter.go.
 { command exec 5</etc/simple-panel/ssh/filter; } 2>/dev/null || {
