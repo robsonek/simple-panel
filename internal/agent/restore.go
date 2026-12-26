@@ -1418,10 +1418,11 @@ func (a *Agent) finishRestore(ctx context.Context, domain ident.Domain) error {
 }
 
 // recordRestore notes how the last restore of a site goes, which is all that the panel can
-// tell if nobody waits for the end. A site that is not here has no page to show it.
+// tell if nobody waits for the end. Of a site that is not here, only a failure is of interest.
 func (a *Agent) recordRestore(domain ident.Domain, result siteRestoreState) {
 	domains, err := a.siteDomains()
-	if err == nil && slices.Contains(domains, domain) {
+	result.Gone = err == nil && !slices.Contains(domains, domain)
+	if err == nil && (!result.Gone || result.Error != "") {
 		err = a.changeBackupState(func(s *backupState) error {
 			if s.Restores == nil {
 				s.Restores = map[string]siteRestoreState{}
@@ -1441,7 +1442,9 @@ func (a *Agent) recordOutcome(j *restoreJournal) {
 	outcome := ""
 	if j.Undone {
 		outcome = cmp.Or(j.Failure, "it was cut off")
-		if j.Missing == "" {
+		if j.Created {
+			outcome += ". Nothing of the site stays on this server"
+		} else if j.Missing == "" {
 			outcome += ". The site is as it was before"
 		} else {
 			outcome += ". The files and tables of the site are as they were before, but " + j.Missing

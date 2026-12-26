@@ -70,20 +70,21 @@ func (s *Store) ImportSite(ctx context.Context, record api.SiteRecord, seen int6
 	return site, nil
 }
 
-// ReplaceRestored stores what the server has for a site that was restored while the panel still
-// listed it: the settings, cron jobs and SSH keys that the panel had go. As with ImportSite,
-// nothing has to be applied.
+// ReplaceSite stores what the server has for a site that the panel lists with other settings which
+// it must not apply: because the site was restored, see Site.Restored, or because it was to be
+// created and was there already, see Site.New. The settings, cron jobs and SSH keys that the panel
+// had go. As with ImportSite, nothing has to be applied.
 //
 // version is the Site.Version for which the server was asked. The error is ErrSiteChanged if the
-// site has another one by now or was not restored, and ErrSiteBusy if that has not ended. It is
+// site has another one by now or is none of these, and ErrSiteBusy if its job has not ended. It is
 // *ErrDomainTaken if another site has one of the names.
-func (s *Store) ReplaceRestored(ctx context.Context, id, version int64, record api.SiteRecord, title string, now time.Time) (Site, error) {
+func (s *Store) ReplaceSite(ctx context.Context, id, version int64, record api.SiteRecord, title string, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
 		if site, err = idleSite(ctx, tx, id, version); err != nil {
 			return err
 		}
-		if !site.Restored() || site.Spec.Domain != record.Spec.Domain {
+		if !site.Restored() && !site.New() || site.Spec.Domain != record.Spec.Domain {
 			return ErrSiteChanged
 		}
 		if err := checkNames(ctx, tx, id, record.Spec); err != nil {

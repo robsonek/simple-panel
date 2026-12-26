@@ -122,8 +122,11 @@ type BackupList struct {
 	Hours         int       // see BackupSchedule
 	Next          time.Time // zero if none is scheduled
 	Running       bool      // of everything, or of the site that was asked for
-	Places        []BackupPlace
-	Snapshots     []BackupSnapshot // of the site that was asked for, the newest first
+	// SiteRunning: a backup or a restore of just the site that was asked for runs. Running also
+	// counts that of everything, which has nothing to do with a site that is not on the server.
+	SiteRunning bool
+	Places      []BackupPlace
+	Snapshots   []BackupSnapshot // of the site that was asked for, the newest first
 	// Newest is the one of Snapshots that a restore takes if nobody chooses one: not always the
 	// first, because that may have a state that was given up, or a time in the future.
 	Newest      *BackupSnapshot

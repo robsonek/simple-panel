@@ -280,6 +280,7 @@ type backupsTab struct {
 	Locked        string   // why the forms cannot be used, see lockReason
 	Restored      *lastRestore
 	Blocked       string          // why the forms cannot be used at present, whatever the reason
+	Runs          bool            // a backup or a restore that this page waits for
 	Missing       *missingRestore // instead of the forms if the server does not have the site
 }
 
@@ -329,6 +330,9 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	switch {
 	case err == nil && list.Ready && s.absent(r.Context(), site.Spec.Domain):
 		tab.Missing, tab.Locked = restoreOf(site.Spec.Domain, &site, list, chosen, problem), ""
+		if site.Restored() && site.Status() == store.SiteAttention && site.Job.Status != store.JobInterrupted {
+			tab.Missing.Last = nil // the top of the page has it
+		}
 	case tab.Locked != "":
 		tab.Blocked = tab.Locked
 	case site.Status() == store.SiteWorking:
@@ -336,6 +340,8 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	case list.Running:
 		tab.Blocked = "A backup or a restore is running."
 	}
+	// The backup of everything has nothing to do with a site that is not there.
+	tab.Runs = list.SiteRunning || list.Running && tab.Missing == nil
 	for i, snap := range list.Snapshots {
 		b := describeBackup(snap)
 		tab.Choices = append(tab.Choices, option{b.Value(), b.label(), b.Value() == chosen || chosen == "" && i == 0})
@@ -517,11 +523,11 @@ func (s *server) databaseAfterDeletion(ctx context.Context, site store.Site) str
 
 // importSites stores the sites that are on the server but not in the database of the
 // panel: root may have restored them, or the panel is new and has never known them. Of those that
-// the panel has restored while it still listed them, it stores the settings that they have now.
+// the panel has restored while it still listed them, or wanted to create although they were there, it
+// stores the settings that they have now.
 func (s *server) importSites(r *http.Request) {
 	ctx := r.Context()
 	err := s.takeOverSites(r)
-	visitOf(r).takeOverError = err
 	if err != nil && ctx.Err() == nil {
 		s.Log.Warn("sites of the server are not in the panel yet", "error", err)
 	}
@@ -543,17 +549,17 @@ func (s *server) takeOverSites(r *http.Request) error {
 		return err
 	}
 	var query api.SiteListQuery
-	restored := map[ident.Domain]store.Site{}
+	listed := map[ident.Domain]store.Site{} // whose settings here are not those of the server
 	for _, site := range sites {
-		if awaitsSettings(site) {
-			restored[site.Spec.Domain] = site
+		if awaitsSettings(site) || notCreated(site) {
+			listed[site.Spec.Domain] = site
 		} else {
 			query.Except = append(query.Except, site.Spec.Domain)
 		}
 	}
-	// A deletion with its last backup can take hours. A restored site does not wait for that of
+	// A deletion with its last backup can take hours. A site that is listed does not wait for that of
 	// another one: it has no job of its own that has not ended, and its version says so.
-	if len(pending) > 0 && len(restored) == 0 {
+	if len(pending) > 0 && len(listed) == 0 {
 		return nil
 	}
 	list, err := callAgent[api.SiteList](ctx, s, api.OpSiteList, query)
@@ -561,16 +567,25 @@ func (s *server) takeOverSites(r *http.Request) error {
 		return err
 	}
 	var errs []error
+	visitOf(r).notTakenOver = map[ident.Domain]error{}
 	for _, record := range list.Sites {
 		domain := record.Spec.Domain.String()
-		if site, ok := restored[record.Spec.Domain]; ok {
-			_, err = s.Store.ReplaceRestored(ctx, site.ID, site.Version(), record, "Take over the settings of "+domain+" from its backup", time.Now())
+		if site, ok := listed[record.Spec.Domain]; ok {
+			title := "Take over the settings of " + domain + " from its backup"
+			if !site.Restored() {
+				if record.Spec.Fingerprint() == site.Spec.Fingerprint() {
+					continue // it was created here, and its job says what is missing
+				}
+				title = "Take over the settings of " + domain + ", which was on the server already"
+			}
+			_, err = s.Store.ReplaceSite(ctx, site.ID, site.Version(), record, title, time.Now())
 		} else if len(pending) > 0 {
 			continue
 		} else {
 			_, err = s.Store.ImportSite(ctx, record, seen, "Take over "+domain+", which is on the server already", time.Now())
 		}
 		if err != nil {
+			visitOf(r).notTakenOver[record.Spec.Domain] = err
 			errs = append(errs, err)
 			continue
 		}

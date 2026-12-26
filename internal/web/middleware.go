@@ -14,6 +14,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/docs"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -34,7 +35,10 @@ type visit struct {
 	checked    api.SiteCheck
 	checkError error
 
-	takeOverError error // see importSites
+	notTakenOver map[ident.Domain]error // why, see importSites
+
+	// takesOver: the question about a new site says that it takes over one that the server may have.
+	takesOver bool
 }
 
 type visitKey struct{}

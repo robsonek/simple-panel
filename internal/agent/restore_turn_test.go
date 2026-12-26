@@ -756,3 +756,154 @@ func TestTheNewestBackupIsSuggested(t *testing.T) {
 		t.Errorf("of no site: %+v", list.Newest)
 	}
 }
+
+// A creation that waited while somebody brought the site back must not get to it: the site would
+// lose its settings, such as the password in front of it.
+func TestACreationDoesNotChangeARestoredSite(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	site := domain(t, "a.test")
+	create := api.SiteApply{SiteSpec: staticSite(t, "a.test"), New: true}
+	ask := func(req api.SiteApply) error {
+		_, err := s.applyRequested(t.Context(), req, quiet)
+		return err
+	}
+	if err := s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.mustRestore(t, RestoreOptions{Site: site})
+	before := s.snapshot()
+	wantError(t, ask(create), rpc.CodeConflict, "a.test is on this server already, with settings of its own, so it was not created and nothing was changed")
+	if !maps.Equal(before, s.snapshot()) {
+		t.Error("something was changed nevertheless")
+	}
+	// Somebody has confirmed that the site is taken over, or the request is from 0.2.
+	if err := ask(api.SiteApply{SiteSpec: create.SiteSpec}); err != nil {
+		t.Errorf("a takeover: %v", err)
+	}
+	// The same creation again, because the panel does not know how the first one ended.
+	if err := ask(create); err != nil {
+		t.Errorf("repeated: %v", err)
+	}
+	// It was cut off, and somebody has corrected the form since then.
+	create.Kind, create.PHP = api.KindPHP, phpSite(t, "a.test").PHP
+	if err := s.mark(site.String(), markApply); err != nil {
+		t.Fatal(err)
+	}
+	if err := ask(create); err != nil {
+		t.Errorf("after a creation that was cut off: %v", err)
+	}
+	if err := s.delete(create.SiteSpec); err != nil {
+		t.Fatal(err)
+	}
+	if err := ask(create); err != nil {
+		t.Errorf("a site that is not there: %v", err)
+	}
+}
+
+// "Delete it here as well" says that the server does not have the site and that no backup is made.
+func TestADeletionDoesNotDeleteWhatHasComeSince(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for name, o := range map[string]DeleteOptions{"panel": {}, "root": {WithoutBackup: true}} {
+			s := newServer(t)
+			spec := staticSite(t, "a.test")
+			release, err := s.acquire(t.Context(), siteLock(spec.Domain)) // as a restore does
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- s.DeleteSite(t.Context(), spec.Domain, o, quiet) }()
+			synctest.Wait()
+			s.apply(spec)
+			release()
+			wantError(t, <-done, rpc.CodeConflict, "a.test has come to this server in the meantime, so nothing was deleted")
+			if state := s.status(spec); !state.Exists || state.Deleting || len(state.Drift) > 0 {
+				t.Errorf("%s: %+v", name, state)
+			}
+			if err := s.DeleteSite(t.Context(), domain(t, "b.test"), o, quiet); err != nil {
+				t.Errorf("%s: a site that never was there: %v", name, err)
+			}
+		}
+	})
+}
+
+// The backup of everything says nothing about a site that is not there.
+func TestWhatRunsForASite(t *testing.T) {
+	s, _, _ := backupServer(t)
+	look := func(name, site string, running, own bool) {
+		t.Helper()
+		if list := s.backups(t, site); list.Running != running || list.SiteRunning != own {
+			t.Errorf("%s: running %v, for %s %v", name, list.Running, site, list.SiteRunning)
+		}
+	}
+	look("nothing", "a.test", false, false)
+	s.shown[backupService] = "ActiveState=active\n"
+	look("everything", "a.test", true, false)
+	look("everything", "gone.test", true, false)
+	delete(s.shown, backupService)
+	for _, what := range []string{"backup", "last-backup", "restore"} {
+		unit := backupUnit(what, domain(t, "gone.test"))
+		s.shown[unit] = "ActiveState=active\n"
+		look(what, "gone.test", true, true)
+		look(what, "a.test", false, false)
+		delete(s.shown, unit)
+	}
+	// Root restores one, which has no unit.
+	release, err := s.acquire(t.Context(), siteLock(domain(t, "gone.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	look("the command of root", "gone.test", false, true)
+	release()
+	look("after it", "gone.test", false, false)
+}
+
+// If the panel was restarted meanwhile, no job has the reason.
+func TestWhyASiteHasNotComeBackIsKnown(t *testing.T) {
+	s, _, m := backupServer(t)
+	s.backUp(t)
+	site := domain(t, "a.test")
+	o := RestoreOptions{Site: site, OnlyMissing: true, NoWait: true}
+	last := func() *api.BackupRestored { return s.backups(t, "a.test").LastRestore }
+	remove := func() {
+		t.Helper()
+		if err := s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove()
+	if got := last(); got != nil {
+		t.Errorf("before: %+v", got)
+	}
+	m.fail = "CREATE PROCEDURE p"
+	if err := s.Restore(t.Context(), o, quiet); err == nil {
+		t.Fatal("no error")
+	}
+	m.fail = ""
+	if got := last(); got == nil || got.Ended.IsZero() || !strings.Contains(got.Error, "Nothing of the site stays on this server") {
+		t.Errorf("after a failure: %+v", got)
+	}
+
+	// Another site with this name has nothing to do with it.
+	s.apply(staticSite(t, "a.test"))
+	if got := last(); got != nil {
+		t.Errorf("a new site has it: %+v", got)
+	}
+	remove()
+	if got := last(); got != nil {
+		t.Errorf("after its deletion: %+v", got)
+	}
+
+	// The command is killed, and the agent undoes what it has done.
+	s.killedAt("/usr/bin/sync", func() { s.Restore(t.Context(), o, quiet) })
+	if err := s.finishRestores(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := last(); got == nil || got.Error != "it was cut off. Nothing of the site stays on this server" {
+		t.Errorf("after the undo: %+v", got)
+	}
+	s.mustRestore(t, o)
+	if got := last(); got == nil || got.Ended.IsZero() || got.Error != "" {
+		t.Errorf("after a success: %+v", got)
+	}
+}

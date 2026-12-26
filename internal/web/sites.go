@@ -146,8 +146,8 @@ func (s *server) siteOf(r *http.Request) (store.Site, error) {
 		return store.Site{}, missing
 	}
 	site, err := s.Store.SiteByID(r.Context(), id)
-	if err == nil && awaitsSettings(site) {
-		// Before anything shows or applies the earlier ones.
+	if err == nil && (awaitsSettings(site) || notCreated(site)) {
+		// Before anything shows or applies those that the panel has.
 		s.importSites(r)
 		site, err = s.Store.SiteByID(r.Context(), id)
 	}
@@ -350,7 +350,11 @@ func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm,
 		return form, spec, false, s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
 	// Before somebody uses up a code for it.
-	if err := s.Store.CheckNames(r.Context(), 0, spec); form.taken(err, spec) {
+	err = s.Store.CheckNames(r.Context(), 0, spec)
+	if err == nil && s.restoreGoesOn(r.Context(), spec.Domain) {
+		err = &store.ErrDomainTaken{Name: spec.Domain, Restoring: true}
+	}
+	if form.taken(err, spec) {
 		return form, spec, false, s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	} else if err != nil {
 		return form, spec, false, err
@@ -370,8 +374,10 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
 	switch {
 	case err != nil:
+		visitOf(r).takesOver = true
 		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs and SSH keys stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
 	case state.Exists:
+		visitOf(r).takesOver = true
 		does = append(does, s.takeover(r.Context(), spec))
 	default:
 		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
@@ -464,7 +470,11 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	title := "Create " + spec.Domain.String()
-	site, err := s.Store.CreateSite(r.Context(), spec, title, visitOf(r).session.UserID, time.Now())
+	create := s.Store.CreateSite
+	if visitOf(r).takesOver {
+		create = s.Store.TakeOverSite
+	}
+	site, err := create(r.Context(), spec, title, visitOf(r).session.UserID, time.Now())
 	if form.taken(err, spec) {
 		return s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
@@ -591,7 +601,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 			view.Missing.Backups = true
 		}
 	case awaitsSettings(site):
-		view = serverState{Label: "Restored", Class: "status-orange", Text: withoutSettings(r.Context())}
+		view = serverState{Label: "Restored", Class: "status-orange", Text: withoutSettings(r.Context(), site.Spec.Domain)}
 	case len(state.Drift) > 0:
 		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
 	// Somebody may have deleted the site on the server and restored an older backup of it.
@@ -703,7 +713,7 @@ func (s *server) lockReason(ctx context.Context, site store.Site) string {
 		return "The server does not have this site any more, so nothing about it can be changed. Its overview says how to have it back. You can also delete it here as well, or create it anew and empty."
 	}
 	if awaitsSettings(site) {
-		return withoutSettings(ctx)
+		return withoutSettings(ctx, site.Spec.Domain)
 	}
 	if site.Status() != store.SiteAttention {
 		return ""
@@ -872,6 +882,9 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 	if trouble := troubles[site.ID]; trouble == nil || !trouble.Missing {
 		return "", false, s.renderOverview(w, r, http.StatusConflict, site, "The server has this site, so it was not created anew.")
 	}
+	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
+		return "", false, s.renderOverview(w, r, http.StatusConflict, site, restoreGoesOnNotice)
+	}
 	description = fmt.Sprintf("This creates %s anew on the server, with the settings that the panel has and without any files or databases. The cron jobs and SSH keys that the panel still lists come back once you apply them on their tabs.", site.Spec.Domain)
 	if backups := s.earlierBackups(r.Context(), site.Spec.Domain); backups != "" {
 		description += "\n" + backups
@@ -904,6 +917,9 @@ func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (descri
 	}
 	if site.Status() == store.SiteWorking {
 		return "", false, siteBusy()
+	}
+	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
+		return "", false, s.renderSettings(w, r, http.StatusConflict, site, restoreGoesOnNotice, s.settingsOf(r, site))
 	}
 	name := site.Spec.Domain.String()
 	if typed := strings.TrimSpace(r.PostForm.Get("confirm_domain")); !strings.EqualFold(typed, name) {

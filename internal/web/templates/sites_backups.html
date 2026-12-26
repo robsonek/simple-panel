@@ -3,7 +3,7 @@
 {{template "site-header" .}}
 {{$site := . -}}
 {{$disabled := or (eq .Status "working") .Tab.Locked (not .Tab.List.Ready) -}}
-{{if .Tab.List.Running}}<div hx-get="/sites/{{.ID}}/backups/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
+{{if .Tab.Runs}}<div hx-get="/sites/{{.ID}}/backups/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
 {{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
 {{if .Tab.Unknown}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .Tab.Unknown)}}</div>
 {{- else if not .Tab.List.Ready -}}
@@ -12,7 +12,7 @@
   <code>sudo simple-panel setup</code>
 </div>
 {{- end}}
-{{if .Tab.List.Running}}<div class="alert alert-info form-card" role="status">A backup or a restore is running. This page shows when it has ended.</div>{{end}}
+{{if .Tab.Runs}}<div class="alert alert-info form-card" role="status">A backup or a restore is running. This page shows when it has ended.</div>{{end}}
 {{range .Tab.Places}}{{$place := .}}{{with .Site -}}
 {{if .Error}}<div class="alert alert-danger form-card" role="alert"><strong>{{$place.Title}}:</strong> the last backup of this site failed: <span class="multiline">{{.Error}}</span></div>{{end}}
 {{if .Note}}<div class="alert alert-warning form-card" role="status"><strong>{{$place.Title}}:</strong> {{.Note}}</div>{{end}}
@@ -47,12 +47,7 @@
     <h2>Restore</h2>
     <p>This replaces the present state of the site. A backup of that is made first, so you can go back.</p>
     {{with .Tab.Blocked}}<p>{{.}}</p>{{end}}
-    {{with .Tab.Restored -}}
-    <dl class="facts mb-3">
-      <div><dt>Last restore</dt><dd>{{template "time" .Began}} {{template "status-label" .}}</dd></div>
-      {{with .Error}}<div><dt>Reason</dt><dd class="multiline">{{.}}</dd></div>{{end}}
-    </dl>
-    {{- end}}
+    {{with .Tab.Restored}}{{template "last-restore" .}}{{end}}
     {{template "select" (args "name" "backup" "label" "Backup" "options" .Tab.Choices "error" .Tab.Error)}}
     <fieldset class="mb-3 choices">
       <legend class="form-label">What to restore</legend>

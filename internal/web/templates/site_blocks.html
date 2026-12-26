@@ -42,6 +42,7 @@
     <p{{if not .Choices}} class="mb-0"{{end}}>{{.Text}}</p>
     {{if .Choices -}}
     {{with .Blocked}}<p>{{.}}</p>{{end}}
+    {{with .Last}}{{template "last-restore" .}}{{end}}
     {{template "select" (args "name" "backup" "label" "Backup" "options" .Choices "error" .Error "hint" .Advice)}}
     <p>You confirm the next step with a code.</p>
     <div><button class="btn btn-primary">Continue</button></div>
@@ -49,6 +50,14 @@
   </section>
 </fieldset>
 </form>
+{{- end}}
+
+{{/* How the last restore of a site went. Argument: a lastRestore. */}}
+{{define "last-restore" -}}
+<dl class="facts mb-3">
+  <div><dt>Last restore</dt><dd>{{template "time" .Began}} {{template "status-label" .}}</dd></div>
+  {{with .Error}}<div><dt>Reason</dt><dd class="multiline">{{.}}</dd></div>{{end}}
+</dl>
 {{- end}}
 
 {{/* Argument: a list of siteBackup. */}}

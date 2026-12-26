@@ -33,6 +33,8 @@ type missingRestore struct {
 	Advice  string   // about the choice
 	Blocked string   // why the form cannot be used at present
 	Error   string   // about the choice
+
+	Last *lastRestore // that has failed, unless its job says why
 }
 
 // Path is where the form leads.
@@ -64,11 +66,15 @@ func restoreOf(domain ident.Domain, site *store.Site, list api.BackupList, chose
 			m.Blocked = "A job of this site has not ended yet."
 		}
 	}
-	if list.Running {
-		m.Blocked = "A backup or a restore of this site is running. This page shows when it has ended."
+	if list.SiteRunning {
+		m.Blocked = "A restore of this site is running. This page shows when it has ended."
 	}
 	if !some {
 		return m
+	}
+	// One from before the newest backup is about an earlier time.
+	if last := describeRestore(list); last != nil && last.Error != "" && last.Began.After(list.Snapshots[0].Time) {
+		m.Last = last
 	}
 	first := list.Snapshots[0]
 	if list.Newest != nil {
@@ -135,7 +141,7 @@ func (s *server) renderRestorePage(w http.ResponseWriter, r *http.Request, statu
 		view.Unknown = agentProblem(err) + " The backups of the site could not be listed."
 	case checkErr != nil || check.Sites == nil:
 		view.Unknown = "It is not known right now whether the server has this site. Load this page again in a moment."
-	case !s.absent(r.Context(), domain) && !list.Running:
+	case !s.absent(r.Context(), domain) && !list.SiteRunning:
 		view.Present = true
 	default:
 		view.Restore = restoreOf(domain, nil, list, r.PostForm.Get("backup"), problem)
@@ -148,7 +154,10 @@ func (s *server) renderRestorePage(w http.ResponseWriter, r *http.Request, statu
 	} else if job != nil && job.Status != store.JobSucceeded && (len(list.Snapshots) == 0 || job.CreatedAt.After(list.Snapshots[0].Time)) {
 		view.Job = job // since the last backup, so there was no other site with this name in between
 	}
-	view.Waits = view.Waits || list.Running
+	if view.Restore != nil && job != nil && job.Status != store.JobInterrupted {
+		view.Restore.Last = nil
+	}
+	view.Waits = view.Waits || list.SiteRunning
 	view.Recent, view.Older = describeBackups(list.Snapshots)
 	return s.render(w, r, status, "backups_restore", "Restore "+domain.String(), view)
 }
@@ -176,7 +185,7 @@ func (s *server) waitForRestore(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if list, err := s.backupsOf(r.Context(), domain); err != nil || list.Running || job != nil && working(*job) {
+	if list, err := s.backupsOf(r.Context(), domain); err != nil || list.SiteRunning || job != nil && working(*job) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil //nolint:nilerr // the page asks again
 	}
@@ -233,8 +242,8 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 	if err != nil {
 		return refuse(http.StatusUnprocessableEntity, "", agentProblem(err)+" Nothing was restored.")
 	}
-	if list.Running {
-		return refuse(http.StatusConflict, "A backup or a restore of this site is running, so nothing was done. Send the form again once it has ended.", "")
+	if list.SiteRunning {
+		return refuse(http.StatusConflict, "A restore of this site is running, so nothing was done. Send the form again once it has ended.", "")
 	}
 	want.Place, want.Snapshot, _ = strings.Cut(r.PostForm.Get("backup"), " ")
 	i := slices.IndexFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == want.Place && snap.ID == want.Snapshot })
@@ -286,7 +295,7 @@ func (s *server) restoreSite(w http.ResponseWriter, r *http.Request) error {
 	}
 	title := fmt.Sprintf("Restore %s from the backup %s of %s", want.Site, want.backup.Short(), backupTime(want.backup.Time))
 	if want.site == nil {
-		return s.startJob(w, r, api.OpSiteRestore, want.SiteRestore, title)
+		return s.restoreUnlisted(w, r, want, title)
 	}
 	site, err := s.Store.RestoreSite(r.Context(), want.site.ID, versionOf(r), want.SiteRestore, title, visitOf(r).session.UserID, time.Now())
 	if errors.Is(err, store.ErrSiteChanged) { // a moment ago
@@ -294,6 +303,41 @@ func (s *server) restoreSite(w http.ResponseWriter, r *http.Request) error {
 	}
 	return s.siteJob(w, r, api.OpSiteRestore, title, site, err)
 }
+
+// restoreUnlisted queues the restore of a site that the panel does not list, unless somebody has
+// created one with this name, or restored it, a moment ago.
+func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want siteRestore, title string) error {
+	session := visitOf(r).session
+	id, err := s.Store.RestoreUnlisted(r.Context(), want.SiteRestore, title, session.UserID, time.Now())
+	var taken *store.ErrDomainTaken
+	switch {
+	case errors.As(err, &taken):
+		return s.renderRestorePage(w, r, http.StatusConflict, want.Site, "", sentence(taken)+" Nothing was restored.")
+	case err != nil:
+		s.audit(r, session.Login, api.OpSiteRestore, title, "not queued")
+		return err
+	}
+	s.Queue.Wake()
+	s.showJob(w, r, api.OpSiteRestore, title, id)
+	return nil
+}
+
+const restoreGoesOnNotice = "A restore of this site is running, so nothing was done. Load this page again once it has ended."
+
+// restoreGoesOn reports whether a site that the server does not have is being restored, although no
+// job says so: the panel was restarted meanwhile, or root does it. Without an answer it is false,
+// and the agent looks itself.
+func (s *server) restoreGoesOn(ctx context.Context, domain ident.Domain) bool {
+	if !s.absent(ctx, domain) {
+		return false
+	}
+	list, err := s.backupsOf(ctx, domain)
+	return err == nil && list.SiteRunning
+}
+
+// notCreated reports whether the creation of a site has not succeeded that the server must not have
+// had. If it has the site with other settings, the panel takes those over.
+func notCreated(site store.Site) bool { return site.New() && site.Status() == store.SiteAttention }
 
 // awaitsSettings reports whether a restore of a site has ended, and the panel does not have the
 // settings from the backup yet. If the restore has failed, there are none.
@@ -303,10 +347,10 @@ func awaitsSettings(site store.Site) bool {
 
 // withoutSettings says why nothing about a site can be changed that has come back from a backup, but
 // whose settings here are still those from before.
-func withoutSettings(ctx context.Context) string {
+func withoutSettings(ctx context.Context, domain ident.Domain) string {
 	const first = "This site was restored, but the panel does not have its settings from the backup yet. Until then, nothing about it can be changed here. "
 	var taken *store.ErrDomainTaken
-	if v, ok := ctx.Value(visitKey{}).(*visit); ok && errors.As(v.takeOverError, &taken) {
+	if v, ok := ctx.Value(visitKey{}).(*visit); ok && errors.As(v.notTakenOver[domain], &taken) {
 		return first + "The reason: " + taken.Error() + ". Take the name away from that site or delete it, and load this page again."
 	}
 	return first + "The restore may still be running. Load this page again in a moment."

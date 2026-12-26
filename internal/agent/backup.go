@@ -161,6 +161,9 @@ type backupState struct {
 type siteRestoreState struct {
 	Began, Ended time.Time // Ended is zero until it has
 	Error        string    // why the site was not restored
+	// Gone: the site was not on the server afterwards. Another one that gets its name has
+	// nothing to do with this.
+	Gone bool `json:",omitempty"`
 }
 
 type placeState struct {
@@ -725,7 +728,7 @@ func (a *Agent) startRestore(ctx context.Context, site ident.Domain, args []stri
 	err = a.startCommand(ctx, backupUnit("restore", site), true, p, nil, append([]string{"backup", "restore", "--no-wait", "--site=" + site.String()}, args...)...)
 	switch {
 	case err != nil && ctx.Err() != nil:
-		return rpc.Failed("The agent was stopped, but the restore goes on. The tab Backups of the site shows what has become of it", err)
+		return rpc.Failed("The agent was stopped, but the restore goes on. What the panel shows about the backups of the site says what has become of it", err)
 	case err != nil:
 		return rpc.Failed(commandComplaint(err), withStderr(err))
 	}
@@ -854,7 +857,8 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	if req.Site == nil {
 		return list, nil
 	}
-	if last, ok := state.Restores[req.Site.String()]; ok {
+	list.SiteRunning = a.siteRuns(*req.Site, shown, here)
+	if last, ok := state.Restores[req.Site.String()]; ok && last.Gone != here[req.Site.String()] {
 		list.LastRestore = &api.BackupRestored{Began: last.Began, Ended: last.Ended, Error: last.Error}
 		if last.Ended.IsZero() && !list.Running {
 			// Root may have started it, which has no unit. It has this lock then.
@@ -865,6 +869,23 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 	}
 	return list, nil
+}
+
+// siteRuns reports whether something of just this site runs. shown is what showUnits has returned.
+func (a *Agent) siteRuns(site ident.Domain, shown map[string]map[string]string, here map[string]bool) bool {
+	for _, what := range []string{"backup", "last-backup", "restore"} {
+		if jobRuns(shown[backupUnit(what, site)]) {
+			return true
+		}
+	}
+	if here[site.String()] {
+		return false // that of everything has the lock as well
+	}
+	held, err := a.isHeld(siteLock(site)) // by a restore of root, which has no unit
+	if err != nil {
+		slog.Warn("cannot tell whether a site is being restored", "site", site.String(), "error", err)
+	}
+	return held
 }
 
 // newestOf returns the snapshot of a site that findSnapshot takes if nobody chooses one, or nil.

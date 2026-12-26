@@ -173,11 +173,11 @@ func restoredSite(t *testing.T, s *Store, status JobStatus) Site {
 	return site
 }
 
-func TestReplaceRestored(t *testing.T) {
+func TestReplaceSite(t *testing.T) {
 	for _, status := range []JobStatus{JobSucceeded, JobInterrupted, JobFailed} { // root can have finished it
 		s := openTemp(t)
 		before := restoredSite(t, s, status)
-		site, err := s.ReplaceRestored(t.Context(), before.ID, before.Version(), siteRecord(t, "a.example", "www.a.example"), "Take over", testTime)
+		site, err := s.ReplaceSite(t.Context(), before.ID, before.Version(), siteRecord(t, "a.example", "www.a.example"), "Take over", testTime)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -205,24 +205,24 @@ func TestReplaceRestored(t *testing.T) {
 	}
 }
 
-func TestReplaceRestoredChangesNothingElse(t *testing.T) {
+func TestReplaceSiteChangesNothingElse(t *testing.T) {
 	s := openTemp(t)
 	site := restoredSite(t, s, JobQueued)
 	record := siteRecord(t, "a.example", "www.b.example")
-	if _, err := s.ReplaceRestored(t.Context(), site.ID, site.Version(), record, "", testTime); !errors.Is(err, ErrSiteBusy) {
+	if _, err := s.ReplaceSite(t.Context(), site.ID, site.Version(), record, "", testTime); !errors.Is(err, ErrSiteBusy) {
 		t.Errorf("while the restore waits: %v", err)
 	}
 	finish(t, s, JobSucceeded)
-	if _, err := s.ReplaceRestored(t.Context(), site.ID, site.Version()-1, record, "", testTime); !errors.Is(err, ErrSiteChanged) {
+	if _, err := s.ReplaceSite(t.Context(), site.ID, site.Version()-1, record, "", testTime); !errors.Is(err, ErrSiteChanged) {
 		t.Errorf("an old version: %v", err)
 	}
-	if _, err := s.ReplaceRestored(t.Context(), site.ID, site.Version(), siteRecord(t, "c.example"), "", testTime); !errors.Is(err, ErrSiteChanged) {
+	if _, err := s.ReplaceSite(t.Context(), site.ID, site.Version(), siteRecord(t, "c.example"), "", testTime); !errors.Is(err, ErrSiteChanged) {
 		t.Errorf("another site: %v", err)
 	}
 	other := createSite(t, s, "b.example", "www.b.example")
 	finish(t, s, JobSucceeded)
 	var taken *ErrDomainTaken
-	if _, err := s.ReplaceRestored(t.Context(), site.ID, site.Version(), record, "", testTime); !errors.As(err, &taken) || taken.Owner != "b.example" {
+	if _, err := s.ReplaceSite(t.Context(), site.ID, site.Version(), record, "", testTime); !errors.As(err, &taken) || taken.Owner != "b.example" {
 		t.Errorf("a name of another site: %v", err)
 	}
 	if now, err := s.SiteByID(t.Context(), site.ID); err != nil || now.Version() != site.Version() || now.Spec.Aliases[0].String() != "old.a.example" {
@@ -232,7 +232,7 @@ func TestReplaceRestoredChangesNothingElse(t *testing.T) {
 		t.Errorf("keys = %+v, %v", keys, err)
 	}
 	// A site that nobody has restored has the settings that somebody wants.
-	if _, err := s.ReplaceRestored(t.Context(), other.ID, other.Version(), siteRecord(t, "b.example"), "", testTime); !errors.Is(err, ErrSiteChanged) {
+	if _, err := s.ReplaceSite(t.Context(), other.ID, other.Version(), siteRecord(t, "b.example"), "", testTime); !errors.Is(err, ErrSiteChanged) {
 		t.Errorf("a site that was not restored: %v", err)
 	}
 }
@@ -296,5 +296,85 @@ func TestRestoreSiteNamesTheSite(t *testing.T) {
 	}
 	if _, err := s.RestoreSite(t.Context(), site.ID, restored.Version(), req, "x", 0, testTime); !errors.Is(err, ErrSiteBusy) {
 		t.Errorf("twice: %v", err)
+	}
+}
+
+// The restore of a site that is not listed is only known by its job.
+func TestARestoreKeepsTheNameOfTheSite(t *testing.T) {
+	s := openTemp(t)
+	other := createSite(t, s, "b.example")
+	finish(t, s, JobSucceeded)
+	req := api.SiteRestore{Site: domain(t, "a.example"), Place: api.BackupLocal, Snapshot: "x"}
+	id, err := s.RestoreUnlisted(t.Context(), req, "Restore a.example", 0, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string, err error) {
+		t.Helper()
+		var taken *ErrDomainTaken
+		if !errors.As(err, &taken) || !taken.Restoring || taken.Name.String() != "a.example" {
+			t.Errorf("%s: %v", when, err)
+		}
+	}
+	alias := func(spec *api.SiteSpec) { spec.Aliases = append(spec.Aliases, req.Site) }
+	create := func(names ...string) error {
+		_, err := s.CreateSite(t.Context(), staticSite(t, names...), "", 0, testTime)
+		return err
+	}
+	for _, step := range []string{"waits", "runs"} {
+		if step == "runs" {
+			if _, err := claimOldest(s, t.Context(), testTime); err != nil {
+				t.Fatal(err)
+			}
+		}
+		jobs := s.count(t, "jobs")
+		refused(step+", creation", create("a.example"))
+		refused(step+", another name", create("c.example", "a.example"))
+		_, err := s.TakeOverSite(t.Context(), staticSite(t, "a.example"), "", 0, testTime)
+		refused(step+", takeover", err)
+		_, err = s.UpdateSite(t.Context(), other.ID, version(t, s, other.ID), alias, "", 0, testTime)
+		refused(step+", change", err)
+		refused(step+", form", s.CheckNames(t.Context(), 0, staticSite(t, "a.example")))
+		refused(step+", form of a change", s.CheckNames(t.Context(), other.ID, staticSite(t, "b.example", "a.example")))
+		_, err = s.RestoreUnlisted(t.Context(), req, "", 0, testTime)
+		refused(step+", second restore", err)
+		if n := s.count(t, "jobs"); n != jobs {
+			t.Errorf("%s: %d jobs were added", step, n-jobs)
+		}
+	}
+	if err := create("d.example"); err != nil {
+		t.Errorf("another site: %v", err)
+	}
+	if err := s.FinishJob(t.Context(), id, JobFailed, "", testTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := create("a.example"); err != nil {
+		t.Errorf("after it: %v", err)
+	}
+	var taken *ErrDomainTaken
+	if _, err := s.RestoreUnlisted(t.Context(), req, "", 0, testTime); !errors.As(err, &taken) || taken.Restoring {
+		t.Errorf("a restore behind the creation: %v", err)
+	}
+}
+
+// The server had a site already that was to be created. The panel takes its settings over, and
+// only then.
+func TestReplaceSiteThatWasNotCreated(t *testing.T) {
+	s := openTemp(t)
+	site := createSite(t, s, "a.example")
+	if _, err := s.ReplaceSite(t.Context(), site.ID, site.Version(), siteRecord(t, "a.example"), "", testTime); !errors.Is(err, ErrSiteBusy) {
+		t.Errorf("while it waits: %v", err)
+	}
+	finish(t, s, JobFailed)
+	if site, err := s.ReplaceSite(t.Context(), site.ID, site.Version(), siteRecord(t, "a.example", "www.a.example"), "", testTime); err != nil || site.Status() != SiteActive || len(site.Spec.Aliases) != 1 {
+		t.Errorf("%+v, %v", site, err)
+	}
+	taken, err := s.TakeOverSite(t.Context(), staticSite(t, "b.example"), "", 0, testTime)
+	if err != nil || taken.New() || !taken.Creating() {
+		t.Fatalf("%+v, %v", taken, err)
+	}
+	finish(t, s, JobFailed)
+	if _, err := s.ReplaceSite(t.Context(), taken.ID, taken.Version(), siteRecord(t, "b.example"), "", testTime); !errors.Is(err, ErrSiteChanged) {
+		t.Errorf("a takeover that somebody has confirmed: %v", err)
 	}
 }
