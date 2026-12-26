@@ -1259,6 +1259,19 @@ func (w *walk) mixing(st step, before map[string]*siteModel) {
 			err = nil
 		}
 	}
+	if otherErr != nil && strings.Contains(otherErr.Error(), "are not deleted yet. Apply the programs again") {
+		// It did not wait until those that go had ended. The rest is done, and the next change of the site
+		// finishes that as well.
+		spec, uid, found := w.s.createdSite(domain(w.t, other.site))
+		if found == nil {
+			found = w.s.followPrograms(w.t.Context(), spec, uid)
+		}
+		if found != nil && !isReported(found) {
+			w.wrong("the programs of %s that go cannot be deleted: %v", other.site, found)
+		}
+		w.say("  %s %s: %v", other.site, other.name, otherErr)
+		otherErr = nil
+	}
 	if line == "" {
 		w.say("%s %s: %v", st.site, st.name, err)
 		if err == nil {
