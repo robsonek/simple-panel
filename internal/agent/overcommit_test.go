@@ -19,17 +19,15 @@ func TestSetOvercommit(t *testing.T) {
 	}{
 		"nothing is there":             {"0", nil, fresh, ""},
 		"set by hand until a restart":  {"1", nil, fresh, ""},
-		"not in force yet":             {"0", map[string]string{overcommitConf: fresh}, fresh, ""},
+		"not in force yet":             {"0", map[string]string{overcommitConf: "vm.overcommit_memory=1\n"}, "vm.overcommit_memory=1\n", ""},
 		"an empty file":                {"0", map[string]string{overcommitConf: "\n"}, fresh, ""},
 		"turned off again in the file": {"0", map[string]string{overcommitConf: "# mine\nvm/overcommit_memory=0\nvm.swappiness = 5\n"}, "# mine\n" + overcommitLine + "\nvm.swappiness = 5\n", ""},
 		"other settings in the file":   {"0", map[string]string{overcommitConf: "vm.swappiness = 5"}, "vm.swappiness = 5\n" + overcommitLine + "\n", ""},
 		"an earlier file":              {"0", map[string]string{"/etc/sysctl.d/90-mine.conf": "vm.overcommit_memory = 0\n"}, fresh, ""},
-		"a later file with the same":   {"0", map[string]string{"/etc/sysctl.d/99-mine.conf": "vm.overcommit_memory = 1\n"}, fresh, ""},
 		"a later file about something": {"0", map[string]string{"/usr/lib/sysctl.d/99-other.conf": "# vm.overcommit_memory = 2\nvm.overcommit_ratio = 50\n"}, fresh, ""},
 		"a later file":                 {"0", map[string]string{"/etc/sysctl.d/99-mine.conf": "vm.overcommit_memory = 1\n-vm/overcommit_memory = 0\n"}, "", "/etc/sysctl.d/99-mine.conf"},
 		"a later file of a package":    {"0", map[string]string{"/usr/lib/sysctl.d/99-other.conf": "vm.overcommit_memory=2\n"}, "", "/usr/lib/sysctl.d/99-other.conf"},
 		"which another one replaces":   {"0", map[string]string{"/usr/lib/sysctl.d/99-other.conf": "vm.overcommit_memory=2\n", "/etc/sysctl.d/99-other.conf": ""}, fresh, ""},
-		"later and later":              {"0", map[string]string{"/etc/sysctl.d/96-a.conf": "vm.overcommit_memory = 0\n", "/run/sysctl.d/97-b.conf": "vm.overcommit_memory = 1\n"}, fresh, ""},
 		"somebody has chosen never":    {"2", nil, "", "Somebody has chosen that, so it stays"},
 		"the kernel says nothing":      {"", nil, "", "it cannot be told what vm.overcommit_memory is now"},
 	} {
@@ -79,6 +77,37 @@ func TestOvercommitThatFailsLeavesNothingBehind(t *testing.T) {
 		}
 		if s.has(overcommitConf) != (present != "") || present != "" && s.read(overcommitConf) != present {
 			t.Errorf("the file is still there, or another one than %q", present)
+		}
+	}
+}
+
+// What counts is the value after a restart of the server, and not how a file has it.
+func TestOvercommitTouchesNoFileWithoutNeed(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"without spaces":       {overcommitConf: "vm.overcommit_memory=1"},
+		"a later file":         {"/etc/sysctl.d/99-redis.conf": "vm.overcommit_memory = 1\n"},
+		"an earlier file":      {"/etc/sysctl.d/50-redis.conf": "vm.overcommit_memory = 1\n"},
+		"a later one corrects": {"/etc/sysctl.d/96-a.conf": "vm.overcommit_memory = 0\n", "/run/sysctl.d/97-b.conf": "vm.overcommit_memory = 1\n"},
+	} {
+		for _, now := range []string{"0", "1"} {
+			s := newServer(t)
+			s.write(overcommit.path, now+"\n")
+			for path, content := range files {
+				s.write(path, content)
+			}
+			var out told
+			changed, err := s.SetOvercommit(t.Context(), out.say)
+			if err != nil || changed != (now == "0") || strings.TrimSpace(s.read(overcommit.path)) != "1" || strings.Contains(out.text(), "Writing") {
+				t.Errorf("%s, now %s: %t, %v\n%s", name, now, changed, err, out.text())
+			}
+			for path, content := range files {
+				if s.read(path) != content {
+					t.Errorf("%s, now %s: %s is %q", name, now, path, s.read(path))
+				}
+			}
+			if _, ours := files[overcommitConf]; !ours && s.has(overcommitConf) {
+				t.Errorf("%s, now %s: a second file", name, now)
+			}
 		}
 	}
 }

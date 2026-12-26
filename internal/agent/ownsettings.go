@@ -532,30 +532,34 @@ func (a *Agent) SetOvercommit(_ context.Context, p rpc.Progress) (changed bool, 
 	case before == 2:
 		return false, unchanged(nil, "%s is 2, with which no program gets more memory than there is. Somebody has chosen that, so it stays", overcommit.name)
 	}
-	if other, err := a.otherOvercommit(); err != nil {
-		return false, unchanged(err, "%v", err)
-	} else if other != "" {
-		return false, unchanged(nil, "after a restart of the server, another file would count more: %s. Change it there, or take that line out and run this again", other)
-	}
-	present, data, err := a.overcommitFile()
+	later, where, err := a.overcommitAfterRestart()
 	if err != nil {
 		return false, unchanged(err, "%v", err)
 	}
-	if string(present.data) == data && before == 1 {
+	if later != "1" && filepath.Base(where) > filepath.Base(overcommitConf) {
+		return false, unchanged(nil, "after a restart of the server, another file would count more: %s. Change it there, or take that line out and run this again", where)
+	}
+	if later == "1" && before == 1 {
 		p("This is set already, also after a restart of the server")
 		return false, nil
 	}
 	// Nothing here waits, so Ctrl-C comes either before all of it or after.
 	s := &steps{}
 	ctx := context.Background()
-	if err := a.ensureDir(filepath.Dir(overcommitConf), 0o755, 0, 0); err != nil {
-		return false, unchanged(err, "%v", err)
-	}
-	p("Writing " + overcommitConf)
-	var txn sysrun.Txn
-	s.done(func(context.Context) error { return txn.Rollback() })
-	if err := txn.WriteOwned(present.path, []byte(data), present.mode, present.uid, present.gid); err != nil {
-		return false, s.failed(ctx, err, "%v", err)
+	if later != "1" { // otherwise a file has it already, and stays as it is
+		if err := a.ensureDir(filepath.Dir(overcommitConf), 0o755, 0, 0); err != nil {
+			return false, unchanged(err, "%v", err)
+		}
+		present, data, err := a.overcommitFile()
+		if err != nil {
+			return false, unchanged(err, "%v", err)
+		}
+		p("Writing " + overcommitConf)
+		var txn sysrun.Txn
+		s.done(func(context.Context) error { return txn.Rollback() })
+		if err := txn.WriteOwned(present.path, []byte(data), present.mode, present.uid, present.gid); err != nil {
+			return false, s.failed(ctx, err, "%v", err)
+		}
 	}
 	if before != 1 {
 		p("Setting " + overcommit.name + " to 1")
@@ -590,32 +594,27 @@ func (a *Agent) overcommitFile() (present file, data string, err error) {
 	return present, data, nil
 }
 
-// otherOvercommit says which file sets something else and counts more than overcommitConf, or returns "".
-func (a *Agent) otherOvercommit() (string, error) {
+// overcommitAfterRestart returns the value that the files give the setting at the start of the server, and
+// the file that decides it. Both are empty if none has it.
+func (a *Agent) overcommitAfterRestart() (value, where string, err error) {
 	files := map[string]string{} // the one that counts, by its name
 	for _, dir := range slices.Backward(sysctlDirs) {
 		paths, err := filepath.Glob(filepath.Join(a.at(dir), "*.conf"))
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		for _, path := range paths {
 			files[filepath.Base(path)] = filepath.Join(dir, filepath.Base(path))
 		}
 	}
-	other := ""
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if name <= filepath.Base(overcommitConf) {
-			continue
-		}
 		data, err := os.ReadFile(a.at(files[name]))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) { // a link that leads to nothing sets nothing
-			return "", err
+			return "", "", err
 		}
 		if all := overcommitSetting.FindAllSubmatch(data, -1); len(all) > 0 {
-			if other = ""; string(all[len(all)-1][1]) != "1" {
-				other = files[name]
-			}
+			value, where = string(all[len(all)-1][1]), files[name]
 		}
 	}
-	return other, nil
+	return value, where, nil
 }
