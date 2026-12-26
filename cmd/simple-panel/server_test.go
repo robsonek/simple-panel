@@ -8,7 +8,7 @@ import (
 )
 
 func TestServerCommandReadsItsArguments(t *testing.T) {
-	for _, args := range [][]string{{}, {"clock", "now"}, {"swap", "4G"}, {"mariadb-memory"}, {"mariadb-memory", "1", "2"}, {"reboot"}} {
+	for _, args := range [][]string{{}, {"clock", "now"}, {"swap", "4G"}, {"mariadb-memory"}, {"mariadb-memory", "1", "2"}, {"reboot"}, {"overcommit", "1"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(append([]string{"server"}, args...), nil, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "usage: simple-panel server clock") {
 			t.Errorf("%q: %d %s", args, code, stderr.String())
@@ -28,13 +28,13 @@ func TestServerCommandReadsItsArguments(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("this would change the server")
 	}
-	for _, args := range [][]string{{"clock"}, {"swap"}, {"mariadb-memory", "1G"}} {
+	for _, args := range [][]string{{"clock"}, {"swap"}, {"mariadb-memory", "1G"}, {"overcommit"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(append([]string{"server"}, args...), nil, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "run this as root") {
 			t.Errorf("%q: %d %s", args, code, stderr.String())
 		}
 	}
-	for _, name := range []string{"clock", "swap", "mariadb-memory"} {
+	for _, name := range []string{"clock", "swap", "mariadb-memory", "overcommit"} {
 		if _, line, _ := strings.Cut(usage, "simple-panel server "); !strings.Contains(strings.SplitN(line, "\n", 2)[0], name) {
 			t.Errorf("the usage does not name server %s", name)
 		}

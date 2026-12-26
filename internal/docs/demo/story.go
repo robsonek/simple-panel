@@ -205,6 +205,20 @@ func (s *story) cron(when time.Time, who, name, schedule, command string, enable
 	})
 }
 
+// redis adds an instance of Redis to a site.
+func (s *story) redis(when time.Time, who, name string, instance api.RedisInstance, does string, log ...string) {
+	site := s.site(name)
+	c := change{at: when, who: who, op: api.OpRedisApply, title: "Add Redis to " + name, took: time.Duration(1+len(log)*11) * time.Second, log: append(log, "Setting up Redis for "+name)}
+	c.about = fmt.Sprintf("%s Redis %s added: %d MB, %s", name, instance.Name, instance.MemoryMB, does)
+	s.done(c, func(user int64) (int64, error) {
+		list, err := s.db.Redis(s.ctx, site.ID)
+		if err != nil {
+			return 0, err
+		}
+		return s.db.AddRedis(s.ctx, site.ID, list.Version(), instance, false, c.title, user, when)
+	})
+}
+
 // key adds an SSH key to a site.
 func (s *story) key(when time.Time, who, name, owner string) {
 	site, key := s.site(name), exampleKey(owner)
@@ -296,6 +310,10 @@ func (s *story) past() *http.Cookie {
 		limits.MemoryMB, limits.MaxChildren = 384, 12
 		spec.PHP = &limits
 	}, "Starting PHP")
+
+	s.redis(at(time.October, 6, 12, 2), support, shopSite, api.RedisInstance{Name: ident.RedisNames()[0], MemoryMB: 256}, "removes data when it is full",
+		"Checking the package repository of Redis", "Installing Redis")
+	s.redis(at(time.October, 6, 12, 5), support, shopSite, api.RedisInstance{Name: ident.RedisNames()[1], MemoryMB: 128, Refuse: true}, "refuses new data when it is full")
 
 	s.created(at(time.October, 8, 12, 15), admin, api.SiteSpec{Domain: domain(wikiSite), Kind: api.KindPHP, PHP: php("8.4", api.PresetGeneral), PublicDir: publicDir(""), TLS: letsEncrypt})
 	s.noted(at(time.October, 8, 12, 17), admin, api.OpDBCreate, wikiSite+" wiki_example_com", "ok")

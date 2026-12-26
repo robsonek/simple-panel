@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,7 @@ func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	if ok, err := a.exists("/swapfile"); err == nil {
 		s.SwapFile = ok
 	}
+	s.Redis, s.Overcommit = a.redisOvercommit()
 	s.Zone, _ = a.zone()
 	all.Wait()
 	return s, nil
@@ -60,4 +62,23 @@ func (a *Agent) clockSynced(ctx context.Context) (synced, known bool) {
 	}
 	answer := strings.TrimSpace(res.Stdout)
 	return answer == "yes", answer == "yes" || answer == "no"
+}
+
+// redisOvercommit returns whether any site has an instance of Redis, and how the kernel gives out memory
+// then, see api.ServerSettings.
+func (a *Agent) redisOvercommit() (some bool, value int) {
+	records, err := filepath.Glob(filepath.Join(a.at(redisDir), "*.json"))
+	if err != nil {
+		slog.Warn("cannot tell whether a site has Redis", "error", err)
+		return true, -1
+	}
+	if len(records) == 0 {
+		return false, 0
+	}
+	value, ok, err := a.kernelValue(overcommit)
+	if err != nil || !ok {
+		slog.Warn("cannot tell how the kernel gives out memory", "error", err)
+		return true, -1
+	}
+	return true, value
 }

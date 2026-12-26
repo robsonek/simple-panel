@@ -8,7 +8,7 @@ import "embed"
 // be added to this list, and to the contents in internal/docs.
 //
 //go:embed README.md installation.md access.md
-//go:embed sites.md php.md databases.md certificates.md ssh.md cron.md logs.md
+//go:embed sites.md php.md databases.md redis.md certificates.md ssh.md cron.md logs.md
 //go:embed wordpress.md laravel.md deployment.md
 //go:embed backups.md recovery.md
 //go:embed server.md firewall.md own-settings.md security.md php-without-sury.md

@@ -286,11 +286,12 @@ func (want siteRestore) question() string {
 	points := []string{
 		"This brings " + want.Site.String() + " back from the backup of " + want.backup.label() + ".",
 		"- Comes back: its files, databases with their passwords, settings and certificates, as they were then.",
+		"- Comes back empty: its Redis, if it had any then. No backup has its data.",
 		"- Runs again: its programs and enabled cron jobs, for example to send mail, and visitors reach it. If the site was disabled then, it stays off.",
 		"- Gets in again: whoever has one of the SSH keys of that time, also if somebody has deleted the key since then.",
 	}
 	if want.site != nil {
-		points = append(points, "- Replaced: the settings, cron jobs and SSH keys that the panel still lists for it.")
+		points = append(points, "- Replaced: the settings, cron jobs, SSH keys and Redis that the panel still lists for it.")
 	}
 	return strings.Join(append(points, "If somebody had broken into the site, choose a backup from before that. If the restore fails, nothing of the site stays on the server."), "\n")
 }

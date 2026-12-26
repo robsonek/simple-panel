@@ -22,7 +22,7 @@ The page **Server** lists the web server, the database, the PHP of each site and
 
 A restart of nginx interrupts all sites and the panel for a moment. One of PHP cuts off the requests of this site that it is answering. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-site-reload-comes-last) for that, which lets them end. A restart of MariaDB takes the databases away for some seconds.
 
-SSH and the firewall are not in the list, because a mistake with them would lock you out.
+The [Redis](redis.md) of a site is on the tab **Redis** of the site, and not in the list. SSH and the firewall are not there either, because a mistake with them would lock you out.
 
 ## Restarting the server
 
@@ -62,7 +62,7 @@ sudo simple-panel server swap
 
 It makes the file `/swapfile` with 2 GB, which is also used after a restart of the server. If there is such a file already, it uses that. If that is not possible, or if others than root could have opened the file, it makes a new one and deletes the previous one. It needs 4 GB of free space, and the page recommends it from 6 GB on; [The disk is full](backups.md#the-disk-is-full) says how to make room.
 
-Each site can use at most 512 MB of the swap for its PHP and cron jobs together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
+Each site can use at most 512 MB of the swap for its PHP, cron jobs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
 
 ### The memory of MariaDB
 
@@ -75,6 +75,16 @@ The page has the size that fits your server: the data and a quarter more, but at
 MariaDB restarts for this, so for some seconds sites have no database: choose a quiet moment. The command tests the configuration of MariaDB before that, waits for a backup or a restore that needs it, and goes back to the previous size if MariaDB does not start with the new one.
 
 The size is in the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page **Server**. If another file with a later name sets the size as well, the command names it and changes nothing.
+
+### Memory for Redis
+
+```sh
+sudo simple-panel server overcommit
+```
+
+The page recommends this only if a site has [Redis](redis.md). When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written. Nothing is interrupted.
+
+The setting is `vm.overcommit_memory = 1` in the file `/etc/sysctl.d/95-overcommit.conf`, and counts for all programs of the server. The file is yours: neither the panel nor an update changes it. To go back, delete it and restart the server. If another file has the setting already, that one stays and no new one is made. If a file with a later name has another value, the command names it and changes nothing.
 
 ## The time zone
 
@@ -105,6 +115,7 @@ If an installation was cut off, the page offers **Finish the installation**.
 | PHP | [packages.sury.org](https://packages.sury.org/php/) |
 | nginx | [nginx.org](https://nginx.org) |
 | MariaDB | [mariadb.org](https://mariadb.org) |
+| Redis, once a site has it | [packages.redis.io](https://packages.redis.io) |
 | The panel | its own repository, see [Checking what you install](installation.md#checking-what-you-install) |
 | Everything else | Debian |
 

@@ -27,6 +27,7 @@ func siteRecord(t *testing.T, names ...string) api.SiteRecord {
 		Spec:     staticSite(t, names...),
 		CronJobs: []api.CronJob{{ID: 7, Schedule: schedule, Command: "one", Enabled: true, Overlap: true}, {ID: 9, Schedule: schedule, Command: "two"}},
 		SSHKeys:  []api.SSHKey{{Name: "laptop", Key: key}},
+		Redis:    []api.RedisInstance{{Name: mainRedis, MemoryMB: 128}, {Name: secondRedis, MemoryMB: 64, Refuse: true}},
 	}
 }
 
@@ -50,6 +51,9 @@ func TestImportSite(t *testing.T) {
 	keys, err := s.SSHKeys(t.Context(), site.ID)
 	if err != nil || len(keys.Keys) != 1 || keys.Keys[0].Name != "laptop" {
 		t.Errorf("keys = %+v, %v", keys, err)
+	}
+	if list := redisList(t, s, site.ID); !slices.Equal(list.Instances, siteRecord(t, "a.example").Redis) || list.Apply != nil {
+		t.Errorf("Redis = %+v", list)
 	}
 	// Nothing is left to do on the server.
 	if _, err := claimOldest(s, t.Context(), testTime); !errors.Is(err, ErrNotFound) {
@@ -146,7 +150,7 @@ func TestCopyOfAnOldDatabase(t *testing.T) {
 // restore has ended.
 func restoredSite(t *testing.T, s *Store, status JobStatus) Site {
 	t.Helper()
-	site := createSite(t, s, "a.example", "old.a.example")
+	site := createPHPSite(t, s, "a.example", "old.a.example")
 	finish(t, s, JobSucceeded)
 	record := siteRecord(t, "a.example")
 	if _, _, err := s.AddCronJob(t.Context(), site.ID, 0, record.CronJobs[1], "x", 0, testTime); err != nil {
@@ -156,6 +160,10 @@ func restoredSite(t *testing.T, s *Store, status JobStatus) Site {
 	key := record.SSHKeys[0]
 	key.Name = "old laptop"
 	if _, err := s.AddSSHKey(t.Context(), site.ID, 0, key, "x", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, s, JobFailed)
+	if _, err := s.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 512, Refuse: true}, false, "x", 0, testTime); err != nil {
 		t.Fatal(err)
 	}
 	finish(t, s, JobFailed)
@@ -191,6 +199,9 @@ func TestReplaceSite(t *testing.T) {
 		keys, err := s.SSHKeys(t.Context(), site.ID)
 		if err != nil || len(keys.Keys) != 1 || keys.Keys[0].Name != "laptop" || keys.Apply != nil {
 			t.Errorf("%s: keys = %+v, %v", status, keys, err)
+		}
+		if list := redisList(t, s, site.ID); !slices.Equal(list.Instances, siteRecord(t, "a.example").Redis) || list.Apply != nil {
+			t.Errorf("%s: Redis = %+v", status, list)
 		}
 		if _, err := claimOldest(s, t.Context(), testTime); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: a job waits: %v", status, err)
@@ -256,7 +267,8 @@ func TestARestoredSiteIsNotAppliedAsItWas(t *testing.T) {
 	_, settings := s.UpdateSite(t.Context(), site.ID, site.Version(), nil, "x", 0, testTime)
 	_, jobs := s.ApplyCron(t.Context(), site.ID, cron.Version(), "x", 0, testTime)
 	_, access := s.ApplySSHKeys(t.Context(), site.ID, keys.Version(), "x", 0, testTime)
-	for what, err := range map[string]error{"settings": settings, "cron jobs": jobs, "keys": access} {
+	_, redis := s.ApplyRedis(t.Context(), site.ID, redisList(t, s, site.ID).Version(), "x", 0, testTime)
+	for what, err := range map[string]error{"settings": settings, "cron jobs": jobs, "keys": access, "Redis": redis} {
 		if !errors.Is(err, ErrSiteChanged) {
 			t.Errorf("%s: %v", what, err)
 		}

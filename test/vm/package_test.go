@@ -710,7 +710,7 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 			t.Errorf("purge does not say that it deleted the %s:\n%s", want, out)
 		}
 	}
-	if !strings.Contains(kept, "sites") || !strings.Contains(kept, "sockets for site-reload") {
+	if !strings.Contains(kept, "sites") || !strings.Contains(kept, "sockets for site-reload") || !strings.Contains(kept, "Redis with its data in /var/lib/simple-panel/redis") {
 		t.Errorf("purge does not say what it keeps:\n%s", out)
 	}
 	if state := property(t, reloadUnit(spec)+".socket", "ActiveState"); state != "active" {

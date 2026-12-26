@@ -78,9 +78,14 @@ func TestAdviceOf(t *testing.T) {
 
 		{"the memory is not known", pool(0, 128, 5000), ""},
 		{"MariaDB is not known", func(s *api.ServerSettings) { s.Database, s.DatabaseUnknown = nil, "x" }, ""},
+		{"Redis can write", func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, 1 }, ""},
+		{"Redis may not be able to", func(s *api.ServerSettings) { s.Redis = true }, "overcommit guess"},
+		{"somebody has chosen that", func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, 2 }, ""},
+		{"it is not known whether it can", func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, -1 }, ""},
+
 		{"all at once", func(s *api.ServerSettings) {
-			s.ClockSynced, s.SwapMB, s.Database.PoolMB = false, 0, 128
-		}, "clock unsynchronized, swap make, buffer-pool raise-896"},
+			s.ClockSynced, s.SwapMB, s.Database.PoolMB, s.Redis = false, 0, 128, true
+		}, "clock unsynchronized, swap make, buffer-pool raise-896, overcommit guess"},
 	} {
 		s := goodSettings()
 		tt.change(&s)
@@ -212,6 +217,7 @@ func TestAdviceNamesWhatIsNotKnown(t *testing.T) {
 		{func(s *api.ServerSettings) { s.MemoryMB = 0 }, "how much memory the server has"},
 		{func(s *api.ServerSettings) { s.Database, s.DatabaseUnknown = nil, "MariaDB did not answer in time." }, "the memory of MariaDB (MariaDB did not answer in time.)"},
 		{func(s *api.ServerSettings) { s.Database = nil }, "the memory of MariaDB"},
+		{func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, -1 }, "whether Redis gets the memory to write its data"},
 		{func(s *api.ServerSettings) { *s = api.ServerSettings{SwapMB: -1, FreeMB: -1} }, "whether the clock is right, the swap, how much memory the server has, the memory of MariaDB"},
 	} {
 		s := goodSettings()
@@ -341,16 +347,18 @@ func TestAdviceCanBeHidden(t *testing.T) {
 // being set.
 func TestHidingEndsOnceTheAdviceWasFollowed(t *testing.T) {
 	p := newServerPanel(t)
-	bad := func() { p.settings.ClockSynced, p.settings.SwapMB, p.settings.Database.PoolMB = false, 0, 128 }
+	bad := func() {
+		p.settings.ClockSynced, p.settings.SwapMB, p.settings.Database.PoolMB, p.settings.Redis = false, 0, 128, true
+	}
 	bad()
-	all := []string{"clock", "swap", "buffer-pool"}
+	all := []string{"clock", "swap", "buffer-pool", "overcommit"}
 	p.wantAdvice("all at once", all, nil)
-	for key, state := range map[string]string{"clock": "unsynchronized", "swap": "make", "buffer-pool": "raise-896"} {
+	for key, state := range map[string]string{"clock": "unsynchronized", "swap": "make", "buffer-pool": "raise-896", "overcommit": "guess"} {
 		p.post("/server/advice/hide", "key", key, "state", state)
 	}
 	p.wantAdvice("hidden", nil, all)
 	good := p.settings
-	p.settings = api.ServerSettings{SwapMB: -1, FreeMB: -1} // nobody knows whether they were followed
+	p.settings = api.ServerSettings{SwapMB: -1, FreeMB: -1, Redis: true, Overcommit: -1} // nobody knows whether they were followed
 	p.wantAdvice("nothing is known", nil, nil)
 	p.silent[api.OpServerSettings] = true
 	p.get("/")

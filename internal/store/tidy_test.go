@@ -115,12 +115,17 @@ func TestNeededJobsStay(t *testing.T) {
 		t.Fatal(err)
 	}
 	finish(keys)
+	redis, err := s.ApplyRedis(ctx, site.ID, 0, "Redis", 0, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(redis)
 	running := createJob(t, s, "running")
 	if job, err := claimOldest(s, ctx, testTime); err != nil || job.ID != running {
 		t.Fatal(job, err)
 	}
 	queued := createJob(t, s, "queued")
-	needed = append(needed, firewall, site.Job.ID, cron, keys, running, queued)
+	needed = append(needed, firewall, site.Job.ID, cron, keys, redis, running, queued)
 	s.manyJobs(t, maxJobs+100, testTime.Add(400*day))
 	s.tidy(t, testTime.Add(400*day))
 	for _, id := range needed {
@@ -158,7 +163,7 @@ func TestEveryReferenceToAJobIsKnown(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"job_log.job_id", "sites.cron_job_id", "sites.last_job_id", "sites.ssh_job_id"}; !slices.Equal(got, want) {
+	if want := []string{"job_log.job_id", "sites.cron_job_id", "sites.last_job_id", "sites.redis_job_id", "sites.ssh_job_id"}; !slices.Equal(got, want) {
 		t.Errorf("columns that refer to jobs: %q, want %q; add it to neededJobs", got, want)
 	}
 	for _, name := range got {

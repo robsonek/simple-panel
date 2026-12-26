@@ -174,3 +174,31 @@ func TestServerSettingsDoNotWaitForWhatHangs(t *testing.T) {
 		}
 	})
 }
+
+func TestServerSettingsAboutRedis(t *testing.T) {
+	const record = redisDir + "/sp_a_example-main.json"
+	for name, tt := range map[string]struct {
+		change func(*server)
+		redis  bool
+		value  int
+	}{
+		"no instance":             {func(*server) {}, false, 0},
+		"no instance any more":    {func(s *server) { s.write(redisDir+"/other.conf", "") }, false, 0},
+		"an instance":             {func(s *server) { s.write(record, "{}") }, true, 0},
+		"an instance, and it can": {func(s *server) { s.write(record, "{}"); s.write(overcommit.path, "1\n") }, true, 1},
+		"a kernel that is silent": {func(s *server) {
+			s.write(record, "{}")
+			if err := os.Remove(s.at(overcommit.path)); err != nil {
+				t.Fatal(err)
+			}
+		}, true, -1},
+		"a senseless answer": {func(s *server) { s.write(record, "{}"); s.write(overcommit.path, "x\n") }, true, -1},
+	} {
+		s := settingsServer(t)
+		s.write(overcommit.path, "0\n")
+		tt.change(s)
+		if got := s.settings(); got.Redis != tt.redis || got.Overcommit != tt.value {
+			t.Errorf("%s: %t, %d", name, got.Redis, got.Overcommit)
+		}
+	}
+}

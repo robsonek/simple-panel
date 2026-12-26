@@ -73,6 +73,7 @@ type health struct {
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 	Settings     *api.ServerSettings
+	Redis        []siteRedis // of the sites that have any
 
 	Advice, Hidden []advice    // see adviceOf; Hidden is what somebody does not want to see
 	NotKnown       []unchecked // of Settings
@@ -120,6 +121,10 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	if err != nil {
 		return nil, err
 	}
+	redis, err := s.Store.SitesWithRedis(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var all sync.WaitGroup
 	problems := make([]error, 10)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
@@ -132,6 +137,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
 	ask(ctx, s, &all, api.OpNginxCheck, struct{}{}, &h.Nginx, &problems[8])
 	ask(ctx, s, &all, api.OpServerSettings, struct{}{}, &h.Settings, &problems[9])
+	s.askRedis(ctx, &all, h, redis)
 	all.Wait()
 	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx", "the settings of the server"} {
 		if problems[i] != nil {
@@ -160,6 +166,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
+	h.aboutRedis()
 	h.aboutUpdates(s.now())
 	h.aboutFiles()
 	h.aboutEmail()
@@ -609,6 +616,7 @@ var updateSources = []struct{ name, title string }{
 	{api.SourceNginx, "nginx"},
 	{api.SourceSury, "PHP"},
 	{api.SourceMariaDB, "MariaDB"},
+	{api.SourceRedis, "Redis"},
 	{api.SourcePanel, "this panel"},
 	{api.SourceOther, "other repositories"},
 }

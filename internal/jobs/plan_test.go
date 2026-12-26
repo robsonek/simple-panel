@@ -45,6 +45,8 @@ func TestPlan(t *testing.T) {
 		soap     = job(api.OpPHPExtensionRemove, `{"Version":"8.5","Extension":"soap"}`)
 		email    = job(api.OpTLSEmail, `{"Email":"a@example.com"}`)
 		unread   = job(api.OpSiteDelete, `{"Domain":["b.test"]}`)
+		redisA   = job(api.OpRedisApply, `{"Site":"a.test","Instances":[{"Name":"main","MemoryMB":64,"Refuse":false}],"Remove":[]}`)
+		redisB   = job(api.OpRedisApply, `{"Site":"b.test","Instances":[],"Remove":["main"]}`)
 		drop     = job(api.OpDBDrop, `{"Site":"d.test","Name":"shop","ID":"x"}`)
 	)
 	for name, tt := range map[string]struct {
@@ -63,6 +65,9 @@ func TestPlan(t *testing.T) {
 		"an extension for this version":                        {[]store.Job{run(imagick), applyA, static, deleteB}, "r 1 s s"},
 		"extensions one after the other":                       {[]store.Job{run(imagick), soap, install}, "r 1 1"},
 		"an extension waits for a change of its version":       {[]store.Job{run(applyA), imagick}, "r 1"},
+		"Redis needs the packages alone, and no other site":    {[]store.Job{run(redisA), redisB, install, static, look}, "r 1 1 s 1"},
+		"Redis waits for its site":                             {[]store.Job{run(restoreA), redisA, redisB}, "r 1 2"},
+		"a site waits for its Redis":                           {[]store.Job{run(redisA), applyA, static}, "r 1 s"},
 		"updates of PHP":                                       {[]store.Job{run(updates), applyA, static}, "r 1 s"},
 		"updates of something else":                            {[]store.Job{run(nginx), applyA}, "r s"},
 		"nobody reads the lists during an installation":        {[]store.Job{run(nginx), look, applyA}, "r 1 s"},

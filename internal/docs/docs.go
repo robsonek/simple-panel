@@ -54,7 +54,7 @@ type chapter struct {
 // contents has every page of the documentation, in the order of the navigation.
 var contents = []chapter{
 	{"First steps", []string{overview, "installation.md", "access.md"}},
-	{"Sites", []string{"sites.md", "php.md", "databases.md", "certificates.md", "ssh.md", "cron.md", "logs.md"}},
+	{"Sites", []string{"sites.md", "php.md", "databases.md", "redis.md", "certificates.md", "ssh.md", "cron.md", "logs.md"}},
 	{"Step by step", []string{"wordpress.md", "laravel.md", "deployment.md"}},
 	{"Backups", []string{"backups.md", "recovery.md"}},
 	{"The server", []string{"server.md", "firewall.md", "own-settings.md", "security.md", "php-without-sury.md"}},

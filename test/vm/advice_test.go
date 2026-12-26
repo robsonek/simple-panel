@@ -26,6 +26,8 @@ const (
 	owner    = "owner" // of the server, with sudo
 	poolFile = "/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf"
 	swapLine = "/swapfile none swap nofail 0 0"
+
+	overcommitFile = "/etc/sysctl.d/95-overcommit.conf"
 )
 
 // advised returns what the page of the server recommends, and the command of each.
@@ -91,7 +93,7 @@ func pasted(t *testing.T, command string) (string, error) {
 func adviceFiles(t *testing.T) string {
 	t.Helper()
 	var all strings.Builder
-	for _, path := range []string{"/etc/fstab", poolFile} {
+	for _, path := range []string{"/etc/fstab", poolFile, overcommitFile} {
 		data, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			t.Fatal(err)

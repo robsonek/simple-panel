@@ -79,7 +79,27 @@ Point the DNS of the domain to the server first. The site then gets its certific
    php current/artisan queue:work --stop-when-empty
    ```
 
-The panel installs no Redis server, and no program of a site can run all the time in this version. So Horizon, Octane and Reverb do not work. Keep the queue in the database, and let the job above work on it.
+No program of a site can run all the time in this version. So Horizon, Octane and Reverb do not work. Keep the queue in the database or in Redis, and let the job above work on it.
+
+## A cache, a queue and sessions in Redis
+
+A new project has all of them in the database, which is enough for most. [Redis](redis.md) is faster, and takes that work away from the database.
+
+1. On the tab **Redis** of the site, choose **Add**. This one is for the cache. For the queue and the sessions, add a second one after that: the panel proposes **Refuse new data** for it, so that neither jobs nor sessions disappear.
+2. Under **Use it in the site**, the tab then has the lines for `current/.env`. They take the place of those with the same names. With two, there is one more line for `config/database.php`.
+3. If the project keeps its settings in a cache, make that anew:
+
+   ```sh
+   php current/artisan config:cache
+   ```
+
+**With only one Redis, look at the warning above the lines.** Whatever is set to `redis` in `.env` lands in it. In one that removes data, sessions and jobs can disappear, and in one that refuses new data, a large cache keeps new jobs out.
+
+Visitors have to log in once more after the change. Jobs that wait in the database stay there, so let the queue become empty first. After that, `php current/artisan cache:clear` empties only the cache. Horizon needs a program that runs all the time, so it does not work with this Redis either.
+
+### Without Redis again
+
+Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` back to `database`, or to what the project had before, and take out the lines that begin with `REDIS_`. Run `php current/artisan config:cache`, or the site goes on asking for Redis. Then remove it on the tab.
 
 ## A new version of the project
 
@@ -104,3 +124,4 @@ php artisan up
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **A command says that a PHP extension is missing.** See [Extensions](php.md#extensions).
 - **A setting in `.env` has no effect.** Run `php current/artisan config:clear`.
+- **An error that names Redis.** See [If something does not work](redis.md#if-something-does-not-work).
