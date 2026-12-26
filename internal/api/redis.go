@@ -52,9 +52,10 @@ type RedisApply struct {
 	Remove []ident.RedisName
 }
 
-// RedisSocket is where the user of a site reaches one of its instances.
+// RedisSocket is where the user of a site reaches one of its instances. It is next to the data, because the
+// site cannot write anywhere on /run. The path of a socket can have 107 characters, and this has 76 at most.
 func RedisSocket(user ident.SiteUser, name ident.RedisName) string {
-	return "/run/sp-redis-" + user.String() + "-" + name.String() + "/redis.sock"
+	return "/var/lib/simple-panel/redis/" + user.String() + "-" + name.String() + "/redis.sock"
 }
 
 // RedisStatus describes the instances of a site as they are on the server.

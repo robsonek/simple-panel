@@ -7,9 +7,10 @@ const (
 	// moves on to the next one: the support of a line ends some months after the next has come out.
 	RedisLine = "8.12"
 
-	// RedisServer is the program, and RedisService the service that comes with the package. That is
-	// masked: each instance has a unit of its own.
+	// RedisServer is the program, RedisClient the one that talks to it, and RedisService the service that
+	// comes with the package. That is masked: each instance has a unit of its own.
 	RedisServer  = "/usr/bin/redis-server"
+	RedisClient  = "/usr/bin/redis-cli"
 	RedisService = "redis-server.service"
 
 	// RedisSource and RedisPreferences are files of the repository. Unlike those of Upstream, it is

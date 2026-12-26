@@ -901,7 +901,7 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 		}
 	}
 	if j.EmptyRedis {
-		if some, err := a.emptyRedis(ctx, spec.User.String()); err != nil {
+		if some, err := a.emptyRedis(ctx, spec.User.String(), uid); err != nil {
 			return fmt.Errorf("Redis could not be emptied: %w", err)
 		} else if some {
 			p("Redis starts empty, because what it had belongs to the databases before")
@@ -1155,9 +1155,12 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 // startSite is the opposite of stopSite. table is what handmadeTableOf has returned before that.
 func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table handmadeTable) error {
 	// Before PHP, which needs it. If that does not work, applySite tries it again and says why.
-	if instances, err := a.redisUnitsOf(spec.User.String()); err == nil && len(instances) > 0 {
-		if err := a.systemctlWithin(ctx, restartLimit, append([]string{"start"}, instances...)...); err != nil {
-			slog.Warn("Redis does not start before the rest of a site", "site", spec.Domain.String(), "error", err)
+	for _, name := range ident.RedisNames() {
+		if ok, err := a.exists(redisUnitPath(spec.User.String(), name)); err != nil || !ok {
+			continue
+		}
+		if ready, err := a.startRedis(ctx, spec.User.String(), name, "start", redisPatience); err != nil || !ready {
+			slog.Warn("Redis is not ready before the rest of a site", "site", spec.Domain.String(), "instance", name.String(), "error", err)
 		}
 	}
 	if _, err := a.applySite(ctx, spec, func(string) {}); err != nil || !table.Deleted && !table.Changed {

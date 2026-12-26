@@ -56,7 +56,7 @@ PrivateDevices=yes
 # Shared memory and message queues belong to no directory at all, and what is in the
 # others is usually readable for everybody.
 PrivateIPC=yes
-TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
+TemporaryFileSystem=/dev/shm:mode=1777{{with .}},{{.}}{{end}} /run/lock:mode=1777{{with .}},{{.}}{{end}}
 # Only its own processes are visible. The agent runs programs as the user of the site
 # outside of this sandbox, and through /proc one could see all that they see. systemd
 # would still show the processes of others, with their arguments, over the system bus.

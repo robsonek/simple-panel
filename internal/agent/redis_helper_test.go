@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
@@ -33,13 +34,17 @@ type fakeRedis struct {
 	logs       int64 // aof_rewrites
 	copyFailed bool
 	logFailed  bool
+	writes     bool // it is writing all of its data to its log or a copy, for ever
 }
 
 // redisFake is the part of a server that is about Redis.
 type redisFake struct {
 	running map[string]*fakeRedis // by the unit
 	starts  map[string]int
-	full    bool // the disk is, so no instance can write anything
+	full    bool            // the disk is, so no instance can write anything
+	broken  map[string]bool // units whose program ends at once, so systemd tries it again and again
+	slow    map[string]bool // units that never get further than to read their data
+	takes   time.Duration   // for each answer
 	// says, if it is there, answers in the place of an instance.
 	says func(ctx context.Context, unit string, commands [][]string) (stdout string, err error)
 	// one at a time: a page asks both instances at once.
@@ -82,8 +87,13 @@ func (s *server) startRedisUnit(unit string) {
 	if !ok {
 		return
 	}
+	if s.redis.slow[unit] {
+		s.states[unit] = "activating start"
+		delete(s.running, unit)
+		return
+	}
 	conf, err := os.ReadFile(s.at(redisConfPath(user, name)))
-	if err != nil {
+	if err != nil || s.redis.broken[unit] {
 		s.states[unit] = "activating auto-restart"
 		delete(s.running, unit)
 		return
@@ -163,7 +173,7 @@ func (s *server) askRedis(ctx context.Context, c sysruntest.Call) (sysrun.Result
 	fails := func(stderr string) (sysrun.Result, error) {
 		return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: stderr}
 	}
-	unit := filepath.Base(filepath.Dir(c.Args[1])) + ".service"
+	unit := "sp-redis-" + filepath.Base(filepath.Dir(c.Args[1])) + ".service"
 	var commands [][]string
 	s.mustDo(json.Unmarshal([]byte(c.Stdin), &commands))
 	if c.As == nil || c.As.UID < minUID {
@@ -215,9 +225,9 @@ func (f *fakeRedis) answer(s *server, command []string) redis.Reply {
 		return said("Background saving started")
 	case "INFO":
 		status := map[bool]string{false: "ok", true: "err"}
-		return said(fmt.Sprintf("# Memory\r\nused_memory:%d\r\n# Persistence\r\nrdb_bgsave_in_progress:0\r\nrdb_saves:%d\r\nrdb_last_bgsave_status:%s\r\n"+
-			"aof_rewrite_in_progress:0\r\naof_rewrite_scheduled:%d\r\naof_rewrites:%d\r\naof_last_bgrewrite_status:%s\r\naof_last_write_status:%s\r\n# Stats\r\nevicted_keys:0\r\n",
-			f.used, f.copies, status[f.copyFailed], map[bool]int{true: 1}[f.logFailed && f.keepsLog()], f.logs, status[f.logFailed], status[f.keepsLog() && s.redis.full]))
+		return said(fmt.Sprintf("# Memory\r\nused_memory:%d\r\n# Persistence\r\nrdb_bgsave_in_progress:%d\r\nrdb_saves:%d\r\nrdb_last_bgsave_status:%s\r\n"+
+			"aof_rewrite_in_progress:%d\r\naof_rewrite_scheduled:%d\r\naof_rewrites:%d\r\naof_last_bgrewrite_status:%s\r\naof_last_write_status:%s\r\n# Stats\r\nevicted_keys:0\r\n",
+			f.used, map[bool]int{true: 1}[f.writes && !f.keepsLog()], f.copies, status[f.copyFailed], map[bool]int{true: 1}[f.writes && f.keepsLog()], map[bool]int{true: 1}[f.logFailed && f.keepsLog()], f.logs, status[f.logFailed], status[f.keepsLog() && s.redis.full]))
 	}
 	s.t.Errorf("the test does not know the command %q", command)
 	return redis.Reply{Error: "ERR unknown command"}
@@ -226,7 +236,7 @@ func (f *fakeRedis) answer(s *server, command []string) redis.Reply {
 // clone is what is left of the instances after a power failure: those that ran have been started again,
 // see image.
 func (r redisFake) clone() redisFake {
-	return redisFake{running: map[string]*fakeRedis{}, starts: map[string]int{}, full: r.full, one: new(sync.Mutex)}
+	return redisFake{running: map[string]*fakeRedis{}, starts: map[string]int{}, slow: map[string]bool{}, broken: map[string]bool{}, full: r.full, one: new(sync.Mutex)}
 }
 
 const redisInstalled = "installed redis-server\ninstalled redis-tools\n"
@@ -237,6 +247,7 @@ func (s *server) withRedisPackages() {
 	s.dpkg += redisInstalled
 	s.mustDo(os.Symlink("/dev/null", s.at(filepath.Join(unitDir, apt.RedisService))))
 	s.write(apt.RedisSource, "x\n")
+	s.write(redisOurs, "")
 }
 
 // installsRedis has the packages come and go as with apt, and records what is asked of it.

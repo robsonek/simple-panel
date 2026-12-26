@@ -244,6 +244,13 @@ func (s *server) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 	if s.context != nil {
 		s.context(ctx, c)
 	}
+	if len(c.Args) > 0 && c.Args[0] == redis.Command && s.redis.takes > 0 {
+		select {
+		case <-ctx.Done():
+			return sysrun.Result{}, ctx.Err()
+		case <-time.After(s.redis.takes):
+		}
+	}
 	res, err := s.Fake.Run(ctx, c)
 	if s.hang != nil && s.hang(c.Path+" "+strings.Join(c.Args, " ")) {
 		<-ctx.Done()
@@ -309,6 +316,12 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	name := ""
 	if len(c.Args) > 0 {
 		name = c.Args[len(c.Args)-1]
+	}
+	if c.Path == systemctl && c.Args[0] == "stop" && ofRedis(name) {
+		if ok, _ := s.exists(filepath.Join(unitDir, name)); !ok && !s.running[name] {
+			stderr := "Failed to stop " + name + ": Unit " + name + " not loaded."
+			return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 5, Stderr: stderr}
+		}
 	}
 	if s.ssh != nil && !strings.Contains(line, "--property=Id,LoadState") && (strings.Contains(line, "ssh.service") || strings.HasSuffix(line, " ssh.socket") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
 		return s.ssh(c)
@@ -565,7 +578,10 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 				s.t.Error(err)
 			}
 		case "mask":
-			if unit != "--now" {
+			if slices.Contains(args, "--now") {
+				delete(s.running, unit)
+			}
+			if !strings.HasPrefix(unit, "-") {
 				if err := os.Symlink("/dev/null", s.at(filepath.Join(unitDir, unit))); err != nil {
 					s.t.Error(err)
 				}

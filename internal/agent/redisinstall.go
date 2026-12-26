@@ -19,6 +19,10 @@ import (
 // another process.
 const redisInstalling = "/run/simple-panel-installing-redis.lock"
 
+// redisOurs is there from before the panel installs the packages until they are gone. By it the panel knows
+// its own Redis from that of somebody else.
+const redisOurs = stateDir + "/redis-installed"
+
 // hasRedisRepo reports whether the server has the repository of Redis, or something of it.
 func (a *Agent) hasRedisRepo() (bool, error) {
 	for _, path := range []string{apt.RedisSource, apt.RedisPreferences} {
@@ -37,26 +41,32 @@ func (s redisPackages) complete() bool {
 	return !slices.ContainsFunc(apt.RedisPackages(), func(name string) bool { return s[name] != "installed" })
 }
 
-// begun reports whether there is something of them.
-func (s redisPackages) begun() bool {
-	return slices.ContainsFunc(apt.RedisPackages(), func(name string) bool { return apt.Present(s[name]) })
-}
+// begun reports whether there is something of the server. The tools alone can be those of the owner.
+func (s redisPackages) begun() bool { return apt.Present(s[apt.RedisPackages()[0]]) }
 
-// lookAtRedis returns the state of the packages, and refuses if somebody else has installed a server. One
-// is that of the panel if its service is masked and the repository is there: the panel sees to both
-// before it installs anything.
-func (a *Agent) lookAtRedis(ctx context.Context) (states redisPackages, err error) {
+// lookAtRedis returns the state of the packages. As long as the server is not that of the panel, it refuses if
+// somebody else has installed one: the panel sees to redisOurs, and to a mask for the service, before it
+// installs anything. What somebody installs next to that of the panel is his matter.
+func (a *Agent) lookAtRedis(ctx context.Context) (redisPackages, error) {
 	names := append(apt.ForeignRedis(), apt.RedisPackages()...)
-	if states, err = apt.States(ctx, a.run, names...); err != nil {
+	states, err := apt.States(ctx, a.run, names...)
+	if err != nil {
 		return nil, rpc.Failed("cannot find out whether Redis is installed", err)
 	}
-	repo, err := a.hasRedisRepo()
+	ours, err := a.exists(redisOurs)
 	if err != nil {
 		return nil, err
 	}
+	if repo, err := a.hasRedisRepo(); err != nil {
+		return nil, err
+	} else if repo && a.masked(apt.RedisService) {
+		ours = true
+	}
+	if ours && redisPackages(states).begun() {
+		return states, nil
+	}
 	for _, name := range apt.ForeignRedis() {
-		ours := slices.Contains(apt.RedisPackages(), name) && repo && a.masked(apt.RedisService)
-		if apt.Present(states[name]) && !ours {
+		if apt.Present(states[name]) {
 			return nil, rpc.Conflict(fmt.Sprintf("The package %[1]s is on this server already, and somebody else than the panel has installed it. The panel does not touch it, and nothing was changed. See what uses it: systemctl status %[1]s. "+
 				"If nothing does, remove it with sudo apt remove %[1]s and try again. Its data in /var/lib stays then. Otherwise keep it, and connect your sites to it yourself", name))
 		}
@@ -64,11 +74,45 @@ func (a *Agent) lookAtRedis(ctx context.Context) (states redisPackages, err erro
 	return states, nil
 }
 
+// guardRedis keeps the service of the package from running, if the panel has installed that: it listens on
+// 127.0.0.1 without a password, where every site reaches it. what says what had to be done for that.
+func (a *Agent) guardRedis(ctx context.Context) (what string, err error) {
+	if ok, err := a.exists(redisOurs); err != nil || !ok {
+		return "", err
+	}
+	states, err := apt.States(ctx, a.run, apt.RedisPackages()...)
+	if err != nil {
+		return "", err
+	}
+	if !redisPackages(states).begun() {
+		// Somebody has removed it. What he installs then is his own. An installation may be about to begin.
+		if held, err := a.isHeld(redisInstalling); err != nil || held {
+			return "", err
+		}
+		return "", a.remove(redisOurs)
+	}
+	state, err := a.unitState(ctx, apt.RedisService)
+	if err != nil {
+		return "", err
+	}
+	// Nobody waits until it has stopped: a site that has reached it decides how long that takes.
+	masked, runs := a.masked(apt.RedisService), !state.stopped()
+	switch {
+	case !masked:
+		return "masked " + apt.RedisService + " again", a.systemctl(ctx, "mask", "--now", "--no-block", apt.RedisService)
+	case runs:
+		return "stopped " + apt.RedisService, a.systemctl(ctx, "stop", "--no-block", apt.RedisService)
+	}
+	return "", nil
+}
+
 // installRedis makes sure that the packages of Redis are there. If they are, apt is not even asked. The
 // caller does not have changeLock.
 func (a *Agent) installRedis(ctx context.Context, p rpc.Progress) error {
-	if states, err := a.lookAtRedis(ctx); err != nil || states.complete() {
+	if states, err := a.lookAtRedis(ctx); err != nil {
 		return err
+	} else if states.complete() {
+		return a.keepRedis(ctx, p)
 	}
 	return a.whileItSays(followLimit, "The installation", p, func(p rpc.Progress) error {
 		release, err := a.acquireSaying(ctx, redisInstalling, operationWait, p)
@@ -77,21 +121,46 @@ func (a *Agent) installRedis(ctx context.Context, p rpc.Progress) error {
 		}
 		defer release()
 		states, err := a.lookAtRedis(ctx)
-		if err != nil || states.complete() {
+		if err != nil {
 			return err
 		}
-		if err := a.addRedis(ctx, p); err != nil {
+		if states.complete() {
+			return a.keepRedis(ctx, p)
+		}
+		if err := a.addRedis(ctx, states, p); err != nil {
 			return err
 		}
 		a.updateRedis(ctx, p)
 		p("Redis is installed")
-		return nil
+		return a.keepRedis(ctx, p)
 	})
 }
 
-// addRedis adds the repository and installs the packages. If not even one of them gets there, the
-// server is as it was before.
-func (a *Agent) addRedis(ctx context.Context, p rpc.Progress) (err error) {
+// keepRedis is for packages that are there: the panel remembers that they are its own, and guards them.
+func (a *Agent) keepRedis(ctx context.Context, p rpc.Progress) error {
+	if err := a.claimRedis(); err != nil {
+		return err
+	}
+	what, err := a.guardRedis(ctx)
+	if err != nil {
+		return rpc.Failed("cannot turn off the service of the package of Redis, which every site could reach. See on the server: systemctl status "+apt.RedisService, err)
+	}
+	if what != "" {
+		p("Every site could reach the service of the package of Redis, so the panel has " + what)
+	}
+	return nil
+}
+
+func (a *Agent) claimRedis() error {
+	if ok, err := a.exists(redisOurs); err != nil || ok {
+		return err
+	}
+	return a.writeFile(file{path: redisOurs, mode: 0o600})
+}
+
+// addRedis adds the repository and installs the packages, of which there was before. If the server does not
+// get there, everything is as it was.
+func (a *Agent) addRedis(ctx context.Context, before redisPackages, p rpc.Progress) (err error) {
 	hadRepo, err := a.hasRedisRepo()
 	if err != nil {
 		return err
@@ -128,10 +197,16 @@ func (a *Agent) addRedis(ctx context.Context, p rpc.Progress) (err error) {
 			return rpc.Failed("cannot turn off the default service of Redis", err)
 		}
 	}
+	if err := a.claimRedis(); err != nil {
+		return err
+	}
 	if err := a.finishFirst(ctx, "Redis", func() (bool, error) { return a.cutOffRedis(ctx) }, p); err != nil {
 		return err
 	}
 	p("Installing Redis")
+	if tools := apt.RedisPackages()[1]; !before.begun() && before[tools] == "installed" {
+		p("The package " + tools + " is there already. It is brought to the version of the server, which needs that")
+	}
 	if err := a.install(ctx, runner, p, apt.RedisPackages()...); err != nil {
 		return notInstalled("Redis", err)
 	}
@@ -161,12 +236,15 @@ func (a *Agent) cutOffRedis(ctx context.Context) (bool, error) {
 	return a.packages.unmet(ctx, a.run)
 }
 
-// withdrawRedis takes back what addRedis has prepared, unless some of the packages is there by now. With
+// withdrawRedis takes back what addRedis has prepared, unless something of the server is there by now. With
 // the mask, the service of somebody who installs Redis himself later would never start.
 func (a *Agent) withdrawRedis(ctx context.Context, hadRepo, hadMask bool) {
 	states, err := apt.States(ctx, a.run, apt.RedisPackages()...)
 	if err == nil && redisPackages(states).begun() {
 		return
+	}
+	if err == nil {
+		err = a.remove(redisOurs)
 	}
 	if err == nil && !hadMask && a.masked(apt.RedisService) {
 		err = a.systemctl(ctx, "unmask", apt.RedisService)

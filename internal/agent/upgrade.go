@@ -270,7 +270,7 @@ func (a *Agent) writeRefreshFile(path string, data []byte) error {
 	return a.writeFile(file{path: path, data: data, mode: 0o644})
 }
 
-// maskStockUnits masks the PHP-FPM services of PHP packages, which no site uses.
+// maskStockUnits masks the PHP-FPM services of PHP packages, and that of Redis, which no site uses.
 func (a *Agent) maskStockUnits(ctx context.Context, report report) {
 	paths, err := filepath.Glob(a.at(filepath.Join(packagedUnitDir, "php*-fpm.service")))
 	if err != nil {
@@ -287,6 +287,11 @@ func (a *Agent) maskStockUnits(ctx context.Context, report report) {
 			continue
 		}
 		report(false, "masked "+unit+", which no site uses")
+	}
+	if what, err := a.guardRedis(ctx); err != nil {
+		report(true, fmt.Sprintf("cannot keep %s from running: %v", apt.RedisService, err))
+	} else if what != "" {
+		report(false, what+", which every site could reach")
 	}
 }
 
@@ -540,19 +545,58 @@ func (a *Agent) restartRedis(ctx context.Context, instances []outdated, hold hel
 	}
 	came, lost := false, map[string]bool{} // by site
 	for i, s := range instances {
+		asked := false
 		run.step(ctx, []outdated{s}, func() {
 			refused.started[s.unit] = true
-			if a.restart(ctx, []outdated{s}, run.report) {
-				came = true
-			} else {
-				lost[s.unit[:strings.LastIndexByte(s.unit, '-')]] = true
+			run.report(false, fmt.Sprintf("restarting %s, which uses a replaced %q", s.unit, s.file))
+			err := a.systemctlWithin(ctx, restartLimit, "try-restart", "--no-block", s.unit)
+			if asked = err == nil; !asked {
+				run.report(true, fmt.Sprintf("cannot restart %s: %v", s.unit, err))
 			}
 		})
+		// The site decides how long that takes, so nobody waits for it with changeLock.
+		if asked && a.redisIsBack(ctx, s.unit, run.report) {
+			came = true
+		} else if refused.started[s.unit] {
+			lost[s.unit[:strings.LastIndexByte(s.unit, '-')]] = true
+		}
 		if rest := instances[i+1:]; !came && len(lost) == redisLosses && ctx.Err() == nil && len(rest) > 0 {
 			refuse("no instance that was restarted before them is known to run again", rest)
 			return
 		}
 	}
+}
+
+// redisIsBack waits until an instance runs after its restart, and stays up.
+func (a *Agent) redisIsBack(ctx context.Context, unit string, report report) bool {
+	for began := time.Now(); ; {
+		shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
+		if err != nil {
+			report(true, fmt.Sprintf("cannot tell whether %s runs: %v", unit, err))
+			return false
+		}
+		if of := shown[unit]; (of["Job"] == "" || of["Job"] == "0") && of["ActiveState"] != "activating" {
+			break
+		}
+		if time.Since(began) >= restartLimit {
+			report(true, unit+" is not ready yet after its restart, going on with the others")
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(testDelay / 4):
+		}
+	}
+	_, stopped, err := a.checkUnits(ctx, []string{unit})
+	if err != nil {
+		report(true, err.Error())
+		return false
+	}
+	if len(stopped) > 0 {
+		report(true, unit+" is not running after its restart")
+	}
+	return len(stopped) == 0
 }
 
 // testRedis has the installed Redis load its libraries. It runs as nobody.
