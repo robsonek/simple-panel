@@ -1337,6 +1337,57 @@ func TestARestoreThatIsUndoneWithHalfAnInstance(t *testing.T) {
 	}
 }
 
+// A renewal, and a change of the site, take only the lock of the server. In the middle of a change of the
+// mode, they have the instance do again what its present files say. What was prepared is gone then, and
+// must not be relied on: there would be neither a copy nor a log.
+func TestAPreparedChangeThatSomebodyHasUndone(t *testing.T) {
+	for _, to := range []string{"second 64", "second 64 refuse"} {
+		from := map[string]string{"second 64": "second 64 refuse", "second 64 refuse": "second 64"}[to]
+		for what, meanwhile := range map[string]func(s *server, spec api.SiteSpec) error{
+			"a renewal": func(s *server, spec api.SiteSpec) error {
+				s.outdate(redisConfPath(spec.User.String(), redisNamed(t, "second")))
+				return s.renewSite(t.Context(), spec.Domain)
+			},
+			"a change of the site": func(s *server, spec api.SiteSpec) error {
+				_, err := s.applySite(t.Context(), spec, quiet)
+				return err
+			},
+			"nothing": func(*server, api.SiteSpec) error { return nil },
+		} {
+			s, spec := redisSite(t, from)
+			s.redisHas(spec, "second", "jobs")
+			req, work := redisApply(t, spec, []string{to}), redisWork{asked: true, copied: map[ident.RedisName]bool{}, p: quiet}
+			undo, err := s.prepareRedis(t.Context(), req, work)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := meanwhile(s, spec); err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+			err = s.setRedis(t.Context(), req, work)
+			if err != nil {
+				undo()
+			}
+			if (err != nil) != (what == "a renewal") { // a change of the site leaves an instance that is right alone
+				t.Errorf("to %q, %s: %v", to, what, err)
+			}
+			if err == nil || strings.HasSuffix(from, "refuse") { // a cache may lose what is new in a crash
+				s.crashRedis(spec, "second")
+			}
+			if data := s.redisHolds(spec, "second"); data != "jobs" {
+				t.Errorf("to %q, %s: after a crash it has %q", to, what, data)
+			}
+			if err := s.setsRedis(spec, []string{to}); err != nil { // as the message says
+				t.Errorf("to %q, after %s, once more: %v", to, what, err)
+			}
+			s.crashRedis(spec, "second")
+			if data := s.redisHolds(spec, "second"); data != "jobs" {
+				t.Errorf("to %q, after %s, once more: after a crash it has %q", to, what, data)
+			}
+		}
+	}
+}
+
 // What is in the directory belongs to the site. After a break-in, that is something that nobody can delete
 // in time, and just then somebody wants a restore.
 func TestARestoreDoesNotDependOnWhatAnInstanceHasLeft(t *testing.T) {
