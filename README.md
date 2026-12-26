@@ -66,6 +66,8 @@ Tests that change a whole server run in disposable virtual machines with [Lima](
 
 Before a release, run `make vm-security JOBS=2` to check the agent's socket, site isolation, resource limits and the effects of a crash or restore on another site. This uses the same Lima bases as `make vm-test`.
 
+Run `make vm-panel-security JOBS=2` to check installation and upgrades, firewall rules across a reboot, sign-in through nginx and certificate renewal for the panel and sites. This also needs Docker and GnuPG. It uses temporary signing keys, a local package repository and a test certificate authority.
+
 For developers, there are also [the architecture and the rules of the code](CLAUDE.md) and [how a release is published](docs/releasing.md).
 
 ## License

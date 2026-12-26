@@ -97,9 +97,13 @@ VM_SECURITY_TESTS := TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser \
 	TestDatabases TestRedisIsolationAfterACrash TestPHPCrashLeavesTheOtherSiteRunning \
 	TestSaturatedSiteDoesNotStopOthers TestRestoreLeavesTheOtherShopRunning
 
-.PHONY: vm-security
+.PHONY: vm-security vm-panel-security
 vm-security:
 	$(MAKE) vm-test BASE=web RUN='$(VM_SECURITY_TESTS)'
+
+vm-panel-security:
+	$(MAKE) vm-test BASE=clean RUN='TestInstallFromLocalRepo TestSetupInterrupted TestSetupFirewallRules TestSetupTLSPanelSession'
+	$(MAKE) vm-test BASE=web RUN=TestTLSForSites
 
 # The panel with nginx and PHP in a VM of its own, for a browser on this machine.
 # Run it again to replace the program and keep the data.
