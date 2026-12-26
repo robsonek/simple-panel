@@ -243,6 +243,11 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 	} else if len(instances) > 0 {
 		return rpc.Conflict(fmt.Sprintf("%s has Redis, which only a site with PHP can have. Remove it on the tab Redis first", spec.Domain))
 	}
+	if programs, _, err := a.loadPrograms(spec.User.String()); err != nil {
+		return err
+	} else if len(programs) > 0 {
+		return rpc.Conflict(fmt.Sprintf("%s has programs, which only a site with PHP can have. Delete them on the tab Programs first", spec.Domain))
+	}
 	return nil
 }
 
@@ -402,6 +407,10 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
+	// After the php of the site, which they start with.
+	if err := a.followPrograms(ctx, spec, uid); err != nil {
+		return struct{}{}, rpc.Failed("cannot set up the programs of the site, apply it again", err)
+	}
 	for _, path := range []string{repairPath(spec.Domain), markerPath(renewMarker(spec.Domain))} {
 		if err := a.remove(path); err != nil {
 			return struct{}{}, err
@@ -461,7 +470,11 @@ func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
 	if err := a.ensureSiteBin(spec.User.String(), uid); err != nil {
 		return err
 	}
-	path := phpLog(spec.Domain)
+	return a.ensureSiteLog(phpLog(spec.Domain), uid)
+}
+
+// ensureSiteLog creates a log that the site itself writes.
+func (a *Agent) ensureSiteLog(path string, uid int) error {
 	if ok, err := a.exists(path); err != nil {
 		return err
 	} else if !ok {
@@ -899,7 +912,11 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range slices.Concat(files, redisFilesOf(spec, 0, instances), units, []file{table}) {
+	programs, _, err := a.loadPrograms(spec.User.String())
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range slices.Concat(files, redisFilesOf(spec, 0, instances), units, []file{table}, programFilesOf(spec, programs)) {
 		edit, err := a.edited(f.path)
 		if err != nil {
 			return nil, err
@@ -986,6 +1003,9 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		return nil, err
 	}
 	if err := a.cronDrift(spec, uid, add); err != nil {
+		return nil, err
+	}
+	if err := a.programDrift(ctx, spec, uid, add); err != nil {
 		return nil, err
 	}
 	if err := a.sshDrift(ctx, user, uid, add); err != nil {

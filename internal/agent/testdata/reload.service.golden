@@ -1,8 +1,8 @@
 # Managed by simple-panel; changes are overwritten.
 #
 # Runs for each connection to sp-reload-sp_general_test_b472a5.socket, and has root reload the PHP of the
-# site. The client gets what these commands print: the state of PHP, what PHP says about its files, and
-# "ok" at the end.
+# site and restart its programs. The client gets what these commands print: the state of PHP, what PHP
+# says about its files, and "ok" at the end.
 [Unit]
 Description=Reload of general.test for its user
 # Or systemd would remember each one that has failed.
@@ -28,6 +28,10 @@ ExecCondition=+/usr/bin/setpriv --reuid=sp_general_test_b472a5 --regid=sp_genera
 # Everything of the site that has to notice new files. "fail": otherwise this would cancel a stop of
 # PHP that has just begun.
 ExecStart=/usr/bin/systemctl --job-mode=fail reload sp-fpm-sp_general_test_b472a5.service
+# Each program starts again once it has finished what it is doing, for which nobody waits here, see
+# program.service. That there is none is no error. No name of a user is the beginning of another one with
+# a minus.
+ExecStart=/usr/bin/systemctl --no-block --job-mode=ignore-dependencies try-restart sp-program-sp_general_test_b472a5-*.service
 ExecStartPost=/usr/bin/echo ok
 # The client waits for a minute.
 TimeoutStartSec=55s

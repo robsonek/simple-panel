@@ -1,0 +1,100 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# A program of a site that runs all the time, in the sandbox that the cron jobs of the site have too.
+[Unit]
+Description=Program queue of general.test
+# It starts after these, and when the server goes down, they stay until it has ended. But that also
+# makes them wait for a restart of this unit, and MariaDB must not wait for hours until a site has
+# finished its work. So restart and stop it only with "systemctl --job-mode=ignore-dependencies".
+After=mariadb.service sp-redis-sp_general_test_b472a5-main.service sp-redis-sp_general_test_b472a5-second.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=sp_general_test_b472a5
+Group=sp_general_test_b472a5
+Slice=sp-site-sp_general_test_b472a5.slice
+ExecStart=/etc/simple-panel/programs/run queue /var/log/simple-panel/sites/general.test/program-queue.log
+# The minutes that it has to finish its work are measured there. The limit below only counts if that
+# fails, and then all of it goes at once.
+ExecStop=-+/etc/simple-panel/programs/end stop %n 25
+ExecStopPost=-+/etc/simple-panel/programs/end note %n
+TimeoutStopSec=27min
+KillMode=mixed
+KillSignal=SIGKILL
+# Or a program that had to be ended would stay listed as failed.
+SuccessExitStatus=SIGKILL
+# The pauses, which get longer, keep one that ends at once from being work for the whole system.
+Restart=always
+RestartSec=1s
+RestartSteps=6
+RestartMaxDelaySec=1min
+# When memory runs out for one of its processes, the others go on.
+OOMPolicy=continue
+# systemd would ignore it, and a shell does not.
+IgnoreSIGPIPE=no
+TasksMax=1024
+# When memory runs out, this site has to go before nginx, MariaDB and the panel.
+MemoryMax=75%
+# When everybody wants to compute, all sites together get as much as all services of the
+# system, because they are in a slice of their own, and among them all are equal.
+# Its SSH sessions come after those of other users, who have 100.
+CPUWeight=20
+# The panel, the database and maybe SSH have ports that everybody may listen on. While
+# one of them starts again, a site could take its place, or that of an application of
+# another site. Port 0 is not affected: programs that connect to others need it.
+SocketBindDeny=1-65535
+# As for nginx: here clouds hand out the secrets of the server to whoever asks.
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128
+OOMScoreAdjust=500
+# Each connection takes one, so no process can hold all ports that the kernel gives away by
+# itself. Several together can, and then nothing on the server can connect to anything until they
+# end, as with a disk that a site has filled. ssh-session.sh has the same number.
+LimitNOFILE=1024:16384
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/www/general.test /var/log/simple-panel/sites/general.test
+ProtectHome=yes
+# A site can open its own directory to everybody, on purpose or by accident. So there
+# are no other sites here, whatever the modes of their files are.
+TemporaryFileSystem=/var/www:ro
+BindPaths=/var/www/general.test
+PrivateTmp=yes
+PrivateDevices=yes
+# Shared memory and message queues belong to no directory at all, and what is in the
+# others is usually readable for everybody.
+PrivateIPC=yes
+TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
+# Only its own processes are visible. The agent runs programs as the user of the site
+# outside of this sandbox, and through /proc one could see all that they see. systemd
+# would still show the processes of others, with their arguments, over the system bus.
+PrivatePIDs=yes
+ProtectProc=invisible
+InaccessiblePaths=-/run/dbus
+# Services of systemd answer everybody here as well: with the name and the kernel of the server
+# and the records of its users, and some would do things if a policy lets them. ssh-unix-local
+# leads to the SSH server without an address, for which its rules about addresses do not hold.
+# 127.0.0.1 leads there too, which only a rule of the firewall for the users of sites could
+# close. The names of hosts and the journal, which are next to these, stay. A socket that systemd
+# makes anew, for example after its upgrade, is visible until PHP starts again. That is no harm:
+# it only tells what is no secret, and refuses the rest. To hide /run/systemd as a whole would take
+# the names of hosts away from what runs if systemd-resolved is installed later. ssh-session.sh
+# has the same list.
+InaccessiblePaths=-/run/ssh-unix-local -/run/systemd/userdb -/run/systemd/machine -/run/systemd/oom
+InaccessiblePaths=-/run/systemd/io.systemd.Credentials -/run/systemd/io.systemd.Hostname
+InaccessiblePaths=-/run/systemd/io.systemd.Import -/run/systemd/io.systemd.ManagedOOM
+InaccessiblePaths=-/run/systemd/io.systemd.MountFileSystem -/run/systemd/io.systemd.NamespaceResource
+InaccessiblePaths=-/run/systemd/io.systemd.PCRExtend -/run/systemd/io.systemd.PCRLock
+InaccessiblePaths=-/run/systemd/io.systemd.sysext -/run/systemd/netif/io.systemd.Network
+RestrictSUIDSGID=yes
+# Most ways to become root through a mistake in the kernel begin with a user namespace or an unusual
+# kind of socket. An interface of 32 bits would get around one of the rules about ports. For SSH
+# sessions see filter.go.
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+# It makes sockets that RestrictAddressFamilies does not see. Programs that use it go on without.
+SystemCallFilter=~io_uring_setup:ENOSYS
+
+[Install]
+WantedBy=multi-user.target

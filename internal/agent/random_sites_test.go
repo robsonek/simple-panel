@@ -47,6 +47,8 @@ import (
 //     The page of the site says so.
 //   - A cache in Redis has older data after a power cut, or none, but never what was there before it was
 //     emptied or created. An instance that refuses new data when it is full has all of it.
+//   - A program may still run with what it was started with, as long as it was asked to end and starts again
+//     after that. Only a removal, a restore and a deletion cut off what it is doing.
 
 type dbModel struct {
 	orders string // of the table, "" if there is none
@@ -60,7 +62,8 @@ type siteModel struct {
 	dbs   map[string]dbModel
 	cron  []api.CronJob
 	redis map[string]redisModel // by the name of the instance
-	hand  map[string]string     // what somebody has changed by hand, by path
+	progs map[string]api.Program
+	hand  map[string]string // what somebody has changed by hand, by path
 }
 
 type redisModel struct {
@@ -97,6 +100,22 @@ func redisOf(instances []api.RedisInstance) map[string]redisModel {
 	return all
 }
 
+func showPrograms(programs map[string]api.Program) string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(programs)) {
+		fmt.Fprintf(&b, "%s %d %q %v; ", name, programs[name].StopMinutes, programs[name].Command, programs[name].Enabled)
+	}
+	return b.String()
+}
+
+func programsByName(programs []api.Program) map[string]api.Program {
+	all := map[string]api.Program{}
+	for _, program := range programs {
+		all[program.Name.String()] = program
+	}
+	return all
+}
+
 // theReports is the place in a model for what root has decided about the reports of PHP. That belongs to
 // no site, but is part of what a step changes. Its index is "allowed" or "blocked".
 const theReports = "the reports of PHP"
@@ -117,7 +136,7 @@ func (m *siteModel) clone() *siteModel {
 		return nil
 	}
 	c := *m
-	c.dbs, c.cron, c.hand, c.redis = maps.Clone(m.dbs), slices.Clone(m.cron), maps.Clone(m.hand), maps.Clone(m.redis)
+	c.dbs, c.cron, c.hand, c.redis, c.progs = maps.Clone(m.dbs), slices.Clone(m.cron), maps.Clone(m.hand), maps.Clone(m.redis), maps.Clone(m.progs)
 	return &c
 }
 
@@ -194,7 +213,7 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 				return nil
 			})
 			for unit, runs := range w.s.running {
-				if runs && (strings.HasPrefix(unit, "sp-cron-"+user+"-") || strings.HasPrefix(unit, "sp-redis-"+user+"-")) {
+				if runs && (strings.HasPrefix(unit, "sp-cron-"+user+"-") || strings.HasPrefix(unit, "sp-redis-"+user+"-") || strings.HasPrefix(unit, "sp-program-"+user+"-")) {
 					wrong("%s is left of %s", unit, name)
 				}
 			}
@@ -255,6 +274,7 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 		}
 		found = append(found, w.phpProblems(name, site)...)
 		found = append(found, w.redisProblems(name, site)...)
+		found = append(found, w.programProblems(name, site)...)
 		dbs, err := w.s.loadDatabases()
 		if err != nil {
 			wrong("%v", err)
@@ -371,6 +391,40 @@ func (w *walk) redisProblems(name string, site *siteModel) (found []string) {
 	return found
 }
 
+// programProblems says what is wrong with the programs of a site.
+func (w *walk) programProblems(name string, site *siteModel) (found []string) {
+	wrong := func(format string, args ...any) { found = append(found, name+": "+fmt.Sprintf(format, args...)) }
+	user := site.spec.User.String()
+	programs, gone, err := w.s.loadPrograms(user)
+	if has := showPrograms(programsByName(programs)); err != nil || len(gone) > 0 || has != showPrograms(site.progs) {
+		wrong("it has the programs %q and not %q, and %v is half gone (%v)", has, showPrograms(site.progs), gone, err)
+	}
+	units := map[string]bool{}
+	for one, program := range site.progs {
+		unit := programUnit(user, one)
+		units[unit] = true
+		wanted, next := site.spec.Enabled && program.Enabled, w.s.programs.next[unit]
+		if w.s.enabled[unit] != wanted {
+			wrong("%s is wanted: %v, and starts with the server: %v", unit, wanted, w.s.enabled[unit])
+		}
+		switch runs, present := w.s.running[unit], w.s.programPresent(unit); {
+		case wanted && next == "start" || !wanted && (!runs || next == "stop"):
+		case !wanted:
+			wrong("%s runs and should not", unit)
+		case !runs || next != "":
+			wrong("%s does not run (then %q)", unit, next)
+		case w.s.programs.ran[unit] != present:
+			wrong("%s runs %q and not %q", unit, w.s.programs.ran[unit], present)
+		}
+	}
+	for unit, runs := range w.s.running {
+		if runs && strings.HasPrefix(unit, "sp-program-"+user+"-") && !units[unit] {
+			wrong("%s is left", unit)
+		}
+	}
+	return found
+}
+
 // outage takes over what the caches of all sites have after the power has failed.
 func (w *walk) outage(sites map[string]*siteModel) {
 	for name, site := range sites {
@@ -428,6 +482,9 @@ func (s *server) mayReload(user string) error {
 			return errors.New("the test does not know the condition " + condition)
 		}
 	}
+	if !strings.Contains(string(unit), " try-restart "+programUnit(user, "*")+"\n") {
+		return fmt.Errorf("the service does not restart the programs:\n%s", unit)
+	}
 	if checks != 3 || !strings.Contains(string(unit), " reload "+fpmUnit(user)+".service\n") {
 		return fmt.Errorf("the service does something else:\n%s", unit)
 	}
@@ -446,8 +503,16 @@ func (w *walk) runsOf(user string, job api.CronJob) iter.Seq[string] {
 	}
 }
 
-// work has cron start some jobs, and others end.
+// work has cron start some jobs, and others end. The same goes for what programs do.
 func (w *walk) work() {
+	for _, unit := range slices.Sorted(maps.Keys(w.s.programs.ran)) {
+		switch busy := w.rnd.IntN(3) == 0; {
+		case busy && w.s.programs.next[unit] == "":
+			w.s.programs.busy[unit] = !w.s.programs.busy[unit]
+		case busy:
+			w.s.finishes(unit)
+		}
+	}
 	for _, name := range walkSites {
 		site := w.sites[name]
 		if site == nil || !site.spec.Enabled {
@@ -489,7 +554,7 @@ func (w *walk) learn(moments ...map[string]*siteModel) {
 			record := new(siteRecord)
 			if err := json.Unmarshal([]byte(snap.files["/site.json"]), record); err != nil {
 				problem = err.Error()
-			} else if record.Spec.Fingerprint() != site.spec.Fingerprint() || showCron(record.CronJobs) != showCron(site.cron) || showRedis(redisOf(record.Redis)) != showRedis(site.redis) {
+			} else if record.Spec.Fingerprint() != site.spec.Fingerprint() || showCron(record.CronJobs) != showCron(site.cron) || showRedis(redisOf(record.Redis)) != showRedis(site.redis) || showPrograms(programsByName(record.Programs)) != showPrograms(site.progs) {
 				problem = "it has other settings"
 			}
 			for _, db := range record.Databases {
@@ -558,11 +623,13 @@ func (w *walk) pick() step {
 	}
 	db := walkDBs[w.rnd.IntN(len(walkDBs))]
 	nothing := func(map[string]*siteModel) {}
-	kinds := 27
+	kinds := 30
 	if w.byHand {
-		kinds = 33
+		kinds = 36
 	}
-	switch k := w.rnd.IntN(kinds) - 3; {
+	switch k := w.rnd.IntN(kinds) - 6; {
+	case k < -3:
+		return w.programStep(ctx, name, d)
 	case k < 0:
 		return w.redisStep(ctx, name, d)
 	case k == 22:
@@ -573,6 +640,7 @@ func (w *walk) pick() step {
 				return err
 			}
 			s.readPool(fpmUnit(user) + ".service")
+			s.systemctlCall([]string{"try-restart", "--no-block", "--job-mode=ignore-dependencies", programUnit(user, "*")})
 			return nil
 		}, nothing, false}
 	case k == 23:
@@ -852,6 +920,52 @@ func (w *walk) redisStep(ctx context.Context, name string, d ident.Domain) step 
 	}, false}
 }
 
+// programStep has a site add, change, remove and restart programs.
+func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) step {
+	site := w.sites[name]
+	nothing := func(map[string]*siteModel) {}
+	if site != nil && len(site.progs) > 0 && w.rnd.IntN(4) == 0 {
+		names := slices.Sorted(maps.Keys(site.progs))
+		one := site.progs[names[w.rnd.IntN(len(names))]].Name
+		return step{"restart-program " + one.String(), name, func() error {
+			_, err := exclusively(w.s.Agent, w.s.restartProgram)(ctx, api.ProgramRef{Site: d, Name: one}, quiet)
+			return err
+		}, nothing, false}
+	}
+	req := api.ProgramsApply{Site: d, User: ident.DeriveSiteUser(d), Remove: []ident.ProgramName{}}
+	wanted := map[string]api.Program{}
+	for _, one := range []string{"queue", "horizon", "bot"} {
+		program := api.Program{Name: programNamed(w.t, one), Command: "run " + one, StopMinutes: 10, Enabled: w.rnd.IntN(4) > 0}
+		if site != nil {
+			if had, there := site.progs[one]; there && w.rnd.IntN(2) == 0 {
+				program = had
+			}
+		}
+		switch w.rnd.IntN(4) {
+		case 0:
+			w.n++
+			program.Command = fmt.Sprintf("run %s %d", one, w.n)
+		case 1:
+			program.StopMinutes = 1 + w.rnd.IntN(api.MaxStopMinutes)
+		case 2:
+			req.Remove = append(req.Remove, program.Name)
+			continue
+		}
+		req.Programs = append(req.Programs, program)
+		wanted[one] = program
+	}
+	return step{"programs " + showPrograms(wanted), name, func() error {
+		_, err := w.s.applyPrograms(ctx, req, quiet)
+		return err
+	}, func(sites map[string]*siteModel) {
+		user := sites[name].spec.User.String()
+		sites[name].progs = maps.Clone(wanted)
+		for _, one := range []string{"queue", "horizon", "bot"} { // somebody has just chosen them
+			delete(sites[name].hand, programUnitPath(user, one))
+		}
+	}, false}
+}
+
 func withoutHand(m *siteModel) *siteModel {
 	c := m.clone()
 	c.hand = nil
@@ -876,8 +990,12 @@ func (w *walk) filesOf(name string) (paths []string) {
 	for _, one := range slices.Sorted(maps.Keys(site.redis)) {
 		instances = append(instances, site.redis[one].RedisInstance)
 	}
-	for _, f := range slices.Concat(files, redisFilesOf(site.spec, 0, instances), units, []file{table}) {
-		if ok, _ := w.s.exists(f.path); ok && fromTemplate(f.path) && f.path != cronScript && f.path != cronStarter && !strings.HasSuffix(f.path, ".slice") && !slices.Contains(paths, f.path) {
+	var programs []api.Program
+	for _, one := range slices.Sorted(maps.Keys(site.progs)) {
+		programs = append(programs, site.progs[one])
+	}
+	for _, f := range slices.Concat(files, redisFilesOf(site.spec, 0, instances), units, []file{table}, programFilesOf(site.spec, programs)) {
+		if ok, _ := w.s.exists(f.path); ok && fromTemplate(f.path) && f.path != programScript && f.path != programEnd && f.path != cronScript && f.path != cronStarter && !strings.HasSuffix(f.path, ".slice") && !slices.Contains(paths, f.path) {
 			paths = append(paths, f.path)
 		}
 	}
@@ -1004,6 +1122,7 @@ func (w *walk) step() {
 	w.work()
 	st := w.pick()
 	before := cloneAll(w.sites)
+	clear(w.s.programs.cut)
 	if w.mixes && w.rnd.IntN(2) == 0 {
 		w.mixing(st, before)
 		return
@@ -1029,15 +1148,21 @@ func (w *walk) step() {
 		if err == nil {
 			st.effect(w.sites)
 		}
+		if kind, _, _ := strings.Cut(st.name, " "); len(w.s.programs.cut) > 0 && !slices.Contains([]string{"programs", "restore", "delete"}, kind) {
+			w.wrong("this has cut off the work of programs: %v", w.s.programs.cut)
+		}
 		w.learn(before)
 		w.look()
 		return
 	}
-	// The power has failed at one of these moments instead.
+	// The power has failed at one of these moments instead, or the agent was killed, and systemd goes on.
 	point := points[w.rnd.IntN(len(points))]
 	w.say("  but the power has failed before %.150q", point.line)
 	w.s, w.r, w.m = point.start(w.t)
 	w.equip()
+	if w.rnd.IntN(2) == 0 {
+		w.s.bootPrograms()
+	}
 	w.now = w.now.Add(time.Minute)
 	w.s.setClock(w.r, w.now)
 	if err := w.s.finishRestores(w.t.Context()); err != nil {
@@ -1181,7 +1306,9 @@ func (w *walk) mixing(st step, before map[string]*siteModel) {
 func (w *walk) failing(st step, before map[string]*siteModel) {
 	n, line := 1+w.rnd.IntN(40), ""
 	w.s.Agent.run = failNth{w.s, &n, &line}
+	w.s.programs.patient = true
 	err := st.do()
+	w.s.programs.patient = false
 	w.s.Agent.run = w.s
 	w.listed = w.listed || strings.Contains(line, " reset-failed sp-cron-")
 	switch {

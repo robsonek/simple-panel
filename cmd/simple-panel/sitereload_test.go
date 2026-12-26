@@ -190,6 +190,15 @@ func TestSiteReloadCommand(t *testing.T) {
 	if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\n" || e.Len() > 0 {
 		t.Errorf("success: %d %q %q", code, o.String(), e.String())
 	}
+	// With programs, it says what becomes of them.
+	server.programs = t.TempDir()
+	if err := os.WriteFile(filepath.Join(server.programs, "queue.command"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o.Reset()
+	if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\nIts programs start again with the new files, each once it has finished what it is doing.\n" || e.Len() > 0 {
+		t.Errorf("exit %d, %q, %q", code, o.String(), e.String())
+	}
 	server, _ = reloadServer(t, "inactive\n")
 	o.Reset()
 	if code := server.report(t.Context(), &o, &e); code != 1 || o.Len() > 0 || strings.Count(e.String(), "\n") != 1 || !strings.HasPrefix(e.String(), "site-reload: ") {

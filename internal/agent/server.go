@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -264,9 +265,9 @@ func (a *Agent) rebootNeeded() *api.RebootNeeded {
 
 var packageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.:-]*$`)
 
-// rebootWait is how long the agent waits to be stopped by the restart that it has asked for.
-// Replaced by tests.
-var rebootWait = 5 * time.Minute
+// rebootWait is how long the agent waits to be stopped by the restart that it has asked for: the
+// programs of sites may finish their work first. Replaced by tests.
+var rebootWait = (api.ShutdownMinutes + 5) * time.Minute
 
 // rebootServer implements api.OpServerReboot. The one who has asked for it gets the answer from
 // the agent that runs after the restart: only that knows that there was one.
@@ -279,6 +280,7 @@ func (a *Agent) rebootServer(ctx context.Context, req api.ServerReboot, p rpc.Pr
 		return struct{}{}, rpc.Failed("the server does not tell when it was started, so it would not be known whether it has restarted. Restart it over SSH: sudo systemctl reboot", nil)
 	}
 	const asked = "Restarting the server. That takes a minute or two, in which neither the sites nor this page answer"
+	busy := fmt.Sprintf("Programs of sites that are at work may finish that first, for at most %d minutes", api.ShutdownMinutes)
 	if boot != req.Boot {
 		p(asked) // as before, see api.GoingOn
 		p("The server has restarted since this was confirmed")
@@ -293,6 +295,9 @@ func (a *Agent) rebootServer(ctx context.Context, req api.ServerReboot, p rpc.Pr
 		}
 		release = hold
 		p(asked)
+		if programs, err := filepath.Glob(a.at(programUnitPath("*", "*"))); err == nil && len(programs) > 0 {
+			p(busy)
+		}
 		if err := a.systemctl(ctx, "reboot"); err != nil && ctx.Err() == nil {
 			return struct{}{}, rpc.Failed("the server does not restart: "+complaint(err), err)
 		}

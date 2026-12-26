@@ -1,0 +1,39 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# A program of a site that runs all the time, in the sandbox that the cron jobs of the site have too.
+[Unit]
+Description=Program {{.Name}} of {{.Domain}}
+# It starts after these, and when the server goes down, they stay until it has ended. But that also
+# makes them wait for a restart of this unit, and MariaDB must not wait for hours until a site has
+# finished its work. So restart and stop it only with "systemctl --job-mode=ignore-dependencies".
+After=mariadb.service{{range .Redis}} {{.}}{{end}}
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User={{.User}}
+Group={{.User}}
+Slice={{.Slice}}
+ExecStart={{.Script}} {{.Name}} {{.Log}}
+# The minutes that it has to finish its work are measured there. The limit below only counts if that
+# fails, and then all of it goes at once.
+ExecStop=-+{{.End}} stop %n {{.StopMinutes}}
+ExecStopPost=-+{{.End}} note %n
+TimeoutStopSec={{.Backstop}}min
+KillMode=mixed
+KillSignal=SIGKILL
+# Or a program that had to be ended would stay listed as failed.
+SuccessExitStatus=SIGKILL
+# The pauses, which get longer, keep one that ends at once from being work for the whole system.
+Restart=always
+RestartSec=1s
+RestartSteps=6
+RestartMaxDelaySec=1min
+# When memory runs out for one of its processes, the others go on.
+OOMPolicy=continue
+# systemd would ignore it, and a shell does not.
+IgnoreSIGPIPE=no
+{{template "sandbox" .}}
+
+[Install]
+WantedBy=multi-user.target

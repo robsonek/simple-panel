@@ -94,6 +94,7 @@ type reloadData struct {
 	User, Unit, Socket, Slice, PHPUnit string
 	Program, Pool                      string
 	Marker                             string // of a change of the site
+	Programs                           string // a pattern for their units
 }
 
 // reloadFiles are the units behind site-reload, for a site whose PHP runs, and the command itself,
@@ -110,6 +111,8 @@ func reloadFiles(spec api.SiteSpec) (socket, service, command file) {
 		Program: fpmProgram(spec.PHP.Version),
 		Pool:    poolPath(user),
 		Marker:  markerPath(spec.Domain.String()),
+
+		Programs: programUnit(user, "*"),
 	}
 	return file{path: reloadSocketPath(user), data: render("reload.socket", data), mode: 0o644},
 		file{path: reloadServicePath(user), data: render("reload.service", data), mode: 0o644},
