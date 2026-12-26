@@ -31,7 +31,9 @@ In a program with windows, such as FileZilla or WinSCP, choose the protocol SFTP
 ## What a session can do
 
 - `php` is the version of the site. `git`, `curl` and `rsync` are there as well, but no Node.js.
-- `site-reload` has the PHP of the site begin anew and restarts its [programs](programs.md), as the last step of a [deployment](deployment.md#why-site-reload-comes-last).
+- `simple-panel site reload` has the PHP of the site begin anew and restarts its [programs](programs.md), as the last step of a [deployment](deployment.md#why-the-reload-comes-last).
+- `simple-panel program list` shows the programs of the site. With `stop`, `start` or `restart` and a name, you pause one, start it again or restart it, see [Pausing a program from the site](programs.md#pausing-a-program-from-the-site).
+- `simple-panel help` lists all that `simple-panel` can do for a site. The other commands of it are for the administrator.
 - It sees the files of its own site and of no other one, and no processes outside of the session.
 - Programs that you start end with the connection, also in the background. What has to run by itself belongs on the tab **Cron**, and what has to run all the time on the tab **Programs**.
 - It cannot choose a port to listen on. The only tunnel is the one to MariaDB, see [Using a database program on your computer](databases.md#using-a-database-program-on-your-computer).
