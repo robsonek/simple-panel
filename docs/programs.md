@@ -109,4 +109,4 @@ sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER
 - **"ended by SIGKILL":** it took too much memory. All programs, PHP, the cron jobs and Redis of the site share it.
 - **It still does what the old code did:** it has not started again yet. Its page says since when it runs. Run `site-reload`.
 - **A job is done twice, or is cut off after a minute:** that is a setting of the project, see [Jobs that take long](laravel.md#jobs-that-take-long).
-- **A program and a cron job do the same work:** the tab says so if both work on the queue of Laravel. Delete the cron job once the program runs.
+- **A program and a cron job do the same work:** the tab says so if both work on the queue of Laravel. Once the program runs, [disable the cron job, and delete it when it has finished](laravel.md#if-a-cron-job-does-the-queue-so-far).

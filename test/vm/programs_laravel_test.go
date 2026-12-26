@@ -293,14 +293,28 @@ func checkQueueBecomesAProgram(t *testing.T, b *browser, spec api.SiteSpec, cron
 		}
 	}
 	works("the cron job from before", 90*time.Second)
+	put(t, spec, "jobs/long.job", "60") // the cron job is at it when it has to go
+	within(t, 90*time.Second, "the cron job begins the long one", exists(home+"jobs/long.job.taken"))
 	wantPage(t, "the tab after the upgrade", b.get(t, pages.path()), "This site has no programs.")
 	const both = "This site also has a cron job that works on the queue."
 	wantPage(t, "the filled form", b.get(t, pages.path()+"?fill=queue"), both)
 	pages.fill(t, "Fill the form for a queue worker", strings.TrimSpace(docBlock(t, "laravel.md", "sh", "queue:work")))
 	pages.says(t, "both", pages.path(), ">Running</span>", both)
 	works("both", 20*time.Second)
-	action := fmt.Sprintf("%s/cron/%d/delete", pages.site, cronJob)
-	job(t, b, b.confirm(t, action, pages.send(t, pages.site+"/cron", action), "This deletes the cron job"), "Succeeded")
+	// It is only disabled at first, or a deletion would cut the long one off.
+	cron, action := pages.site+"/cron", fmt.Sprintf("%s/cron/%d", pages.site, cronJob)
+	stop := `action="` + action + `/stop"`
+	job(t, b, pages.send(t, cron, action+"/enable"), "Succeeded")
+	if done := string(readOptional(home + "done.txt")); strings.Contains(done, "long") {
+		t.Errorf("the long one was over before the cron job was disabled: %q", done)
+	}
+	wantPage(t, "the disabled cron job", b.get(t, cron), ">Disabled</span>", stop)
+	within(t, 90*time.Second, "its last run ends", func() bool { return !strings.Contains(b.get(t, cron).body, stop) })
+	if done := string(readOptional(home + "done.txt")); strings.Count(done, "long by one\n") != 1 {
+		t.Errorf("the long one was cut off: %q", done)
+	}
+	action += "/delete"
+	job(t, b, b.confirm(t, action, pages.send(t, cron, action), "This deletes the cron job"), "Succeeded")
 	if page := b.get(t, pages.path()); strings.Contains(page.body, both) {
 		t.Errorf("after the deletion: %s", page.body)
 	}

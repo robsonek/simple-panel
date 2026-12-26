@@ -85,7 +85,13 @@ The page about [programs](programs.md) says what happens to a job when the code 
 
 ### If a cron job does the queue so far
 
-Before version 0.3, a cron job had to do that: `php current/artisan queue:work --stop-when-empty`. It goes on working. With the program, a new job begins at once and not within a minute. Add the program as in step 8, see that it is "Running", and then delete the job on the tab **Cron**. No job is lost or done twice: both take each job from the same queue only once.
+Before version 0.3, a cron job had to do that: `php current/artisan queue:work --stop-when-empty`. It goes on working. With the program, a new job begins at once and not within a minute. To change from one to the other:
+
+1. Add the program as in step 8, and see that it is "Running".
+2. On the tab **Cron**, choose **Disable** for the job. It starts no more, but a run that is going on may finish its work.
+3. Once that has ended, and the tab has no button **Stop** for it any more, choose **Delete**. Do not do that earlier: a deletion cuts off what the job is doing.
+
+Meanwhile, both can work at the same time. Each of them takes other jobs from the queue, so none is done twice.
 
 ## A cache, a queue and sessions in Redis
 
@@ -105,7 +111,7 @@ Visitors have to log in once more after the change. Jobs that wait in the databa
 
 ### Without Redis again
 
-Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` back to `database`, or to what the project had before, and take out the lines that begin with `REDIS_`. Run `php current/artisan config:cache`, or the site goes on asking for Redis, and `site-reload`, so that its programs do not either. Delete Horizon on the tab **Programs**, and add a queue worker instead. Then remove Redis on the tab.
+Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` back to `database`, or to what the project had before, and take out the lines that begin with `REDIS_`. Run `php current/artisan config:cache`, or the site goes on asking for Redis, and `site-reload`, so that its programs do not either. On the tab **Programs**, switch Horizon off, delete it once it is "Off", and add a queue worker instead. Then remove Redis on the tab.
 
 ## Horizon
 
@@ -118,6 +124,7 @@ Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION
    cd current
    php ../composer.phar require laravel/horizon
    php artisan horizon:install
+   cd ..
    ```
 
 3. If the project keeps its settings in a cache, make that anew with `php current/artisan config:cache`.
@@ -127,7 +134,7 @@ Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION
    php current/artisan horizon
    ```
 
-5. If there is a queue worker on the tab, or a cron job for the queue, delete it. Horizon does its work.
+5. If there is a queue worker on the tab, Horizon does its work now. Take out the tick at **Runs** on its page, so that it finishes its present job, and delete it once it is "Off". A cron job for the queue goes [in the same way](#if-a-cron-job-does-the-queue-so-far).
 
 The page of Horizon is `/horizon`. With `APP_ENV=production`, nobody can open it, not even you, before you have said who may: `app/Providers/HorizonServiceProvider.php` has the place for that, and expects the e-mail addresses of users who can log in to the site.
 

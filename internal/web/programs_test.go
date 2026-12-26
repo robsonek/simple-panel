@@ -978,12 +978,12 @@ func TestTwoThatWorkOnTheSameQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	off.finish(store.JobSucceeded, "")
-	if res := off.change(off.get(offPath+"?fill=queue"), offPath, "enabled", "-", "minutes", "0"); res.StatusCode != 422 || strings.Contains(res.text(), "delete the cron job") {
+	if res := off.change(off.get(offPath+"?fill=queue"), offPath, "enabled", "-", "minutes", "0"); res.StatusCode != 422 || strings.Contains(res.text(), "disable the cron job") {
 		t.Errorf("a form that switches it off: %d %s", res.StatusCode, res.text())
 	}
 	off.add(offSite, "queue", "php current/artisan queue:work")
 	off.tell(func() { off.state[0].Enabled, off.state[0].State = false, api.ProgramOff })
-	if page := off.get(offPath); strings.Contains(page.text(), "delete the cron job") {
+	if page := off.get(offPath); strings.Contains(page.text(), "disable the cron job") {
 		t.Errorf("a program that is switched off: %s", page.text())
 	}
 	// Whoever fills the form reads it before he adds one. If the program is not there, the cron job is needed.
@@ -994,10 +994,10 @@ func TestTwoThatWorkOnTheSameQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.finish(store.JobSucceeded, "")
-	wantText(t, "the filled form", p.get(path+"?fill=queue"), "take jobs from it at the same time")
+	wantText(t, "the filled form", p.get(path+"?fill=queue"), "take jobs from it at the same time", "disable the cron job on the tab Cron", "delete it when the last run has ended")
 	p.add(site, "queue", "php current/artisan queue:work")
 	p.onServer()
-	if page := p.get(path); strings.Contains(page.text(), "delete the cron job") {
+	if page := p.get(path); strings.Contains(page.text(), "disable the cron job") {
 		t.Errorf("without the program on the server: %s", page.text())
 	}
 }

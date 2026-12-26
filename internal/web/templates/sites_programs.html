@@ -6,7 +6,7 @@
 {{template "programs-state" .}}
 {{with $tab.SameQueue -}}
 <div class="alert alert-warning" role="status">
-  <p>This site also has {{if eq (len .) 1}}a cron job that works{{else}}cron jobs that work{{end}} on the queue. Both would take jobs from it at the same time. Once a program does all of them, delete the cron job{{if gt (len .) 1}}s{{end}} on the <a href="/sites/{{$site.ID}}/cron">tab Cron</a>:</p>
+  <p>This site also has {{if eq (len .) 1}}a cron job that works{{else}}cron jobs that work{{end}} on the queue. Both would take jobs from it at the same time. Once a program does all of them, disable the cron job{{if gt (len .) 1}}s{{end}} on the <a href="/sites/{{$site.ID}}/cron">tab Cron</a>, and delete {{if gt (len .) 1}}them{{else}}it{{end}} when the last run has ended. A deletion before that cuts off what {{if gt (len .) 1}}they are{{else}}it is{{end}} doing.</p>
   {{range .}}<p class="mb-0"><code>{{.}}</code></p>
   {{end -}}
 </div>
