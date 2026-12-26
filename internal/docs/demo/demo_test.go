@@ -272,6 +272,7 @@ var shown = map[string][2]string{
 	"sites_logs":        {"sites-1-logs.html", "The newest line is the last one."},
 	"sites_new":         {"sites-new.html", "What happens next"},
 	"sites_php":         {"sites-3-php.html", "Memory"},
+	"sites_redis":       {"sites-5-redis.html", "Remove what was used least recently"},
 	"sites_settings":    {"sites-1-settings.html", "Delete this site"},
 	"sites_show":        {"sites-1.html", "The server matches the settings."},
 	"sites_ssh":         {"sites-1-ssh.html", "Office computer"},
@@ -331,7 +332,7 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 	}
 	for name, words := range map[string]string{
 		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "sites.html": "autumn.example.com PHP application PHP 8.4 Disabled",
-		"jobs-30.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
+		"jobs-32.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
 		"sites-5-cron.html": "2 runs", "sites-5-cron-fill-laravel-scheduler.html": "The form is filled for the Laravel scheduler",
 		"backups.html": "Last backup from 11 Dec 2026", noticePage: "This is a demo, so nothing happens.",
 	} {
