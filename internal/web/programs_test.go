@@ -731,10 +731,10 @@ func TestStatesOfPrograms(t *testing.T) {
 		}, []string{"Starts again in a moment", "exit code 127 (command not found)", "It has ended with an error, and is started again after a pause."}, "", true, true},
 		"is broken": {func(one *api.ProgramStatus, now time.Time) {
 			one.State, one.Crashes, one.LastEnd = api.ProgramBroken, 7, failed(now, 1, 0)
-		}, []string{"State Broken", "7 times since", "at least three times in a row"}, "The program queue is broken", true, true},
+		}, []string{"State Broken", "7 times since", "It ends with an error right after each start, or the server cannot start it"}, "The program queue is broken", true, true},
 		"is broken by a signal": {func(one *api.ProgramStatus, now time.Time) {
 			one.State, one.Crashes, one.LastEnd = api.ProgramBroken, 3, failed(now, 0, 11)
-		}, []string{"Broken", "ended by SIGSEGV"}, "the last time with SIGSEGV.", true, true},
+		}, []string{"Broken", "ended by SIGSEGV"}, "The last end was with SIGSEGV.", true, true},
 		"is off":      {func(one *api.ProgramStatus, _ time.Time) { one.State, one.Enabled = api.ProgramOff, false }, []string{"State Off since"}, "", false, false},
 		"was stopped": {func(one *api.ProgramStatus, _ time.Time) { one.State = api.ProgramOff }, []string{"State Does not run", "Nothing starts it by itself any more."}, "", false, true},
 	} {

@@ -306,7 +306,10 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool) programFacts {
 		facts.Since = time.Time{}
 		label("Broken", "status-red")
 		facts.Alarm = true
-		facts.Note = "It has ended with an error at least three times in a row, each time within a minute of its start. The server goes on trying, at most once a minute."
+		facts.Note = "It ends with an error right after each start, or the server cannot start it, for example because the site has used up its processes. The server goes on trying, at most once a minute."
+		if status.LastEnd == nil {
+			facts.Note = "The server cannot start it, usually because the site has used up its processes. It goes on trying, at most once a minute."
+		}
 	default:
 		label("Off", "status-secondary")
 		if wanted {
@@ -336,9 +339,9 @@ func programWarning(status api.ProgramStatus, siteEnabled bool) *warning {
 	name := "The program " + status.Name.String()
 	switch {
 	case status.State == api.ProgramBroken:
-		text := "It ends with an error right after each start. Its page shows what it has written."
+		text := "The server cannot start it, usually because the site has used up its processes. It goes on trying."
 		if status.LastEnd != nil {
-			text = "It ends with an error right after each start, the last time with " + strings.TrimPrefix(endOfProgram(*status.LastEnd), "ended by ") + ". Its page shows what it has written."
+			text = "It ends with an error right after each start, or cannot be started. The last end was with " + strings.TrimPrefix(endOfProgram(*status.LastEnd), "ended by ") + ". Its page shows what it has written."
 		}
 		return &warning{Kind: "danger", Title: name + " is broken", Text: text}
 	case status.State == api.ProgramOff && status.Enabled && siteEnabled:

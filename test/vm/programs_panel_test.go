@@ -198,9 +198,9 @@ func TestProgramsInThePanel(t *testing.T) {
 
 	// One that cannot run.
 	confirmed(send(own("bot"), own("bot"), "command", "php missing.php"), own("bot"), "Command: php missing.php")
-	says("a broken one", own("bot"), ">Broken</span>", "Could not open input file: missing.php", "exit code 1", "at least three times in a row")
+	says("a broken one", own("bot"), ">Broken</span>", "Could not open input file: missing.php", "exit code 1", "It ends with an error right after each start")
 	everywhere("a broken one", "The program bot is broken", true)
-	wantPage(t, "the way to it", b.get(t, "/"), `href="`+own("bot")+`"`, "the last time with exit code 1.")
+	wantPage(t, "the way to it", b.get(t, "/"), `href="`+own("bot")+`"`, "The last end was with exit code 1.")
 	confirmed(send(own("bot"), own("bot"), "command", "php bot.php again"), own("bot"), "Command: php missing.php")
 	says("repaired", own("bot"), "bot begins: again", ">Running</span>")
 	everywhere("repaired", "The program bot", false)
