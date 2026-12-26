@@ -790,7 +790,11 @@ func reachesUDP(t *testing.T, from, host string, port int) bool {
 // log, before it is used.
 func checkSetupLinkIsNotLogged(t *testing.T, b *browser, link, token string) {
 	t.Helper()
-	static := regexp.MustCompile(`/static/[^"]+/app\.css`).FindString(b.get(t, link).body)
+	page := b.get(t, link)
+	if got := page.header.Values("Referrer-Policy"); !slices.Equal(got, []string{"strict-origin"}) {
+		t.Errorf("Referrer-Policy of the setup page through nginx = %q", got)
+	}
+	static := regexp.MustCompile(`/static/[^"]+/app\.css`).FindString(page.body)
 	if static == "" {
 		t.Fatal("the setup page has no stylesheet")
 	}

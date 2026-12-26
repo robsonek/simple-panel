@@ -26,6 +26,8 @@ A program reads its code once, when it starts. After you have changed the code, 
 
 An update of PHP and another PHP version for the site restart the programs too.
 
+An update of the panel leaves running programs alone. If it changes the sandbox, the new restrictions apply when a program next starts. To have them at once, choose **Restart** on the page of the program: it finishes its present job first.
+
 ## Finishing the work
 
 None of this cuts a job off. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says "Finishing its work", and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.

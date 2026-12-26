@@ -56,6 +56,8 @@ OOMScoreAdjust=500
 # itself. Several together can, and then nothing on the server can connect to anything until they
 # end, as with a disk that a site has filled. ssh-session.sh has the same number.
 LimitNOFILE=1024:16384
+# None of these processes can ever have a right of root, not even through a program that brings one along.
+CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/www/general.test /var/log/simple-panel/sites/general.test
