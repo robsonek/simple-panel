@@ -1,6 +1,7 @@
 package apt
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -300,18 +301,38 @@ func (a Automatic) ForeignBlacklist() []string {
 }
 
 // Altered returns the file of a repository that is not as this version of the panel writes it,
-// or "". Its keyring does not count, because EnsureRepo renews that.
+// or "". Its keyring does not count, because EnsureRepo renews that. Neither do preferences for another
+// line of versions, see Outdated.
 func (r Repo) Altered() (string, error) {
 	for _, f := range []file{{path: r.sourcePath(), want: r.source()}, {path: r.preferencesPath(), want: r.preferences()}} {
 		present, err := readOptional(f.path)
 		if err != nil {
 			return "", err
 		}
-		if string(present) != string(f.want) {
+		if !bytes.Equal(present, f.want) && !(f.path == r.preferencesPath() && r.otherLine(present)) {
 			return f.path, nil
 		}
 	}
 	return "", nil
+}
+
+// Outdated reports whether the preferences are those of an earlier version of the panel, for another line of
+// versions. EnsureRepo brings them up to date.
+func (r Repo) Outdated() (bool, error) {
+	present, err := readOptional(r.preferencesPath())
+	return err == nil && r.otherLine(present), err
+}
+
+var versionPin = regexp.MustCompile(`(?m)^Pin: version \S+$`)
+
+// otherLine reports whether preferences differ from those of this version in nothing but the versions that
+// they allow.
+func (r Repo) otherLine(present []byte) bool {
+	want := r.preferences()
+	if r.Version == "" || bytes.Equal(present, want) {
+		return false
+	}
+	return bytes.Equal(versionPin.ReplaceAll(present, nil), versionPin.ReplaceAll(want, nil))
 }
 
 // releaseFile is what apt has downloaded, see indexed.

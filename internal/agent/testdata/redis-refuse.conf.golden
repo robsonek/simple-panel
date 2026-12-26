@@ -2,7 +2,7 @@
 #
 # Redis second of general.test. It has no port: only the user of the site reaches its socket.
 port 0
-unixsocket /run/sp-redis-sp_general_test_b472a5-second/redis.sock
+unixsocket /var/lib/simple-panel/redis/sp_general_test_b472a5-second/redis.sock
 unixsocketperm 600
 
 daemonize no
@@ -18,7 +18,7 @@ enable-module-command no
 
 # The process that copies the data is the first one to go when memory runs out.
 oom-score-adj relative
-oom-score-adj-values 0 200 700
+oom-score-adj-values 0 200 500
 
 dir /var/lib/simple-panel/redis/sp_general_test_b472a5-second
 # To stop always works, also if the disk is full.

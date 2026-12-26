@@ -3,6 +3,8 @@
 package vm
 
 import (
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -36,8 +39,7 @@ func redisSocket(t *testing.T, spec api.SiteSpec, name string) string {
 	return api.RedisSocket(spec.User, parse(t, ident.ParseRedisName, name))
 }
 
-// setRedis asks for instances such as "main 64" and "second 64 refuse". Those in remove go.
-func setRedis(t *testing.T, spec api.SiteSpec, instances []string, remove ...string) error {
+func redisRequest(t *testing.T, spec api.SiteSpec, instances []string, remove ...string) api.RedisApply {
 	t.Helper()
 	req := api.RedisApply{Site: spec.Domain, User: spec.User, Remove: []ident.RedisName{}}
 	for _, text := range instances {
@@ -51,7 +53,13 @@ func setRedis(t *testing.T, spec api.SiteSpec, instances []string, remove ...str
 	for _, name := range remove {
 		req.Remove = append(req.Remove, parse(t, ident.ParseRedisName, name))
 	}
-	_, err := call[struct{}](t, api.OpRedisApply, req)
+	return req
+}
+
+// setRedis asks for instances such as "main 64" and "second 64 refuse". Those in remove go.
+func setRedis(t *testing.T, spec api.SiteSpec, instances []string, remove ...string) error {
+	t.Helper()
+	_, err := call[struct{}](t, api.OpRedisApply, redisRequest(t, spec, instances, remove...))
 	return err
 }
 
@@ -236,7 +244,7 @@ func TestRedisBelongsToItsSite(t *testing.T) {
 
 	checkInsideOfRedis(t, a, b)
 	mustSetRedis(t, a, nil, "main", "second")
-	for _, pattern := range []string{"/etc/systemd/system/sp-redis-", "/etc/systemd/system/*.wants/sp-redis-", "/run/sp-redis-", "/etc/simple-panel/redis/", redisData + "/"} {
+	for _, pattern := range []string{"/etc/systemd/system/sp-redis-", "/etc/systemd/system/*.wants/sp-redis-", "/etc/simple-panel/redis/", redisData + "/"} {
 		if left, _ := filepath.Glob(pattern + a.User.String() + "*"); len(left) > 0 {
 			t.Errorf("left: %q", left)
 		}
@@ -261,12 +269,9 @@ func checkInsideOfRedis(t *testing.T, a, b api.SiteSpec) {
 		"write /etc/x", "write /usr/x", "write /run/x", "write /var/lib/x", "write /var/www/a.test/x", "write /var/log/simple-panel/sites/a.test/php.log",
 		"write " + data + "-second/x", "write " + redisData + "/x", "write /etc/simple-panel/redis/" + a.User.String() + "-main.conf",
 	}
-	allowed := []string{"write " + data + "-main/x", "write " + filepath.Dir(redisSocket(t, a, "main")) + "/x", "write /tmp/x", "read /etc/simple-panel/redis/" + a.User.String() + "-main.conf"}
+	allowed := []string{"write " + data + "-main/x", "write /tmp/x", "read /etc/simple-panel/redis/" + a.User.String() + "-main.conf"}
 
-	// Nothing but Redis itself can be started there.
-	if out, err := exec.Command("/usr/bin/nsenter", "--mount", "--target", property(t, unit, "MainPID"), "/usr/bin/id").CombinedOutput(); err == nil || !strings.Contains(string(out), "ermission denied") {
-		t.Errorf("a program next to Redis: %v, %s", err, out)
-	}
+	checkProgramsNextToRedis(t, a, unit, data+"-main")
 	dir := "/etc/systemd/system/" + unit + ".d"
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -296,6 +301,152 @@ func checkInsideOfRedis(t *testing.T, a, b api.SiteSpec) {
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", unit)
 	wantInRedis(t, "after the probes", a, "main", "PONG", "PING")
+}
+
+// checkProgramsNextToRedis starts programs where the instance runs, with the unit as it is. The mounts say
+// what can be a program there, and that also holds for root.
+func checkProgramsNextToRedis(t *testing.T, spec api.SiteSpec, unit, data string) {
+	t.Helper()
+	next := func(command ...string) (string, error) {
+		out, err := exec.Command("/usr/bin/nsenter", append([]string{"--mount", "--target", property(t, unit, "MainPID"), "--"}, command...)...).CombinedOutput()
+		return string(out), err
+	}
+	if out, err := next("/usr/bin/redis-server", "--version"); err != nil || !strings.Contains(out, "v="+apt.RedisLine+".") {
+		t.Errorf("Redis itself, so the rest proves nothing: %v, %s", err, out)
+	}
+	id, err := os.ReadFile("/usr/bin/id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var own []string
+	for _, dir := range []string{data, "/tmp", "/var/tmp", "/dev/shm", "/run/lock"} {
+		if err := os.WriteFile("/proc/"+property(t, unit, "MainPID")+"/root"+dir+"/id", id, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		own = append(own, dir+"/id")
+	}
+	if out := output(t, data+"/id"); !strings.Contains(out, "uid=") {
+		t.Errorf("a program of its own does not run anywhere, so the rest proves nothing: %s", out)
+	}
+	loaders, _ := filepath.Glob("/usr/lib/*-linux-gnu/ld-linux-*.so.*")
+	if len(loaders) != 1 {
+		t.Fatalf("loaders: %q", loaders)
+	}
+	const says = "import os; print('uid=')"
+	commands := [][]string{{"/usr/bin/id"}, {"/bin/bash", "--version"}, {"/usr/bin/python3", "-c", says}}
+	for _, path := range own {
+		commands = append(commands, []string{path})
+	}
+	for _, command := range slices.Clone(commands) {
+		// The loader is one of the libraries, so it can be started. It cannot load a program either.
+		commands = append(commands, append([]string{loaders[0]}, command...))
+	}
+	for _, command := range commands {
+		if out, err := next(command...); err == nil || strings.Contains(out, "uid=") || !strings.Contains(out, "ermission denied") && !strings.Contains(out, "not permitted") && !strings.Contains(out, "failed to map") {
+			t.Errorf("%q next to Redis: %v, %s", command, err, out)
+		}
+	}
+	// It can write to its data and to what is temporary and its own, and nowhere else.
+	cred := siteUser(t, spec)
+	out, _ := exec.Command("/usr/bin/nsenter", "--mount", "--target", property(t, unit, "MainPID"), "--setuid", strconv.Itoa(int(cred.Uid)), "--setgid", strconv.Itoa(int(cred.Gid)), "--",
+		"/usr/bin/find", data, "/run", "/etc", "/usr", "/var", "/srv", "/dev/shm", "/tmp", "-type", "d", "-writable").Output() // it cannot read everything
+	places := strings.Fields(string(out))
+	places = slices.DeleteFunc(places, func(place string) bool { return strings.HasPrefix(place, data+"/") })
+	if want := []string{data, "/run/lock", "/var/tmp", "/dev/shm", "/tmp"}; !slices.Equal(places, want) {
+		t.Errorf("it can write to %q, want %q", places, want)
+	}
+	for _, path := range own {
+		if err := os.Remove("/proc/" + property(t, unit, "MainPID") + "/root" + path); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// What a site does to its instance must not hold up the others.
+func TestNoRedisHoldsUpTheServer(t *testing.T) {
+	webServer(t)
+	evil, other := phpSpec(t, "evil.test", "8.4"), phpSpec(t, "other.test", "8.4")
+	mustApply(t, evil)
+	mustApply(t, other)
+	mustSetRedis(t, evil, []string{"main 64"})
+	unit, marker := redisUnit(evil, "main"), "/var/lib/simple-panel/unfinished/redis:"+evil.User.String()+"-main"
+
+	took := func(do func()) time.Duration {
+		began := time.Now()
+		do()
+		return time.Since(began).Round(10 * time.Millisecond)
+	}
+	usual := took(func() { mustApply(t, other) })
+	// wait applies the other site while something is at work on the first one.
+	wait := func(what string, limit time.Duration, work func()) {
+		t.Helper()
+		done := make(chan time.Duration, 1)
+		go func() { done <- took(work) }()
+		time.Sleep(300 * time.Millisecond)
+		waited := took(func() { mustApply(t, other) })
+		if waited > usual+limit {
+			t.Errorf("%s: the other site has waited for %s, and usually takes %s", what, waited, usual)
+		}
+		select {
+		case first := <-done:
+			t.Logf("%s: that took %s, and the other site %s (usually %s)", what, first, waited, usual)
+		case <-time.After(3 * time.Minute):
+			t.Fatalf("%s: that does not end", what)
+		}
+	}
+	unfinished := func() { write(t, marker, "apply") } // as if a change had been cut off
+	const limit = 17 * time.Second                     // three times the patience of the agent, and some for the machine
+
+	// Two ordinary commands, and it writes its log for hours.
+	writes := func() {
+		t.Helper()
+		fillRedis(t, evil, "main", "x", 1000)
+		inRedis(t, evil, "main", "CONFIG", "SET", "rdb-key-save-delay", "10000000")
+		inRedis(t, evil, "main", "CONFIG", "SET", "appendonly", "yes")
+		eventually(t, "it writes its log", func() bool {
+			return strings.Contains(inRedis(t, evil, "main", "INFO", "persistence"), "aof_rewrite_in_progress:1")
+		})
+	}
+	writes()
+	unfinished()
+	wait("a log that is written for ever, and the site is applied", limit, func() { mustApply(t, evil) })
+	// A copy as well.
+	inRedis(t, evil, "main", "CONFIG", "SET", "rdb-key-save-delay", "10000000")
+	inRedis(t, evil, "main", "CONFIG", "SET", "appendonly", "no")
+	killRedis(t, evil, "main")
+	writes()
+	end := time.AfterFunc(40*time.Second, func() { exec.Command("/usr/bin/systemctl", "kill", "--signal=KILL", unit).Run() })
+	defer end.Stop()
+	wait("a log that is written for ever, and Redis is to keep one", limit, func() {
+		if err := setRedis(t, evil, []string{"main 64 refuse"}); err == nil || !strings.Contains(err.Error(), "Redis main stays as it was") {
+			t.Errorf("a change of an instance that was ended: %v", err)
+		}
+	})
+	eventually(t, "it runs again", func() bool { return property(t, unit, "ActiveState") == "active" })
+
+	// One that never has read all of its data.
+	dir := "/etc/systemd/system/" + unit + ".d"
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir+"/test.conf", "[Service]\nExecStart=\nExecStart=/usr/bin/sleep infinity\nExecPaths=/usr\n")
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "restart", "--no-block", unit)
+	eventually(t, "it is starting", func() bool { return property(t, unit, "ActiveState") == "activating" })
+	wait("a start that never ends, and the site is applied", limit, func() { mustApply(t, evil) })
+	unfinished()
+	wait("a start that never ends, and a change was cut off", limit, func() { mustApply(t, evil) })
+	if state := property(t, unit, "ActiveState"); state == "active" { // with the marker it was restarted
+		t.Error("it is ready, so this proves nothing")
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "restart", unit)
+	mustSetRedis(t, evil, []string{"main 96 refuse"})
+	checkHealthy(t, evil)
+	checkHealthy(t, other)
 }
 
 func TestRedisKeepsWhatItPromises(t *testing.T) {
@@ -400,6 +551,14 @@ func TestRedisKeepsWhatItPromises(t *testing.T) {
 	mustApply(t, spec)
 	killRedis(t, spec, "main")
 
+	// Each end writes a cache to the disk.
+	for i := range 12 {
+		inRedis(t, spec, "main", "SET", "round", strconv.Itoa(i))
+		output(t, "/usr/bin/systemctl", "restart", redisUnit(spec, "main"))
+		if got := inRedis(t, spec, "main", "GET", "round"); got != strconv.Itoa(i) {
+			t.Errorf("after %d restarts, a cache has %q", i+1, got)
+		}
+	}
 	inRedis(t, spec, "main", "SET", "cache", "pages")
 	push("second")
 	jobs := inRedis(t, spec, "second", "LLEN", "jobs")
@@ -607,6 +766,31 @@ func TestRedisIsInstalledOnlyFromItsRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A third repository has one of the same line, and a higher one.
+	dir := t.TempDir()
+	if err := errors.Join(os.Chmod(dir, 0o755), os.MkdirAll(dir+"/redis/DEBIAN", 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	control := "Package: redis-server\nVersion: 6:" + apt.RedisLine + ".999\nArchitecture: all\nMaintainer: x <x@example.com>\nDescription: x\n"
+	write(t, dir+"/redis/DEBIAN/control", control)
+	output(t, "/usr/bin/dpkg-deb", "--root-owner-group", "--build", dir+"/redis", dir+"/redis.deb")
+	deb, err := os.ReadFile(dir + "/redis.deb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir+"/Packages", fmt.Sprintf("%sFilename: ./redis.deb\nSize: %d\nSHA256: %x\n\n", control, len(deb), sha256.Sum256(deb)))
+	const third = "/etc/apt/sources.list.d/third.list"
+	write(t, third, "deb [trusted=yes] file:"+dir+" ./\n")
+	aptGet(t, "update")
+	refused("a third repository has Redis", "apt would install redis-server 6:"+apt.RedisLine+".999")
+	if version(t, "redis-server") != "" {
+		t.Error("Redis of a third repository is installed")
+	}
+	if err := os.Remove(third); err != nil {
+		t.Fatal(err)
+	}
+	aptGet(t, "update")
+
 	// The owner has one himself.
 	aptGet(t, "install", "redis-server")
 	own := version(t, "redis-server")
@@ -618,7 +802,14 @@ func TestRedisIsInstalledOnlyFromItsRepository(t *testing.T) {
 	}
 	aptGet(t, "remove", "redis-server") // as the message says; his tools stay
 
-	mustSetRedis(t, spec, []string{"main 64"})
+	tools := version(t, "redis-tools")
+	said, err := call[[]string](t, api.OpRedisApply, redisRequest(t, spec, []string{"main 64"}), saysEnv+"=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := strings.Join(said, "\n"); !strings.HasPrefix(tools, ofDebian) || !strings.Contains(text, "The package redis-tools is there already. It is brought to the version of the server") {
+		t.Errorf("with the tools %s of the owner, it says:\n%s", tools, text)
+	}
 	if got := version(t, "redis-server"); !strings.HasPrefix(got, "6:"+apt.RedisLine+".") || got != version(t, "redis-tools") {
 		t.Errorf("installed %s, with the tools %s", got, version(t, "redis-tools"))
 	}
@@ -628,6 +819,16 @@ func TestRedisIsInstalledOnlyFromItsRepository(t *testing.T) {
 	}
 	if state := property(t, "redis-server.service", "LoadState") + " " + property(t, "redis-server.service", "ActiveState"); state != "masked inactive" {
 		t.Errorf("the service of the package is %s", state)
+	}
+	// Neither a mask that is gone nor another server that somebody installs later keeps the instances from
+	// being changed.
+	aptGet(t, "install", "valkey-server")
+	output(t, "/usr/bin/systemctl", "disable", "--now", "valkey-server.service")
+	unguardRedis(t)
+	mustSetRedis(t, spec, []string{"main 80"})
+	guardedRedis(t, "after a change of an instance")
+	if status := redisStatus(t, spec, "main"); status.LimitBytes != 80<<20 {
+		t.Errorf("next to Valkey: %+v", status)
 	}
 	if !candidateFrom(t, "redis-server", apt.Redis) {
 		t.Errorf("updates come from elsewhere: %s", candidate(t, "redis-server"))
@@ -643,6 +844,23 @@ func TestRedisIsInstalledOnlyFromItsRepository(t *testing.T) {
 	if got := output(t, "/usr/bin/apt-get", "-s", "dist-upgrade"); strings.Contains(got, "Inst redis") {
 		t.Errorf("without the repository:\n%s", got)
 	}
+}
+
+// unguardRedis starts the service of the package, which every site reaches.
+func unguardRedis(t *testing.T) {
+	t.Helper()
+	output(t, "/usr/bin/systemctl", "unmask", apt.RedisService)
+	output(t, "/usr/bin/systemctl", "start", apt.RedisService)
+	if out := output(t, "/usr/bin/ss", "-Hltnp"); !strings.Contains(out, "redis") {
+		t.Fatalf("it does not listen, so this proves nothing:\n%s", out)
+	}
+}
+
+func guardedRedis(t *testing.T, when string) {
+	t.Helper()
+	within(t, 20*time.Second, when+", the service of the package is masked and stopped", func() bool {
+		return property(t, apt.RedisService, "LoadState")+" "+property(t, apt.RedisService, "ActiveState") == "masked inactive"
+	})
 }
 
 func TestRedisUpdate(t *testing.T) {
@@ -682,12 +900,21 @@ func TestRedisUpdate(t *testing.T) {
 	inRedis(t, a, "main", "SET", "x", "cache of a")
 	inRedis(t, a, "second", "SET", "x", "queue of a")
 	inRedis(t, b, "main", "SET", "x", "queue of b")
-	pids := mainPIDs(t, append(slices.Clone(instances), fpmUnit(a)+".service", fpmUnit(b)+".service", "nginx.service")...)
-
-	// As the next version of the panel does it: the line changes, and the update comes as any other.
-	if err := apt.EnsureRepo(t.Context(), run, apt.Redis, say); err != nil {
-		t.Fatal(err)
+	// As the next version of the panel does it, by itself: the line changes, and the update comes as any
+	// other.
+	if altered, err := apt.Redis.Altered(); altered != "" || err != nil {
+		t.Errorf("the files of the line before are changes of the owner: %s, %v", altered, err)
 	}
+	if outdated, err := apt.Redis.Outdated(); !outdated || err != nil {
+		t.Errorf("the files of the line before are up to date: %v, %v", outdated, err)
+	}
+	write(t, agent.SetupPath, `{"Finished": true}`) // before that it leaves the repositories to the setup
+	output(t, "/usr/bin/systemctl", "restart", "simple-panel-agent.service")
+	within(t, 4*time.Minute, "the agent allows the next line", func() bool {
+		outdated, err := apt.Redis.Outdated()
+		return !outdated && err == nil
+	})
+	pids := mainPIDs(t, append(slices.Clone(instances), fpmUnit(a)+".service", fpmUnit(b)+".service", "nginx.service")...)
 	time.Sleep(time.Second) // the journal is asked by whole seconds
 	since := time.Now()
 	aptGet(t, "install", "--only-upgrade", "redis-server", "redis-tools")
@@ -706,6 +933,16 @@ func TestRedisUpdate(t *testing.T) {
 			}
 		}
 	}
+	defer func() {
+		t.Helper()
+		unguardRedis(t)
+		aptGet(t, "install", "--reinstall", "redis-tools")
+		refreshed(t)
+		guardedRedis(t, "after a change of the packages")
+		unguardRedis(t)
+		output(t, "/usr/bin/systemctl", "restart", "simple-panel-agent.service")
+		guardedRedis(t, "after the renewal")
+	}()
 	// One after the other: each stops only once the one before it runs again.
 	log := output(t, "/usr/bin/journalctl", "--quiet", "--no-pager", "--output=cat", fmt.Sprintf("--since=@%d", since.Unix()), "_PID=1")
 	var order []string

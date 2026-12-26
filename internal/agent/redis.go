@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -50,6 +51,8 @@ const (
 	redisCopy = "dump.rdb"
 	redisLog  = "appendonlydir"
 
+	redisSocketFile = "redis.sock" // see api.RedisSocket
+
 	redisSavePoints = "900 1 300 100 60 10000"
 
 	// redisGlance is how long an instance has for its answer to a page.
@@ -58,10 +61,13 @@ const (
 
 // Replaced by tests.
 var (
-	redisPatience = 5 * time.Second // for one answer during a change
+	// redisPatience is how long an instance has for everything that a change asks of it while changeLock
+	// is held, and otherwise for one answer. The site decides how long it takes.
+	redisPatience = 5 * time.Second
 	redisPoll     = 200 * time.Millisecond
 
-	// redisCopyLimit is how long an instance may take to write all of its data.
+	// redisCopyLimit is how long an instance may take to write all of its data. Nobody waits for that with
+	// changeLock: see redisPass.
 	redisCopyLimit = 10 * time.Minute
 )
 
@@ -123,11 +129,12 @@ func (a *Agent) loadRedis(user string) (instances []api.RedisInstance, gone []id
 
 type redisTemplate struct {
 	api.RedisInstance
-	Domain                ident.Domain
-	User, Unit, Slice     string
-	Program, Conf, Socket string
-	Data                  string
-	State                 string // Data, below /var/lib
+	Domain            ident.Domain
+	User, Unit, Slice string
+	Program, Client   string
+	Conf, Socket      string
+	Data              string
+	State             string // Data, below /var/lib
 }
 
 // redisFiles are the configuration and the unit of an instance. The site may read the first one.
@@ -136,7 +143,7 @@ func redisFiles(spec api.SiteSpec, gid int, instance api.RedisInstance) (conf, u
 	data := redisTemplate{
 		RedisInstance: instance, Domain: spec.Domain, User: user,
 		Unit: redisUnit(user, instance.Name), Slice: sliceName(user),
-		Program: apt.RedisServer, Conf: redisConfPath(user, instance.Name), Socket: api.RedisSocket(spec.User, instance.Name),
+		Program: apt.RedisServer, Client: apt.RedisClient, Conf: redisConfPath(user, instance.Name), Socket: api.RedisSocket(spec.User, instance.Name),
 		Data: redisData(user, instance.Name), State: strings.TrimPrefix(redisData(user, instance.Name), "/var/lib/"),
 	}
 	return file{path: data.Conf, data: render("redis.conf", data), mode: 0o640, gid: gid},
@@ -192,10 +199,19 @@ type redisClient struct {
 	cred   sysrun.Cred
 	socket string
 	limit  time.Duration // for an answer
+	until  time.Time     // for all of them, or zero
 }
 
 func (a *Agent) redisClient(user ident.SiteUser, uid int, name ident.RedisName, limit time.Duration) redisClient {
-	return redisClient{a, sysrun.Cred{UID: uint32(uid), GID: uint32(uid)}, api.RedisSocket(user, name), limit}
+	return redisClient{a: a, cred: sysrun.Cred{UID: uint32(uid), GID: uint32(uid)}, socket: api.RedisSocket(user, name), limit: limit}
+}
+
+// within returns the time that is left for an answer.
+func (c redisClient) within() time.Duration {
+	if c.until.IsZero() {
+		return c.limit
+	}
+	return min(c.limit, time.Until(c.until))
 }
 
 // ask returns one answer for each command.
@@ -204,7 +220,7 @@ func (c redisClient) ask(ctx context.Context, commands ...[]string) ([]redis.Rep
 	if err != nil {
 		return nil, err
 	}
-	limited, cancel := context.WithTimeout(ctx, c.limit)
+	limited, cancel := context.WithTimeout(ctx, c.within())
 	defer cancel()
 	out := &limitedBuffer{limit: 8 * redis.MaxAnswers} // JSON writes some characters longer
 	_, err = c.a.run.Run(limited, sysrun.Cmd{Path: panelProgram, Args: []string{redis.Command, c.socket}, Stdin: bytes.NewReader(input), Stdout: out, As: &c.cred})
@@ -383,13 +399,34 @@ func (c redisClient) copyNow(ctx context.Context) error {
 	})
 }
 
+// redisPass says for what adaptRedis has the time.
+type redisPass struct {
+	// slow: it may wait until the instance has written all of its data, or read it at its start. The
+	// caller has the lock of the site and not changeLock: how long that takes, the site decides.
+	slow bool
+	// until is when everything that is asked of the instance has to be done. A slow pass has none.
+	until time.Time
+	// copied: there is a copy from the slow pass, a moment ago.
+	copied bool
+	p      rpc.Progress
+}
+
+func (pass redisPass) client(a *Agent, user ident.SiteUser, uid int, name ident.RedisName) redisClient {
+	c := a.redisClient(user, uid, name, redisPatience)
+	c.until = pass.until
+	return c
+}
+
+// errOtherWay: the instance is to keep its data in the other way, and that is not prepared.
+var errOtherWay = errors.New("it has not written everything to the disk in the way that it needs from now on. Save it again on the tab Redis")
+
 // adaptRedis brings a running instance to what is wanted of it, without its files. After that, the disk
-// has all of its data as the new configuration needs it, and still as the present one does. That can
-// take as long as the data is large. It can be repeated, and is quick then. copied says that there is a
-// copy from a moment ago already. An instance without files is no matter of this.
+// has all of its data as the new configuration needs it, and still as the present one does. Only a slow
+// pass sees to that; without it, an instance for which that is still to be done stays as it was, with an
+// error. An instance without files is no matter of this.
 //
 // undo has the instance do as before.
-func (a *Agent) adaptRedis(ctx context.Context, user ident.SiteUser, uid int, wanted api.RedisInstance, copied bool, p rpc.Progress) (undo func(), err error) {
+func (a *Agent) adaptRedis(ctx context.Context, user ident.SiteUser, uid int, wanted api.RedisInstance, pass redisPass) (undo func(), err error) {
 	undo = func() {}
 	present, err := os.ReadFile(a.at(redisConfPath(user.String(), wanted.Name)))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -404,13 +441,21 @@ func (a *Agent) adaptRedis(ctx context.Context, user ident.SiteUser, uid int, wa
 	hadLog := keepsLog(present)
 	changes := hadLog != wanted.Refuse || limitIn(present) != fmt.Sprintf("%dmb", wanted.MemoryMB)
 	// With its present files: whatever it has on the disk, only that way it reads it.
-	if err := a.startRedis(ctx, user.String(), wanted.Name, "start"); err != nil {
-		if !changes {
+	patience := time.Until(pass.until)
+	if pass.slow {
+		patience = restartLimit
+	}
+	ready, err := a.startRedis(ctx, user.String(), wanted.Name, "start", patience)
+	if err == nil && !ready {
+		err = redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s is still reading its data, so it stays as it was. Save it again once it has all of it", wanted.Name), nil)}
+	}
+	if err != nil {
+		if _, ok := errors.AsType[redisTrouble](err); ok && !changes {
 			return undo, nil // it is started once more later, which says why it does not
 		}
 		return undo, err
 	}
-	c := a.redisClient(user, uid, wanted.Name, redisPatience)
+	c := pass.client(a, user, uid, wanted.Name)
 	now, err := c.facts(ctx)
 	if err == nil {
 		var back func()
@@ -420,10 +465,10 @@ func (a *Agent) adaptRedis(ctx context.Context, user ident.SiteUser, uid int, wa
 				back()
 			}
 		}
-		back, err = a.adapt(ctx, c, now, user.String(), hadLog, changes, wanted, copied, p)
+		back, err = a.adapt(ctx, c, now, user.String(), hadLog, changes, wanted, pass)
 		if err == nil && hadLog == wanted.Refuse && (now.log != wanted.Refuse || (now.save == "") != wanted.Refuse) {
 			// The site has turned on by itself what its file does not have.
-			err = a.dropOtherWay(ctx, user, uid, wanted)
+			err = a.dropOtherWay(ctx, c, user, wanted)
 		}
 	}
 	if err == nil || isReported(err) || ctx.Err() != nil {
@@ -434,21 +479,27 @@ func (a *Agent) adaptRedis(ctx context.Context, user ident.SiteUser, uid int, wa
 		// Its files are right. A script that never ends must not keep the other instance from being
 		// changed.
 		slog.Warn("an instance of Redis does not do as it is told", "unit", redisUnit(user.String(), wanted.Name), "error", err)
-		p(fmt.Sprintf("Warning: Redis %s was not told its settings again: %v", wanted.Name, err))
+		pass.p(fmt.Sprintf("Warning: Redis %s was not told its settings again: %v", wanted.Name, err))
 		return undo, nil
 	}
 	return undo, rpc.Failed(fmt.Sprintf("Redis %s stays as it was, because %v", wanted.Name, err), err)
 }
 
-func (a *Agent) adapt(ctx context.Context, c redisClient, now redisFacts, user string, hadLog, changes bool, wanted api.RedisInstance, copied bool, p rpc.Progress) (undo func(), err error) {
+func (a *Agent) adapt(ctx context.Context, c redisClient, now redisFacts, user string, hadLog, changes bool, wanted api.RedisInstance, pass redisPass) (undo func(), err error) {
 	limit := int64(wanted.MemoryMB) << 20
 	if wanted.Refuse && changes && now.used > limit {
 		return func() {}, rpc.Conflict(fmt.Sprintf("Redis %s has %d MB in use, which is more than the %d MB that it is to have, and it is not to remove anything. Nothing was changed. Give it more memory, or delete something from it first",
 			wanted.Name, (now.used+1<<20-1)>>20, wanted.MemoryMB))
 	}
 	undo = func() {
-		back, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*redisPatience)
+		limit := redisPatience
+		if !pass.slow {
+			limit = max(c.within(), redisPatience/5)
+		}
+		back, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 		defer cancel()
+		c := c
+		c.until = time.Time{}
 		err := c.set(back, "maxmemory", strconv.FormatInt(now.limit, 10), "maxmemory-policy", now.policy, "save", now.save)
 		if err == nil && !now.log {
 			err = c.set(back, "appendonly", "no")
@@ -466,22 +517,35 @@ func (a *Agent) adapt(ctx context.Context, c redisClient, now redisFacts, user s
 			undo = func() {}
 		}
 	}()
+	turns := hadLog != wanted.Refuse // it has to keep its data in the other way
 	if wanted.Refuse {
 		// First of all it must not remove anything any more.
 		if err := c.set(ctx, "maxmemory-policy", "noeviction", "maxmemory", strconv.FormatInt(limit, 10)); err != nil {
 			return undo, err
 		}
-		if hadLog && now.log {
+		switch {
+		case !turns && now.log:
 			return undo, nil
+		case !turns:
+			// The site has turned its log off. It begins one again, and nothing here depends on when it
+			// has all of it.
+			return undo, c.set(ctx, "appendfsync", "everysec", "appendonly", "yes")
+		case pass.slow:
+			pass.p(fmt.Sprintf("Writing everything in Redis %s to the disk", wanted.Name))
+			return undo, c.beginLog(ctx, now)
+		case !now.log || now.logging || now.waiting || now.logFailed || now.writeFailed:
+			return undo, errOtherWay
 		}
-		p(fmt.Sprintf("Writing everything in Redis %s to the disk", wanted.Name))
-		return undo, c.beginLog(ctx, now)
+		return undo, nil
 	}
 	if err := c.set(ctx, "stop-writes-on-bgsave-error", "no", "save", redisSavePoints); err != nil {
 		return undo, err
 	}
-	if (hadLog || now.log) && !copied {
-		p(fmt.Sprintf("Writing everything in Redis %s to the disk", wanted.Name))
+	if turns && !pass.copied {
+		if !pass.slow {
+			return undo, errOtherWay
+		}
+		pass.p(fmt.Sprintf("Writing everything in Redis %s to the disk", wanted.Name))
 		if err := c.copyNow(ctx); err != nil {
 			return undo, err
 		}
@@ -500,16 +564,17 @@ func (a *Agent) dropData(ctx context.Context, user string, name ident.RedisName,
 
 // dropOtherWay ends the way in which an instance has kept its data before, once its new files are there,
 // and deletes what that has left.
-func (a *Agent) dropOtherWay(ctx context.Context, user ident.SiteUser, uid int, instance api.RedisInstance) error {
+func (a *Agent) dropOtherWay(ctx context.Context, c redisClient, user ident.SiteUser, instance api.RedisInstance) error {
 	settings, left := []string{"appendonly", "no"}, redisLog
 	if instance.Refuse {
 		settings, left = []string{"save", ""}, redisCopy
 	}
-	c := a.redisClient(user, uid, instance.Name, redisPatience)
 	if err := c.set(ctx, settings...); err != nil {
 		return err
 	}
-	return a.dropData(ctx, user.String(), instance.Name, c.cred, left)
+	limited, cancel := context.WithTimeout(ctx, max(c.within(), redisPatience/5))
+	defer cancel()
+	return a.dropData(limited, user.String(), instance.Name, c.cred, left)
 }
 
 // redisTrouble is the error if an instance does not start, or does not do as it is told, which a site can
@@ -527,43 +592,76 @@ func redisTroubleOf(err error) error {
 	return err
 }
 
-// startRedis starts or restarts an instance. One with much data can take longer than anybody waits here.
-func (a *Agent) startRedis(ctx context.Context, user string, name ident.RedisName, verb string) error {
+// startRedis has systemd start or restart an instance, and waits for as long as patience until it is ready.
+// If it is not by then, systemd goes on with it: it can have much data to read, and a site can make both the
+// end and the start take for ever. For one that is at that already, nobody waits here with changeLock, whose
+// holders have no more patience than redisPatience.
+func (a *Agent) startRedis(ctx context.Context, user string, name ident.RedisName, verb string, patience time.Duration) (ready bool, err error) {
 	unit := redisUnit(user, name) + ".service"
-	state, err := a.unitState(ctx, unit)
-	if err != nil {
-		return err
+	look := func() (state unitState, busy bool, err error) {
+		shown, err := a.showUnits(ctx, "Id,ActiveState,SubState,Job", []string{unit})
+		if err != nil {
+			return state, false, err
+		}
+		of := shown[unit]
+		return unitState{active: of["ActiveState"], sub: of["SubState"]}, of["Job"] != "" && of["Job"] != "0", nil
 	}
-	if verb == "start" && state.running() {
-		return nil
+	state, busy, err := look()
+	if err != nil {
+		return false, err
 	}
 	began := time.Now()
-	err = a.systemctlWithin(ctx, restartLimit, verb, unit)
-	if err == nil || ctx.Err() != nil {
-		return err
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		if state, err := a.unitState(ctx, unit); err == nil && state.active == "activating" && !state.failing() {
-			tell(ctx, fmt.Sprintf("Redis %s is still reading its data, and is ready once it has all of it", name))
-			return nil
+	starting := busy || state.active == "activating" && !state.failing()
+	switch {
+	case verb == "start" && !busy && state.running():
+		return true, nil
+	case verb == "start" && starting && patience <= redisPatience:
+		return false, nil
+	case verb == "start" && starting:
+	default:
+		if err := a.systemctlWithin(ctx, checkLimit, verb, "--no-block", unit); err != nil && ctx.Err() == nil {
+			return false, redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s does not start: %s", name, complaintOr(err)), err)}
+		} else if err != nil {
+			return false, err
 		}
 	}
-	return redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s does not start: %s", name, a.journal(ctx, unit, began)), err)}
+	for {
+		if state, busy, err = look(); err != nil {
+			return false, err
+		}
+		switch {
+		case busy:
+		case state.running():
+			return true, nil
+		case state.failing() || state.stopped():
+			return false, redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s does not start: %s", name, a.journal(ctx, unit, began)), nil)}
+		}
+		if time.Since(began) >= patience {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(lockPoll):
+		}
+	}
 }
 
-// redisWork is what somebody has asked for, and what was done for it before changeLock was taken.
+// redisWork is what is done about the instances of a site, and what was done for that before changeLock was
+// taken.
 type redisWork struct {
-	copied map[ident.RedisName]bool // instances with a copy from a moment ago
+	asked  bool                     // somebody has asked for just that, so each is told its settings again
+	copied map[ident.RedisName]bool // those with a copy from the slow pass
 	p      rpc.Progress
 }
 
 // syncRedis makes the instances of a site those of instances, and removes gone. All others stay as
-// they are. work is nil if nobody has asked for just that: then an instance that does its work is only
-// told something if its files change. own is the context for the files of the instances and ctx that for
+// they are. Unless somebody has asked for just that, an instance that does its work is only told something
+// if its files change. own is the context for the files of the instances and ctx that for
 // the slice, which others use as well. The caller has changeLock.
 //
 // It can be repeated after an interruption at any point.
-func (a *Agent) syncRedis(ctx, own context.Context, spec api.SiteSpec, uid int, instances []api.RedisInstance, gone []ident.RedisName, work *redisWork) error {
+func (a *Agent) syncRedis(ctx, own context.Context, spec api.SiteSpec, uid int, instances []api.RedisInstance, gone []ident.RedisName, work redisWork) error {
 	user := spec.User.String()
 	if err := a.removeRedis(ctx, user, gone); err != nil {
 		return err
@@ -597,7 +695,7 @@ func (a *Agent) syncRedis(ctx, own context.Context, spec api.SiteSpec, uid int, 
 }
 
 // settleRedis is syncRedis for one instance that is wanted.
-func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int, instance api.RedisInstance, work *redisWork) error {
+func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int, instance api.RedisInstance, work redisWork) error {
 	user, name := spec.User.String(), instance.Name
 	conf, unit := redisFiles(spec, uid, instance)
 	marker := redisMarker(user, name)
@@ -606,6 +704,7 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 		return err
 	}
 	cut := kind != ""
+	pass := redisPass{until: time.Now().Add(redisPatience), copied: work.copied[name], p: work.p}
 	confDue, err := a.mustWrite(own, &conf)
 	if err != nil {
 		return err
@@ -622,12 +721,8 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 	// Somebody has changed the file so that it keeps its data in the other way. As long as his file stays,
 	// so does that.
 	his := !fresh && !confDue && keepsLog(present) != instance.Refuse
-	if !fresh && !his && (work != nil || confDue || cut) {
-		copied, p := false, rpc.Progress(func(line string) { tell(ctx, line) })
-		if work != nil {
-			copied, p = work.copied[name], work.p
-		}
-		if _, err := a.adaptRedis(ctx, spec.User, uid, instance, copied, p); err != nil {
+	if !fresh && !his && (work.asked || confDue || cut) {
+		if _, err := a.adaptRedis(ctx, spec.User, uid, instance, pass); err != nil {
 			return redisTroubleOf(err)
 		}
 	}
@@ -635,7 +730,7 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 	if err := a.recordRedis(user, redisRecord{RedisInstance: instance}); err != nil {
 		return err
 	}
-	service := redisUnit(user, name) + ".service"
+	service, restarted := redisUnit(user, name)+".service", false
 	if err := a.once(marker, confDue || unitDue, func() error {
 		if confDue {
 			if err := a.writeFile(conf); err != nil {
@@ -651,18 +746,20 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 			return err
 		}
 		state, err := a.unitState(ctx, service)
-		if err != nil || !state.running() {
+		if err != nil || state.stopped() || state.failing() {
 			return err // it reads its files when it starts
 		}
-		if !his && !fresh && (cut || keepsLog(present) != instance.Refuse) {
-			if err := a.dropOtherWay(ctx, spec.User, uid, instance); ctx.Err() != nil {
+		// One that is starting has read its previous files. It answers nobody yet.
+		if state.running() && !his && !fresh && (cut || keepsLog(present) != instance.Refuse) {
+			if err := a.dropOtherWay(ctx, pass.client(a, spec.User, uid, name), spec.User, instance); ctx.Err() != nil {
 				return ctx.Err()
 			} else if err != nil {
 				return redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s has its new settings, but still does some of what it did before. Save it again to try once more: %v", name, err), err)}
 			}
 		}
 		if cut || unitDue || !sameButOnTheFly(present, conf.data) && confDue {
-			return a.startRedis(ctx, user, name, "restart")
+			restarted = true
+			return a.followStart(ctx, user, name, "restart", pass)
 		}
 		return nil
 	}); err != nil {
@@ -675,7 +772,19 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 			return err
 		}
 	}
-	return a.startRedis(ctx, user, name, "start")
+	if restarted {
+		return nil
+	}
+	return a.followStart(ctx, user, name, "start", pass)
+}
+
+// followStart is startRedis for a caller with changeLock, who leaves the rest to systemd.
+func (a *Agent) followStart(ctx context.Context, user string, name ident.RedisName, verb string, pass redisPass) error {
+	ready, err := a.startRedis(ctx, user, name, verb, time.Until(pass.until))
+	if err == nil && !ready {
+		pass.p(fmt.Sprintf("Redis %s is not ready yet. It goes on by itself, and the tab Redis shows once it is", name))
+	}
+	return err
 }
 
 func (a *Agent) recordRedis(user string, record redisRecord) error {
@@ -688,7 +797,7 @@ func (a *Agent) recordRedis(user string, record redisRecord) error {
 // followRedis brings the instances of a site in line with its spec, after that was applied. Trouble with
 // one is no reason to go without the rest of the site.
 func (a *Agent) followRedis(ctx context.Context, spec api.SiteSpec, uid int) error {
-	err := a.renewRedis(ctx, spec, uid)
+	err := a.renewRedis(ctx, spec, uid, nil)
 	if trouble, ok := errors.AsType[redisTrouble](err); ok {
 		slog.Error("the Redis of a site is not as it should be", "site", spec.Domain.String(), "error", err)
 		tell(ctx, "Warning: "+trouble.reported.Message)
@@ -698,12 +807,81 @@ func (a *Agent) followRedis(ctx context.Context, spec api.SiteSpec, uid int) err
 }
 
 // renewRedis is followRedis for a caller who tries it again if there is redisTrouble.
-func (a *Agent) renewRedis(ctx context.Context, spec api.SiteSpec, uid int) error {
+func (a *Agent) renewRedis(ctx context.Context, spec api.SiteSpec, uid int, copied map[ident.RedisName]bool) error {
 	instances, gone, err := a.loadRedis(spec.User.String())
 	if err != nil {
 		return err
 	}
-	return a.syncRedis(ctx, ctx, spec, uid, instances, gone, nil)
+	return a.syncRedis(ctx, ctx, spec, uid, instances, gone, redisWork{copied: copied, p: func(line string) { tell(ctx, line) }})
+}
+
+// turnRedis finishes what renewSites could not: an instance that is to keep its data in the other way has to
+// write all of it first, which nobody waits for with changeLock. That is only so if redis.apply was cut off
+// at one moment. It comes after all sites, so none waits for it.
+func (a *Agent) turnRedis(ctx context.Context, r *renewal) {
+	for _, domain := range slices.SortedFunc(maps.Keys(r.Sites), func(x, y ident.Domain) int { return strings.Compare(x.String(), y.String()) }) {
+		if ctx.Err() != nil {
+			return
+		}
+		turned, err := a.turnSite(ctx, domain)
+		if err != nil && ctx.Err() == nil {
+			slog.Error("the Redis of a site keeps its data in another way than it should", "site", domain.String(), "error", err)
+			r.Sites[domain] = plain(err)
+		} else if turned {
+			delete(r.Sites, domain)
+		}
+	}
+}
+
+// turnSite is turnRedis for one site. turned is false if there was nothing to do, or something else is at
+// work on the site.
+func (a *Agent) turnSite(ctx context.Context, domain ident.Domain) (turned bool, err error) {
+	release, err := a.acquireWithin(ctx, siteLock(domain), lockPoll)
+	if err != nil {
+		return false, ctx.Err()
+	}
+	defer release()
+	spec, uid, err := a.changingSite(ctx, domain)
+	if err != nil {
+		return false, err
+	}
+	instances, _, err := a.loadRedis(spec.User.String())
+	if err != nil {
+		return false, err
+	}
+	copied := map[ident.RedisName]bool{}
+	for _, wanted := range instances {
+		conf, _ := redisFiles(spec, uid, wanted)
+		present, err := os.ReadFile(a.at(conf.path))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if due, err := a.mustWrite(ctx, &conf); err != nil {
+			return false, err
+		} else if !due || keepsLog(present) == wanted.Refuse {
+			continue
+		}
+		undo, err := a.adaptRedis(ctx, spec.User, uid, wanted, redisPass{slow: true, p: func(string) {}})
+		if err != nil {
+			return false, err
+		}
+		defer func() {
+			if !turned {
+				undo()
+			}
+		}()
+		copied[wanted.Name] = true
+	}
+	if len(copied) == 0 {
+		return false, nil
+	}
+	if err = a.renewSiteWith(ctx, domain, copied); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // removeRedis deletes instances with all of their data. It is not an error if there is nothing of them.
@@ -737,6 +915,16 @@ func (a *Agent) removeRedis(ctx context.Context, user string, names []ident.Redi
 	for _, name := range known {
 		if err := a.recordRedis(user, redisRecord{api.RedisInstance{Name: name}, true}); err != nil {
 			return err
+		}
+	}
+	if len(units) > 0 {
+		// Its data goes with it. Otherwise it would first write all of that, for as long as the site likes.
+		err := a.systemctl(ctx, append([]string{"stop", "--no-block"}, units...)...)
+		if err == nil {
+			err = a.systemctl(ctx, append([]string{"kill", "--kill-whom=all", "--signal=KILL"}, units...)...)
+		}
+		if err != nil {
+			slog.Debug("an instance of Redis is stopped in the usual way", "units", units, "error", err) // one that does not run cannot be killed
 		}
 	}
 	for _, verb := range []string{"stop", "disable"} {
@@ -797,7 +985,7 @@ func (a *Agent) redisUnitsOf(user string) (units []string, err error) {
 
 // emptyRedis gives the instances of a site an empty directory at their next start. The previous one stays
 // next to it until dropRedisAside, for returnRedis. They must not run.
-func (a *Agent) emptyRedis(ctx context.Context, user string) (some bool, err error) {
+func (a *Agent) emptyRedis(ctx context.Context, user string, uid int) (some bool, err error) {
 	for _, name := range ident.RedisNames() {
 		data := redisData(user, name)
 		if ok, err := a.exists(data); err != nil {
@@ -806,6 +994,10 @@ func (a *Agent) emptyRedis(ctx context.Context, user string) (some bool, err err
 			continue
 		}
 		if err := a.dropAside(ctx, user, name); err != nil { // of a restore that nobody could clean up after
+			return some, err
+		}
+		// One that was killed has left its socket, which nobody listens at any more.
+		if err := a.dropData(ctx, user, name, sysrun.Cred{UID: uint32(uid), GID: uint32(uid)}, redisSocketFile); err != nil {
 			return some, err
 		}
 		if err := os.Rename(a.at(data), a.at(data+redisAside)); err != nil {
@@ -818,6 +1010,10 @@ func (a *Agent) emptyRedis(ctx context.Context, user string) (some bool, err err
 
 // returnRedis undoes emptyRedis.
 func (a *Agent) returnRedis(ctx context.Context, user string) error {
+	units, err := a.redisUnitsOf(user)
+	if err != nil {
+		return err
+	}
 	for _, name := range ident.RedisNames() {
 		data := redisData(user, name)
 		if ok, err := a.exists(data + redisAside); err != nil {
@@ -826,8 +1022,10 @@ func (a *Agent) returnRedis(ctx context.Context, user string) error {
 			continue
 		}
 		// It may still run if the site could not be stopped, and would write what it has over this.
-		if err := a.systemctl(ctx, "stop", redisUnit(user, name)+".service"); err != nil {
-			return err
+		if unit := redisUnit(user, name) + ".service"; slices.Contains(units, unit) { // systemd knows no other
+			if err := a.systemctl(ctx, "stop", unit); err != nil {
+				return err
+			}
 		}
 		if ok, err := a.exists(data); err != nil {
 			return err
@@ -989,7 +1187,7 @@ func (a *Agent) applyRedis(ctx context.Context, req api.RedisApply, p rpc.Progre
 		return none, err
 	}
 	defer release()
-	work := &redisWork{map[ident.RedisName]bool{}, p}
+	work := redisWork{true, map[ident.RedisName]bool{}, p}
 	undo, err := a.prepareRedis(ctx, req, work)
 	if err != nil {
 		return none, err
@@ -999,16 +1197,16 @@ func (a *Agent) applyRedis(ctx context.Context, req api.RedisApply, p rpc.Progre
 		undo()
 		return none, rpc.Failed("another command is changing this server, try again in a moment", err)
 	}
-	defer changes()
-	if err := a.setRedis(ctx, req, work); err != nil {
-		undo()
-		return none, err
+	err = a.setRedis(ctx, req, work)
+	changes()
+	if err != nil {
+		undo() // for which nobody else has to wait
 	}
-	return none, nil
+	return none, err
 }
 
 // prepareRedis has the present instances write their data as they will need it.
-func (a *Agent) prepareRedis(ctx context.Context, req api.RedisApply, work *redisWork) (undo func(), err error) {
+func (a *Agent) prepareRedis(ctx context.Context, req api.RedisApply, work redisWork) (undo func(), err error) {
 	_, uid, present, _, err := a.siteForRedis(ctx, req)
 	if err != nil {
 		return nil, err
@@ -1023,7 +1221,7 @@ func (a *Agent) prepareRedis(ctx context.Context, req api.RedisApply, work *redi
 		if !slices.ContainsFunc(present, func(p api.RedisInstance) bool { return p.Name == wanted.Name }) {
 			continue
 		}
-		back, err := a.adaptRedis(ctx, req.User, uid, wanted, false, work.p)
+		back, err := a.adaptRedis(ctx, req.User, uid, wanted, redisPass{slow: true, p: work.p})
 		if err != nil {
 			undo()
 			return nil, err
@@ -1036,7 +1234,7 @@ func (a *Agent) prepareRedis(ctx context.Context, req api.RedisApply, work *redi
 
 // setRedis does what a request asks for. The packages are there, and the caller has changeLock and the
 // lock of the site.
-func (a *Agent) setRedis(ctx context.Context, req api.RedisApply, work *redisWork) error {
+func (a *Agent) setRedis(ctx context.Context, req api.RedisApply, work redisWork) error {
 	defer a.begin(req.Site)()
 	spec, uid, present, gone, err := a.siteForRedis(ctx, req)
 	if err != nil {
@@ -1077,7 +1275,7 @@ func (a *Agent) recreateRedis(ctx context.Context, record *siteRecord, p rpc.Pro
 		}
 		req.Instances = append(req.Instances, instance)
 	}
-	if err := a.setRedis(ctx, req, &redisWork{p: p}); err != nil {
+	if err := a.setRedis(ctx, req, redisWork{asked: true, p: p}); err != nil {
 		slog.Error("the Redis of a restored site is not set up", "site", record.Spec.Domain.String(), "error", err)
 		p("Warning: the site is back, but its Redis is not as it was: " + strings.TrimSuffix(plain(err), ".") + ". Save it again on the tab Redis once that is solved")
 		return

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -30,7 +31,7 @@ func TestRedisGolden(t *testing.T) {
 			t.Errorf("the configuration is %o %d:%d, want one that only root writes and the site reads", conf.mode, conf.uid, conf.gid)
 		}
 		if socket := api.RedisSocket(spec.User, redisInstance(t, text).Name); !strings.Contains(string(conf.data), "\nunixsocket "+socket+"\n") ||
-			!strings.Contains(string(unit.data), "\nRuntimeDirectory="+filepath.Base(filepath.Dir(socket))+"\n") {
+			filepath.Base(socket) != redisSocketFile || !strings.Contains(string(unit.data), "\nStateDirectory="+strings.TrimPrefix(filepath.Dir(socket), "/var/lib/")+"\n") {
 			t.Errorf("the panel looks for the socket at %s, which is not where it is", socket)
 		}
 		if keepsLog(conf.data) != redisInstance(t, text).Refuse || limitIn(conf.data) != fmt.Sprintf("%dmb", redisInstance(t, text).MemoryMB) {
@@ -79,7 +80,7 @@ func TestRedisApplyInstallsFirst(t *testing.T) {
 		t.Errorf("did %q\nwant %q", f.did, want)
 	}
 	unit := "sp-redis-sp_a_test_52dcf5-main.service"
-	if lines := s.lines(); !s.running[unit] || !s.enabled[unit] || slices.Index(lines, "/usr/bin/systemctl daemon-reload") > slices.Index(lines, "/usr/bin/systemctl start "+unit) {
+	if lines := s.lines(); !s.running[unit] || !s.enabled[unit] || slices.Index(lines, "/usr/bin/systemctl daemon-reload") > slices.Index(lines, "/usr/bin/systemctl start --no-block "+unit) {
 		t.Errorf("runs %v, starts with the server %v, ran %q", s.running[unit], s.enabled[unit], lines)
 	}
 	if state := s.status(spec); len(state.Drift) > 0 {
@@ -106,13 +107,16 @@ func TestRedisOfSomebodyElseStays(t *testing.T) {
 		prepare func(s *server)
 		says    string
 	}{
-		"Redis":             {func(s *server) { s.dpkg = "installed redis-server\ninstalled redis-tools\n" }, "redis-server"},
-		"Valkey":            {func(s *server) { s.dpkg = "installed valkey-server\n" }, "valkey-server"},
-		"half installed":    {func(s *server) { s.dpkg = "half-configured redis-server\n" }, "redis-server"},
-		"turned off by him": {func(s *server) { s.withRedisPackages(); s.mustDo(os.Remove(s.at(apt.RedisSource))) }, "redis-server"},
+		"Redis":          {func(s *server) { s.dpkg = "installed redis-server\ninstalled redis-tools\n" }, "redis-server"},
+		"Valkey":         {func(s *server) { s.dpkg = "installed valkey-server\n" }, "valkey-server"},
+		"half installed": {func(s *server) { s.dpkg = "half-configured redis-server\n" }, "redis-server"},
+		"turned off by him": {func(s *server) {
+			s.withRedisPackages()
+			s.mustDo(errors.Join(os.Remove(s.at(apt.RedisSource)), os.Remove(s.at(redisOurs))))
+		}, "redis-server"},
 		"next to our repository": {func(s *server) {
 			s.withRedisPackages()
-			s.mustDo(os.Remove(s.at(filepath.Join(unitDir, apt.RedisService))))
+			s.mustDo(errors.Join(os.Remove(s.at(filepath.Join(unitDir, apt.RedisService))), os.Remove(s.at(redisOurs))))
 		}, "redis-server"},
 		"while apt looks": {func(s *server) {
 			s.packages.candidates = nil
@@ -151,7 +155,58 @@ func TestRedisOfSomebodyElseStays(t *testing.T) {
 	spec := phpSite(t, "a.test")
 	s.apply(spec)
 	s.dpkg = "installed redis-tools\nconfig-files redis-server\n"
-	s.mustSetRedis(spec, []string{"main 256"})
+	var said []string
+	if _, err := s.applyRedis(t.Context(), redisApply(t, spec, []string{"main 256"}), func(line string) { said = append(said, line) }); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(said, "\n"), "The package redis-tools is there already. It is brought to the version of the server") {
+		t.Errorf("said %q", said)
+	}
+}
+
+// Without its mask, the service of the package listens on 127.0.0.1 without a password, for every site. And
+// nothing that somebody installs or changes later keeps the instances that are there from being changed.
+func TestTheServiceOfThePackageStaysOff(t *testing.T) {
+	quiet := func(bool, string) {}
+	for name, guard := range map[string]func(s *server, spec api.SiteSpec) error{
+		"a change of an instance": func(s *server, spec api.SiteSpec) error { return s.setsRedis(spec, []string{"main 128"}) },
+		"the renewal": func(s *server, _ api.SiteSpec) error {
+			s.RenewFiles(t.Context())
+			return nil
+		},
+		"an update of packages": func(s *server, _ api.SiteSpec) error { s.Refresh(t.Context(), quiet); return nil },
+	} {
+		for what, breaks := range map[string]func(s *server){
+			"the mask is gone": func(s *server) {
+				s.mustDo(os.Remove(s.at(filepath.Join(unitDir, apt.RedisService))))
+				s.running[apt.RedisService] = true
+			},
+			"it runs nevertheless": func(s *server) { s.running[apt.RedisService] = true },
+		} {
+			s, spec := redisSite(t, "main 256")
+			s.write(SetupPath, `{"Finished": true}`)
+			s.dpkg += "installed valkey-server\n"
+			breaks(s)
+			if err := guard(s, spec); err != nil {
+				t.Errorf("%s, %s: %v", name, what, err)
+			}
+			if !s.masked(apt.RedisService) || s.running[apt.RedisService] {
+				t.Errorf("%s, %s: masked %v, runs %v", name, what, s.masked(apt.RedisService), s.running[apt.RedisService])
+			}
+		}
+	}
+	// That of somebody else is not touched, and neither is what he installs once that of the panel is gone.
+	s, _ := redisSite(t)
+	s.dpkg = ""
+	s.mustDo(s.remove(filepath.Join(unitDir, apt.RedisService)))
+	if what, err := s.guardRedis(t.Context()); what != "" || err != nil {
+		t.Errorf("removed: %q, %v", what, err)
+	}
+	s.dpkg = "installed redis-server\n"
+	s.running[apt.RedisService] = true
+	if what, err := s.guardRedis(t.Context()); what != "" || err != nil || !s.running[apt.RedisService] || s.masked(apt.RedisService) {
+		t.Errorf("his own: %q, %v", what, err)
+	}
 }
 
 // If it cannot be installed, the server is as before: with the mask, a Redis that somebody installs
@@ -181,6 +236,9 @@ func TestRedisIsNotInstalledFromElsewhere(t *testing.T) {
 			}
 		}, "apt has no version of redis-server that may be installed", false},
 		"the installation fails": {func(_ *server, f *packages) { f.fail = errors.New("no space") }, "cannot install Redis", false},
+		"it fails, and the owner has tools of Debian": {func(s *server, f *packages) {
+			s.dpkg, f.fail = "installed redis-tools\n", errors.New("no space")
+		}, "cannot install Redis", false},
 		"it fails in the middle": {func(s *server, _ *packages) {
 			s.install = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
 				s.dpkg = "half-installed redis-server\n"
@@ -202,6 +260,9 @@ func TestRedisIsNotInstalledFromElsewhere(t *testing.T) {
 			repo, repoErr := s.hasRedisRepo()
 			if repoErr != nil || repo != tt.keeps || s.masked(apt.RedisService) != tt.keeps {
 				t.Errorf("the repository is there: %v, the mask: %v", repo, s.masked(apt.RedisService))
+			}
+			if ours, err := s.exists(redisOurs); err != nil || ours != tt.keeps {
+				t.Errorf("the panel takes it for its own: %v, %v", ours, err)
 			}
 			if left := s.leftOfRedis(spec.User.String()); len(left) > 0 || !tt.keeps && fmt.Sprint(s.snapshot()) != fmt.Sprint(before) {
 				t.Errorf("%s is left", left)
@@ -318,7 +379,16 @@ func TestRemovedRedisIsGone(t *testing.T) {
 	s, spec := redisSite(t, "main 256", "second 64 refuse")
 	user := spec.User.String()
 	s.redisHas(spec, "second", "jobs")
+	s.reset()
 	s.mustSetRedis(spec, []string{"main 256"}, "second")
+	// Whoever waits for its end has killed it before: it has all the time that the unit gives it otherwise.
+	var ends []string
+	for _, c := range s.Calls() {
+		if line := strings.Join(c.Args, " "); c.Path == systemctl && strings.HasSuffix(line, "-second.service") && (strings.HasPrefix(line, "stop ") || strings.HasPrefix(line, "kill ")) {
+			ends = append(ends, strings.TrimSuffix(line, " "+redisUnit(user, redisNamed(t, "second"))+".service"))
+		}
+	}
+	wantCalls(t, ends, []string{"stop --no-block", "kill --kill-whom=all --signal=KILL", "stop"})
 	for _, left := range s.leftOfRedis(user) {
 		if strings.Contains(left, "second") {
 			t.Errorf("%s is left", left)
@@ -453,7 +523,7 @@ func TestAnInstanceThatDoesNotRunIsStartedFirst(t *testing.T) {
 	s.redisHas(spec, "main", "one")
 	s.systemctlCall([]string{"stop", unit})
 	before := s.snapshot()
-	s.fail["start "+unit], s.journal = "no", "Fatal error loading the DB"
+	s.redis.broken[unit], s.journal = true, "Fatal error loading the DB"
 	wantError(t, s.setsRedis(spec, []string{"main 256 refuse"}), rpc.CodeFailed, "Redis main does not start: Fatal error loading the DB")
 	if fmt.Sprint(s.snapshot()) != fmt.Sprint(before) {
 		t.Error("its files were changed")
@@ -606,7 +676,7 @@ func TestRedisStatus(t *testing.T) {
 	second := s.redis.running[redisUnit(spec.User.String(), redisNamed(t, "second"))+".service"]
 	main.used, second.used = 64<<20, 63<<20
 	status := ask()
-	want := api.RedisInstanceStatus{RedisInstance: redisInstance(t, "main 64"), State: api.ServiceRuns, Socket: "/run/sp-redis-sp_a_test_52dcf5-main/redis.sock", UsedBytes: 64 << 20, LimitBytes: 64 << 20}
+	want := api.RedisInstanceStatus{RedisInstance: redisInstance(t, "main 64"), State: api.ServiceRuns, Socket: "/var/lib/simple-panel/redis/sp_a_test_52dcf5-main/redis.sock", UsedBytes: 64 << 20, LimitBytes: 64 << 20}
 	if got := status.Instances[0]; got != want {
 		t.Errorf("a full cache:\n%+v\nwant\n%+v", got, want)
 	}
@@ -912,11 +982,11 @@ func TestRedisFilesOfAnEarlierVersion(t *testing.T) {
 
 	// If it does not restart, that is tried again, although its files are right by then.
 	s.outdate(redisUnitPath(user, second))
-	s.fail["restart "+redisUnit(user, second)] = "no"
+	s.fail["restart --no-block "+redisUnit(user, second)] = "no"
 	if err := s.renewSite(gently(t.Context()), spec.Domain); err == nil {
 		t.Error("an instance does not restart, and nobody says so")
 	}
-	delete(s.fail, "restart "+redisUnit(user, second))
+	delete(s.fail, "restart --no-block "+redisUnit(user, second))
 	renew("once more", [2]int{2, 3})
 	if state := s.status(spec); len(state.Drift) > 0 {
 		t.Errorf("drift %q", state.Drift)
@@ -1064,30 +1134,274 @@ func TestASiteCanBeAppliedWhateverItsRedisDoes(t *testing.T) {
 	}
 }
 
-// Nobody waits for an instance that reads much data, and it is no failure.
-func TestAnInstanceThatStartsSlowly(t *testing.T) {
-	s, spec := redisSite(t)
-	limit := restartLimit
-	restartLimit = 20 * time.Millisecond
-	defer func() { restartLimit = limit }()
-	unit := "sp-redis-sp_a_test_52dcf5-main.service"
-	s.hang = func(line string) bool {
-		if !strings.HasSuffix(line, "start "+unit) {
-			return false
+// worstWait returns how long somebody else had to wait at most for changeLock while do was at work.
+func (s *server) worstWait(do func()) (worst time.Duration) {
+	s.t.Helper()
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			began := time.Now()
+			release, err := s.acquire(context.Background(), changeLock)
+			if err != nil {
+				s.t.Error(err)
+				return
+			}
+			release()
+			worst = max(worst, time.Since(began))
+			select {
+			case <-done:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
 		}
-		s.states[unit] = "activating start"
-		return true
+	}()
+	do()
+	close(done)
+	<-stopped
+	return worst
+}
+
+// inBubble runs a test whose waits take no time.
+func inBubble(t *testing.T, name string, test func(t *testing.T)) {
+	t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
+}
+
+// How long an instance writes its data or reads it, the site decides, with ordinary commands. Everybody else
+// on the server waits for changeLock.
+func TestNobodyWaitsForAnInstanceWithTheLockOfTheServer(t *testing.T) {
+	// With the clock of synctest and all limits as they are. A fifth more is for what is undone, and another
+	// one for what is deleted.
+	most := redisPatience*7/5 + 100*time.Millisecond
+	unit := func(t *testing.T) string { return "sp-redis-sp_a_test_52dcf5-main.service" }
+	marks := func(t *testing.T, s *server) {
+		s.mustDo(s.mark(redisMarker("sp_a_test_52dcf5", redisNamed(t, "main")), markApply))
 	}
-	var said []string
-	if _, err := s.applyRedis(t.Context(), redisApply(t, spec, []string{"main 256"}), func(line string) { said = append(said, line) }); err != nil {
+	outdates := func(t *testing.T, s *server) { s.outdate(redisConfPath("sp_a_test_52dcf5", redisNamed(t, "main"))) }
+	evil := map[string]struct {
+		from string
+		do   func(t *testing.T, s *server)
+	}{
+		// CONFIG SET rdb-key-save-delay 10000000 and appendonly yes
+		"a cache that writes a log for ever": {"main 256", func(t *testing.T, s *server) {
+			f := s.redis.running[unit(t)]
+			f.settings["appendonly"], f.writes = "yes", true
+		}},
+		"a queue that has turned its log off and copies for ever": {"main 256 refuse", func(t *testing.T, s *server) {
+			f := s.redis.running[unit(t)]
+			f.settings["appendonly"], f.writes = "no", true
+		}},
+		"one that never has read all of its data": {"main 256", func(t *testing.T, s *server) {
+			s.redis.slow[unit(t)] = true
+			s.systemctlCall([]string{"restart", unit(t)})
+		}},
+		"one that never answers": {"main 256", func(t *testing.T, s *server) {
+			s.hang = func(line string) bool { return strings.Contains(line, " ask-redis ") }
+		}},
+		"one that takes its time for each answer": {"main 256", func(t *testing.T, s *server) {
+			s.redis.takes = redisPatience * 9 / 10
+		}},
+	}
+	for name, evil := range evil {
+		for what, prepare := range map[string]func(t *testing.T, s *server){"with a marker": marks, "with an old file": outdates} {
+			inBubble(t, name+", "+what, func(t *testing.T) {
+				begin := func() (*server, api.SiteSpec) {
+					s, spec := redisSite(t, evil.from)
+					s.running[nginxService] = true
+					evil.do(t, s)
+					prepare(t, s)
+					return s, spec
+				}
+				s, spec := begin()
+				if worst := s.worstWait(func() { s.apply(spec) }); worst > most {
+					t.Errorf("while the site is applied, others wait for %s", worst)
+				}
+				s, spec = begin()
+				if worst := s.worstWait(func() { _ = s.renewSite(gently(t.Context()), spec.Domain) }); worst > most {
+					t.Errorf("while its files are renewed, others wait for %s", worst)
+				}
+				for _, to := range []string{evil.from, "main 300", "main 300 refuse"} {
+					s, spec = begin()
+					var err error
+					if worst := s.worstWait(func() { err = s.setsRedis(spec, []string{to}) }); worst > most {
+						t.Errorf("while %q is asked for, others wait for %s (%v)", to, worst, err)
+					}
+					if to == "main 256 refuse" && err != nil {
+						t.Errorf("nothing depends on when it has written its log: %v", err)
+					}
+				}
+			})
+		}
+	}
+	// It begins to write only after the pass that has the time for it.
+	for from, to := range map[string]string{"main 256": "main 256 refuse", "main 256 refuse": "main 256 refuse"} {
+		inBubble(t, from+" to "+to, func(t *testing.T) {
+			s, spec := redisSite(t, from)
+			f, passes := s.redis.running[unit(t)], 0
+			s.redis.says = func(_ context.Context, _ string, commands [][]string) (string, error) {
+				if commands[0][1] == "GET" && len(commands) == 2 {
+					if passes++; f.keepsLog() && passes > 2 {
+						f.writes = true
+					}
+				}
+				return "", nil
+			}
+			before := s.read(redisConfPath(spec.User.String(), redisNamed(t, "main")))
+			var err error
+			if worst := s.worstWait(func() { err = s.setsRedis(spec, []string{to}) }); worst > most {
+				t.Errorf("%s to %s: others wait for %s", from, to, worst)
+			}
+			if from == to {
+				if err != nil {
+					t.Errorf("nothing depends on what it writes now: %v", err)
+				}
+				return
+			}
+			wantError(t, err, rpc.CodeFailed, "Redis main stays as it was, because it has not written everything to the disk in the way that it needs from now on. Save it again")
+			if s.read(redisConfPath(spec.User.String(), redisNamed(t, "main"))) != before || f.keepsLog() {
+				t.Errorf("%s to %s: it was changed", from, to)
+			}
+		})
+	}
+}
+
+// If redis.apply is cut off between its record and the file, the instance is to keep its data in the other
+// way, and nobody has asked for that again. The renewal does what is left, with the time that it needs.
+func TestTheRenewalTurnsAnInstance(t *testing.T) {
+	for from, to := range map[string]string{"main 256": "main 128 refuse", "main 256 refuse": "main 128"} {
+		s, spec := redisSite(t, from)
+		s.write(SetupPath, `{"Finished": true}`)
+		s.running[nginxService] = true
+		s.redisHas(spec, "main", "jobs")
+		s.mustDo(s.recordRedis(spec.User.String(), redisRecord{RedisInstance: redisInstance(t, to)}))
+		s.apply(spec) // which has not the time
+		if data := s.redisHolds(spec, "main"); data != "jobs" || keepsLog([]byte(s.read(redisConfPath(spec.User.String(), redisNamed(t, "main"))))) != redisInstance(t, from).Refuse {
+			t.Errorf("%s to %s: applied, it has %q", from, to, data)
+		}
+		s.RenewFiles(t.Context())
+		if state := s.status(spec); len(state.Drift) > 0 {
+			t.Errorf("%s to %s: drift %q", from, to, state.Drift)
+		}
+		s.crashRedis(spec, "main")
+		if data := s.redisHolds(spec, "main"); data != "jobs" || keepsLog([]byte(s.read(redisConfPath(spec.User.String(), redisNamed(t, "main"))))) != redisInstance(t, to).Refuse {
+			t.Errorf("%s to %s: it has %q", from, to, data)
+		}
+	}
+}
+
+// Whoever has begun a change of an instance that failed, the renewal tries it again.
+func TestTheRenewalFinishesAChangeOfRedis(t *testing.T) {
+	s, spec := redisSite(t, "main 256")
+	s.running[nginxService] = true
+	s.outdate(redisUnitPath(spec.User.String(), redisNamed(t, "main")))
+	const restart = "restart --no-block sp-redis-sp_a_test_52dcf5-main.service"
+	s.fail[restart] = "no"
+	if err := s.setsRedis(spec, []string{"main 256"}); err == nil {
+		t.Fatal("no error")
+	}
+	delete(s.fail, restart)
+	// But not while the last change of the site itself is unfinished: somebody has to apply that first.
+	s.mustDo(s.mark(spec.Domain.String(), markApply))
+	if due, err := s.staleSite(gently(t.Context()), spec.Domain); due || err != nil {
+		t.Errorf("due %v, %v", due, err)
+	}
+	s.mustDo(s.remove(markerPath(spec.Domain.String())))
+	if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(said, "\n"), "Redis main is still reading its data") {
-		t.Errorf("said %q", said)
 	}
 	if state := s.status(spec); len(state.Drift) > 0 {
 		t.Errorf("drift %q", state.Drift)
 	}
+}
+
+// The deletion of an instance was cut off after its unit was gone, and then a restore of the site fails.
+func TestARestoreThatIsUndoneWithHalfAnInstance(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.withRedisPackages()
+	spec := phpSite(t, "a.test")
+	s.mustSetRedis(spec, []string{"main 256", "second 64 refuse"})
+	s.redisHas(spec, "second", "jobs")
+	s.backUp(t)
+	s.fail["/usr/bin/rm"] = "no"
+	if err := s.setsRedis(spec, []string{"second 64 refuse"}, "main"); err == nil {
+		t.Fatal("no error")
+	}
+	delete(s.fail, "/usr/bin/rm")
+	s.failOnce, s.fail["restart "+fpmUnit(spec.User.String())] = true, "no"
+	if err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain, WithoutBackup: true}, quiet); err == nil || !strings.Contains(err.Error(), "The site is as it was before") {
+		t.Errorf("%v", err)
+	}
+	if data := s.redisHolds(spec, "second"); data != "jobs" {
+		t.Errorf("it has %q", data)
+	}
+	if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
+		t.Errorf("%+v", state)
+	}
+}
+
+// The kill of an instance leaves its socket, at which nobody listens any more.
+func TestADeadSocketDoesNotMoveWithTheData(t *testing.T) {
+	s, spec := redisSite(t, "second 64 refuse")
+	data := redisData(spec.User.String(), redisNamed(t, "second"))
+	s.write(data+"/"+redisSocketFile, "")
+	if some, err := s.emptyRedis(t.Context(), spec.User.String(), 20000); !some || err != nil {
+		t.Fatal(some, err)
+	}
+	for path, want := range map[string]bool{data: false, data + redisAside + "/" + redisLog: true, data + redisAside + "/" + redisSocketFile: false} {
+		if ok, err := s.exists(path); ok != want || err != nil {
+			t.Errorf("%s is there: %v, %v", path, ok, err)
+		}
+	}
+}
+
+func TestTheSocketIsShortEnough(t *testing.T) {
+	long := ident.DeriveSiteUser(domain(t, strings.Repeat("a", 60)+".example"))
+	for _, name := range ident.RedisNames() {
+		if path := api.RedisSocket(long, name); len(path) > 107 {
+			t.Errorf("%s has %d characters", path, len(path))
+		}
+	}
+}
+
+// One that still reads its data, however much that is, has not failed. systemd goes on with it.
+func TestAnInstanceThatStartsSlowly(t *testing.T) {
+	inBubble(t, "slow", func(t *testing.T) {
+		s, spec := redisSite(t)
+		unit := "sp-redis-sp_a_test_52dcf5-main.service"
+		s.redis.slow[unit] = true
+		apply := func() string {
+			var said []string
+			if _, err := s.applyRedis(t.Context(), redisApply(t, spec, []string{"main 256"}), func(line string) { said = append(said, line) }); err != nil {
+				t.Error(err)
+			}
+			return strings.Join(said, "\n")
+		}
+		const says = "Redis main is not ready yet. It goes on by itself"
+		if said := apply(); !strings.Contains(said, says) {
+			t.Errorf("said %q", said)
+		}
+		if state := s.status(spec); len(state.Drift) > 0 {
+			t.Errorf("drift %q", state.Drift)
+		}
+		s.outdate(redisUnitPath(spec.User.String(), redisNamed(t, "main")))
+		s.reset()
+		if said := apply(); strings.Count(said, says) != 1 {
+			t.Errorf("after a restart, said %q", said)
+		}
+		if did := strings.Join(s.lines(), "\n"); !strings.Contains(did, "restart --no-block "+unit) {
+			t.Errorf("it goes on with the files that it had before: did\n%s", did)
+		}
+		// Whoever changes something else of the site does not wait for that each time.
+		began := time.Now()
+		if s.apply(spec); time.Since(began) > time.Second {
+			t.Errorf("the site has waited for %s", time.Since(began))
+		}
+		delete(s.redis.slow, unit)
+		s.systemctlCall([]string{"restart", unit})
+		if said := apply(); strings.Contains(said, says) {
+			t.Errorf("once it is ready, said %q", said)
+		}
+	})
 }
 
 // The rest of a site does not wait for its cache.
@@ -1095,7 +1409,7 @@ func TestASiteWorksWithoutItsRedis(t *testing.T) {
 	s, spec := redisSite(t, "main 256", "second 64 refuse")
 	unit := "sp-redis-sp_a_test_52dcf5-main.service"
 	s.systemctlCall([]string{"stop", unit})
-	s.fail["start "+unit], s.journal = "no", "Can't open the log"
+	s.redis.broken[unit], s.journal = true, "Can't open the log"
 	var said []string
 	if _, err := s.applyCertified(t.Context(), spec, func(line string) { said = append(said, line) }); err != nil {
 		t.Fatal(err)
@@ -1103,7 +1417,7 @@ func TestASiteWorksWithoutItsRedis(t *testing.T) {
 	if !strings.Contains(strings.Join(said, "\n"), "Warning: Redis main does not start: Can't open the log") {
 		t.Errorf("said %q", said)
 	}
-	if state := s.status(spec); !slices.Contains(state.Drift, unit+" is not running") || state.Attention != "" {
+	if state := s.status(spec); !slices.Contains(state.Drift, unit+" keeps failing") || state.Attention != "" {
 		t.Errorf("%+v", state)
 	}
 	// Whoever has asked for the instance itself gets an error, and the other one works.
@@ -1164,7 +1478,7 @@ func TestRefreshRestartsRedis(t *testing.T) {
 	// One after the other, and after PHP: a site can hold up the stop of its instance.
 	want := []string{"try-restart sp-fpm-a.service"}
 	for _, unit := range units {
-		want = append(want, "try-restart "+unit)
+		want = append(want, "try-restart --no-block "+unit)
 	}
 	wantCalls(t, restarts(did), want)
 	if tests := strings.Join(s.lines(), "\n"); strings.Count(tests, "/usr/bin/redis-server --version") != 1 {
@@ -1175,6 +1489,24 @@ func TestRefreshRestartsRedis(t *testing.T) {
 			t.Errorf("Redis is tested as %v", c.As)
 		}
 	}
+
+	// Each only stops once the one before it has read all of its data.
+	s = server(t)
+	looks := 0
+	s.before = func(line string) {
+		switch {
+		case strings.HasSuffix(line, "try-restart --no-block "+units[0]):
+			s.states[units[0]] = "activating start"
+		case strings.HasSuffix(line, "try-restart --no-block "+units[1]) && s.states[units[0]] != "":
+			t.Error("the second one is restarted while the first one is not ready")
+		case strings.HasSuffix(line, " "+units[0]) && s.states[units[0]] != "":
+			if looks++; looks == 3 {
+				delete(s.states, units[0])
+			}
+		}
+	}
+	did, _ = s.refresh()
+	wantCalls(t, restarts(did), want)
 
 	s = server(t)
 	s.fail["redis-server --version"] = "cannot open shared object file"
@@ -1199,7 +1531,7 @@ func TestRefreshRestartsRedis(t *testing.T) {
 		}
 		s.before = func(line string) {
 			for _, unit := range all[:lost] {
-				if strings.HasSuffix(line, "try-restart "+unit) {
+				if strings.HasSuffix(line, "try-restart --no-block "+unit) {
 					s.states[unit] = "activating start"
 				}
 			}
@@ -1208,7 +1540,7 @@ func TestRefreshRestartsRedis(t *testing.T) {
 		want := []string{"try-restart sp-fpm-a.service"}
 		for i, unit := range all {
 			if lost < redisLosses || i < redisLosses {
-				want = append(want, "try-restart "+unit)
+				want = append(want, "try-restart --no-block "+unit)
 			}
 		}
 		wantCalls(t, restarts(did), want)
@@ -1223,7 +1555,7 @@ func TestRefreshRestartsRedis(t *testing.T) {
 	s.process(units[0], 31, "r-xp "+apt.RedisServer)
 	s.process(units[1], 32, "r-xp "+apt.RedisServer, oldSSL)
 	did, _ = s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service", "try-restart " + units[1], "try-restart " + units[2]})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service", "try-restart --no-block " + units[1], "try-restart --no-block " + units[2]})
 	s = server(t)
 	s.mustDo(os.Remove(s.at(apt.RedisServer)))
 	did, reported = s.refresh()
