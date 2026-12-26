@@ -535,7 +535,10 @@ func (h *health) aboutUpdates(now time.Time) {
 	}
 	add := func(key, kind, title, text string) { addTo(updatesSection, key, kind, title, text) }
 	automatic := func(key, kind, title, text string) { addTo(automaticSection, key, kind, title, text) }
-	if u.Unknown != "" {
+	switch {
+	case u.Unknown != "" && u.Looking: // which is no trouble: the server or the agent has just started
+		h.cannotCheck("the pending updates", sentenceEnd(u.Unknown))
+	case u.Unknown != "":
 		add("updates-unknown", "warning", "The pending updates are not known", sentenceEnd(u.Unknown))
 	}
 	if len(u.Off) > 0 {

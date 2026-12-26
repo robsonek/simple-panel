@@ -386,6 +386,12 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 	p := newServerPanel(t)
 	p.updates.Unknown = "E: Unmet dependencies"
 	wantText(t, "pending updates", p.get("/"), "Unmet dependencies")
+	p.updates.Looking = true // it is only not known yet
+	page := p.get("/")
+	wantText(t, "updates that apt is still looking for", page, "could not be checked", "the pending updates", "Unmet dependencies")
+	if p.wantSameReport(page); p.serverReport().ExitCode() != 2 {
+		t.Errorf("%+v", p.serverReport().Problems)
+	}
 	p = newServerPanel(t)
 	p.status.Disks = nil
 	wantText(t, "no disks", p.get("/"), "could not be checked", "the disks")
@@ -402,7 +408,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 	p = newServerPanel(t)
 	p.updates.Unmet = true
 	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
-	page := p.get("/")
+	page = p.get("/")
 	if wantText(t, "updates", page, "Updates Not known", "How many are waiting is not known"); strings.Contains(page.text(), "None pending") || strings.Contains(page.text(), "No update is waiting") {
 		t.Errorf("%s", page.text())
 	}
