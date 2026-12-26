@@ -21,6 +21,8 @@ The command simple-panel is gone, also for the users of the sites. At the end of
 deployment, run this instead as root, with the user of the site for USER:
   systemctl reload sp-fpm-USER.service
   systemctl --job-mode=ignore-dependencies --no-block try-restart 'sp-program-USER-*.service'
+A program NAME of the site DOMAIN that is paused goes on after this:
+  truncate -s 0 /var/log/simple-panel/sites/DOMAIN/program-NAME.pause
 MSG
 }
 if [ "$1" = remove ] && [ -d /etc/simple-panel ]; then

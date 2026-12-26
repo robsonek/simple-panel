@@ -20,10 +20,16 @@ import (
 
 // ownUsage is what the user of a site can do.
 const ownUsage = `usage: simple-panel site reload
+       simple-panel program list
+       simple-panel program stop | start | restart NAME
        simple-panel version
 
 All of this is about your own site.
-  site reload      has PHP and the programs of the site use the new files, at the end of a deployment`
+  site reload      has PHP and the programs of the site use the new files, at the end of a deployment
+  program list     shows the programs that run all the time, and how they are
+  program stop     has one finish its work, and pauses it
+  program start    starts one that is paused
+  program restart  has one finish its work, and starts it with the present files`
 
 // byAgent are what the agent and cron start as the user of a site. No person does.
 var byAgent = map[string]bool{"cron-run": true, "fsop": true, redis.Command: true}
@@ -83,6 +89,10 @@ func (site siteAccount) ownCommand(ctx context.Context, args []string, stdout, s
 		return 2
 	}
 	word, rest := args[0], args[1:]
+	names, about := 0, false
+	if word == "program" && len(rest) > 0 {
+		names, about = programWords[rest[0]]
+	}
 	switch {
 	case isHelp(word):
 		fmt.Fprintln(stdout, ownUsage)
@@ -95,7 +105,11 @@ func (site siteAccount) ownCommand(ctx context.Context, args []string, stdout, s
 			return refuse("this is always about your own site, so it takes no domain")
 		}
 		return newReloadClient(site).report(ctx, stdout, stderr)
-	case word == "site" && len(rest) == 0:
+	case about && len(rest) > 1 && strings.Contains(rest[1], "."): // no name of a program has one
+		return refuse("this is always about your own site, so it takes no domain")
+	case about && len(rest) == 1+names:
+		return newProgramClient(site, false).run(ctx, rest[0], rest[1:], stdout, stderr)
+	case word == "program", word == "site" && len(rest) == 0:
 		fmt.Fprintln(stderr, ownUsage)
 		return 2
 	case strings.Contains(usage, "simple-panel "+word+" "):

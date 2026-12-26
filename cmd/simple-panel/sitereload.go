@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"os"
 	"strings"
 	"syscall"
 	"time"
@@ -27,12 +28,17 @@ const (
 
 // newReloadClient is for "simple-panel site reload", for the user of a site and for root.
 func newReloadClient(site siteAccount) reloadClient {
-	return reloadClient{socket: api.ReloadSocket(site.user), limit: siteReloadLimit, pause: siteReloadPause}
+	paused := func(program ident.ProgramName) bool {
+		info, err := os.Stat(api.ProgramPause(site.domain, program.String()))
+		return err == nil && info.Size() > 0
+	}
+	return reloadClient{socket: api.ReloadSocket(site.user), paused: paused, limit: siteReloadLimit, pause: siteReloadPause}
 }
 
 // reloadClient asks systemd at the socket of a site to reload its PHP and restart its programs.
 type reloadClient struct {
 	socket       string
+	paused       func(program ident.ProgramName) bool // whether the site has paused it, see programClient
 	limit, pause time.Duration
 }
 
@@ -43,12 +49,19 @@ func (c reloadClient) report(ctx context.Context, stdout, stderr io.Writer) int 
 		return 1
 	}
 	fmt.Fprintln(stdout, "PHP of this site has been reloaded.")
-	if len(programs) > 0 {
-		var names []string
-		for _, program := range programs {
-			names = append(names, program.String())
+	var again, later []string
+	for _, program := range programs {
+		if c.paused != nil && c.paused(program) {
+			later = append(later, program.String())
+		} else {
+			again = append(again, program.String())
 		}
-		fmt.Fprintf(stdout, "Programs that start again with the new files, each once it has finished what it is doing: %s.\n", strings.Join(names, ", "))
+	}
+	if len(again) > 0 {
+		fmt.Fprintf(stdout, "Programs that start again with the new files, each once it has finished what it is doing: %s.\n", strings.Join(again, ", "))
+	}
+	if len(later) > 0 {
+		fmt.Fprintf(stdout, "Programs that are paused, and start with the new files after \"simple-panel program start\": %s.\n", strings.Join(later, ", "))
 	}
 	return 0
 }
