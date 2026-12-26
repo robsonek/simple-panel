@@ -370,17 +370,18 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 	return nil, snapshot{}, rpc.Conflict("there is no backup of " + o.Site.String())
 }
 
-// limitedBuffer refuses more than limit bytes.
+// limitedBuffer refuses more than limit bytes. It has only Write: with the other methods of a
+// bytes.Buffer, such as ReadFrom, which io.Copy prefers, there would be no limit.
 type limitedBuffer struct {
-	bytes.Buffer
-	limit int
+	content bytes.Buffer
+	limit   int
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+	if b.content.Len()+len(p) > b.limit {
 		return 0, errors.New("it is too large")
 	}
-	return b.Buffer.Write(p)
+	return b.content.Write(p)
 }
 
 // readRecord returns the settings in a snapshot. They are checked like those from the
@@ -395,11 +396,11 @@ func (a *Agent) readRecord(ctx context.Context, r *repository, snap snapshot, do
 		return nil, err
 	}
 	record := new(siteRecord)
-	if err := json.Unmarshal(data.Bytes(), record); err != nil {
+	if err := json.Unmarshal(data.content.Bytes(), record); err != nil {
 		return nil, fmt.Errorf("the settings in the backup: %w", err)
 	}
 	// One that is left out could be a restriction for visitors.
-	strict := json.NewDecoder(&data.Buffer)
+	strict := json.NewDecoder(&data.content)
 	strict.DisallowUnknownFields()
 	if err := strict.Decode(new(siteRecord)); err != nil {
 		return nil, rpc.Conflict(fmt.Sprintf("this backup has settings that this version of the panel does not have (%s), update the panel first", strings.TrimPrefix(err.Error(), "json: ")))

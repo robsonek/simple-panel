@@ -791,6 +791,25 @@ func filtered(t *testing.T, dump string) string {
 
 func newCounter() *atomic.Int64 { return new(atomic.Int64) }
 
+// A repository can have been written by somebody else, and a site chooses what its instance of Redis
+// answers.
+func TestALimitedBufferHasALimit(t *testing.T) {
+	for name, fill := range map[string]func(b *limitedBuffer, text string) error{
+		"io.Copy": func(b *limitedBuffer, text string) error {
+			_, err := io.Copy(b, io.LimitReader(strings.NewReader(text), 1000)) // which has no WriteTo
+			return err
+		},
+		"io.WriteString": func(b *limitedBuffer, text string) error { _, err := io.WriteString(b, text); return err },
+	} {
+		if err := fill(&limitedBuffer{limit: 10}, "0123456789"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := fill(&limitedBuffer{limit: 10}, "0123456789a"); err == nil {
+			t.Errorf("%s: more than the limit fits", name)
+		}
+	}
+}
+
 func readAll(t *testing.T, r io.Reader) string {
 	t.Helper()
 	data, err := io.ReadAll(r)
