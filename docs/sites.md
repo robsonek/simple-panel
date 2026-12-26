@@ -38,6 +38,8 @@ If the target has `https`, its certificate has to be valid. Turn on **Accept any
 
 The tab **Overview** shows the addresses, the certificate and the directories of the site. It also compares the site with what is really on the server. If something is different, it says what, and **Apply the settings again** puts it right.
 
+In an SSH session of the site, `simple-panel status` shows how it is without the panel, see [Your own site](status.md#your-own-site).
+
 If somebody has changed files of the site's configuration by hand, the panel shows that and leaves them alone. But whatever you save for the site writes them again, and then these changes are lost. Changes that are to stay belong into [directives of your own](own-settings.md#directives-for-nginx).
 
 ## Changing a site

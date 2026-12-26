@@ -6,7 +6,7 @@ The server looks after itself for the most part. What needs you is on the **Dash
 
 If something is wrong, the **Dashboard** has it at the top, and it goes away once it is solved. "Everything that the panel checks is in order" means that nothing needs you. If it says "Nothing needs you right now" instead, there are [recommendations](#recommendations) that can wait, or that somebody has hidden. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.
 
-Look at it once a week, for example. The panel sends no messages.
+Look at it once a week, for example. The panel sends no messages, but `sudo simple-panel status` says the same on the server, and a monitoring system can run it for you, see [Status on the command line](status.md).
 
 ## Jobs
 

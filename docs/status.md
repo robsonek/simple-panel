@@ -1,0 +1,176 @@
+# Status on the command line
+
+`simple-panel status` says what needs attention, without a browser. It is for a look in an SSH session, for scripts, and for a system that watches your servers and tells you when something is wrong. It only looks and changes nothing.
+
+## The whole server
+
+Run this on the server:
+
+```sh
+sudo simple-panel status
+```
+
+It begins with everything that the **Dashboard** warns about, in the same words, and with what it could not find out. Below that are the server, and one line for each site.
+
+For more about one site, put its domain behind it. That also names cron jobs and backups of this site that have failed, and how the server is not as the panel has left it:
+
+```sh
+sudo simple-panel status example.com
+```
+
+It works while the web interface of the panel does not run, and says so then. If the agent does not run, which manages the server, hardly anything can be found out, and that is what it says.
+
+## Your own site
+
+The user of a site has the same command, without `sudo` and without a domain, in an SSH session, a cron job, a program or PHP:
+
+```sh
+simple-panel status
+```
+
+It shows only this site: PHP and its limits, memory and processes, programs, Redis, cron jobs, the certificate, the backups and what differs. It says nothing about the server or other sites. If something is only for the administrator to know, it says that there is something, and he sees the rest in the panel.
+
+Only a few answers are given within ten seconds, one after the other. So a script that asks all the time waits longer and longer.
+
+## The exit code
+
+| Exit code | What it means |
+|---|---|
+| 0 | All that was looked at is well |
+| 1 | Something needs attention. That is so for everything that the dashboard shows in red or yellow |
+| 2 | No problem is known, but something could not be found out. Or the command was used in a wrong way |
+
+In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you only if it stays like that for ten minutes, for example.
+
+A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.
+
+## For other programs
+
+With `--json` the same comes as JSON:
+
+```sh
+sudo simple-panel status --json
+```
+
+| Field | What it has |
+|---|---|
+| `version` | 1. It only changes if a program that reads this would have to be changed as well. New fields can come at any time |
+| `about` | `server`, or the domain of the site |
+| `time` | When this was looked at |
+| `status` | `ok`, `attention` or `unknown`, like the exit code |
+| `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program or a disk, a `title`, a `text`, and a `command` for the server if one helps |
+| `unknown` | `what` could not be found out about which `site`, and the `reason` |
+| `server` | Panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
+| `sites` | All sites, or the one that you ask about |
+
+Times are in UTC, such as `2026-12-26T22:10:00Z`, and sizes in bytes. What is not known is `null` and never missing, and so is what there is not, such as `php` for a static site. While a site is being changed, its `state` is `working`, and more than usual can be `null`. `differences` is `null` in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is `null`, because the server has not looked for any yet.
+
+The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel.
+
+### How large a site is
+
+`backup_bytes` is the size of a site with its databases in its last backup. To count the files themselves would take minutes on a large site.
+
+## An account that may only look
+
+A monitoring system needs no account with all rights. These commands create the user `watch`, which can run the command above and nothing else as root. Run them on the server. In the third one, put the public key of the monitoring system in place of `ssh-ed25519 AAAA`:
+
+```sh
+sudo useradd --system --home-dir /var/lib/watch --shell /bin/sh watch
+sudo install -d -m 755 /var/lib/watch /var/lib/watch/.ssh
+echo 'restrict,command="sudo simple-panel status --json" ssh-ed25519 AAAA' | sudo tee /var/lib/watch/.ssh/authorized_keys
+echo 'watch ALL=(root) NOPASSWD: /usr/bin/simple-panel status, /usr/bin/simple-panel status --json' | sudo tee /etc/sudoers.d/simple-panel-watch
+sudo chmod 440 /etc/sudoers.d/simple-panel-watch && sudo visudo -c
+```
+
+The key gets the JSON at each login, and nothing else, whatever the other side asks for. The exit code comes over SSH as well:
+
+```sh
+ssh watch@ADDRESS
+```
+
+If your firewall lets only some addresses reach SSH, add that of the monitoring system on the page **Firewall**.
+
+To take it back, run `sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch && sudo userdel watch`. If `userdel` says that a process still uses the account, its last login has ended only seconds ago: run `sudo userdel watch` a moment later. It can do nothing any more by then.
+
+### Nagios and what works like it
+
+These systems take 2 for critical and 3 for unknown. So put this in between, for example as the file `/usr/local/lib/check-panel` on the monitoring system:
+
+```sh
+#!/bin/sh
+ssh watch@ADDRESS
+code=$?
+[ "$code" -ne 2 ] || code=3
+exit "$code"
+```
+
+`ssh` itself ends with 255 if it does not reach the server, which also counts as unknown there.
+
+## Keys of problems
+
+The title of a problem can change with a new version of the panel. Its key does not.
+
+| Key | What it means |
+|---|---|
+| `panel-stopped` | The web interface of the panel does not run |
+| `nginx-config` | Nginx cannot start again with its present files |
+| `service-down` | A service does not run, or does not come to the end of its start |
+| `service-off` | Somebody has turned a service off, now or from the next restart of the server on |
+| `service-missing` | A service is not installed |
+| `service-replaced` | Another package has taken the place of cron |
+| `service-old-program` | A service still runs the program from before an update |
+| `disk-full` | A disk is almost full |
+| `reboot-needed` | The server has to be restarted for an update |
+| `clock` | Nothing sets the clock of the server |
+| `ssh-open` | SSH accepts passwords, or logins of root |
+| `ssh-exceptions` | SSH makes exceptions for some connections |
+| `ssh-old-config` | The SSH server has not read its files since somebody has changed them |
+| `ssh-config` | The SSH server cannot read its configuration |
+| `ssh-down` | No SSH server runs |
+| `firewall-off` | There is no firewall, or it is off |
+| `firewall-open` | The firewall lets in whatever no rule is about |
+| `backup-none` | The server makes no backups |
+| `backup-unscheduled` | No backup is scheduled |
+| `backup-old` | The last complete backup in a place is too old, or there never was one |
+| `backup-failed` | The last backup in a place, or of a site, did not succeed |
+| `backup-damaged` | The last check of a place has found a problem |
+| `backup-not-expiring` | No old backup is deleted in a place |
+| `backup-no-remote` | The backups are only on this server |
+| `certificate-missing` | A certificate is missing or cannot be read |
+| `certificate-expired` | A certificate has expired |
+| `certificate-ends` | A certificate ends soon, and should have been renewed |
+| `certificate-not-real` | A site still waits for its certificate from Let's Encrypt |
+| `site-missing` | The server does not have a site any more |
+| `site-damaged` | The files or the system user of a site are gone |
+| `site-unfinished` | The creation, the last change, the deletion or a restore of a site was cut off |
+| `site-unknown` | A record of a site on the server cannot be read |
+| `site-failed` | The last change of a site did not succeed |
+| `site-differs` | A site is not as the panel has left it |
+| `site-attention` | Something else about a site needs somebody |
+| `php-old` | A site runs a version of PHP that gets no security updates any more |
+| `cron-failed` | The last run of a cron job has failed |
+| `cron-stopped` | No cron job of a site starts at its time, or systemd reports a problem with one |
+| `redis-down` | An instance of Redis does not run |
+| `redis-full` | An instance of Redis takes no new data |
+| `redis-almost` | An instance of Redis that must not lose anything is almost full |
+| `redis-differs` | An instance of Redis is missing, was not removed, or has other settings than in the panel |
+| `program-broken` | A program ends with an error right after each start, or cannot be started |
+| `program-stopped` | A program does not run although it should |
+| `program-paused` | The site has paused a program |
+| `program-differs` | A program is missing, was not deleted, is not known to the panel, or has other settings than there |
+| `files-outdated` | Files of the panel are still those of an earlier version |
+| `files-changed` | Somebody has changed files of the panel by hand |
+| `files-attention` | Something else about the files of the panel is not as it should be |
+| `email-pending` | Let's Encrypt may still have the earlier e-mail address |
+| `updates-unknown` | It is not known which updates are pending |
+| `updates-off` | Updates are not installed by themselves |
+| `updates-overdue` | Security updates of Debian have been waiting for days |
+| `updates-held` | Updates are held back |
+| `updates-failed` | The last installation of updates did not succeed |
+| `packages-broken` | Packages are only half installed, or do not go together |
+| `packages-stuck` | A script of a package has been running for a long time |
+| `repository` | A repository was changed, cannot be read, or its key ends |
+| `updates-not-seen` | The server has not looked for updates for days |
+
+One key can come several times, for example for each site whose certificate ends.
