@@ -567,6 +567,9 @@ func (a *Agent) staleSite(ctx context.Context, domain ident.Domain) (due bool, e
 			return err == nil, err
 		}
 	}
+	if kind, err := a.unfinished(reloadMarker(spec.User.String())); err != nil || kind != "" {
+		return err == nil, err
+	}
 	if due, _, err := a.formerCommand(spec.User.String()); err != nil || due {
 		return err == nil, err
 	}
@@ -607,7 +610,11 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 	if !ok {
 		use = a.chooseCertificate(spec)
 	}
-	files, err := siteFiles(spec, acct.UID, webGID, use)
+	programs, _, err := a.loadPrograms(spec.User.String())
+	if err != nil {
+		return nil, err
+	}
+	files, err := siteFiles(spec, acct.UID, webGID, use, programs)
 	if err != nil {
 		return nil, err
 	}
@@ -616,10 +623,6 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 		return nil, err
 	}
 	files = append(files, redisFilesOf(spec, acct.UID, instances)...)
-	programs, _, err := a.loadPrograms(spec.User.String())
-	if err != nil {
-		return nil, err
-	}
 	files = append(files, programFilesOf(spec, programs)...)
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {

@@ -92,11 +92,18 @@ type reloadData struct {
 	User, Unit, Socket, Slice, PHPUnit string
 	Program, Pool                      string
 	Marker                             string // of a change of the site
-	Programs                           string // a pattern for their units
+	Programs                           []reloadedProgram
 }
 
-// reloadFiles are the units behind "simple-panel site reload", for a site whose PHP runs.
-func reloadFiles(spec api.SiteSpec) (socket, service file) {
+// reloadedProgram is one that starts again with "simple-panel site reload".
+type reloadedProgram struct {
+	Name    ident.ProgramName
+	Pattern string // for its unit
+}
+
+// reloadFiles are the units behind "simple-panel site reload", for a site whose PHP runs. programs are all
+// that the site has.
+func reloadFiles(spec api.SiteSpec, programs []api.Program) (socket, service file) {
 	user := spec.User.String()
 	data := reloadData{
 		Domain:  spec.Domain,
@@ -108,8 +115,12 @@ func reloadFiles(spec api.SiteSpec) (socket, service file) {
 		Program: fpmProgram(spec.PHP.Version),
 		Pool:    poolPath(user),
 		Marker:  markerPath(spec.Domain.String()),
-
-		Programs: programUnit(user, "*"),
+	}
+	for _, program := range programs {
+		if program.Enabled && !program.Apart {
+			unit := programUnit(user, program.Name.String())
+			data.Programs = append(data.Programs, reloadedProgram{program.Name, strings.TrimSuffix(unit, "e") + "[e]"})
+		}
 	}
 	return file{path: reloadSocketPath(user), data: render("reload.socket", data), mode: 0o644},
 		file{path: reloadServicePath(user), data: render("reload.service", data), mode: 0o644}

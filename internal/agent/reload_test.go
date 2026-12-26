@@ -13,7 +13,7 @@ import (
 
 func TestReloadGolden(t *testing.T) {
 	spec := phpSite(t, "general.test")
-	socket, service := reloadFiles(spec)
+	socket, service := reloadFiles(spec, []api.Program{aProgram(t, "horizon 180 x"), aProgram(t, "queue 10 x")})
 	golden(t, "reload.socket", socket.data)
 	golden(t, "reload.service", service.data)
 	user := spec.User.String()

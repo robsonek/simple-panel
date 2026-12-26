@@ -80,6 +80,15 @@ func programLog(domain ident.Domain, name string) string {
 	return filepath.Join(siteLogs(domain), "program-"+name+".log")
 }
 
+// programWrites are all files that a program writes.
+func programWrites(domain ident.Domain, name string) []string {
+	log := programLog(domain, name)
+	return []string{log, log + ".1"}
+}
+
+// reloadMarker is that of a change of what "simple-panel site reload" does. No domain has a colon.
+func reloadMarker(user string) string { return "reload:" + user }
+
 // programMarker is that of a change after which a program has to start again. No domain has a colon.
 func programMarker(user, name string) string { return "program:" + user + "-" + name }
 
@@ -95,7 +104,7 @@ func (a *Agent) systemctlPrograms(ctx context.Context, verb string, units ...str
 // place, and that goes last. So a deletion that was cut off is finished by the next change of the site.
 type programRecord struct {
 	api.Program
-	PHP  string `json:",omitempty"` // the version that it was started with last
+	PHP  string `json:",omitempty"` // the version of the site when it was applied last
 	Gone bool   `json:",omitempty"`
 }
 
@@ -204,6 +213,9 @@ func (a *Agent) followPrograms(ctx context.Context, spec api.SiteSpec, uid int) 
 	if err := a.syncPrograms(ctx, ctx, spec, uid, programs); err != nil {
 		return err
 	}
+	if err := a.followReload(ctx, spec); err != nil { // also if there is none left
+		return err
+	}
 	return a.remove(markerPath(sitePrograms(spec.User.String())))
 }
 
@@ -246,6 +258,9 @@ func (a *Agent) syncPrograms(ctx, own context.Context, spec api.SiteSpec, uid in
 	if err := a.reloadSlice(ctx, sliceName(user)); err != nil {
 		return err
 	}
+	if err := a.followReload(ctx, spec); err != nil {
+		return err
+	}
 	if !spec.Enabled {
 		if at, err := a.atWork(ctx, user); err != nil {
 			return err
@@ -261,18 +276,59 @@ func (a *Agent) syncPrograms(ctx, own context.Context, spec api.SiteSpec, uid in
 	return nil
 }
 
+// programsToReload returns the programs of a site that has a unit to reload it, which names them. For another one, a
+// record that cannot be read is no reason not to disable it.
+func (a *Agent) programsToReload(spec api.SiteSpec) ([]api.Program, error) {
+	if !runsPHP(spec) {
+		return nil, nil
+	}
+	programs, _, err := a.loadPrograms(spec.User.String())
+	return programs, err
+}
+
+// followReload has "simple-panel site reload" restart those programs that a site has now, and that are to have the
+// new files. The caller has changeLock.
+func (a *Agent) followReload(ctx context.Context, spec api.SiteSpec) error {
+	marker := reloadMarker(spec.User.String())
+	if !runsPHP(spec) {
+		return a.remove(markerPath(marker)) // then nothing can be reloaded
+	}
+	programs, err := a.programsToReload(spec)
+	if err != nil {
+		return err
+	}
+	_, unit := reloadFiles(spec, programs)
+	due, err := a.mustWrite(ctx, &unit)
+	if err != nil {
+		return err
+	}
+	if wrong, err := a.check(unit); err != nil {
+		return err
+	} else if wrong != "" && !due {
+		tell(ctx, "Somebody has changed "+unit.path+" by hand. So \"simple-panel site reload\" goes on to restart the programs that are named there")
+	}
+	return a.once(marker, due, func() error {
+		if due {
+			if err := a.writeFile(unit); err != nil {
+				return err
+			}
+		}
+		return a.systemctl(ctx, "daemon-reload")
+	})
+}
+
 // writeProgram writes the files of a program. again reports whether it has to start again because of that.
 // Then, and if it is new, its marker stays until runProgram.
 func (a *Agent) writeProgram(ctx context.Context, spec api.SiteSpec, uid int, program api.Program) (again bool, err error) {
 	user, name := spec.User.String(), program.Name.String()
-	for _, path := range []string{programLog(spec.Domain, name), programLog(spec.Domain, name) + ".1"} {
-		if err := a.ensureSiteLog(path, uid); err != nil {
-			return false, err
-		}
-	}
 	before, err := a.loadProgramRecord(user, name)
 	if err != nil {
 		return false, err
+	}
+	for _, path := range programWrites(spec.Domain, name) {
+		if err := a.ensureSiteLog(path, uid); err != nil {
+			return false, err
+		}
 	}
 	kind, err := a.unfinished(programMarker(user, name))
 	if err != nil {
@@ -284,7 +340,7 @@ func (a *Agent) writeProgram(ctx context.Context, spec api.SiteSpec, uid int, pr
 	if err != nil {
 		return false, err
 	}
-	again = kind != "" || before != nil && (other || before.PHP != record.PHP)
+	again = kind != "" || before != nil && (other || before.PHP != record.PHP && !program.Apart)
 	if (again || before == nil) && kind == "" {
 		if err := a.mark(programMarker(user, name), markApply); err != nil {
 			return false, err
@@ -569,9 +625,8 @@ func (a *Agent) removePrograms(ctx context.Context, domain ident.Domain, names [
 	for _, name := range names {
 		unit := programUnit(user, name.String())
 		all = append(all, unit)
-		log := programLog(domain, name.String())
-		for _, path := range []string{programUnitPath(user, name.String()), programCommandPath(user, name.String()), markerPath(programMarker(user, name.String())),
-			log, log + ".1", filepath.Join(programEndsDir, unit), filepath.Join(programEndsDir, unit+".asked"), hurryPath(unit), untilPath(unit)} {
+		for _, path := range append(programWrites(domain, name.String()), programUnitPath(user, name.String()), programCommandPath(user, name.String()), markerPath(programMarker(user, name.String())),
+			filepath.Join(programEndsDir, unit), filepath.Join(programEndsDir, unit+".asked"), hurryPath(unit), untilPath(unit)) {
 			if err := a.remove(path); err != nil {
 				return err
 			}
@@ -609,13 +664,20 @@ func (a *Agent) removeSitePrograms(ctx context.Context, domain ident.Domain) err
 	if err := a.removePrograms(ctx, domain, gone); err != nil {
 		return err
 	}
-	return a.remove(markerPath(sitePrograms(ident.DeriveSiteUser(domain).String())))
+	user := ident.DeriveSiteUser(domain).String()
+	return errors.Join(a.remove(markerPath(reloadMarker(user))), a.remove(markerPath(sitePrograms(user))))
 }
 
 // restartSitePrograms has the programs of a site start again that run, once each has finished what it is
-// doing, because the PHP of the site has changed.
+// doing, because the PHP of the site has changed. Those that have nothing to do with the code of the site go on.
 func (a *Agent) restartSitePrograms(ctx context.Context, user string) error {
-	units, err := a.programUnitsOf(user)
+	programs, _, err := a.loadPrograms(user)
+	var units []string
+	for _, program := range programs {
+		if !program.Apart {
+			units = append(units, programUnit(user, program.Name.String()))
+		}
+	}
 	if err != nil || len(units) == 0 {
 		return err
 	}
@@ -640,6 +702,11 @@ func (a *Agent) programDrift(ctx context.Context, spec api.SiteSpec, uid int, ad
 		if err := add(a.checkWritten(f)); err != nil {
 			return err
 		}
+	}
+	if kind, err := a.unfinished(reloadMarker(user)); err != nil {
+		return err
+	} else if kind != "" {
+		add("the change of which programs \"simple-panel site reload\" restarts was interrupted", nil)
 	}
 	for _, program := range programs {
 		name := program.Name.String()
@@ -793,7 +860,10 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 		err = a.syncPrograms(ctx, overwriting(ctx, p), spec, uid, req.Programs) // somebody has just chosen them
 	}
 	if err == nil {
-		if leaving, err = a.retirePrograms(ctx, user, going); err == nil && len(leaving) > 0 {
+		if leaving, err = a.retirePrograms(ctx, user, going); err == nil && len(going) > 0 {
+			err = a.followReload(ctx, spec)
+		}
+		if err == nil && len(leaving) > 0 {
 			p(fmt.Sprintf("Waiting for at most %d seconds until what goes has finished what it is doing", int(programGrace.Seconds())))
 		}
 	}

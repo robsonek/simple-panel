@@ -1,6 +1,7 @@
 package web
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -181,7 +182,7 @@ func TestOnlySitesWithPHPHaveTheProgramsTab(t *testing.T) {
 			continue
 		}
 		wantText(t, "empty", page, "This site has no programs.", "Programs run as "+site.Spec.User.String()+" in /var/www/a.example . php is PHP 8.4", "Add a program")
-		if form := page.form(path); form.Get("name") != "" || form.Get("minutes") != "10" || form.Get("enabled") != "on" {
+		if form := page.form(path); form.Get("name") != "" || form.Get("minutes") != "10" || form.Get("enabled") != "on" || form.Get("newcode") != "on" {
 			t.Errorf("%v: the form has %v", fields, form)
 		}
 	}
@@ -317,6 +318,7 @@ func TestWhichChangesOfAProgramNeedACode(t *testing.T) {
 		"off with another command": {false, []string{"command", "b", "enabled", "-"}, true},
 		"switched on":              {true, []string{"enabled", "on"}, true},
 		"another time while off":   {true, []string{"minutes", "9"}, false},
+		"apart from now on":        {false, []string{"newcode", "-"}, false},
 	} {
 		p := newProgramsPanel(t)
 		site, _ := p.open()
@@ -336,6 +338,72 @@ func TestWhichChangesOfAProgramNeedACode(t *testing.T) {
 		if name == "switched on" {
 			wantText(t, name, res, "This switches the program queue of a.example on.")
 		}
+	}
+}
+
+// A program that has nothing to do with the project is that wherever it is named, and all others are as before.
+func TestAProgramThatIsApart(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, path := p.open()
+	p.add(site, "queue", "a")
+	own := pageOf(site, "chat")
+	question := p.change(p.get(path), path, "name", "chat", "command", "b", "newcode", "-")
+	wantText(t, "a new one", question, "Time to finish its work: 10 minutes. It is not restarted for new code.")
+	if res := p.confirm(question); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	chat := api.Program{Name: programName("chat"), Command: "b", StopMinutes: 10, Enabled: true, Apart: true}
+	job, req := p.lastRequest()
+	if !slices.Equal(req.Programs, []api.Program{chat}) || p.programs(site).Programs[0] != chat {
+		t.Errorf("%+v, %+v", req, p.programs(site))
+	}
+	p.wantAudit(fmt.Sprintf("admin | programs.apply | a.example program chat added, not restarted for new code: b | %s | queued as job %d", clientIP, job.ID))
+	p.done()
+	page := p.get(own)
+	if form := page.form(own); form.Has("newcode") || !strings.Contains(page.text(), "New code It is not restarted for that") {
+		t.Errorf("the form has %v", form)
+	}
+	if other := p.get(pageOf(site, "queue")); other.form(pageOf(site, "queue")).Get("newcode") != "on" || strings.Contains(other.text(), "It is not restarted") {
+		t.Errorf("the other one: %s", other.text())
+	}
+	// Whoever changes something else keeps that.
+	if res := p.change(page, own, "minutes", "3"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	chat.StopMinutes = 3
+	if _, req := p.lastRequest(); !slices.Equal(req.Programs, []api.Program{chat}) {
+		t.Errorf("%+v", req)
+	}
+	p.done()
+
+	// The server has it otherwise.
+	p.tell(func() { p.state[1].Apart = false })
+	page = p.get(own)
+	wantText(t, "a difference", page, "The panel has other settings for this program than the server: It is not restarted for new code.")
+	if page.form(own).Get("newcode") != "on" {
+		t.Error("the form is not as the server has it")
+	}
+	wantText(t, "what it does to apply all", p.get(path), "The program chat is changed. It is not restarted for new code. Until now: It is restarted for new code.")
+	if res := p.change(p.get(path), path+"/apply"); res.StatusCode != 303 {
+		t.Errorf("nothing starts, and it needs a code: %d", res.StatusCode)
+	}
+	if res := p.get(path + "?fill=queue"); res.StatusCode != 200 {
+		t.Error(res.StatusCode)
+	}
+}
+
+// A page that somebody has open while the panel is updated to 0.4 has a form that does not ask whether the program
+// is apart. That it says nothing is no answer.
+func TestAFormFromBeforeProgramsCouldBeApart(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, _ := p.open()
+	p.add(site, "queue", "a")
+	version := p.programs(site).Version()
+	data := `[{"Name":"queue","Command":"a","StopMinutes":10,"Enabled":true,"Unfinished":false}]`
+	jobs := p.jobs()
+	res := p.post(pageOf(site, "queue"), "programs_version", fmt.Sprintf("%d-%x", version, sha256.Sum256([]byte(data))), "command", "a", "minutes", "11", "enabled", "on")
+	if res.StatusCode != 409 || p.jobs() != jobs {
+		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }
 
@@ -754,6 +822,7 @@ func TestStatesOfPrograms(t *testing.T) {
 		}, []string{"Broken", "ended by SIGSEGV"}, "The last end was with SIGSEGV.", true, true},
 		"is off":      {func(one *api.ProgramStatus, _ time.Time) { one.State, one.Enabled = api.ProgramOff, false }, []string{"State Off since"}, "", false, false},
 		"was stopped": {func(one *api.ProgramStatus, _ time.Time) { one.State = api.ProgramOff }, []string{"State Does not run", "Nothing starts it by itself any more."}, "", false, true},
+		"is apart":    {func(one *api.ProgramStatus, _ time.Time) { one.Apart = true }, []string{"State Running", "New code It is not restarted for that"}, "", false, true},
 	} {
 		p := newProgramsPanel(t)
 		site, path := p.open()
@@ -763,7 +832,7 @@ func TestStatesOfPrograms(t *testing.T) {
 		tt.change(&one, p.time)
 		p.onServer(one)
 		tt.says = untilIn(tt.says, one)
-		if one.Enabled != p.programs(site).Programs[0].Enabled || one.StopMinutes != 10 { // the panel wants it like that
+		if one.Enabled != p.programs(site).Programs[0].Enabled || one.StopMinutes != 10 || one.Apart { // the panel wants it like that
 			program := one.Program
 			if _, err := p.Store.ChangeProgram(t.Context(), site.ID, p.programs(site).Version(), program, "x", 0, p.time); err != nil {
 				t.Fatal(err)
@@ -793,7 +862,7 @@ func TestStatesOfPrograms(t *testing.T) {
 			p.finish(store.JobSucceeded, "")
 		}
 		for _, page := range []response{p.get(sitePath(site) + "/server"), p.get("/")} {
-			if !strings.Contains(page.text(), tt.warning) || strings.Contains(page.text(), "is broken") != (tt.warning != "") {
+			if warns := strings.Contains(page.text(), "is broken"); !strings.Contains(page.text(), tt.warning) || warns != (tt.warning != "") {
 				t.Errorf("%s: %s", name, page.text())
 			}
 		}
@@ -1572,6 +1641,23 @@ func TestQuestionsNameAProgramThatStillGoes(t *testing.T) {
 	}
 }
 
+// noticesOf returns the colour of each warning on the dashboard, by its title.
+func noticesOf(home response) map[string]string {
+	kinds := map[string]string{}
+	for n := range home.nodes() {
+		if class := attr(n, "class"); strings.Contains(class, " notice") {
+			var b strings.Builder
+			for child := range n.Descendants() {
+				if child.Data == "strong" && child.FirstChild != nil {
+					b.WriteString(child.FirstChild.Data)
+				}
+			}
+			kinds[b.String()] = strings.Fields(class)[1]
+		}
+	}
+	return kinds
+}
+
 // A site can have ten programs, and other warnings come after them.
 func TestTheDashboardHasOneWarningForAllProgramsOfASite(t *testing.T) {
 	p := newProgramsPanel(t)
@@ -1590,20 +1676,10 @@ func TestTheDashboardHasOneWarningForAllProgramsOfASite(t *testing.T) {
 	wantText(t, "the dashboard", home, "a.example: 2 programs are broken", "These are a and b. They end with an error right after each start",
 		"a.example: The program c does not run", "a.example: 2 programs are not on the server", "These are d and e.",
 		"a.example: The program off is not on the server", "The panel lists it, but it is switched off.")
-	kinds := map[string]string{}
-	about := 0
-	for n := range home.nodes() {
-		if class := attr(n, "class"); strings.Contains(class, " notice") {
-			var b strings.Builder
-			for child := range n.Descendants() {
-				if child.Data == "strong" && child.FirstChild != nil {
-					b.WriteString(child.FirstChild.Data)
-				}
-			}
-			kinds[b.String()] = strings.Fields(class)[1]
-			if strings.HasPrefix(b.String(), "a.example: ") {
-				about++
-			}
+	kinds, about := noticesOf(home), 0
+	for title := range kinds {
+		if strings.HasPrefix(title, "a.example: ") {
+			about++
 		}
 	}
 	for title, want := range map[string]string{"a.example: 2 programs are broken": "alert-danger", "a.example: 2 programs are not on the server": "alert-danger", "a.example: The program off is not on the server": "alert-warning"} {

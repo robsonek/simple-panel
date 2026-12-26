@@ -49,6 +49,10 @@ const (
 	// the command alone, which the user may read.
 	ProgramDir = "/etc/simple-panel/programs"
 
+	// SiteReloadPrograms is the first word of the line with the names of the programs that start again, in what
+	// reload.service.tmpl prints for "simple-panel site reload".
+	SiteReloadPrograms = "programs"
+
 	// ProgramOutputLimit is how much of the end of the output of a program is returned.
 	ProgramOutputLimit = 64 << 10
 )
@@ -61,6 +65,10 @@ type Program struct {
 	// the next time on that it is asked.
 	StopMinutes int
 	Enabled     bool
+	// Apart: it has nothing to do with the code of the site. So what gives the others new code leaves it alone:
+	// "simple-panel site reload", an update or an extension of PHP, and another version of PHP. It is left out if it
+	// is false, because the backups of a site have this, and a version before 0.4 refuses what it does not know.
+	Apart bool `json:",omitempty"`
 }
 
 // ProgramsApply has the programs of a site that are to be set up or changed. All others stay as they are: a

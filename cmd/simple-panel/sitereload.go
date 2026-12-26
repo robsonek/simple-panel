@@ -8,12 +8,12 @@ import (
 	"io"
 	"io/fs"
 	"net"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 const (
@@ -27,24 +27,28 @@ const (
 
 // newReloadClient is for "simple-panel site reload", for the user of a site and for root.
 func newReloadClient(site siteAccount) reloadClient {
-	return reloadClient{socket: api.ReloadSocket(site.user), programs: filepath.Join(api.ProgramDir, site.user), limit: siteReloadLimit, pause: siteReloadPause}
+	return reloadClient{socket: api.ReloadSocket(site.user), limit: siteReloadLimit, pause: siteReloadPause}
 }
 
 // reloadClient asks systemd at the socket of a site to reload its PHP and restart its programs.
 type reloadClient struct {
 	socket       string
-	programs     string // the directory with the commands of the programs of the site, if it has any
 	limit, pause time.Duration
 }
 
 func (c reloadClient) report(ctx context.Context, stdout, stderr io.Writer) int {
-	if err := c.reload(ctx); err != nil {
+	programs, err := c.reload(ctx)
+	if err != nil {
 		fmt.Fprintf(stderr, "simple-panel site reload: %v\n", err)
 		return 1
 	}
 	fmt.Fprintln(stdout, "PHP of this site has been reloaded.")
-	if commands, err := filepath.Glob(filepath.Join(c.programs, "*.command")); err == nil && len(commands) > 0 {
-		fmt.Fprintln(stdout, "Its programs start again with the new files, each once it has finished what it is doing.")
+	if len(programs) > 0 {
+		var names []string
+		for _, program := range programs {
+			names = append(names, program.String())
+		}
+		fmt.Fprintf(stdout, "Programs that start again with the new files, each once it has finished what it is doing: %s.\n", strings.Join(names, ", "))
 	}
 	return 0
 }
@@ -58,28 +62,28 @@ var (
 type passing struct{ error }
 
 // reload tries until PHP was reloaded, until it is certain that this is not possible, or until the
-// limit is over.
-func (c reloadClient) reload(ctx context.Context) error {
+// limit is over. It returns the programs that start again.
+func (c reloadClient) reload(ctx context.Context) ([]ident.ProgramName, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.limit)
 	defer cancel()
 	var before error // why the last attempt that got an answer has failed
 	for {
-		err := c.ask(ctx)
+		programs, err := c.ask(ctx)
 		if before != nil && errors.Is(err, errNoReloadAnswer) {
-			return fmt.Errorf("%w (%w)", before, err)
+			return nil, fmt.Errorf("%w (%w)", before, err)
 		}
 		later, ok := errors.AsType[passing](err)
 		if !ok {
-			return err
+			return programs, err
 		}
 		before = later.error
 		select {
 		case <-ctx.Done():
-			return later.error
+			return nil, later.error
 		case <-time.After(c.pause):
 		}
 		if ctx.Err() != nil {
-			return later.error
+			return nil, later.error
 		}
 	}
 }
@@ -90,46 +94,47 @@ func isTimeout(err error) bool {
 }
 
 // ask makes one attempt. The answer is what reload.service.tmpl has its commands print: the state of
-// PHP, what PHP says about its files, what systemctl complains about, and "ok" at the end.
-func (c reloadClient) ask(ctx context.Context) error {
+// PHP, what PHP says about its files, what systemctl complains about, the programs that start again, and "ok" at
+// the end.
+func (c reloadClient) ask(ctx context.Context) ([]ident.ProgramName, error) {
 	conn, err := new(net.Dialer).DialContext(ctx, "unix", c.socket)
 	switch {
 	// Nobody listens, or the queue is full. The latter also counts as a timeout, so it comes first.
 	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.EAGAIN):
-		return errTooManyReloads
+		return nil, errTooManyReloads
 	case err != nil && (ctx.Err() != nil || isTimeout(err)): // the dialer can be ahead of ctx
-		return errNoReloadAnswer
+		return nil, errNoReloadAnswer
 	case errors.Is(err, fs.ErrNotExist):
-		return errors.New("this site is disabled or has no PHP, so there is nothing to reload; its page in the panel shows which of both")
+		return nil, errors.New("this site is disabled or has no PHP, so there is nothing to reload; its page in the panel shows which of both")
 	case errors.Is(err, fs.ErrPermission):
-		return fmt.Errorf("the socket %s belongs to somebody else; apply the site again in the panel", c.socket)
+		return nil, fmt.Errorf("the socket %s belongs to somebody else; apply the site again in the panel", c.socket)
 	case err != nil:
-		return err
+		return nil, err
 	}
 	defer conn.Close()
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := conn.SetReadDeadline(deadline); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	// PHP can print hundreds of bytes for each extension that it does not find.
 	data, err := io.ReadAll(io.LimitReader(conn, 1<<20))
 	if isTimeout(err) {
-		return errNoReloadAnswer
+		return nil, errNoReloadAnswer
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	state, last := lines[0], lines[len(lines)-1]
 	switch state {
 	case "":
-		return errTooManyReloads
+		return nil, errTooManyReloads
 	case "active", "reloading":
 	case "activating":
-		return passing{errors.New("PHP of this site does not start; its log in the panel says why")}
+		return nil, passing{errors.New("PHP of this site does not start; its log in the panel says why")}
 	default:
-		return errors.New("PHP of this site is not running, so there is nothing to reload; if the panel is not just restoring the site, apply the site again in the panel")
+		return nil, errors.New("PHP of this site is not running, so there is nothing to reload; if the panel is not just restoring the site, apply the site again in the panel")
 	}
 	if last == "ok" {
-		return nil
+		return programsIn(lines[len(lines)-2]), nil
 	}
 	// "[25-Dec-2026 16:02:42] NOTICE: configuration file ... test is successful", or lines with ERROR,
 	// and maybe warnings of PHP. What systemctl says names the service.
@@ -143,9 +148,23 @@ func (c reloadClient) ask(ctx context.Context) error {
 	}
 	switch {
 	case refused != "":
-		return fmt.Errorf("PHP cannot read its configuration and goes on with what it has read before: %s; apply the site again in the panel", refused)
+		return nil, fmt.Errorf("PHP cannot read its configuration and goes on with what it has read before: %s; apply the site again in the panel", refused)
 	case failed != "":
-		return passing{fmt.Errorf("PHP of this site could not be reloaded: %s", failed)}
+		return nil, passing{fmt.Errorf("PHP of this site could not be reloaded: %s", failed)}
 	}
-	return passing{errors.New("PHP was not reloaded, usually because the panel has not finished a change of this site; the page of the site in the panel says what to do")}
+	return nil, passing{errors.New("PHP was not reloaded, usually because the panel has not finished a change of this site; the page of the site in the panel says what to do")}
+}
+
+// programsIn reads the line with the programs, or returns nothing for another one.
+func programsIn(line string) (programs []ident.ProgramName) {
+	words := strings.Fields(line)
+	if len(words) == 0 || words[0] != api.SiteReloadPrograms {
+		return nil
+	}
+	for _, word := range words[1:] {
+		if name, err := ident.ParseProgramName(word); err == nil {
+			programs = append(programs, name)
+		}
+	}
+	return programs
 }

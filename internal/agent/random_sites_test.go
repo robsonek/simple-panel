@@ -103,7 +103,7 @@ func redisOf(instances []api.RedisInstance) map[string]redisModel {
 func showPrograms(programs map[string]api.Program) string {
 	var b strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(programs)) {
-		fmt.Fprintf(&b, "%s %d %q %v; ", name, programs[name].StopMinutes, programs[name].Command, programs[name].Enabled)
+		fmt.Fprintf(&b, "%s %d %q %v %v; ", name, programs[name].StopMinutes, programs[name].Command, programs[name].Enabled, programs[name].Apart)
 	}
 	return b.String()
 }
@@ -161,6 +161,7 @@ type walk struct {
 	fails  bool // in some steps one program fails
 	mixes  bool // in some steps a second process does something else in the middle
 
+	apart    map[string]int  // how often a program was started when it was apart the last time, by unit
 	listed   bool            // systemd has refused to forget the runs of a cron job
 	together bool            // two processes are at work
 	ctx      context.Context // of what somebody does in the middle of something else
@@ -341,7 +342,7 @@ func readOrNothing(s *server, path string) []byte {
 func (w *walk) phpProblems(name string, site *siteModel) (found []string) {
 	user := site.spec.User.String()
 	service, socket := fpmUnit(user)+".service", reloadUnit(user)+".socket"
-	err := w.s.mayReload(user)
+	programs, err := w.s.mayReload(user)
 	if !runsPHP(site.spec) {
 		if err == nil || w.s.running[service] || w.s.running[socket] || w.s.enabled[socket] {
 			found = append(found, fmt.Sprintf("%s has no PHP that runs, but can reload it (%v), %s runs: %v, %s runs: %v", name, err, service, w.s.running[service], socket, w.s.running[socket]))
@@ -350,6 +351,15 @@ func (w *walk) phpProblems(name string, site *siteModel) (found []string) {
 	}
 	if err != nil {
 		found = append(found, fmt.Sprintf("%s cannot reload its PHP: %v", name, err))
+	}
+	var wanted []string
+	for _, one := range slices.Sorted(maps.Keys(site.progs)) {
+		if site.progs[one].Enabled && !site.progs[one].Apart {
+			wanted = append(wanted, programUnit(user, one))
+		}
+	}
+	if err == nil && site.hand[reloadServicePath(user)] == "" && !slices.Equal(programs, wanted) {
+		found = append(found, fmt.Sprintf("simple-panel site reload of %s restarts %q and not %q", name, programs, wanted))
 	}
 	// Somebody who changes the pool by hand does not have PHP read it.
 	if pool := string(readOrNothing(w.s, poolPath(user))); site.hand[poolPath(user)] == "" && w.s.loaded[service] != pool {
@@ -413,13 +423,20 @@ func (w *walk) programProblems(name string, site *siteModel) (found []string) {
 		if w.s.enabled[unit] != wanted {
 			wrong("%s is wanted: %v, and starts with the server: %v", unit, wanted, w.s.enabled[unit])
 		}
-		switch runs, present := w.s.running[unit], w.s.programPresent(unit); {
+		runs, present, ran := w.s.running[unit], w.s.programPresent(unit), w.s.programs.ran[unit]
+		// One that is apart goes on with another PHP, also once it is so no more.
+		if starts := w.s.programs.starts[unit]; program.Apart || w.apart[unit] == starts && starts > 0 {
+			w.apart[unit] = starts
+			present, _, _ = strings.Cut(present, " with ")
+			ran, _, _ = strings.Cut(ran, " with ")
+		}
+		switch {
 		case wanted && next == "start" || !wanted && (!runs || next == "stop"):
 		case !wanted:
 			wrong("%s runs and should not", unit)
 		case !runs || next != "":
 			wrong("%s does not run (then %q)", unit, next)
-		case w.s.programs.ran[unit] != present:
+		case ran != present:
 			wrong("%s runs %q and not %q", unit, w.s.programs.ran[unit], present)
 		}
 	}
@@ -452,14 +469,14 @@ func (w *walk) outage(sites map[string]*siteModel) {
 }
 
 // mayReload does what systemd does when the user of a site connects to his socket, up to the reload. It
-// goes by the unit that is on the server.
-func (s *server) mayReload(user string) error {
+// goes by the unit that is on the server. It returns the units of the programs that start again.
+func (s *server) mayReload(user string) (programs []string, err error) {
 	if !s.running[reloadUnit(user)+".socket"] {
-		return errors.New("nobody listens at the socket")
+		return nil, errors.New("nobody listens at the socket")
 	}
 	unit, err := os.ReadFile(s.at(reloadServicePath(user)))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	checks := 0
 	for line := range strings.Lines(string(unit)) {
@@ -474,27 +491,30 @@ func (s *server) mayReload(user string) error {
 		switch {
 		case strings.Contains(condition, "systemctl is-active "):
 			if !s.running[last] {
-				return errors.New(last + " does not run")
+				return nil, errors.New(last + " does not run")
 			}
 		case strings.Contains(condition, "/test ! -e "):
 			if err != nil || there {
-				return fmt.Errorf("the site is being changed: %v", err)
+				return nil, fmt.Errorf("the site is being changed: %v", err)
 			}
 		case strings.Contains(condition, " --test --fpm-config "):
 			if err != nil || !there {
-				return fmt.Errorf("there is no %s: %v", last, err)
+				return nil, fmt.Errorf("there is no %s: %v", last, err)
 			}
 		default:
-			return errors.New("the test does not know the condition " + condition)
+			return nil, errors.New("the test does not know the condition " + condition)
 		}
 	}
-	if !strings.Contains(string(unit), " try-restart "+programUnit(user, "*")+"\n") {
-		return fmt.Errorf("the service does not restart the programs:\n%s", unit)
+	if _, line, some := strings.Cut(string(unit), " try-restart "); some {
+		line, _, _ = strings.Cut(line, "\n")
+		for pattern := range strings.FieldsSeq(line) {
+			programs = append(programs, strings.Replace(pattern, "[e]", "e", 1))
+		}
 	}
 	if checks != 3 || !strings.Contains(string(unit), " reload "+fpmUnit(user)+".service\n") {
-		return fmt.Errorf("the service does something else:\n%s", unit)
+		return nil, fmt.Errorf("the service does something else:\n%s", unit)
 	}
-	return nil
+	return programs, nil
 }
 
 // runsOf returns the units of all runs that a job can have.
@@ -642,11 +662,14 @@ func (w *walk) pick() step {
 		// The site has its PHP reloaded, at any moment.
 		s, user := w.s, ident.DeriveSiteUser(d).String()
 		return step{"simple-panel site reload", name, func() error {
-			if err := s.mayReload(user); err != nil {
+			programs, err := s.mayReload(user)
+			if err != nil {
 				return err
 			}
 			s.readPool(fpmUnit(user) + ".service")
-			s.systemctlCall([]string{"try-restart", "--no-block", "--job-mode=ignore-dependencies", programUnit(user, "*")})
+			if len(programs) > 0 {
+				s.systemctlCall(append([]string{"try-restart", "--no-block", "--job-mode=ignore-dependencies"}, programs...))
+			}
 			return nil
 		}, nothing, false}
 	case k == 23:
@@ -961,7 +984,7 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 			w.n++
 			program.Command = fmt.Sprintf("run %s %d", one, w.n)
 		case 1:
-			program.StopMinutes = 1 + w.rnd.IntN(api.MaxStopMinutes)
+			program.StopMinutes, program.Apart = 1+w.rnd.IntN(api.MaxStopMinutes), !program.Apart
 		case 2:
 			req.Remove = append(req.Remove, program.Name)
 			asked = append(asked, one)
@@ -1003,7 +1026,7 @@ func (w *walk) filesOf(name string) (paths []string) {
 	if site == nil {
 		return nil
 	}
-	files, err := siteFiles(site.spec, 0, 0, w.s.chooseCertificate(site.spec))
+	files, err := siteFiles(site.spec, 0, 0, w.s.chooseCertificate(site.spec), nil) // only the names matter
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -1407,7 +1430,7 @@ func TestRandomSites(t *testing.T) {
 			if err := os.Symlink("/usr/share/zoneinfo/UTC", s.at("/etc/localtime")); err != nil {
 				t.Fatal(err)
 			}
-			w := &walk{t: t, s: s, r: r, m: m, now: s.now(), sites: map[string]*siteModel{}, snaps: map[string]*siteModel{}, rnd: rand.New(rand.NewPCG(seed, 7)),
+			w := &walk{t: t, s: s, r: r, m: m, now: s.now(), sites: map[string]*siteModel{}, snaps: map[string]*siteModel{}, apart: map[string]int{}, rnd: rand.New(rand.NewPCG(seed, 7)),
 				refused: counts["refused"], failed: counts["failed"], mixed: counts["at the same time"], lost: counts["lost"]}
 			all := seed%4 == 1
 			w.byHand, w.fails, w.mixes = all || seed%4 == 2, all || seed%4 == 3, all || seed%4 == 0

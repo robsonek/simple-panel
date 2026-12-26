@@ -81,7 +81,7 @@ func TestSiteReloadOutcomes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, asked := reloadServer(t, tt.answers...)
-			err := e.reload(t.Context())
+			_, err := e.reload(t.Context())
 			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
 				t.Errorf("%v, want %q", err, tt.want)
 			}
@@ -105,7 +105,7 @@ func TestSiteReloadGivesUp(t *testing.T) {
 		e, _ := reloadServer(t, answer)
 		e.limit = 200 * time.Millisecond
 		began := time.Now()
-		if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", answer, err, want)
 		}
 		if took := time.Since(began); took > 2*time.Second {
@@ -118,19 +118,19 @@ func TestSiteReloadGivesUp(t *testing.T) {
 func TestSiteReloadKeepsTheReason(t *testing.T) {
 	e, _ := reloadServer(t, "active\n", "nothing")
 	e.limit = 300 * time.Millisecond
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "usually because the panel has not finished a change of this site") || !strings.Contains(err.Error(), "not certain") {
+	if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "usually because the panel has not finished a change of this site") || !strings.Contains(err.Error(), "not certain") {
 		t.Errorf("the last attempt gets no answer: %v", err)
 	}
 	over, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := e.reload(over); err == nil || strings.Contains(err.Error(), "too many") {
+	if _, err := e.reload(over); err == nil || strings.Contains(err.Error(), "too many") {
 		t.Errorf("the time is over before the connection: %v", err)
 	}
 }
 
 func TestSiteReloadWithoutASocket(t *testing.T) {
 	e := reloadClient{socket: filepath.Join(t.TempDir(), "s"), limit: time.Second, pause: time.Millisecond}
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "disabled or has no PHP") {
+	if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "disabled or has no PHP") {
 		t.Errorf("no socket: %v", err)
 	}
 }
@@ -151,7 +151,7 @@ func TestSiteReloadRefused(t *testing.T) {
 	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: e.socket}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
+	if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
 		t.Errorf("without a listener: %v", err)
 	}
 	if err := syscall.Listen(fd, 1); err != nil {
@@ -164,7 +164,7 @@ func TestSiteReloadRefused(t *testing.T) {
 		}
 		defer conn.Close()
 	}
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
+	if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
 		t.Errorf("a full queue: %v", err)
 	}
 }
@@ -175,14 +175,18 @@ func TestSiteReloadCommand(t *testing.T) {
 	if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\n" || e.Len() > 0 {
 		t.Errorf("success: %d %q %q", code, o.String(), e.String())
 	}
-	// With programs, it says what becomes of them.
-	server.programs = t.TempDir()
-	if err := os.WriteFile(filepath.Join(server.programs, "queue.command"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	o.Reset()
-	if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\nIts programs start again with the new files, each once it has finished what it is doing.\n" || e.Len() > 0 {
-		t.Errorf("exit %d, %q, %q", code, o.String(), e.String())
+	// With programs, it says what becomes of them. A unit from before this version does not name them.
+	for answer, want := range map[string]string{
+		"active\nok\n":                              "",
+		"active\nprograms horizon queue\nok\n":      "Programs that start again with the new files, each once it has finished what it is doing: horizon, queue.\n",
+		"active\nprograms -n \x1b[2J queue\nok\n":   "Programs that start again with the new files, each once it has finished what it is doing: queue.\n",
+		"active\nprograms horizon\nsomething\nok\n": "",
+	} {
+		server, _ = reloadServer(t, answer)
+		o.Reset()
+		if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\n"+want || e.Len() > 0 {
+			t.Errorf("%q: exit %d, %q, %q", answer, code, o.String(), e.String())
+		}
 	}
 	server, _ = reloadServer(t, "inactive\n")
 	o.Reset()

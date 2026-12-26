@@ -128,8 +128,8 @@ func (s *Store) AddProgram(ctx context.Context, siteID, version int64, program a
 // ChangeProgram replaces the program with the name of this one. See AddProgram.
 func (s *Store) ChangeProgram(ctx context.Context, siteID, version int64, program api.Program, title string, actorID int64, now time.Time) (int64, error) {
 	return s.changePrograms(ctx, siteID, version, programChange{program: &program}, title, actorID, now, func(tx *sql.Tx) error {
-		return changedOne(tx.ExecContext(ctx, "UPDATE programs SET command = ?, stop_minutes = ?, enabled = ? WHERE site_id = ? AND name = ?",
-			program.Command, program.StopMinutes, program.Enabled, siteID, program.Name.String()))
+		return changedOne(tx.ExecContext(ctx, "UPDATE programs SET command = ?, stop_minutes = ?, enabled = ?, apart = ? WHERE site_id = ? AND name = ?",
+			program.Command, program.StopMinutes, program.Enabled, program.Apart, siteID, program.Name.String()))
 	})
 }
 
@@ -187,7 +187,7 @@ func (s *Store) changePrograms(ctx context.Context, siteID, version int64, asked
 }
 
 func programsOf(ctx context.Context, tx *sql.Tx, siteID int64) (programs []api.Program, err error) {
-	rows, err := tx.QueryContext(ctx, "SELECT name, command, stop_minutes, enabled FROM programs WHERE site_id = ? ORDER BY name", siteID)
+	rows, err := tx.QueryContext(ctx, "SELECT name, command, stop_minutes, enabled, apart FROM programs WHERE site_id = ? ORDER BY name", siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +195,7 @@ func programsOf(ctx context.Context, tx *sql.Tx, siteID int64) (programs []api.P
 	for rows.Next() {
 		var name string
 		var program api.Program
-		if err := rows.Scan(&name, &program.Command, &program.StopMinutes, &program.Enabled); err != nil {
+		if err := rows.Scan(&name, &program.Command, &program.StopMinutes, &program.Enabled, &program.Apart); err != nil {
 			return nil, err
 		}
 		if program.Name, err = ident.ParseProgramName(name); err != nil {
@@ -207,8 +207,8 @@ func programsOf(ctx context.Context, tx *sql.Tx, siteID int64) (programs []api.P
 }
 
 func insertProgram(ctx context.Context, tx *sql.Tx, siteID int64, program api.Program) (sql.Result, error) {
-	return tx.ExecContext(ctx, "INSERT INTO programs (site_id, name, command, stop_minutes, enabled) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-		siteID, program.Name.String(), program.Command, program.StopMinutes, program.Enabled)
+	return tx.ExecContext(ctx, "INSERT INTO programs (site_id, name, command, stop_minutes, enabled, apart) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+		siteID, program.Name.String(), program.Command, program.StopMinutes, program.Enabled, program.Apart)
 }
 
 // importPrograms stores the programs of a site that has none.

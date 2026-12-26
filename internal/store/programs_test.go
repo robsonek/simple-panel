@@ -256,6 +256,40 @@ func TestSitesOfAnOldDatabaseCanHavePrograms(t *testing.T) {
 	}
 }
 
+// Those from before start again for new code, as until then. Each way to store one keeps what was chosen.
+func TestAProgramCanBeApart(t *testing.T) {
+	s := openOld(t, 10, siteWithJob(t, 1, "a.example"), "INSERT INTO programs (site_id, name, command, stop_minutes, enabled) VALUES (1, 'queue', 'x', 10, 1)")
+	if _, err := s.db.Exec("UPDATE sites SET spec = ? WHERE id = 1", string(mustJSON(t, withPHP(t, staticSite(t, "a.example"))))); err != nil {
+		t.Fatal(err)
+	}
+	queue, chat := program(t, "queue", "x"), program(t, "chat", "y")
+	chat.Apart = true
+	is := func(when string, want ...api.Program) {
+		t.Helper()
+		if list := programList(t, s, 1); !slices.Equal(list.Programs, want) {
+			t.Errorf("%s: %+v", when, list.Programs)
+		}
+	}
+	is("from before", queue)
+	if _, err := s.AddProgram(t.Context(), 1, 0, chat, false, "Add", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if req := appliedPrograms(t, s, JobSucceeded); !slices.Equal(req.Programs, []api.Program{chat}) {
+		t.Errorf("request %+v", req)
+	}
+	is("added", chat, queue)
+	for _, apart := range []bool{true, false} {
+		queue.Apart = apart
+		if _, err := s.ChangeProgram(t.Context(), 1, programList(t, s, 1).Version(), queue, "Change", 0, testTime); err != nil {
+			t.Fatal(err)
+		}
+		if req := appliedPrograms(t, s, JobSucceeded); !slices.Equal(req.Programs, []api.Program{queue}) {
+			t.Errorf("request %+v", req)
+		}
+		is("changed", chat, queue)
+	}
+}
+
 func TestProgramsAreOnlyForSitesWithPHP(t *testing.T) {
 	s := openTemp(t)
 	static, err := s.CreateSite(t.Context(), staticSite(t, "static.example"), "Create", 0, testTime)

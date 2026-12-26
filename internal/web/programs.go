@@ -82,11 +82,13 @@ func (all sitePrograms) version() string {
 	}
 	type present struct {
 		api.Program
-		Unfinished bool
+		// Always there, unlike in api.Program: the form of a page from before version 0.4 does not have it, and would
+		// say otherwise that every program is apart.
+		Apart, Unfinished bool
 	}
 	programs := make([]present, 0, len(all.server))
 	for _, one := range all.server {
-		programs = append(programs, present{one.Program, one.Unfinished})
+		programs = append(programs, present{one.Program, one.Apart, one.Unfinished})
 	}
 	data, err := json.Marshal(programs)
 	if err != nil {
@@ -216,8 +218,14 @@ func settingsBesides(program, other api.Program) string {
 	if program.Enabled != other.Enabled {
 		settings = append(settings, map[bool]string{true: "It is switched on.", false: "It is switched off."}[program.Enabled])
 	}
+	if program.Apart != other.Apart {
+		settings = append(settings, map[bool]string{true: isApart, false: "It is restarted for new code."}[program.Apart])
+	}
 	return strings.Join(settings, "\n")
 }
+
+// isApart is for a program that goes on over deployments and updates of PHP.
+const isApart = "It is not restarted for new code."
 
 // asWanted reports whether the server has a program as the panel wants it.
 func asWanted(wanted api.Program, found *api.ProgramStatus) bool {
@@ -316,6 +324,7 @@ type programFacts struct {
 	Ended   time.Time // when that was
 	Note    string
 	Alarm   bool // the note is about something that needs somebody
+	Apart   bool // see api.Program
 
 	Replaces bool // it takes the place of the one on the page
 }
@@ -334,7 +343,7 @@ func endOfProgram(end api.ProgramEnd) string {
 }
 
 func describeProgram(status api.ProgramStatus, siteEnabled bool) programFacts {
-	facts := programFacts{Name: status.Name.String(), Since: status.Since, Crashes: status.Crashes}
+	facts := programFacts{Name: status.Name.String(), Since: status.Since, Crashes: status.Crashes, Apart: status.Apart}
 	if status.MemoryBytes > 0 {
 		facts.Memory = humanSize(status.MemoryBytes)
 	}
@@ -421,6 +430,7 @@ func changing(status api.ProgramStatus, now time.Time) bool {
 type programForm struct {
 	Name, Command, Minutes string
 	Enabled                bool
+	NewCode                bool // it is restarted for that, see api.Program.Apart
 	Errors                 map[string]string
 
 	Filled  string // the name of the programPreset that it has, or ""
@@ -428,16 +438,16 @@ type programForm struct {
 }
 
 func newProgramForm() programForm {
-	return programForm{Minutes: strconv.Itoa(api.DefaultStopMinutes), Enabled: true}
+	return programForm{Minutes: strconv.Itoa(api.DefaultStopMinutes), Enabled: true, NewCode: true}
 }
 
 func programFormOf(program api.Program) programForm {
-	return programForm{Name: program.Name.String(), Command: program.Command, Minutes: strconv.Itoa(program.StopMinutes), Enabled: program.Enabled, Present: true}
+	return programForm{Name: program.Name.String(), Command: program.Command, Minutes: strconv.Itoa(program.StopMinutes), Enabled: program.Enabled, NewCode: !program.Apart, Present: true}
 }
 
 func readProgramForm(values url.Values) programForm {
 	return programForm{Name: strings.TrimSpace(values.Get("name")), Command: strings.Trim(values.Get("command"), " "),
-		Minutes: strings.TrimSpace(values.Get("minutes")), Enabled: values.Has("enabled")}
+		Minutes: strings.TrimSpace(values.Get("minutes")), Enabled: values.Has("enabled"), NewCode: values.Has("newcode")}
 }
 
 // fill puts the form into a program, but for the name of one that is there. It returns false and says why
@@ -464,13 +474,16 @@ func (f *programForm) fill(program *api.Program) bool {
 	if err != nil || minutes < 1 || minutes > api.MaxStopMinutes {
 		f.Errors["minutes"] = fmt.Sprintf("Enter a whole number from 1 to %d.", api.MaxStopMinutes)
 	}
-	program.Command, program.StopMinutes, program.Enabled = f.Command, minutes, f.Enabled
+	program.Command, program.StopMinutes, program.Enabled, program.Apart = f.Command, minutes, f.Enabled, !f.NewCode
 	return len(f.Errors) == 0
 }
 
 // programWords says what a program is, for a question.
 func programWords(program api.Program) string {
 	text := "Command: " + visible([]byte(program.Command)) + "\nTime to finish its work: " + counted(program.StopMinutes, "minute") + "."
+	if program.Apart {
+		text += " " + isApart
+	}
 	if !program.Enabled {
 		text += " It is switched off."
 	}
@@ -817,6 +830,9 @@ func (s *server) programsQueued(w http.ResponseWriter, r *http.Request, what str
 
 // auditedProgram names a program and the start of its command for the audit log.
 func auditedProgram(site store.Site, program api.Program, did string) string {
+	if program.Apart {
+		did += ", not restarted for new code"
+	}
 	return fmt.Sprintf("%s program %s %s: %s", site.Spec.Domain, program.Name, did, startOf(program.Command))
 }
 
