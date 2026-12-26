@@ -1,0 +1,85 @@
+//go:build vm
+
+package vm
+
+import (
+	"crypto/tls"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Keep the same browser session while certbot replaces the certificate.
+// Each request opens a new connection through the firewall and nginx.
+func TestSetupTLSPanelSession(t *testing.T) {
+	freshInstall(t)
+	stopDailyApt(t)
+	outsideNetwork(t)
+	roots := internet(t)
+	points(t, "panel.test", publicIP)
+	_, key := newKey(t, "admin")
+	out := mustRun(t, "setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", key)
+	stopDailyApt(t)
+
+	b := newBrowser(clientIP(2))
+	b.base = "https://panel.test:8443"
+	// Most VM tests use a self-signed certificate. Here the client must
+	// verify both the name and the chain before sending any credentials.
+	b.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
+	if r := b.get(t, "/login"); r.status != 401 || r.header.Get("WWW-Authenticate") == "" {
+		t.Fatalf("expected a challenge from nginx, got %d", r.status)
+	}
+	b.gate = out.gate(t)
+	if r := b.get(t, "/sites"); r.status != 303 || r.header.Get("Location") != "/login" {
+		t.Fatalf("expected the panel to ask for a login, got %d", r.status)
+	}
+	link := out.link(t)
+	setup := b.get(t, link)
+	if setup.status != 200 || setup.header.Get("Cache-Control") != "no-store" || setup.header.Get("Referrer-Policy") != "strict-origin" {
+		t.Fatal("the setup page or its cache and referrer policies did not reach the browser")
+	}
+	login := b.signIn(t, "admin", b.createAccount(t, link, "admin"))
+	checkSessionCookie(t, login, false)
+	checkPage := func() {
+		t.Helper()
+		r := b.get(t, "/sites")
+		if r.status != 200 || r.header.Get("Cache-Control") != "no-store" ||
+			!strings.Contains(r.header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Errorf("expected a private, unframeable page after login, got %d", r.status)
+		}
+	}
+	checkPage()
+	old := served(t, "panel.test", "8443")
+	output(t, "/usr/bin/certbot", "renew", "--cert-name", "sp-panel.test", "--force-renewal", "--no-random-sleep-on-renew")
+	within(t, 30*time.Second, "nginx serves the new certificate", func() bool {
+		return !served(t, "panel.test", "8443").Equal(old)
+	})
+	checkPage()
+	if r := b.post(t, "/logout", url.Values{}, "Origin", "https://panel.test"); r.status != 403 {
+		t.Errorf("logout from a different port: got %d, want 403", r.status)
+	}
+	checkPage()
+	logout := b.post(t, "/logout", url.Values{}, "Origin", b.base)
+	if logout.status != 303 || logout.header.Get("Location") != "/login" {
+		t.Fatalf("logout from the panel: got %d, want a redirect to login", logout.status)
+	}
+	checkSessionCookie(t, logout, true)
+	if r := b.get(t, "/sites"); r.status != 303 || r.header.Get("Location") != "/login" {
+		t.Errorf("after logout: got %d, want a redirect to login", r.status)
+	}
+}
+
+func checkSessionCookie(t *testing.T, r answer, expired bool) {
+	t.Helper()
+	cookies := (&http.Response{Header: r.header}).Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("got %d cookies, want one session cookie", len(cookies))
+	}
+	c := cookies[0]
+	if c.Name != "__Host-simple_panel" || c.Path != "/" || c.Domain != "" || !c.Secure || !c.HttpOnly ||
+		c.SameSite != http.SameSiteStrictMode || (c.MaxAge < 0) != expired || (c.Value == "") != expired {
+		t.Errorf("incorrect session cookie through nginx (expired=%t)", expired)
+	}
+}
