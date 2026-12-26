@@ -51,7 +51,7 @@ func serviceEffect(name string) (restart, without string) {
 	case api.ServiceCron:
 		return "Sites are not affected. Jobs that are running go on, and one that is due in this moment may be left out.", "no cron job of any site runs"
 	case api.ServicePHP:
-		return "Requests that this site is answering are cut off.", "the site shows only errors"
+		return "Requests that this site is answering have up to 10 seconds to end, and new ones wait for that long.", "the site shows only errors"
 	}
 	return "", "it cannot do its work"
 }
@@ -169,7 +169,7 @@ func updateGroups(u *api.UpdatesList) []updateGroup {
 		case api.SourceMariaDB:
 			group.Interrupts, _ = serviceEffect(api.ServiceMariaDB)
 		case api.SourceSury:
-			group.Interrupts = "The PHP of the sites is restarted afterwards, which cuts off the requests that it is answering."
+			group.Interrupts = "The PHP of the sites is restarted afterwards. Requests that it is answering have up to 10 seconds to end, and new ones wait for that long."
 		case api.SourceRedis:
 			group.Interrupts = "Each Redis of a site is restarted afterwards, one after the other. It is gone for about a second and keeps its data."
 		case api.SourcePanel:

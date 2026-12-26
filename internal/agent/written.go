@@ -213,14 +213,19 @@ func (a *Agent) untouched(f file) (bool, error) {
 }
 
 var (
-	// newInUnits is what sandbox.tmpl has got since then, in four places.
+	// newInUnits is what sandbox.tmpl has got since then, in five places.
 	newInUnits = regexp.MustCompile(`# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n` +
 		`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+` +
 		`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n` +
+		`|# ProtectSystem leaves /run as it is(?s:.*?)\nReadOnlyPaths=/run\n` +
 		`|` + swapLimit.String())
-	jailNote = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
-	jailPort = regexp.MustCompile(`(?m)^port = .*$`)
+	// gentleEnd is what fpm.service.tmpl has got since then in the place of endBefore.
+	gentleEnd = regexp.MustCompile(`# A restart, for example after an update of PHP, (?s:.*?)\nTimeoutStopSec=.*\n`)
+	jailNote  = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
+	jailPort  = regexp.MustCompile(`(?m)^port = .*$`)
 )
+
+const endBefore = "TimeoutStopSec=5s\n"
 
 // earlier returns what the version before there were records has written in the place of f, as
 // far as that differs. Virtual hosts of sites are the matter of withPresentLimits.
@@ -231,7 +236,7 @@ func earlier(f file) [][]byte {
 		all := jailPort.Find(f.data)
 		return [][]byte{jailPort.ReplaceAllLiteral(jailNote.ReplaceAll(f.data, nil), all)}
 	case strings.HasPrefix(f.path, unitDir+"/"):
-		return [][]byte{newInUnits.ReplaceAll(f.data, nil)}
+		return [][]byte{gentleEnd.ReplaceAllLiteral(newInUnits.ReplaceAll(f.data, nil), []byte(endBefore))}
 	}
 	return nil
 }

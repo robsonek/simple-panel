@@ -59,6 +59,9 @@ LimitNOFILE=1024:16384
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/www/general.test /var/log/simple-panel/sites/general.test
+# ProtectSystem leaves /run as it is. Some packages have directories for everybody there, and what is in
+# them is in the memory of the server, which a site could fill.
+ReadOnlyPaths=/run
 ProtectHome=yes
 # A site can open its own directory to everybody, on purpose or by accident. So there
 # are no other sites here, whatever the modes of their files are.
