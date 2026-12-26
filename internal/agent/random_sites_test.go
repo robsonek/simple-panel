@@ -848,11 +848,19 @@ func (w *walk) pick() step {
 		}
 		had := w.snaps[snap.ID].clone()
 		files, databases := o.Files || !o.Databases, o.Databases || !o.Files
+		withoutRedis := false // which the restore says, if it cannot see to the packages
+		says := func(line string) {
+			withoutRedis = withoutRedis || strings.Contains(line, "the site is restored without its Redis")
+		}
 		return step{fmt.Sprintf("restore from %s (files %v, databases %v, no backup %v; it has %q %v)", strings.TrimLeft(snap.ID, "0"), files, databases, o.WithoutBackup, had.index, had.dbs), name,
-			func() error { return w.s.Restore(ctx, o, quiet) }, func(sites map[string]*siteModel) {
+			func() error { return w.s.Restore(ctx, o, says) }, func(sites map[string]*siteModel) {
 				site := sites[name]
 				if site == nil {
 					sites[name] = had.clone()
+					if withoutRedis {
+						sites[name].redis = nil
+						w.lost["the Redis of a site, because its packages could not be looked at"]++
+					}
 					w.emptied(sites[name])
 					return
 				}

@@ -46,10 +46,9 @@ The database can still go away under a job: an update of MariaDB restarts it, wh
 
 ### Which commands can do that
 
-The program itself has to end properly when it gets the signal `SIGTERM`. `queue:work` and Horizon do. The signal goes to the command alone:
+The program has to end properly when it gets the signal `SIGTERM`. `queue:work` and Horizon do. One that does nothing with the signal is ended at once, in the middle of its work.
 
-- **One command alone:** it gets the signal, also after `cd`: `cd current && php artisan queue:work` is right.
-- **Several commands, or a pipe:** this does not work. With `php one.php; php two.php` or `php worker.php | tee log`, the shell gets the signal, ends at once, and the job with it. Put `exec` before the last command, or write a script that passes the signal on.
+How the command starts the program does not matter. After `cd current &&`, with more commands behind it, in a loop, in a pipe or with `flock`, the signal still goes to the program and not to the shell around it. What would come after it in the command is not run then.
 
 ## What the states mean
 

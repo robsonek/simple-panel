@@ -115,6 +115,7 @@ const programWorker = programJobs + `
 pcntl_signal(SIGTERM, function () use (&$ends) { $ends = true; });
 echo "a worker of $release begins\n";
 work($kind, $release, $ends);
+echo "a worker of $release ends\n";
 `
 
 // programMaster does what "artisan horizon" does, as far as it matters here. A master has a supervisor, and
@@ -251,9 +252,78 @@ func TestProgramFinishesItsJob(t *testing.T) {
 	}
 
 	checkDatabaseDoesNotWait(t, spec)
+	checkCommandsOfSeveralParts(t, spec)
 	checkEveryEndIsClean(t, spec)
 	checkSignalAtTheStart(t, spec)
 	checkDeafProgram(t, spec)
+}
+
+// checkCommandsOfSeveralParts has the worker below something that does not pass the signal on, such as a shell
+// that has another command to run after it. The job that is under way ends properly in each of them.
+func checkCommandsOfSeveralParts(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	put(t, spec, "around.php", "<?php while (true) system('php worker.php around');")
+	commands := map[string]string{
+		"after":  "php worker.php after; echo stopped",
+		"both":   "cd /var/www/a.test && php worker.php both && echo ok",
+		"loop":   "while :; do php worker.php loop; done",
+		"pipe":   "php worker.php pipe | tee -a tee.txt",
+		"parens": "(php worker.php parens)",
+		"lock":   "flock -n lock php worker.php lock",
+		"around": "php around.php", // begins it anew each time, as artisan queue:listen does
+		"beside": "sleep 1000 & php worker.php beside",
+		"trap":   "trap 'kill -TERM $p; wait $p' TERM; php worker.php trap & p=$!; wait $p",
+	}
+	release := strings.TrimSpace(string(readOptional("/var/www/a.test/release")))
+	var programs, names []string
+	for name, command := range commands {
+		put(t, spec, "jobs/"+name+"/one.job", "10")
+		programs, names = append(programs, name+" 1 "+command), append(names, name)
+	}
+	slices.Sort(names)
+	mustSetPrograms(t, spec, nil, "queue", "horizon") // a site has ten at most
+	mustSetPrograms(t, spec, programs)
+	done := func() string { return string(readOptional("/var/www/a.test/done.txt")) }
+	started := map[string]string{}
+	for _, name := range names {
+		within(t, 30*time.Second, name+" begins its job", func() bool { return strings.Contains(done(), name+" one begins with "+release+"\n") })
+		started[name] = property(t, programUnit(spec, name), "ExecMainStartTimestampMonotonic")
+	}
+	put(t, spec, "release", "several")
+	asSite(t, spec, reloadCommand(spec))
+	time.Sleep(time.Second)
+	for _, name := range names {
+		if state := programState(t, spec, name); state != api.ProgramFinishing || strings.Contains(done(), name+" one is done") {
+			t.Errorf("%s: it is %s, or its job is done already", commands[name], state)
+		}
+		put(t, spec, "jobs/"+name+"/two.job", "0")
+	}
+	for _, name := range names {
+		if !becomes(40*time.Second, func() bool { return strings.Contains(done(), name+" two is done\n") }) {
+			t.Errorf("%s: the next one does not begin", commands[name])
+		}
+		var mine []string
+		for line := range strings.Lines(done()) {
+			if rest, ok := strings.CutPrefix(line, name+" "); ok {
+				mine = append(mine, strings.TrimSpace(rest))
+			}
+		}
+		if want := []string{"one begins with " + release, "one is done", "two begins with several", "two is done"}; !slices.Equal(mine, want) {
+			t.Errorf("%s: %q, want %q", commands[name], mine, want)
+		}
+		if now := property(t, programUnit(spec, name), "ExecMainStartTimestampMonotonic"); now == started[name] {
+			t.Errorf("%s: it was not restarted", commands[name])
+		}
+		// No other round of a loop, and all that the worker has said.
+		output := string(programOutput(t, spec, name).Output)
+		if n := strings.Count(output, "begins\n"); n != 2 {
+			t.Errorf("%s: the worker was started %d times: %q", commands[name], n, output)
+		}
+		if name != "around" && !strings.Contains(output, "a worker of "+release+" ends\n") {
+			t.Errorf("%s: the end of its output is lost: %q", commands[name], output)
+		}
+	}
+	mustSetPrograms(t, spec, nil, names...)
 }
 
 // checkDatabaseDoesNotWait restarts MariaDB while a program finishes its work. An update of its package does
