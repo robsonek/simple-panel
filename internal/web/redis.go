@@ -483,13 +483,18 @@ func (s *server) renderRedisTab(w http.ResponseWriter, r *http.Request, status i
 	state, err := s.redisStatusOf(r.Context(), site.Spec.Domain)
 	if err != nil {
 		tab.Unknown = agentProblem(err) + " It is therefore not known how the Redis of this site is."
+		if len(list.Instances) > 0 {
+			tab.Unknown += " The lines for the settings of the site are here again once it is."
+		}
 	}
 	if tab.Locked == "" {
 		tab.Locked = redisLock(list, err == nil)
 	}
 	tab.Fresh = err == nil && state.Version == "" && !state.Unclear
 	taken := slices.Clone(list.Going)
-	var there []api.RedisInstance // as the server has them, or without an answer as the panel wants them
+	// As the server has them, and only that: whoever follows the lines puts jobs and sessions into one of
+	// them. The panel cannot tell by its jobs, because the last one can have been about another instance.
+	var there []api.RedisInstance
 	for _, instance := range list.Instances {
 		row := redisRowOf(site, instance)
 		taken = append(taken, instance.Name)
@@ -499,12 +504,9 @@ func (s *server) renderRedisTab(w http.ResponseWriter, r *http.Request, status i
 				tab.Reapply = true
 			}
 		}
-		switch {
-		case found != nil:
+		if found != nil {
 			row.tell(*found, settled)
 			there = append(there, found.RedisInstance)
-		case err != nil && (list.Apply == nil || list.Apply.Status == store.JobSucceeded): // otherwise it can be another one
-			there = append(there, instance)
 		}
 		tab.Instances = append(tab.Instances, row)
 	}

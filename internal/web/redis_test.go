@@ -1053,21 +1053,29 @@ func TestANewBeginningNamesTheRedis(t *testing.T) {
 	}
 }
 
-// After a change that has not succeeded, nobody can say which lines are right if the server is silent.
-func TestNoLinesForAnInstanceThatNobodyKnows(t *testing.T) {
+// Without an answer of the server, nobody can say which lines are right, whatever has become of the last job:
+// that can have been about the other instance. Sessions and jobs would land in one that removes data.
+func TestNoLinesWithoutAnAnswer(t *testing.T) {
+	const what = "The lines for the settings of the site are here again once it is."
 	for _, status := range []store.JobStatus{store.JobSucceeded, store.JobFailed, store.JobInterrupted, store.JobQueued} {
 		p := newRedisPanel(t)
 		_, path := p.open("kind", "laravel")
 		p.add(path, running(mainRedis, 256, false, 1))
-		if res := p.send(p.get(path), path+"/main", "full", "refuse"); res.StatusCode != 303 {
+		p.add(path, running(secondRedis, 256, true, 1))
+		p.send(p.get(path), path+"/main", "full", "refuse")
+		p.finish(store.JobFailed, "x")
+		if res := p.send(p.get(path), path+"/second", "memory", "128"); res.StatusCode != 303 {
 			t.Fatal(res.StatusCode)
 		}
 		if status != store.JobQueued {
 			p.finish(status, "x")
 		}
+		if page := p.get(path); !strings.Contains(page.body, "SESSION_DRIVER=redis") || strings.Contains(page.text(), what) {
+			t.Errorf("%s: no lines although the server answers", status)
+		}
 		p.answers(false)
-		if lines := strings.Contains(p.get(path).body, "SESSION_DRIVER=redis"); lines != (status == store.JobSucceeded) {
-			t.Errorf("%s: lines %t", status, lines)
+		if page := p.get(path); strings.Contains(page.body, "SESSION_DRIVER=redis") || !strings.Contains(page.text(), what) {
+			t.Errorf("%s: lines without an answer, or not a word about them", status)
 		}
 	}
 }
