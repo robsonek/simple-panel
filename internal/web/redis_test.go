@@ -104,6 +104,15 @@ func (p *redisPanel) send(page response, path string, fields ...string) response
 	return p.submit(path, form)
 }
 
+// anyway sends a form once more that asks to read a warning first, if it does.
+func (p *redisPanel) anyway(res response, action string) response {
+	p.t.Helper()
+	if res.StatusCode != 200 {
+		return res
+	}
+	return p.submit(action, res.form(action))
+}
+
 // add adds an instance, which the server has then.
 func (p *redisPanel) add(path string, status api.RedisInstanceStatus) {
 	p.t.Helper()
@@ -208,7 +217,7 @@ func TestAddAndChangeRedis(t *testing.T) {
 		t.Fatalf("change: %d %s", res.StatusCode, res.text())
 	}
 	job, req = p.lastRequest()
-	if want := []api.RedisInstance{cache, {Name: secondRedis, MemoryMB: 128, Refuse: true}}; job.Title != "Change the Redis of a.example" || !slices.Equal(req.Instances, want) || len(req.Remove) != 0 {
+	if want := []api.RedisInstance{{Name: secondRedis, MemoryMB: 128, Refuse: true}}; job.Title != "Change the Redis of a.example" || !slices.Equal(req.Instances, want) || len(req.Remove) != 0 {
 		t.Errorf("%+v, %+v", job, req)
 	}
 	p.wantAudit(fmt.Sprintf("admin | redis.apply | a.example Redis second changed: 128 MB, refuses new data when it is full | %s | queued as job %d", clientIP, job.ID))
@@ -332,7 +341,7 @@ func TestRemoveRedis(t *testing.T) {
 	}
 	res := p.confirm(p.send(p.get(path), path+"/main/remove"))
 	job, req := p.lastRequest()
-	if res.StatusCode != 303 || job.Title != "Remove Redis main of a.example" || !slices.Equal(req.Remove, []ident.RedisName{mainRedis}) || len(req.Instances) != 1 || req.Instances[0].Name != secondRedis {
+	if res.StatusCode != 303 || job.Title != "Remove Redis main of a.example" || !slices.Equal(req.Remove, []ident.RedisName{mainRedis}) || len(req.Instances) != 0 {
 		t.Fatalf("%d, %+v, %+v", res.StatusCode, job, req)
 	}
 	p.wantAudit(fmt.Sprintf("admin | redis.apply | a.example Redis main removed | %s | queued as job %d", clientIP, job.ID))
@@ -343,7 +352,7 @@ func TestRemoveRedis(t *testing.T) {
 	}
 	p.finish(store.JobFailed, "The disk is full.")
 	page := p.get(path)
-	wantText(t, "a removal that has failed", page, "Remove Redis main of a.example: this job failed.", "The disk is full.", "Redis main, only on the server", "It was to be removed, but that has not worked, so it goes on running with its data.")
+	wantText(t, "a removal that has failed", page, "Remove Redis main of a.example: this job failed.", "The disk is full.", "Redis main, only on the server", "It was to be removed, but that has not worked, so it goes on running with its data. The next change here tries that again.")
 	if strings.Contains(page.text(), "Add a second") || strings.Contains(page.text(), "Take over") {
 		t.Errorf("a name that is still taken: %s", page.text())
 	}
@@ -401,7 +410,7 @@ func TestRedisThatOnlyTheServerHas(t *testing.T) {
 	if res := p.confirm(p.send(p.get(path), path+"/second/remove")); res.StatusCode != 303 {
 		t.Fatalf("remove: %d %s", res.StatusCode, res.text())
 	}
-	if _, req := p.lastRequest(); !slices.Equal(req.Remove, []ident.RedisName{secondRedis}) || len(req.Instances) != 1 {
+	if _, req := p.lastRequest(); !slices.Equal(req.Remove, []ident.RedisName{secondRedis}) || len(req.Instances) != 0 {
 		t.Errorf("%+v", req)
 	}
 }
@@ -737,7 +746,7 @@ func TestOtherSettingsOnTheServer(t *testing.T) {
 		}
 
 		// While a job of it is going on, that is only a matter of time.
-		if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
+		if res := p.anyway(p.send(page, path+"/apply"), path+"/apply"); res.StatusCode != 303 {
 			t.Fatal(res.StatusCode)
 		}
 		for _, page := range []response{p.get(path), p.get(sitePath(site) + "/server"), p.get("/")} {
@@ -855,7 +864,7 @@ func TestAddingTakesOverNothingThatThePageHasNotShown(t *testing.T) {
 	p.answers(true)
 	page = p.get(path)
 	wantText(t, "after that has failed", page, "There it has 512 MB and refuses new data when it is full.")
-	if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
+	if res := p.anyway(p.send(page, path+"/apply"), path+"/apply"); res.StatusCode != 303 {
 		t.Fatalf("apply: %d %s", res.StatusCode, res.text())
 	}
 	if _, req := p.lastRequest(); req.New != nil {
@@ -1063,52 +1072,161 @@ func TestNoLinesForAnInstanceThatNobodyKnows(t *testing.T) {
 	}
 }
 
-// A request has all instances of the site, so a form about one of them would also change another one that
-// is not as the panel shows it.
-func TestADifferenceIsSettledBeforeAnotherOneIsAdded(t *testing.T) {
-	const says = "To add another Redis, first settle how the present one is to be: apply it again, or save other settings."
-	for name, server := range map[string][]api.RedisInstanceStatus{
-		"other settings": {running(mainRedis, 512, true, 3)},
-		"missing":        nil,
+// A form is about one instance. Another one that is not as the panel shows it stays as it is, for example a
+// queue that a restore has brought back, which the panel would make a cache.
+func TestAFormChangesOnlyItsOwnInstance(t *testing.T) {
+	cache := running(mainRedis, 256, false, 1)
+	for name, tt := range map[string]struct {
+		send func(p *redisPanel, page response, path string) response
+		want string // of the request
+	}{
+		"add": {func(p *redisPanel, page response, path string) response { return p.send(page, path) },
+			`"Instances":[{"Name":"second","MemoryMB":256,"Refuse":true}],"Remove":[],"New":["second"]}`},
+		"save": {func(p *redisPanel, page response, path string) response {
+			return p.send(page, path+"/second", "memory", "128")
+		}, `"Instances":[{"Name":"second","MemoryMB":128,"Refuse":true}],"Remove":[]}`},
+		"remove": {func(p *redisPanel, page response, path string) response {
+			return p.confirm(p.send(page, path+"/second/remove"))
+		}, `"Instances":null,"Remove":["second"]}`},
+		"take over": {func(p *redisPanel, page response, path string) response {
+			return p.post(path, "redis_version", page.form(path).Get("redis_version"), "name", "second", "memory", "64", "full", "refuse", "take_over", "yes")
+		}, `"Instances":[{"Name":"second","MemoryMB":64,"Refuse":true}],"Remove":[]}`},
 	} {
 		p := newRedisPanel(t)
-		site, path := p.open()
-		p.add(path, running(mainRedis, 256, false, 1))
-		before := p.get(path)
+		_, path := p.open()
+		p.add(path, cache)
+		if name == "save" || name == "remove" {
+			p.add(path, running(secondRedis, 64, true, 1))
+		}
+		server := []api.RedisInstanceStatus{running(mainRedis, 512, true, 3)} // with jobs in it
+		if name != "add" {
+			server = append(server, running(secondRedis, 64, true, 1))
+		}
 		p.onServer(server...)
 		page := p.get(path)
-		wantText(t, name, page, says)
-		if strings.Contains(page.body, `action="`+path+`"`) {
-			t.Errorf("%s: the page has a form for another one", name)
+		wantText(t, name, page, "Redis main has other settings on the server than in the panel.")
+		if res := tt.send(p, page, path); res.StatusCode != 303 {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+			continue
 		}
-		jobs := p.jobs()
-		if res := p.send(before, path); res.StatusCode != 409 || p.jobs() != jobs || len(p.redis(site).Instances) != 1 || !strings.Contains(res.text(), says) {
-			t.Errorf("%s: from an older page: %d %s", name, res.StatusCode, res.text())
+		if job, _ := p.lastRequest(); !strings.HasSuffix(string(job.Payload), tt.want) {
+			t.Errorf("%s: %s, want %s", name, job.Payload, tt.want)
 		}
-		// One that only the server has comes with the same request.
-		p.onServer(append(slices.Clone(server), running(secondRedis, 64, true, 1))...)
-		page = p.get(path)
-		if strings.Contains(page.text(), "Take over Redis") || !strings.Contains(page.text(), says) {
-			t.Errorf("%s: it can be taken over: %s", name, page.text())
-		}
-		if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
-			t.Fatal(res.StatusCode)
-		}
+		// The difference is still there afterwards, and said.
 		p.finish(store.JobSucceeded, "")
-		p.onServer(running(mainRedis, 256, false, 1))
-		if res := p.send(p.get(path), path); res.StatusCode != 303 {
-			t.Errorf("%s: once that is settled: %d", name, res.StatusCode)
+		wantText(t, name+", afterwards", p.get(path), "Redis main has other settings on the server than in the panel.", "Apply it again")
+	}
+}
+
+// To apply all again changes what is different, so the page says what that is.
+func TestApplyingAgainSaysWhatItChanges(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.add(path, running(mainRedis, 256, true, 1))
+	p.add(path, running(secondRedis, 64, false, 1))
+	p.onServer(running(mainRedis, 128, false, 1))
+	wantText(t, "a difference and one that is missing", p.get(path),
+		"Redis main gets 256 MB and refuses new data when it is full. Until now it has 128 MB and removes data when it is full.",
+		"Redis second is set up, without any data.")
+	if res := p.send(p.get(path), path+"/apply"); res.StatusCode != 303 {
+		t.Errorf("nothing is lost, but %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobFailed, "x")
+	p.onServer(running(mainRedis, 256, true, 1), running(secondRedis, 64, false, 1))
+	wantText(t, "no difference", p.get(path), "The server has all that is listed here. This only finishes what was cut off.")
+	p.confirm(p.send(p.get(path), path+"/second/remove"))
+	p.finish(store.JobFailed, "x")
+	wantText(t, "a removal", p.get(path), "Redis second is removed with all of its data.")
+	// Nobody can say what it would change.
+	p.answers(false)
+	jobs := p.jobs()
+	if res := p.send(p.get(path), path+"/apply"); res.StatusCode != 409 || p.jobs() != jobs || !strings.Contains(res.text(), "The server does not say right now what it has, so nothing was done. Try again in a moment.") {
+		t.Errorf("without an answer: %d %s", res.StatusCode, res.text())
+	}
+}
+
+// An instance that refuses new data can have jobs and sessions. Whatever makes it one that removes data asks
+// first, whether somebody has chosen that or only applies all again.
+func TestMakingACacheOfAQueueIsAsked(t *testing.T) {
+	const warning = "Redis main keeps all that it has now. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost."
+	for name, silent := range map[string]bool{"save": false, "save, without an answer": true, "apply": false, "take over": false} {
+		p := newRedisPanel(t)
+		site, path := p.open()
+		queue, action := running(mainRedis, 256, true, 1), path+"/main"
+		var fields []string
+		switch name {
+		case "apply":
+			p.add(path, running(mainRedis, 256, false, 1))
+			action = path + "/apply"
+		case "take over":
+			action, fields = path, []string{"name", "main", "memory", "256", "full", "remove", "take_over", "yes"}
+		default:
+			p.add(path, queue)
+			fields = []string{"memory", "256", "full", "remove"}
+		}
+		p.onServer(queue)
+		p.answers(!silent)
+		version, jobs := fmt.Sprint(p.redis(site).Version()), p.jobs()
+		send := func(more ...string) response {
+			return p.post(action, slices.Concat(fields, []string{"redis_version", version}, more)...)
+		}
+		res := send()
+		if res.StatusCode != 200 || p.jobs() != jobs {
+			t.Fatalf("%s: %d, not asked: %s", name, res.StatusCode, res.text())
+		}
+		wantText(t, name, res, "Nothing was done yet.", warning, "anyway")
+		if again := send("accept", "something else"); again.StatusCode != 200 || p.jobs() != jobs {
+			t.Errorf("%s: another answer was taken: %d", name, again.StatusCode)
+		}
+		accept := ""
+		for n := range res.nodes() {
+			if attr(n, "name") == "accept" {
+				accept = attr(n, "value")
+			}
+		}
+		if res := send("accept", accept); res.StatusCode != 303 || p.jobs() != jobs+1 {
+			t.Errorf("%s: with the answer: %d %s", name, res.StatusCode, res.text())
 		}
 	}
+	// The other direction loses nothing.
 	p := newRedisPanel(t)
 	_, path := p.open()
 	p.add(path, running(mainRedis, 256, false, 1))
-	p.add(path, running(secondRedis, 64, true, 1))
-	p.onServer(running(mainRedis, 512, true, 3), running(secondRedis, 64, true, 1))
-	page := p.get(path)
-	wantText(t, "two", page, "Whatever is saved here gives it the settings below.")
-	if strings.Contains(page.text(), "To add another Redis") {
-		t.Error("a third one is not possible anyway")
+	if res := p.send(p.get(path), path+"/main", "full", "refuse"); res.StatusCode != 303 {
+		t.Errorf("a queue of a cache: %d", res.StatusCode)
+	}
+}
+
+// The site has no instance in the list any more, but the server still has it, with its data.
+func TestARemovalThatHasFailedIsSaidEverywhere(t *testing.T) {
+	for _, status := range []store.JobStatus{store.JobFailed, store.JobInterrupted} {
+		p := newRedisPanel(t)
+		site, path := p.open()
+		p.add(path, running(mainRedis, 256, true, 230))
+		p.confirm(p.send(p.get(path), path+"/main/remove"))
+		says := "Redis main was to be removed, but is still there with its data."
+		pages := func() []response { return []response{p.get(sitePath(site) + "/server"), p.get("/")} }
+		for _, page := range pages() {
+			if strings.Contains(page.text(), "was to be removed") {
+				t.Errorf("while the job waits: %s", page.text())
+			}
+		}
+		p.finish(status, "x")
+		for _, page := range pages() {
+			wantText(t, string(status), page, says)
+			if strings.Contains(page.text(), "Redis main is 89% full") {
+				t.Errorf("nobody has to give it more memory: %s", page.text())
+			}
+		}
+		p.answers(false)
+		wantText(t, "the dashboard without an answer", p.get("/"), "the Redis of a.example")
+		p.answers(true)
+		p.onServer() // it is gone nevertheless
+		for _, page := range pages() {
+			if strings.Contains(page.text(), "was to be removed") || strings.Contains(page.text(), "was not removed") {
+				t.Errorf("%s, gone: %s", status, page.text())
+			}
+		}
 	}
 }
 

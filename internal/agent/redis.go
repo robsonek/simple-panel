@@ -1246,7 +1246,7 @@ func (a *Agent) setRedis(ctx context.Context, req api.RedisApply, work redisWork
 		return slices.Contains(req.Remove, p.Name) || slices.ContainsFunc(req.Instances, func(known api.RedisInstance) bool { return known.Name == p.Name })
 	})
 	for _, instance := range unknown {
-		work.p(fmt.Sprintf("Keeping Redis %s, which the server has and the panel does not know", instance.Name))
+		work.p(fmt.Sprintf("Redis %s stays as it is", instance.Name))
 	}
 	if len(req.Instances) > 0 {
 		err = a.joinSlice(ctx, spec, uid, work.p) // the site may be from an earlier version

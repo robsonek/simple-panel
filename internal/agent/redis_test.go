@@ -447,7 +447,7 @@ func TestWhatThePanelDoesNotKnowStays(t *testing.T) {
 	if _, err := s.applyRedis(t.Context(), redisApply(t, spec, []string{"main 128"}), func(line string) { said = append(said, line) }); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(said, "\n"), "Keeping Redis second, which the server has and the panel does not know") || s.redisHolds(spec, "second") != "jobs" {
+	if !strings.Contains(strings.Join(said, "\n"), "Redis second stays as it is") || s.redisHolds(spec, "second") != "jobs" {
 		t.Errorf("said %q, it has %q", said, s.redisHolds(spec, "second"))
 	}
 }

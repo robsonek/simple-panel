@@ -112,11 +112,18 @@ func TestRedisInThePanel(t *testing.T) {
 	wantPage(t, "after the change", b.get(t, path), "of 64.0 MB (2")
 	wantInRedis(t, "after the change", spec, "second", "1301", "DBSIZE")
 	writes("changed", "second")
-	if refused := b.post(t, path+"/second", settings("", "16", "remove")); refused.status != http.StatusSeeOther {
-		t.Errorf("a cache may remove what does not fit: %d %s", refused.status, refused.body)
-	} else {
-		job(t, b, refused, "Succeeded")
+	// That can lose jobs, so the page has it read first. A cache may then remove what does not fit.
+	anyway := func(action string, form url.Values) {
+		t.Helper()
+		asked := b.post(t, action, form)
+		m := regexp.MustCompile(`name="accept" value="([^"]+)"`).FindStringSubmatch(asked.body)
+		if asked.status != 200 || m == nil || !strings.Contains(asked.body, "jobs that wait in it and sessions can be lost") {
+			t.Fatalf("no warning: %d %s", asked.status, asked.body)
+		}
+		form.Set("accept", html.UnescapeString(m[1]))
+		job(t, b, b.post(t, action, form), "Succeeded")
 	}
+	anyway(path+"/second", settings("", "16", "remove"))
 	b.does(t, "back", path+"/second", settings("", "64", "refuse"))
 
 	checkOvercommitAdvice(t, b)
@@ -143,6 +150,24 @@ func TestRedisInThePanel(t *testing.T) {
 	}
 	if status := redisStatus(t, spec, "second"); status.MemoryMB != 64 || !status.Refuse {
 		t.Errorf("it was changed: %+v", status)
+	}
+
+	// A restore by root has made a queue of main, which has jobs by now. A form about second leaves it alone.
+	mustSetRedis(t, spec, []string{"main 64 refuse"})
+	wantInRedis(t, "main as a queue", spec, "main", "1", "RPUSH", "jobs", "one")
+	for _, memory := range []string{"48", "64"} {
+		log := strings.Join(b.does(t, "only second", path+"/second", settings("", memory, "refuse")), "\n")
+		if !strings.Contains(log, "Redis main stays as it is") {
+			t.Errorf("the job says %s", log)
+		}
+	}
+	if status := redisStatus(t, spec, "main"); !status.Refuse || inRedis(t, spec, "main", "LLEN", "jobs") != "1" || inRedis(t, spec, "main", "CONFIG", "GET", "maxmemory-policy") != "maxmemory-policy\nnoeviction" {
+		t.Errorf("a form about second has changed main: %+v", status)
+	}
+	wantPage(t, "main is still different", b.get(t, path), "Redis main has other settings on the server than in the panel.", "Redis main gets 64 MB and removes data when it is full. Until now it has 64 MB and refuses new data when it is full.")
+	anyway(path+"/apply", form(url.Values{}))
+	if status := redisStatus(t, spec, "main"); status.Refuse {
+		t.Errorf("apply it again: %+v", status)
 	}
 
 	remove("main")
