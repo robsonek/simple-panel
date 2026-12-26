@@ -918,7 +918,7 @@ func TestTwoThatWorkOnTheSameQueue(t *testing.T) {
 		{"Horizon", "cd current && php artisan horizon", cronJob, false, true},
 		{"with options before it", "php current/artisan --env=x queue:listen", cronJob, false, true},
 		{"for flock", "php current/artisan horizon", `flock -n /tmp/q -c "php current/artisan queue:work"`, false, true},
-		{"for bash", "php current/artisan horizon", "bash -c 'php artisan queue:work'", false, true},
+		{"for bash", "php current/artisan horizon", "LANG=C; bash -c 'php artisan queue:work'", false, true},
 		{"in brackets", "php current/artisan horizon", "(cd current && php artisan queue:work)", false, true},
 		{"with its output elsewhere", "php current/artisan horizon", "php current/artisan queue:work>/dev/null", false, true},
 		{"another command of the project", "php current/artisan queue:work", "php current/artisan queue:work-hours", false, false},
