@@ -145,6 +145,7 @@ func TestSecurityHeaders(t *testing.T) {
 		"GET /login":                    303,
 		"GET /nothing":                  404,
 		"GET /setup/x":                  404,
+		"POST /setup/x":                 403,
 		"GET /static/nothing":           404,
 		"GET /test/panic":               500,
 		"GET /test/error":               500,
@@ -155,21 +156,25 @@ func TestSecurityHeaders(t *testing.T) {
 		if res.StatusCode != status {
 			t.Errorf("%s: %d, want %d", request, res.StatusCode, status)
 		}
-		checkHeaders(t, request, res, "no-store")
+		referrer := "same-origin"
+		if path == "/setup/x" {
+			referrer = "strict-origin"
+		}
+		checkHeaders(t, request, res, "no-store", referrer)
 	}
 	res := p.get(p.static.url("app.css"))
 	if res.StatusCode != 200 {
 		t.Errorf("app.css: %d", res.StatusCode)
 	}
-	checkHeaders(t, "app.css", res, "public, max-age=31536000, immutable")
+	checkHeaders(t, "app.css", res, "public, max-age=31536000, immutable", "same-origin")
 }
 
-func checkHeaders(t *testing.T, name string, res response, caching string) {
+func checkHeaders(t *testing.T, name string, res response, caching, referrer string) {
 	t.Helper()
 	for header, want := range map[string]string{
-		"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+		"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 		"X-Content-Type-Options":  "nosniff",
-		"Referrer-Policy":         "same-origin",
+		"Referrer-Policy":         referrer,
 		"Cache-Control":           caching,
 	} {
 		if got := res.Header.Values(header); !slices.Equal(got, []string{want}) {
