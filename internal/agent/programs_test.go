@@ -87,6 +87,11 @@ func TestTheEndOfAProgramSaysUntilWhen(t *testing.T) {
 			return path
 		}
 		uptime := write("uptime", "1000.99 1.00\n")
+		happens := cmp.Or(tt.happens, ":")
+		if strings.Contains(happens, "stopping") {
+			// Nobody asks for that any more then, so there is no fourth round, and the time passes by itself.
+			happens += `; (sleep 3; echo "99999.00 1.00" >"` + uptime + `") >/dev/null 2>&1 &`
+		}
 		// The fourth round is after the end of any time.
 		systemctl := write("systemctl", `#!/bin/sh
 dir="`+dir+`"
@@ -95,19 +100,17 @@ is-system-running)
 	[ ! -e "$dir/`+unit+`.until" ] || cat "$dir/`+unit+`.until" >>"`+root+`/said"
 	echo x >>"`+root+`/rounds"
 	case $(grep -c x "`+root+`/rounds") in
-	2) `+cmp.Or(tt.happens, ":")+` ;;
+	2) `+happens+` ;;
 	4) echo "99999.00 1.00" >"`+uptime+`" ;;
 	esac ;;
 kill) cat "$dir/`+unit+`.until" >>"`+root+`/said"; echo "$*" >>"`+root+`/killed" ;;
 esac
 `)
 		end := write("end", strings.NewReplacer("/usr/bin/systemctl", systemctl, "/run/simple-panel-programs", dir, "/proc/uptime", uptime, "/proc/$MAINPID", root+"/none", "date +%s", fmt.Sprintf("echo %d", clock)).Replace(string(programEndScript)))
-		// Its time passes by itself once the server goes down, because then nobody asks for that any more.
 		program := write("program", `#!/bin/sh
 sleep 60 &
 export MAINPID=$!
 echo $MAINPID >"`+root+`/pid"
-(sleep 1; echo "99999.00 1.00" >"`+uptime+`") &
 "`+end+`" stop `+unit+` `+tt.minutes+`
 kill $MAINPID
 `)
