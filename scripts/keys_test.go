@@ -174,7 +174,7 @@ func TestAKeyThatExpiredSinceTheLastRelease(t *testing.T) {
 	c.refused("SP_REPLACE_LOST_KEY")
 }
 
-// releasable is a committed checkout in which release.sh succeeds with the real
+// releasable is a checkout in which release succeeds with the real
 // gpg and stubs for the rest.
 func releasable(t *testing.T) *checkout {
 	t.Helper()
@@ -188,9 +188,19 @@ cp "$k" "$dir/shipped.asc"
 `)
 	c.write(".gitignore", "/dist/\n", 0o644)
 	c.git("init", "-q")
+	return c
+}
+
+// release publishes 1.0.0 from a commit with the keys that it is signed with.
+func (c *checkout) release() (string, error) {
+	c.t.Helper()
+	if out, err := c.run("keyring.sh", filepath.Join(c.dir, sourceKeyring)); err != nil {
+		c.t.Fatalf("%v\n%s", err, out)
+	}
 	c.git("add", "-A")
 	c.git("commit", "-qm", "x")
-	return c
+	c.git("tag", "v1.0.0")
+	return c.run("release.sh", "--without-github", "1.0.0")
 }
 
 // The subkey is what signs, so servers stop accepting releases when it expires.
@@ -202,7 +212,7 @@ func TestReleaseWarnsOfAnExpiringSigningSubkey(t *testing.T) {
 			c.tool("gpg", "--batch", "--quiet", "--passphrase", "", "--quick-add-key", key, "ed25519", "sign", subkey)
 		}
 		c.env["SP_SIGNING_KEY"] = key
-		out, err := c.run("release.sh", "1.0.0")
+		out, err := c.release()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
@@ -215,7 +225,7 @@ func TestReleaseWarnsOfAnExpiringSigningSubkey(t *testing.T) {
 func TestReleaseWarnings(t *testing.T) {
 	c := releasable(t)
 	c.env["SP_SIGNING_KEY"] = c.newKey("a@example.com", "30d")
-	out, err := c.run("release.sh", "1.0.0")
+	out, err := c.release()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -227,5 +237,21 @@ func TestReleaseWarnings(t *testing.T) {
 	shipped, _ := os.ReadFile(filepath.Join(c.bin, "shipped.asc"))
 	if published := c.files("dist/repo")["/dist/repo/simple-panel-archive-keyring.asc"]; published == "" || published != string(shipped) {
 		t.Errorf("the package ships another keyring than install.sh:\n%s\n%s", shipped, published)
+	}
+}
+
+// Servers get the new date of a key only from the package, so the key in the source must have it.
+func TestReleaseNoticesAKeyThatWasExtended(t *testing.T) {
+	c := releasable(t)
+	key := c.newKey("a@example.com", "2y")
+	c.env["SP_SIGNING_KEY"] = key
+	if out, err := c.release(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	c.tool("gpg", "--batch", "--quiet", "--quick-set-expire", key, "4y")
+	c.git("commit", "-q", "--allow-empty", "-m", "y")
+	c.git("tag", "v1.1.0")
+	if out, err := c.run("release.sh", "--without-github", "1.1.0"); err == nil || !strings.Contains(out, "scripts/keyring.sh "+sourceKeyring) {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

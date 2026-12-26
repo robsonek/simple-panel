@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Builds a release from the present commit:
+# Builds a release from the present commit, which must have its tag:
 #
 #   SP_REPO_URL=https://HOST SP_SIGNING_KEY=FINGERPRINT scripts/release.sh 1.2.0
 #
-# It runs the checks, builds the package for amd64 and arm64 and adds both to
-# the signed repository, see build-repo.sh, whose variables apply. It also builds
-# the documentation of this version. It uploads and pushes nothing and creates no
-# tag; it says what to do.
+# It builds the package for amd64 and arm64, compares both with what GitHub has built
+# from the tag, runs the checks and adds the packages to the signed repository, see
+# build-repo.sh, whose variables apply. It also builds the documentation of this
+# version. It uploads and pushes nothing; it says what to do.
+#
+# --without-github, before the version, leaves out the comparison
+# SP_GITHUB_REPO    see github-build.sh
 #
 # All of that happens in a clone that has nothing but that commit, so it makes no
 # difference what changes here meanwhile.
@@ -21,8 +24,16 @@ die() {
 	exit 1
 }
 
-[ $# -eq 1 ] || die "usage: release.sh VERSION, for example 1.2.0 or 1.2.0-rc1"
+usage="usage: release.sh [--without-github] VERSION, for example 1.2.0 or 1.2.0-rc1"
+github=yes
+if [ "${1:-}" = --without-github ]; then
+	github=
+	shift
+fi
+[ $# -eq 1 ] || die "$usage"
 version=$1
+[[ $version != -* ]] || die "$usage"
+tag=v$version
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$ ]] || die "not a version such as 1.2.0 or 1.2.0-rc1: $version"
 # A pre-release sorts before its release.
 debian=$(echo "$version" | tr - '~')
@@ -42,11 +53,23 @@ work=
 trap 'rm -rf "$work"; unlock_repository' EXIT
 # Until the end, so that what is found out about the published versions stays true.
 lock_repository "$out"
-! git rev-parse -q --verify "refs/tags/v$version" >/dev/null || die "the tag v$version exists already"
 for deb in "$out"/pool/main/s/simple-panel/simple-panel_"$debian"_*.deb; do
 	[ ! -e "$deb" ] || die "$version is already in the repository; publish a higher version"
 done
+tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "a release begins with its tag:
+  git tag -a $tag -m \"simple-panel $version\" $(git rev-parse --short "$head")
+  git push origin $tag"
+[ "$tagged" = "$head" ] || die "$tag is another commit than the one that is checked out: $tagged. Tags of others arrive with git pull as well, so find out who has made it before you check it out."
 packages=$PWD/dist/release/$version
+unchecked="WARNING: this release was not compared with a build of GitHub, so nobody can check where its packages come from."
+[ -n "$github" ] || echo "$unchecked" >&2
+repo=${SP_GITHUB_REPO:-robsonek/simple-panel}
+if [ -n "$github" ] && [ -n "${SP_GITHUB_REPO:-}" ]; then
+	origin=$(git config remote.origin.url || true)
+	origin=$(echo "$origin" | sed -e 's#^\(.*[@/]\)\{0,1\}github\.com[:/]##' -e 's#/$##' -e 's#\.git$##' | tr '[:upper:]' '[:lower:]')
+	[ "$origin" = "$(echo "$repo" | tr '[:upper:]' '[:lower:]')" ] ||
+		echo "WARNING: SP_GITHUB_REPO is set, so this release is compared with $repo, which is not the origin of this clone. Is that right?" >&2
+fi
 work=$(mktemp -d)
 git clone -q --no-checkout . "$work/source"
 cd "$work/source"
@@ -55,6 +78,10 @@ git -c advice.detachedHead=false checkout -q --detach "$head"
 # one file goes into the packages and, through build-repo.sh, into install.sh.
 scripts/keyring.sh "$work/keyring.asc"
 gpg --batch --list-secret-keys -- "$SP_SIGNING_KEY" >/dev/null || die "gpg has no secret key $SP_SIGNING_KEY"
+# GitHub has only the source, and a server learns a new key or date only from the package.
+source_keyring=packaging/simple-panel-archive-keyring.asc
+cmp -s "$work/keyring.asc" "$source_keyring" || die "$source_keyring is not what gpg has of the keys in SP_SIGNING_KEY and SP_EXTRA_KEYS. Write it, commit it, and move the tag if it is not pushed yet, or take the next version:
+  scripts/keyring.sh $source_keyring"
 docker info >/dev/null 2>&1 || die "Docker does not run"
 
 # apt installs only what is higher, by the rules of dpkg.
@@ -89,22 +116,31 @@ expiring=$(gpg --batch --with-colons --show-keys "$work/keyring.asc" |
 [ -z "$expiring" ] ||
 	echo "WARNING: a key expires within a year: $(echo "$expiring" | tr '\n' ' ')see \"Extending the key\" in docs/releasing.md." >&2
 
-make check || die "make check failed"
+[ -z "$github" ] || scripts/github-build.sh "$tag" "$head" "$work/github" || die "nothing was built or signed"
 
 rm -rf "$packages"
 mkdir -p "$packages"
 # The package ships the keys that servers accept, so a release can change them.
 keyring=$packages/keyring.asc
 cp "$work/keyring.asc" "$keyring"
-for arch in amd64 arm64; do
-	make deb "ARCH=$arch" "VERSION=$debian" "OUT=$packages" "KEYRING=$keyring"
-done
+scripts/build-packages.sh "$tag" "$packages"
+if [ -n "$github" ]; then
+	for arch in amd64 arm64; do
+		deb=simple-panel_${debian}_$arch.deb
+		cmp "$packages/$deb" "$work/github/$deb" || {
+			cp -R "$work/github" "$packages/github"
+			die "GitHub has built another $deb from the same commit. Nothing was signed. Do not publish this version before you know why, and then take the next one. That of GitHub is in $packages/github."
+		}
+	done
+	echo "The packages are the same as those that GitHub has built in $repo."
+fi
+make check || die "make check failed"
 make docs "VERSION=$version" "OUT=$packages/docs"
 SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 
 cat <<MSG
 
-Release $version is in $out. Nothing has been uploaded or tagged.
+Release $version is in $out. Nothing has been uploaded.
 
 1. Upload it, in the order that keeps it readable for servers; look first:
      SP_REPO_DIR=$out scripts/upload.sh --dry-run USER@HOST:WEBROOT
@@ -113,7 +149,5 @@ Release $version is in $out. Nothing has been uploaded or tagged.
      SP_DOCS_DIR=$packages/docs scripts/upload-docs.sh --dry-run USER@HOST:WEBROOT
      SP_DOCS_DIR=$packages/docs scripts/upload-docs.sh USER@HOST:WEBROOT
 3. Check the release on a test server, see docs/releasing.md.
-4. Tag the commit:
-     git tag -a v$version -m "simple-panel $version" $(git rev-parse --short "$head")
-     git push origin v$version
 MSG
+[ -n "$github" ] || echo "$unchecked" >&2

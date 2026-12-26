@@ -1,0 +1,46 @@
+name: Release
+
+# Builds the packages of a version from its tag and attests that they come from there, so
+# that everybody can check it: docs/installation.md says how. Nothing is published here and
+# there is no key: scripts/release.sh compares these packages with its own build and signs the
+# repository of packages on the computer of the maintainer, see docs/releasing.md.
+#
+# scripts/workflows_test.go has the trigger and the permissions of every job.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  # One job and not two: an attestation tells which computer has run the job that made it, so
+  # this way it tells which one has built. Otherwise somebody could add a runner of his own that
+  # builds something else, and have it attested by a computer of GitHub.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # for a certificate that names this workflow, the tag and the commit
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # with all tags, which build-packages.sh looks at
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # other workflows can write to it
+      - run: scripts/build-packages.sh "$GITHUB_REF_NAME" dist/packages
+      - run: sha256sum dist/packages/*.deb
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/packages/*.deb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/packages/*.deb
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0 # they are compressed already

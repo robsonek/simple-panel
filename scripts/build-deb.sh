@@ -7,7 +7,8 @@
 # KEYRING  armoured public keys of the package repository, as install.sh puts
 #          them on a server; without it the package ships none
 #
-# The same commit and Go version give the same file.
+# The same commit gives the same file on every computer: Go is the version in go.mod,
+# which it downloads if it is another one, and settings for Go do not count.
 #
 # Must work with the bash 3.2 that ships with macOS.
 set -euo pipefail
@@ -71,6 +72,12 @@ licences() {
 }
 
 cd "$root"
+GOTOOLCHAIN=$(awk '$1 == "toolchain" {print $2}' go.mod)
+[ -n "$GOTOOLCHAIN" ] || die "go.mod names no toolchain"
+export GOTOOLCHAIN GOENV=off GOWORK=off LC_ALL=C
+unset GOFLAGS GOAMD64 GOARM64 GOEXPERIMENT GOFIPS140 GODEBUG
+# nfpm and another toolchain are secured by the public database of checksums alone.
+unset GOPROXY GOSUMDB GONOSUMDB GONOSUMCHECK GOPRIVATE GONOPROXY GOINSECURE
 arch=${ARCH:-$(go env GOARCH)}
 case $arch in
 arm64 | amd64) ;;
