@@ -76,6 +76,16 @@ MariaDB restarts for this, so for some seconds sites have no database: choose a 
 
 The size is in the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page **Server**. If another file with a later name sets the size as well, the command names it and changes nothing.
 
+### Memory for Redis
+
+```sh
+sudo simple-panel server overcommit
+```
+
+The page recommends this only if a site has [Redis](redis.md). When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written. Nothing is interrupted.
+
+The setting is `vm.overcommit_memory = 1` in the file `/etc/sysctl.d/95-overcommit.conf`, and counts for all programs of the server. The file is yours: neither the panel nor an update changes it. To go back, delete it and restart the server. If another file with a later name has the setting as well, the command names it and changes nothing.
+
 ## The time zone
 
 The schedules of [cron jobs](cron.md) are in the time zone of the server. The page **Server** shows it under **State**. To change it, run this on the server, with a name such as `Europe/Warsaw` in place of `Area/City`:

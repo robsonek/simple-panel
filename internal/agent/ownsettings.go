@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -497,4 +498,124 @@ func (a *Agent) startDatabaseAgain(ctx context.Context) error {
 		return err
 	}
 	return a.restartCounted(ctx, mariadbService, databaseRestart, false, func(string) {})
+}
+
+const (
+	// overcommitConf is a file of the owner. No update of anything writes it.
+	overcommitConf  = "/etc/sysctl.d/95-overcommit.conf"
+	overcommitLine  = "vm.overcommit_memory = 1"
+	overcommitIntro = "# From \"simple-panel server overcommit\". The panel never changes this file by itself. To go back,\n" +
+		"# delete it and restart the server.\n" +
+		"# Redis writes its data to the disk with a second process that shares the memory of the first one.\n" +
+		"# Otherwise Linux can refuse to start that one.\n"
+)
+
+// overcommit decides whether the kernel lets a program have more memory than there is: 0 is a guess of
+// the kernel, 1 always, and 2 never.
+var overcommit = kernelSetting{name: "vm.overcommit_memory", path: "/proc/sys/vm/overcommit_memory"}
+
+// overcommitSetting is a line of a file for sysctl, which takes both kinds of names. A minus sign means
+// that it is no error if there is no such setting.
+var overcommitSetting = regexp.MustCompile(`(?m)^[ \t]*-?[ \t]*vm[./]overcommit_memory[ \t]*=[ \t]*(\S*)[ \t]*$`)
+
+// sysctlDirs are those that systemd reads at the start of the server. Their files count in the order of
+// their names, and one in an earlier directory replaces those with the same name in later ones.
+var sysctlDirs = []string{"/etc/sysctl.d", "/run/sysctl.d", "/usr/local/lib/sysctl.d", "/usr/lib/sysctl.d"}
+
+// SetOvercommit has the kernel start the second process with which Redis writes its data, however much
+// memory the first one has.
+func (a *Agent) SetOvercommit(_ context.Context, p rpc.Progress) (changed bool, err error) {
+	before, ok, err := a.kernelValue(overcommit)
+	switch {
+	case err != nil || !ok:
+		return false, unchanged(err, "it cannot be told what %s is now", overcommit.name)
+	case before == 2:
+		return false, unchanged(nil, "%s is 2, with which no program gets more memory than there is. Somebody has chosen that, so it stays", overcommit.name)
+	}
+	if other, err := a.otherOvercommit(); err != nil {
+		return false, unchanged(err, "%v", err)
+	} else if other != "" {
+		return false, unchanged(nil, "after a restart of the server, another file would count more: %s. Change it there, or take that line out and run this again", other)
+	}
+	present, data, err := a.overcommitFile()
+	if err != nil {
+		return false, unchanged(err, "%v", err)
+	}
+	if string(present.data) == data && before == 1 {
+		p("This is set already, also after a restart of the server")
+		return false, nil
+	}
+	// Nothing here waits, so Ctrl-C comes either before all of it or after.
+	s := &steps{}
+	ctx := context.Background()
+	if err := a.ensureDir(filepath.Dir(overcommitConf), 0o755, 0, 0); err != nil {
+		return false, unchanged(err, "%v", err)
+	}
+	p("Writing " + overcommitConf)
+	var txn sysrun.Txn
+	s.done(func(context.Context) error { return txn.Rollback() })
+	if err := txn.WriteOwned(present.path, []byte(data), present.mode, present.uid, present.gid); err != nil {
+		return false, s.failed(ctx, err, "%v", err)
+	}
+	if before != 1 {
+		p("Setting " + overcommit.name + " to 1")
+		if err := os.WriteFile(a.at(overcommit.path), []byte("1\n"), 0o644); err != nil {
+			return false, s.failed(ctx, err, "%s cannot be set: %v", overcommit.name, err)
+		}
+	}
+	p("Redis can write its data to the disk now, however much memory it uses, also after a restart of the server")
+	return true, nil
+}
+
+// overcommitFile returns overcommitConf as it is, or as it would be made, and what has to be in it.
+// Whatever else somebody has written there stays.
+func (a *Agent) overcommitFile() (present file, data string, err error) {
+	present, err = readFile(a.at(overcommitConf))
+	if errors.Is(err, fs.ErrNotExist) {
+		uid, gid := a.owner(0, 0)
+		return file{path: a.at(overcommitConf), mode: 0o644, uid: uid, gid: gid}, overcommitIntro + overcommitLine + "\n", nil
+	}
+	if err != nil {
+		return present, "", err
+	}
+	text := string(present.data)
+	switch {
+	case overcommitSetting.MatchString(text):
+		data = overcommitSetting.ReplaceAllLiteralString(text, overcommitLine)
+	case strings.TrimSpace(text) != "":
+		data = strings.TrimRight(text, "\n") + "\n" + overcommitLine + "\n"
+	default:
+		data = overcommitIntro + overcommitLine + "\n"
+	}
+	return present, data, nil
+}
+
+// otherOvercommit says which file sets something else and counts more than overcommitConf, or returns "".
+func (a *Agent) otherOvercommit() (string, error) {
+	files := map[string]string{} // the one that counts, by its name
+	for _, dir := range slices.Backward(sysctlDirs) {
+		paths, err := filepath.Glob(filepath.Join(a.at(dir), "*.conf"))
+		if err != nil {
+			return "", err
+		}
+		for _, path := range paths {
+			files[filepath.Base(path)] = filepath.Join(dir, filepath.Base(path))
+		}
+	}
+	other := ""
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if name <= filepath.Base(overcommitConf) {
+			continue
+		}
+		data, err := os.ReadFile(a.at(files[name]))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) { // a link that leads to nothing sets nothing
+			return "", err
+		}
+		if all := overcommitSetting.FindAllSubmatch(data, -1); len(all) > 0 {
+			if other = ""; string(all[len(all)-1][1]) != "1" {
+				other = files[name]
+			}
+		}
+	}
+	return other, nil
 }
