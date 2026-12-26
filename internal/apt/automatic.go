@@ -323,10 +323,12 @@ func (r Repo) Outdated() (bool, error) {
 	return err == nil && r.otherLine(present), err
 }
 
-var versionPin = regexp.MustCompile(`(?m)^Pin: version \S+$`)
+// versionPin is a pin on a line of versions as the panel writes it, such as 6:8.12.*. Somebody who holds a
+// certain version back writes another one, and that stays.
+var versionPin = regexp.MustCompile(`(?m)^Pin: version [0-9]+:[0-9]+\.[0-9]+\.\*$`)
 
-// otherLine reports whether preferences differ from those of this version in nothing but the versions that
-// they allow.
+// otherLine reports whether preferences differ from those of this version in nothing but the line of
+// versions that they allow.
 func (r Repo) otherLine(present []byte) bool {
 	want := r.preferences()
 	if r.Version == "" || bytes.Equal(present, want) {

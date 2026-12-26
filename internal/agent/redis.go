@@ -985,7 +985,7 @@ func (a *Agent) redisUnitsOf(user string) (units []string, err error) {
 
 // emptyRedis gives the instances of a site an empty directory at their next start. The previous one stays
 // next to it until dropRedisAside, for returnRedis. They must not run.
-func (a *Agent) emptyRedis(ctx context.Context, user string, uid int) (some bool, err error) {
+func (a *Agent) emptyRedis(ctx context.Context, user string) (some bool, err error) {
 	for _, name := range ident.RedisNames() {
 		data := redisData(user, name)
 		if ok, err := a.exists(data); err != nil {
@@ -996,10 +996,8 @@ func (a *Agent) emptyRedis(ctx context.Context, user string, uid int) (some bool
 		if err := a.dropAside(ctx, user, name); err != nil { // of a restore that nobody could clean up after
 			return some, err
 		}
-		// One that was killed has left its socket, which nobody listens at any more.
-		if err := a.dropData(ctx, user, name, sysrun.Cred{UID: uint32(uid), GID: uint32(uid)}, redisSocketFile); err != nil {
-			return some, err
-		}
+		// What is in it belongs to the site, and one that was taken over can leave something there that
+		// cannot be deleted in time. So a dead socket goes along: Redis replaces it at its next start.
 		if err := os.Rename(a.at(data), a.at(data+redisAside)); err != nil {
 			return some, err
 		}

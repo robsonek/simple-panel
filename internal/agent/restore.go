@@ -901,7 +901,7 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 		}
 	}
 	if j.EmptyRedis {
-		if some, err := a.emptyRedis(ctx, spec.User.String(), uid); err != nil {
+		if some, err := a.emptyRedis(ctx, spec.User.String()); err != nil {
 			return fmt.Errorf("Redis could not be emptied: %w", err)
 		} else if some {
 			p("Redis starts empty, because what it had belongs to the databases before")
