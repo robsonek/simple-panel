@@ -181,13 +181,18 @@ func TestUpgradeFrom013(t *testing.T) {
 	t.Logf("the sockets were there %s after the upgrade began", time.Since(first).Round(100*time.Millisecond))
 	time.Sleep(15 * time.Second) // requests that wait for the reload have ended, and nothing comes later
 	for _, spec := range []api.SiteSpec{shop, blog} {
-		if n := reloadsOf(spec); n != 1 {
+		if n := reloadsOf(spec); n > 1 {
 			t.Errorf("the upgrade has reloaded the PHP of %s %d times", spec.Domain, n)
 		}
 	}
+	// Only PHP is restarted, once and because its sandbox has changed since that release. Its visitors do not
+	// notice, see below.
 	for unit, pid := range mainPIDs(t, units...) {
-		if pid != pids[unit] {
-			t.Errorf("%s was restarted", unit)
+		if php := strings.HasPrefix(unit, "sp-fpm-"); (pid != pids[unit]) != php {
+			t.Errorf("%s: process %s before, and %s after", unit, pids[unit], pid)
+		}
+		if n := property(t, unit, "NRestarts"); n != "0" {
+			t.Errorf("%s has ended by itself %s times", unit, n)
 		}
 	}
 	for name, w := range visitors {

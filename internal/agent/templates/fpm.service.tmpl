@@ -20,7 +20,11 @@ ExecReload=+/bin/kill -USR2 $MAINPID
 # the whole system: until it is over, requests wait at the socket.
 Restart=always
 RestartSec=1s
-TimeoutStopSec=5s
+# A restart, for example after an update of PHP, lets the requests that are running end first, for as long as a
+# reload does: see process_control_timeout. New ones wait at the socket meanwhile.
+KillSignal=SIGQUIT
+KillMode=mixed
+TimeoutStopSec=12s
 # In the namespace below, PHP-FPM is process 1 and tells systemd so, which then writes "New
 # main PID 1 is the manager, refusing" to the journal at every start. That does no harm:
 # systemd knows the right number. PHP 7.4 and 8.0 also report "unknown child" in the log of

@@ -291,7 +291,7 @@ func (s *server) extensionQuestion(r *http.Request, does, sites, none string) (s
 		return text + "\n" + fmt.Sprintf("No site uses PHP %s right now. %s", ref.Version, none), nil
 	}
 	return text + "\n" + sites + ": " + strings.Join(names, ", ") + ".\n" +
-		"Their PHP is restarted one after the other, each only if it would start again. What a site is answering at that moment is cut off. Programs of these sites may first finish what they are doing.", nil
+		"Their PHP is restarted one after the other, each only if it would start again. What a site is answering at that moment has up to 10 seconds to end. Programs of these sites may first finish what they are doing.", nil
 }
 
 // prepareExtension checks everything about a new extension except the code.

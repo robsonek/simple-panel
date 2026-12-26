@@ -555,9 +555,14 @@ func TestUpgradeFrom020(t *testing.T) {
 	t.Logf("%s", installDeb(t, newDeb))
 	checkRestarted(t, before, newVersion)
 	time.Sleep(20 * time.Second) // the agent renews its files after its start
+	// Only PHP is restarted, once and because its sandbox has changed since that release. Its visitors do not
+	// notice, see below.
 	for unit, pid := range mainPIDs(t, units...) {
-		if pid != pids[unit] {
-			t.Errorf("%s was restarted", unit)
+		if php := strings.HasPrefix(unit, "sp-fpm-"); (pid != pids[unit]) != php {
+			t.Errorf("%s: process %s before, and %s after", unit, pids[unit], pid)
+		}
+		if n := property(t, unit, "NRestarts"); n != "0" {
+			t.Errorf("%s has ended by itself %s times", unit, n)
 		}
 	}
 	// A reload keeps the main process, but ends requests that take long.
