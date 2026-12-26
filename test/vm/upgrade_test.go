@@ -172,6 +172,8 @@ func TestUpgradeFrom013(t *testing.T) {
 	pids := mainPIDs(t, units...)
 	first := time.Now()
 	t.Logf("%s", installDeb(t, newDeb))
+	// The agent restarts the PHP of the sites meanwhile, which is looked at below.
+	maps.DeleteFunc(before, func(unit, _ string) bool { return strings.HasPrefix(unit, "sp-fpm-") })
 	checkRestarted(t, before, newVersion)
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		within(t, time.Minute, spec.Domain.String()+" has its socket", func() bool {

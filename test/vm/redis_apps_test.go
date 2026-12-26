@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -553,6 +554,8 @@ func TestUpgradeFrom020(t *testing.T) {
 	units := []string{"nginx.service", "mariadb.service", fpmUnit(shop) + ".service", fpmUnit(blog) + ".service"}
 	pids := mainPIDs(t, units...)
 	t.Logf("%s", installDeb(t, newDeb))
+	// The agent restarts the PHP of the sites meanwhile, which is looked at below.
+	maps.DeleteFunc(before, func(unit, _ string) bool { return strings.HasPrefix(unit, "sp-fpm-") })
 	checkRestarted(t, before, newVersion)
 	time.Sleep(20 * time.Second) // the agent renews its files after its start
 	// Only PHP is restarted, once and because its sandbox has changed since that release. Its visitors do not
