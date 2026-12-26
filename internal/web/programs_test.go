@@ -284,6 +284,9 @@ func TestAddChangeRestartAndDeleteAProgram(t *testing.T) {
 		t.Errorf("%+v, %+v", job, req)
 	}
 	wantText(t, "while it goes", p.get(own), "It is being deleted.")
+	if page := p.get(path); strings.Contains(page.text(), "Only on the server") {
+		t.Errorf("while it goes: %s", page.text())
+	}
 	p.done()
 	if res := p.get(own); res.StatusCode != 404 || !strings.Contains(res.text(), "This site has no such program.") {
 		t.Errorf("its page is still there: %d", res.StatusCode)

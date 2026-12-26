@@ -952,6 +952,13 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 			continue
 		}
 		req.Programs = append(req.Programs, program)
+		if site != nil && w.rnd.IntN(4) == 0 { // the request is not about this one
+			req.Keep = append(req.Keep, program.Name)
+			if had, there := site.progs[one]; there {
+				wanted[one] = had
+			}
+			continue
+		}
 		wanted[one] = program
 	}
 	return step{"programs " + showPrograms(wanted), name, func() error {
@@ -961,7 +968,9 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 		user := sites[name].spec.User.String()
 		sites[name].progs = maps.Clone(wanted)
 		for _, one := range []string{"queue", "horizon", "bot"} { // somebody has just chosen them
-			delete(sites[name].hand, programUnitPath(user, one))
+			if !slices.Contains(req.Keep, programNamed(w.t, one)) {
+				delete(sites[name].hand, programUnitPath(user, one))
+			}
 		}
 	}, false}
 }
