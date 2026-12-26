@@ -129,7 +129,7 @@ Never use `--without-github` to get past a build that differs.
 
 ### What the script checks at GitHub
 
-Whoever can push to the repository can have GitHub attest any file: with a workflow of his own in a branch, or with a tag for other code. So `scripts/github-build.sh` only accepts an attestation that was made by `.github/workflows/release.yml` as it is in the commit of the release, for its tag and this commit, on a computer of GitHub. The workflow starts only for a pushed tag, gets no secrets and no cache, and the job that attests runs nothing of the repository. `scripts/workflows_test.go` has the triggers and permissions of every workflow, and refuses an action that is not pinned by its commit.
+Whoever can push to the repository can have GitHub attest any file: with a workflow of his own in a branch, or with a tag for other code. So `scripts/github-build.sh` only accepts an attestation that was made by `.github/workflows/release.yml` as it is in the commit of the release, for its tag and this commit, on a computer of GitHub. The workflow starts only for a pushed tag and gets no secrets and no cache. Its one job builds and attests, so the attestation also says on which computer the packages were built. `scripts/workflows_test.go` has the triggers and permissions of every workflow, and refuses an action that is not pinned by its commit.
 
 ### The version of Go
 

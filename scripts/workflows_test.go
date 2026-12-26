@@ -29,11 +29,10 @@ var workflows = map[string]struct {
 		"schedule:\n    - cron: 43 4 * * *\nworkflow_dispatch: null\n",
 		map[string]string{"all": "{}\n", "propose": "contents: write\npull-requests: write\n"},
 	},
-	// The attestation speaks for the project: only a tag may lead to it, and the job that makes it
-	// must not run what comes from elsewhere.
+	// The attestation speaks for the project: only a tag may lead to it.
 	"release.yml": {
 		"push:\n    tags:\n        - v*\n",
-		map[string]string{"all": "{}\n", "build": "contents: read\n", "attest": "attestations: write\nid-token: write\n"},
+		map[string]string{"all": "{}\n", "build": "attestations: write\ncontents: read\nid-token: write\n"},
 	},
 }
 
@@ -132,6 +131,10 @@ func workflowFaults(name string, data []byte) error {
 // releaseFaults says what is wrong with the workflow that attests, apart from the rules for all.
 func releaseFaults(w workflow) []error {
 	var faults []error
+	// It says on which computer the packages were built only if the same job does both.
+	if len(w.Jobs) != 1 {
+		faults = append(faults, errors.New("the job that attests is not the only one"))
+	}
 	for id, job := range w.Jobs {
 		for _, step := range job.Steps {
 			action, _, _ := strings.Cut(step.Uses, "@")
@@ -143,9 +146,8 @@ func releaseFaults(w workflow) []error {
 				faults = append(faults, fmt.Errorf("%s: a cache, which other workflows can fill", id))
 			case action == "actions/checkout" && (step.With["persist-credentials"] != "false" || step.With["ref"] != "" || step.With["repository"] != ""):
 				faults = append(faults, fmt.Errorf("%s: checks out something else than the tag, or leaves the token there", id))
-			}
-			if id == "attest" && action != "actions/download-artifact" && action != "actions/attest" {
-				faults = append(faults, fmt.Errorf("attest: runs %s%s", step.Uses, step.Run))
+			case action == "actions/download-artifact":
+				faults = append(faults, fmt.Errorf("%s: gets files that it has not built", id))
 			}
 		}
 	}
@@ -189,14 +191,15 @@ func TestWorkflowFaultsAreFound(t *testing.T) {
 		"one permission more":           {"attestations: write", "attestations: write\n      packages: write", "permissions"},
 		"those of the repository":       {"permissions: {}\n", "", "permissions"},
 		"everything":                    {"permissions: {}\n", "permissions: write-all\n", "permissions"},
-		"a secret":                      {"path: packages\n", "path: packages\n          github-token: ${{ secrets.TOKEN }}\n", "secrets"},
+		"a secret":                      {"cache: false", "cache: false\n          token: ${{ secrets.TOKEN }}", "secrets"},
 		"a cache":                       {"cache: false", "cache: true", "cache"},
 		"the token stays":               {"persist-credentials: false", "persist-credentials: true", "token"},
 		"another commit":                {"persist-credentials: false", "persist-credentials: false\n          ref: main", "something else"},
 		"the tag as code":               {`"$GITHUB_REF_NAME"`, "${{ github.ref_name }}", "code"},
-		"code next to the attestation":  {"    needs: build\n", "    needs: build\n    container: x\n", "container"},
+		"a container":                   {"    timeout-minutes: 30\n", "    timeout-minutes: 30\n    container: x\n", "container"},
 		"another computer":              {"ubuntu-24.04", "self-hosted", "runs on"},
-		"a script that attests":         {"          subject-path: packages/*.deb\n", "          subject-path: packages/*.deb\n      - run: scripts/x.sh\n", "attest: runs"},
+		"a second job":                  {"jobs:\n", "jobs:\n  other:\n    runs-on: ubuntu-24.04\n    permissions: {}\n", "not the only one"},
+		"files from elsewhere":          {"actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2", "not built"},
 	} {
 		changed := strings.Replace(string(data), c.old, c.changed, 1)
 		if changed == string(data) {
