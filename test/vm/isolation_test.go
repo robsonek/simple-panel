@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -172,12 +171,6 @@ func prepareProbes(t *testing.T, a, b api.SiteSpec) (helper int) {
 	}()
 	put(t, b, "public/index.html", "SECRET of b")
 	put(t, b, ".env", "SECRET of b")
-	// Without the package there is no panel, whose socket nobody may see either.
-	if !exists(webSocket)() {
-		if err := errors.Join(os.MkdirAll(filepath.Dir(webSocket), 0o755), os.WriteFile(webSocket, nil, 0o666)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if out := asSite(t, b, "umask 022; chmod 755 /var/www/"+b.Domain.String()+"; echo SECRET >/dev/shm/of-b; echo SECRET >/run/lock/of-b; echo SECRET >"+sharedSession+"; python3 "+probePath+" segment "+segmentKey+" make"); !strings.Contains(out, "done") {
 		t.Fatalf("the other site cannot share anything: %s", out)
 	}
