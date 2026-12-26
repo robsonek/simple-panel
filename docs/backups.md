@@ -41,7 +41,9 @@ What changes while a backup runs is in it as it was when its turn came. The file
 | How often | every day at about 2 o'clock; the panel offers every 1, 6, 12 or 24 hours | together with the local one |
 | Kept for | 14 days | 14 days, unless you chose `--append-only` |
 
-If one place fails, the other one goes on, and the page **Backups** in the panel shows the state of both. It warns when there is no remote place, when the last complete backup is older than 48 hours and when the weekly check finds damage.
+If one place fails, the other one goes on. The **Dashboard** and **Backups** pages show which place failed, warn if there is no remote place and report damage found by the weekly check.
+
+The panel also warns when two backups in a row are missing in one of the places: after 12, 24 or 48 hours if you back up every 6, 12 or 24 hours. If you back up every hour, it warns after 6 hours, because an upload can take that long. The **Dashboard** uses the same limit for how long the server has been running without a first backup in that place.
 
 All places are used one after the other: first every site is saved on the server, then every site in the remote place. So no site waits for the upload of another one before it is saved on the server. But a new run begins only when the last one has ended: while a remote backup runs, no new local one starts. A slow upload to the remote place therefore delays the next backup of every site, also the one on the server: if your uploads take hours, there are fewer local backups than you have chosen.
 

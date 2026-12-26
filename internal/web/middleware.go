@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"runtime/debug"
+	"strings"
 	"sync"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -19,7 +20,7 @@ import (
 )
 
 const (
-	contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 	maxBody = 64 << 10 // bytes in a request, unless its route has largeForm
 )
@@ -49,8 +50,14 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header := w.Header()
 	header.Set("Content-Security-Policy", contentSecurityPolicy)
 	header.Set("X-Content-Type-Options", "nosniff")
-	header.Set("Referrer-Policy", "same-origin") // a setup link must not leak
-	header.Set("Cache-Control", "no-store")      // static files replace it
+	// Confirmation pages use the previous path. A setup link contains a token,
+	// so omit its path even on requests for the panel's own styles and scripts.
+	if strings.HasPrefix(r.URL.Path, "/setup/") {
+		header.Set("Referrer-Policy", "strict-origin")
+	} else {
+		header.Set("Referrer-Policy", "same-origin")
+	}
+	header.Set("Cache-Control", "no-store") // static files replace it
 
 	addr, err := clientAddr(r)
 	again := navigates(r) && askedAgain(w, r)

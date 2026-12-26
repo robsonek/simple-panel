@@ -26,6 +26,8 @@ A program reads its code once, when it starts. After you have changed the code, 
 
 An update of PHP and another PHP version for the site restart the programs too.
 
+An update of the panel leaves running programs alone. If it changes the sandbox, the new restrictions apply when a program next starts. To have them at once, choose **Restart** on the page of the program: it finishes its present job first.
+
 ### A program that deployments leave alone
 
 This is for a program that has nothing to do with the code of your project, such as one that keeps a connection to a messenger open. Take out the tick at **Restart it for new code**, in the form for a new program or on the page of one that is there. Then neither `simple-panel site reload` nor an update of PHP or another version of it restarts the program. You need no code for that, and the program goes on meanwhile.

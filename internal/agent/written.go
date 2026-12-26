@@ -214,7 +214,7 @@ func (a *Agent) untouched(f file) (bool, error) {
 
 var (
 	// newInUnits is what sandbox.tmpl has got since then, in six places.
-	newInUnits = regexp.MustCompile(`# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n` +
+	newInUnits = regexp.MustCompile(`# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n# None of these processes .*\nCapabilityBoundingSet=\n` +
 		`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+` +
 		`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n` +
 		`|# ProtectSystem leaves /run as it is(?s:.*?)\nReadOnlyPaths=/run\n` +

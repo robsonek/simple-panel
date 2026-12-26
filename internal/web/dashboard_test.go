@@ -128,6 +128,15 @@ func TestTheDashboardWarns(t *testing.T) {
 
 		{"no backups", func(p *serverPanel, _ store.Site) { p.backups = api.BackupList{} }, "/backups", []string{"makes no backups"}},
 		{"old backup", func(p *serverPanel, _ store.Site) { p.backups.Places[0].LastSuccess = p.time.Add(-49 * time.Hour) }, "/backups", []string{"On this server", "more than 48 hours"}},
+		{"old hourly backup", func(p *serverPanel, _ store.Site) {
+			p.backups.Hours = 1
+			p.backups.Places[1].Error = "the bucket is gone"
+		}, "/backups", []string{"Remote", "more than 6 hours old", "the bucket is gone"}},
+		{"first backup overdue", func(p *serverPanel, _ store.Site) {
+			p.backups.Hours = 6
+			p.status.Started = p.time.Add(-13 * time.Hour)
+			p.backups.Places[0].LastSuccess, p.backups.Places[0].LastRun = time.Time{}, time.Time{}
+		}, "/backups", []string{"more than 12 hours", "no backup was ever made"}},
 		{"never a backup", func(p *serverPanel, _ store.Site) {
 			p.backups.Places[0].LastSuccess, p.backups.Places[0].LastRun = time.Time{}, time.Time{}
 		}, "/backups", []string{"no backup was ever made"}},
