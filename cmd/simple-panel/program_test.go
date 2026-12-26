@@ -85,6 +85,7 @@ exit $code
 	// trap: a signal that comes while bash reads "$(" breaks what it reads.
 	p.write("worker", `#!/bin/bash
 work() {
+	if { true >&9; } 2>/dev/null; then echo "has the lock of the script" >>"$HOME/did"; fi
 	echo "begins with $(cat "$HOME/code")" >>"$HOME/did"
 	while [ -z "$asked" ]; do /bin/sleep 0.02; done
 	while [ -e "$HOME/`+pausingWork+`" ]; do /bin/sleep 0.02; done
@@ -495,6 +496,12 @@ func TestTheSiteRestartsItsProgram(t *testing.T) {
 	}
 	p.remove(pausingWork)
 	p.did("begins with one", "ends", "begins with two", "ends", "begins with three")
+	// Or he gives up before the script has seen anything of it.
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	if out, code := p.asks(gone, "restart", "queue"); code != 130 || p.read("logs/program-queue.pause") != "" {
+		t.Errorf("exit %d, %q, the pause: %q", code, out, p.read("logs/program-queue.pause"))
+	}
 	// With a stop, he has asked for something that lasts.
 	p.write(pausingWork, "")
 	ctx, leave = context.WithCancel(t.Context())
