@@ -49,7 +49,7 @@ func TestTheCommandForUsersNamesTheCommit(t *testing.T) {
 		}
 		for _, want := range []string{
 			"git ls-remote https://github.com/robsonek/simple-panel refs/tags/v0.3.0 refs/tags/v0.3.0^{}\n",
-			"gh attestation verify simple-panel_0.3.0_amd64.deb --repo robsonek/simple-panel --signer-workflow robsonek/simple-panel/.github/workflows/release.yml --source-ref refs/tags/v0.3.0 --source-digest " + commit + " --signer-digest " + commit + " --deny-self-hosted-runners\n",
+			"gh attestation verify simple-panel_0.3.0_amd64.deb --repo robsonek/simple-panel --limit 1000 --signer-workflow robsonek/simple-panel/.github/workflows/release.yml --source-ref refs/tags/v0.3.0 --source-digest " + commit + " --signer-digest " + commit + " --deny-self-hosted-runners\n",
 		} {
 			if !strings.Contains(log, want) {
 				t.Errorf("%s: no %q in\n%s", name, want, log)

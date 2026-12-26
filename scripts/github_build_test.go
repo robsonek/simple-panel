@@ -44,6 +44,7 @@ case "$1 $2" in
 "attestation verify")
 	file=$3
 	shift 3
+	limit=30
 	sum=$(openssl dgst -sha256 -r "$file") && grep -q "^${sum%% *}$" "$dir/github/attested" || { echo "no attestations found" >&2; exit 1; }
 	while [ $# -gt 0 ]; do
 		case $1 in
@@ -52,10 +53,15 @@ case "$1 $2" in
 			[ "$2" = "$(at "${1#--}")" ] || { echo "expected $1 to be $2, got $(at "${1#--}")" >&2; exit 1; }
 			shift
 			;;
+		--limit)
+			limit=$2
+			shift
+			;;
 		*) echo "unknown option $1" >&2; exit 1 ;;
 		esac
 		shift
 	done
+	[ "$limit" -gt "$(at others)" ] || { echo "only attestations of others among the newest $limit" >&2; exit 1; }
 	;;
 *) echo "not expected: $*" >&2; exit 1 ;;
 esac
@@ -122,6 +128,7 @@ echo "package $a" >"$o/simple-panel_${v}_$a.deb"
 		"repo": testRepo, "tag": head, "runs": runs(finished), "version": "gh version 2.102.0 (2026-10-01)\n",
 		"signer-workflow": testRepo + "/.github/workflows/release.yml",
 		"source-ref":      "refs/tags/v1.2.0", "source-digest": head, "signer-digest": head, "runner": "github-hosted",
+		"others":                                "0", // newer attestations for the same files
 		"packages/simple-panel_1.2.0_amd64.deb": "package amd64\n",
 		"packages/simple-panel_1.2.0_arm64.deb": "package arm64\n",
 	}
@@ -165,6 +172,17 @@ func TestReleaseWithTheBuildOfGitHub(t *testing.T) {
 		if f := strings.Fields(line); f[0] == "gh" && !slices.Contains([]string{"--version", "api", "run", "attestation"}, f[1]) {
 			t.Errorf("it called %q", line)
 		}
+	}
+}
+
+// Whoever can run workflows can attest a package of ours as often as he likes. gh looks at the newest 30 only,
+// and would not find the right one behind them.
+func TestManyAttestationsHideNothing(t *testing.T) {
+	c, g := tagged(t)
+	g["others"] = "200"
+	c.github(g)
+	if out, err := c.run("release.sh", "1.2.0"); err != nil || !c.signed() {
+		t.Errorf("%v\n%s", err, out)
 	}
 }
 

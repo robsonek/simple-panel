@@ -109,7 +109,7 @@ version=0.3.0 arch=amd64 repo=robsonek/simple-panel
 package=simple-panel_${version}_$arch.deb
 curl -fsSLO "https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/$package"
 commit=$(git ls-remote "https://github.com/$repo" "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f1)
-gh attestation verify "$package" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/v$version" --source-digest "${commit:?no such tag}" --signer-digest "$commit" --deny-self-hosted-runners && echo "Built from https://github.com/$repo/tree/$commit"
+gh attestation verify "$package" --repo "$repo" --limit 1000 --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/v$version" --source-digest "${commit:?no such tag}" --signer-digest "$commit" --deny-self-hosted-runners && echo "Built from https://github.com/$repo/tree/$commit"
 ```
 
 Better than the file from the site is the one that your server gets: `apt-get download simple-panel=0.3.0` puts it into the present directory, and apt checks its signature. Copy it to your computer, and leave out the line with `curl`.

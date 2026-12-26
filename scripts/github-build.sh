@@ -63,7 +63,9 @@ gh run download "$id" --repo "$repo" --name packages --dir "$out" ||
 for arch in amd64 arm64; do
 	package=simple-panel_${version}_$arch.deb
 	[ -f "$out/$package" ] || die "GitHub has not built $package, see $url"
-	gh attestation verify "$out/$package" --repo "$repo" \
+	# Without the limit, gh only looks at the newest 30: whoever can run workflows could hide the right one
+	# behind others for the same file.
+	gh attestation verify "$out/$package" --repo "$repo" --limit 1000 \
 		--signer-workflow "$repo/.github/workflows/$workflow" --signer-digest "$commit" \
 		--source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners ||
 		die "$package of $url has no attestation that it was built from $tag, commit $commit, by $workflow. Do not publish this version."

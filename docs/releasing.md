@@ -74,7 +74,7 @@ Versions are `1.2.0`, or `1.2.0-rc1` for a pre-release, which sorts before `1.2.
 **Publish pre-releases to a [staging address](#trying-a-release-before-every-server-gets-it) only.** There is one suite, `stable`, and every server installs whatever is in it by itself.
 
 1. Commit everything you want in the release, and wait until the checks at GitHub have passed. Look at what is new since the last release, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it.
-2. Tag the commit and push the tag. GitHub begins to build then, which takes some minutes:
+2. Tag the commit and push the tag. GitHub begins to build then, which takes some minutes. Look first that `gh workflow list` shows the workflow Release as active. If `gh run list --workflow release.yml` shows nothing for the tag after ten minutes, GitHub has missed it, as it can for a repository that is quite new. Where a tag cannot be pushed again, take the next number:
 
 ```sh
 git tag -a v1.0.0 -m "simple-panel 1.0.0"
