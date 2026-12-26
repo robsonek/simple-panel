@@ -19,7 +19,7 @@ The choice under **When it is full** decides what a Redis is good for:
 | | **Remove what was used least recently** | **Refuse new data** |
 |---|---|---|
 | For | a cache | a queue and sessions |
-| When it is full | old entries make room for new ones | it takes nothing new, and the site gets errors |
+| When it is full | old entries make room for new ones | it takes nothing new, and pages that add a job or use a session show an error |
 | If the server crashes | what came within the last minutes can be lost | at most the last second is lost |
 
 One Redis cannot do both. If a site has its cache and its queue in the same one, either jobs and sessions disappear when the memory is full, or a large cache keeps new jobs out. So a site that wants both has two, which are called main and second. WordPress needs only one, for its cache.

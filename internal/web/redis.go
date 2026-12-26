@@ -241,11 +241,11 @@ func redisWarning(status api.RedisInstanceStatus) *warning {
 	case !answers(status):
 		return nil // see redisUnclear
 	case status.Refusing && known && status.UsedBytes >= status.LimitBytes:
-		return &warning{Kind: "danger", Title: name + " is full and takes no new data", Text: "What the site wants to add fails, such as new jobs of its queue and new sessions. Give it more memory, or look at what in it is not needed any more."}
+		return &warning{Kind: "danger", Title: name + " is full and takes no new data", Text: "Pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more."}
 	case status.Refusing:
-		return &warning{Kind: "danger", Title: name + " takes no new data", Text: "What the site wants to add fails, such as new jobs of its queue and new sessions. " + status.Problem}
+		return &warning{Kind: "danger", Title: name + " takes no new data", Text: "Pages of the site that add a job or use a session show an error. " + status.Problem}
 	case status.Refuse && percent >= fullRedis:
-		return &warning{Kind: "warning", Title: fmt.Sprintf("%s is %d%% full", name, percent), Text: "Once it is full, it takes no new data: new jobs of the queue and new sessions fail then. Give it more memory, or look at what in it is not needed any more."}
+		return &warning{Kind: "warning", Title: fmt.Sprintf("%s is %d%% full", name, percent), Text: "Once it is full, it takes no new data, and pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more."}
 	}
 	return nil
 }

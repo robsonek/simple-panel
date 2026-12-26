@@ -141,6 +141,24 @@ Route::get('/work', function () {
 });
 `
 
+// fillToTheBrim writes smaller and smaller values until not even an empty one is taken.
+func fillToTheBrim(t *testing.T, spec api.SiteSpec, name string) {
+	t.Helper()
+	asSite(t, spec, `python3 - <<'END'
+import socket
+s = socket.socket(socket.AF_UNIX); s.connect("`+redisSocket(t, spec, name)+`"); f = s.makefile("rb")
+n, size = 0, 10000
+while size > 0:
+    n += 1
+    key, value = b"brim%d" % n, b"x" * size
+    s.sendall(b"*3\r\n$3\r\nSET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n" % (len(key), key, len(value), value))
+    if not f.readline().startswith(b"+OK"): size //= 2
+END`)
+	if status := redisStatus(t, spec, name); !status.Refusing {
+		t.Errorf("it is not full: %+v", status)
+	}
+}
+
 // phpAsInstalled brings the packages that the panel installs for a version of PHP, among them phpredis.
 func phpAsInstalled(t *testing.T, version string) {
 	t.Helper()
@@ -194,7 +212,8 @@ func TestRedisWithARealLaravel(t *testing.T) {
 	}
 	keys := func(name string) string {
 		t.Helper()
-		return inRedis(t, spec, name, "KEYS", "*")
+		// Laravel keeps the cache in the database with the number 1, and all else in the first one.
+		return inRedis(t, spec, name, "KEYS", "*") + "\n" + strings.TrimSpace(asSite(t, spec, redisCommand(t, spec, name, "-n", "1", "KEYS", "*")))
 	}
 	fill := func(g guest, of string, times int) {
 		t.Helper()
@@ -257,8 +276,11 @@ func TestRedisWithARealLaravel(t *testing.T) {
 	g = newGuest(t, "shop.test")
 	for i := 0; i < 4 && g.get(fmt.Sprintf("/fill?of=c%d-", i)) == "200 ok"; i++ {
 	}
-	if got := newGuest(t, "shop.test").get("/work?name=refused"); !strings.HasPrefix(got, "500 ") {
-		t.Errorf("the warning is wrong: with a full Redis, a new job says %q", got)
+	fillToTheBrim(t, spec, "main")
+	for _, path := range []string{"/work?name=refused", "/login?user=late"} {
+		if got := newGuest(t, "shop.test").get(path); !strings.HasPrefix(got, "500 ") {
+			t.Errorf("the warning is wrong: with a full Redis, %s says %q", path, got)
+		}
 	}
 	inRedis(t, spec, "main", "FLUSHALL")
 	uses(pastedInto(pastedInto(clean, "CACHE_STORE=database\n"), lines))
