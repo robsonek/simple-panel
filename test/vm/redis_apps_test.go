@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -172,6 +173,9 @@ func phpAsInstalled(t *testing.T, version string) {
 	}
 }
 
+// sessionKey is a session of Laravel in Redis.
+var sessionKey = regexp.MustCompile(`(?m)-cache-[A-Za-z0-9]{40}$`)
+
 func TestRedisWithARealLaravel(t *testing.T) {
 	needWebBase(t)
 	stopDailyApt(t)
@@ -330,6 +334,10 @@ func TestRedisWithARealLaravel(t *testing.T) {
 		if strings.Contains(cache, jobs) || !strings.Contains(queue, jobs) || strings.Contains(queue, "thing") {
 			t.Errorf("%s: the cache has %s\nand the other one %s", when, cache, queue)
 		}
+		// A session has 40 letters and digits as its name. In the database, it would work as well.
+		if !sessionKey.MatchString(queue) || sessionKey.MatchString(cache) {
+			t.Errorf("%s: the session is not where it belongs: the cache has %s\nand the other one %s", when, cache, queue)
+		}
 		g.wants(when, "/who", "200 ola")
 	}
 	inOrder("both")
@@ -349,6 +357,21 @@ func TestRedisWithARealLaravel(t *testing.T) {
 		t.Errorf("the queue: %q", worked)
 	}
 	g.wants("at the end", "/who", "200 ola")
+
+	// Out again, as the page about Laravel says it.
+	env := regexp.MustCompile(`(?m)^REDIS_.*\n`).ReplaceAllString(string(readOptional(project+".env")), "")
+	uses(pastedInto(env, "CACHE_STORE=database\nSESSION_DRIVER=database\nQUEUE_CONNECTION=database\n"))
+	tab.remove(t, "main")
+	tab.remove(t, "second")
+	g = newGuest(t, "shop.test")
+	g.wants("without Redis", "/login?user=ola", "200 hello")
+	g.wants("without Redis", "/remember?value=four", "200 ok")
+	g.wants("without Redis", "/work?name=fourth", "200 queued")
+	g.wants("without Redis", "/who", "200 ola")
+	g.wants("without Redis", "/remembered", "200 four")
+	if worked := work(); !strings.HasSuffix(worked, "fourth\n") {
+		t.Errorf("the queue: %q", worked)
+	}
 	checkHealthy(t, spec)
 }
 
@@ -530,6 +553,12 @@ func TestUpgradeFrom020(t *testing.T) {
 			t.Errorf("%s was restarted", unit)
 		}
 	}
+	// A reload keeps the main process, but ends requests that take long.
+	for _, spec := range []api.SiteSpec{shop, blog} {
+		if n := reloadsOf(spec); n != 0 {
+			t.Errorf("the upgrade has reloaded the PHP of %s %d times", spec.Domain, n)
+		}
+	}
 	for name, w := range visitors {
 		if wrong := w.ends(t, name); len(wrong) > 0 {
 			t.Errorf("visitors of %s noticed the upgrade: %q", name, wrong)
@@ -540,10 +569,13 @@ func TestUpgradeFrom020(t *testing.T) {
 	}
 	nothing := func(when string) {
 		t.Helper()
-		for _, path := range []string{apt.RedisSource, redisData, "/etc/simple-panel/redis", "/var/lib/simple-panel/redis-installed", apt.RedisPreferences, overcommitFile} {
+		for _, path := range []string{apt.RedisSource, redisData, "/etc/simple-panel/redis", "/var/lib/simple-panel/redis-installed", apt.RedisPreferences, overcommitFile, "/etc/systemd/system/" + apt.RedisService} {
 			if exists(path)() {
 				t.Errorf("%s: %s is there", when, path)
 			}
+		}
+		if units, err := filepath.Glob("/etc/systemd/system/*redis*"); err != nil || len(units) > 0 {
+			t.Errorf("%s: units %q, %v", when, units, err)
 		}
 		for _, name := range apt.RedisPackages() {
 			if v := version(t, name); v != "" {
@@ -575,6 +607,9 @@ func TestUpgradeFrom020(t *testing.T) {
 		if pid != pids[unit] {
 			t.Errorf("%s was restarted for Redis", unit)
 		}
+	}
+	if reloadsOf(shop)+reloadsOf(blog) != 0 {
+		t.Error("PHP was reloaded for Redis")
 	}
 	wantPage(t, "the tab", b.get(t, tab.path), ">Running</span>")
 	if got := get(t, "http://shop.test/redis.php?"+url.Values{"socket": {tab.copied(t, "socket-main")}, "value": {"new"}}.Encode()).body; got != "+OK $3 new" {

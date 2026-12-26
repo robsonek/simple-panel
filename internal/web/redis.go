@@ -131,6 +131,9 @@ func redisRowOf(site store.Site, instance api.RedisInstance) redisRow {
 // says something about the site.
 func (r *redisRow) tell(status api.RedisInstanceStatus, settled bool) {
 	r.State, r.Problem, r.Evicted = new(redisState(status)), status.Problem, status.Evicted
+	if settled && status.Altered {
+		r.Problem = strings.TrimSpace(r.Problem + " The site has given it other settings, which hold until it starts again. To have yours back at once, save it again.")
+	}
 	if answers(status) {
 		r.Used = humanSize(status.UsedBytes)
 		if percent, ok := fullness(status); ok {

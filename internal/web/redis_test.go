@@ -459,7 +459,7 @@ func TestStatesOfRedis(t *testing.T) {
 		"a cache without an answer": {api.RedisInstanceStatus{RedisInstance: running(mainRedis, 100, false, 0).RedisInstance, State: api.ServiceRuns, Problem: "It runs, but gives no answer that makes sense: x."},
 			"Runs, but gives no answer", "orange", "", "gives no answer that makes sense", true},
 		"other settings": {with(full(50), func(s *api.RedisInstanceStatus) {
-			s.LimitBytes, s.Problem = 0, "The site has given it other settings, which hold until it starts again."
+			s.LimitBytes, s.Altered = 0, true
 		}), "Running", "green", "", "The site has given it other settings", true},
 		"senseless numbers": {with(full(0), func(s *api.RedisInstanceStatus) { s.UsedBytes, s.LimitBytes = 1<<62, 1 }), "Almost full", "orange", "Redis main is 999% full", "(999%)", true},
 	} {
@@ -1121,10 +1121,15 @@ func TestNobodyIsBlamedForALimitDuringAChange(t *testing.T) {
 		t.Fatal(res.StatusCode)
 	}
 	status := running(mainRedis, 256, true, 1)
-	status.LimitBytes = 512 * megabyte
+	status.LimitBytes, status.Altered = 512*megabyte, true
 	p.onServer(status)
-	if text := p.get(path).text(); strings.Contains(text, "which the site has set itself") {
+	const blames = "The site has given it other settings"
+	if text := p.get(path).text(); strings.Contains(text, "which the site has set itself") || strings.Contains(text, blames) {
 		t.Error(text)
+	}
+	p.finish(store.JobSucceeded, "")
+	if text := p.get(path).text(); !strings.Contains(text, blames) {
+		t.Errorf("without a job: %s", text)
 	}
 }
 

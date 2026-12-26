@@ -1322,7 +1322,7 @@ func (a *Agent) redisStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress
 	for _, instance := range instances {
 		units = append(units, redisUnit(spec.User.String(), instance.Name)+".service")
 	}
-	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState,SubState,UnitFileState", units)
+	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState,SubState,UnitFileState,Job", units)
 	if err != nil {
 		return status, rpc.Failed("systemd does not tell how Redis is", err)
 	}
@@ -1331,9 +1331,7 @@ func (a *Agent) redisStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress
 	for i, instance := range instances {
 		one := &status.Instances[i]
 		one.RedisInstance, one.Socket = instance, api.RedisSocket(spec.User, instance.Name)
-		one.State, _ = serviceState(shown[units[i]])
-		if one.State != api.ServiceRuns {
-			one.Problem = notRunning(one.State, units[i])
+		if one.State, one.Problem = redisState(shown[units[i]], units[i]); one.State != api.ServiceRuns {
 			continue
 		}
 		all.Go(func() {
@@ -1350,14 +1348,23 @@ func (a *Agent) redisStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress
 	return status, nil
 }
 
-func notRunning(state, unit string) string {
-	switch state {
-	case api.ServiceStarting:
-		return "It is reading its data and takes nothing yet."
-	case api.ServiceMissing:
-		return "It is not set up on the server. Save it again."
+// redisState returns the state of an instance and what is to be said about it, "" if it runs. One that stops
+// comes back in nearly all cases, because nobody waits for the end of a restart. That can take a while, and
+// is no reason to look into the journal.
+func redisState(shown map[string]string, unit string) (state, problem string) {
+	state, _ = serviceState(shown)
+	comes := shown["ActiveState"] == "deactivating" || shown["Job"] != "" && shown["Job"] != "0"
+	switch {
+	case state == api.ServiceRuns:
+		return state, ""
+	case state == api.ServiceMissing:
+		return state, "It is not set up on the server. Save it again."
+	case state == api.ServiceStarting:
+		return state, "It is reading its data and takes nothing yet."
+	case comes:
+		return api.ServiceStarting, "It is being restarted and takes nothing yet."
 	}
-	return "It does not run. To see why, run on the server: sudo journalctl -u " + unit
+	return state, "It does not run. To see why, run on the server: sudo journalctl -u " + unit
 }
 
 // describe fills in what an instance says about itself.
@@ -1374,7 +1381,7 @@ func (f redisFacts) describe(status *api.RedisInstanceStatus) {
 	}
 	policy := map[bool]string{true: "noeviction", false: "allkeys-lru"}[status.Refuse]
 	if f.log != status.Refuse || f.policy != policy || f.limit != int64(status.MemoryMB)<<20 {
-		problems = append(problems, "The site has given it other settings, which hold until it starts again. To have yours back at once, save it again.")
+		status.Altered = true
 	}
 	status.Problem = strings.Join(problems, " ")
 }

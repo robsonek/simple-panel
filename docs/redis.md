@@ -28,13 +28,13 @@ You can change the memory and this choice at any time with **Save**, and the dat
 
 ## How much memory
 
-The proposed 256 MB are a good start for a cache. Redis takes only what its data needs, and at most half of the memory of the server. Together with PHP and the cron jobs of the site, it can have 75 % of the memory, see [Limits of a site](php.md#limits-of-a-site).
+The proposed 256 MB are a good start for a cache. Redis takes only what its data needs. You can give each one at most half of the memory of the server. Redis, PHP and the cron jobs of a site together can have 75 % of it, see [Limits of a site](php.md#limits-of-a-site).
 
 A cache that is full is nothing bad: the tab then says how many entries were removed. If that number grows quickly, more memory makes the site faster. For one that refuses new data, the panel warns from 85 % on, on the tab, on the overview of the site and on the dashboard. Then give it more memory, or find out why so many jobs wait.
 
 ## Updates
 
-Redis comes from [packages.redis.io](https://packages.redis.io), and is updated by itself like everything else, see [Updates](server.md#updates). Each Redis is restarted for that, one after the other. For about a second the site does not reach it, and then it has its data again.
+Redis comes from [packages.redis.io](https://packages.redis.io), and is updated by itself like everything else, see [Updates](server.md#updates). Each Redis is restarted for that, one after the other. The site does not reach it for about a second, or for longer if it has much data to read, and then it has all of it again.
 
 ## Backups and restores
 
@@ -46,7 +46,7 @@ Redis comes from [packages.redis.io](https://packages.redis.io), and is updated 
 
 ## Removing it
 
-Take the lines out of the settings of the site first, or it shows errors. Then choose **Remove** on the tab, and confirm it with a code. All data in it is deleted for good.
+Take the lines out of the settings of the site first, or it shows errors. The pages about [Laravel](laravel.md#without-redis-again) and [WordPress](wordpress.md#a-faster-site-with-redis) say how. Then choose **Remove** on the tab, and confirm it with a code. All data in it is deleted for good.
 
 A site that is turned off keeps its Redis. A site with Redis cannot become one without PHP before you have removed it.
 
@@ -67,10 +67,10 @@ The package of Redis comes with a service of its own, `redis-server`, which list
 
 ## If something does not work
 
-- **The job says that Redis is on the server already:** somebody has installed it without the panel, which does not touch it. As long as it is there, no site can have one from the panel. Remove it if nobody needs it, and add Redis to the site again.
+- **The job says that Redis is on the server already:** somebody has installed it without the panel, which does not touch it. As long as it is there, no site can have one from the panel. If nobody needs it, remove it from the server and choose **Apply it again** on the tab. If it has to stay, choose **Remove** on the tab, or the panel goes on saying that the Redis of the site is missing.
 - **The job says that its package repository cannot be used:** the server does not reach packages.redis.io. Nothing was installed. Wait, and choose **Apply it again** on the tab.
 - **"Connection refused" or "No such file or directory" in the log of the site:** Redis does not run, or the socket in the settings is another one than on the tab. The tab says whether it runs, and names the command that shows why not.
 - **"OOM command not allowed when used memory > 'maxmemory'":** a Redis that refuses new data is full. Give it more memory.
 - **"called without any password configured":** the settings of the site have a password for Redis from before. Take it out: this one has none.
 - **The tab says that Redis has other settings on the server than in the panel:** a change has failed, or somebody has restored an older backup on the server. **Apply it again** gives it those of the panel, or save others.
-- **The tab says that the last copy to the disk has failed:** make room if the disk is full. Otherwise look whether the page **Server** has the recommendation [Memory for Redis](server.md#memory-for-redis), and follow it.
+- **The tab says that the last copy to the disk has failed:** make room if the disk is full. Otherwise look whether the page **Server** recommends something under "Redis may be unable to write its data to the disk", and [follow it](server.md#memory-for-redis).

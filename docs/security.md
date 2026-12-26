@@ -27,7 +27,7 @@ A program that builds a sandbox of its own does not work as a site, for example 
 
 ### Its Redis
 
-Only the site itself reaches its [Redis](redis.md), and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors, and can keep it busy or fill its memory up to the limit. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.
+Only the site itself reaches its [Redis](redis.md), and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs and Redis together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.
 
 ## What remains
 

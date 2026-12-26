@@ -97,6 +97,10 @@ A new project has all of them in the database, which is enough for most. [Redis]
 
 Visitors have to log in once more after the change. Jobs that wait in the database stay there, so let the queue become empty first. After that, `php current/artisan cache:clear` empties only the cache. Horizon needs a program that runs all the time, so it does not work with this Redis either.
 
+### Without Redis again
+
+Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` back to `database`, or to what the project had before, and take out the lines that begin with `REDIS_`. Run `php current/artisan config:cache`, or the site goes on asking for Redis. Then remove it on the tab.
+
 ## A new version of the project
 
 Log in over SSH. If the project comes from git, this brings the newest version. Visitors see a page that says so for as long as it takes:

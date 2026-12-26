@@ -85,6 +85,9 @@ type RedisInstanceStatus struct {
 	Evicted    int64 // how many entries have gone since its start because it was full
 	// Refusing: it takes no new data right now, because it is full or cannot write to the disk.
 	Refusing bool
+	// Altered: it has another limit or does something else when it is full than was applied. During a change
+	// that is on its way, otherwise the site has done it.
+	Altered bool
 	// Problem says in sentences what is wrong with it, or is empty.
 	Problem string
 }

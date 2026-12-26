@@ -62,7 +62,7 @@ sudo simple-panel server swap
 
 It makes the file `/swapfile` with 2 GB, which is also used after a restart of the server. If there is such a file already, it uses that. If that is not possible, or if others than root could have opened the file, it makes a new one and deletes the previous one. It needs 4 GB of free space, and the page recommends it from 6 GB on; [The disk is full](backups.md#the-disk-is-full) says how to make room.
 
-Each site can use at most 512 MB of the swap for its PHP and cron jobs together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
+Each site can use at most 512 MB of the swap for its PHP, cron jobs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
 
 ### The memory of MariaDB
 

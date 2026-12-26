@@ -697,7 +697,7 @@ func TestRedisStatus(t *testing.T) {
 	}
 	s.redis.full, main.copyFailed = false, false
 	main.settings["maxmemory"] = "0"
-	if got := ask().Instances[0]; got.LimitBytes != 0 || got.MemoryMB != 64 || !strings.Contains(got.Problem, "The site has given it other settings") {
+	if got := ask().Instances[0]; got.LimitBytes != 0 || got.MemoryMB != 64 || !got.Altered || got.Problem != "" {
 		t.Errorf("changed by the site: %+v", got)
 	}
 	s.mustSetRedis(spec, []string{"main 64", "second 64 refuse"})
@@ -707,11 +707,11 @@ func TestRedisStatus(t *testing.T) {
 	// The site keeps the data of both in the other way.
 	main.settings["appendonly"], second.settings["appendonly"], second.settings["save"] = "yes", "no", "60 1"
 	main.writeLog(s)
-	if status := ask(); !strings.Contains(status.Instances[0].Problem, "other settings") || !strings.Contains(status.Instances[1].Problem, "other settings") {
+	if status := ask(); !status.Instances[0].Altered || !status.Instances[1].Altered {
 		t.Errorf("another way: %+v", status.Instances)
 	}
 	s.mustSetRedis(spec, []string{"main 64", "second 64 refuse"})
-	if status := ask(); status.Instances[0].Problem != "" || status.Instances[1].Problem != "" || second.settings["save"] != "" || main.settings["save"] == "" {
+	if status := ask(); status.Instances[0].Altered || status.Instances[1].Altered || second.settings["save"] != "" || main.settings["save"] == "" {
 		t.Errorf("another way, saved again: %+v", status.Instances)
 	}
 	if ok, err := s.exists(filepath.Join(redisData(spec.User.String(), redisNamed(t, "main")), redisLog)); ok || err != nil {
@@ -1687,4 +1687,29 @@ type brokenRunner struct{}
 
 func (brokenRunner) Run(context.Context, sysrun.Cmd) (sysrun.Result, error) {
 	return sysrun.Result{}, errors.New("no more processes")
+}
+
+// A restart goes on after the job that has asked for it. Until it has ended, the instance is on its way, and
+// nobody has to look why it does not run.
+func TestAnInstanceThatStopsForARestartIsStarting(t *testing.T) {
+	for name, tt := range map[string]struct{ state, more, want, says string }{
+		"it stops":                     {"deactivating stop-sigterm", "", api.ServiceStarting, "It is being restarted and takes nothing yet."},
+		"it has stopped, and comes":    {"inactive dead", "Job=17\n", api.ServiceStarting, "It is being restarted and takes nothing yet."},
+		"it has failed, and comes":     {"failed failed", "Job=17\n", api.ServiceStarting, "It is being restarted and takes nothing yet."},
+		"it reads its data":            {"activating start", "Job=17\n", api.ServiceStarting, "It is reading its data and takes nothing yet."},
+		"it has stopped":               {"inactive dead", "Job=0\n", api.ServiceStopped, "It does not run."},
+		"it fails again and again":     {"activating auto-restart", "", api.ServiceFailed, "It does not run."},
+		"it runs, and is to come anew": {"active running", "Job=17\n", api.ServiceRuns, ""},
+	} {
+		s, spec := redisSite(t, "main 64")
+		unit := redisUnit(spec.User.String(), redisNamed(t, "main")) + ".service"
+		s.states[unit], s.shown[unit] = tt.state, tt.more
+		status, err := s.redisStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := status.Instances[0]; got.State != tt.want || !strings.HasPrefix(got.Problem, tt.says) {
+			t.Errorf("%s: %s, %q", name, got.State, got.Problem)
+		}
+	}
 }
