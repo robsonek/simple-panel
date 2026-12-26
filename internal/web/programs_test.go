@@ -1232,7 +1232,7 @@ func TestTheQuestionOfADeletionFollowsTheServer(t *testing.T) {
 		own := pageOf(site, "queue")
 		question := p.change(p.get(own), own+"/delete")
 		wantText(t, name, question, append(tt.says, "Command: of-the-server", "The panel has other settings for this program than the server: Command: of-the-panel")...)
-		if strings.Contains(question.text(), "does not run") || strings.Contains(question.text(), "30 seconds") && !tt.lost {
+		if strings.Contains(question.text(), "does not run") || strings.Contains(question.text(), "cut") != tt.lost {
 			t.Errorf("%s: %s", name, question.text())
 		}
 		if res := p.confirm(question); res.StatusCode != 303 {

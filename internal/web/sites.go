@@ -637,7 +637,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		view.Repair = nil // the header says what to do
 	}
 	view.ByHand = view.Repair != nil && len(state.ByHand) > 0
-	if view.Warnings = state.Warnings; err == nil && state.Exists {
+	if view.Warnings = state.Warnings; err == nil && state.Exists && !state.Busy { // meanwhile everything can be different
 		warnings, differences := s.redisNotes(r.Context(), site)
 		more, others := s.programNotes(r.Context(), site)
 		warnings, differences = append(warnings, more...), append(differences, others...)
