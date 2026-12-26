@@ -84,12 +84,18 @@ func reloadsOf(spec api.SiteSpec) int {
 // setUpBy has a release set up this server, and returns a browser of its owner.
 func setUpBy(t *testing.T, version string) *browser {
 	t.Helper()
+	return setUpWith(t, releasedDeb(version), version)
+}
+
+// setUpWith is setUpBy for any package.
+func setUpWith(t *testing.T, deb, version string) *browser {
+	t.Helper()
 	exec.Command("cloud-init", "status", "--wait").Run()
 	idleDailyApt(t)
 	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
 		t.Fatal(err)
 	}
-	installDeb(t, releasedDeb(version))
+	installDeb(t, deb)
 	checkInstalled(t, version)
 	outsideNetwork(t)
 	_, public := newKey(t, "admin")
@@ -331,6 +337,12 @@ pcntl_async_signals(true); $ends = false; pcntl_signal(SIGTERM, function () use 
 	}
 	checkHealthy(t, shop)
 	checkHealthy(t, off)
+	// Each site can ask how it is, also the one that is disabled.
+	for _, spec := range []api.SiteSpec{shop, off, mine} {
+		if out := asSite(t, spec, "/usr/bin/simple-panel status"); !strings.HasPrefix(out, spec.Domain.String()+", ") || strings.Contains(out, "no answer") {
+			t.Errorf("%s asks how it is: %s", spec.Domain, out)
+		}
+	}
 	page := b.get(t, pages.path())
 	if wantPage(t, "the tab", page, ">queue</a>", ">bot</a>", ">Running</span>"); strings.Contains(page.body, "programs/apply") || strings.Contains(page.body, "It is not restarted for that") {
 		t.Errorf("the tab finds a difference: %s", page.body)
