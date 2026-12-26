@@ -31,15 +31,12 @@ stop() {
 	# This waits for the end itself. If systemd did, it would often kill the program right after the
 	# signal: because of PrivatePIDs, it does not always take it for its child.
 	uptime
-	last=$((now + $1 * 60)) down='' soon='' told=''
+	last=$((now + $1 * 60)) down='' soon='' told='' began=$now
 	while kill -0 "$MAINPID" 2>/dev/null; do
 		# It may have begun a moment ago, and then the signal would be lost, and the program would work
-		# until its time is over. Nothing of the site runs before that.
-		if [ -z "$told" ]; then
-			if ! catches 2>/dev/null; then
-				sleep 0.1
-				continue
-			fi
+		# until its time is over. Nothing of the site runs before that. If it never asks for the signal,
+		# whatever the reason, the limits below hold all the same.
+		if [ -z "$told" ] && catches 2>/dev/null; then
 			told=1
 			/usr/bin/systemctl kill --kill-whom=main --signal=TERM "$unit"
 		fi
@@ -59,6 +56,12 @@ stop() {
 			# It is the first process of its namespace, so all others go with it.
 			/usr/bin/systemctl kill --kill-whom=main --signal=KILL "$unit"
 			exit
+		fi
+		if [ -z "$told" ]; then
+			pause=0.1
+			[ $((now - began)) -lt 5 ] || pause=1
+			sleep "$pause"
+			continue
 		fi
 		pause=$((last - now))
 		[ "$pause" -le 5 ] || pause=5

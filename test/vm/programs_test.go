@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -252,6 +253,7 @@ func TestProgramFinishesItsJob(t *testing.T) {
 	checkDatabaseDoesNotWait(t, spec)
 	checkEveryEndIsClean(t, spec)
 	checkSignalAtTheStart(t, spec)
+	checkDeafProgram(t, spec)
 }
 
 // checkDatabaseDoesNotWait restarts MariaDB while a program finishes its work. An update of its package does
@@ -344,6 +346,37 @@ func checkSignalAtTheStart(t *testing.T, spec api.SiteSpec) {
 		t.Fatal(err)
 	}
 	mustSetPrograms(t, spec, nil, "early")
+}
+
+// checkDeafProgram has one that never asks for the signal to end, however a site brings that about. The site is
+// disabled, and nobody waits for the ten minutes that the program has.
+func checkDeafProgram(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	const script = api.ProgramDir + "/run"
+	whole := string(readOptional(script))
+	deaf := regexp.MustCompile(`(?m)^trap .*TERM$`).ReplaceAllString(whole, ":")
+	if deaf == whole {
+		t.Fatal("the script has changed")
+	}
+	if err := os.WriteFile(script, []byte(deaf), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustSetPrograms(t, spec, []string{"deaf 10 while :; do sleep 0.1; done"})
+	unit := programUnit(spec, "deaf")
+	within(t, 10*time.Second, "it runs", func() bool { return property(t, unit, "ActiveState") == "active" })
+	disabled := spec
+	disabled.Enabled = false
+	began := time.Now()
+	mustApply(t, disabled)
+	within(t, time.Minute, "it has ended", func() bool { return property(t, unit, "MainPID") == "0" })
+	if lasted := time.Since(began); lasted < 20*time.Second || lasted > 45*time.Second {
+		t.Errorf("a program that does not hear the signal has run for %s after its site was disabled", lasted)
+	}
+	if err := os.WriteFile(script, []byte(whole), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, spec)
+	mustSetPrograms(t, spec, nil, "deaf")
 }
 
 func TestProgramThatFails(t *testing.T) {
