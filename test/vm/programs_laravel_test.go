@@ -339,6 +339,15 @@ P`)
 	// An ordinary one pauses nothing.
 	push(6)
 	survives("horizon-ordinary", "horizon", "release 5", "release 6", func() { dev.run(deploy) })
+	// Nor does it mind that the program is switched off.
+	job(t, b, pages.send(t, pages.own("horizon"), pages.own("horizon"), "enabled", "-"), "Succeeded")
+	push(7)
+	dev.run(deploy)
+	pages.says(t, "switched off", pages.own("horizon"), ">Off</span>")
+	action := pages.own("horizon")
+	job(t, b, b.confirm(t, action, pages.send(t, action, action, "enabled", "on"), "This switches the program horizon"), "Succeeded")
+	pages.says(t, "switched on", action, ">Running</span>")
+	running("after it was switched on")
 
 	if out := site("php current/artisan queue:failed"); !strings.Contains(out, "No failed jobs found") {
 		t.Errorf("failed jobs: %s", out)

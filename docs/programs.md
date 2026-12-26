@@ -52,7 +52,7 @@ simple-panel program restart queue
 
 What you should know about that:
 
-- **There is no time limit for the work.** `stop` and `restart` wait for as long as it takes, and say so. If you end that with Ctrl-C, the program finishes its work all the same. After `stop` it then stands still, and after `restart` it starts again.
+- **There is no time limit for the work.** `stop` and `restart` wait for as long as it takes, and say so. If you end that with Ctrl-C, the program finishes its work all the same. After `stop` it then stands still, and after `restart` it starts again. Only if you end `restart` within the first two seconds, it may not have begun, and then nothing happens.
 - **A pause lasts until somebody ends it,** also over `simple-panel site reload`, another command, a restart of the server and an update of the panel. So a script that begins one has to end it, also if something fails in between.
 - **The panel shows it:** the program is "Paused", with a warning on the dashboard and on the overview of the site. **Restart** on its page ends the pause and starts the program. That needs a code, because a deployment may still be at work.
 - **What you switch on in the panel is not paused,** even if it was before you have switched it off.

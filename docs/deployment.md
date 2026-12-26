@@ -210,7 +210,10 @@ before('artisan:migrate', 'site:pause');
 
 desc('Starts the queue again, and lets visitors in');
 task('site:resume', function () {
-    run('simple-panel program start {{queue_program}}');
+    // After an ordinary deployment there is nothing to start.
+    if (test('simple-panel program list | grep -q "^{{queue_program}} .*paused"')) {
+        run('simple-panel program start {{queue_program}}');
+    }
     invoke('artisan:up');
 });
 after('site:reload', 'site:resume');
