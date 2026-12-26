@@ -41,6 +41,8 @@ import (
 //   - A database whose creation was cut off at its end needs a new password.
 //   - A restore that is cut off while it writes the files of the site leaves it as before, but without
 //     what somebody has changed by hand in them.
+//   - A run of a cron job that was stopped stays listed as failed if systemd refuses to forget it. The
+//     agent logs that, and nothing else depends on it.
 //   - After an error with "apply it again", the new settings are in force although the step has failed.
 //     The page of the site says so.
 //   - A cache in Redis has older data after a power cut, or none, but never what was there before it was
@@ -140,6 +142,7 @@ type walk struct {
 	fails  bool // in some steps one program fails
 	mixes  bool // in some steps a second process does something else in the middle
 
+	listed   bool            // systemd has refused to forget the runs of a cron job
 	together bool            // two processes are at work
 	ctx      context.Context // of what somebody does in the middle of something else
 	mixed    map[string]int
@@ -246,7 +249,7 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 			}
 		}
 		for unit, state := range w.s.states {
-			if strings.HasPrefix(unit, "sp-cron-"+user+"-") && strings.HasPrefix(state, "failed") {
+			if !w.listed && strings.HasPrefix(unit, "sp-cron-"+user+"-") && strings.HasPrefix(state, "failed") {
 				wrong("%s: systemd still calls %s failed, which was only stopped", name, unit)
 			}
 		}
@@ -1180,6 +1183,7 @@ func (w *walk) failing(st step, before map[string]*siteModel) {
 	w.s.Agent.run = failNth{w.s, &n, &line}
 	err := st.do()
 	w.s.Agent.run = w.s
+	w.listed = w.listed || strings.Contains(line, " reset-failed sp-cron-")
 	switch {
 	case line == "" || err == nil:
 		if line != "" {
