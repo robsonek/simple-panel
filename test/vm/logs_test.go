@@ -3,12 +3,14 @@
 package vm
 
 import (
+	_ "embed"
 	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -152,7 +154,7 @@ func TestSiteLogs(t *testing.T) {
 		mode     fs.FileMode
 	}{
 		"access.log": {0, 0, 0o644}, "access.log.1": {0, 0, 0o644}, "error.log": {0, 0, 0o644}, "php.log": {uid, uid, 0o640}, "php.log.1": {uid, uid, 0o640},
-		"access.log.2.gz": {0, 0, 0o644}, "php.log.2.gz": {uid, uid, 0o640},
+		"access.log.2.gz": {0, 0, 0o644}, "php.log.2": {uid, uid, 0o640},
 	} {
 		checkOwner(t, dir+path, want.uid, want.gid, want.mode)
 	}
@@ -301,4 +303,287 @@ func checkLogSizes(t *testing.T) {
 	if x := get(t, "http://b.test/"+url.PathEscape("../../log/simple-panel/sites/b.test/access.log")); x.status == 200 && strings.Contains(x.body, "GET") {
 		t.Error("nginx serves the logs")
 	}
+}
+
+// rotationOf02 is the configuration of version 0.2, see TestNoSiteHoldsUpTheRotation.
+//
+//go:embed logrotate-0.2.conf
+var rotationOf02 string
+
+const rotationConf = "/etc/logrotate.d/simple-panel"
+
+// rotateWith runs logrotate with this configuration, and ends it after limit.
+func rotateWith(t *testing.T, conf string, limit time.Duration) (lasted time.Duration, said string, ended bool) {
+	t.Helper()
+	write(t, "/run/sp-test-rotation.conf", conf)
+	began := time.Now()
+	out, err := exec.Command("/usr/bin/timeout", "--signal=KILL", fmt.Sprint(limit.Seconds()), "/usr/sbin/logrotate", "--force", "--state=/run/sp-test-rotation.state", "/run/sp-test-rotation.conf").CombinedOutput()
+	lasted = time.Since(began)
+	if err != nil && lasted < limit {
+		t.Errorf("logrotate: %v, %s", err, out)
+	}
+	return lasted.Round(10 * time.Millisecond), string(out), err == nil
+}
+
+// lineIn writes a line into the logs of a site, which has to be in the file before after a rotation.
+func lineIn(t *testing.T, spec api.SiteSpec, line string) (moved func() bool) {
+	t.Helper()
+	dir := "/var/log/simple-panel/sites/" + spec.Domain.String() + "/"
+	asSite(t, spec, "echo "+line+" >>"+dir+"php.log")
+	// Right after a rotation or a change of a site, a worker from before can still take the request. It writes to
+	// the previous file, or closes the connection.
+	eventually(t, "nginx has written about the request", func() bool {
+		_, err := request("http://"+spec.Domain.String()+"/?"+line, nil)
+		return err == nil && becomes(500*time.Millisecond, inFile(dir+"access.log", line))
+	})
+	return func() bool { return inFile(dir+"php.log.1", line)() && inFile(dir+"access.log.1", line)() }
+}
+
+// A site can write into its log of PHP, and through nginx into another one. Whatever it does with that, the
+// logs of all others are rotated.
+func TestNoSiteHoldsUpTheRotation(t *testing.T) {
+	webServer(t)
+	// The logs are rotated in the order of their names.
+	evil, other := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	for _, spec := range []api.SiteSpec{evil, other} {
+		mustApply(t, spec)
+		put(t, spec, "public/index.php", "<?php echo 'fine';")
+		put(t, spec, "public/shell.php", shell)
+	}
+	dir := "/var/log/simple-panel/sites/a.test/"
+	present := string(readOptional(rotationConf))
+
+	// A file with holes. The first rotation of 0.2 only renames it, and the second one compresses it.
+	huge := "cd " + dir + " && for f in php.log*; do truncate -s 10T $f; done; echo mine >>php.log"
+	asSite(t, evil, huge)
+	rotateWith(t, rotationOf02, 20*time.Second)
+	asSite(t, evil, "echo more >>"+dir+"php.log")
+	moved := lineIn(t, other, "before")
+	if lasted, _, ended := rotateWith(t, rotationOf02, 20*time.Second); ended || moved() {
+		t.Errorf("the configuration of 0.2 is through with a file of 10 TB after %s, so this proves nothing", lasted)
+	}
+	if err := os.Remove(dir + "php.log.1.gz"); err != nil {
+		t.Error(err) // half of it
+	}
+	if out, err := exec.Command("/usr/bin/find", "/var/log/simple-panel/sites/b.test", "-name", "php.log.*", "-delete").CombinedOutput(); err != nil {
+		t.Fatalf("%v, %s", err, out)
+	}
+
+	// Everything that it can do to them, at once. One program keeps leases on them, with which the kernel makes
+	// others wait for 45 seconds before they can open a file, and makes them longer all the time.
+	put(t, evil, "hold.py", `import fcntl, glob, os, signal, time
+signal.signal(signal.SIGIO, signal.SIG_IGN)
+held = {}
+while True:
+    for path in glob.glob("`+dir+`php.log*"):
+        try:
+            inode = os.stat(path).st_ino
+            if inode not in held:
+                held[inode] = open(path, "ab", buffering=0)
+                fcntl.fcntl(held[inode], fcntl.F_SETLEASE, fcntl.F_WRLCK)
+            held[inode].write(b"x" * 100000)
+        except OSError: pass
+    time.sleep(0.01)
+`)
+	cred := siteUser(t, evil)
+	cmd := exec.Command("/usr/bin/python3", "/var/www/a.test/hold.py")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &cred}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	eventually(t, "a lease is held", func() bool { return strings.Contains(string(readOptional("/proc/locks")), "LEASE") })
+	tricks := "cd " + dir + "; for f in php.log*; do truncate -s 10T $f; ln $f /var/www/a.test/link-$RANDOM; setfacl -m o::r $f; chmod 0 $f; done; " +
+		"rm -f php.log php.log.1; mv php.log.1 x; mkfifo php.log.3; mkdir php.log.4; ln -s /etc/shadow php.log.5; for i in $(seq 2000); do : >php.log.$i; done; " +
+		"chmod 777 .; echo x >>access.log; rm -f access.log error.log; : >error.log; truncate -s 10T error.log; ln access.log /var/www/a.test/access; true"
+	files := func() string { return output(t, "/usr/bin/find", dir, "-printf", "%f %y %u\n") }
+	before := files()
+	asSite(t, evil, tricks)
+	php(t, evil, tricks)
+	if after := files(); after != before {
+		t.Errorf("the site can change the directory of its logs:\n%s\nand before\n%s", after, before)
+	}
+	if info, err := os.Stat(dir + "error.log"); err != nil || info.Size() > 1<<20 {
+		t.Errorf("the log of nginx: %v, %v", info, err)
+	}
+	for i := range 3 {
+		moved := lineIn(t, other, fmt.Sprint("round", i))
+		if lasted, said, ended := rotateWith(t, present, time.Minute); !ended || lasted > 10*time.Second || !moved() {
+			t.Errorf("round %d: the rotation has ended: %v, after %s, and that of another site is done: %v\n%s", i, ended, lasted, moved(), said)
+		}
+		asSite(t, evil, "cd "+dir+"; for f in php.log*; do chmod 600 $f; truncate -s 10T $f; done")
+	}
+	cmd.Process.Kill()
+	checkErrorLogThatGrows(t, evil, other, present)
+	mustApply(t, evil)
+	checkHealthy(t, evil)
+	checkHealthy(t, other)
+	if x := get(t, "http://a.test/"); x.body != "fine" {
+		t.Errorf("%d %q", x.status, x.body)
+	}
+}
+
+// checkErrorLogThatGrows has the site write into the log of nginx while that is compressed, for which the
+// request has to go on in a worker from before the last two rotations.
+func checkErrorLogThatGrows(t *testing.T, evil, other api.SiteSpec, present string) {
+	t.Helper()
+	const limit = "timeout 30 cat"
+	if !strings.Contains(present, limit) {
+		t.Fatalf("the configuration has no %q", limit)
+	}
+	// In half a minute it would write more than this VM has room for.
+	short := strings.Replace(present, limit, "timeout 3 cat", 1)
+	put(t, evil, "public/flood.php", `<?php ini_set('error_log', ''); set_time_limit(0); ignore_user_abort(true);
+$m = str_repeat('nonsense', 200); for ($end = microtime(true) + 14; microtime(true) < $end;) error_log($m);`)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if res, err := httpClient.Get("http://a.test/flood.php"); err == nil {
+			res.Body.Close()
+		}
+	}()
+	time.Sleep(time.Second)
+	rotateWith(t, short, time.Minute)
+	time.Sleep(500 * time.Millisecond)
+	moved := lineIn(t, other, "while-it-grows")
+	write(t, "/var/log/simple-panel/sites/a.test/error.log", "something\n")
+	lasted, said, ended := rotateWith(t, short, time.Minute)
+	select {
+	case <-done:
+		t.Error("the request has ended too early, so this proves nothing")
+	default:
+	}
+	if !ended || lasted > 9*time.Second || !moved() {
+		t.Errorf("the rotation has ended: %v, after %s, and that of another site is done: %v\n%s", ended, lasted, moved(), said)
+	}
+	t.Logf("a rotation while the log of nginx grows: %s", lasted)
+	if size := int64(len(readOptional("/var/log/simple-panel/sites/a.test/error.log.2.gz"))); size == 0 {
+		t.Error("nothing of it was kept")
+	}
+	output(t, "/usr/bin/gzip", "--test", "/var/log/simple-panel/sites/a.test/error.log.2.gz")
+	<-done
+}
+
+// Each day of the log of PHP is there for two weeks, in the order of the days, and so are those that version
+// 0.2 has compressed.
+func TestOldLogsOfPHP(t *testing.T) {
+	webServer(t)
+	needSandbox(t)
+	outsideNetwork(t)
+	spec := phpSpec(t, "a.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", "<?php error_log('day-' . $_GET['day'] . '-'); echo 'fine';")
+	eventually(t, "the site answers", func() bool { x, err := request("http://a.test/?day=none", nil); return err == nil && x.body == "fine" })
+	unit := fpmUnit(spec) + ".service"
+	pid := property(t, unit, "MainPID")
+	dir := "/var/log/simple-panel/sites/a.test/"
+	conf := string(readOptional(rotationConf))
+	day := 0
+	next := func(conf string) {
+		t.Helper()
+		day++
+		get(t, fmt.Sprintf("http://a.test/?day=%d", day))
+		eventually(t, "PHP has written", inFile(dir+"php.log", fmt.Sprintf("day-%d-", day)))
+		if _, said, ended := rotateWith(t, conf, time.Minute); !ended || said != "" {
+			t.Errorf("day %d: %v, %s", day, ended, said)
+		}
+		// Otherwise the next day would come before nginx has begun with its new file.
+		eventually(t, "nginx writes to the new file", func() bool {
+			_, err := request("http://a.test/nothing.txt", nil)
+			return err == nil && becomes(200*time.Millisecond, inFile(dir+"access.log", "nothing.txt"))
+		})
+	}
+	days := func() string {
+		var all []string
+		for _, m := range regexp.MustCompile(`day-(\d+)-`).FindAllStringSubmatch(everything(t, dir+"php.log"), -1) {
+			all = append(all, m[1])
+		}
+		return strings.Join(all, " ")
+	}
+	for range 4 {
+		next(rotationOf02)
+	}
+	if !exists(dir + "php.log.4.gz")() {
+		t.Fatal("0.2 has not compressed anything")
+	}
+	next(conf)
+	if got := days(); !sameDays(got, 1, 5) {
+		t.Errorf("after the change to this configuration there are the days %s", got)
+	}
+	// Their time is over after two weeks, as before.
+	old := time.Now().Add(-16 * 24 * time.Hour)
+	for _, name := range []string{"php.log.3.gz", "php.log.4.gz"} {
+		if err := os.Chtimes(dir+name, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next(conf)
+	if got := days(); !sameDays(got, 3, 6) || !exists(dir+"php.log.2.gz")() {
+		t.Errorf("there are the days %s", got)
+	}
+	for range 14 {
+		next(conf)
+	}
+	if err := os.Remove(dir + "php.log.2.gz"); err != nil {
+		t.Fatal(err)
+	}
+	if got := days(); !sameDays(got, 7, 20) {
+		t.Errorf("after two weeks there are the days %s", got)
+	}
+	key, public := newKey(t, "ola")
+	applyKeys(t, spec, public)
+	ola := visitorOf{t, clientIP(2), spec, key}
+	for n := 1; n <= 14; n++ {
+		if out, code := ola.run(fmt.Sprintf("cat %sphp.log.%d", dir, n)); code != 0 || !strings.Contains(out, fmt.Sprintf("day-%d-", 21-n)) {
+			t.Errorf("php.log.%d over SSH: exit %d, %q", n, code, out)
+		}
+	}
+	if out, code := ola.run("zcat " + dir + "access.log.3.gz"); code != 0 || !strings.Contains(out, "GET /") {
+		t.Errorf("access.log.3.gz over SSH: exit %d, %q", code, out)
+	}
+	// A worker from before the rotation can have written a line into the file before.
+	for n, access := 10, everything(t, dir+"access.log"); n <= 20; n++ {
+		if strings.Count(access, fmt.Sprintf("GET /?day=%d ", n)) != 1 {
+			t.Errorf("the request of day %d is not once in the logs of nginx", n)
+		}
+	}
+	if text := logText(t, api.LogQuery{Site: spec.Domain, Kind: api.LogPHP, Lines: 20}); !strings.Contains(text, "day-20-") {
+		t.Errorf("the tab Logs shows %q", text)
+	}
+	left, err := filepath.Glob(dir + "php.log*")
+	if err != nil || len(left) != 15 {
+		t.Errorf("%q, %v", left, err)
+	}
+
+	// The timer of the system finds what has grown.
+	output(t, "/usr/bin/systemctl", "start", "logrotate.service") // from now on it knows the logs
+	for size, rotated := range map[int64]bool{24 << 20: false, 26 << 20: true} {
+		asSite(t, spec, fmt.Sprintf("truncate -s %d %sphp.log", size, dir))
+		output(t, "/usr/bin/systemctl", "start", "logrotate.service")
+		if info, err := os.Stat(dir + "php.log"); err != nil || (info.Size() < size) != rotated {
+			t.Errorf("%d bytes: %v, %v", size, info.Size(), err)
+		}
+	}
+	if now := property(t, unit, "MainPID"); now != pid {
+		t.Error("PHP was restarted")
+	}
+	checkHealthy(t, spec)
+}
+
+// sameDays reports whether a list has each day from first to last once.
+func sameDays(got string, first, last int) bool {
+	seen := map[int]int{}
+	for _, word := range strings.Fields(got) {
+		n, err := strconv.Atoi(word)
+		if err != nil {
+			return false
+		}
+		seen[n]++
+	}
+	for day := first; day <= last; day++ {
+		if seen[day] != 1 {
+			return false
+		}
+	}
+	return len(seen) == last-first+1
 }
