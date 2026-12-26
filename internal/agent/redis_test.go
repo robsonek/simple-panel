@@ -1337,15 +1337,17 @@ func TestARestoreThatIsUndoneWithHalfAnInstance(t *testing.T) {
 	}
 }
 
-// The kill of an instance leaves its socket, at which nobody listens any more.
-func TestADeadSocketDoesNotMoveWithTheData(t *testing.T) {
+// What is in the directory belongs to the site. After a break-in, that is something that nobody can delete
+// in time, and just then somebody wants a restore.
+func TestARestoreDoesNotDependOnWhatAnInstanceHasLeft(t *testing.T) {
 	s, spec := redisSite(t, "second 64 refuse")
 	data := redisData(spec.User.String(), redisNamed(t, "second"))
-	s.write(data+"/"+redisSocketFile, "")
-	if some, err := s.emptyRedis(t.Context(), spec.User.String(), 20000); !some || err != nil {
+	s.write(data+"/"+redisSocketFile+"/in-the-way", "")
+	s.fail["/usr/bin/rm"] = "it takes too long"
+	if some, err := s.emptyRedis(t.Context(), spec.User.String()); !some || err != nil {
 		t.Fatal(some, err)
 	}
-	for path, want := range map[string]bool{data: false, data + redisAside + "/" + redisLog: true, data + redisAside + "/" + redisSocketFile: false} {
+	for path, want := range map[string]bool{data: false, data + redisAside + "/" + redisLog: true} {
 		if ok, err := s.exists(path); ok != want || err != nil {
 			t.Errorf("%s is there: %v, %v", path, ok, err)
 		}

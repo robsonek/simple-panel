@@ -91,6 +91,8 @@ func TestAnotherLineIsNoChangeOfTheOwner(t *testing.T) {
 		"another package":  strings.Replace(string(before.preferences()), "redis-server redis-tools", "redis*", 1),
 		"without Debian":   strings.Split(string(before.preferences()), "\nExplanation: Never")[0],
 		"from elsewhere":   strings.Replace(string(before.preferences()), "Pin: version 6:8.10.*", "Pin: origin example.com", 1),
+		"one version":      strings.Replace(string(before.preferences()), "6:8.10.*", "6:8.10.3-1rl1~trixie1", 1),
+		"every version":    strings.Replace(string(before.preferences()), "6:8.10.*", "*", 1),
 		"nothing":          "",
 	} {
 		writeFile(t, preferences(Redis), change)
