@@ -267,20 +267,21 @@ func redisState(status api.RedisInstanceStatus) statusLabel {
 func redisWarning(status api.RedisInstanceStatus) *warning {
 	const needed = "As long as that is so, what the site keeps in it is missing, and its pages may show errors."
 	name := "Redis " + status.Name.String()
+	names := []string{status.Name.String()}
 	percent, known := fullness(status)
 	switch {
 	case status.State == api.ServiceStarting:
 		return nil
 	case status.State != api.ServiceRuns:
-		return &warning{Kind: "danger", Title: name + " does not run", Text: needed + " " + strings.TrimPrefix(status.Problem, "It does not run. ")}
+		return &warning{Key: "redis-down", Names: names, Kind: "danger", Title: name + " does not run", Text: needed + " " + strings.TrimPrefix(status.Problem, "It does not run. ")}
 	case !answers(status):
 		return nil // see redisUnclear
 	case status.Refusing && known && status.UsedBytes >= status.LimitBytes:
-		return &warning{Kind: "danger", Title: name + " is full and takes no new data", Text: "Pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more."}
+		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: name + " is full and takes no new data", Text: "Pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more."}
 	case status.Refusing:
-		return &warning{Kind: "danger", Title: name + " takes no new data", Text: "Pages of the site that add a job or use a session show an error. " + status.Problem}
+		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: name + " takes no new data", Text: "Pages of the site that add a job or use a session show an error. " + status.Problem}
 	case status.Refuse && percent >= fullRedis:
-		return &warning{Kind: "warning", Title: fmt.Sprintf("%s is %d%% full", name, percent), Text: "Once it is full, it takes no new data, and pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more."}
+		return &warning{Key: "redis-almost", Names: names, Kind: "warning", Title: fmt.Sprintf("%s is %d%% full", name, percent), Text: "Once it is full, it takes no new data, and pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more."}
 	}
 	return nil
 }
@@ -895,12 +896,13 @@ func (h *health) aboutRedis() {
 	for _, one := range h.Redis {
 		name := one.Site.Spec.Domain.String()
 		warn := func(w warning) {
+			w.Site = name
 			w.Title = name + ": " + w.Title
 			w.Path, w.Link = fmt.Sprintf("/sites/%d/redis", one.Site.ID), "Go to its Redis"
 			h.warn(w)
 		}
 		if one.Unknown != "" {
-			h.cannotCheck("the Redis of "+name, one.Unknown)
+			h.cannotCheckAt(name, "the Redis of "+name, one.Unknown)
 			continue
 		}
 		for _, instance := range one.Instances {
@@ -908,7 +910,7 @@ func (h *health) aboutRedis() {
 				continue // see below: nobody has to give it more memory
 			}
 			if redisUnclear(instance) {
-				h.cannotCheck(fmt.Sprintf("how full Redis %s of %s is", instance.Name, name), "It gives no answer. The tab Redis of the site says more.")
+				h.cannotCheckAt(name, fmt.Sprintf("how full Redis %s of %s is", instance.Name, name), "It gives no answer. The tab Redis of the site says more.")
 			}
 			if w := redisWarning(instance); w != nil {
 				warn(*w)
@@ -920,7 +922,7 @@ func (h *health) aboutRedis() {
 		}
 		for _, name := range one.List.Going {
 			if text := redisStillThere(name, findRedis(one.Instances, name)); text != "" {
-				warn(warning{Kind: "warning", Title: "Redis " + name.String() + " was not removed", Text: text + " Try it again on the tab Redis."})
+				warn(warning{Key: "redis-differs", Names: []string{name.String()}, Kind: "warning", Title: "Redis " + name.String() + " was not removed", Text: text + " Try it again on the tab Redis."})
 			}
 		}
 		for _, wanted := range one.List.Instances {
@@ -928,9 +930,9 @@ func (h *health) aboutRedis() {
 			switch text := redisDifference(wanted, found); {
 			case text == "":
 			case found == nil:
-				warn(warning{Kind: "danger", Title: strings.TrimSuffix(text, "."), Text: "The panel lists it, so the site may need it. Apply it again on the tab Redis."})
+				warn(warning{Key: "redis-differs", Names: []string{wanted.Name.String()}, Kind: "danger", Title: strings.TrimSuffix(text, "."), Text: "The panel lists it, so the site may need it. Apply it again on the tab Redis."})
 			default:
-				warn(warning{Kind: "warning", Title: "Redis " + wanted.Name.String() + " has other settings than in the panel", Text: text + " Apply it again on the tab Redis, or save there what it is to have."})
+				warn(warning{Key: "redis-differs", Names: []string{wanted.Name.String()}, Kind: "warning", Title: "Redis " + wanted.Name.String() + " has other settings than in the panel", Text: text + " Apply it again on the tab Redis, or save there what it is to have."})
 			}
 		}
 	}

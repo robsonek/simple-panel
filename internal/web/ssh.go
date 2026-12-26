@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -16,6 +17,41 @@ const (
 	sshNoAgent = "SSH state unknown: the server agent does not answer, so the panel cannot tell whether SSH still accepts passwords or logins of root."
 	sshBroken  = "SSH state unknown: the SSH server cannot read its configuration. It goes on with the previous one, but does not start again, so nobody could log in after a restart. To see the reason, run as root: sshd -t"
 )
+
+// sshUnclear is for an api.SSHStatus that is Unclear and has no Exceptions.
+const sshUnclear = "The panel cannot tell whether SSH lets some people in with a password or as root: it could not read all files of the SSH server, or not find out whether the server has read them. The reason is in the log of the agent."
+
+// sshWarnings are on every page, and so not among those of health.
+func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
+	add := func(key, kind, title, text, command string) {
+		warnings = append(warnings, warning{Key: key, Kind: kind, Title: title, Text: text, Command: command})
+	}
+	if ssh.Passwords || ssh.Root {
+		var what []string
+		text := "To turn that off, open a new SSH session with your key as the administrator of the server and run the command below:"
+		if ssh.Passwords {
+			what = append(what, "passwords")
+		}
+		if ssh.Root {
+			what = append(what, "logins of root")
+			text += "\nOn a server of a cloud provider, a login as root may only print a hint to use another name. That hint belongs to one key in the files of root: SSH itself still lets root in with a key."
+		}
+		add("ssh-open", "warning", "SSH on this server still accepts "+enumerate(what), text, "sudo simple-panel ssh confirm")
+	}
+	if len(ssh.Exceptions) > 0 {
+		add("ssh-exceptions", "warning", "SSH on this server makes exceptions, which let some people in with a password or as root",
+			"The panel cannot tell whom. If you do not want that, remove these lines:\n"+strings.Join(ssh.Exceptions, "\n"), "")
+	}
+	if ssh.Stale {
+		add("ssh-old-config", "warning", "Somebody has changed the files of the SSH server, and it has not read them since",
+			"What it accepts can therefore be different from what the panel shows. To make it read them, run:", "sudo systemctl reload ssh")
+	}
+	if ssh.Down {
+		add("ssh-down", "danger", "No SSH server runs",
+			"Nobody can log in to this server, except at the console of its provider. The panel cannot start one. To do that, and to see what is wrong if it fails, run there:", "sudo systemctl enable --now ssh.service; sudo systemctl status ssh.service")
+	}
+	return warnings
+}
 
 // sshStatus asks the agent who can log in over SSH. unknown says why that is not known.
 func (s *server) sshStatus(ctx context.Context) (status api.SSHStatus, unknown string) {

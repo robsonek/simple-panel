@@ -1121,6 +1121,7 @@ func (t programTrouble) words() string {
 
 // troubleKind has the words for a trouble, about one program and about several.
 type troubleKind struct {
+	key         string // one of status.Keys
 	serious     bool
 	ofIts       bool // the program is there, and its page is the place for it
 	one, many   string
@@ -1128,24 +1129,24 @@ type troubleKind struct {
 }
 
 var (
-	programsBroken = &troubleKind{true, true, "is broken", "are broken",
+	programsBroken = &troubleKind{"program-broken", true, true, "is broken", "are broken",
 		"The server cannot start it, usually because the site has used up its processes. It goes on trying.",
 		"They end with an error right after each start, or cannot be started. Their pages show what they have written."}
-	programsStopped = &troubleKind{true, true, "does not run", "do not run",
+	programsStopped = &troubleKind{"program-stopped", true, true, "does not run", "do not run",
 		stoppedProgram, "Nothing starts them by itself any more. Somebody may have stopped them on the server. Restart them to have them back."}
-	programsPaused = &troubleKind{false, true, "is paused", "are paused",
+	programsPaused = &troubleKind{"program-paused", false, true, "is paused", "are paused",
 		"", "They do nothing until the site starts each of them again with \"simple-panel program start\", or somebody restarts them on their pages."}
-	programsMissing = &troubleKind{true, false, "is not on the server", "are not on the server",
+	programsMissing = &troubleKind{"program-differs", true, false, "is not on the server", "are not on the server",
 		"The panel lists it, so the site may need it. The tab Programs can apply it again.", "The panel lists them, so the site may need them. The tab Programs can apply them again."}
-	programsOffMissing = &troubleKind{false, false, "is not on the server", "are not on the server",
+	programsOffMissing = &troubleKind{"program-differs", false, false, "is not on the server", "are not on the server",
 		"The panel lists it, but it is switched off. The tab Programs can apply it again.", "The panel lists them, but they are switched off. The tab Programs can apply them again."}
-	programsDiffer = &troubleKind{false, false, "has other settings on the server than in the panel", "have other settings on the server than in the panel",
+	programsDiffer = &troubleKind{"program-differs", false, false, "has other settings on the server than in the panel", "have other settings on the server than in the panel",
 		"The tab Programs shows both, and can apply those of the panel again.", "The tab Programs shows both, and can apply those of the panel again."}
-	programsHalfway = &troubleKind{false, false, "was not completely changed", "were not completely changed",
+	programsHalfway = &troubleKind{"program-differs", false, false, "was not completely changed", "were not completely changed",
 		"It can still run as it did before that. The tab Programs can apply it again.", "They can still run as they did before that. The tab Programs can apply them again."}
-	programsLeft = &troubleKind{true, false, "was to be deleted, but is still there", "were to be deleted, but are still there",
+	programsLeft = &troubleKind{"program-differs", true, false, "was to be deleted, but is still there", "were to be deleted, but are still there",
 		"It may go on running. The tab Programs can delete it again.", "They may go on running. The tab Programs can delete them again."}
-	programsUnlisted = &troubleKind{false, false, "is only on the server", "are only on the server",
+	programsUnlisted = &troubleKind{"program-differs", false, false, "is only on the server", "are only on the server",
 		"The panel does not know it. The tab Programs can take it over or delete it.", "The panel does not know them. The tab Programs can take them over or delete them."}
 )
 
@@ -1252,7 +1253,7 @@ func (h *health) aboutPrograms() {
 	for _, all := range h.Programs {
 		asked[all.site.ID] = true
 		if all.silent != nil {
-			h.cannotCheck("the programs of "+all.site.Spec.Domain.String(), noAnswer(all.silent))
+			h.cannotCheckAt(all.site.Spec.Domain.String(), "the programs of "+all.site.Spec.Domain.String(), noAnswer(all.silent))
 			continue
 		}
 		troubles, differences := all.troubles()
@@ -1274,7 +1275,7 @@ func (h *health) aboutPrograms() {
 			continue
 		}
 		if checked.ProgramsUnknown {
-			h.cannotCheck("the programs of "+site.Spec.Domain.String(), inAgentLog)
+			h.cannotCheckAt(site.Spec.Domain.String(), "the programs of "+site.Spec.Domain.String(), inAgentLog)
 			continue
 		}
 		if !(sitePrograms{site: *site}).settled() {
@@ -1313,7 +1314,7 @@ func (h *health) warnOfPrograms(site store.Site, troubles []programTrouble) {
 				names = append(names, one.name)
 			}
 		}
-		w := warning{Kind: map[bool]string{true: "danger", false: "warning"}[first.serious], Title: first.title(), Text: first.words(),
+		w := warning{Key: first.key, Site: site.Spec.Domain.String(), Names: names, Kind: map[bool]string{true: "danger", false: "warning"}[first.serious], Title: first.title(), Text: first.words(),
 			Path: fmt.Sprintf("/sites/%d/programs", site.ID), Link: "Go to its programs"}
 		if len(names) > 1 {
 			w.Title, w.Text = fmt.Sprintf("%d programs %s", len(names), first.many), "These are "+enumerate(names)+". "+first.texts

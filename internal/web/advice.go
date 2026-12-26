@@ -205,7 +205,7 @@ func (h *health) aboutSettings(hidden map[string]string) {
 		}
 		h.Advice = append(h.Advice, a)
 		if a.Key == clockAdvice { // the others can wait
-			h.warn(warning{Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command,
+			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command,
 				Text: "Once it is wrong, nobody can sign in to this panel any more. To have a program set it, run on the server:"})
 		}
 	}

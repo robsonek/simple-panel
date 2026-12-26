@@ -31,8 +31,8 @@ func TestOpenSSHIsReportedOnEveryPage(t *testing.T) {
 	}
 	for want, ssh := range map[string]api.SSHStatus{
 		"accepts passwords and logins of root": {Passwords: true, Root: true},
-		"accepts passwords.":                   {Passwords: true},
-		"accepts logins of root.":              {Root: true},
+		"accepts passwords To":                 {Passwords: true},
+		"accepts logins of root To":            {Root: true},
 	} {
 		open = ssh
 		if res := p.get("/jobs"); !strings.Contains(res.text(), want) {

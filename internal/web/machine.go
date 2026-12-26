@@ -217,7 +217,7 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	if err != nil {
 		return err
 	}
-	h, err := s.health(r.Context())
+	h, err := s.pageHealth(r.Context())
 	if err != nil {
 		return err
 	}
