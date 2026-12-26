@@ -28,7 +28,7 @@ option() { # option NAME ARGUMENT... prints the value of an option
 }
 repo=$(option --repo "$@")
 case "$1 $2" in
-"api repos/$(at repo)/commits/tags/v1.2.0") at tag | grep . || { echo "No commit found (HTTP 422)" >&2; exit 1; } ;;
+"api repos/$(at repo)/commits/refs/tags/v1.2.0") at tag | grep . || { echo "No commit found (HTTP 422)" >&2; exit 1; } ;;
 "run list") [ "$repo $(option --workflow "$@") $(option --commit "$@")" = "$(at repo) release.yml $(at tag)" ] && at runs ;;
 "run download")
 	[ "$3 $repo $(option --name "$@")" = "7 $(at repo) packages" ] || exit 1

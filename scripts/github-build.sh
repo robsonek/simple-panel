@@ -33,7 +33,8 @@ export GH_HOST=github.com
 command -v gh >/dev/null || die "gh is not installed (brew install gh)"
 without="If this release has to do without GitHub: release.sh --without-github, see docs/releasing.md."
 
-there=$(gh api "repos/$repo/commits/tags/$tag" --jq .sha) ||
+# Not commits/tags/..., which GitHub does not find for a tag with a message.
+there=$(gh api "repos/$repo/commits/refs/tags/$tag" --jq .sha) ||
 	die "GitHub does not answer, or $repo has no tag $tag. If you have not pushed it yet: git push origin $tag
 $without"
 [ "$there" = "$commit" ] ||
