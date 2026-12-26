@@ -62,6 +62,48 @@ Pin-Priority: -1
 	}
 }
 
+// The next version of the panel moves on to the next line. The preferences of the one before are no work of
+// the owner then.
+func TestAnotherLineIsNoChangeOfTheOwner(t *testing.T) {
+	s := newSystem(t)
+	s.downloads[Redis.KeyURL] = "KEYS " + Redis.Fingerprints[0]
+	before := Redis
+	before.Version = "6:8.10.*"
+	if err := EnsureRepo(t.Context(), s.fake, before, nil); err != nil {
+		t.Fatal(err)
+	}
+	look := func(when, altered string, outdated bool) {
+		t.Helper()
+		if got, err := Redis.Altered(); got != altered || err != nil {
+			t.Errorf("%s: altered %q, %v", when, got, err)
+		}
+		if got, err := Redis.Outdated(); got != outdated || err != nil {
+			t.Errorf("%s: outdated %v, %v", when, got, err)
+		}
+	}
+	look("the line before", "", true)
+	if _, err := RenewRepo(t.Context(), s.fake, Redis, nil); err != nil || read(t, preferences(Redis)) != string(Redis.preferences()) {
+		t.Errorf("%v\n%s", err, read(t, preferences(Redis)))
+	}
+	look("brought up to date", "", false)
+	for name, change := range map[string]string{
+		"another priority": strings.Replace(string(before.preferences()), "Pin-Priority: 500", "Pin-Priority: 900", 1),
+		"another package":  strings.Replace(string(before.preferences()), "redis-server redis-tools", "redis*", 1),
+		"without Debian":   strings.Split(string(before.preferences()), "\nExplanation: Never")[0],
+		"from elsewhere":   strings.Replace(string(before.preferences()), "Pin: version 6:8.10.*", "Pin: origin example.com", 1),
+		"nothing":          "",
+	} {
+		writeFile(t, preferences(Redis), change)
+		look(name, preferences(Redis), false)
+	}
+	writeFile(t, preferences(Redis), string(before.preferences()))
+	writeFile(t, source(Redis), "Enabled: no\n")
+	look("another source", source(Redis), true)
+	if outdated, err := Nginx.Outdated(); outdated || err != nil {
+		t.Errorf("one without a line: %v, %v", outdated, err)
+	}
+}
+
 func TestRemoveRepo(t *testing.T) {
 	s := newSystem(t)
 	s.downloads[Redis.KeyURL] = "KEYS " + Redis.Fingerprints[0]

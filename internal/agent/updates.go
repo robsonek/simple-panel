@@ -92,12 +92,13 @@ type packageManager struct {
 	markAutomatic func(context.Context, sysrun.Runner, []string) error
 	altered       func(apt.Repo) (string, error)
 	renew         func(context.Context, apt.Runner, apt.Repo, rpc.Progress) (apt.Key, error)
+	outdated      func(apt.Repo) (bool, error)
 	candidates    func(context.Context, sysrun.Runner, apt.Repo, ...string) error
 	removeRepo    func(apt.Repo) error
 }
 
 func realPackages() packageManager {
-	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Unmet, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo, apt.CheckCandidates, apt.RemoveRepo}
+	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Unmet, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo, apt.Repo.Outdated, apt.CheckCandidates, apt.RemoveRepo}
 }
 
 // updatesRecord is what the agent remembers about the lists of packages.
@@ -208,6 +209,13 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 	if len(record.KeyProblems) > 0 {
 		every = retryEvery
 	}
+	outdated, err := a.outdatedRepo()
+	if err != nil {
+		return err
+	}
+	if outdated {
+		every = retryEvery
+	}
 	if a.due(record.Keys, every) {
 		problems, old, err := a.renewKeys(ctx)
 		if _, ok := errors.AsType[mariaDBNeeded](err); ok {
@@ -241,6 +249,21 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 		return nil // nobody knows what is pending
 	}
 	return a.noteWaiting(pending)
+}
+
+// outdatedRepo reports whether this version of the panel allows other versions from a repository than its
+// files do. That is not to wait until the keys are looked at.
+func (a *Agent) outdatedRepo() (bool, error) {
+	repos, err := a.upstream()
+	if err != nil {
+		return false, err
+	}
+	for _, repo := range repos {
+		if outdated, err := a.packages.outdated(repo); err != nil || outdated {
+			return outdated, err
+		}
+	}
+	return false, nil
 }
 
 // lookForUpdates implements api.OpUpdatesLook. It does what tendUpdates does every few hours, but
