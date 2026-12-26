@@ -56,12 +56,20 @@ func newRedisPanel(t *testing.T) *redisPanel {
 	return p
 }
 
-// onServer makes these all that the server has.
-func (p *redisPanel) onServer(instances ...api.RedisInstanceStatus) {
+// change changes what the agent says, which another goroutine does.
+func (p *redisPanel) change(what func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.state.Instances = instances
+	what()
 }
+
+// onServer makes these all that the server has.
+func (p *redisPanel) onServer(instances ...api.RedisInstanceStatus) {
+	p.change(func() { p.state.Instances = instances })
+}
+
+// answers has the agent say something about Redis, or not.
+func (p *redisPanel) answers(yes bool) { p.change(func() { p.silent = !yes }) }
 
 const megabyte = 1 << 20
 
@@ -150,7 +158,7 @@ func TestOnlySitesWithPHPHaveTheRedisTab(t *testing.T) {
 				t.Errorf("%v: an empty tab says %q", fields, text)
 			}
 		}
-		p.state.Version = ""
+		p.change(func() { p.state.Version = "" })
 		wantText(t, "the first one of the server", p.get(path), "This server has no Redis yet, so the first one also installs it, from packages.redis.io. That takes a minute or two.")
 	}
 }
@@ -258,7 +266,8 @@ func TestRedisFormErrors(t *testing.T) {
 	p.finish(store.JobSucceeded, "")
 
 	// What the panel cannot find out, the agent does.
-	p.silent, p.memory = true, 0
+	p.answers(false)
+	p.change(func() { p.memory = 0 })
 	page := p.get(path)
 	wantText(t, "without answers", page, "It is therefore not known how the Redis of this site is.", "At least 16 MB.")
 	if res := p.send(page, first, "memory", "9000", "full", "refuse"); res.StatusCode != 303 {
@@ -270,7 +279,7 @@ func TestRedisFormErrors(t *testing.T) {
 func TestTheProposedMemoryIsPossible(t *testing.T) {
 	p := newRedisPanel(t)
 	_, path := p.open()
-	p.memory = 400
+	p.change(func() { p.memory = 400 })
 	if form := p.get(path).form(path); form.Get("memory") != "200" {
 		t.Errorf("the form has %v", form)
 	}
@@ -339,11 +348,11 @@ func TestRemoveRedis(t *testing.T) {
 		t.Errorf("a name that is still taken: %s", page.text())
 	}
 	// The server may say nothing about it, and the store refuses its name nevertheless.
-	p.silent = true
+	p.answers(false)
 	if text := p.get(path).text(); strings.Contains(text, "Add a second") {
 		t.Errorf("a name that is still taken, without an answer: %s", text)
 	}
-	p.silent = false
+	p.answers(true)
 	if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
 		t.Fatalf("apply again: %d", res.StatusCode)
 	}
@@ -359,7 +368,7 @@ func TestRemoveRedis(t *testing.T) {
 	if res := p.post(path+"/main/remove", "redis_version", "1"); res.StatusCode != 404 {
 		t.Errorf("one that is gone: %d", res.StatusCode)
 	}
-	p.silent = true
+	p.answers(false)
 	if res := p.post(path+"/main/remove", "redis_version", "1"); res.StatusCode != 503 {
 		t.Errorf("one that nobody knows about: %d", res.StatusCode)
 	}
@@ -516,7 +525,7 @@ func TestTheDashboardAsksAboutTheRedisOfAllSites(t *testing.T) {
 	if got := strings.Count(p.get("/").body, ": Redis main is 90% full</strong>"); got != sites-1 || len(asked) != sites-1 || asked[`{"Domain":"s0.example"}`] != 0 {
 		t.Errorf("%d warnings, asked %v", got, asked)
 	}
-	p.silent = true
+	p.answers(false)
 	wantText(t, "without an answer", p.get("/"), "the Redis of s1.example")
 }
 
@@ -678,7 +687,7 @@ func TestQuestionsNameTheRedisOfASite(t *testing.T) {
 	if text := deletion(); !strings.Contains(text, "Its Redis goes with all of its data, which is in no backup.") {
 		t.Errorf("deletion: %s", text)
 	}
-	p.silent = true
+	p.answers(false)
 	if text := ask(false, true); !strings.Contains(text, "- Emptied: its Redis, if it has any, with") {
 		t.Errorf("without an answer: %s", text)
 	}
@@ -792,7 +801,7 @@ func TestTheQuestionOfARemovalWithoutAnAnswer(t *testing.T) {
 	p := newRedisPanel(t)
 	_, path := p.open()
 	p.add(path, running(mainRedis, 256, false, 1))
-	p.silent = true
+	p.answers(false)
 	question := p.send(p.get(path), path+"/main/remove")
 	wantText(t, "without an answer", question, "The server does not say right now what it is for: jobs that still wait in it never run")
 }
@@ -802,9 +811,9 @@ func TestAddingTakesOverNothingThatThePageHasNotShown(t *testing.T) {
 	p := newRedisPanel(t)
 	site, path := p.open()
 	p.onServer(running(mainRedis, 512, true, 3))
-	p.silent = true
+	p.answers(false)
 	page := p.get(path)
-	p.silent = false
+	p.answers(true)
 	jobs := p.jobs()
 	res := p.send(page, path)
 	if res.StatusCode != 409 || p.jobs() != jobs || len(p.redis(site).Instances) != 0 {
@@ -816,7 +825,7 @@ func TestAddingTakesOverNothingThatThePageHasNotShown(t *testing.T) {
 	}
 
 	// If the agent is silent then as well, the request tells it what the page has not known.
-	p.silent = true
+	p.answers(false)
 	if res := p.send(page, path); res.StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
@@ -838,12 +847,12 @@ func TestAddingTakesOverNothingThatThePageHasNotShown(t *testing.T) {
 			t.Errorf("%s: something was asked for", when)
 		}
 	}
-	p.silent = false
+	p.answers(true)
 	refused("while it is being added", "Redis main is being added. The Redis of this site can be changed once that has ended.")
 	p.finish(store.JobFailed, "the server has Redis main of a.example already")
-	p.silent = true
+	p.answers(false)
 	refused("after that has failed, without an answer", "Redis main was to be added, but that did not succeed, and it is not known what the server has of it.")
-	p.silent = false
+	p.answers(true)
 	page = p.get(path)
 	wantText(t, "after that has failed", page, "There it has 512 MB and refuses new data when it is full.")
 	if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
@@ -900,7 +909,7 @@ func TestTheKindChangesInBetween(t *testing.T) {
 func TestTheFixedLimitWithoutTheMemoryOfTheServer(t *testing.T) {
 	p := newRedisPanel(t)
 	_, path := p.open()
-	p.memory = 0
+	p.change(func() { p.memory = 0 })
 	jobs := p.jobs()
 	for _, memory := range []string{"9000000000000", fmt.Sprint(api.RedisMemoryLimit + 1)} {
 		if res := p.send(p.get(path), path, "memory", memory); res.StatusCode != 422 || !strings.Contains(res.errorAt("memory-main"), "At most 1048576 MB are possible") || p.jobs() != jobs {
@@ -913,7 +922,7 @@ func TestTheFixedLimitWithoutTheMemoryOfTheServer(t *testing.T) {
 func TestWhetherTheServerHasRedisIsNotKnown(t *testing.T) {
 	p := newRedisPanel(t)
 	_, path := p.open()
-	p.state.Version, p.state.Unclear = "", true
+	p.change(func() { p.state.Version, p.state.Unclear = "", true })
 	if text := p.get(path).text(); strings.Contains(text, "This server has no Redis yet") {
 		t.Error(text)
 	}
@@ -1047,7 +1056,7 @@ func TestNoLinesForAnInstanceThatNobodyKnows(t *testing.T) {
 		if status != store.JobQueued {
 			p.finish(status, "x")
 		}
-		p.silent = true
+		p.answers(false)
 		if lines := strings.Contains(p.get(path).body, "SESSION_DRIVER=redis"); lines != (status == store.JobSucceeded) {
 			t.Errorf("%s: lines %t", status, lines)
 		}
@@ -1138,11 +1147,11 @@ func TestThePageWaitsForAnInstanceThatStarts(t *testing.T) {
 	if res := p.get(path + "/wait"); res.StatusCode != 204 || res.Header.Get("HX-Refresh") != "" {
 		t.Errorf("while it starts: %d", res.StatusCode)
 	}
-	p.silent = true // for a moment
+	p.answers(false) // for a moment
 	if res := p.get(path + "/wait"); res.StatusCode != 204 {
 		t.Errorf("without an answer: %d", res.StatusCode)
 	}
-	p.silent = false
+	p.answers(true)
 	p.onServer(running(mainRedis, 256, true, 1))
 	if res := p.get(path + "/wait"); res.Header.Get("HX-Refresh") != "true" {
 		t.Errorf("once it is ready: %d", res.StatusCode)
