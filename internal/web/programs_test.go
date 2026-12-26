@@ -659,6 +659,9 @@ func TestADeletionOfAProgramThatHasFailed(t *testing.T) {
 		if res.StatusCode != 422 || !strings.HasPrefix(res.errorAt("name"), "The program with this name was to be deleted") {
 			t.Errorf("the name is free: %d %q", res.StatusCode, res.errorAt("name"))
 		}
+		if res := p.post(own, "programs_version", p.programsVersion(site), "command", "php other", "minutes", "1", "enabled", "on"); res.StatusCode != 409 {
+			t.Errorf("taken over nevertheless: %d %s", res.StatusCode, res.text())
+		}
 		// Nobody has to repair what is to go, and nobody is sent to a page that is not there.
 		p.tell(func() { p.state[0].State = api.ProgramBroken })
 		for _, page := range []response{p.get(sitePath(site) + "/server"), p.get("/")} {
