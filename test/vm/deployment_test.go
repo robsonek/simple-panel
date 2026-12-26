@@ -188,6 +188,48 @@ func appendTo(t *testing.T, path, text string) {
 	}
 }
 
+// atAComputer gives somebody a computer of his own with a copy of the project of the site, a git server that
+// has a place for it, and a site that can read from there: all that docs/deployment.md does before
+// deploy.php. here puts the names of this test in place of those of the page.
+func atAComputer(t *testing.T, spec api.SiteSpec, ola visitorOf, site func(string) string) (dev developer, server string, here *strings.Replacer) {
+	t.Helper()
+	output(t, "/usr/bin/update-alternatives", "--set", "php", "/usr/bin/php8.4")
+	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "dev")
+	output(t, "/usr/bin/cp", "/var/www/example.com/composer.phar", "/usr/local/bin/composer")
+	output(t, "/usr/bin/chmod", "755", "/usr/local/bin/composer")
+	if err := os.WriteFile("/usr/local/bin/npm", []byte(fakeNPM), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/cp", "-a", "/var/www/example.com/current", "/home/dev/shop")
+	output(t, "/usr/bin/rm", "/home/dev/shop/.env")
+	output(t, "/usr/bin/chown", "-R", "dev:dev", "/home/dev/shop")
+	dev = developer{t, "/home/dev/shop"}
+	dev.run("mkdir -m 700 ~/.ssh; ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519; printf 'Host *\\nStrictHostKeyChecking accept-new\\n' >~/.ssh/config; git config --global user.name dev; git config --global user.email dev@example.com; git config --global init.defaultBranch main")
+	public := string(readOptional("/home/dev/.ssh/id_ed25519.pub"))
+	applyKeys(t, spec, strings.TrimSpace(string(readOptional(ola.key+".pub"))), strings.TrimSpace(public))
+	server = "git.example.com"
+	allow := gitServer(t, server)
+	allow("restrict " + strings.TrimSpace(public))
+	for _, name := range []string{"shop", "plain"} {
+		output(t, "/usr/sbin/runuser", "-u", "git", "--", "/usr/bin/git", "init", "--quiet", "--bare", "--initial-branch=main", "/srv/git/you/"+name+".git")
+	}
+	here = strings.NewReplacer("github.com", server, "sp_example_com_0123ab", spec.User.String())
+
+	// Preparing the site. The first command waits for Enter three times.
+	keygen := docBlock(t, "deployment.md", "sh", "ssh-keygen")
+	shown := site("printf '\\n\\n\\n' | {\n" + keygen + "}")
+	lsRemote := here.Replace(docBlock(t, "deployment.md", "sh", "git ls-remote"))
+	if out, code := ola.run("export GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=accept-new'\n" + lsRemote); code == 0 || !strings.Contains(out, "Permission denied (publickey") {
+		t.Errorf("a repository that does not know the key: exit %d %s", code, out)
+	}
+	key := strings.TrimSpace(string(readOptional("/var/www/example.com/.ssh/id_ed25519.pub")))
+	if !strings.HasPrefix(key, "ssh-ed25519 ") || !strings.Contains(shown, key) {
+		t.Fatalf("the page does not show the key %q: %s", key, shown)
+	}
+	allow(`restrict,command="git-upload-pack /srv/git/you/$(basename \"$SSH_ORIGINAL_COMMAND\" \"'\")" ` + key)
+	return dev, server, here
+}
+
 // A site is set up as docs/laravel.md says, and then goes over to Deployer as docs/deployment.md says,
 // with the commands and the deploy.php of these pages, a real Laravel and visitors all the time.
 func TestDeploymentAsDocumented(t *testing.T) {
@@ -242,41 +284,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 		t.Fatalf("a new project: %.500s", got)
 	}
 
-	// The computer of somebody who works on it.
-	output(t, "/usr/bin/update-alternatives", "--set", "php", "/usr/bin/php8.4")
-	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "dev")
-	output(t, "/usr/bin/cp", "/var/www/example.com/composer.phar", "/usr/local/bin/composer")
-	output(t, "/usr/bin/chmod", "755", "/usr/local/bin/composer")
-	if err := os.WriteFile("/usr/local/bin/npm", []byte(fakeNPM), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	output(t, "/usr/bin/cp", "-a", "/var/www/example.com/current", "/home/dev/shop")
-	output(t, "/usr/bin/rm", "/home/dev/shop/.env")
-	output(t, "/usr/bin/chown", "-R", "dev:dev", "/home/dev/shop")
-	dev := developer{t, "/home/dev/shop"}
-	dev.run("mkdir -m 700 ~/.ssh; ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519; printf 'Host *\\nStrictHostKeyChecking accept-new\\n' >~/.ssh/config; git config --global user.name dev; git config --global user.email dev@example.com; git config --global init.defaultBranch main")
-	public := string(readOptional("/home/dev/.ssh/id_ed25519.pub"))
-	applyKeys(t, spec, strings.TrimSpace(string(readOptional(ola.key+".pub"))), strings.TrimSpace(public))
-	const server = "git.example.com"
-	allow := gitServer(t, server)
-	allow("restrict " + strings.TrimSpace(public))
-	for _, name := range []string{"shop", "plain"} {
-		output(t, "/usr/sbin/runuser", "-u", "git", "--", "/usr/bin/git", "init", "--quiet", "--bare", "--initial-branch=main", "/srv/git/you/"+name+".git")
-	}
-	here := strings.NewReplacer("github.com", server, "sp_example_com_0123ab", spec.User.String())
-
-	// Preparing the site. The first command waits for Enter three times.
-	keygen := docBlock(t, "deployment.md", "sh", "ssh-keygen")
-	shown := site("printf '\\n\\n\\n' | {\n" + keygen + "}")
-	lsRemote := here.Replace(docBlock(t, "deployment.md", "sh", "git ls-remote"))
-	if out, code := ola.run("export GIT_SSH_COMMAND='ssh -o StrictHostKeyChecking=accept-new'\n" + lsRemote); code == 0 || !strings.Contains(out, "Permission denied (publickey") {
-		t.Errorf("a repository that does not know the key: exit %d %s", code, out)
-	}
-	key := strings.TrimSpace(string(readOptional("/var/www/example.com/.ssh/id_ed25519.pub")))
-	if !strings.HasPrefix(key, "ssh-ed25519 ") || !strings.Contains(shown, key) {
-		t.Fatalf("the page does not show the key %q: %s", key, shown)
-	}
-	allow(`restrict,command="git-upload-pack /srv/git/you/$(basename \"$SSH_ORIGINAL_COMMAND\" \"'\")" ` + key)
+	dev, server, here := atAComputer(t, spec, ola, site)
 
 	visitors := startTraffic("example.com", func(int) string { return "/" })
 	site(docBlock(t, "deployment.md", "sh", "mv --exchange"))
@@ -319,18 +327,15 @@ func TestDeploymentAsDocumented(t *testing.T) {
 		t.Errorf("the files for the browser: %s", built)
 	}
 
-	// The cron jobs of the page, with a job in the queue that is at work during a deployment.
-	applyCron(t, spec,
-		overlapSpec(t, 1, never, strings.TrimSpace(docBlock(t, "laravel.md", "sh", "schedule:run"))),
-		cronJobSpec(t, 2, never, strings.TrimSpace(docBlock(t, "laravel.md", "sh", "queue:work"))))
+	// The cron job and the program of the page, with a job in the queue that is at work during a deployment.
+	applyCron(t, spec, overlapSpec(t, 1, never, strings.TrimSpace(docBlock(t, "laravel.md", "sh", "schedule:run"))))
+	mustSetPrograms(t, spec, []string{"queue 10 " + strings.TrimSpace(docBlock(t, "laravel.md", "sh", "queue:work"))})
 	if out := runNow(t, spec, 1); out.Last.ExitCode != 0 || !strings.Contains(string(out.Output), "No scheduled commands are ready to run") {
 		t.Errorf("the scheduler: %+v %s", out.Last, out.Output)
 	}
 	if got := page("/work"); got != "200 queued<nil>" {
 		t.Errorf("queue: %s", got)
 	}
-	since := time.Now()
-	startCron(t, spec, 2)
 	if !becomes(time.Minute, exists("/var/www/example.com/shared/storage/begun")) {
 		t.Fatal("the job in the queue does not begin")
 	}
@@ -343,16 +348,13 @@ func TestDeploymentAsDocumented(t *testing.T) {
 	})
 	release(2)
 	deployed(2, dev.run(deploy), "2")
+	if state := programState(t, spec, "queue"); state != api.ProgramFinishing {
+		t.Errorf("during its job, the worker is %s", state)
+	}
 	put(t, spec, "shared/storage/go", "")
-	if out := ranSince(t, spec, 2, since, time.Minute); out.Last.ExitCode != 0 {
-		t.Errorf("the worker: %+v %s", out.Last, out.Output)
-	}
-	if worked := site("cat shared/storage/worked"); worked != "first by release 1\n" {
-		t.Errorf("a worker of the earlier release: %q", worked)
-	}
-	runNow(t, spec, 2)
-	if worked := site("cat shared/storage/worked"); worked != "first by release 1\nsecond by release 2\n" {
-		t.Errorf("the next worker: %q", worked)
+	const first, second = "first by release 1\n", "second by release 2\n"
+	if !becomes(time.Minute, func() bool { return string(readOptional("/var/www/example.com/shared/storage/worked")) == first+second }) {
+		t.Errorf("the worker of the earlier release, and the next one: %q", readOptional("/var/www/example.com/shared/storage/worked"))
 	}
 	release(3)
 	deployed(3, dev.run(deploy), "3")

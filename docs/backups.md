@@ -13,7 +13,7 @@ A backup is made for each site by itself, so you can restore one site without to
 
 - all files in `/var/www/DOMAIN`, including hidden ones and links;
 - each database of the site with its tables, views, triggers, routines and events, as it was at one moment;
-- the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy and whether its certificate is checked, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, the names of the extensions that were added to its PHP version, the settings of its Redis, cron jobs and SSH keys;
+- the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy and whether its certificate is checked, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, the names of the extensions that were added to its PHP version, the settings of its Redis, cron jobs, programs and SSH keys;
 - the certificate that you have uploaded or that Let's Encrypt has issued, with its key;
 - the hashes of the database passwords, so that the password in the configuration of your application still works after a restore.
 
@@ -21,7 +21,7 @@ With every backup of everything, the panel saves itself as well: its database, `
 
 ## What is not in a backup
 
-- The directory `.sp` in a site, which belongs to the panel: PHP sessions, unfinished uploads and the output of cron jobs. After a restore, visitors have to log in again.
+- The directory `.sp` in a site, which belongs to the panel: PHP sessions, unfinished uploads and the output of cron jobs. The output of [programs](programs.md) is in no backup either. After a restore, visitors have to log in again.
 - The data in the [Redis](redis.md#backups-and-restores) of a site: its cache, and jobs and sessions if it has them there.
 - Logs.
 - Accounts of the panel and rules of the firewall are not restored. On a new server, you create your account and open your ports again.
@@ -160,7 +160,7 @@ If the copy is to have remote backups as well, run `sudo simple-panel backup set
 
 In the panel, open the site, then **Backups**. Choose a backup and whether you want the files, the databases or both. The panel first makes a backup of the present state, so you can go back. The site works while the backup is fetched and is off only for a moment at the end. If anything fails, the site stays as it was.
 
-**What changes in the site after that backup has begun, until the site is stopped at the end, is lost**, as far as it is in what you restore: new orders, registrations and uploads are neither in the backup of the present state nor in the restored site. With a large site or a slow line, that can be an hour. If that matters, disable the site under **Settings** before you restore it, and enable it again afterwards. Its visitors then get an error, and its PHP and cron jobs stop, so nothing changes any more. Only an open SSH session, an SSH key or a program that you run outside of the panel still can.
+**What changes in the site after that backup has begun, until the site is stopped at the end, is lost**, as far as it is in what you restore: new orders, registrations and uploads are neither in the backup of the present state nor in the restored site. With a large site or a slow line, that can be an hour. If that matters, disable the site under **Settings** before you restore it, and enable it again afterwards. Its visitors then get an error, and its PHP, cron jobs and programs stop, so nothing changes any more. Only an open SSH session, an SSH key or a program that you run outside of the panel still can.
 
 When files are restored from the remote place, the whole backup of the site is first copied to the server and deleted again as soon as it is unpacked. For that time it needs room there a second time, at most as much as the files and dumps have. If there is not enough, the restore reads the remote place directly and says so: that works as well, but with many small files it takes much longer.
 
@@ -168,7 +168,9 @@ The tab also shows how the last restore of the site went. That matters if the pa
 
 If you restore the databases, all tables in them are those of the backup. A database that was deleted since then comes back, and one that is not in the backup stays as it is. If the site has Redis, it is emptied, because jobs and sessions in it would not go together with the other databases.
 
-If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. Settings, cron jobs, SSH keys and Redis with its data stay as they are. What somebody has changed by hand in the files that the panel writes for a site, such as its virtual host, stays as well if you restore only the files or only the databases. So does a deleted table of the cron jobs, while other files that are gone are written again. A restore of both writes all of these files again, as if you applied the site.
+If the site has [programs](programs.md), a restore gives them 30 seconds to finish what they are doing, and then cuts it off. They start again at the end, with the files and databases of the backup. If a job must not be cut off, switch the program off before, and begin once it is "Off".
+
+If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. Settings, cron jobs, programs, SSH keys and Redis with its data stay as they are. What somebody has changed by hand in the files that the panel writes for a site, such as its virtual host, stays as well if you restore only the files or only the databases. So does a deleted table of the cron jobs, while other files that are gone are written again. A restore of both writes all of these files again, as if you applied the site.
 
 The same on the server:
 
@@ -190,14 +192,14 @@ The panel makes a last backup before it deletes a site, and does not delete it i
 
 In the panel, open **Backups**. The list **Not on this server** has all such sites, also those of an earlier server. Choose **Restore** beside the site, then the backup, and confirm it with a code. If the panel still lists the site, its tab **Backups** has the same form. If the site was empty or broken when it was deleted, choose a backup from before that.
 
-All of the site comes back as it was in that backup: files, databases with their passwords, settings, certificates, cron jobs and SSH keys. Think of what that means before you confirm it:
+All of the site comes back as it was in that backup: files, databases with their passwords, settings, certificates, cron jobs, programs and SSH keys. Think of what that means before you confirm it:
 
 - Its Redis comes back empty, if it had any.
 - Its programs and enabled cron jobs run again, for example to send mail.
 - The SSH keys of that time let people in again, also a key that you have deleted since then. Look at the tab **SSH** afterwards.
 - If somebody had broken into the site, take a backup from before that.
 
-If the panel still listed the site with other settings, cron jobs, SSH keys or Redis, those of the backup take their place. A site that is on the server is never replaced in this way: if it has come back in the meantime, or if another site has its name or one of its other names by now, the panel says so and changes nothing. As long as the restore waits or runs, no other site can get the name. If a restore fails or is cut off, nothing of the site stays on the server, and you can start it again. If only the panel or its agent is restarted, a restore that has begun goes on by itself, and the site shows up once it is complete.
+If the panel still listed the site with other settings, cron jobs, programs, SSH keys or Redis, those of the backup take their place. A site that is on the server is never replaced in this way: if it has come back in the meantime, or if another site has its name or one of its other names by now, the panel says so and changes nothing. As long as the restore waits or runs, no other site can get the name. If a restore fails or is cut off, nothing of the site stays on the server, and you can start it again. If only the panel or its agent is restarted, a restore that has begun goes on by itself, and the site shows up once it is complete.
 
 The same on the server:
 
@@ -251,7 +253,7 @@ This needs a login that may delete there. If your storage keeps deleted objects,
 - **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start.
 - **"... could not all be created again"** after a restore that failed: the tables and files are as before, but MariaDB has refused one of the views, triggers or routines, usually because root had made it and the user of the site may not. The message has the name of a file with all of them, and a command that loads it as the user of the database, for example `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop`. It asks for the password of that user, which is in the configuration of the site, and creates everything that he may create. **Never load this file as root of MariaDB**, also not with `sudo mariadb`: the site has written what is in it, and somebody who has broken into the site can hide statements there that would then run with all rights. Read the file, and create by hand what root had made. Then apply the site again in the panel.
 - **"Something still holds a lock on the database ..."**: a transaction that was prepared (`XA PREPARE`) and left keeps its locks without any connection, and a restore or a deletion waits for it in vain. Usual applications do not use them, so it may be the work of somebody who has broken into the site. The message says how many there are and has the finished command that ends them; MariaDB does not say which site they belong to. Use only that command. **Do not paste an ID that `XA RECOVER` prints into a shell**: the site has chosen it, and it can hold a command.
-- **A site stays off after a restore was cut off**: its tables are not back yet, most likely because MariaDB does not run. Until then its PHP and cron jobs do not run, because its files would work on the tables of another time. nginx goes on serving its static files, pages of PHP show an error, and the panel says why. Start MariaDB with `sudo systemctl start mariadb`; the rest happens by itself within a minute. If you want to delete such a site instead, `sudo simple-panel site delete DOMAIN --without-backup` first tells you in which database its tables are and how to copy them.
+- **A site stays off after a restore was cut off**: its tables are not back yet, most likely because MariaDB does not run. Until then its PHP, cron jobs and programs do not run, because its files would work on the tables of another time. nginx goes on serving its static files, pages of PHP show an error, and the panel says why. Start MariaDB with `sudo systemctl start mariadb`; the rest happens by itself within a minute. If you want to delete such a site instead, `sudo simple-panel site delete DOMAIN --without-backup` first tells you in which database its tables are and how to copy them.
 - **"A place did not answer, so a newer backup may be there"**: the restore goes on with what it has found. If you want the newer one, stop, solve the problem and run the command again.
 - **"This backup has settings that this version of the panel does not have"**: a newer version made it. Update the panel first. Otherwise the site could come back without something that restricts who may visit it.
 - The details are in the journal: `sudo journalctl -u 'simple-panel-backup*' -u 'simple-panel-restore*'`.

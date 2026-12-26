@@ -15,7 +15,7 @@ The panel is made to be reached from the internet, without a VPN. This page says
 
 - **Three locks:** a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.
 - **Two processes:** the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as "run this command" or "write this file".
-- **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH. The only thing that a site can have root do is to reload its own PHP, and it can say nothing about how.
+- **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs, programs and SSH. The only thing that a site can have root do is to reload its own PHP and restart its own programs, and it can say nothing about how.
 - **Careful changes:** configuration is tested before it is used, and the previous one comes back if something fails.
 - **Updates:** they are installed every day, and do not wait for a new version of the panel.
 - **No reports without your consent:** PHP would report its version to the author of its packages at every start, and the panel keeps that on the server until you allow it, see [What PHP reports](access.md#what-php-reports).
@@ -25,9 +25,13 @@ The panel is made to be reached from the internet, without a VPN. This page says
 
 A program that builds a sandbox of its own does not work as a site, for example Chrome without `--no-sandbox` or containers without root, and neither do programs of 32 bits. A site cannot choose a port to listen on.
 
+### Its programs
+
+A [program that runs all the time](programs.md) can do what a cron job of the site can do, and no more: it runs as the same user in the same sandbox. Whoever has taken over the site cannot add one, because that needs the panel and a code. But he can change the files that a program runs, and then his code runs all the time. Disabling the site ends it within 30 seconds.
+
 ### Its Redis
 
-Only the site itself reaches its [Redis](redis.md), and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs and Redis together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.
+Only the site itself reaches its [Redis](redis.md), and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs, programs and Redis together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.
 
 ## What remains
 
@@ -37,8 +41,8 @@ The project is young. Many reviews and tests on real Debian machines have gone i
 
 ## If somebody has broken into a site
 
-1. [Turn the site off](sites.md#turning-a-site-off), and delete its SSH keys. That stops its PHP and its cron jobs, and ends its SSH sessions.
-2. Look at the tab **Cron**, and delete jobs that you do not know.
+1. [Turn the site off](sites.md#turning-a-site-off), and delete its SSH keys. That stops its PHP, its cron jobs and its programs, and ends its SSH sessions.
+2. Look at the tabs **Cron** and **Programs**, and delete what you do not know.
 3. Restore the files and databases from a backup of before the break-in, see [One site is broken](recovery.md#one-site-is-broken).
 4. Give each database a [new password](databases.md#a-lost-password), and change all other passwords that were in the files of the site.
 5. Update the application and its plugins before you turn the site on again. Otherwise it happens again.

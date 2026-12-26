@@ -17,6 +17,8 @@ If there is nothing, look at **Errors of nginx**, and at the log of the applicat
 - **PHP:** errors and warnings of PHP.
 - **Cron jobs, last run:** what the last run of each cron job has written.
 
+What a [program that runs all the time](programs.md#the-output) writes is on its own page, which the tab **Programs** leads to.
+
 **Only lines with this text** shows the lines with an address or a path, for example. Upper and lower case differ.
 
 ## Older logs

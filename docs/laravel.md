@@ -65,7 +65,7 @@ Point the DNS of the domain to the server first. The site then gets its certific
    php current/artisan storage:link
    ```
 
-7. **Scheduler.** Go to the tab **Cron**, choose **Fill the form for the Laravel scheduler**, and confirm the job with a code. It runs this every minute, and is started even if the previous run is still going, so a task that takes some minutes does not hold up the others:
+7. **The scheduler.** Go to the tab **Cron**, choose **Fill the form for the Laravel scheduler**, and confirm the job with a code. It runs this every minute, and is started even if the previous run is still going, so a task that takes some minutes does not hold up the others:
 
    ```sh
    php current/artisan schedule:run
@@ -73,13 +73,19 @@ Point the DNS of the domain to the server first. The site then gets its certific
 
    A task that must not run twice at the same time needs `withoutOverlapping()` in the project.
 
-8. **Queue.** Add a second job that runs every minute. It does what is in the queue and ends. Leave **Start it even if the previous run is still going** off, so that one that is still at work is not started again:
+8. **The queue.** Go to the tab **Programs**, choose **Fill the form for a queue worker**, and confirm the program with a code. It runs this all the time:
 
    ```sh
-   php current/artisan queue:work --stop-when-empty
+   php current/artisan queue:work --max-time=3600
    ```
 
-No program of a site can run all the time in this version. So Horizon, Octane and Reverb do not work. Keep the queue in the database or in Redis, and let the job above work on it.
+   It does one job after the other, wherever the project keeps its queue, and begins anew every hour so that it never needs too much memory. If two jobs are to be done at the same time, add a second one. For more than that, use [Horizon](#horizon).
+
+The page about [programs](programs.md) says what happens to a job when the code changes, and what to do if a program is broken. Octane and Reverb do not work, because a site cannot choose a port to listen on.
+
+### If a cron job does the queue so far
+
+Before version 0.3, a cron job had to do that: `php current/artisan queue:work --stop-when-empty`. It goes on working. With the program, a new job begins at once and not within a minute. Add the program as in step 8, see that it is "Running", and then delete the job on the tab **Cron**. No job is lost or done twice: both take each job from the same queue only once.
 
 ## A cache, a queue and sessions in Redis
 
@@ -95,11 +101,47 @@ A new project has all of them in the database, which is enough for most. [Redis]
 
 **With only one Redis, look at the warning above the lines.** Whatever is set to `redis` in `.env` lands in it. In one that removes data, sessions and jobs can disappear, and in one that refuses new data, a large cache keeps new jobs out.
 
-Visitors have to log in once more after the change. Jobs that wait in the database stay there, so let the queue become empty first. After that, `php current/artisan cache:clear` empties only the cache. Horizon needs a program that runs all the time, so it does not work with this Redis either.
+Visitors have to log in once more after the change. Jobs that wait in the database stay there, so let the queue become empty first. After that, `php current/artisan cache:clear` empties only the cache. A queue worker on the tab **Programs** needs the new settings as well: run `site-reload`.
 
 ### Without Redis again
 
-Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` back to `database`, or to what the project had before, and take out the lines that begin with `REDIS_`. Run `php current/artisan config:cache`, or the site goes on asking for Redis. Then remove it on the tab.
+Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` back to `database`, or to what the project had before, and take out the lines that begin with `REDIS_`. Run `php current/artisan config:cache`, or the site goes on asking for Redis, and `site-reload`, so that its programs do not either. Delete Horizon on the tab **Programs**, and add a queue worker instead. Then remove Redis on the tab.
+
+## Horizon
+
+[Horizon](https://laravel.com/docs/horizon) does the jobs of the queue with as many workers as there is work for, and has a page that shows them. It needs the queue in Redis.
+
+1. [Add Redis](#a-cache-a-queue-and-sessions-in-redis) to the site, with one that refuses new data for the queue, and see that `.env` has `QUEUE_CONNECTION=redis`.
+2. Add Horizon to the project. If you use [Deployments](deployment.md), run `composer require laravel/horizon` and `php artisan horizon:install` on your computer, commit what has changed, and deploy it. Otherwise, this is for the server:
+
+   ```sh
+   cd current
+   php ../composer.phar require laravel/horizon
+   php artisan horizon:install
+   ```
+
+3. If the project keeps its settings in a cache, make that anew with `php current/artisan config:cache`.
+4. On the tab **Programs** of the site, choose **Fill the form for Horizon**, and confirm it with a code. It runs this all the time:
+
+   ```sh
+   php current/artisan horizon
+   ```
+
+5. If there is a queue worker on the tab, or a cron job for the queue, delete it. Horizon does its work.
+
+The page of Horizon is `/horizon`. With `APP_ENV=production`, nobody can open it, not even you, before you have said who may: `app/Providers/HorizonServiceProvider.php` has the place for that, and expects the e-mail addresses of users who can log in to the site.
+
+`config/horizon.php` says how many workers there are. Each needs the memory of a PHP process, and all of them share the memory of the site.
+
+You never need `horizon:terminate`: `site-reload` and **Restart** do the same, and wait for the jobs. Leave `fast_termination` in `config/horizon.php` as it is, which is off.
+
+## Jobs that take long
+
+Laravel itself ends a job after 60 seconds, whatever the panel does. For a longer one, three numbers have to fit together, each larger than the one before:
+
+1. **The time of the job:** `timeout` in `config/horizon.php`, or `--timeout=300` in the command of the queue worker. A job can have its own with `public $timeout = 300;` in its class. But Horizon waits only as long as its `config/horizon.php` says when it has to end, and then cuts off whatever still runs. So enter the time of your longest job there in any case.
+2. **When it counts as lost:** `retry_after` in `config/queue.php` for the connection that you use. If this is less than the job needs, a second worker begins it while the first one is still at it, and it is done twice. A new project has 90 seconds.
+3. **The time to finish on the tab Programs,** which is 10 minutes unless you change it. Otherwise a deployment can cut the job off.
 
 ## A new version of the project
 
@@ -111,11 +153,11 @@ php artisan down
 git pull
 php ../composer.phar install --no-dev
 php artisan migrate --force
-php artisan queue:restart
 php artisan up
+site-reload
 ```
 
-`queue:restart` has a worker of the queue end after its present job, because it still has the old code. The cron job starts a new one. For updates without an interruption, see [Deployments](deployment.md#if-the-site-is-in-use-already).
+`site-reload` has the queue worker or Horizon start again after its present job, because it still has the old code. For updates without an interruption, see [Deployments](deployment.md#if-the-site-is-in-use-already).
 
 ## If something does not work
 
@@ -124,4 +166,7 @@ php artisan up
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **A command says that a PHP extension is missing.** See [Extensions](php.md#extensions).
 - **A setting in `.env` has no effect.** Run `php current/artisan config:clear`.
+- **Jobs wait and nothing does them.** Look at the tab **Programs**: a queue worker or Horizon has to be "Running" there. If the queue is in Redis, a worker for another connection does not see its jobs, so run `site-reload` after each change of `.env`.
+- **`/horizon` says 403.** See [Horizon](#horizon): nobody was allowed to open it yet.
+- **`/horizon` says that Horizon is inactive.** Its program does not run, or it uses another Redis than the site. Run `php current/artisan config:cache` and `site-reload`.
 - **An error that names Redis.** See [If something does not work](redis.md#if-something-does-not-work).

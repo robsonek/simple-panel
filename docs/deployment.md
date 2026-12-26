@@ -58,7 +58,7 @@ What has to survive a deployment, such as the settings and the uploads, is in `s
    DB_PASSWORD="its password"
    ```
 
-   Use MariaDB and not SQLite: a database in the directory of a release stays behind with it. If the site has [Redis](laravel.md#a-cache-a-queue-and-sessions-in-redis), its lines belong into this file as well, and it goes on with every release.
+   Use MariaDB and not SQLite: a database in the directory of a release stays behind with it. If the site has [Redis](laravel.md#a-cache-a-queue-and-sessions-in-redis), its lines belong into this file as well, and it goes on with every release. So do its [programs](programs.md), such as Horizon or a queue worker, which start again with the new code after each deployment.
 
 ### If the site is in use already
 
@@ -115,7 +115,7 @@ Going back does not undo what a deployment has changed in the database. If the o
 
 ## Why site-reload comes last
 
-`site-reload` is a command that every site with PHP has. It has the PHP of this site begin anew, and prints `PHP of this site has been reloaded.` The example runs it after each deployment and each rollback. You can also run it in an SSH session or in a cron job.
+`site-reload` is a command that every site with PHP has. It has the PHP of this site begin anew, and prints `PHP of this site has been reloaded.` If the site has [programs](programs.md), it restarts those as well, and says so in a second line: `Its programs start again with the new files, each once it has finished what it is doing.` The example runs it after each deployment and each rollback. You can also run it in an SSH session or in a cron job.
 
 PHP keeps the code of each file in its memory. Every release has new files, and those of earlier ones stay there until PHP is reloaded. After many deployments the memory is full, and the site becomes slow without any message. Visitors see the new release also without `site-reload`, but then this comes nearer each time.
 
@@ -123,7 +123,8 @@ PHP keeps the code of each file in its memory. Every release has new files, and 
 - **These requests still use the release from before.** So keep at least two releases. The example keeps five.
 - **A busy site can answer some requests with an error.** 128 requests can wait. With more than about 13 per second for PHP, that is not enough if one request needs the whole 10 seconds just then.
 - **If somebody has changed the PHP configuration of the site by hand,** running requests may be cut off at once. The tab **Overview** says whether that is so, and **Apply the settings again** ends it.
-- **It is only about PHP.** It does not clear a cache of the project, and does not end cron jobs.
+- **Programs finish their job first.** The deployment does not wait for that. A worker that is at a job of ten minutes does it with the release from before, and starts again after it with the newest one, also if you have deployed three times meanwhile. If your jobs take that long, keep enough releases, so that the one that it still uses is not deleted.
+- **It is only about PHP and programs.** It does not clear a cache of the project, and does not end cron jobs.
 
 Without Deployer, for example if you write files over those of before with `git pull` or SFTP, you do not need it: PHP notices a changed file within seconds. If another tool makes releases, let it do what Deployer does at the end:
 
@@ -163,14 +164,10 @@ task('build', function () {
 });
 after('deploy:update_code', 'build');
 
-// Workers of the queue end after their present job. The cron job starts new ones.
-after('deploy:symlink', 'artisan:queue:restart');
-after('rollback', 'artisan:queue:restart');
-
-// Laravel would also end Horizon, but cannot reach it from here, and the deployment would stop with an error.
+// Laravel would also end Horizon, but cannot reach it from here. site-reload restarts it.
 task('artisan:reload', artisan('reload --except=horizon:terminate', ['min' => '12.41']));
 
-desc('Reloads the PHP of the site');
+desc('Reloads the PHP of the site, and restarts its programs');
 task('site:reload', function () {
     run('site-reload');
 });
@@ -186,11 +183,13 @@ after('deploy:failed', 'deploy:mark_failed');
 after('deploy:failed', 'deploy:unlock');
 ```
 
-After the first deployment, add the cron jobs for the [scheduler and the queue](laravel.md#from-an-empty-site-to-laravel).
+After the first deployment, add the cron job for the scheduler and the program for the queue, see [the last two steps for Laravel](laravel.md#from-an-empty-site-to-laravel), or [Horizon](laravel.md#horizon).
+
+If you have a `deploy.php` from an earlier version of this page, it has two lines with `artisan:queue:restart`. They are only needed as long as a [cron job does the queue](laravel.md#if-a-cron-job-does-the-queue-so-far), and do no harm otherwise.
 
 ### For another project
 
-Replace `recipe/laravel.php` with `recipe/composer.php`, or with `recipe/common.php` if the server does not have to install anything with Composer. Remove the three lines with `artisan`, and `build` if you do not need it. Then name the files and directories that have to survive a deployment, for example:
+Replace `recipe/laravel.php` with `recipe/composer.php`, or with `recipe/common.php` if the server does not have to install anything with Composer. Remove the line with `artisan` and the one above it, and `build` if you do not need it. Then name the files and directories that have to survive a deployment, for example:
 
 ```php
 set('shared_files', ['config.php']);
@@ -211,4 +210,5 @@ A deployment that stops before the end has changed nothing for visitors, except 
 - **Only `site:reload` has failed:** the new release is there already. The message says why, and `vendor/bin/dep site:reload` tries it again.
 - **A change in `shared/.env` has no effect:** the deployment keeps a copy of the settings in the release. Run `php current/artisan config:cache`.
 - **An error that names Redis since you have added it:** the lines from the tab **Redis** belong into `shared/.env`, and the one for `config/database.php` into the project, which you then deploy.
+- **The queue still does what the old code did:** its worker has a long job, or the deployment has not come to `site:reload`. The tab **Programs** says which.
 - **Visitors get an error since the deployment:** go back with `vendor/bin/dep rollback`, and look at the tab **Logs**.

@@ -20,7 +20,7 @@ import (
 )
 
 // artisanLike is an artisan with only one command, the worker of a queue. A job is a file with the seconds
-// that it takes.
+// that it takes. Two workers at the same time never take the same one.
 const artisanLike = `<?php
 if (($argv[1] ?? '') !== 'queue:work') { fwrite(STDERR, "There is no such command.\n"); exit(1); }
 chdir(__DIR__ . '/..');
@@ -31,12 +31,13 @@ $release = trim(file_get_contents('release'));
 echo "worker of $release with ", implode(' ', array_slice($argv, 2)), " begins\n";
 while (!$ends) {
     foreach (glob('jobs/*.job') as $job) {
-        $seconds = (float) file_get_contents($job);
-        rename($job, "$job.taken");
+        if (!@rename($job, "$job.taken")) continue;
+        $seconds = (float) file_get_contents("$job.taken");
         for ($end = microtime(true) + $seconds; microtime(true) < $end;) usleep(20000);
         file_put_contents('done.txt', basename($job, '.job') . " by $release\n", FILE_APPEND);
         if ($ends) break;
     }
+    if (in_array('--stop-when-empty', $argv)) break;
     usleep(50000);
 }
 echo "worker of $release ends\n";
@@ -218,7 +219,7 @@ func TestProgramsInThePanel(t *testing.T) {
 
 	// The server gets other programs past the panel, as with an older backup that root restores.
 	mustSetPrograms(t, spec, []string{"bot 30 php bot.php past", "found 1 php bot.php found"})
-	says("another one", path, "The server has other settings for this program than the panel:\nCommand: php bot.php past\nTime to finish its work: 30 minutes.", "Only on the server", ">found</a>")
+	says("another one", path, "php bot.php past", "The panel has other settings for this program than the server:\nCommand: php bot.php again\nTime to finish its work: 1 minute.", "Only on the server", ">found</a>")
 	everywhere("another one", "The program bot has other settings on the server than in the panel", true)
 	bot = started("bot")
 	job(t, b, send(own("queue"), own("queue"), "minutes", "3"), "Succeeded")
@@ -228,7 +229,11 @@ func TestProgramsInThePanel(t *testing.T) {
 	if out := programOutput(t, spec, "queue"); out.StopMinutes != 3 {
 		t.Errorf("the change itself: %+v", out.Program)
 	}
-	job(t, b, send(path, path+"/apply"), "Succeeded")
+	// The form has what runs, so whoever saves another time changes only that.
+	if form := formOn(t, b.get(t, own("bot")), own("bot")); form.Get("command") != "php bot.php past" || form.Get("minutes") != "30" {
+		t.Errorf("the form of a program that is different: %v", form)
+	}
+	confirmed(send(path, path+"/apply"), path+"/apply", "Command: php bot.php again")
 	says("applied again", own("bot"), "bot begins: again", ">Running</span>")
 	everywhere("applied again", "The program bot", false)
 	job(t, b, send(own("found"), own("found")), "Succeeded") // taken over as it is
@@ -241,6 +246,15 @@ func TestProgramsInThePanel(t *testing.T) {
 	if _, err := call[struct{}](t, api.OpProgramsApply, unseen); err == nil || !strings.Contains(err.Error(), "the server has the program found of app.test already") {
 		t.Errorf("a new one with the name of one that is there: %v", err)
 	}
+
+	// One that is switched off, but still at work, loses its job if it goes. The question says so.
+	put(t, spec, "jobs/lost.job", "300")
+	within(t, 10*time.Second, "the job begins", exists("/var/www/app.test/jobs/lost.job.taken"))
+	job(t, b, send(own("queue"), own("queue"), "enabled", "-"), "Succeeded")
+	question = send(own("queue"), own("queue")+"/delete")
+	wantPage(t, "at work although it is off", question, "It still finishes its work, for which it has time until ", "A deletion cuts that off after 30 seconds.", "It is switched off.")
+	confirmed(send(own("queue"), own("queue"), "enabled", "on"), own("queue"), "This switches the program queue of app.test on.")
+	job(t, b, send(own("queue"), own("queue"), "minutes", "3"), "Succeeded")
 
 	// Two that go: with the code, and at once.
 	for _, name := range []string{"found", "bot"} {

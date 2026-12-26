@@ -28,7 +28,7 @@ You can change the memory and this choice at any time with **Save**, and the dat
 
 ## How much memory
 
-The proposed 256 MB are a good start for a cache. Redis takes only what its data needs. You can give each one at most half of the memory of the server. Redis, PHP and the cron jobs of a site together can have 75 % of it, see [Limits of a site](php.md#limits-of-a-site).
+The proposed 256 MB are a good start for a cache. Redis takes only what its data needs. You can give each one at most half of the memory of the server. Redis, PHP, the cron jobs and the programs of a site together can have 75 % of it, see [Limits of a site](php.md#limits-of-a-site).
 
 A cache that is full is nothing bad: the tab then says how many entries were removed. If that number grows quickly, more memory makes the site faster. For one that refuses new data, the panel warns from 85 % on, on the tab, on the overview of the site and on the dashboard. Then give it more memory, or find out why so many jobs wait.
 
@@ -46,7 +46,7 @@ Redis comes from [packages.redis.io](https://packages.redis.io), and is updated 
 
 ## Removing it
 
-Take the lines out of the settings of the site first, or it shows errors. The pages about [Laravel](laravel.md#without-redis-again) and [WordPress](wordpress.md#a-faster-site-with-redis) say how. Then choose **Remove** on the tab, and confirm it with a code. All data in it is deleted for good.
+Take the lines out of the settings of the site first, or it shows errors. The pages about [Laravel](laravel.md#without-redis-again) and [WordPress](wordpress.md#a-faster-site-with-redis) say how. [Programs](programs.md) that use it, such as Horizon, have to stop using it as well. Then choose **Remove** on the tab, and confirm it with a code. All data in it is deleted for good.
 
 A site that is turned off keeps its Redis. A site with Redis cannot become one without PHP before you have removed it.
 

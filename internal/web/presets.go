@@ -56,6 +56,7 @@ func cronJobPresetsOf(site store.Site) (presets []cronJobPreset) {
 // programPreset is a program that runs all the time.
 type programPreset struct {
 	Key, Name string
+	Button    string        // what fills the form with it; the documentation names it
 	About     template.HTML // what somebody should know who uses it
 	of        string        // api.PHPSpec.Preset
 	program   string        // what it is called
@@ -65,12 +66,12 @@ type programPreset struct {
 
 var programPresets = []programPreset{
 	{
-		Key: "horizon", Name: "Horizon", of: api.PresetLaravel, program: "horizon",
+		Key: "horizon", Name: "Horizon", Button: "Fill the form for Horizon", of: api.PresetLaravel, program: "horizon",
 		About:   "Horizon does the jobs of the queue with as many workers as the project says, and has a page that shows them. It needs the package <code>laravel/horizon</code> in the project and the queue in Redis.",
 		command: func(dir string) string { return "php " + artisan(dir) + " horizon" },
 	},
 	{
-		Key: "queue", Name: "a queue worker", of: api.PresetLaravel, program: "queue", several: true,
+		Key: "queue", Name: "a queue worker", Button: "Fill the form for a queue worker", of: api.PresetLaravel, program: "queue", several: true,
 		About:   "The queue worker does the jobs of the queue one after the other, wherever the queue is kept. To have two done at the same time, add a second one. With Horizon you need none.",
 		command: func(dir string) string { return "php " + artisan(dir) + " queue:work --max-time=3600" },
 	},

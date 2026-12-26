@@ -65,6 +65,12 @@ WordPress asks the database for the same things on every page. With [Redis](redi
 
 The plugin then says that it is connected. "Flush Cache" there empties the cache of this site and of no other one. Before you remove Redis from the site, turn the cache off in the plugin and take the lines out.
 
+Redis keeps the answers of the database. A page cache keeps whole pages that are finished, so that WordPress does not even start for most visitors, and it recommends one under Site Health. The plugin Cache Enabler works here next to Redis, without any setting on the server. For a shop, enter the cookies of the cart in its settings, under "Cache Exclusions" and "Cookies", or visitors could see the cart of somebody else:
+
+```text
+/^(wp-postpass|wordpress_logged_in|comment_author|woocommerce_items_in_cart|wp_woocommerce_session)_?/
+```
+
 ## Images and PDF files
 
 WordPress recommends the extension imagick, which is not installed, but works without it. To add it, open the page **PHP**, choose imagick beside your PHP version under **Extensions**, and choose **Add**. All sites with this version get it. Read there first what it means for a site that accepts uploads. It comes without Ghostscript: previews of PDF files are not made then, and pictures are not affected.

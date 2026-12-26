@@ -1,0 +1,108 @@
+# Programs that run all the time
+
+A site with PHP can have programs that run all the time, for example a worker that does the jobs of a queue. The server starts them, starts them again when they end, and gives them the new code after a deployment. A command that only has to run now and then is a [cron job](cron.md).
+
+A program runs as the user of the site and can do what a cron job of the site can do. It cannot choose a port to listen on, so it cannot be a web server of its own.
+
+## Adding a program
+
+1. Open the site and go to **Programs**.
+2. For Laravel, choose **Fill the form for Horizon** or **Fill the form for a queue worker**. For anything else, enter a name and the command under **Add a program**.
+3. Choose **Continue**, and confirm it with a code.
+4. Go back to the tab. After a moment, the program is "Running". **Output and settings** leads to its page, which shows what it writes.
+
+The button only fills the form. You look at the program, change it if you like, and confirm it like any other.
+
+The command is one line, which `bash` runs in the directory of the site. `php` is the version of the site. The command has to go on by itself: a program that puts itself into the background looks as if it had ended. Do not write passwords into it, because all administrators see it, and it is kept in the logs of the panel.
+
+A site can have 10 programs. They share its memory with PHP, the cron jobs and [Redis](redis.md).
+
+## New code
+
+A program reads its code once, when it starts. After you have changed the code, it has to start again:
+
+- **After a deployment,** `site-reload` runs at the end, which restarts the programs of the site as well, see [Deployments](deployment.md#why-site-reload-comes-last).
+- **By hand,** run `site-reload` in an SSH session, or choose **Restart** on the page of the program.
+
+An update of PHP and another PHP version for the site restart the programs too.
+
+## Finishing the work
+
+None of this cuts a job off. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says "Finishing its work", and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.
+
+How long that may take is **Time to finish its work (minutes)**, which is 10 unless you change it, and 180 at most. Enter more than your longest job needs. What is not done by then is cut off.
+
+In some cases there is less time:
+
+| What happens | Time for the present work |
+|---|---|
+| **Restart**, `site-reload`, another command, switched off | the time of the program |
+| The server restarts | at most 10 minutes |
+| The program is deleted, or the site is disabled, restored or deleted | 30 seconds |
+
+So if you want to delete a program that is at work, switch it off first, and delete it once it is "Off".
+
+The database can still go away under a job: an update of MariaDB restarts it, which takes some seconds. A job has to cope with that, for example by being tried again.
+
+### Which commands can do that
+
+The program itself has to end properly when it gets the signal `SIGTERM`. `queue:work` and Horizon do. The signal goes to the command alone:
+
+- **One command alone:** it gets the signal, also after `cd`: `cd current && php artisan queue:work` is right.
+- **Several commands, or a pipe:** this does not work. With `php one.php; php two.php` or `php worker.php | tee log`, the shell gets the signal, ends at once, and the job with it. Put `exec` before the last command, or write a script that passes the signal on.
+
+## What the states mean
+
+- **"Running":** all is well.
+- **"Finishing its work":** see above.
+- **"Starts again in a moment":** it has ended. One that ends itself now and then, such as `queue:work --max-time=3600`, is there for a second. If it ends right after each start, the pauses grow to a minute: then it has nothing to do, or is no program that runs all the time.
+- **"Broken":** it ends with an error right after each start, at least three times in a row, or the server cannot start it at all. The overview of the site and the dashboard say so as well. The server goes on trying once a minute, so it comes back by itself once the reason is gone.
+- **"Off":** you have switched it off, or the site is disabled.
+- **"Does not run":** somebody has stopped it on the server. **Restart** brings it back.
+
+## The output
+
+**Output** on the page of the program shows the end of what it has written, and is loaded again every 5 seconds. The server keeps the last 10 to 20 MB in the file that the page names. You can read it over [SFTP](ssh.md), also the part before that, which ends with `.1`. It is not in the backups.
+
+## Changing and deleting
+
+- **For another command,** you need a code, and so for whatever else starts a command that does not run now. The present one finishes its work first.
+- **For another time to finish its work,** you need none. It counts at once, without a restart.
+- **Without the tick at Runs,** the program finishes its work and stays off.
+- **Delete** stops the program and deletes it with its log. That needs a code as well.
+
+The name cannot be changed. Add the program with another name, and delete the one from before.
+
+## If the panel and the server differ
+
+A change can fail, and somebody can restore an older backup on the server. Then the tab says how the programs there are different, and nothing changes by itself. What runs is what the server has. **Apply all programs again** gives the server what the panel lists, and the tab says before that what it changes. Whatever you save on the page of one program is only about that one.
+
+Programs under **Only on the server** go on running, but the panel does not know them, for example because it was installed again. The page of each one has the button **Take over**, and can delete it.
+
+## Backups
+
+The programs are in the [backups](backups.md) of the site with their commands. After a restore of a site that was deleted, they run again. A site with programs cannot become one without PHP before you have deleted them.
+
+## On the server
+
+Each program is a service of systemd with the name `sp-program-USER-NAME.service`, where `USER` is the user of the site. It does not need the panel: it goes on if the panel is stopped, updated or removed. To look at it as the administrator:
+
+```sh
+systemctl list-units 'sp-program-*'
+```
+
+If you restart one there yourself, use this option. Without it, an update of MariaDB has to wait until the program has finished its work:
+
+```sh
+sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER-NAME.service
+```
+
+## If something does not work
+
+- **"Broken", with exit code 127:** the command was not found. Look at how it is written.
+- **"Broken", and the output names a file that is not there:** the command runs in the directory of the site, and not in the one of the project. With Laravel, `artisan` is in `current`.
+- **"Broken", and the server cannot start it:** the site has used up its processes, or its memory. It runs again once there is room.
+- **"ended by SIGKILL":** it took too much memory, or its time to finish was over.
+- **It still does what the old code did:** it has not started again yet. Its page says since when it runs. Run `site-reload`.
+- **A job is done twice, or is cut off after a minute:** that is a setting of the project, see [Jobs that take long](laravel.md#jobs-that-take-long).
+- **A program and a cron job do the same work:** the tab says so if both work on the queue of Laravel. Delete the cron job once the program runs.

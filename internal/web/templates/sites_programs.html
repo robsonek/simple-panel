@@ -50,7 +50,7 @@
     <h2>Add a program</h2>
     {{range $tab.Presets -}}
     <p>{{.About}}</p>
-    <p><a class="btn btn-sm" href="/sites/{{$site.ID}}/programs?fill={{.Key}}#add-program">Fill the form for {{.Name}}</a></p>
+    <p><a class="btn btn-sm" href="/sites/{{$site.ID}}/programs?fill={{.Key}}#add-program">{{.Button}}</a></p>
     {{end -}}
     {{with $tab.Form.Filled}}<p role="status">The form is filled for {{.}}. Nothing is added before you confirm it.</p>{{end}}
     {{template "program-fields" $tab.Form}}
