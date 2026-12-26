@@ -8,6 +8,10 @@ ARCH ?= $(shell go env GOARCH)
 # Everything runs with the version of Go in go.mod, which the packages are built with. So the
 # search for vulnerabilities is about that one.
 export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" {print $$2}' go.mod)
+# The tools below are secured by the public database of checksums alone, so no setting for Go on
+# this computer may turn that off.
+export GOENV := off
+unexport GOPROXY GOSUMDB GONOSUMDB GONOSUMCHECK GOPRIVATE GONOPROXY GOINSECURE
 
 .PHONY: check fmt-check vet lint test race random vulncheck shellcheck actionlint verify-frontend deb docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
 

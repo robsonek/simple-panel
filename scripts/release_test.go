@@ -38,7 +38,7 @@ func TestReleaseRefuses(t *testing.T) {
 			c.write("new-file", "x", 0o644)
 			c.git("add", "-A")
 			c.git("commit", "-qm", "y")
-		}, []string{"1.2.0"}, "another commit"},
+		}, []string{"1.2.0"}, "who has made it"},
 		"another key in the source": {func(c *checkout) {
 			c.write(sourceKeyring, "another key", 0o644)
 			c.git("commit", "-qam", "y")

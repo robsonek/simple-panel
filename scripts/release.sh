@@ -59,10 +59,17 @@ done
 tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "a release begins with its tag:
   git tag -a $tag -m \"simple-panel $version\" $(git rev-parse --short "$head")
   git push origin $tag"
-[ "$tagged" = "$head" ] || die "$tag is another commit than the one that is checked out; if this version is to be built: git checkout --detach $tag"
+[ "$tagged" = "$head" ] || die "$tag is another commit than the one that is checked out: $tagged. Tags of others arrive with git pull as well, so find out who has made it before you check it out."
 packages=$PWD/dist/release/$version
 unchecked="WARNING: this release was not compared with a build of GitHub, so nobody can check where its packages come from."
 [ -n "$github" ] || echo "$unchecked" >&2
+repo=${SP_GITHUB_REPO:-robsonek/simple-panel}
+if [ -n "$github" ] && [ -n "${SP_GITHUB_REPO:-}" ]; then
+	origin=$(git config remote.origin.url || true)
+	origin=$(echo "$origin" | sed -e 's#^\(.*[@/]\)\{0,1\}github\.com[:/]##' -e 's#/$##' -e 's#\.git$##' | tr '[:upper:]' '[:lower:]')
+	[ "$origin" = "$(echo "$repo" | tr '[:upper:]' '[:lower:]')" ] ||
+		echo "WARNING: SP_GITHUB_REPO is set, so this release is compared with $repo, which is not the origin of this clone. Is that right?" >&2
+fi
 work=$(mktemp -d)
 git clone -q --no-checkout . "$work/source"
 cd "$work/source"
@@ -125,7 +132,7 @@ if [ -n "$github" ]; then
 			die "GitHub has built another $deb from the same commit. Nothing was signed. Do not publish this version before you know why, and then take the next one. That of GitHub is in $packages/github."
 		}
 	done
-	echo "The packages are the same as those of GitHub."
+	echo "The packages are the same as those that GitHub has built in $repo."
 fi
 make check || die "make check failed"
 make docs "VERSION=$version" "OUT=$packages/docs"

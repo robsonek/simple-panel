@@ -31,6 +31,11 @@ version=$(echo "${tag#v}" | tr - '~')
 workflow=release.yml
 export GH_HOST=github.com
 command -v gh >/dev/null || die "gh is not installed (brew install gh)"
+# Older ones take release.yml.x.yml for release.yml, and some succeed without an attestation.
+have=$(gh --version | awk 'NR == 1 {print $3}')
+if ! [[ $have =~ ^([0-9]+)\.([0-9]+)\. ]] || ((BASH_REMATCH[1] * 1000 + BASH_REMATCH[2] < 2102)); then
+	die "gh must be 2.102.0 or newer, and is ${have:-unknown} (brew upgrade gh)"
+fi
 without="If this release has to do without GitHub: release.sh --without-github, see docs/releasing.md."
 
 # Not commits/tags/..., which GitHub does not find for a tag with a message.
@@ -43,7 +48,7 @@ $without"
 # The newest comes first.
 runs=$(gh run list --repo "$repo" --workflow "$workflow" --commit "$commit" --event push \
 	--json databaseId,headBranch,status,conclusion \
-	--jq '.[] | "\(.databaseId) \(.headBranch) \(.status) \(if .conclusion == "" then "-" else .conclusion end)"') ||
+	--jq '.[] | "\(.databaseId) \(.headBranch) \(.status) \(.conclusion)"') ||
 	die "GitHub does not tell what it has built. $without"
 run=$(awk -v tag="$tag" '$2 == tag {print; exit}' <<<"$runs")
 [ -n "$run" ] || die "GitHub has not built $tag yet. A push of the tag starts that; see https://github.com/$repo/actions/workflows/$workflow"

@@ -3,12 +3,15 @@ package scripts
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 const testRepo = "robsonek/simple-panel"
@@ -26,10 +29,14 @@ option() { # option NAME ARGUMENT... prints the value of an option
 		shift
 	done
 }
+[ "$GH_HOST" = github.com ] || { echo "asked $GH_HOST" >&2; exit 1; }
+[ "$1" != --version ] || { at version; exit; }
 repo=$(option --repo "$@")
 case "$1 $2" in
 "api repos/$(at repo)/commits/refs/tags/v1.2.0") at tag | grep . || { echo "No commit found (HTTP 422)" >&2; exit 1; } ;;
-"run list") [ "$repo $(option --workflow "$@") $(option --commit "$@")" = "$(at repo) release.yml $(at tag)" ] && at runs ;;
+"run list") [ "$repo $(option --workflow "$@") $(option --commit "$@")" = "$(at repo) release.yml $(at tag)" ] || exit 1
+	jq --arg event "$(option --event "$@")" '[.[] | select($event == "" or .event == $event)]' "$dir/github/runs" | jq -r "$(option --jq "$@")"
+	;;
 "run download")
 	[ "$3 $repo $(option --name "$@")" = "7 $(at repo) packages" ] || exit 1
 	cp "$dir"/github/packages/* "$(option --dir "$@")/"
@@ -53,6 +60,22 @@ case "$1 $2" in
 *) echo "not expected: $*" >&2; exit 1 ;;
 esac
 `
+
+// runs is the list of runs as GitHub gives it: number, branch or tag, status, conclusion and event
+// of each, the newest first.
+func runs(list ...[5]string) string {
+	entries := []map[string]any{}
+	for _, r := range list {
+		entries = append(entries, map[string]any{"databaseId": json.Number(r[0]), "headBranch": r[1], "status": r[2], "conclusion": r[3], "event": r[4]})
+	}
+	data, err := json.Marshal(entries)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}
+
+var finished = [5]string{"7", "v1.2.0", "completed", "success", "push"}
 
 // github is what the stand-in for GitHub answers: files of the directory github.
 type github map[string]string
@@ -96,7 +119,7 @@ echo "package $a" >"$o/simple-panel_${v}_$a.deb"
 	c.git("tag", "-a", "v1.2.0", "-m", "x")
 	head := c.head()
 	g := github{
-		"repo": testRepo, "tag": head, "runs": "7 v1.2.0 completed success\n",
+		"repo": testRepo, "tag": head, "runs": runs(finished), "version": "gh version 2.102.0 (2026-10-01)\n",
 		"signer-workflow": testRepo + "/.github/workflows/release.yml",
 		"source-ref":      "refs/tags/v1.2.0", "source-digest": head, "signer-digest": head, "runner": "github-hosted",
 		"packages/simple-panel_1.2.0_amd64.deb": "package amd64\n",
@@ -123,9 +146,13 @@ func (c *checkout) signed() bool { return strings.Contains(c.log(), "--clearsign
 func TestReleaseWithTheBuildOfGitHub(t *testing.T) {
 	c, g := tagged(t)
 	c.github(g)
+	c.env["GH_HOST"] = "ghe.example.com"
 	out, err := c.run("release.sh", "1.2.0")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "the same as those that GitHub has built in "+testRepo) {
+		t.Errorf("it does not name the repository:\n%s", out)
 	}
 	if !c.signed() || c.files("dist/repo")["/dist/repo/dists/stable/InRelease"] == "" {
 		t.Errorf("no repository:\n%s", out)
@@ -135,7 +162,7 @@ func TestReleaseWithTheBuildOfGitHub(t *testing.T) {
 	}
 	// It only reads there.
 	for line := range strings.Lines(c.log()) {
-		if f := strings.Fields(line); f[0] == "gh" && !slices.Contains([]string{"api", "run", "attestation"}, f[1]) {
+		if f := strings.Fields(line); f[0] == "gh" && !slices.Contains([]string{"--version", "api", "run", "attestation"}, f[1]) {
 			t.Errorf("it called %q", line)
 		}
 	}
@@ -151,11 +178,20 @@ func TestReleaseStopsUnlessGitHubHasBuiltTheSame(t *testing.T) {
 		"the tag is not pushed":  {func(_ *checkout, g github) { g["tag"] = "" }, "git push"},
 		"the tag was moved":      {func(_ *checkout, g github) { g["tag"] = other }, "another commit"},
 		"no list of runs":        {func(c *checkout, _ github) { c.fail("gh", "run list") }, "--without-github"},
-		"no run":                 {func(_ *checkout, g github) { g["runs"] = "" }, "not built"},
-		"a run of a branch":      {func(_ *checkout, g github) { g["runs"] = "7 main completed success\n" }, "not built"},
-		"a run that goes on":     {func(_ *checkout, g github) { g["runs"] = "7 v1.2.0 in_progress -\n" }, "gh run watch 7"},
-		"a newer one goes on":    {func(_ *checkout, g github) { g["runs"] = "8 v1.2.0 queued -\n" + g["runs"] }, "gh run watch 8"},
-		"a run that failed":      {func(_ *checkout, g github) { g["runs"] = "7 v1.2.0 completed failure\n" }, "failure"},
+		"no run":                 {func(_ *checkout, g github) { g["runs"] = "[]" }, "not built"},
+		"a run of a branch":      {func(_ *checkout, g github) { g["runs"] = runs([5]string{"7", "main", "completed", "success", "push"}) }, "not built"},
+		"a run that goes on":     {func(_ *checkout, g github) { g["runs"] = runs([5]string{"7", "v1.2.0", "in_progress", "", "push"}) }, "gh run watch 7"},
+		"a newer one goes on": {func(_ *checkout, g github) {
+			g["runs"] = runs([5]string{"8", "v1.2.0", "queued", "", "push"}, finished)
+		}, "gh run watch 8"},
+		"a run that failed": {func(_ *checkout, g github) {
+			g["runs"] = runs([5]string{"7", "v1.2.0", "completed", "failure", "push"})
+		}, "failure"},
+		"a run by hand": {func(_ *checkout, g github) {
+			g["runs"] = runs([5]string{"7", "v1.2.0", "completed", "success", "workflow_dispatch"})
+		}, "not built"},
+		"an old gh":              {func(_ *checkout, g github) { g["version"] = "gh version 2.101.0 (2026-09-10)\n" }, "2.102.0"},
+		"a gh without a version": {func(_ *checkout, g github) { g["version"] = "gh version DEV\n" }, "2.102.0"},
 		"no packages any more":   {func(c *checkout, _ github) { c.fail("gh", "run download") }, "download"},
 		"one package only":       {func(_ *checkout, g github) { delete(g, "packages/simple-panel_1.2.0_arm64.deb") }, "arm64"},
 		"no attestation":         {func(_ *checkout, g github) { g["attested"] = "" }, "attestation"},
@@ -236,8 +272,23 @@ func TestReleaseOfAFork(t *testing.T) {
 	c.env["SP_GITHUB_REPO"] = "friend/simple-panel"
 	g["repo"], g["signer-workflow"] = "friend/simple-panel", "friend/simple-panel/.github/workflows/release.yml"
 	c.github(g)
-	if out, err := c.run("release.sh", "1.2.0"); err != nil {
-		t.Errorf("%v\n%s", err, out)
+	// A variable that was left in the shell would have another repository compared, unnoticed.
+	const warning = "WARNING: SP_GITHUB_REPO"
+	if out, err := c.run("release.sh", "1.2.0"); err != nil || !strings.Contains(out, warning) {
+		t.Errorf("without an origin: %v\n%s", err, out)
+	}
+	for origin, warned := range map[string]bool{
+		"https://notgithub.com/friend/simple-panel": true, "https://github.com/" + testRepo + ".git": true, "https://github.com/friend/simple-panel2": true,
+		"https://github.com/friend/simple-panel.git": false, "https://github.com/friend/simple-panel": false,
+		"git@github.com:friend/simple-panel.git": false, "ssh://git@github.com/Friend/Simple-Panel": false,
+	} {
+		c.git("config", "remote.origin.url", origin)
+		if err := os.RemoveAll(filepath.Join(c.dir, "dist")); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := c.run("release.sh", "1.2.0"); err != nil || strings.Contains(out, warning) != warned {
+			t.Errorf("origin %q: %v, want a warning: %v\n%s", origin, err, warned, out)
+		}
 	}
 	c.env["SP_GITHUB_REPO"] = "https://github.com/friend/simple-panel"
 	c.git("tag", "-d", "v1.2.0")
@@ -259,6 +310,12 @@ func TestPackagesAreBuiltFromTheTag(t *testing.T) {
 			t.Errorf("no %q in:\n%s", want, c.log())
 		}
 	}
+	// GitHub says which commit its certificate will name.
+	c.env["GITHUB_SHA"] = c.head()
+	if text, err := c.run("build-packages.sh", "v1.2.0", out); err != nil {
+		t.Errorf("%v\n%s", err, text)
+	}
+	delete(c.env, "GITHUB_SHA")
 	// A pre-release sorts before its release.
 	c.git("tag", "-d", "v1.2.0")
 	c.git("tag", "v1.3.0-rc1")
@@ -279,8 +336,9 @@ func TestPackagesAreBuiltFromTheTag(t *testing.T) {
 			c.git("add", "new")
 			c.git("commit", "-qm", "y")
 		}, "v1.2.0", "must have the tag"},
-		"two tags":     {func(c *checkout) { c.git("tag", "v1.10.0") }, "v1.2.0", "v1.10.0"},
-		"changed code": {func(c *checkout) { c.write("new", "x", 0o644) }, "v1.2.0", "not committed"},
+		"two tags":                            {func(c *checkout) { c.git("tag", "v1.10.0") }, "v1.2.0", "v1.10.0"},
+		"another commit than that of the run": {func(c *checkout) { c.env["GITHUB_SHA"] = strings.Repeat("ab", 20) }, "v1.2.0", "GITHUB_SHA"},
+		"changed code":                        {func(c *checkout) { c.write("new", "x", 0o644) }, "v1.2.0", "not committed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _ := tagged(t)
@@ -297,32 +355,69 @@ func TestPackagesAreBuiltFromTheTag(t *testing.T) {
 	}
 }
 
-// Whatever somebody has set for Go on his computer must not get into the package.
-func TestTheSettingsOfGoStayOutOfThePackage(t *testing.T) {
+// Whatever somebody has set for Go on his computer must not get into the package. Nor may it say
+// where Go gets the packager, a toolchain or a linter: only the public database of checksums tells
+// whether those are the right ones, and they run next to the key.
+func TestTheSettingsOfGoDoNotCount(t *testing.T) {
+	build := []string{"GOFLAGS", "GOAMD64", "GOARM64", "GOEXPERIMENT", "GOFIPS140", "GODEBUG"}
+	network := []string{"GOPROXY", "GOSUMDB", "GONOSUMDB", "GONOSUMCHECK", "GOPRIVATE", "GONOPROXY", "GOINSECURE"}
 	c := newCheckout(t)
-	script, err := os.ReadFile("build-deb.sh")
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"scripts/build-deb.sh", "Makefile"} {
+		content, err := os.ReadFile(filepath.Join("..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.write(name, string(content), 0o755)
 	}
-	c.write("scripts/build-deb.sh", string(script), 0o755)
 	c.write("go.mod", "module x\n\ngo 1.27\n\ntoolchain go1.27.3\n", 0o644)
-	c.program("go", stub+`echo "$GOTOOLCHAIN,$GOENV,$GOWORK,$GOFLAGS,$GOAMD64,$GOARM64,$GOEXPERIMENT,$GOFIPS140,$GODEBUG," >"$dir/settings"
+	c.program("go", stub+`env >"$dir/settings"
 exit 1
 `)
 	c.git("init", "-q")
 	c.git("add", "-A")
 	c.git("commit", "-qm", "x")
-	maps.Copy(c.env, map[string]string{
-		"GOTOOLCHAIN": "go1.99", "GOENV": "/x", "GOWORK": "/x", "GOFLAGS": "-tags=x", "GOAMD64": "v3", "GOARM64": "v9.0",
-		"GOEXPERIMENT": "x", "GOFIPS140": "latest", "GODEBUG": "x=1", "ARCH": "amd64", "VERSION": "1.0.0",
-	})
-	if out, err := c.run("build-deb.sh"); err == nil {
-		t.Errorf("it succeeded without Go:\n%s", out)
+	for _, name := range append(build, network...) {
+		c.env[name] = "x"
 	}
-	settings, err := os.ReadFile(filepath.Join(c.bin, "settings"))
-	if want := "go1.27.3,off,off,,,,,,,\n"; err != nil || string(settings) != want {
-		t.Errorf("%q, %v, want %q", settings, err, want)
+	maps.Copy(c.env, map[string]string{"GOTOOLCHAIN": "go1.99", "GOENV": "/x", "GOWORK": "/x", "ARCH": "amd64", "VERSION": "1.0.0"})
+
+	settings := func(run func() (string, error)) string {
+		t.Helper()
+		if out, err := run(); err == nil {
+			t.Errorf("it succeeded without Go:\n%s", out)
+		}
+		data, err := os.ReadFile(filepath.Join(c.bin, "settings"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "\n" + string(data)
 	}
+	check := func(who, got string, unset []string) {
+		t.Helper()
+		for _, want := range []string{"GOTOOLCHAIN=go1.27.3", "GOENV=off"} {
+			if !strings.Contains(got, "\n"+want+"\n") {
+				t.Errorf("%s: no %s", who, want)
+			}
+		}
+		for _, name := range unset {
+			if strings.Contains(got, "\n"+name+"=x\n") {
+				t.Errorf("%s: %s counts", who, name)
+			}
+		}
+	}
+	got := settings(func() (string, error) { return c.run("build-deb.sh") })
+	check("build-deb.sh", got, slices.Concat(build, network))
+	if !strings.Contains(got, "\nGOWORK=off\n") {
+		t.Error("build-deb.sh: GOWORK counts")
+	}
+	check("make", settings(func() (string, error) {
+		cmd := sysrun.Cmd{Path: "/usr/bin/make", Args: []string{"-C", c.dir, "vulncheck"}, Env: []string{"PATH=" + c.bin + ":" + os.Getenv("PATH")}}
+		for k, v := range c.env {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		result, err := sysrun.Exec{}.Run(t.Context(), cmd)
+		return result.Stdout + result.Stderr, err
+	}), network)
 }
 
 // The key in the source, which a package brings to the servers, is the one that the documentation

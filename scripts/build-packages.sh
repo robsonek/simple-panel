@@ -25,6 +25,8 @@ cd "$(dirname "$0")/.."
 # Go writes the version that it finds in the tags of the commit into the program.
 tags=$(git tag --points-at HEAD 'v*')
 [ "$tags" = "$tag" ] || die "the commit that is checked out must have the tag $tag and no other version, but has: ${tags:-none}"
+# At GitHub, the certificate of the attestation names this commit, whatever is checked out.
+[ "${GITHUB_SHA:-$(git rev-parse HEAD)}" = "$(git rev-parse HEAD)" ] || die "the commit that is checked out is not that of the run, GITHUB_SHA: $GITHUB_SHA"
 changes=$(git status --porcelain)
 [ -z "$changes" ] || die "these changes are not committed:
 $changes"

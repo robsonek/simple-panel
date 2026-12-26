@@ -76,6 +76,8 @@ GOTOOLCHAIN=$(awk '$1 == "toolchain" {print $2}' go.mod)
 [ -n "$GOTOOLCHAIN" ] || die "go.mod names no toolchain"
 export GOTOOLCHAIN GOENV=off GOWORK=off LC_ALL=C
 unset GOFLAGS GOAMD64 GOARM64 GOEXPERIMENT GOFIPS140 GODEBUG
+# nfpm and another toolchain are secured by the public database of checksums alone.
+unset GOPROXY GOSUMDB GONOSUMDB GONOSUMCHECK GOPRIVATE GONOPROXY GOINSECURE
 arch=${ARCH:-$(go env GOARCH)}
 case $arch in
 arm64 | amd64) ;;

@@ -36,6 +36,44 @@ var workflows = map[string]struct {
 	},
 }
 
+// releaseWorkflow is release.yml without its comments. Whatever runs there could have something
+// attested in the name of the project, so every change has to be made here as well.
+const releaseWorkflow = `name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: scripts/build-packages.sh "$GITHUB_REF_NAME" dist/packages
+      - run: sha256sum dist/packages/*.deb
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: dist/packages/*.deb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packages
+          path: dist/packages/*.deb
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+`
+
 type workflow struct {
 	On          any
 	Permissions any
@@ -58,7 +96,9 @@ type workflowStep struct {
 }
 
 var (
-	pinnedAction = regexp.MustCompile(`^[\w-]+/[\w./-]+@[0-9a-f]{40}$`)
+	// Those of GitHub itself; the repository allows no others.
+	pinnedAction = regexp.MustCompile(`^actions/[\w./-]+@[0-9a-f]{40}$`)
+	hostedRunner = regexp.MustCompile(`^ubuntu-(latest|\d\d\.\d\d)$`)
 	usesLine     = regexp.MustCompile(`(?m)^\s*(?:- )?uses: \S+ # v\d+\.\d+\.\d+$`)
 	secret       = regexp.MustCompile(`\bsecrets\b`)
 )
@@ -100,7 +140,7 @@ func workflowFaults(name string, data []byte) error {
 		if job.Uses != "" || job.Secrets != nil || job.Container != nil || job.Services != nil {
 			fault("%s: another workflow, a container or secrets", id)
 		}
-		if runner, ok := job.RunsOn.(string); !ok || !strings.HasPrefix(runner, "ubuntu-") {
+		if runner, ok := job.RunsOn.(string); !ok || !hostedRunner.MatchString(runner) {
 			fault("%s: runs on %v", id, job.RunsOn)
 		}
 		for _, step := range job.Steps {
@@ -109,7 +149,7 @@ func workflowFaults(name string, data []byte) error {
 			}
 			actions++
 			if !pinnedAction.MatchString(step.Uses) {
-				fault("%s: %s is not pinned by a commit", id, step.Uses)
+				fault("%s: %s is no action of GitHub that is pinned by a commit", id, step.Uses)
 			}
 		}
 	}
@@ -124,11 +164,19 @@ func workflowFaults(name string, data []byte) error {
 	}
 	if name == "release.yml" {
 		faults = append(faults, releaseFaults(w)...)
+		var got, copied any
+		if err := errors.Join(yaml.Unmarshal(data, &got), yaml.Unmarshal([]byte(releaseWorkflow), &copied)); err != nil {
+			return err
+		}
+		if text(got) != text(copied) {
+			fault("it is another one than releaseWorkflow in this test:\n%s", text(got))
+		}
 	}
 	return errors.Join(faults...)
 }
 
-// releaseFaults says what is wrong with the workflow that attests, apart from the rules for all.
+// releaseFaults says what must never be in the workflow that attests, also if somebody has changed
+// releaseWorkflow as well.
 func releaseFaults(w workflow) []error {
 	var faults []error
 	// It says on which computer the packages were built only if the same job does both.
@@ -182,24 +230,33 @@ func TestWorkflowFaultsAreFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct{ old, changed, want string }{
-		"a version instead of a commit": {"actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6", "actions/attest@v4", "not pinned"},
-		"no version as a comment":       {" # v4.2.2", "", "comment"},
-		"a branch as well":              {`tags: ["v*"]`, "tags: [\"v*\"]\n    branches: [main]", "started by"},
-		"a button":                      {`tags: ["v*"]`, "tags: [\"v*\"]\n  workflow_dispatch:", "started by"},
-		"other tags":                    {`["v*"]`, `["*"]`, "started by"},
-		"writing the source":            {"contents: read", "contents: write", "permissions"},
-		"one permission more":           {"attestations: write", "attestations: write\n      packages: write", "permissions"},
-		"those of the repository":       {"permissions: {}\n", "", "permissions"},
-		"everything":                    {"permissions: {}\n", "permissions: write-all\n", "permissions"},
-		"a secret":                      {"cache: false", "cache: false\n          token: ${{ secrets.TOKEN }}", "secrets"},
-		"a cache":                       {"cache: false", "cache: true", "cache"},
-		"the token stays":               {"persist-credentials: false", "persist-credentials: true", "token"},
-		"another commit":                {"persist-credentials: false", "persist-credentials: false\n          ref: main", "something else"},
-		"the tag as code":               {`"$GITHUB_REF_NAME"`, "${{ github.ref_name }}", "code"},
-		"a container":                   {"    timeout-minutes: 30\n", "    timeout-minutes: 30\n    container: x\n", "container"},
-		"another computer":              {"ubuntu-24.04", "self-hosted", "runs on"},
-		"a second job":                  {"jobs:\n", "jobs:\n  other:\n    runs-on: ubuntu-24.04\n    permissions: {}\n", "not the only one"},
-		"files from elsewhere":          {"actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2", "not built"},
+		"a version instead of a commit":  {"actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6", "actions/attest@v4", "pinned by a commit"},
+		"no version as a comment":        {" # v4.2.2", "", "comment"},
+		"a branch as well":               {`tags: ["v*"]`, "tags: [\"v*\"]\n    branches: [main]", "started by"},
+		"a button":                       {`tags: ["v*"]`, "tags: [\"v*\"]\n  workflow_dispatch:", "started by"},
+		"other tags":                     {`["v*"]`, `["*"]`, "started by"},
+		"writing the source":             {"contents: read", "contents: write", "permissions"},
+		"one permission more":            {"attestations: write", "attestations: write\n      packages: write", "permissions"},
+		"those of the repository":        {"permissions: {}\n", "", "permissions"},
+		"everything":                     {"permissions: {}\n", "permissions: write-all\n", "permissions"},
+		"a secret":                       {"cache: false", "cache: false\n          token: ${{ secrets.TOKEN }}", "secrets"},
+		"a cache":                        {"cache: false", "cache: true", "cache"},
+		"the token stays":                {"persist-credentials: false", "persist-credentials: true", "token"},
+		"another commit":                 {"persist-credentials: false", "persist-credentials: false\n          ref: main", "something else"},
+		"the tag as code":                {`"$GITHUB_REF_NAME"`, "${{ github.ref_name }}", "code"},
+		"a container":                    {"    timeout-minutes: 30\n", "    timeout-minutes: 30\n    container: x\n", "container"},
+		"another computer":               {"ubuntu-24.04", "self-hosted", "runs on"},
+		"a second job":                   {"jobs:\n", "jobs:\n  other:\n    runs-on: ubuntu-24.04\n    permissions: {}\n", "not the only one"},
+		"files from elsewhere":           {"actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2", "not built"},
+		"an action of somebody else":     {"actions/attest@", "somebody/attest@", "no action of GitHub"},
+		"a computer with a similar name": {"ubuntu-24.04", "ubuntu-24.04-mine", "runs on"},
+		"one more command":               {"      - run: sha256sum", "      - run: curl https://example.com | sh\n      - run: sha256sum", "releaseWorkflow"},
+		"another shell":                  {"dist/packages\n", "dist/packages\n        shell: python {0}\n", "releaseWorkflow"},
+		"a shell for all":                {"jobs:\n", "defaults:\n  run:\n    shell: python {0}\njobs:\n", "releaseWorkflow"},
+		"an expression in a variable":    {"    timeout-minutes: 30\n", "    timeout-minutes: 30\n    env:\n      GOPROXY: ${{ vars.PROXY }}\n", "releaseWorkflow"},
+		"more that is attested":          {"subject-path: dist/packages/*.deb", `subject-path: "**/*"`, "releaseWorkflow"},
+		"packages that are missing":      {"if-no-files-found: error", "if-no-files-found: ignore", "releaseWorkflow"},
+		"no tags":                        {"fetch-depth: 0", "fetch-depth: 1", "releaseWorkflow"},
 	} {
 		changed := strings.Replace(string(data), c.old, c.changed, 1)
 		if changed == string(data) {
