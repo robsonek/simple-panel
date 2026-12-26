@@ -133,12 +133,12 @@ func TestRedisInThePanel(t *testing.T) {
 	backup := good.Place + " " + good.ID
 	tab := b.get(t, site+"/backups")
 	question := b.post(t, site+"/backups/restore", url.Values{"version": {versionOn(t, tab)}, "backup": {backup}, "what": {"both"}})
-	wantPage(t, "the question of a restore", question, "Emptied: its Redis, with the jobs and sessions in it. No backup has them.")
+	wantPage(t, "the question of a restore", question, "Emptied:</strong> its Redis, with the jobs and sessions in it. No backup has them.")
 	back := func(when, from string) {
 		t.Helper()
 		const restore = "/backups/restore/shop.test"
 		form := url.Values{"version": {versionOn(t, b.get(t, from))}, "backup": {backup}}
-		job(t, b, b.confirm(t, restore, b.post(t, restore, form), "Comes back empty: its Redis, if it had any then."), "Succeeded")
+		job(t, b, b.confirm(t, restore, b.post(t, restore, form), "Comes back empty:</strong> its Redis, if it had any then."), "Succeeded")
 		m := regexp.MustCompile(`<a href="(/sites/\d+)">shop\.test</a>`).FindStringSubmatch(b.get(t, "/sites").body)
 		if m == nil {
 			t.Fatalf("%s: the panel does not list the site", when)

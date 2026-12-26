@@ -331,7 +331,7 @@ func TestRemoveRedis(t *testing.T) {
 	}
 	p.finish(store.JobFailed, "The disk is full.")
 	page := p.get(path)
-	wantText(t, "a removal that has failed", page, "Remove Redis main of a.example: this job failed.", "The disk is full.", "Redis main, only on the server", "It was to be removed, but that has not worked.")
+	wantText(t, "a removal that has failed", page, "Remove Redis main of a.example: this job failed.", "The disk is full.", "Redis main, only on the server", "It was to be removed, but that has not worked, so it goes on running with its data.")
 	if strings.Contains(page.text(), "Add a second") || strings.Contains(page.text(), "Take over") {
 		t.Errorf("a name that is still taken: %s", page.text())
 	}
@@ -595,6 +595,11 @@ func TestRedisOfASiteThatIsBeingDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	version := fmt.Sprint(p.redis(site).Version())
+	for n := range p.get(path).nodes() {
+		if n.Data == "button" && !has(n, "data-copy") && strings.HasPrefix(attr(n.Parent.Parent, "action")+attr(n.Parent.Parent.Parent, "action"), path) && !isDisabled(n) {
+			t.Errorf("a button that nobody can use: %s", n.FirstChild.Data)
+		}
+	}
 	jobs := p.jobs()
 	for _, tt := range [][]string{{path, "name", "second", "memory", "64", "full", "remove"}, {path + "/main", "memory", "64", "full", "remove"}, {path + "/apply"}, {path + "/main/remove"}} {
 		res := p.post(tt[0], append(tt[1:], "redis_version", version)...)

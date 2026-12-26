@@ -18,8 +18,10 @@
   <p>The server does not have all that is listed here.</p>
   {{- end}}
   <form method="post" action="/sites/{{.ID}}/redis/apply">
-    <input type="hidden" name="redis_version" value="{{$tab.Version}}">
-    <button class="btn">Apply it again</button>
+    <fieldset{{if $tab.Locked}} disabled{{end}}>
+      <input type="hidden" name="redis_version" value="{{$tab.Version}}">
+      <button class="btn">Apply it again</button>
+    </fieldset>
   </form>
 </div>
 {{- end}}
@@ -46,7 +48,7 @@
 <section class="card form-card mb-3" aria-labelledby="redis-{{.Name}}">
   <div class="card-body">
     <h2 id="redis-{{.Name}}">Redis {{.Name}}, only on the server</h2>
-    <p>{{if .Going}}It was to be removed, but that has not worked. It goes on running with its data until then.{{else}}The panel does not know this one, for example because the panel was installed again. It goes on running. Take it over to change it here. It keeps its data.{{end}}</p>
+    <p>{{if .Going}}It was to be removed, but that has not worked, so it goes on running with its data.{{else}}The panel does not know this one, for example because the panel was installed again. It goes on running. Take it over to change it here. It keeps its data.{{end}}</p>
     {{template "redis-facts" .}}
     {{template "redis-removal" (args "site" $site.ID "name" .Name "version" $tab.Version "locked" $tab.Locked)}}
   </div>
