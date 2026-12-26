@@ -38,7 +38,7 @@ Redis comes from [packages.redis.io](https://packages.redis.io), and is updated 
 
 ## Backups and restores
 
-**No backup has the data of a Redis,** only its settings. A cache fills itself again, but jobs that wait and sessions cannot be had back.
+**No backup has the data of a Redis,** only its settings. A cache fills itself again, but jobs that wait and sessions cannot be had back. If jobs that wait have to outlast the loss of the server, keep the queue in the database, which is in every backup: `QUEUE_CONNECTION=database` with Laravel. They then come back as they were at that moment, so jobs that were done after the backup run again, and may send a mail a second time.
 
 - **A restore of the databases of a site empties its Redis.** Jobs and sessions that are newer than the databases would not go together with them.
 - **A restore of only the files leaves it as it is.**
