@@ -110,6 +110,7 @@ func TestThePagesOfTheDocumentation(t *testing.T) {
 
 // withoutHelp are the pages that lead to no place in the documentation, and why.
 var withoutHelp = map[string]string{
+	"sites_programs": "docs/programs.md is still to be written", "sites_program": "docs/programs.md is still to be written",
 	"docs": "it is the documentation", "error": "it says what is wrong",
 	"login": "it needs no session", "setup": "it needs no session", "recovery": "it needs no session",
 }

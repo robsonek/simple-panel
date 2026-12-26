@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -30,10 +29,6 @@ const (
 	// fullRedis is how many percent of its memory an instance that refuses new data can use before the
 	// panel warns.
 	fullRedis = 85
-
-	// maxRedisAsks is how many sites the dashboard asks about at the same time. For each of them the
-	// agent starts a process, and it answers at most 64 requests at once.
-	maxRedisAsks = 16
 )
 
 // What somebody can choose for an instance that is full.
@@ -802,39 +797,28 @@ func (s *server) redisNamesOf(ctx context.Context, site store.Site) (hasRedis, e
 	return has, nil
 }
 
-// askRedis asks about the instances of all sites that have any, in the background, for the dashboard. All
-// of them share the time that a page has.
-func (s *server) askRedis(ctx context.Context, all *sync.WaitGroup, h *health, sites map[int64]store.RedisList) {
+// askRedis returns the questions about the instances of all sites that have any, for the dashboard.
+func (s *server) askRedis(h *health, sites map[int64]store.RedisList) (questions []siteQuestion) {
 	h.Redis = make([]siteRedis, 0, len(sites))
 	for _, site := range h.Sites {
 		if list, some := sites[site.ID]; some && site.Status() != store.SiteWorking {
 			h.Redis = append(h.Redis, siteRedis{Site: site, List: list})
 		}
 	}
-	all.Go(func() {
-		ctx, cancel := context.WithTimeout(ctx, s.agentTimeout)
-		defer cancel()
-		room := make(chan struct{}, maxRedisAsks)
-		var asked sync.WaitGroup
-		for i := range h.Redis {
-			one := &h.Redis[i]
-			asked.Go(func() {
-				select {
-				case room <- struct{}{}:
-					defer func() { <-room }()
-				case <-ctx.Done():
-					one.Unknown = "The server did not answer in time."
-					return
-				}
+	for i := range h.Redis {
+		one := &h.Redis[i]
+		questions = append(questions, siteQuestion{
+			ask: func(ctx context.Context) {
 				state, err := s.redisStatusOf(ctx, one.Site.Spec.Domain)
 				if err != nil {
-					one.Unknown = agentProblem(err)
+					one.Unknown = noAnswer(err)
 				}
 				one.Instances = state.Instances
-			})
-		}
-		asked.Wait()
-	})
+			},
+			late: func(err error) { one.Unknown = noAnswer(err) },
+		})
+	}
+	return questions
 }
 
 // siteRedis is what the dashboard knows about the instances of a site.

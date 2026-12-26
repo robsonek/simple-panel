@@ -493,6 +493,13 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 	}
 	text := "This restarts the server. For a minute or two all sites, their databases and this panel cannot be reached. Cron jobs and SSH sessions that are running are cut off.\n" +
 		"Jobs of the panel that are waiting come first. If packages are being installed or only half installed, or a backup or a restore is running, the server is not restarted."
+	programs, err := s.Store.SitesWithPrograms(r.Context())
+	if err != nil {
+		return "", false, err
+	}
+	if len(programs) > 0 {
+		text += fmt.Sprintf("\nPrograms of sites that run all the time may first finish what they are doing, for up to %d minutes. It can take that much longer.", api.ShutdownMinutes)
+	}
 	if status.Reboot != nil {
 		text += "\n" + rebootReason(status.Reboot)
 	}

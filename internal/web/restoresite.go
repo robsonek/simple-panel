@@ -51,7 +51,7 @@ func (m missingRestore) Path() string { return restorePath(m.Domain) }
 // restoreOf describes the restore of a site that the server does not have. site is nil if the
 // panel does not list it either, and list is about this site.
 func restoreOf(domain ident.Domain, site *store.Site, list api.BackupList, chosen, problem string) *missingRestore {
-	const all = "all of it back: its files and databases, its settings, its cron jobs and its SSH keys."
+	const all = "all of it back: its files and databases, its settings, its cron jobs, its programs and its SSH keys."
 	m := &missingRestore{Domain: domain, Error: problem}
 	some := len(list.Snapshots) > 0
 	switch {
@@ -291,7 +291,7 @@ func (want siteRestore) question() string {
 		"- Gets in again: whoever has one of the SSH keys of that time, also if somebody has deleted the key since then.",
 	}
 	if want.site != nil {
-		points = append(points, "- Replaced: the settings, cron jobs, SSH keys and Redis that the panel still lists for it.")
+		points = append(points, "- Replaced: the settings, cron jobs, programs, SSH keys and Redis that the panel still lists for it.")
 	}
 	return strings.Join(append(points, "If somebody had broken into the site, choose a backup from before that. If the restore fails, nothing of the site stays on the server."), "\n")
 }

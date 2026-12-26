@@ -171,6 +171,7 @@
 	};
 	document.addEventListener("DOMContentLoaded", localTimes);
 	document.addEventListener("htmx:afterSwap", localTimes);
+	document.addEventListener("htmx:oobAfterSwap", localTimes);
 
 	// nginx counts every request with a wrong password of the gate, and five of them close the
 	// panel to this address. The panel itself never answers with 401. Once somebody has changed

@@ -201,3 +201,102 @@
 {{template "checkbox" (args "name" "enabled" "label" "Runs at the times of the schedule" "checked" .Enabled "optional" true)}}
 {{template "checkbox" (args "name" "overlap" "label" "Start it even if the previous run is still going" "checked" .Overlap "optional" true "hint" .OverlapHint)}}
 {{- end}}
+
+{{/* A log that app.js loads again and again, one on a page. It sends the event. The box stays, and with it
+     where somebody has scrolled to; only what is in it is replaced.
+     Arguments: refresh, where the text comes from, and view, a logView. */}}
+{{define "log-live" -}}
+<div class="log-auto" data-js hidden>
+  <label class="form-check" for="log-auto">
+    <input class="form-check-input" type="checkbox" id="log-auto" checked>
+    <span class="form-check-label">Refresh every 5 seconds</span>
+  </label>
+  <span id="log-state" role="status"></span>
+</div>
+<div class="log" id="log" tabindex="0" role="region" aria-label="Text of the log" hx-get="{{.refresh}}" hx-trigger="refresh-log" hx-swap="innerHTML">
+  {{template "log-text" .view}}
+</div>
+{{- end}}
+
+{{/* The text of a log. Argument: a logView. */}}
+{{define "log-text" -}}
+{{if .Failed -}}
+<p class="log-note" data-failed>{{.Failed}}</p>
+{{- else -}}
+{{range .Parts -}}
+{{with .Title}}<code class="cron-command">{{.}}</code>{{end -}}
+<pre class="log-lines">
+{{.Text}}</pre>
+{{end -}}
+{{with .Partial}}<p class="log-note">Only the end of the log was searched, because it is long.</p>{{end}}
+{{with .Shortened}}<p class="log-note">Older lines were left out, because this is as much as fits on a page.</p>{{end}}
+{{if .Lines -}}
+<p class="log-note">{{.Lines}} line{{if ne .Lines 1}}s{{end}}</p>
+{{- else if .Filtered -}}
+<p class="log-note">No line contains this text. Upper and lower case differ.</p>
+{{- else -}}
+<p class="log-note">The log is empty.</p>
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{/* What the pages about programs say about the last change. Argument: a siteView whose Tab has a
+     programsState. */}}
+{{define "programs-state" -}}
+{{$tab := .Tab -}}
+{{with $tab.Wait}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}
+{{with $tab.Poll}}<div hx-get="{{.}}" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
+{{with $tab.Locked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{if not .Spec.Enabled}}{{template "alert" (args "kind" "warning" "text" "The site is disabled, so its programs do not run.")}}{{end}}
+{{with $tab.Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with $tab.Pending -}}
+<div class="alert alert-info" role="status">The last change of the programs is being applied. They can be changed again once that has ended. <a href="/jobs/{{.ID}}">Show progress</a></div>
+{{- end}}
+{{if $tab.Reapply -}}
+<div class="alert alert-danger" role="alert">
+  {{with $tab.Failed -}}
+  <p><strong>{{.Title}}: this job {{if eq .Status "interrupted"}}was cut off{{else}}failed{{end}}.</strong> The server may still have other programs than the panel lists.</p>
+  {{with .Message}}<p class="message">{{.}}</p>{{end}}
+  {{- else -}}
+  <p>The programs on the server are not as the panel lists them.</p>
+  {{- end}}
+  <form method="post" action="/sites/{{.ID}}/programs/apply">
+    <fieldset{{if $tab.Closed}} disabled{{end}}>
+      <input type="hidden" name="programs_version" value="{{$tab.Version}}">
+      <button class="btn">Apply all programs again</button>
+    </fieldset>
+  </form>
+</div>
+{{- end}}
+{{- end}}
+
+{{/* How a program is. A page that asks again gets a new one, which takes the place of this one.
+     Argument: a programFacts. */}}
+{{define "program-facts" -}}
+<div id="state-{{.Name}}"{{if .Replaces}} hx-swap-oob="true"{{end}}>
+  {{if .Alarm}}{{template "alert" (args "kind" "danger" "text" .Note)}}{{end}}
+  {{if .State -}}
+  <dl class="facts">
+    <div><dt>State</dt><dd>{{template "status-label" .State}}{{if not .Since.IsZero}} since {{template "time" .Since}}{{end}}{{if not .Until.IsZero}}, until {{template "time" .Until}} at the latest{{end}}</dd></div>
+    {{with .Memory}}<div><dt>Memory in use</dt><dd>{{.}}</dd></div>{{end}}
+    {{if .Crashes}}<div><dt>Ended with an error</dt><dd>{{if eq .Crashes 1}}Once{{else}}{{.Crashes}} times{{end}} since the server has started, or since somebody has restarted or changed it here</dd></div>{{end}}
+    {{with .End}}<div><dt>Last end</dt><dd>{{template "time" $.Ended}}, {{.}}</dd></div>{{end}}
+  </dl>
+  {{- end}}
+  {{if and .Note (not .Alarm)}}<p class="message">{{.Note}}</p>{{end}}
+</div>
+{{- end}}
+
+{{/* The fields of a program. Argument: a programForm. */}}
+{{define "program-fields" -}}
+{{if not .Present -}}
+{{template "field" (args "name" "name" "label" "Name" "value" .Name "maxlength" 31 "autocomplete" "off" "error" .Errors.name
+  "hint" "Lower-case letters, digits and -, for example queue. It cannot be changed later.")}}
+{{- end}}
+{{template "field" (args "name" "command" "label" "Command" "value" .Command "maxlength" 4096 "autocomplete" "off" "error" .Errors.command
+  "hint" "One line, run by bash. It has to go on by itself, and not in the background.")}}
+{{template "field" (args "name" "minutes" "label" "Time to finish its work (minutes)" "value" .Minutes "numeric" true "maxlength" 3 "autocomplete" "off" "error" .Errors.minutes
+  "hint" "As long as this, the program may go on with what it is doing before it is restarted or stopped. What is not done by then is cut off. From 1 to 180. When the server restarts, it has at most 10.")}}
+{{template "checkbox" (args "name" "enabled" "label" "Runs" "checked" .Enabled "optional" true
+  "hint" "Without it, the program finishes its work and stays off.")}}
+{{- end}}

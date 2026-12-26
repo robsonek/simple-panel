@@ -106,6 +106,39 @@ func (a *agent) cronOutput(site store.Site, id int64) (api.CronOutput, error) {
 	return result, nil
 }
 
+// programHorizon is the command of the only program that runs all the time.
+const programHorizon = "php current/artisan horizon"
+
+// programs says that all of them have run since the last deployment.
+func (a *agent) programs(site store.Site) (status api.ProgramsStatus, err error) {
+	list, err := a.db.Programs(context.Background(), site.ID)
+	for _, program := range list.Programs {
+		status.Programs = append(status.Programs, api.ProgramStatus{Program: program, State: api.ProgramRuns, Since: at(time.December, 18, 13, 26), MemoryBytes: 214_958_080})
+	}
+	return status, err
+}
+
+func (a *agent) programOutput(site store.Site) (api.ProgramOutput, error) {
+	status, err := a.programs(site)
+	if err != nil || len(status.Programs) != 1 {
+		return api.ProgramOutput{}, errors.Join(err, errors.New("only one site has a program"))
+	}
+	const start, done = "\n   INFO  Horizon started successfully.\n\n", 14
+	var text strings.Builder
+	text.WriteString(start)
+	jobs := []string{`App\Jobs\SendOrderConfirmation`, `App\Jobs\UpdateStock`, `App\Jobs\ResizeProductImage`}
+	when := now.Add(-26 * time.Minute)
+	for i := range done {
+		n := digest("job", fmt.Sprint(i))
+		took := 40 + int(n[0])*7
+		name := jobs[int(n[1])%len(jobs)]
+		when = when.Add(time.Duration(20+int(n[2])%90) * time.Second)
+		fmt.Fprintf(&text, "  %s %s %s RUNNING\n", when.Format(time.DateTime), name, strings.Repeat(".", 60-len(name)))
+		fmt.Fprintf(&text, "  %s %s %s %4d ms DONE\n", when.Add(time.Second).Format(time.DateTime), name, strings.Repeat(".", 55-len(name)), took)
+	}
+	return api.ProgramOutput{ProgramStatus: status.Programs[0], Output: []byte(text.String())}, nil
+}
+
 // serverAddresses are those that the names of the sites lead to.
 var serverAddresses = []netip.Addr{netip.MustParseAddr("203.0.113.5"), netip.MustParseAddr("2001:db8:5::5")}
 

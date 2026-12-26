@@ -269,9 +269,11 @@ var shown = map[string][2]string{
 	"sites_cron_output": {"sites-3-cron-1789461060-output.html", "Output of the last run"},
 	"sites_databases":   {"sites-3-databases.html", "Delete a database"},
 	"sites_list":        {"sites.html", "Sites on this server, by domain"},
-	"sites_logs":        {"sites-1-logs.html", "The newest line is the last one."},
+	"sites_logs":        {"sites-1-logs.html", "Only lines with this text"},
 	"sites_new":         {"sites-new.html", "What happens next"},
 	"sites_php":         {"sites-3-php.html", "Memory"},
+	"sites_program":     {"sites-5-program-horizon.html", "Horizon started successfully."},
+	"sites_programs":    {"sites-5-programs.html", "205.0 MB"},
 	"sites_redis":       {"sites-5-redis.html", "Remove what was used least recently"},
 	"sites_settings":    {"sites-1-settings.html", "Delete this site"},
 	"sites_show":        {"sites-1.html", "The server matches the settings."},
@@ -332,8 +334,9 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 	}
 	for name, words := range map[string]string{
 		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "sites.html": "autumn.example.com PHP application PHP 8.4 Disabled",
-		"jobs-32.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
+		"jobs-33.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
 		"sites-5-cron.html": "2 runs", "sites-5-cron-fill-laravel-scheduler.html": "The form is filled for the Laravel scheduler",
+		"sites-5-programs-fill-queue.html": "The form is filled for a queue worker", "sites-5-programs.html": "php current/artisan horizon",
 		"backups.html": "Last backup from 11 Dec 2026", noticePage: "This is a demo, so nothing happens.",
 	} {
 		if doc := pages(t)[name]; doc == nil || !strings.Contains(text(doc), words) {
