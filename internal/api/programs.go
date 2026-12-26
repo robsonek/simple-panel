@@ -112,6 +112,9 @@ type ProgramStatus struct {
 	// Crashes is how often it has ended with an error since the server was started, or since somebody
 	// has restarted or changed it with the panel.
 	Crashes int
+	// Unfinished: its last change was cut off. It can still run with the command from before that, or run
+	// although it is switched off.
+	Unfinished bool
 	// LastEnd is the last time in that period that it has ended without being asked, or nil.
 	LastEnd *ProgramEnd
 }

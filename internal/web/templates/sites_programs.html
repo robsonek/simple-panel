@@ -69,7 +69,8 @@
   <h3 class="entry-title"><a href="{{.Path}}">{{.Name}}</a></h3>
   <code class="cron-command">{{.Shown}}</code>
   {{if .Going}}<p>It was to be deleted, but that has not worked.</p>{{end}}
-  {{if .OnServer}}{{with .Differs}}<div class="alert alert-warning multiline" role="status">{{.}}</div>{{end}}{{end}}
+  {{with .Differs}}<div class="alert alert-warning multiline" role="status">{{.}}</div>{{end}}
+  {{if .Halfway}}{{template "program-halfway"}}{{end}}
   {{template "program-facts" .Facts}}
   <div class="entry-actions"><a class="btn btn-sm" href="{{.Path}}">Output and settings<span class="visually-hidden"> of {{.Name}}</span></a></div>
 </li>

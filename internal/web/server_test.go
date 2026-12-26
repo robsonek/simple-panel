@@ -686,9 +686,9 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/cron/{job}/stop":        never,
 		"POST /sites/{id}/cron/{job}/delete":      always,
 		"POST /sites/{id}/programs":               always,
-		"POST /sites/{id}/programs/apply":         never,     // only what somebody has confirmed before
-		"POST /sites/{id}/program/{name}":         sometimes, // for another command, or to switch it on
-		"POST /sites/{id}/program/{name}/restart": never,     // the site can do that itself
+		"POST /sites/{id}/programs/apply":         sometimes, // if it starts what does not run
+		"POST /sites/{id}/program/{name}":         sometimes, // if it starts what does not run
+		"POST /sites/{id}/program/{name}/restart": sometimes, // if it does not run, otherwise the site can do that itself
 		"POST /sites/{id}/program/{name}/delete":  always,
 		"POST /sites/{id}/ssh":                    always,
 		"POST /sites/{id}/ssh/apply":              never, // only what somebody has confirmed before

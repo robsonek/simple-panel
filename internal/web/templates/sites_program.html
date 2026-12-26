@@ -11,8 +11,9 @@
     <code class="cron-command">{{$program.Shown}}</code>
     {{if $program.Going}}<p>{{if $tab.Pending}}It is being deleted.{{else}}It was to be deleted, but that has not worked, so it may go on running. Delete it again.{{end}}</p>
     {{- else if $program.Unlisted}}<p>The panel does not list this program, for example because the panel was installed again. Take it over below to change it here, or delete it.</p>{{end}}
-    {{if $program.OnServer}}{{with $program.Differs}}<div class="alert alert-warning multiline" role="status">{{.}}
-Whatever is saved here gives it the settings below.</div>{{end}}{{end}}
+    {{with $program.Differs}}<div class="alert alert-warning multiline" role="status">{{.}}
+The form below has those of the server, and saving keeps them. &quot;Apply all programs again&quot; brings back those of the panel.</div>{{end}}
+    {{if $program.Halfway}}{{template "program-halfway"}}{{end}}
     {{template "program-facts" $program.Facts}}
     {{if $program.CanRestart -}}
     <form class="mt-3" method="post" action="{{$program.Path}}/restart">
@@ -40,7 +41,7 @@ Whatever is saved here gives it the settings below.</div>{{end}}{{end}}
     <fieldset{{if $tab.Closed}} disabled{{end}}>
       <input type="hidden" name="programs_version" value="{{$tab.Version}}">
       {{template "program-fields" $tab.Form}}
-      <p>For another command, and to switch the program on, you confirm the next step with a code. A program that runs may first finish what it is doing.</p>
+      <p>If this starts a command that does not run now, you confirm the next step with a code. A program that runs may first finish what it is doing.</p>
       <div><button class="btn btn-primary">{{if $program.Unlisted}}Take over{{else}}Save{{end}}</button></div>
     </fieldset>
   </form>

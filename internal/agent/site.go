@@ -739,6 +739,13 @@ func (a *Agent) checkSites(_ context.Context, _ struct{}, _ rpc.Progress) (api.S
 		if _, ok := users[user]; !ok && slices.Contains([]string{api.SiteComplete, api.SiteNoFiles, api.SiteCutOff}, site.State) {
 			site.State = api.SiteNoUser
 		}
+		programs, _, err := a.loadPrograms(user)
+		if err != nil {
+			slog.Error("cannot tell which programs a site has", "site", acct.Domain.String(), "error", err)
+		}
+		for _, program := range programs {
+			site.Programs = append(site.Programs, program.Name)
+		}
 		check.Sites = append(check.Sites, site)
 	}
 	return check, nil

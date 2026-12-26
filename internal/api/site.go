@@ -45,6 +45,9 @@ type CheckedSite struct {
 	Domain ident.Domain
 	State  string // one of those below
 	Text   string // more about it, for SiteRestoring
+	// Programs are the names of its programs that run all the time, those that the panel does not know
+	// included. It is empty if that cannot be read.
+	Programs []ident.ProgramName `json:",omitempty"`
 }
 
 // Values of CheckedSite.State. The first one that is true counts.

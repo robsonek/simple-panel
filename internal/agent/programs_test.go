@@ -948,3 +948,67 @@ func TestSiteReloadRestartsPrograms(t *testing.T) {
 		}
 	}
 }
+
+// The record says what is wanted before systemd follows it. If that is cut off, whoever asks has to hear
+// of it, whatever succeeds afterwards.
+func TestAnUnfinishedChangeOfAProgramIsTold(t *testing.T) {
+	s, spec := programSite(t, "queue 10 old", "bot 10 bot", "last 10 last")
+	unfinished := func() string {
+		t.Helper()
+		status, err := s.programsStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, one := range status.Programs {
+			if one.Unfinished {
+				names = append(names, one.Name.String())
+			}
+		}
+		return strings.Join(names, " ")
+	}
+	if got := unfinished(); got != "" {
+		t.Errorf("before anything has failed: %q", got)
+	}
+	for name, change := range map[string]string{"queue": "queue 10 new", "last": "last off 10 last"} {
+		s.fail["daemon-reload"] = "no"
+		if err := s.setsPrograms(spec, []string{change}); err == nil {
+			t.Fatal("the change has succeeded")
+		}
+		delete(s.fail, "daemon-reload")
+		s.mustSetPrograms(spec, []string{"bot 10 bot"})
+		if got := unfinished(); !strings.Contains(got, name) {
+			t.Errorf("%s: only %q", name, got)
+		}
+		ref := api.ProgramRef{Site: spec.Domain, Name: programNamed(t, name)}
+		if out, err := s.programOutput(t.Context(), ref, quiet); err != nil || !out.Unfinished {
+			t.Errorf("%s: its page: %+v, %v", name, out.ProgramStatus, err)
+		}
+		s.mustSetPrograms(spec, []string{change})
+		if got := unfinished(); got != "" {
+			t.Errorf("%s: once it is finished: %q", name, got)
+		}
+	}
+	// One that is switched off may finish its work.
+	s.mustSetPrograms(spec, []string{"last 10 last"})
+	unit := unitOfProgram(spec, "last")
+	s.programs.busy[unit], s.pids[unit] = true, 7
+	s.mustSetPrograms(spec, []string{"last off 10 last"})
+	if got := unfinished(); got != "" {
+		t.Errorf("while it finishes its work: %q", got)
+	}
+}
+
+func TestTheListOfSitesNamesTheirPrograms(t *testing.T) {
+	s, spec := programSite(t, "queue 10 x", "bot off 10 y")
+	s.apply(phpSite(t, "b.test"))
+	check, err := s.checkSites(t.Context(), struct{}{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, site := range check.Sites {
+		if want := map[bool]string{true: "[bot queue]", false: "[]"}[site.Domain == spec.Domain]; fmt.Sprint(site.Programs) != want {
+			t.Errorf("%s: %v, want %s", site.Domain, site.Programs, want)
+		}
+	}
+}

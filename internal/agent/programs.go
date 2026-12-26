@@ -902,7 +902,8 @@ func programState(shown map[string]string, ends programEnds, now time.Time) (sta
 }
 
 // describePrograms returns how programs of a site are.
-func (a *Agent) describePrograms(ctx context.Context, user string, programs []api.Program) ([]api.ProgramStatus, error) {
+func (a *Agent) describePrograms(ctx context.Context, spec api.SiteSpec, programs []api.Program) ([]api.ProgramStatus, error) {
+	user := spec.User.String()
 	list := make([]api.ProgramStatus, 0, len(programs))
 	if len(programs) == 0 {
 		return list, nil
@@ -921,6 +922,12 @@ func (a *Agent) describePrograms(ctx context.Context, user string, programs []ap
 		ends := a.readEnds(units[i])
 		status.State, status.Since = programState(shown[units[i]], ends, a.now())
 		status.Crashes, status.LastEnd = ends.crashes, ends.last
+		kind, err := a.unfinished(programMarker(user, program.Name.String()))
+		if err != nil {
+			return nil, err
+		}
+		// The record has the new settings before the unit follows them.
+		status.Unfinished = kind != "" || !(spec.Enabled && program.Enabled) && (shown[units[i]]["UnitFileState"] == "enabled" || status.State == api.ProgramRuns)
 		if bytes, err := strconv.ParseInt(shown[units[i]]["MemoryCurrent"], 10, 64); err == nil && bytes > 0 { // "[not set]" if it does not run
 			status.MemoryBytes = bytes
 		}
@@ -943,7 +950,7 @@ func (a *Agent) programsStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progr
 	if err != nil {
 		return status, err
 	}
-	list, err := a.describePrograms(ctx, spec.User.String(), programs)
+	list, err := a.describePrograms(ctx, spec, programs)
 	if err == nil {
 		status.Programs = list
 	}
@@ -961,7 +968,7 @@ func (a *Agent) programOutput(ctx context.Context, ref api.ProgramRef, _ rpc.Pro
 	if err != nil {
 		return out, err
 	}
-	list, err := a.describePrograms(ctx, spec.User.String(), []api.Program{program})
+	list, err := a.describePrograms(ctx, spec, []api.Program{program})
 	if err != nil {
 		return out, err
 	}

@@ -179,16 +179,19 @@
 	// page asks for news by itself any more, in this tab or another one, until it is loaded again.
 	const loaded = Date.now();
 	let refused = false;
+	const notUpdated = (reason) => {
+		const message = document.createElement("div");
+		message.className = "alert alert-warning";
+		message.setAttribute("role", "alert");
+		message.textContent = "This page does not update itself any more, because " + reason;
+		document.getElementById("main").prepend(message);
+	};
 	const stopAsking = () => {
 		if (refused) {
 			return;
 		}
 		refused = true;
-		const message = document.createElement("div");
-		message.className = "alert alert-warning";
-		message.setAttribute("role", "alert");
-		message.textContent = "This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one.";
-		document.getElementById("main").prepend(message);
+		notUpdated("the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one.");
 	};
 	const refusedElsewhere = () => {
 		try {
@@ -216,6 +219,36 @@
 	window.addEventListener("storage", () => {
 		if (refusedElsewhere()) {
 			stopAsking();
+		}
+	});
+
+	// A forgotten page stops asking. The session ends by itself an hour after the last page was loaded,
+	// because these requests do not count as somebody being there.
+	const patience = 30 * 60 * 1000;
+	let touched = Date.now();
+	for (const event of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+		document.addEventListener(event, () => {
+			touched = Date.now();
+		}, { passive: true });
+	}
+	const signedOut = (xhr) => xhr.getResponseHeader("HX-Redirect");
+
+	// What asks how something is for as long as that can change (data-watch). Somebody may read or type
+	// on the page meanwhile, and the login must not take its place.
+	const watches = (element) => element?.dataset !== undefined && "watch" in element.dataset;
+	let watching = true;
+	document.addEventListener("htmx:beforeRequest", (event) => {
+		if (watches(event.detail?.elt) && (!watching || Date.now() - touched > patience)) {
+			event.preventDefault();
+		}
+	});
+	document.addEventListener("htmx:beforeOnLoad", (event) => {
+		if (watches(event.detail?.elt) && signedOut(event.detail.xhr)) {
+			event.preventDefault();
+			if (watching) {
+				watching = false;
+				notUpdated("you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again.");
+			}
 		}
 	});
 
@@ -253,11 +286,7 @@
 			return;
 		}
 		const every = 5000;
-		// A forgotten page stops asking. The session ends by itself an hour after the last
-		// page was loaded, because these requests do not count as somebody being there.
-		const patience = 30 * 60 * 1000;
 		let loading = false;
-		let touched = Date.now();
 		const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 8;
 		const toEnd = () => {
 			log.scrollTop = log.scrollHeight;
@@ -299,11 +328,6 @@
 			say("");
 			refresh();
 		});
-		for (const event of ["pointerdown", "pointermove", "keydown", "wheel"]) {
-			document.addEventListener(event, () => {
-				touched = Date.now();
-			}, { passive: true });
-		}
 		document.addEventListener("visibilitychange", refresh);
 
 		log.addEventListener("htmx:beforeRequest", () => {
@@ -311,7 +335,7 @@
 		});
 		log.addEventListener("htmx:beforeOnLoad", (event) => {
 			// Otherwise the login would take the place of what somebody is reading.
-			if (event.detail.xhr.getResponseHeader("HX-Redirect")) {
+			if (signedOut(event.detail.xhr)) {
 				event.preventDefault();
 				stop("Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again.");
 			}

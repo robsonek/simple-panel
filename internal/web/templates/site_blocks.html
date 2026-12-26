@@ -245,7 +245,7 @@
 {{define "programs-state" -}}
 {{$tab := .Tab -}}
 {{with $tab.Wait}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}
-{{with $tab.Poll}}<div hx-get="{{.}}" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
+{{with $tab.Poll}}<div hx-get="{{.}}" hx-trigger="every 5s" hx-swap="none" data-watch></div>{{end}}
 {{with $tab.Locked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{if not .Spec.Enabled}}{{template "alert" (args "kind" "warning" "text" "The site is disabled, so its programs do not run.")}}{{end}}
 {{with $tab.Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
@@ -291,6 +291,8 @@
   {{if and .Note (not .Alarm)}}<p class="message">{{.Note}}</p>{{end}}
 </div>
 {{- end}}
+
+{{define "program-halfway"}}{{template "alert" (args "kind" "warning" "text" "The last change of this program was not finished. It can still run as it did before that, or run although it is switched off.")}}{{end}}
 
 {{/* The fields of a program. Argument: a programForm. */}}
 {{define "program-fields" -}}
