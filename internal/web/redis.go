@@ -118,8 +118,8 @@ type redisRow struct {
 	Problem  string
 }
 
-// Known reports whether the server has the instance.
-func (r redisRow) Known() bool { return r.State != nil }
+// Starts reports whether it is not ready yet.
+func (r redisRow) Starts() bool { return r.State != nil && *r.State == redisStarting }
 
 func redisRowOf(site store.Site, instance api.RedisInstance) redisRow {
 	return redisRow{RedisInstance: instance, Socket: api.RedisSocket(site.Spec.User, instance.Name), Form: redisFormOf(instance)}
@@ -206,11 +206,13 @@ func fullness(status api.RedisInstanceStatus) (percent int, ok bool) {
 	return int(min(float64(status.UsedBytes)/float64(status.LimitBytes)*100, 999)), true
 }
 
+var redisStarting = statusLabel{"Starting", "status-blue"}
+
 func redisState(status api.RedisInstanceStatus) statusLabel {
 	percent, _ := fullness(status)
 	switch {
 	case status.State == api.ServiceStarting:
-		return statusLabel{"Starting", "status-blue"}
+		return redisStarting
 	case status.State == api.ServiceMissing:
 		return statusLabel{"Not set up", "status-red"}
 	case status.State != api.ServiceRuns:
@@ -396,6 +398,7 @@ type redisTab struct {
 	Failed  *store.Job // the one that applied it last, if it did not succeed
 	Reapply bool       // applying the list again would help
 	Wait    string     // to poll while Pending
+	Starts  string     // to poll until no instance starts any more
 }
 
 // redisSiteOf returns the site that the path names and its instances.
@@ -474,6 +477,9 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 			tab.Unlisted = append(tab.Unlisted, row)
 		}
 	}
+	if tab.Pending == nil && r.Method == http.MethodGet && slices.ContainsFunc(state.Instances, redisStarts) {
+		tab.Starts = fmt.Sprintf("/sites/%d/redis/wait", site.ID)
+	}
 	most := s.mostRedis(r.Context())
 	if len(list.Instances) == len(ident.RedisNames()) {
 		tab.Settle = "" // there can be no other one
@@ -543,6 +549,26 @@ func (t *redisTab) hint(most int) {
 	if t.Add != nil {
 		t.Add.Hint = text
 	}
+}
+
+func redisStarts(status api.RedisInstanceStatus) bool { return status.State == api.ServiceStarting }
+
+// waitForRedis loads the tab again once the job has ended that it waits for, or without one, once no
+// instance starts any more: that can take longer than the job, which does not wait for it.
+func (s *server) waitForRedis(w http.ResponseWriter, r *http.Request) error {
+	if r.Form.Has("job") {
+		return s.waitForList(w, r)
+	}
+	site, err := s.phpSite(r)
+	if err != nil {
+		return err
+	}
+	if state, err := s.redisStatusOf(r.Context(), site.Spec.Domain); err != nil || slices.ContainsFunc(state.Instances, redisStarts) {
+		w.WriteHeader(http.StatusNoContent)
+		return nil //nolint:nilerr // the page asks again
+	}
+	w.Header().Set("HX-Refresh", "true")
+	return nil
 }
 
 func (s *server) siteRedisPage(w http.ResponseWriter, r *http.Request) error {

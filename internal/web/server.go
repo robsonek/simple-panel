@@ -135,7 +135,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/databases/delete", s.deleteDatabase, destructive("Delete the database"), prepared(s.prepareDatabaseDeletion))
 	s.handle("GET /sites/{id}/redis", s.siteRedisPage)
 	s.handle("POST /sites/{id}/redis", s.addRedis)
-	s.handle("GET /sites/{id}/redis/wait", s.waitForList, automatic)
+	s.handle("GET /sites/{id}/redis/wait", s.waitForRedis, automatic)
 	s.handle("POST /sites/{id}/redis/apply", s.applyRedis)
 	s.handle("POST /sites/{id}/redis/{name}", s.changeRedis)
 	s.handle("POST /sites/{id}/redis/{name}/remove", s.removeRedis, destructive("Remove Redis"), prepared(s.prepareRedisRemoval))

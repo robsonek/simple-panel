@@ -1118,3 +1118,46 @@ func TestNobodyIsBlamedForALimitDuringAChange(t *testing.T) {
 		t.Error(text)
 	}
 }
+
+// A job can end well while an instance still reads its data. The page shows once it is ready.
+func TestThePageWaitsForAnInstanceThatStarts(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.add(path, running(mainRedis, 256, true, 1))
+	const polls = `hx-trigger="every 5s"`
+	if page := p.get(path); strings.Contains(page.body, polls) {
+		t.Errorf("a page that waits for nothing: %s", page.body)
+	}
+	starting := api.RedisInstanceStatus{RedisInstance: running(mainRedis, 256, true, 0).RedisInstance, State: api.ServiceStarting, Problem: "It is reading its data and takes nothing yet."}
+	p.onServer(starting)
+	page := p.get(path)
+	wantText(t, "while it starts", page, "State Starting", "It is reading its data and takes nothing yet. This page shows once it is ready.")
+	if !strings.Contains(page.body, `hx-get="`+path+`/wait" `+polls) || strings.Contains(page.text(), "Apply it again") {
+		t.Errorf("while it starts: %s", page.body)
+	}
+	if res := p.get(path + "/wait"); res.StatusCode != 204 || res.Header.Get("HX-Refresh") != "" {
+		t.Errorf("while it starts: %d", res.StatusCode)
+	}
+	p.silent = true // for a moment
+	if res := p.get(path + "/wait"); res.StatusCode != 204 {
+		t.Errorf("without an answer: %d", res.StatusCode)
+	}
+	p.silent = false
+	p.onServer(running(mainRedis, 256, true, 1))
+	if res := p.get(path + "/wait"); res.Header.Get("HX-Refresh") != "true" {
+		t.Errorf("once it is ready: %d", res.StatusCode)
+	}
+	// The end of a job comes first.
+	p.onServer(starting)
+	if res := p.send(p.get(path), path+"/main", "memory", "512"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	if page := p.get(path); strings.Contains(page.body, polls) || strings.Count(page.body, "hx-trigger") != 1 {
+		t.Errorf("while a job waits: %s", page.body)
+	}
+	// An answer to a form is not loaded again.
+	p.finish(store.JobSucceeded, "")
+	if page := p.send(p.get(path), path+"/main", "memory", "x"); page.StatusCode != 422 || strings.Contains(page.body, polls) {
+		t.Errorf("an answer to a form: %d", page.StatusCode)
+	}
+}

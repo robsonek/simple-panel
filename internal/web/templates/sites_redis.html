@@ -4,6 +4,7 @@
 {{$site := . -}}
 {{$tab := .Tab -}}
 {{with $tab.Wait}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}
+{{with $tab.Starts}}<div hx-get="{{.}}" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
 {{with $tab.Locked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{with $tab.Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{with $tab.Pending -}}
@@ -122,7 +123,8 @@
 {{range .Warnings}}<div class="alert alert-{{.Kind}}" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">{{.Title}}. {{.Text}}</div>
 {{end -}}
 {{with .Differs}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-{{if and .Problem (not .Warnings)}}{{template "alert" (args "kind" "warning" "text" .Problem)}}{{end}}
+{{if .Starts}}{{template "alert" (args "kind" "info" "text" (printf "%s This page shows once it is ready." .Problem))}}
+{{else if and .Problem (not .Warnings)}}{{template "alert" (args "kind" "warning" "text" .Problem)}}{{end}}
 <dl class="facts">
   {{with .State}}<div><dt>State</dt><dd>{{template "status-label" .}}</dd></div>{{end}}
   {{with .Used}}<div><dt>Memory in use</dt><dd>{{.}}</dd></div>{{end}}
