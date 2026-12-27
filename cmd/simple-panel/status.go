@@ -32,8 +32,8 @@ of the site can see that himself, without the domain. It changes nothing.
 
 --json prints the same for other programs, such as a monitoring system.
 
-The exit code is 0 if all is well, 1 if something needs attention, and 2 if no problem is known, but
-something could not be found out, or if the command was used in a wrong way.`
+The exit code is 0 if all is well, 1 if something needs attention or could not be found out, and 2 if
+nothing at all could be found out, or if the command was used in a wrong way.`
 
 const (
 	// panelStatusLimit is how long the report itself can take. The unit behind the socket of a site has a limit of its own.
@@ -75,14 +75,10 @@ func statusCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		fmt.Fprintln(stderr, "simple-panel status: run this as root, for example with sudo")
 		return 2
 	}
-	question := []string{"server"}
-	if name != "" {
-		site, err := siteNamed(name)
-		if err != nil {
-			fmt.Fprintf(stderr, "simple-panel status: %v\n", err)
-			return 2
-		}
-		question = []string{"site", site.domain.String()}
+	question, err := statusQuestion(name)
+	if err != nil {
+		fmt.Fprintf(stderr, "simple-panel status: %v\n", err)
+		return 2
 	}
 	uid, gid, err := lookupUser(api.PanelUser)
 	if err != nil {
@@ -90,6 +86,16 @@ func statusCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return 2
 	}
 	return rootStatus{run: sysrun.Exec{}, as: sysrun.Cred{UID: uint32(uid), GID: uint32(gid)}}.report(ctx, question, asJSON, stdout, stderr)
+}
+
+// statusQuestion is what "panel-status" is asked for root. It does not look for the user of the site, as siteNamed does:
+// a site without one is what the panel has to say something about.
+func statusQuestion(name string) ([]string, error) {
+	if name == "" {
+		return []string{"server"}, nil
+	}
+	domain, err := ident.ParseDomain(name)
+	return []string{"site", domain.String()}, err
 }
 
 type rootStatus struct {

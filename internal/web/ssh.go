@@ -41,6 +41,7 @@ func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 	if len(ssh.Exceptions) > 0 {
 		add("ssh-exceptions", "warning", "SSH on this server makes exceptions, which let some people in with a password or as root",
 			"The panel cannot tell whom. If you do not want that, remove these lines:\n"+strings.Join(ssh.Exceptions, "\n"), "")
+		warnings[len(warnings)-1].Names = ssh.Exceptions // the command has the text on one line
 	}
 	if ssh.Stale {
 		add("ssh-old-config", "warning", "Somebody has changed the files of the SSH server, and it has not read them since",

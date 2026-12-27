@@ -14,6 +14,8 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -81,8 +83,8 @@ func TestStatusForRoot(t *testing.T) {
 		"it has failed":                 {answerOf(t, well), nil, "ActiveState=failed\nSubState=failed\n", nil, 1, "panel-stopped", status.Stopped},
 		"it ends after each start":      {answerOf(t, well), nil, "ActiveState=activating\nSubState=auto-restart\n", nil, 1, "panel-stopped", status.Stopped},
 		"stopped, and there is trouble": {answerOf(t, bad), nil, stopped, nil, 1, "panel-stopped clock", status.Stopped},
-		"systemd is silent":             {answerOf(t, well), nil, "", failure, 2, "", status.NotSure},
-		"systemd says nothing":          {answerOf(t, well), nil, "", nil, 2, "", status.NotSure},
+		"systemd is silent":             {answerOf(t, well), nil, "", failure, 1, "", status.NotSure},
+		"systemd says nothing":          {answerOf(t, well), nil, "", nil, 1, "", status.NotSure},
 		"nobody can look":               {"", failure, runs, nil, 2, "", ""},
 		"nobody can look, and stopped":  {"", failure, stopped, nil, 1, "panel-stopped", ""},
 		"nonsense":                      {"{", nil, runs, nil, 2, "", ""},
@@ -141,8 +143,9 @@ func TestStatusForTheUserOfASite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	well := answerOf(t, status.Report{About: "a.test"})
-	bad := answerOf(t, status.Report{About: "a.test", Problems: []status.Problem{{Key: "cron-failed", Title: "It has failed"}}})
+	one := []status.Site{{Domain: "a.test"}}
+	well := answerOf(t, status.Report{About: "a.test", Sites: one})
+	bad := answerOf(t, status.Report{About: "a.test", Sites: one, Problems: []status.Problem{{Key: "cron-failed", Title: "It has failed"}}})
 	other := answerOf(t, status.Report{About: "b.test"})
 	for name, tt := range map[string]struct {
 		answers []string
@@ -224,7 +227,80 @@ func TestPanelStatus(t *testing.T) {
 	}
 	db.Close()
 	reason("The panel does not list this site.", "own", "a.test")
-	if code, r, _ := ask(990, "server"); code != 0 || r.ExitCode() != 2 || r.Server == nil || r.Server.Agent != status.Stopped || r.Server.Panel != version {
+	if code, r, _ := ask(990, "server"); code != 0 || r.ExitCode() != 1 || r.Problems[0].Key != "agent-stopped" || r.Server == nil || r.Server.Agent != status.Stopped || r.Server.Panel != version {
 		t.Errorf("without the agent: exit %d, %+v", code, r)
+	}
+}
+
+// What the socket of a site answers with is another report than that for root, and only the argument of the command
+// decides that. The agent says things here that are not for a site.
+func TestOnlyRootReadsAllAboutASite(t *testing.T) {
+	const canary = "canary-7c1e"
+	path := filepath.Join(t.TempDir(), "panel.db")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	domain, err := ident.ParseDomain("a.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := api.SiteSpec{Domain: domain, User: ident.DeriveSiteUser(domain), Kind: api.KindStatic, Enabled: true}
+	site, err := db.CreateSite(t.Context(), spec, "x", 0, time.Now())
+	if err == nil {
+		_, err = db.StartJob(t.Context(), site.Job.ID, time.Now())
+	}
+	if err == nil {
+		err = db.FinishJob(t.Context(), site.Job.ID, store.JobSucceeded, "", time.Now())
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	socket := rpctest.Start(t, func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpSiteCheck:
+			return api.SiteCheck{Sites: []api.CheckedSite{{Domain: domain}}}, nil
+		case api.OpSiteStatus: // about the server, and about another site
+			return api.SiteState{Exists: true, Applied: spec.Fingerprint(), Warnings: []string{"nginx: b.test: " + canary}, Drift: []string{"sp-x.socket is not running", canary}, OfServer: []string{canary}}, nil
+		case api.OpBackupList:
+			return api.BackupList{Ready: true, Places: []api.BackupPlace{{Name: api.BackupRemote, Address: "s3:" + canary, Site: &api.BackupSite{Domain: domain, Error: "b.test: " + canary}}}}, nil
+		}
+		return nil, nil
+	})
+	for who, reads := range map[string]bool{"site": true, "own": false} {
+		var stdout, stderr bytes.Buffer
+		if code := panelStatusFrom(t.Context(), 990, path, socket, []string{who, "a.test"}, &stdout, &stderr); code != 0 {
+			t.Fatalf("%s: exit %d, %s", who, code, stderr.String())
+		}
+		r, err := readReport(stdout.Bytes())
+		if err != nil || len(r.Problems) != 3 || len(r.Sites) != 1 {
+			t.Fatalf("%s: %v, %s", who, err, stdout.String())
+		}
+		for _, text := range []string{canary, "b.test"} {
+			if strings.Contains(stdout.String(), text) != reads {
+				t.Errorf("%s reads %q: %v, want %v: %s", who, text, !reads, reads, stdout.String())
+			}
+		}
+	}
+}
+
+// A site whose system user is gone is one that the panel has to say something about, so root's command asks it.
+func TestRootAsksAboutASiteWithoutItsUser(t *testing.T) {
+	for name, want := range map[string]bool{"gone.test": true, "../x": false, "a b": false} {
+		if question, err := statusQuestion(name); (err == nil) != want || want && strings.Join(question, " ") != "site gone.test" {
+			t.Errorf("%s: %q, %v", name, question, err)
+		}
+	}
+	if question, err := statusQuestion(""); err != nil || strings.Join(question, " ") != "server" {
+		t.Errorf("without a name: %q, %v", question, err)
+	}
+}
+
+// Whoever has written a report, what is printed fits what is in it, and has nothing for the terminal.
+func TestAReportIsFinishedAgainWhenItIsRead(t *testing.T) {
+	r, err := readReport([]byte(`{"version":1,"about":"a.test","status":"ok","problems":[{"key":"clock","title":"a\u001b[2J\nb"}],"sites":[{"domain":"a.test"}]}`))
+	if err != nil || r.ExitCode() != 1 || r.Problems[0].Title != "a[2J b" || r.Unknown == nil || r.Problems[0].Names == nil {
+		t.Errorf("%+v, %v", r, err)
 	}
 }

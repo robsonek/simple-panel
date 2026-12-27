@@ -11,12 +11,14 @@ import (
 	"maps"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -368,7 +370,7 @@ func TestWhatIsNotKnownAboutASite(t *testing.T) {
 			reports["server"] = p.serverReport()
 		}
 		for who, r := range reports {
-			if r.Status != status.Unknown || r.ExitCode() != 2 || len(r.Unknown) == 0 || len(r.Problems) > 0 {
+			if r.Status != status.Attention || r.ExitCode() != 1 || len(r.Unknown) == 0 || len(r.Problems) > 0 {
 				t.Errorf("%s, %s: exit code %d, %+v, %+v", op, who, r.ExitCode(), r.Unknown, r.Problems)
 			}
 			i := slices.IndexFunc(r.Sites, func(site status.Site) bool { return site.Domain == "shop.example" })
@@ -388,10 +390,19 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	p := newFullSitePanel(t)
 	leak := "nginx: /etc/nginx/simple-panel.d/other.example/" + canary
 	p.state.Warnings = []string{leak}
-	p.state.Drift, p.state.OfServer = []string{"php.log is missing", leak}, []string{leak}
+	// As the agent writes them, see TestWhatIsAboutTheServerIsNamed there. The first ones are about files of the site and
+	// its units, whose names follow from its own.
+	user := p.site.Spec.User.String()
+	mine := []string{"/etc/systemd/system/sp-fpm-" + user + ".service was changed", "/etc/simple-panel/nginx/sites/shop.example.conf is still that of an earlier version of the panel",
+		"sp-reload-" + user + ".socket is not running, so the site cannot reload its PHP", "/var/log/simple-panel/sites/shop.example/php.log is missing"}
+	p.state.OfServer = []string{leak, "fs.protected_symlinks is 0, so a site can lead programs of others astray with links in shared directories such as /tmp", agent.LinkProblem(api.SiteLogDir),
+		"/etc/ssh/sshd_config.d/01-simple-panel-sites.conf was changed", "the account " + user + " is open, although a key of the site itself could let somebody in: /etc/ssh/sshd_config.d/01-simple-panel-sites.conf was changed"}
+	p.state.Drift = append(slices.Clone(mine), p.state.OfServer...)
+	p.programs[0].State, p.programs[0].LastEnd = api.ProgramBroken, &api.ProgramEnd{At: p.time, ExitCode: 1}
+	p.redis[0].State, p.redis[0].Problem = api.ServiceFailed, "It does not run. To see why, run on the server: sudo journalctl -u sp-redis-"+user+"-main.service"
 	p.place.Error, p.place.Note = leak, leak
 	p.cron.Problem, p.cron.Jobs[0].Problem = leak, leak
-	p.cron.Jobs[0].Last.ExitCode = 1
+	p.cron.Jobs[0].Last.ExitCode, p.cron.Jobs[0].Last.Error = 1, "fork: no"
 	p.broken["shop.example"] = api.SiteRestoring
 	for i := range p.backups.Places {
 		p.backups.Places[i].Address, p.backups.Places[i].Error, p.backups.Places[i].CheckError = leak, leak, leak
@@ -411,15 +422,21 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 		}
 		var text strings.Builder
 		r.Print(&text)
-		for _, never := range []string{canary, "other.example", "gone.example", "sudo", "/etc/", "nginx", "SSH", "MariaDB"} {
+		for _, never := range []string{canary, "other.example", "gone.example", "sudo", "nginx:", "sshd", "SSH", "MariaDB", "protected", "is a link"} {
 			if strings.Contains(string(data), never) || strings.Contains(text.String(), never) {
 				t.Errorf("attention %q: he reads %q: %s\n%s", attention, never, data, text.String())
 			}
 		}
-		if attention == "" && !slices.Equal(r.Sites[0].Differences, []string{"php.log is missing"}) {
+		// Paths are fine if they are those of his own site.
+		for _, path := range regexp.MustCompile(`/(?:etc|var|run|usr)/[^\s",]+`).FindAllString(string(data)+text.String(), -1) {
+			if !strings.Contains(path, user) && !strings.Contains(path, "shop.example") {
+				t.Errorf("attention %q: he reads of %s", attention, path)
+			}
+		}
+		if attention == "" && !slices.Equal(r.Sites[0].Differences, mine) {
 			t.Errorf("his differences: %q", r.Sites[0].Differences)
 		}
-		for _, key := range []string{"cron-failed", "cron-stopped", "backup-failed", "service-old-program", "site-unfinished"} {
+		for _, key := range []string{"cron-failed", "cron-stopped", "backup-failed", "service-old-program", "site-unfinished", "redis-down", "program-broken"} {
 			if !slices.ContainsFunc(r.Problems, func(p status.Problem) bool { return p.Key == key }) {
 				t.Errorf("attention %q: he does not learn of %s: %q", attention, key, problemsOf(r))
 			}
@@ -428,11 +445,15 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 			t.Errorf("root does not read all of it: %s, %v", data, err)
 		}
 	}
-	// If only the server differs, he learns that and not what it is.
-	p.state.Attention, p.state.Drift = "", []string{leak}
-	r := p.siteReport(p.site.Spec.Domain, true)
-	if i := slices.IndexFunc(r.Problems, func(p status.Problem) bool { return p.Key == "site-differs" }); i < 0 || r.Problems[i].Text != aboutServer || len(r.Sites[0].Differences) > 0 {
-		t.Errorf("%+v", r)
+	// If only the server differs, that is a matter of its administrator: a protection that is off is nothing for whoever has
+	// taken over the site.
+	only := newFullSitePanel(t)
+	only.state.Drift, only.state.OfServer = p.state.OfServer, p.state.OfServer
+	if r := only.siteReport(p.site.Spec.Domain, true); r.ExitCode() != 0 || len(r.Unknown) > 0 || r.Sites[0].Differences == nil || len(r.Sites[0].Differences) > 0 {
+		t.Errorf("only the server differs, and he reads %+v", r)
+	}
+	if r := only.siteReport(p.site.Spec.Domain, false); r.ExitCode() != 1 || len(r.Problems) != 1 || r.Problems[0].Key != "site-differs" || len(r.Sites[0].Differences) != len(p.state.OfServer) {
+		t.Errorf("only the server differs, and root reads %+v", r)
 	}
 	// Nor does root get the commands of programs and cron jobs, which can have passwords in them.
 	p = newFullSitePanel(t)
@@ -486,7 +507,7 @@ func TestAReportEnds(t *testing.T) {
 	defer cancel()
 	began := time.Now()
 	r, err := SiteReport(ctx, p.reportDeps(), p.site.Spec.Domain, true)
-	if err != nil || r.ExitCode() != 2 || len(r.Unknown) < 3 || time.Since(began) > 5*time.Second {
+	if err != nil || r.ExitCode() != 1 || len(r.Unknown) < 3 || time.Since(began) > 5*time.Second {
 		t.Errorf("after %s: %+v, %v", time.Since(began), r, err)
 	}
 }
@@ -523,20 +544,69 @@ func TestReportOfTheServer(t *testing.T) {
 	}
 }
 
-// Without the agent hardly anything is known, and that is what the command says.
+// The report of a site leaves out others at several places, one behind the other. Each works alone.
+func TestEachBarrierForTheUserOfASiteWorksAlone(t *testing.T) {
+	r := status.Report{About: "shop.example", Problems: []status.Problem{{Key: "certificate-expired", Text: "x", Command: "sudo x"}, {Key: "redis-full", Text: canary}, {Key: "backup-failed", Text: canary}}}
+	withholdFrom(&r)
+	if r.Problems[0].Text != "x" || r.Problems[0].Command != "" || strings.Contains(fmt.Sprint(r.Problems), canary) {
+		t.Errorf("%+v", r.Problems)
+	}
+
+	mine, other := domain("shop.example"), domain("other.example")
+	h := &health{
+		Check:        &api.SiteCheck{Sites: []api.CheckedSite{{Domain: other, State: api.SiteNoFiles}, {Domain: mine}}},
+		Services:     &api.ServiceList{Services: []api.ServiceState{{ServiceRef: api.ServiceRef{Name: api.ServiceNginx}}, {ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &other}}, {ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &mine}}}},
+		Certificates: &api.TLSList{Certificates: []api.UsedCertificate{{}, {Site: &other}, {Site: &mine}}},
+		Server:       &api.ServerStatus{SSH: api.SSHStatus{Passwords: true, Down: true}},
+	}
+	h.onlyAbout(mine)
+	if len(h.Check.Sites) != 1 || h.Check.Sites[0].Domain != mine || len(h.Services.Services) != 1 || *h.Services.Services[0].Site != mine || len(h.Certificates.Certificates) != 1 || *h.Certificates.Certificates[0].Site != mine {
+		t.Errorf("%+v %+v %+v", h.Check.Sites, h.Services.Services, h.Certificates.Certificates)
+	}
+	for about, want := range map[string]int{"shop.example": 0, status.AboutServer: 2} {
+		r := status.Report{About: about}
+		if h.addTo(&r); len(r.Problems) != want {
+			t.Errorf("the report about %s has %+v", about, r.Problems)
+		}
+	}
+}
+
+// Without the agent hardly anything is known, which is a trouble of its own. The report is complete nevertheless.
 func TestReportWithoutTheAgent(t *testing.T) {
 	p := newFullSitePanel(t)
-	d := p.reportDeps()
-	d.Agent = rpc.NewClient(filepath.Join(t.TempDir(), "none"))
-	r, err := ServerReport(t.Context(), d)
-	if err != nil || r.Server.Agent != status.Stopped || r.ExitCode() != 2 || len(r.Unknown) < 10 || len(r.Problems) > 0 || len(r.Sites) != 2 {
-		t.Errorf("%+v, %v", r, err)
-	}
-	if s := r.Server; s.MemoryBytes != nil || s.Services != nil || s.Updates != nil || s.Backups != nil || s.RebootNeeded != nil {
-		t.Errorf("%+v", s)
-	}
-	r, err = SiteReport(t.Context(), d, p.site.Spec.Domain, true)
-	if err != nil || r.ExitCode() != 2 || len(r.Unknown) < 7 || r.Sites[0].State != "active" {
-		t.Errorf("%+v, %v", r, err)
+	stopped, silent := p.reportDeps(), p.reportDeps()
+	stopped.Agent = rpc.NewClient(filepath.Join(t.TempDir(), "none"))
+	for state, d := range map[string]Deps{status.Stopped: stopped, status.NotSure: silent} {
+		if state == status.NotSure { // it takes connections, and answers nothing
+			for _, op := range []string{api.OpServerStatus, api.OpServiceList, api.OpUpdatesList, api.OpBackupList, api.OpTLSList, api.OpFileList, api.OpFirewallStatus, api.OpSiteCheck, api.OpNginxCheck, api.OpServerSettings, api.OpServerVersions,
+				api.OpSiteUsage, api.OpCronStatus, api.OpRedisStatus, api.OpProgramsStatus, api.OpSiteStatus} {
+				p.silent[op] = true
+			}
+		}
+		r, err := ServerReport(t.Context(), d)
+		if err != nil || r.Server.Agent != state || r.ExitCode() != 1 || !slices.Equal(problemsOf(r), []string{"agent-stopped danger " + r.Problems[0].Title}) || r.Problems[0].Command == "" || len(r.Sites) != 2 {
+			t.Fatalf("%s: %+v, %v", state, r, err)
+		}
+		if s := r.Server; s.MemoryBytes != nil || s.Load != nil || s.Services != nil || s.Updates != nil || s.Backups != nil || s.RebootNeeded != nil || s.Disks != nil || s.Versions != nil {
+			t.Errorf("%s: %+v", state, s)
+		}
+		// Each thing that is null because of that is named.
+		var named []string
+		for _, unknown := range r.Unknown {
+			named = append(named, unknown.What)
+		}
+		for _, what := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx", "the settings of the server",
+			"the load, the memory, and whether the server has to be restarted", "who can log in over SSH", "which versions are installed", "how much memory the sites use",
+			"the programs of shop.example", "the Redis of shop.example", "how the cron jobs of shop.example ran"} {
+			if !slices.Contains(named, what) {
+				t.Errorf("%s: nobody says that %s is not known: %q", state, what, named)
+			}
+		}
+		for _, owner := range []bool{false, true} {
+			r, err = SiteReport(t.Context(), d, p.site.Spec.Domain, owner)
+			if err != nil || r.ExitCode() != 1 || len(r.Unknown) < 7 || r.Sites[0].State != "active" || r.Sites[0].PHP == nil || len(r.Problems) > 0 == owner {
+				t.Errorf("%s, owner: %v: %+v, %v", state, owner, r, err)
+			}
+		}
 	}
 }

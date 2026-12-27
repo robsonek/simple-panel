@@ -94,10 +94,32 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 		r.Sites = append(r.Sites, f.describe(h))
 	}
 	h.Unchecked = append(h.Unchecked, h.NotKnown...) // as on the dashboard
+	h.withoutAgent(r.Server.Agent)
+	if h.Server == nil { // which has more than the disks, that the dashboard names
+		h.cannotCheck("the load, the memory, and whether the server has to be restarted", notTold)
+		h.cannotCheck("who can log in over SSH", notTold)
+	}
 	h.fillServer(r.Server)
 	h.addTo(&r)
 	r.Finish()
 	return r, nil
+}
+
+const notTold = "The agent has not told."
+
+// withoutAgent adds the trouble that the agent does not run, or gives no answer to anything. Pages say that only as the
+// reason for each thing that they do not know.
+func (h *health) withoutAgent(state string) {
+	if state == status.Running {
+		return
+	}
+	title, text := "The agent of the panel does not run", "It manages this server."
+	if state == status.NotSure {
+		title, text = "The agent of the panel does not answer", "It manages this server. It may be finishing its work before an update."
+	}
+	h.warn(warning{Key: "agent-stopped", Names: []string{"simple-panel-agent.service"}, Kind: "danger", Title: title,
+		Text:    text + " Without it nothing can be changed in the panel, and hardly anything is known about the server. The sites do not need it. To start it, and to see what is wrong if it fails, run on the server:",
+		Command: "sudo systemctl restart simple-panel-agent.socket simple-panel-agent.service; sudo systemctl status simple-panel-agent.service"})
 }
 
 // agentState says whether the agent runs, from what it has answered.
@@ -125,8 +147,8 @@ func (h *health) addTo(r *status.Report) {
 				h.cannotCheck("who can log in over SSH", inAgentLog)
 			}
 		}
-		slices.SortStableFunc(warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	}
+	slices.SortStableFunc(warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	for _, w := range warnings {
 		r.Problems = append(r.Problems, status.Problem{Key: w.Key, Level: w.Kind, Site: w.Site, Names: w.Names, Title: w.Title, Text: w.Text, Command: w.Command})
 	}
@@ -392,7 +414,10 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 	if err != nil {
 		return status.Report{}, err
 	}
-	s.aboutState(ctx, h, *site, &f)
+	if !owner {
+		h.withoutAgent(s.agentState(ctx, h))
+	}
+	s.aboutState(ctx, h, *site, &f, owner)
 	s.aboutCronJobs(h, &f.siteFacts)
 	h.aboutSiteBackups(*site)
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
@@ -498,7 +523,9 @@ func (h *health) onlyAbout(domain ident.Domain) {
 }
 
 // aboutState adds what the overview of a site says about it. Its Redis and its programs are among the other warnings.
-func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *oneSite) {
+// Whoever has taken over a site must not learn here that a protection against him is off. So owner leaves out
+// differences that are only about the server.
+func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *oneSite, owner bool) {
 	name := site.Spec.Domain.String()
 	if f.stateErr != nil {
 		h.cannotCheckAt(name, "how the server differs from the panel", noAnswer(f.stateErr))
@@ -517,8 +544,9 @@ func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *
 	switch orange := view.Class == "status-orange" || view.Class == "status-red"; {
 	case len(view.Drift) > 0 && len(f.own) > 0:
 		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: name + " is not as the panel has left it", Text: "The differences are listed below. To apply its settings again on its page puts that right."})
+	case len(view.Drift) > 0 && owner:
 	case len(view.Drift) > 0:
-		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: "The server is not as the panel has left it", Text: aboutServer})
+		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: "The server is not as the panel has left it", Text: "The differences are listed below. They are about the server, and count for all sites."})
 	case orange && view.Label == "Changed":
 		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: name + " has other settings on the server than in the panel", Text: view.Text})
 	case orange && !said && site.Status() != store.SiteWorking:
@@ -528,9 +556,6 @@ func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *
 		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: "Something about " + name + " needs attention", Text: text})
 	}
 }
-
-// aboutServer is for what is about the server and not about a site alone.
-const aboutServer = "This is about something that protects the sites from each other. The overview of the site in the panel says what it is."
 
 // aboutCronJobs warns of what is red on the tab Cron.
 func (s *server) aboutCronJobs(h *health, f *siteFacts) {
@@ -571,16 +596,25 @@ func (h *health) aboutSiteBackups(site store.Site) {
 	}
 }
 
-// saidByServer are the problems whose text comes from the agent as it is. It can name files of nginx that belong to
-// another site, or where the backups go.
-var saidByServer = []string{"site-attention", "site-unfinished", "site-unknown", "service-old-program", "backup-failed", "cron-stopped"}
+// seeAdministrator is for the user of a site in place of what is only for the administrator.
+const seeAdministrator = "The administrator of the server sees more about it in the panel."
+
+// withheld are the problems in whose text the agent says something as it is, with what the user of the site reads
+// instead. It can name files of nginx that belong to another site, where the backups go, or commands of root.
+var withheld = map[string]string{
+	"site-attention": seeAdministrator, "site-unfinished": seeAdministrator, "site-unknown": seeAdministrator, "service-old-program": seeAdministrator,
+	"backup-failed": seeAdministrator, "cron-stopped": seeAdministrator,
+	"redis-down": "What the site keeps in it is missing, and its pages may show errors. " + seeAdministrator,
+	"redis-full": "Pages of the site that add a job or use a session show an error. " + seeAdministrator,
+}
 
 // withholdFrom takes out of a report what the user of the site must not learn, and commands of root.
 func withholdFrom(r *status.Report) {
 	for i := range r.Problems {
 		p := &r.Problems[i]
-		if p.Command = ""; slices.Contains(saidByServer, p.Key) {
-			p.Text = "The administrator of the server sees more about it in the panel."
+		if text, ok := withheld[p.Key]; ok {
+			p.Text = text
 		}
+		p.Command = ""
 	}
 }

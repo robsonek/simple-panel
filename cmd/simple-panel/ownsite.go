@@ -32,8 +32,8 @@ All of this is about your own site.
   program start    starts one that is paused
   program restart  has one finish its work, and starts it with the present files
   status           shows how the site is, and what needs attention; --json is for other programs.
-                   The exit code is 0 if all is well, 1 if something needs attention, and 2 if
-                   no problem is known, but something could not be found out`
+                   The exit code is 0 if all is well, 1 if something needs attention or could not
+                   be found out, and 2 if nothing at all could be found out`
 
 // byAgent are what the agent and cron start as the user of a site. No person does.
 var byAgent = map[string]bool{"cron-run": true, "fsop": true, redis.Command: true}
