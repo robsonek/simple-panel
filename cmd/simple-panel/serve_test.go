@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"os/user"
 	"path/filepath"
 	"strconv"
@@ -51,6 +52,28 @@ func ownGroup(t *testing.T) string {
 	return g.Name
 }
 
+// terminate sends SIGTERM to the process of the tests, which has the command in it. That ends the command. At the
+// end of a test it has often ended already, because the context of the test is over before the cleanup runs. Then
+// nobody listens any more, and the signal would end all tests without a word. So this listens as well, until the
+// signal has come.
+func terminate(t *testing.T) {
+	t.Helper()
+	came := make(chan os.Signal, 1)
+	signal.Notify(came, syscall.SIGTERM)
+	defer signal.Stop(came)
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Error(err)
+		return
+	}
+	select {
+	case <-came:
+	case <-time.After(20 * time.Second):
+		t.Error("the signal does not come")
+	}
+}
+
+func TestTerminateLeavesTheTestsAlive(t *testing.T) { terminate(t) }
+
 type served struct {
 	t      *testing.T
 	socket string
@@ -79,7 +102,7 @@ func startServe(t *testing.T, db, agentSocket string) *served {
 	s.stop = func() int {
 		once.Do(func() {
 			s.client.CloseIdleConnections()
-			syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			terminate(t)
 			select {
 			case code = <-exit:
 			case <-time.After(20 * time.Second):
