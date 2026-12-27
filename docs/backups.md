@@ -86,6 +86,8 @@ If you ever go back to a version before 0.5, that one cannot read weeks, months 
 
 Only for a site that was deleted in the panel or with `simple-panel site delete`, all backups go in the end, **also those of weeks and months**: once the last one, which was made for the deletion, is older than the days, which are 14 unless you have changed them. Until then the rules above hold for it as well. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand). The same is true everywhere if you delete a site with `--without-backup`, and then `backup restore --all` on a new server also brings the site back.
 
+If you use the name of a deleted site again before that, for example for another customer, the backups of the earlier site count as those of the new one and stay with them. With days alone, they are gone after about as many days with a new backup. With weeks and months, some stay for as long as those say, up to a year with 12 months. If they must not, [remove them by hand](#removing-backups-by-hand) before you create the new site.
+
 Nothing expires while the clock of the server is not synchronized, or if there are backups from the future: with a wrong clock, a good backup looks old. The page **Backups** says so.
 
 Backups on the server leave 5 % of its disk free (at least 1 GB and at most 10 GB). When one would need more, it stops with an error, removes what it has written so far and leaves the earlier backups alone. Remote backups go on until a fifth of that is left, because only the dumps of the databases need room on the server, and only for a moment.
