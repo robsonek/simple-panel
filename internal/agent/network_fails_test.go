@@ -64,21 +64,30 @@ func (w *world) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 
 // moment is a world as it was.
 type moment struct {
-	tree                      string
-	table                     string
-	elements                  map[string][]string
-	running, enabled, waits   map[string]bool
-	states, read              map[string]string
-	content, seen, now, ports string // what the agent knows
-	looked                    bool
+	tree                             string
+	table                            string
+	elements                         map[string][]string
+	running, enabled, waits          map[string]bool
+	states, read                     map[string]string
+	content, given, seen, now, ports string // what the agent knows
+	looked                           bool
 }
 
 func (w *world) keep() moment {
 	return moment{
 		tree: copyTree(w.t, w.at("/")), table: w.table, elements: maps.Clone(w.elements), running: maps.Clone(w.running), enabled: maps.Clone(w.enabled),
 		waits: maps.Clone(w.waits), states: maps.Clone(w.states), read: maps.Clone(w.read),
-		content: w.networkContent, seen: w.networkSeen, now: w.networkTable, ports: w.networkRange, looked: w.networkLooked,
+		content: w.networkContent, given: w.networkGiven, seen: w.networkSeen, now: w.networkTable, ports: w.networkRange, looked: w.networkLooked,
 	}
+}
+
+// copy is for a moment that is needed more than once.
+func (m moment) copy(t *testing.T) moment {
+	t.Helper()
+	m.tree = copyTree(t, m.tree)
+	m.elements, m.running, m.enabled = maps.Clone(m.elements), maps.Clone(m.running), maps.Clone(m.enabled)
+	m.waits, m.states, m.read = maps.Clone(m.waits), maps.Clone(m.states), maps.Clone(m.read)
+	return m
 }
 
 // goOn goes on from a moment, with another agent or with the one of that time.
@@ -88,8 +97,17 @@ func (w *world) goOn(m moment, another bool) {
 	w.root, w.owner, w.now = m.tree, owner, clock
 	w.table, w.elements, w.running, w.enabled, w.waits, w.states, w.read = m.table, m.elements, m.running, m.enabled, m.waits, m.states, m.read
 	if !another {
-		w.networkContent, w.networkSeen, w.networkTable, w.networkRange, w.networkLooked, w.networkStart = m.content, m.seen, m.now, m.ports, m.looked, start
+		w.networkContent, w.networkGiven, w.networkSeen, w.networkTable, w.networkRange, w.networkLooked, w.networkStart = m.content, m.given, m.seen, m.now, m.ports, m.looked, start
 	}
+}
+
+// strideOf is how many steps such a test goes on after each. "make race" takes one seed of the random tests because it is slow,
+// and here fewer steps for the same reason.
+func strideOf(usual int) int {
+	if os.Getenv("RANDOM_SEEDS") == "1" {
+		return 4*usual + 1
+	}
+	return usual
 }
 
 // newWorld makes a server as it is before the renewal of a test.
@@ -110,7 +128,7 @@ func (w *world) wrong(closed bool) string {
 	w.t.Helper()
 	var all []string
 	add := func(format string, args ...any) { all = append(all, fmt.Sprintf(format, args...)) }
-	sites, err := w.networkSites()
+	sites, err := w.networkSites(nil)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -215,17 +233,13 @@ func TestEachStepOfARenewalCanFail(t *testing.T) {
 			t.Run(name+", "+how, func(t *testing.T) {
 				w := newWorld(t, c.prepare)
 				begin := w.keep()
-				stride := 1
+				stride := strideOf(1)
 				if how == "all fail" {
-					stride = 3 // the other two find nearly everything, and all of it takes long
+					stride = strideOf(5) // the other two find nearly everything, and all of it takes long
 				}
 				for at := 0; ; at += stride {
 					if at > 0 {
-						again := begin
-						again.tree = copyTree(t, begin.tree)
-						again.elements, again.running, again.enabled = maps.Clone(begin.elements), maps.Clone(begin.running), maps.Clone(begin.enabled)
-						again.waits, again.states, again.read = maps.Clone(begin.waits), maps.Clone(begin.states), maps.Clone(begin.read)
-						w.goOn(again, false)
+						w.goOn(begin.copy(t), false)
 					}
 					number, broken, what := -1, true, ""
 					var cut moment

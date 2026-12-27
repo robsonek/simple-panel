@@ -3,7 +3,7 @@
 {{with .Data -}}
 {{$view := . -}}
 {{with .Wait}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}
-{{with .Notice}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
 {{if .Unknown}}{{template "alert" (args "kind" "warning" "text" .Unknown)}}
 {{- else if not .State.Installed -}}
 <div class="alert alert-danger" role="alert">

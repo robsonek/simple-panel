@@ -3,7 +3,6 @@
 package vm
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -117,22 +116,11 @@ func checkNoNetworkRules(t *testing.T) {
 	}
 }
 
-// setClosed changes the record of a site, because no operation does that yet, and has the agent look.
+// setClosed closes or opens the network of a site.
 func setClosed(t *testing.T, spec api.SiteSpec, closed bool) {
 	t.Helper()
-	path := "/etc/simple-panel/sites/" + spec.Domain.String() + ".json"
-	var record map[string]any
-	if err := json.Unmarshal([]byte(output(t, "/usr/bin/cat", path)), &record); err != nil {
-		t.Fatal(err)
-	}
-	record["Network"] = map[string]any{"Closed": closed}
-	data, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	spec.Network.Closed = closed
+	mustApply(t, spec)
 }
 
 func networkProblem(t *testing.T) string {
@@ -413,8 +401,7 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 		}
 	}
 
-	// Whatever happens to the rules. An apply keeps the record, which would open the site, so the sites are changed by
-	// hand here.
+	// Whatever happens to the rules.
 	for range 100 {
 		output(t, "/usr/bin/systemctl", "reload", networkUnit)
 	}
@@ -566,7 +553,7 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 	if x, err := request("http://closed.test/index.php", nil); err != nil || x.status != 502 {
 		t.Errorf("the closed site answers %d, %v", x.status, err)
 	}
-	if out, exit := visitor.run("echo in"); exit == 0 || !strings.Contains(out, "does not separate SSH sessions") {
+	if out, exit := visitor.run("echo in"); exit == 0 || !strings.Contains(out, "no session begins without the rules") {
 		t.Errorf("an SSH session of the closed site without the rules: %d %s", exit, out)
 	}
 	checkSite(t, open)
@@ -626,13 +613,13 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 // The server starts with rules that do not load, before there is an agent that could repair them.
 func TestPackageAStartWithoutTheRules(t *testing.T) {
 	open, closed := phpSpec(t, "package.test", "8.4"), phpSpec(t, "closed.test", "8.4")
+	closed.Network.Closed = true
 	if _, err := os.Stat(rebootFile); err != nil {
 		installedSite(t)
 		aptGet(t, "install", "nftables")
 		finishedSetup(t)
 		mustApply(t, closed)
 		put(t, closed, "public/index.php", `<?php echo "site ", PHP_VERSION;`)
-		setClosed(t, closed, true)
 		output(t, "/usr/bin/systemctl", "restart", agentUnit)
 		dropIn := "/etc/systemd/system/sp-site-" + closed.User.String() + ".slice.d/simple-panel-network.conf"
 		eventually(t, "all is well", func() bool { return exists(dropIn)() && tableLoaded() && networkProblem(t) == "" })
@@ -677,10 +664,8 @@ func TestPackageAStartWithoutTheRules(t *testing.T) {
 func checkRemovalWithAClosedSite(t *testing.T, closed api.SiteSpec) {
 	t.Helper()
 	setClosed(t, closed, true)
-	output(t, "/usr/bin/systemctl", "restart", agentUnit)
-	eventually(t, "the site depends on the rules", exists("/etc/systemd/system/sp-site-"+closed.User.String()+".slice.d/simple-panel-network.conf"))
-	said := strings.ReplaceAll(output(t, "/usr/bin/apt-get", "-y", "remove", "simple-panel"), "\r", "")
-	_, commands, found := strings.Cut(said, "run as root:\n")
+	said := strings.ReplaceAll(aptGet(t, "remove", "simple-panel"), "\r", "")
+	_, commands, found := strings.Cut(said, "A new installation closes them again.\n")
 	if !found || !strings.Contains(said, "The network of these sites stays closed, also after a restart of the server: closed.test.") {
 		t.Fatalf("the removal says %s", said)
 	}
@@ -703,5 +688,14 @@ func checkRemovalWithAClosedSite(t *testing.T, closed api.SiteSpec) {
 	checkNoNetworkRules(t)
 	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: reached\n") {
 		t.Errorf("opened by hand: %s", out)
+	}
+
+	// For the panel it is closed still, and nobody has deleted the files one by one.
+	installDeb(t, newDeb)
+	within(t, time.Minute, "all of it is back", func() bool {
+		return property(t, networkUnit, "ActiveState") == "active" && exists(nftDropIn)() && strings.Contains(property(t, "sp-site-"+closed.User.String()+".slice", "Requires"), networkUnit) && networkProblem(t) == ""
+	})
+	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: refused ECONNREFUSED\n") {
+		t.Errorf("with a new installation: %s", out)
 	}
 }

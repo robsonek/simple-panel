@@ -26,6 +26,9 @@ const (
 	resultTooMany   = "too many attempts"
 	resultBusy      = "not checked, server busy"
 	resultWrongCode = "wrong code"
+
+	// Somebody has a passkey, or a copy of it.
+	resultPasskeyCount = "the passkey has not counted up, there may be a copy"
 )
 
 // audit records what somebody did. Refusals that repeat share an entry. Nothing that
@@ -37,7 +40,7 @@ func (s *server) audit(r *http.Request, actor, action, target, result string) {
 		Addr: visitOf(r).addr.String(), Result: result,
 	}
 	switch result {
-	case resultInvalid, resultTooMany, resultBusy, resultWrongCode:
+	case resultInvalid, resultTooMany, resultBusy, resultWrongCode, resultPasskeyCount:
 		s.refusals.add(entry)
 		return
 	}
