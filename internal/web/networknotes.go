@@ -28,23 +28,35 @@ type noteList struct {
 	Open    bool // the site is, on the server
 	Folded  bool
 	Since   time.Time
-	Young   bool // the notes began less than a week ago
-	Full    bool
+	Days    int    // how long a note stays
+	Short   bool   // the notes began later than that
+	Young   bool   // the notes began less than a week ago
+	Full    bool   // others may be missing
+	More    int    // left out between the newest and the oldest
 	Unknown bool   // so an empty list says nothing
 	Problem string // of the rules, for an open site. A closed one has it at its label
 	Rows    []noteRow
-	Helpers string // the ports, with commas
-	More    int
+	Helpers string // the ports of which nothing else is known, with commas
+}
+
+// Entries is how many it has altogether.
+func (l noteList) Entries() int {
+	if l.Helpers == "" {
+		return len(l.Rows)
+	}
+	return len(l.Rows) + 1 + strings.Count(l.Helpers, ", ")
 }
 
 type noteRow struct {
 	Name, Protocols string
-	First           time.Time
-	There           string // what is at a port of this server
-	Allowed         bool
+	First           time.Time // zero for what is only ticked
+	There           string    // what is there today
+	Allowed         bool      // on the server
+	Listed          bool      // the settings of the panel allow it
 	Offer           bool
 	Without         string // why there is no button
 	Keep            string // the value of its box, see keptException
+	Ticked          bool   // by somebody whose form has come back
 
 	Port, Network, NetworkPort string // for the forms that allow something
 }
@@ -62,42 +74,71 @@ func noteName(n api.NetworkNote) string {
 	return n.Address.String() + " port " + n.Port.String()
 }
 
-// notesOf makes a list of the notes. site is the one that they are about.
-func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site ident.Domain, now time.Time) noteList {
-	list := noteList{Since: answer.Since, Full: notes.HereFull || notes.AwayFull, More: notes.More, Open: !answer.Network.Closed}
+// notesOf makes a list of the notes about a site, with the newest one first.
+func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, lasting time.Duration, now time.Time) noteList {
+	list := noteList{Since: answer.Since, Full: notes.HereFull || notes.AwayFull, More: notes.More, Open: !answer.Network.Closed, Days: int(lasting / (24 * time.Hour))}
 	list.Unknown = answer.Rules != api.NetworkRulesLoaded || answer.Since.IsZero()
 	if list.Open && answer.Problem != "" {
 		list.Problem = sentenceEnd(capital(oneLine(answer.Problem)))
 	}
 	list.Young = !answer.Since.IsZero() && now.Sub(answer.Since) < 7*24*time.Hour
+	list.Short = now.Sub(answer.Since) < lasting
+	unclear := len(answer.Unknown) > 0
+	var helpers []string
+	for _, note := range notes.Helpers {
+		switch {
+		case note.Port == nil || note.Allowed:
+		case note.Use != nil && ofSomebodyElse(*note.Use, site.Domain):
+			row := noteRowOf(note, site, false)
+			row.Without = "It cannot be allowed there, because the system gives this port to any program that asks for one. If the site needs it, let that program use a port below 32768 first."
+			list.Rows = append(list.Rows, row)
+		default:
+			helpers = append(helpers, note.Port.String())
+		}
+	}
 	for _, note := range slices.Concat(notes.Here, notes.Away) {
-		row := noteRow{Name: noteName(note), Protocols: enumerate(note.Protocols), First: note.First, Allowed: note.Allowed, Offer: note.Offer}
-		row.Protocols = strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(row.Protocols, "icmp", "ping"), " and ", ", "))
-		if note.Port != nil && note.Address == nil {
-			row.Port, row.Keep = note.Port.String(), note.Port.String()
-		} else if note.Port != nil {
-			row.Network, row.NetworkPort = note.Address.String(), note.Port.String()
-			row.Keep = row.Network + " " + row.NetworkPort
-		}
-		if note.Address == nil && note.Use != nil {
-			row.There = thereToday(*note.Use, site)
-		}
+		row := noteRowOf(note, site, note.Offer)
 		if !note.Allowed && !note.Offer {
-			row.Without = withoutOffer(note, len(answer.Unknown) > 0, list.Open)
+			row.Without = withoutOffer(note, unclear, list.Open)
 		}
 		list.Rows = append(list.Rows, row)
 	}
 	slices.SortStableFunc(list.Rows, func(a, b noteRow) int { return b.First.Compare(a.First) })
-	var helpers []string
-	for _, note := range notes.Helpers {
-		if note.Port != nil && !note.Allowed {
-			helpers = append(helpers, note.Port.String())
-		}
-	}
 	if list.Helpers = shortList(helpers); notes.HelpersFull && len(helpers) > 0 {
 		list.Helpers += " and others"
 	}
 	return list
+}
+
+func noteRowOf(note api.NetworkNote, site api.SiteSpec, offer bool) noteRow {
+	row := noteRow{Name: noteName(note), First: note.First, Allowed: note.Allowed, Offer: offer}
+	row.Protocols = strings.ToUpper(strings.ReplaceAll(strings.Join(note.Protocols, ", "), "icmp", "ping"))
+	if note.Port != nil && note.Address == nil {
+		row.Port, row.Keep = note.Port.String(), note.Port.String()
+		row.Listed = slices.Contains(site.Network.Ports, *note.Port)
+	} else if note.Port != nil {
+		row.Network, row.NetworkPort = note.Address.String(), note.Port.String()
+		row.Keep = row.Network + " " + row.NetworkPort
+		access := api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
+		row.Listed = slices.ContainsFunc(site.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) })
+	}
+	use := api.NetworkUse{ListenersUnknown: true}
+	if note.Use != nil {
+		use = *note.Use
+	}
+	switch {
+	case note.Address != nil && note.Never == "":
+		row.There = placeToday(use, site.Domain)
+	case note.Address == nil && note.Port != nil:
+		row.There = portToday(use, site.Domain)
+	}
+	return row
+}
+
+// ofSomebodyElse reports whether something at a port is known that is not of the site.
+func ofSomebodyElse(use api.NetworkUse, site ident.Domain) bool {
+	return use.Panel || use.SSH || use.OtherSite || slices.ContainsFunc(use.TargetOf, func(domain ident.Domain) bool { return domain != site }) ||
+		slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return l.Site == nil || *l.Site != site })
 }
 
 // withoutOffer says why nothing allows what a note is about with a button.
@@ -107,23 +148,20 @@ func withoutOffer(note api.NetworkNote, unclear, open bool) string {
 		byHand = "enter it by hand once the network is closed."
 	}
 	switch {
+	case note.Never != "":
+		return sentenceEnd(oneLine(note.Never))
 	case note.Port == nil && note.Address == nil:
 		return "A ping to this server cannot be allowed."
 	case note.Port == nil:
 		return "Only an exception for the whole address, without a port, allows a ping."
-	case note.Address != nil:
-		access := api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
-		if err := access.Check(); err != nil {
-			return sentence(err)
-		}
 	case unclear:
 		return "It is not certain enough what is there. If the site needs it nevertheless, " + byHand
 	}
 	return "This does not belong to the site. If it needs it nevertheless, " + byHand
 }
 
-// thereToday says what a port of this server is there for.
-func thereToday(use api.NetworkUse, site ident.Domain) string {
+// portToday says what a port of this server is there for.
+func portToday(use api.NetworkUse, site ident.Domain) string {
 	var there []string
 	if use.Panel {
 		there = append(there, "the panel itself")
@@ -131,14 +169,9 @@ func thereToday(use api.NetworkUse, site ident.Domain) string {
 	if use.SSH {
 		there = append(there, "SSH")
 	}
-	for _, domain := range use.TargetOf {
-		if domain == site {
-			there = append(there, "the application of this site")
-		} else {
-			there = append(there, "the application of "+domain.String()+", which is reached here past the password of that site")
-		}
-	}
+	there = append(there, applications(use, site)...)
 	var listeners []string
+	named := len(there) > 0
 	for _, l := range use.Listeners {
 		name := "a program of which the name is not known"
 		service, program := oneLine(l.Service), oneLine(l.Program)
@@ -146,30 +179,61 @@ func thereToday(use api.NetworkUse, site ident.Domain) string {
 		case l.Site != nil && *l.Site == site:
 			name = "a program of this site"
 		case l.Site != nil:
-			name = "a program of the site " + l.Site.String()
+			name, named = "a program of the site "+l.Site.String(), true
 		case l.Container:
 			name = "a container"
 		case service != "" && program != "" && program != service:
 			name = service + " (" + program + ")"
 		case service+program != "":
-			name = service
-			if service == "" {
-				name = program
+			name = service + program
+			if service != "" {
+				name = service
 			}
 		}
 		listeners = append(listeners, name)
 	}
-	if use.More {
-		listeners = append(listeners, "others")
+	if use.OtherSite && !named {
+		there = append(there, "a program of another site")
+	}
+	if use.More || use.ListenersUnknown && len(listeners) > 0 {
+		listeners = append(listeners, "perhaps others")
 	}
 	text := ""
 	if len(there) > 0 {
 		text = capital(strings.Join(there, "; ")) + ". "
 	}
-	if len(listeners) == 0 {
-		return text + "The panel sees nobody listening there today, but a container could be there nevertheless."
+	switch {
+	case len(listeners) > 0:
+		return text + "Listening there today: " + enumerate(listeners) + "."
+	case use.ListenersUnknown:
+		return text + "It is not known who listens there today."
 	}
-	return text + "Listening there today: " + enumerate(listeners) + "."
+	return text + "The panel sees nobody listening there today, but a container could be there nevertheless."
+}
+
+func applications(use api.NetworkUse, site ident.Domain) (names []string) {
+	for _, domain := range use.TargetOf {
+		if domain == site {
+			names = append(names, "the application of this site")
+		} else {
+			names = append(names, "the application of "+domain.String()+", which is reached here past the password of that site")
+		}
+	}
+	return names
+}
+
+// placeToday says what is known about an address in a private network, which is never who listens there.
+func placeToday(use api.NetworkUse, site ident.Domain) string {
+	text := ""
+	if names := applications(use, site); len(names) > 0 {
+		text = capital(strings.Join(names, "; ")) + ". "
+	} else if use.OtherSite {
+		text = "It belongs to another site. "
+	}
+	if use.Bridge {
+		return text + "It is behind a bridge of this server, so it is most likely a container, which can also be a part of another site."
+	}
+	return text + "The panel does not know who is at this address."
 }
 
 // oneLine keeps a text from elsewhere from being more than one line of a question, or from looking like something else.
@@ -197,12 +261,27 @@ type networkView struct {
 	Now          networkNow
 	Here, Wanted string   // on the server and in the panel, if they differ
 	Settled      bool     // the overview has the button that applies the settings
-	Uses         []string // what is at the ports that the site is allowed
+	Uses         []string // what is at the ports and in the networks that the site is allowed
 	Unclear      []string
 	Lists        []noteList
 	Boxes        bool // the site can be closed here, and what it goes on reaching is ticked
+	Many         bool // there are more boxes than exceptions
 	Allow        bool // more can be allowed here
 	Disabled     bool
+	Loaded       bool // it comes on its own, to a page that waits for it
+}
+
+// askNetwork asks what a site reaches, and what is at these ports and in these networks. It asks once per request: the answer
+// has everything else as well.
+func (s *server) askNetwork(ctx context.Context, site ident.Domain, about api.NetworkSpec) (api.SiteNetwork, error) {
+	v, ok := ctx.Value(visitKey{}).(*visit)
+	if !ok {
+		v = new(visit)
+	}
+	v.network.Do(func() {
+		v.networkAnswer, v.networkError = callAgentWithin[api.SiteNetwork](ctx, s, s.networkTimeout, api.OpSiteNetwork, api.NetworkQuery{Site: site, Ports: about.Ports, Networks: about.Networks})
+	})
+	return v.networkAnswer, v.networkError
 }
 
 func (s *server) siteNetworkNow(w http.ResponseWriter, r *http.Request) error {
@@ -210,36 +289,81 @@ func (s *server) siteNetworkNow(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	now, answer := s.networkOf(r.Context(), site)
-	view := networkView{Site: site, Now: now, Settled: siteSettled(site), Disabled: site.Status() == store.SiteWorking}
+	view := s.networkViewOf(r.Context(), site, nil, s.lockReason(r.Context(), site) != "")
+	view.Loaded = true
+	return s.renderBlock(w, "sites_network", "network-now", view)
+}
+
+// networkViewOf asks the agent. ticked are the values of the boxes that somebody has ticked in a form that comes back.
+func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []string, locked bool) networkView {
+	now, answer := s.networkOf(ctx, site)
+	view := networkView{Site: site, Now: now, Settled: siteSettled(site), Disabled: locked || site.Status() == store.SiteWorking}
 	view.Boxes = !site.Spec.Network.Closed
 	view.Allow = site.Spec.Network.Closed && len(site.Spec.Network.Texts()) < api.MaxNetworkExceptions
 	if now.Differs {
 		view.Here, view.Wanted = networkInShort(*now.Network), networkInShort(site.Spec.Network)
 	}
+	reached := noteList{Title: "What it has reached lately", Unknown: true, Open: true}
 	if answer != nil {
 		name := site.Spec.Domain
 		for _, port := range answer.Ports {
-			view.Uses = append(view.Uses, "Port "+port.Port.String()+": "+thereToday(port.Use, name))
+			if slices.Contains(answer.Network.Ports, port.Port) {
+				view.Uses = append(view.Uses, "Port "+port.Port.String()+": "+portToday(port.Use, name))
+			}
+		}
+		for _, place := range answer.Networks {
+			if slices.ContainsFunc(answer.Network.Networks, func(access api.NetworkAccess) bool { return access.Text() == place.Network.Text() }) {
+				view.Uses = append(view.Uses, place.Network.Text()+": "+placeToday(place.Use, name))
+			}
 		}
 		for _, sentence := range answer.Unknown {
 			view.Unclear = append(view.Unclear, oneLine(sentence))
 		}
-		reached := notesOf(answer.Reached, *answer, name, s.now())
+		reached = notesOf(answer.Reached, *answer, site.Spec, api.NetworkReachedFor, s.now())
 		reached.Title = "What it has reached lately"
 		if answer.Network.Closed {
-			refused := notesOf(answer.Refused, *answer, name, s.now())
+			refused := notesOf(answer.Refused, *answer, site.Spec, api.NetworkRefusedFor, s.now())
 			refused.Title, refused.Refused = "Refused lately", true
 			view.Lists = append(view.Lists, refused)
-			reached.Title, reached.Folded = "What it has reached while its network was open", true
-			if len(reached.Rows) > 0 || reached.Helpers != "" {
-				view.Lists = append(view.Lists, reached)
-			}
-		} else {
-			view.Lists = append(view.Lists, reached)
+			reached.Title, reached.Folded = "What it has reached while its network was open", len(ticked) == 0
 		}
 	}
-	return s.renderBlock(w, "sites_network", "network-now", view)
+	if view.Boxes {
+		reached.tick(ticked)
+	}
+	if reached.Entries() > 0 || answer != nil && !answer.Network.Closed {
+		view.Lists = append(view.Lists, reached)
+	}
+	boxes := 0
+	for _, row := range reached.Rows {
+		if row.Offer || row.Ticked {
+			boxes++
+		}
+	}
+	view.Many = view.Boxes && boxes > api.MaxNetworkExceptions
+	return view
+}
+
+// tick ticks the boxes of a form again that has come back. What the list has not any more gets a line of its own, so that
+// nothing that somebody has chosen gets lost without a word.
+func (l *noteList) tick(values []string) {
+	for _, value := range values {
+		if i := slices.IndexFunc(l.Rows, func(row noteRow) bool { return row.Keep == value && value != "" }); i >= 0 {
+			l.Rows[i].Ticked = true
+			continue
+		}
+		port, access, err := keptException(value)
+		if err != nil {
+			continue // no box has this
+		}
+		row := noteRow{Keep: value, Ticked: true}
+		if port != nil {
+			row.Name = "port " + port.String() + " of this server"
+		} else {
+			row.Name = access.Text()
+		}
+		l.Rows = append(l.Rows, row)
+	}
 }
 
 // networkRefusal is what the overview says about the newest note of a closed site.
@@ -261,30 +385,67 @@ func newestRefusal(answer *api.SiteNetwork) *networkRefusal {
 	return newest
 }
 
-// portsToday asks what is at these ports of the server, for a question. There is a line for each.
-func (s *server) portsToday(ctx context.Context, site ident.Domain, ports []ident.Port) []string {
-	if len(ports) == 0 {
+// today asks what is at these ports of the server and in these networks, for a question. There is a line for each.
+func (s *server) today(ctx context.Context, site ident.Domain, about api.NetworkSpec) []string {
+	if len(about.Texts()) == 0 {
 		return nil
 	}
-	answer, err := callAgentWithin[api.SiteNetwork](ctx, s, s.networkTimeout, api.OpSiteNetwork, api.NetworkQuery{Site: site, Ports: ports})
+	answer, err := s.askNetwork(ctx, site, about)
 	if err != nil {
-		return []string{"- Not known: who listens there today. " + agentSays(err)}
+		return []string{"- Not known: who is there today. " + agentSays(err)}
 	}
-	return portLines(site, ports, answer.Ports, answer.Unknown)
+	return todayLines(site, about, answer.Ports, answer.Networks, answer.Unknown)
 }
 
-func portLines(site ident.Domain, ports []ident.Port, uses []api.NetworkPort, unknown []string) (lines []string) {
-	for _, port := range ports {
-		text := "it could not be found out."
-		if i := slices.IndexFunc(uses, func(use api.NetworkPort) bool { return use.Port == port }); i >= 0 {
-			text = thereToday(uses[i].Use, site)
+func todayLines(site ident.Domain, about api.NetworkSpec, ports []api.NetworkPort, places []api.NetworkPlace, unknown []string) (lines []string) {
+	const notFound = "it could not be found out."
+	for _, port := range about.Ports {
+		text := notFound
+		if i := slices.IndexFunc(ports, func(use api.NetworkPort) bool { return use.Port == port }); i >= 0 {
+			text = portToday(ports[i].Use, site)
 		}
 		lines = append(lines, "- At port "+port.String()+": "+text)
+	}
+	for _, access := range about.Networks {
+		text := notFound
+		if i := slices.IndexFunc(places, func(place api.NetworkPlace) bool { return place.Network.Text() == access.Text() }); i >= 0 {
+			if text = placeToday(places[i].Use, site); places[i].Never != "" {
+				text = sentenceEnd(oneLine(places[i].Never))
+			}
+		}
+		lines = append(lines, "- At "+access.Text()+": "+text)
 	}
 	for _, sentence := range unknown {
 		lines = append(lines, "- Not certain: "+oneLine(sentence))
 	}
 	return lines
+}
+
+// notOffered says which of the ticked exceptions a box may not allow at this moment, or returns "". Somebody else can be there
+// since the list was made. Whoever wants it nevertheless allows it by hand, with a code.
+func (s *server) notOffered(ctx context.Context, site ident.Domain, kept api.NetworkSpec) string {
+	if len(kept.Texts()) == 0 {
+		return ""
+	}
+	answer, err := s.askNetwork(ctx, site, kept)
+	if err != nil {
+		return "What you have ticked could not be checked. " + agentSays(err) + " Nothing was changed. Try it again in a moment, or close the network without a tick."
+	}
+	var not []string
+	for _, port := range kept.Ports {
+		if !slices.ContainsFunc(answer.Ports, func(use api.NetworkPort) bool { return use.Port == port && use.Offer }) {
+			not = append(not, "port "+port.String()+" of this server")
+		}
+	}
+	for _, access := range kept.Networks {
+		if !slices.ContainsFunc(answer.Networks, func(place api.NetworkPlace) bool { return place.Network.Text() == access.Text() && place.Offer }) {
+			not = append(not, access.Text())
+		}
+	}
+	if len(not) == 0 {
+		return ""
+	}
+	return "This cannot stay allowed with a tick, because it belongs to somebody else today, or it is not certain whose it is: " + enumerate(not) + ". Nothing was changed. Take the tick away, and allow it by hand afterwards if the site needs it."
 }
 
 // keptException reads the value of a box: a port of this server, or an address and a port.
@@ -341,29 +502,45 @@ func (s *server) reachedLately(ctx context.Context, site store.Site, kept api.Ne
 
 func (s *server) askReached(ctx context.Context, site store.Site, kept api.NetworkSpec) string {
 	const unknown = "Not known: what the site has reached lately, and so what may stop working. "
-	answer, err := callAgentWithin[api.SiteNetwork](ctx, s, s.networkTimeout, api.OpSiteNetwork, api.NetworkQuery{Site: site.Spec.Domain})
+	answer, err := s.askNetwork(ctx, site.Spec.Domain, kept)
 	if err != nil {
 		return unknown + agentSays(err)
 	}
-	list := notesOf(answer.Reached, answer, site.Spec.Domain, s.now())
+	list := notesOf(answer.Reached, answer, site.Spec, api.NetworkReachedFor, s.now())
 	if list.Unknown && len(list.Rows) == 0 {
-		return unknown + "The panel has no notes about it at present."
+		return unknown + "The panel cannot read its notes about that at present."
 	}
+	// What can be allowed first, and what is there for longest: that is most likely what the site needs.
+	rows := slices.Clone(list.Rows)
+	slices.Reverse(rows)
+	slices.SortStableFunc(rows, func(a, b noteRow) int {
+		switch {
+		case a.Offer == b.Offer:
+			return 0
+		case a.Offer:
+			return -1
+		}
+		return 1
+	})
 	var lost []string
-	for _, row := range list.Rows {
+	for _, row := range rows {
 		if !row.Allowed && !slices.Contains(kept.Texts(), row.Name) {
 			lost = append(lost, row.Name)
 		}
 	}
-	text := "Reached lately and refused from then on: "
-	switch {
-	case len(lost) == 0:
-		text += "nothing that the panel knows of."
-	default:
-		text += shortList(lost) + "."
+	text := "Reached lately and refused from then on: nothing that the panel has noted."
+	if len(lost) > 0 {
+		text = "Reached lately and refused from then on: " + shortList(lost) + "."
 	}
-	if list.Full || list.More > 0 {
-		text += " There can be more, because the list was full."
+	switch {
+	case answer.Since.IsZero():
+	case list.Short:
+		text += " It has notes since " + backupTime(answer.Since) + ", so what runs more rarely is not among them."
+	default:
+		text += " It has notes about the last 30 days, so what runs more rarely is not among them."
+	}
+	if list.Full || list.More > 0 || list.Unknown {
+		text += " There can be more, because the list is not complete."
 	}
 	return text
 }
@@ -394,12 +571,20 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 	if !network.Closed {
 		return []string{"- Reaches in the network: everything on this server and in its private networks. It was open then."}
 	}
-	texts := network.Texts()
-	if len(texts) == 0 {
-		return []string{"- Reaches in the network: nothing else on this server and in private networks. It was closed then, without exceptions."}
+	then := api.SiteSpec{Domain: want.Site, Network: network, Proxy: backup.Target}
+	reaches := []string{"the internet", "its databases", "the websites on this server", "name servers"}
+	if own, _ := ownTarget(then); own != nil {
+		reaches = append(reaches, applicationName(then))
 	}
-	lines := []string{"- Allowed again: " + enumerate(texts) + ". Its network was closed then, with these exceptions. They count at once, also if something else is there today, for example because this is another server."}
-	return append(lines, portLines(want.Site, network.Ports, backup.Ports, backup.Unknown)...)
+	lines := []string{"- Reaches in the network: " + enumerate(reaches) + ". It was closed then."}
+	if then.Proxy != nil {
+		lines = append(lines, "- Not closed: "+applicationName(then)+". It is no part of the site, and nothing here restricts it.")
+	}
+	if texts := network.Texts(); len(texts) > 0 {
+		lines = append(lines, "- Allowed again: "+enumerate(texts)+". These exceptions count at once, also if something else is there today, for example because this is another server.")
+		lines = append(lines, todayLines(want.Site, network, backup.Ports, backup.Networks, backup.Unknown)...)
+	}
+	return lines
 }
 
 // patient lets the answer to a request take longer than the server allows otherwise. nginx waits for 75 seconds.

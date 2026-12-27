@@ -29,6 +29,7 @@ type networkPanel struct {
 	server   api.ServerStatus
 	answer   api.SiteNetwork           // without its Network, and without the Ports
 	uses     map[string]api.NetworkUse // by port
+	taken    map[string]bool           // what no button may allow, in the same way
 	fails    map[string]error          // by operation
 	onTarget func()                    // is called when somebody asks about a port
 	path     string                    // of the tab
@@ -36,7 +37,7 @@ type networkPanel struct {
 
 func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 	t.Helper()
-	p := &networkPanel{panel: sitesPanel(t), fails: map[string]error{}, uses: map[string]api.NetworkUse{}}
+	p := &networkPanel{panel: sitesPanel(t), fails: map[string]error{}, uses: map[string]api.NetworkUse{}, taken: map[string]bool{}}
 	p.panel.server.now = func() time.Time { return p.time }
 	p.answer = api.SiteNetwork{Rules: api.NetworkRulesLoaded, Since: p.time.Add(-10 * 24 * time.Hour)}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
@@ -76,7 +77,10 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 			answer := p.answer
 			answer.Network = p.applied.Network
 			for _, port := range slices.Concat(answer.Network.Ports, query.Ports) {
-				answer.Ports = append(answer.Ports, api.NetworkPort{Port: port, Use: p.uses[port.String()]})
+				answer.Ports = append(answer.Ports, api.NetworkPort{Port: port, Use: p.uses[port.String()], Offer: !p.taken[port.String()]})
+			}
+			for _, access := range slices.Concat(answer.Network.Networks, query.Networks) {
+				answer.Networks = append(answer.Networks, api.NetworkPlace{Network: access, Use: p.uses[access.Text()], Offer: !p.taken[access.Text()]})
 			}
 			return answer, nil
 		case api.OpSiteCheckTarget:
@@ -220,7 +224,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 	}
 
 	res := question("/close")
-	wantText(t, "the question", res, "This closes the network of a.example.", "Refused from then on:", "a mail server, SSH, the panel, containers", "Try it afterwards:", "Reached lately and refused from then on: nothing that the panel knows of.")
+	wantText(t, "the question", res, "This closes the network of a.example.", "Refused from then on:", "a mail server, SSH, the panel, containers", "Try it afterwards:", "Reached lately and refused from then on: nothing that the panel has noted.")
 	step(p.agree(res), "Close the network of a.example", "closed, without exceptions")
 	wantText(t, "closed", p.get(p.path), "Closed This site reaches the internet, its databases, the websites on this server and name servers. Everything else on this server and in private networks is refused, so somebody", "By the settings of the panel, there are none.")
 

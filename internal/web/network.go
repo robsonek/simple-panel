@@ -54,7 +54,7 @@ func (s *server) recordOf(ctx context.Context, site store.Site) (*api.SiteSpec, 
 func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *api.SiteNetwork) {
 	domain := site.Spec.Domain
 	unknown := statusLabel{"Not known", "status-secondary"}
-	answer, err := callAgentWithin[api.SiteNetwork](ctx, s, s.networkTimeout, api.OpSiteNetwork, api.NetworkQuery{Site: domain})
+	answer, err := s.askNetwork(ctx, domain, api.NetworkSpec{})
 	switch {
 	case err != nil && s.absent(ctx, domain):
 		return networkNow{statusLabel: statusLabel{"Not on the server", "status-secondary"}, Text: "The server does not have this site."}, nil
@@ -376,11 +376,14 @@ type networkTab struct {
 
 	Resend bool   // the forms can be sent again although a job runs
 	Locked string // why the forms cannot be used, see lockReason
+
+	Ticked []string     // the boxes of a form that comes back, see networkViewOf
+	View   *networkView // what the page asks for afterwards otherwise
 }
 
 func readNetworkTab(form url.Values) networkTab {
 	field := func(name string) string { return strings.TrimSpace(form.Get(name)) }
-	return networkTab{Port: field("port"), Network: field("network"), NetworkPort: field("network_port"), Errors: map[string]string{}}
+	return networkTab{Port: field("port"), Network: field("network"), NetworkPort: field("network_port"), Ticked: form["keep"], Errors: map[string]string{}}
 }
 
 func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, tab networkTab) error {
@@ -389,6 +392,9 @@ func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status in
 	tab.Full = len(tab.Exceptions) >= api.MaxNetworkExceptions
 	if !site.Spec.Network.Closed {
 		tab.CannotClose = s.cannotClose(r.Context())
+	}
+	if len(tab.Ticked) > 0 || r.Method == http.MethodGet && r.Form.Has("now") { // without a script, nothing is loaded afterwards
+		tab.View = new(s.networkViewOf(r.Context(), site, tab.Ticked, tab.Locked != ""))
 	}
 	return s.renderSite(w, r, status, "sites_network", site, notice, tab)
 }
@@ -541,6 +547,9 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	if err != nil {
 		return change, sentence(err) + " Nothing was changed."
 	}
+	if reason := s.notOffered(ctx, site.Spec.Domain, kept); reason != "" {
+		return change, reason
+	}
 	stays := "the internet, its databases, the websites on this server and name servers"
 	if own, _ := ownTarget(site.Spec); own != nil {
 		stays += ", and the application behind it at " + site.Spec.Proxy.String()
@@ -553,8 +562,8 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 		lines = append(lines, "- Forgotten: what the server still allows, "+enumerate(spec.Network.Texts())+". Allow it again afterwards if the site needs it.")
 	}
 	if texts := kept.Texts(); len(texts) > 0 {
-		lines = append(lines, "- Allowed as well: "+enumerate(texts)+", for everything that runs in the site, and so also for whoever has broken into it.")
-		lines = append(lines, s.portsToday(ctx, site.Spec.Domain, kept.Ports)...)
+		lines = append(lines, "- Allowed as well: "+enumerate(texts)+", over TCP and UDP. That is whoever is there now or later, and for everything that runs in the site, and so also for whoever has broken into it.")
+		lines = append(lines, s.today(ctx, site.Spec.Domain, kept)...)
 	}
 	change = networkChange{Title: "Close the network of " + name, After: kept}
 	change.ask(append(lines,
@@ -620,7 +629,7 @@ func (s *server) allowPort(ctx context.Context, site store.Site, tab *networkTab
 		"- What that opens: whatever waits for connections there, now or later, whoever it belongs to. If it is the application of another site, this one gets to it past its password.",
 		forWholeSite,
 	}
-	lines = slices.Insert(lines, 1, s.portsToday(ctx, site.Spec.Domain, []ident.Port{port})...)
+	lines = slices.Insert(lines, 1, s.today(ctx, site.Spec.Domain, api.NetworkSpec{Ports: []ident.Port{port}})...)
 	if stays, _ := withoutPort(site.Spec, port); stays != "" {
 		lines = append(lines, "- Not needed for: "+stays+". The site reaches that without an exception.")
 	}
@@ -666,6 +675,7 @@ func (s *server) allowNetwork(ctx context.Context, site store.Site, tab *network
 	if !access.Network.IsSingleIP() {
 		lines = append(lines, fmt.Sprintf("- What that opens: every server and device from %s to %s, now or later.", access.Network.Addr(), lastAddress(access.Network)))
 	}
+	lines = append(lines, s.today(ctx, site.Spec.Domain, api.NetworkSpec{Networks: []api.NetworkAccess{access}})...)
 	lines = append(lines, forWholeSite, "- Containers on this server: those with an address in that network are opened as well, also at ports that they do not publish.",
 		"- Stays closed: every address of this server itself, also one in that network. That takes a port of this server.")
 	if stays, _ := withoutAccess(site.Spec, access); stays != "" {

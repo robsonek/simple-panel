@@ -62,7 +62,7 @@ type server struct {
 	agentRoom    chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
 	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
-	networkTimeout  time.Duration // for what a site reaches, which the agent asks several programs about
+	networkTimeout  time.Duration // for what a site reaches, which no page waits for
 	backupTimeout   time.Duration // for the question before a site is brought back, which needs its backup
 	now             func() time.Time
 	static          *staticFiles
@@ -83,7 +83,7 @@ func newServer(d Deps) *server {
 		authTimeout:     10 * time.Second,
 		agentTimeout:    2 * time.Second,
 		databaseTimeout: api.DBSecretTimeout,
-		networkTimeout:  10 * time.Second,
+		networkTimeout:  api.SiteNetworkWait + 2*time.Second,
 		backupTimeout:   api.BackupNetworkWait + 3*time.Second,
 		now:             time.Now,
 		static:          loadStatic(),
