@@ -587,6 +587,7 @@ func TestChangingTheRetention(t *testing.T) {
 	refused(RetentionChange{Weeks: times(8)}, "nobody has said yet for how many days")
 	refused(RetentionChange{Days: times(14), Weeks: times(-1)}, "less than 0")
 	refused(RetentionChange{Days: times(2), Weeks: times(8)}, "at least 3 days")
+	refused(forDays(math.MaxInt), "at most")
 	good(RetentionChange{Days: times(14), Weeks: times(8), Months: times(12)}, "local 14 days 8 weeks 12 months\nremote 14 days 8 weeks 12 months\n",
 		"Backups are kept for 14 days, and the last one of each of the last 8 weeks and 12 months from now on. It was 14 days")
 	// Several messages tell to say the days again. That ends nothing else.
@@ -602,6 +603,30 @@ func TestChangingTheRetention(t *testing.T) {
 	refused(forDays(7), "say everything")
 	refused(RetentionChange{Days: times(7), Weeks: times(8), Months: times(12), Only: api.BackupRemote}, "say everything")
 	good(RetentionChange{Days: times(7), Weeks: times(8), Months: times(0)}, "local 7 days 8 weeks\nremote 7 days 8 weeks\n", "Backups are kept for 7 days, and the last one of each of the last 8 weeks from now on")
+}
+
+// Somebody restores a site from its oldest backup in the moment in which that expires. A site that was
+// deleted would even lose all of them.
+func TestWhatIsBeingRestoredDoesNotExpire(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	repo.snapshots = append(daily(s, "a.test", 40, 1), madeAt("gone.test", "", at(21)), madeAt("gone.test", api.BackupBeforeDeletion, at(20)))
+	release, err := s.acquire(t.Context(), siteLock(domain(t, "gone.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	night := func(gone, site int) {
+		t.Helper()
+		s.setClock(r, s.now().Add(time.Hour))
+		s.backUp(t)
+		if a, b := count(repo, "gone.test"), count(repo, "a.test"); a != gone || b > site {
+			t.Errorf("%d backups of the one that is restored, %d of the other one", a, b)
+		}
+	}
+	night(2, 17)
+	release()
+	night(0, 18)
 }
 
 // Each place deletes by its own numbers, night after night, and nothing while they cannot be read.

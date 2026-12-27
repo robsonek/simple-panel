@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -408,7 +410,7 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 		return err
 	}
 	old := slices.DeleteFunc(expired(found.good, present, a.now(), keeps.of(r.place)), func(id string) bool { return slices.Contains(keep, id) })
-	if len(old) == 0 {
+	if old = a.exceptBusy(found.good, old, p); len(old) == 0 {
 		return nil
 	}
 	p("Removing " + counted(len(old), "expired backup") + " from " + r.title())
@@ -426,6 +428,36 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 		return err
 	}
 	return a.forget(ctx, r, deletions)
+}
+
+// exceptBusy leaves out the backups of sites with which something is going on, such as a restore from one
+// of them: it reads the settings, the databases and the files one after the other, and fails if the backup
+// goes in between. The next expiry comes to the same about them. A restore that begins only after this
+// looks for its backup first, and says that there is none.
+func (a *Agent) exceptBusy(snaps []snapshot, ids []string, p rpc.Progress) []string {
+	busy := map[string]bool{panelHost: false}
+	host := map[string]string{}
+	for _, snap := range snaps {
+		host[snap.ID] = snap.Host
+	}
+	for _, id := range ids {
+		if _, known := busy[host[id]]; known {
+			continue
+		}
+		domain, err := ident.ParseDomain(host[id])
+		if err != nil {
+			busy[host[id]] = false // nothing of the panel works with it
+			continue
+		}
+		held, err := a.isHeld(siteLock(domain))
+		if err != nil {
+			slog.Warn("cannot tell whether a site is being restored, so its backups stay for now", "site", domain.String(), "error", err)
+		} else if held {
+			p("The expired backups of " + domain.String() + " stay for now, because it is being restored, backed up or deleted")
+		}
+		busy[domain.String()] = held || err != nil
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return busy[host[id]] })
 }
 
 // leastRepack is what has to be free above the reserve for a prune to copy anything.
@@ -490,6 +522,8 @@ func (c RetentionChange) after(before retentions) (retentions, error) {
 		return nil, errNothingSaid
 	case c.Days != nil && *c.Days < minRetention:
 		return nil, fmt.Errorf("backups must be kept for at least %d days", minRetention)
+	case c.Days != nil && *c.Days > mostDays:
+		return nil, fmt.Errorf("backups can be kept for at most %d days", mostDays)
 	case c.Weeks != nil && *c.Weeks < 0, c.Months != nil && *c.Months < 0:
 		return nil, errors.New("the weeks and months cannot be less than 0")
 	}
