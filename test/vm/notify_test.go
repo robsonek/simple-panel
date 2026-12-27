@@ -324,7 +324,8 @@ func mailsWithoutTheServer(t *testing.T, s *mailtest.Server, b *browser) {
 	if mails := other.Mails(); len(mails) != 2 || mails[1].To != "jan@example.com" || mails[1].Subject() != s.Mails()[1].Subject() {
 		t.Errorf("at port 465: %q", subjects(other))
 	}
-	if out, err := setsUpMails(t, mailSecret); err != nil {
+	// Whoever does not name a port keeps the present one.
+	if out, err := setsUpMails(t, mailSecret, "--smtp-port", "587"); err != nil {
 		t.Fatalf("back at port 587: %v, %s", err, out)
 	}
 	looks(t, 1)
