@@ -120,7 +120,9 @@ type BackupList struct {
 	Ready         bool // there is a repository on this server
 	RetentionDays int
 	Hours         int       // see BackupSchedule
-	Next          time.Time // zero if none is scheduled
+	Next          time.Time // zero if none is scheduled, or for one of the next two reasons
+	NextLater     bool      // the timer has started a backup, and has its next time only once that has ended
+	NextUnknown   bool      // systemd does not tell
 	Running       bool      // of everything, or of the site that was asked for
 	// Restoring: the site that was asked for is being restored. Running also counts backups, of
 	// which none has to do with a site that is not on the server.

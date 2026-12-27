@@ -1,6 +1,6 @@
 # Status on the command line
 
-`simple-panel status` says what needs attention, without a browser. It is for a look in an SSH session, for scripts, and for a system that watches your servers and tells you when something is wrong. It only looks and changes nothing.
+`simple-panel status` says what needs attention, without a browser. It is for a look in an SSH session, for scripts, and for a system that watches your servers and tells you when something is wrong. It only looks and changes nothing. If you have no such system, the server can [send you a mail](notifications.md) itself, but not while it is down.
 
 ## The whole server
 
@@ -40,9 +40,11 @@ Only a few answers are given within ten seconds, one after the other. So a scrip
 | 1 | Something needs attention: one of the problems [below](#keys-of-problems), whether everything else could be found out or not |
 | 2 | No problem is known, but something could not be found out. Or the command was used in a wrong way |
 
-In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
+In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel, and for an agent that finishes its work before it restarts. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
 
 A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.
+
+What is only under way is no alarm either, such as a backup that takes long, an update that stops a service for some minutes, or a site that is being changed right now: the code stays 0 if nothing else is wrong. What cannot be said during that time is only in the [JSON](#for-other-programs), under `skipped`.
 
 ## For other programs
 
@@ -59,8 +61,9 @@ sudo simple-panel status --json
 | `time` | When this was looked at |
 | `status` | `ok`, `attention` or `unknown`, for the exit codes 0, 1 and 2 |
 | `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, and a `command` for the server if one helps |
-| `unknown` | `what` could not be found out about which `site`, and the `reason` |
-| `server` | Panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
+| `unknown` | `what` could not be found out about which `site`, the `reason`, and `keys`: the problems that there could be without anybody knowing. If one of them was there before and is not among the `problems` now, that does not mean that it is gone |
+| `skipped` | The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for `status` and the exit code. A program that remembers problems from one answer to the next has to look at these `keys` as well before it takes one for gone |
+| `server` | The version and the address of the panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
 | `sites` | All sites, or the one that you ask about |
 
 Each text is on one line. Times are in UTC, such as `2026-12-26T22:10:00Z`, and sizes in bytes. What is not known is `null` and never missing, and so is what there is not, such as `php` for a static site. The `state` of a site is `active`, `disabled`, `working` while it is being changed, when more than usual can be `null`, or `attention`. It is `missing` if the panel lists a site that the server does not have any more: then only its settings and its backups are there, and the rest is `null`. It is `damaged` if its files or its system user are gone. `differences` is `null` in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is `null`, because the server has not looked for any yet.
@@ -175,6 +178,8 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `files-changed` | Somebody has changed files of the panel by hand |
 | `files-attention` | Something else about the files of the panel is not as it should be |
 | `email-pending` | Let's Encrypt may still have the earlier e-mail address |
+| `notify-failed` | No mails about problems go out |
+| `notify-stopped` | Nobody looks for problems to send a mail about |
 | `updates-unknown` | It is not known which updates are pending |
 | `updates-off` | Updates are not installed by themselves |
 | `updates-overdue` | Security updates of Debian have been waiting for days |

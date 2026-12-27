@@ -2,11 +2,13 @@ package setup
 
 import (
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
 )
 
 func (h *host) setDomain(name string) error {
@@ -139,5 +141,40 @@ func TestSetupGetsACertificateAtItsEnd(t *testing.T) {
 	h.mustSetup(a)
 	if out := h.out.String(); strings.Contains(out, "Warning: ") {
 		t.Errorf("output:\n%s", out)
+	}
+}
+
+// The mails about problems have the address of the panel from root, so it follows. Nobody else learns the password.
+func TestTheMailsNameTheNewDomain(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	before := notify.Settings{ID: "a", Host: must(ident.ParseDomain("mail.example.com")), Port: 465, User: "me", Password: "canary", From: must(ident.ParseEmail("a@example.com")), To: must(ident.ParseEmail("b@example.com"))}
+	h.write(notify.SettingsPath, string(must(before.Encode())))
+	if err := h.setDomain("two.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	want := before
+	want.Panel = must(ident.ParseDomain("two.example.com"))
+	if got, err := notify.ReadSettings([]byte(h.read(notify.SettingsPath))); err != nil || got != want {
+		t.Errorf("%v, the panel is %s", err, got.Panel)
+	}
+	if info, err := os.Stat(h.at(notify.SettingsPath)); err != nil || info.Mode() != 0o600 {
+		t.Errorf("%v, %v", info, err)
+	}
+	// If that fails, the domain is changed all the same, and somebody is told what to do.
+	h.write(notify.SettingsPath, `{"Password": "canary"`)
+	if err := h.setDomain("three.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.out.String(); !strings.Contains(out, "sudo simple-panel notify setup") || strings.Contains(out, "canary") {
+		t.Errorf("output:\n%s", out)
+	}
+	// Without mails there is nothing to do, and no file is made.
+	h.remove(notify.SettingsPath)
+	if err := h.setDomain("four.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := h.exists(notify.SettingsPath); ok || err != nil {
+		t.Errorf("%v, %v", ok, err)
 	}
 }
