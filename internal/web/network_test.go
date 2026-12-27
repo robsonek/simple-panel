@@ -347,6 +347,29 @@ func TestAQuestionWithoutACodeIsReadFirst(t *testing.T) {
 	}
 }
 
+// What is allowed or removed is one exception, and the others stay as they are, in the same order.
+func TestTheOtherExceptionsStay(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.set(closedExcept([]string{"25", "26", "27"}, "10.0.0.5/32", "10.0.0.6/32 80", "10.0.0.7/32"))
+	for _, step := range []struct{ action, field, value, want string }{
+		{"/allow-port", "port", "3000", "port 25 of this server, port 26 of this server, port 27 of this server, port 3000 of this server, 10.0.0.5, 10.0.0.6 port 80 and 10.0.0.7"},
+		{"/allow-network", "network", "10.0.0.8", "port 25 of this server, port 26 of this server, port 27 of this server, port 3000 of this server, 10.0.0.5, 10.0.0.6 port 80, 10.0.0.7 and 10.0.0.8"},
+		{"/remove", "exception", "port 26 of this server", "port 25 of this server, port 27 of this server, port 3000 of this server, 10.0.0.5, 10.0.0.6 port 80, 10.0.0.7 and 10.0.0.8"},
+		{"/remove", "exception", "10.0.0.6 port 80", "port 25 of this server, port 27 of this server, port 3000 of this server, 10.0.0.5, 10.0.0.7 and 10.0.0.8"},
+	} {
+		question := p.post(p.path+step.action, "version", p.version(), step.field, step.value)
+		if step.action == "/remove" {
+			p.agree(question)
+		} else {
+			p.confirm(question)
+		}
+		p.done()
+		if got := p.network(); got != "closed, except for "+step.want {
+			t.Errorf("%s %s: %s", step.action, step.value, got)
+		}
+	}
+}
+
 func TestWhatCannotBeAllowed(t *testing.T) {
 	p := newNetworkPanel(t)
 	p.set(closedExcept([]string{"25"}, "10.0.0.5/32 5432"))

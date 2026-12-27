@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -18,6 +19,9 @@ func TestNetworkInThePanel(t *testing.T) {
 	needWebBase(t)
 	stopDailyApt(t)
 	aptGet(t, "install", "nftables")
+	if err := os.MkdirAll("/etc/simple-panel", 0o755); err != nil {
+		t.Fatal(err)
+	}
 	finishedSetup(t) // before the agent starts, which makes no rules otherwise
 	b := signedInPanel(t)
 	networkScripts(t)
