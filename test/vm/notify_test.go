@@ -189,7 +189,7 @@ func TestUpgradeFrom040WithMails(t *testing.T) {
 	t.Logf("what a new server lacks: %q\n%s", first, textOf(t, s, 1))
 	base := []string{"Test of", first}
 	checkMailOf(t, s, 1, b)
-	mailsOfTroubles(t, s, b, base)
+	mailsOfTroubles(t, s, base)
 	mailsWithoutTheServer(t, s, b)
 	whatTheSenderCanDo(t, spec)
 	nothingSecretOfTheMails(t, b)
@@ -236,7 +236,7 @@ func checkMailOf(t *testing.T, s *mailtest.Server, i int, b *browser) {
 	}
 }
 
-func mailsOfTroubles(t *testing.T, s *mailtest.Server, b *browser, base []string) {
+func mailsOfTroubles(t *testing.T, s *mailtest.Server, base []string) {
 	t.Helper()
 	systemctl := func(args ...string) { t.Helper(); output(t, "/usr/bin/systemctl", args...) }
 	// A moment is nothing.
@@ -333,7 +333,7 @@ func mailsWithoutTheServer(t *testing.T, s *mailtest.Server, b *browser) {
 // whatTheSenderCanDo puts scripts in the place of both programs, in the sandboxes that they have.
 func whatTheSenderCanDo(t *testing.T, spec api.SiteSpec) {
 	t.Helper()
-	probe := func(unit, script string, during func()) string {
+	probe := func(unit, script string, during func()) {
 		t.Helper()
 		dir := "/run/systemd/system/" + unit + ".d"
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -349,7 +349,6 @@ func whatTheSenderCanDo(t *testing.T, spec api.SiteSpec) {
 		write(t, dir+"/probe.conf", "[Service]\nExecStart=\nExecStart=/bin/bash /usr/local/lib/sp-probe.sh\n")
 		output(t, "/usr/bin/systemctl", "daemon-reload")
 		during()
-		return dir
 	}
 	const tries = `
 can() { what=$1; shift; if "$@" >/dev/null 2>&1; then echo "can $what"; else echo "cannot $what"; fi; }
