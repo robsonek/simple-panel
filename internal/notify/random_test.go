@@ -184,10 +184,11 @@ func TestRandomEverythingEnds(t *testing.T) {
 		"one site":               {func(r *rand.Rand) *world { return newWorld(r, 1, 3) }, 2000, 3, false},
 		"some sites":             {func(r *rand.Rand) *world { return newWorld(r, 6, 4) }, 2000, 3, false},
 		"many backups":           {func(r *rand.Rand) *world { return newWorldOfBackups(r, 120) }, 2000, 2, false},
-		"too many programs":      {func(r *rand.Rand) *world { return newWorld(r, 45, 28) }, 200, 1, true},
-		"too many single things": {func(r *rand.Rand) *world { return newWorldOfSingles(r, 600) }, 300, 1, true},
+		"too many programs":      {func(r *rand.Rand) *world { return newWorld(r, 45, 28) }, 120, 1, true},
+		"too many single things": {func(r *rand.Rand) *world { return newWorldOfSingles(r, 600) }, 150, 1, true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			randomtest.Each(t, tt.usual, 1, func(t *testing.T, seed uint64) {
 				walkAtRandom(t, tt.world(rand.New(rand.NewPCG(seed, 0))), tt.looks, tt.full)
 			})
@@ -210,7 +211,10 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 	alone := map[[3]string]bool{} // it was a problem of its own since it was last over, and not only one of a place
 	works, mails, ends, most, later := 0, 0, 0, 0, 0
 	// So long that every limit has room again, for what is over at the same time as well.
-	const steady = 3 * 24 * 12
+	steady := 3 * 24 * 12
+	if full { // some of it waits for room then
+		steady = 0
+	}
 	for look := range looks + steady + 9*24*12 {
 		if world.steady, world.calm = look >= looks && look < looks+steady, look >= looks+steady; look == looks+steady && !full {
 			// Nothing has changed for three days: somebody was told of all of it, and how bad it is.

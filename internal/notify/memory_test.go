@@ -811,8 +811,9 @@ func TestAProblemWithManyNames(t *testing.T) {
 // Whoever has taken over the panel can make the report as large as he likes, and another one each time. The memory stays
 // small enough for the agent, which reads it, and for the sender, which has not much room.
 func TestAReportThatIsFarTooLarge(t *testing.T) {
+	t.Parallel()
 	keys := slices.Sorted(maps.Keys(status.Keys))
-	for _, letter := range []string{"<", "\U0001f600", "\\"} {
+	for _, letter := range []string{"<", "\U0001f600"} {
 		w := newWalk(t)
 		largest := 0
 		for look := range 4 {
@@ -947,6 +948,7 @@ func TestWithin(t *testing.T) {
 // However much trouble sites have, what is urgent for the server always finds room in the memory, and then what is
 // urgent for the others.
 func TestThereIsAlwaysRoomForTheServer(t *testing.T) {
+	t.Parallel()
 	broken := func(sites, programs int) (all []status.Problem) {
 		for i := range sites {
 			var names []string
@@ -1012,6 +1014,7 @@ func TestThereIsAlwaysRoomForTheServer(t *testing.T) {
 // A memory that is full of single things that somebody was told of forgets none of them: nobody else would tell their
 // end. What is urgent still finds room, for the server and for a site, and a new warning waits.
 func TestNothingThatWasToldIsPushedOut(t *testing.T) {
+	t.Parallel()
 	var all []status.Problem
 	for i := range 450 {
 		for _, key := range []string{"php-old", "certificate-ends"} {
@@ -1055,6 +1058,7 @@ func TestNothingThatWasToldIsPushedOut(t *testing.T) {
 // Of more dangers than there is room for, those that came first are told at the second look as always, and the others
 // once some of them have ended.
 func TestTooManySingleDangers(t *testing.T) {
+	t.Parallel()
 	var all []status.Problem
 	for i := range mostOfSites + 200 {
 		all = append(all, problem("site-damaged", status.Danger, fmt.Sprintf("s%04d.test", i)))

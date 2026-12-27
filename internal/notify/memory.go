@@ -192,10 +192,6 @@ func within(text string, most int) string {
 	return text[:end] + "…"
 }
 
-func (t *thing) is(p status.Problem, name string) bool {
-	return t.Key == p.Key && t.Site == p.Site && t.Name == name
-}
-
 // namesOf returns the names of a problem that are told apart. If a place for backups is among them, it is about that
 // alone: that a site could not be saved there says nothing about the site, and is no news about it. But as long as it is
 // so, nobody knows whether its own backups are well again, see allIn.
@@ -432,10 +428,13 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 				if free {
 					i = len(m.Things)
 					m.Things, seen = append(m.Things, thing{}), append(seen, false)
+				} else if room.full[[2]string{t.site(), p.Level}] {
+					continue
 				} else if i = m.makesRoom(t.site(), p.Level, room); i >= 0 {
 					delete(at, m.Things[i].id())
 					m.forgets(i, room)
 				} else {
+					room.full[[2]string{t.site(), p.Level}] = true // it would take long to find that out for each name
 					continue
 				}
 				if among >= 0 {
@@ -512,10 +511,11 @@ type room struct {
 	open    map[[3]string]int    // by ID, how many of those that somebody was told of were in one warning with it, itself included
 	also    map[[2]string]int    // by key and site, how many have no place of their own
 	stands  map[[3]string]string // by the ID of those, the name of the one that stands for it
+	full    map[[2]string]bool   // sites and levels for which this look has found no room
 }
 
 func newRoom(things []thing) *room {
-	r := &room{sites: map[string]int{}, open: map[[3]string]int{}, also: map[[2]string]int{}, stands: map[[3]string]string{}}
+	r := &room{sites: map[string]int{}, open: map[[3]string]int{}, also: map[[2]string]int{}, stands: map[[3]string]string{}, full: map[[2]string]bool{}}
 	for _, t := range things {
 		r.count(t, 1)
 	}
@@ -860,10 +860,16 @@ type news struct {
 func (m *Memory) newsOf(r status.Report) (news, bool) {
 	var n news
 	problems := problemsOf(r)
+	type name struct{ key, site, name string }
+	at := make(map[name]*thing, len(m.Things))
+	for i := range m.Things {
+		t := &m.Things[i]
+		at[name{t.Key, t.Site, t.Name}] = t
+	}
 	of := func(p status.Problem) (things []*thing) {
-		for _, name := range namesOf(p) {
-			if i := slices.IndexFunc(m.Things, func(t thing) bool { return t.is(p, name) }); i >= 0 {
-				things = append(things, &m.Things[i])
+		for _, one := range namesOf(p) {
+			if t := at[name{p.Key, p.Site, one}]; t != nil {
+				things = append(things, t)
 			}
 		}
 		return things
