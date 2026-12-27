@@ -30,7 +30,7 @@ ReadWritePaths=/var/lib/simple-panel/panel
 ReadOnlyPaths=/run
 ProtectHome=yes
 # /run/dbus stays: it asks systemd whether the web interface runs.
-InaccessiblePaths=-/var/www -/etc/simple-panel -/var/log -/var/backups -/var/lib/simple-panel/notify -/dev/shm -/dev/mqueue
+InaccessiblePaths=-/var/www -/etc/simple-panel -/var/log -/var/backups -/var/lib/simple-panel/notify -/run/mysqld -/dev/shm -/dev/mqueue
 PrivateTmp=yes
 PrivateDevices=yes
 PrivateNetwork=yes
