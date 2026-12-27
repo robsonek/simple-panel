@@ -135,6 +135,19 @@ func without(snaps []snapshot, ids []string) []snapshot {
 	return slices.DeleteFunc(slices.Clone(snaps), func(s snapshot) bool { return slices.Contains(ids, s.ID) })
 }
 
+// goingFirst and goingLast are the two calls in which forgetExpired deletes what has expired.
+func goingFirst(snaps []snapshot, ids []string) []string {
+	return idsOf(slices.DeleteFunc(slices.Clone(snaps), func(s snapshot) bool { return s.deleted() || !slices.Contains(ids, s.ID) }))
+}
+
+func goingLast(snaps []snapshot, ids []string) []string {
+	return idsOf(slices.DeleteFunc(slices.Clone(snaps), func(s snapshot) bool { return !s.deleted() || !slices.Contains(ids, s.ID) }))
+}
+
+func someOf(r *rand.Rand, ids []string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(string) bool { return r.IntN(2) == 0 })
+}
+
 // Whatever backups there are and whatever is to be kept, what goes is what the rule says. Then the
 // same must come out however the list is sorted, after an expiry that was cut off, and once more.
 func TestRandomExpiry(t *testing.T) {
@@ -148,6 +161,11 @@ func TestRandomExpiry(t *testing.T) {
 				snaps = append(snaps, snapshot{ID: "future", Host: "a.test", Time: now.AddDate(0, 0, 1+r.IntN(1000))})
 			}
 			here := r.IntN(2) == 0
+			if r.IntN(4) == 0 { // somebody has deleted the site, maybe so long ago that all go
+				here = false
+				snaps = append(snaps, snapshot{ID: "deletion", Host: "a.test", Time: now, Reason: api.BackupBeforeDeletion})
+				now = now.AddDate(0, 0, r.IntN(2*keep.Days))
+			}
 			present := func(string) bool { return here }
 			got := expired(snaps, present, now, keep)
 			want := idsOf(slices.DeleteFunc(slices.Clone(snaps), func(s snapshot) bool { return stays(s, snaps, here, now, keep) }))
@@ -161,24 +179,18 @@ func TestRandomExpiry(t *testing.T) {
 				t.Fatalf("%+v: in another order %q, before %q", keep, again, got)
 			}
 
-			// forgetExpired deletes those of deletions last, each kind in the order of their time.
-			slices.SortFunc(snaps, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
-			var first, last []string
-			for _, snap := range snaps {
-				if !slices.Contains(got, snap.ID) {
-					continue
-				}
-				if snap.deleted() {
-					last = append(last, snap.ID)
-				} else {
-					first = append(first, snap.ID)
-				}
+			// forgetExpired deletes those of deletions last, in a call of their own. If one of the two is cut
+			// off, any of its backups can have gone.
+			first, last := goingFirst(snaps, got), goingLast(snaps, got)
+			var done []string
+			if r.IntN(2) == 0 {
+				done = someOf(r, first)
+			} else {
+				done = slices.Concat(first, someOf(r, last))
 			}
-			order := slices.Concat(first, last)
-			done := r.IntN(len(order) + 1)
-			rest := expired(without(snaps, order[:done]), present, now, keep)
-			if !slices.Equal(slices.Sorted(slices.Values(rest)), slices.Sorted(slices.Values(order[done:]))) {
-				t.Fatalf("%+v: cut off after %d of %q, the next one deletes %q", keep, done, order, rest)
+			rest := slices.Concat(expired(without(snaps, done), present, now, keep), done)
+			if !slices.Equal(slices.Sorted(slices.Values(rest)), slices.Sorted(slices.Values(got))) {
+				t.Fatalf("%+v: cut off after %q of %q, and with the next one %q have gone", keep, done, got, rest)
 			}
 
 			// More days, weeks or months never delete anything that fewer would have kept.
@@ -188,6 +200,34 @@ func TestRandomExpiry(t *testing.T) {
 				if !slices.Contains(got, id) {
 					t.Fatalf("%+v deletes %s, which %+v has kept", more, id, keep)
 				}
+			}
+		}
+	})
+}
+
+// All backups of a place are in one list. What goes of a site, or of the panel of one server, is what would
+// go if it had the place alone: no other one takes its weeks and months.
+func TestRandomExpiryOfSeveral(t *testing.T) {
+	const histories = 150 // for each seed
+	randomtest.Each(t, 5, 1, func(t *testing.T, seed uint64) {
+		r := rand.New(rand.NewPCG(seed, 8))
+		present := func(host string) bool { return host != "b.test" }
+		for range histories {
+			now := time.Date(2027, 1, 1, 2, 30, 0, 0, time.UTC).Add(time.Duration(r.IntN(400*24)) * time.Hour)
+			keep := someKeeping(r)
+			var all []snapshot
+			want := []string{}
+			for _, of := range []struct{ host, server string }{{"a.test", ""}, {"b.test", ""}, {"c.test", ""}, {panelHost, ""}, {panelHost, "one"}, {panelHost, "two"}} {
+				snaps := history(r, of.host, now)
+				for i := range snaps {
+					snaps[i].Server, snaps[i].ID = of.server, snaps[i].ID+of.server
+				}
+				want = append(want, expired(snaps, present, now, keep)...)
+				all = append(all, snaps...)
+			}
+			r.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
+			if got := expired(all, present, now, keep); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
+				t.Fatalf("%+v: together %d of %d go, each alone %d", keep, len(got), len(all), len(want))
 			}
 		}
 	})
@@ -258,7 +298,7 @@ func TestExpiryWithDaysAloneIsAsBefore(t *testing.T) {
 	})
 }
 
-// expiredByDays is the rule of the versions up to 0.4, as it was. It is never to be changed.
+// expiredByDays is the rule of the versions up to 0.4, with the same result as there. It is never to be changed.
 func expiredByDays(snaps []snapshot, present func(host string) bool, now time.Time, days int) []string {
 	type group struct {
 		host, server string

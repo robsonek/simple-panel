@@ -126,8 +126,10 @@ func (all retentions) format() []byte {
 // As with the options --keep-daily, --keep-weekly and --keep-monthly of restic, the present day,
 // week and month count, and one without any backup does not. So each new one takes the place of at
 // most one old one. The newest of a week that is over stays its newest, whatever comes after it: the
-// next night there is only what this one has left, and it must come to the same. What has expired
-// is never needed to find out what else has, so half an expiry leaves the rest to the next one.
+// next night there is only what this one has left, and it must come to the same. So an expiry that is
+// cut off leaves the rest to the next one, as long as the backup that was made for the deletion of a site
+// goes last, see forgetExpired: without it, what is left looks like the backups of a site that was lost,
+// and stays for ever.
 //
 // Only a site that somebody has deleted gets no new ones on purpose, so there all go in the
 // end, also those of weeks and months: once the backup that was made for the deletion is older
@@ -315,7 +317,7 @@ func afterPause(snaps []snapshot, began time.Time, days int) bool {
 			last = snap.Time
 		}
 	}
-	return !last.IsZero() && last.Before(began.AddDate(0, 0, -days))
+	return !last.IsZero() && last.Before(began.AddDate(0, 0, -min(days, mostDays)))
 }
 
 // expire removes the snapshots that are older than root wants to keep them, and once
