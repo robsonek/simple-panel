@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -76,7 +77,7 @@ func Newest(files ...[]byte) *Memory {
 func (s *Sender) load() *Memory {
 	var files [][]byte
 	for _, path := range s.Places {
-		data, err := os.ReadFile(path)
+		data, err := readMemory(path)
 		if err == nil {
 			files = append(files, data)
 		} else if !errors.Is(err, fs.ErrNotExist) {
@@ -86,11 +87,26 @@ func (s *Sender) load() *Memory {
 	return Newest(files...)
 }
 
+// readMemory reads the file of a memory. One that is larger than any that was written does not count, and the next one
+// takes its place.
+func readMemory(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, MostMemory+1))
+	if err == nil && len(data) > MostMemory {
+		return nil, fmt.Errorf("%s is too large", path)
+	}
+	return data, err
+}
+
 // save keeps the memory in the first place that takes it.
 func (s *Sender) save(m *Memory) error {
 	m.Version = formatVersion
 	m.Seq++
-	data, err := json.Marshal(m)
+	data, err := m.encode()
 	if err != nil {
 		return err
 	}
@@ -153,10 +169,8 @@ func (s *Sender) Run(ctx context.Context) error {
 		m.fails(neverEnded, s.now().UTC().Truncate(time.Second))
 	}
 	m.uses(s.Settings)
-	m.looks(report, elapsed)
-	n, due := m.newsOf(report)
-	check := !due && m.Idle >= checkAfter
-	if !due && !check || m.waits() {
+	n, due, check := m.next(report, elapsed)
+	if !due && !check {
 		return s.save(m)
 	}
 	to, id := s.server(s.Settings, s.Name), ""

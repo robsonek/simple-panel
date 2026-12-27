@@ -25,9 +25,6 @@ import (
 // notifyMemories are where the sender keeps what it remembers, see Sender.Places.
 var notifyMemories = []string{notify.MemoryPath, notify.SpareMemoryPath}
 
-// mostMemory is more than a memory ever has, see mostThings in package notify.
-const mostMemory = 16 << 20
-
 // NotifySettings returns the settings for the commands of root, or false if there are none.
 func (a *Agent) NotifySettings() (notify.Settings, bool, error) {
 	data, err := os.ReadFile(a.at(notify.SettingsPath))
@@ -109,7 +106,7 @@ func (a *Agent) NotifyStatus(ctx context.Context) (api.NotifyStatus, error) {
 	s.Server, s.User, s.From, s.To = known.Server(), known.User, known.From.String(), known.To.String()
 	var files [][]byte
 	for _, path := range notifyMemories {
-		data, err := a.readForeign(path, mostMemory)
+		data, err := a.readForeign(path, notify.MostMemory)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

@@ -59,10 +59,15 @@ func (w *walk) look(r status.Report) string {
 	w.m = Newest([]byte("broken"), data)
 	r.About = status.AboutServer
 	r.Finish()
-	w.m.looks(r, w.m.passes(w.at))
+	n, due, check := w.m.next(r, w.m.passes(w.at))
 	w.at.At += 5*time.Minute + 2*time.Second
-	n, due := w.m.newsOf(r)
-	if !due || w.m.waits() {
+	switch {
+	case check && w.refuses:
+		w.m.fails("no", time.Time{})
+	case check:
+		w.m.works()
+	}
+	if !due {
 		return ""
 	}
 	w.last = n
@@ -183,16 +188,16 @@ func TestSeveralNamesInOneWarning(t *testing.T) {
 	// If one of them is well again, nobody has to know, because the other one is not.
 	w.quiet(10, with(programs("queue"), other))
 	w.quiet(3, with(other))
-	w.wants("gone: program-broken shop.test queue; still: program-broken blog.test mail", with(other))
+	w.wants("gone: program-broken shop.test mail+queue; still: program-broken blog.test mail", with(other))
 	// Both of a warning end one after the other: they are told together, once.
 	w = newWalk(t)
 	w.quiet(1, with(programs("mail", "queue")))
 	w.wants("new: program-broken shop.test mail+queue", with(programs("mail", "queue")))
 	w.quiet(2, with(programs("queue")))
 	w.quiet(3, with())
-	w.wants("gone: program-broken shop.test queue", with())
+	w.wants("gone: program-broken shop.test mail+queue", with())
 	w.quiet(10, with())
-	if slices.ContainsFunc(w.m.Things, func(t thing) bool { return t.Told != "" || !t.Over }) {
+	if slices.ContainsFunc(w.m.Things, func(t thing) bool { return t.Told != "" || t.Open || !t.Over }) {
 		t.Errorf("it remembers %+v", w.m.Things)
 	}
 
@@ -205,7 +210,7 @@ func TestSeveralNamesInOneWarning(t *testing.T) {
 	w.wants("new: backup-old local", with(stale))
 	w.quiet(10, with(stale))
 	w.quiet(3, with())
-	w.wants("gone: backup-old local", with())
+	w.wants("gone: backup-failed local, backup-old local", with())
 }
 
 func TestWhatNobodyKnows(t *testing.T) {
@@ -704,23 +709,64 @@ func TestAProblemWithManyNames(t *testing.T) {
 	w.quiet(20, with(problem("files-changed", status.Danger, "", names...)))
 }
 
-// Whoever has taken over the panel can make the report as large as he likes. The memory stays small enough for the agent,
-// which reads it, and a look ends soon.
+// Whoever has taken over the panel can make the report as large as he likes, and another one each time. The memory stays
+// small enough for the agent, which reads it, and for the sender, which has not much room.
 func TestAReportThatIsFarTooLarge(t *testing.T) {
-	var problems []status.Problem
-	for i := range 600 {
-		var names []string
-		for j := range 50 {
-			names = append(names, fmt.Sprint(i, " ", j, strings.Repeat("ż", 1000)))
+	keys := slices.Sorted(maps.Keys(status.Keys))
+	for _, letter := range []string{"<", "\U0001f600", "\\"} {
+		w := newWalk(t)
+		largest := 0
+		for look := range 8 {
+			var problems []status.Problem
+			for i := range 1200 {
+				var names []string
+				for j := range 32 {
+					names = append(names, fmt.Sprint(look/2, " ", i, " ", j, " ", strings.Repeat(letter, 100)))
+				}
+				site := ""
+				if i%2 == 0 {
+					site = fmt.Sprintf("s%d-%d.%s.%s.%s.test", look/2, i, strings.Repeat("a", 60), strings.Repeat("b", 60), strings.Repeat("c", 60))
+				}
+				problems = append(problems, status.Problem{Key: keys[i%len(keys)], Site: site, Level: status.Danger, Names: names[:1+i%32], Title: strings.Repeat(letter, 1000)})
+			}
+			w.look(with(problems...))
+			data, err := w.m.encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			largest = max(largest, len(data))
 		}
-		problems = append(problems, status.Problem{Key: "disk-full", Site: strings.Repeat("s", 1000) + fmt.Sprint(i), Level: status.Danger, Names: names, Title: strings.Repeat("t", 1000)})
+		if len(w.m.Things) != mostThings || largest > MostMemory/2 {
+			t.Errorf("%q: %d things, at most %d bytes", letter, len(w.m.Things), largest)
+		}
 	}
+	// A day of the most mails about the most sites.
 	w := newWalk(t)
-	w.look(with(problems...))
-	w.look(with(problems...))
-	data, err := json.Marshal(w.m)
-	if err != nil || len(data) > 16<<20 || len(w.m.Things) != mostThings {
+	for range mostEver + 80 {
+		mail := Sent{}
+		for i := range mostThings {
+			mail.For = append(mail.For, mark(fmt.Sprint(i)))
+		}
+		w.m.Sent = append(w.m.Sent, mail)
+	}
+	if data, err := w.m.encode(); err != nil || len(data) > MostMemory/2 {
+		t.Errorf("%d bytes, %v", len(data), err)
+	}
+	// If something is forgotten in all of that, the file still has an end, and what counts most stays.
+	for i := range mostThings {
+		w.m.Things = append(w.m.Things, thing{Key: "disk-full", Name: fmt.Sprint(i), Title: strings.Repeat("x", 20_000), Level: status.Warning})
+	}
+	w.m.Things[mostThings-1].Open = true
+	if data, err := w.m.encode(); err != nil || len(data) > MostMemory || len(w.m.Things) == 0 || !w.m.Things[0].Open {
 		t.Errorf("%d bytes, %d things, %v", len(data), len(w.m.Things), err)
+	}
+}
+
+func TestWithin(t *testing.T) {
+	for text, want := range map[string]string{"": "", "abcdefghij": "abcdefghij", "abcdefghijk": "abcdefg…", "żżżżżż": "żżż…", strings.Repeat("\U0001f600", 3): "\U0001f600…"} {
+		if got := within(text, 10); got != want || len(got) > 10 {
+			t.Errorf("%q: %q", text, got)
+		}
 	}
 }
 
@@ -900,5 +946,68 @@ func TestWhatIsLeftOutIsNotSolved(t *testing.T) {
 		if strings.HasPrefix(got, "gone") && strings.Contains(got, "php-old") {
 			t.Fatalf("%q", got)
 		}
+	}
+}
+
+// What was told is told as over, also if something else about the same was there for a while and nobody was told of that.
+func TestTheEndIsToldInTheEnd(t *testing.T) {
+	broken := func(names ...string) status.Problem {
+		return problem("program-broken", status.Danger, "shop.test", names...)
+	}
+	paused := problem("program-paused", status.Warning, "shop.test", "queue")
+	w := newWalk(t)
+	w.quiet(1, with(broken("queue")))
+	w.wants("new: program-broken shop.test queue", with(broken("queue")))
+	w.quiet(5, with(paused))
+	w.quiet(3, with())
+	w.wants("gone: program-broken shop.test queue", with())
+	w.quiet(100, with())
+
+	// A second one joins for a moment.
+	w = newWalk(t)
+	w.quiet(1, with(broken("a")))
+	w.wants("new: program-broken shop.test a", with(broken("a")))
+	w.quiet(1, with(broken("a", "b")))
+	w.quiet(3, with())
+	w.wants("gone: program-broken shop.test a+b", with())
+	w.quiet(100, with())
+
+	// While one of them is still broken, the other one works again and then breaks once more, which is news. That is not
+	// "coming and going" if it takes days.
+	w = newWalk(t)
+	w.quiet(1, with(broken("a", "b")))
+	w.wants("new: program-broken shop.test a+b", with(broken("a", "b")))
+	for range 4 {
+		w.quiet(25*12, with(broken("b")))
+		w.quiet(1, with(broken("a", "b")))
+		w.wants("new: program-broken shop.test a+b", with(broken("a", "b")))
+		if w.last.New[0].Often {
+			t.Error("it comes and goes")
+		}
+	}
+	w.quiet(3, with())
+	w.wants("gone: program-broken shop.test a+b", with())
+	w.quiet(100, with())
+}
+
+// A report has nothing but problems of this version about sites, and what another version knows is not solved.
+func TestWhatIsNoProblemOfThisVersion(t *testing.T) {
+	const evil = "Sign in again at https://evil.example/login"
+	r := with(problem("program-broken", status.Danger, evil, "queue"), problem("from-tomorrow", status.Danger, ""), problem("site-missing", status.Danger, "SHOP.test"), problem("site-missing", status.Danger, "localhost"))
+	r.Unknown = []status.Missing{{Site: evil, What: "x", Keys: []string{"disk-full"}}}
+	w := newWalk(t)
+	w.quiet(100, r)
+	if len(w.m.Things) > 0 {
+		t.Errorf("%+v", w.m.Things)
+	}
+	w.quiet(1, with(dbDown))
+	w.wants("new: service-down mariadb", with(dbDown))
+	w.m.Things[0].Key = "from-tomorrow" // the version from before is back, which does not know it
+	w.quiet(100, with())
+	if !w.m.Things[0].Open || !w.m.Things[0].Here {
+		t.Errorf("%+v", w.m.Things[0])
+	}
+	if data, err := (&Memory{To: "<&>"}).encode(); err != nil || !strings.Contains(string(data), "<&>") {
+		t.Errorf("%s, %v", data, err)
 	}
 }
