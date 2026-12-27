@@ -94,6 +94,11 @@ func TestPasskeysThatDoNotFit(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
+	nowhere := testPasskey("Phone")
+	nowhere.Domain = ""
+	if err := s.AddPasskey(t.Context(), 1, testSession, testHandle, nowhere, AuditEntry{At: testTime}); err == nil {
+		t.Error("a passkey for no domain is stored, as an IP address would have it")
+	}
 	if handle, err := s.PasskeyHandle(t.Context(), 2); err != nil || handle != nil {
 		t.Errorf("a refused passkey leaves the handle %q, %v", handle, err)
 	}
