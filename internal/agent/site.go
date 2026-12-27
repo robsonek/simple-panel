@@ -953,7 +953,11 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	}
 	if _, uid, err := a.createdSite(spec.Domain); err == nil { // drift says what is wrong with the user
 		files = append(files, sshLimits(uid))
-		files = append(files, networkFilesOf(spec, uid)...)
+		closed, err := a.networkFilesOf(spec, uid)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, closed...)
 	}
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
@@ -1129,7 +1133,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 	if err := a.sshDrift(ctx, user, uid, add, addServer); err != nil {
 		return nil, nil, err
 	}
-	for _, f := range networkFilesOf(spec, uid) {
+	closed, err := a.networkFilesOf(spec, uid)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, f := range closed {
 		if err := add(a.checkWritten(f)); err != nil {
 			return nil, nil, err
 		}

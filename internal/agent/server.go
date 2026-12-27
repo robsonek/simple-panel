@@ -115,9 +115,9 @@ func (a *Agent) machine() api.ServerStatus {
 	s.Unguarded = a.guardProblems()
 	a.mu.Lock()
 	s.Unguarded = append(s.Unguarded, a.ofUnit...)
-	s.NetworkProblem = a.networkProblem
+	s.NetworkProblem, s.NetworkUnknown, s.NetworkClosed = a.networkProblem, !a.networkLooked, a.networkClosed
 	a.mu.Unlock()
-	if waited, err := a.networkWaited(); err != nil {
+	if waited, err := a.networkWaited(context.Background()); err != nil {
 		slog.Warn("cannot tell whether closed sites have waited at the start of the server", "error", err)
 		s.NetworkWaited = "it is not known which"
 	} else {

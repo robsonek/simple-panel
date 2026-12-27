@@ -425,3 +425,33 @@ func TestAdviceOnTheDashboard(t *testing.T) {
 		t.Errorf("hidden: %s", page.text())
 	}
 }
+
+// A kernel that knows no such rules is no reason for a warning for ever, but only as long as no site needs them.
+func TestAServerWithoutRulesForTheNetwork(t *testing.T) {
+	p := newServerPanel(t)
+	warned := func() bool {
+		return strings.Contains(p.get("/").body, "The rules for what sites reach in the network are missing or out of date")
+	}
+	p.status.NetworkProblem = "the rules could not be brought up to date: Operation not supported"
+	p.wantAdvice("all sites are open", []string{"network-rules"}, nil)
+	if !warned() {
+		t.Error("the dashboard says nothing")
+	}
+	if res := p.post("/server/advice/hide", "key", "network-rules", "state", "all-open"); !res.redirectsTo("/server#advice-title") {
+		t.Fatalf("hiding it: %d", res.StatusCode)
+	}
+	p.wantAdvice("it is hidden", nil, []string{"network-rules"})
+	if warned() {
+		t.Error("the dashboard still has it")
+	}
+	p.status.NetworkClosed = true
+	p.wantAdvice("a site is closed", nil, nil)
+	if !warned() {
+		t.Error("a closed site is no reason for a warning")
+	}
+	// The agent has just started: nobody knows whether it was solved.
+	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkUnknown = "", false, true
+	if page := p.get("/"); !strings.Contains(page.body, "the rules for what sites reach in the network") {
+		t.Error("nobody says that it is not known")
+	}
+}
