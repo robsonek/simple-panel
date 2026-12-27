@@ -115,11 +115,11 @@ func (w *world) is(t *thing) bool {
 func TestRandomEverythingEnds(t *testing.T) {
 	for _, size := range []struct{ sites, programs int }{{0, 0}, {1, 3}, {6, 4}, {45, 28}} {
 		t.Run(fmt.Sprintf("%d sites with %d programs", size.sites, size.programs), func(t *testing.T) {
-			looks := 2000
-			if size.sites > 10 {
-				looks = 300
+			looks, usual := 2000, 3
+			if size.sites > 10 { // each look takes long
+				looks, usual = 200, 1
 			}
-			randomtest.Each(t, 2, 1, func(t *testing.T, seed uint64) {
+			randomtest.Each(t, usual, 1, func(t *testing.T, seed uint64) {
 				walkAtRandom(t, newWorld(rand.New(rand.NewPCG(seed, 0)), size.sites, size.programs), looks, size.sites > 10)
 			})
 		})

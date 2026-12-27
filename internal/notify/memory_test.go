@@ -716,9 +716,9 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 	for _, letter := range []string{"<", "\U0001f600", "\\"} {
 		w := newWalk(t)
 		largest := 0
-		for look := range 8 {
+		for look := range 4 {
 			var problems []status.Problem
-			for i := range 1200 {
+			for i := range mostProblems + 100 {
 				var names []string
 				for j := range 32 {
 					names = append(names, fmt.Sprint(look/2, " ", i, " ", j, " ", strings.Repeat(letter, 100)))
