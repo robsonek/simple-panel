@@ -1,0 +1,128 @@
+{
+  "Network": {
+    "Closed": true,
+    "Ports": [
+      "3000"
+    ],
+    "Networks": [
+      {
+        "Network": "10.0.0.5/32",
+        "Port": "5432"
+      }
+    ]
+  },
+  "Rules": "loaded",
+  "Since": "2026-12-20T04:12:09Z",
+  "Reached": {
+    "Here": [
+      {
+        "First": "2026-12-21T09:30:00Z",
+        "Port": "3000",
+        "Protocols": [
+          "tcp"
+        ],
+        "Use": {
+          "TargetOf": [
+            "api.example.com"
+          ],
+          "Listeners": [
+            {
+              "Site": "api.example.com"
+            }
+          ]
+        },
+        "Allowed": true
+      }
+    ]
+  },
+  "Refused": {
+    "Here": [
+      {
+        "First": "2026-12-26T18:02:41Z",
+        "Port": "25",
+        "Protocols": [
+          "tcp"
+        ],
+        "Use": {
+          "Listeners": [
+            {
+              "Service": "postfix",
+              "Program": "master"
+            }
+          ]
+        },
+        "Offer": true
+      },
+      {
+        "First": "2026-12-26T17:59:10Z",
+        "Port": "8443",
+        "Protocols": [
+          "tcp",
+          "udp"
+        ],
+        "Use": {
+          "Panel": true,
+          "Listeners": [
+            {
+              "Service": "nginx",
+              "Program": "nginx"
+            }
+          ]
+        }
+      },
+      {
+        "First": "2026-12-26T17:59:09Z",
+        "Port": "6379",
+        "Protocols": [
+          "tcp"
+        ],
+        "Use": {},
+        "Offer": true
+      }
+    ],
+    "HereFull": true,
+    "Away": [
+      {
+        "First": "2026-12-25T07:00:00Z",
+        "Address": "10.0.0.7",
+        "Port": "5432",
+        "Protocols": [
+          "tcp"
+        ],
+        "Offer": true
+      }
+    ],
+    "Helpers": [
+      {
+        "First": "2026-12-26T17:58:00Z",
+        "Port": "40123",
+        "Protocols": [
+          "tcp"
+        ],
+        "Use": {
+          "Listeners": [
+            {
+              "Site": "shop.example.com"
+            }
+          ]
+        }
+      }
+    ],
+    "More": 12
+  },
+  "Ports": [
+    {
+      "Port": "3000",
+      "Use": {
+        "TargetOf": [
+          "api.example.com"
+        ],
+        "Listeners": [
+          {
+            "Site": "api.example.com"
+          }
+        ]
+      }
+    }
+  ]
+}
