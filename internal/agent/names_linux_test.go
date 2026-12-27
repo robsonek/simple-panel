@@ -41,7 +41,8 @@ func TestANameIsTakenAndRefusesEverybody(t *testing.T) {
 	}
 }
 
-// What systemd has kept from the run before comes as files 3 and so on.
+// What systemd has kept from the run before comes as files 3 and so on, here with another number: 3 is one that Go itself
+// uses, for the log that "go test" reads or to wait for the network.
 func TestANameFromTheRunBeforeIsUsedAgain(t *testing.T) {
 	name := otherName(t)
 	before, err := takeName(name)
@@ -49,12 +50,12 @@ func TestANameFromTheRunBeforeIsUsedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer before.Close()
-	if saved, err := unix.Dup(3); err == nil { // of the test itself
-		defer func() { unix.Dup3(saved, 3, unix.O_CLOEXEC); unix.Close(saved) }()
-	}
-	if err := unix.Dup3(int(before.Fd()), 3, 0); err != nil {
+	passed, err := unix.Dup(int(before.Fd())) // takeNames has it from here on, and it is closed with that
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer func(first int) { firstPassed = first }(firstPassed)
+	firstPassed = passed
 	t.Setenv("LISTEN_FDS", "1")
 	t.Setenv("LISTEN_PID", strconv.Itoa(os.Getpid()+1))
 	if kept, err := passedNames(); err != nil || len(kept) > 0 {
