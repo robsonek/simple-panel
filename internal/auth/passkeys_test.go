@@ -717,36 +717,90 @@ func TestTheLastPlaceIsKeptWhileThePasswordIsChecked(t *testing.T) {
 func TestReservedPlaces(t *testing.T) {
 	var c challenges
 	now := time.Unix(1000, 0)
-	place, ok := c.reserve("a", forCreation, now)
-	if !ok || len(c.list) != 1 {
-		t.Fatalf("%v, %d", ok, len(c.list))
+	count := func(want int, when string) {
+		t.Helper()
+		if len(c.list) != want {
+			t.Errorf("%s: %d places are taken, want %d", when, len(c.list), want)
+		}
 	}
-	if _, ok := c.take("", forCreation, "a", now); ok {
+	question := func(id string) challenge {
+		next := challenge{purpose: forCreation, owner: "a"}
+		next.ceremony.Challenge = id
+		return next
+	}
+	place := c.reserve("a", now)
+	if _, ok := c.take("", place.purpose, "a", now); ok {
 		t.Error("a place without a challenge can be used")
 	}
-	c.settle(place, challenge{owner: "a"}, now)
-	if len(c.list) != 1 {
-		t.Errorf("a challenge takes %d places", len(c.list))
+	c.settle(place, question("first"), now)
+	c.release(place) // as on every way out
+	count(1, "settled")
+	if _, ok := c.take("first", forCreation, "a", now); !ok {
+		t.Error("the challenge is gone")
 	}
-	place, _ = c.reserve("a", forCreation, now)
-	// The owner pushes it out himself, and gets his challenge nevertheless.
+	c.release(c.reserve("a", now))
+	count(1, "released")
+
+	// However often the owner asks meanwhile, and however long it takes, the place stays his.
+	place = c.reserve("a", now)
+	now = now.Add(2 * creationLife)
+	for range 2 * maxOwnChallenges {
+		if !c.add(challenge{owner: "a"}, now) {
+			t.Fatal("he cannot ask again")
+		}
+	}
+	count(maxOwnChallenges, "asked many times")
+	for i := 0; c.add(challenge{owner: fmt.Sprint(i)}, now); i++ {
+	}
+	count(maxChallenges, "full")
+	c.settle(place, question("second"), now)
+	count(maxChallenges, "settled while it is full")
+	if _, ok := c.take("second", forCreation, "a", now); !ok {
+		t.Error("the challenge was pushed out")
+	}
+	// It is full, so one of his own goes for the next. If all of them are only reserved, there is none.
+	var places []*challenge
 	for range maxOwnChallenges {
-		c.add(challenge{owner: "a"}, now)
+		places = append(places, c.reserve("a", now))
 	}
-	next := challenge{purpose: forCreation, owner: "a"}
-	next.ceremony.Challenge = "x"
-	c.settle(place, next, now)
-	if len(c.list) != maxOwnChallenges {
-		t.Errorf("%d after settle", len(c.list))
+	count(maxChallenges, "all of his are reserved")
+	if slices.Contains(places, nil) || c.reserve("a", now) != nil {
+		t.Errorf("reserved: %v", places)
 	}
-	c.release(place)
-	if _, ok := c.take("x", forCreation, "a", now); !ok || len(c.list) != maxOwnChallenges {
-		t.Errorf("the challenge is there: %v, and there are %d", ok, len(c.list))
+	for _, place := range places {
+		c.release(place)
 	}
-	// Who has so many needs no place.
-	if place, ok := c.reserve("a", forCreation, now); !ok || place != nil {
-		t.Errorf("reserve: %v, %v", place, ok)
+	count(maxChallenges-maxOwnChallenges, "all released")
+}
+
+// Many at once take and give back places in a table that is full.
+func TestPlacesAtTheSameTime(t *testing.T) {
+	var c challenges
+	now := time.Unix(1000, 0)
+	for i := range maxChallenges - 2 {
+		c.add(challenge{owner: fmt.Sprint(i)}, now)
 	}
+	var all sync.WaitGroup
+	for i := range 50 {
+		all.Go(func() {
+			for j := range 200 {
+				place := c.reserve(fmt.Sprint("new ", i), now)
+				if place == nil {
+					continue
+				}
+				if j%50 == i {
+					c.settle(place, challenge{owner: place.owner}, now)
+				}
+				c.release(place)
+				c.mu.Lock()
+				if n := len(c.list); n > maxChallenges {
+					t.Errorf("%d places are taken", n)
+				}
+				c.mu.Unlock()
+			}
+		})
+	}
+	all.Wait()
 }
 
 // Whoever has the session, but was not asked for a code, has no challenge. One of another session or for

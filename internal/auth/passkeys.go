@@ -341,8 +341,8 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 		return nil, err
 	}
 	owner := sessionOwner(session.tokenHash)
-	place, ok := s.challenges.reserve(owner, forCreation, s.now())
-	if !ok {
+	place := s.challenges.reserve(owner, s.now())
+	if place == nil {
 		return nil, ErrPasskeysBusy // before a code is used up for nothing
 	}
 	defer s.challenges.release(place)
