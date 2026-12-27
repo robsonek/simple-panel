@@ -1,0 +1,173 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// usageDepth is how deep the count goes. A path has at most 4096 bytes, so no usual program can work with anything
+// deeper, not even the backup. Each level needs an open directory, see LimitNOFILE in usage.go of the agent. Replaced
+// by tests.
+var usageDepth = 2048
+
+const (
+	// usageBatch is how many names of a directory are read at once. Those of every open directory are in the memory.
+	usageBatch = 64
+
+	maxUsageSeconds = 24 * 60 * 60
+)
+
+// usageTurn is how long the count works before it rests for as long. Most disks of virtual servers know no
+// priorities, so this is what leaves at least half of a slow one to the sites.
+const usageTurn = 50 * time.Millisecond
+
+// taken is what a directory needs with all that is in it.
+type taken struct {
+	// A file with several names counts for each of them with its part, so that they are one file together. This
+	// needs no memory, whatever a site does. A name that is elsewhere takes its part away.
+	bytes, files float64
+	unseen       int64 // directories and files that could not be looked at
+}
+
+// counter counts for a limited time.
+type counter struct {
+	taken
+	until time.Time
+	began time.Time // the present turn
+	rest  func(time.Duration)
+	late  bool
+}
+
+// countUsage writes a line for each of names, which are directories in root: its name, the bytes on the disk, the
+// number of files and directories, and how many of them could not be looked at. A line with "done" follows, or with
+// "late" if the time was over before the end. The line of one that is not there only has "-". It changes nothing, follows no link and stays on the disk of each.
+func countUsage(root *os.Root, names []string, limit time.Duration, stdout io.Writer) error {
+	c := counter{began: time.Now(), until: time.Now().Add(limit), rest: time.Sleep}
+	for _, name := range names {
+		c.taken = taken{}
+		if err := c.count(root, name); errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(stdout, "%s -\n", name)
+			continue
+		} else if errors.Is(err, fs.ErrPermission) {
+			c.unseen++
+		} else if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		if _, err := fmt.Fprintf(stdout, "%s %.0f %.0f %d\n", name, c.bytes, c.files, c.unseen); err != nil {
+			return err
+		}
+	}
+	end := "done"
+	if c.late {
+		end = "late"
+	}
+	_, err := fmt.Fprintln(stdout, end)
+	return err
+}
+
+// deviceID is the number of a disk, whose type depends on the system.
+type deviceID uint64
+
+// level is a directory whose names are being read.
+type level struct {
+	dir   *os.File
+	names []string
+}
+
+func (c *counter) count(root *os.Root, name string) error {
+	// The trailing "/." makes opening anything but a directory fail.
+	top, err := root.Open(filepath.Clean(name) + "/.")
+	if err != nil {
+		return err
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(int(top.Fd()), &st); err != nil {
+		top.Close()
+		return err
+	}
+	c.add(&st)
+	disk := deviceID(st.Dev)
+	open := []level{{dir: top}}
+	defer func() {
+		for _, l := range open {
+			l.dir.Close()
+		}
+	}()
+	for len(open) > 0 && !c.over() {
+		here := &open[len(open)-1]
+		if len(here.names) == 0 {
+			here.names, err = here.dir.Readdirnames(usageBatch)
+			if len(here.names) == 0 {
+				if !errors.Is(err, io.EOF) {
+					c.unseen++
+				}
+				here.dir.Close()
+				open = open[:len(open)-1]
+				continue
+			}
+		}
+		next := here.names[0]
+		here.names = here.names[1:]
+		if dir := c.look(here.dir, next, disk, len(open)); dir != nil {
+			open = append(open, level{dir: dir})
+		}
+	}
+	return nil
+}
+
+// look counts what has this name in dir, and returns it opened if it is a directory to go on with.
+func (c *counter) look(dir *os.File, name string, disk deviceID, depth int) *os.File {
+	at := int(dir.Fd())
+	var st unix.Stat_t
+	switch err := unix.Fstatat(at, name, &st, unix.AT_SYMLINK_NOFOLLOW); {
+	case errors.Is(err, unix.ENOENT):
+		return nil // it has gone since
+	case err != nil, deviceID(st.Dev) != disk:
+		c.unseen++
+		return nil
+	}
+	c.add(&st)
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return nil
+	}
+	if depth >= usageDepth {
+		c.unseen++
+		return nil
+	}
+	fd, err := unix.Openat(at, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	switch {
+	case errors.Is(err, unix.ENOENT), errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.ELOOP):
+		return nil // something else has taken its place
+	case err != nil:
+		c.unseen++
+		return nil
+	}
+	return os.NewFile(uintptr(fd), name)
+}
+
+func (c *counter) add(st *unix.Stat_t) {
+	names := 1.0
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR && st.Nlink > 1 {
+		names = float64(st.Nlink)
+	}
+	c.bytes += float64(st.Blocks) * 512 / names // what it takes on the disk, not how large it says it is
+	c.files += 1 / names
+}
+
+// over reports whether the time is over, and rests if it is time for that.
+func (c *counter) over() bool {
+	now := time.Now()
+	if worked := now.Sub(c.began); worked >= usageTurn {
+		c.rest(worked)
+		c.began = time.Now()
+	}
+	c.late = c.late || now.After(c.until)
+	return c.late
+}

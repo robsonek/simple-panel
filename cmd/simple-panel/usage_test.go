@@ -1,0 +1,144 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// counts runs the count for these directories in dir and returns what it says about each, and its last line.
+func counts(t *testing.T, dir, seconds string, names ...string) (of map[string][3]int64, end string) {
+	t.Helper()
+	var out, stderr strings.Builder
+	if code := fsop(1000, append([]string{"usage", dir, ".", seconds}, names...), nil, &out, &stderr); code != 0 {
+		t.Fatalf("exit code %d: %s", code, stderr.String())
+	}
+	of = map[string][3]int64{}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	for _, line := range lines[:len(lines)-1] {
+		var name string
+		var n [3]int64
+		if _, err := fmt.Sscanf(line, "%s %d %d %d", &name, &n[0], &n[1], &n[2]); err != nil {
+			of[strings.Fields(line)[0]] = [3]int64{-1, -1, -1}
+			continue
+		}
+		of[name] = n
+	}
+	return of, lines[len(lines)-1]
+}
+
+func onDisk(t *testing.T, paths ...string) (bytes int64) {
+	t.Helper()
+	for _, path := range paths {
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bytes += info.Sys().(*syscall.Stat_t).Blocks * 512
+	}
+	return bytes
+}
+
+func TestCountUsage(t *testing.T) {
+	root := t.TempDir()
+	in := func(path string) string { return filepath.Join(root, path) }
+	for _, dir := range []string{"files/a/b", "files/closed", "outside", "redis0"} {
+		if err := os.MkdirAll(in(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, size := range map[string]int{"files/a/one": 100_000, "files/a/b/two": 1, "files/closed/hidden": 50_000, "outside/large": 1_000_000, "redis0/dump.rdb": 5000} {
+		if err := os.WriteFile(in(path), make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, to := range map[string]string{"files/link": in("outside"), "files/a/around": ".."} {
+		if err := os.Symlink(to, in(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Both of these make it look larger than it is, and the second one would keep whoever opens it waiting.
+	holes, err := os.Create(in("files/holes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := holes.Truncate(1 << 40); err != nil {
+		t.Fatal(err)
+	}
+	if err := holes.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(in("files/pipe"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plain := []string{in("files"), in("files/a"), in("files/a/b"), in("files/closed"), in("files/a/one"), in("files/a/b/two"), in("files/closed/hidden"), in("files/link"), in("files/a/around"), in("files/holes"), in("files/pipe")}
+
+	got, end := counts(t, root, "60", "files", "redis0", "gone")
+	if want := [3]int64{onDisk(t, plain...), int64(len(plain)), 0}; got["files"] != want || end != "done" {
+		t.Errorf("files %v, want %v, then %q", got["files"], want, end)
+	}
+	if want := [3]int64{onDisk(t, in("redis0"), in("redis0/dump.rdb")), 2, 0}; got["redis0"] != want {
+		t.Errorf("redis0 %v, want %v", got["redis0"], want)
+	}
+	if got["gone"][0] != -1 {
+		t.Errorf("a directory that is not there: %v", got["gone"])
+	}
+
+	// More names of a file are no more files. Rounding may take a byte.
+	for i := range 7 {
+		if err := os.Link(in("files/a/one"), in(fmt.Sprintf("files/a/b/again%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ = counts(t, root, "60", "files")
+	if want := onDisk(t, plain...); got["files"][1] != int64(len(plain)) || max(got["files"][0], want)-min(got["files"][0], want) > 1 {
+		t.Errorf("with hard links %v, want %d bytes", got["files"], want)
+	}
+
+	if os.Getuid() != 0 {
+		if err := os.Chmod(in("files/closed"), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(in("files/closed"), 0o755) })
+		got, _ = counts(t, root, "60", "files")
+		if got["files"][1] != int64(len(plain)-1) || got["files"][2] != 1 {
+			t.Errorf("with a closed directory %v", got["files"])
+		}
+	}
+}
+
+func TestCountUsageHasAnEnd(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "files", strings.Repeat("d/", 20)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := usageDepth
+	usageDepth = 5
+	defer func() { usageDepth = old }()
+	if got, end := counts(t, root, "60", "files"); got["files"][1] != 6 || got["files"][2] != 1 || end != "done" {
+		t.Errorf("with a limit of 5: %v, %q", got["files"], end)
+	}
+	usageDepth = old
+	if got, end := counts(t, root, "0", "files", "files"); got["files"][1] >= 21 || end != "late" {
+		t.Errorf("without time: %v, %q", got["files"], end)
+	}
+
+	// It rests as long as it has worked.
+	var rested time.Duration
+	c := counter{began: time.Now().Add(-time.Hour), until: time.Now().Add(time.Hour), rest: func(d time.Duration) { rested += d }}
+	if c.over() || rested < time.Hour || c.over() || rested > 2*time.Hour {
+		t.Errorf("rested %s", rested)
+	}
+}
+
+func TestUsageTakesOnlyNames(t *testing.T) {
+	for _, args := range [][]string{{"."}, {".", "60"}, {".", "60", "../x"}, {".", "60", "a/b"}, {".", "60", ".."}, {"a", "60", "x"}, {".", "-1", "x"}, {".", "x", "x"}} {
+		if _, ok := parseFsop(append([]string{"usage", "/a"}, args...)); ok {
+			t.Errorf("%q was accepted", args)
+		}
+	}
+}
