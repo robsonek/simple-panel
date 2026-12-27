@@ -470,6 +470,7 @@ type asker struct {
 	forbidden bool // --non-interactive
 	tty       *os.File
 	in        *bufio.Reader
+	hide      func(*os.File) (restore func(), err error) // hideInput if nil
 }
 
 func (q *asker) open() error {
@@ -511,7 +512,11 @@ func (q *asker) secret(question string, check func(string) error) (string, error
 	if err := q.open(); err != nil {
 		return "", err
 	}
-	restore, err := hideInput(q.tty)
+	hide := q.hide
+	if hide == nil {
+		hide = hideInput
+	}
+	restore, err := hide(q.tty)
 	if err != nil {
 		return "", err
 	}

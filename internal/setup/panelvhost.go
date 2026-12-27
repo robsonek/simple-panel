@@ -46,7 +46,11 @@ const (
 // panel makes nginx answer on port 8443. Until there is a file with a password,
 // it lets nobody in.
 func (s *Setup) panel(ctx context.Context) error {
-	for _, u := range panelUnits {
+	timer, err := s.mails()
+	if err != nil {
+		return err
+	}
+	for _, u := range append(timer, panelUnits...) {
 		if _, err := s.keep(ctx, u); err != nil {
 			return err
 		}

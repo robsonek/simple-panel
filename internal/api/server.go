@@ -249,7 +249,11 @@ type ServiceState struct {
 }
 
 // ServiceList has the services of the server and those of enabled PHP sites.
-type ServiceList struct{ Services []ServiceState }
+type ServiceList struct {
+	Services []ServiceState
+	// OldUnknown: nobody can tell which of them have an OldSince.
+	OldUnknown bool `json:",omitempty"`
+}
 
 // Names of sources of updates, in Update.Source. All other values are the host of a repository
 // that the panel does not know, or "" in SourceProblem if apt does not tell.
@@ -282,6 +286,8 @@ type FileList struct {
 	Notes []string
 	// Looking is true as long as the agent has not looked at all of them since it has started.
 	Looking bool
+	// Unclear: there can be more Problems or Notes, but nobody can tell.
+	Unclear bool `json:",omitempty"`
 }
 
 // ChangedFile is a file of the panel as somebody has left it.

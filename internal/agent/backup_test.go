@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -411,7 +412,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"backup.list", "backup.network", "backup.restore", "backup.run", "backup.schedule",
 		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
 		"db.create", "db.drop", "db.list", "db.reset_password",
-		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check",
+		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check", "notify.status",
 		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "programs.apply", "programs.output", "programs.restart", "programs.status", "redis.apply", "redis.status", "server.reboot", "server.settings", "server.status", "server.versions", "service.list", "service.restart",
 		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.network", "site.restore", "site.status", "site.usage",
 		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.email", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.look", "updates.mode",
@@ -463,6 +464,30 @@ func TestSchedule(t *testing.T) {
 		}
 	}
 	golden(t, "backup-timer.conf", []byte(s.read(timerDropIn)))
+}
+
+// While the timer runs a backup, systemd has no next time. That is not the same as a timer that is off.
+func TestWhenTheNextBackupIsNotKnown(t *testing.T) {
+	for name, tt := range map[string]struct {
+		state          string
+		fails          string
+		later, unknown bool
+	}{
+		"a backup runs":           {state: "active running", later: true},
+		"somebody has stopped it": {state: "inactive dead"},
+		"it waits for nothing":    {state: "active elapsed"},
+		"systemd says nothing":    {state: "active running", fails: "list-timers", unknown: true},
+		"nothing about its state": {state: "active running", fails: "Id,ActiveState,SubState", unknown: true},
+	} {
+		s, _, _ := backupServer(t)
+		s.states[backupTimer] = tt.state
+		if tt.fails != "" {
+			s.fail[tt.fails] = "no"
+		}
+		if list := s.backups(t, ""); !list.Next.IsZero() || list.NextLater != tt.later || list.NextUnknown != tt.unknown {
+			t.Errorf("%s: %v, later: %v, unknown: %v", name, list.Next, list.NextLater, list.NextUnknown)
+		}
+	}
 }
 
 // backups asks for the state, and for the snapshots of a site unless it is "".
@@ -891,7 +916,7 @@ func TestExpired(t *testing.T) {
 	for days := 50; days <= 60; days++ {
 		want = append(want, fmt.Sprintf("here.test-%d", days))
 	}
-	if got := expired(all, present, now, 14); !slices.Equal(got, want) {
+	if got := expired(all, present, now, keeping{Days: 14}); !slices.Equal(got, want) {
 		t.Errorf("expired = %q\nwant %q", got, want)
 	}
 }
@@ -1050,8 +1075,139 @@ func TestExpiredIgnoresTheFuture(t *testing.T) {
 	for days := 1; days <= 12; days++ {
 		snaps = append(snaps, snapshot{ID: strconv.Itoa(days), Host: "a.test", Time: now.AddDate(0, 0, -days)})
 	}
-	if got := expired(snaps, func(string) bool { return true }, now, 14); !slices.Equal(got, []string{"old"}) {
+	if got := expired(snaps, func(string) bool { return true }, now, keeping{Days: 14}); !slices.Equal(got, []string{"old"}) {
 		t.Errorf("expired = %q", got)
+	}
+}
+
+// A server that has been backed up every night for two years.
+func TestExpiredKeepsWeeksAndMonths(t *testing.T) {
+	now := time.Date(2026, 12, 23, 2, 10, 0, 0, time.UTC) // a Wednesday
+	var nights []snapshot
+	for days := 730; days >= 0; days-- {
+		at := now.AddDate(0, 0, -days)
+		nights = append(nights, snapshot{ID: at.Format(time.DateOnly), Host: "a.test", Time: at})
+	}
+	always := func(string) bool { return true }
+	threeDays := []string{"2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23"}
+	months := []string{"2026-07-31", "2026-08-31", "2026-09-30", "2026-10-31", "2026-11-30"}
+	weeks := []string{"2026-12-06", "2026-12-13"} // Sundays; that of the 20th is among the days
+	for name, test := range map[string]struct {
+		keep keeping
+		want []string
+	}{
+		"days alone":         {keeping{Days: 3}, threeDays},
+		"weeks":              {keeping{Days: 3, Weeks: 4}, slices.Concat(weeks, threeDays)},
+		"months":             {keeping{Days: 3, Months: 6}, slices.Concat(months, threeDays)},
+		"both":               {keeping{Days: 3, Weeks: 4, Months: 6}, slices.Concat(months, weeks, threeDays)},
+		"only the present":   {keeping{Days: 3, Weeks: 1, Months: 1}, threeDays},
+		"numbers below 0":    {keeping{Days: 3, Weeks: -1, Months: -5}, threeDays},
+		"more than there is": {keeping{Days: math.MaxInt, Weeks: math.MaxInt, Months: math.MaxInt}, idsOf(nights)},
+		// Nobody can have said these, so nothing goes.
+		"nothing said": {keeping{}, idsOf(nights)},
+		"too few days": {keeping{Days: 2, Weeks: 4}, idsOf(nights)},
+		"days below 0": {keeping{Days: -14}, idsOf(nights)},
+	} {
+		if left := idsOf(without(nights, expired(nights, always, now, test.keep))); !slices.Equal(left, test.want) {
+			t.Errorf("%s: %q are left, want %q", name, left, test.want)
+		}
+	}
+
+	keep := keeping{Days: 3, Weeks: 4, Months: 6}
+	left := without(nights, expired(nights, always, now, keep))
+	// The server was off, or was replaced by another one: what has no backup does not count, so only
+	// one month, one week and one day go for the new one.
+	later := now.AddDate(0, 5, 0)
+	left = append(left, snapshot{ID: "new", Host: "a.test", Time: later})
+	if got, want := expired(left, always, later, keep), []string{"2026-07-31", "2026-12-06", "2026-12-21"}; !slices.Equal(got, want) {
+		t.Errorf("after five months, %q go, want %q", got, want)
+	}
+	// Somebody has deleted the site. Once that is longer ago than the days, all goes.
+	left[len(left)-1].Reason = api.BackupBeforeDeletion
+	never := func(string) bool { return false }
+	if got := expired(left, never, later.AddDate(0, 0, 3), keep); len(got) != 3 {
+		t.Errorf("three days after the deletion, %q go", got)
+	}
+	if got := expired(left, never, later.AddDate(0, 0, 3).Add(time.Second), keep); len(got) != len(left) {
+		t.Errorf("after that, only %q of %d go", got, len(left))
+	}
+}
+
+// One week is the present one. That matters if all of its newer backups are of states that somebody wanted
+// to get rid of.
+func TestExpiredKeepsTheOrdinaryOneOfTheWeek(t *testing.T) {
+	monday := time.Date(2026, 12, 21, 2, 10, 0, 0, time.UTC)
+	snaps := []snapshot{{ID: "ordinary", Host: "a.test", Time: monday}}
+	for days := 1; days < 7; days++ {
+		snaps = append(snaps, snapshot{ID: strconv.Itoa(days), Host: "a.test", Time: monday.AddDate(0, 0, days), Reason: api.BackupBeforeRestore})
+	}
+	now := monday.AddDate(0, 0, 6)
+	always := func(string) bool { return true }
+	for _, test := range []struct {
+		keep keeping
+		want []string
+	}{{keeping{Days: 3}, []string{"ordinary", "1", "2"}}, {keeping{Days: 3, Weeks: 1}, []string{"1", "2"}}, {keeping{Days: 3, Months: 1}, []string{"1", "2"}}} {
+		if got := expired(snaps, always, now, test.keep); !slices.Equal(got, test.want) {
+			t.Errorf("%+v: %q go, want %q", test.keep, got, test.want)
+		}
+	}
+}
+
+// Whoever wants to keep everything may give any number, also one that no date can be computed with.
+func TestExpiredWithHugeNumbers(t *testing.T) {
+	now := time.Date(2026, 12, 23, 2, 10, 0, 0, time.UTC)
+	var snaps []snapshot
+	for i := range 100 { // several a day, so that the days which have one do not suffice
+		snaps = append(snaps, snapshot{ID: strconv.Itoa(i), Host: "a.test", Time: now.Add(-time.Duration(100-i) * 100 * time.Hour / 20)})
+	}
+	snaps[99].Reason = api.BackupBeforeDeletion
+	for days := 1000; days > 0; days *= 10 { // until it is too much for an int
+		for _, n := range []int{days, math.MaxInt - days} {
+			if got := expired(snaps, func(string) bool { return false }, now, keeping{Days: n}); len(got) > 0 {
+				t.Errorf("%d days: %d backups go", n, len(got))
+			}
+			if afterPause(snaps, now, n) {
+				t.Errorf("%d days: the backup of some hours ago counts as one before a pause", n)
+			}
+		}
+		if days > math.MaxInt/10 {
+			break
+		}
+	}
+}
+
+// The limit for the days must not be one that somebody can mean.
+func TestExpiredKeepsManyYears(t *testing.T) {
+	now := time.Date(2026, 12, 23, 2, 10, 0, 0, time.UTC)
+	var snaps []snapshot
+	for i := range 2 * 50 * 366 { // two a day, so that the last one of each day does not suffice
+		snaps = append(snaps, snapshot{ID: strconv.Itoa(i), Host: "a.test", Time: now.Add(-time.Duration(i) * 12 * time.Hour)})
+	}
+	for _, days := range []int{1000, 10_000, 50 * 366} {
+		if left := len(snaps) - len(expired(snaps, func(string) bool { return true }, now, keeping{Days: days})); left < min(2*days, len(snaps)) {
+			t.Errorf("%d days: %d backups are left", days, left)
+		}
+	}
+}
+
+// The first days of a year can belong to the last week of the one before.
+func TestWeeksOverNewYear(t *testing.T) {
+	for day, want := range map[string]string{
+		"2026-12-27T23:59:59Z": "2026-W52", "2026-12-28T00:00:00Z": "2026-W53", "2026-12-31T12:00:00Z": "2026-W53", "2027-01-03T23:59:59Z": "2026-W53", "2027-01-04T00:00:00Z": "2027-W1",
+		"2024-12-30T00:00:00Z": "2025-W1", "2025-01-05T00:00:00Z": "2025-W1", "2027-01-04T01:00:00+02:00": "2026-W53",
+	} {
+		at, err := time.Parse(time.RFC3339, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := weekOf(at); got != want {
+			t.Errorf("%s is in %s, want %s", day, got, want)
+		}
+	}
+	// It is the last evening of the year there, and the first morning of the next one in UTC.
+	at := time.Date(2026, 12, 31, 23, 0, 0, 0, time.FixedZone("", -5*3600))
+	if day, month := dayOf(at), monthOf(at); day != "2027-01-01" || month != "2027-01" {
+		t.Errorf("%s is on %s in %s", at, day, month)
 	}
 }
 

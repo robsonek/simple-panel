@@ -646,6 +646,9 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 		}
 		return sysrun.Result{Stdout: tree}
 	}
+	if args[0] == "list-timers" && s.states[name(units)] != "" { // one that has nothing to wait for
+		return sysrun.Result{Stdout: `[{"next":null,"left":null,"last":1798075513873409,"passed":1,"unit":"` + name(units) + `"}]`}
+	}
 	if args[0] == "list-timers" {
 		return sysrun.Result{Stdout: `[{"next":1798075513873409,"left":1798075513873409,"last":0,"passed":0,"unit":"` + name(units) + `"}]`}
 	}

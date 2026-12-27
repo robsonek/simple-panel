@@ -60,6 +60,8 @@ var Keys = map[string]string{
 	"files-changed":    "somebody has changed files of the panel by hand",
 	"files-attention":  "something else about the files of the panel is not as it should be",
 	"email-pending":    "Let's Encrypt may still have the earlier e-mail address",
+	"notify-failed":    "no mails about problems go out",
+	"notify-stopped":   "nobody looks for problems to send a mail about",
 	"updates-unknown":  "it is not known which updates are pending",
 	"updates-off":      "updates are not installed by themselves",
 	"updates-overdue":  "security updates of Debian have been waiting for days",

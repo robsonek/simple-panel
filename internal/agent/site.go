@@ -380,7 +380,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	// Before anything of the site starts.
 	undoNetwork, err := a.changeNetwork(ctx, spec, uid, present, p)
 	if err != nil {
-		return struct{}{}, saidFull(err)
+		return struct{}{}, err
 	}
 	configured := false
 	defer func() {

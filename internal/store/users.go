@@ -27,10 +27,12 @@ type User struct {
 }
 
 // Code is a one-time code that was found valid: a recovery code if its hash is
-// set, and the TOTP code of a time step otherwise.
+// set, and the TOTP code of a time step otherwise. Or it is the signature of a passkey, which
+// stands for one.
 type Code struct {
 	TOTPStep     int64
 	RecoveryHash []byte
+	Passkey      *PasskeyUse // nil if it is a code
 }
 
 // Session is a login of a user.
@@ -95,7 +97,8 @@ func (s *Store) HasRecoveryCode(ctx context.Context, userID int64, hash []byte) 
 }
 
 // UseCode uses up a code of the user. It returns ErrStale if that already
-// happened, or if the password or the TOTP secret is no longer the one in u.
+// happened, if the passkey is gone or has not counted up, or if the password or
+// the TOTP secret is no longer the one in u.
 func (s *Store) UseCode(ctx context.Context, u User, c Code) error {
 	err := s.write(ctx, func(tx *sql.Tx) error { return useCode(ctx, tx, u, c) })
 	if err != nil {
@@ -114,6 +117,9 @@ func useCode(ctx context.Context, tx *sql.Tx, u User, c Code) error {
 	}
 	if err != nil {
 		return err
+	}
+	if c.Passkey != nil {
+		return usePasskey(ctx, tx, u.ID, *c.Passkey)
 	}
 	if c.RecoveryHash == nil {
 		if c.TOTPStep <= lastStep {
@@ -154,9 +160,13 @@ func (s *Store) StartSession(ctx context.Context, u User, c Code, tokenHash []by
 			millis(startLimit), millis(seenLimit)); err != nil {
 			return err
 		}
+		var passkey sql.NullInt64
+		if c.Passkey != nil {
+			passkey = nullID(c.Passkey.ID)
+		}
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
-			tokenHash, u.ID, millis(now), millis(now))
+			"INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, passkey_id) VALUES (?, ?, ?, ?, ?)",
+			tokenHash, u.ID, millis(now), millis(now), passkey)
 		return err
 	})
 	if err != nil {
@@ -357,9 +367,12 @@ func resetUser(ctx context.Context, tx *sql.Tx, t SetupToken, c Credentials) err
 		c.PasswordHash, t.TOTPSecret, c.TOTPLastStep, t.UserID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM recovery_codes WHERE user_id = ?", t.UserID); err != nil {
-		return err
+	// The handle for passkeys stays, so that a new one takes the place of the old one where the
+	// owner keeps them.
+	for _, table := range []string{"recovery_codes", "passkeys", "sessions"} {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE user_id = ?", t.UserID); err != nil {
+			return err
+		}
 	}
-	_, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", t.UserID)
-	return err
+	return nil
 }
