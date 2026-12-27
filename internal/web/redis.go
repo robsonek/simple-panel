@@ -919,7 +919,9 @@ func (h *health) aboutRedis() {
 			if redisUnclear(instance) {
 				h.cannotCheckAt(name, fmt.Sprintf("how full Redis %s of %s is", instance.Name, name), "It gives no answer. The tab Redis of the site says more.", "redis-full", "redis-almost")
 			}
-			if w := redisWarning(instance); w != nil {
+			if instance.State != api.ServiceRuns && h.isWorkedOn(one.Site.Spec.Domain) {
+				h.skip(name, "Redis "+instance.Name.String()+" of "+name, "The site is being changed right now.", "redis-down", "redis-full", "redis-almost")
+			} else if w := redisWarning(instance); w != nil {
 				warn(*w)
 			}
 		}

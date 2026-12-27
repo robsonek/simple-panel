@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -26,15 +27,16 @@ type advice struct {
 }
 
 const (
-	clockAdvice = "clock"
-	swapAdvice  = "swap"
-	poolAdvice  = "buffer-pool"
-	redisAdvice = "overcommit"
-	mailAdvice  = "notifications"
+	clockAdvice   = "clock"
+	swapAdvice    = "swap"
+	poolAdvice    = "buffer-pool"
+	redisAdvice   = "overcommit"
+	networkAdvice = "network-rules"
+	mailAdvice    = "notifications"
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", mailAdvice: "the notifications"}
+var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", mailAdvice: "the notifications"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -96,6 +98,29 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 	}
 	return h.Unchecked
 }
+
+const (
+	networkTitle   = "The rules for what sites reach in the network are missing or out of date"
+	networkCommand = "sudo systemctl status simple-panel-network"
+
+	// What the warnings with the key "network-rules" are about.
+	networkMissing = "rules"
+	networkFiles   = "files"
+	networkStart   = "start"
+)
+
+// adviceAboutNetwork is about rules that cannot be loaded while no site is closed. A server whose kernel has none for such
+// rules can only be left as it is, and nothing is lost there. As soon as a site is closed, this is a warning that stays.
+func adviceAboutNetwork(s api.ServerStatus) (a advice, ok bool) {
+	if s.NetworkProblem == "" || s.NetworkClosed {
+		return advice{}, false
+	}
+	return advice{Key: networkAdvice, State: "all-open", Title: networkTitle, Command: networkCommand,
+		Why: sentenceEnd(capital(s.NetworkProblem)) + " Nothing that worked before is affected, and all sites run as usual. As long as no site is closed, these rules only note what the sites reach, so you can hide this. The panel tries it again every few minutes. The command shows more."}, true
+}
+
+// warns reports whether the advice is a warning as well, until somebody hides it.
+func (a advice) warns() bool { return a.Key == clockAdvice || a.Key == networkAdvice }
 
 var adviceAboutClock = advice{
 	Key: clockAdvice, State: "unsynchronized",
@@ -202,24 +227,32 @@ func (a advice) hiddenBy(state string) bool {
 
 // aboutSettings sorts the advice. hidden has the state in which somebody has hidden it, by key.
 func (h *health) aboutSettings(hidden map[string]string) {
-	if h.Settings == nil {
-		return
+	var all []advice
+	if h.Server != nil {
+		if a, ok := adviceAboutNetwork(*h.Server); ok {
+			all = append(all, a)
+		}
 	}
-	h.NotKnown = unknownSettings(*h.Settings)
-	all := adviceOf(*h.Settings)
+	if h.Settings != nil {
+		h.NotKnown = unknownSettings(*h.Settings)
+		all = append(all, adviceOf(*h.Settings)...)
+	}
 	if h.Notify != nil && !h.Notify.On {
 		all = append(all, adviceAboutMails)
 	}
 	for _, a := range all {
 		if state, ok := hidden[a.Key]; ok && a.hiddenBy(state) {
 			h.Hidden = append(h.Hidden, a)
-			if a.Key == clockAdvice {
-				h.skip("", "whether the clock is set", "Somebody has hidden that on the page Server.", "clock")
+			if a.warns() {
+				h.skip("", adviceTopics[a.Key], "Somebody has hidden that on the page Server.", a.Key)
 			}
 			continue
 		}
 		h.Advice = append(h.Advice, a)
-		if a.Key == clockAdvice { // the others can wait
+		switch a.Key { // the others can wait
+		case networkAdvice:
+			h.warn(warning{Key: networkAdvice, Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: a.Why})
+		case clockAdvice:
 			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command,
 				Text: "Once it is wrong, nobody can sign in to this panel any more. To have a program set it, run on the server:"})
 		}
@@ -229,11 +262,10 @@ func (h *health) aboutSettings(hidden map[string]string) {
 // forgetSolved ends the hiding of advice that nobody would get any more, so that it is there again if
 // the same goes wrong another time. What is not known may still be wrong.
 func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]string) {
-	if h.Settings == nil {
-		return
+	known := map[string]bool{networkAdvice: h.Server != nil && !h.Server.NetworkUnknown, mailAdvice: h.Notify != nil}
+	if h.Settings != nil {
+		maps.Copy(known, knownTopics(*h.Settings))
 	}
-	known := knownTopics(*h.Settings)
-	known[mailAdvice] = h.Notify != nil
 	for key := range hidden {
 		about := func(a advice) bool { return a.Key == key }
 		if !known[key] || slices.ContainsFunc(h.Advice, about) || slices.ContainsFunc(h.Hidden, about) {
@@ -249,7 +281,7 @@ func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]
 func (h *health) advised() string {
 	n := 0
 	for _, a := range h.Advice {
-		if a.Key != clockAdvice {
+		if !a.warns() {
 			n++
 		}
 	}

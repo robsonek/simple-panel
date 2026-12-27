@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -292,6 +293,9 @@ func TestUpgradeFrom040(t *testing.T) {
 
 	units := []string{fpmUnit(shop) + ".service", programUnit(shop, "probe"), "nginx.service", "mariadb.service", "cron.service", "fail2ban.service", "ssh.service"}
 	pids := mainPIDs(t, units...)
+	// Visitors come all the time, and none of them notices.
+	put(t, shop, "public/index.php", "<?php echo 'site';")
+	stop := load("http://shop.test/index.php")
 	installDeb(t, newDeb)
 	within(t, time.Minute, "the guard and the file are there", func() bool { return exists(guardPin)() && inFile(modulesFile, "install smc /bin/false\n")() })
 	within(t, time.Minute, "the agent has looked at all files", func() bool {
@@ -299,7 +303,17 @@ func TestUpgradeFrom040(t *testing.T) {
 		return err == nil && !list.Looking && len(list.Changed)+len(list.Problems)+len(list.Notes) == 0
 	})
 	checkGuardUnit(t)
+	within(t, time.Minute, "the rules for the network are there", tableLoaded)
 	time.Sleep(10 * time.Second) // nothing comes later
+	if outcomes := stop(); len(outcomes) != 1 || outcomes["200 site"] < 100 {
+		t.Errorf("the visitors got %v", outcomes)
+	}
+	if problem := networkProblem(t); problem != "" || strings.Contains(string(readOptional(networkRules)), "reject") {
+		t.Errorf("the rules refuse something, or %s", problem)
+	}
+	if left, err := filepath.Glob("/etc/systemd/system/*.d/simple-panel-network.conf"); err != nil || len(left) > 0 {
+		t.Errorf("a site depends on the rules: %v, %v", left, err)
+	}
 	for unit, pid := range mainPIDs(t, units...) {
 		if pid != pids[unit] {
 			t.Errorf("the upgrade has restarted %s", unit)

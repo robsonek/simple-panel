@@ -33,6 +33,7 @@
         "firewall-off",
         "firewall-open",
         "kernel-guard",
+        "network-rules",
         "nginx-config",
         "notify-failed",
         "notify-stopped",

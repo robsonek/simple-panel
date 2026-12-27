@@ -206,6 +206,7 @@ func (a *Agent) deletable(domain ident.Domain) (bool, error) {
 // changeLock.
 func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progress) error {
 	defer a.begin(domain)()
+	defer a.networkChanged()
 	known, err := a.deletable(domain)
 	if err != nil {
 		return err
@@ -244,6 +245,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"Deleting the databases of the site", func() error { return a.dropSiteDatabases(ctx, domain) }},
 		{"Deleting the files of the site", func() error { return a.removeTree(ctx, home) }},
 		{"Deleting the system user", func() error { return a.removeAccount(ctx, user) }},
+		{"", func() error { return a.removeNetworkDropIns(user, acct.UID) }}, // systemd hears of it in the next step
 		{"", func() error { return a.removeSSHLimits(ctx, acct.UID) }},
 		// These belong to root, so the site could not put anything into them.
 		{"Deleting logs and certificates", removeAll(siteLogs(domain))},

@@ -40,11 +40,11 @@ Only a few answers are given within ten seconds, one after the other. So a scrip
 | 1 | Something needs attention: one of the problems [below](#keys-of-problems), whether everything else could be found out or not |
 | 2 | No problem is known, but something could not be found out. Or the command was used in a wrong way |
 
-In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
+In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel, and for an agent that finishes its work before it restarts. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
 
 A cron job of a site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then. A backup of a single site that has failed is one for both. For the server, `names` of `backup-failed` has the places, which are `local` and `remote`, or the sites. It is a `danger` for a place, and for sites that have no recent backup in any place.
 
-A site that is being changed right now is no alarm either: the code stays 0 if nothing else is wrong. What cannot be said about the site during that time is only in the [JSON](#for-other-programs), under `skipped`.
+What is only under way is no alarm either, such as a backup that takes long, an update that stops a service for some minutes, or a site that is being changed right now: the code stays 0 if nothing else is wrong. What cannot be said during that time is only in the [JSON](#for-other-programs), under `skipped`.
 
 ## For other programs
 
@@ -133,6 +133,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `service-missing` | A service is not installed |
 | `service-replaced` | Another package has taken the place of cron |
 | `service-old-program` | A service still runs the program from before an update |
+| `network-rules` | The rules for what sites reach in the network are missing or out of date, a closed site could start without them, or closed sites did not start with the server because of them |
 | `disk-full` | A disk is almost full |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |

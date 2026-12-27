@@ -30,9 +30,9 @@ From an earlier mail, and nobody can find out at present whether it is still the
 The dashboard of the panel says more: https://panel.example.com:8443
 The same on the server: sudo simple-panel status
 
-Because of shop.test, 4 mails went out within a day. Until some of them are older than that, only what is urgent there makes another one. The dashboard has the rest.
+Because of shop.test, 4 mails went out within a day. Until some of them are older than that, only what is urgent there makes another one, and at most 2 times. The dashboard has the rest.
 
-This server has sent 20 mails within a day. Until some of them are older than that, only what is urgent makes another one. The dashboard has the rest.
+This server has sent 20 mails within a day, not counting urgent ones and the first one about each site. Until some of them are older than that, only such a mail goes out. The dashboard has the rest.
 
 If the whole server is down, no mail comes.
 To end these mails, run on the server: sudo simple-panel notify off

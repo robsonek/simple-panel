@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -76,6 +77,7 @@ type health struct {
 	Files        *api.FileList
 	Check        *api.SiteCheck
 	troubles     map[int64]*siteTrouble // of the sites, see troublesOf; aboutSites fills it in
+	pending      []store.Job            // those that wait or run and explain a warning, see underWay
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 	Settings     *api.ServerSettings
@@ -205,7 +207,7 @@ var dashboardQuestions = []struct {
 	keys []string
 }{
 	// It also says since when the server runs, without which nobody can tell whether something is overdue.
-	{"the disks", []string{"disk-full", "reboot-needed", "kernel-guard", "email-pending", "backup-old", "updates-not-seen"}},
+	{"the disks", []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "email-pending", "backup-old", "updates-not-seen"}},
 	{"the services", aboutServices},
 	{"the updates", aboutUpdates},
 	{"the backups", aboutBackups},
@@ -237,6 +239,9 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	if err != nil {
 		return nil, err
 	}
+	if h.pending, err = s.Store.PendingJobs(ctx, api.OpTLSIssue, api.OpTLSEmail); err != nil {
+		return nil, err
+	}
 	var all sync.WaitGroup
 	problems := make([]error, len(dashboardQuestions))
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
@@ -265,6 +270,12 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	}
 	if h.Server != nil && h.Server.EmailUnknown {
 		h.cannotCheck("the e-mail address for Let's Encrypt", inAgentLog, "email-pending")
+	}
+	if h.Files != nil && h.Files.Unclear {
+		h.cannotCheck("all files of the panel", inAgentLog, "files-outdated", "files-attention")
+	}
+	if h.Server != nil && h.Server.NetworkUnknown {
+		h.cannotCheck("the rules for what sites reach in the network", "The agent has started and has not looked at them yet.", "network-rules")
 	}
 	if h.Files != nil && h.Files.Looking {
 		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.", aboutFiles...)
@@ -321,6 +332,22 @@ func (h *health) warn(w warning) {
 	h.Warnings = append(h.Warnings, w)
 }
 
+// isWorkedOn reports whether the agent changes or restores a site right now. A job that only waits is no reason for
+// anything that is wrong with the site, and neither is a restore that was cut off.
+func (h *health) isWorkedOn(domain ident.Domain) bool {
+	busy := func(site api.CheckedSite) bool { return site.Domain == domain && site.State == api.SiteBusy }
+	site := h.site(domain)
+	return h.Check != nil && slices.ContainsFunc(h.Check.Sites, busy) || site != nil && site.Job.Status == store.JobRunning
+}
+
+// isOrdered reports whether a job looks after the certificate of a site.
+func (h *health) isOrdered(domain ident.Domain) bool {
+	return slices.ContainsFunc(h.pending, func(job store.Job) bool {
+		var ref api.SiteRef
+		return job.Op == api.OpTLSIssue && json.Unmarshal(job.Payload, &ref) == nil && ref.Domain == domain
+	})
+}
+
 // site returns a site by its name, or nil.
 func (h *health) site(domain ident.Domain) *store.Site {
 	for i := range h.Sites {
@@ -358,6 +385,10 @@ func (h *health) aboutServices(now time.Time) {
 			old := w
 			old.Key, old.Kind, old.Title, old.Text = "service-old-program", "warning", title+" still runs the program from before an update", text
 			h.warn(old)
+		}
+		if reason := h.serviceIsBusy(service, now); reason != "" {
+			h.skip(w.Site, title, reason, "service-down", "service-off", "service-missing", "service-replaced")
+			continue
 		}
 		switch service.State {
 		case api.ServiceFailed, api.ServiceStopped:
@@ -398,6 +429,29 @@ func (h *health) aboutServices(now time.Time) {
 	}
 }
 
+// catchesUp reports whether the backup that a server has missed while it was off is about to begin: nobody has tried since
+// its start, and the timer waits for a part of an hour by chance before it does.
+func catchesUp(next, lastRun, started, now time.Time) bool {
+	return !next.IsZero() && next.Sub(now) < time.Hour && lastRun.Before(started)
+}
+
+// serviceIsBusy says why it is no wonder that a service does not run right now, or returns "". A restore turns a site
+// off for as long as it takes, and an update stops a service before it installs another version.
+func (h *health) serviceIsBusy(service api.ServiceState, now time.Time) string {
+	switch {
+	case service.State == api.ServiceRuns:
+	case service.Site != nil && h.isWorkedOn(*service.Site):
+		return "The site is being changed right now."
+	case h.Updates == nil || !h.Updates.Busy:
+	case service.State == api.ServiceStopped && !service.Since.IsZero() && now.Sub(service.Since) < longStart,
+		// Nobody knows since when it is so. But apt can also wait for an answer for days, and then no package is at work.
+		// One that hangs is a problem of its own after some time.
+		(service.State == api.ServiceMissing || service.State == api.ServiceStopped && service.Since.IsZero()) && h.Updates.Script != nil:
+		return "Packages are being installed or removed right now."
+	}
+	return ""
+}
+
 func (h *health) aboutServer() {
 	if h.Server == nil {
 		return
@@ -417,6 +471,20 @@ func (h *health) aboutServer() {
 		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
 	}
 	h.aboutGuards()
+	if h.Server.NetworkProblem != "" && h.Server.NetworkClosed { // otherwise see adviceAboutNetwork
+		h.warn(warning{Key: "network-rules", Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: stateSection, Title: networkTitle,
+			Text:    sentenceEnd(capital(h.Server.NetworkProblem)) + " All sites that are not closed run as usual. The panel tries it again every few minutes. To see more, run on the server:",
+			Command: networkCommand})
+	}
+	if h.Server.NetworkLoose != "" {
+		h.warn(warning{Key: "network-rules", Names: []string{networkFiles}, Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites could start without their rules",
+			Text: "Somebody has changed or deleted a file simple-panel-network.conf of these closed sites: " + h.Server.NetworkLoose + ". As long as that is so, they start after a restart of the server also if the rules for what they reach in the network are missing. The page of the site names the file. To have it written anew, apply the settings of the site again."})
+	}
+	if h.Server.NetworkWaited != "" {
+		h.warn(warning{Key: "network-rules", Names: []string{networkStart}, Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites did not start with the server",
+			Text:    "The rules for what they reach in the network could not be loaded then, and without them a closed site does not start: " + h.Server.NetworkWaited + ". The panel starts them once the rules are there. It could happen at the next start again, and this stays until then. To see why, run on the server:",
+			Command: "sudo journalctl --boot --unit=simple-panel-network"})
+	}
 }
 
 // aboutGuards says what sites are not kept from, with what helps against just that.
@@ -487,7 +555,12 @@ func (h *health) aboutBackups(s *server) {
 		h.skip("", "how the backups go", "There are none.", aboutBackups...)
 		return
 	}
-	if h.Backups.Next.IsZero() {
+	switch {
+	case h.Backups.NextUnknown:
+		h.cannotCheck("when the next backup runs", inAgentLog, "backup-unscheduled")
+	case h.Backups.NextLater:
+		h.skip("", "when the next backup runs", "One runs right now.", "backup-unscheduled")
+	case h.Backups.Next.IsZero():
 		add("backup-unscheduled", "danger", "No backup is scheduled", "Somebody has turned the timer off.")
 	}
 	limit := backupAgeLimit(h.Backups.Hours)
@@ -506,6 +579,8 @@ func (h *health) aboutBackups(s *server) {
 		place := s.describePlace(p, limit)
 		title := "Backups: " + place.Title
 		switch {
+		case place.Stale != "" && h.Server != nil && s.now().Sub(h.Server.Started) < limit && (h.Backups.Running || catchesUp(h.Backups.Next, p.LastRun, h.Server.Started, s.now())):
+			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old", "backup-failed")
 		case place.Stale != "":
 			text := place.Stale
 			if own.Error != "" {
@@ -664,6 +739,10 @@ func (h *health) aboutCertificates(now time.Time) {
 			}
 		} else {
 			w.Command = "sudo simple-panel setup"
+		}
+		if cert.Site != nil && (h.isWorkedOn(*cert.Site) || h.isOrdered(*cert.Site)) && (cert.NotAfter.IsZero() || h.waitsForLetsEncrypt(cert)) {
+			h.skip(w.Site, what, "It is being ordered, or the site is being changed.", aboutCertificates...)
+			continue
 		}
 		switch left := cert.NotAfter.Sub(now); {
 		case cert.NotAfter.IsZero():
@@ -911,9 +990,11 @@ func (h *health) aboutNotify() {
 }
 
 func (h *health) aboutEmail() {
-	if h.Server != nil && h.Server.EmailPending {
+	if slices.ContainsFunc(h.pending, func(job store.Job) bool { return job.Op == api.OpTLSEmail }) {
+		h.skip("", "the e-mail address for Let's Encrypt", "It is being changed right now.", "email-pending")
+	} else if h.Server != nil && h.Server.EmailPending {
 		h.warn(warning{Key: "email-pending", Kind: "warning", Path: "/server", Section: emailSection, Title: "Let's Encrypt may still have the earlier e-mail address",
-			Text: "The panel has " + h.Server.Email + ", but the account at Let's Encrypt has not got that yet, or it is not known. If no job is about it right now, change the address again. The last attempt says what was in the way."})
+			Text: "The panel has " + h.Server.Email + ", but the account at Let's Encrypt has not got that yet, or it is not known. Change the address again. The last attempt says what was in the way."})
 	}
 }
 

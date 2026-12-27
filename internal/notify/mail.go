@@ -99,6 +99,7 @@ var commands = map[string][]string{
 	"certificate-missing": {setupCommand},
 	"clock":               {"sudo simple-panel server clock"},
 	"kernel-guard":        {"sudo systemctl restart simple-panel-agent", "sudo systemctl status simple-panel-guard"},
+	"network-rules":       {"sudo systemctl status simple-panel-network", "sudo journalctl --boot --unit=simple-panel-network"},
 	"nginx-config":        {"sudo simple-panel nginx reload"},
 	"panel-stopped":       {"sudo systemctl restart simple-panel.service; sudo systemctl status simple-panel.service"},
 	"repository":          {setupCommand},
@@ -187,11 +188,20 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 		where += "."
 	}
 	fmt.Fprintf(&b, "%s\nThe same on the server: sudo simple-panel status\n\n", where)
+	list := func(sites []string) string {
+		if more := len(sites) - mostEntries; more > 0 {
+			return fmt.Sprintf("%s and %d more", strings.Join(sites[:mostEntries], ", "), more)
+		}
+		return strings.Join(sites, ", ")
+	}
 	if len(n.last) > 0 {
-		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, only what is urgent there makes another one. The dashboard has the rest.\n\n", strings.Join(n.last[:min(len(n.last), mostEntries)], ", "), mostForSite)
+		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, only what is urgent there makes another one, and at most %d times. The dashboard has the rest.\n\n", list(n.last), mostForSite, mostDangersForSite-mostForSite)
+	}
+	if len(n.none) > 0 {
+		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, nothing there makes another one, not even what is urgent. The dashboard has it.\n\n", list(n.none), mostDangersForSite)
 	}
 	if last {
-		fmt.Fprintf(&b, "This server has sent %d mails within a day. Until some of them are older than that, only what is urgent makes another one. The dashboard has the rest.\n\n", mostMails)
+		fmt.Fprintf(&b, "This server has sent %d mails within a day, not counting urgent ones and the first one about each site. Until some of them are older than that, only such a mail goes out. The dashboard has the rest.\n\n", mostMails)
 	}
 	fmt.Fprintf(&b, "If the whole server is down, no mail comes.\nTo end these mails, run on the server: sudo simple-panel notify off\n")
 	return subjectOf(n, name), b.String()

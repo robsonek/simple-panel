@@ -227,7 +227,7 @@ func (h *health) fillServer(to *status.Server) {
 		}
 	}
 	for _, a := range h.Advice {
-		if a.Key != clockAdvice { // which is a warning
+		if !a.warns() {
 			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Title: a.Title, Text: a.Why, Command: a.Command})
 		}
 	}
@@ -540,6 +540,9 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	}
 	programs, err := s.Store.Programs(ctx, site.ID)
 	if err != nil {
+		return nil, f, err
+	}
+	if h.pending, err = s.Store.PendingJobs(ctx, api.OpTLSIssue); err != nil {
 		return nil, f, err
 	}
 	var all sync.WaitGroup

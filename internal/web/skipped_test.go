@@ -111,15 +111,24 @@ func (p *serverPanel) coversOf() map[string]func() {
 		"SSH is not clear, with exceptions": func() {
 			p.status.SSH = api.SSHStatus{Unclear: true, Exceptions: []string{"Match User x"}}
 		},
+		"the rules for the network were not looked at": func() {
+			p.status.NetworkProblem, p.status.NetworkLoose, p.status.NetworkWaited, p.status.NetworkUnknown = "", "", "", true
+		},
 		"the disks do not answer": func() { p.status.Disks = nil },
 		"one disk does not answer": func() {
 			p.status.Disks, p.status.UnknownDisks = nil, []string{"/"}
 		},
-		"no firewall":            func() { p.firewall = api.FirewallStatus{} },
-		"the firewall is off":    func() { p.firewall.Active = false },
-		"no backups":             func() { p.backups = api.BackupList{} },
-		"files are looked at":    func() { p.files = api.FileList{Looking: true} },
-		"nginx cannot be tested": func() { p.nginx = api.NginxCheck{Unknown: "It takes too long."} },
+		"no firewall":               func() { p.firewall = api.FirewallStatus{} },
+		"the firewall is off":       func() { p.firewall.Active = false },
+		"no backups":                func() { p.backups = api.BackupList{} },
+		"a backup runs":             func() { p.backups.Running, p.backups.NextLater, p.backups.Next = true, true, time.Time{} },
+		"no answer about the timer": func() { p.backups.NextUnknown, p.backups.Next = true, time.Time{} },
+		"a backup after some time off": func() {
+			p.backups.Running, p.backups.NextLater, p.backups.Next, p.status.Started = true, true, time.Time{}, p.time.Add(-time.Minute)
+		},
+		"half a look at the files": func() { p.files.Problems, p.files.Notes, p.files.Unclear = nil, nil, true },
+		"files are looked at":      func() { p.files = api.FileList{Looking: true} },
+		"nginx cannot be tested":   func() { p.nginx = api.NginxCheck{Unknown: "It takes too long."} },
 		"old programs are not known": func() {
 			p.services.Services, p.services.OldUnknown = slices.Clone(p.services.Services), true
 			for i := range p.services.Services {
@@ -212,6 +221,25 @@ func (p *serverPanel) wantNothingTakenForGone(more map[string]func() (undo func(
 			}
 		}
 	}
+	// New certificates and another address are ordered.
+	email, err := ident.ParseEmail("ola@example.com")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	ordered := []store.NewJob{{Op: api.OpTLSEmail, Title: "x", Payload: mustJSON(p.t, api.TLSEmail{Email: email})}}
+	for _, site := range sites {
+		ordered = append(ordered, store.NewJob{Op: api.OpTLSIssue, Title: "x", Payload: mustJSON(p.t, api.SiteRef{Domain: site.Spec.Domain})})
+	}
+	for _, job := range ordered {
+		if _, err := p.Store.CreateJob(p.t.Context(), job, p.time); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	compare("certificates and another address are ordered")
+	for range ordered {
+		p.finish(store.JobSucceeded, "")
+	}
+
 	change(true)
 	for _, answers := range []bool{true, false} {
 		p.silent[api.OpSiteCheck] = !answers
@@ -286,6 +314,163 @@ func (p *fullSitePanel) coversOfSite() map[string]func() func() {
 		return func() { p.redis = was }
 	}
 	return covers
+}
+
+// Whatever is under way on a server where all is well is no trouble, however long it takes: a mail about it would be
+// wrong, and so would be the dashboard.
+func TestWhatIsUnderWayIsNoAlarm(t *testing.T) {
+	job := func(p *fullSitePanel, op string, req any) {
+		t.Helper()
+		payload, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Store.CreateJob(t.Context(), store.NewJob{Op: op, Title: "x", Payload: payload}, p.time); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply := func(p *fullSitePanel) {
+		t.Helper()
+		if _, err := p.Store.UpdateSite(t.Context(), p.site.ID, p.latest(p.site.ID).Version(), func(*api.SiteSpec) {}, "x", 0, p.time); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.startOldest(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	email, err := ident.ParseEmail("ola@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A restore turns the site off for as long as it takes.
+	off := func(p *fullSitePanel) {
+		p.services.Services[4].State, p.services.Services[4].Since = api.ServiceStopped, p.time.Add(-time.Hour)
+		p.programs[0].State, p.redis[0].State = api.ProgramOff, api.ServiceStopped
+	}
+	for name, tt := range map[string]struct {
+		change func(p *fullSitePanel)
+		code   int // 2 if something is not known because of it
+	}{
+		"nothing": {func(*fullSitePanel) {}, 0},
+		"the backup of every night": {func(p *fullSitePanel) {
+			p.backups.Running, p.backups.NextLater, p.backups.Next = true, true, time.Time{}
+		}, 0},
+		"the first backup after some days without power": {func(p *fullSitePanel) {
+			p.backups.Running, p.backups.NextLater, p.backups.Next, p.status.Started = true, true, time.Time{}, p.time.Add(-20*time.Minute)
+			for i := range p.backups.Places {
+				p.backups.Places[i].LastRun, p.backups.Places[i].LastSuccess = p.time.Add(-100*time.Hour), p.time.Add(-100*time.Hour)
+			}
+		}, 0},
+		"an update installs MariaDB": {func(p *fullSitePanel) {
+			p.updates.Busy, p.updates.Last = true, &api.UpdatesRun{Began: p.time, Running: true}
+			p.services.Services[1].State, p.services.Services[1].Since = api.ServiceStopped, p.time.Add(-7*time.Minute)
+		}, 0},
+		"the first backup after some days without power is about to begin": {func(p *fullSitePanel) {
+			p.backups.Next, p.status.Started = p.time.Add(25*time.Minute), p.time.Add(-3*time.Minute)
+			for i := range p.backups.Places {
+				p.backups.Places[i].LastRun, p.backups.Places[i].LastSuccess = p.time.Add(-100*time.Hour), p.time.Add(-100*time.Hour)
+			}
+		}, 0},
+		"an update installs nginx, which is not there in between": {func(p *fullSitePanel) {
+			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "nginx", Command: "dpkg", Since: p.time.Add(-time.Minute)}
+			p.services.Services[0].State, p.services.Services[0].Since = api.ServiceMissing, time.Time{}
+		}, 0},
+		"all services restart": {func(p *fullSitePanel) {
+			for i := range p.services.Services {
+				p.services.Services[i].State, p.services.Services[i].Since = api.ServiceStarting, p.time.Add(-9*time.Minute)
+			}
+			p.redis[0].State = api.ServiceStarting
+		}, 0},
+		"the server and its agent have just started": {func(p *fullSitePanel) {
+			p.status.Started, p.status.NetworkUnknown = p.time.Add(-time.Minute), true
+			p.files = api.FileList{Looking: true}
+			p.updates = api.UpdatesList{Unknown: "apt is still looking for them", Looking: true, Security: true, Soon: true, Sources: p.updates.Sources}
+			p.settings.ClockSynced, p.settings.ClockKnown, p.settings.ClockSoon = false, false, true
+			for i := range p.backups.Places {
+				p.backups.Places[i].LastRun, p.backups.Places[i].LastSuccess = time.Time{}, time.Time{}
+			}
+		}, 2},
+		"the panel changes a site": {apply, 0},
+		"the panel restores a site": {func(p *fullSitePanel) {
+			off(p)
+			apply(p)
+		}, 0},
+		"root restores a site": {func(p *fullSitePanel) {
+			off(p)
+			p.broken["shop.example"] = api.SiteBusy
+		}, 0},
+		"a certificate is being ordered": {func(p *fullSitePanel) {
+			p.certs.Certificates[1].SelfSigned = true
+			job(p, api.OpTLSIssue, api.SiteRef{Domain: p.site.Spec.Domain})
+		}, 0},
+		"a site gets its first certificate": {func(p *fullSitePanel) {
+			p.certs.Certificates[1] = api.UsedCertificate{Site: &p.site.Spec.Domain}
+			apply(p)
+		}, 0},
+		"Let's Encrypt gets another address": {func(p *fullSitePanel) {
+			p.status.Email, p.status.EmailPending = "ola@example.com", true
+			job(p, api.OpTLSEmail, api.TLSEmail{Email: email})
+		}, 0},
+	} {
+		p := newFullSitePanel(t)
+		tt.change(p)
+		if r := p.serverReport(); len(r.Problems) > 0 || r.ExitCode() != tt.code {
+			t.Errorf("%s: exit code %d, %q, %+v", name, r.ExitCode(), problemsOf(r), r.Unknown)
+		}
+		if r := p.siteReport(p.site.Spec.Domain, false); len(r.Problems) > 0 {
+			t.Errorf("%s: the site: %q", name, problemsOf(r))
+		}
+		p.wantSameReport(p.get("/"))
+	}
+
+	// None of it hides what has nothing to do with it, or what lasts for too long.
+	for name, tt := range map[string]struct {
+		change func(p *fullSitePanel)
+		want   string
+	}{
+		"MariaDB has failed during an update": {func(p *fullSitePanel) {
+			p.updates.Busy, p.services.Services[1].State = true, api.ServiceFailed
+		}, "service-down"},
+		"MariaDB does not come back": {func(p *fullSitePanel) {
+			p.updates.Busy = true
+			p.services.Services[1].State, p.services.Services[1].Since = api.ServiceStopped, p.time.Add(-11*time.Minute)
+		}, "service-down"},
+		"a job of a site only waits": {func(p *fullSitePanel) {
+			p.services.Services[4].State = api.ServiceFailed
+			if _, err := p.Store.UpdateSite(t.Context(), p.site.ID, p.latest(p.site.ID).Version(), func(*api.SiteSpec) {}, "x", 0, p.time); err != nil {
+				t.Fatal(err)
+			}
+		}, "service-down"},
+		"a certificate expires while it is ordered": {func(p *fullSitePanel) {
+			p.certs.Certificates[1].NotAfter = p.time.Add(-time.Hour)
+			job(p, api.OpTLSIssue, api.SiteRef{Domain: p.site.Spec.Domain})
+		}, "certificate-expired"},
+		"the certificate of another site is ordered": {func(p *fullSitePanel) {
+			p.certs.Certificates[1].SelfSigned = true
+			job(p, api.OpTLSIssue, api.SiteRef{Domain: p.other.Spec.Domain})
+		}, "certificate-not-real"},
+		"the timer is off while somebody makes a backup": {func(p *fullSitePanel) {
+			p.backups.Running, p.backups.Next = true, time.Time{}
+		}, "backup-unscheduled"},
+		"nginx is gone, and an apt waits for an answer": {func(p *fullSitePanel) {
+			p.updates.Busy = true
+			p.services.Services[0].State, p.services.Services[0].Since = api.ServiceMissing, time.Time{}
+		}, "service-missing"},
+		"the backup after some days without power has failed": {func(p *fullSitePanel) {
+			p.backups.Next, p.status.Started = p.time.Add(25*time.Minute), p.time.Add(-3*time.Hour)
+			p.backups.Places[0].LastRun, p.backups.Places[0].LastSuccess = p.time.Add(-2*time.Hour), p.time.Add(-100*time.Hour)
+		}, "backup-old"},
+		"a backup that is too old, on a server that was on all the time": {func(p *fullSitePanel) {
+			p.backups.Running, p.backups.NextLater, p.backups.Next = true, true, time.Time{}
+			p.backups.Places[0].LastSuccess = p.time.Add(-90 * time.Hour)
+		}, "backup-old"},
+	} {
+		p := newFullSitePanel(t)
+		tt.change(p)
+		if r := p.serverReport(); len(r.Problems) != 1 || r.Problems[0].Key != tt.want {
+			t.Errorf("%s: %q, want %s", name, problemsOf(r), tt.want)
+		}
+	}
 }
 
 // The same for what a job of the panel is about to change or has not finished.
@@ -438,6 +623,18 @@ func TestHiddenAdviceIsNotSolved(t *testing.T) {
 	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("clock", "") {
 		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
 	}
+	// The same for the rules for the network, until a site is closed.
+	p.status.NetworkProblem = "the kernel has none"
+	if err := p.Store.HideAdvice(t.Context(), networkAdvice, "all-open"); err != nil {
+		t.Fatal(err)
+	}
+	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("network-rules", "") {
+		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
+	}
+	p.status.NetworkClosed = true
+	if r := p.serverReport(); len(r.Problems) != 1 || r.Problems[0].Key != "network-rules" {
+		t.Errorf("%+v", r.Problems)
+	}
 }
 
 // Every warning about a site is one of aboutOneSite, or does not depend on what the server has of it.
@@ -460,4 +657,13 @@ func TestWhatDependsOnASite(t *testing.T) {
 			t.Errorf("%s only depends on whether a site is turned on", key)
 		}
 	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

@@ -438,7 +438,7 @@ func TestNotificationsOnThePageOfTheServer(t *testing.T) {
 	}
 	p.notify.LastMail, p.notify.Failing, p.notify.Limited = p.time.Add(-time.Hour), "it says no", true
 	page = p.get("/server").text()
-	for _, part := range []string{"The last attempt did not succeed: it says no.", "only what is urgent makes another one", "23 Dec 2026"} {
+	for _, part := range []string{"The last attempt did not succeed: it says no.", "only urgent ones go out, and the first one about each site", "23 Dec 2026"} {
 		if !strings.Contains(page, part) {
 			t.Errorf("no %q on the page", part)
 		}
@@ -466,5 +466,41 @@ func TestNotificationsOnThePageOfTheServer(t *testing.T) {
 	p.get("/server")
 	if hidden, err := p.Store.HiddenAdvice(t.Context()); err != nil || hidden[mailAdvice] != "" {
 		t.Errorf("%v, %v", hidden, err)
+	}
+}
+
+// A kernel that knows no such rules is no reason for a warning for ever, but only as long as no site needs them.
+func TestAServerWithoutRulesForTheNetwork(t *testing.T) {
+	p := newServerPanel(t)
+	warned := func() bool {
+		return strings.Contains(p.get("/").body, "The rules for what sites reach in the network are missing or out of date")
+	}
+	p.status.NetworkProblem = "the rules could not be brought up to date: Operation not supported"
+	p.wantAdvice("all sites are open", []string{"network-rules"}, nil)
+	if !warned() {
+		t.Error("the dashboard says nothing")
+	}
+	if res := p.post("/server/advice/hide", "key", "network-rules", "state", "all-open"); !res.redirectsTo("/server#advice-title") {
+		t.Fatalf("hiding it: %d", res.StatusCode)
+	}
+	p.wantAdvice("it is hidden", nil, []string{"network-rules"})
+	if warned() {
+		t.Error("the dashboard still has it")
+	}
+	// Nothing is in order that nobody knows.
+	p.silent[api.OpServerSettings] = true
+	if page := p.wantAdvice("without the settings", nil, []string{"network-rules"}); strings.Contains(page.text(), "panel checks are in order.") || !strings.Contains(page.text(), "could not be asked for") {
+		t.Errorf("the page says %s", page.text())
+	}
+	p.silent[api.OpServerSettings] = false
+	p.status.NetworkClosed = true
+	p.wantAdvice("a site is closed", nil, nil)
+	if !warned() {
+		t.Error("a closed site is no reason for a warning")
+	}
+	// The agent has just started: nobody knows whether it was solved.
+	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkUnknown = "", false, true
+	if page := p.get("/"); !strings.Contains(page.body, "the rules for what sites reach in the network") {
+		t.Error("nobody says that it is not known")
 	}
 }

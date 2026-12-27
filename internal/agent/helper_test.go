@@ -103,6 +103,7 @@ func proxySite(t *testing.T, name, target string) api.SiteSpec {
 // of its own. It remembers which units run.
 type server struct {
 	*Agent
+	waits map[string]bool // units that have never started since the server has
 	*sysruntest.Fake
 	t       *testing.T
 	running map[string]bool
@@ -576,6 +577,7 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 				s.stopRedisUnit(unit)
 			}
 			delete(s.states, unit)
+			delete(s.waits, unit)
 			if already := s.running[unit]; !already || args[0] != "start" {
 				s.running[unit] = true
 				s.startRedisUnit(unit)
@@ -643,11 +645,17 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 		}
 		return sysrun.Result{Stdout: tree}
 	}
+	if args[0] == "list-timers" && s.states[name(units)] != "" { // one that has nothing to wait for
+		return sysrun.Result{Stdout: `[{"next":null,"left":null,"last":1798075513873409,"passed":1,"unit":"` + name(units) + `"}]`}
+	}
 	if args[0] == "list-timers" {
 		return sysrun.Result{Stdout: `[{"next":1798075513873409,"left":1798075513873409,"last":0,"passed":0,"unit":"` + name(units) + `"}]`}
 	}
 	if args[0] != "show" {
 		return sysrun.Result{}
+	}
+	if len(args) == 2 && args[1] == "--property=SoftRebootsCount" {
+		return sysrun.Result{Stdout: "SoftRebootsCount=0\n"}
 	}
 	var blocks []string
 	names := false
@@ -663,7 +671,8 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 			state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
 		}
 		enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
-		blocks = append(blocks, fmt.Sprintf("Id=%s\nLoadState=loaded\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n%s", unit, s.pids[unit], state, sub, enabled, s.shown[unit]))
+		began := map[bool]string{true: "0", false: "7"}[s.waits[unit]]
+		blocks = append(blocks, fmt.Sprintf("Id=%s\nLoadState=loaded\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\nInactiveExitTimestampMonotonic=%s\n%s", unit, s.pids[unit], state, sub, enabled, began, s.shown[unit]))
 	}
 	return sysrun.Result{Stdout: strings.Join(blocks, "\n")}
 }

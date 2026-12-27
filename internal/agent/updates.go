@@ -1143,6 +1143,9 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	if err != nil {
 		return none, rpc.Failed("the setting was not changed", errors.Join(err, txn.Rollback()))
 	}
+	if err := a.isThere(apt.AutomaticConf); err != nil {
+		return none, err
+	}
 	pattern := automatic.Covers(repos[i])
 	switch {
 	case req.Auto && pattern == "":

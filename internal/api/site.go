@@ -132,6 +132,16 @@ type SiteSpec struct {
 	AnyCertificate bool
 	Access         AccessSpec
 	TLS            TLSSpec
+	// Only there if it says something, like all that comes later: the agent compares its record of a site with what it would
+	// write today, and one of an earlier version must not count as changed by hand.
+	Network NetworkSpec `json:",omitzero"`
+}
+
+// NetworkSpec is what a site reaches besides the internet. One from before there was a choice has none of it, and is open.
+type NetworkSpec struct {
+	// Closed: of this server only the database, the websites and names, and nothing of private networks. No operation
+	// sets this yet.
+	Closed bool
 }
 
 // SiteApply is a SiteSpec to be applied.

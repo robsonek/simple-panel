@@ -117,6 +117,7 @@ type host struct {
 
 	unloaded  map[string]bool // rules that are only in the files of ufw
 	deadRules bool            // the kernel takes no more rules
+	noNetwork string          // what agent.EnsureNetwork says about a kernel that does not take its rules
 	sshRead   time.Time       // when sshd has read its files, if not just now
 
 	inodes    int      // of sockets so far
@@ -222,6 +223,13 @@ func (h *host) start(root string) {
 	h.minimal = h.install
 	h.addresses = func(_ context.Context, name string) ([]netip.Addr, error) { return h.dns[name], nil }
 	h.self, h.getenv = 700, func(string) string { return "" }
+	h.network = func(ctx context.Context, r sysrun.Runner) (string, error) {
+		if h.noNetwork != "" {
+			return h.noNetwork, nil
+		}
+		delete(h.units, networkUnit.unit) // it runs again
+		return "", nil
+	}
 	h.nginxBase = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) error {
 		if h.strict && (!strings.Contains(h.read(panelConf), "listen 8443") || h.optional(panelCertificate) == "") {
 			return errors.New("nginx rejected the configuration")

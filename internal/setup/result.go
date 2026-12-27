@@ -40,7 +40,7 @@ func (s *Setup) result(ctx context.Context) ([]string, error) {
 	var problems []string
 	for _, check := range []func(context.Context) ([]string, error){
 		s.resultPackages, s.resultFirewall, s.resultAdmin, s.resultSSH, s.resultUpdates,
-		s.resultWeb, s.resultPHP, s.resultMariaDB, s.resultBackups, s.resultPanel, s.resultFail2ban,
+		s.resultWeb, s.resultPHP, s.resultMariaDB, s.resultBackups, s.resultPanel, s.resultFail2ban, s.resultNetwork,
 	} {
 		found, err := check(ctx)
 		if err != nil {
@@ -357,6 +357,16 @@ func (s *Setup) resultMariaDB(ctx context.Context) ([]string, error) {
 		problems = append(problems, "MariaDB does not answer: "+err.Error())
 	}
 	return problems, nil
+}
+
+// networkRules is under what the end of the setup names that the rules for what sites reach are not there.
+const networkRules = "network rules"
+
+func (s *Setup) resultNetwork(ctx context.Context) ([]string, error) {
+	if s.named[networkRules] != "" {
+		return nil, nil
+	}
+	return s.unitProblems(ctx, networkUnit)
 }
 
 func (s *Setup) resultBackups(ctx context.Context) ([]string, error) {

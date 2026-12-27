@@ -1,0 +1,30 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# Loads the rules for what sites reach in the network. Nothing of the server waits for it: only the slices of
+# closed sites need it, by files next to theirs. So if it fails, these do not start, and everything else does.
+#
+# It has no ExecStop, and cannot be stopped or restarted by hand, because that would end all closed sites.
+# "systemctl reload" loads the rules again.
+[Unit]
+Description=What the sites of simple-panel reach in the network
+DefaultDependencies=no
+# nftables.service removes the rules of all others when it starts.
+After=local-fs.target systemd-modules-load.service nftables.service simple-panel-guard.service
+Wants=simple-panel-guard.service
+StartLimitIntervalSec=0
+RefuseManualStop=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f {{.}}
+# An empty file loads without an error.
+ExecStartPost=/usr/sbin/nft --terse list chain inet simple_panel output
+ExecReload=/usr/sbin/nft -f {{.}}
+ExecReload=/usr/sbin/nft --terse list chain inet simple_panel output
+TimeoutStartSec=30s
+# What the list says is of no use in the journal. Errors go there nevertheless.
+StandardOutput=null
+
+[Install]
+WantedBy=multi-user.target

@@ -22,6 +22,8 @@ type walk struct {
 	at      Moment
 	refuses bool
 	last    news
+	fresh   [][3]string // what the last mail told as new
+	over    [][3]string // and as over, with what had no place of its own
 }
 
 func newWalk(t *testing.T) *walk {
@@ -59,13 +61,29 @@ func (w *walk) look(r status.Report) string {
 	w.m = Newest([]byte("broken"), data)
 	r.About = status.AboutServer
 	r.Finish()
-	w.m.looks(r, w.m.passes(w.at))
+	n, due, check := w.m.next(r, w.m.passes(w.at))
 	w.at.At += 5*time.Minute + 2*time.Second
-	n, due := w.m.newsOf(r)
-	if !due || w.m.waits() {
+	switch {
+	case check && w.refuses:
+		w.m.fails("no", time.Time{})
+	case check:
+		w.m.works()
+	}
+	if !due {
 		return ""
 	}
-	w.last = n
+	w.last, w.fresh, w.over = n, nil, nil
+	for _, t := range n.told {
+		if t.Told == "" || t.Told == status.Warning && t.Level == status.Danger {
+			w.fresh = append(w.fresh, t.id())
+		}
+	}
+	for _, t := range append(slices.Clone(n.gone), n.past...) {
+		w.over = append(w.over, t.id())
+		for name := range t.Also {
+			w.over = append(w.over, [3]string{t.Key, t.Site, name})
+		}
+	}
 	w.m.begins(n, "id")
 	if w.refuses {
 		w.m.fails("no", time.Time{})
@@ -183,16 +201,16 @@ func TestSeveralNamesInOneWarning(t *testing.T) {
 	// If one of them is well again, nobody has to know, because the other one is not.
 	w.quiet(10, with(programs("queue"), other))
 	w.quiet(3, with(other))
-	w.wants("gone: program-broken shop.test queue; still: program-broken blog.test mail", with(other))
+	w.wants("gone: program-broken shop.test mail+queue; still: program-broken blog.test mail", with(other))
 	// Both of a warning end one after the other: they are told together, once.
 	w = newWalk(t)
 	w.quiet(1, with(programs("mail", "queue")))
 	w.wants("new: program-broken shop.test mail+queue", with(programs("mail", "queue")))
 	w.quiet(2, with(programs("queue")))
 	w.quiet(3, with())
-	w.wants("gone: program-broken shop.test queue", with())
+	w.wants("gone: program-broken shop.test mail+queue", with())
 	w.quiet(10, with())
-	if slices.ContainsFunc(w.m.Things, func(t thing) bool { return t.Told != "" || !t.Over }) {
+	if slices.ContainsFunc(w.m.Things, func(t thing) bool { return t.Told != "" || t.Open || !t.Over }) {
 		t.Errorf("it remembers %+v", w.m.Things)
 	}
 
@@ -205,7 +223,7 @@ func TestSeveralNamesInOneWarning(t *testing.T) {
 	w.wants("new: backup-old local", with(stale))
 	w.quiet(10, with(stale))
 	w.quiet(3, with())
-	w.wants("gone: backup-old local", with())
+	w.wants("gone: backup-failed local, backup-old local", with())
 }
 
 func TestWhatNobodyKnows(t *testing.T) {
@@ -735,22 +753,55 @@ func TestAProblemWithManyNames(t *testing.T) {
 	w.quiet(20, with(problem("files-changed", status.Danger, "", names...)))
 }
 
-// Whoever has taken over the panel can make the report as large as he likes. The memory stays small enough for the agent,
-// which reads it, and a look ends soon.
+// Whoever has taken over the panel can make the report as large as he likes, and another one each time. The memory stays
+// small enough for the agent, which reads it, and for the sender, which has not much room.
 func TestAReportThatIsFarTooLarge(t *testing.T) {
-	var problems []status.Problem
-	for i := range 600 {
-		var names []string
-		for j := range 50 {
-			names = append(names, fmt.Sprint(i, " ", j, strings.Repeat("ż", 1000)))
+	keys := slices.Sorted(maps.Keys(status.Keys))
+	for _, letter := range []string{"<", "\U0001f600", "\\"} {
+		w := newWalk(t)
+		largest := 0
+		for look := range 4 {
+			var problems []status.Problem
+			for i := range mostProblems + 100 {
+				var names []string
+				for j := range 32 {
+					names = append(names, fmt.Sprint(look/2, " ", i, " ", j, " ", strings.Repeat(letter, 100)))
+				}
+				site := ""
+				if i%2 == 0 {
+					site = fmt.Sprintf("s%d-%d.%s.%s.%s.test", look/2, i, strings.Repeat("a", 60), strings.Repeat("b", 60), strings.Repeat("c", 60))
+				}
+				problems = append(problems, status.Problem{Key: keys[i%len(keys)], Site: site, Level: status.Danger, Names: names[:1+i%32], Title: strings.Repeat(letter, 1000)})
+			}
+			w.look(with(problems...))
+			data, err := w.m.encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			largest = max(largest, len(data))
 		}
-		problems = append(problems, status.Problem{Key: "disk-full", Site: strings.Repeat("s", 1000) + fmt.Sprint(i), Level: status.Danger, Names: names, Title: strings.Repeat("t", 1000)})
+		if len(w.m.Things) != mostOfSites+mostOfServer || largest > MostMemory/2 {
+			t.Errorf("%q: %d things, at most %d bytes", letter, len(w.m.Things), largest)
+		}
 	}
+	// A day of the most mails about the most sites.
 	w := newWalk(t)
-	w.look(with(problems...))
-	w.look(with(problems...))
-	data, err := json.Marshal(w.m)
-	if err != nil || len(data) > 16<<20 || len(w.m.Things) != mostThings {
+	for range mostEver + 80 {
+		mail := Sent{}
+		for i := range mostOfSites {
+			mail.For = append(mail.For, mark(fmt.Sprint(i)))
+		}
+		w.m.Sent = append(w.m.Sent, mail)
+	}
+	if data, err := w.m.encode(); err != nil || len(data) > MostMemory/2 {
+		t.Errorf("%d bytes, %v", len(data), err)
+	}
+	// If something is forgotten in all of that, the file still has an end, and what counts most stays.
+	for i := range mostOfSites {
+		w.m.Things = append(w.m.Things, thing{Key: "disk-full", Name: fmt.Sprint(i), Title: strings.Repeat("x", 20_000), Level: status.Warning})
+	}
+	w.m.Things[mostOfSites-1].Open = true
+	if data, err := w.m.encode(); err != nil || len(data) > MostMemory || len(w.m.Things) == 0 || !w.m.Things[0].Open {
 		t.Errorf("%d bytes, %d things, %v", len(data), len(w.m.Things), err)
 	}
 }
@@ -819,6 +870,14 @@ func TestBackupsOfSites(t *testing.T) {
 	}
 }
 
+func TestWithin(t *testing.T) {
+	for text, want := range map[string]string{"": "", "abcdefghij": "abcdefghij", "abcdefghijk": "abcdefg…", "żżżżżż": "żżż…", strings.Repeat("\U0001f600", 3): "\U0001f600…"} {
+		if got := within(text, 10); got != want || len(got) > 10 {
+			t.Errorf("%q: %q", text, got)
+		}
+	}
+}
+
 // However much trouble sites have, what is urgent for the server always finds room in the memory, and then what is
 // urgent for the others.
 func TestThereIsAlwaysRoomForTheServer(t *testing.T) {
@@ -840,7 +899,7 @@ func TestThereIsAlwaysRoomForTheServer(t *testing.T) {
 	for range 20 {
 		w.look(with(all...))
 	}
-	if len(w.m.Things) != mostThings || !told(w, "program-broken", "s000.test") {
+	if len(w.m.Things) != mostOfSites || !told(w, "program-broken", "s000.test") {
 		t.Fatalf("%d things", len(w.m.Things))
 	}
 	// Whether the report has it before them or behind them.
@@ -884,7 +943,132 @@ func TestThereIsAlwaysRoomForTheServer(t *testing.T) {
 	}
 }
 
-// Those that find no room must not push each other out in turn, or none of them would be there for long enough.
+// A memory that is full of single things that somebody was told of forgets none of them: nobody else would tell their
+// end. What is urgent still finds room, for the server and for a site, and a new warning waits.
+func TestNothingThatWasToldIsPushedOut(t *testing.T) {
+	var all []status.Problem
+	for i := range 450 {
+		for _, key := range []string{"php-old", "certificate-ends"} {
+			all = append(all, problem(key, status.Warning, fmt.Sprintf("s%03d.test", i)))
+		}
+	}
+	w := newWalk(t)
+	w.quiet(6, with(all...))
+	if w.look(with(all...)); len(w.fresh) != mostOfSites-forDangers || len(w.m.Things) != len(w.fresh) {
+		t.Fatalf("%d were told, %d things", len(w.fresh), len(w.m.Things))
+	}
+	reboot, late := problem("reboot-needed", status.Warning, ""), problem("php-old", status.Warning, "late.test")
+	damaged := problem("site-damaged", status.Danger, "other.test")
+	more := with(append(slices.Clone(all), dbDown, reboot, late, damaged)...)
+	w.quiet(1, more)
+	if got := w.look(more); !strings.HasPrefix(got, "new: service-down mariadb, site-damaged other.test, reboot-needed; still: ") {
+		t.Fatalf("%.200q", got)
+	}
+	w.quiet(10, more)
+	// One of them ends, and the warning that has waited takes its place.
+	fewer := with(append(slices.Clone(all[1:]), dbDown, reboot, late, damaged)...)
+	w.quiet(3, fewer)
+	if got := w.look(fewer); !strings.HasPrefix(got, "gone: php-old s000.test; still: ") {
+		t.Fatalf("%.200q", got)
+	}
+	told := false
+	for range 24*12 + 10 { // it is remembered for a day, in case it comes back, unless somebody needs the room
+		w.fresh = nil
+		w.look(fewer)
+		told = told || slices.Contains(w.fresh, (&thing{Key: "php-old", Site: "late.test"}).id())
+	}
+	if !told {
+		t.Error("the warning that has waited is never told")
+	}
+	w.over = nil
+	w.quiet(3, with())
+	if w.look(with()); len(w.over) != len(all)-1+4 {
+		t.Errorf("%d are told as over, want %d", len(w.over), len(all)-1+4)
+	}
+}
+
+// Of more dangers than there is room for, those that came first are told at the second look as always, and the others
+// once some of them have ended.
+func TestTooManySingleDangers(t *testing.T) {
+	var all []status.Problem
+	for i := range mostOfSites + 200 {
+		all = append(all, problem("site-damaged", status.Danger, fmt.Sprintf("s%04d.test", i)))
+	}
+	w := newWalk(t)
+	w.quiet(1, with(all...))
+	if w.look(with(all...)); len(w.fresh) != mostOfSites {
+		t.Errorf("%d were told", len(w.fresh))
+	}
+	w.fresh = nil
+	w.quiet(20, with(all...))
+	w.quiet(3, with(all[300:]...))
+	w.look(with(all[300:]...))
+	for range 3 {
+		w.look(with(all[300:]...))
+	}
+	if len(w.fresh) != 200 {
+		t.Errorf("%d of those that have waited were told", len(w.fresh))
+	}
+}
+
+// What has no place of its own any more is still news if it gets worse.
+func TestWhatIsStoodForCanGetWorse(t *testing.T) {
+	var names []string
+	for i := range 10 {
+		names = append(names, fmt.Sprint("p", i))
+	}
+	var all []status.Problem
+	for i := range (mostOfSites - forDangers) / 10 {
+		all = append(all, problem("program-paused", status.Warning, fmt.Sprintf("s%02d.test", i), names...))
+	}
+	w := newWalk(t)
+	w.quiet(6, with(all...))
+	w.look(with(all...))
+	for i := range 2 * forDangers {
+		all = append(all, problem("site-damaged", status.Danger, fmt.Sprintf("d%03d.test", i)))
+	}
+	w.look(with(all...))
+	w.look(with(all...))
+	for _, thing := range w.m.Things {
+		for name := range thing.Also {
+			// The names of a site are p0 to p9.
+			i := slices.IndexFunc(names, func(one string) bool { return mark(one) == name })
+			worse := problem(thing.Key, status.Danger, thing.Site, names[i])
+			w.fresh = nil
+			w.quiet(1, with(append(slices.Clone(all), worse)...))
+			w.look(with(append(slices.Clone(all), worse)...))
+			if !slices.Contains(w.fresh, [3]string{thing.Key, thing.Site, name}) {
+				t.Errorf("%s of %s was told as a warning only", names[i], thing.Site)
+			}
+			return
+		}
+	}
+	t.Error("everything has a place of its own")
+}
+
+// Somebody corrects the address after mails did not go out. What was urgent meanwhile was told to nobody.
+func TestAnotherRecipientGetsWhatNobodyWasToldOf(t *testing.T) {
+	w := newWalk(t)
+	w.quiet(1, with(old))
+	w.refuses = true
+	w.quiet(1, with(old, dbDown))
+	w.wants("refused", with(old, dbDown))
+	for range 5 {
+		w.look(with(old))
+	}
+	w.refuses = false
+	s := settings(t)
+	s.ID, s.To = "b", email(t, "jan@example.com")
+	w.m.uses(s)
+	w.wants("new: service-down mariadb, php-old shop.test", with(old))
+	if e := w.last.New[0]; !e.Past {
+		t.Errorf("%+v", e)
+	}
+	w.quiet(20, with(old))
+}
+
+// Those that find no room must not push each other out in turn, or none of them would be there for long enough. One of
+// several names of a warning can stand for the others, so all of them are told, each of them once.
 func TestWhatFindsNoRoomDoesNotPushOthersOut(t *testing.T) {
 	var all []status.Problem
 	for i := range 60 {
@@ -895,38 +1079,27 @@ func TestWhatFindsNoRoomDoesNotPushOthersOut(t *testing.T) {
 		all = append(all, problem("program-broken", status.Danger, fmt.Sprintf("s%02d.test", i), names...))
 	}
 	w := newWalk(t)
-	w.look(with(all...))
-	w.look(with(all...))
-	ids := func() map[[3]string]bool {
-		all := map[[3]string]bool{}
-		for _, t := range w.m.Things {
-			all[t.id()] = true
-		}
-		return all
-	}
-	before := ids()
+	told := map[[3]string]int{}
 	for range 60 {
+		w.fresh = nil
 		w.look(with(all...))
-		if after := ids(); !maps.Equal(before, after) {
-			t.Fatal("others are there after another look")
+		for _, id := range w.fresh {
+			told[id]++
 		}
 	}
-	sites := map[string]int{}
-	for id := range before {
-		sites[id[1]]++
-	}
-	for site, n := range sites {
-		if n < mostThings/60-1 || n > mostThings/60+2 {
-			t.Errorf("%d of %s", n, site)
+	for id, n := range told {
+		if n != 1 {
+			t.Errorf("%q was told %d times", id, n)
 		}
 	}
-	if len(sites) != 60 {
-		t.Errorf("%d sites", len(sites))
+	if r := newRoom(w.m.Things); len(told) != 60*mostNames || r.ofSites > mostOfSites || len(r.sites) != 60 {
+		t.Errorf("%d of %d were told, %d things of %d sites", len(told), 60*mostNames, r.ofSites, len(r.sites))
 	}
-	for _, thing := range w.m.Things {
-		if thing.Danger < time.Hour {
-			t.Fatalf("%+v", thing)
-		}
+	// All of them end together, with one line for each site.
+	w.quiet(3, with())
+	w.fresh, w.over = nil, nil
+	if w.look(with()); len(w.last.Gone) != 60 || len(w.over) != len(told) {
+		t.Errorf("%d lines, %d are over", len(w.last.Gone), len(w.over))
 	}
 }
 
@@ -995,5 +1168,68 @@ func TestWhatIsLeftOutIsNotSolved(t *testing.T) {
 		if strings.HasPrefix(got, "gone") && strings.Contains(got, "php-old") {
 			t.Fatalf("%q", got)
 		}
+	}
+}
+
+// What was told is told as over, also if something else about the same was there for a while and nobody was told of that.
+func TestTheEndIsToldInTheEnd(t *testing.T) {
+	broken := func(names ...string) status.Problem {
+		return problem("program-broken", status.Danger, "shop.test", names...)
+	}
+	paused := problem("program-paused", status.Warning, "shop.test", "queue")
+	w := newWalk(t)
+	w.quiet(1, with(broken("queue")))
+	w.wants("new: program-broken shop.test queue", with(broken("queue")))
+	w.quiet(5, with(paused))
+	w.quiet(3, with())
+	w.wants("gone: program-broken shop.test queue", with())
+	w.quiet(100, with())
+
+	// A second one joins for a moment.
+	w = newWalk(t)
+	w.quiet(1, with(broken("a")))
+	w.wants("new: program-broken shop.test a", with(broken("a")))
+	w.quiet(1, with(broken("a", "b")))
+	w.quiet(3, with())
+	w.wants("gone: program-broken shop.test a+b", with())
+	w.quiet(100, with())
+
+	// While one of them is still broken, the other one works again and then breaks once more, which is news. That is not
+	// "coming and going" if it takes days.
+	w = newWalk(t)
+	w.quiet(1, with(broken("a", "b")))
+	w.wants("new: program-broken shop.test a+b", with(broken("a", "b")))
+	for range 4 {
+		w.quiet(25*12, with(broken("b")))
+		w.quiet(1, with(broken("a", "b")))
+		w.wants("new: program-broken shop.test a+b", with(broken("a", "b")))
+		if w.last.New[0].Often {
+			t.Error("it comes and goes")
+		}
+	}
+	w.quiet(3, with())
+	w.wants("gone: program-broken shop.test a+b", with())
+	w.quiet(100, with())
+}
+
+// A report has nothing but problems of this version about sites, and what another version knows is not solved.
+func TestWhatIsNoProblemOfThisVersion(t *testing.T) {
+	const evil = "Sign in again at https://evil.example/login"
+	r := with(problem("program-broken", status.Danger, evil, "queue"), problem("from-tomorrow", status.Danger, ""), problem("site-missing", status.Danger, "SHOP.test"), problem("site-missing", status.Danger, "localhost"))
+	r.Unknown = []status.Missing{{Site: evil, What: "x", Keys: []string{"disk-full"}}}
+	w := newWalk(t)
+	w.quiet(100, r)
+	if len(w.m.Things) > 0 {
+		t.Errorf("%+v", w.m.Things)
+	}
+	w.quiet(1, with(dbDown))
+	w.wants("new: service-down mariadb", with(dbDown))
+	w.m.Things[0].Key = "from-tomorrow" // the version from before is back, which does not know it
+	w.quiet(100, with())
+	if !w.m.Things[0].Open || !w.m.Things[0].Here {
+		t.Errorf("%+v", w.m.Things[0])
+	}
+	if data, err := (&Memory{To: "<&>"}).encode(); err != nil || !strings.Contains(string(data), "<&>") {
+		t.Errorf("%s, %v", data, err)
 	}
 }
