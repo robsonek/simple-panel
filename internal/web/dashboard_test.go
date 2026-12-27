@@ -26,6 +26,7 @@ type serverPanel struct {
 	files    api.FileList
 	firewall api.FirewallStatus
 	nginx    api.NginxCheck
+	notify   api.NotifyStatus
 	broken   map[string]string // states of sites by domain; "gone" is not on the server
 	silent   map[string]bool   // operations that get no answer
 }
@@ -39,7 +40,7 @@ func newServerPanel(t *testing.T) *serverPanel {
 		SSH: api.SSHStatus{Port: 22}, MemoryMB: 4000, FreeMB: 1000, CPUs: 2, Load: [3]float64{0.42, 0.5, 0.6}, Boot: "one", Started: hour(-100),
 		Disks: []api.Disk{{Path: "/", Used: 40 << 30, Total: 100 << 30, Percent: 41}},
 	}
-	p.settings = goodSettings()
+	p.settings, p.notify = goodSettings(), api.NotifyStatus{On: true, Server: "smtp.example.com:587", User: "me", From: "panel@example.com", To: "ola@example.com"}
 	for _, name := range []string{api.ServiceNginx, api.ServiceMariaDB, api.ServiceFail2ban, api.ServiceCron} {
 		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: name}, State: api.ServiceRuns, Since: hour(-100)})
 	}
@@ -85,6 +86,8 @@ func newServerPanel(t *testing.T) *serverPanel {
 			return p.firewall, nil
 		case api.OpNginxCheck:
 			return p.nginx, nil
+		case api.OpNotifyStatus:
+			return p.notify, nil
 		case api.OpServerVersions:
 			return api.ServerVersions{Versions: map[string]string{"debian": "13.2", "nginx": "1.28.0"}}, nil
 		case api.OpSiteUsage:
@@ -272,10 +275,16 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"old lists", func(p *serverPanel, _ store.Site) {
 			p.updates.Refreshed, p.updates.Tried = p.time.Add(-73*time.Hour), p.time.Add(-73*time.Hour)
 		}, "/server", []string{"not been looked for since 20 Dec 2026"}},
+		{"no lists at all", func(p *serverPanel, _ store.Site) { p.updates.Refreshed, p.updates.Tried = time.Time{}, time.Time{} }, "/server", []string{"Updates were never looked for"}},
 		{"half an installation", func(p *serverPanel, _ store.Site) { p.updates.Unfinished = []string{"libc6"} }, "/server", []string{"libc6", "only half installed"}},
 		{"an installation that failed", func(p *serverPanel, _ store.Site) {
 			p.updates.Last = &api.UpdatesRun{Began: p.time, Ended: p.time, Error: "not installed: nginx"}
 		}, "/server", []string{"not installed: nginx"}},
+		{"mails that do not go out", func(p *serverPanel, _ store.Site) {
+			p.notify.Failing, p.notify.Since, p.notify.Long = "the mail server says no", p.time.Add(-time.Hour), true
+		}, "/server", []string{"No mails about problems go out", "Since 23 Dec 2026", "the mail server says no.", "sudo simple-panel notify test"}},
+		{"settings of the mails that nobody can read", func(p *serverPanel, _ store.Site) { p.notify = api.NotifyStatus{On: true, Broken: true} }, "/server", []string{"No mails about problems go out", "sudo simple-panel notify setup"}},
+		{"nobody looks", func(p *serverPanel, _ store.Site) { p.notify.Stopped = true }, "/server", []string{"Nobody looks for problems to send a mail about", "sudo systemctl enable simple-panel-notify.timer"}},
 		{"an installation that was cut off", func(p *serverPanel, _ store.Site) { p.updates.Last = &api.UpdatesRun{Began: p.time} }, "/server", []string{"was cut off"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -288,6 +297,7 @@ func TestTheDashboardWarns(t *testing.T) {
 			if strings.Contains(page.text(), "is in order") {
 				t.Errorf("all is well, too: %s", page.text())
 			}
+			defer p.wantNothingTakenForGone(nil)
 			path := tt.path
 			if strings.Contains(path, "%d") {
 				path = fmt.Sprintf(path, site.ID)
@@ -386,6 +396,7 @@ func TestTheDashboardLooksAtTheWaysIn(t *testing.T) {
 		if strings.Contains(page.text(), "is in order") {
 			t.Errorf("%s: %s", want, page.text())
 		}
+		p.wantNothingTakenForGone(nil)
 	}
 }
 

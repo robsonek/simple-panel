@@ -69,23 +69,43 @@ func (p purpose) life() time.Duration {
 func (c *challenges) add(next challenge, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	oldest, ok := c.room(next.owner, now)
+	if !ok {
+		return false
+	}
+	if oldest >= 0 {
+		c.list = slices.Delete(c.list, oldest, oldest+1)
+	}
+	next.until = now.Add(next.purpose.life())
+	c.list = append(c.list, &next)
+	return true
+}
+
+// hasRoom reports whether add would keep a challenge of this owner now. Somebody else can still take
+// the last place.
+func (c *challenges) hasRoom(owner string, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.room(owner, now)
+	return ok
+}
+
+// room forgets what is too old and reports whether there is a place for one more of this owner. If
+// oldest is not negative, that is the one that has to go for it.
+func (c *challenges) room(owner string, now time.Time) (oldest int, ok bool) {
 	c.list = slices.DeleteFunc(c.list, func(old *challenge) bool { return !now.Before(old.until) })
 	own, oldest := 0, -1
 	for i, old := range c.list {
-		if old.owner == next.owner {
+		if old.owner == owner {
 			if own++; oldest < 0 {
 				oldest = i
 			}
 		}
 	}
 	if own >= maxOwnChallenges {
-		c.list = slices.Delete(c.list, oldest, oldest+1)
-	} else if len(c.list) >= maxChallenges {
-		return false
+		return oldest, true
 	}
-	next.until = now.Add(next.purpose.life())
-	c.list = append(c.list, &next)
-	return true
+	return -1, len(c.list) < maxChallenges
 }
 
 // take uses a challenge up, whatever becomes of its signature: of two requests with the same one, only

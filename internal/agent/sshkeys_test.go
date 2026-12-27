@@ -51,7 +51,8 @@ type sshServer struct {
 	gone    bool // nobody answers
 	probes  int  // connections that asked how one can log in
 
-	back time.Time // when the drop-in came back from a backup, with its old time
+	wrote time.Time // the file with its PID, before that got a later time
+	back  time.Time // when the drop-in came back from a backup, with its old time
 }
 
 // newSSHServer is a server with sshd and bubblewrap.
@@ -128,12 +129,18 @@ func (s *sshServer) readSSH() {
 		return
 	}
 	s.loaded = s.configured()
-	s.write("/run/sshd.pid", "650\n")
-	// Later than all files, whatever the resolution of the file system is. Its clock is not that of synctest.
-	info, err := os.Stat(s.at("/run/sshd.pid"))
-	if err != nil {
-		s.t.Fatal(err)
+	// A real one never reads its files twice within one tick of the clock that Linux stamps files with,
+	// four milliseconds on Debian. Here the file would get the same time again, and nobody would see it.
+	var info os.FileInfo
+	for info == nil || info.ModTime().Equal(s.wrote) {
+		s.write("/run/sshd.pid", "650\n")
+		var err error
+		if info, err = os.Stat(s.at("/run/sshd.pid")); err != nil {
+			s.t.Fatal(err)
+		}
 	}
+	s.wrote = info.ModTime()
+	// Later than all files, whatever the resolution of the file system is. Its clock is not that of synctest.
 	soon := info.ModTime().Add(10 * time.Millisecond)
 	if err := os.Chtimes(s.at("/run/sshd.pid"), soon, soon); err != nil {
 		s.t.Fatal(err)

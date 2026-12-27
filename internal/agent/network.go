@@ -511,6 +511,7 @@ func (a *Agent) startNetworkUnit(ctx context.Context, sites networkSites, first 
 type waitingSite struct {
 	domain ident.Domain
 	units  []string
+	never  bool // one of them has not started since the server has
 }
 
 func names(sites []waitingSite) string {
@@ -544,7 +545,7 @@ func (a *Agent) waitingSites(ctx context.Context, closed []networkSite, stopped 
 			}
 		}
 		if len(units) > 0 {
-			sites, all = append(sites, waitingSite{site.spec.Domain, units}), append(all, units...)
+			sites, all = append(sites, waitingSite{domain: site.spec.Domain, units: units}), append(all, units...)
 		}
 	}
 	if len(all) == 0 {
@@ -557,31 +558,55 @@ func (a *Agent) waitingSites(ctx context.Context, closed []networkSite, stopped 
 	for i := range sites {
 		sites[i].units = slices.DeleteFunc(sites[i].units, func(unit string) bool {
 			of := shown[unit]
-			return of["LoadState"] != "loaded" || of["UnitFileState"] != "enabled" || of["ActiveState"] != "inactive" || !stopped && of["InactiveExitTimestampMonotonic"] != "0" || jobRuns(of)
+			never := of["InactiveExitTimestampMonotonic"] == "0"
+			waits := of["LoadState"] == "loaded" && of["UnitFileState"] == "enabled" && of["ActiveState"] == "inactive" && (stopped || never) && !jobRuns(of)
+			sites[i].never = sites[i].never || waits && never
+			return !waits
 		})
 	}
 	return slices.DeleteFunc(sites, func(site waitingSite) bool { return len(site.units) == 0 }), nil
 }
 
 // recordNetworkStart writes down which sites have waited, before that is repaired. An open one has missed nothing, and
-// neither has one that is turned off. One without PHP has if the unit has failed: it had no SSH.
+// neither has one that is turned off or was stopped later. One without PHP has if the unit has failed: it had no SSH. Names are
+// only added within a start of the server: systemd may not have answered about all of them at first.
 func (a *Agent) recordNetworkStart(ctx context.Context, closed []networkSite, waiting []waitingSite, state unitState) error {
-	for _, site := range closed {
-		if state.failing() && site.spec.Enabled && !runsPHP(site.spec) {
-			waiting = append(slices.Clip(waiting), waitingSite{domain: site.spec.Domain})
+	var found []string
+	for _, site := range waiting {
+		if site.never {
+			found = append(found, site.domain.String())
 		}
 	}
-	if len(waiting) == 0 {
+	for _, site := range closed {
+		if state.failing() && site.spec.Enabled && !runsPHP(site.spec) {
+			found = append(found, site.spec.Domain.String())
+		}
+	}
+	if len(found) == 0 {
 		return nil
 	}
 	start, err := a.startOfServer(ctx)
 	if err != nil {
 		return err
 	}
-	if present, _, err := a.networkWaited(); err != nil || present != "" {
+	present, _, err := a.networkWaited()
+	if err != nil {
 		return err
 	}
-	return a.writeFile(file{path: networkRecord, data: []byte(start + "\n" + names(waiting) + "\n"), mode: 0o600})
+	var all []string
+	if present != "" {
+		all = strings.Split(present, ", ")
+	}
+	known := len(all)
+	for _, name := range found {
+		if !slices.Contains(all, name) {
+			all = append(all, name)
+		}
+	}
+	if len(all) == known {
+		return nil
+	}
+	return a.writeFile(file{path: networkRecord, data: []byte(start + "\n" + strings.Join(all, ", ") + "\n"), mode: 0o600})
 }
 
 // startOfServer is another text after each start of the system, also after one that keeps the kernel and /run ("systemctl

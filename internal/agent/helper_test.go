@@ -103,7 +103,8 @@ func proxySite(t *testing.T, name, target string) api.SiteSpec {
 // of its own. It remembers which units run.
 type server struct {
 	*Agent
-	waits map[string]bool // units that have never started since the server has
+	softReboots int             // since the kernel has started
+	waits       map[string]bool // units that have never started since the server has
 	*sysruntest.Fake
 	t       *testing.T
 	running map[string]bool
@@ -645,6 +646,9 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 		}
 		return sysrun.Result{Stdout: tree}
 	}
+	if args[0] == "list-timers" && s.states[name(units)] != "" { // one that has nothing to wait for
+		return sysrun.Result{Stdout: `[{"next":null,"left":null,"last":1798075513873409,"passed":1,"unit":"` + name(units) + `"}]`}
+	}
 	if args[0] == "list-timers" {
 		return sysrun.Result{Stdout: `[{"next":1798075513873409,"left":1798075513873409,"last":0,"passed":0,"unit":"` + name(units) + `"}]`}
 	}
@@ -652,7 +656,7 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 		return sysrun.Result{}
 	}
 	if len(args) == 2 && args[1] == "--property=SoftRebootsCount" {
-		return sysrun.Result{Stdout: "SoftRebootsCount=0\n"}
+		return sysrun.Result{Stdout: fmt.Sprintf("SoftRebootsCount=%d\n", s.softReboots)}
 	}
 	var blocks []string
 	names := false
