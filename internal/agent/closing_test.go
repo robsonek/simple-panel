@@ -622,8 +622,19 @@ func TestAClosingWithAFullDisk(t *testing.T) {
 	closed := closedSpec(spec, nil, nil)
 	closed.PHP = new(*spec.PHP)
 	closed.PHP.MemoryMB++
-	if _, err := n.request(closed); err == nil || err.Error() != "failed: the disk of the server is full, so the site was not changed" {
+	const full = "failed: the disk of the server is full, so the site was not changed"
+	if _, err := n.request(closed); err == nil || err.Error() != full {
 		t.Errorf("%v", err)
+	}
+	// Already before the first step of the change: systemd has yet to read what another one has written.
+	if err := n.mark(networkMarker, markApply); err != nil {
+		t.Fatal(err)
+	}
+	n.Agent.write = func(path string, _ []byte, _ fs.FileMode, _, _ int) error {
+		return &fs.PathError{Op: "write", Path: path, Err: syscall.ENOSPC}
+	}
+	if _, err := n.request(closed); err == nil || err.Error() != full {
+		t.Errorf("at the first step: %v", err)
 	}
 	if n.reach(20000) != "open" || n.dropIns(spec) != 0 {
 		t.Errorf("it is %s, with %d drop-ins", n.reach(20000), n.dropIns(spec))
