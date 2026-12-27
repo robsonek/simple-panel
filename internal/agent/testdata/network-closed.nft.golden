@@ -95,8 +95,11 @@ table inet simple_panel {
 		type filter hook output priority filter; policy accept;
 	}
 	chain open_site { }
+	chain open_here { }
+	chain open_away { }
 	chain note { }
 	chain note_helper { }
+	chain note_other { }
 	chain site { }
 	chain answer { }
 	chain here { }
@@ -121,21 +124,37 @@ table inet simple_panel {
 		meta skuid 20000-29999 goto site
 	}
 
-	# Every way through these three ends with "accept", which leaves the rest to other tables. What a closed site
-	# reaches as well is not noted: names, and of this server the websites and the database.
+	# Every way through these ends with "accept", which leaves the rest to other tables. What is noted is what a closed
+	# site is refused, so these chains are the same as for one.
 	chain open_site {
-		meta l4proto != { tcp, udp } accept
+		# Only what begins something is noted.
 		tcp flags & (fin | syn | rst | ack) != syn accept
-		th dport 53 accept
-		fib daddr type local tcp dport { 80, 443 } accept
-		ip daddr 127.0.0.1 tcp dport 3306 accept
-		fib daddr type local th dport 32768-60999 goto note_helper
-		fib daddr type local goto note
-		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } goto note
-		ip6 daddr { ::/96, fc00::/7, fe80::/10, fec0::/10, ff00::/8 } goto note
+		fib daddr type { broadcast, multicast, anycast } goto note
+		fib daddr type local goto open_here
+		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } goto open_away
+		ip6 daddr { ::/96, fc00::/7, fe80::/10, fec0::/10, ff00::/8 } goto open_away
+		# The same networks as NAT64 and 6to4 write them.
+		ip6 daddr { 64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, 64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32 } goto note
 		accept
 	}
+	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
+	# the kernel has chosen.
+	chain open_here {
+		ip daddr 127.0.0.1 tcp dport 3306 accept
+		tcp dport { 80, 443 } accept
+		meta l4proto { tcp, udp } th dport 32768-60999 goto note_helper
+		meta l4proto { tcp, udp } th dport 53 accept
+		goto note
+	}
+	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets.
+	chain open_away {
+		ip daddr 169.254.0.0/16 goto note
+		ip6 daddr { fe80::/10, fd00:ec2::254 } goto note
+		meta l4proto { tcp, udp } th dport 53 accept
+		goto note
+	}
 	chain note {
+		meta l4proto != { tcp, udp } goto note_other
 		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
 		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
 		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
@@ -151,9 +170,19 @@ table inet simple_panel {
 		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
 		accept
 	}
+	# A ping has no port.
+	chain note_other {
+		meta skuid . ip daddr . meta l4proto . 0 @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . 0 @seen6 accept
+		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
+		add @seen4 { meta skuid . ip daddr . meta l4proto . 0 }
+		add @seen6 { meta skuid . ip6 daddr . meta l4proto . 0 }
+		accept
+	}
 
-	# A closed site. Not only the first packet is looked at, so a connection from before ends as well.
+	# A closed site.
 	chain site {
+		# Not only the first packet is looked at, so a connection from before ends as well.
 		ct direction reply oif lo jump answer
 		fib daddr type { broadcast, multicast, anycast } goto rest
 		meta skuid . ip daddr . tcp dport @targets4 accept
@@ -163,32 +192,18 @@ table inet simple_panel {
 		ip6 daddr { ::/96, fc00::/7, fe80::/10, fec0::/10, ff00::/8 } goto away
 		# The same networks as NAT64 and 6to4 write them.
 		ip6 daddr { 64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, 64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32 } goto rest
-	}
-	# A listener of the site answers, and writes the number of the site into the mark of the connection. Without that mark
-	# it is no answer, whatever the kernel says: of a connection from before these rules it only knows who has sent
-	# something first since then.
-	chain answer {
-		tcp flags & (syn | ack) == syn | ack ct mark set meta skuid accept
-		meta l4proto tcp meta skuid . ct mark @own accept
+		accept
 	}
 	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
-	# the kernel has chosen. For those, a first packet without data may pass, and what follows only if the answer came from
-	# the same user.
+	# the kernel has chosen.
 	chain here {
 		ip daddr 127.0.0.1 tcp dport 3306 accept
 		tcp dport { 80, 443 } accept
 		meta l4proto { tcp, udp } meta skuid . th dport @ports accept
+		# A first packet without data may pass, and what follows only if the answer came from the same user.
 		tcp dport 32768-60999 tcp flags & (syn | ack | rst | fin) == syn goto ask
 		tcp dport 32768-60999 meta skuid . ct mark @own accept
 		meta l4proto { tcp, udp } th dport 53 accept
-		goto rest
-	}
-	chain ask {
-		tcp option fastopen exists goto rest
-		ct mark set 0
-		# It has no data if its length is that of its headers.
-		ip length . tcp doff { 40 . 5, 44 . 6, 48 . 7, 52 . 8, 56 . 9, 60 . 10, 64 . 11, 68 . 12, 72 . 13, 76 . 14, 80 . 15 } accept
-		ip6 length . tcp doff { 20 . 5, 24 . 6, 28 . 7, 32 . 8, 36 . 9, 40 . 10, 44 . 11, 48 . 12, 52 . 13, 56 . 14, 60 . 15 } accept
 		goto rest
 	}
 	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets.
@@ -200,6 +215,21 @@ table inet simple_panel {
 		meta skuid . ip6 daddr @nets6 accept
 		meta l4proto { tcp, udp } meta skuid . ip daddr . th dport @netports4 accept
 		meta l4proto { tcp, udp } meta skuid . ip6 daddr . th dport @netports6 accept
+		goto rest
+	}
+	# A listener of the site answers, and writes the number of the site into the mark of the connection. Without that mark
+	# it is no answer, whatever the kernel says: of a connection from before these rules it only knows who has sent
+	# something first since then.
+	chain answer {
+		tcp flags & (syn | ack) == syn | ack ct mark set meta skuid accept
+		meta l4proto tcp meta skuid . ct mark @own accept
+	}
+	chain ask {
+		tcp option fastopen exists goto rest
+		ct mark set 0
+		# It has no data if its length is that of its headers.
+		ip length . tcp doff { 40 . 5, 44 . 6, 48 . 7, 52 . 8, 56 . 9, 60 . 10, 64 . 11, 68 . 12, 72 . 13, 76 . 14, 80 . 15 } accept
+		ip6 length . tcp doff { 20 . 5, 24 . 6, 28 . 7, 32 . 8, 36 . 9, 40 . 10, 44 . 11, 48 . 12, 52 . 13, 56 . 14, 60 . 15 } accept
 		goto rest
 	}
 	chain rest {

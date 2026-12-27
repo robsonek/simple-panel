@@ -116,12 +116,15 @@ func (a *Agent) machine() api.ServerStatus {
 	a.mu.Lock()
 	s.Unguarded = append(s.Unguarded, a.ofUnit...)
 	s.NetworkProblem, s.NetworkUnknown, s.NetworkClosed = a.networkProblem, !a.networkLooked, a.networkClosed
+	if s.NetworkProblem == "" && a.networkAway != "" {
+		s.NetworkProblem = "the rules for what sites reach in the network cannot be loaded again: " + a.networkAway
+	}
 	a.mu.Unlock()
-	if waited, err := a.networkWaited(context.Background()); err != nil {
+	if waited, known, err := a.networkWaited(); err != nil {
 		slog.Warn("cannot tell whether closed sites have waited at the start of the server", "error", err)
 		s.NetworkWaited = "it is not known which"
 	} else {
-		s.NetworkWaited = waited
+		s.NetworkWaited, s.NetworkUnknown = waited, s.NetworkUnknown || !known
 	}
 	if loaded, err := a.moduleProblem(); err != nil {
 		slog.Warn("cannot tell whether the module smc is loaded", "error", err)

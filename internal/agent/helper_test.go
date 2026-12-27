@@ -103,7 +103,8 @@ func proxySite(t *testing.T, name, target string) api.SiteSpec {
 // of its own. It remembers which units run.
 type server struct {
 	*Agent
-	userspace int64 // when systemd has started, in seconds
+	userspace int64           // when systemd has started, in seconds
+	waits     map[string]bool // units that have never started since the server has
 	*sysruntest.Fake
 	t       *testing.T
 	running map[string]bool
@@ -577,6 +578,7 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 				s.stopRedisUnit(unit)
 			}
 			delete(s.states, unit)
+			delete(s.waits, unit)
 			if already := s.running[unit]; !already || args[0] != "start" {
 				s.running[unit] = true
 				s.startRedisUnit(unit)
@@ -653,6 +655,9 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 	if slices.Contains(args, "--property=UserspaceTimestamp") {
 		return sysrun.Result{Stdout: fmt.Sprintf("UserspaceTimestamp=@%d\n", s.userspace)}
 	}
+	if len(args) == 2 && args[1] == "--property=SoftRebootsCount" {
+		return sysrun.Result{Stdout: "SoftRebootsCount=0\n"}
+	}
 	var blocks []string
 	names := false
 	for _, unit := range args[1:] {
@@ -667,7 +672,8 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 			state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
 		}
 		enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
-		blocks = append(blocks, fmt.Sprintf("Id=%s\nLoadState=loaded\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n%s", unit, s.pids[unit], state, sub, enabled, s.shown[unit]))
+		began := map[bool]string{true: "0", false: "7"}[s.waits[unit]]
+		blocks = append(blocks, fmt.Sprintf("Id=%s\nLoadState=loaded\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\nInactiveExitTimestampMonotonic=%s\n%s", unit, s.pids[unit], state, sub, enabled, began, s.shown[unit]))
 	}
 	return sysrun.Result{Stdout: strings.Join(blocks, "\n")}
 }
