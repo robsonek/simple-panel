@@ -453,7 +453,7 @@ func nothingSecretOfTheMails(t *testing.T, b *browser) {
 	for where, text := range map[string]string{
 		"the journal": output(t, "/usr/bin/journalctl", "--no-pager", "--output=json"), "the status": asksAsRoot(t).out, "notify show": show,
 		"the page Server": b.get(t, "/server").body, "the audit log": b.get(t, "/server/audit").body,
-		"files": output(t, "/bin/bash", "-c", "grep -rl "+mailSecret+" /etc /var/lib/simple-panel /var/log /run /var/www 2>/dev/null | grep -vx "+notify.SettingsPath+" || true"),
+		"files": asUser(syscall.Credential{}, "grep -rl "+mailSecret+" /etc /var/lib/simple-panel /var/log /run /var/www 2>/dev/null | grep -vx "+notify.SettingsPath+" || true"),
 	} {
 		if strings.Contains(text, mailSecret) || where == "files" && strings.TrimSpace(text) != "" {
 			t.Errorf("%s: the password is there, or in %q", where, strings.TrimSpace(text[:min(len(text), 300)]))
