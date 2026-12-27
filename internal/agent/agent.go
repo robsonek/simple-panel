@@ -154,12 +154,15 @@ type Agent struct {
 	unguarded error           // why GuardSites has failed
 	ofUnit    []api.Unguarded // see KeepGuards
 
+	guardUnsaid bool // atTheStart, which only KeepGuards calls, has written a record without knowing the start
+
 	networkPoke chan struct{} // see networkChanged
 
 	networkLock    sync.Mutex // for a load of the rules, and all of these:
 	networkTable   string     // what the kernel had after the last load, or ""
 	networkContent string     // of the rules at the last load that has worked, and
 	networkSeen    string     // what the kernel had after it
+	networkGiven   string     // what nft may have loaded last, also if nobody has seen it, or "" before the first load
 	networkLoads   int        // since the agent has started
 	networkRange   string     // the ports that the rules have
 
@@ -168,13 +171,15 @@ type Agent struct {
 	networkUnsure   int // how often in a row the kernel has not said what it has
 
 	// With mu:
-	networkProblem string // see renewNetwork
-	networkAway    string // why repairNetwork cannot bring the table back, or ""
-	networkLooked  bool   // renewNetwork has said how the rules are
-	networkClosed  bool   // a site is closed, or nobody can tell
-	networkLoose   string // the closed sites that could start without the rules
-	networkWaiting string // the closed sites that were started only after the server, see startNetworkUnit
-	networkStart   string // see startOfServer
+	networkProblem string   // see renewNetwork
+	networkAway    string   // why repairNetwork cannot bring the table back, or ""
+	networkLooked  bool     // renewNetwork has said how the rules are
+	networkClosed  bool     // a site is closed, or nobody can tell
+	networkLoose   string   // the closed sites that could start without the rules
+	networkIdle    []string // the closed sites that do not start although the rules are there again
+	networkStill   []string // the open sites that the rules still have as closed, because no new ones can be loaded
+	networkWaiting string   // the closed sites that were started only after the server, see startNetworkUnit
+	networkStart   string   // see startOfServer
 
 	hearNetwork func(ctx context.Context, changed func()) error
 }

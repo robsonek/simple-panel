@@ -11,19 +11,37 @@ import (
 // with nothing else.
 type ProxyTarget struct{ url string }
 
-// metadataIPv6 is where AWS has its metadata service for IPv6. Unlike the others it
-// is not link-local.
-var metadataIPv6 = netip.MustParseAddr("fd00:ec2::254")
+// MetadataIPv6 is where AWS has its metadata service for IPv6:
+// https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html
+var MetadataIPv6 = netip.MustParseAddr("fd00:ec2::254")
+
+// Metadata are the addresses at which clouds tell a server about itself, in most of them with its secrets, and which are
+// not link-local as all others. They are within networks that are private otherwise.
+var Metadata = []netip.Addr{
+	MetadataIPv6,
+	// Alibaba Cloud: https://www.alibabacloud.com/help/en/ecs/user-guide/view-instance-metadata/
+	netip.MustParseAddr("100.100.100.200"),
+	// Google Cloud: https://docs.cloud.google.com/compute/docs/metadata/querying-metadata
+	netip.MustParseAddr("fd20:ce::254"),
+	// Oracle Cloud: https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/gettingmetadata.htm
+	netip.MustParseAddr("fd00:c1::a9fe:a9fe"),
+	// Scaleway: https://www.scaleway.com/en/docs/instances/how-to/use-cloud-init/
+	netip.MustParseAddr("fd00:42::42"),
+	// Akamai, formerly Linode: https://techdocs.akamai.com/cloud-computing/docs/metadata-service-api
+	netip.MustParseAddr("fd00:a9fe:a9fe::1"),
+}
 
 // ParseProxyTarget accepts http or https URLs without credentials, path, query
 // or fragment. The host is a domain, localhost or an IP address that is neither
-// link-local nor metadataIPv6, which keeps the usual metadata services of clouds
-// out of reach by address.
+// link-local nor MetadataIPv6, which keeps the usual metadata services of clouds
+// out of reach by address. The others of Metadata are refused by the agent, and
+// only for a site that does not have one yet: its record has to stay readable.
 //
 // A domain may lead to such an address as well, now or once its DNS record has
 // changed, so looking it up here would prove nothing. Whatever connects to the
 // target has to refuse these destinations itself: the agent sets up nginx so that
-// the kernel drops everything it sends there.
+// the kernel drops everything it sends to link-local addresses and to
+// MetadataIPv6. For the others of Metadata, nothing does that yet.
 func ParseProxyTarget(s string) (ProxyTarget, error) {
 	fail := func(reason string) (ProxyTarget, error) {
 		return ProxyTarget{}, invalid("proxy target", s, reason)
@@ -76,7 +94,7 @@ func ParseProxyTarget(s string) (ProxyTarget, error) {
 		if plain := ip.Unmap(); plain.IsLinkLocalUnicast() || plain.IsLinkLocalMulticast() {
 			return fail("link-local addresses are not allowed")
 		}
-		if ip.WithZone("") == metadataIPv6 {
+		if ip.WithZone("") == MetadataIPv6 {
 			return fail("the address of a metadata service is not allowed")
 		}
 		host = ip.String()

@@ -14,6 +14,8 @@ type accountForm struct {
 	Error   string            // about the form as a whole
 	Errors  map[string]string // by field
 
+	Passkeys passkeyList
+
 	Accounts []store.Account
 	Links    []store.Invitation
 }
@@ -24,11 +26,21 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	if form.Accounts, form.Links, err = s.Auth.Accounts(r.Context()); err != nil {
 		return err
 	}
+	form.Passkeys.Domain = placeOf(r).Domain()
+	if form.Passkeys.Rows, err = s.Auth.Passkeys(r.Context(), visitOf(r).session); err != nil {
+		return err
+	}
 	return s.render(w, r, status, "account", "Account", form)
 }
 
 func (s *server) accountPage(w http.ResponseWriter, r *http.Request) error {
-	return s.renderAccount(w, r, http.StatusOK, accountForm{Changed: r.Form.Has("changed")})
+	form := accountForm{Changed: r.Form.Has("changed")}
+	for query, note := range passkeyNotes {
+		if r.Form.Has(query) {
+			form.Passkeys.Note = note
+		}
+	}
+	return s.renderAccount(w, r, http.StatusOK, form)
 }
 
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {

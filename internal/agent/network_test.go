@@ -143,7 +143,7 @@ func newNetKernel(t *testing.T) *netKernel {
 	return n
 }
 
-// close makes the network of a site closed, by hand: no operation does that yet.
+// close makes the network of a site closed or open in its record alone, as if a change was cut off right after that.
 func (n *netKernel) close(spec api.SiteSpec, closed bool) {
 	n.t.Helper()
 	spec.Network.Closed = closed
@@ -274,8 +274,9 @@ func TestOnlyClosedSitesWaitForTheRules(t *testing.T) {
 	// It is freed before the rules change.
 	n.close(a, false)
 	n.refuse = "syntax error"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 3 {
-		t.Errorf("%v: nothing may change if the new rules are wrong, %d drop-ins", err, n.dropIns(a))
+	before := n.read(networkRules)
+	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 || n.read(networkRules) != before {
+		t.Errorf("%v: an open site must never wait for rules that are wrong, and the others stay: %d drop-ins", err, n.dropIns(a))
 	}
 	n.refuse, n.broken = "", "netlink: no"
 	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 || !strings.Contains(n.read(networkRules), "20000 . 20000") {
@@ -404,8 +405,9 @@ func TestTheRulesComeBack(t *testing.T) {
 	wait("all is well again", func() bool { return problem() == "" })
 
 	// Another range of ports, and another site.
-	n.write(portRange, "1024 65535\n")
+	// The site first: nobody says that its record has changed, so whoever sees the new range has to see it as well.
 	n.close(phpSite(t, "a.test"), true)
+	n.write(portRange, "1024 65535\n")
 	wait("the rules have the new range", func() bool { now, _ := n.loaded(); return strings.Contains(now, "tcp dport 1024-65535") })
 	n.close(phpSite(t, "a.test"), false)
 	n.networkChanged()
@@ -483,20 +485,6 @@ func TestTheNetworkIsForgotten(t *testing.T) {
 	os.Remove(n.at(nftProgram))
 	if said, err := n.forgetNetwork(t.Context()); err != nil || said != "" {
 		t.Errorf("%q, %v", said, err)
-	}
-}
-
-// No operation closes a site yet, and an open one has the same fingerprint as before there was a choice.
-func TestNoSiteIsClosedYet(t *testing.T) {
-	n := newNetKernel(t)
-	spec := phpSite(t, "a.test")
-	before := spec.Fingerprint()
-	spec.Network.Closed = true
-	if spec.Fingerprint() == before {
-		t.Error("a closed one looks the same")
-	}
-	if _, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: spec}, quiet); err == nil || !strings.Contains(err.Error(), "cannot be closed yet") {
-		t.Errorf("%v", err)
 	}
 }
 
@@ -646,10 +634,26 @@ func TestWhoHasWaitedForTheRules(t *testing.T) {
 			t.Errorf("%s: %q have waited", state, waited)
 		}
 	}
-	// What was so at the start stays, whatever comes later.
-	n.neverStarted(runs)
+	// What was so at the start stays, whatever comes later: a site that somebody has stopped with the unit did start.
+	delete(n.running, fpmUnit(runs.User.String())+".service")
+	n.states[networkUnit] = "inactive dead"
 	n.mustEnsure()
 	if waited := n.machine().NetworkWaited; waited != "waits.test" {
+		t.Errorf("%q have waited", waited)
+	}
+	// systemd does not answer about the units at first. The one that is missing is added once it does.
+	if err := n.remove(networkRecord); err != nil {
+		t.Fatal(err)
+	}
+	n.states[networkUnit] = "failed failed"
+	n.neverStarted(waits)
+	n.fail["InactiveExitTimestampMonotonic"] = "no"
+	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.machine().NetworkWaited != "static.test" {
+		t.Errorf("%v, %q have waited", err, n.machine().NetworkWaited)
+	}
+	delete(n.fail, "InactiveExitTimestampMonotonic")
+	n.mustEnsure()
+	if waited := n.machine().NetworkWaited; waited != "static.test, waits.test" {
 		t.Errorf("%q have waited", waited)
 	}
 	// The server is only starting, and systemd has yet to come to the site.
@@ -825,7 +829,7 @@ func TestTheRulesThatHaveWorkedAreWrittenBack(t *testing.T) {
 	working := n.read(networkRules)
 	n.apply(phpSite(t, "b.test"))
 	n.broken = "no"
-	sites, err := n.networkSites()
+	sites, err := n.networkSites(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -942,11 +946,15 @@ func TestWhatIsNotedIsWhatClosingRefuses(t *testing.T) {
 		}
 		return lines
 	}
-	// These are about the way in which a site reaches its own helpers, and about answers. A closed site is refused all
+	// These are the exceptions, about the way in which a site reaches its own helpers, and about answers. A closed site is refused all
 	// others of these ports, which is why they are noted as well, in a list of their own.
 	apart := map[string][]string{
-		"site": {"ct direction reply goto answer", "tcp flags & (fin | syn | rst | ack) != syn accept"},
-		"here": {"tcp dport 32768-60999 tcp flags & (syn | ack | rst | fin) == syn goto ask", "tcp dport 32768-60999 meta skuid . ct mark @own accept", "meta l4proto { tcp, udp } th dport 32768-60999 goto note_helper"},
+		"site": {"ct direction reply oif lo jump answer", "tcp flags & (fin | syn | rst | ack) != syn accept",
+			"meta skuid . ip daddr . tcp dport @targets4 accept", "meta skuid . ip6 daddr . tcp dport @targets6 accept"},
+		"away": {"meta skuid . ip daddr @nets4 accept", "meta skuid . ip6 daddr @nets6 accept",
+			"meta l4proto { tcp, udp } meta skuid . ip daddr . th dport @netports4 accept", "meta l4proto { tcp, udp } meta skuid . ip6 daddr . th dport @netports6 accept"},
+		"here": {"meta l4proto { tcp, udp } meta skuid . th dport @ports accept",
+			"tcp dport 32768-60999 tcp flags & (syn | ack | rst | fin) == syn goto ask", "tcp dport 32768-60999 meta skuid . ct mark @own accept", "meta l4proto { tcp, udp } th dport 32768-60999 goto note_helper"},
 	}
 	seen := 0
 	for _, name := range []string{"site", "here", "away"} {
@@ -968,7 +976,7 @@ func TestWhatIsNotedIsWhatClosingRefuses(t *testing.T) {
 			t.Errorf("chain %s refuses nothing", name)
 		}
 	}
-	if seen != 5 {
+	if seen != 12 {
 		t.Errorf("%d of the lines apart are there", seen)
 	}
 	if !strings.Contains(rules, translated) || strings.Count(rules, translated) != 2 {
@@ -1066,6 +1074,48 @@ func TestWhoHasTheRulesMadeAgain(t *testing.T) {
 	}
 	if len(r.Problems) > 0 || n.read(networkPath) != want {
 		t.Errorf("%v, %s", r.Problems, n.read(networkPath))
+	}
+}
+
+// Before there is a unit, a closed site has no files that name it: it could not start at all. After all of it was taken away
+// by hand and the panel was installed again, they come back.
+func TestTheFilesOfAClosedSiteComeWithTheUnit(t *testing.T) {
+	n := newNetKernel(t)
+	a := phpSite(t, "a.test")
+	n.apply(a)
+	n.close(a, true)
+	a.Network.Closed = true
+	if files, err := n.networkFilesOf(a, 20000); err != nil || len(files) > 0 {
+		t.Errorf("%v, %v", files, err)
+	}
+	if state := n.status(a); len(state.Drift) > 0 {
+		t.Errorf("%q", state.Drift)
+	}
+	n.mustEnsure()
+	if files, err := n.networkFilesOf(a, 20000); err != nil || len(files) != 3 || n.dropIns(a) != 3 {
+		t.Errorf("%v, %v", files, err)
+	}
+	paths := []string{networkPath, nftablesDropIn}
+	for _, f := range networkDropIns(a.User.String(), 20000) {
+		paths = append(paths, f.path)
+	}
+	for _, path := range paths {
+		if err := os.Remove(n.at(path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n.mustEnsure() // the rules are still there, so somebody has deleted these alone
+	if ok, _ := n.exists(networkPath); ok || n.dropIns(a) > 0 {
+		t.Error("what somebody has deleted is back")
+	}
+	if err := os.Remove(n.at(networkRules)); err != nil {
+		t.Fatal(err)
+	}
+	n.mustEnsure()
+	for _, path := range paths {
+		if ok, _ := n.exists(path); !ok {
+			t.Errorf("%s does not come back", path)
+		}
 	}
 }
 
@@ -1263,29 +1313,6 @@ func TestTheStartOfTheServerIsAskedAgain(t *testing.T) {
 	clear(n.fail)
 	if err := n.renewNetwork(t.Context()); err != nil || n.machine().NetworkUnknown {
 		t.Errorf("%v, unknown: %t", err, n.machine().NetworkUnknown)
-	}
-}
-
-// A backup of a later version can have a closed site. To bring it back open would be nobody's decision.
-func TestAClosedSiteDoesNotComeBackOpen(t *testing.T) {
-	s, _, _ := backupServer(t)
-	spec := phpSite(t, "a.test")
-	closed := spec
-	closed.Network.Closed = true
-	f, err := specFile(closed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.write(f.path, string(f.data))
-	s.backUp(t)
-	if err := s.delete(spec); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain}, quiet); err == nil || !strings.Contains(err.Error(), "Update the panel first") {
-		t.Errorf("%v", err)
-	}
-	if record, err := s.loadSpec(specPath(spec.Domain)); err != nil || record != nil {
-		t.Errorf("%+v, %v", record, err)
 	}
 }
 

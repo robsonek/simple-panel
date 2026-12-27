@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -68,6 +69,9 @@ func validate(spec api.SiteSpec) error {
 	}
 	if spec.AnyCertificate && (spec.Proxy == nil || !strings.HasPrefix(spec.Proxy.String(), "https://")) {
 		return rpc.Invalid("only a proxy to https can accept any certificate")
+	}
+	if err := spec.Network.Check(); err != nil {
+		return rpc.Invalid(err.Error())
 	}
 	if spec.PHP != nil {
 		return validatePHP(*spec.PHP)
@@ -297,9 +301,6 @@ type newSiteKey struct{}
 
 // applyRequested implements api.OpSiteApply.
 func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Progress) (struct{}, error) {
-	if req.Network.Closed {
-		return struct{}{}, rpc.Invalid("the network of a site cannot be closed yet")
-	}
 	if req.Existing {
 		ctx = context.WithValue(ctx, existingKey{}, true)
 	}
@@ -313,16 +314,17 @@ func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Pro
 // that a certificate needs.
 func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
 	// The page of the site shows what somebody has changed, and offers this.
-	if _, err := exclusively(a, a.applySite)(overwriting(ctx, p), spec, p); err != nil {
+	_, err := exclusively(a, a.applySite)(overwriting(ctx, p), spec, p)
+	if _, applied := errors.AsType[notOpened](err); err != nil && !applied {
 		return struct{}{}, err
 	}
 	a.certifyApplied(ctx, spec, p)
-	return struct{}{}, nil
+	return struct{}{}, err
 }
 
 // applySite brings the server to a spec. What somebody has changed by hand is only replaced with a
 // context of overwriting. The caller has changeLock.
-func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
+func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (_ struct{}, failed error) {
 	if err := validate(spec); err != nil {
 		return struct{}{}, err
 	}
@@ -351,6 +353,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.refuseTarget(ctx, spec, before); err != nil {
 		return struct{}{}, err
 	}
+	if err := a.refuseExceptions(spec, before); err != nil {
+		return struct{}{}, err
+	}
 
 	if problem, err := a.filesGone(spec.Domain); err != nil {
 		return struct{}{}, err
@@ -372,6 +377,20 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err != nil {
 		return struct{}{}, rpc.Failed("cannot create the system user of the site", err)
 	}
+	// Before anything of the site starts.
+	undoNetwork, err := a.changeNetwork(ctx, spec, uid, present, p)
+	if err != nil {
+		return struct{}{}, err
+	}
+	configured := false
+	defer func() {
+		if !configured {
+			failed = saidFull(failed)
+			if err := undoNetwork(); err != nil {
+				failed = withUndo(failed, err)
+			}
+		}
+	}()
 	if err := a.ensureSSHLimits(ctx, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot limit the SSH sessions of the site", err)
 	}
@@ -392,6 +411,46 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.configure(ctx, spec, uid, p); err != nil {
 		return struct{}{}, err
 	}
+	configured = true
+	// Whatever is wrong with the rules, the rest of the site gets its new settings.
+	openErr := a.openNetwork(ctx, spec, uid, present, p)
+	if err := a.finishSite(ctx, spec, before, uid); err != nil {
+		return struct{}{}, joinReported(err, openErr)
+	}
+	if openErr != nil {
+		return struct{}{}, notOpened{openErr}
+	}
+	return struct{}{}, nil
+}
+
+// saidFull has an error of a site that was not changed say that the disk is full, if that is the reason and nobody has said it.
+func saidFull(err error) error {
+	if errors.Is(err, syscall.ENOSPC) && !isReported(err) {
+		return rpc.Failed("the disk of the server is full, so the site was not changed", err)
+	}
+	return err
+}
+
+// notOpened is the error of applySite if only the rules for the network are missing: a site that is to be open may still be
+// closed, and everything else is done.
+type notOpened struct{ error }
+
+func (e notOpened) Unwrap() error { return e.error }
+
+// joinReported adds a second reason to an error for the panel.
+func joinReported(err, second error) error {
+	if second == nil {
+		return err
+	}
+	message := "the site could not be changed completely"
+	if isReported(err) {
+		message = plain(err)
+	}
+	return rpc.Failed(message+". Besides, "+plain(second), errors.Join(err, second))
+}
+
+// finishSite brings what a site has besides its own files to its new settings. before is what it had, or nil.
+func (a *Agent) finishSite(ctx context.Context, spec api.SiteSpec, before *api.SiteSpec, uid int) error {
 	// Only a target from before can need it, see refuseTarget. Those of the other sites are the
 	// work of ReserveTargets: to look up their names takes too long while everything waits.
 	if spec.Proxy != nil && before != nil && before.Proxy != nil && *before.Proxy == *spec.Proxy {
@@ -401,30 +460,30 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	if err := a.followRedis(ctx, spec, uid); err != nil {
 		if isReported(err) {
-			return struct{}{}, err
+			return err
 		}
-		return struct{}{}, rpc.Failed("cannot set up the Redis of the site, apply it again", err)
+		return rpc.Failed("cannot set up the Redis of the site, apply it again", err)
 	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
-		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
+		return rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
 	if err := a.dropFormerCommand(ctx, spec.User.String()); err != nil {
-		return struct{}{}, rpc.Failed("cannot delete a command of an earlier version of the panel, apply the site again", err)
+		return rpc.Failed("cannot delete a command of an earlier version of the panel, apply the site again", err)
 	}
 	// After the php of the site, which they start with.
 	if err := a.followPrograms(ctx, spec, uid); err != nil {
-		return struct{}{}, rpc.Failed("cannot set up the programs of the site, apply it again", err)
+		return rpc.Failed("cannot set up the programs of the site, apply it again", err)
 	}
 	if err := a.followStatus(ctx, spec); err != nil {
-		return struct{}{}, rpc.Failed("cannot set up the socket at which the site asks how it is, apply it again", err)
+		return rpc.Failed("cannot set up the socket at which the site asks how it is, apply it again", err)
 	}
 	for _, path := range []string{repairPath(spec.Domain), markerPath(renewMarker(spec.Domain))} {
 		if err := a.remove(path); err != nil {
-			return struct{}{}, err
+			return err
 		}
 	}
 	a.repeatCertificates(ctx, spec)
-	return struct{}{}, nil
+	return nil
 }
 
 // filesGone says that a site which the server has lacks its directory, or returns "". An empty
@@ -888,6 +947,9 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	if warning, err := a.looseTarget(ctx, *spec); err != nil {
 		return state, err
 	} else if warning != "" {
+		state.Warnings = append(state.Warnings, warning)
+	}
+	if warning := a.networkWarning(*spec); warning != "" {
 		state.Warnings = append(state.Warnings, warning)
 	}
 	state.Applied = spec.Fingerprint()

@@ -17,7 +17,25 @@ const LoginFailedFormat = "%s login failed"
 // changed them. See internal/setup/templates/fail2ban-jails.conf.tmpl.
 const banNote = " After five failures within ten minutes, the server can close the panel to your address for an hour. SSH stays open."
 
-type loginForm struct{ Login, Error string }
+const tooManyLogins = "This was not checked, because too many attempts have failed before it. Try again in 15 minutes. If the panel stops answering you, it answers your address again within an hour."
+
+type loginForm struct {
+	Login, Error string
+	PasskeyError string
+
+	Passkeys  bool // there are some for the domain at which the panel is open
+	Elsewhere bool // there are only some for another one
+}
+
+// renderLogin shows the page for the sign-in. That there are passkeys, but not for whom, is known to
+// everybody who gets here.
+func (s *server) renderLogin(w http.ResponseWriter, r *http.Request, status int, form loginForm) error {
+	var err error
+	if form.Passkeys, form.Elsewhere, err = s.Auth.PasskeysWork(r.Context(), placeOf(r)); err != nil {
+		return err
+	}
+	return s.render(w, r, status, "login", "Sign in", form)
+}
 
 func (s *server) loginPage(w http.ResponseWriter, r *http.Request) error {
 	switch _, err := s.Auth.SessionFromRequest(r); {
@@ -28,7 +46,7 @@ func (s *server) loginPage(w http.ResponseWriter, r *http.Request) error {
 		if loadAgain(w, r) {
 			return nil
 		}
-		return s.render(w, r, http.StatusOK, "login", "Sign in", loginForm{})
+		return s.renderLogin(w, r, http.StatusOK, loginForm{})
 	default:
 		return err
 	}
@@ -51,10 +69,10 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 			s.failedLogins.Printf(LoginFailedFormat, addr)
 			message += banNote
 		case resultTooMany:
-			message = "This was not checked, because too many attempts have failed before it. Try again in 15 minutes. If the panel stops answering you, it answers your address again within an hour."
+			message = tooManyLogins
 		}
 		s.audit(r, actor(account), "login", actor(account), result)
-		return s.render(w, r, status, "login", "Sign in", loginForm{typed, message})
+		return s.renderLogin(w, r, status, loginForm{Login: typed, Error: message})
 	}
 	s.audit(r, actor(account), "login", actor(account), resultOK)
 	http.SetCookie(w, cookie)

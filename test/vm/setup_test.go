@@ -266,11 +266,17 @@ func (b *browser) confirm(t *testing.T, path string, question answer, want strin
 	for _, field := range hiddenField.FindAllStringSubmatch(question.body, -1) {
 		form.Add(html.UnescapeString(field[1]), html.UnescapeString(field[2]))
 	}
+	form.Set("confirm_code", b.freshCode(t))
+	return b.post(t, path, form)
+}
+
+// freshCode waits for a code that was not used yet.
+func (b *browser) freshCode(t *testing.T) string {
+	t.Helper()
 	code := func() string { return b.totp.Code(time.Now().Add(30 * time.Second)) }
 	within(t, time.Minute, "there is a new code", func() bool { return code() != b.used })
 	b.used = code()
-	form.Set("confirm_code", b.used)
-	return b.post(t, path, form)
+	return b.used
 }
 
 // setupOutput is what "simple-panel setup" printed.
