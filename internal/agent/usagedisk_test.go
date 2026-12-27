@@ -149,7 +149,7 @@ func TestAHurryHasALimit(t *testing.T) {
 		want      bool
 	}{
 		{time.Second, usageHurry, false, false}, {time.Second, usageHurry, true, true}, {time.Second, usageHurry - time.Minute, true, false},
-		{30 * time.Minute, 4 * time.Hour, true, false}, {30 * time.Minute, 5 * time.Hour, true, true}, {30 * time.Minute, 49 * time.Hour, false, false},
+		{30 * time.Minute, 4 * time.Hour, true, false}, {30 * time.Minute, 5 * time.Hour, true, true}, {30 * time.Minute, 9 * time.Hour, false, false},
 	} {
 		if got := count(tt.took, tt.ago, tt.hurry); got != tt.want {
 			t.Errorf("%+v: %v", tt, got)
