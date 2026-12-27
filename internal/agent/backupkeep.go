@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -235,7 +234,13 @@ type notExpiring struct{ why string }
 func (e *notExpiring) Error() string { return e.why }
 
 // noRetention is why nothing expires in a place with the backups of another server.
-const noRetention = "there are backups of another server, and this one does not know for how many days those are to be kept. Nothing is deleted until you say so. Once all sites are back, run: sudo simple-panel backup retention --days N. What is older than N days is then deleted for good, so take a large number if you are not sure. If the other server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
+const noRetention = "there are backups of another server, and this one does not know for how many days those are to be kept. Nothing is deleted until you say so. Once all sites are back, run: sudo simple-panel backup retention --days N. What is older than N days is then deleted for good, so take a large number if you are not sure. If the other server also kept weekly and monthly backups, add --weeks N and --months N, or those are deleted too. If the other server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
+
+// waitsForRetention reports whether this is noRetention, also in the words of another version.
+func waitsForRetention(why string) bool {
+	begin, _, _ := strings.Cut(noRetention, ",")
+	return strings.HasPrefix(why, begin+",")
+}
 
 // madeElsewhere reports whether another server has made backups in a place: they were there when it
 // was connected, or have the ID of another one.
@@ -398,12 +403,9 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	if err != nil {
 		return err
 	}
-	domains, err := a.siteDomains()
+	present, err := a.presentSites()
 	if err != nil {
 		return err
-	}
-	present := func(host string) bool {
-		return slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
 	}
 	old := slices.DeleteFunc(expired(found.good, present, a.now(), keeps.of(r.place)), func(id string) bool { return slices.Contains(keep, id) })
 	if len(old) == 0 {
@@ -484,8 +486,8 @@ type RetentionChange struct {
 // after returns what is kept once root has said that.
 func (c RetentionChange) after(before retentions) (retentions, error) {
 	switch {
-	case c.Days == nil && c.Weeks == nil && c.Months == nil:
-		return nil, errors.New("say how many days, weeks or months")
+	case c.empty():
+		return nil, errNothingSaid
 	case c.Days != nil && *c.Days < minRetention:
 		return nil, fmt.Errorf("backups must be kept for at least %d days", minRetention)
 	case c.Weeks != nil && *c.Weeks < 0, c.Months != nil && *c.Months < 0:
@@ -559,9 +561,8 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 	defer release()
 	before, err := a.retentions()
 	if err != nil {
-		// What is not said must not be taken for none, or all weekly and monthly backups would go.
-		if change.Days == nil || change.Weeks == nil || change.Months == nil || change.Only != "" {
-			return fmt.Errorf("%w. To write it anew, say everything: sudo simple-panel backup retention --days N --weeks N --months N, with 0 for no weekly or monthly backups", err)
+		if !change.complete() {
+			return unreadableRetention(err)
 		}
 		before = nil
 	}
@@ -685,6 +686,9 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, p rpc.Progres
 	p(fmt.Sprintf("That has freed %s. The disk with the backups has %s free now", formatSize(after-min(before, after)), formatSize(after)))
 	if err := a.roomFor(r); err != nil {
 		p("Warning: that is still too little for a new backup on this server. " + strings.ToUpper(err.Error()[:1]) + err.Error()[1:])
+		if keeps, err := a.retentions(); err == nil && keeps.of(r.place).Beyond() != "" {
+			p("The weekly and monthly backups have stayed. To delete those on this server as well, run: sudo simple-panel backup retention --weeks 0 --months 0 --only local")
+		}
 	}
 	return nil
 }

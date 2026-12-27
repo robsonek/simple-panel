@@ -472,6 +472,7 @@ type snapshot struct {
 	Host   string // the domain of the site, or panelHost
 	Time   time.Time
 	Size   int64
+	Added  int64  `json:",omitempty"` // what the repository has got by it, compressed; 0 also if not known
 	Reason string `json:",omitempty"` // api.BackupBeforeRestore, api.BackupBeforeDeletion or ""
 	Server string `json:",omitempty"` // of the panel's own: which server made it, see serverID
 	// Lacking: it has everything of the site but a database that MariaDB did not have any more.
@@ -571,7 +572,8 @@ func (a *Agent) readContents(ctx context.Context, r *repository, host string, no
 		Hostname string
 		Tags     []string
 		Summary  struct {
-			Size int64 `json:"total_bytes_processed"`
+			Size  int64 `json:"total_bytes_processed"`
+			Added int64 `json:"data_added_packed"`
 		}
 	}
 	if err := json.Unmarshal(out.Bytes(), &found); err != nil {
@@ -601,7 +603,7 @@ func (a *Agent) readContents(ctx context.Context, r *repository, host string, no
 			}
 			continue
 		}
-		snap := snapshot{ID: f.ID, Host: f.Hostname, Time: f.Time.UTC(), Size: f.Summary.Size}
+		snap := snapshot{ID: f.ID, Host: f.Hostname, Time: f.Time.UTC(), Size: f.Summary.Size, Added: f.Summary.Added}
 		for _, tag := range f.Tags {
 			if reason, ok := strings.CutPrefix(tag, reasonTag); ok {
 				snap.Reason = reason

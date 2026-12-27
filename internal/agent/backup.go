@@ -766,7 +766,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		described.Address, described.Keep = addresses[name], keeps.of(name)
 		// The last run has said so, or there was none yet since the place was connected. Either ends
 		// with the number of days.
-		waits := described.ExpiryError == noRetention
+		waits := waitsForRetention(described.ExpiryError)
 		if waits {
 			described.ExpiryError = ""
 		}

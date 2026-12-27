@@ -236,7 +236,7 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 		var list []map[string]any
 		for _, snap := range repo.snapshots {
 			list = append(list, map[string]any{"id": snap.ID, "time": snap.Time, "hostname": snap.host, "tags": snap.tags,
-				"summary": map[string]any{"total_bytes_processed": snap.size()}})
+				"summary": map[string]any{"total_bytes_processed": snap.size(), "data_added_packed": snap.Added}})
 		}
 		data, err := json.Marshal(list)
 		return sysrun.Result{Stdout: string(data)}, err

@@ -39,7 +39,7 @@ What changes while a backup runs is in it as it was when its turn came. The file
 | Place | `/var/backups/simple-panel` | S3 or SFTP, added by you |
 | Set up | by the setup | `sudo simple-panel backup setup` |
 | How often | every day at about 2 o'clock; the panel offers every 1, 6, 12 or 24 hours | together with the local one |
-| Kept for | 14 days | 14 days, unless you chose `--append-only` |
+| Kept for | 14 days, and longer if you say so | the same, or for another time, unless you chose `--append-only` |
 
 If one place fails, the other one goes on. The **Dashboard** and **Backups** pages show which place failed, warn if there is no remote place and report damage found by the weekly check.
 
@@ -54,15 +54,43 @@ What stays, for each site by itself:
 
 So if the backups of a site stop working, or if the whole server is lost, the old ones stay, however old they get. When they start again after a long pause, or on a new server, the first new one does not push the old ones out: each day with a new backup takes the place of one old day. Within about two weeks you have to notice that something was wrong with the new ones. A backup that a restore has made of the state before it counts for a day only if that day has no other.
 
+### Keeping backups for longer
+
 To keep backups for another time, at least 3 days, run `sudo simple-panel backup retention --days 30`. That also removes at once from the server what is too old then, and with the next backup of everything from the remote place. The newest backup of every site stays in any case.
 
-Only for a site that was deleted in the panel or with `simple-panel site delete`, all backups go in the end: once the last one, which was made for the deletion, is older than 14 days. Until then the rules above hold for it as well. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand). The same is true everywhere if you delete a site with `--without-backup`, and then `backup restore --all` on a new server also brings the site back.
+Damage can go unnoticed for longer than some weeks. So you can also keep one backup of each week and month, which needs much less space than as many days. First look at how much that would be:
+
+```sh
+sudo simple-panel backup retention
+```
+
+For each place, this says for how long backups are kept, from when the oldest is, and how much space each week and month needs at most. It changes nothing. Then say what you want, for example:
+
+```sh
+sudo simple-panel backup retention --days 14 --weeks 8 --months 12
+```
+
+Next to the days, that keeps for each site the last backup of each of the last 8 weeks and of each of the last 12 months:
+
+- The present week and month count: in December, 12 months go back to the last backup of January. A week begins on Monday, and all times are UTC.
+- A week or month without any backup does not count. So these also stay if the server was off for long or was lost, and each new week or month takes the place of one old one.
+- Nothing comes back that is gone already: the weeks and months fill up from now on.
+- What you leave out stays as it is. `--days 30` alone changes nothing about the weeks and months, and `--weeks 0 --months 0` ends them.
+- If you keep fewer weeks or months than before, the command says how many backups that deletes, and asks. A script has to give `--yes`.
+
+The remote place often has more room than the server. `--only local` or `--only remote` counts for one of them, for example `sudo simple-panel backup retention --days 14 --months 24 --only remote`.
+
+If you ever go back to a version before 0.5, that one cannot read weeks, months or different times for the places. It deletes no old backup then, and says so, until you run `sudo simple-panel backup retention --days N` there. That deletes the weekly and monthly ones.
+
+### When all backups of a site go
+
+Only for a site that was deleted in the panel or with `simple-panel site delete`, all backups go in the end, **also those of weeks and months**: once the last one, which was made for the deletion, is older than the days, which are 14 unless you have changed them. Until then the rules above hold for it as well. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand). The same is true everywhere if you delete a site with `--without-backup`, and then `backup restore --all` on a new server also brings the site back.
 
 Nothing expires while the clock of the server is not synchronized, or if there are backups from the future: with a wrong clock, a good backup looks old. The page **Backups** says so.
 
 Backups on the server leave 5 % of its disk free (at least 1 GB and at most 10 GB). When one would need more, it stops with an error, removes what it has written so far and leaves the earlier backups alone. Remote backups go on until a fifth of that is left, because only the dumps of the databases need room on the server, and only for a moment.
 
-The panel can start backups, change how often they run and restore a site, also one that was deleted. Somebody has to confirm each restore with a new code. The panel cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. Within an hour, it can start at most 4 backups and 20 restores; there is no such limit on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set, and never less than 3. He can also bring back a deleted site that still has a backup, and read its files and databases then. If that must not be possible any more, [remove its backups by hand](#removing-backups-by-hand), in each place.
+The panel can start backups, change how often they run and restore a site, also one that was deleted. Somebody has to confirm each restore with a new code. The panel cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. Within an hour, it can start at most 4 backups and 20 restores; there is no such limit on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set with `--days`, and never less than 3. Weeks and months do not make it longer. He can also bring back a deleted site that still has a backup, and read its files and databases then. If that must not be possible any more, [remove its backups by hand](#removing-backups-by-hand), in each place.
 
 ## A remote place on S3
 
@@ -140,7 +168,7 @@ Then remove the old ones:
 restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --group-by host --keep-within 14d --keep-daily 14 --prune
 ```
 
-Leave out neither of the two: with `--keep-within` alone, the first new backup after a pause of two weeks would take all earlier ones away. While you do any of this, no backup may run on the server, because its restic and yours could get into each other's way. Run `sudo systemctl stop simple-panel-backup.timer` there before, look that the page **Backups** shows no running backup, and run `sudo systemctl start simple-panel-backup.timer` afterwards.
+Leave out neither of the two: with `--keep-within` alone, the first new backup after a pause of two weeks would take all earlier ones away. To keep one of each of the last weeks and months as well, add `--keep-weekly 8 --keep-monthly 12`. While you do any of this, no backup may run on the server, because its restic and yours could get into each other's way. Run `sudo systemctl stop simple-panel-backup.timer` there before, look that the page **Backups** shows no running backup, and run `sudo systemctl start simple-panel-backup.timer` afterwards.
 
 **SFTP** has no such protection of its own: who can write can also delete. Use a storage that makes snapshots which cannot be deleted with this account, or another server that copies the directory away regularly.
 
@@ -265,11 +293,13 @@ This needs a login that may delete there. If your storage keeps deleted objects,
 
 The panel needs a little room as well, to let somebody sign in and to begin a job. It keeps 8 MB for that, which it frees when nothing can be stored any more: then try once more, and disable or delete the site that fills the disk. If that room is used up too, pages of somebody who is signed in can still be read for up to an hour, but nobody can sign in, and after a restart the panel only shows a page that says so. Everything here works over SSH, also then. The panel starts by itself once there is room.
 
-1. Keep backups for a shorter time. This works on a disk that is full, removes the older ones at once and says how much room that has made. The newest backup of every site stays. If this server has taken over the backups of a lost one, the number counts for those too, so take one that is large enough for them:
+1. Keep backups for a shorter time. This works on a disk that is full, removes the older ones at once and says how much room that has made. The newest backup of every site stays, and because of `--only local` the remote place keeps what it has. If this server has taken over the backups of a lost one on its disk, the number counts for those too, so take one that is large enough for them:
 
    ```sh
-   sudo simple-panel backup retention --days 7
+   sudo simple-panel backup retention --days 7 --only local
    ```
+
+   If you keep weekly or monthly backups, they stay. `sudo simple-panel backup retention --weeks 0 --months 0 --only local` deletes those on the server as well, for good, and asks before.
 
 2. If that is not enough, see what needs the space. Delete large files that nobody needs, or whole sites:
 
@@ -280,10 +310,10 @@ The panel needs a little room as well, to let somebody sign in and to begin a jo
 
    The second command asks for the name of the site, and makes no last backup, which would need space again. The earlier backups of the site stay. To delete single files of a site, log in as that site over SFTP or SSH. A site gives its files any name, also one that has a command in it, so do not paste such names into a shell of root.
 
-3. Once there is room, set the days back **first**, and then make a new backup. The number counts for the remote place as well: a backup that runs while it is 7 deletes the older ones there too, today or in the coming night. The first command has said what the number was before; it is 14 if you have never changed it.
+3. Once there is room, set the days back, and make a new backup. The first command has said what the number was before; it is 14 if you have never changed it.
 
    ```sh
-   sudo simple-panel backup retention --days 14
+   sudo simple-panel backup retention --days 14 --only local
    sudo simple-panel backup run
    ```
 

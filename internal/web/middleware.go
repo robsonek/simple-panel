@@ -134,7 +134,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		} else {
 			text += "Free"
 		}
-		known = &statusError{http.StatusInsufficientStorage, text + " some space over SSH, for example by deleting backups that are older than 7 days: sudo simple-panel backup retention --days 7. That also counts for the remote place from the next backup on, until you set the days back. If this server has taken over the backups of a lost one, it counts for those too, so take a number that is large enough for them."}
+		known = &statusError{http.StatusInsufficientStorage, text + " some space over SSH, for example by deleting backups that are older than 7 days: sudo simple-panel backup retention --days 7 --only local. If this server has taken over the backups of a lost one on its disk, it counts for those too, so take a number that is large enough for them."}
 		more = "/docs/backups#the-disk-is-full"
 		if visitOf(r).session == nil {
 			more = docs.SiteDiskFull // that of the panel needs a session
