@@ -340,9 +340,12 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 	if err != nil {
 		return nil, err
 	}
-	if !s.challenges.hasRoom(sessionOwner(session.tokenHash), s.now()) {
+	owner := sessionOwner(session.tokenHash)
+	place, ok := s.challenges.reserve(owner, forCreation, s.now())
+	if !ok {
 		return nil, ErrPasskeysBusy // before a code is used up for nothing
 	}
+	defer s.challenges.release(place)
 	if len(password) > maxPassword {
 		return nil, ErrInvalidCredentials
 	}
@@ -375,7 +378,12 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 	if err != nil {
 		return nil, err
 	}
-	return s.ask(options, challenge{purpose: forCreation, owner: sessionOwner(session.tokenHash), ceremony: *ceremony, name: name})
+	question, err := json.Marshal(options)
+	if err != nil {
+		return nil, err
+	}
+	s.challenges.settle(place, challenge{purpose: forCreation, owner: owner, ceremony: *ceremony, name: name}, s.now())
+	return question, nil
 }
 
 // CreatePasskey stores the passkey that the browser has made after BeginPasskeyCreation, and records

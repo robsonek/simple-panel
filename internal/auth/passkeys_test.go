@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -637,6 +638,105 @@ func TestAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	}
 	if err := begin(a.password, unused); err != nil {
 		t.Errorf("the code was used up by a wrong name: %v", err)
+	}
+}
+
+// While the password is checked, others ask for passkeys. The code must not be used up for nothing.
+func TestTheLastPlaceIsKeptWhileThePasswordIsChecked(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("admin")
+	s, _ := p.login(a)
+	begin := func(ctx context.Context, password string) (asked []byte, err error) {
+		p.t.Helper()
+		release := occupyHashSlots(t)
+		done := make(chan struct{})
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			defer close(done)
+			asked, err = p.BeginPasskeyCreation(ctx, s, here, "Laptop", password, a.totp.Code(p.time))
+		}()
+		for checking := false; !checking; { // that counts from the start
+			select {
+			case <-done:
+				t.Fatalf("it has not even begun to check the password: %v", err)
+			case <-time.After(time.Millisecond):
+			}
+			p.confirms.mu.Lock()
+			checking = len(p.confirms.accounts.entries) > 0
+			p.confirms.mu.Unlock()
+		}
+		if p.challenges.add(challenge{owner: "somebody else"}, p.time) {
+			t.Error("somebody else gets the last place")
+		}
+		if password == "cancelled" {
+			cancel()
+			<-done
+		}
+		release()
+		<-done
+		p.confirms.reset(a.login)
+		return asked, err
+	}
+	fill := func() {
+		p.challenges.list = nil
+		for i := range maxChallenges - 1 {
+			p.challenges.add(challenge{owner: fmt.Sprint(i)}, p.time)
+		}
+	}
+	p.sleep(totpPeriod)
+	fill()
+	// Every way out gives the place back.
+	for password, want := range map[string]error{"wrong": ErrInvalidCredentials, "cancelled": context.Canceled} {
+		if _, err := begin(t.Context(), password); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", password, err, want)
+		}
+		if n := len(p.challenges.list); n != maxChallenges-1 {
+			t.Errorf("%s: %d places are taken, want %d", password, n, maxChallenges-1)
+		}
+	}
+	asked, err := begin(t.Context(), a.password)
+	if err != nil || len(p.challenges.list) != maxChallenges {
+		t.Fatalf("the last place: %v, %d are taken", err, len(p.challenges.list))
+	}
+	answer, err := (&passkeytest.Browser{Origin: panelOrigin}).Create(asked)
+	if name, err := p.CreatePasskey(t.Context(), s, here, passkeytest.Must(t, answer, err), home); err != nil || name != "Laptop" {
+		t.Errorf("CreatePasskey: %q, %v", name, err)
+	}
+}
+
+func TestReservedPlaces(t *testing.T) {
+	var c challenges
+	now := time.Unix(1000, 0)
+	place, ok := c.reserve("a", forCreation, now)
+	if !ok || len(c.list) != 1 {
+		t.Fatalf("%v, %d", ok, len(c.list))
+	}
+	if _, ok := c.take("", forCreation, "a", now); ok {
+		t.Error("a place without a challenge can be used")
+	}
+	c.settle(place, challenge{owner: "a"}, now)
+	if len(c.list) != 1 {
+		t.Errorf("a challenge takes %d places", len(c.list))
+	}
+	place, _ = c.reserve("a", forCreation, now)
+	// The owner pushes it out himself, and gets his challenge nevertheless.
+	for range maxOwnChallenges {
+		c.add(challenge{owner: "a"}, now)
+	}
+	next := challenge{purpose: forCreation, owner: "a"}
+	next.ceremony.Challenge = "x"
+	c.settle(place, next, now)
+	if len(c.list) != maxOwnChallenges {
+		t.Errorf("%d after settle", len(c.list))
+	}
+	c.release(place)
+	if _, ok := c.take("x", forCreation, "a", now); !ok || len(c.list) != maxOwnChallenges {
+		t.Errorf("the challenge is there: %v, and there are %d", ok, len(c.list))
+	}
+	// Who has so many needs no place.
+	if place, ok := c.reserve("a", forCreation, now); !ok || place != nil {
+		t.Errorf("reserve: %v, %v", place, ok)
 	}
 }
 

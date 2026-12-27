@@ -81,13 +81,39 @@ func (c *challenges) add(next challenge, now time.Time) bool {
 	return true
 }
 
-// hasRoom reports whether add would keep a challenge of this owner now. Somebody else can still take
-// the last place.
-func (c *challenges) hasRoom(owner string, now time.Time) bool {
+// reserve keeps a place for a challenge of this owner that settle fills later, so that nobody else takes
+// it meanwhile. It returns false if there is none. The place has to be released on every way out. It is
+// nil if the owner has so many that one of his own goes for the next.
+func (c *challenges) reserve(owner string, p purpose, now time.Time) (place *challenge, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, ok := c.room(owner, now)
-	return ok
+	oldest, ok := c.room(owner, now)
+	if !ok || oldest >= 0 {
+		return nil, ok
+	}
+	place = &challenge{purpose: p, owner: owner, until: now.Add(p.life()), used: true} // nothing can be taken here
+	c.list = append(c.list, place)
+	return place, true
+}
+
+// settle keeps a challenge in a place that was reserved for it. That always works: if the owner has
+// pushed the place out himself meanwhile, there is one more for a while.
+func (c *challenges) settle(place *challenge, next challenge, now time.Time) {
+	c.release(place)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if oldest, _ := c.room(next.owner, now); oldest >= 0 {
+		c.list = slices.Delete(c.list, oldest, oldest+1)
+	}
+	next.until = now.Add(next.purpose.life())
+	c.list = append(c.list, &next)
+}
+
+// release gives a place back. It does nothing if that is settled already.
+func (c *challenges) release(place *challenge) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.list = slices.DeleteFunc(c.list, func(known *challenge) bool { return known == place })
 }
 
 // room forgets what is too old and reports whether there is a place for one more of this owner. If
