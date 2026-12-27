@@ -122,8 +122,11 @@ provision_web() {
 		lima clone "$base" "$web_base" &&
 		rm -f "$(marker "$web_base")" && # a clone may bring that of its source
 		lima start "$web_base" &&
-		lima copy "$build/vm.test" "$web_base:/tmp/" &&
+		lima copy "$build/vm.test" "$build/simple-panel" "$web_base:/tmp/" &&
+		# apt asks the program of the panel before it installs anything, see internal/apt/guard.go.
+		lima shell --workdir / "$web_base" sudo install -m 0755 /tmp/simple-panel /usr/bin/simple-panel &&
 		lima shell --workdir / "$web_base" sudo SP_TEST_PREPARE_WEB=1 /tmp/vm.test &&
+		lima shell --workdir / "$web_base" sudo rm /usr/bin/simple-panel &&
 		rm -rf "$build"
 }
 
