@@ -23,6 +23,8 @@ import (
 // "Connection refused", just as if the name were free, and there is nothing that somebody would have to read.
 var spokenNames = []string{"/org/freedesktop/plymouthd"}
 
+const listensToSystemd = "systemd tells somebody the name of each unit that it starts, and so which sites there are and what they run"
+
 // heldNames are the sockets of this process with one of these names. At the start of the server, "simple-panel guard"
 // takes them and leaves them to systemd, see HandOver. The agent only takes what is free, for a server without that unit.
 var heldNames = struct {

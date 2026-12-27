@@ -161,8 +161,6 @@ const (
 	chosenPorts    = "sites can choose which of the ports that the system gives to anybody they get, usually from 32768 on"
 	unusualSockets = "sites can open sockets of unusual kinds, such as SCTP, which none of them needs"
 	abstractNames  = "sites can reach programs of each other that listen at an abstract name"
-
-	listensToSystemd = "systemd tells somebody the name of each unit that it starts, and so which sites there are and what they run"
 )
 
 // nothingGuarded is the error if it has failed before the first program: then all of it is open.

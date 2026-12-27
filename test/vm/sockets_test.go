@@ -401,6 +401,7 @@ func TestPackageGuardAtTheStart(t *testing.T) {
 	results := map[string]string{"a program": "/var/www/package.test/early.txt", "a unit": "/var/www/package.test/first.txt"}
 	if _, err := os.Stat(rebootFile); err != nil {
 		spec := installedSite(t)
+		put(t, spec, "public/shell.php", shell)
 		checkGuardUnit(t)
 		user := spec.User.String()
 		for path, content := range map[string]string{
