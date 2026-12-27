@@ -3,7 +3,7 @@
 {{with .Data -}}
 {{$view := . -}}
 {{template "site-wait" .Wait}}
-{{with .Notice}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
 {{range .Jobs -}}
 <div class="alert alert-info" role="status">
   <p><strong>{{.Title}}:</strong> this job has not ended yet.</p>

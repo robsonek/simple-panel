@@ -15,6 +15,7 @@
   {{template "field" (args "name" "code" "label" "Authentication code" "code" true "autocomplete" "one-time-code"
     "hint" codeHint)}}
   <div><button class="btn btn-primary">Change password</button></div>
+  {{template "confirm-passkey" $}}
 </form>
 <form class="card card-body" method="post" action="/logout">
   <h2>Sign out</h2>
@@ -26,7 +27,7 @@
 <section class="card form-card mt-3" aria-labelledby="passkeys-title">
   <div class="card-body">
     <h2 id="passkeys-title">Your passkeys</h2>
-    <p>With a passkey you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code. The browser still asks for the password in front of the panel. Your password, the codes and the recovery codes go on working.</p>
+    <p>With a passkey you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code, and confirm what the panel asks a code for. The browser still asks for the password in front of the panel. Your password, the codes and the recovery codes go on working.</p>
     {{if .Rows}}<p class="mb-0">If you do not know one of these, remove it, and <a href="{{docs "access.md#a-passkey-that-you-do-not-know"}}">read what else to do</a>. A new password does not remove passkeys.</p>{{end}}
   </div>
   {{if .Rows -}}
@@ -56,7 +57,7 @@
     <p data-no-passkeys>This browser cannot make passkeys. That needs JavaScript and a recent browser.</p>
     <form method="post" action="/account/passkeys" data-passkeys hidden>
       {{with .Refused}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
-      <p>Whoever can unlock the device or the password manager that keeps the passkey can then sign in without your password and without a code, until you remove it. So the panel asks for both now.</p>
+      <p>Whoever can unlock the device or the password manager that keeps the passkey can then sign in without your password and confirm almost everything without a code, until you remove it. So the panel asks for both now, and takes no other passkey for them.</p>
       {{template "field" (args "name" "name" "label" "Name" "value" .Name "error" .Error "maxlength" 40 "autocomplete" "off"
         "hint" "So that you know it again, for example the device or the password manager that will keep it.")}}
       {{template "field" (args "name" "current" "id" "passkey-current" "label" "Current password" "password" true "autocomplete" "current-password")}}

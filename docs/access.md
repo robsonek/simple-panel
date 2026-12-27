@@ -16,7 +16,7 @@ The panel asks for a new code before it destroys something, or gives somebody ac
 
 Each code works once. If you have just used one to sign in, wait up to 30 seconds until the app shows the next one. If no code is accepted, look at the clock of your phone: it has to be right.
 
-In place of a code from the app, you can enter one of your ten recovery codes. Each of them works once, too.
+In place of a code from the app, you can enter one of your ten recovery codes. Each of them works once, too. If you have a [passkey](#passkeys), you need no code: choose **Confirm with a passkey** below the field.
 
 ## Passkeys
 
@@ -26,9 +26,13 @@ With a passkey you sign in by your fingerprint, your face or the PIN of your dev
 2. Under **Add a passkey**, enter a name by which you know it again, such as `iPhone`, your password and a new code. Then choose **Add a passkey**.
 3. Choose **Create the passkey**, and do what the browser asks for.
 
-From then on, the page for the sign-in has the button **Sign in with a passkey**. The browser still asks for the password in front of the panel first. Your password, the codes and the recovery codes go on working, so keep them: they are the way in if the passkey is lost.
+From then on, the page for the sign-in has the button **Sign in with a passkey**. The browser still asks for the password in front of the panel first.
 
-A new passkey always takes the password and a code, because it is a way in that stays: nobody can add one of his own at a computer that you have left open.
+Wherever the panel asks for a code, there is also the button **Confirm with a passkey**. It confirms exactly what the page says, with what you have entered there, and nothing else. You have five minutes for that. If the page does not say yet what happens, that comes first, and you choose the button once more. A new password for your account needs the present one as well. Only a new passkey takes no other passkey for its confirmation, see below.
+
+Your password, the codes and the recovery codes go on working, so keep them: they are the way in if the passkey is lost.
+
+A new passkey always takes the password and a code, and never another passkey, because it is a way in that stays: nobody can add one of his own at a computer that you have left open.
 
 Passkeys need three things:
 
@@ -38,7 +42,7 @@ Passkeys need three things:
 
 Whoever can unlock what keeps your passkey can sign in as you. A passkey in a password manager is on all its devices, and in the list the panel says **On several devices** for it. An account can have 20.
 
-To take one away, choose **Remove** on the page **Account** and confirm it with a code. That also signs out whoever has signed in with it somewhere else. Then delete the passkey in your password manager as well, or it goes on offering it.
+To take one away, choose **Remove** on the page **Account** and confirm it with a code or a passkey. That also signs out whoever has signed in with it somewhere else. Then delete the passkey in your password manager as well, or it goes on offering it.
 
 If the panel says that a passkey has not counted up, somebody may have a copy of it. Some security keys count what they sign, and the panel remembers the last number. This time the number was not higher, so the last signature may have come from another key. The list on the page **Account** then says **There may be a copy**. Remove the passkey, and make another one with another key.
 
@@ -55,7 +59,7 @@ If a device with one of your passkeys is lost or stolen, do this at once, from a
 Somebody was signed in as you, and had your password and a code.
 
 1. Have root run `sudo simple-panel user reset LOGIN` on the server, open the link at once and go through to the end. Only then are all passkeys of the account and all its sessions gone, and you get a new password, a new secret for the app and new recovery codes. Changing only the password leaves the passkeys.
-2. Look into the audit log on the page **Server** for `passkey.add`, and for what was done after it. It also says from which address.
+2. Look into the audit log on the page **Server** for `passkey.add`, and for `with the passkey` and its name: that is what was done with it, and from which address.
 3. Change the password in front of the panel with `sudo simple-panel access reset`.
 
 If you bring back a backup of the panel itself, passkeys that were removed after it are there again. Look at the list then.
