@@ -39,6 +39,9 @@ const (
 	Timer   = "simple-panel-notify.timer"
 	Service = "simple-panel-notify.service"
 
+	// LookUnit listens at LookSocket. The sender starts it.
+	LookUnit = "simple-panel-look.socket"
+
 	// Command is that of the sender, and Test its argument for a test mail.
 	Command = "notify-send"
 	Test    = "test"
@@ -89,6 +92,27 @@ func (s Settings) Check() error {
 	return errors.Join(CheckUser(s.User), CheckPassword(s.Password))
 }
 
+// usable says whether the sender would take the settings, as far as that can be told without the password.
+func (k Known) usable() error {
+	s := Settings{Host: k.Host, Port: k.Port, User: k.User, From: k.From, To: k.To}
+	if k.Password {
+		s.Password = "x"
+	}
+	return s.Check()
+}
+
+// isSet is whether there is something, and forgets what.
+type isSet bool
+
+func (is *isSet) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return errors.New("it is no text")
+	}
+	*is = text != ""
+	return nil
+}
+
 // CheckUser says what is wrong with a user of a mail server.
 func CheckUser(user string) error {
 	if len(user) > 320 || !printable(user) {
@@ -128,11 +152,12 @@ func (s Settings) Encode() ([]byte, error) {
 	return append(data, '\n'), err
 }
 
-// Known is Settings without the password, for whoever only shows them. It has no field for it.
+// Known is Settings without the password, for whoever only shows them. It only knows whether there is one.
 type Known struct {
 	Host     ident.Domain
 	Port     int
 	User     string
+	Password isSet
 	From, To ident.Email
 }
 
@@ -142,7 +167,7 @@ func (k Known) Server() string { return Settings{Host: k.Host, Port: k.Port}.Ser
 // ReadKnown reads the same file as ReadSettings.
 func ReadKnown(data []byte) (Known, error) {
 	var k Known
-	if err := json.Unmarshal(data, &k); err != nil || k.Host == (ident.Domain{}) || k.To == (ident.Email{}) {
+	if err := json.Unmarshal(data, &k); err != nil || k.usable() != nil {
 		return Known{}, errors.New("the settings for notifications cannot be read")
 	}
 	return k, nil
@@ -155,15 +180,27 @@ const (
 	warningAfter = 29 * time.Minute // and a warning after half an hour
 	unknownAfter = 6 * time.Hour    // what nobody can find out
 	nothingAfter = 29 * time.Minute // the same if that is everything
-	goneAfter    = 14 * time.Minute // what was told is gone after a quarter of an hour without it
+	goneAfter    = 14 * time.Minute // what was told is gone after a quarter of an hour without it, and what was not is forgotten
 	alongAfter   = 4 * time.Minute  // what goes along with something else that is due
 
 	// longestLook is the most that counts between two looks. Nobody knows what was in a longer time.
 	longestLook = 10 * time.Minute
 
-	// mostMails go out within a day.
-	mostMails = 20
-	day       = 24 * time.Hour
+	// What is told as new for so many times, each less than a day after it was gone, comes and goes. That is told once,
+	// and it is gone only after it has stayed away for long.
+	mostRounds   = 3
+	restedAfter  = 6*time.Hour - time.Minute
+	forgetsAfter = 24 * time.Hour
+	day          = 24 * time.Hour
+
+	// mostMails go out within a day, apart from dangers. A site can bring something about as often as it likes. So it is
+	// the reason for a few mails only, and all sites together leave some for the server. Dangers have more room: one
+	// about the server always goes out, and one about a site for as long as that site has not used up its own.
+	mostMails          = 20
+	mostForSite        = 4
+	mostForSites       = 12
+	mostDangersForSite = 6
+	mostEver           = 100 // whatever many sites do together, but for dangers about the server
 
 	// checkAfter is how long nothing went out until the sender only logs in, to see whether it still can.
 	checkAfter = day
@@ -177,8 +214,11 @@ const (
 	SilentFor  = time.Hour
 )
 
-// cut shortens a text to so many characters.
-func cut(text string, most int) string {
+// MostReason is how long Failing.Reason is at most.
+const MostReason = mostReason + 200
+
+// Cut shortens a text to so many characters.
+func Cut(text string, most int) string {
 	if runes := []rune(text); len(runes) > most {
 		return strings.TrimSpace(string(runes[:most-1])) + "…"
 	}

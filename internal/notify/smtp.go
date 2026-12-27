@@ -10,10 +10,12 @@ import (
 	"net"
 	"net/smtp"
 	"net/textproto"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/status"
@@ -23,7 +25,28 @@ const (
 	connectLimit = 15 * time.Second
 	sendLimit    = time.Minute
 	mostReason   = 300
+
+	// mostAnswers is what a mail server can say altogether, the certificates included. net/smtp takes a line as long as
+	// it comes, and anybody on the way can send one before there is encryption.
+	mostAnswers = 256 << 10
 )
+
+var errTooMuch = errors.New("it answers with more than any mail server has to say")
+
+// limitedConn reads so many bytes and no more.
+type limitedConn struct {
+	net.Conn
+	left int
+}
+
+func (c *limitedConn) Read(to []byte) (int, error) {
+	if c.left <= 0 {
+		return 0, errTooMuch
+	}
+	n, err := c.Conn.Read(to[:min(len(to), c.left)])
+	c.left -= n
+	return n, err
+}
 
 // server is how a mail server is reached.
 type server struct {
@@ -79,6 +102,7 @@ func (s server) talk(ctx context.Context, then func(*smtp.Client) error) error {
 	if err != nil {
 		return s.said("cannot be reached", err)
 	}
+	conn = &limitedConn{conn, mostAnswers}
 	defer conn.Close()
 	deadline, _ := ctx.Deadline()
 	if err := conn.SetDeadline(deadline); err != nil {
@@ -133,6 +157,10 @@ func (s server) logIn(c *smtp.Client) error {
 		return fmt.Errorf("the mail server %s does not offer a login with a user and a password at this port", s.Server())
 	}
 	if err := c.Auth(auth); err != nil {
+		// What it says to that can have the password in it, in any form. Its number is enough.
+		if answer, ok := errors.AsType[*textproto.Error](err); ok {
+			err = errors.New("it answers with " + strconv.Itoa(answer.Code))
+		}
 		return s.said("does not accept the user with this password", err)
 	}
 	return nil
@@ -186,10 +214,23 @@ func (s server) said(what string, err error) error {
 		reason = "its certificate is for another name"
 	case errors.As(err, &unknown):
 		reason = "nobody whom this server trusts has signed its certificate"
+	case errors.Is(err, errTooMuch):
+		reason = errTooMuch.Error()
 	case errors.Is(err, context.DeadlineExceeded), isTimeout(err):
 		reason = "it did not answer in time"
 	}
 	return fmt.Errorf("the mail server %s %s: %s", s.Server(), what, s.withoutSecret(reason))
+}
+
+// inAnyLines finds a text whatever white space is in it.
+func inAnyLines(text string) *regexp.Regexp {
+	var parts []string
+	for _, r := range text {
+		if !unicode.IsSpace(r) {
+			parts = append(parts, regexp.QuoteMeta(string(r)))
+		}
+	}
+	return regexp.MustCompile(strings.Join(parts, `\s*`))
 }
 
 func isTimeout(err error) bool {
@@ -201,11 +242,12 @@ func isTimeout(err error) bool {
 // line of the rest.
 func (s server) withoutSecret(text string) string {
 	if s.Password != "" {
-		encode := base64.StdEncoding.EncodeToString
+		encode := base64.RawStdEncoding.EncodeToString
 		for _, form := range []string{encode([]byte("\x00" + s.User + "\x00" + s.Password)), encode([]byte(s.Password)), s.Password} {
-			text = strings.ReplaceAll(text, form, "***")
+			if strings.TrimSpace(form) != "" {
+				text = inAnyLines(form).ReplaceAllString(text, "***")
+			}
 		}
-		text = strings.ReplaceAll(status.Line(text), status.Line(s.Password), "***") // its spaces can be others now
 	}
-	return cut(status.Line(text), mostReason)
+	return Cut(status.Line(text), mostReason)
 }

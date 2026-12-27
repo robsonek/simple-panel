@@ -438,7 +438,7 @@ func TestNotificationsOnThePageOfTheServer(t *testing.T) {
 	}
 	p.notify.LastMail, p.notify.Failing, p.notify.Limited = p.time.Add(-time.Hour), "it says no", true
 	page = p.get("/server").text()
-	for _, part := range []string{"The last attempt did not succeed: it says no.", "What comes now waits", "23 Dec 2026"} {
+	for _, part := range []string{"The last attempt did not succeed: it says no.", "only what is urgent makes another one", "23 Dec 2026"} {
 		if !strings.Contains(page, part) {
 			t.Errorf("no %q on the page", part)
 		}

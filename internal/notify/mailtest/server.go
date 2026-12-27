@@ -47,6 +47,9 @@ type How struct {
 	Refuse         map[string]string // answers to the commands with these first words, such as "RCPT"
 	Silent         bool              // it takes connections and says nothing
 	CutOff         bool              // it takes a mail, and ends the connection without a word
+	Endless        bool              // its greeting has no end
+	EndlessAuth    bool              // the same for its answer to a login, which is encrypted
+	MaxTLS         uint16            // the newest version of TLS that it knows, if not all
 }
 
 // Mail is one that the server has taken.
@@ -174,7 +177,21 @@ func (s *Server) serve(conn net.Conn) {
 		_, _ = io.Copy(io.Discard, conn) // until the client gives up
 		return
 	}
-	config, secure := &tls.Config{Certificates: []tls.Certificate{s.cert}, MinVersion: tls.VersionTLS12}, how.Implicit
+	config, secure := &tls.Config{Certificates: []tls.Certificate{s.cert}, MinVersion: tls.VersionTLS10, MaxVersion: how.MaxTLS}, how.Implicit
+	endless := func(w io.Writer, begin string) {
+		text := []byte(begin + strings.Repeat("a", 64<<10))
+		for {
+			if _, err := w.Write(text); err != nil {
+				return
+			}
+			text = text[len(begin):]
+			begin = ""
+		}
+	}
+	if how.Endless {
+		endless(conn, "220-")
+		return
+	}
 	if secure {
 		conn = tls.Server(conn, config)
 	}
@@ -224,6 +241,10 @@ func (s *Server) serve(conn net.Conn) {
 			conn, secure = tls.Server(conn, config), true
 			in = bufio.NewReader(conn)
 		case "AUTH":
+			if how.EndlessAuth {
+				endless(conn, "235-")
+				return
+			}
 			var user, password string
 			switch fields := strings.Fields(line); {
 			case len(fields) == 3 && strings.EqualFold(fields[1], "PLAIN"):

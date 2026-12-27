@@ -81,15 +81,25 @@ func TestHowTheMailsGo(t *testing.T) {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 	// While the disk was full, it was written elsewhere.
-	m.Seq, m.Failing.For, m.Sent = 8, time.Hour, make([]time.Duration, 20)
+	m.Seq, m.Failing.For, m.Sent = 8, time.Hour, make([]notify.Sent, 20)
 	s.remembers(notify.SpareMemoryPath, m)
 	want.Long, want.Limited = true, true
 	if got := s.mails(); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
-	s.write(notify.SettingsPath, "{")
-	if got := s.mails(); got != (api.NotifyStatus{On: true, Broken: true}) {
-		t.Errorf("%+v", got)
+	// The file belongs to the sender. If somebody has taken that over, no page gets a text of megabytes.
+	m.Seq, m.Failing.Reason = 9, strings.Repeat("ż", 1<<20)
+	s.remembers(notify.MemoryPath, m)
+	if got := s.mails(); len([]rune(got.Failing)) > notify.MostReason {
+		t.Errorf("a reason of %d bytes", len(got.Failing))
+	}
+	// What the sender refuses is not shown as if all were well.
+	settings := s.read(notify.SettingsPath)
+	for _, broken := range []string{"{", strings.Replace(settings, "465", "0", 1), strings.Replace(settings, mailSecret, "", 1)} {
+		s.write(notify.SettingsPath, broken)
+		if got := s.mails(); got != (api.NotifyStatus{On: true, Broken: true}) {
+			t.Errorf("%+v", got)
+		}
 	}
 }
 
@@ -128,8 +138,12 @@ func TestTheMailsEnd(t *testing.T) {
 	s = notifyServer(t, time.Minute)
 	s.remembers(notify.MemoryPath, notify.Memory{Seq: 1})
 	s.remembers(notify.SpareMemoryPath, notify.Memory{Seq: 1})
+	s.running[notify.LookUnit] = true
 	if was, err := s.EndNotify(t.Context()); !was || err != nil {
 		t.Errorf("%v, %v", was, err)
+	}
+	if s.running[notify.LookUnit] {
+		t.Error("somebody still listens for the reports")
 	}
 	for _, path := range []string{notify.SettingsPath, notify.MemoryPath, notify.SpareMemoryPath} {
 		if ok, err := s.exists(path); ok || err != nil {
@@ -185,8 +199,17 @@ func TestTheSenderCannotLeadTheAgent(t *testing.T) {
 		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), put(path, s.at("/root/secret"))); err != nil {
 			t.Fatal(name, err)
 		}
-		if got, err := s.NotifyStatus(t.Context()); err == nil || got.Failing != "" {
-			t.Errorf("%s: %+v, %v", name, got, err)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if got, err := s.NotifyStatus(t.Context()); err == nil || got.Failing != "" {
+				t.Errorf("%s: %+v, %v", name, got, err)
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(time.Minute):
+			t.Fatalf("%s: the agent waits for ever", name)
 		}
 	}
 }

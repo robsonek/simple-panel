@@ -67,7 +67,7 @@ func (a *Agent) EndNotify(ctx context.Context) (bool, error) {
 	if err != nil || !there {
 		return false, err
 	}
-	for _, args := range [][]string{{"stop", notify.Timer, notify.Service}, {"disable", notify.Timer}} {
+	for _, args := range [][]string{{"stop", notify.Timer, notify.Service, notify.LookUnit}, {"disable", notify.Timer}} {
 		if err := a.systemctl(ctx, args...); err != nil {
 			return true, err
 		}
@@ -119,7 +119,7 @@ func (a *Agent) NotifyStatus(ctx context.Context) (api.NotifyStatus, error) {
 	}
 	s.LastMail, s.Limited = m.LastMail, m.Limited()
 	if f := m.Failing; f != nil {
-		s.Failing, s.Since, s.Long = status.Line(f.Reason), f.Since, f.For >= notify.FailingFor
+		s.Failing, s.Since, s.Long = notify.Cut(status.Line(f.Reason), notify.MostReason), f.Since, f.For >= notify.FailingFor
 	}
 	return s, nil
 }

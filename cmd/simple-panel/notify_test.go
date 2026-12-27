@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +66,8 @@ func newMails(t *testing.T) *mails {
 	t.Helper()
 	m := &mails{agent: &mailAgent{}}
 	m.fake = &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
-		if c.Path != "/usr/bin/simple-panel" || strings.Join(c.Args, " ") != "notify-send test" || c.As == nil || c.As.UID != 991 {
+		args := strings.Join(c.Args, " ")
+		if c.Path != "/usr/bin/systemd-run" || !strings.HasPrefix(args, "--quiet --pipe --wait --collect --property=") || !strings.HasSuffix(args, " -- /usr/bin/simple-panel notify-send test") {
 			t.Errorf("%+v", c)
 		}
 		if m.refuses != "" {
@@ -73,7 +75,7 @@ func newMails(t *testing.T) *mails {
 		}
 		return sysrun.Result{}, nil
 	}}
-	m.notifier = notifier{a: m.agent, run: m.fake, as: sysrun.Cred{UID: 991, GID: 991}, out: &m.out}
+	m.notifier = notifier{a: m.agent, run: m.fake, unit: "../../packaging/" + notify.Service, out: &m.out}
 	return m
 }
 
@@ -255,7 +257,7 @@ func TestTheOtherCommandsAboutMails(t *testing.T) {
 		"new":      {func(s *api.NotifyStatus) { s.LastMail, s.User = time.Time{}, "" }, "User:       none\nLast mail:  none yet\n", ""},
 		"stopped":  {func(s *api.NotifyStatus) { s.Stopped = true }, "To:", "nobody looks for problems"},
 		"failing":  {func(s *api.NotifyStatus) { s.Failing, s.Since = "it says no", at }, "To:", "since 27 Dec 2026, 09:00 UTC, nothing can be sent: it says no. "},
-		"too many": {func(s *api.NotifyStatus) { s.Limited = true }, "What comes now waits", ""},
+		"too many": {func(s *api.NotifyStatus) { s.Limited = true }, "only what is urgent makes another one", ""},
 		"broken":   {func(s *api.NotifyStatus) { *s = api.NotifyStatus{On: true, Broken: true} }, "", "Enter them again"},
 	} {
 		m.out.Reset()
@@ -272,6 +274,35 @@ func TestTheOtherCommandsAboutMails(t *testing.T) {
 		if strings.Contains(strings.Join(append(c.Args, c.Env...), " "), mailCanary) {
 			t.Errorf("an argument has the password in it: %+v", c)
 		}
+	}
+}
+
+// The test mail has the sandbox of the sender, line by line, and the settings nowhere but on its standard input.
+func TestTheTestMailHasTheSandboxOfTheSender(t *testing.T) {
+	m := newMails(t)
+	options, err := m.sandbox()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"User=simple-panel-notify", "NoNewPrivileges=yes", "ProtectSystem=strict", "SocketBindDeny=any", "LimitCORE=0", "SystemCallFilter=~@privileged @resources", "CapabilityBoundingSet="} {
+		if !slices.Contains(options, "--property="+want) {
+			t.Errorf("no %s in %q", want, options)
+		}
+	}
+	for _, option := range options {
+		if strings.Contains(option, "Credential=") || strings.Contains(option, "ExecStart") || strings.Contains(option, "#") || strings.Contains(option, "Type=") {
+			t.Errorf("%s is not about the sandbox", option)
+		}
+	}
+	m.unit = filepath.Join(t.TempDir(), "none")
+	if err := m.try(t.Context(), notify.Settings{}); err == nil {
+		t.Error("without the unit, a mail went out")
+	}
+	if err := os.WriteFile(m.unit, []byte("[Service]\nUser=root\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.sandbox(); err == nil {
+		t.Error("another unit is taken for that of the sender")
 	}
 }
 

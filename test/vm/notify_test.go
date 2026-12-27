@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"os/user"
@@ -52,8 +53,21 @@ func subjects(s *mailtest.Server) (all []string) {
 	return all
 }
 
+// seqOfMails counts how often the sender has written what it remembers.
+func seqOfMails() int {
+	var m notify.Memory
+	_ = json.Unmarshal(readOptional(notify.MemoryPath), &m) // 0 if there is none yet
+	return m.Seq
+}
+
 // looksAfter lets so much time pass for the sender, and has it look.
 func looksAfter(t *testing.T, passed time.Duration) {
+	t.Helper()
+	ageMails(t, passed)
+	output(t, "/usr/bin/systemctl", "start", notify.Service)
+}
+
+func ageMails(t *testing.T, passed time.Duration) {
 	t.Helper()
 	var m map[string]any
 	if data := readOptional(notify.MemoryPath); len(data) > 0 {
@@ -72,7 +86,6 @@ func looksAfter(t *testing.T, passed time.Duration) {
 		}
 		write(t, notify.MemoryPath, string(data)) // it keeps its owner
 	}
-	output(t, "/usr/bin/systemctl", "start", notify.Service)
 }
 
 // looks has it look n times, five minutes after each other.
@@ -164,13 +177,8 @@ func TestUpgradeFrom040WithMails(t *testing.T) {
 	}
 	wantMails(t, "after the setup", s, "Test of the notifications")
 	// The timer has it look by itself, at once and then again.
-	seq := func() int {
-		var m notify.Memory
-		_ = json.Unmarshal(readOptional(notify.MemoryPath), &m) // 0 if there is none yet
-		return m.Seq
-	}
-	within(t, time.Minute, "the first look", func() bool { return seq() == 1 })
-	within(t, 7*time.Minute, "the second look, by the timer", func() bool { return seq() == 2 })
+	within(t, time.Minute, "the first look", func() bool { return seqOfMails() == 1 })
+	within(t, 7*time.Minute, "the second look, by the timer", func() bool { return seqOfMails() == 2 })
 	// From here on, this test says when.
 	const slower = "/etc/systemd/system/" + notify.Timer + ".d"
 	if err := os.MkdirAll(slower, 0o755); err != nil {
@@ -191,7 +199,9 @@ func TestUpgradeFrom040WithMails(t *testing.T) {
 	checkMailOf(t, s, 1, b)
 	mailsOfTroubles(t, s, base)
 	mailsWithoutTheServer(t, s, b)
+	attemptsThatNeverEnd(t, s)
 	whatTheSenderCanDo(t, spec)
+	whatPortsTheSenderHas(t)
 	nothingSecretOfTheMails(t, b)
 
 	// The setup repairs the timer, and leaves it alone if somebody wants that.
@@ -331,6 +341,95 @@ func mailsWithoutTheServer(t *testing.T, s *mailtest.Server, b *browser) {
 	looks(t, 1)
 }
 
+// attemptsThatNeverEnd: a mail server whose answer has no end, and one that is still silent when somebody kills the
+// sender. Both have to be a warning, or nobody would ever learn that no mail goes out.
+func attemptsThatNeverEnd(t *testing.T, s *mailtest.Server) {
+	t.Helper()
+	n := len(s.Mails())
+	output(t, "/usr/bin/systemctl", "stop", "fail2ban")
+	warned := func(what, reason string) {
+		t.Helper()
+		if a := asksAsRoot(t); !slices.Contains(a.keys(), "notify-failed") || !strings.Contains(a.out, reason) {
+			t.Errorf("%s: nobody warns: %s", what, a.out)
+		}
+		if out, err := simplePanel("notify", "show"); err == nil || !strings.Contains(out, reason) {
+			t.Errorf("%s: notify show: %v, %s", what, err, out)
+		}
+	}
+	s.Change(func(h *mailtest.How) { h.Endless = true })
+	looks(t, 6)
+	if result := property(t, notify.Service, "Result"); result != "success" {
+		t.Errorf("an answer without an end: the sender ends with %s", result)
+	}
+	warned("an answer without an end", "it answers with more than any mail server has to say")
+	s.Change(func(h *mailtest.How) { h.Endless = false })
+	mustRun(t, "notify", "test")
+	within(t, time.Minute, "what has waited goes out", func() bool { return len(s.Mails()) == n+2 })
+
+	output(t, "/usr/bin/systemctl", "start", "fail2ban")
+	looks(t, 3)
+	s.Change(func(h *mailtest.How) { h.Silent = true })
+	for range 7 {
+		before := seqOfMails()
+		done := make(chan struct{})
+		go func() { // with an error, because of what comes next
+			defer close(done)
+			ageMails(t, 5*time.Minute)
+			_ = exec.Command("/usr/bin/systemctl", "start", notify.Service).Run()
+		}()
+		// It has noted the attempt, and waits for the mail server. At some looks it only waits for the next attempt.
+		becomes(5*time.Second, func() bool { return seqOfMails() > before })
+		time.Sleep(500 * time.Millisecond)
+		_ = exec.Command("/usr/bin/systemctl", "kill", "--signal=KILL", notify.Service).Run()
+		<-done
+	}
+	warned("a sender that is killed", "in the middle of an attempt")
+	s.Change(func(h *mailtest.How) { h.Silent = false })
+	mustRun(t, "notify", "test")
+	within(t, time.Minute, "what has waited goes out as well", func() bool { return len(s.Mails()) == n+4 })
+	looks(t, 1)
+}
+
+const onlyPortsOf = "SP_TEST_ONLY_PORTS"
+
+// whatPortsTheSenderHas has a process give up its ports as the sender does. It is this program once more.
+func whatPortsTheSenderHas(t *testing.T) {
+	t.Helper()
+	cmd := exec.Command("/proc/self/exe", "-test.run=^TestOnlyPorts$", "-test.v")
+	cmd.Env = append(os.Environ(), onlyPortsOf+"=587")
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: TestOnlyPorts") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if log := journalOf(t, notify.Service); strings.Contains(log, "could connect to more") {
+		t.Errorf("the sender has kept its ports: %s", log)
+	}
+}
+
+// TestOnlyPorts does nothing but for whatPortsTheSenderHas: what it gives up, it never gets back.
+func TestOnlyPorts(t *testing.T) {
+	port, err := strconv.Atoi(os.Getenv(onlyPortsOf))
+	if err != nil {
+		t.Skip("part of another test")
+	}
+	if err := notify.OnlyPorts(port, 53); err != nil {
+		t.Fatal(err)
+	}
+	for range 50 { // each may be another thread
+		for address, want := range map[string]bool{"127.0.0.1:587": true, "127.0.0.1:22": false, "127.0.0.1:3306": false, "127.0.0.1:8443": false} {
+			conn, err := net.DialTimeout("tcp", address, 5*time.Second)
+			if (err == nil) != want || !want && !errors.Is(err, syscall.EACCES) {
+				t.Fatalf("%s: %v", address, err)
+			}
+			if err == nil {
+				conn.Close()
+			}
+		}
+	}
+	if ln, err := net.Listen("tcp", "127.0.0.1:2525"); !errors.Is(err, syscall.EACCES) {
+		t.Errorf("it listens: %v, %v", ln, err)
+	}
+}
+
 // whatTheSenderCanDo puts scripts in the place of both programs, in the sandboxes that they have.
 func whatTheSenderCanDo(t *testing.T, spec api.SiteSpec) {
 	t.Helper()
@@ -363,6 +462,8 @@ can agent meets ` + api.SocketPath + `
 can mariadb meets /run/mysqld/mysqld.sock
 can look meets ` + notify.LookSocket + `
 can network python3 -c 'import socket; socket.create_connection(("127.0.0.1", 587), 5)'
+can listen python3 -c 'import socket; socket.create_server(("0.0.0.0", 2525))'
+can names sh -c '[ -n "$(ls /run/php /run/sp-* 2>/dev/null)" ]'
 can write touch /etc/x /usr/x /var/lib/x
 can root sudo -n true
 `
@@ -402,6 +503,8 @@ cannot agent
 cannot mariadb
 can look
 can network
+cannot listen
+cannot names
 cannot write
 cannot root
 can memory
@@ -430,6 +533,8 @@ can agent
 cannot mariadb
 cannot look
 cannot network
+can listen
+can names
 cannot write
 cannot root`)
 	})
@@ -495,6 +600,9 @@ func mailsAfterARestart(t *testing.T) {
 		}
 		if state := property(t, notify.Timer, "ActiveState") + " " + property(t, notify.Timer, "UnitFileState"); strings.Contains(state, "enabled") || strings.HasPrefix(state, "active") {
 			t.Errorf("%s: the timer is %s", when, state)
+		}
+		if state := property(t, notify.LookUnit, "ActiveState"); state == "active" {
+			t.Errorf("%s: somebody still listens for the reports", when)
 		}
 	}
 	left("after notify off")

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/status"
 )
 
@@ -66,12 +67,12 @@ func (m message) encode() ([]byte, error) {
 }
 
 func headText(text string) string {
-	return mime.QEncoding.Encode("utf-8", cut(status.Line(text), mostSubject))
+	return mime.QEncoding.Encode("utf-8", Cut(status.Line(text), mostSubject))
 }
 
 // harmless keeps a mail program from making links of a text, because a site can have chosen a part of it.
 func harmless(text string, most int) string {
-	return cut(strings.ReplaceAll(status.Line(text), "://", ": //"), most)
+	return Cut(strings.ReplaceAll(status.Line(text), "://", ": //"), most)
 }
 
 func (e Entry) title() string {
@@ -79,7 +80,30 @@ func (e Entry) title() string {
 	if e.Site != "" && !strings.Contains(title, e.Site) {
 		title += " (" + e.Site + ")"
 	}
+	if e.Often {
+		title += ", and comes and goes"
+	}
 	return title
+}
+
+// command returns that of root which helps, or "" if it is none of the panel's: whoever has taken over the panel writes
+// the report, and could have somebody run something else.
+func (e Entry) command() string {
+	command := status.Line(e.Command)
+	if !strings.HasPrefix(command, "sudo ") || strings.Contains(command, "://") || len(command) > mostText {
+		return ""
+	}
+	return command
+}
+
+// addressOfPanel returns the address of a panel if that is one, and otherwise "".
+func addressOfPanel(text string) string {
+	name, ok := strings.CutPrefix(text, "https://")
+	name, port := strings.CutSuffix(name, ":8443")
+	if domain, err := ident.ParseDomain(name); err == nil && ok && port && domain.String() == name {
+		return text
+	}
+	return ""
 }
 
 // subjectOf says what a mail is about, the most important first.
@@ -96,11 +120,11 @@ func subjectOf(n news, name string) string {
 		more = fmt.Sprintf(", and %d more", len(list)-1)
 	}
 	head := bracketed(name) + what
-	return head + cut(list[0].title(), mostSubject-len([]rune(head+more))) + more
+	return head + Cut(list[0].title(), mostSubject-len([]rune(head+more))) + more
 }
 
 // bracketed is how the subject of each mail begins.
-func bracketed(name string) string { return "[" + cut(name, 40) + "] " }
+func bracketed(name string) string { return "[" + Cut(name, 40) + "] " }
 
 // tells is the mail with this news. last says that it is the last one within the limit for a day.
 func tells(n news, name, address string, last bool) (subject, text string) {
@@ -122,8 +146,11 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 			fmt.Fprintf(&b, "* %s%s\n", urgent, e.title())
 			if whole {
 				fmt.Fprintf(&b, "  %s\n", harmless(e.Text, mostText))
-				if e.Command != "" {
-					fmt.Fprintf(&b, "\n      %s\n", cut(status.Line(e.Command), mostText))
+				if command := e.command(); command != "" {
+					fmt.Fprintf(&b, "\n      %s\n", command)
+				}
+				if e.Often {
+					fmt.Fprintf(&b, "\n  It was over and came back several times within a day. From now on, no mail comes each time, but only once it has stayed away for %d hours.\n", hoursOf(restedAfter))
 				}
 				b.WriteString("\n")
 			}
@@ -135,6 +162,7 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 	write("New on "+name+":", n.New, true)
 	write("Not a problem any more on "+name+":", n.Gone, false)
 	write("Still there, from an earlier mail:", n.Still, false)
+	write("From an earlier mail, and nobody can find out at present whether it is still there:", n.Unknown, false)
 	where := "The dashboard of the panel says more"
 	if address != "" {
 		where += ": " + address
@@ -142,12 +170,18 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 		where += "."
 	}
 	fmt.Fprintf(&b, "%s\nThe same on the server: sudo simple-panel status\n\n", where)
-	if last {
-		fmt.Fprintf(&b, "This server has sent %d mails within a day, which is the most that it sends. What comes now waits until some of them are older than a day, and the dashboard has it before.\n\n", mostMails)
+	if len(n.last) > 0 {
+		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, only what is urgent there makes another one. The dashboard has the rest.\n\n", strings.Join(n.last[:min(len(n.last), mostEntries)], ", "), mostForSite)
 	}
-	fmt.Fprintf(&b, "Each problem comes once, and once more when it is gone. If the whole server is down, no mail comes.\nTo end these mails, run on the server: sudo simple-panel notify off\n")
+	if last {
+		fmt.Fprintf(&b, "This server has sent %d mails within a day. Until some of them are older than that, only what is urgent makes another one. The dashboard has the rest.\n\n", mostMails)
+	}
+	fmt.Fprintf(&b, "If the whole server is down, no mail comes.\nTo end these mails, run on the server: sudo simple-panel notify off\n")
 	return subjectOf(n, name), b.String()
 }
+
+// hoursOf returns a time in whole hours.
+func hoursOf(d time.Duration) int { return int(d.Round(time.Hour).Hours()) }
 
 // testText is what a test mail says.
 func testText(name string) (subject, text string) {
