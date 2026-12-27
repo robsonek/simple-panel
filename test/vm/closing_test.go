@@ -566,3 +566,74 @@ func checkSSHOpenedByHand(t *testing.T, ola visitorOf) {
 	}
 	restart()
 }
+
+// With a full disk nothing can be written, and a site can be neither closed nor opened. It then is as before, and that is
+// said. Once there is room again, all of it works.
+func TestAFullDiskWhileASiteIsClosed(t *testing.T) {
+	webServer(t)
+	aptGet(t, "install", "nftables")
+	networkScripts(t)
+	finishedSetup(t)
+	open := phpSpec(t, "a.test", "8.4")
+	closed := open
+	closed.Network.Closed = true
+	mustApply(t, open)
+	put(t, open, "public/index.php", "<?php echo 'runs';")
+	const fill = "/var/tmp/sp-test-fill"
+	full := func(do func()) {
+		t.Helper()
+		defer func() {
+			if err := os.Remove(fill); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		// The first one is quick, and the second one takes what is left.
+		asUser(syscall.Credential{}, "fallocate -l $(( $(df --output=avail -B1 / | tail -1) - 50000000 )) "+fill+"; cat /dev/zero >>"+fill)
+		if free := strings.TrimSpace(asUser(syscall.Credential{}, "df --output=avail / | tail -1")); free != "0" {
+			t.Fatalf("%s KB are free", free)
+		}
+		do()
+	}
+	reaches := func(want bool) {
+		t.Helper()
+		if out := asSite(t, open, "python3 "+reachPath+" 'tcp 127.0.0.1 3000'"); strings.HasPrefix(out, "tcp 127.0.0.1 3000: reached\n") != want {
+			t.Errorf("want %t: %s", want, out)
+		}
+		if a := get(t, "http://a.test/"); a.body != "runs" {
+			t.Errorf("the site: %d %s", a.status, a.body)
+		}
+	}
+	change := func(to api.SiteSpec) error {
+		t.Helper()
+		_, err := call[struct{}](t, api.OpSiteApply, api.SiteApply{SiteSpec: to})
+		return err
+	}
+	isClosed := func() bool { return strings.Contains(string(readOptional("/etc/simple-panel/sites/a.test.json")), `"Closed": true`) }
+	reaches(true)
+	full(func() {
+		if err := change(closed); err == nil || !strings.Contains(err.Error(), "no space left") {
+			t.Errorf("it was closed: %v", err)
+		} else {
+			t.Log(err)
+		}
+		if reaches(true); isClosed() {
+			t.Error("the record says that it is closed")
+		}
+	})
+	mustApply(t, closed)
+	reaches(false)
+	full(func() {
+		if err := change(open); err == nil {
+			t.Error("it was opened")
+		} else {
+			t.Log(err)
+		}
+		if reaches(false); !isClosed() {
+			t.Error("the record says that it is open")
+		}
+	})
+	within(t, time.Minute, "nothing is wrong", func() bool { return networkProblem(t) == "" })
+	checkHealthy(t, closed)
+	mustApply(t, open)
+	reaches(true)
+}
