@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -366,6 +367,7 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 	case state == repositoryAnother:
 		// Somebody has put it there, for example from the disk of an earlier server, and runs
 		// the setup because of that.
+		before := repo.id
 		repo.id = ""
 		if _, err := a.probe(ctx, repo); err != nil {
 			return local, err
@@ -374,7 +376,10 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		if err != nil {
 			return local, err
 		}
-		if err := a.replacePlace(repo, found.good); err != nil {
+		if err := a.bindAnswer(repo, before, found.good); err != nil {
+			return local, err
+		}
+		if err := errors.Join(a.replacePlace(repo, found.good), a.freeAnswer(repo, found.good)); err != nil {
 			return local, err
 		}
 	case state == repositoryMissing:
@@ -394,7 +399,7 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		if _, err := a.probe(ctx, repo); err != nil {
 			return local, err
 		}
-		if err := a.replacePlace(repo, []snapshot{}); err != nil {
+		if err := errors.Join(a.replacePlace(repo, []snapshot{}), a.freeAnswer(repo, nil)); err != nil {
 			return local, err
 		}
 	case state == repositoryOtherKey:
@@ -727,9 +732,13 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		return list, err
 	}
 	list.Ready = true
-	keeps, err := a.retentions()
+	all, err := a.answers()
 	if err != nil {
 		return list, rpc.Failed("It is not known for how long backups are kept, so none is deleted: "+err.Error(), err)
+	}
+	keeps, err := a.retentions()
+	if err != nil {
+		return list, err
 	}
 	if list.Hours, err = a.scheduledHours(); err != nil {
 		return list, err
@@ -766,13 +775,17 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		described.Address, described.Keep = addresses[name], keeps.of(name)
 		// The last run has said so, or there was none yet since the place was connected. Either ends
 		// with the number of days.
-		waits := described.ExpiryError == noRetention
+		waits := waitsForRetention(described.ExpiryError)
 		if waits {
 			described.ExpiryError = ""
 		}
 		waits = waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
-		if waits && !(name == api.BackupRemote && remote.AppendOnly) {
-			if _, said := keeps[name]; !said {
+		id := of.Repository
+		if name == api.BackupRemote {
+			id = cmp.Or(remote.Repository, id)
+		}
+		if !(name == api.BackupRemote && remote.AppendOnly) {
+			if x := all[name]; x.waitsIn(id) || waits && !x.said {
 				described.AsksRetention, described.ExpiryError = true, noRetention
 			}
 		}

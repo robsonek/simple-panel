@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,9 +31,8 @@ const clockSkew = 10 * time.Minute
 // minRetention days.
 type keeping = api.BackupKeep
 
-// retentions are what root has said about the places, by their names. A place that is missing
-// has the usual number, unless there are backups of another server: see needsRetention. What root has
-// said about one place is never an answer for the other one.
+// retentions are what root has said about the backups that the places have now, by the names of the places. One
+// that is missing has the usual number, or nothing expires there: see needsRetention.
 type retentions map[string]keeping
 
 func (all retentions) of(place string) keeping {
@@ -42,29 +42,69 @@ func (all retentions) of(place string) keeping {
 	return keeping{Days: defaultRetention}
 }
 
-var retentionLine = regexp.MustCompile(`^(local|remote) (?:not said|(\d+) days(?: (\d+) weeks)?(?: (\d+) months)?)$`)
+// answer is what the file has about a place. It belongs to the repository for which root has given it: another one can
+// take its place, and the first one can come back.
+type answer struct {
+	keep keeping
+	said bool
+	// of is the ID of the repository that this is about, or noRepository. It is only there if the place has had
+	// another one since; if it is empty, the answer is about the one that is there.
+	of string
+	// waits: nobody has said anything about the backups that are there, and they were there before.
+	waits bool
+}
+
+// answers has both places, or is empty if there is no file.
+type answers map[string]answer
+
+// noRepository stands for an answer that was given while the place had none.
+const noRepository = "none"
+
+// counts reports whether root has said this about a repository.
+func (x answer) counts(id string) bool { return x.said && (x.of == "" || x.of == id) }
+
+// waitsIn reports whether nothing may expire in a repository, because what root has said is about another one.
+func (x answer) waitsIn(id string) bool { return x.waits || x.said && !x.counts(id) }
+
+var retentionLine = regexp.MustCompile(`^(local|remote) (?:(not said)|(waits)|(\d+) days(?: (\d+) weeks)?(?: (\d+) months)?(?: for ([0-9a-f]{64}|` + noRepository + `))?)$`)
 
 // retentions returns what root has said about the backups that the places have now.
 func (a *Agent) retentions() (retentions, error) {
-	all, err := a.readRetentions()
-	if err != nil || len(all) == 0 {
-		return all, err
-	}
-	state, err := a.loadBackupState()
+	all, err := a.answers()
 	if err != nil {
 		return nil, err
 	}
-	maps.DeleteFunc(all, func(place string, _ keeping) bool { return len(a.unanswered(state, place)) > 0 })
-	return all, nil
+	keeps := retentions{}
+	for place, x := range all {
+		if x.said && (x.of == "" || x.of == a.repositoryAt(place)) {
+			keeps[place] = x.keep
+		}
+	}
+	return keeps, nil
 }
 
-// readRetentions reads the file with them. As long as both places keep backups for the same days and
-// for nothing else, it has only that number, as in all versions up to 0.4. Otherwise it has a line
-// for each place, also for one about which nothing was said: if a line is missing, the file is damaged, and
-// the usual number is not what it had. Those versions refuse such lines. That is on purpose: after a step back to one of them, the
-// first night would delete all weekly and monthly backups for good if it could read the days alone. So
-// it deletes nothing, and says that it cannot read the file.
-func (a *Agent) readRetentions() (retentions, error) {
+// repositoryAt returns the ID of the repository that a place has, or "" if there is none or it is not known.
+func (a *Agent) repositoryAt(place string) string {
+	if place == api.BackupRemote {
+		if r := a.remoteRepository(); r != nil {
+			return r.id // the settings are changed first and the state after that
+		}
+		return ""
+	}
+	state, err := a.loadBackupState()
+	if err != nil {
+		return ""
+	}
+	return state.place(place).Repository
+}
+
+// answers reads the file. As long as both places keep backups for the same days and for nothing else, it has
+// only that number, as in all versions up to 0.4. Otherwise it has a line for each place, also for one about
+// which nothing was said: if a line is missing, the file is damaged, and the usual number is not what it had. Those
+// versions refuse such lines. That is on purpose: after a step back to one of them, the first night would delete
+// all weekly and monthly backups for good if it could read the days alone. So it deletes nothing, and says that
+// it cannot read the file.
+func (a *Agent) answers() (answers, error) {
 	data, err := os.ReadFile(a.at(retentionPath))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -78,64 +118,114 @@ func (a *Agent) readRetentions() (retentions, error) {
 		if days < minRetention {
 			return nil, wrong
 		}
-		return retentions{api.BackupLocal: {Days: days}, api.BackupRemote: {Days: days}}, nil
+		x := answer{said: true, keep: keeping{Days: days}}
+		return answers{api.BackupLocal: x, api.BackupRemote: x}, nil
 	}
 	if !strings.HasSuffix(string(data), "\n") {
 		return nil, wrong // its end may be missing, and with it the weeks or months
 	}
-	all, lines := retentions{}, map[string]bool{}
+	all := answers{}
 	for line := range strings.Lines(text) {
 		parts := retentionLine.FindStringSubmatch(strings.TrimSpace(line))
-		if parts == nil || lines[parts[1]] {
+		if parts == nil {
 			return nil, wrong
 		}
-		lines[parts[1]] = true
-		if parts[2] == "" {
-			continue // not said
-		}
-		var numbers [3]int
-		for i, digits := range parts[2:] {
-			if digits == "" {
-				continue
-			}
-			if numbers[i], err = strconv.Atoi(digits); err != nil { // it is too large
-				return nil, wrong
+		x := answer{said: parts[4] != "", waits: parts[3] != "", of: parts[7]}
+		for i, number := range []*int{&x.keep.Days, &x.keep.Weeks, &x.keep.Months} {
+			if digits := parts[4+i]; digits != "" {
+				if *number, err = strconv.Atoi(digits); err != nil { // it is too large
+					return nil, wrong
+				}
 			}
 		}
-		if numbers[0] < minRetention {
+		if _, twice := all[parts[1]]; twice || x.said && x.keep.Days < minRetention {
 			return nil, wrong
 		}
-		all[parts[1]] = keeping{Days: numbers[0], Weeks: numbers[1], Months: numbers[2]}
+		all[parts[1]] = x
 	}
-	if len(lines) != 2 {
+	if len(all) != 2 {
 		return nil, wrong
 	}
 	return all, nil
 }
 
 // format is what the file has.
-func (all retentions) format() []byte {
+func (all answers) format() []byte {
 	local, remote := all[api.BackupLocal], all[api.BackupRemote]
-	if len(all) == 2 && local == remote && local.Beyond() == "" {
-		return fmt.Appendf(nil, "%d\n", local.Days)
+	if local == remote && local.said && local.of == "" && local.keep.Beyond() == "" {
+		return fmt.Appendf(nil, "%d\n", local.keep.Days)
 	}
 	var text []byte
 	for _, place := range []string{api.BackupLocal, api.BackupRemote} {
-		keep, said := all[place]
-		if !said {
+		x := all[place]
+		switch {
+		case x.waits:
+			text = fmt.Appendf(text, "%s waits\n", place)
+			continue
+		case !x.said:
 			text = fmt.Appendf(text, "%s not said\n", place)
 			continue
 		}
-		text = fmt.Appendf(text, "%s %d days", place, keep.Days)
-		if keep.Weeks > 0 {
-			text = fmt.Appendf(text, " %d weeks", keep.Weeks)
+		text = fmt.Appendf(text, "%s %d days", place, x.keep.Days)
+		if x.keep.Weeks > 0 {
+			text = fmt.Appendf(text, " %d weeks", x.keep.Weeks)
 		}
-		if keep.Months > 0 {
-			text = fmt.Appendf(text, " %d months", keep.Months)
+		if x.keep.Months > 0 {
+			text = fmt.Appendf(text, " %d months", x.keep.Months)
+		}
+		if x.of != "" {
+			text = fmt.Appendf(text, " for %s", x.of)
 		}
 		text = append(text, '\n')
 	}
 	return text
+}
+
+// changeAnswer changes what the file has about a place. The caller holds placesLock exclusively, so nobody expires
+// anything or says something new meanwhile.
+func (a *Agent) changeAnswer(place string, change func(answer) answer) error {
+	all, err := a.answers()
+	if err != nil {
+		return err
+	}
+	before := all[place]
+	after := change(before)
+	if after == before {
+		return nil
+	}
+	if all == nil {
+		all = answers{}
+	}
+	all[place] = after
+	return a.writeFile(file{path: retentionPath, data: all.format(), mode: 0o600})
+}
+
+// bindAnswer notes for which repository of a place root has given the present answer, because another one with
+// these backups takes its place. That one then waits, unless the answer was about it. It comes before the place
+// is changed: if the server loses power in between, the answer still counts for the one that is there. before is
+// the ID of that one, or "".
+func (a *Agent) bindAnswer(r *repository, before string, snaps []snapshot) error {
+	if len(snaps) == 0 || r.id == before {
+		return nil
+	}
+	return a.changeAnswer(r.place, func(x answer) answer {
+		switch {
+		case !x.said:
+			x.waits = true
+		case x.of == "":
+			x.of = cmp.Or(before, noRepository)
+		}
+		return x
+	})
+}
+
+// freeAnswer has the last answer count for a repository without any backups, which has nothing to lose. It comes
+// after the place was changed, or the answer would count for the one before.
+func (a *Agent) freeAnswer(r *repository, snaps []snapshot) error {
+	if len(snaps) > 0 {
+		return nil
+	}
+	return a.changeAnswer(r.place, func(x answer) answer { return answer{keep: x.keep, said: x.said} })
 }
 
 // expired returns the IDs of the snapshots that are not kept any longer. Of each site these
@@ -268,7 +358,7 @@ type notExpiring struct{ why string }
 func (e *notExpiring) Error() string { return e.why }
 
 // noRetention is why nothing expires in a place with the backups of another server.
-const noRetention = "there are backups of another server, and this one does not know for how many days those are to be kept. Nothing is deleted until you say so. Once all sites are back, run: sudo simple-panel backup retention --days N. What is older than N days is then deleted for good, so take a large number if you are not sure. If the other server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
+const noRetention = "there are backups from before this place was connected, or of another server, and nobody has said for how many days those are to be kept. Nothing is deleted until you say so. Once all sites are back, run: sudo simple-panel backup retention --days N. What is older than N days is then deleted for good, so take a large number if you are not sure. If another server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
 
 // madeElsewhere reports whether another server has made backups in a place: they were there when it
 // was connected, or have the ID of another one.
@@ -277,28 +367,39 @@ func (a *Agent) madeElsewhere(state *backupState, r *repository, snaps []snapsho
 	return state.notes(r).Elsewhere || slices.ContainsFunc(snaps, func(snap snapshot) bool { return snap.Host == panelHost && snap.Server != "" && snap.Server != own })
 }
 
-// elsewhereNote says for how long the backups of another server are kept in a place, or returns "" if
-// there are none.
+// waitsForRetention reports whether this is noRetention, also in the words of the versions up to 0.4.
+func waitsForRetention(why string) bool {
+	return why == noRetention || strings.HasPrefix(why, "there are backups of another server, and this one does not know")
+}
+
+// elsewhereNote says for how long the backups are kept that a place had before, or returns "" if there are
+// none.
 func (a *Agent) elsewhereNote(r *repository, snaps []snapshot) (string, error) {
 	state, err := a.loadBackupState()
-	if err != nil || !a.madeElsewhere(state, r, snaps) {
+	if err != nil {
 		return "", err
 	}
 	if asks, err := a.needsRetention(state, r, snaps); err != nil || asks {
 		return "About " + r.title() + ": " + noRetention, err
 	}
+	if !a.madeElsewhere(state, r, snaps) {
+		return "", nil
+	}
 	keeps, err := a.retentions()
 	return fmt.Sprintf("About %s: there are backups of another server. This one keeps backups for %s, which counts for them as well: the next backup of everything deletes older ones for good. To keep them for longer, run before that: sudo simple-panel backup retention --days N", r.title(), keeps.of(r.place)), err
 }
 
-// needsRetention reports whether there are such backups, and nobody has told this server for how
-// long to keep them. The number of a lost server is on no other, and the usual one may be less.
+// needsRetention reports whether nothing may expire in a repository until root has said for how long to keep the
+// backups there: they were there before the place was connected, or are of another server. The number of a lost
+// server is on no other, and the usual one may be less. An answer about the repository that the place had before is
+// none about this one.
 func (a *Agent) needsRetention(state *backupState, r *repository, snaps []snapshot) (bool, error) {
-	keeps, err := a.retentions()
-	if _, said := keeps[r.place]; err != nil || said {
+	all, err := a.answers()
+	if err != nil {
 		return false, err
 	}
-	return a.madeElsewhere(state, r, snaps), nil
+	x := all[r.place]
+	return x.waitsIn(r.id) || !x.said && a.madeElsewhere(state, r, snaps), nil
 }
 
 // checkClock finds out whether the time of this server can be trusted. With a clock that is
@@ -605,24 +706,32 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 		return fmt.Errorf("nothing was changed, because a backup deletes old ones right now; run this again: %w", err)
 	}
 	defer release()
-	before, err := a.retentions()
+	all, err := a.answers()
 	if err != nil {
 		// What is not said must not be taken for none, or all weekly and monthly backups would go.
 		if change.Days == nil || change.Weeks == nil || change.Months == nil || change.Only != "" {
 			return fmt.Errorf("%w. Correct it by hand. Until then, no old backup is deleted", err)
 		}
-		before = nil
+		all = nil
 	}
 	known := err == nil
+	before := retentions{}
+	if known {
+		if before, err = a.retentions(); err != nil {
+			return err
+		}
+	}
 	after, err := change.after(before)
 	if err != nil {
 		return err
 	}
-	if err := a.writeFile(file{path: retentionPath, data: after.format(), mode: 0o600}); err != nil {
-		return err
+	if all == nil {
+		all = answers{}
 	}
-	// Only now: without this, nothing expires there, and root can say it again.
-	if err := a.answered(change.places()); err != nil {
+	for _, place := range change.places() {
+		all[place] = answer{keep: after[place], said: true}
+	}
+	if err := a.writeFile(file{path: retentionPath, data: all.format(), mode: 0o600}); err != nil {
 		return err
 	}
 	if !known {

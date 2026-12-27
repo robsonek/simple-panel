@@ -534,37 +534,45 @@ func TestRetention(t *testing.T) {
 // What the file has decides which backups are deleted for good, so it is read exactly or not at all.
 func TestTheFileWithTheRetention(t *testing.T) {
 	s, _, _ := backupServer(t)
-	both := func(keep keeping) retentions { return retentions{api.BackupLocal: keep, api.BackupRemote: keep} }
-	for text, want := range map[string]retentions{
+	said := func(keep keeping) answer { return answer{keep: keep, said: true} }
+	both := func(keep keeping) answers {
+		return answers{api.BackupLocal: said(keep), api.BackupRemote: said(keep)}
+	}
+	id := strings.Repeat("0a", 32)
+	for text, want := range map[string]answers{
 		"14\n":     both(keeping{Days: 14}), // of all versions up to 0.4
 		" 100000 ": both(keeping{Days: 100000}),
-		"local 14 days 8 weeks\nremote 14 days 8 weeks\n":  both(keeping{Days: 14, Weeks: 8}),
-		"local 7 days\nremote not said\n":                  {api.BackupLocal: {Days: 7}},
-		"local 7 days\nremote 14 days 8 weeks 12 months\n": {api.BackupLocal: {Days: 7}, api.BackupRemote: {Days: 14, Weeks: 8, Months: 12}},
-		"remote 3 days 12 months\nlocal not said\n":        {api.BackupRemote: {Days: 3, Months: 12}},
+		"local 14 days 8 weeks\nremote 14 days 8 weeks\n":               both(keeping{Days: 14, Weeks: 8}),
+		"local 7 days\nremote not said\n":                               {api.BackupLocal: said(keeping{Days: 7}), api.BackupRemote: {}},
+		"local not said\nremote waits\n":                                {api.BackupLocal: {}, api.BackupRemote: {waits: true}},
+		"local 7 days\nremote 14 days 8 weeks 12 months\n":              {api.BackupLocal: said(keeping{Days: 7}), api.BackupRemote: said(keeping{Days: 14, Weeks: 8, Months: 12})},
+		"remote 3 days 12 months\nlocal not said\n":                     {api.BackupLocal: {}, api.BackupRemote: said(keeping{Days: 3, Months: 12})},
+		"local 7 days\nremote 7 days for " + id + "\n":                  {api.BackupLocal: said(keeping{Days: 7}), api.BackupRemote: {keep: keeping{Days: 7}, said: true, of: id}},
+		"local 7 days for " + id + "\nremote 7 days 8 weeks for none\n": {api.BackupLocal: {keep: keeping{Days: 7}, said: true, of: id}, api.BackupRemote: {keep: keeping{Days: 7, Weeks: 8}, said: true, of: noRepository}},
 	} {
 		s.write(retentionPath, text)
-		got, err := s.retentions()
+		got, err := s.answers()
 		if err != nil || !maps.Equal(got, want) {
 			t.Errorf("%q: %v, %v", text, got, err)
 		}
 		s.write(retentionPath, string(got.format()))
-		if again, err := s.retentions(); err != nil || !maps.Equal(again, want) {
+		if again, err := s.answers(); err != nil || !maps.Equal(again, want) {
 			t.Errorf("%q is written as %q: %v, %v", text, got.format(), again, err)
 		}
 	}
 	for _, text := range []string{"", "\n", "2", "-14", "14 days", "14 8 12", "remote 14 days\n", "local 14 days 8 weeks 12 months\n",
 		"local 2 days\nremote 14 days\n", "local 14\nremote 14 days\n", "local 14 days 8 weeks 12\nremote 14 days\n", "local 14 days 12 months 8 weeks\nremote 14 days\n", "local 14 days\nlocal 15 days\n", "local not said\nlocal 14 days\nremote 14 days\n", "other 14 days\nremote 14 days\n",
-		"local 99999999999999999999 days\nremote 14 days\n", "local 14 days 99999999999999999999 weeks\nremote 14 days\n", "local -14 days\nremote 14 days\n", "local 14 days -8 weeks\nremote 14 days\n", "local 14 days\n\nremote 14 days\n"} {
+		"local 99999999999999999999 days\nremote 14 days\n", "local 14 days 99999999999999999999 weeks\nremote 14 days\n", "local -14 days\nremote 14 days\n", "local 14 days -8 weeks\nremote 14 days\n", "local 14 days\n\nremote 14 days\n",
+		"local 14 days\nremote 14 days for 0a\n", "local 14 days\nremote 14 days for \n", "local 14 days\nremote waits for " + id + "\n"} {
 		s.write(retentionPath, text)
-		if got, err := s.retentions(); err == nil {
+		if got, err := s.answers(); err == nil {
 			t.Errorf("%q was read as %v", text, got)
 		}
 	}
-	const whole = "local 14 days 8 weeks 12 months\nremote 14 days 8 weeks 12 months\n"
+	whole := "local 14 days 8 weeks 12 months\nremote 14 days 8 weeks 12 months for " + id + "\n"
 	for end := range len(whole) {
 		s.write(retentionPath, whole[:end])
-		if got, err := s.retentions(); err == nil {
+		if got, err := s.answers(); err == nil {
 			t.Errorf("%q, which is cut off, was read as %v", whole[:end], got)
 		}
 	}

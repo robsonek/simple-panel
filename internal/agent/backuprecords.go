@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 
@@ -60,16 +59,13 @@ type repositoryNotes struct {
 	Changes, Listed int
 	// Elsewhere: another server had made backups in it when this one was connected to it.
 	Elsewhere bool `json:",omitempty"`
-	// Unanswered: since then root has not said for how long to keep them. What was said before is about
-	// other backups, so it does not count here.
-	Unanswered bool `json:",omitempty"`
 }
 
 // notes returns the notes about a repository in a place. They stay if the place gets another
 // one, because this one may be used again. The place counts as well: somebody may have copied
 // the local repository to the storage, and both have the same ID then.
 func (s *backupState) notes(r *repository) *repositoryNotes {
-	key := notesKey(r)
+	key := r.place + " " + r.id
 	if s.Notes == nil {
 		s.Notes = map[string]*repositoryNotes{}
 	}
@@ -78,8 +74,6 @@ func (s *backupState) notes(r *repository) *repositoryNotes {
 	}
 	return s.Notes[key]
 }
-
-func notesKey(r *repository) string { return r.place + " " + r.id }
 
 // errLate means that a place has another repository by now than the one that a result is
 // about.
@@ -128,49 +122,6 @@ func (a *Agent) changeNotes(r *repository, change func(*repositoryNotes)) error 
 	})
 }
 
-// noteElsewhere records that backups were there before this server was connected to a repository, unless
-// it knows the repository already. It comes before the settings that connect the place: if the server
-// loses power in between, nobody may take the numbers of before for an answer.
-func (a *Agent) noteElsewhere(r *repository, snaps []snapshot) error {
-	return a.changeBackupState(func(s *backupState) error {
-		if notes := s.notes(r); notes.Listed == 0 && len(snaps) > 0 {
-			notes.Elsewhere, notes.Unanswered = true, true
-		}
-		return nil
-	})
-}
-
-// answered records that root has said for how long the backups in these places are kept.
-func (a *Agent) answered(places []string) error {
-	return a.changeBackupState(func(s *backupState) error {
-		for _, place := range places {
-			for _, notes := range a.unanswered(s, place) {
-				notes.Unanswered = false
-			}
-		}
-		return nil
-	})
-}
-
-// unanswered returns the notes about the present repository of a place, if root has not said yet for how
-// long its backups are kept.
-func (a *Agent) unanswered(s *backupState, place string) (all []*repositoryNotes) {
-	id := s.place(place).Repository
-	if place == api.BackupRemote {
-		if r := a.remoteRepository(); r != nil {
-			id = r.id // the settings are changed first and the state after that
-		}
-	}
-	for key, notes := range s.Notes {
-		of, repository, _ := strings.Cut(key, " ")
-		// If it is not known which one it is, it may be any that this server has had there.
-		if of == place && (id == "" || repository == id) && notes.Unanswered {
-			all = append(all, notes)
-		}
-	}
-	return all
-}
-
 // replacePlace records that a place has another repository from now on, with these snapshots.
 func (a *Agent) replacePlace(r *repository, snaps []snapshot) error {
 	return a.changeBackupState(func(s *backupState) error {
@@ -178,7 +129,7 @@ func (a *Agent) replacePlace(r *repository, snaps []snapshot) error {
 		s.place(r.place).Repository = r.id
 		notes := s.notes(r)
 		if notes.Listed == 0 && len(snaps) > 0 {
-			notes.Elsewhere, notes.Unanswered = true, true
+			notes.Elsewhere = true
 		}
 		notes.Listed++
 		return a.writeJSON(snapshotsPath(r.place), snaps)
