@@ -39,7 +39,7 @@ stop() {
 	# This waits for the end itself. If systemd did, it would often kill the program right after the
 	# signal: because of PrivatePIDs, it does not always take it for its child.
 	uptime
-	last=$((now + $1 * 60)) down='' soon='' told='' known='' began=$now
+	own=$((now + $1 * 60)) down='' soon='' told='' known='' began=$now
 	while kill -0 "$MAINPID" 2>/dev/null; do
 		# It may have begun a moment ago, and then the signal would be lost, and the program would work
 		# until its time is over. Nothing of the site runs before that. If it never asks for the signal,
@@ -49,17 +49,22 @@ stop() {
 			/usr/bin/systemctl kill --kill-whom=main --signal=TERM "$unit"
 		fi
 		uptime
-		# The site was disabled, maybe long after this has begun.
-		if [ -z "$soon" ] && [ -e "$state.soon" ]; then
+		# The site was disabled, maybe long after this has begun. If it is enabled again before that is over, the
+		# program has its own time again.
+		if [ ! -e "$state.soon" ]; then
+			soon=''
+		elif [ -z "$soon" ]; then
 			soon=$((now + 30))
-			[ "$last" -le "$soon" ] || last=$soon
 		fi
 		# The server may have begun to go down long after this. systemd would wait for half an hour,
 		# and then end everything at once, MariaDB included.
 		if [ -z "$down" ] && [ "$(/usr/bin/systemctl is-system-running)" = stopping ]; then
 			down=$((now + 10 * 60))
-			[ "$last" -le "$down" ] || last=$down
 		fi
+		last=$own
+		for limit in $soon $down; do
+			[ "$last" -le "$limit" ] || last=$limit
+		done
 		# Only now, so that nobody reads more than it has if one of these was so from the start.
 		[ "$last" = "$known" ] || tell_end
 		if [ "$now" -ge "$last" ]; then

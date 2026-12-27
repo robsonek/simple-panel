@@ -67,14 +67,17 @@ func TestTheEndOfAProgramSaysUntilWhen(t *testing.T) {
 	const unit, clock = "sp-program-sp_a-queue.service", 2_000_000_000
 	for name, tt := range map[string]struct {
 		minutes, happens string
-		want             []int // seconds from the beginning
+		then             string // a round later
+		want             []int  // seconds from the beginning
 	}{
-		"its own time":        {"180", "", []int{180 * 60}},
-		"the site is off":     {"180", `: >"$dir/` + unit + `.soon"`, []int{180 * 60, 30}},
-		"the server restarts": {"180", "echo stopping", []int{180 * 60, 600}},
-		"it was off before":   {"180", "", []int{30}},
-		"both":                {"180", `: >"$dir/` + unit + `.soon"; echo stopping`, []int{180 * 60, 30}},
-		"it has less anyway":  {"1", "echo stopping", []int{60}},
+		"its own time":          {"180", "", "", []int{180 * 60}},
+		"the site is off":       {"180", `: >"$dir/` + unit + `.soon"`, "", []int{180 * 60, 30}},
+		"it is on again":        {"180", `: >"$dir/` + unit + `.soon"`, `rm "$dir/` + unit + `.soon"`, []int{180 * 60, 30, 180 * 60}},
+		"it was off, and is on": {"180", `rm "$dir/` + unit + `.soon"`, "", []int{30, 180 * 60}},
+		"the server restarts":   {"180", "echo stopping", "", []int{180 * 60, 600}},
+		"it was off before":     {"180", "", "", []int{30}},
+		"both":                  {"180", `: >"$dir/` + unit + `.soon"; echo stopping`, "", []int{180 * 60, 30}},
+		"it has less anyway":    {"1", "echo stopping", "", []int{60}},
 	} {
 		root := t.TempDir()
 		dir := filepath.Join(root, "programs")
@@ -89,10 +92,10 @@ func TestTheEndOfAProgramSaysUntilWhen(t *testing.T) {
 		uptime := write("uptime", "1000.99 1.00\n")
 		happens := cmp.Or(tt.happens, ":")
 		if strings.Contains(happens, "stopping") {
-			// Nobody asks for that any more then, so there is no fourth round, and the time passes by itself.
+			// Nobody asks for that any more then, so there is no fifth round, and the time passes by itself.
 			happens += `; (sleep 3; echo "99999.00 1.00" >"` + uptime + `") >/dev/null 2>&1 &`
 		}
-		// The fourth round is after the end of any time.
+		// The fifth round is after the end of any time.
 		systemctl := write("systemctl", `#!/bin/sh
 dir="`+dir+`"
 case $1 in
@@ -101,7 +104,8 @@ is-system-running)
 	echo x >>"`+root+`/rounds"
 	case $(grep -c x "`+root+`/rounds") in
 	2) `+happens+` ;;
-	4) echo "99999.00 1.00" >"`+uptime+`" ;;
+	3) `+cmp.Or(tt.then, ":")+` ;;
+	5) echo "99999.00 1.00" >"`+uptime+`" ;;
 	esac ;;
 kill) cat "$dir/`+unit+`.until" >>"`+root+`/said"; echo "$*" >>"`+root+`/killed" ;;
 esac
@@ -114,7 +118,7 @@ echo $MAINPID >"`+root+`/pid"
 "`+end+`" stop `+unit+` `+tt.minutes+`
 kill $MAINPID
 `)
-		if name == "it was off before" {
+		if strings.HasPrefix(name, "it was off") {
 			if err := errors.Join(os.Mkdir(dir, 0o700), os.WriteFile(filepath.Join(dir, unit+".soon"), nil, 0o600)); err != nil {
 				t.Fatal(err)
 			}

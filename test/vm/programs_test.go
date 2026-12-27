@@ -881,6 +881,25 @@ while (true) {
 	mustApply(t, spec)
 	eventually(t, "it runs again", func() bool { return programState(t, spec, "busy") == api.ProgramRuns })
 	checkHealthy(t, spec)
+
+	// Enabled again before the half minute is over, it has its three hours again.
+	pid := mainPIDs(t, unit)[unit]
+	restartProgram(t, spec, "busy")
+	eventually(t, "it is finishing", func() bool { return programState(t, spec, "busy") == api.ProgramFinishing })
+	spec.Enabled = false
+	mustApply(t, spec)
+	began = time.Now()
+	within(t, 8*time.Second, "the time that is said follows once more", func() bool {
+		said = programOutput(t, spec, "busy").Until
+		return !said.IsZero() && time.Until(said) < 40*time.Second
+	})
+	spec.Enabled = true
+	mustApply(t, spec)
+	within(t, 8*time.Second, "it has its own time again", func() bool { return time.Until(programOutput(t, spec, "busy").Until) > 2*time.Hour })
+	time.Sleep(time.Until(began.Add(45 * time.Second)))
+	if now, state := mainPIDs(t, unit)[unit], programState(t, spec, "busy"); now != pid || state != api.ProgramFinishing {
+		t.Errorf("45 seconds after the site was disabled and enabled again it is %s, with the process %d and not %d", state, now, pid)
+	}
 }
 
 const programsState = "/var/lib/sp-test-programs" // from before a restart of the server
