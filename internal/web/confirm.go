@@ -8,8 +8,10 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/store"
 )
 
 const (
@@ -17,18 +19,20 @@ const (
 	backField = "confirm_back" // where the user came from
 	readField = "confirm_read" // which question the user has read, see questionID
 
-	// confirmPasskeyField is what the browser has signed in place of a code, or beginPasskey if it asks
-	// what it has to sign. A script fills it in.
+	// confirmPasskeyField is what the browser has signed in place of a code. A script fills it in. It is
+	// beginPasskey if the script asks what has to be signed, and askQuestion if it wants the page with the
+	// question. Neither of these ever confirms or does anything, or counts as an attempt.
 	confirmPasskeyField = "confirm_passkey"
 	beginPasskey        = "begin"
+	askQuestion         = "ask"
 
 	// codeHint is beside every field for a code but that of the login.
 	codeHint = "From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds."
 )
 
 // confirm checks and uses up the code of a request to a route that needs one, or the signature of a
-// passkey in its place, and takes it out of the form. Unless the request is confirmed, it has answered with a page that asks for
-// the code, or returns an error.
+// passkey in its place, and takes it out of the form. Unless the request is confirmed, it has
+// answered with a page that asks for the code, or returns an error.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
 	var description string
 	if rt.prepare != nil {
@@ -45,15 +49,19 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	r.PostForm.Del(readField)
 	r.PostForm.Del(confirmPasskeyField)
 	needsNothing := rt.prepare != nil && description == ""
-	if signed == beginPasskey {
+	switch {
+	case (signed == beginPasskey || signed == askQuestion) && needsNothing:
+		return false, &statusError{http.StatusConflict, "Something has changed, so this needs no confirmation any more. Go back to where you have come from, and do it once more."}
+	case signed == beginPasskey && rt.askAgain == nil && read != questionID(description):
 		// Only what the user can see is signed: the question that he has read, or a form that says itself
-		// what happens. Otherwise the script sends the form as it is, and the question comes.
-		if needsNothing || rt.askAgain == nil && read != questionID(description) {
-			return false, errNoPasskeyYet
-		}
+		// what happens. So the script gets the question first.
+		askBrowser(w, []byte(`{"ask":true}`))
+		return false, nil
+	case signed == beginPasskey:
 		return false, s.beginConfirmation(w, r, rt.destructive, description)
-	}
-	if needsNothing {
+	case signed == askQuestion:
+		code, signed = "", ""
+	case needsNothing:
 		return true, nil // it needs no code this time
 	}
 
@@ -84,22 +92,51 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	for _, name := range rt.unechoed {
 		r.PostForm.Del(name)
 	}
+	options, err := s.passkeyOptions(r, rt.destructive, description)
+	if err != nil {
+		return false, err
+	}
 	destroys := slices.ContainsFunc([]string{"Delete ", "Remove ", "Restore "}, func(verb string) bool { return strings.HasPrefix(rt.destructive, verb) })
-	return false, s.render(w, r, status, "confirm", rt.destructive, struct {
-		Action, Description, CodeError, Back string
-		Read                                 string
-		Fields                               url.Values
-		Destroys                             bool // something that cannot be had back
-	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, destroys})
+	return false, s.render(w, r, status, "confirm", rt.destructive,
+		question{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, destroys, options})
 }
 
-// checkConfirmation checks and uses up a code, or a signature if there is one, and records a wrong one.
+// question is the data of the page that asks for a code.
+type question struct {
+	Action, Description, CodeError, Back string
+
+	Read     string
+	Fields   url.Values
+	Destroys bool   // something that cannot be had back
+	Options  string // for the script: what a passkey has to sign, or ""
+}
+
+// passkeyOptions returns what a passkey has to sign for the question that is about to be shown. This way
+// the browser is asked right after the click, which Safari demands, and not after prepare has asked the
+// agent. The text is empty if the user has no passkey here, or if the script has to ask for it later.
+func (s *server) passkeyOptions(r *http.Request, what, description string) (string, error) {
+	for name, values := range r.PostForm {
+		for _, text := range append([]string{name}, values...) {
+			if !utf8.ValidString(text) || strings.Contains(text, "\x00") {
+				return "", nil // the page has it in another way, so it comes back as something else
+			}
+		}
+	}
+	options, err := s.Auth.BeginPasskeyConfirmation(r.Context(), visitOf(r).session, placeOf(r), signedRequest(r, what, description))
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, auth.ErrPasskeysBusy) {
+		return "", nil
+	}
+	return string(options), err
+}
+
+// checkConfirmation checks and uses up a code, or a signature if there is no code, and records a wrong
+// one. A signature can be left in a form from the last time, and what somebody has typed counts more.
 // status and message are the answer if it is not right.
 func (s *server) checkConfirmation(r *http.Request, what, description, code, signed string) (confirmed bool, status int, message string, err error) {
 	session := visitOf(r).session
 	var result string
 	var ok bool
-	if signed != "" {
+	if code == "" {
 		err = s.Auth.ConfirmWithPasskey(r.Context(), session, passkeyAnswer(r, what, description, signed))
 		status, message, result, ok = passkeyRefusal(r.Context(), err, "The panel does not accept this passkey here. Try it once more, or enter a code.")
 	} else {
@@ -117,9 +154,6 @@ func (s *server) checkConfirmation(r *http.Request, what, description, code, sig
 	}
 	return false, status, message, nil
 }
-
-// errNoPasskeyYet makes the script send the form without a signature.
-var errNoPasskeyYet = &statusError{http.StatusConflict, "This cannot be confirmed with a passkey yet."}
 
 // beginConfirmation sends the script what the browser has to sign for this request.
 func (s *server) beginConfirmation(w http.ResponseWriter, r *http.Request, what, description string) error {

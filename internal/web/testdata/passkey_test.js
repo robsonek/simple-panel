@@ -33,7 +33,7 @@ const open = ({ kind, options, credentials, fetch }) => {
 	const window = { addEventListener: listen, PublicKeyCredential: credentials && class {} };
 	vm.runInNewContext(script, {
 		window, document, navigator: { credentials }, fetch, localStorage: { getItem: () => null }, matchMedia: () => ({ matches: false, addEventListener() {} }),
-		AbortSignal, URLSearchParams, FormData: class { constructor(of) { return of.fields; } },
+		AbortSignal, URL, URLSearchParams, FormData: class { constructor(of) { return of.fields; } },
 		atob, btoa, DOMParser: Parser, Date: Clock, Number, String, setTimeout, setInterval, console, Intl,
 	});
 	for (const listener of listeners.DOMContentLoaded) {
@@ -41,7 +41,8 @@ const open = ({ kind, options, credentials, fetch }) => {
 	}
 	const click = () => Promise.all(listeners.click.map((listener) => listener({ target: { closest: (selector) => (selector === "button[data-passkey]" ? button : null) } })));
 	const back = () => listeners.pageshow.forEach((listener) => listener({}));
-	return { problem, form, button, shown, instead, click, back };
+	const submit = () => listeners.submit.forEach((listener) => listener({ target: form, defaultPrevented: true }));
+	return { problem, form, button, shown, instead, click, back, submit };
 };
 const refuse = (name, message) => Object.assign(new Error(message), { name });
 const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, json: async () => JSON.parse(body) });
@@ -142,11 +143,40 @@ const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, 
 	assert.deepStrictEqual(sent, [["POST", "/sites/1/delete", "domain=a.example&confirm_passkey=begin"]]);
 	assert.strictEqual(JSON.parse(confirm.form.elements.confirm_passkey.value).response.userHandle, "BA");
 	assert(confirm.form.sent === 1 && confirm.button.disabled && !code.disabled && !codeWasSent, "it is not confirmed once");
-	// There is nothing to sign: the page that comes says why. No code and no old signature goes with it.
-	answer = { ok: false, headers: { get: () => "text/html" } };
-	confirm.button.disabled = false;
+	assert.strictEqual(code.value, "", "half of a code goes with it");
+	// Whoever then types a code and chooses the other button does not mean the signature any more.
+	confirm.submit();
+	assert.strictEqual(confirm.form.elements.confirm_passkey.value, "");
+	confirm.back();
+	// There is nothing to sign: the page stays as it is and says why.
+	code.value = "34";
+	const page = (status, text, more) => ({ ok: status < 400, status, headers: { get: () => "text/html" }, text: async () => text, ...more });
+	for (const [what, says] of [
+		[page(422, "The key does not fit."), /^The key does not fit\.$/], [page(503, "Too many."), /^Too many\.$/], [page(502, ""), /at the moment/],
+		[page(200, "", { redirected: true, url: "https://panel.example.com:8443/login" }), /signed out.*another tab/],
+	]) {
+		answer = what;
+		await confirm.click();
+		assert.match(confirm.problem.textContent, says);
+		assert(confirm.form.sent === 1 && code.value === "34" && !code.disabled && !confirm.button.disabled, "the page does not stay as it is");
+	}
+	// Nobody has read a question yet, so the page with it comes. That is no attempt.
+	answer = json('{"ask":true}');
 	await confirm.click();
-	assert(confirm.form.sent === 2 && code.value === "" && confirm.form.elements.confirm_passkey.value === "", "the form is not sent as it is");
+	assert(confirm.form.sent === 2 && confirm.form.elements.confirm_passkey.value === "ask", "the question does not come");
+
+	// A page with a question has brought what is to be signed, for as long as that counts.
+	const brought = open({ kind: "confirm", options: JSON.stringify({ publicKey: { challenge: "AAE", timeout: 300000 } }), fetch: async () => page(503, "Too late."),
+		credentials: { get: async ({ publicKey }) => { waits = publicKey.timeout; return signs.get(); } } });
+	Object.assign(brought.form, { elements: { confirm_code: { value: "" }, confirm_passkey: { value: "" } }, getAttribute: () => "/x", reportValidity: () => true, fields: [] });
+	now += 100_000;
+	await brought.click();
+	assert(brought.form.sent === 1 && waits === 200_000 && brought.button.dataset.options === undefined, "it is not signed, or can be used twice");
+	brought.button.dataset.options = JSON.stringify({ publicKey: { challenge: "AAE", timeout: 300000 } });
+	brought.back();
+	now += 180_000;
+	await brought.click();
+	assert.match(brought.problem.textContent, /Too late/, "an old one is used");
 
 	// The panel answers with a page, or not at all.
 	for (const [fetch, says] of [

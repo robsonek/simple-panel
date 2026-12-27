@@ -57,6 +57,13 @@ type page struct {
 // for a code ask.
 func (p page) HasPasskey() (bool, error) { return p.hasPasskey() }
 
+// PasskeyOptions is what a passkey has to sign for the question on this page, or "" if the script has
+// to ask for it.
+func (p page) PasskeyOptions() string {
+	q, _ := p.Data.(question)
+	return q.Options
+}
+
 // Shared templates: the frame of every page, and blocks for all pages and for
 // those about sites.
 var sharedTemplates = []string{"templates/layout.html", "templates/blocks.html", "templates/site_blocks.html"}

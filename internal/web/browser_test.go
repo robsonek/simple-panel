@@ -152,11 +152,43 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 		t.Errorf("kept %q, want %q twice", kept, want)
 	}
 
-	// A new password, and then the passkey removes itself.
+	// Back at a question that was confirmed: nothing is done a second time.
+	c.eval("history.go(-1)")
+	time.Sleep(500 * time.Millisecond)
+	if len(kept) != 2 {
+		t.Errorf("the way back does it again: %q", kept)
+	}
+
+	// The panel has nothing to sign. What was typed stays, it is no attempt, and a click later it works.
+	c.open(panelOrigin + "/account")
 	c.fill("current", goodPassword)
 	c.fill("password", "another good password")
 	c.fill("password2", "another good password")
-	c.eval(`document.querySelector("[name=current]").form.querySelector("[data-passkey]").click()`)
+	change := func() {
+		c.eval(`document.querySelector("[name=current]").form.querySelector("[data-passkey]").click()`)
+	}
+	says := func(text string) {
+		t.Helper()
+		c.wait(fmt.Sprintf(`(() => {
+			const form = document.querySelector("[name=current]").form;
+			return form.querySelector("[data-passkey-error]").textContent.includes(%q) && form.elements.current.value !== "" && !form.elements.code.disabled;
+		})()`, text))
+	}
+	p.fillChallenges()
+	change()
+	says("Too many passkeys are being used at the moment")
+	p.time = p.time.Add(5 * time.Minute)
+	verified(false)
+	change()
+	says("No passkey was used: it was cancelled")
+	verified(true)
+	c.eval(`document.querySelector("[name=current]").form.elements.password2.value = "different"`)
+	change()
+	says("The passwords do not match.")
+	c.eval(`document.querySelector("[name=current]").form.elements.password2.value = "another good password"`)
+
+	// A new password, and then the passkey removes itself.
+	change()
 	c.wait(`location.search === "?changed" && document.querySelector("[name=current]").value === ""`)
 	c.click(`form[action$="/remove"] button`)
 	c.click(`button[data-passkey=confirm]`)

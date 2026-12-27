@@ -63,9 +63,13 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	}
 	var cookie *http.Cookie
 	var err error
-	if signed != "" {
+	switch {
+	case code == "" && (signed == "" || signed == askQuestion):
+		// Nobody has tried to guess anything.
+		return again(http.StatusUnprocessableEntity, accountForm{Error: "Enter a new code to confirm this."})
+	case code == "":
 		cookie, err = s.Auth.ChangePasswordWithPasskey(ctx, session, current, next, passkeyAnswer(r, what, "", signed))
-	} else {
+	default:
 		cookie, err = s.Auth.ChangePassword(ctx, session, current, next, code)
 	}
 	if errors.Is(err, auth.ErrPasswordLength) {
@@ -73,7 +77,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		wrong := "Wrong current password or code. Each code works once, so wait for a new one if you have just used it."
-		if signed != "" {
+		if code == "" {
 			wrong = "Wrong current password, or the panel does not accept this passkey here."
 		}
 		status, message, result, ok := passkeyRefusal(ctx, err, wrong)
