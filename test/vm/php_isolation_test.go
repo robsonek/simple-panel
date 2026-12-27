@@ -99,8 +99,8 @@ func TestSiteBackgroundPrivileges(t *testing.T) {
 	mustApply(t, phpSpec(t, "two.test", "8.4"))
 	mustApply(t, spec)
 	cred := siteUser(t, spec)
-	const report = "id -u; id -G; ls -A /var/www; grep -E '^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs|Seccomp):' /proc/self/status"
-	want := fmt.Sprintf("%d %d one.test CapInh: 0000000000000000 CapPrm: 0000000000000000 CapEff: 0000000000000000 CapBnd: 0000000000000000 CapAmb: 0000000000000000 NoNewPrivs: 1 Seccomp: 2", cred.Uid, cred.Gid)
+	const report = "id -u; id -G; ls -A /var/www; grep -E '^(Cap(Inh|Prm|Eff|Bnd|Amb)|NoNewPrivs|Seccomp):' /proc/self/status; cat /proc/self/cgroup; test ! -e /dev/kmsg && echo no-kmsg"
+	want := fmt.Sprintf("%d %d one.test CapInh: 0000000000000000 CapPrm: 0000000000000000 CapEff: 0000000000000000 CapBnd: 0000000000000000 CapAmb: 0000000000000000 NoNewPrivs: 1 Seccomp: 2 0::/ no-kmsg", cred.Uid, cred.Gid)
 	applyCron(t, spec, cronJobSpec(t, 1, never, report))
 	job := runNow(t, spec, 1)
 	if got := strings.Join(strings.Fields(string(job.Output)), " "); job.Last.ExitCode != 0 || got != want {
@@ -108,7 +108,7 @@ func TestSiteBackgroundPrivileges(t *testing.T) {
 	}
 	mustSetPrograms(t, spec, []string{"worker 1 " + report + "; exec sleep 300"})
 	eventually(t, "the worker reports its privileges", func() bool {
-		return strings.Contains(string(programOutput(t, spec, "worker").Output), "Seccomp:")
+		return strings.Contains(string(programOutput(t, spec, "worker").Output), "no-kmsg")
 	})
 	if got := strings.Join(strings.Fields(string(programOutput(t, spec, "worker").Output)), " "); got != want {
 		t.Errorf("worker: %q, want %q", got, want)

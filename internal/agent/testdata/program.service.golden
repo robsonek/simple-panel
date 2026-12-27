@@ -58,6 +58,12 @@ OOMScoreAdjust=500
 LimitNOFILE=1024:16384
 # None of these processes can ever have a right of root, not even through a program that brings one along.
 CapabilityBoundingSet=
+# Each of these services only has a read-only view of its own control group, and none of the settings, modules
+# and messages of the kernel.
+ProtectControlGroups=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/www/general.test /var/log/simple-panel/sites/general.test

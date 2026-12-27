@@ -71,7 +71,7 @@ func imageOf(t *testing.T, s *server, r *fakeRestic, m *mariaServer) *image {
 			f.content = string(data)
 		case f.mode&fs.ModeSymlink != 0:
 			f.content, err = os.Readlink(path)
-		case !f.mode.IsDir():
+		case !f.mode.IsDir() && f.mode&fs.ModeSocket == 0:
 			t.Fatalf("an image cannot have %s: %v", path, f.mode)
 		}
 		if strings.Contains(f.content, s.root) {
@@ -121,6 +121,8 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 			err = os.Mkdir(path, 0o700)
 		case f.mode.IsRegular():
 			err = os.WriteFile(path, []byte(f.content), 0o600)
+		case f.mode&fs.ModeSocket != 0:
+			err = makeTestSocket(path)
 		default:
 			err = os.Symlink(f.content, path)
 		}
