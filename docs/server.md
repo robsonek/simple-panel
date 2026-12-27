@@ -76,7 +76,7 @@ What the panel cannot find out, for example because MariaDB does not run, is nam
 
 ### The rules for the network
 
-The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. All sites run as usual there.
+The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. All sites run as usual there, but [no network of a site can be closed](sites.md#what-a-site-reaches).
 
 ### The clock
 

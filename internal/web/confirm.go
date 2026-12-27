@@ -20,7 +20,8 @@ const (
 
 // confirm checks and uses up the code of a request to a route that needs one, and takes it
 // out of the form. Unless the request is confirmed, it has answered with a page that asks for
-// the code, or returns an error.
+// the code, or returns an error. For a route that only asks, whoever has read the question has
+// confirmed it.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
 	var description string
 	if rt.prepare != nil {
@@ -40,7 +41,13 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 
 	status, message := http.StatusOK, ""
+	onlyAsks := rt.asks != "" && !visitOf(r).needsCode
 	switch {
+	case onlyAsks && asked && read == questionID(description):
+		return true, nil
+	case rt.asks != "" && asked && read != questionID(description) && code == "":
+		status, message = http.StatusConflict, "What this does has changed since you have read it. Read it again, and then confirm it."
+	case onlyAsks:
 	case code == "" && rt.askAgain != nil:
 		status, message = http.StatusUnprocessableEntity, "Enter a new code to confirm this."
 	case code == "":
@@ -57,7 +64,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		if status, message, result, ok = refusal(r.Context(), err, "Wrong code. Each code works once, so wait for a new one if you have just used it."); !ok {
 			return false, err
 		}
-		s.audit(r, session.Login, "confirm", rt.destructive, result)
+		s.audit(r, session.Login, "confirm", rt.destructive+rt.asks, result)
 	}
 	if rt.askAgain != nil {
 		return false, rt.askAgain(w, r, status, message)
@@ -71,12 +78,13 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		r.PostForm.Del(name)
 	}
 	destroys := slices.ContainsFunc([]string{"Delete ", "Remove ", "Restore "}, func(verb string) bool { return strings.HasPrefix(rt.destructive, verb) })
-	return false, s.render(w, r, status, "confirm", rt.destructive, struct {
+	return false, s.render(w, r, status, "confirm", rt.destructive+rt.asks, struct {
 		Action, Description, CodeError, Back string
+		NeedsCode                            bool
 		Read                                 string
 		Fields                               url.Values
 		Destroys                             bool // something that cannot be had back
-	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, destroys})
+	}{r.URL.RequestURI(), description, message, back, !onlyAsks, questionID(description), r.PostForm, destroys})
 }
 
 // questionPart is a paragraph of a question, or a list.

@@ -569,6 +569,9 @@ func TestACountOfAnEarlierSiteIsForgotten(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.during = func(context.Context) {
+		if u.counts > 1 {
+			return
+		}
 		user := phpSite(t, "a.test").User.String()
 		acct := accts.Users[user]
 		acct.UID++
@@ -578,8 +581,38 @@ func TestACountOfAnEarlierSiteIsForgotten(t *testing.T) {
 		}
 	}
 	u.count()
-	if site := u.site("a.test"); u.counts != 1 || site.Last != nil || site.Failed != "" {
-		t.Errorf("%+v", site)
+	// The new one is counted right after that, with a number of its own.
+	if tried := u.tried[domain(t, "a.test")]; u.counts != 2 || tried.uid != u.uidOf(t, phpSite(t, "a.test").User.String()) || tried.row != 0 || len(u.record("a.test").Counts) != 1 {
+		t.Errorf("%d counts, %+v, %+v", u.counts, tried, u.site("a.test"))
+	}
+}
+
+func (u *usageServer) record(name string) *usageRecord {
+	u.t.Helper()
+	r, err := u.loadUsage(domain(u.t, name))
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return r
+}
+
+// A small site is counted again in a long round, as soon as it is due.
+func TestALongRoundKeepsNoSmallSiteWaiting(t *testing.T) {
+	u := newUsageServer(t, "b.test", "c.test")
+	u.during = func(context.Context) { // each count takes long enough for the next one of a.test
+		u.clock = u.clock.Add(usageEvery / 2)
+		a := domain(t, "a.test")
+		if tried := u.tried[a]; !tried.ended.IsZero() {
+			tried.ended = tried.ended.Add(-usageEvery / 2)
+			u.tried[a] = tried
+		}
+		if u.counts == 6 {
+			u.during = func(context.Context) {}
+		}
+	}
+	u.count()
+	if n := len(u.record("a.test").Counts); n < 2 {
+		t.Errorf("a.test was counted %d times in %d counts", n, u.counts)
 	}
 }
 
@@ -597,7 +630,18 @@ func TestCountsAreKeptForAMonth(t *testing.T) {
 			t.Errorf("none from about %s ago: %v", age, r.Counts)
 		}
 	}
-	// There are always two to compare, however seldom a site is counted.
+	// The last one is always there, also with a third one on the same day, and before one that is much later.
+	r = &usageRecord{}
+	for _, ago := range []int{200, 48, 30, 29, 28} { // the hours of three days, of which each keeps its first one
+		r.keep(api.SiteCount{Time: now.Add(-time.Duration(ago) * time.Hour)})
+		if n := len(r.Counts); ago < 200 && (n < 2 || r.Counts[n-1].Time.Sub(r.Counts[n-2].Time) > 152*time.Hour) {
+			t.Errorf("%d hours ago: %v", ago, r.Counts)
+		}
+	}
+	r.keep(api.SiteCount{Time: now})
+	if n := len(r.Counts); !r.Counts[n-2].Time.Equal(now.Add(-28 * time.Hour)) {
+		t.Errorf("the one before is gone: %v", r.Counts)
+	}
 	r.keep(api.SiteCount{Time: now.Add(90 * 24 * time.Hour)})
 	if len(r.Counts) != 2 || !r.Counts[0].Time.Equal(now) {
 		t.Errorf("after 90 days: %v", r.Counts)

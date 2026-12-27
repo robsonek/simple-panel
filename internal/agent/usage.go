@@ -177,14 +177,18 @@ func (r *usageRecord) due(t attempt, rest time.Duration, now time.Time) bool {
 	return last == nil || past(last.Time, rest)
 }
 
-// keep adds a count, and leaves out some of those before.
+// keep adds a count, and leaves out some of those before, but never the last one.
 func (r *usageRecord) keep(count api.SiteCount) {
 	r.Failed, r.Tried = "", time.Time{}
-	kept := thinOut(r.Counts, count.Time, func(c api.SiteCount) time.Time { return c.Time }, usageKeptAll, 24*time.Hour, usageKept)
-	if last := r.last(); len(kept) == 0 && last != nil && last.Time.Before(count.Time) {
-		kept = append(kept, *last)
+	var earlier, last []api.SiteCount
+	if n := len(r.Counts) - 1; n >= 0 {
+		earlier = r.Counts[:n]
+		if r.Counts[n].Time.Before(count.Time) { // and not from a clock that was ahead
+			last = r.Counts[n:]
+		}
 	}
-	r.Counts = append(kept, count)
+	kept := thinOut(earlier, count.Time, func(c api.SiteCount) time.Time { return c.Time }, usageKeptAll, 24*time.Hour, usageKept)
+	r.Counts = append(append(kept, last...), count)
 }
 
 // thinOut leaves out what is older than all, except for the first of each span until most. What comes from a clock that
@@ -208,9 +212,9 @@ func thinOut[T any](from []T, now time.Time, of func(T) time.Time, all, span, mo
 // countSites counts all sites that are due, one after the other. After each it looks anew who is, because with many
 // large sites that takes days, and a site that was added meanwhile must not wait for the end.
 func (a *Agent) countSites(ctx context.Context, hurry bool) error {
-	records, had := map[ident.Domain]*usageRecord{}, map[ident.Domain]bool{} // those that had their turn
+	records, busy := map[ident.Domain]*usageRecord{}, map[ident.Domain]bool{}
 	for {
-		domain, found, err := a.nextCount(records, had, hurry)
+		domain, found, err := a.nextCount(records, busy, hurry)
 		if err != nil || !found {
 			return err
 		}
@@ -219,9 +223,9 @@ func (a *Agent) countSites(ctx context.Context, hurry bool) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		had[domain] = true
 		if errors.Is(err, errBusy) {
-			continue // nothing was done, so it is tried again at the next look
+			busy[domain] = true // nothing was done, so it is tried again at the next look
+			continue
 		}
 		t := a.tried[domain]
 		t.ended, t.took = time.Now(), time.Since(began)
@@ -240,8 +244,8 @@ func (a *Agent) countSites(ctx context.Context, hurry bool) error {
 }
 
 // nextCount returns the site that is due and waits the longest, and says from when on each count is overdue. records
-// has what was read before, and those in had are left out. hurry is for a disk that has changed much.
-func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, had map[ident.Domain]bool, hurry bool) (next ident.Domain, found bool, err error) {
+// has what was read before, and those in busy are left out. hurry is for a disk that has changed much.
+func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, busy map[ident.Domain]bool, hurry bool) (next ident.Domain, found bool, err error) {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return next, false, err
@@ -283,7 +287,7 @@ func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, had map[ident.D
 			since = last.Time
 			late[domain] = since.Add(rest[domain] + usageLate)
 		}
-		if !had[domain] && records[domain].due(t, wait[domain], now) && (!found || since.Before(waits)) {
+		if !busy[domain] && records[domain].due(t, wait[domain], now) && (!found || since.Before(waits)) {
 			next, waits, found = domain, since, true
 		}
 	}

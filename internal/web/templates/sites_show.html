@@ -25,6 +25,9 @@
       <p class="mb-0">Checking the server.</p>
       <noscript><p class="mb-0">This needs JavaScript.</p></noscript>
     </div>
+    <dl class="facts mt-3">
+      <div><dt>Network</dt><dd hx-get="/sites/{{.ID}}/network/line" hx-trigger="load"><a href="/sites/{{.ID}}/network">Show what it reaches</a></dd></div>
+    </dl>
     {{- end}}
   </section>
   <section class="card-body">
@@ -65,6 +68,11 @@
 <p{{if not (or .Notes .Failed .Overdue .Old)}} class="mb-0"{{end}}>{{capital .Size}}{{if .Last}} in {{number .Amount.Files}} files and directories{{if .Parts}}: {{template "site-parts" .Parts}}{{end}}. Counted {{template "time" .Last.Time}}. <a href="/server/disk">Compare it with the others</a>{{else}}. The server counts a new site within some minutes.{{end}}</p>
 {{template "site-notes" .}}
 {{- end}}{{end}}
+{{- end}}
+
+{{/* What the site reaches in the network. Argument: a networkLine. */}}
+{{define "network-line" -}}
+{{template "status-label" .}}{{with .Exceptions}} with {{.}}.{{end}} {{if .Differs}}The settings of the panel are others. {{end}}<a href="/sites/{{.Site}}/network">Show what it reaches</a>
 {{- end}}
 
 {{/* How the site looks on the server. Argument: a serverState. */}}

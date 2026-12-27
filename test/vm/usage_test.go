@@ -49,6 +49,23 @@ func du(t *testing.T, path string) api.Amount {
 	return api.Amount{Bytes: all[0], Files: all[1]}
 }
 
+// filesIn is what the files right in a directory take.
+func filesIn(t *testing.T, dir string) (all api.Amount) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.Bytes, all.Files = all.Bytes+info.Sys().(*syscall.Stat_t).Blocks*512, all.Files+1
+	}
+	return all
+}
+
 // lockSite holds the lock of a site as a backup does.
 func lockSite(t *testing.T, spec api.SiteSpec) (release func()) {
 	t.Helper()
@@ -96,12 +113,13 @@ func TestWhatSitesTakeOfTheDisk(t *testing.T) {
 	if last.Temporary.Bytes < 2<<20 || last.Temporary.Bytes > 3<<20 {
 		t.Errorf("temporary files: %+v", last.Temporary)
 	}
-	if last.Logs != (api.Amount{}) && last.Logs != du(t, "/var/log/simple-panel/sites/a.test") && last.Logs.Bytes == 0 {
-		t.Errorf("logs: %+v", last.Logs)
-	}
-	if len(last.Databases) != 1 || last.Databases[0].Bytes < 20_000_000 {
-		t.Errorf("databases: %+v", last.Databases)
-	}
+	// nginx and MariaDB can still have written something since.
+	eventually(t, "the logs and the database as they are", func() bool {
+		count()
+		last := used(t, a).Last
+		logs, shop := filesIn(t, "/var/log/simple-panel/sites/a.test"), filesIn(t, "/var/lib/mysql/shop")
+		return logs.Bytes > 0 && last.Logs == logs && shop.Bytes > 20_000_000 && len(last.Databases) == 1 && last.Databases[0].Amount == shop
+	})
 
 	// A closed directory does not make it smaller without a word.
 	asSite(t, a, "mv /var/www/a.test/many/1 /var/www/a.test/closed/ && chmod 000 /var/www/a.test/closed")

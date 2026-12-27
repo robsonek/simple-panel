@@ -54,7 +54,8 @@ type siteSpace struct {
 
 // spaceOf describes what of a site is on a disk that holds these parts.
 func (h *health) spaceOf(use api.SiteUse, holds []string, now time.Time) siteSpace {
-	of := siteSpace{SiteUse: use, AtLeast: use.Failed != ""}
+	of := siteSpace{SiteUse: use}
+	of.AtLeast = use.Failed != "" && slices.ContainsFunc(everyPart, func(part string) bool { return slices.Contains(holds, part) })
 	if site := h.site(use.Domain); site != nil {
 		of.ID = site.ID
 	}
@@ -121,6 +122,12 @@ func (s siteSpace) Notes() (notes []string) {
 	return notes
 }
 
+// otherSpace is what something else than a site takes.
+type otherSpace struct {
+	api.OtherUse
+	Old bool // see oldCount
+}
+
 // usedDisk is a disk with what is on it.
 type usedDisk struct {
 	api.Disk
@@ -129,7 +136,7 @@ type usedDisk struct {
 	// ByFiles: it runs out of files before it runs out of space, so those with the most files come first.
 	ByFiles bool
 	Sites   []siteSpace // the largest first, those without a number last
-	Others  []api.OtherUse
+	Others  []otherSpace
 	Rest    int64 // in bytes, what is used and in nothing of these
 	// RestAtMost: something of these was not counted, or not as a whole, so it is in Rest.
 	RestAtMost bool
@@ -151,7 +158,8 @@ func (h *health) usedDisks(now time.Time) (all []usedDisk) {
 		disks = h.Server.Disks
 	}
 	for _, d := range disks {
-		all = append(all, h.usedDisk(d, holds[d.Path], now))
+		here, mapped := holds[d.Path]
+		all = append(all, h.usedDisk(d, here, mapped, now))
 	}
 	if h.Server != nil {
 		for _, path := range h.Server.UnknownDisks {
@@ -161,8 +169,8 @@ func (h *health) usedDisks(now time.Time) (all []usedDisk) {
 	return all
 }
 
-func (h *health) usedDisk(d api.Disk, holds []string, now time.Time) usedDisk {
-	disk := usedDisk{Disk: d, Mapped: holds != nil, Rest: int64(min(d.Used, 1<<62))}
+func (h *health) usedDisk(d api.Disk, holds []string, mapped bool, now time.Time) usedDisk {
+	disk := usedDisk{Disk: d, Mapped: mapped, Rest: int64(min(d.Used, 1<<62))}
 	disk.ByFiles = share(d.Files, d.Files+d.FreeFiles) > share(d.Used, d.Used+d.Free)
 	if !disk.Mapped {
 		return disk
@@ -185,9 +193,9 @@ func (h *health) usedDisk(d api.Disk, holds []string, now time.Time) usedDisk {
 	slices.SortStableFunc(disk.Sites, func(x, y siteSpace) int { return cmp.Compare(size(y.Amount), size(x.Amount)) })
 	for _, other := range h.Usage.Others {
 		if slices.Contains(holds, other.Name) {
-			disk.Others = append(disk.Others, other)
+			disk.Others = append(disk.Others, otherSpace{other, !other.Time.IsZero() && now.Sub(other.Time) > oldCount})
 			disk.Rest -= other.Bytes
-			disk.RestAtMost = disk.RestAtMost || other.Time.IsZero()
+			disk.RestAtMost = disk.RestAtMost || other.Time.IsZero() || other.AtLeast || now.Sub(other.Time) > oldCount
 		}
 	}
 	disk.Rest = max(0, disk.Rest) // what was deleted since the count
@@ -210,7 +218,7 @@ func (h *health) largestOn(d api.Disk, now time.Time) string {
 	if i < 0 {
 		return ""
 	}
-	disk := h.usedDisk(d, h.Usage.Disks[i].Holds, now)
+	disk := h.usedDisk(d, h.Usage.Disks[i].Holds, true, now)
 	type known struct {
 		text string
 		size int64
@@ -236,7 +244,7 @@ func (h *health) largestOn(d api.Disk, now time.Time) string {
 	}
 	for _, other := range disk.Others {
 		if !other.Time.IsZero() {
-			add(cmp.Or(otherTitles[other.Name], other.Name), other.Amount, false, other.Time)
+			add(cmp.Or(otherTitles[other.Name], other.Name), other.Amount, other.AtLeast, other.Time)
 		}
 	}
 	if len(all) == 0 {

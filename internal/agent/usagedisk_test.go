@@ -75,6 +75,22 @@ func TestTheDisksAreFollowed(t *testing.T) {
 		!slices.Equal(usage.Disks[0].Holds, []string{api.UseFiles, api.UseTemporary, api.UseLogs, api.UseRedis, api.UseDatabases, api.UseMariaDB}) {
 		t.Errorf("%+v", usage)
 	}
+	// Nothing that is counted is on a disk of its own for the system: that is an answer, also after a restart.
+	boot := newDiskServer(t)
+	disk := boot.disk
+	boot.write("/boot/vmlinuz", "x")
+	boot.disk = func(path string) (api.Disk, uint64, error) {
+		if strings.HasPrefix(path, boot.at("/boot")) {
+			return api.Disk{Used: 1, Total: 2}, 3, nil
+		}
+		return disk(path)
+	}
+	boot.lookAtDisks()
+	boot.usage.state, boot.usage.loaded = diskState{}, false
+	boot.changeDiskState(func(*diskState) {})
+	if disks := boot.says().Disks; len(disks) != 3 || disks[2].Path != "/boot" || disks[2].Holds == nil || len(disks[2].Holds) != 0 {
+		t.Errorf("%+v", disks)
+	}
 	// Another agent goes on with what was stored, and a full disk takes nothing away.
 	d.all(false)
 	d.usage.state, d.usage.loaded = diskState{}, false
@@ -181,6 +197,15 @@ func TestWhatElseIsOnTheDisk(t *testing.T) {
 	d.clock = d.clock.Add(time.Minute)
 	if d.countOthers(t.Context()); d.says().Others[0].Files != 5 {
 		t.Error("they are not counted again")
+	}
+	// A repository that takes too long has a number nevertheless.
+	old := backupsLimit
+	backupsLimit = 0
+	d.clock = d.clock.Add(usageEvery)
+	d.countOthers(t.Context())
+	backupsLimit = old
+	if others := d.says().Others; others[0].Time.IsZero() || !others[0].AtLeast || others[0].Files != 1 || others[1].AtLeast {
+		t.Errorf("without time: %+v", others)
 	}
 	if os.Getuid() == 0 {
 		return

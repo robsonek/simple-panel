@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // counts runs the count for these directories in dir and returns what it says about each, and its last line.
@@ -159,69 +161,84 @@ func counting(t *testing.T) (*counter, *os.Root, func(path string) string) {
 	return &counter{start: time.Now(), began: time.Now(), until: time.Now().Add(time.Minute), rest: func(time.Duration) {}}, root, func(path string) string { return filepath.Join(dir, path) }
 }
 
-// A site knows its own directories and can move one while they are counted, from where nobody has looked to where
-// somebody has, and the other way round.
-func TestADirectoryThatMovesIsNotMissing(t *testing.T) {
+// first is the first look at a directory below root.
+func (c *counter) first(t *testing.T, root *os.Root, name string, look func(*os.File, os.DirEntry, deviceID, int) *os.File) {
+	t.Helper()
+	top, st, err := openTop(root, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.seen == nil {
+		c.seen = map[uint64]bool{}
+	}
+	if !c.seen[st.Ino] {
+		c.seen[st.Ino] = true
+		c.add(&st)
+	}
+	c.walk(top, deviceID(st.Dev), look)
+}
+
+// A site can move something while it is counted, from where nobody has looked to where somebody has. There are two
+// directories, "a" and "b", each with a directory with a large file and with a small file. When it is the turn of the
+// second one, whichever that is on this file system, something of it goes to the first one, which has been read by then.
+func TestWhatMovesIsNotMissing(t *testing.T) {
+	const all = 9.0 // the top, and twice: a, the directory in it, the large and the small file
 	oldLarge := usageLarge
 	usageLarge = 4096
 	defer func() { usageLarge = oldLarge }()
+	later := func(do func() error) error { // than the beginning of the count, for the time in the file system
+		time.Sleep(20 * time.Millisecond)
+		return do()
+	}
 	for _, change := range []struct {
 		name  string
-		do    func(in func(string) string) error
+		do    func(first, second string) error
 		files float64
 		moved int64
 	}{
-		{"nothing", func(func(string) string) error { return nil }, 7, 0},
-		{"out of sight", func(in func(string) string) error { return os.Rename(in("files/unread/large"), in("files/large")) }, 5, 1},
-		{"a new one", func(in func(string) string) error {
-			time.Sleep(20 * time.Millisecond)
-			return os.Mkdir(in("files/new"), 0o755)
-		}, 7, 0},
-		{"deleted", func(in func(string) string) error { return os.RemoveAll(in("files/unread/large")) }, 5, 0},
-		{"out of sight, into a new one", func(in func(string) string) error {
-			time.Sleep(20 * time.Millisecond)
-			return errors.Join(os.Mkdir(in("files/read/new"), 0o755), os.Rename(in("files/unread/large"), in("files/read/new/large")))
-		}, 5, 1},
-		{"a large file", func(in func(string) string) error {
-			return os.Rename(in("files/unread/large/b"), in("files/read/b"))
-		}, 6, 1},
-		{"a large file into a new directory", func(in func(string) string) error {
-			time.Sleep(20 * time.Millisecond)
-			return errors.Join(os.Mkdir(in("files/read/new"), 0o755), os.Rename(in("files/unread/large/b"), in("files/read/new/b")))
-		}, 6, 1},
-		{"a new large file", func(in func(string) string) error {
-			time.Sleep(20 * time.Millisecond)
-			return os.WriteFile(in("files/read/new"), make([]byte, 5000), 0o644)
-		}, 7, 0},
-		{"a small file", func(in func(string) string) error {
-			return os.Rename(in("files/unread/small"), in("files/read/small"))
-		}, 6, 0},
+		{"nothing", func(string, string) error { return nil }, all, 0},
+		{"a directory", func(first, second string) error { return os.Rename(second+"/dir", first+"/moved") }, all - 2, 1},
+		{"a directory into a new one", func(first, second string) error {
+			return later(func() error {
+				return errors.Join(os.Mkdir(first+"/new", 0o755), os.Rename(second+"/dir", first+"/new/moved"))
+			})
+		}, all - 2, 1},
+		{"a large file", func(first, second string) error { return os.Rename(second+"/dir/large", first+"/moved") }, all - 1, 1},
+		{"a large file into a new directory", func(first, second string) error {
+			return later(func() error {
+				return errors.Join(os.Mkdir(first+"/new", 0o755), os.Rename(second+"/dir/large", first+"/new/moved"))
+			})
+		}, all - 1, 1},
+		{"a large file with two names, both of them", func(first, second string) error {
+			return errors.Join(os.Rename(second+"/dir/large", first+"/moved"), os.Link(first+"/moved", first+"/again"))
+		}, all - 1, 2},
+		{"a small file, which nobody notices", func(first, second string) error { return os.Rename(second+"/small", first+"/moved") }, all - 1, 0},
+		{"a new directory and a new large file", func(first, _ string) error {
+			return later(func() error {
+				return errors.Join(os.Mkdir(first+"/new", 0o755), os.WriteFile(first+"/new/large", make([]byte, 5000), 0o644))
+			})
+		}, all, 0},
+		{"a deleted one", func(_, second string) error { return os.RemoveAll(second + "/dir") }, all - 2, 0},
 	} {
 		c, root, in := counting(t)
-		for _, dir := range []string{"files/read", "files/unread/large"} {
-			if err := os.MkdirAll(in(dir), 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for file, size := range map[string]int{"files/read/a": 5000, "files/unread/large/b": 5000, "files/unread/small": 0} {
-			if err := os.WriteFile(in(file), make([]byte, size), 0o644); err != nil {
+		for _, dir := range []string{"files/a", "files/b"} {
+			if err := errors.Join(os.MkdirAll(in(dir+"/dir"), 0o755), os.WriteFile(in(dir+"/dir/large"), make([]byte, 5000), 0o644), os.WriteFile(in(dir+"/small"), nil, 0o644)); err != nil {
 				t.Fatal(err)
 			}
 		}
 		time.Sleep(20 * time.Millisecond)
 		c.start = time.Now()
-		// All names of the top are read before the first of them is looked at. The change comes when it is the turn of "unread".
-		c.seen = map[uint64]bool{}
-		if err := c.walk(root, "files", func(dir *os.File, entry os.DirEntry, disk deviceID, depth int) *os.File {
-			if entry.Name() == "unread" {
-				if err := change.do(in); err != nil {
+		first := ""
+		c.first(t, root, "files", func(dir *os.File, entry os.DirEntry, disk deviceID, depth int) *os.File {
+			if name := entry.Name(); name == "a" || name == "b" {
+				if first == "" {
+					first = name
+				} else if err := change.do(in("files/"+first), in("files/"+name)); err != nil {
 					t.Fatal(err)
 				}
 			}
 			return c.look(dir, entry, disk, depth)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})
 		c.unseen = 3 // from the first look
 		if err := c.again(root, "files"); err != nil {
 			t.Fatal(err)
@@ -230,20 +247,38 @@ func TestADirectoryThatMovesIsNotMissing(t *testing.T) {
 			t.Errorf("%s: %v files, %d moved, %d unseen", change.name, c.files, c.moved, c.unseen)
 		}
 	}
+}
 
-	// Moved to where it is met again: it counts once. A file with two names counts with both of them, which is once.
+// Moved to where it is met again, it counts once. A file with two names counts with both of them, which is once.
+func TestNothingCountsTwice(t *testing.T) {
+	oldLarge := usageLarge
+	usageLarge = 4096
+	defer func() { usageLarge = oldLarge }()
 	c, root, in := counting(t)
 	if err := errors.Join(os.MkdirAll(in("files/a/large"), 0o755), os.WriteFile(in("files/a/b"), make([]byte, 5000), 0o644), os.WriteFile(in("files/c"), make([]byte, 5000), 0o644), os.Link(in("files/c"), in("files/d"))); err != nil {
 		t.Fatal(err)
 	}
-	c.seen = map[uint64]bool{}
-	if err := errors.Join(c.walk(root, "files", c.look), c.walk(root, "files/a", c.look)); err != nil || c.files != 5 {
-		t.Errorf("counted twice: %v, %v", c.files, err)
+	time.Sleep(20 * time.Millisecond)
+	c.start = time.Now()
+	c.first(t, root, "files", c.look)
+	c.first(t, root, "files/a", c.look)
+	if c.files != 5 {
+		t.Errorf("%v files", c.files)
 	}
+	// The second look meets all of them again, because something new is beside them, and takes none for moved.
+	time.Sleep(20 * time.Millisecond)
+	if err := errors.Join(os.WriteFile(in("files/new"), nil, 0o644), os.WriteFile(in("files/a/new"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.again(root, "files"); err != nil || c.unseen != 0 || c.files != 5 {
+		t.Errorf("%d unseen, %v files, %v", c.unseen, c.files, err)
+	}
+}
 
-	// The whole count takes the second look. As soon as the second of two directories is open and not read yet, what is
-	// in it goes to the first one, which is closed by then.
-	c, root, in = counting(t)
+// The whole count takes the second look. As soon as the second of two directories is open and not read yet, what is in
+// it goes to the first one, which is closed by then.
+func TestTheWholeCountLooksTwice(t *testing.T) {
+	c, root, in := counting(t)
 	for _, dir := range []string{"files/a/of-a", "files/b/of-b"} {
 		if err := os.MkdirAll(in(dir), 0o755); err != nil {
 			t.Fatal(err)
@@ -280,13 +315,44 @@ func TestADirectoryThatMovesIsNotMissing(t *testing.T) {
 	}
 }
 
+// What only the second look cannot see is said as well, and what neither can see is said once.
+func TestTheSecondLookSaysWhatItCannotSee(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can look into everything")
+	}
+	c, root, in := counting(t)
+	closed := func(name string, mode os.FileMode) {
+		if err := os.Chmod(in("files/"+name), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"always", "later", "open"} {
+		if err := os.MkdirAll(in("files/"+name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closed(name, 0o755) })
+	}
+	closed("always", 0)
+	c.first(t, root, "files", c.look)
+	if c.unseen != 1 || c.files != 4 {
+		t.Errorf("the first look: %d unseen, %v files", c.unseen, c.files)
+	}
+	if err := c.again(root, "files"); err != nil || c.unseen != 1 {
+		t.Errorf("the same twice: %d unseen, %v", c.unseen, err)
+	}
+	closed("later", 0)
+	if err := c.again(root, "files"); err != nil || c.unseen != 2 {
+		t.Errorf("one more: %d unseen, %v", c.unseen, err)
+	}
+}
+
 func TestNothingElseIsCounted(t *testing.T) {
 	c, root, in := counting(t)
 	if err := errors.Join(os.MkdirAll(in("files/a"), 0o755), os.Mkdir(in("elsewhere"), 0o755), os.Symlink("../elsewhere", in("files/link"))); err != nil {
 		t.Fatal(err)
 	}
 	c.seen = map[uint64]bool{}
-	top, err := root.Open("files")
+	top, st, err := openTop(root, "files")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,19 +362,30 @@ func TestNothingElseIsCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if next := c.look(top, entry, 1<<40, 1); next != nil || c.files != 0 {
+		if next := c.look(top, entry, deviceID(st.Dev)+1, 1); next != nil || c.files != 0 {
 			t.Errorf("%s is on another disk and was counted", entry.Name())
 		}
 	}
-	if c.unseen != 2 {
-		t.Errorf("%d unseen", c.unseen)
+	if c.unseen != 2 || len(c.seen) != 0 {
+		t.Errorf("%d unseen, %d remembered", c.unseen, len(c.seen))
 	}
-	// Something else takes the place of a directory after somebody has looked at it.
-	if next := c.open(int(top.Fd()), "link"); next != nil || c.unseen != 2 {
-		t.Errorf("a link was followed, %d unseen", c.unseen)
-	}
-	if next := c.open(int(top.Fd()), "gone"); next != nil || c.unseen != 2 {
-		t.Errorf("%d unseen", c.unseen)
+	// A link is a link, also to a directory, and what is open is what st is about.
+	for name, want := range map[string]struct {
+		found, open bool
+	}{"link": {true, false}, "gone": {false, false}, "a": {true, true}} {
+		var is, open unix.Stat_t
+		c.unseen = 0
+		next, found := c.enter(top, name, &is, deviceID(st.Dev), 1)
+		if found != want.found || (next != nil) != want.open || c.unseen != 0 {
+			t.Errorf("%s: found %v, open %v, %d unseen", name, found, next != nil, c.unseen)
+		}
+		if next == nil {
+			continue
+		}
+		if err := unix.Fstat(int(next.Fd()), &open); err != nil || open.Ino != is.Ino {
+			t.Errorf("%s: another one is open, %v", name, err)
+		}
+		next.Close()
 	}
 }
 

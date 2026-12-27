@@ -19,11 +19,10 @@ import (
 // that a page has what is used beside what was counted. If one has changed much since the sites were counted, they are
 // counted earlier.
 
-const (
-	diskRecord = stateDir + "/usage.json"
+const diskRecord = stateDir + "/usage.json"
 
-	backupsLimit = 10 * time.Minute // to count the backups on this server
-)
+// backupsLimit is for the backups on this server, as for a site. Replaced by tests.
+var backupsLimit = 30 * time.Minute
 
 // usageTurn is how long root counts before it rests for as long, as the count of a site does.
 const usageTurn = 50 * time.Millisecond
@@ -168,6 +167,9 @@ func (a *Agent) findUsedDisks() (disks []api.Disk, unknown []string, holds map[s
 		}
 	}
 	holds = map[string][]string{}
+	for _, d := range disks {
+		holds[d.Path] = []string{} // and not nil: it is known that there is nothing
+	}
 	for _, place := range usagePlaces {
 		// The first directory above it that exists, if there is none yet.
 		for path := place.path; ; path = filepath.Dir(path) {
@@ -217,6 +219,9 @@ func (a *Agent) countOthers(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if errors.Is(err, context.DeadlineExceeded) && size.Files > 0 { // of its own limit
+			use.AtLeast, err = true, nil
+		}
 		if err != nil {
 			slog.Warn("cannot count something on the disk", "what", other.name, "error", err)
 		} else {
@@ -237,19 +242,16 @@ func (a *Agent) countBackups(ctx context.Context) (all api.Amount, err error) {
 			time.Sleep(worked)
 			turn = time.Now()
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
 		if err == nil {
 			var info fs.FileInfo
 			if info, err = f.Info(); err == nil {
 				addFile(&all, info)
 			}
 		}
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // no backups yet, or restic has just deleted it
+		if err != nil && !errors.Is(err, fs.ErrNotExist) { // no backups yet, or restic has just deleted it
+			return err
 		}
-		return err
+		return ctx.Err()
 	})
 	return all, err
 }

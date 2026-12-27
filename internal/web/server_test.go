@@ -34,7 +34,7 @@ func (rt route) path() (method, path string) {
 func TestRoutesNeedASession(t *testing.T) {
 	p := newPanel(t)
 	p.createJob("Secret title")
-	public := []string{"GET /login", "POST /login", "GET /setup/{token}", "POST /setup/{token}", "GET /static/"}
+	public := []string{"GET /login", "POST /login", "POST /login/passkey/begin", "POST /login/passkey", "GET /setup/{token}", "POST /setup/{token}", "GET /static/"}
 	for _, rt := range p.routes {
 		if rt.public != slices.Contains(public, rt.pattern) {
 			t.Errorf("%s: public = %v", rt.pattern, rt.public)
@@ -82,10 +82,15 @@ func TestARouteIsPrivateByDefault(t *testing.T) {
 func TestContradictoryRoutesPanic(t *testing.T) {
 	p := newPanel(t)
 	nothing := func(http.ResponseWriter, *http.Request) error { return nil }
+	question := func(http.ResponseWriter, *http.Request) (string, bool, error) { return "Sure?", true, nil }
 	for name, register := range map[string]func(){
 		"destructive GET":    func() { p.handle("GET /a", nothing, destructive("Delete")) },
 		"destructive, any":   func() { p.handle("/b", nothing, destructive("Delete")) },
 		"destructive public": func() { p.handle("POST /c", nothing, public, destructive("Delete")) },
+		"asks, GET":          func() { p.handle("GET /d", nothing, asks("Close"), prepared(question)) },
+		"asks, public":       func() { p.handle("POST /e", nothing, public, asks("Close"), prepared(question)) },
+		"asks for nothing":   func() { p.handle("POST /f", nothing, asks("Close")) },
+		"asks twice":         func() { p.handle("POST /g", nothing, asks("Close"), destructive("Delete"), prepared(question)) },
 	} {
 		func() {
 			defer func() {
@@ -379,6 +384,15 @@ func TestMarkup(t *testing.T) {
 	pages["access, no code"] = p.change(pages["access"], access+"/password", "user", "bob", "password", "long enough")
 	pages["access, question"] = p.change(pages["access"], access, "redirects", "/a https://elsewhere.example/")
 	pages["settings, question"] = p.change(pages["failed site, settings"], site+"/settings", "public_dir", "", "php", "8.4")
+	network := site + "/network"
+	pages["network"] = p.get(network)
+	pages["network, question without a code"] = p.change(pages["network"], network+"/close")
+	p.agree(pages["network, question without a code"])
+	pages["network, waiting"] = p.get(network)
+	p.finish(store.JobSucceeded, "")
+	pages["network, closed"] = p.get(network)
+	pages["network, errors"] = p.change(pages["network, closed"], network+"/allow-network", "network", "x", "network_port", "x")
+	pages["network, question"] = p.change(pages["network, closed"], network+"/allow-port", "port", "25")
 	pages["TLS, no code"] = p.change(p.get(site+"/tls"), site+"/tls/upload", "certificate", "CERTIFICATE", "key", "x")
 	pages["SSH"] = p.get(site + "/ssh")
 	pages["SSH, question"] = p.change(pages["SSH"], site+"/ssh", "public_key", keyOfOla, "key_name", "Ola")
@@ -666,12 +680,12 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 	want := map[string]string{
 		"POST /sites":                             sometimes, // a proxy, or a site that the server has already
 		"POST /sites/{id}/settings":               sometimes, // see siteOpens
-		"POST /sites/{id}/apply":                  never,     // only what somebody has confirmed before
+		"POST /sites/{id}/apply":                  sometimes, // if it opens what the server refuses in the network, otherwise only what somebody has confirmed before
 		"POST /sites/{id}/recreate":               always,    // an empty one, which pushes the backups of the old one out
 		"POST /sites/{id}/delete":                 always,
-		"POST /sites/{id}/php":                    never, // limits of PHP
+		"POST /sites/{id}/php":                    sometimes, // the same as apply
 		"POST /sites/{id}/tls/issue":              never,
-		"POST /sites/{id}/tls/mode":               never, // chooses among certificates that are there
+		"POST /sites/{id}/tls/mode":               sometimes, // the same as apply
 		"POST /sites/{id}/tls/upload":             always,
 		"POST /sites/{id}/access":                 sometimes, // see accessOpens
 		"POST /sites/{id}/access/password":        always,
@@ -699,7 +713,12 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/ssh/apply":              never, // only what somebody has confirmed before
 		"POST /sites/{id}/ssh/{key}/delete":       always,
 		"POST /sites/{id}/ssh/unlisted/delete":    always,
-		"POST /sites/{id}/backups/run":            never, // a copy, which only root can read
+		"POST /sites/{id}/network/close":          sometimes, // only takes something away, unless what the server refuses now comes along
+		"POST /sites/{id}/network/remove":         sometimes, // the same
+		"POST /sites/{id}/network/open":           always,    // the site, and whoever is in it, gets to more
+		"POST /sites/{id}/network/allow-port":     always,    // the same
+		"POST /sites/{id}/network/allow-network":  always,    // the same
+		"POST /sites/{id}/backups/run":            never,     // a copy, which only root can read
 		"POST /sites/{id}/backups/restore":        always,
 		"POST /backups/run":                       never,
 		"POST /backups/restore/{domain}":          always,    // its programs run again, and its SSH keys let people in
@@ -722,6 +741,9 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /firewall/unlisted/delete":          never, // the same for one that is not in the list
 		"POST /firewall/{rule}/delete":            never, // closes a port, and never one of the server
 		"POST /account/password":                  never, // asks for the password and a code itself
+		"POST /account/passkeys":                  never, // asks for the password and a code itself, and never takes a passkey
+		"POST /account/passkeys/new":              never, // only takes the answer to what the one above has sent after the code
+		"POST /account/passkeys/{id}/remove":      always,
 		"POST /logout":                            never,
 	}
 	p := newPanel(t)
@@ -730,7 +752,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 			continue
 		}
 		needs, known := want[rt.pattern]
-		if delete(want, rt.pattern); !known || (needs != never) != (rt.destructive != "") {
+		if delete(want, rt.pattern); !known || (needs != never) != (rt.destructive != "" || rt.asks != "") {
 			t.Errorf("%s: a code: %q, want %q", rt.pattern, rt.destructive, needs)
 		}
 	}
