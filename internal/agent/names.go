@@ -153,13 +153,16 @@ func (a *Agent) atTheStart(ctx context.Context) (began []api.Unguarded, err erro
 	if ok, err := a.exists(guardUnitFile); err != nil || !ok {
 		return nil, err
 	}
+	write := func(data []byte) error {
+		uid, gid := a.owner(0, 0)
+		return sysrun.WriteFile(a.at(guardRecord), data, 0o600, uid, gid)
+	}
 	start, startErr := a.startOfServer(ctx)
 	data, err := os.ReadFile(a.at(guardRecord))
 	if errors.Is(err, fs.ErrNotExist) {
 		// Also without an answer of systemd: the next run of the unit would write down that nothing was missing.
 		data = []byte(writtenAt + cmp.Or(start, "?") + "\n" + unitMissed + "\n")
-		uid, gid := a.owner(0, 0)
-		err = sysrun.WriteFile(a.at(guardRecord), data, 0o600, uid, gid)
+		err = write(data)
 	}
 	if err != nil || len(data) == 0 {
 		return nil, err
@@ -169,7 +172,13 @@ func (a *Agent) atTheStart(ctx context.Context) (began []api.Unguarded, err erro
 	}
 	lines := string(data)
 	if at, rest, ofAgent := strings.Cut(lines, "\n"); ofAgent && strings.HasPrefix(at, writtenAt) {
-		if at = strings.TrimPrefix(at, writtenAt); at != start && at != "?" {
+		switch strings.TrimPrefix(at, writtenAt) {
+		case start:
+		case "?": // from now on it is known, or the record would count for every later start as well
+			if err := write([]byte(writtenAt + start + "\n" + rest)); err != nil {
+				return nil, err
+			}
+		default:
 			return nil, nil
 		}
 		lines = rest
