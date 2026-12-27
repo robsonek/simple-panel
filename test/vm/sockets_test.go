@@ -533,13 +533,13 @@ func TestPackageGuardTakesTheNameBack(t *testing.T) {
 // With Plymouth installed, it has the name before the unit runs, and ends a little later. A site waits for it from the
 // first moment.
 func TestPackageGuardWithPlymouth(t *testing.T) {
-	const site, spy = "/var/www/package.test/waiting.txt", "sp-test-waiting.service"
+	const site, spy = "/var/tmp/sp-test-waiting.txt", "sp-test-waiting.service"
 	if _, err := os.Stat(rebootFile); err != nil {
 		spec := installedSite(t)
 		aptGet(t, "install", "plymouth", "plymouth-themes")
 		write(t, waitingPath, waitingScript)
 		write(t, "/etc/systemd/system/"+spy, "[Unit]\nDefaultDependencies=no\nAfter=sysinit.target\nBefore=cron.service "+agentUnit+"\n[Service]\nType=exec\nUser="+spec.User.String()+
-			"\nExecStart=/bin/sh -c 'exec python3 "+waitingPath+" "+plymouth+" >"+site+"'\n[Install]\nWantedBy=basic.target\n")
+			"\nExecStart=/usr/bin/python3 "+waitingPath+" "+plymouth+"\nStandardOutput=truncate:"+site+"\n[Install]\nWantedBy=basic.target\n")
 		// As the image of a hoster would have it that shows a picture.
 		write(t, "/etc/default/grub.d/99-sp-test.cfg", "GRUB_CMDLINE_LINUX_DEFAULT=\"$GRUB_CMDLINE_LINUX_DEFAULT splash plymouth.ignore-serial-consoles\"\n")
 		output(t, "/usr/sbin/update-initramfs", "-u")
