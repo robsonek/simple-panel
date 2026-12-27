@@ -31,7 +31,8 @@ const clockSkew = 10 * time.Minute
 type keeping = api.BackupKeep
 
 // retentions are what root has said about the places, by their names. A place that is missing
-// has the usual number, unless there are backups of another server: see needsRetention.
+// has the usual number, unless there are backups of another server: see needsRetention. What root has
+// said about one place is never an answer for the other one.
 type retentions map[string]keeping
 
 func (all retentions) of(place string) keeping {
@@ -41,14 +42,29 @@ func (all retentions) of(place string) keeping {
 	return keeping{Days: defaultRetention}
 }
 
-var retentionLine = regexp.MustCompile(`^(local|remote) (\d+) days(?: (\d+) weeks)?(?: (\d+) months)?$`)
+var retentionLine = regexp.MustCompile(`^(local|remote) (?:not said|(\d+) days(?: (\d+) weeks)?(?: (\d+) months)?)$`)
 
-// retentions reads how long backups are kept. As long as both places keep them for the same days and
-// for nothing else, the file has only that number, as in all versions up to 0.4. Otherwise it has a line
-// for each place, which those versions refuse. That is on purpose: after a step back to one of them, the
+// retentions returns what root has said about the backups that the places have now.
+func (a *Agent) retentions() (retentions, error) {
+	all, err := a.readRetentions()
+	if err != nil || len(all) == 0 {
+		return all, err
+	}
+	state, err := a.loadBackupState()
+	if err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(all, func(place string, _ keeping) bool { return len(a.unanswered(state, place)) > 0 })
+	return all, nil
+}
+
+// readRetentions reads the file with them. As long as both places keep backups for the same days and
+// for nothing else, it has only that number, as in all versions up to 0.4. Otherwise it has a line
+// for each place, also for one about which nothing was said: if a line is missing, the file is damaged, and
+// the usual number is not what it had. Those versions refuse such lines. That is on purpose: after a step back to one of them, the
 // first night would delete all weekly and monthly backups for good if it could read the days alone. So
 // it deletes nothing, and says that it cannot read the file.
-func (a *Agent) retentions() (retentions, error) {
+func (a *Agent) readRetentions() (retentions, error) {
 	data, err := os.ReadFile(a.at(retentionPath))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -56,7 +72,7 @@ func (a *Agent) retentions() (retentions, error) {
 	if err != nil {
 		return nil, err
 	}
-	wrong := fmt.Errorf("%s cannot be read: it has neither a number of days from %d on nor lines such as \"local %[2]d days 8 weeks 12 months\"", retentionPath, minRetention)
+	wrong := fmt.Errorf("%s cannot be read: it has neither a number of days from %d on nor a whole line for each place, such as \"local %[2]d days 8 weeks 12 months\" and \"remote not said\"", retentionPath, minRetention)
 	text := strings.TrimSpace(string(data))
 	if days, err := strconv.Atoi(text); err == nil {
 		if days < minRetention {
@@ -64,11 +80,18 @@ func (a *Agent) retentions() (retentions, error) {
 		}
 		return retentions{api.BackupLocal: {Days: days}, api.BackupRemote: {Days: days}}, nil
 	}
-	all := retentions{}
+	if !strings.HasSuffix(string(data), "\n") {
+		return nil, wrong // its end may be missing, and with it the weeks or months
+	}
+	all, lines := retentions{}, map[string]bool{}
 	for line := range strings.Lines(text) {
 		parts := retentionLine.FindStringSubmatch(strings.TrimSpace(line))
-		if parts == nil {
+		if parts == nil || lines[parts[1]] {
 			return nil, wrong
+		}
+		lines[parts[1]] = true
+		if parts[2] == "" {
+			continue // not said
 		}
 		var numbers [3]int
 		for i, digits := range parts[2:] {
@@ -79,12 +102,12 @@ func (a *Agent) retentions() (retentions, error) {
 				return nil, wrong
 			}
 		}
-		if _, twice := all[parts[1]]; twice || numbers[0] < minRetention {
+		if numbers[0] < minRetention {
 			return nil, wrong
 		}
 		all[parts[1]] = keeping{Days: numbers[0], Weeks: numbers[1], Months: numbers[2]}
 	}
-	if len(all) == 0 {
+	if len(lines) != 2 {
 		return nil, wrong
 	}
 	return all, nil
@@ -97,8 +120,12 @@ func (all retentions) format() []byte {
 		return fmt.Appendf(nil, "%d\n", local.Days)
 	}
 	var text []byte
-	for _, place := range slices.Sorted(maps.Keys(all)) {
-		keep := all[place]
+	for _, place := range []string{api.BackupLocal, api.BackupRemote} {
+		keep, said := all[place]
+		if !said {
+			text = fmt.Appendf(text, "%s not said\n", place)
+			continue
+		}
 		text = fmt.Appendf(text, "%s %d days", place, keep.Days)
 		if keep.Weeks > 0 {
 			text = fmt.Appendf(text, " %d weeks", keep.Weeks)
@@ -404,6 +431,16 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	if err != nil {
 		return err
 	}
+	// Nothing is said by what the caller has seen: this decides what goes for good.
+	state, err := a.loadBackupState()
+	if err != nil {
+		return err
+	}
+	if asks, err := a.needsRetention(state, r, found.good); err != nil {
+		return err
+	} else if asks {
+		return &notExpiring{noRetention}
+	}
 	domains, err := a.siteDomains()
 	if err != nil {
 		return err
@@ -487,6 +524,14 @@ type RetentionChange struct {
 	Only                string // api.BackupLocal, api.BackupRemote, or "" for both
 }
 
+// places are those that it is about.
+func (c RetentionChange) places() []string {
+	if c.Only != "" {
+		return []string{c.Only}
+	}
+	return []string{api.BackupLocal, api.BackupRemote}
+}
+
 // after returns what is kept once root has said that.
 func (c RetentionChange) after(before retentions) (retentions, error) {
 	switch {
@@ -499,10 +544,7 @@ func (c RetentionChange) after(before retentions) (retentions, error) {
 	}
 	after := retentions{}
 	maps.Copy(after, before)
-	for _, place := range []string{api.BackupLocal, api.BackupRemote} {
-		if c.Only != "" && c.Only != place {
-			continue
-		}
+	for _, place := range c.places() {
 		if _, said := before[place]; !said && c.Days == nil {
 			// The usual number may be less than what a lost server has kept.
 			return nil, fmt.Errorf("nobody has said yet for how many days backups are kept there, so say that as well, with --days N. On a server that has no backups of another one, it is %d until then", defaultRetention)
@@ -567,7 +609,7 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 	if err != nil {
 		// What is not said must not be taken for none, or all weekly and monthly backups would go.
 		if change.Days == nil || change.Weeks == nil || change.Months == nil || change.Only != "" {
-			return fmt.Errorf("%w. To write it anew, say everything: sudo simple-panel backup retention --days N --weeks N --months N, with 0 for no weekly or monthly backups", err)
+			return fmt.Errorf("%w. Correct it by hand. Until then, no old backup is deleted", err)
 		}
 		before = nil
 	}
@@ -577,6 +619,10 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 		return err
 	}
 	if err := a.writeFile(file{path: retentionPath, data: after.format(), mode: 0o600}); err != nil {
+		return err
+	}
+	// Only now: without this, nothing expires there, and root can say it again.
+	if err := a.answered(change.places()); err != nil {
 		return err
 	}
 	if !known {
