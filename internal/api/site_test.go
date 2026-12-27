@@ -46,7 +46,11 @@ func TestFingerprint(t *testing.T) {
 // The fields that the records of 0.4.0 have. Each other one has to be left out while it is empty, or all sites would show
 // their record as changed by hand after an update.
 func TestTheRecordOfASiteStaysAsItIs(t *testing.T) {
-	data, err := json.Marshal(SiteSpec{})
+	domain, err := ident.ParseDomain("a.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(SiteSpec{Domain: domain, User: ident.DeriveSiteUser(domain), Kind: KindStatic})
 	if err != nil {
 		t.Fatal(err)
 	}
