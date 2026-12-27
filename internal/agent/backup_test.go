@@ -1324,9 +1324,26 @@ func TestExpiredWithHugeNumbers(t *testing.T) {
 			if got := expired(snaps, func(string) bool { return false }, now, keeping{Days: n}); len(got) > 0 {
 				t.Errorf("%d days: %d backups go", n, len(got))
 			}
+			if afterPause(snaps, now, n) {
+				t.Errorf("%d days: the backup of some hours ago counts as one before a pause", n)
+			}
 		}
 		if days > math.MaxInt/10 {
 			break
+		}
+	}
+}
+
+// The limit for the days must not be one that somebody can mean.
+func TestExpiredKeepsManyYears(t *testing.T) {
+	now := time.Date(2026, 12, 23, 2, 10, 0, 0, time.UTC)
+	var snaps []snapshot
+	for i := range 2 * 50 * 366 { // two a day, so that the last one of each day does not suffice
+		snaps = append(snaps, snapshot{ID: strconv.Itoa(i), Host: "a.test", Time: now.Add(-time.Duration(i) * 12 * time.Hour)})
+	}
+	for _, days := range []int{1000, 10_000, 50 * 366} {
+		if left := len(snaps) - len(expired(snaps, func(string) bool { return true }, now, keeping{Days: days})); left < min(2*days, len(snaps)) {
+			t.Errorf("%d days: %d backups are left", days, left)
 		}
 	}
 }
@@ -1344,6 +1361,11 @@ func TestWeeksOverNewYear(t *testing.T) {
 		if got := weekOf(at); got != want {
 			t.Errorf("%s is in %s, want %s", day, got, want)
 		}
+	}
+	// It is the last evening of the year there, and the first morning of the next one in UTC.
+	at := time.Date(2026, 12, 31, 23, 0, 0, 0, time.FixedZone("", -5*3600))
+	if day, month := dayOf(at), monthOf(at); day != "2027-01-01" || month != "2027-01" {
+		t.Errorf("%s is on %s in %s", at, day, month)
 	}
 }
 
