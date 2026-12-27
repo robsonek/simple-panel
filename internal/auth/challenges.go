@@ -11,18 +11,21 @@ import (
 )
 
 const (
-	// challengeLife is how long somebody has to touch the sensor. The browser stops waiting then.
-	challengeLife = 2 * time.Minute
+	// challengeLife is how long somebody has to answer, and the browser waits. A sensor takes a moment,
+	// but a phone or a security key has to be fetched first. WebAuthn recommends 5 to 10 minutes if the
+	// authenticator has to check who holds it. The shorter one is enough here, because a click makes
+	// another challenge.
+	challengeLife = 5 * time.Minute
 
-	// creationLife is the same for a new passkey. Somebody may have to find his key first, and would
-	// need another code.
+	// creationLife is the same for a new passkey: the longest one, because another challenge needs
+	// another code.
 	creationLife = 10 * time.Minute
 
 	// maxChallenges are open together, and maxOwnChallenges for one network or session. A used one
-	// counts until its time is over. So at most maxChallenges/challengeLife, about 17, sign-ins with a
+	// counts until its time is over. So at most maxChallenges/challengeLife, about 14, sign-ins with a
 	// passkey fail per second for networks that the limiter did not know. With the passwords that the
 	// server can check, that is less than the 73 which fill its table, see maxTracked.
-	maxChallenges    = 2048
+	maxChallenges    = 4096
 	maxOwnChallenges = 8
 )
 

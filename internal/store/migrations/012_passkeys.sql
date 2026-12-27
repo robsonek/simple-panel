@@ -16,5 +16,8 @@ CREATE TABLE passkeys (
     transports      TEXT    NOT NULL,                -- how a browser can reach it, separated by spaces
     created_at      INTEGER NOT NULL,
     last_used_at    INTEGER,                         -- NULL if it never was
-    UNIQUE (user_id, name)
+    UNIQUE (user_id, domain, name)
 ) STRICT;
+
+-- The passkey with which a session was opened, NULL if it was a code or if the passkey is removed.
+ALTER TABLE sessions ADD COLUMN passkey_id INTEGER REFERENCES passkeys (id) ON DELETE SET NULL;

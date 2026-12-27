@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -266,6 +267,19 @@ func TestAChallengeLivesShortly(t *testing.T) {
 		}
 	}
 	answer := p.signed(s, b, "delete")
+	for _, begin := range []func() ([]byte, error){
+		func() ([]byte, error) { return p.BeginPasskeyLogin(here, home) },
+		func() ([]byte, error) { return p.BeginPasskeyConfirmation(t.Context(), s, here, nil) },
+	} {
+		asked, err := begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Timeout = 0
+		if _, err := b.Get(asked); err != nil || b.Timeout != challengeLife {
+			t.Errorf("the browser waits %v, and the panel %v, %v", b.Timeout, challengeLife, err)
+		}
+	}
 	p.sleep(challengeLife - time.Second)
 	if err := p.confirmed(s, []string{"delete"}, answer); err != nil {
 		t.Errorf("shortly before: %v", err)
@@ -277,6 +291,9 @@ func TestAChallengeLivesShortly(t *testing.T) {
 			t.Fatal(err)
 		}
 		answer, err := fresh.Create(asked)
+		if fresh.Timeout != creationLife {
+			t.Errorf("the browser waits %v for a new passkey, and the panel %v", fresh.Timeout, creationLife)
+		}
 		p.sleep(late)
 		if _, err := p.CreatePasskey(t.Context(), s, here, passkeytest.Must(t, answer, err), home); err != want {
 			t.Errorf("a new passkey after %v: %v, want %v", late, err, want)
@@ -498,9 +515,6 @@ func TestAPasskeyIsOnlyCreatedAfterItWasAskedFor(t *testing.T) {
 	if _, err := p.CreatePasskey(t.Context(), s, here, made, home); err != nil {
 		t.Errorf("in the same: %v", err)
 	}
-	if _, err := p.CreatePasskey(t.Context(), s, here, made, home); err != ErrPasskeyExpired {
-		t.Errorf("twice: %v", err)
-	}
 	// The challenge of a confirmation, which needs no code.
 	question, err := p.BeginPasskeyConfirmation(t.Context(), s, here, nil)
 	if err != nil {
@@ -530,7 +544,7 @@ func TestNamesOfPasskeys(t *testing.T) {
 	}
 	p, _, s := withPasskey(t, &passkeytest.Browser{})
 	for name, want := range map[string]error{"Laptop": ErrPasskeyName, "Phone": nil, "": ErrPasskeyLabel, " Phone": ErrPasskeyLabel} {
-		if err := p.CheckNewPasskey(t.Context(), s, name); err != want {
+		if err := p.CheckNewPasskey(t.Context(), s, here, name); err != want {
 			t.Errorf("CheckNewPasskey(%q): %v, want %v", name, err, want)
 		}
 		if _, err := p.BeginPasskeyCreation(t.Context(), s, here, name); err != want {
@@ -645,7 +659,7 @@ func TestUserHandles(t *testing.T) {
 	}
 }
 
-// Two first passkeys at the same time would give the account two handles.
+// Two devices can make the first passkey of an account at the same time, and have the same handle.
 func TestTwoFirstPasskeysAtTheSameTime(t *testing.T) {
 	p := newPanel(t)
 	s, _ := p.login(p.account("admin"))
@@ -658,12 +672,120 @@ func TestTwoFirstPasskeysAtTheSameTime(t *testing.T) {
 		answer, err := (&passkeytest.Browser{Origin: panelOrigin}).Create(asked)
 		answers = append(answers, passkeytest.Must(t, answer, err))
 	}
-	for i, want := range []error{nil, ErrPasskeyExpired} {
-		if _, err := p.CreatePasskey(t.Context(), s, here, answers[i], home); err != want {
-			t.Errorf("passkey %d: %v, want %v", i+1, err, want)
+	for i, answer := range answers {
+		if _, err := p.CreatePasskey(t.Context(), s, here, answer, home); err != nil {
+			t.Errorf("passkey %d: %v", i+1, err)
 		}
 	}
-	p.onlyPasskey(s)
+	if list, err := p.Passkeys(t.Context(), s); err != nil || len(list) != 2 {
+		t.Errorf("%d passkeys, %v", len(list), err)
+	}
+}
+
+// What an attempt has left in the device that did not get to its end gives way to the next one.
+func TestAnAttemptThatFailedLeavesNothingBehind(t *testing.T) {
+	p := newPanel(t)
+	s, _ := p.login(p.account("admin"))
+	b := &passkeytest.Browser{Origin: panelOrigin}
+	asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Create(asked); err != nil { // and the panel never hears of it
+		t.Fatal(err)
+	}
+	p.addPasskey(s, b, "Laptop")
+	if n := b.Passkeys(); n != 1 {
+		t.Errorf("the device has %d passkeys for the account", n)
+	}
+	if _, err := p.passkeyLogin(b); err != nil {
+		t.Errorf("PasskeyLogin: %v", err)
+	}
+}
+
+// A browser sends a form again by itself if the connection has ended before the answer.
+func TestAnAnswerThatComesTwiceIsASuccess(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("admin")
+	s, _ := p.login(a)
+	stranger, _ := p.login(p.account("other"))
+	asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := (&passkeytest.Browser{Origin: panelOrigin}).Create(asked)
+	made := passkeytest.Must(t, answer, err)
+	var wait sync.WaitGroup
+	for range 10 {
+		wait.Go(func() {
+			if name, err := p.CreatePasskey(t.Context(), s, here, made, home); err != nil || name != "Laptop" {
+				t.Errorf("CreatePasskey: %q, %v", name, err)
+			}
+		})
+	}
+	wait.Wait()
+	laptop := p.onlyPasskey(s)
+	if entries, err := p.store.ListAudit(t.Context(), 0, 10); err != nil || len(entries) != 1 {
+		t.Errorf("%d entries in the audit log, %v", len(entries), err)
+	}
+	if _, err := p.CreatePasskey(t.Context(), stranger, here, made, home); err != ErrPasskeyExpired {
+		t.Errorf("another user sends it: %v", err)
+	}
+	if _, err := p.CreatePasskey(t.Context(), s, PlaceOf("cp.example.org"), made, home); err != ErrPasskeyExpired {
+		t.Errorf("at another domain: %v", err)
+	}
+	if err := p.RemovePasskey(t.Context(), s, laptop, home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.CreatePasskey(t.Context(), s, here, made, home); err != ErrPasskeyExpired {
+		t.Errorf("after it was removed: %v", err)
+	}
+}
+
+// What could not be looked at is no wrong passkey.
+func TestAPasskeyThatCannotBeReadIsNoFailure(t *testing.T) {
+	b := &passkeytest.Browser{}
+	p, _, s := withPasskey(t, b)
+	db, err := sql.Open("sqlite", "file:"+p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := db.Exec("ALTER TABLE " + from + " RENAME TO " + to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range maxFailures + 1 {
+		answer := p.signed(s, b)
+		rename("passkeys", "gone")
+		if err := p.confirmed(s, nil, answer); err == nil || err == ErrInvalidCredentials || err == ErrTooManyAttempts {
+			t.Fatalf("without the table: %v", err)
+		}
+		rename("gone", "passkeys")
+	}
+	if err := p.confirmed(s, nil, p.signed(s, b)); err != nil {
+		t.Errorf("afterwards: %v", err)
+	}
+}
+
+func TestARemovedPasskeySignsOut(t *testing.T) {
+	b := &passkeytest.Browser{}
+	p, _, s := withPasskey(t, b)
+	cookie, err := p.passkeyLogin(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RemovePasskey(t.Context(), s, p.onlyPasskey(s), home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.session(cookie); err != ErrNoSession {
+		t.Errorf("whoever has the lost device is still signed in: %v", err)
+	}
+	if _, err := p.Passkeys(t.Context(), s); err != nil {
+		t.Errorf("the session that has removed it: %v", err)
+	}
 }
 
 func TestBrokenAnswers(t *testing.T) {

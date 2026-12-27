@@ -1,16 +1,20 @@
 package web
 
 import (
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
 )
 
@@ -148,7 +152,7 @@ func TestAnOldAnswerIsNoFailure(t *testing.T) {
 	p.cookie = nil
 	entries := len(p.audited())
 	answer, err := b.Get([]byte(p.post("/login/passkey/begin").body))
-	p.time = p.time.Add(3 * 60e9)
+	p.time = p.time.Add(6 * time.Minute)
 	for _, sent := range []string{passkeytest.Must(t, answer, err), "", "{}"} {
 		res := p.post("/login/passkey", passkeyField, sent)
 		if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(res.text(), "took too long") {
@@ -174,6 +178,9 @@ func TestAPasskeyThatWasCopied(t *testing.T) {
 		t.Errorf("the copy: %d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("admin | login | admin | " + clientIP + " | the passkey has not counted up, there may be a copy")
+	if p.failures.String() != clientIP+" login failed\n" {
+		t.Errorf("fail2ban sees %q", p.failures)
+	}
 }
 
 // At an address, or at another domain, nobody is asked for what he cannot have, and nobody is locked out.
@@ -240,12 +247,60 @@ func TestAddingAPasskeyNeedsACode(t *testing.T) {
 		t.Errorf("in another session: %d", res.StatusCode)
 	}
 	p.cookie = thief
-	for i, want := range []int{http.StatusSeeOther, http.StatusUnprocessableEntity} {
-		if res := p.post("/account/passkeys/new", passkeyField, answer); res.StatusCode != want {
+	for i := range 2 { // a browser can send it again by itself
+		if res := p.post("/account/passkeys/new", passkeyField, answer); !res.redirectsTo("/account?passkey-added") {
 			t.Errorf("attempt %d: %d %s", i, res.StatusCode, res.text())
 		}
 	}
 	wantText(t, "account", p.get("/account"), "My phone")
+}
+
+// fillChallenges asks for passkeys from so many networks that nobody else can.
+func (p *panel) fillChallenges() {
+	p.t.Helper()
+	for i := range 5000 {
+		_, err := p.Auth.BeginPasskeyLogin(auth.PlaceOf(panelHost), netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)}))
+		if errors.Is(err, auth.ErrPasskeysBusy) {
+			return
+		}
+	}
+	p.t.Fatal("there is no limit")
+}
+
+// The script shows what the page says.
+func TestTooManyPasskeysAtTheSignIn(t *testing.T) {
+	p, _ := withPasskey(t)
+	p.fillChallenges()
+	res := p.post("/login/passkey/begin")
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	for n := range res.nodes() {
+		if has(n, "data-reason") {
+			if !strings.Contains(n.FirstChild.Data, "Too many passkeys are being used at the moment") {
+				t.Errorf("the reason is %q", n.FirstChild.Data)
+			}
+			return
+		}
+	}
+	t.Errorf("no reason for the script: %s", res.body)
+}
+
+func TestARemovedPasskeySignsOut(t *testing.T) {
+	p, b := withPasskey(t)
+	mine := p.cookie
+	p.signInWithPasskey(b)
+	lost := p.cookie
+	p.cookie = mine
+	remove := attr(slices.Collect(p.get("/account").forms("/remove"))[0], "action")
+	question := p.post(remove)
+	wantText(t, "question", question, "all other sessions that were opened with it end")
+	p.confirm(question)
+	wantText(t, "account", p.get("/account?passkey-removed"), "is signed out", "change your password too")
+	p.cookie = lost
+	if res := p.get("/account"); !res.redirectsTo("/login") {
+		t.Errorf("the lost device is still signed in: %d", res.StatusCode)
+	}
 }
 
 func TestNamesForPasskeys(t *testing.T) {
@@ -267,7 +322,7 @@ func TestAPasskeyThatThePanelCannotUse(t *testing.T) {
 	if res.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("%d", res.StatusCode)
 	}
-	wantText(t, "account", res, "No passkey was added: the browser has not sent a passkey that the panel can use.")
+	wantText(t, "account", res, "No passkey was added: the browser has not sent a passkey that the panel can use. Your device may have kept one")
 	if lines := p.audited(); slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, "passkey.add") }) {
 		t.Errorf("audit log %q", lines)
 	}

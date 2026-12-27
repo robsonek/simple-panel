@@ -382,19 +382,44 @@
 		}
 		return JSON.stringify({ id: toText(answer.rawId), rawId: toText(answer.rawId), type: answer.type, response });
 	};
-	const passkeyProblem = (error) => {
+	const forPeople = (message) => Object.assign(new Error(message), { name: "ForPeople" });
+	const passkeyProblem = (error, creates) => {
+		const certificate = " If the browser warns of the certificate of this page, passkeys do not work until that is solved.";
 		switch (error.name) {
+			case "ForPeople":
+				return error.message;
 			case "NotAllowedError":
-				return "No passkey was used: it was cancelled, it took too long, or there is none for this address here. If the browser warns of the certificate of this page, passkeys do not work until that is solved.";
+				return creates
+					? "No passkey was made: it was cancelled, or it took too long. You can try again." + certificate
+					: "No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code." + certificate;
 			case "InvalidStateError":
 				return "This device or password manager has a passkey of your account already.";
+			case "TypeError": // what fetch says without a connection
+			case "TimeoutError":
+				return "The panel did not answer. Try again in a moment, or use a code.";
 			default:
-				return "The passkey could not be used: " + error.message;
+				return "The browser could not do this. It says: " + error.message;
 		}
+	};
+	// Why the panel has sent a page and nothing to sign. nginx sends pages as well, which say nothing.
+	const reasonOf = async (answer) => {
+		const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+		const reasons = [...page.querySelectorAll("[data-reason]")].map((element) => element.textContent.trim());
+		return reasons.join(" ") || "The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code.";
 	};
 	const isQuestion = (answer) => answer.ok && answer.headers.get("Content-Type")?.startsWith("application/json");
 	const passkeyQuestions = {
-		create: (button) => JSON.parse(button.dataset.options), // the server has sent it with the page
+		// The server has sent it with the page. A passkey that is made after its time would stay in the
+		// device, and the panel would not know it.
+		create: (button) => {
+			const question = JSON.parse(button.dataset.options);
+			const left = loaded + question.publicKey.timeout - Date.now();
+			if (left < 5000) {
+				throw forPeople("This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code.");
+			}
+			question.publicKey.timeout = left;
+			return question;
+		},
 		// The panel looks at the whole form, and what is signed counts for this form alone. If it sends
 		// nothing to sign, for example because of a mistake in the form, because the session has ended or
 		// because the question itself was not shown yet, the form is sent without a code. That confirms
@@ -424,30 +449,41 @@
 		login: async () => {
 			const answer = await fetch("/login/passkey/begin", { method: "POST", signal: AbortSignal.timeout(20000) });
 			if (!isQuestion(answer)) {
-				throw new Error("the panel does not ask for one at the moment. Reload the page, or sign in with your password and a code.");
+				throw forPeople(await reasonOf(answer));
 			}
 			return answer.json();
 		},
 	};
+	// What the device has made for a form. If somebody comes back to the page, it is sent once more:
+	// another one would take its place in the device, and the panel would refuse that.
+	const made = new WeakMap();
 	document.addEventListener("click", async (event) => {
 		const button = event.target.closest("button[data-passkey]");
 		if (!button || button.disabled) {
 			return;
 		}
 		const form = button.form;
+		const creates = button.dataset.passkey === "create";
 		const problem = form.querySelector("[data-passkey-error]");
 		problem.hidden = true;
 		button.disabled = true;
 		try {
-			const question = await passkeyQuestions[button.dataset.passkey](button);
-			if (!question) {
-				button.disabled = false;
-				return;
+			let answer = made.get(form);
+			if (!answer) {
+				const question = await passkeyQuestions[button.dataset.passkey](button);
+				if (!question) {
+					button.disabled = false;
+					return;
+				}
+				answer = await askAuthenticator(question);
 			}
-			(form.elements.confirm_passkey ?? form.elements.passkey).value = await askAuthenticator(question);
+			if (creates) {
+				made.set(form, answer);
+			}
+			(form.elements.confirm_passkey ?? form.elements.passkey).value = answer;
 			form.submit(); // the button stays as it is: the answer works once
 		} catch (error) {
-			problem.textContent = passkeyProblem(error);
+			problem.textContent = passkeyProblem(error, creates);
 			problem.hidden = false;
 			button.disabled = false;
 		}

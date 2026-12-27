@@ -44,9 +44,10 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	server.StartTLS() // with a certificate that is made for tests
 	defer server.Close()
 	c.call("WebAuthn.enable", nil)
-	c.call("WebAuthn.addVirtualAuthenticator", map[string]any{"options": map[string]any{
+	var device struct{ AuthenticatorID string }
+	c.decode(c.call("WebAuthn.addVirtualAuthenticator", map[string]any{"options": map[string]any{
 		"protocol": "ctap2", "transport": "internal", "hasResidentKey": true, "hasUserVerification": true, "isUserVerified": true, "automaticPresenceSimulation": true,
-	}})
+	}}), &device)
 
 	// Sign in with a code. Nobody has a passkey yet.
 	c.open(panelOrigin + "/login")
@@ -100,8 +101,28 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	c.open(server.URL + "/login")
 	c.wait(`document.querySelector("[data-passkey]") === null && document.body.innerText.includes("Passkeys only work at the domain")`)
 
-	// Sign in with it.
+	// Whatever goes wrong, the page says so in words, stays as it is, and the button works again.
 	c.open(panelOrigin + "/login")
+	fails := func(says string) {
+		t.Helper()
+		c.click(`button[data-passkey=login]`)
+		c.wait(fmt.Sprintf(`document.querySelector("[data-passkey-error]").textContent.includes(%q) && !document.querySelector("button[data-passkey]").disabled && location.pathname === "/login"`, says))
+	}
+	verified := func(yes bool) {
+		c.call("WebAuthn.setUserVerified", map[string]any{"authenticatorId": device.AuthenticatorID, "isUserVerified": yes})
+	}
+	verified(false) // another finger
+	fails("No passkey was used: it was cancelled")
+	verified(true)
+	c.call("Network.enable", nil)
+	c.call("Network.setBlockedURLs", map[string]any{"urls": []string{"*/passkey/begin"}})
+	fails("The panel did not answer")
+	c.call("Network.setBlockedURLs", map[string]any{"urls": []string{}})
+	p.fillChallenges()
+	fails("Too many passkeys are being used at the moment")
+	p.time = p.time.Add(5 * time.Minute)
+
+	// Sign in with it.
 	c.click(`button[data-passkey=login]`)
 	c.wait(`location.pathname === "/"`)
 	if lines := p.audited(); !strings.HasSuffix(lines[len(lines)-1], "ok, with the passkey Chrome") {

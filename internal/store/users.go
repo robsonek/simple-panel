@@ -160,9 +160,13 @@ func (s *Store) StartSession(ctx context.Context, u User, c Code, tokenHash []by
 			millis(startLimit), millis(seenLimit)); err != nil {
 			return err
 		}
+		var passkey sql.NullInt64
+		if c.Passkey != nil {
+			passkey = nullID(c.Passkey.ID)
+		}
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
-			tokenHash, u.ID, millis(now), millis(now))
+			"INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, passkey_id) VALUES (?, ?, ?, ?, ?)",
+			tokenHash, u.ID, millis(now), millis(now), passkey)
 		return err
 	})
 	if err != nil {

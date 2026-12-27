@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/store"
@@ -36,6 +37,7 @@ type Service struct {
 	confirms *sessionLimiter // of Reauth, ConfirmWithPasskey and ChangePassword
 
 	challenges challenges // for passkeys, see BeginPasskeyLogin
+	creating   sync.Mutex // held while a passkey is stored
 
 	// dummy is checked in place of an account that does not exist, which makes
 	// the attempt take as long as any other. Nothing matches its password.
