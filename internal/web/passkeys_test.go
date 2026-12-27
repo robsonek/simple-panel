@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -785,31 +786,92 @@ func TestAPasskeyThatNobodyHasConfirmsNothing(t *testing.T) {
 	}
 }
 
-// Every form that has a field for a code takes a passkey as well.
+// takesNoPasskey are the forms with a field for a code that must not, or cannot, take a passkey for it.
+var takesNoPasskey = []string{
+	"/login",            // has a form of its own for that
+	"",                  // the setup of an account, which has none yet
+	"/account/passkeys", // see TestAPasskeyDoesNotAddAPasskey
+}
+
+// Every form that has a field for a code takes a passkey as well. The templates have all forms, also those
+// that a page only shows sometimes.
+func TestFormsWithACodeTakeAPasskey(t *testing.T) {
+	names, err := fs.Glob(files, "templates/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms := regexp.MustCompile(`(?s)<form\b.*?</form>`)
+	action := regexp.MustCompile(`^<form\b[^>]*? action="([^"]*)"`)
+	code := regexp.MustCompile(`template "code-field"|"name" codeField|"name" "code"`)
+	found, exempt := 0, 0
+	for _, name := range names {
+		content, err := files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inForms := 0
+		for _, form := range forms.FindAllString(string(content), -1) {
+			to := ""
+			if m := action.FindStringSubmatch(form); m != nil {
+				to = m[1]
+			}
+			fields, button := len(code.FindAllString(form, -1)), strings.Contains(form, `{{template "confirm-passkey"`)
+			inForms += fields
+			switch {
+			case fields > 0 && slices.Contains(takesNoPasskey, to):
+				if exempt++; button {
+					t.Errorf("%s: the form for %q takes a passkey", name, to)
+				}
+			case (fields > 0) != button:
+				t.Errorf("%s: the form for %q has %d fields for a code, and a button for a passkey: %v", name, to, fields, button)
+			case button:
+				found++
+			}
+		}
+		// The block itself is where all forms have it from.
+		if all := len(code.FindAllString(string(content), -1)); all != inForms && name != "templates/blocks.html" {
+			t.Errorf("%s: %d fields for a code, and %d of them in a form", name, all, inForms)
+		}
+	}
+	if found < 6 || exempt != len(takesNoPasskey) {
+		t.Errorf("%d forms with both and %d without a passkey: are they written in another way now?", found, exempt)
+	}
+}
+
+// The same on the pages themselves, of which this takes all that can be shown here.
 func TestPagesWithACodeOfferAPasskey(t *testing.T) {
 	p := newServerPanel(t)
-	site := sitePath(p.activeSite("a.example"))
+	site := p.activeSite("a.example")
 	p.at(panelHost)
 	p.signIn()
 	p.addPasskey(&passkeytest.Browser{Origin: panelOrigin}, "Laptop")
-	for _, path := range []string{site + "/settings", site + "/databases", site + "/tls", site + "/access", site + "/network", "/account"} {
-		page := p.get(path)
+	pages, found := 0, 0
+	for _, rt := range p.routes {
+		if rt.public || rt.automatic || !strings.HasPrefix(rt.pattern, "GET ") {
+			continue
+		}
+		_, path := rt.path()
+		page := p.get(strings.Replace(path, "/sites/1", sitePath(site), 1))
+		if page.StatusCode != http.StatusOK {
+			continue
+		}
+		pages++
 		for form := range page.forms("") {
 			code, button := false, false
 			for n := range form.Descendants() {
 				code = code || n.Data == "input" && (attr(n, "name") == codeField || attr(n, "name") == "code")
 				button = button || attr(n, "data-passkey") == "confirm"
 			}
-			if attr(form, "action") == "/account/passkeys" { // see TestAPasskeyDoesNotAddAPasskey
-				if button || !code {
-					t.Errorf("a passkey is asked for in place of what a new one takes")
-				}
-				continue
+			if to := attr(form, "action"); code != button && !(code && slices.Contains(takesNoPasskey, to)) {
+				t.Errorf("%s: the form for %s has a field for a code: %v, and a button for a passkey: %v", path, to, code, button)
 			}
-			if code != button {
-				t.Errorf("%s: the form for %s has a field for a code: %v, and a button for a passkey: %v", path, attr(form, "action"), code, button)
+			if code && button {
+				found++
 			}
 		}
+	}
+	if pages < 20 || found < 4 {
+		t.Errorf("%d pages, %d forms with both", pages, found)
 	}
 }
 

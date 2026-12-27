@@ -322,7 +322,7 @@ func (s *server) handle(pattern string, h handler, options ...routeOption) {
 	if rt.destructive != "" && (rt.public || !strings.HasPrefix(pattern, "POST ")) {
 		panic(fmt.Sprintf("web: %s: only a private POST route can be destructive", pattern))
 	}
-	if rt.asks != "" && (rt.public || rt.destructive != "" || rt.prepare == nil || !strings.HasPrefix(pattern, "POST ")) {
+	if rt.asks != "" && (rt.public || rt.destructive != "" || rt.prepare == nil || rt.askAgain != nil || !strings.HasPrefix(pattern, "POST ")) {
 		panic(fmt.Sprintf("web: %s: only a private POST route that says what it does and needs no code can ask", pattern))
 	}
 	s.routes = append(s.routes, rt)
