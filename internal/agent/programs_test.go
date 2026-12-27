@@ -1176,7 +1176,11 @@ func TestWhatEndsAPause(t *testing.T) {
 		s.backUp(t)
 		s.pausedProgram(spec, "queue", "paused", 1_700_000_000)
 		s.mustDo(os.Chmod(s.at(programPause(spec.Domain, "queue")), 0o640))
-		before, err := os.Stat(s.at(programPause(spec.Domain, "queue")))
+		// As long as it is open, a new file cannot get its number.
+		held, err := os.Open(s.at(programPause(spec.Domain, "queue")))
+		s.mustDo(err)
+		t.Cleanup(func() { _ = held.Close() })
+		before, err := held.Stat()
 		s.mustDo(err)
 		if tt.do(s, spec); paused(s, spec) != tt.want {
 			t.Errorf("%s: it is paused: %v", name, !tt.want)
