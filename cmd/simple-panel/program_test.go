@@ -394,6 +394,34 @@ func TestAPauseBetweenTheLookAndTheStart(t *testing.T) {
 	}
 }
 
+// The state is still that of the run before when the script starts. Whoever finds the lock taken must not read that. The
+// script waits here right after it has the lock, until the test has looked.
+func TestTheRunBeforeSaysNothingAboutThisOne(t *testing.T) {
+	const lock = "\tflock --timeout 5 9\n"
+	for _, before := range []string{saysEnds, saysRuns, saysPaused} {
+		p := newPausing(t)
+		script := p.read("run")
+		if strings.Count(script, lock) != 1 {
+			t.Fatal("the script takes its lock in another way")
+		}
+		p.write("run", strings.Replace(script, lock, lock+"\twhile [ ! -e \"$HOME/looked\" ]; do /bin/sleep 0.02; done\n", 1))
+		p.write("logs/program-queue.state", fmt.Sprintf("%-7s\n", before))
+		p.start()
+		p.until("the lock", func() bool { _, works := ownProgram{p.client, "queue"}.state(); return works })
+		if said, _ := (ownProgram{p.client, "queue"}).state(); said != saysBegins {
+			t.Errorf("it begins after %q, and says %q", before, said)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		if out, code := p.asks(ctx, "start", "queue"); code == 0 {
+			t.Errorf("after %q, nothing runs yet, and the start says %q", before, out)
+		}
+		cancel()
+		p.write("looked", "")
+		p.must("queue runs.", "start", "queue")
+		p.did("begins with one")
+	}
+}
+
 // Whoever asks reads the state while the script may be writing it. There is never a moment in which it says nothing.
 func TestTheStateIsThereAtEveryMoment(t *testing.T) {
 	p := newPausing(t)

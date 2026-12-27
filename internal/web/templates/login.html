@@ -1,5 +1,13 @@
 {{define "content" -}}
 <h1>{{.Title}}</h1>
+{{if .Data.Passkeys -}}
+{{/* Hidden until the script has found out that the browser can do it. */ -}}
+<form class="card card-body mb-3" method="post" action="/login/passkey" data-passkeys hidden>
+  <input type="hidden" name="passkey">
+  <button type="button" class="btn w-100" data-passkey="login">Sign in with a passkey</button>
+  <p class="field-error" role="alert" data-passkey-error{{if not .Data.PasskeyError}} hidden{{end}}>{{.Data.PasskeyError}}</p>
+</form>
+{{- else}}{{with .Data.PasskeyError}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}{{end}}
 <form class="card card-body" method="post" action="/login">
   {{with .Data.Error}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
   {{template "field" (args "name" "login" "label" "Login" "value" .Data.Login "autocomplete" "username" "maxlength" 64 "autofocus" (not .Data.Error))}}
@@ -8,4 +16,5 @@
     "hint" "From your authenticator app, or one of your recovery codes.")}}
   <button class="btn btn-primary w-100">Sign in</button>
 </form>
+{{if .Data.Elsewhere}}<p class="note">Passkeys only work at the domain of the panel at which they were made, and not here.</p>{{end}}
 {{- end}}

@@ -287,6 +287,7 @@ func (want siteRestore) question() string {
 		"This brings " + want.Site.String() + " back from the backup of " + want.backup.label() + ".",
 		"- Comes back: its files, databases with their passwords, settings and certificates, as they were then.",
 		"- Comes back empty: its Redis, if it had any then. No backup has its data.",
+		"- Reaches again: what it reached in the network then. If its network was closed, its exceptions count as they were, also if port 3000 or 10.0.0.5 is something else here today. If it was open, or had no such setting yet, it is open.",
 		"- Runs again: its programs and enabled cron jobs, for example to send mail, and visitors reach it. If the site was disabled then, it stays off.",
 		"- Gets in again: whoever has one of the SSH keys of that time, also if somebody has deleted the key since then.",
 	}

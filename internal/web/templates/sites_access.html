@@ -70,6 +70,7 @@
     {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code" "error" $tab.CodeError
       "hint" codeHint)}}
     <div><button class="btn btn-primary">{{if .Spec.Access.BasicAuth}}Change{{else}}Ask for a password{{end}}</button></div>
+    {{template "confirm-passkey" $}}
   </section>
 </fieldset>
 </form>
