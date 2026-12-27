@@ -8,6 +8,8 @@
 Description=simple-panel: send a mail about new problems
 Documentation=https://robsonek.github.io/simple-panel/docs/notifications.html
 ConditionPathExists=/etc/simple-panel/notify.json
+# Several looks within seconds, as after "simple-panel notify test", must not keep it from the next one.
+StartLimitIntervalSec=0
 Wants=simple-panel-look.socket
 After=simple-panel-look.socket network-online.target
 
