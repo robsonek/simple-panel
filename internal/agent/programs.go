@@ -400,7 +400,8 @@ func (a *Agent) runProgram(ctx context.Context, spec api.SiteSpec, program api.P
 			return err
 		}
 	}
-	if wanted {
+	// Also one that is switched off by itself: if it still ends because its site was disabled, it has its own time again.
+	if spec.Enabled {
 		if err := a.remove(hurryPath(unit)); err != nil {
 			return err
 		}
