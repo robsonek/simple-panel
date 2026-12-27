@@ -34,8 +34,10 @@ A mail names what is new, in the same words as the dashboard, with the command t
 - **Urgent problems come after five to ten minutes,** such as MariaDB that does not run. These are the red ones on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.
 - **Warnings come after half an hour.** These are the yellow ones, such as an update for which the server has to be restarted.
 - **What is over comes after a quarter of an hour** without the problem.
-- **Each problem comes once,** and once more if it gets worse. There are no reminders.
-- **What comes at the same time is in one mail,** and there are at most 20 mails within a day. What is too much waits, and comes later if it is still there. The last mail before that says so.
+- **A problem that stays comes once,** and once more if it gets worse. There are no reminders.
+- **What comes back is told again.** At the third time within a day, the mail says that it comes and goes. From then on, you only get one more when it has stayed away for six hours.
+- **What comes at the same time is in one mail,** and there are at most 20 mails within a day, apart from urgent ones. The rest waits, and comes later if it is still there.
+- **One website cannot use up your mails.** At most four a day go out because of one site, and six if they are urgent. What is urgent for the server or for another site always comes in its usual time, whatever a site does that somebody has broken into. Only if dozens of sites are taken over at once, what is urgent for the others can have to wait; for the server it still comes.
 
 What could not be looked at counts neither as a problem nor as solved. If something cannot be found out for six hours, that is a mail of its own.
 
@@ -62,7 +64,7 @@ If you enter another address, the first mail to it names everything that is ther
 
 ## If no mail comes
 
-Once nothing could be sent for a quarter of an hour, the dashboard warns of it and says what the mail server has answered. The server tries again by itself: after 5, 10, 20 and 40 minutes, and then every hour. Without any mail for a day it signs in at the mail server and leaves again, so you learn of a password that was changed before you need a mail.
+Once nothing could be sent for a quarter of an hour, the dashboard warns of it and says what the mail server has answered. The server tries again by itself: at first after five minutes, then less and less often, and in the end every hour. Without any mail for a day it signs in at the mail server and leaves again, so you learn of a password that was changed before you need a mail.
 
 | What it says | What helps |
 |---|---|
@@ -70,13 +72,14 @@ Once nothing could be sent for a quarter of an hour, the dashboard warns of it a
 | It does not take mails from an address | The sender has to be the address of the mailbox, or one that the provider knows as yours |
 | It cannot be reached, or did not answer in time | Some hosting providers block the ports for mails. Try the other one of 465 and 587, or ask the hosting provider |
 | It offers no encryption at this port | Use 465 or 587. Without encryption, the server sends nothing |
+| It answers with more than any mail server has to say, or the program that sends the mails has ended in the middle of an attempt | Something else than a mail server is at this address, or stands in between. Check the name and the port |
 | It does not offer an encryption that can be trusted | The name of the mail server has to be the one in its certificate, usually the name that the provider lists in its help |
 
 If the command says that the test mail was taken, but you do not find it, it is among the spam, or the provider of the recipient has refused it later. That then comes as a mail to the sender.
 
 ## What is in a mail
 
-The names of your sites and what is wrong with them, so the mail provider can read that. There are no passwords in it, no commands of programs and cron jobs, and no links that let anybody in. Parts of a text can come from a site, such as an error of its program: an address of a website in there is written so that mail programs do not make a link of it.
+The names of your sites and what is wrong with them, so the mail provider can read that. There are no passwords in it, no commands of programs and cron jobs, and no links that let anybody in. Parts of a text can come from a site, such as an error of its program: an address in there that begins with `http://` or `https://` is written so that mail programs do not make a link of it. Many make one of a bare name such as `example.com` all the same.
 
 The mails go out from a program of its own with a user of its own, `simple-panel-notify`. It has the password of the mail server and can reach the network, but sees neither the sites nor the database of the panel nor the backups. The password is in `/etc/simple-panel/notify.json`, which only root can read.
 
