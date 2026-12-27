@@ -1,0 +1,398 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+// notingKernel is a server whose kernel has noted something, at a fixed time.
+type notingKernel struct {
+	*netKernel
+	at0 time.Time
+}
+
+func newNotingKernel(t *testing.T) notingKernel {
+	t.Helper()
+	n := newNetKernel(t)
+	n.noted = map[string][]string{}
+	n.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+		if c.Path == systemctl {
+			return sysrun.Result{Stdout: "ActiveState=inactive\n"}, nil
+		}
+		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\nlistenaddress [::]:2222\n"}, nil
+	}
+	n.interfaces = func() ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("fd00::7")}, nil
+	}
+	at := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	n.now = func() time.Time { return at }
+	n.write("/proc/net/tcp", "")
+	return notingKernel{n, at}
+}
+
+// note adds what the kernel has noted about a user some hours ago.
+func (n notingKernel) note(set string, uid int, address, proto string, port, hours int) {
+	left := map[string]int{"seen": 30, "refused": 7}[strings.TrimRight(set, "46")]*24 - hours
+	n.noted[set] = append(n.noted[set], fmt.Sprintf("%d . %s . %s . %d expires %dd%dh", uid, address, proto, port, left/24, left%24))
+}
+
+// listeners replaces who listens, given as "port uid pid program service".
+func (n notingKernel) listeners(all ...string) {
+	n.t.Helper()
+	table := "  sl  local_address rem_address   st\n"
+	for i, listener := range all {
+		var port, uid int
+		var pid, program, service string
+		if _, err := fmt.Sscan(listener, &port, &uid, &pid, &program, &service); err != nil {
+			n.t.Fatal(err)
+		}
+		table += fmt.Sprintf("   %d: 0100007F:%04X 00000000:0000 0A 00000000:00000000 00:00000000 00000000  %d        0 %d 1\n", i, port, uid, 100+i)
+		n.write("/proc/"+pid+"/comm", program+"\n")
+		n.write("/proc/"+pid+"/cgroup", "0::"+service+"\n")
+		if err := errors.Join(os.MkdirAll(n.at("/proc/"+pid+"/fd"), 0o755), os.Symlink(fmt.Sprintf("socket:[%d]", 100+i), n.at("/proc/"+pid+"/fd/3"))); err != nil {
+			n.t.Fatal(err)
+		}
+	}
+	n.write("/proc/net/tcp", table)
+}
+
+func (n notingKernel) ask(site ident.Domain, asked ...string) api.SiteNetwork {
+	n.t.Helper()
+	answer, err := n.siteNetwork(n.t.Context(), api.NetworkQuery{Site: site, Ports: ports(n.t, asked...)}, quiet)
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	return answer
+}
+
+// brief writes notes as "port 3000 tcp,udp 5h Offer".
+func (n notingKernel) brief(notes []api.NetworkNote) (texts []string) {
+	for _, note := range notes {
+		text := cmp.Or(textOf(note.Address), "here") + " " + cmp.Or(textOf(note.Port), "-") + " " + strings.Join(note.Protocols, ",") + fmt.Sprintf(" %.0fh", n.at0.Sub(note.First).Hours())
+		if note.Allowed {
+			text += " Allowed"
+		}
+		if note.Offer {
+			text += " Offer"
+		}
+		texts = append(texts, text)
+	}
+	return texts
+}
+
+func same(t *testing.T, what string, got, want []string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("%s:\n%s\nwant:\n%s", what, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func useOf(t *testing.T, use any) string {
+	t.Helper()
+	data, err := json.Marshal(use)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestWhatASiteHasTried(t *testing.T) {
+	n := newNotingKernel(t)
+	a := closedSpec(phpSite(t, "a.test"), ports(t, "3001"), networks(t, "10.0.0.5 5432", "10.9.0.0/16"))
+	b := phpSite(t, "b.test")
+	n.apply(a)
+	n.apply(b)
+	n.apply(proxySite(t, "app.test", "http://localhost:4000"))
+	n.apply(proxySite(t, "named.test", "http://app.internal:4100"))
+	n.apply(proxySite(t, "away.test", "http://192.0.2.1:4200"))
+	n.lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no answer") }
+	n.mustEnsure()
+	n.listeners("25 0 7 master /system.slice/system-postfix.slice/postfix@-.service", "4000 0 8 docker-proxy /system.slice/docker.service", "4300 20001 9 evil /user.slice",
+		"4400 20000 10 evil /user.slice", "4500 1000 11 node /user.slice/user-1000.slice/session-1.scope", "4600 20777 12 evil /x")
+	for _, port := range []int{25, 3001, 4000, 4100, 4200, 4300, 4400, 4500, 4600} {
+		n.note("refused4", 20000, "127.0.0.1", "tcp", port, 10)
+	}
+	n.note("refused6", 20000, "::1", "tcp", 25, 30)
+	n.note("refused4", 20000, "203.0.113.7", "udp", 25, 2)
+	n.note("refused6", 20000, "fd00::7", "tcp", 8443, 40)
+	n.note("refused4", 20000, "127.0.0.1", "tcp", 22, 41)
+	n.note("refused4", 20000, "127.0.0.1", "tcp", 2222, 42)
+	n.note("refused4", 20000, "127.0.0.1", "tcp", 40123, 43)
+	n.note("refused4", 20000, "127.0.0.1", "tcp", 0, 44)
+	n.note("refused4", 20001, "127.0.0.1", "tcp", 9999, 1) // another site
+	n.note("refused4", 20000, "10.0.0.5", "tcp", 5432, 5)
+	n.note("refused4", 20000, "10.0.0.5", "tcp", 5433, 6)
+	n.note("refused4", 20000, "10.9.1.1", "udp", 1, 7)
+	n.note("refused4", 20000, "224.0.0.1", "udp", 5353, 8)
+	n.note("seen4", 20000, "10.0.0.8", "icmp", 0, 200)
+	n.note("seen4", 20000, "169.254.169.254", "tcp", 80, 201)
+	n.note("seen6", 20000, "fd00::8", "ipv6-icmp", 0, 202)
+	n.note("seen4", 20000, "127.0.0.1", "tcp", 41000, 203)
+
+	got := n.ask(a.Domain, "4000", "3001", "80")
+	if got.Rules != api.NetworkRulesLoaded || got.Problem != "" || !got.Since.Equal(n.at0.Add(-time.Hour)) || !got.Network.Closed || len(got.Unknown) != 0 {
+		t.Errorf("%+v", got)
+	}
+	same(t, "refused here", n.brief(got.Refused.Here), []string{
+		"here 3001 tcp 10h Allowed", "here 4000 tcp 10h", "here 4100 tcp 10h", "here 4200 tcp 10h Offer", "here 4300 tcp 10h", "here 4400 tcp 10h Offer", "here 4500 tcp 10h Offer",
+		"here 4600 tcp 10h", "here 25 tcp,udp 30h Offer", "here 8443 tcp 40h", "here 22 tcp 41h", "here 2222 tcp 42h"})
+	same(t, "refused away", n.brief(got.Refused.Away), []string{
+		"10.0.0.5 5432 tcp 5h Allowed", "10.0.0.5 5433 tcp 6h Offer", "10.9.1.1 1 udp 7h Allowed", "224.0.0.1 5353 udp 8h"})
+	same(t, "refused helpers", n.brief(got.Refused.Helpers), []string{"here 40123 tcp 43h"})
+	same(t, "reached away", n.brief(got.Reached.Away), []string{"10.0.0.8 - icmp 200h", "169.254.169.254 80 tcp 201h", "fd00::8 - icmp 202h"})
+	same(t, "reached helpers", n.brief(got.Reached.Helpers), []string{"here 41000 tcp 203h"})
+
+	uses := map[string]string{}
+	for _, note := range slices.Concat(got.Refused.Here, got.Refused.Helpers) {
+		uses[note.Port.String()] = useOf(t, note.Use)
+	}
+	for port, want := range map[string]string{
+		"3001": `{}`,
+		"4000": `{"TargetOf":["app.test"],"Listeners":[{"Container":true,"Service":"docker","Program":"docker-proxy"}]}`,
+		"4100": `{"TargetOf":["named.test"]}`, // nobody knows where that name leads
+		"4200": `{}`,
+		"4300": `{"Listeners":[{"Site":"b.test"}]}`,
+		"4400": `{"Listeners":[{"Site":"a.test"}]}`,
+		"4500": `{"Listeners":[{"Program":"node"}]}`,
+		"4600": `{"Listeners":[{}]}`, // of a site that is being created or deleted
+		"25":   `{"Listeners":[{"Service":"postfix","Program":"master"}]}`,
+		"8443": `{"Panel":true}`, "22": `{"SSH":true}`, "2222": `{"SSH":true}`, "40123": `{}`,
+	} {
+		if uses[port] != want {
+			t.Errorf("port %s: %s, want %s", port, uses[port], want)
+		}
+	}
+	if text, want := useOf(t, got.Ports), `[{"Port":"80","Use":{}},{"Port":"3001","Use":{}},{"Port":"4000","Use":`+uses["4000"]+`}]`; text != want {
+		t.Errorf("ports %s, want %s", text, want)
+	}
+
+	// An open site has the same lists, and an application of its own needs nothing.
+	n.note("seen4", 20002, "127.0.0.1", "tcp", 4000, 1)
+	n.note("seen4", 20002, "127.0.0.1", "tcp", 4300, 1)
+	got = n.ask(domain(t, "app.test"))
+	if got.Rules != api.NetworkRulesLoaded || got.Network.Closed || got.Ports == nil {
+		t.Errorf("%+v", got)
+	}
+	same(t, "reached here", n.brief(got.Reached.Here), []string{"here 4000 tcp 1h Allowed", "here 4300 tcp 1h"})
+}
+
+// What cannot be found out about the ports takes away all buttons for them, and says why.
+func TestWhatIsNotKnownAboutPorts(t *testing.T) {
+	for name, damage := range map[string]struct {
+		do   func(n notingKernel)
+		want string
+	}{
+		"SSH": {func(n notingKernel) {
+			n.ssh = func(sysruntest.Call) (sysrun.Result, error) {
+				return sysrun.Result{}, &sysrun.ExitError{Cmd: "sshd", Code: 255}
+			}
+		}, "at which ports SSH listens"},
+		"settings":  {func(n notingKernel) { n.write(specPath(domain(n.t, "b.test")), "{") }, "settings of some site"},
+		"programs":  {func(n notingKernel) { n.write("/proc/net/udp", "0: 0100007F:XX 0 07 0 0 0 0 0 0 1\n") }, "which programs listen"},
+		"addresses": {func(n notingKernel) { n.interfaces = func() ([]netip.Addr, error) { return nil, errors.New("no") } }, "addresses of this server"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newNotingKernel(t)
+			a, b := closedSpec(phpSite(t, "a.test"), nil, nil), phpSite(t, "b.test")
+			n.apply(a)
+			n.apply(b)
+			n.mustEnsure()
+			n.note("refused4", 20000, "127.0.0.1", "tcp", 3000, 1)
+			if got := n.ask(a.Domain); len(got.Unknown) != 0 || !got.Refused.Here[0].Offer {
+				t.Fatalf("%+v", got)
+			}
+			damage.do(n)
+			got := n.ask(a.Domain)
+			if len(got.Unknown) != 1 || !strings.Contains(got.Unknown[0], damage.want) || !strings.HasSuffix(got.Unknown[0], ".") {
+				t.Errorf("unknown: %q", got.Unknown)
+			}
+			if len(got.Refused.Here) != 1 || got.Refused.Here[0].Offer {
+				t.Errorf("%+v", got.Refused.Here)
+			}
+		})
+	}
+}
+
+func TestWhetherASiteHasItsRules(t *testing.T) {
+	n := newNotingKernel(t)
+	open, closed := phpSite(t, "a.test"), closedSpec(phpSite(t, "b.test"), nil, nil)
+	n.apply(open)
+	n.apply(closed)
+	check := func(what, rules, problem string) {
+		t.Helper()
+		for _, site := range []ident.Domain{open.Domain, closed.Domain} {
+			got := n.ask(site)
+			if got.Rules != rules || !strings.Contains(got.Problem, problem) || (got.Problem == "") != (problem == "") {
+				t.Errorf("%s, %s: %s %q", what, site, got.Rules, got.Problem)
+			}
+		}
+	}
+	n.mustEnsure()
+	check("loaded", api.NetworkRulesLoaded, "")
+	n.sayNetwork("a problem", true)
+	check("loaded with a problem", api.NetworkRulesLoaded, "a problem")
+	n.sayNetwork("", true)
+
+	n.mu.Lock()
+	n.elements["open"] = nil
+	n.mu.Unlock()
+	check("changed", api.NetworkRulesUnknown, "somebody has changed")
+	n.silent = "Operation not permitted"
+	if got, problem := n.rulesFor(t.Context(), open, 20000); got != api.NetworkRulesUnknown || !strings.Contains(problem, "not permitted") {
+		t.Errorf("without an answer of the kernel: %s %q", got, problem)
+	}
+	n.silent = ""
+	n.flush()
+	check("removed", api.NetworkRulesMissing, "somebody has removed")
+	if got := n.ask(open.Domain); !got.Since.IsZero() {
+		t.Errorf("notes since %s", got.Since)
+	}
+
+	n.mustEnsure()
+	n.close(open, true) // its record is newer than the rules
+	if got := n.ask(open.Domain); got.Rules != api.NetworkRulesUnknown || !strings.Contains(got.Problem, "settings of this site") {
+		t.Errorf("a site that was closed right now: %s %q", got.Rules, got.Problem)
+	}
+	n.networkLock.Lock()
+	n.networkTable = ""
+	n.networkLock.Unlock()
+	check("after a start of the agent", api.NetworkRulesUnknown, "only just started")
+
+	n.networkLock.Lock() // a load that goes on
+	defer n.networkLock.Unlock()
+	if got := n.ask(closed.Domain); got.Rules != api.NetworkRulesUnknown || !strings.Contains(got.Problem, "right now") {
+		t.Errorf("during a load: %s %q", got.Rules, got.Problem)
+	}
+}
+
+func TestANoteThatCannotBeRead(t *testing.T) {
+	n := newNotingKernel(t)
+	spec := closedSpec(phpSite(t, "a.test"), nil, nil)
+	n.apply(spec)
+	n.mustEnsure()
+	for _, element := range []string{
+		"20000 . 127.0.0.1 . tcp . 3000", "20000 . 127.0.0.1 . tcp . http expires 1d", "20000 . 127.0.0.1 . tcp . 70000 expires 1d", "20000 . 1.2.3 . tcp . 3000 expires 1d",
+		"20000 . 127.0.0.1 . tcp . 3000 expires", "20000 . 127.0.0.1 . tcp . 3000 expires 5x", "", "20000 . 127.0.0.1 . tcp . 3000 expires 99999999999999999999d",
+	} {
+		n.noted["refused4"] = []string{element}
+		if _, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: spec.Domain}, quiet); err == nil {
+			t.Errorf("%q was read", element)
+		}
+	}
+	// Another time limit, from rules before these.
+	n.noted["refused4"] = []string{"20000 . 127.0.0.1 . tcp . 3000 timeout 30d expires 29d23h59m59s999ms"}
+	if got := n.ask(spec.Domain); len(got.Refused.Here) != 1 || !got.Refused.Here[0].First.Equal(n.at0) {
+		t.Errorf("%+v", got.Refused)
+	}
+}
+
+// The numbers are those of the rules.
+func TestTheRoomForNotes(t *testing.T) {
+	n := newNotingKernel(t)
+	spec := closedSpec(phpSite(t, "a.test"), nil, nil)
+	n.apply(spec)
+	n.mustEnsure()
+	rules := n.read(networkRules)
+	for text, count := range map[string]int{
+		fmt.Sprintf("size %d\n", noteRoom):                       4,
+		fmt.Sprintf("burst %d packets", noteBurst):               3,
+		fmt.Sprintf("burst %d packets", helperBurst):             1,
+		"rate over 1/hour":                                       4,
+		fmt.Sprintf("timeout %dd\n", int(startedFor.Hours()/24)): 1,
+	} {
+		if got := strings.Count(rules, text); got != count {
+			t.Errorf("%q is in the rules %d times, want %d", text, got, count)
+		}
+	}
+	for set, lasting := range map[string]time.Duration{"seen4": api.NetworkReachedFor, "seen6": api.NetworkReachedFor, "refused4": api.NetworkRefusedFor, "refused6": api.NetworkRefusedFor} {
+		_, body, _ := strings.Cut(rules, "\tset "+set+" {\n")
+		body, _, _ = strings.Cut(body, "}")
+		if !strings.Contains(body, fmt.Sprintf("timeout %dd\n", int(lasting.Hours()/24))) {
+			t.Errorf("the set %s: %s", set, body)
+		}
+	}
+
+	full := func() (all [5]bool) {
+		got := n.ask(spec.Domain)
+		return [5]bool{got.Reached.HereFull, got.Reached.AwayFull, got.Reached.HelpersFull, got.Refused.HereFull, got.Refused.AwayFull}
+	}
+	expect := func(what string, want [5]bool) {
+		t.Helper()
+		if got := full(); got != want {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+		clear(n.noted)
+	}
+	expect("nothing", [5]bool{})
+	for port := range 19 {
+		n.note("refused4", 20000, "127.0.0.1", "tcp", 3000+port, 5)
+		n.note("seen4", 20000, "10.0.0.1", "tcp", 3000+port, 5)
+	}
+	expect("19 at once", [5]bool{})
+	for port := range 20 {
+		n.note("refused4", 20000, "127.0.0.1", "tcp", 3000+2000*port, 100) // with those of the kernel's choice
+		n.note("seen4", 20000, "10.0.0.1", "tcp", 3000+port, 5)
+	}
+	expect("20 at once", [5]bool{1: true, 3: true})
+	for i := range 40 {
+		n.note("refused4", 20000, "10.0.0.1", "tcp", 3000+i, i) // one an hour
+		n.note("seen6", 20000, "::1", "tcp", 40000+i, 2*i)
+	}
+	expect("one an hour", [5]bool{})
+	for i := range 5 {
+		n.note("seen6", 20000, "::1", "tcp", 40000+i, 1)
+	}
+	expect("five helpers", [5]bool{2: true})
+	for i := range noteRoom {
+		n.note("refused6", 20001+i/1000, "fd00::1", "tcp", 1+i%1000, 1)
+	}
+	expect("a set without room", [5]bool{3: true, 4: true})
+}
+
+// A site can fill its lists for days. The answer stays one that a page can show.
+func TestManyNotes(t *testing.T) {
+	n := newNotingKernel(t)
+	spec := closedSpec(phpSite(t, "a.test"), nil, nil)
+	n.apply(spec)
+	for i := range api.MaxNetworkUses + 1 {
+		n.apply(proxySite(t, fmt.Sprintf("p%02d.test", i), "http://127.0.0.1:3000"))
+	}
+	n.mustEnsure()
+	for i := range api.MaxNetworkNotes + 12 {
+		n.note("refused4", 20000, "127.0.0.1", "tcp", 3000+i, i)
+	}
+	var listeners []string
+	for i := range api.MaxNetworkUses + 5 {
+		listeners = append(listeners, fmt.Sprintf("3001 0 %d program%02d /system.slice/x%02d.service", 10+i, i, i))
+	}
+	n.listeners(listeners...)
+	got := n.ask(spec.Domain)
+	if len(got.Refused.Here) != api.MaxNetworkNotes || got.Refused.More != 12 || got.Refused.Here[0].Port.String() != "3000" {
+		t.Errorf("%d notes and %d more", len(got.Refused.Here), got.Refused.More)
+	}
+	if use := got.Refused.Here[0].Use; len(use.TargetOf) != api.MaxNetworkUses || !use.More {
+		t.Errorf("%+v", use)
+	}
+	if use := got.Refused.Here[1].Use; len(use.Listeners) != api.MaxNetworkUses || !use.More {
+		t.Errorf("%+v", use)
+	}
+	_, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: spec.Domain, Ports: make([]ident.Port, api.MaxNetworkExceptions+1)}, quiet)
+	wantErr(t, err, rpc.CodeInvalid)
+	_, err = n.siteNetwork(t.Context(), api.NetworkQuery{Site: domain(t, "gone.test")}, quiet)
+	wantErr(t, err, rpc.CodeConflict)
+}

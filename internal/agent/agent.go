@@ -203,6 +203,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpSiteCheck, a.checkSites)
 	rpc.HandleRead(s, api.OpSiteUsage, a.siteUsage)
+	rpc.HandleRead(s, api.OpSiteNetwork, a.siteNetwork)
 	rpc.HandleRead(s, api.OpSiteList, a.listSites)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)

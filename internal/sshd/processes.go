@@ -15,6 +15,7 @@ import (
 type Listener struct {
 	Address      string // as in /proc/net/tcp
 	Port         int
+	UID          int    // of whoever has made the socket, or -1
 	Program, PID string // empty if not found
 
 	inode string
@@ -69,8 +70,12 @@ func listeners(root, state string, files ...string) ([]Listener, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", path, err)
 			}
+			uid, err := strconv.Atoi(fields[7])
+			if err != nil {
+				uid = -1
+			}
 			inodes["socket:["+fields[9]+"]"] = len(found)
-			found = append(found, Listener{Address: address, Port: int(port), inode: fields[9]})
+			found = append(found, Listener{Address: address, Port: int(port), UID: uid, inode: fields[9]})
 		}
 	}
 	links, err := filepath.Glob(filepath.Join(root, "/proc/[0-9]*/fd/*"))
