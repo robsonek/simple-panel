@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -718,6 +719,65 @@ func TestAServerWithAnotherIDSaysThatItWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	places(false)
+}
+
+// The server loses power while it is connected to the place of a lost one, or cannot write the settings.
+// The number that it has for its own place before that must not count for the other backups.
+func TestAPlaceThatWasHalfConnectedWaits(t *testing.T) {
+	const remote = "s3:https://s3.example/bucket/server2"
+	s, r, _ := backupServer(t)
+	s.remote(t)
+	s.backUp(t)
+	if err := s.SetRetention(t.Context(), forDays(7), quiet); err != nil {
+		t.Fatal(err)
+	}
+	r.repos[remote] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
+	config := s3Config()
+	config.S3.Prefix = "server2"
+	settings := s.read(remotePath)
+	if err := os.Remove(s.at(remotePath)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(s.at(remotePath+"/full"), 0o700); err != nil { // nothing can be written over it
+		t.Fatal(err)
+	}
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, RecoveryKey: "old key"}, quiet); err == nil {
+		t.Fatal("the settings were written")
+	}
+	if err := os.RemoveAll(s.at(remotePath)); err != nil {
+		t.Fatal(err)
+	}
+	// Now they are there, and what comes after them was never recorded.
+	var before RemoteConfig
+	if err := json.Unmarshal([]byte(settings), &before); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.loadBackupState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key := range state.Notes {
+		if place, id, _ := strings.Cut(key, " "); place == api.BackupRemote && id != before.Repository {
+			config.Repository = id
+		}
+	}
+	if config.Repository == "" || state.place(api.BackupRemote).Repository != before.Repository {
+		t.Fatalf("notes %v, the place is recorded as %q", state.Notes, state.place(api.BackupRemote).Repository)
+	}
+	if err := s.writeJSON(remotePath, config); err != nil {
+		t.Fatal(err)
+	}
+	s.write(remoteKeyPath, "old key\n")
+	for range 3 {
+		s.setClock(r, s.now().AddDate(0, 0, 1))
+		s.backUp(t)
+	}
+	if n := count(r.repos[remote], "shop.test"); n != 60 {
+		t.Errorf("%d of 60 are left", n)
+	}
+	if of := s.backups(t, "").Places; !of[1].AsksRetention || of[0].AsksRetention {
+		t.Errorf("the panel shows %+v", of)
+	}
 }
 
 // It counts how the place came to this server, also if nothing in the backups tells of another one.
