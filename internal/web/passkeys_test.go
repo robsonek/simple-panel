@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
@@ -147,7 +148,7 @@ func TestAnOldAnswerIsNoFailure(t *testing.T) {
 	p.cookie = nil
 	entries := len(p.audited())
 	answer, err := b.Get([]byte(p.post("/login/passkey/begin").body))
-	p.time = p.time.Add(3 * 60e9)
+	p.time = p.time.Add(6 * time.Minute)
 	for _, sent := range []string{passkeytest.Must(t, answer, err), "", "{}"} {
 		res := p.post("/login/passkey", passkeyField, sent)
 		if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(res.text(), "took too long") {
