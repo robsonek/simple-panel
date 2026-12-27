@@ -154,6 +154,8 @@ type Agent struct {
 	unguarded error           // why GuardSites has failed
 	ofUnit    []api.Unguarded // see KeepGuards
 
+	guardUnsaid bool // atTheStart, which only KeepGuards calls, has written a record without knowing the start
+
 	networkPoke chan struct{} // see networkChanged
 
 	networkLock    sync.Mutex // for a load of the rules, and all of these:
