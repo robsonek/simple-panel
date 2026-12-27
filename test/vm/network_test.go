@@ -596,8 +596,8 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 		x, err := request("http://closed.test/index.php", nil)
 		return err == nil && x.status == 200 && property(t, program, "ActiveState") == "active"
 	})
-	if out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); !strings.Contains(string(out), "a closed site does not start: closed.test.") {
-		t.Errorf("nobody says that it has waited: %s", out)
+	if out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); strings.Contains(string(out), "a closed site does not start") {
+		t.Errorf("the site has started with the server, and was only stopped later: %s", out)
 	}
 	if string(readOptional(networkRules)) != string(rules) || networkProblem(t) != "" {
 		t.Errorf("the rules are other ones, or %s", networkProblem(t))
@@ -621,6 +621,55 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 		t.Errorf("the unit is %s", state)
 	}
 	checkRemovalWithAClosedSite(t, closed)
+}
+
+// The server starts with rules that do not load, before there is an agent that could repair them.
+func TestPackageAStartWithoutTheRules(t *testing.T) {
+	open, closed := phpSpec(t, "package.test", "8.4"), phpSpec(t, "closed.test", "8.4")
+	if _, err := os.Stat(rebootFile); err != nil {
+		installedSite(t)
+		aptGet(t, "install", "nftables")
+		finishedSetup(t)
+		mustApply(t, closed)
+		put(t, closed, "public/index.php", `<?php echo "site ", PHP_VERSION;`)
+		setClosed(t, closed, true)
+		output(t, "/usr/bin/systemctl", "restart", agentUnit)
+		eventually(t, "all is well", func() bool { return tableLoaded() && networkProblem(t) == "" })
+		output(t, "/usr/bin/systemctl", "disable", "--now", agentSock, agentUnit, serveSock, serveUnit)
+		write(t, networkRules, "table inet simple_panel { chain output { nonsense } }\n")
+		write(t, rebootFile, "")
+		return
+	}
+	if err := os.Remove(rebootFile); err != nil {
+		t.Fatal(err)
+	}
+	answers := func() int {
+		x, err := request("http://closed.test/index.php", nil)
+		if err != nil {
+			return 0
+		}
+		return x.status
+	}
+	eventually(t, "nginx answers", func() bool { return answers() != 0 })
+	if status, state := answers(), property(t, networkUnit, "ActiveState"); status != 502 || state != "failed" {
+		t.Errorf("the closed site answers %d, and the unit is %s", status, state)
+	}
+	checkSite(t, open)
+	for _, unit := range []string{"ssh.service", "nginx.service", "mariadb.service"} {
+		if state := property(t, unit, "ActiveState"); state != "active" {
+			t.Errorf("%s is %s", unit, state)
+		}
+	}
+	output(t, "/usr/bin/systemctl", "enable", "--now", agentSock, serveSock, agentUnit, serveUnit)
+	within(t, time.Minute, "the closed site is back", func() bool { return answers() == 200 })
+	says := func() bool {
+		out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput()
+		return strings.Contains(string(out), "a closed site does not start: closed.test.")
+	}
+	within(t, 30*time.Second, "it is said that it has waited", says)
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	within(t, 30*time.Second, "a new agent says it as well", says)
+	within(t, 30*time.Second, "nothing else is wrong", func() bool { return networkProblem(t) == "" })
 }
 
 // checkRemovalWithAClosedSite removes the package: that opens nothing, and says how to open it.

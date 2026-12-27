@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,6 +33,9 @@ const (
 	guardRecord = "/run/simple-panel-guard-start"
 
 	unitMissed = guardUnit + " did not do its work"
+	// writtenAt begins the record of an agent, before the start of the server that it is about, see startOfServer. The
+	// unit has none: it cannot ask systemd yet.
+	writtenAt = "written at "
 )
 
 // guardEvery is how often KeepGuards looks, and guardSoon the same while somebody has a name who will end: Plymouth,
@@ -50,7 +54,7 @@ type nameState struct {
 func (a *Agent) KeepGuards(ctx context.Context) {
 	for {
 		// First of all: keepNames can have the unit run again, which would write down that nothing was missing.
-		began, err := a.atTheStart()
+		began, err := a.atTheStart(ctx)
 		if err != nil {
 			slog.Error("it cannot be told whether sites were kept from everything since the start of the server", "error", err)
 			began = []api.Unguarded{{About: api.UnguardedStart, What: "it is not known whether " + guardUnit + " has done its work when the server started"}}
@@ -141,20 +145,38 @@ func (a *Agent) keptNames(ctx context.Context) (bool, error) {
 
 // atTheStart returns what guardRecord says. Without a record the unit has not run, and this makes one: somebody may start
 // it later, and what the sites have opened before stays.
-func (a *Agent) atTheStart() (began []api.Unguarded, err error) {
+//
+// "systemctl soft-reboot" starts all sites again, but keeps the kernel with its guards, /run and the unit, which does not
+// run again. So a record from before says nothing about this start, and what is missing now is found by GuardSites. The time
+// of the record does not tell which start it is about: the clock may be set after the start.
+func (a *Agent) atTheStart(ctx context.Context) (began []api.Unguarded, err error) {
 	if ok, err := a.exists(guardUnitFile); err != nil || !ok {
 		return nil, err
 	}
+	start, startErr := a.startOfServer(ctx)
 	data, err := os.ReadFile(a.at(guardRecord))
 	if errors.Is(err, fs.ErrNotExist) {
-		data = []byte(unitMissed + "\n")
+		// Also without an answer of systemd: the next run of the unit would write down that nothing was missing.
+		data = []byte(writtenAt + cmp.Or(start, "?") + "\n" + unitMissed + "\n")
 		uid, gid := a.owner(0, 0)
 		err = sysrun.WriteFile(a.at(guardRecord), data, 0o600, uid, gid)
 	}
-	if err != nil {
+	if err != nil || len(data) == 0 {
 		return nil, err
 	}
-	for line := range strings.Lines(string(data)) {
+	if startErr != nil {
+		return nil, startErr
+	}
+	lines := string(data)
+	if at, rest, ofAgent := strings.Cut(lines, "\n"); ofAgent && strings.HasPrefix(at, writtenAt) {
+		if at = strings.TrimPrefix(at, writtenAt); at != start && at != "?" {
+			return nil, nil
+		}
+		lines = rest
+	} else if _, count, _ := strings.Cut(start, "="); count != "" && count != "0" {
+		return nil, nil // the unit only runs at the first start with this kernel
+	}
+	for line := range strings.Lines(lines) {
 		began = append(began, api.Unguarded{About: api.UnguardedStart, What: "when the server started, " + strings.TrimSpace(line)})
 	}
 	return began, nil

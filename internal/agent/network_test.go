@@ -646,10 +646,26 @@ func TestWhoHasWaitedForTheRules(t *testing.T) {
 			t.Errorf("%s: %q have waited", state, waited)
 		}
 	}
-	// What was so at the start stays, whatever comes later.
-	n.neverStarted(runs)
+	// What was so at the start stays, whatever comes later: a site that somebody has stopped with the unit did start.
+	delete(n.running, fpmUnit(runs.User.String())+".service")
+	n.states[networkUnit] = "inactive dead"
 	n.mustEnsure()
 	if waited := n.machine().NetworkWaited; waited != "waits.test" {
+		t.Errorf("%q have waited", waited)
+	}
+	// systemd does not answer about the units at first. The one that is missing is added once it does.
+	if err := n.remove(networkRecord); err != nil {
+		t.Fatal(err)
+	}
+	n.states[networkUnit] = "failed failed"
+	n.neverStarted(waits)
+	n.fail["InactiveExitTimestampMonotonic"] = "no"
+	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.machine().NetworkWaited != "static.test" {
+		t.Errorf("%v, %q have waited", err, n.machine().NetworkWaited)
+	}
+	delete(n.fail, "InactiveExitTimestampMonotonic")
+	n.mustEnsure()
+	if waited := n.machine().NetworkWaited; waited != "static.test, waits.test" {
 		t.Errorf("%q have waited", waited)
 	}
 	// The server is only starting, and systemd has yet to come to the site.
