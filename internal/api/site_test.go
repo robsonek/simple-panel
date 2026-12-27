@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -38,5 +40,22 @@ func TestFingerprint(t *testing.T) {
 	memory.PHP = &php
 	if other.Fingerprint() == spec.Fingerprint() || memory.Fingerprint() == spec.Fingerprint() {
 		t.Error("another setting makes no difference")
+	}
+}
+
+// The fields that the records of 0.4.0 have. Each other one has to be left out while it is empty, or all sites would show
+// their record as changed by hand after an update.
+func TestTheRecordOfASiteStaysAsItIs(t *testing.T) {
+	data, err := json.Marshal(SiteSpec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Access", "Aliases", "AnyCertificate", "Domain", "Enabled", "Kind", "PHP", "Proxy", "PublicDir", "TLS", "User"}
+	if got := slices.Sorted(maps.Keys(fields)); !slices.Equal(got, want) {
+		t.Errorf("%q, and not %q", got, want)
 	}
 }

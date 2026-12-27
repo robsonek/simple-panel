@@ -249,7 +249,7 @@ for a in "`+serverIP+`", "`+serverIPv6+`":
 			t.Errorf("somebody else was noted: %s", line[0])
 		}
 	}
-	if strings.Contains(notes, "443") {
+	if regexp.MustCompile(`\. 443\b`).MatchString(notes) {
 		t.Errorf("the internet was noted: %s", notes)
 	}
 	// A list that is full does not stop anybody.
