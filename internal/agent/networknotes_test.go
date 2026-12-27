@@ -282,7 +282,7 @@ func TestWhetherASiteHasItsRules(t *testing.T) {
 
 func TestANoteThatCannotBeRead(t *testing.T) {
 	n := newNotingKernel(t)
-	spec := closedSpec(phpSite(t, "a.test"), nil, nil)
+	spec := closedSpec(phpSite(t, "a.test"), ports(t, "3001"), nil)
 	n.apply(spec)
 	n.mustEnsure()
 	for _, element := range []string{
@@ -290,8 +290,9 @@ func TestANoteThatCannotBeRead(t *testing.T) {
 		"20000 . 127.0.0.1 . tcp . 3000 expires", "20000 . 127.0.0.1 . tcp . 3000 expires 5x", "", "20000 . 127.0.0.1 . tcp . 3000 expires 99999999999999999999d",
 	} {
 		n.noted["refused4"] = []string{element}
-		if _, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: spec.Domain}, quiet); err == nil {
-			t.Errorf("%q was read", element)
+		got := n.ask(spec.Domain)
+		if got.Rules != api.NetworkRulesUnknown || !strings.Contains(got.Problem, "cannot be read") || !got.Since.IsZero() || len(got.Ports) != 1 {
+			t.Errorf("%q was read: %+v", element, got)
 		}
 	}
 	// Another time limit, from rules before these.
