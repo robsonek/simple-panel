@@ -385,6 +385,59 @@ func TestAPauseBetweenTheLookAndTheStart(t *testing.T) {
 	}
 }
 
+// Whoever asks reads the state while the script may be writing it. There is never a moment in which it says nothing.
+func TestTheStateIsThereAtEveryMoment(t *testing.T) {
+	p := newPausing(t)
+	say := regexp.MustCompile(`(?m)^say\(\) .*$`).FindString(p.read("run"))
+	if say == "" {
+		t.Fatal("the script writes its state in another way")
+	}
+	p.write("say", "#!/bin/dash\nplace=$HOME/logs/program-queue\n"+say+"\ni=0\nwhile [ $i -lt 20000 ]; do say paused; say runs; i=$((i + 1)); done\n")
+	p.write("logs/program-queue.state", "paused\n")
+	done := make(chan error, 1)
+	go func() {
+		_, err := (sysrun.Exec{}).Run(context.Background(), sysrun.Cmd{Path: filepath.Join(p.root, "say"), Env: p.env})
+		done <- err
+	}()
+	for reads := 0; ; reads++ {
+		select {
+		case err := <-done:
+			if err != nil || reads < 100 {
+				t.Errorf("%d reads, %v", reads, err)
+			}
+			return
+		default:
+		}
+		if said, _ := (ownProgram{p.client, "queue"}).state(); said != saysPaused && said != saysRuns {
+			t.Fatalf("after %d reads it says %q", reads, said)
+		}
+	}
+}
+
+// If the state says nothing that makes sense, it may be about to. Otherwise it is not known, and nobody says that the
+// program runs.
+func TestAStateThatIsNotThereYet(t *testing.T) {
+	p := newPausing(t)
+	path := filepath.Join(p.root, "logs/program-queue.state")
+	script, err := os.OpenFile(path, os.O_RDWR, 0) // it runs, because it has the lock
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer script.Close()
+	if err := syscall.Flock(int(script.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	for _, before := range []string{"", "pau", "\x00\x00", "something else\n"} {
+		p.write("logs/program-queue.state", before)
+		p.shows("queue not known right now")
+		timer := time.AfterFunc(200*time.Millisecond, func() { p.write("logs/program-queue.state", "paused \n") })
+		p.shows("queue paused")
+		timer.Stop()
+	}
+	p.write("logs/program-queue.state", "begins \n")
+	p.shows("queue about to start")
+}
+
 // Two signals can come at the same moment, for a pause and for a restart. The second one then does the same in the
 // middle of the first one, and some programs take a second TERM for "at once".
 func TestTwoSignalsAtOnceAreOne(t *testing.T) {

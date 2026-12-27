@@ -452,7 +452,7 @@ func TestPausesBelongToTheirSite(t *testing.T) {
 	restartProgram(t, spec, "queue")
 	eventually(t, "it runs again", func() bool {
 		info, err := os.Stat(pause)
-		return err == nil && info.Size() == 0 && programState(t, spec, "queue") == api.ProgramRuns && string(readOptional(state)) == "runs\n"
+		return err == nil && info.Size() == 0 && programState(t, spec, "queue") == api.ProgramRuns && strings.TrimSpace(string(readOptional(state))) == "runs"
 	})
 
 	// Another process of the site has the lock for good, and the modes are gone. It starts nevertheless, a moment
@@ -469,7 +469,7 @@ func TestPausesBelongToTheirSite(t *testing.T) {
 	}
 	output(t, "/usr/bin/systemctl", "stop", "sp-test-lock.service")
 	restartProgram(t, spec, "queue")
-	within(t, 20*time.Second, "it runs with the lock", func() bool { return string(readOptional(state)) == "runs\n" })
+	within(t, 20*time.Second, "it runs with the lock", func() bool { return strings.TrimSpace(string(readOptional(state))) == "runs" })
 	time.Sleep(time.Second)
 	if out := asSite(t, spec, programCommand+"list"); !strings.HasSuffix(out, "running\n") {
 		t.Errorf("the list: %q", out)

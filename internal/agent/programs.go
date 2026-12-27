@@ -1065,7 +1065,12 @@ func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, pr
 	defer cancel()
 	logs, err := sysrun.NewSiteFS(a.run, siteLogs(domain), sysrun.Cred{UID: uint32(uid), GID: uint32(uid)})
 	var texts [][]byte
-	if err == nil {
+	// A state can be about to be written. If it makes no sense after a moment either, the script is one from before
+	// there were pauses, which writes none and heeds none, or the site has put something there itself.
+	for try := 0; err == nil && try < 4 && (try == 0 || oddState(texts)); try++ {
+		if try > 0 {
+			time.Sleep(programPoll / 4)
+		}
 		texts, err = logs.ReadTails(ctx, ".", names, 64)
 	}
 	if err != nil {
@@ -1086,6 +1091,17 @@ func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, pr
 		pauses[program.Name] = pause
 	}
 	return pauses
+}
+
+// oddState reports whether a program is to be paused, by what readPauses has read, and the script says nothing that it
+// can say.
+func oddState(texts [][]byte) bool {
+	for i := 0; i < len(texts); i += 2 {
+		if len(texts[i]) > 0 && !slices.Contains([]string{"begins", "runs", "ends", "paused"}, strings.TrimSpace(string(texts[i+1]))) {
+			return true
+		}
+	}
+	return false
 }
 
 // endPause has a program not be paused any more, as "simple-panel program start" does. The site can have made the

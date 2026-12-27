@@ -1028,6 +1028,23 @@ func TestAPauseIsWhatTheSiteSays(t *testing.T) {
 	if reads == 0 {
 		t.Error("nobody has read a pause")
 	}
+	// It is being written at that moment. If it still makes no sense then, the script is one of before there were
+	// pauses, and the program runs.
+	for _, first := range []string{"", "pau"} {
+		s.pausedProgram(spec, "queue", first, since)
+		reads := 0
+		s.before = func(line string) {
+			if strings.Contains(line, "fsop read-tails") {
+				if reads++; reads == 2 {
+					s.pausedProgram(spec, "queue", "paused", since)
+				}
+			}
+		}
+		if got := s.programStates(spec); got != "chat running, queue paused 1700000000" {
+			t.Errorf("%q at first: %q", first, got)
+		}
+	}
+	s.before = nil
 	// What systemd knows counts more.
 	s.pausedProgram(spec, "queue", "paused", since)
 	for state, want := range map[string]string{"deactivating stop": "finishing", "activating auto-restart": "waiting", "inactive dead": "off"} {

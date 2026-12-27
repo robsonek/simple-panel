@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -116,7 +117,7 @@ func readStart(path string) string {
 		return ""
 	}
 	line, _, _ := strings.Cut(string(data), "\n")
-	return line
+	return strings.TrimSpace(line)
 }
 
 // state is what the script has written last, "" if nothing. works reports whether it runs: then it keeps a lock.
@@ -135,15 +136,29 @@ func (p ownProgram) isPaused() bool {
 	return err == nil && info.Size() > 0
 }
 
+// stateOnce is state, once that makes sense. It can be about to be written for the first time, and what the site has
+// put there itself is not.
+func (p ownProgram) stateOnce() (said string, works bool) {
+	for range 20 {
+		if said, works = p.state(); slices.Contains([]string{saysBegins, saysRuns, saysEnds, saysPaused}, said) {
+			return said, works
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return "", works
+}
+
 // describe says how it is, for the list.
 func (p ownProgram) describe() string {
-	said, works := p.state()
+	said, works := p.stateOnce()
 	switch {
 	case !p.isWanted():
 		return "off"
 	case !works && said == "":
 		return "not known, because it was started before an update of the panel"
-	case !works:
+	case said == "":
+		return "not known right now"
+	case !works || said == saysBegins:
 		return "about to start"
 	case said == saysPaused:
 		if at, err := strconv.ParseInt(readStart(p.pause()), 10, 64); err == nil && at > 0 && at <= time.Now().Unix() {
@@ -160,6 +175,7 @@ func (p ownProgram) describe() string {
 
 // What program-run.sh writes. Before it looks whether there is a pause, it writes something else.
 const (
+	saysBegins = "begins"
 	saysRuns   = "runs"
 	saysEnds   = "ends"
 	saysPaused = "paused"

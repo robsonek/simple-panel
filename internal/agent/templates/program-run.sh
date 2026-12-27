@@ -27,8 +27,9 @@ paused() { [ -s "$place.pause" ]; }
 
 # say writes down how the program is: "begins" before the look whether it is paused, "runs", "ends" once it was
 # asked to, and "paused". Whoever begins a pause writes that and then reads this. So either he sees that a command
-# begins, or this script sees the pause.
-say() { echo "$1" 2>/dev/null >"$place.state"; }
+# begins, or this script sees the pause. It is written over what is there, in one step and always as long: whoever
+# reads it must not find an empty file in between.
+say() { printf '%-7s\n' "$1" 2>/dev/null 1<>"$place.state"; }
 
 # finish asks the command to end, if it runs and was not asked yet. A second signal can come at any moment in here,
 # and does the same in the middle of the first one. So it counts before it looks: some programs take a second TERM
@@ -129,6 +130,8 @@ cd "$HOME" || exit 1
 # written is no reason to go without the program. The same goes for the files for a pause.
 chmod 0640 "$log" "$log.1" "$place.pause" "$place.state" 2>/dev/null
 true >>"$log" 2>/dev/null || log=/dev/null
+# The site can have made this one longer, and then "say" would leave the rest there.
+[ ! -s "$place.state" ] || truncate -s 8 "$place.state" 2>/dev/null
 # "simple-panel program" looks at the lock for a moment. If another process of the site has it, there is none.
 if { command exec 9>>"$place.state"; } 2>/dev/null; then
 	flock --timeout 5 9
