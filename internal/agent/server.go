@@ -112,21 +112,15 @@ func (a *Agent) machine() api.ServerStatus {
 		s.Started = a.now().Add(-time.Duration(up) * tick).Truncate(time.Second).UTC()
 	}
 	s.Disks, s.UnknownDisks = a.disks.look(a.findDisks)
-	ports, sockets := a.guardProblems()
-	if s.Unguarded = sockets; ports != "" {
-		s.Unguarded = append([]string{ports}, sockets...)
-	}
+	s.Unguarded = a.guardProblems()
 	a.mu.Lock()
-	late := a.late
+	s.Unguarded = append(s.Unguarded, a.ofUnit...)
 	a.mu.Unlock()
-	if late != "" {
-		s.Unguarded = append(s.Unguarded, late)
-	}
 	if loaded, err := a.moduleProblem(); err != nil {
 		slog.Warn("cannot tell whether the module smc is loaded", "error", err)
-		s.Unguarded = append(s.Unguarded, "it is not known whether the kernel has the module smc")
+		s.Unguarded = append(s.Unguarded, api.Unguarded{About: api.UnguardedModule, What: "it is not known whether the kernel has the module smc"})
 	} else if loaded != "" {
-		s.Unguarded = append(s.Unguarded, loaded)
+		s.Unguarded = append(s.Unguarded, api.Unguarded{About: api.UnguardedModule, What: loaded})
 	}
 	return s
 }

@@ -81,7 +81,7 @@ func TestThePackageGuardsSitesAtTheStart(t *testing.T) {
 		return string(data)
 	}
 	unit := read("simple-panel-guard.service")
-	for _, line := range []string{"DefaultDependencies=no", "Before=sysinit.target", "WantedBy=sysinit.target", "ExecStart=/usr/bin/simple-panel guard", "RemainAfterExit=yes", "NotifyAccess=main", "TimeoutStartSec=10s"} {
+	for _, line := range []string{"DefaultDependencies=no", "Before=sysinit.target", "WantedBy=sysinit.target", "ExecStart=/usr/bin/simple-panel guard", "RemainAfterExit=yes", "NotifyAccess=main", "FileDescriptorStoreMax=4", "TimeoutStartSec=10s"} {
 		if !strings.Contains(unit, "\n"+line+"\n") {
 			t.Errorf("the unit lacks %s", line)
 		}
@@ -91,6 +91,10 @@ func TestThePackageGuardsSitesAtTheStart(t *testing.T) {
 	}
 	if !strings.Contains(read("postinst"), `activators="simple-panel-guard.service `) {
 		t.Error("an update does not start it before the agent")
+	}
+	const inRun = "/run/systemd/system/$guard"
+	if !strings.Contains(read("prerm"), `cp "/usr/lib/systemd/system/$guard" "`+inRun+`"`) || !strings.Contains(read("postinst"), "\nrm -f /run/systemd/system/simple-panel-guard.service ") {
+		t.Error("a removal does not leave the unit until the next start, or an installation leaves it in the way of a newer one")
 	}
 	_, stopped, _ := strings.Cut(read("prerm"), "deb-systemd-invoke stop")
 	if stopped == "" || strings.Contains(stopped, "guard") {

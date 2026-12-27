@@ -312,11 +312,7 @@ func bindTo(family int, address unix.Sockaddr) error {
 func guardSites() error {
 	guarding.Lock() // two at once would load each program twice
 	defer guarding.Unlock()
-	names := holdNames()
-	if names != nil {
-		names = &socketError{listensToSystemd, names}
-	}
-	return errors.Join(append(guardKernel(), names)...)
+	return errors.Join(guardKernel()...)
 }
 
 var guarding sync.Mutex
@@ -328,11 +324,19 @@ func guardKernel() []error {
 		return nothingGuarded(err)
 	}
 	defer root.Close()
-	targets, err := newUnixTargets()
-	if err != nil {
-		return nothingGuarded(err)
+	// Without these, only the tests of the last two are missing, and not the guards.
+	targets, untested := newUnixTargets()
+	if untested == nil {
+		defer targets.close()
 	}
-	defer targets.close()
+	tested := func(try func() error) func() error {
+		return func() error {
+			if untested != nil {
+				return fmt.Errorf("it cannot be told whether it works: %w", untested)
+			}
+			return try()
+		}
+	}
 	const first, last = minUID, maxUID
 	ports := func(err error) error { return err }
 	about := func(what string) func(error) error {
@@ -362,8 +366,8 @@ func guardKernel() []error {
 			func() error {
 				return refused(withSocket(unix.AF_INET, unix.SOCK_RAW, 253, func(int) error { return nil }), unix.EPERM)
 			}},
-		{"unixconnect", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(first, last)}, about(abstractNames), targets.connect},
-		{"unixsend", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(first, last)}, about(abstractNames), targets.send},
+		{"unixconnect", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(first, last)}, about(abstractNames), tested(targets.connect)},
+		{"unixsend", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(first, last)}, about(abstractNames), tested(targets.send)},
 	}
 	results := make([]error, len(guards))
 	pin := func(name string) string { return filepath.Join(pins, "simple_panel_"+name) }
@@ -377,7 +381,9 @@ func guardKernel() []error {
 			}
 		}
 	}); err != nil {
-		return nothingGuarded(err)
+		for i := range results {
+			results[i] = errors.Join(results[i], fmt.Errorf("it cannot be told whether it works: %w", err))
+		}
 	}
 	for i, g := range guards {
 		if errors.Is(results[i], errPathRefused) {

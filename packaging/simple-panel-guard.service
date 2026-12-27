@@ -16,7 +16,8 @@ Before=sysinit.target
 Type=oneshot
 # The programs in the kernel stay until the server restarts. The unit stays active because
 # systemd keeps a name for it, see internal/agent/names_linux.go, and gives it back when
-# the unit stops. Nothing stops it before the server does.
+# the unit stops. Nothing stops it before the server does. A restart keeps the name: systemd
+# passes it on to the next run.
 RemainAfterExit=yes
 ExecStart=/usr/bin/simple-panel guard
 NotifyAccess=main

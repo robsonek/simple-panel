@@ -156,112 +156,46 @@ func TestSitesHaveNoUnusualSockets(t *testing.T) {
 	checkHealthy(t, spec)
 	checkAbstractNames(t, spec, ways)
 
-	a = checkNameOfPlymouth(t, a, spec)
-
 	// A kernel that does not take the programs is no reason to stop, and somebody has to know.
 	output(t, "/usr/bin/mount", "-t", "tmpfs", "none", "/sys/fs/bpf")
 	a.signal(t, syscall.SIGTERM)
 	startAgent(t)
 	mustApply(t, spec)
-	server, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{})
-	if err != nil || len(server.Unguarded) != 4 || !strings.Contains(server.Unguarded[1], "sockets of unusual kinds") || !strings.Contains(server.Unguarded[2], "at an abstract name") || !strings.Contains(server.Unguarded[3], "module smc") {
-		t.Errorf("%q, %v", server.Unguarded, err)
+	if got := unguarded(t); len(got) != 4 || !strings.HasPrefix(got[0], "ports: ") || !strings.Contains(got[1], "sockets of unusual kinds") || !strings.Contains(got[2], "at an abstract name") || !strings.Contains(got[3], "module smc") {
+		t.Errorf("%q", got)
 	}
 	output(t, "/usr/bin/umount", "/sys/fs/bpf")
 	mustApply(t, spec)
-	if server, err = call[api.ServerStatus](t, api.OpServerStatus, struct{}{}); err != nil || len(server.Unguarded) != 1 || !strings.Contains(server.Unguarded[0], "module smc") {
-		t.Errorf("afterwards: %q, %v", server.Unguarded, err)
+	if got := unguarded(t); len(got) != 1 || !strings.Contains(got[0], "module smc") {
+		t.Errorf("afterwards: %q", got)
 	}
 }
 
-// nameScript listens at an abstract name and says what it hears, or that it cannot have it.
-const nameScript = `import socket, sys
-s = socket.socket(socket.AF_UNIX)
-try: s.bind("\0" + sys.argv[1]); s.listen()
-except OSError as e: print("refused", e, flush=True); sys.exit()
-print("listens", flush=True)
+// waitingScript wants a name all the time, and says when it has it and what it hears.
+const waitingScript = `import socket, sys, time
+print("waits", flush=True)
+while True:
+    s = socket.socket(socket.AF_UNIX)
+    try: s.bind("\0" + sys.argv[1]); break
+    except OSError: s.close(); time.sleep(0.0003)
+s.listen(); print("listens %.3f" % time.monotonic(), flush=True)
 while True:
     c, _ = s.accept(); print("heard", c.recv(200), flush=True)
 `
 
-// leaveNames gives up the name of Plymouth. webServer has set the server up within this process, which has taken it as
-// "simple-panel setup" does until it ends.
-func leaveNames(t *testing.T) {
-	t.Helper()
-	fields := strings.Fields(output(t, "/usr/bin/grep", plymouth, "/proc/net/unix"))
-	files, err := os.ReadDir("/proc/self/fd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		if to, _ := os.Readlink("/proc/self/fd/" + f.Name()); to == "socket:["+fields[6]+"]" {
-			n, _ := strconv.Atoi(f.Name())
-			if err := syscall.Close(n); err != nil {
-				t.Fatal(err)
-			}
-			return
-		}
-	}
-	t.Fatal("this process does not have the name")
-}
+const waitingPath = "/usr/local/lib/sp-test-waiting.py"
 
-// checkNameOfPlymouth has a site at the name before the agent is there, which is as on a server without the package. It
-// returns the agent that runs afterwards.
-func checkNameOfPlymouth(t *testing.T, a *agentProcess, spec api.SiteSpec) *agentProcess {
+// unguarded returns what the server says that sites are not kept from.
+func unguarded(t *testing.T) (all []string) {
 	t.Helper()
-	const script, heard = "/usr/local/lib/sp-test-name.py", "/tmp/sp-test-heard"
-	if err := os.WriteFile(script, []byte(nameScript), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if out := asSite(t, spec, "timeout 20 python3 "+script+" "+plymouth); !strings.Contains(out, "refused [Errno 98]") {
-		t.Errorf("a site has the name while the agent runs: %s", out)
-	}
-	a.signal(t, syscall.SIGTERM)
-	leaveNames(t)
-	cred := siteUser(t, spec)
-	out, err := os.Create(heard)
+	server, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer out.Close()
-	listener := exec.Command("/usr/bin/python3", script, plymouth)
-	listener.Stdout, listener.Stderr, listener.Dir = out, out, "/"
-	listener.SysProcAttr = &syscall.SysProcAttr{Credential: &cred}
-	if err := listener.Start(); err != nil {
-		t.Fatal(err)
+	for _, one := range server.Unguarded {
+		all = append(all, one.About+": "+one.What)
 	}
-	defer func() { listener.Process.Kill(); listener.Wait() }()
-	eventually(t, "the site has the name", inFile(heard, "listens"))
-	output(t, "/usr/bin/systemd-run", "--quiet", "--wait", "--unit=sp-test-secret", "/bin/true")
-	eventually(t, "systemd has told the site", inFile(heard, "sp-test-secret.service"))
-	a = startAgent(t)
-	unguarded := func() string {
-		t.Helper()
-		server, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Join(server.Unguarded, "\n")
-	}
-	if got := unguarded(); !strings.Contains(got, "@"+plymouth+": a program of the user "+spec.User.String()+" has this name") {
-		t.Errorf("nobody says it: %s", got)
-	}
-	listener.Process.Kill()
-	listener.Wait()
-	mustApply(t, spec)
-	if got := unguarded(); strings.Contains(got, plymouth) {
-		t.Errorf("although it is free: %s", got)
-	}
-	if out := asSite(t, spec, "timeout 20 python3 "+script+" "+plymouth); !strings.Contains(out, "refused [Errno 98]") {
-		t.Errorf("the agent has not taken it back: %s", out)
-	}
-	// Whoever connects is refused as if nobody was there, and does not wait.
-	if out := output(t, "/usr/bin/python3", "-c", `import socket
-try: socket.socket(socket.AF_UNIX).connect("\0`+plymouth+`")
-except OSError as e: print(e)`); !strings.Contains(out, "[Errno 111]") {
-		t.Errorf("root at the name: %s", out)
-	}
-	return a
+	return all
 }
 
 // checkAbstractNames has a program of another site listen at abstract names and at a path.
@@ -383,7 +317,7 @@ func TestUpgradeFrom040(t *testing.T) {
 	}
 	checkHealthy(t, shop)
 	// The site has had the module loaded before, which only a restart of the server undoes.
-	if out, err := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); !strings.Contains(string(out), "not as it should be: the kernel has the module smc") || strings.Contains(string(out), "Files of the panel") {
+	if out, err := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); !strings.Contains(string(out), "The kernel has the module smc, which was loaded before") || strings.Contains(string(out), "Files of the panel") {
 		t.Errorf("%v: %s", err, out)
 	}
 }
@@ -482,21 +416,160 @@ func TestPackageGuardAtTheStart(t *testing.T) {
 	}
 	spec := phpSpec(t, "package.test", "8.4")
 	checkHealthy(t, spec)
-	server, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{})
-	if err != nil || len(server.Unguarded) > 0 {
-		t.Errorf("%q, %v", server.Unguarded, err)
+	if got := unguarded(t); len(got) > 0 {
+		t.Errorf("%q", got)
 	}
 	// What a site learns of others, for docs/security.md. No rule of ours can keep these from it.
 	t.Logf("PHP sees: %s", php(t, spec, "ls /var/www; grep -c /run/ /proc/net/unix; grep -o 'plymouthd.*' /proc/net/unix; getent passwd | grep -c /var/www"))
 
-	// Without the unit the sites start as before, the agent does its work, and somebody has to know.
+	checkTheNameStays(t, spec)
+}
+
+// asSiteAlways runs a script of root as a site until the test ends, and returns where its output is.
+func asSiteAlways(t *testing.T, spec api.SiteSpec, name string, args ...string) (path string) {
+	t.Helper()
+	path = "/tmp/sp-test-" + name + ".txt"
+	out, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := siteUser(t, spec)
+	cmd := exec.Command("/usr/bin/python3", args...)
+	cmd.Stdout, cmd.Stderr, cmd.Dir, cmd.SysProcAttr = out, out, "/", &syscall.SysProcAttr{Credential: &cred}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	out.Close()
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	return path
+}
+
+// checkTheNameStays has a site wait for the name all the time, while everything that keeps it is started again.
+func checkTheNameStays(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	write(t, waitingPath, waitingScript)
+	waiting := asSiteAlways(t, spec, "waiting", waitingPath, plymouth)
+	eventually(t, "it waits", inFile(waiting, "waits"))
+	still := func(after string) {
+		t.Helper()
+		time.Sleep(time.Second)
+		if inFile(waiting, "listens")() {
+			t.Fatalf("the site has the name after %s: %s", after, readOptional(waiting))
+		}
+	}
+	for _, args := range [][]string{{"restart", agentUnit}, {"restart", guardUnit}, {"kill", "--signal=KILL", agentUnit}, {"daemon-reload"}, {"daemon-reexec"}, {"restart", guardUnit}} {
+		output(t, "/usr/bin/systemctl", args...)
+		still(strings.Join(args, " "))
+	}
+	waitActive(t, agentUnit)
+	checkGuardUnit(t)
+	installDeb(t, newDeb)
+	still("an update")
+	// By hand it can do nothing, and says so.
+	if out, err := exec.Command("/usr/bin/simple-panel", "guard").CombinedOutput(); err == nil || !strings.Contains(string(out), "only works in "+guardUnit) {
+		t.Errorf("by hand: %v %s", err, out)
+	}
+	still("a run by hand")
+
+	// If somebody stops the unit, the site has it at once, and that is said with what helps.
 	output(t, "/usr/bin/systemctl", "stop", guardUnit)
+	eventually(t, "the site has it", inFile(waiting, "listens"))
 	output(t, "/usr/bin/systemctl", "restart", agentUnit)
 	within(t, time.Minute, "it is said", func() bool {
-		server, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{})
-		return err == nil && len(server.Unguarded) == 1 && strings.Contains(server.Unguarded[0], guardUnit+" did not do its work")
+		got := unguarded(t)
+		return len(got) == 1 && strings.HasPrefix(got[0], "name: ") && strings.Contains(got[0], "a program of the user "+spec.User.String()+" has the name")
 	})
-	if out := asSite(t, spec, "python3 -c 'import socket; socket.socket(socket.AF_UNIX).bind(\"\\0"+plymouth+"\")'"); !strings.Contains(out, "[Errno 98]") {
-		t.Errorf("the agent has not taken the name: %s", out)
+	out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput()
+	if !strings.Contains(string(out), "A site can hear what this server starts") || !strings.Contains(string(out), "sudo systemctl restart simple-panel-guard") {
+		t.Errorf("the status: %s", out)
+	}
+}
+
+// What the panel advises then: turn the site off, and start the unit again.
+func TestPackageGuardTakesTheNameBack(t *testing.T) {
+	spec := installedSite(t)
+	write(t, waitingPath, waitingScript)
+	const heard = "/var/www/package.test/heard.txt"
+	mustSetPrograms(t, spec, []string{"ear 1 python3 " + waitingPath + " " + plymouth + " >heard.txt & python3 " + waitingPath + " " + plymouth + " >second.txt & wait"})
+	within(t, time.Minute, "the program waits", inFile(heard, "waits"))
+	output(t, "/usr/bin/systemctl", "stop", guardUnit)
+	either := func() bool {
+		return inFile(heard, "listens")() || inFile("/var/www/package.test/second.txt", "listens")()
+	}
+	eventually(t, "it has the name", either)
+	output(t, "/usr/bin/systemctl", "start", guardUnit)
+	if stored := property(t, guardUnit, "NFileDescriptorStore"); stored != "0" {
+		t.Errorf("%s names although the site has it", stored)
+	}
+	spec.Enabled = false
+	mustApply(t, spec)
+	output(t, "/usr/bin/systemctl", "restart", guardUnit)
+	checkGuardUnit(t)
+	spec.Enabled = true
+	mustApply(t, spec)
+	within(t, time.Minute, "the program waits again", func() bool { return inFile(heard, "waits")() && !either() })
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	eventually(t, "nothing is said any more", func() bool { return len(unguarded(t)) == 0 })
+	time.Sleep(3 * time.Second)
+	if either() {
+		t.Error("the site has the name again")
+	}
+
+	// If the unit did not run when the server started, that counts until the next start, whoever starts it since.
+	output(t, "/usr/bin/systemctl", "stop", agentUnit)
+	if err := os.Remove("/run/simple-panel-guard-start"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		output(t, "/usr/bin/systemctl", "restart", agentUnit)
+		within(t, time.Minute, "it is said", func() bool {
+			got := unguarded(t)
+			return len(got) == 1 && strings.HasPrefix(got[0], "start: when the server started, "+guardUnit+" did not do its work")
+		})
+		output(t, "/usr/bin/systemctl", "restart", guardUnit)
+	}
+}
+
+// With Plymouth installed, it has the name before the unit runs, and ends a little later. A site waits for it from the
+// first moment.
+func TestPackageGuardWithPlymouth(t *testing.T) {
+	const site, spy = "/var/www/package.test/waiting.txt", "sp-test-waiting.service"
+	if _, err := os.Stat(rebootFile); err != nil {
+		spec := installedSite(t)
+		aptGet(t, "install", "plymouth")
+		write(t, waitingPath, waitingScript)
+		write(t, "/etc/systemd/system/"+spy, "[Unit]\nDefaultDependencies=no\nAfter=sysinit.target\nBefore=cron.service "+agentUnit+"\n[Service]\nType=exec\nUser="+spec.User.String()+
+			"\nExecStart=/bin/sh -c 'exec python3 "+waitingPath+" "+plymouth+" >"+site+"'\n[Install]\nWantedBy=basic.target\n")
+		// As the image of a hoster would have it that shows a picture.
+		write(t, "/etc/default/grub.d/99-sp-test.cfg", "GRUB_CMDLINE_LINUX_DEFAULT=\"$GRUB_CMDLINE_LINUX_DEFAULT splash plymouth.ignore-serial-consoles\"\n")
+		output(t, "/usr/sbin/update-initramfs", "-u")
+		output(t, "/usr/sbin/update-grub")
+		output(t, "/usr/bin/systemctl", "daemon-reload")
+		output(t, "/usr/bin/systemctl", "enable", spy)
+		write(t, rebootFile, "")
+		return
+	}
+	if err := os.Remove(rebootFile); err != nil {
+		t.Fatal(err)
+	}
+	journal := output(t, "/usr/bin/journalctl", "--boot", "--output=short-monotonic", "--unit=plymouth-start.service", "--unit=plymouth-quit.service", "--unit="+guardUnit)
+	t.Logf("%s", journal)
+	if exec.Command("/usr/bin/pgrep", "-x", "plymouthd").Run() == nil {
+		output(t, "/usr/bin/plymouth", "quit")
+		eventually(t, "Plymouth has ended", func() bool { return exec.Command("/usr/bin/pgrep", "-x", "plymouthd").Run() != nil })
+	}
+	checkGuardUnit(t)
+	eventually(t, "the site waits", inFile(site, "waits"))
+	eventually(t, "nobody takes what systemd tells", func() bool {
+		return exec.Command("/usr/bin/python3", "-c", `import socket
+try: socket.socket(socket.AF_UNIX).connect("\0`+plymouth+`"); exit(1)
+except ConnectionRefusedError: pass`).Run() == nil
+	})
+	checkGuardUnit(t)
+	if got := unguarded(t); len(got) > 0 {
+		t.Errorf("%q", got)
+	}
+	if inFile(site, "listens")() {
+		t.Errorf("the site has the name: %s", readOptional(site))
 	}
 }

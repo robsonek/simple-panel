@@ -1,11 +1,11 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"strings"
-	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
 )
 
 // GuardSites keeps the processes of sites from opening ports and unusual kinds of sockets, until the
@@ -35,8 +35,7 @@ import (
 // other users of the server can connect there. The names to which root itself connects are taken, see spokenNames.
 //
 // After a start of the server, simple-panel-guard.service does all this before anything of a site runs. The agent
-// does it again when it starts, with each change of a site and every guardEvery, for a server without that unit and to
-// know what is missing. Sockets that a site has before the guard is there stay.
+// does it again when it starts, with each change of a site and every guardEvery, to know what is missing. Sockets that a site has before the guard is there stay.
 //
 // The rules are about the numbers from minUID to maxUID, which belong to sites. They hold for another
 // user with such a number as well.
@@ -50,69 +49,22 @@ func (a *Agent) GuardSites() {
 	a.unguarded = err
 }
 
-// guardEvery is how often KeepGuards looks.
-const guardEvery = 5 * time.Minute
-
-// guardUnit does at the start of the server what GuardSites does, see packaging.
-const guardUnit = "simple-panel-guard.service"
-
-// KeepGuards repeats GuardSites until ctx ends: a name that somebody had is free once his program has ended.
-func (a *Agent) KeepGuards(ctx context.Context) {
-	for {
-		late, err := a.guardedLate(ctx)
-		if err != nil && ctx.Err() == nil {
-			slog.Error("cannot tell whether sites were kept from everything since the start of the server", "error", err)
-			late = "it is not known whether " + guardUnit + " has run at the start of the server"
-		}
-		a.mu.Lock()
-		a.late = late
-		a.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(guardEvery):
-			a.GuardSites()
-		}
-	}
-}
-
-// guardedLate says that nothing kept sites from all this before the agent did, or returns "".
-func (a *Agent) guardedLate(ctx context.Context) (string, error) {
-	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState", []string{guardUnit})
-	if err != nil {
-		return "", err
-	}
-	// Without the package there is no such unit. "activating" is the update that starts it.
-	switch unit := shown[guardUnit]; {
-	case unit["LoadState"] == "not-found", unit["ActiveState"] == "active", unit["ActiveState"] == "activating":
-		return "", nil
-	}
-	return guardUnit + " did not do its work when the server started. So sites were not kept from any of this until the agent ran, and what they opened before that stays. To see why, run on the server: systemctl status " + guardUnit, nil
-}
-
-// AtBoot is what simple-panel-guard.service does. It returns what is missing, in words.
-func AtBoot() (missing []string, err error) {
-	a := &Agent{guard: guardSites}
-	a.GuardSites()
-	ports, sockets := a.guardProblems()
-	if ports != "" {
-		missing = append(missing, ports)
-	}
-	return append(missing, sockets...), HandOver()
-}
-
 // portsProblem says what sites can do with ports because GuardSites has failed, or returns "".
 func (a *Agent) portsProblem() string {
-	ports, _ := a.guardProblems()
-	return ports
+	for _, one := range a.guardProblems() {
+		if one.About == api.UnguardedPorts {
+			return one.What
+		}
+	}
+	return ""
 }
 
-// guardProblems says what GuardSites has not managed, or returns "".
-func (a *Agent) guardProblems() (ports string, sockets []string) {
+// guardProblems says what GuardSites has not managed.
+func (a *Agent) guardProblems() (problems []api.Unguarded) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.unguarded == nil {
-		return "", nil
+		return nil
 	}
 	all := []error{a.unguarded} // or what errors.Join has put together, which must not be joined twice
 	if joined, ok := a.unguarded.(interface{ Unwrap() []error }); ok {
@@ -139,10 +91,13 @@ func (a *Agent) guardProblems() (ports string, sockets []string) {
 		if what == openPorts || what == chosenPorts {
 			ofPorts = append(ofPorts, problem)
 		} else {
-			sockets = append(sockets, problem)
+			problems = append(problems, api.Unguarded{About: api.UnguardedKernel, What: problem})
 		}
 	}
-	return strings.Join(ofPorts, "; "), sockets
+	if len(ofPorts) > 0 {
+		problems = append([]api.Unguarded{{About: api.UnguardedPorts, What: strings.Join(ofPorts, "; ")}}, problems...)
+	}
+	return problems
 }
 
 // rangeError is an error about IP_LOCAL_PORT_RANGE only.

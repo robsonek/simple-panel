@@ -1,0 +1,190 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// spokenNames are abstract names at which nobody listens on a server, but to which root tells something nevertheless. A
+// site could listen there. systemd tells Plymouth, the picture at the start of a desktop, the name of each unit that
+// it starts, and with it which sites there are, what programs they have and when they start.
+var spokenNames = []string{"/org/freedesktop/plymouthd"}
+
+const (
+	// guardUnit does at the start of the server what GuardSites does, and has the names above.
+	guardUnit     = "simple-panel-guard.service"
+	guardUnitFile = "/usr/lib/systemd/system/" + guardUnit
+
+	// guardRecord has what was missing before the first site of this start of the server, one thing in each line. Whoever
+	// is first writes it, the unit or an agent that finds that the unit has not, and it is gone with the next start.
+	guardRecord = "/run/simple-panel-guard-start"
+
+	unitMissed = guardUnit + " did not do its work"
+)
+
+// guardEvery is how often KeepGuards looks, and guardSoon the same while Plymouth has not ended yet. Replaced by tests.
+var guardEvery, guardSoon = 5 * time.Minute, 5 * time.Second
+
+// nameState is how it is with spokenNames.
+type nameState struct {
+	loose    bool   // systemd alone has a socket that still listens, because Plymouth has ended
+	ending   bool   // Plymouth, or whatever else belongs to root, still listens
+	stranger string // who has a name and is not root, or ""
+}
+
+// KeepGuards looks after the guards until ctx ends. The agent has none of the names itself: its next restart would give
+// them to a site that waits.
+func (a *Agent) KeepGuards(ctx context.Context) {
+	for {
+		names, soon, err := a.keepNames(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			slog.Error("it cannot be told whether a site hears what systemd starts", "error", err)
+			names = []api.Unguarded{{About: api.UnguardedStart, What: "it is not known whether a site hears what systemd starts"}}
+		}
+		began, err := a.atTheStart()
+		if err != nil {
+			slog.Error("it cannot be told whether sites were kept from everything since the start of the server", "error", err)
+			began = []api.Unguarded{{About: api.UnguardedStart, What: "it is not known whether " + guardUnit + " has done its work when the server started"}}
+		}
+		a.mu.Lock()
+		a.ofUnit = append(names, began...)
+		a.mu.Unlock()
+		wait := guardEvery
+		if soon {
+			wait = guardSoon
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+			a.GuardSites()
+		}
+	}
+}
+
+// keepNames has the unit take the names if it does not have all of them, and shut what Plymouth has left behind. soon asks
+// for another look before long.
+func (a *Agent) keepNames(ctx context.Context) (missing []api.Unguarded, soon bool, err error) {
+	if ok, err := a.exists(guardUnitFile); err != nil || !ok {
+		return nil, false, err // the agent runs without the package, for tests
+	}
+	kept, err := a.keptNames(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	state, err := a.nameLook()
+	if err != nil {
+		return nil, false, err
+	}
+	if kept && !state.loose {
+		return nil, state.ending, nil
+	}
+	started := a.systemctl(ctx, "restart", guardUnit)
+	if kept, err = a.keptNames(ctx); err != nil {
+		return nil, false, err
+	}
+	if state, err = a.nameLook(); err != nil {
+		return nil, false, err
+	}
+	switch {
+	case kept && !state.loose:
+		return nil, state.ending, nil
+	case state.stranger != "":
+		return []api.Unguarded{{About: api.UnguardedName, What: listensToSystemd + ": " + state.stranger}}, false, nil
+	}
+	what := guardUnit + " cannot keep sites from hearing what systemd starts"
+	if started != nil {
+		what += ": " + started.Error()
+	}
+	return []api.Unguarded{{About: api.UnguardedStart, What: what}}, false, nil
+}
+
+const listensToSystemd = "systemd tells somebody the name of each unit that it starts, and so which sites there are and what they run"
+
+// keptNames reports whether systemd has a socket for each name from the unit. That another process of root has a name says
+// nothing: Plymouth ends a little after the start.
+func (a *Agent) keptNames(ctx context.Context) (bool, error) {
+	shown, err := a.showUnits(ctx, "Id,NFileDescriptorStore", []string{guardUnit})
+	if err != nil {
+		return false, err
+	}
+	n, err := strconv.Atoi(shown[guardUnit]["NFileDescriptorStore"])
+	if err != nil {
+		return false, fmt.Errorf("the store of %s: %w", guardUnit, err)
+	}
+	return n >= len(spokenNames), nil
+}
+
+// atTheStart returns what guardRecord says. Without a record the unit has not run, and this makes one: somebody may start
+// it later, and what the sites have opened before stays.
+func (a *Agent) atTheStart() (began []api.Unguarded, err error) {
+	if ok, err := a.exists(guardUnitFile); err != nil || !ok {
+		return nil, err
+	}
+	data, err := os.ReadFile(a.at(guardRecord))
+	if errors.Is(err, fs.ErrNotExist) {
+		data = []byte(unitMissed + "\n")
+		uid, gid := a.owner(0, 0)
+		err = sysrun.WriteFile(a.at(guardRecord), data, 0o600, uid, gid)
+	}
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.Lines(string(data)) {
+		began = append(began, api.Unguarded{About: api.UnguardedStart, What: "when the server started, " + strings.TrimSpace(line)})
+	}
+	return began, nil
+}
+
+// AtBoot is what guardUnit does. It returns what is missing, in words.
+func AtBoot() (missing []string, err error) {
+	a := New(nil)
+	a.GuardSites()
+	for _, one := range a.guardProblems() {
+		missing = append(missing, one.What)
+	}
+	fresh, err := takeNames()
+	if err != nil {
+		missing = append(missing, listensToSystemd+": "+err.Error())
+	}
+	// The unit would lose the names if it failed for less than this.
+	err = handOver(fresh)
+	if notRecorded := a.recordStart(missing); notRecorded != nil {
+		missing = append(missing, "this could not be written down for the agent: "+notRecorded.Error())
+	}
+	return missing, err
+}
+
+// recordStart writes guardRecord, unless there is one. If this is not the start of the server but an update that has
+// brought the unit, nothing was missing that anybody had promised.
+func (a *Agent) recordStart(missing []string) error {
+	if ok, err := a.exists(guardRecord); err != nil || ok {
+		return err
+	}
+	// The directory of the socket of the agent comes after sysinit.target.
+	if running, err := a.exists(filepath.Dir(api.SocketPath)); err != nil {
+		return err
+	} else if running {
+		missing = nil
+	}
+	var lines strings.Builder
+	for _, what := range missing {
+		lines.WriteString(strings.Join(strings.Fields(what), " ") + "\n")
+	}
+	uid, gid := a.owner(0, 0)
+	return sysrun.WriteFile(a.at(guardRecord), []byte(lines.String()), 0o600, uid, gid)
+}

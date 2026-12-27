@@ -36,8 +36,10 @@ var (
 		{unit: "apt-daily-upgrade.timer", without: "the server does not install security updates"},
 	}
 
-	// The sockets come first: they start the services.
+	// The first one comes before all sites when the server starts. The sockets come before the services, which they
+	// start.
 	panelUnits = []service{
+		{unit: "simple-panel-guard.service", without: "sites run for a moment after each start of the server without all that the kernel keeps them from"},
 		{unit: "simple-panel-agent.socket", without: "the panel cannot change anything", needed: true},
 		{unit: "simple-panel.socket", without: "the panel does not answer", needed: true},
 		{unit: "simple-panel-agent.service", without: "the panel cannot change anything", needed: true},

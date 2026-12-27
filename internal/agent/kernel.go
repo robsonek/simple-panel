@@ -74,7 +74,7 @@ func (a *Agent) moduleProblem() (string, error) {
 	if wanted, err := a.handmade(modulesConf); err != nil || wanted {
 		return "", err
 	}
-	return "the kernel has the module smc, which was loaded before the panel kept it away, and it goes when the server restarts", nil
+	return "the kernel has the module smc, which was loaded before the panel kept it away", nil
 }
 
 // kernelValue returns the present value. ok is false if the kernel has no such setting.
