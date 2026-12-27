@@ -806,11 +806,8 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 			}
 		}
 		newest := map[ident.Domain]snapshot{} // of sites that are not here
-		last := map[string]snapshot{}         // of all
+		addNewest(list.Places[len(list.Places)-1], snaps)
 		for _, snap := range snaps {
-			if before, some := last[snap.Host]; !some || snap.Time.After(before.Time) {
-				last[snap.Host] = snap
-			}
 			if req.Site != nil && snap.Host == req.Site.String() {
 				list.Snapshots = append(list.Snapshots, snap.shown(name))
 			}
@@ -830,12 +827,6 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 				d.Places = append(d.Places, name)
 			}
 			newest[domain] = snap // they are sorted
-		}
-		sites := list.Places[len(list.Places)-1].Sites
-		for i := range sites {
-			if snap, some := last[sites[i].Domain.String()]; some {
-				sites[i].Newest = new(snap.shown(name))
-			}
 		}
 		for domain, snap := range newest {
 			deleted[domain].Expires = deleted[domain].Expires && snap.deleted()
@@ -906,6 +897,21 @@ func (a *Agent) newestOf(snaps []api.BackupSnapshot) *api.BackupSnapshot {
 		}
 	}
 	return best
+}
+
+// addNewest adds to all sites of a place the newest of its snapshots.
+func addNewest(place api.BackupPlace, snaps []snapshot) {
+	last := map[string]snapshot{}
+	for _, snap := range snaps {
+		if before, some := last[snap.Host]; !some || snap.Time.After(before.Time) {
+			last[snap.Host] = snap
+		}
+	}
+	for i := range place.Sites {
+		if snap, some := last[place.Sites[i].Domain.String()]; some {
+			place.Sites[i].Newest = new(snap.shown(place.Name))
+		}
+	}
 }
 
 func describePlace(name string, s *placeState, here map[string]bool, site *ident.Domain) api.BackupPlace {
