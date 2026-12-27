@@ -92,22 +92,30 @@ func TestTheStartIsRemembered(t *testing.T) {
 			t.Errorf("the unit has not run: %v, %v", got, err)
 		}
 	}
-	if err := s.recordStart(nil); err != nil || s.read(guardRecord) != unitMissed+"\n" {
+	if err := s.recordStart(nil, nil); err != nil || s.read(guardRecord) != unitMissed+"\n" {
 		t.Errorf("a later run of the unit has changed it: %v, %q", err, s.read(guardRecord))
 	}
 
 	s = guardedServer(t, "1")
 	os.Remove(s.at(guardRecord))
-	if err := s.recordStart([]string{"sites can open ports: load:\nno", "more"}); err != nil {
+	if err := s.recordStart([]string{"sites can open ports: load:\nno", "more"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.atTheStart(); err != nil || len(got) != 2 || got[0].What != "when the server started, sites can open ports: load: no" {
 		t.Errorf("%v, %v", got, err)
 	}
+	// Names that systemd did not take over were free from then on, whatever else was there.
+	os.Remove(s.at(guardRecord))
+	if err := s.recordStart(nil, errors.New("systemd did not answer")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.atTheStart(); err != nil || len(got) != 1 || !strings.Contains(got[0].What, "systemd did not answer") {
+		t.Errorf("%v, %v", got, err)
+	}
 	// An update that brings the unit is not the start of the server.
 	os.Remove(s.at(guardRecord))
 	s.write(api.SocketPath, "")
-	if err := s.recordStart([]string{"something"}); err != nil || s.read(guardRecord) != "" {
+	if err := s.recordStart([]string{"something"}, errors.New("systemd did not answer")); err != nil || s.read(guardRecord) != "" {
 		t.Errorf("%v, %q", err, s.read(guardRecord))
 	}
 }
@@ -154,6 +162,18 @@ func TestTheAgentGoesOnLookingAtTheGuards(t *testing.T) {
 	if guarded < 5 {
 		t.Errorf("it has looked %d times", guarded)
 	}
+	// The unit was cut off before it could write anything down. That the agent has it run again changes nothing about
+	// the start.
+	s = guardedServer(t, "0")
+	os.Remove(s.at(guardRecord))
+	s.write(api.SocketPath, "")
+	onRestart(s, func(int) {
+		s.shown[guardUnit] = "NFileDescriptorStore=1\n"
+		if err := s.recordStart(nil, nil); err != nil { // what the unit does
+			t.Error(err)
+		}
+	})
+	said(s, unitMissed)
 	// It does not wait that long while Plymouth ends.
 	guardEvery, guardSoon = time.Hour, time.Millisecond
 	s = guardedServer(t, "1")
