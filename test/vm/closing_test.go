@@ -621,7 +621,7 @@ func TestAFullDiskWhileASiteIsClosed(t *testing.T) {
 	}
 	reaches(true)
 	full(func() {
-		if err := change(closed); err == nil || !strings.Contains(err.Error(), "no space left") {
+		if err := change(closed); err == nil || !strings.Contains(err.Error(), "no space left") && !strings.Contains(err.Error(), "disk of the server is full") {
 			t.Errorf("it was closed: %v", err)
 		} else {
 			t.Log(err)
