@@ -238,6 +238,16 @@ func TestWhatNobodyKnows(t *testing.T) {
 	w.quiet(3, with())
 	w.wants("gone: Not known: the programs of shop.test, agent-stopped", with())
 
+	// While the agent does not run, hardly anything is known, and that is one thing and not twenty.
+	w = newWalk(t)
+	stopped.Unknown = []status.Missing{missing("", "the disks", "disk-full"), missing("", "the services", "service-down")}
+	w.quiet(1, stopped)
+	w.wants("new: agent-stopped", stopped)
+	w.quiet(100, stopped)
+	// That no mail goes out is for the dashboard. It is no news for a mail once one does.
+	w = newWalk(t)
+	w.quiet(50, with(problem(KeyFailed, status.Danger, ""), problem(KeyStopped, status.Danger, "")))
+
 	// No report at all: that is news after half an hour, and says nothing about what was there.
 	w = newWalk(t)
 	w.quiet(1, with(dbDown))
@@ -265,6 +275,13 @@ func TestRestartsCountForNothing(t *testing.T) {
 	restart(3)
 	w.quiet(1, with())
 	w.wants("gone: service-down mariadb", with())
+
+	// Also if the first look after the start is later than the last one before it was.
+	w = newWalk(t)
+	w.quiet(1, with(dbDown))
+	restart(200)
+	w.quiet(1, with(dbDown))
+	w.wants("new: service-down mariadb", with(dbDown))
 
 	// Nobody has looked for hours, so nobody knows what was in between.
 	w = newWalk(t)
