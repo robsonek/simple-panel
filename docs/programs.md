@@ -2,7 +2,7 @@
 
 A site with PHP can have programs that run all the time, for example a worker that does the jobs of a queue. The server starts them, starts them again when they end, and gives them the new code after a deployment. A command that only has to run now and then is a [cron job](cron.md).
 
-A program runs as the user of the site and can do what a cron job of the site can do. It cannot choose a port to listen on, so it cannot be a web server of its own.
+A program runs as the user of the site and can do what a cron job of the site can do. It cannot choose a port to listen on, so it cannot be a web server of its own. If it offers something to the PHP of the site, let it listen at a socket that is a file in the directory of the site.
 
 ## Adding a program
 

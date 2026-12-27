@@ -622,6 +622,7 @@ func TestTheQuestionAboutAFileSaysWhatRestarts(t *testing.T) {
 		"/etc/systemd/system/nginx.service.d/simple-panel.conf": "nginx restarts then",
 		"/etc/simple-panel/nginx/nginx.conf":                    "nginx reads it at once",
 		"/etc/sysctl.d/00-simple-panel.conf":                    "The settings count at once",
+		"/etc/modprobe.d/simple-panel.conf":                     "It counts when a program next asks",
 	} {
 		p.files.Changed = []api.ChangedFile{{Path: path, Hash: "1"}}
 		wantText(t, path, p.panel.change(p.get("/server"), "/server/files/repair", "path", path, "hash", "1"), want)

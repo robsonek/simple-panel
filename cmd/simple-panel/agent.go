@@ -60,7 +60,7 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	defer release()
 	server := rpc.NewServer(uint32(uid), log)
 	a := operations.New(sysrun.Exec{})
-	a.GuardPorts()
+	a.GuardSites()
 	a.Register(server)
 	ctx, cancel := context.WithCancel(ctx)
 	a.FollowTelemetry(ctx) // before anything here can reload PHP

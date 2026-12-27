@@ -112,6 +112,10 @@ func (a *Agent) machine() api.ServerStatus {
 		s.Started = a.now().Add(-time.Duration(up) * tick).Truncate(time.Second).UTC()
 	}
 	s.Disks, s.UnknownDisks = a.disks.look(a.findDisks)
+	ports, sockets := a.guardProblems()
+	if s.Unguarded = sockets; ports != "" {
+		s.Unguarded = append([]string{ports}, sockets...)
+	}
 	return s
 }
 

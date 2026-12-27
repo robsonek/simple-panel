@@ -64,7 +64,7 @@ func partOf(path string) string {
 	switch {
 	case path == rotationPath || path == rotationTimer:
 		return logPart
-	case path == kernelConf:
+	case path == kernelConf || path == modulesConf:
 		return kernelPart
 	case strings.HasPrefix(path, nginxDir+"/") || path == nginxDropIn:
 		return nginxPart
@@ -649,7 +649,7 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 // alone. Those of the SSH server are missing: whatever is changed there closes the sites, and
 // they are written again in any case, see prepareSSH.
 func (a *Agent) serverFiles(ctx context.Context) ([]file, error) {
-	files := append(rotationFiles(), kernelFile())
+	files := append(rotationFiles(), kernelFile(), modulesFile())
 	nginx, err := a.nginxServerFiles()
 	if err != nil {
 		return nil, err

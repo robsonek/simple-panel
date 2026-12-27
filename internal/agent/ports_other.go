@@ -2,5 +2,5 @@
 
 package agent
 
-// guardPorts is only possible on Linux.
-func guardPorts() error { return nil }
+// guardSites is only possible on Linux.
+func guardSites() error { return nil }

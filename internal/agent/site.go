@@ -358,7 +358,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.hardenKernel(gently(ctx)); err != nil {
 		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
-	a.GuardPorts()
+	a.GuardSites()
 	if own := a.ownDirectives(spec.Domain); present == nil && own != "" {
 		p("nginx also uses the directives of your own in " + own + " for this site")
 	}

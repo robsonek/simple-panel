@@ -6,8 +6,11 @@ import (
 	"strings"
 )
 
-// GuardPorts keeps the processes of sites from opening ports, until the system is
-// restarted. A program that listens at a port of the server could pose as the one that
+// GuardSites keeps the processes of sites from opening ports and unusual kinds of sockets, until the
+// system is restarted. This is for what no unit can say, or not for good. It also holds for what the
+// agent runs as the user of a site, outside of every sandbox.
+//
+// A program that listens at a port of the server could pose as the one that
 // belongs there while that is not running. Only port 0, for which the kernel chooses the
 // number, is left to them, and they cannot tell it from which range to choose.
 //
@@ -16,24 +19,42 @@ import (
 // counts from the start of a unit on, so that nothing is open before the agent runs, and
 // it is all that is left on a server whose panel was removed, after its next start.
 //
-// The rule is about the numbers from minUID to maxUID, which belong to sites. Another user
-// with such a number cannot open ports either.
-func (a *Agent) GuardPorts() {
+// RestrictAddressFamilies in the units, and filter.go for SSH sessions, let IPv4 and IPv6 through as a
+// whole. But within these, a program can ask for other protocols than TCP, UDP and ping. No site needs
+// them, much of the kernel behind them is hardly ever used, and some open connections in the name of the
+// kernel, which a rule of the firewall about the user does not see. SMC does that, and modulesFile keeps
+// it away without this guard as well. Other families, such as AF_SMC, AF_RDS and AF_VSOCK, do not get
+// here: only those two lists keep them from a site, and nothing does for what the agent runs itself.
+//
+// A unix socket can have an abstract name, which is in no directory, belongs to nobody and has no mode. All
+// sites are in the network of the server, so each could connect to that of another one, past nginx. The
+// kernel does not say whose a name is, so a site cannot use its own either. What it wants to share between
+// its programs has a path.
+//
+// The rules are about the numbers from minUID to maxUID, which belong to sites. They hold for another
+// user with such a number as well.
+func (a *Agent) GuardSites() {
 	err := a.guard()
 	if err != nil {
-		slog.Error("sites can open ports after a change of the units of systemd", "error", err)
+		slog.Error("the kernel does not keep sites from all that it should", "error", err)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.unguarded = err
 }
 
-// portsProblem says that GuardPorts has failed, or returns "".
+// portsProblem says what sites can do with ports because GuardSites has failed, or returns "".
 func (a *Agent) portsProblem() string {
+	ports, _ := a.guardProblems()
+	return ports
+}
+
+// guardProblems says what GuardSites has not managed, or returns "".
+func (a *Agent) guardProblems() (ports string, sockets []string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.unguarded == nil {
-		return ""
+		return "", nil
 	}
 	all := []error{a.unguarded}
 	if joined, ok := a.unguarded.(interface{ Unwrap() []error }); ok {
@@ -41,16 +62,31 @@ func (a *Agent) portsProblem() string {
 	}
 	var problems []string
 	for _, err := range all {
-		if _, ok := errors.AsType[*rangeError](err); ok {
+		if socket, ok := errors.AsType[*socketError](err); ok {
+			sockets = append(sockets, socket.what+": "+err.Error())
+		} else if _, ok := errors.AsType[*rangeError](err); ok {
 			problems = append(problems, "sites can choose which of the ports that the system gives to anybody they get, usually from 32768 on: "+err.Error())
 		} else {
 			problems = append(problems, "sites can open ports of this server after a change of the units of systemd: "+err.Error())
 		}
 	}
-	return strings.Join(problems, "; ")
+	return strings.Join(problems, "; "), sockets
 }
 
 // rangeError is an error about IP_LOCAL_PORT_RANGE only.
 type rangeError struct{ error }
 
 func (e *rangeError) Unwrap() error { return e.error }
+
+// socketError is an error about sockets and not about ports. what says what sites can do because of it.
+type socketError struct {
+	what string
+	error
+}
+
+const (
+	unusualSockets = "sites can open sockets of unusual kinds, such as SCTP, which none of them needs"
+	abstractNames  = "sites can reach programs of each other that listen at an abstract name"
+)
+
+func (e *socketError) Unwrap() error { return e.error }

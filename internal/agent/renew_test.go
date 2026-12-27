@@ -190,7 +190,7 @@ func TestSitesInTheMiddleOfSomethingAreLeftAlone(t *testing.T) {
 func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 	s := installed(t)
 	jails := filterDir + "/" + GateJail + ".conf"
-	files := []string{nginxConf, PanelVhost, jailConf, jails, kernelConf, rotationPath, rotationTimer, MariaDBConf, mariadbDropIn}
+	files := []string{nginxConf, PanelVhost, jailConf, jails, kernelConf, modulesConf, rotationPath, rotationTimer, MariaDBConf, mariadbDropIn}
 	want := map[string]string{}
 	for _, path := range files {
 		want[path] = s.read(path)

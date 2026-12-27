@@ -2,11 +2,14 @@ package agent
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unsafe"
 
@@ -104,8 +107,131 @@ func rangeGuard(first, last int32) []bpfInsn {
 	}
 }
 
-// guardPorts keeps the users of sites from opening ports, wherever their processes run.
-func guardPorts() error {
+// socketGuard refuses socket(2) for IPv4 and IPv6 to the users from first to last, unless it is for TCP,
+// UDP or ping. The kernel has put the usual protocol in the place of a 0 by then. Sockets that it makes for
+// itself do not get here, so what refuses SMC is that the site cannot have the one above them.
+//
+// The kernel loads the module of a protocol before it asks this program. So the module can be there
+// afterwards, but the site has no socket of it.
+func socketGuard(first, last int32) []bpfInsn {
+	const (
+		uidGid                = 15 // bpf_get_current_uid_gid
+		protocol              = 12 // in struct bpf_sock
+		icmp, tcp, udp, icmp6 = 1, 6, 17, 58
+	)
+	return []bpfInsn{
+		{code: 0xbf, regs: 0x16},                     // r6 = r1, the new socket
+		{code: 0x85, imm: uidGid},                    // r0 = the numbers of the user and the group
+		{code: 0xbc, regs: 0x00},                     // w0 = w0, that of the user
+		{code: 0xa5, regs: 0x00, off: 8, imm: first}, // if r0 < first: allow
+		{code: 0x25, regs: 0x00, off: 7, imm: last},  // if r0 > last: allow
+		{code: 0x61, regs: 0x61, off: protocol},      // r1 = the protocol
+		{code: 0x15, regs: 0x01, off: 5, imm: tcp},   // if r1 is one of these: allow
+		{code: 0x15, regs: 0x01, off: 4, imm: udp},
+		{code: 0x15, regs: 0x01, off: 3, imm: icmp},
+		{code: 0x15, regs: 0x01, off: 2, imm: icmp6},
+		{code: 0xb7, regs: 0x00},         // r0 = 0, which refuses
+		{code: 0x95},                     // return
+		{code: 0xb7, regs: 0x00, imm: 1}, // allow: r0 = 1
+		{code: 0x95},                     // return
+	}
+}
+
+// What the kernel asks before a unix socket connects, and before one sends to an address, since Linux 6.7. The package
+// unix does not have these yet.
+const (
+	bpfCgroupUnixConnect = 49
+	bpfCgroupUnixSendmsg = 50
+)
+
+// abstractGuard refuses abstract names of unix sockets to the users from first to last, as if nobody listened there:
+// programs that try such a name first, such as those of X11, then take the path.
+//
+// The kernel shows the address to no program without type information, so this one reads it out of the memory of the
+// kernel, where the second field of struct bpf_sock_addr_kern leads to it. If that is ever another one, what it reads is
+// no address of a unix socket, and everything goes on as without this program: no site may lose its database over it.
+// testAbstract finds that out.
+func abstractGuard(first, last int32) []bpfInsn {
+	const (
+		uidGid, readKernel, setRetval = 15, 113, 187 // helpers
+		address                       = 8            // uaddr in struct bpf_sock_addr_kern
+		noListener                    = -int32(unix.ECONNREFUSED)
+		abstract                      = unix.AF_UNIX // the family in two bytes, and a 0 as the first byte of the name
+	)
+	pointer, start := int32(-8), int32(-16) // places on the stack
+	return []bpfInsn{
+		{code: 0xbf, regs: 0x16},                        // r6 = r1, what connect or sendmsg was called with
+		{code: 0x85, imm: uidGid},                       // r0 = the numbers of the user and the group
+		{code: 0xbc, regs: 0x00},                        // w0 = w0, that of the user
+		{code: 0xa5, regs: 0x00, off: 22, imm: first},   // if r0 < first: allow
+		{code: 0x25, regs: 0x00, off: 21, imm: last},    // if r0 > last: allow
+		{code: 0xb7, regs: 0x01},                        // r1 = 0
+		{code: 0x7b, regs: 0x1a, off: int16(start)},     // *start = r1
+		{code: 0xbf, regs: 0xa1},                        // r1 = the stack
+		{code: 0x07, regs: 0x01, imm: pointer},          // r1 += pointer
+		{code: 0xb7, regs: 0x02, imm: 8},                // r2 = 8
+		{code: 0xbf, regs: 0x63},                        // r3 = r6
+		{code: 0x07, regs: 0x03, imm: address},          // r3 += address
+		{code: 0x85, imm: readKernel},                   // reads 8 bytes from r3 to r1
+		{code: 0x55, regs: 0x00, off: 12},               // if that has failed: allow
+		{code: 0x79, regs: 0xa3, off: int16(pointer)},   // r3 = *pointer
+		{code: 0xbf, regs: 0xa1},                        // r1 = the stack
+		{code: 0x07, regs: 0x01, imm: start},            // r1 += start
+		{code: 0xb7, regs: 0x02, imm: 3},                // r2 = 3
+		{code: 0x85, imm: readKernel},                   // reads 3 bytes from r3 to r1
+		{code: 0x55, regs: 0x00, off: 6},                // if that has failed: allow
+		{code: 0x61, regs: 0xa1, off: int16(start)},     // r1 = these, with a 0 behind them
+		{code: 0x55, regs: 0x01, off: 4, imm: abstract}, // if it is a path: allow
+		{code: 0xb7, regs: 0x01, imm: noListener},       // r1 = the error
+		{code: 0x85, imm: setRetval},                    // which the site gets
+		{code: 0xb7, regs: 0x00},                        // r0 = 0, which refuses
+		{code: 0x95},                                    // return
+		{code: 0xb7, regs: 0x00, imm: 1},                // allow: r0 = 1
+		{code: 0x95},                                    // return
+	}
+}
+
+// testAbstract connects to an abstract name as the user of a site would, and returns nil if that is refused.
+func testAbstract(uid int) error {
+	name := "@simple-panel-guard-" + rand.Text()
+	ln, err := net.Listen("unix", name)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	// The guard asks for the real user, which is one for each thread. The effective one stays, and with it all rights.
+	become := func(uid int) error {
+		if _, _, errno := unix.RawSyscall(unix.SYS_SETRESUID, uintptr(uid), ^uintptr(0), ^uintptr(0)); errno != 0 {
+			return errno
+		}
+		return nil
+	}
+	runtime.LockOSThread()
+	if err := become(uid); err != nil {
+		runtime.UnlockOSThread()
+		return err
+	}
+	connected := unix.Connect(fd, &unix.SockaddrUnix{Name: name})
+	if err := become(0); err != nil {
+		return err // nothing else may run in this thread
+	}
+	runtime.UnlockOSThread()
+	switch {
+	case connected == nil:
+		return errors.New("the kernel goes on without looking at the name")
+	case !errors.Is(connected, unix.ECONNREFUSED):
+		return connected
+	}
+	return nil
+}
+
+// guardSites keeps the users of sites from opening ports and unusual sockets, wherever their processes run.
+func guardSites() error {
 	const cgroups, pins = "/sys/fs/cgroup", "/sys/fs/bpf"
 	root, err := os.Open(cgroups)
 	if err != nil {
@@ -115,30 +241,43 @@ func guardPorts() error {
 	// If one cannot be loaded, the others count nevertheless, the most important ones first. A
 	// program that a later version changes needs another name, or that of before is found and stays
 	// until the next start of the server.
-	attach := func(name string, g portProgram) error {
+	attach := func(name string, g guardProgram) error {
 		if err := g.attach(root, filepath.Join(pins, "simple_panel_"+name)); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		return nil
 	}
-	bind4 := attach("bind4", portProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(minUID, maxUID)})
-	bind6 := attach("bind6", portProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(minUID, maxUID)})
-	ranged := attach("range", portProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(minUID, maxUID)})
+	bind4 := attach("bind4", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(minUID, maxUID)})
+	bind6 := attach("bind6", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(minUID, maxUID)})
+	ranged := attach("range", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(minUID, maxUID)})
 	if ranged != nil {
 		ranged = &rangeError{ranged}
 	}
-	return errors.Join(bind4, bind6, ranged)
+	socket := attach("socket", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK, unix.BPF_CGROUP_INET_SOCK_CREATE, socketGuard(minUID, maxUID)})
+	if socket != nil {
+		socket = &socketError{unusualSockets, socket}
+	}
+	abstract := errors.Join(
+		attach("unixconnect", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(minUID, maxUID)}),
+		attach("unixsend", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(minUID, maxUID)}))
+	if abstract == nil {
+		abstract = testAbstract(maxUID)
+	}
+	if abstract != nil {
+		abstract = &socketError{abstractNames, abstract}
+	}
+	return errors.Join(bind4, bind6, ranged, socket, abstract)
 }
 
-// portProgram is a program for one kind of system call, which kind and at say.
-type portProgram struct {
+// guardProgram is a program for one kind of system call, which kind and at say.
+type guardProgram struct {
 	kind, at uint32
 	insns    []bpfInsn
 }
 
 // attach attaches the program to all processes. It stays until the system is restarted. The file at
 // pin is how a later agent finds it again.
-func (g portProgram) attach(cgroup *os.File, pin string) error {
+func (g guardProgram) attach(cgroup *os.File, pin string) error {
 	path, err := unix.BytePtrFromString(pin)
 	if err != nil {
 		return err
@@ -148,7 +287,7 @@ func (g portProgram) attach(cgroup *os.File, pin string) error {
 	loaded := errors.Is(err, fs.ErrNotExist)
 	if loaded {
 		var log [4096]byte
-		license := [4]byte{'M', 'I', 'T'}
+		license := [13]byte([]byte("Dual MIT/GPL\x00")) // the kernel lets only these read its memory
 		load := bpfLoad{
 			kind: g.kind, attachType: g.at, count: uint32(len(g.insns)),
 			insns: unsafe.Pointer(&g.insns[0]), license: unsafe.Pointer(&license),

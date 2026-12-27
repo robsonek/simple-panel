@@ -40,6 +40,7 @@ func TestMain(m *testing.M) {
 		prepareWebEnv: prepareWeb,
 		devEnv:        func() error { return devCommand(os.Getenv(devEnv)) },
 		devLinkEnv:    devLinkMain,
+		mptcpEnv:      mptcpMain,
 	} {
 		if os.Getenv(env) == "" {
 			continue

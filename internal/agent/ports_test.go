@@ -34,6 +34,7 @@ func TestSitesCannotOpenPorts(t *testing.T) {
 // Each program guards something else, and the owner has to know what is open.
 func TestPortsProblemNamesWhatIsOpen(t *testing.T) {
 	bind := errors.New("bind4: no such program")
+	socket := &socketError{unusualSockets, errors.New("socket: no such program")}
 	ranged := &rangeError{errors.New("range: no such program")}
 	const all, some = "sites can open ports of this server", "sites can choose which of the ports"
 	for name, tt := range map[string]struct {
@@ -45,11 +46,52 @@ func TestPortsProblemNamesWhatIsOpen(t *testing.T) {
 		"only range":   {errors.Join(nil, nil, ranged), false, true},
 		"both":         {errors.Join(bind, bind, ranged), true, true},
 		"no directory": {errors.New("no bpf"), true, false},
+		"sockets":      {errors.Join(socket), false, false},
 	} {
 		s := newServer(t)
 		s.unguarded = tt.err
 		if got := s.portsProblem(); strings.Contains(got, all) != tt.all || strings.Contains(got, some) != tt.some || strings.Contains(got, "\n") {
 			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// That is about the server: no site differs for it, and applying one does not stop. The dashboard says it.
+func TestUnusualSocketsAreAMatterOfTheServer(t *testing.T) {
+	s := newServer(t)
+	ports, sockets := errors.New("bind4: no such program"), &socketError{unusualSockets, errors.New("socket: no such program")}
+	names := &socketError{abstractNames, errors.New("unixconnect: no such program")}
+	spec := staticSite(t, "a.test")
+	for _, tt := range []struct {
+		err   error
+		drift int
+		want  []string // parts of what the server says
+	}{
+		{errors.Join(sockets), 0, []string{"sites can open sockets of unusual kinds, such as SCTP, which none of them needs: socket: no such program"}},
+		{errors.Join(ports, sockets, names), 1, []string{"sites can open ports of this server", "sites can open sockets of unusual kinds", "sites can reach programs of each other that listen at an abstract name: unixconnect"}},
+		{nil, 0, nil},
+	} {
+		s.guard = func() error { return tt.err }
+		s.apply(spec)
+		if drift := s.status(spec).Drift; len(drift) != tt.drift {
+			t.Errorf("%v: drift %q", tt.err, drift)
+		}
+		got := s.machine().Unguarded
+		if len(got) != len(tt.want) {
+			t.Errorf("%v: %q", tt.err, got)
+			continue
+		}
+		for i := range got {
+			if !strings.Contains(got[i], tt.want[i]) {
+				t.Errorf("%v: %q", tt.err, got)
+			}
+		}
+		var said []string
+		if err := s.ensureNginxBase(t.Context(), func(m string) { said = append(said, m) }); err != nil {
+			t.Fatal(err)
+		}
+		if warned := strings.Contains(strings.Join(said, "\n"), "Warning: sites can open sockets"); warned != errors.Is(tt.err, sockets) {
+			t.Errorf("%v: the setup says %q", tt.err, said)
 		}
 	}
 }

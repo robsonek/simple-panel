@@ -432,7 +432,7 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	p.services.Services[0].State, p.services.Services[5].State = api.ServiceFailed, api.ServiceFailed
 	p.services.Services[4].OldSince, p.services.Services[4].OldReason = p.time, leak
 	p.certs.Certificates[0].NotAfter, p.certs.Certificates[2].NotAfter = time.Time{}, time.Time{}
-	p.status.SSH.Passwords = true
+	p.status.SSH.Passwords, p.status.Unguarded = true, []string{"sites can open sockets of unusual kinds"}
 	for _, attention := range []string{"", leak} {
 		p.state.Attention = attention
 		r := p.siteReport(p.site.Spec.Domain, true)
@@ -442,7 +442,7 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 		}
 		var text strings.Builder
 		r.Print(&text)
-		for _, never := range []string{canary, "other.example", "gone.example", "sudo", "nginx:", "sshd", "SSH", "MariaDB", "protected", "is a link"} {
+		for _, never := range []string{canary, "other.example", "gone.example", "sudo", "nginx:", "sshd", "SSH", "MariaDB", "protected", "is a link", "unusual"} {
 			if strings.Contains(string(data), never) || strings.Contains(text.String(), never) {
 				t.Errorf("attention %q: he reads %q: %s\n%s", attention, never, data, text.String())
 			}

@@ -20,7 +20,7 @@ import (
 )
 
 // A program that asks for port 0 gets one from a range of the kernel, also if it belongs to a
-// site: programs that connect to others need that, see GuardPorts. If the target of a proxy on
+// site: programs that connect to others need that, see GuardSites. If the target of a proxy on
 // this server has a port of that range, a site can collect ports until it has that one while
 // the application is being started again, and gets the requests of the other site. So the
 // panel accepts no such target any more. Sites that have one go on, and their port is reserved:

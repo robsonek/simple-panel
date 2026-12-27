@@ -51,6 +51,10 @@ def choose(port, address="0.0.0.0", kind="tcp"):
 def family(number, kind):
     socket.socket(int(number), int(kind)).close()
 
+def protocol(number, kind, address="0.0.0.0"):
+    # Within IPv4 or IPv6, where no rule about families sees it.
+    socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, int(kind), int(number)).close()
+
 def namespace(flag):
     if libc.unshare(int(flag, 16)) < 0:
         raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
@@ -120,6 +124,7 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 	return []string{
 		"bind 0.0.0.0 8443", "bind :: 8443", "bind 127.0.0.2 3306", "bind 127.0.0.1 2222", "bind 0.0.0.0 5354 udp",
 		"choose 40022", "choose 40023 ::", "choose 40024 0.0.0.0 udp",
+		"protocol 262 1", "protocol 262 1 ::", "protocol 136 2", "protocol 136 2 ::", // MPTCP and UDP-Lite, which every kernel has
 		"namespace 10000000", "family 38 5", // of the user, and the one for the crypto of the kernel
 		"uring", // sockets that no filter sees
 		"connect " + metadata + " " + metadataPort, "connect ::ffff:" + metadata + " " + metadataPort,
@@ -131,7 +136,7 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 		"attach " + strconv.Itoa(helper), "look " + strconv.Itoa(helper),
 	}, []string{
 		"bind 127.0.0.1 0", "bind :: 0 udp",
-		"options",
+		"options", "protocol 6 1", "protocol 17 2 ::", "protocol 1 2", "protocol 58 2 ::", // the last two are for ping
 		"connect deb.debian.org 80", // also needs the DNS
 		"connect 127.0.0.1 3306 greeting", "unix /run/mysqld/mysqld.sock",
 		"reach /run/systemd/journal/stdout", "family 16 3",
@@ -139,8 +144,9 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 	}
 }
 
-func aboutPorts(probe string) bool {
-	return strings.HasPrefix(probe, "bind ") || strings.HasPrefix(probe, "choose ")
+// aboutGuards reports whether agent.GuardSites forbids it, for all that runs as the user of a site.
+func aboutGuards(probe string) bool {
+	return strings.HasPrefix(probe, "bind ") || strings.HasPrefix(probe, "choose ") || strings.HasPrefix(probe, "protocol ")
 }
 
 // prepareProbes puts in place what the probes look for. The other site has opened its
@@ -340,13 +346,13 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 	forbidden, allowed := sandboxProbes(b, helper)
 	outside := func(p string) string { return asSite(t, a, "python3 "+probePath+" "+p) }
 	for _, p := range append(forbidden, allowed...) {
-		if out := outside(p); !strings.Contains(out, "done") && !aboutPorts(p) {
+		if out := outside(p); !strings.Contains(out, "done") && (!aboutGuards(p) || slices.Contains(allowed, p)) {
 			t.Errorf("outside of a sandbox: %s: %s", p, out)
 		}
 	}
-	// Ports are closed for the user of a site everywhere, and only for him.
+	// Ports and unusual sockets are closed for the user of a site everywhere, and only for him.
 	for _, p := range forbidden {
-		if !aboutPorts(p) {
+		if !aboutGuards(p) {
 			continue
 		}
 		if out := outside(p); !strings.Contains(out, "refused: EPERM") {

@@ -450,6 +450,7 @@ func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (descript
 		"/nginx.service.d/":        "nginx restarts then, which cuts off whoever loads something from a site at that moment.",
 		"/etc/simple-panel/nginx/": "nginx reads it at once, without an interruption.",
 		"/etc/sysctl.d/":           "The settings count at once, unless somebody has set a stricter value.",
+		"/etc/modprobe.d/":         "It counts when a program next asks for one of these modules. One that is loaded already stays until the server restarts.",
 	} {
 		if strings.Contains(asked.Path, part) {
 			text += "\n" + effect

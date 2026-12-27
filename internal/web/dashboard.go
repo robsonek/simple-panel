@@ -349,6 +349,12 @@ func (h *health) aboutServer() {
 	if h.Server.Reboot != nil {
 		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
 	}
+	if len(h.Server.Unguarded) > 0 {
+		h.warn(warning{Key: "kernel-guard", Kind: "warning", Path: "/server", Section: stateSection, Title: "The kernel does not keep sites from all that it should",
+			Text: "Sites go on as before, but one protection is missing: " + sentenceEnd(strings.Join(h.Server.Unguarded, "; ")) +
+				" The panel tries it at every start. A kernel of your own, or a server that is a container, may not have what it takes. To try it again, run on the server:",
+			Command: "sudo systemctl restart simple-panel-agent"})
+	}
 }
 
 func (h *health) aboutFirewall() {
