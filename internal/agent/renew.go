@@ -217,6 +217,7 @@ func (a *Agent) renewServer(ctx context.Context, r *renewal, only []api.ChangedF
 			a.networkChanged() // KeepNetwork does it, and has a warning of its own
 			return nil
 		}
+		defer a.networkChanged() // what it has said is no longer so
 		return a.ensureNetwork(ctx)
 	})
 	part(redisPart, func() error {
@@ -302,7 +303,7 @@ func (a *Agent) renewAutomatic(ctx context.Context) error {
 	if _, err := apt.ReadAutomatic(ctx, a.run); err != nil {
 		return errors.Join(err, txn.Rollback())
 	}
-	return nil
+	return a.recordWritten(f.path, f.data)
 }
 
 // hasHook reports whether there is a hook of certbot, or was one: it comes with the first
