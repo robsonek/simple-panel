@@ -247,14 +247,22 @@ func TestAddingAPasskeyNeedsACode(t *testing.T) {
 	wantText(t, "account", p.get("/account"), "My phone")
 }
 
+// fillChallenges asks for passkeys from so many networks that nobody else can.
+func (p *panel) fillChallenges() {
+	p.t.Helper()
+	for i := range 5000 {
+		_, err := p.Auth.BeginPasskeyLogin(auth.PlaceOf(panelHost), netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)}))
+		if errors.Is(err, auth.ErrPasskeysBusy) {
+			return
+		}
+	}
+	p.t.Fatal("there is no limit")
+}
+
 // The script shows what the page says.
 func TestTooManyPasskeysAtTheSignIn(t *testing.T) {
 	p, _ := withPasskey(t)
-	for i := range 5000 {
-		if _, err := p.Auth.BeginPasskeyLogin(auth.PlaceOf(panelHost), netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)})); errors.Is(err, auth.ErrPasskeysBusy) {
-			break
-		}
-	}
+	p.fillChallenges()
 	res := p.post("/login/passkey/begin")
 	if res.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
