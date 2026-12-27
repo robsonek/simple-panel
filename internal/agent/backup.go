@@ -806,7 +806,11 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 			}
 		}
 		newest := map[ident.Domain]snapshot{} // of sites that are not here
+		last := map[string]snapshot{}         // of all
 		for _, snap := range snaps {
+			if before, some := last[snap.Host]; !some || snap.Time.After(before.Time) {
+				last[snap.Host] = snap
+			}
 			if req.Site != nil && snap.Host == req.Site.String() {
 				list.Snapshots = append(list.Snapshots, snap.shown(name))
 			}
@@ -826,6 +830,12 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 				d.Places = append(d.Places, name)
 			}
 			newest[domain] = snap // they are sorted
+		}
+		sites := list.Places[len(list.Places)-1].Sites
+		for i := range sites {
+			if snap, some := last[sites[i].Domain.String()]; some {
+				sites[i].Newest = new(snap.shown(name))
+			}
 		}
 		for domain, snap := range newest {
 			deleted[domain].Expires = deleted[domain].Expires && snap.deleted()

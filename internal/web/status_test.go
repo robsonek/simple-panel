@@ -262,7 +262,9 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 				if query.Site != nil {
 					list.Places[i].Site = &p.place
 				} else {
-					list.Places[i].Sites = []api.BackupSite{{Domain: p.other.Spec.Domain}, p.place}
+					mine := p.place // the last place has the newest one
+					mine.Newest = &api.BackupSnapshot{Time: hour(-9 + i), Size: int64(4+i) << 20}
+					list.Places[i].Sites = []api.BackupSite{{Domain: p.other.Spec.Domain}, mine}
 				}
 			}
 			if query.Site != nil {
@@ -546,6 +548,10 @@ func TestReportOfTheServer(t *testing.T) {
 	for _, site := range r.Sites {
 		if last := site.Backups[0].LastSuccess; (last == nil) != (site.Domain == "other.example") {
 			t.Errorf("the last backup of %s: %v", site.Domain, last)
+		}
+		// As for one site alone.
+		if n := site.BackupBytes; site.Domain == "other.example" && n != nil || site.Domain == "shop.example" && (n == nil || *n != 5<<20) {
+			t.Errorf("the size of %s: %v", site.Domain, n)
 		}
 	}
 	// What somebody has hidden is not here either. The command forgets nothing.

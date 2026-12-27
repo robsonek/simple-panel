@@ -89,7 +89,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 			h.cannotCheckAt(name, "how the cron jobs of "+name+" ran", agentProblem(f.cronErr))
 		}
 		if h.Backups != nil {
-			f.backups = backupsIn(h.Backups.Places, f.site.Spec.Domain)
+			f.backups, f.size = backupsIn(h.Backups.Places, f.site.Spec.Domain), sizeIn(h.Backups.Places, f.site.Spec.Domain)
 		}
 		r.Sites = append(r.Sites, f.describe(h))
 	}
@@ -247,6 +247,23 @@ func backupsIn(places []api.BackupPlace, domain ident.Domain) []status.Place {
 	return all
 }
 
+// sizeIn returns how large the newest backup of a site is in any place, or 0. It is for places that were asked for all
+// sites.
+func sizeIn(places []api.BackupPlace, domain ident.Domain) int64 {
+	var newest *api.BackupSnapshot
+	for _, p := range places {
+		for _, site := range p.Sites {
+			if site.Domain == domain && site.Newest != nil && (newest == nil || site.Newest.Time.After(newest.Time)) {
+				newest = site.Newest
+			}
+		}
+	}
+	if newest == nil {
+		return 0
+	}
+	return newest.Size
+}
+
 // siteFacts is what is known about a site besides the warnings.
 type siteFacts struct {
 	site    store.Site
@@ -255,6 +272,7 @@ type siteFacts struct {
 	cronErr error
 	usage   *api.SiteUsage
 	backups []status.Place
+	size    int64 // of the site in its last backup, or 0
 }
 
 func (f *siteFacts) askCron(ctx context.Context, s *server) {
@@ -287,6 +305,9 @@ func (f *siteFacts) describe(h *health) status.Site {
 				site.Certificate = &status.Certificate{Ends: known(cert.NotAfter), Trusted: !cert.NotAfter.IsZero() && !cert.SelfSigned}
 			}
 		}
+	}
+	if f.size > 0 {
+		site.BackupBytes = &f.size
 	}
 	site.Programs, site.Redis = h.programsIn(f.site), h.redisIn(f.site)
 	return site
@@ -429,9 +450,6 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 	if described.Differences = f.differences; owner {
 		described.Differences = f.own
 	}
-	if f.size > 0 {
-		described.BackupBytes = &f.size
-	}
 	r.Sites = []status.Site{described}
 	h.addTo(&r)
 	if owner {
@@ -448,7 +466,6 @@ type oneSite struct {
 	stateErr    error
 	differences []string // nil if they are not known
 	own         []string // those of them that the user of the site gets to read
-	size        int64    // of the site in its last backup, or 0
 }
 
 // healthOf is health for one site alone: it only knows that one, and warns of nothing else.

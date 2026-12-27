@@ -167,6 +167,8 @@ type BackupSite struct {
 	LastSuccess time.Time
 	Error       string // of the last one
 	Note        string // what the last one had to leave out
+	// Newest is the newest snapshot of the site in the place, or nil. Only BackupPlace.Sites has it.
+	Newest *BackupSnapshot `json:",omitempty"`
 }
 
 // BackupSnapshot is a backup of a site.

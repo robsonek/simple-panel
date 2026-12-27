@@ -635,6 +635,40 @@ func TestFailingDumpLeavesNoSnapshot(t *testing.T) {
 	}
 }
 
+// The list of all sites has how large each is in its last backup, without another question for each.
+func TestTheListOfAllSitesHasTheirNewestBackups(t *testing.T) {
+	s, r, _ := backupServer(t)
+	began := s.now()
+	for i := range 2 {
+		s.now = func() time.Time { return began.Add(time.Duration(i) * time.Hour) }
+		r.now = s.now
+		if err := s.RunBackups(t.Context(), quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, one := s.backups(t, ""), s.backups(t, "a.test")
+	for i, place := range all.Places {
+		if len(place.Sites) == 0 || one.Places[i].Sites != nil {
+			t.Errorf("%s: %+v, and for one site %+v", place.Name, place.Sites, one.Places[i].Sites)
+		}
+		for _, site := range place.Sites {
+			if site.Newest == nil || site.Newest.Place != place.Name || site.Newest.Size <= 0 {
+				t.Errorf("%s: %+v", place.Name, site)
+				continue
+			}
+			if site.Newest.Time.Sub(began) < time.Hour {
+				t.Errorf("%s: %s is not the newest one: %s", place.Name, site.Domain, site.Newest.Time)
+			}
+			if site.Domain != domain(t, "a.test") {
+				continue
+			}
+			if j := slices.IndexFunc(one.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == place.Name }); *site.Newest != one.Snapshots[j] {
+				t.Errorf("%s: %+v, want %+v", place.Name, *site.Newest, one.Snapshots[j])
+			}
+		}
+	}
+}
+
 func TestSourcesThatCannotBeRead(t *testing.T) {
 	message := func(text string) string {
 		data, _ := json.Marshal(map[string]any{"message_type": "error", "item": "/files/x", "error": map[string]string{"message": text}})
