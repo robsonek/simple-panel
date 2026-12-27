@@ -58,6 +58,9 @@ type DatabaseUse struct {
 	Amount
 }
 
+// AtLeast reports whether the site can take more than its last count says, also because it could not be counted since.
+func (u *SiteUse) AtLeast() bool { return u.Failed != "" || u.Last != nil && u.Last.AtLeast() }
+
 // Total is everything together.
 func (c *SiteCount) Total() Amount {
 	all := Amount{}
@@ -70,6 +73,18 @@ func (c *SiteCount) Total() Amount {
 		add(db.Amount)
 	}
 	return all
+}
+
+// Sound reports whether no number is below 0.
+func (c *SiteCount) Sound() bool {
+	ok := c.Took >= 0 && c.Unseen >= 0
+	for _, a := range []Amount{c.Files, c.Temporary, c.Logs, c.Redis} {
+		ok = ok && a.Bytes >= 0 && a.Files >= 0
+	}
+	for _, db := range c.Databases {
+		ok = ok && db.Bytes >= 0 && db.Files >= 0
+	}
+	return ok
 }
 
 // AtLeast reports whether the site takes more than was counted, or could.

@@ -105,8 +105,8 @@ func TestASiteIsCounted(t *testing.T) {
 		t.Errorf("before the first count: %+v", site)
 	}
 	u.write(redisDataDir+"/"+user+"-cache/dump.rdb", "x")
-	u.write("/proc/1/root/var/tmp/systemd-private-1234-sp-fpm-"+user+".service-AbCdEf/tmp/x", "x")
-	u.write("/proc/1/root/var/tmp/systemd-private-1234-sp-fpm-sp_b_test_012345.service-AbCdEf/tmp/x", "x")
+	u.private("/var/tmp", "sp-fpm-"+user+".service")
+	u.private("/var/tmp", "sp-fpm-sp_b_test_012345.service")
 	u.write(siteLogDir+"/a.test/php.log", strings.Repeat("x", 9000))
 	u.write(databasesPath, `{"Databases": {"shop": {"Site": "a.test", "User": "shop", "Complete": true}, "gone": {"Site": "a.test", "User": "gone", "Complete": true}, "other": {"Site": "b.test", "User": "other", "Complete": true}}}`)
 	u.write(mariadbDir+"/shop/a.ibd", strings.Repeat("x", 20000))
@@ -151,6 +151,135 @@ func TestASiteIsCounted(t *testing.T) {
 	}
 	if total := last.Total(); total.Bytes != 5200+last.Logs.Bytes+last.Databases[1].Bytes {
 		t.Errorf("total %+v of %+v", total, last)
+	}
+}
+
+const bootOfTest = "0123456789abcdef0123456789abcdef"
+
+// private makes a directory for the temporary files of a unit as systemd does, and returns its path.
+func (u *usageServer) private(in, unit string) string {
+	u.t.Helper()
+	dir := hostRoot + in + "/systemd-private-" + bootOfTest + "-" + unit + "-AbCdEf"
+	u.write(dir+"/tmp/x", "x")
+	for path, mode := range map[string]fs.FileMode{dir: 0o700, dir + "/tmp": fs.ModeSticky | 0o777} {
+		if err := errors.Join(os.Chown(u.at(path), -1, os.Getgid()), os.Chmod(u.at(path), mode)); err != nil {
+			u.t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// Every account of the server can make names in /var/tmp, and root mounts what the agent finds there.
+func TestOnlyTemporaryDirectoriesOfSystemdCount(t *testing.T) {
+	u := newUsageServer(t)
+	user := phpSite(t, "a.test").User.String()
+	var want []string
+	for _, unit := range []string{"sp-fpm-" + user + ".service", "sp-cron-" + user + "-7.service", "sp-cron-" + user + "-7@1.service", "sp-program-" + user + "-queue.service", "sp-redis-" + user + "-main.service"} {
+		want = append(want, filepath.Base(u.private("/var/tmp", unit))+"/tmp")
+	}
+	slices.Sort(want)
+	// These are of others, or of services that do not run as the site, and nobody has to hear about them.
+	for _, unit := range []string{"sp-fpm-" + user + "0.service", "sp-fpm-sp_b_test_012345.service", "nginx.service"} {
+		u.private("/var/tmp", unit)
+	}
+	odd := 0
+	change := func(unit string, change func(dir string) error) {
+		odd++
+		if err := change(u.at(u.private("/var/tmp", unit))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nothing := func(string) error { return nil }
+	change("sp-x-"+user+".a /tmp", nothing)
+	change("sp-fpm-"+user+".service:/", nothing)
+	change("sp-status-"+user+"@1.service", nothing)
+	change("sp-fpm-"+user+".other", func(dir string) error { return os.Chmod(dir, 0o755) })
+	change("sp-fpm-"+user+".link", func(dir string) error {
+		return errors.Join(os.RemoveAll(dir+"/tmp"), os.Symlink("/etc", dir+"/tmp"))
+	})
+	change("sp-fpm-"+user+".file", func(dir string) error { return errors.Join(os.RemoveAll(dir), os.Symlink("/etc", dir)) })
+	got, others, err := u.privateDirs(hostRoot+"/var/tmp", user)
+	if err != nil || !slices.Equal(got, want) || others != odd {
+		t.Errorf("%q and %d others, want %q and %d; %v", got, others, want, odd, err)
+	}
+	// What belongs to somebody else.
+	u.owner = func(int, int) (int, int) { return os.Getuid() + 1, os.Getgid() }
+	if got, _, err := u.privateDirs(hostRoot+"/var/tmp", user); err != nil || len(got) > 0 {
+		t.Errorf("those of another account: %q, %v", got, err)
+	}
+	u.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
+	u.count()
+	if last := u.site("a.test").Last; last == nil || last.Unseen != int64(odd) || last.Temporary.Files != int64(len(want)) {
+		t.Errorf("%+v", last)
+	}
+
+	// More than there can be are not forgotten.
+	for i := range maxOfPart {
+		u.private("/var/tmp", fmt.Sprintf("sp-cron-%s-%d.service", user, 100+i))
+	}
+	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]usageAttempt{}
+	u.count()
+	if last := u.site("a.test").Last; last.Temporary.Files != maxOfPart || last.Unseen != int64(odd+len(want)) {
+		t.Errorf("%+v", last)
+	}
+}
+
+func TestCountInRefusesOddPaths(t *testing.T) {
+	u := newUsageServer(t)
+	for _, path := range []string{"/var/tmp/a b", "/var/tmp/a:b", `/var/tmp/a\x20`, `/var/tmp/"a"`, "/var/tmp/%h", "var/tmp", "/var//tmp", "/var/tmp\n", ""} {
+		if _, err := u.countIn(t.Context(), 1000, map[string]countedDir{api.UseFiles: {path, webDir}}); err == nil || u.counts > 0 {
+			t.Errorf("%q was mounted: %v", path, err)
+		}
+	}
+	if _, err := u.countIn(t.Context(), 1000, map[string]countedDir{api.UseFiles: {"/var/www/xn--a.test", webDir}}); err != nil {
+		t.Error(err)
+	}
+}
+
+// Each part is compared with its own disk. One that cannot be true takes nothing from the others.
+func TestAPartOnALargerDisk(t *testing.T) {
+	u := newUsageServer(t)
+	user := phpSite(t, "a.test").User.String()
+	u.write(redisDataDir+"/"+user+"-main/dump.rdb", "x")
+	u.space = func(path string) (uint64, uint64, error) {
+		if strings.HasSuffix(path, redisDataDir) {
+			return 0, 50, nil
+		}
+		return 0, 1 << 40, nil
+	}
+	u.count()
+	if site := u.site("a.test"); site.Failed != "" || site.Last.Files.Bytes != 5000 || site.Last.Redis.Bytes != 0 || !slices.Equal(site.Last.Unknown, []string{api.UseRedis}) || !site.AtLeast() {
+		t.Errorf("%+v, %+v", site, site.Last)
+	}
+	u.space = func(path string) (uint64, uint64, error) {
+		if strings.HasSuffix(path, webDir) {
+			return 0, 2000, nil
+		}
+		return 0, 1 << 40, nil
+	}
+	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]usageAttempt{}
+	u.count()
+	if site := u.site("a.test"); site.Failed != "" || site.Last.Redis.Bytes != 100 || !slices.Equal(site.Last.Unknown, []string{api.UseFiles}) {
+		t.Errorf("%+v, %+v", site, site.Last)
+	}
+}
+
+func TestFlatSizeOpensNothing(t *testing.T) {
+	u := newUsageServer(t)
+	u.write("/var/log/x/closed", strings.Repeat("x", 9000))
+	u.write("/var/log/x/deeper/large", strings.Repeat("x", 90000))
+	if err := errors.Join(os.Chmod(u.at("/var/log/x/closed"), 0), os.Symlink("/dev/zero", u.at("/var/log/x/link"))); err != nil {
+		t.Fatal(err)
+	}
+	got, err := u.flatSize(t.Context(), "/var/log/x")
+	if err != nil || got.Files != 3 || got.Bytes < 9000 || got.Bytes > 50000 {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if _, err := u.flatSize(t.Context(), "/var/log/x/link"); err == nil {
+		t.Error("a link in the place of the directory")
+	}
+	if got, err := u.flatSize(t.Context(), "/var/log/none"); err != nil || got != (api.Amount{}) {
+		t.Errorf("nothing: %+v, %v", got, err)
 	}
 }
 
@@ -224,7 +353,7 @@ func TestAFailedCount(t *testing.T) {
 		t.Error("it was tried again at once")
 	}
 	u.fails = nil
-	for _, says := range []string{"5000 7", "-5 7 0", "5000 7 x", "9999999999999999 7 0", "0 0 1", "-"} {
+	for _, says := range []string{"5000 7", "-5 7 0", "5000 7 x", "0 0 1", "-"} {
 		u.files = says
 		next(usageSoon)
 		if site := u.site("a.test"); site.Failed == "" || !site.Last.Time.Equal(first.Time) {
@@ -311,9 +440,16 @@ func TestADeletedSiteLeavesNoCount(t *testing.T) {
 	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "b.test.json" {
 		t.Errorf("%q, %v", files, err)
 	}
-	u.write(usagePath(domain(t, "b.test")), "damaged")
-	if site := u.site("b.test"); site.Last != nil || site.Failed == "" {
-		t.Errorf("a damaged record: %+v", site)
+	for path, mode := range map[string]fs.FileMode{usageDir: fs.ModeDir | 0o700, usagePath(domain(t, "b.test")): 0o600} {
+		if info, err := os.Stat(u.at(path)); err != nil || info.Mode() != mode {
+			t.Errorf("%s: %v, %v", path, info.Mode(), err)
+		}
+	}
+	for _, record := range []string{"damaged", `{"Counts": [{"Files": {"Bytes": 5}, "Databases": [{"Bytes": 5}]}]}`, `{"Counts": [{"Files": {"Bytes": -5}}]}`} {
+		u.write(usagePath(domain(t, "b.test")), record)
+		if site := u.site("b.test"); site.Last != nil || site.Failed == "" || !site.AtLeast() {
+			t.Errorf("a damaged record: %+v", site)
+		}
 	}
 	u.tried = map[ident.Domain]usageAttempt{}
 	u.count()

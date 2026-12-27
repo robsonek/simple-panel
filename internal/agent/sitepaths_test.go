@@ -44,7 +44,7 @@ var maySeeSites = map[string]string{
 
 	"agent.backUpSite: names, os.RemoveAll": "restic reads it in a sandbox that has nothing else of the server; what is deleted is the directory for the databases",
 
-	"agent.countDirectories: names": "a service with the rights of the site counts them, and has nothing else of the server",
+	"agent.countDirectories: names": "a service with the rights of the site counts them, and has nothing else of the server; and how large the disk is",
 
 	// A path in a configuration or an argument. Whoever opens it has the rights of the site or of nginx.
 	"agent.vhostFile: names":       "the root of the virtual host",
@@ -62,7 +62,6 @@ var maySeeSites = map[string]string{
 	// The disk.
 	"agent.needForRestore: names":                "its free space",
 	"agent.roomForCopy: names":                   "its free space",
-	"agent.countIn: names":                       "how large it is",
 	"agent.syncFiles: names, runs /usr/bin/sync": "writes all of the file system to the disk",
 }
 

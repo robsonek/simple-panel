@@ -110,6 +110,18 @@ func TestWhatSitesTakeOfTheDisk(t *testing.T) {
 		t.Errorf("with a closed directory: %+v", last)
 	}
 
+	// What is on another disk is not on this one, and is said.
+	if out, err := exec.Command("/usr/bin/mount", "--mkdir", "-t", "tmpfs", "tmpfs", "/var/www/a.test/mounted").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	count()
+	if last := used(t, a).Last; last.Unseen != 2 {
+		t.Errorf("with a mount: %+v", last)
+	}
+	if out, err := exec.Command("/usr/bin/umount", "/var/www/a.test/mounted").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+
 	// While it counts: what is it, and what can it see? The site cannot end it.
 	uid := siteUser(t, a).Uid
 	done := make(chan error, 1)
@@ -173,7 +185,11 @@ func TestWhatSitesTakeOfTheDisk(t *testing.T) {
 
 // The agent counts by itself, soon after its start.
 func TestTheAgentCountsSitesByItself(t *testing.T) {
+	needWebBase(t)
+	// A count of an agent that was killed.
+	output(t, "/usr/bin/systemd-run", "--quiet", "--collect", "--unit="+usageUnit, "/usr/bin/sleep", "3000")
 	webServer(t)
+	eventually(t, "the end of the count that was left behind", func() bool { return property(t, usageUnit, "ActiveState") != "active" })
 	a, static := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
 	static.Kind, static.PHP = api.KindStatic, nil
 	mustApply(t, a)

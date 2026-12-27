@@ -10,8 +10,8 @@ import (
 	"log/slog"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,7 +49,7 @@ const (
 	usageLimit = 30 * time.Minute // for the directories of one site
 	flatLimit  = time.Minute      // for its logs, or for one database
 
-	// A site is counted this often, but takes at most 1 % of the time: usageRest times as long as a count took nobody
+	// A site is counted this often, but each takes at most 1 % of the time: usageRest times as long as a count took nobody
 	// begins with the next one. What has failed is tried again after usageSoon.
 	usageEvery, usageRest = 6 * time.Hour, 100
 	usageSoon             = time.Hour
@@ -59,6 +59,8 @@ const (
 	maxOfPart = 50
 
 	usageLockWait = time.Second
+
+	hostRoot = "/proc/1/root" // what the server has at /. This process has a /tmp and a /var/tmp of its own
 
 	usageKeptAll, usageKept = 12 * time.Hour, 9 * 24 * time.Hour
 )
@@ -88,7 +90,16 @@ func (r *usageRecord) last() *api.SiteCount {
 
 func (a *Agent) loadUsage(domain ident.Domain) (*usageRecord, error) {
 	record := new(usageRecord)
-	_, err := a.readJSON(usagePath(domain), record)
+	if _, err := a.readJSON(usagePath(domain), record); err != nil {
+		return record, err
+	}
+	err := ident.RequireSet(record)
+	if err == nil && slices.ContainsFunc(record.Counts, func(c api.SiteCount) bool { return !c.Sound() }) {
+		err = errors.New("it has numbers below 0")
+	}
+	if err != nil {
+		err = fmt.Errorf("%s: %w", usagePath(domain), err)
+	}
 	return record, err
 }
 
@@ -133,6 +144,8 @@ func thinOut[T any](from []T, now time.Time, of func(T) time.Time, all, span, mo
 
 // KeepUsage counts the sites until ctx ends.
 func (a *Agent) KeepUsage(ctx context.Context) {
+	// One that an agent has left behind that was killed would keep the first count from its start.
+	a.stopCount(ctx)
 	for wait := usageFirst; ; wait = usageLook {
 		select {
 		case <-ctx.Done():
@@ -309,44 +322,54 @@ func (a *Agent) countParts(ctx context.Context, spec api.SiteSpec, uid int) (api
 	return count, nil
 }
 
+// countedDir is a directory for the service that counts.
+type countedDir struct {
+	path string // for systemd, which mounts it as root
+	on   string // a directory on the same disk that this process sees
+}
+
 // countDirectories counts what the site itself can write to.
 func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int) (count api.SiteCount, err error) {
 	user := spec.User.String()
-	dirs := map[string]string{api.UseFiles: siteHome(spec.Domain)}
-	// add takes the directories in one of root whose names match. It is not known what else there is if that fails.
-	add := func(part, in, pattern, path string, optional bool) {
-		names, err := a.namesIn(in, pattern)
-		if errors.Is(err, fs.ErrNotExist) && optional {
-			return
-		}
+	dirs := map[string]countedDir{api.UseFiles: {siteHome(spec.Domain), webDir}}
+	// add takes what find returns. If that fails, it is not known what else there is. One that is odd is not counted.
+	add := func(part, in, on string, names []string, odd int, err error) {
 		if err != nil {
 			slog.Warn("cannot tell what a part of a site takes", "site", spec.Domain.String(), "part", part, "error", err)
 			count.Unknown = append(count.Unknown, part)
 			return
 		}
 		if more := len(names) - maxOfPart; more > 0 {
-			count.Unseen, names = count.Unseen+int64(more), names[:maxOfPart]
+			odd, names = odd+more, names[:maxOfPart]
 		}
+		count.Unseen += int64(odd)
 		for i, name := range names {
-			dirs[part+strconv.Itoa(i)] = fmt.Sprintf(path, name)
+			dirs[part+strconv.Itoa(i)] = countedDir{filepath.Join(in, name), on}
 		}
 	}
-	add(api.UseRedis, redisDataDir, user+"-*", redisDataDir+"/%s", true) // which is only there once a site has had some
-	// This process has a /var/tmp of its own, but systemd, which reads these paths, has not.
-	add(api.UseTemporary, "/proc/1/root/var/tmp", "systemd-private-*-sp-*-"+user+`[.@\-]*`, "/var/tmp/%s/tmp", false)
+	names, err := a.redisDirs(user)
+	add(api.UseRedis, redisDataDir, redisDataDir, names, 0, err)
+	names, odd, err := a.privateDirs(hostRoot+"/var/tmp", user)
+	add(api.UseTemporary, "/var/tmp", hostRoot+"/var/tmp", names, odd, err)
+
 	found, err := a.countIn(ctx, uid, dirs)
 	if err != nil {
 		return count, err
 	}
-	if found.parts[api.UseFiles].Files == 0 {
+	for _, name := range found.unknown {
+		if part := strings.TrimRight(name, "0123456789"); !slices.Contains(count.Unknown, part) {
+			count.Unknown = append(count.Unknown, part)
+		}
+	}
+	if !slices.Contains(count.Unknown, api.UseFiles) && found.parts[api.UseFiles].Files == 0 {
 		return count, rpc.Conflict("the site has closed its own directory, so nobody can count what is in it")
 	}
 	for name, c := range found.parts {
 		to := &count.Files
-		switch {
-		case strings.HasPrefix(name, api.UseRedis):
+		switch strings.TrimRight(name, "0123456789") {
+		case api.UseRedis:
 			to = &count.Redis
-		case strings.HasPrefix(name, api.UseTemporary):
+		case api.UseTemporary:
 			to = &count.Temporary
 		}
 		to.Bytes, to.Files = to.Bytes+c.Bytes, to.Files+c.Files
@@ -355,45 +378,103 @@ func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int
 	return count, nil
 }
 
-// namesIn returns the names in a directory of root that match.
-func (a *Agent) namesIn(dir, pattern string) ([]string, error) {
-	entries, err := os.ReadDir(a.at(dir))
-	if err != nil {
-		return nil, err
+// redisDirs returns the names of the directories with the data of the Redis of a site, also of one that a restore has
+// put aside. Only root makes names there, and there is no such place until a site has had some.
+func (a *Agent) redisDirs(user string) (names []string, err error) {
+	entries, err := os.ReadDir(a.at(redisDataDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
-	var names []string
 	for _, e := range entries {
-		if ok, err := path.Match(pattern, e.Name()); err != nil {
-			return nil, err
-		} else if ok {
+		if strings.HasPrefix(e.Name(), user+"-") {
 			names = append(names, e.Name())
 		}
 	}
-	return names, nil
+	return names, err
 }
 
-// usageService are the properties of the service that counts, besides the user and the directories. PartOf: a new
-// version of the agent does not wait for the count of the last one.
+// privateDirs returns what systemd has made in a directory for temporary files, for the services of a site, as paths in
+// it. Every account of the server can make names there as well. So only what has exactly the name that systemd gives it
+// and belongs to root alone counts, in which nobody else can change anything. odd is how many others look alike.
+func (a *Agent) privateDirs(in, user string) (paths []string, odd int, err error) {
+	entries, err := os.ReadDir(a.at(in))
+	if err != nil {
+		return nil, 0, err
+	}
+	alike := regexp.MustCompile(`^systemd-private-.*-sp-.*-` + regexp.QuoteMeta(user) + `[^A-Za-z0-9_]`)
+	exact := regexp.MustCompile(`^systemd-private-[0-9a-f]{32}-sp-(fpm|cron|program|redis)-` + regexp.QuoteMeta(user) + `[.@-][A-Za-z0-9.@-]*$`)
+	for _, e := range entries {
+		if !alike.MatchString(e.Name()) {
+			continue
+		}
+		dir := filepath.Join(in, e.Name())
+		wrong := "its name is not one of systemd"
+		if exact.MatchString(e.Name()) {
+			if wrong, err = a.checkOwner(dir, fs.ModeDir|0o700, 0, 0); err == nil && wrong == "" {
+				wrong, err = a.checkOwner(filepath.Join(dir, "tmp"), fs.ModeDir|fs.ModeSticky|0o777, 0, 0)
+			}
+			if err != nil {
+				return nil, 0, err
+			}
+			if there, err := a.exists(dir); err == nil && !there {
+				continue // its service has just ended
+			}
+		}
+		if wrong != "" {
+			slog.Warn("a directory looks like one of the services of a site and is not, so it is not counted", "directory", dir, "reason", wrong)
+			odd++
+			continue
+		}
+		paths = append(paths, filepath.Join(e.Name(), "tmp"))
+	}
+	return paths, odd, nil
+}
+
+// usageService are the properties of the service that counts, besides the user and the directories. With PartOf it ends
+// when the agent is stopped. An agent that starts ends one that was left behind, see KeepUsage. The limits for the
+// memory include what the kernel remembers of the files; without MemorySwapMax it would write that of the program to the
+// disk instead of slowing the count down.
 var usageService = append(slices.Clone(background),
 	"PartOf=simple-panel-agent.service", "RuntimeMaxSec="+strconv.Itoa(int((usageLimit+5*time.Minute).Seconds())),
-	"MemoryHigh=64M", "MemoryMax=256M", "TasksMax=64", "LimitNOFILE=8192",
+	"MemoryHigh=64M", "MemoryMax=256M", "MemorySwapMax=0", "TasksMax=64", "LimitNOFILE=8192",
 	"NoNewPrivileges=yes", "CapabilityBoundingSet=", "PrivateNetwork=yes", "PrivateDevices=yes", "PrivateIPC=yes", "ProtectProc=invisible",
-	"ProtectSystem=strict", "ProtectHome=yes", "TemporaryFileSystem=/var:ro", "InaccessiblePaths=-/etc/simple-panel -/run/simple-panel -/run/simple-panel-web",
-	"ProtectControlGroups=yes", "ProtectKernelTunables=yes", "RestrictNamespaces=yes", "RestrictAddressFamilies=AF_UNIX", "SystemCallArchitectures=native")
+	"ProtectSystem=strict", "ProtectHome=yes", "TemporaryFileSystem=/var:ro", "InaccessiblePaths=-/etc/simple-panel -/run/simple-panel -/run/simple-panel-web -/run/dbus",
+	"ProtectControlGroups=yes", "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "RestrictNamespaces=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes", "MemoryDenyWriteExecute=yes",
+	"RestrictAddressFamilies=AF_UNIX", "SystemCallArchitectures=native", "SystemCallFilter=@system-service", "SystemCallFilter=~@privileged @resources", "SystemCallErrorNumber=EPERM")
+
+// stopCount ends the service. It is no error if there is none, which is usually so.
+func (a *Agent) stopCount(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, _ = a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"stop", usageUnit}}) // systemd kills it later if it does not end
+}
+
+// plainPath matches what systemd reads as one path: spaces, colons, quotes, backslashes and percent signs mean something
+// in the property with the directories.
+var plainPath = regexp.MustCompile(`^(/[A-Za-z0-9._@-]+)+$`)
 
 // countIn runs the service for directories of a site, by the names that they have in it.
-func (a *Agent) countIn(ctx context.Context, uid int, dirs map[string]string) (*foundUsage, error) {
+func (a *Agent) countIn(ctx context.Context, uid int, dirs map[string]countedDir) (*foundUsage, error) {
 	args := []string{"--quiet", "--collect", "--wait", "--pipe", "--unit=" + usageUnit, "--service-type=exec", "--property=User=" + strconv.Itoa(uid), "--property=Group=" + strconv.Itoa(uid)}
 	for _, property := range usageService {
 		args = append(args, "--property="+property)
 	}
 	names := slices.Sorted(maps.Keys(dirs))
+	most := map[string]int64{}
 	for _, name := range names {
+		if !plainPath.MatchString(dirs[name].path) {
+			return nil, fmt.Errorf("%q is no path for systemd", dirs[name].path)
+		}
+		if _, total, err := a.space(a.at(dirs[name].on)); err != nil {
+			return nil, err
+		} else {
+			most[name] = int64(min(total, 1<<62))
+		}
 		optional := "-" // it can have gone since
 		if name == api.UseFiles {
 			optional = ""
 		}
-		args = append(args, "--property=BindReadOnlyPaths="+optional+dirs[name]+":"+usageSandbox+"/"+name)
+		args = append(args, "--property=BindReadOnlyPaths="+optional+dirs[name].path+":"+usageSandbox+"/"+name)
 	}
 	args = append(append(args, "--", panelProgram, "fsop", "usage", usageSandbox, ".", strconv.Itoa(int(usageLimit.Seconds()))), names...)
 	limited, cancel := context.WithTimeout(ctx, usageLimit+6*time.Minute)
@@ -401,28 +482,23 @@ func (a *Agent) countIn(ctx context.Context, uid int, dirs map[string]string) (*
 	res, err := a.run.Run(limited, sysrun.Cmd{Path: systemdRun, Args: args})
 	if err != nil {
 		// Without systemd-run, or if that has only given up, the service would go on, and keep the next one from its start.
-		stopping, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		_, _ = a.run.Run(stopping, sysrun.Cmd{Path: systemctl, Args: []string{"stop", usageUnit}}) // it is not there if it has ended
+		a.stopCount(context.WithoutCancel(ctx))
 		return nil, fmt.Errorf("the count has failed: %w", withStderr(err))
 	}
-	_, total, err := a.space(a.at(webDir))
-	if err != nil {
-		return nil, err
-	}
-	return readUsage(res.Stdout, names, int64(min(total, 1<<62)))
+	return readUsage(res.Stdout, names, most)
 }
 
 // foundUsage is what the service says.
 type foundUsage struct {
-	parts  map[string]api.Amount
-	unseen int64
-	late   bool
+	parts   map[string]api.Amount
+	unknown []string // those whose numbers are larger than their disk
+	unseen  int64
+	late    bool
 }
 
-// readUsage reads what "simple-panel fsop usage" has written about the directories with these names, on a disk with
-// so many bytes. Whatever makes no sense is an error.
-func readUsage(out string, names []string, most int64) (*foundUsage, error) {
+// readUsage reads what "simple-panel fsop usage" has written about the directories with these names. most is how large
+// the disk of each is. Whatever makes no sense is an error.
+func readUsage(out string, names []string, most map[string]int64) (*foundUsage, error) {
 	found := &foundUsage{parts: map[string]api.Amount{}}
 	odd := errors.New("what the count says makes no sense")
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
@@ -440,13 +516,17 @@ func readUsage(out string, names []string, most int64) (*foundUsage, error) {
 		var numbers [3]int64
 		for i := range numbers {
 			n, err := strconv.ParseInt(fields[i+1], 10, 64)
-			if err != nil || n < 0 || n > most {
+			if err != nil || n < 0 {
 				return nil, odd
 			}
 			numbers[i] = n
 		}
+		found.unseen += min(numbers[2], 1<<40)
+		if max(numbers[0], numbers[1]) > most[name] { // also if files share their blocks, as copies do on some file systems
+			found.unknown = append(found.unknown, name)
+			continue
+		}
 		found.parts[name] = api.Amount{Bytes: numbers[0], Files: numbers[1]}
-		found.unseen += numbers[2]
 	}
 	switch lines[len(names)] {
 	case "late":

@@ -108,6 +108,17 @@ func TestCountUsage(t *testing.T) {
 		if got["files"][1] != int64(len(plain)-1) || got["files"][2] != 1 {
 			t.Errorf("with a closed directory %v", got["files"])
 		}
+		// All of it: the agent knows from this that nothing was counted.
+		if err := os.Chmod(in("files"), 0); err != nil {
+			t.Fatal(err)
+		}
+		got, end := counts(t, root, "60", "files")
+		if err := os.Chmod(in("files"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got["files"] != [3]int64{0, 0, 1} || end != "done" {
+			t.Errorf("closed as a whole: %v, %q", got["files"], end)
+		}
 	}
 }
 
