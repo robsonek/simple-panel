@@ -526,7 +526,7 @@ func TestNamesOfPasskeys(t *testing.T) {
 	}
 	p, _, s := withPasskey(t, &passkeytest.Browser{})
 	for name, want := range map[string]error{"Laptop": ErrPasskeyName, "Phone": nil, "": ErrPasskeyLabel, " Phone": ErrPasskeyLabel} {
-		if err := p.CheckNewPasskey(t.Context(), s, name); err != want {
+		if err := p.CheckNewPasskey(t.Context(), s, here, name); err != want {
 			t.Errorf("CheckNewPasskey(%q): %v, want %v", name, err, want)
 		}
 		if _, err := p.BeginPasskeyCreation(t.Context(), s, here, name); err != want {
@@ -641,7 +641,7 @@ func TestUserHandles(t *testing.T) {
 	}
 }
 
-// Two first passkeys at the same time would give the account two handles.
+// Two devices can make the first passkey of an account at the same time, and have the same handle.
 func TestTwoFirstPasskeysAtTheSameTime(t *testing.T) {
 	p := newPanel(t)
 	s, _ := p.login(p.account("admin"))
@@ -654,12 +654,53 @@ func TestTwoFirstPasskeysAtTheSameTime(t *testing.T) {
 		answer, err := (&passkeytest.Browser{Origin: panelOrigin}).Create(asked)
 		answers = append(answers, passkeytest.Must(t, answer, err))
 	}
-	for i, want := range []error{nil, ErrPasskeyExpired} {
-		if _, err := p.CreatePasskey(t.Context(), s, here, answers[i], home); err != want {
-			t.Errorf("passkey %d: %v, want %v", i+1, err, want)
+	for i, answer := range answers {
+		if _, err := p.CreatePasskey(t.Context(), s, here, answer, home); err != nil {
+			t.Errorf("passkey %d: %v", i+1, err)
 		}
 	}
-	p.onlyPasskey(s)
+	if list, err := p.Passkeys(t.Context(), s); err != nil || len(list) != 2 {
+		t.Errorf("%d passkeys, %v", len(list), err)
+	}
+}
+
+// What an attempt has left in the device that did not get to its end gives way to the next one.
+func TestAnAttemptThatFailedLeavesNothingBehind(t *testing.T) {
+	p := newPanel(t)
+	s, _ := p.login(p.account("admin"))
+	b := &passkeytest.Browser{Origin: panelOrigin}
+	asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Create(asked); err != nil { // and the panel never hears of it
+		t.Fatal(err)
+	}
+	p.addPasskey(s, b, "Laptop")
+	if n := b.Passkeys(); n != 1 {
+		t.Errorf("the device has %d passkeys for the account", n)
+	}
+	if _, err := p.passkeyLogin(b); err != nil {
+		t.Errorf("PasskeyLogin: %v", err)
+	}
+}
+
+func TestARemovedPasskeySignsOut(t *testing.T) {
+	b := &passkeytest.Browser{}
+	p, _, s := withPasskey(t, b)
+	cookie, err := p.passkeyLogin(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RemovePasskey(t.Context(), s, p.onlyPasskey(s), home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.session(cookie); err != ErrNoSession {
+		t.Errorf("whoever has the lost device is still signed in: %v", err)
+	}
+	if _, err := p.Passkeys(t.Context(), s); err != nil {
+		t.Errorf("the session that has removed it: %v", err)
+	}
 }
 
 func TestBrokenAnswers(t *testing.T) {

@@ -228,6 +228,9 @@ func (b *Browser) Rename(user []byte) { b.keys[len(b.keys)-1].user = user }
 // Sync puts the newest passkey on several devices, or takes it from them.
 func (b *Browser) Sync(synced bool) { b.keys[len(b.keys)-1].synced = synced }
 
+// Passkeys returns how many the authenticator has.
+func (b *Browser) Passkeys() int { return len(b.keys) }
+
 // UserHandle returns what the authenticator knows the account of its newest passkey by.
 func (b *Browser) UserHandle() []byte { return b.keys[len(b.keys)-1].user }
 

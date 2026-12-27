@@ -13,7 +13,7 @@ import (
 const maxPasskeys = 20
 
 var (
-	// ErrPasskeyName means that the account has a passkey with this name.
+	// ErrPasskeyName means that the account has a passkey with this name for the same domain.
 	ErrPasskeyName = errors.New("you have a passkey with this name already")
 
 	// ErrTooManyPasskeys means that the account can have no other one.
@@ -111,6 +111,22 @@ func (s *Store) PasskeyHandle(ctx context.Context, userID int64) ([]byte, error)
 	return handle, nil
 }
 
+// MakePasskeyHandle returns what the authenticators know an account by. If there is nothing yet, it
+// is next from now on. An authenticator keeps one passkey for each handle, so what is left of an
+// attempt that did not get to its end gives way to the next one. The error is ErrNotFound if there
+// is no such account.
+func (s *Store) MakePasskeyHandle(ctx context.Context, userID int64, next []byte) ([]byte, error) {
+	var handle []byte
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "UPDATE users SET passkey_handle = coalesce(passkey_handle, ?) WHERE id = ? RETURNING passkey_handle",
+			next, userID).Scan(&handle)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("make the handle for passkeys: %w", notFound(err))
+	}
+	return handle, nil
+}
+
 // PasskeyByCredential returns a passkey with its account and the handle of that, or ErrNotFound.
 func (s *Store) PasskeyByCredential(ctx context.Context, credentialID []byte) (u User, handle []byte, p Passkey, err error) {
 	row := s.db.QueryRowContext(ctx, "SELECT "+userColumns+", passkey_handle, "+passkeyColumns+`
@@ -123,20 +139,23 @@ func (s *Store) PasskeyByCredential(ctx context.Context, credentialID []byte) (u
 
 // AddPasskey gives an account another passkey, which was made for this handle, and in the same step
 // adds the entry to the audit log: it is a way in that stays. session is the hash of the token of
-// the session that asks for it. The error is ErrStale if that has ended or the account has got
-// another handle meanwhile, and can be ErrPasskeyName, ErrTooManyPasskeys and ErrPasskeyKnown.
+// the session that asks for it. The error is ErrStale if that has ended or the account has
+// another handle, and can be ErrPasskeyName, ErrTooManyPasskeys and ErrPasskeyKnown.
 func (s *Store) AddPasskey(ctx context.Context, userID int64, session, handle []byte, p Passkey, entry AuditEntry) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE users SET passkey_handle = ?1
-			WHERE id = ?2 AND coalesce(passkey_handle, ?1) = ?1
-				AND EXISTS (SELECT 1 FROM sessions WHERE token_hash = ?3 AND user_id = users.id)`, handle, userID, session)
-		if err := requireRow(res, err, ErrStale); err != nil {
+		var valid bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users JOIN sessions ON user_id = users.id
+			WHERE users.id = ? AND passkey_handle = ? AND token_hash = ?)`, userID, handle, session).Scan(&valid)
+		if err != nil {
 			return err
 		}
-		if err := passkeyFits(ctx, tx, userID, p.Name); err != nil {
+		if !valid {
+			return ErrStale
+		}
+		if err := passkeyFits(ctx, tx, userID, p.Domain, p.Name); err != nil {
 			return err
 		}
-		res, err = tx.ExecContext(ctx, `
+		res, err := tx.ExecContext(ctx, `
 			INSERT INTO passkeys (user_id, name, domain, credential_id, public_key, sign_count, backup_eligible, backed_up, transports, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (credential_id) DO NOTHING`,
 			userID, p.Name, p.Domain, p.CredentialID, p.PublicKey, p.SignCount, p.BackupEligible, p.BackedUp,
@@ -152,19 +171,19 @@ func (s *Store) AddPasskey(ctx context.Context, userID int64, session, handle []
 	return nil
 }
 
-// CheckNewPasskey says whether an account can have another passkey with this name. The errors are
-// ErrPasskeyName and ErrTooManyPasskeys.
-func (s *Store) CheckNewPasskey(ctx context.Context, userID int64, name string) error {
-	err := s.read(ctx, func(tx *sql.Tx) error { return passkeyFits(ctx, tx, userID, name) })
+// CheckNewPasskey says whether an account can have another passkey with this name for a domain. The
+// errors are ErrPasskeyName and ErrTooManyPasskeys.
+func (s *Store) CheckNewPasskey(ctx context.Context, userID int64, domain, name string) error {
+	err := s.read(ctx, func(tx *sql.Tx) error { return passkeyFits(ctx, tx, userID, domain, name) })
 	if err != nil {
 		return fmt.Errorf("check passkey: %w", err)
 	}
 	return nil
 }
 
-func passkeyFits(ctx context.Context, tx *sql.Tx, userID int64, name string) error {
+func passkeyFits(ctx context.Context, tx *sql.Tx, userID int64, domain, name string) error {
 	var all, same int
-	err := tx.QueryRowContext(ctx, "SELECT count(*), count(CASE WHEN name = ? THEN 1 END) FROM passkeys WHERE user_id = ?", name, userID).Scan(&all, &same)
+	err := tx.QueryRowContext(ctx, "SELECT count(*), count(CASE WHEN domain = ? AND name = ? THEN 1 END) FROM passkeys WHERE user_id = ?", domain, name, userID).Scan(&all, &same)
 	switch {
 	case err != nil:
 		return err
@@ -176,10 +195,14 @@ func passkeyFits(ctx context.Context, tx *sql.Tx, userID int64, name string) err
 	return nil
 }
 
-// RemovePasskey removes a passkey of an account, and in the same step adds the entry to the audit
-// log. The error is ErrNotFound if the account has no such passkey.
-func (s *Store) RemovePasskey(ctx context.Context, userID, id int64, entry AuditEntry) error {
+// RemovePasskey removes a passkey of an account, and in the same step ends the sessions that were
+// opened with it and adds the entry to the audit log. The session with the hash keep goes on: that is
+// the one that asks for it. The error is ErrNotFound if the account has no such passkey.
+func (s *Store) RemovePasskey(ctx context.Context, userID, id int64, keep []byte, entry AuditEntry) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND passkey_id = ? AND token_hash <> ?", userID, id, keep); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, "DELETE FROM passkeys WHERE id = ? AND user_id = ?", id, userID)
 		if err := requireRow(res, err, ErrNotFound); err != nil {
 			return err
