@@ -153,10 +153,12 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, ke
 		of   group
 		unit int // of periods
 	}
-	periods := []struct {
+	type period struct {
 		count int
 		name  func(time.Time) string
-	}{{keep.Days, dayOf}, {keep.Weeks, weekOf}, {keep.Months, monthOf}}
+	}
+	// Most servers keep nothing for weeks and months, and then nothing is looked up for them.
+	periods := slices.DeleteFunc([]period{{keep.Days, dayOf}, {keep.Weeks, weekOf}, {keep.Months, monthOf}}, func(p period) bool { return p.count <= 0 })
 	newest := map[group]snapshot{}
 	best := map[span]map[string]snapshot{} // by the name of the period
 	for _, snap := range snaps {
@@ -173,12 +175,14 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, ke
 			if !snap.Time.Before(newest[of].Time) {
 				newest[of] = snap
 			}
-			for unit, period := range periods {
+		}
+		for unit, period := range periods {
+			name := period.name(snap.Time)
+			for _, of := range groups {
 				in := span{of, unit}
 				if best[in] == nil {
 					best[in] = map[string]snapshot{}
 				}
-				name := period.name(snap.Time)
 				if other, ok := best[in][name]; !ok || preferred(snap, other) {
 					best[in][name] = snap
 				}
@@ -194,7 +198,7 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, ke
 	kept := map[string]bool{}
 	for in, byName := range best {
 		last := slices.SortedFunc(maps.Values(byName), func(a, b snapshot) int { return b.Time.Compare(a.Time) })
-		for _, snap := range last[:min(len(last), max(0, periods[in.unit].count))] {
+		for _, snap := range last[:min(len(last), periods[in.unit].count)] {
 			kept[snap.ID] = true
 		}
 	}
