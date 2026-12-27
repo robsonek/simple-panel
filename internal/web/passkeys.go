@@ -44,12 +44,12 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 	addr := visitOf(r).addr
 	cookie, account, name, err := s.Auth.PasskeyLogin(r.Context(), placeOf(r), r.PostForm.Get(passkeyField), addr)
 	if err == nil {
-		s.audit(r, actor(account), "login", actor(account), fmt.Sprintf("%s, with the passkey %s", resultOK, name))
+		s.audit(r, actor(account), "login", actor(account), byPasskey(name))
 		http.SetCookie(w, cookie)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
 	}
-	status, message, result, ok := passkeyRefusal(r, err, "The panel does not accept this passkey. If it was removed from your account, delete it in your password manager as well.")
+	status, message, result, ok := passkeyRefusal(r.Context(), err, "The panel does not accept this passkey. If it was removed from your account, delete it in your password manager as well.")
 	if !ok {
 		return err
 	}
@@ -66,16 +66,30 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 	return s.renderLogin(w, r, status, loginForm{PasskeyError: message})
 }
 
+// hasPasskey reports whether the user of a session has a passkey that works where the panel is open.
+func (s *server) hasPasskey(r *http.Request) (bool, error) {
+	session, domain := visitOf(r).session, placeOf(r).Domain()
+	if session == nil || domain == "" {
+		return false, nil
+	}
+	list, err := s.Auth.Passkeys(r.Context(), session)
+	return slices.ContainsFunc(list, func(p store.Passkey) bool { return p.Domain == domain }), err
+}
+
+// byPasskey is the result in the audit log for what somebody has done with a passkey. The name was
+// chosen by the owner of the account.
+func byPasskey(name string) string { return resultOK + ", with the passkey " + name }
+
 // passkeyRefusal is refusal for a passkey. The result is empty if there is nothing to record: nobody
 // has tried anything.
-func passkeyRefusal(r *http.Request, err error, wrong string) (status int, message, result string, ok bool) {
+func passkeyRefusal(ctx context.Context, err error, wrong string) (status int, message, result string, ok bool) {
 	switch {
 	case errors.Is(err, auth.ErrPasskeyExpired):
 		return http.StatusUnprocessableEntity, sentence(err), "", true
 	case errors.Is(err, auth.ErrPasskeyCount):
 		return http.StatusUnprocessableEntity, sentence(err), resultPasskeyCount, true
 	}
-	return refusal(r.Context(), err, wrong)
+	return refusal(ctx, err, wrong)
 }
 
 // passkeyList is the part of the page Account about the passkeys of whoever looks at it.
@@ -111,6 +125,11 @@ func (s *server) addPasskey(w http.ResponseWriter, r *http.Request) error {
 	}
 	form := passkeyList{Name: r.PostForm.Get("name")}
 	again := func(status int) error { return s.renderAccount(w, r, status, accountForm{Passkeys: form}) }
+	if r.PostForm.Get(confirmPasskeyField) != "" {
+		// No script of the panel sends that. Whatever it is, it must not go on with a code that is beside it.
+		form.Refused = "A new passkey takes your password and a code, and no other passkey. Nothing was done, and a code that you have entered is still good."
+		return again(http.StatusUnprocessableEntity)
+	}
 	name, err := auth.PasskeyLabel(form.Name)
 	var options []byte
 	ctx, cancel := context.WithTimeout(r.Context(), s.authTimeout)

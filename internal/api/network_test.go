@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 
@@ -89,5 +91,22 @@ func TestTheNetworkOfASite(t *testing.T) {
 		if err := json.Unmarshal([]byte(wrong), new(NetworkSpec)); err == nil {
 			t.Errorf("%s was accepted", wrong)
 		}
+	}
+}
+
+// Whoever builds a page works with this example.
+func TestTheExampleOfASiteNetworkIsRight(t *testing.T) {
+	want, err := os.ReadFile("testdata/site-network.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer SiteNetwork
+	strict := json.NewDecoder(bytes.NewReader(want))
+	strict.DisallowUnknownFields()
+	if err := strict.Decode(&answer); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := json.MarshalIndent(answer, "", "  "); err != nil || string(got) != strings.TrimSpace(string(want)) {
+		t.Errorf("the example is written as (%v)\n%s", err, got)
 	}
 }
