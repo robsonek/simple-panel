@@ -313,11 +313,12 @@ func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Pro
 // that a certificate needs.
 func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
 	// The page of the site shows what somebody has changed, and offers this.
-	if _, err := exclusively(a, a.applySite)(overwriting(ctx, p), spec, p); err != nil {
+	_, err := exclusively(a, a.applySite)(overwriting(ctx, p), spec, p)
+	if _, applied := errors.AsType[notOpened](err); err != nil && !applied {
 		return struct{}{}, err
 	}
 	a.certifyApplied(ctx, spec, p)
-	return struct{}{}, nil
+	return struct{}{}, err
 }
 
 // applySite brings the server to a spec. What somebody has changed by hand is only replaced with a
@@ -409,9 +410,37 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 	configured = true
-	if err := a.openNetwork(ctx, spec, present, p); err != nil {
-		return struct{}{}, err
+	// Whatever is wrong with the rules, the rest of the site gets its new settings.
+	openErr := a.openNetwork(ctx, spec, uid, present, p)
+	if err := a.finishSite(ctx, spec, before, uid); err != nil {
+		return struct{}{}, joinReported(err, openErr)
 	}
+	if openErr != nil {
+		return struct{}{}, notOpened{openErr}
+	}
+	return struct{}{}, nil
+}
+
+// notOpened is the error of applySite if only the rules for the network are missing: a site that is to be open may still be
+// closed, and everything else is done.
+type notOpened struct{ error }
+
+func (e notOpened) Unwrap() error { return e.error }
+
+// joinReported adds a second reason to an error for the panel.
+func joinReported(err, second error) error {
+	if second == nil {
+		return err
+	}
+	message := "the site could not be changed completely"
+	if isReported(err) {
+		message = plain(err)
+	}
+	return rpc.Failed(message+". Besides, "+plain(second), errors.Join(err, second))
+}
+
+// finishSite brings what a site has besides its own files to its new settings. before is what it had, or nil.
+func (a *Agent) finishSite(ctx context.Context, spec api.SiteSpec, before *api.SiteSpec, uid int) error {
 	// Only a target from before can need it, see refuseTarget. Those of the other sites are the
 	// work of ReserveTargets: to look up their names takes too long while everything waits.
 	if spec.Proxy != nil && before != nil && before.Proxy != nil && *before.Proxy == *spec.Proxy {
@@ -421,30 +450,30 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	if err := a.followRedis(ctx, spec, uid); err != nil {
 		if isReported(err) {
-			return struct{}{}, err
+			return err
 		}
-		return struct{}{}, rpc.Failed("cannot set up the Redis of the site, apply it again", err)
+		return rpc.Failed("cannot set up the Redis of the site, apply it again", err)
 	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
-		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
+		return rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
 	if err := a.dropFormerCommand(ctx, spec.User.String()); err != nil {
-		return struct{}{}, rpc.Failed("cannot delete a command of an earlier version of the panel, apply the site again", err)
+		return rpc.Failed("cannot delete a command of an earlier version of the panel, apply the site again", err)
 	}
 	// After the php of the site, which they start with.
 	if err := a.followPrograms(ctx, spec, uid); err != nil {
-		return struct{}{}, rpc.Failed("cannot set up the programs of the site, apply it again", err)
+		return rpc.Failed("cannot set up the programs of the site, apply it again", err)
 	}
 	if err := a.followStatus(ctx, spec); err != nil {
-		return struct{}{}, rpc.Failed("cannot set up the socket at which the site asks how it is, apply it again", err)
+		return rpc.Failed("cannot set up the socket at which the site asks how it is, apply it again", err)
 	}
 	for _, path := range []string{repairPath(spec.Domain), markerPath(renewMarker(spec.Domain))} {
 		if err := a.remove(path); err != nil {
-			return struct{}{}, err
+			return err
 		}
 	}
 	a.repeatCertificates(ctx, spec)
-	return struct{}{}, nil
+	return nil
 }
 
 // filesGone says that a site which the server has lacks its directory, or returns "". An empty
