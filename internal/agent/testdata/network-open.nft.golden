@@ -71,8 +71,8 @@ table inet simple_panel {
 		ip6 daddr { 64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, 64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32 } goto note
 		accept
 	}
-	# This server: the database, the websites, names, and listeners of the site itself at ports that the kernel
-	# has chosen.
+	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
+	# the kernel has chosen.
 	chain open_here {
 		ip daddr 127.0.0.1 tcp dport 3306 accept
 		tcp dport { 80, 443 } accept
@@ -80,10 +80,11 @@ table inet simple_panel {
 		meta l4proto { tcp, udp } th dport 53 accept
 		goto note
 	}
-	# Private networks: names. Never the addresses at which clouds hand out secrets.
+	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets, also if a network
+	# with one of them is an exception.
 	chain open_away {
-		ip daddr 169.254.0.0/16 goto note
-		ip6 daddr { fe80::/10, fd00:ec2::254 } goto note
+		ip daddr { 169.254.0.0/16, 100.100.100.200 } goto note
+		ip6 daddr { fe80::/10, fd00:ec2::254, fd20:ce::254, fd00:c1::a9fe:a9fe, fd00:42::42, fd00:a9fe:a9fe::1 } goto note
 		meta l4proto { tcp, udp } th dport 53 accept
 		goto note
 	}
