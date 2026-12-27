@@ -17,6 +17,9 @@ import (
 // by tests.
 var usageDepth = 2048
 
+// usageRemembered is how many directories of a site are remembered, to find those that move while they are counted.
+var usageRemembered = 1 << 20
+
 const (
 	// usageBatch is how many names of a directory are read at once. Those of every open directory are in the memory.
 	usageBatch = 64
@@ -39,6 +42,9 @@ type taken struct {
 // counter counts for a limited time.
 type counter struct {
 	taken
+	seen  map[uint64]bool // the directories that were counted, by their inode
+	moved int64           // those that are there and were not
+	start time.Time
 	until time.Time
 	began time.Time // the present turn
 	rest  func(time.Duration)
@@ -49,7 +55,8 @@ type counter struct {
 // number of files and directories, and how many of them could not be looked at. A line with "done" follows, or with
 // "late" if the time was over before the end. The line of one that is not there only has "-". It changes nothing, follows no link and stays on the disk of each.
 func countUsage(root *os.Root, names []string, limit time.Duration, stdout io.Writer) error {
-	c := counter{began: time.Now(), until: time.Now().Add(limit), rest: time.Sleep}
+	// The time in a file system can be a little behind that of the clock.
+	c := counter{start: time.Now().Add(-20 * time.Millisecond), began: time.Now(), until: time.Now().Add(limit), rest: time.Sleep}
 	for _, name := range names {
 		c.taken = taken{}
 		if err := c.count(root, name); errors.Is(err, fs.ErrNotExist) {
@@ -78,10 +85,34 @@ type deviceID uint64
 // level is a directory whose names are being read.
 type level struct {
 	dir   *os.File
-	names []string
+	names []os.DirEntry
 }
 
+// count counts a directory, and then looks once more at the directories alone. One that was moved in between, from where
+// nobody had looked to where somebody had, would otherwise be in neither place and missing without a word.
 func (c *counter) count(root *os.Root, name string) error {
+	c.seen = map[uint64]bool{}
+	if err := c.walk(root, name, c.look); err != nil || c.late {
+		return err
+	}
+	if len(c.seen) >= usageRemembered {
+		c.unseen++ // nobody can tell for all of them
+		return nil
+	}
+	return c.again(root, name)
+}
+
+// again is the second look.
+func (c *counter) again(root *os.Root, name string) error {
+	unseen := c.unseen
+	c.moved = 0
+	err := c.walk(root, name, c.lookAgain)
+	c.unseen = unseen + c.moved // the rest is the same as before
+	return err
+}
+
+// walk calls look for everything in a directory. What it returns is opened, and gone through next.
+func (c *counter) walk(root *os.Root, name string, look func(dir *os.File, entry os.DirEntry, disk deviceID, depth int) *os.File) error {
 	// The trailing "/." makes opening anything but a directory fail.
 	top, err := root.Open(filepath.Clean(name) + "/.")
 	if err != nil {
@@ -92,7 +123,10 @@ func (c *counter) count(root *os.Root, name string) error {
 		top.Close()
 		return err
 	}
-	c.add(&st)
+	if !c.seen[st.Ino] {
+		c.seen[st.Ino] = true
+		c.add(&st)
+	}
 	disk := deviceID(st.Dev)
 	open := []level{{dir: top}}
 	defer func() {
@@ -103,7 +137,7 @@ func (c *counter) count(root *os.Root, name string) error {
 	for len(open) > 0 && !c.over() {
 		here := &open[len(open)-1]
 		if len(here.names) == 0 {
-			here.names, err = here.dir.Readdirnames(usageBatch)
+			here.names, err = here.dir.ReadDir(usageBatch)
 			if len(here.names) == 0 {
 				if !errors.Is(err, io.EOF) {
 					c.unseen++
@@ -115,41 +149,73 @@ func (c *counter) count(root *os.Root, name string) error {
 		}
 		next := here.names[0]
 		here.names = here.names[1:]
-		if dir := c.look(here.dir, next, disk, len(open)); dir != nil {
+		if dir := look(here.dir, next, disk, len(open)); dir != nil {
 			open = append(open, level{dir: dir})
 		}
 	}
 	return nil
 }
 
-// look counts what has this name in dir, and returns it opened if it is a directory to go on with.
-func (c *counter) look(dir *os.File, name string, disk deviceID, depth int) *os.File {
-	at := int(dir.Fd())
+// look counts an entry of dir, and returns it opened if it is a directory to go on with.
+func (c *counter) look(dir *os.File, entry os.DirEntry, disk deviceID, depth int) *os.File {
+	at, name := int(dir.Fd()), entry.Name()
 	var st unix.Stat_t
 	switch err := unix.Fstatat(at, name, &st, unix.AT_SYMLINK_NOFOLLOW); {
 	case errors.Is(err, unix.ENOENT):
-		return nil // it has gone since
+		return nil // it has gone since. If it is a directory that was moved, lookAgain finds it
 	case err != nil, deviceID(st.Dev) != disk:
 		c.unseen++
 		return nil
 	}
-	c.add(&st)
 	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		c.add(&st)
 		return nil
+	}
+	if c.seen[st.Ino] {
+		return nil // it was moved here after it was counted
+	}
+	c.add(&st)
+	if len(c.seen) < usageRemembered {
+		c.seen[st.Ino] = true
 	}
 	if depth >= usageDepth {
 		c.unseen++
 		return nil
 	}
+	return c.open(at, name)
+}
+
+// lookAgain only goes through the directories. One that is older than this count and was not in it has been moved.
+func (c *counter) lookAgain(dir *os.File, entry os.DirEntry, disk deviceID, depth int) *os.File {
+	if !entry.IsDir() || depth >= usageDepth {
+		return nil
+	}
+	at, name := int(dir.Fd()), entry.Name()
+	var st unix.Stat_t
+	if err := unix.Fstatat(at, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil || deviceID(st.Dev) != disk || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return nil // what it is about was said the first time
+	}
+	if !c.seen[st.Ino] {
+		if born, known := bornAt(at, name, &st); !known || born.Before(c.start) {
+			c.moved++
+		}
+		return nil
+	}
+	return c.open(at, name)
+}
+
+// open opens a directory, and nothing else that has taken its place.
+func (c *counter) open(at int, name string) *os.File {
 	fd, err := unix.Openat(at, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	switch {
 	case errors.Is(err, unix.ENOENT), errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.ELOOP):
-		return nil // something else has taken its place
+		return nil
 	case err != nil:
 		c.unseen++
 		return nil
 	}
-	return os.NewFile(uintptr(fd), name)
+	// With this name, the kind of an entry is found out in the right place if the file system does not say it.
+	return os.NewFile(uintptr(fd), fmt.Sprintf("/dev/fd/%d", fd))
 }
 
 func (c *counter) add(st *unix.Stat_t) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -143,6 +144,119 @@ func TestCountUsageHasAnEnd(t *testing.T) {
 	c := counter{began: time.Now().Add(-time.Hour), until: time.Now().Add(time.Hour), rest: func(d time.Duration) { rested += d }}
 	if c.over() || rested < time.Hour || c.over() || rested > 2*time.Hour {
 		t.Errorf("rested %s", rested)
+	}
+}
+
+// counting is a counter at work, whose look is under the control of a test.
+func counting(t *testing.T) (*counter, *os.Root, func(path string) string) {
+	t.Helper()
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	return &counter{start: time.Now(), began: time.Now(), until: time.Now().Add(time.Minute), rest: func(time.Duration) {}}, root, func(path string) string { return filepath.Join(dir, path) }
+}
+
+// A site knows its own directories and can move one while they are counted, from where nobody has looked to where
+// somebody has, and the other way round.
+func TestADirectoryThatMovesIsNotMissing(t *testing.T) {
+	for _, change := range []struct {
+		name  string
+		do    func(in func(string) string) error
+		files float64
+		moved int64
+	}{
+		{"nothing", func(func(string) string) error { return nil }, 7, 0},
+		{"out of sight", func(in func(string) string) error { return os.Rename(in("files/unread/large"), in("files/large")) }, 5, 1},
+		{"a new one", func(in func(string) string) error {
+			time.Sleep(20 * time.Millisecond)
+			return os.Mkdir(in("files/new"), 0o755)
+		}, 7, 0},
+		{"deleted", func(in func(string) string) error { return os.RemoveAll(in("files/unread/large")) }, 5, 0},
+	} {
+		c, root, in := counting(t)
+		for _, dir := range []string{"files/read", "files/unread/large"} {
+			if err := os.MkdirAll(in(dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, file := range []string{"files/read/a", "files/unread/large/b", "files/c"} {
+			if err := os.WriteFile(in(file), make([]byte, 5000), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		c.start = time.Now()
+		// All names of the top are read before the first of them is looked at. The change comes when it is the turn of "unread".
+		c.seen = map[uint64]bool{}
+		if err := c.walk(root, "files", func(dir *os.File, entry os.DirEntry, disk deviceID, depth int) *os.File {
+			if entry.Name() == "unread" {
+				if err := change.do(in); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return c.look(dir, entry, disk, depth)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		c.unseen = 3 // from the first look
+		if err := c.again(root, "files"); err != nil {
+			t.Fatal(err)
+		}
+		if c.files != change.files || c.moved != change.moved || c.unseen != 3+change.moved {
+			t.Errorf("%s: %v files, %d moved, %d unseen", change.name, c.files, c.moved, c.unseen)
+		}
+	}
+
+	// Moved to where it is met again: it counts once.
+	c, root, in := counting(t)
+	if err := os.MkdirAll(in("files/a/large"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.seen = map[uint64]bool{}
+	if err := errors.Join(c.walk(root, "files", c.look), c.walk(root, "files/a", c.look)); err != nil || c.files != 3 {
+		t.Errorf("counted twice: %v, %v", c.files, err)
+	}
+
+	old := usageRemembered
+	usageRemembered = 2
+	defer func() { usageRemembered = old }()
+	if err := c.count(root, "files"); err != nil || c.unseen != 1 {
+		t.Errorf("more than can be remembered: %d unseen, %v", c.unseen, err)
+	}
+}
+
+func TestNothingElseIsCounted(t *testing.T) {
+	c, root, in := counting(t)
+	if err := errors.Join(os.MkdirAll(in("files/a"), 0o755), os.Mkdir(in("elsewhere"), 0o755), os.Symlink("../elsewhere", in("files/link"))); err != nil {
+		t.Fatal(err)
+	}
+	c.seen = map[uint64]bool{}
+	top, err := root.Open("files")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer top.Close()
+	entries, err := top.ReadDir(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if next := c.look(top, entry, 1<<40, 1); next != nil || c.files != 0 {
+			t.Errorf("%s is on another disk and was counted", entry.Name())
+		}
+	}
+	if c.unseen != 2 {
+		t.Errorf("%d unseen", c.unseen)
+	}
+	// Something else takes the place of a directory after somebody has looked at it.
+	if next := c.open(int(top.Fd()), "link"); next != nil || c.unseen != 2 {
+		t.Errorf("a link was followed, %d unseen", c.unseen)
+	}
+	if next := c.open(int(top.Fd()), "gone"); next != nil || c.unseen != 2 {
+		t.Errorf("%d unseen", c.unseen)
 	}
 }
 

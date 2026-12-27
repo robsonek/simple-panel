@@ -35,6 +35,8 @@ type SiteUse struct {
 	// Failed says why the last attempt to count it, at Tried, has failed. It is "" if it has not.
 	Failed string
 	Tried  time.Time
+	// Overdue: it should have been counted for a day. How often that is depends on how long it takes.
+	Overdue bool
 }
 
 // SiteCount is one count of a site.

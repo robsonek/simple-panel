@@ -47,12 +47,16 @@ const (
 	mariadbDir = "/var/lib/mysql"
 
 	usageLimit = 30 * time.Minute // for the directories of one site
-	flatLimit  = time.Minute      // for its logs, or for one database
 
-	// A site is counted this often, but each takes at most 1 % of the time: usageRest times as long as a count took nobody
-	// begins with the next one. What has failed is tried again after usageSoon.
-	usageEvery, usageRest = 6 * time.Hour, 100
-	usageSoon             = time.Hour
+	// A site is counted this often, but all of them together only for usageShare of the time, see share.
+	usageEvery = 6 * time.Hour
+	usageShare = 0.01
+
+	// What has failed is tried again after usageSoon, and what was disturbed after usagePause. Each pause is twice as
+	// long as the last one, up to usageEvery.
+	usageSoon, usagePause = time.Hour, 10 * time.Minute
+
+	usageLate = 24 * time.Hour // is how long a count can be due until somebody has to know
 
 	// maxOfPart is how many directories of one part are counted: a site has one for temporary files with each of its
 	// services, and one for each Redis.
@@ -70,6 +74,7 @@ var (
 	usageFirst = 3 * time.Minute // after the start of the agent, when the server may still be busy
 	usageLook  = 10 * time.Minute
 	usageWatch = time.Second
+	flatLimit  = time.Minute // for the logs of a site, or for one of its databases
 )
 
 func usagePath(domain ident.Domain) string { return filepath.Join(usageDir, domain.String()+".json") }
@@ -103,19 +108,65 @@ func (a *Agent) loadUsage(domain ident.Domain) (*usageRecord, error) {
 	return record, err
 }
 
-// errDisturbed: something else needs the site, so nothing was found out.
-var errDisturbed = errors.New("something else is at work on the site")
+// errDisturbed: something else needs the site, so nothing was found out. errBusy is the same before anything was counted.
+var errDisturbed, errBusy = errors.New("something else began to work on the site"), errors.New("something else is at work on the site")
 
-// due reports whether it is time to count a site again.
-func (r *usageRecord) due(now time.Time) bool {
-	past := func(t time.Time, span time.Duration) bool {
-		return t.After(now) || now.Sub(t) >= span // the clock was ahead, or it is long ago
+// attempt is what this process knows about the last count of a site, also if nothing could be recorded.
+type attempt struct {
+	seen  time.Time // when the site was there for the first time, by the clock
+	ended time.Time // zero if there was none
+	took  time.Duration
+	row   int           // how often in a row it came to nothing
+	pause time.Duration // the first one after that
+}
+
+// load is how long the count of a site takes, and how often it is wanted.
+type load struct{ took, every time.Duration }
+
+// loadOf returns that for the next count. After one that came to nothing, that is one after a pause.
+func loadOf(r *usageRecord, t attempt) load {
+	l := load{t.took, usageEvery}
+	if last := r.last(); last != nil {
+		l.took = max(l.took, last.Took)
+	}
+	if t.row > 0 {
+		l.every = min(t.pause<<min(t.row-1, 10), usageEvery)
+	}
+	return l
+}
+
+// share divides a part of the time among sites and returns how long each has to rest between two counts. Those that
+// need little get what they want, and the others share equally what is left. So a site that takes long, on purpose or
+// not, is counted seldom, and keeps no other one from its turn.
+func share(loads map[ident.Domain]load, part float64) map[ident.Domain]time.Duration {
+	rest := map[ident.Domain]time.Duration{}
+	need := func(d ident.Domain) float64 { return float64(loads[d].took) / float64(loads[d].every) }
+	sites := slices.SortedFunc(maps.Keys(loads), func(a, b ident.Domain) int {
+		return cmp.Or(cmp.Compare(need(a), need(b)), strings.Compare(a.String(), b.String()))
+	})
+	for i, site := range sites {
+		get := min(need(site), part/float64(len(sites)-i))
+		if rest[site] = loads[site].every; get < need(site) {
+			rest[site] = time.Duration(float64(loads[site].took) / get)
+		}
+		part -= get
+	}
+	return rest
+}
+
+// due reports whether it is time to count a site again, which rests that long between two counts.
+func (r *usageRecord) due(t attempt, rest time.Duration, now time.Time) bool {
+	past := func(at time.Time, span time.Duration) bool {
+		return at.After(now) || now.Sub(at) >= span // the clock was ahead, or it is long ago
+	}
+	if !t.ended.IsZero() {
+		return time.Since(t.ended) >= rest // also if the clock has changed since
 	}
 	if r.Failed != "" && !past(r.Tried, usageSoon) {
 		return false
 	}
 	last := r.last()
-	return last == nil || past(last.Time, max(usageEvery, usageRest*last.Took))
+	return last == nil || past(last.Time, rest)
 }
 
 // keep adds a count. Those of the last hours stay, and of those before one for each half of a day.
@@ -165,55 +216,79 @@ func (a *Agent) countSites(ctx context.Context) error {
 		return err
 	}
 	a.dropUsage(domains)
-	type site struct {
-		domain ident.Domain
-		last   time.Time
-	}
-	var due []site
+	now := a.now()
+	records, loads := map[ident.Domain]*usageRecord{}, map[ident.Domain]load{}
 	for _, domain := range domains {
 		record, err := a.loadUsage(domain)
 		if err != nil {
 			slog.Error("the record of what a site takes of the disk cannot be read and starts anew", "site", domain.String(), "error", err)
 			record = new(usageRecord)
 		}
-		// Also if nothing could be recorded, for example because the disk is full, a site is not counted all the time.
-		if tried, ok := a.tried[domain]; !record.due(a.now()) || ok && time.Since(tried.ended) < max(usageSoon, usageRest*tried.took) {
-			continue
+		t, known := a.tried[domain]
+		if !known {
+			t.seen = now
+			a.tried[domain] = t
 		}
-		of := site{domain: domain}
-		if last := record.last(); last != nil {
-			of.last = last.Time
-		}
-		due = append(due, of)
+		records[domain], loads[domain] = record, loadOf(record, t)
 	}
+	rest := share(loads, usageShare)
+	counted := func(domain ident.Domain) time.Time { // or zero
+		if last := records[domain].last(); last != nil {
+			return last.Time
+		}
+		return time.Time{}
+	}
+	late := map[ident.Domain]time.Time{}
+	var due []ident.Domain
+	for _, domain := range domains {
+		late[domain] = a.tried[domain].seen.Add(usageLate)
+		if at := counted(domain); !at.IsZero() {
+			late[domain] = at.Add(rest[domain] + usageLate)
+		}
+		if records[domain].due(a.tried[domain], rest[domain], now) {
+			due = append(due, domain)
+		}
+	}
+	a.setLate(late)
 	// The one that waits the longest comes first, or the last ones would never have their turn.
-	slices.SortStableFunc(due, func(a, b site) int { return a.last.Compare(b.last) })
-	for _, site := range due {
+	slices.SortStableFunc(due, func(a, b ident.Domain) int { return counted(a).Compare(counted(b)) })
+	for _, domain := range due {
 		began := time.Now()
-		err := a.CountSite(ctx, site.domain)
+		err := a.CountSite(ctx, domain)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if errors.Is(err, errDisturbed) {
-			continue // at the next look
+		if errors.Is(err, errBusy) {
+			continue // nothing was done, so it is tried again at the next look
 		}
-		a.tried[site.domain] = usageAttempt{time.Now(), time.Since(began)}
-		if err != nil {
-			slog.Warn("cannot count what a site takes of the disk", "site", site.domain.String(), "error", err)
+		t := a.tried[domain]
+		t.ended, t.took = time.Now(), time.Since(began)
+		switch {
+		case err == nil:
+			t.row = 0
+			late = maps.Clone(late) // the other one may be read right now
+			late[domain] = a.now().Add(rest[domain] + usageLate)
+			a.setLate(late)
+		case errors.Is(err, errDisturbed):
+			t.row, t.pause = t.row+1, usagePause
+		default:
+			t.row, t.pause = t.row+1, usageSoon
+			slog.Warn("cannot count what a site takes of the disk", "site", domain.String(), "error", err)
 		}
+		a.tried[domain] = t
 	}
 	return nil
 }
 
-// usageAttempt is when a site was last counted by this process, and how long that took.
-type usageAttempt struct {
-	ended time.Time
-	took  time.Duration
+func (a *Agent) setLate(late map[ident.Domain]time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.lateAt = late
 }
 
 // dropUsage removes the records of sites that are not on this server any more. The deletion of a site does that as well.
 func (a *Agent) dropUsage(domains []ident.Domain) {
-	maps.DeleteFunc(a.tried, func(d ident.Domain, _ usageAttempt) bool { return !slices.Contains(domains, d) })
+	maps.DeleteFunc(a.tried, func(d ident.Domain, _ attempt) bool { return !slices.Contains(domains, d) })
 	files, err := os.ReadDir(a.at(usageDir))
 	if err != nil {
 		return // there is none yet, or the next to write one says why
@@ -233,13 +308,17 @@ func (a *Agent) dropUsage(domains []ident.Domain) {
 func (a *Agent) CountSite(ctx context.Context, domain ident.Domain) error {
 	spec, uid, err := a.createdSite(domain)
 	if _, incomplete := errors.AsType[*rpc.Error](err); incomplete {
-		return errDisturbed // it is being created or deleted
+		return errBusy // it is being created or deleted
 	}
 	if err != nil {
 		return err
 	}
 	began := time.Now()
 	quiet, stop := a.whileFree(ctx, domain)
+	if quiet.Err() != nil {
+		stop()
+		return cmp.Or(ctx.Err(), errBusy)
+	}
 	count, countErr := a.countParts(quiet, spec, uid)
 	disturbed := quiet.Err() != nil
 	stop()
@@ -608,6 +687,9 @@ func (a *Agent) flatSize(ctx context.Context, dir string) (all api.Amount, err e
 // diskUsage implements api.OpDiskUsage.
 func (a *Agent) diskUsage(_ context.Context, _ struct{}, _ rpc.Progress) (api.DiskUsage, error) {
 	usage := api.DiskUsage{Sites: []api.SiteUse{}}
+	a.mu.Lock()
+	late := a.lateAt // which is never changed
+	a.mu.Unlock()
 	domains, err := a.siteDomains()
 	if err != nil {
 		return usage, err
@@ -620,6 +702,9 @@ func (a *Agent) diskUsage(_ context.Context, _ struct{}, _ rpc.Progress) (api.Di
 			site.Failed = "The record of the last count cannot be read. The next one replaces it"
 		} else {
 			site.Last, site.Failed, site.Tried = record.last(), record.Failed, record.Tried
+		}
+		if at, known := late[domain]; known {
+			site.Overdue = a.now().After(at)
 		}
 		usage.Sites = append(usage.Sites, site)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -135,7 +136,7 @@ func TestASiteIsCounted(t *testing.T) {
 	if err := os.Rename(u.at("/proc/1/root/var/tmp"), u.at("/away")); err != nil {
 		t.Fatal(err)
 	}
-	u.tried = map[ident.Domain]usageAttempt{}
+	u.tried = map[ident.Domain]attempt{}
 	if u.count(); !slices.Equal(u.site("a.test").Last.Unknown, []string{api.UseTemporary}) {
 		t.Errorf("temporary files that nobody can see: %+v", u.site("a.test").Last)
 	}
@@ -143,7 +144,7 @@ func TestASiteIsCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.clock = u.clock.Add(usageEvery)
-	u.tried = map[ident.Domain]usageAttempt{}
+	u.tried = map[ident.Domain]attempt{}
 	u.count()
 	last = u.site("a.test").Last
 	if len(last.Databases) != 2 || last.Databases[1].Name.String() != "shop" || last.Databases[1].Bytes < 20000 || last.Databases[0].Bytes != 0 || last.AtLeast() {
@@ -217,7 +218,7 @@ func TestOnlyTemporaryDirectoriesOfSystemdCount(t *testing.T) {
 	for i := range maxOfPart {
 		u.private("/var/tmp", fmt.Sprintf("sp-cron-%s-%d.service", user, 100+i))
 	}
-	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]usageAttempt{}
+	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]attempt{}
 	u.count()
 	if last := u.site("a.test").Last; last.Temporary.Files != maxOfPart || last.Unseen != int64(odd+len(want)) {
 		t.Errorf("%+v", last)
@@ -257,7 +258,7 @@ func TestAPartOnALargerDisk(t *testing.T) {
 		}
 		return 0, 1 << 40, nil
 	}
-	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]usageAttempt{}
+	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]attempt{}
 	u.count()
 	if site := u.site("a.test"); site.Failed != "" || site.Last.Redis.Bytes != 100 || !slices.Equal(site.Last.Unknown, []string{api.UseFiles}) {
 		t.Errorf("%+v, %+v", site, site.Last)
@@ -277,6 +278,12 @@ func TestFlatSizeOpensNothing(t *testing.T) {
 	}
 	if _, err := u.flatSize(t.Context(), "/var/log/x/link"); err == nil {
 		t.Error("a link in the place of the directory")
+	}
+	old := flatLimit
+	flatLimit = 0
+	_, err = u.flatSize(t.Context(), "/var/log/x")
+	if flatLimit = old; !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("without time: %v", err)
 	}
 	if got, err := u.flatSize(t.Context(), "/var/log/none"); err != nil || got != (api.Amount{}) {
 		t.Errorf("nothing: %+v, %v", got, err)
@@ -322,8 +329,8 @@ func TestACountGivesWay(t *testing.T) {
 	if site := u.site("a.test"); u.counts != 1 || site.Last != nil || site.Failed != "" {
 		t.Errorf("after %d counts next to a backup: %+v", u.counts, site)
 	}
-	// It is tried again at the next look.
-	u.during = nil
+	// It is tried again after a pause.
+	u.during, u.tried = nil, map[ident.Domain]attempt{}
 	u.count()
 	if u.site("a.test").Last == nil {
 		t.Error("it was not counted afterwards")
@@ -336,7 +343,7 @@ func TestAFailedCount(t *testing.T) {
 	first := u.site("a.test").Last
 	next := func(after time.Duration) {
 		u.clock = u.clock.Add(after)
-		u.tried = map[ident.Domain]usageAttempt{}
+		u.tried = map[ident.Domain]attempt{}
 		u.count()
 	}
 	u.fails = &sysrun.ExitError{Cmd: systemdRun, Code: 1, Stderr: "no memory"}
@@ -370,7 +377,7 @@ func TestAFailedCount(t *testing.T) {
 	counts := u.counts
 	u.Agent.write = func(string, []byte, fs.FileMode, int, int) error { return errors.New("no space left on device") }
 	u.clock = u.clock.Add(usageEvery)
-	u.tried = map[ident.Domain]usageAttempt{}
+	u.tried = map[ident.Domain]attempt{}
 	u.count()
 	u.count()
 	if u.counts != counts+1 {
@@ -380,23 +387,198 @@ func TestAFailedCount(t *testing.T) {
 
 func TestWhenASiteIsDue(t *testing.T) {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
-	for _, tt := range []struct {
-		age, took time.Duration
-		due       bool
+	counted := func(ago time.Duration) *usageRecord {
+		return &usageRecord{Counts: []api.SiteCount{{Time: now.Add(-ago)}}}
+	}
+	ended := func(ago time.Duration) attempt { return attempt{ended: time.Now().Add(-ago)} }
+	for name, tt := range map[string]struct {
+		r    *usageRecord
+		t    attempt
+		rest time.Duration
+		want bool
 	}{
-		{5 * time.Hour, time.Second, false},
-		{6 * time.Hour, time.Second, true},
-		{15 * time.Hour, 10 * time.Minute, false}, // at most 1 % of the time
-		{17 * time.Hour, 10 * time.Minute, true},
-		{-time.Hour, time.Second, true}, // from a clock that was ahead
+		"a new site":                        {&usageRecord{}, attempt{}, usageEvery, true},
+		"too early":                         {counted(5 * time.Hour), attempt{}, usageEvery, false},
+		"long enough":                       {counted(6 * time.Hour), attempt{}, usageEvery, true},
+		"a large one":                       {counted(40 * time.Hour), attempt{}, 50 * time.Hour, false},
+		"a clock that was ahead":            {counted(-time.Hour), attempt{}, usageEvery, true},
+		"nothing recorded, but tried":       {&usageRecord{}, ended(time.Hour), usageEvery, false},
+		"tried, and the clock has jumped":   {counted(-time.Hour), ended(time.Hour), usageEvery, false},
+		"tried long ago":                    {counted(6 * time.Hour), ended(6 * time.Hour), usageEvery, true},
+		"failed before the agent restarted": {&usageRecord{Failed: "x", Tried: now.Add(-usageSoon / 2)}, attempt{}, usageEvery, false},
+		"the same, an hour ago":             {&usageRecord{Failed: "x", Tried: now.Add(-usageSoon)}, attempt{}, usageEvery, true},
 	} {
-		r := &usageRecord{Counts: []api.SiteCount{{Time: now.Add(-tt.age), Took: tt.took}}}
-		if r.due(now) != tt.due {
-			t.Errorf("%s after a count of %s: %t", tt.age, tt.took, r.due(now))
+		if got := tt.r.due(tt.t, tt.rest, now); got != tt.want {
+			t.Errorf("%s: %t", name, got)
 		}
 	}
-	if r := (&usageRecord{}); !r.due(now) {
-		t.Error("a new site is not due")
+}
+
+// Whatever the sites are like, all of them together never take more than their part of the time.
+func TestAllSitesShareOnePercent(t *testing.T) {
+	sites := func(took ...time.Duration) map[ident.Domain]load {
+		loads := map[ident.Domain]load{}
+		for i, d := range took {
+			loads[domain(t, fmt.Sprintf("s%03d.test", i))] = load{d, usageEvery}
+		}
+		return loads
+	}
+	hundred := func(d time.Duration, more ...time.Duration) map[ident.Domain]load {
+		return sites(append(slices.Repeat([]time.Duration{d}, 100), more...)...)
+	}
+	for name, tt := range map[string]struct {
+		loads       map[ident.Domain]load
+		first, last time.Duration
+	}{
+		"none":                          {sites(), 0, 0},
+		"one small":                     {sites(time.Second), usageEvery, usageEvery},
+		"one large":                     {sites(30 * time.Minute), 50 * time.Hour, 50 * time.Hour},
+		"never counted":                 {sites(0, 0), usageEvery, usageEvery},
+		"a hundred small":               {hundred(time.Second), usageEvery, usageEvery},
+		"a hundred of 216 s":            {hundred(216 * time.Second), 600 * time.Hour, 600 * time.Hour},
+		"small ones do not wait for it": {hundred(time.Second, 30*time.Minute), usageEvery, 93 * time.Hour},
+		"two large ones share":          {sites(30*time.Minute, 30*time.Minute), 100 * time.Hour, 100 * time.Hour},
+	} {
+		rest := share(tt.loads, usageShare)
+		all, first, last := 0.0, time.Duration(0), time.Duration(0)
+		for i, d := range slices.SortedFunc(maps.Keys(rest), func(a, b ident.Domain) int { return strings.Compare(a.String(), b.String()) }) {
+			all += float64(tt.loads[d].took) / float64(rest[d])
+			if last = rest[d]; i == 0 {
+				first = last
+			}
+		}
+		if len(rest) != len(tt.loads) || all > usageShare*1.0001 || first.Round(time.Hour) != tt.first || last.Round(time.Hour) != tt.last {
+			t.Errorf("%s: %.4f of the time, the first every %s and the last every %s", name, all, first, last)
+		}
+	}
+}
+
+// A site that is disturbed each time, or fails, is tried after longer and longer pauses.
+func TestPausesGrow(t *testing.T) {
+	r := &usageRecord{}
+	for row, want := range []time.Duration{usageEvery, usagePause, 2 * usagePause, 4 * usagePause, 8 * usagePause, 16 * usagePause, 32 * usagePause, usageEvery, usageEvery} {
+		if l := loadOf(r, attempt{row: row, pause: usagePause, took: time.Second}); l.every != want || l.took != time.Second {
+			t.Errorf("after %d: %+v, want %s", row, l, want)
+		}
+	}
+	if l := loadOf(r, attempt{row: 500, pause: usagePause}); l.every != usageEvery {
+		t.Errorf("after many: %+v", l)
+	}
+	r.Counts = []api.SiteCount{{Took: time.Hour}}
+	for took, want := range map[time.Duration]time.Duration{time.Second: time.Hour, 2 * time.Hour: 2 * time.Hour} {
+		if l := loadOf(r, attempt{took: took}); l.took != want {
+			t.Errorf("the longer one counts: %+v, want %s", l, want)
+		}
+	}
+
+	u := newUsageServer(t)
+	a := domain(t, "a.test")
+	u.during = func(ctx context.Context) {
+		release, err := u.acquire(t.Context(), siteLock(a))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		<-ctx.Done()
+		release()
+	}
+	for want := 1; want <= 2; want++ {
+		u.count()
+		if tried := u.tried[a]; u.counts != want || tried.row != want || tried.pause != usagePause || tried.ended.IsZero() {
+			t.Errorf("after %d counts: %+v", u.counts, tried)
+		}
+		u.count() // not at once
+		tried := u.tried[a]
+		tried.ended = tried.ended.Add(-usageEvery)
+		u.tried[a] = tried
+	}
+	u.during, u.fails = nil, errors.New("no")
+	u.count()
+	if tried := u.tried[a]; tried.row != 3 || tried.pause != usageSoon {
+		t.Errorf("after a failure: %+v", tried)
+	}
+	u.fails = nil
+	u.tried = map[ident.Domain]attempt{a: {row: 3, pause: usageSoon, seen: u.clock}}
+	u.clock = u.clock.Add(usageSoon)
+	u.count()
+	if tried := u.tried[a]; tried.row != 0 || u.site("a.test").Last == nil {
+		t.Errorf("after a success: %+v", tried)
+	}
+}
+
+func TestTheOneThatWaitsTheLongestComesFirst(t *testing.T) {
+	u := newUsageServer(t, "b.test", "c.test")
+	for i, name := range []string{"b.test", "c.test", "a.test"} { // in this order
+		if err := u.CountSite(t.Context(), domain(t, name)); err != nil {
+			t.Fatal(err)
+		}
+		u.clock = u.clock.Add(time.Duration(i+1) * time.Minute)
+	}
+	u.reset()
+	u.run = u
+	u.clock = u.clock.Add(usageEvery)
+	u.count()
+	var order []string
+	for _, c := range u.Calls() {
+		for _, arg := range c.Args {
+			if site, ok := strings.CutSuffix(arg, ":"+usageSandbox+"/files"); ok {
+				order = append(order, filepath.Base(site))
+			}
+		}
+	}
+	if !slices.Equal(order, []string{"b.test", "c.test", "a.test"}) {
+		t.Errorf("%q", order)
+	}
+}
+
+// A count that should have come long ago is said, also if nobody has ever counted the site.
+func TestAnOverdueCount(t *testing.T) {
+	u := newUsageServer(t, "b.test")
+	release, err := u.acquire(t.Context(), siteLock(domain(t, "a.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.count()
+	overdue := func() [2]bool { return [2]bool{u.site("a.test").Overdue, u.site("b.test").Overdue} }
+	u.clock = u.clock.Add(usageLate)
+	if got := overdue(); got != [2]bool{} {
+		t.Errorf("too early: %v", got)
+	}
+	u.clock = u.clock.Add(time.Minute)
+	if got := overdue(); got != [2]bool{true, false} {
+		t.Errorf("a.test was never counted: %v", got)
+	}
+	u.clock = u.clock.Add(usageEvery)
+	if got := overdue(); got != [2]bool{true, true} {
+		t.Errorf("nobody has counted since: %v", got)
+	}
+	release()
+	u.tried = map[ident.Domain]attempt{}
+	u.count()
+	if got := overdue(); got != [2]bool{} {
+		t.Errorf("after a count: %v", got)
+	}
+}
+
+// The site of that name was deleted and created again while it was counted.
+func TestACountOfAnEarlierSiteIsForgotten(t *testing.T) {
+	u := newUsageServer(t)
+	accts, err := u.loadAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.during = func(context.Context) {
+		user := phpSite(t, "a.test").User.String()
+		acct := accts.Users[user]
+		acct.UID++
+		accts.Users[user] = acct
+		if err := u.saveAccounts(accts); err != nil {
+			t.Error(err)
+		}
+	}
+	u.count()
+	if site := u.site("a.test"); u.counts != 1 || site.Last != nil || site.Failed != "" {
+		t.Errorf("%+v", site)
 	}
 }
 
@@ -451,7 +633,7 @@ func TestADeletedSiteLeavesNoCount(t *testing.T) {
 			t.Errorf("a damaged record: %+v", site)
 		}
 	}
-	u.tried = map[ident.Domain]usageAttempt{}
+	u.tried = map[ident.Domain]attempt{}
 	u.count()
 	if site := u.site("b.test"); site.Last == nil || site.Failed != "" {
 		t.Errorf("it does not begin anew: %+v", site)
