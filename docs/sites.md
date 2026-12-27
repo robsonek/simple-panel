@@ -110,7 +110,7 @@ By itself a site is open: it reaches everything on this server and in its privat
 
 ### Closing the network
 
-Choose **Close the network** and read what stops working. The site then reaches only this:
+The tab first lists **What it has reached lately**: what the site has connected to within the last 30 days, or since the server was started, and what a closed network would refuse. Tick what it is to go on reaching, choose **Close the network** and read what stops working. The site then reaches only this, and what you have ticked:
 
 - the internet
 - its databases
@@ -121,11 +121,15 @@ Choose **Close the network** and read what stops working. The site then reaches 
 
 Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. Connections that the site already has there end. Visitors notice nothing, unless the site needs one of these itself.
 
+Everything that runs in the site gets into this list, also what somebody does who has broken into it. So tick only what you know. Each line says what is there today, and nothing is ticked at first. A job that runs once a month may be missing, above all soon after a restart of the server. If the list was full at some time, the tab says so: then somebody may be looking around in the site.
+
 If you are not sure what a site uses, close its network when you can try everything afterwards: have it send a mail, such as one for a lost password, and open the pages that need another service.
 
 ### If something is refused
 
-The log of the application most likely has "Connection refused" with an address and a port, for example `127.0.0.1:25` for the mail server on this server. Over UDP it is "Operation not permitted". Allow just that:
+The tab lists it for seven days, or until the server is restarted, under **Refused lately**. If you know that the site needs it, choose **Allow** beside it and confirm it with a code. What belongs to another site, to the panel or to SSH has no such button: enter it by hand if you really want that.
+
+The log of the application most likely has "Connection refused" with an address and a port, for example `127.0.0.1:25` for the mail server on this server. Over UDP it is "Operation not permitted". To enter it by hand:
 
 - **Allow a port of this server** is for `127.0.0.1`, `localhost` and every other address of this server. Whatever waits for connections at that port is reached then, whoever it belongs to. A container is reached at `127.0.0.1` and the port that it publishes, and not at the address of the container.
 - **Allow a private network** is for another server or device. Enter its address, and its port if you know it. This server itself stays closed, also if one of its own addresses is in that network.
@@ -139,6 +143,7 @@ A site can have 20 exceptions. The panel asks for a code before it allows someth
 
 - **Closed:** the settings on the server close the network, and the rules for that are in place.
 - **Open:** the site reaches everything.
+- **Open for now:** the network should be closed, but the rules for that are missing. The panel brings them back by itself, mostly within seconds. If that stays, look at the [dashboard](server.md#the-dashboard).
 - **Not certain:** the network should be closed, but something is wrong with the rules. The [dashboard](server.md#the-dashboard) says what to do.
 - **Not known:** the panel could not find it out. Load the page again in a moment.
 

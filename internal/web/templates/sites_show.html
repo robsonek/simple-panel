@@ -56,7 +56,7 @@
 
 {{/* What the site reaches in the network. Argument: a networkLine. */}}
 {{define "network-line" -}}
-{{template "status-label" .}}{{with .Exceptions}} with {{.}}.{{end}} {{if .Differs}}The settings of the panel are others. {{end}}<a href="/sites/{{.Site}}/network">Show what it reaches</a>
+{{template "status-label" .}}{{with .Exceptions}} with {{.}}.{{end}} {{if .Differs}}The settings of the panel are others. {{end}}{{with .Refused}}Refused last: {{.Name}}, first on {{template "time" .First}}. {{end}}<a href="/sites/{{.Site}}/network">Show what it reaches</a>
 {{- end}}
 
 {{/* How the site looks on the server. Argument: a serverState. */}}

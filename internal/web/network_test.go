@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -18,17 +19,20 @@ import (
 // networkPanel is a sitesPanel whose agent has one site and says what is wrong with its rules.
 type networkPanel struct {
 	*panel
-	applied   *api.SiteSpec // nil: the site is in neither list
-	unsettled bool
-	missing   bool
-	server    api.ServerStatus
-	fails     map[string]error // by operation
-	path      string           // of the tab
+	applied *api.SiteSpec // nil: the server does not have the site
+	server  api.ServerStatus
+	answer  api.SiteNetwork           // without its Network, and without the Ports
+	uses    map[string]api.NetworkUse // by port
+	asked   int                       // how often the agent was asked what the site reaches
+	fails   map[string]error          // by operation
+	path    string                    // of the tab
 }
 
 func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 	t.Helper()
-	p := &networkPanel{panel: sitesPanel(t), fails: map[string]error{}}
+	p := &networkPanel{panel: sitesPanel(t), fails: map[string]error{}, uses: map[string]api.NetworkUse{}}
+	p.panel.server.now = func() time.Time { return p.time }
+	p.answer = api.SiteNetwork{Rules: api.NetworkRulesLoaded, Since: p.time.Add(-10 * 24 * time.Hour)}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -43,23 +47,22 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 			return p.server, nil
 		case api.OpSiteCheck:
 			check := api.SiteCheck{Sites: []api.CheckedSite{}}
-			if !p.missing {
+			if p.applied != nil {
 				check.Sites = append(check.Sites, api.CheckedSite{Domain: name})
 			}
 			return check, nil
-		case api.OpSiteList:
-			var query api.SiteListQuery
-			if err := json.Unmarshal(req, &query); err != nil || slices.Contains(query.Except, name) {
-				return api.SiteList{Sites: []api.SiteRecord{}}, err
+		case api.OpSiteNetwork:
+			var query api.NetworkQuery
+			if err := json.Unmarshal(req, &query); err != nil || query.Site != name || p.applied == nil {
+				return nil, rpc.Failed("there is no such site", err)
 			}
-			list := api.SiteList{Sites: []api.SiteRecord{}}
-			if p.applied != nil {
-				list.Sites = append(list.Sites, api.SiteRecord{Spec: *p.applied})
+			p.asked++
+			answer := p.answer
+			answer.Network = p.applied.Network
+			for _, port := range slices.Concat(answer.Network.Ports, query.Ports) {
+				answer.Ports = append(answer.Ports, api.NetworkPort{Port: port, Use: p.uses[port.String()]})
 			}
-			if p.unsettled {
-				list.Unsettled = append(list.Unsettled, name)
-			}
-			return list, nil
+			return answer, nil
 		case api.OpSiteCheckTarget:
 			var target api.SiteTarget
 			if err := json.Unmarshal(req, &target); err != nil {
@@ -82,8 +85,26 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 	return p
 }
 
-// now changes what the agent knows.
-func (p *networkPanel) now(change func()) {
+// get loads a page as a browser does: the tab together with the part that it asks for.
+func (p *networkPanel) get(path string) response {
+	p.t.Helper()
+	res := p.panel.get(path)
+	if begin := strings.Index(res.body, `<div id="network-now"`); begin >= 0 {
+		end := begin + strings.Index(res.body[begin:], "\n</div>")
+		part := p.panel.get(path+"/now", "HX-Request", "true")
+		if part.StatusCode != 200 || strings.Contains(part.body, "<html") {
+			p.t.Fatalf("%d %s", part.StatusCode, part.body)
+		}
+		res.body = res.body[:begin] + `<div id="network-now">` + part.body + res.body[end:]
+		for _, problem := range wrongIDs(res) {
+			p.t.Error(problem)
+		}
+	}
+	return res
+}
+
+// agentHas changes what the agent knows.
+func (p *networkPanel) agentHas(change func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	change()
@@ -94,7 +115,7 @@ func (p *networkPanel) done() {
 	p.t.Helper()
 	p.finish(store.JobSucceeded, "")
 	spec := p.site().Spec
-	p.now(func() { p.applied = &spec })
+	p.agentHas(func() { p.applied = &spec })
 }
 
 // agree answers a question that needs no code.
@@ -178,7 +199,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 	}
 
 	res := question("/close")
-	wantText(t, "the question", res, "This closes the network of a.example.", "Refused from then on:", "a mail server, SSH, the panel, containers", "Try it afterwards:", "Connection refused")
+	wantText(t, "the question", res, "This closes the network of a.example.", "Refused from then on:", "a mail server, SSH, the panel, containers", "Try it afterwards:", "Reached lately and refused from then on: nothing that the panel knows of.")
 	step(p.agree(res), "Close the network of a.example", "closed, without exceptions")
 	wantText(t, "closed", p.get(p.path), "Closed This site reaches the internet, its databases, the websites on this server and name servers. Everything else on this server and in private networks is refused, so somebody", "By the settings of the panel, there are none.")
 
@@ -245,25 +266,32 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 		want   string // what the tab says first
 		differ string
 	}{
-		"in order":                {func(*networkPanel) {}, "Closed This site reaches", ""},
-		"open on the server":      {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Open This site reaches everything", "On the server: open. In the panel: closed, except for port 25 of this server."},
-		"another exception":       {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches", "On the server: closed, except for port 26 of this server."},
-		"the rules are missing":   {func(p *networkPanel) { p.server.NetworkProblem = "the rules <b>are</b> gone" }, "Not certain The settings on the server close the network of this site, but the rules <b>are</b> gone. Until that is repaired", ""},
-		"not looked at":           {func(p *networkPanel) { p.server.NetworkUnknown = true }, "Not known", ""},
-		"nothing about the rules": {func(p *networkPanel) { p.fails[api.OpServerStatus] = errors.New("hang up") }, "Not known", ""},
-		"no answer":               {func(p *networkPanel) { p.fails[api.OpSiteList] = errors.New("hang up") }, "Not known The panel cannot reach its agent", ""},
-		"cut off":                 {func(p *networkPanel) { p.applied, p.unsettled = nil, true }, "Not known The last change of this site did not finish", ""},
-		"being changed":           {func(p *networkPanel) { p.applied = nil }, "Being changed", ""},
-		"missing":                 {func(p *networkPanel) { p.applied, p.missing = nil, true }, "Not on the server", ""},
+		"in order":           {func(*networkPanel) {}, "Closed This site reaches", ""},
+		"in order, but":      {func(p *networkPanel) { p.answer.Problem = "the unit is <b>gone</b>" }, "Closed This site reaches", ""},
+		"open on the server": {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Open This site reaches everything", "On the server: open. In the panel: closed, except for port 25 of this server."},
+		"another exception":  {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches", "On the server: closed, except for port 26 of this server."},
+		"the rules are missing": {func(p *networkPanel) {
+			p.answer.Rules, p.answer.Problem = api.NetworkRulesMissing, "somebody has removed <b>them</b>"
+		}, "Open for now The settings on the server close the network of this site, but the rules for that are missing. Until they are there again, it reaches everything. Somebody has removed <b>them</b>.", ""},
+		"not certain": {func(p *networkPanel) {
+			p.answer.Rules, p.answer.Problem = api.NetworkRulesUnknown, "somebody has changed them"
+		}, "Not certain", ""},
+		"not looked at":         {func(p *networkPanel) { p.answer.Rules = api.NetworkRulesUnknown }, "Not known", ""},
+		"no answer":             {func(p *networkPanel) { p.fails[api.OpSiteNetwork] = errors.New("hang up") }, "Not known The panel cannot reach its agent", ""},
+		"an answer without one": {func(p *networkPanel) { p.answer.Rules = "" }, "Not known", ""},
+		"an error":              {func(p *networkPanel) { p.fails[api.OpSiteNetwork] = rpc.Failed("the record is damaged", nil) }, "Not known The record is damaged. So it is not known", ""},
+		"an older agent": {func(p *networkPanel) {
+			p.fails[api.OpSiteNetwork] = &rpc.Error{Code: rpc.CodeUnknownOp, Message: "no such operation"}
+		}, "Not known The server agent could not check this", ""},
+		"missing": {func(p *networkPanel) { p.applied = nil }, "Not on the server", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newNetworkPanel(t)
 			p.set(closedExcept([]string{"25"}))
-			p.now(func() { tt.change(p) })
+			p.agentHas(func() { tt.change(p) })
 			page := p.get(p.path)
 			wantText(t, name, page, "What the site reaches "+tt.want)
-			label, _, _ := strings.Cut(tt.want, " This")
-			label, _, _ = strings.Cut(label, " The")
+			label, _, _ := strings.Cut(tt.want, " Th")
 			if line := p.get(p.path + "/line"); !strings.HasPrefix(line.text(), label) || strings.Contains(line.text(), "settings of the panel are others") != (tt.differ != "") {
 				t.Errorf("the overview says %q", line.text())
 			}
@@ -271,6 +299,9 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 				t.Errorf("a difference: %s", page.text())
 			}
 			wantText(t, name, page, tt.differ)
+			if p.answer.Problem != "" {
+				wantText(t, name, page, capital(p.answer.Problem)+".")
+			}
 		})
 	}
 }
@@ -439,7 +470,7 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 func TestAServerThatCannotCloseSaysSoFirst(t *testing.T) {
 	p := newNetworkPanel(t)
 	old := p.get(p.path)
-	p.now(func() { p.server.NetworkProblem = "the kernel has no nf_tables" })
+	p.agentHas(func() { p.server.NetworkProblem = "the kernel has no nf_tables" })
 	page := p.get(p.path)
 	wantText(t, "the tab", page, "This server cannot close the network of a site at present: the kernel has no nf_tables.")
 	if len(page.form(p.path+"/close")) > 0 {
@@ -453,7 +484,7 @@ func TestAServerThatCannotCloseSaysSoFirst(t *testing.T) {
 
 func TestTheNetworkOfAMissingSite(t *testing.T) {
 	p := newNetworkPanel(t)
-	p.now(func() { p.applied, p.missing = nil, true })
+	p.agentHas(func() { p.applied = nil })
 	page := p.get(p.path)
 	wantText(t, "the tab", page, "The server does not have this site any more")
 	if len(page.form(p.path+"/close")) > 0 {

@@ -5,24 +5,15 @@
 {{$tab := .Tab -}}
 {{$disabled := or (and (eq .Status "working") (not $tab.Resend)) $tab.Locked -}}
 {{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
-{{if $tab.Now.Differs -}}
-<div class="alert alert-warning form-card" role="status">
-  <p>The server has other settings for the network of this site than the panel:</p>
-  <ul>
-    <li>On the server: {{$tab.Here}}.</li>
-    <li>In the panel: {{$tab.Wanted}}.</li>
-  </ul>
-  <p class="mb-0">What the server has counts. The next change of this site, whatever it is about, brings the server to the settings of the panel.{{if $tab.Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}</p>
+<div id="network-now" hx-get="/sites/{{.ID}}/network/now" hx-trigger="load" aria-live="polite">
+  <section class="card form-card mb-3">
+    <div class="card-body">
+      <h2>What the site reaches</h2>
+      <p class="mb-0">Asking the server.</p>
+      <noscript><p class="mb-0">This needs JavaScript.</p></noscript>
+    </div>
+  </section>
 </div>
-{{- end}}
-<section class="card form-card mb-3">
-  <div class="card-body">
-    <h2>What the site reaches</h2>
-    {{template "status-label" $tab.Now}}
-    <p class="message mb-0">{{$tab.Now.Text}}</p>
-    {{if not .Spec.Enabled}}<p class="mb-0 mt-2">The site is disabled, so its PHP, cron jobs and programs do not run. For its SSH sessions this counts nevertheless.</p>{{end}}
-  </div>
-</section>
 {{if .Spec.Network.Closed -}}
 <section class="card form-card mb-3">
   <div class="card-body">
@@ -46,7 +37,7 @@
       {{end -}}
     </ul>
     {{- else -}}
-    <p class="mb-0">By the settings of the panel, there are none. If something of the site does not work since its network is closed, its log most likely has "Connection refused" with an address and a port. Allow just that below.</p>
+    <p class="mb-0">By the settings of the panel, there are none. If something of the site does not work since its network is closed, it is most likely in the list above, and its log has "Connection refused" with an address and a port. Allow just that.</p>
     {{- end}}
   </div>
 </section>
@@ -92,7 +83,7 @@
 </fieldset>
 </form>
 {{- else -}}
-<form class="card form-card" method="post" action="/sites/{{.ID}}/network/close">
+<form class="card form-card" id="close-network" method="post" action="/sites/{{.ID}}/network/close">
 <fieldset{{if or $disabled $tab.CannotClose}} disabled{{end}}>
   {{template "site-version" .}}
   <section class="card-body">
@@ -106,11 +97,90 @@
       <li>A container on this server.</li>
       <li>A server or device in a private network or a VPN, such as a database server at <code>10.0.0.5</code>.</li>
     </ul>
-    <p>That stops working until you allow it here. If you are not sure, close the network at a time when you can try everything afterwards.</p>
+    <p>Above is what the site has reached lately. What you tick there stays allowed, and everything else stops working until you allow it here. If you are not sure, close the network at a time when you can try everything afterwards.</p>
     <div><button class="btn btn-primary">Close the network</button></div>
   </section>
 </fieldset>
 </form>
 {{- end}}
+{{- end}}
+{{- end}}
+
+{{/* What the site reaches now, and the lists. Argument: a networkView. */}}
+{{define "network-now" -}}
+{{$view := . -}}
+{{if .Now.Differs -}}
+<div class="alert alert-warning form-card" role="status">
+  <p>The server has other settings for the network of this site than the panel:</p>
+  <ul>
+    <li>On the server: {{.Here}}.</li>
+    <li>In the panel: {{.Wanted}}.</li>
+  </ul>
+  <p class="mb-0">What the server has counts. The next change of this site, whatever it is about, brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}</p>
+</div>
+{{- end}}
+<section class="card form-card mb-3">
+  <div class="card-body">
+    <h2>What the site reaches</h2>
+    {{template "status-label" .Now}}
+    <p class="message mb-0">{{.Now.Text}}</p>
+    {{with .Uses}}<ul class="mt-2 mb-0">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    {{with .Now.Warning}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
+    {{range .Unclear}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
+    {{if not .Spec.Enabled}}<p class="mb-0 mt-2">The site is disabled, so its PHP, cron jobs and programs do not run. For its SSH sessions this counts nevertheless.</p>{{end}}
+  </div>
+</section>
+{{range .Lists -}}
+<section class="card form-card mb-3">
+  <div class="card-body">
+    <h2>{{.Title}}</h2>
+    {{if .Folded}}<details><summary>{{len .Rows}} {{if eq (len .Rows) 1}}entry{{else}}entries{{end}}</summary>{{end}}
+    {{template "note-list" (args "list" . "view" $view)}}
+    {{if .Folded}}</details>{{end}}
+  </div>
+</section>
+{{end -}}
+{{- end}}
+
+{{/* Arguments: list, a noteList, and view, the networkView. */}}
+{{define "note-list" -}}
+{{$list := .list -}}
+{{$view := .view -}}
+{{with $list -}}
+{{if .Full}}<div class="alert alert-warning" role="status">This list was full at some time, so something may be missing. The site has tried many places within a short time: somebody may be looking around in it.</div>{{end}}
+{{if .Unknown}}<p>The panel cannot read all of this list at present, so something may be missing{{if not (or .Rows .Helpers)}}, although it is empty{{end}}.</p>
+{{- else if not (or .Rows .Helpers)}}<p>{{if .Refused}}Nothing was refused.{{else}}Nothing that a closed network would refuse.{{end}}</p>{{end}}
+{{if .Rows}}<p>{{if .Refused}}What the site has tried and did not get, for seven days.{{else}}What the site has connected to and a closed network refuses, for 30 days.{{end}} Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it.{{if and $view.Boxes (not .Refused)}} Tick only what you know that it needs.{{end}}</p>{{end}}
+{{if not .Since.IsZero}}<p>Noted since {{template "time" .Since}}, mostly the last start of the server.{{if and .Young (not .Refused)}} That is less than a week ago, so a job that rarely runs may be missing.{{end}}</p>{{end}}
+{{with .Rows -}}
+<ul class="entries">
+  {{range $i, $row := . -}}
+  <li>
+    <strong class="entry-title">{{capital .Name}}</strong>
+    <p class="mb-0">First on {{template "time" .First}}, {{.Protocols}}.{{with .There}} {{.}}{{end}}</p>
+    {{if .Allowed}}<p class="mb-0">{{if $list.Open}}A closed network allows this too.{{else}}This is allowed now.{{end}}</p>
+    {{- else if not .Offer}}<p class="mb-0">{{.Without}}</p>
+    {{- else if and $view.Boxes (not $list.Refused) -}}
+    <label class="form-check mb-0 mt-2" for="keep-{{$i}}">
+      <input class="form-check-input" type="checkbox" id="keep-{{$i}}" name="keep" value="{{.Keep}}" form="close-network">
+      <span class="form-check-label">Go on allowing this<span class="visually-hidden">: {{.Name}}</span></span>
+    </label>
+    {{- else if $view.Allow -}}
+    <div class="entry-actions">
+      <form method="post" action="/sites/{{$view.ID}}/network/{{if .Port}}allow-port{{else}}allow-network{{end}}">
+        <fieldset{{if $view.Disabled}} disabled{{end}}>
+          {{template "site-version" $view}}
+          {{if .Port}}<input type="hidden" name="port" value="{{.Port}}">{{else}}<input type="hidden" name="network" value="{{.Network}}"><input type="hidden" name="network_port" value="{{.NetworkPort}}">{{end}}
+          <button class="btn btn-sm">Allow<span class="visually-hidden">: {{.Name}}</span></button>
+        </fieldset>
+      </form>
+    </div>
+    {{- end}}
+  </li>
+  {{end -}}
+</ul>
+{{- end}}
+{{with .Helpers}}<p class="mb-0 mt-2">Ports that programs get by chance: {{.}}. The helpers of this site use such ports and go on working. If an application of somebody else has one, give it a port below 32768 first, because a closed site cannot reach it there.</p>{{end}}
+{{if .More}}<p class="mb-0 mt-2">{{.More}} older {{if eq .More 1}}entry is{{else}}entries are{{end}} not shown.</p>{{end}}
 {{- end}}
 {{- end}}
