@@ -89,7 +89,7 @@
   <section class="card-body">
     <h2>Close the network</h2>
     {{with $tab.CannotClose}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-    <p>The site then only reaches the internet, its databases and the websites on this server. Whoever breaks into it gets to nothing else on this server and in private networks but name servers.{{with .Spec.Proxy}} That is about its SSH sessions and cron jobs. <strong>The application behind the site, at {{.}}, is not closed:</strong> it is no part of the site, runs as a service of its own and still reaches everything.{{end}} For its visitors nothing changes, unless the site itself needs one of these:</p>
+    <p>The site then only reaches the internet, its databases and the websites on this server. Whoever breaks into it gets to nothing else on this server and in private networks but name servers.{{with .Spec.Proxy}} That is about its SSH sessions and cron jobs. <strong>The application behind the site, at {{.}}, is not closed:</strong> it is no part of the site, and nothing here restricts it.{{end}} For its visitors nothing changes, unless the site itself needs one of these:</p>
     <ul>
       <li>A mail server on this server, for example to send mail about lost passwords. One in the internet is reached as before.</li>
       <li>A service that you have set up on this server yourself, such as a search engine, PostgreSQL or a Redis of your own. The Redis on the tab Redis is not concerned.</li>
@@ -150,6 +150,7 @@
 {{if .Full}}<div class="alert alert-warning" role="status">This list was full at some time, so something may be missing. The site has tried many places within a short time: somebody may be looking around in it.</div>{{end}}
 {{if .Unknown}}<p>The panel cannot read all of this list at present, so something may be missing{{if not (or .Rows .Helpers)}}, although it is empty{{end}}.</p>
 {{- else if not (or .Rows .Helpers)}}<p>{{if .Refused}}Nothing was refused.{{else}}Nothing that a closed network would refuse.{{end}}</p>{{end}}
+{{with .Problem}}<p>{{.}}</p>{{end}}
 {{if .Rows}}<p>{{if .Refused}}What the site has tried and did not get, for seven days.{{else}}What the site has connected to and a closed network refuses, for 30 days.{{end}} Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it.{{if and $view.Boxes (not .Refused)}} Tick only what you know that it needs.{{end}}</p>{{end}}
 {{if not .Since.IsZero}}<p>Noted since {{template "time" .Since}}, mostly the last start of the server.{{if and .Young (not .Refused)}} That is less than a week ago, so a job that rarely runs may be missing.{{end}}</p>{{end}}
 {{with .Rows -}}

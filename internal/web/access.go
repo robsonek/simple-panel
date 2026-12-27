@@ -465,7 +465,7 @@ func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, s.renderAccess(w, r, http.StatusOK, site, "Nothing was saved yet. Read the warning at the end of the form first.", tab)
 	}
 	opens, rest := accessOpens(site.Spec.Domain, site.Spec.Access, after)
-	if network := s.networkOpens(r.Context(), site, site.Spec.Network); network != "" {
+	if network := s.networkOpens(r.Context(), site, site.Spec); network != "" {
 		opens = append(opens, network)
 	}
 	if len(opens) == 0 {
@@ -522,7 +522,7 @@ const passwordAgain = "Enter the password again."
 // says what happens.
 func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, tab, _, ok, err := s.newSitePassword(w, r)
-	if ok && s.networkOpens(r.Context(), site, site.Spec.Network) != "" {
+	if ok && s.networkOpens(r.Context(), site, site.Spec) != "" {
 		return "", false, s.renderAccess(w, r, http.StatusConflict, site, opensNetworkFirst, tab)
 	}
 	return "This sets the password of " + site.Spec.Domain.String() + ".", ok, err
@@ -596,7 +596,7 @@ func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return "", false, err
 	}
-	network := s.networkOpens(r.Context(), site, site.Spec.Network)
+	network := s.networkOpens(r.Context(), site, site.Spec)
 	if network != "" {
 		network = "\n" + network
 	}

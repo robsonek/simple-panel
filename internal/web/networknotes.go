@@ -30,7 +30,8 @@ type noteList struct {
 	Since   time.Time
 	Young   bool // the notes began less than a week ago
 	Full    bool
-	Unknown bool // so an empty list says nothing
+	Unknown bool   // so an empty list says nothing
+	Problem string // of the rules, for an open site. A closed one has it at its label
 	Rows    []noteRow
 	Helpers string // the ports, with commas
 	More    int
@@ -65,6 +66,9 @@ func noteName(n api.NetworkNote) string {
 func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site ident.Domain, now time.Time) noteList {
 	list := noteList{Since: answer.Since, Full: notes.HereFull || notes.AwayFull, More: notes.More, Open: !answer.Network.Closed}
 	list.Unknown = answer.Rules != api.NetworkRulesLoaded || answer.Since.IsZero()
+	if list.Open && answer.Problem != "" {
+		list.Problem = sentenceEnd(capital(oneLine(answer.Problem)))
+	}
 	list.Young = !answer.Since.IsZero() && now.Sub(answer.Since) < 7*24*time.Hour
 	for _, note := range slices.Concat(notes.Here, notes.Away) {
 		row := noteRow{Name: noteName(note), Protocols: enumerate(note.Protocols), First: note.First, Allowed: note.Allowed, Offer: note.Offer}

@@ -1,10 +1,13 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -314,7 +317,7 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 				wantText(t, name, page, capital(p.answer.Problem)+".")
 			}
 			if tt.differ != "" { // the button is on the overview
-				wantText(t, name, page, "choose \"Apply the settings again\" on the overview .")
+				wantText(t, name, page, "The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel.", "choose \"Apply the settings again\" on the overview .")
 			}
 			if line := p.get(p.path + "/line"); strings.Contains(line.text(), "exception") != strings.HasPrefix(tt.want, "Closed") {
 				t.Errorf("the overview counts exceptions: %s", line.text())
@@ -529,9 +532,9 @@ func TestTheNetworkOfAProxySite(t *testing.T) {
 				t.Errorf("%s: the %s says that it reaches its application: %t: %s", target, name, !own, page.text())
 			}
 			application := p.site().Spec.Proxy.String()
-			want := "The application behind it, at " + application + ", is no part of the site: it runs as a service of its own and still reaches everything"
+			want := "The application behind it, at " + application + ", is no part of the site: nothing here restricts it, and it reaches what it reached before."
 			if name == "question" {
-				want = "Not closed: the application behind it, at " + application + ". It is no part of the site: it runs as a service of its own and still reaches everything."
+				want = "Not closed: the application behind it, at " + application + ". It is no part of the site, and nothing here restricts it."
 			}
 			wantText(t, target, page, want)
 			if strings.Contains(page.text(), "gets no further") {
@@ -555,16 +558,23 @@ func TestAnOpeningThatHasFailedIsNotOpenYet(t *testing.T) {
 	}
 	without(api.NetworkRulesUnknown, "nft says no")
 	wantText(t, "a server without rules", p.get(p.path), "Open This site reaches everything")
+	site := sitePath(p.site())
+	p.post(site+"/apply", "version", p.version())
+	p.finish(store.JobFailed, "PHP does not start")
+	wantText(t, "nothing about its network has failed", p.get(p.path), "Open This site reaches everything")
 	without(api.NetworkRulesLoaded, "")
 	p.set(api.NetworkSpec{Closed: true})
 	p.confirm(p.change(p.get(p.path), p.path+"/open"))
 	p.finish(store.JobFailed, "it may still be closed")
 	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
 	without(api.NetworkRulesUnknown, "the rules do not have the settings of this site yet")
-	wantText(t, "the rules are the old ones", p.get(p.path), "Not certain The settings on the server open the network of this site, but its last job has not succeeded, and it is not certain whether the rules for that are in place. Until that is repaired, the network may still be closed. The rules do not have the settings of this site yet.")
+	wantText(t, "the rules are the old ones", p.get(p.path), "Not certain The settings on the server open the network of this site, but no job has succeeded since it was closed, and it is not certain whether the rules for that are in place. Until that is repaired, the network may still be closed. The rules do not have the settings of this site yet.")
 	if line := p.get(p.path + "/line"); !strings.HasPrefix(line.text(), "Not certain") {
 		t.Error(line.text())
 	}
+	p.post(site+"/apply", "version", p.version())
+	p.finish(store.JobFailed, "PHP does not start")
+	wantText(t, "another job has failed since", p.get(p.path), "Not certain")
 	without(api.NetworkRulesLoaded, "")
 	wantText(t, "repaired", p.get(p.path), "Open This site reaches everything")
 	without(api.NetworkRulesMissing, "")
@@ -735,18 +745,121 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 	remove := func(exception string) response {
 		return p.post(p.path+"/remove", "version", p.version(), "exception", exception)
 	}
-	if res := remove("port 25 of this server"); res.StatusCode != 409 || !strings.Contains(res.text(), "would also open what the server refuses") {
-		t.Errorf("%d %s", res.StatusCode, res.text())
-	}
 	if res := p.agree(remove("port 26 of this server")); res.StatusCode != 303 {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 	p.done()
 
+	// Several that have never reached the server do not keep each other there.
+	p.set(closedExcept([]string{"25", "26", "27"}))
+	p.agentHas(func() { p.applied.Network = closedExcept([]string{"25"}) })
+	stale := remove("port 27 of this server")
+	wantText(t, "remove", stale, "does not reach port 27", "At the same time: The server refuses the site now what the settings of the panel allow: port 26 of this server.", "So this needs a code.", "enter a new code")
+	before := p.jobs()
+	form := stale.form(p.path + "/remove")
+	if res := p.submit(p.path+"/remove", form); res.isQuestion() == (res.StatusCode == 303) || p.jobs() != before {
+		t.Errorf("removed without the code: %d %s", res.StatusCode, res.text())
+	}
+	if res := p.confirm(stale); res.StatusCode != 303 || p.network() != "closed, except for port 25 of this server and port 26 of this server" {
+		t.Errorf("%d %s", res.StatusCode, p.network())
+	}
+	p.finish(store.JobFailed, "nft says no")
+	if res := p.agree(remove("port 26 of this server")); res.StatusCode != 303 || p.network() != "closed, except for port 25 of this server" {
+		t.Errorf("%d %s", res.StatusCode, p.network())
+	}
+	p.done()
+
+	// The server gets stricter after a question that needed no code.
+	p.set(closedExcept([]string{"25", "26"}))
+	question := p.post(p.path+"/remove", "version", p.version(), "exception", "port 26 of this server")
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{Closed: true} })
+	before = p.jobs()
+	if res := p.agree(question); res.StatusCode != 409 || !strings.Contains(res.text(), "has changed since you have read it") || !strings.Contains(res.text(), "enter a new code") || p.jobs() != before {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+
 	p.openedElsewhere(closedExcept([]string{"25"}))
 	wantText(t, "close", p.change(p.get(p.path), p.path+"/close"), "Forgotten: what the server still allows, port 25 of this server.")
-	if res := p.post(p.path+"/close", "version", p.version(), "keep", "26"); res.StatusCode != 409 || !strings.Contains(res.text(), "would also open what the server refuses") {
+	if res := p.post(p.path+"/close", "version", p.version(), "keep", "26"); !res.isQuestion() || !strings.Contains(res.text(), "At the same time: The server refuses the site now what the settings of the panel allow: port 26 of this server.") || !strings.Contains(res.text(), "enter a new code") {
 		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+}
+
+// The target of a proxy is an address that a closed site reaches, as with an exception.
+func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
+	for _, tt := range []struct {
+		here, there string // targets of the panel and of the server
+		allowed     api.NetworkSpec
+		asks        bool
+	}{
+		{"http://127.0.0.1:6379", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
+		{"http://10.0.0.5:80", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
+		{"http://127.0.0.1:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
+		{"https://localhost:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
+		{"http://127.0.0.1:80", "http://127.0.0.1:3000", api.NetworkSpec{}, false}, // every closed site reaches that
+		{"https://app.example.net", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
+		{"http://127.0.0.1:6379", "http://127.0.0.1:3000", closedExcept([]string{"6379"}), false},
+		{"http://10.0.0.5:80", "http://127.0.0.1:3000", closedExcept(nil, "10.0.0.0/8"), false},
+	} {
+		p := newNetworkPanel(t, "kind", "proxy", "proxy", tt.here)
+		network := tt.allowed
+		network.Closed = true
+		p.set(network)
+		there, err := ident.ParseProxyTarget(tt.there)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.agentHas(func() { p.applied.Proxy = &there })
+		site := sitePath(p.site())
+		res := p.post(site+"/apply", "version", p.version())
+		if res.isQuestion() != tt.asks {
+			t.Errorf("%+v: %d %s", tt, res.StatusCode, res.text())
+			continue
+		}
+		if !tt.asks {
+			continue
+		}
+		named := "allow: the application behind it, at " + p.site().Spec.Proxy.String() + "."
+		wantText(t, tt.here, res, "The server refuses the site now what the settings of the panel "+named)
+		p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
+		wantText(t, tt.here, p.post(site+"/apply", "version", p.version()), "So it is not known whether the server refuses the site what the settings of the panel "+named)
+		p.agentHas(func() { delete(p.fails, api.OpSiteList) })
+		// Its form asks for a code anyway, and names the target.
+		wantText(t, tt.here, p.change(p.get(site+"/settings"), site+"/settings", "proxy", "http://127.0.0.1:5000"), "are passed on to http://127.0.0.1:5000", "allow: the application behind it, at http://127.0.0.1:5000.")
+
+		p.set(api.NetworkSpec{})
+		p.agentHas(func() { p.applied.Network, p.applied.Proxy = api.NetworkSpec{Closed: true}, &there })
+		question := p.change(p.get(p.path), p.path+"/close")
+		wantText(t, tt.here, question, "This closes the network", "At the same time:", named, "enter a new code")
+		if res := p.confirm(question); res.StatusCode != 303 || !p.site().Spec.Network.Closed {
+			t.Errorf("%d %s", res.StatusCode, res.text())
+		}
+	}
+}
+
+// A form that could not be used when it was looked at does nothing, also if it could be a moment later: nobody was told what it
+// opens.
+func TestAFormThatWasNotAskedAboutDoesNothing(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.post(sitePath(p.site())+"/apply", "version", p.version())
+	r := httptest.NewRequest("POST", "/", nil)
+	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: p.session()}))
+	r.SetPathValue("id", fmt.Sprint(p.site().ID))
+	r.PostForm = url.Values{"version": {p.version()}}
+	if description, ok, err := p.prepareSettings(httptest.NewRecorder(), r); description != "" || !ok || err != nil {
+		t.Fatal(description, ok, err)
+	}
+	p.done() // now it could be used
+	jobs := p.jobs()
+	if _, err := p.updateSettings(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteBusy) {
+		t.Error(err)
+	}
+	r.PostForm.Set("version", "1")
+	if _, err := p.updateSettings(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteChanged) {
+		t.Error(err)
+	}
+	if p.jobs() != jobs {
+		t.Error("it was applied")
 	}
 }
 

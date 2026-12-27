@@ -713,12 +713,12 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/ssh/apply":              never, // only what somebody has confirmed before
 		"POST /sites/{id}/ssh/{key}/delete":       always,
 		"POST /sites/{id}/ssh/unlisted/delete":    always,
-		"POST /sites/{id}/network/close":          never,  // asks, but only takes something away
-		"POST /sites/{id}/network/remove":         never,  // the same
-		"POST /sites/{id}/network/open":           always, // the site, and whoever is in it, gets to more
-		"POST /sites/{id}/network/allow-port":     always, // the same
-		"POST /sites/{id}/network/allow-network":  always, // the same
-		"POST /sites/{id}/backups/run":            never,  // a copy, which only root can read
+		"POST /sites/{id}/network/close":          sometimes, // only takes something away, unless what the server refuses now comes along
+		"POST /sites/{id}/network/remove":         sometimes, // the same
+		"POST /sites/{id}/network/open":           always,    // the site, and whoever is in it, gets to more
+		"POST /sites/{id}/network/allow-port":     always,    // the same
+		"POST /sites/{id}/network/allow-network":  always,    // the same
+		"POST /sites/{id}/backups/run":            never,     // a copy, which only root can read
 		"POST /sites/{id}/backups/restore":        always,
 		"POST /backups/run":                       never,
 		"POST /backups/restore/{domain}":          always,    // its programs run again, and its SSH keys let people in
@@ -749,7 +749,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 			continue
 		}
 		needs, known := want[rt.pattern]
-		if delete(want, rt.pattern); !known || (needs != never) != (rt.destructive != "") {
+		if delete(want, rt.pattern); !known || (needs != never) != (rt.destructive != "" || rt.asks != "") {
 			t.Errorf("%s: a code: %q, want %q", rt.pattern, rt.destructive, needs)
 		}
 	}

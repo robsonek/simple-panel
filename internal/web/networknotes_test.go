@@ -112,12 +112,20 @@ func TestWhatTheListsSay(t *testing.T) {
 		change    func(p *networkPanel)
 		want, not string
 	}{
-		"nothing":    {func(*networkPanel) {}, nothing, less},
-		"young":      {func(p *networkPanel) { p.answer.Since = p.time.Add(-6 * 24 * time.Hour) }, less, "may be missing, although"},
-		"not known":  {func(p *networkPanel) { p.answer.Rules = api.NetworkRulesUnknown }, "something may be missing, although it is empty.", nothing},
-		"no time":    {func(p *networkPanel) { p.answer.Since = time.Time{} }, "something may be missing, although it is empty.", nothing},
-		"rules away": {func(p *networkPanel) { p.answer.Rules = api.NetworkRulesMissing }, "something may be missing, although it is empty.", nothing},
-		"unclear":    {func(p *networkPanel) { p.answer.Unknown = []string{"SSH is not known."} }, "SSH is not known.", "may be missing, although"},
+		"nothing":   {func(*networkPanel) {}, nothing, less},
+		"young":     {func(p *networkPanel) { p.answer.Since = p.time.Add(-6 * 24 * time.Hour) }, less, "may be missing, although"},
+		"not known": {func(p *networkPanel) { p.answer.Rules = api.NetworkRulesUnknown }, "something may be missing, although it is empty.", nothing},
+		"unread": {func(p *networkPanel) {
+			p.answer.Rules, p.answer.Problem = api.NetworkRulesUnknown, "the notes <b>cannot</b> be read"
+		}, "although it is empty. The notes <b>cannot</b> be read.", nothing},
+		"unread, closed": {func(p *networkPanel) {
+			p.applied.Network.Closed = true
+			p.answer.Rules, p.answer.Problem = api.NetworkRulesUnknown, "the notes cannot be read"
+		}, "something may be missing, although it is empty.", "Nothing was refused."},
+		"with a problem": {func(p *networkPanel) { p.answer.Problem = "the unit is gone" }, nothing + " The unit is gone.", less},
+		"no time":        {func(p *networkPanel) { p.answer.Since = time.Time{} }, "something may be missing, although it is empty.", nothing},
+		"rules away":     {func(p *networkPanel) { p.answer.Rules = api.NetworkRulesMissing }, "something may be missing, although it is empty.", nothing},
+		"unclear":        {func(p *networkPanel) { p.answer.Unknown = []string{"SSH is not known."} }, "SSH is not known.", "may be missing, although"},
 		"helpers": {func(p *networkPanel) {
 			p.answer.Reached.Helpers, p.answer.Reached.HelpersFull = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}, true
 		}, "Ports that programs get by chance: 40000 and others.", "somebody may be looking around"},

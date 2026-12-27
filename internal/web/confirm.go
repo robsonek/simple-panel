@@ -41,12 +41,13 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 
 	status, message := http.StatusOK, ""
+	onlyAsks := rt.asks != "" && !visitOf(r).needsCode
 	switch {
-	case rt.asks != "" && asked && read == questionID(description):
+	case onlyAsks && asked && read == questionID(description):
 		return true, nil
-	case rt.asks != "" && asked:
+	case rt.asks != "" && asked && read != questionID(description) && code == "":
 		status, message = http.StatusConflict, "What this does has changed since you have read it. Read it again, and then confirm it."
-	case rt.asks != "":
+	case onlyAsks:
 	case code == "" && rt.askAgain != nil:
 		status, message = http.StatusUnprocessableEntity, "Enter a new code to confirm this."
 	case code == "":
@@ -63,7 +64,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		if status, message, result, ok = refusal(r.Context(), err, "Wrong code. Each code works once, so wait for a new one if you have just used it."); !ok {
 			return false, err
 		}
-		s.audit(r, session.Login, "confirm", rt.destructive, result)
+		s.audit(r, session.Login, "confirm", rt.destructive+rt.asks, result)
 	}
 	if rt.askAgain != nil {
 		return false, rt.askAgain(w, r, status, message)
@@ -83,7 +84,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		Read                                 string
 		Fields                               url.Values
 		Destroys                             bool // something that cannot be had back
-	}{r.URL.RequestURI(), description, message, back, rt.asks == "", questionID(description), r.PostForm, destroys})
+	}{r.URL.RequestURI(), description, message, back, !onlyAsks, questionID(description), r.PostForm, destroys})
 }
 
 // questionPart is a paragraph of a question, or a list.

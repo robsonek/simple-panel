@@ -815,7 +815,7 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, err
 	}
 	does := siteOpens(site.Spec, spec)
-	if opens := s.networkOpens(r.Context(), site, spec.Network); opens != "" {
+	if opens := s.networkOpens(r.Context(), site, spec); opens != "" {
 		does = append(does, opens)
 	}
 	if len(does) == 0 {
@@ -916,7 +916,7 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 		return s.renderSettings(w, r, http.StatusConflict, site, "", s.settingsOf(r, site))
 	}
 	title := "Apply the settings of " + site.Spec.Domain.String()
-	site, err = s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), nil, title, visitOf(r).session.UserID, time.Now())
+	site, err = s.updateSettings(r, site, nil, title)
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 

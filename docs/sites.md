@@ -123,7 +123,7 @@ The tab first lists **What it has reached lately**: what the site has connected 
 
 Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. Connections that the site already has there end.
 
-**The application behind a reverse proxy is not closed.** It is no part of the site, runs as a service of its own that you have set up as root, and still reaches everything. For such a site, only its SSH sessions and cron jobs are closed. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.
+**The application behind a reverse proxy is not closed.** It is no part of the site, and nothing here restricts it: on this server it is a service of its own, which reaches what it reached before. For such a site, only its SSH sessions and cron jobs are closed. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.
 
 Visitors notice nothing, unless the site needs one of these itself.
 
