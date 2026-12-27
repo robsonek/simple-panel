@@ -23,10 +23,18 @@ const panelOrigin = "https://panel.example.com:8443"
 
 var here = PlaceOf("panel.example.com:8443")
 
+// creation is BeginPasskeyCreation with the password of the user and a fresh code.
+func (p *panel) creation(s *Session, at Place, name string) ([]byte, error) {
+	p.t.Helper()
+	p.sleep(totpPeriod)
+	a := p.accounts[s.Login]
+	return p.BeginPasskeyCreation(p.t.Context(), s, at, name, a.password, a.totp.Code(p.time))
+}
+
 // addPasskey gives the user of the session a passkey in the browser.
 func (p *panel) addPasskey(s *Session, b *passkeytest.Browser, name string) {
 	p.t.Helper()
-	asked, err := p.BeginPasskeyCreation(p.t.Context(), s, here, name)
+	asked, err := p.creation(s, here, name)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -97,7 +105,7 @@ func TestPasskeysSignInAndConfirm(t *testing.T) {
 				got.BackupEligible != b.Synced || got.BackedUp != b.Synced || !slices.Equal(got.Transports, []string{"internal", "hybrid"}) {
 				t.Errorf("stored: %+v", got)
 			}
-			p.sleep(time.Hour - time.Second)
+			p.sleep(50 * time.Minute)
 			for range 2 {
 				asked, err := p.BeginPasskeyLogin(here, home)
 				if err != nil {
@@ -292,7 +300,7 @@ func TestAChallengeLivesShortly(t *testing.T) {
 	}
 	for late, want := range map[time.Duration]error{creationLife - time.Second: nil, creationLife: ErrPasskeyExpired} {
 		fresh := &passkeytest.Browser{Origin: panelOrigin}
-		asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Phone "+late.String())
+		asked, err := p.creation(s, here, "Phone "+late.String())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -444,7 +452,7 @@ func TestPasskeysAreForOneDomain(t *testing.T) {
 		if _, err := p.BeginPasskeyLogin(at, home); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("BeginPasskeyLogin at an address: %v", err)
 		}
-		if _, err := p.BeginPasskeyCreation(t.Context(), s, at, "Phone"); !errors.Is(err, store.ErrNotFound) {
+		if _, err := p.creation(s, at, "Phone"); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("BeginPasskeyCreation at an address: %v", err)
 		}
 		if _, err := p.BeginPasskeyConfirmation(t.Context(), s, at, nil); !errors.Is(err, store.ErrNotFound) {
@@ -460,7 +468,7 @@ func TestNothingIsFinishedAtAnAddress(t *testing.T) {
 	nowhere := func(d map[string]any) { d["origin"] = "" }
 	b.ClientData = nowhere
 	for name, at := range map[string]Place{"an address": PlaceOf("192.0.2.1:8443"), "nowhere": {}, "no origin": {domain: "panel.example.com"}} {
-		asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Phone")
+		asked, err := p.creation(s, here, "Phone")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -549,7 +557,7 @@ func TestCreatingAPasskeyIsRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := newPanel(t)
 			s, _ := p.login(p.account("admin"))
-			asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop")
+			asked, err := p.creation(s, here, "Laptop")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -573,6 +581,46 @@ func TestCreatingAPasskeyIsRefused(t *testing.T) {
 	}
 }
 
+// Whoever has only the session, or the session and a passkey, must not get a way in that stays.
+func TestAPasskeyNeedsThePasswordAndACode(t *testing.T) {
+	b := &passkeytest.Browser{}
+	p, a, s := withPasskey(t, b)
+	begin := func(password, code string) error {
+		asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Phone", password, code)
+		if err != nil && asked != nil {
+			t.Errorf("a challenge and %v", err)
+		}
+		return err
+	}
+	p.sleep(totpPeriod)
+	code := a.totp.Code(p.time)
+	for name, c := range map[string][2]string{
+		"nothing": {"", ""}, "no password": {"", code}, "a wrong password": {"wrong", code}, "no code": {a.password, ""},
+		"a passkey in place of the code": {a.password, p.signed(s, b, "add a passkey")},
+	} {
+		if err := begin(c[0], c[1]); err != ErrInvalidCredentials {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := begin(a.password, code); err != ErrTooManyAttempts {
+		t.Errorf("after five failures: %v", err)
+	}
+	p.sleep(pause)
+	for i, want := range []error{nil, ErrInvalidCredentials} { // a code works once
+		if err := begin(a.password, a.totp.Code(p.time)); err != want {
+			t.Errorf("attempt %d: %v, want %v", i, err, want)
+		}
+	}
+	p.sleep(totpPeriod)
+	unused := a.totp.Code(p.time)
+	if _, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop", a.password, unused); err != ErrPasskeyName {
+		t.Errorf("a name that is there: %v", err)
+	}
+	if err := begin(a.password, unused); err != nil {
+		t.Errorf("the code was used up by a wrong name: %v", err)
+	}
+}
+
 // Whoever has the session, but was not asked for a code, has no challenge. One of another session or for
 // something else does not help him.
 func TestAPasskeyIsOnlyCreatedAfterItWasAskedFor(t *testing.T) {
@@ -580,7 +628,7 @@ func TestAPasskeyIsOnlyCreatedAfterItWasAskedFor(t *testing.T) {
 	p, a, s := withPasskey(t, b)
 	other, _ := p.login(a)
 	fresh := &passkeytest.Browser{Origin: panelOrigin}
-	asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Phone")
+	asked, err := p.creation(s, here, "Phone")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,7 +647,7 @@ func TestAPasskeyIsOnlyCreatedAfterItWasAskedFor(t *testing.T) {
 	}
 	challenge := strings.Split(strings.Split(string(question), `"challenge":"`)[1], `"`)[0]
 	forged := &passkeytest.Browser{Origin: panelOrigin, ClientData: func(d map[string]any) { d["challenge"] = challenge }}
-	asked, err = p.BeginPasskeyCreation(t.Context(), other, here, "Tablet")
+	asked, err = p.creation(other, here, "Tablet")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -624,7 +672,7 @@ func TestNamesOfPasskeys(t *testing.T) {
 		if err := p.CheckNewPasskey(t.Context(), s, here, name); err != want {
 			t.Errorf("CheckNewPasskey(%q): %v, want %v", name, err, want)
 		}
-		if _, err := p.BeginPasskeyCreation(t.Context(), s, here, name); err != want {
+		if _, err := p.creation(s, here, name); err != want {
 			t.Errorf("BeginPasskeyCreation(%q): %v, want %v", name, err, want)
 		}
 	}
@@ -727,7 +775,7 @@ func TestUserHandles(t *testing.T) {
 		t.Errorf("handles %x, %x and %x", h, second.UserHandle(), foreign.UserHandle())
 	}
 	// It is not made a second time in the same authenticator.
-	asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Again")
+	asked, err := p.creation(s, here, "Again")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -742,7 +790,7 @@ func TestTwoFirstPasskeysAtTheSameTime(t *testing.T) {
 	s, _ := p.login(p.account("admin"))
 	var answers []string
 	for _, name := range []string{"Laptop", "Phone"} {
-		asked, err := p.BeginPasskeyCreation(t.Context(), s, here, name)
+		asked, err := p.creation(s, here, name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -764,7 +812,7 @@ func TestAnAttemptThatFailedLeavesNothingBehind(t *testing.T) {
 	p := newPanel(t)
 	s, _ := p.login(p.account("admin"))
 	b := &passkeytest.Browser{Origin: panelOrigin}
-	asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop")
+	asked, err := p.creation(s, here, "Laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -786,7 +834,7 @@ func TestAnAnswerThatComesTwiceIsASuccess(t *testing.T) {
 	a := p.account("admin")
 	s, _ := p.login(a)
 	stranger, _ := p.login(p.account("other"))
-	asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop")
+	asked, err := p.creation(s, here, "Laptop")
 	if err != nil {
 		t.Fatal(err)
 	}

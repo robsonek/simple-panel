@@ -321,10 +321,14 @@ func plain(err error) error {
 }
 
 // BeginPasskeyCreation returns what the browser needs to make a new passkey with this name for the user
-// of the session, as JSON. The caller has to have asked for a fresh code: a passkey is a way in that
-// stays. What the browser answers only counts for this session, so that nobody can skip that. The
-// errors are those of CheckNewPasskey, ErrPasskeysBusy, and store.ErrNotFound as in BeginPasskeyLogin.
-func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at Place, name string) ([]byte, error) {
+// of the session, as JSON. That is a way in that stays, so it takes the present password and a code, as
+// ChangePassword does, and uses the code up. There is no way to do it with another passkey: whoever sits
+// at a computer that was left open could otherwise put one of his own on his phone. What the browser
+// answers only counts for this session.
+//
+// The errors are those of CheckNewPasskey, which come first, those of Reauth, ErrPasskeysBusy, and
+// store.ErrNotFound as in BeginPasskeyLogin.
+func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at Place, name, password, code string) ([]byte, error) {
 	rp, err := at.relyingParty()
 	if err != nil {
 		return nil, err
@@ -336,6 +340,17 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 	if err != nil {
 		return nil, err
 	}
+	if len(password) > maxPassword {
+		return nil, ErrInvalidCredentials
+	}
+	c, err := s.confirm(ctx, live.User, &password, code)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.UseCode(ctx, live.User, c); err != nil {
+		return nil, invalidIfStale(err)
+	}
+	s.confirms.reset(live.User.Login)
 	u, err := s.passkeysAt(ctx, live.User, at)
 	if err != nil {
 		return nil, err
