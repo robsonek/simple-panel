@@ -326,8 +326,8 @@ func plain(err error) error {
 // at a computer that was left open could otherwise put one of his own on his phone. What the browser
 // answers only counts for this session.
 //
-// The errors are those of CheckNewPasskey, which come first, those of Reauth, ErrPasskeysBusy, and
-// store.ErrNotFound as in BeginPasskeyLogin.
+// The errors are those of CheckNewPasskey and ErrPasskeysBusy, which come before the code is used up,
+// those of Reauth, and store.ErrNotFound as in BeginPasskeyLogin.
 func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at Place, name, password, code string) ([]byte, error) {
 	rp, err := at.relyingParty()
 	if err != nil {
@@ -340,6 +340,12 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 	if err != nil {
 		return nil, err
 	}
+	owner := sessionOwner(session.tokenHash)
+	place := s.challenges.reserve(owner, s.now())
+	if place == nil {
+		return nil, ErrPasskeysBusy // before a code is used up for nothing
+	}
+	defer s.challenges.release(place)
 	if len(password) > maxPassword {
 		return nil, ErrInvalidCredentials
 	}
@@ -372,13 +378,20 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 	if err != nil {
 		return nil, err
 	}
-	return s.ask(options, challenge{purpose: forCreation, owner: sessionOwner(session.tokenHash), ceremony: *ceremony, name: name})
+	question, err := json.Marshal(options)
+	if err != nil {
+		return nil, err
+	}
+	s.challenges.settle(place, challenge{purpose: forCreation, owner: owner, ceremony: *ceremony, name: name}, s.now())
+	return question, nil
 }
 
 // CreatePasskey stores the passkey that the browser has made after BeginPasskeyCreation, and records
-// that for a request from addr. It returns the name, also of one that was asked for and is refused. A browser can send the same answer again by
-// itself if the connection ends; that is a success as well once the passkey is stored. The errors are
-// ErrPasskeyExpired, ErrPasskeyFormat, ErrPasskeyKnown, those of CheckNewPasskey, and ErrNoSession.
+// that for a request from addr. It returns the name, also of one that was asked for and is refused.
+//
+// A browser can send the same answer again by itself if the connection ends; that is a success as
+// well once the passkey is stored. The errors are ErrPasskeyExpired, ErrPasskeyFormat,
+// ErrPasskeyKnown, those of CheckNewPasskey, and ErrNoSession.
 func (s *Service) CreatePasskey(ctx context.Context, session *Session, at Place, answer string, addr netip.Addr) (name string, err error) {
 	rp, err := at.relyingParty()
 	if err != nil {

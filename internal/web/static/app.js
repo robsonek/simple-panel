@@ -354,10 +354,122 @@
 		setInterval(refresh, every);
 	});
 
+	// Passkeys. The server sends what the browser needs with all bytes as base64url, and gets the
+	// answer in the same way, in a field of the form. The browser refuses a page whose certificate it
+	// does not trust. It signs the address of the page as well, which the server compares.
+	const toBytes = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
+	const toText = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+	const askAuthenticator = async ({ publicKey }) => {
+		const creates = "user" in publicKey;
+		publicKey.challenge = toBytes(publicKey.challenge);
+		for (const known of [...(publicKey.allowCredentials ?? []), ...(publicKey.excludeCredentials ?? [])]) {
+			known.id = toBytes(known.id);
+		}
+		if (creates) {
+			publicKey.user.id = toBytes(publicKey.user.id);
+		}
+		const answer = await (creates ? navigator.credentials.create({ publicKey }) : navigator.credentials.get({ publicKey }));
+		const response = { clientDataJSON: toText(answer.response.clientDataJSON) };
+		if (creates) {
+			response.attestationObject = toText(answer.response.attestationObject);
+			response.transports = answer.response.getTransports?.() ?? [];
+		} else {
+			response.authenticatorData = toText(answer.response.authenticatorData);
+			response.signature = toText(answer.response.signature);
+			if (answer.response.userHandle) {
+				response.userHandle = toText(answer.response.userHandle);
+			}
+		}
+		return JSON.stringify({ id: toText(answer.rawId), rawId: toText(answer.rawId), type: answer.type, response });
+	};
+	const forPeople = (message) => Object.assign(new Error(message), { name: "ForPeople" });
+	const passkeyProblem = (error, creates) => {
+		const certificate = " If the browser warns of the certificate of this page, passkeys do not work until that is solved.";
+		switch (error.name) {
+			case "ForPeople":
+				return error.message;
+			case "NotAllowedError":
+				return creates
+					? "No passkey was made: it was cancelled, or it took too long. You can try again." + certificate
+					: "No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code." + certificate;
+			case "InvalidStateError":
+				return "This device or password manager has a passkey of your account already.";
+			case "TypeError": // what fetch says without a connection
+			case "TimeoutError":
+				return "The panel did not answer. Try again in a moment, or use a code.";
+			default:
+				return "The browser could not do this. It says: " + error.message;
+		}
+	};
+	// Why the panel has sent a page and nothing to sign. nginx sends pages as well, which say nothing.
+	const reasonOf = async (answer) => {
+		const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+		const reasons = [...page.querySelectorAll("[data-reason]")].map((element) => element.textContent.trim());
+		return reasons.join(" ") || "The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code.";
+	};
+	const isQuestion = (answer) => answer.ok && answer.headers.get("Content-Type")?.startsWith("application/json");
+	const passkeyQuestions = {
+		// The server has sent it with the page. A passkey that is made after its time would stay in the
+		// device, and the panel would not know it.
+		create: (button) => {
+			const question = JSON.parse(button.dataset.options);
+			const left = loaded + question.publicKey.timeout - Date.now();
+			if (left < 5000) {
+				throw forPeople("This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code.");
+			}
+			question.publicKey.timeout = left;
+			return question;
+		},
+		login: async () => {
+			const answer = await fetch("/login/passkey/begin", { method: "POST", signal: AbortSignal.timeout(20000) });
+			if (!isQuestion(answer)) {
+				throw forPeople(await reasonOf(answer));
+			}
+			return answer.json();
+		},
+	};
+	// What the device has made for a form. If somebody comes back to the page, it is sent once more:
+	// another one would take its place in the device, and the panel would refuse that.
+	const made = new WeakMap();
+	document.addEventListener("click", async (event) => {
+		const button = event.target.closest("button[data-passkey]");
+		if (!button || button.disabled) {
+			return;
+		}
+		const form = button.form;
+		const creates = button.dataset.passkey === "create";
+		const problem = form.querySelector("[data-passkey-error]");
+		problem.hidden = true;
+		button.disabled = true;
+		try {
+			const answer = made.get(form) ?? await askAuthenticator(await passkeyQuestions[button.dataset.passkey](button));
+			if (creates) {
+				made.set(form, answer);
+			}
+			form.elements.passkey.value = answer;
+			form.submit(); // the button stays as it is: the answer works once
+		} catch (error) {
+			problem.textContent = passkeyProblem(error, creates);
+			problem.hidden = false;
+			button.disabled = false;
+		}
+	});
+	document.addEventListener("DOMContentLoaded", () => {
+		if (!window.PublicKeyCredential || !navigator.credentials) {
+			return;
+		}
+		for (const element of document.querySelectorAll("[data-passkeys]")) {
+			element.hidden = false;
+		}
+		for (const element of document.querySelectorAll("[data-no-passkeys]")) {
+			element.hidden = true;
+		}
+	});
+
 	// A second click must not send a form twice: a setup link works once, and
 	// the answer to the first request would be lost.
 	const setButtons = (form, disabled) => {
-		for (const button of form.querySelectorAll("button:not([type=button])")) {
+		for (const button of form.querySelectorAll("button:not([type=button]), button[data-passkey]")) {
 			button.disabled = disabled;
 		}
 	};
