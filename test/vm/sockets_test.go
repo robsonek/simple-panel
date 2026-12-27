@@ -259,7 +259,7 @@ if len(sys.argv) > 2: reach("a path", lambda: connect(sys.argv[2]))
 // An update brings the guard to what runs, and restarts nothing for it.
 func TestUpgradeFrom040(t *testing.T) {
 	b := setUpBy(t, "0.4.0")
-	shop := phpSpec(t, "shop.test", setupPHP)
+	shop := openSpec(t, "shop.test", setupPHP)
 	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	put(t, shop, "public/shell.php", shell)
 	if err := os.WriteFile(probePath, []byte(probeScript), 0o644); err != nil {
@@ -428,7 +428,7 @@ func TestPackageGuardAtTheStart(t *testing.T) {
 	if out := asUser(credential(t, "www-data"), `python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect("\0sp-test-early"); print("done")'`); !strings.Contains(out, "done") {
 		t.Errorf("nobody listens there, so this proves nothing: %s", out)
 	}
-	spec := phpSpec(t, "package.test", "8.4")
+	spec := openSpec(t, "package.test", "8.4")
 	checkHealthy(t, spec)
 	if got := unguarded(t); len(got) > 0 {
 		t.Errorf("%q", got)

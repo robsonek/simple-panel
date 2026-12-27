@@ -132,7 +132,7 @@ type upgradeJobs struct{ ticks, blog, long int64 }
 func TestUpgradeFrom013(t *testing.T) {
 	b := setUpBy(t, "0.1.3")
 
-	shop, blog, static := phpSpec(t, "shop.test", setupPHP), phpSpec(t, "blog.test", setupPHP), phpSpec(t, "static.test", setupPHP)
+	shop, blog, static := openSpec(t, "shop.test", setupPHP), openSpec(t, "blog.test", setupPHP), openSpec(t, "static.test", setupPHP)
 	for i, form := range []url.Values{
 		{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}},
 		{"domain": {"blog.test"}, "kind": {"wordpress"}, "php": {setupPHP}, "public_dir": {"public"}},
@@ -308,7 +308,7 @@ func checkFormerCommandIsGone(t *testing.T, spec api.SiteSpec) {
 // A site of 0.3.0 has programs. None starts again because of the upgrade, and then they can do what is new.
 func TestUpgradeFrom030(t *testing.T) {
 	b := setUpBy(t, "0.3.0")
-	shop, off, mine := phpSpec(t, "shop.test", setupPHP), phpSpec(t, "off.test", setupPHP), phpSpec(t, "mine.test", setupPHP)
+	shop, off, mine := openSpec(t, "shop.test", setupPHP), openSpec(t, "off.test", setupPHP), openSpec(t, "mine.test", setupPHP)
 	for _, spec := range []api.SiteSpec{shop, off, mine} {
 		b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {spec.Domain.String()}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	}

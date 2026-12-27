@@ -4,6 +4,7 @@ package vm
 
 import (
 	"html"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,7 +26,7 @@ func TestNetworkInThePanel(t *testing.T) {
 	finishedSetup(t) // before the agent starts, which makes no rules otherwise
 	b := signedInPanel(t)
 	networkScripts(t)
-	spec := phpSpec(t, "app.test", "8.4")
+	spec := openSpec(t, "app.test", "8.4")
 	mustApply(t, spec)
 	put(t, spec, "public/shell.php", shell)
 	eventually(t, "the rules are there", tableLoaded)
@@ -123,4 +124,54 @@ func TestNetworkInThePanel(t *testing.T) {
 	job(t, b, b.confirm(t, site+"/apply", question, "On the server, the network of the site is closed, without exceptions. This opens it"), "Succeeded")
 	reaches("opened with a code", true)
 	checkHealthy(t, spec)
+
+	checkNewSites(t, b, says)
+}
+
+// checkNewSites creates sites on the page for that. app.test is there and open.
+func checkNewSites(t *testing.T, b *browser, says func(when, address string, words ...string)) {
+	t.Helper()
+	const recommendation = "1 site reaches everything on this server and in its private network"
+	says("an open site is a recommendation", "/", recommendation)
+	says("the form", "/sites/new", "The network of the site is closed: it reaches the internet")
+	create := func(domain string) url.Values {
+		return url.Values{"domain": {domain}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"}}
+	}
+	job(t, b, b.post(t, "/sites", create("new.test")), "Succeeded")
+	spec := phpSpec(t, "new.test", "8.4")
+	path := regexp.MustCompile(`<a href="(/sites/\d+)">new\.test</a>`).FindStringSubmatch(b.get(t, "/sites").body)
+	if path == nil {
+		t.Fatal("the panel does not list the new site")
+	}
+	says("a new site without files", path[1]+"/server", "In order", "such as a mail server at 127.0.0.1", "allow that")
+	says("a new site", path[1]+"/network", "Closed This site reaches the internet")
+	put(t, spec, "public/shell.php", shell)
+	// Its database, but not the application at port 3000. A socket that is a file is no matter of the network.
+	file, err := net.Listen("unix", "/run/of-root.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := os.Chmod("/run/of-root.sock", 0o666); err != nil {
+		t.Fatal(err)
+	}
+	got := php(t, spec, "python3 "+reachPath+" 'tcp 127.0.0.1 3000' 'tcp 127.0.0.1 3306'; python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"/run/of-root.sock\"); print(\"the file: reached\")'")
+	if strings.Contains(got, "tcp 127.0.0.1 3000: reached") || !strings.Contains(got, "tcp 127.0.0.1 3306: reached") || !strings.Contains(got, "the file: reached") {
+		t.Errorf("a new site: %s", got)
+	}
+	checkHealthy(t, spec)
+	says("the new site is not in the recommendation", "/", recommendation)
+
+	// The server cannot load rules any more.
+	output(t, "/usr/bin/mount", "--bind", "/usr/bin/false", nft)
+	defer output(t, "/usr/bin/umount", nft)
+	output(t, "/usr/bin/systemctl", "restart", devAgent)
+	says("without the rules", "/sites/new", "This server cannot close the network of a site at present", "So a new site is open")
+	question := b.post(t, "/sites", create("open.test"))
+	if !strings.Contains(question.body, `name="confirm_code"`) || !strings.Contains(html.UnescapeString(question.body), "So the network of open.test is open") {
+		t.Errorf("no code is asked for: %d %s", question.status, question.body)
+	}
+	if home := b.get(t, "/"); strings.Contains(home.body, recommendation) {
+		t.Error("the dashboard recommends what nobody can do")
+	}
 }

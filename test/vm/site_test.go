@@ -158,7 +158,25 @@ func parse[T any](t *testing.T, parser func(string) (T, error), s string) T {
 	return v
 }
 
+// phpSpec is a new site as the panel makes it, so its network is closed.
 func phpSpec(t *testing.T, name, version string) api.SiteSpec {
+	t.Helper()
+	needRules(t)
+	spec := openSpec(t, name, version)
+	spec.Network.Closed = true
+	return spec
+}
+
+// needRules installs what the setup of a server installs for the rules of closed sites, and what the base VMs do not have.
+func needRules(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat(nft); err != nil {
+		aptGet(t, "install", "nftables")
+	}
+}
+
+// openSpec is a site from before there was a choice.
+func openSpec(t *testing.T, name, version string) api.SiteSpec {
 	t.Helper()
 	d := parse(t, ident.ParseDomain, name)
 	return api.SiteSpec{

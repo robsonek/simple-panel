@@ -243,7 +243,7 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 	needCron(t)
 	privateNetwork(t)
 	key, public := newKey(t, "ola")
-	spec, neighbour := phpSpec(t, "closed.test", "8.4"), phpSpec(t, "neighbour.test", "8.4")
+	spec, neighbour := openSpec(t, "closed.test", "8.4"), openSpec(t, "neighbour.test", "8.4")
 	for _, s := range []api.SiteSpec{spec, neighbour} {
 		mustApply(t, s)
 		put(t, s, "public/shell.php", shell)
@@ -501,7 +501,7 @@ func checkNotedIsRefused(t *testing.T, spec api.SiteSpec, all []string, always m
 // checkProxySite looks at a site that forwards to an application on this server: its deployment may ask that one.
 func checkProxySite(t *testing.T) {
 	t.Helper()
-	spec := phpSpec(t, "app.test", "8.4")
+	spec := openSpec(t, "app.test", "8.4")
 	target := parse(t, ident.ParseProxyTarget, "http://127.0.0.1:3001")
 	spec.Kind, spec.PHP, spec.Proxy, spec.PublicDir = api.KindProxy, nil, &target, ident.PublicDir{}
 	spec.Network.Closed = true
@@ -582,7 +582,7 @@ func TestAFullDiskWhileASiteIsClosed(t *testing.T) {
 	aptGet(t, "install", "nftables")
 	networkScripts(t)
 	finishedSetup(t)
-	open := phpSpec(t, "a.test", "8.4")
+	open := openSpec(t, "a.test", "8.4")
 	closed := open
 	closed.Network.Closed = true
 	mustApply(t, open)

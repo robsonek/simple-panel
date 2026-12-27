@@ -61,6 +61,7 @@ func (j *allCookies) Cookies(*url.URL) []*http.Cookie {
 // signedInPanel starts the agent and the panel and returns a signed-in browser.
 func signedInPanel(t *testing.T) *browser {
 	t.Helper()
+	needRules(t)
 	const listen = "127.0.0.1:18080"
 	if err := devMain(listen); err != nil {
 		t.Fatal(err)
