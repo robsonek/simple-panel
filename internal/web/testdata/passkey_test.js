@@ -24,7 +24,7 @@ const open = ({ kind, options, credentials, fetch }) => {
 	const window = { addEventListener: listen, PublicKeyCredential: credentials && class {} };
 	vm.runInNewContext(script, {
 		window, document, navigator: { credentials }, fetch, localStorage: { getItem: () => null }, matchMedia: () => ({ matches: false, addEventListener() {} }),
-		AbortSignal, atob, btoa, Date, Number, String, setTimeout, setInterval, console, Intl,
+		AbortSignal, URLSearchParams, FormData: class { constructor(of) { return of.fields; } }, atob, btoa, Date, Number, String, setTimeout, setInterval, console, Intl,
 	});
 	for (const listener of listeners.DOMContentLoaded) {
 		listener({});
@@ -91,6 +91,35 @@ const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, 
 	await create.click();
 	assert(create.form.sent === 1 && create.problem.hidden, "it does not work after a failure");
 	assert.deepStrictEqual(JSON.parse(create.form.elements.passkey.value).response, { clientDataJSON: "AQ", attestationObject: "Ag", transports: ["internal"] });
+
+	// Confirming. The form goes to the panel as it stands, but for the code, and comes back signed.
+	const sent = [];
+	let answer = null, valid = true, codeWasSent = false;
+	const signs = { get: async () => ({ type: "public-key", rawId: buffer(9), response: { clientDataJSON: buffer(1), authenticatorData: buffer(2), signature: buffer(3), userHandle: buffer(4) } }) };
+	const confirm = open({ kind: "confirm", credentials: signs, fetch: async (path, { method, body }) => {
+		codeWasSent ||= !code.disabled;
+		sent.push([method, path, body.toString()]);
+		return answer;
+	} });
+	const code = { value: "12", disabled: false };
+	Object.assign(confirm.form, {
+		elements: { confirm_code: code, confirm_passkey: { value: "" } }, getAttribute: () => "/sites/1/delete", reportValidity: () => valid,
+		fields: [["domain", "a.example"], ["confirm_passkey", ""]],
+	});
+	valid = false;
+	await confirm.click();
+	assert(sent.length === 0 && confirm.form.sent === 0 && !confirm.button.disabled && !code.disabled, "a form with a gap is sent");
+	valid = true;
+	answer = json(JSON.stringify({ publicKey: { challenge: "AAE", rpId: "panel.example.com" } }));
+	await confirm.click();
+	assert.deepStrictEqual(sent, [["POST", "/sites/1/delete", "domain=a.example&confirm_passkey=begin"]]);
+	assert.strictEqual(JSON.parse(confirm.form.elements.confirm_passkey.value).response.userHandle, "BA");
+	assert(confirm.form.sent === 1 && confirm.button.disabled && !code.disabled && !codeWasSent, "it is not confirmed once");
+	// There is nothing to sign: the page that comes says why. No code and no old signature goes with it.
+	answer = { ok: false, headers: { get: () => "text/html" } };
+	confirm.button.disabled = false;
+	await confirm.click();
+	assert(confirm.form.sent === 2 && code.value === "" && confirm.form.elements.confirm_passkey.value === "", "the form is not sent as it is");
 
 	// The panel answers with a page, or not at all.
 	for (const fetch of [

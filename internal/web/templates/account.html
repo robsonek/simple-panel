@@ -15,6 +15,7 @@
   {{template "field" (args "name" "code" "label" "Authentication code" "code" true "autocomplete" "one-time-code"
     "hint" codeHint)}}
   <div><button class="btn btn-primary">Change password</button></div>
+  {{template "confirm-passkey" $}}
 </form>
 <form class="card card-body" method="post" action="/logout">
   <h2>Sign out</h2>
@@ -26,7 +27,7 @@
 <section class="card form-card mt-3" aria-labelledby="passkeys-title">
   <div class="card-body">
     <h2 id="passkeys-title">Your passkeys</h2>
-    <p>With a passkey you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code. The browser still asks for the password in front of the panel. Your password, the codes and the recovery codes go on working.</p>
+    <p>With a passkey you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code, and confirm what the panel asks a code for. The browser still asks for the password in front of the panel. Your password, the codes and the recovery codes go on working.</p>
     {{if .Rows}}<p class="mb-0">If you do not know one of these, remove it, and <a href="{{docs "access.md#a-passkey-that-you-do-not-know"}}">read what else to do</a>. A new password does not remove passkeys.</p>{{end}}
   </div>
   {{if .Rows -}}

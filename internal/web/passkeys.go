@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -48,7 +49,7 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
 	}
-	status, message, result, ok := passkeyRefusal(r, err, "The panel does not accept this passkey. If it was removed from your account, delete it in your password manager as well.")
+	status, message, result, ok := passkeyRefusal(r.Context(), err, "The panel does not accept this passkey. If it was removed from your account, delete it in your password manager as well.")
 	if !ok {
 		return err
 	}
@@ -65,16 +66,26 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 	return s.renderLogin(w, r, status, loginForm{PasskeyError: message})
 }
 
+// hasPasskey reports whether the user of a session has a passkey that works where the panel is open.
+func (s *server) hasPasskey(r *http.Request) (bool, error) {
+	session, domain := visitOf(r).session, placeOf(r).Domain()
+	if session == nil || domain == "" {
+		return false, nil
+	}
+	list, err := s.Auth.Passkeys(r.Context(), session)
+	return slices.ContainsFunc(list, func(p store.Passkey) bool { return p.Domain == domain }), err
+}
+
 // passkeyRefusal is refusal for a passkey. The result is empty if there is nothing to record: nobody
 // has tried anything.
-func passkeyRefusal(r *http.Request, err error, wrong string) (status int, message, result string, ok bool) {
+func passkeyRefusal(ctx context.Context, err error, wrong string) (status int, message, result string, ok bool) {
 	switch {
 	case errors.Is(err, auth.ErrPasskeyExpired):
 		return http.StatusUnprocessableEntity, sentence(err), "", true
 	case errors.Is(err, auth.ErrPasskeyCount):
 		return http.StatusUnprocessableEntity, sentence(err), resultPasskeyCount, true
 	}
-	return refusal(r.Context(), err, wrong)
+	return refusal(ctx, err, wrong)
 }
 
 // passkeyList is the part of the page Account about the passkeys of whoever looks at it.
@@ -118,7 +129,7 @@ func (s *server) prepareNewPasskey(w http.ResponseWriter, r *http.Request) (stri
 	if err != nil {
 		return "", false, err
 	}
-	return fmt.Sprintf("This makes the passkey \"%s\" for the account %s at %s.\nWhoever can unlock the device or the password manager that keeps it can then sign in without your password and without a code, until you remove it.",
+	return fmt.Sprintf("This makes the passkey \"%s\" for the account %s at %s.\nWhoever can unlock the device or the password manager that keeps it can then sign in without your password and confirm everything without a code, until you remove it.",
 		name, session.Login, place.Domain()), true, nil
 }
 

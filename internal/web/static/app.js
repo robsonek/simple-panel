@@ -392,11 +392,38 @@
 				return "The passkey could not be used: " + error.message;
 		}
 	};
+	const isQuestion = (answer) => answer.ok && answer.headers.get("Content-Type")?.startsWith("application/json");
 	const passkeyQuestions = {
 		create: (button) => JSON.parse(button.dataset.options), // the server has sent it with the page
+		// The panel looks at the whole form, and what is signed counts for this form alone. If it sends
+		// nothing to sign, for example because of a mistake in the form, because the session has ended or
+		// because the question itself was not shown yet, the form is sent without a code. That confirms
+		// nothing, and the page that comes says how it goes on.
+		confirm: async (button) => {
+			const form = button.form;
+			const code = form.elements.confirm_code ?? form.elements.code;
+			code.disabled = true; // it is required, and must not be sent
+			try {
+				if (!form.reportValidity()) {
+					return null;
+				}
+				const body = new URLSearchParams(new FormData(form));
+				body.set("confirm_passkey", "begin");
+				const answer = await fetch(form.getAttribute("action"), { method: "POST", body, signal: AbortSignal.timeout(20000) });
+				if (isQuestion(answer)) {
+					return await answer.json();
+				}
+				code.value = "";
+				form.elements.confirm_passkey.value = "";
+				form.submit();
+				return null;
+			} finally {
+				code.disabled = false;
+			}
+		},
 		login: async () => {
 			const answer = await fetch("/login/passkey/begin", { method: "POST", signal: AbortSignal.timeout(20000) });
-			if (!answer.ok || !answer.headers.get("Content-Type")?.startsWith("application/json")) {
+			if (!isQuestion(answer)) {
 				throw new Error("the panel does not ask for one at the moment. Reload the page, or sign in with your password and a code.");
 			}
 			return answer.json();
@@ -412,7 +439,12 @@
 		problem.hidden = true;
 		button.disabled = true;
 		try {
-			form.elements.passkey.value = await askAuthenticator(await passkeyQuestions[button.dataset.passkey](button));
+			const question = await passkeyQuestions[button.dataset.passkey](button);
+			if (!question) {
+				button.disabled = false;
+				return;
+			}
+			(form.elements.confirm_passkey ?? form.elements.passkey).value = await askAuthenticator(question);
 			form.submit(); // the button stays as it is: the answer works once
 		} catch (error) {
 			problem.textContent = passkeyProblem(error);

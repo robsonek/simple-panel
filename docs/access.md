@@ -16,7 +16,7 @@ The panel asks for a new code before it destroys something, or gives somebody ac
 
 Each code works once. If you have just used one to sign in, wait up to 30 seconds until the app shows the next one. If no code is accepted, look at the clock of your phone: it has to be right.
 
-In place of a code from the app, you can enter one of your ten recovery codes. Each of them works once, too.
+In place of a code from the app, you can enter one of your ten recovery codes. Each of them works once, too. If you have a [passkey](#passkeys), you need no code: choose **Confirm with a passkey** below the field.
 
 ## Passkeys
 
@@ -27,7 +27,11 @@ With a passkey you sign in by your fingerprint, your face or the PIN of your dev
 3. Confirm it with a new code.
 4. Choose **Create the passkey**, and do what the browser asks for.
 
-From then on, the page for the sign-in has the button **Sign in with a passkey**. The browser still asks for the password in front of the panel first. Your password, the codes and the recovery codes go on working, so keep them: they are the way in if the passkey is lost.
+From then on, the page for the sign-in has the button **Sign in with a passkey**. The browser still asks for the password in front of the panel first.
+
+Wherever the panel asks for a code, there is also the button **Confirm with a passkey**. It confirms exactly what the page says, with what you have entered there, and nothing else. You have two minutes for that. If the page does not say yet what happens, that comes first, and you choose the button once more. A new password for your account needs the present one as well.
+
+Your password, the codes and the recovery codes go on working, so keep them: they are the way in if the passkey is lost.
 
 Passkeys need three things:
 

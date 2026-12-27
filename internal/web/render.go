@@ -49,7 +49,13 @@ type page struct {
 	NoSSH   string        // why that is not known, or ""
 	Help    string        // the place in the documentation about this page, or ""
 	Data    any
+
+	hasPasskey func() (bool, error)
 }
+
+// HasPasskey says whether the user can confirm something with a passkey here. Only pages with a field
+// for a code ask.
+func (p page) HasPasskey() (bool, error) { return p.hasPasskey() }
 
 // Shared templates: the frame of every page, and blocks for all pages and for
 // those about sites.
@@ -89,6 +95,7 @@ func loadPages(static *staticFiles) pages {
 		"codeHint":       func() string { return codeHint },
 		"backField":      func() string { return backField },
 		"readField":      func() string { return readField },
+		"passkeyField":   func() string { return confirmPasskeyField },
 		"question":       questionParts,
 	}).ParseFS(files, sharedTemplates...))
 
@@ -158,6 +165,7 @@ func siteStatusOf(s store.SiteStatus) statusLabel {
 // render sends a page. If it returns an error, it has sent nothing.
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, title string, data any) error {
 	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
+	p.hasPasskey = func() (bool, error) { return s.hasPasskey(r) }
 	if p.Session != nil {
 		ssh, unknown := s.sshStatus(r.Context())
 		if p.SSH, p.NoSSH = sshWarnings(ssh), unknown; p.NoSSH == "" && ssh.Unclear && len(ssh.Exceptions) == 0 {

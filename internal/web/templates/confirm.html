@@ -17,12 +17,13 @@
   {{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">
   {{end}}{{end -}}
   <input type="hidden" name="{{backField}}" value="{{.Back}}">
-  {{if .Description}}<input type="hidden" name="{{readField}}" value="{{.Read}}">{{end}}
+  <input type="hidden" name="{{readField}}" value="{{.Read}}">
   {{template "code-field" .CodeError}}
   <div class="btn-list">
     <button class="btn {{if .Destroys}}btn-danger{{else}}btn-primary{{end}}">{{$.Title}}</button>
     <a class="btn" href="{{or .Back "/"}}">Cancel</a>
   </div>
+  {{template "confirm-passkey" $}}
 </form>
 {{- end}}
 </div>

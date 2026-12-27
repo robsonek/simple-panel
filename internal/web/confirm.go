@@ -2,11 +2,14 @@ package web
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/robsonek/simple-panel/internal/auth"
 )
 
 const (
@@ -14,12 +17,17 @@ const (
 	backField = "confirm_back" // where the user came from
 	readField = "confirm_read" // which question the user has read, see questionID
 
+	// confirmPasskeyField is what the browser has signed in place of a code, or beginPasskey if it asks
+	// what it has to sign. A script fills it in.
+	confirmPasskeyField = "confirm_passkey"
+	beginPasskey        = "begin"
+
 	// codeHint is beside every field for a code but that of the login.
 	codeHint = "From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds."
 )
 
-// confirm checks and uses up the code of a request to a route that needs one, and takes it
-// out of the form. Unless the request is confirmed, it has answered with a page that asks for
+// confirm checks and uses up the code of a request to a route that needs one, or the signature of a
+// passkey in its place, and takes it out of the form. Unless the request is confirmed, it has answered with a page that asks for
 // the code, or returns an error.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
 	var description string
@@ -29,35 +37,41 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 			return false, err
 		}
 	}
-	code := r.PostForm.Get(codeField)
+	code, signed := r.PostForm.Get(codeField), r.PostForm.Get(confirmPasskeyField)
 	back := localPath(r.PostForm.Get(backField))
 	asked, read := r.PostForm.Has(readField), r.PostForm.Get(readField)
 	r.PostForm.Del(codeField)
 	r.PostForm.Del(backField)
 	r.PostForm.Del(readField)
-	if rt.prepare != nil && description == "" {
+	r.PostForm.Del(confirmPasskeyField)
+	needsNothing := rt.prepare != nil && description == ""
+	if signed == beginPasskey {
+		// Only what the user can see is signed: the question that he has read, or a form that says itself
+		// what happens. Otherwise the script sends the form as it is, and the question comes.
+		if needsNothing || rt.askAgain == nil && (!asked || read != questionID(description)) {
+			return false, errNoPasskeyYet
+		}
+		return false, s.beginConfirmation(w, r, rt.destructive, description)
+	}
+	if needsNothing {
 		return true, nil // it needs no code this time
 	}
 
 	status, message := http.StatusOK, ""
 	switch {
-	case code == "" && rt.askAgain != nil:
-		status, message = http.StatusUnprocessableEntity, "Enter a new code to confirm this."
-	case code == "":
 	case asked && read != questionID(description):
-		status, message = http.StatusConflict, "What this does has changed since you have read it. Read it again, and then confirm it. Your code was not used."
+		status, message = http.StatusConflict, "What this does has changed since you have read it. Read it again, and then confirm it."
+		if code != "" {
+			message += " Your code was not used."
+		}
+	case signed == "" && code == "" && rt.askAgain != nil:
+		status, message = http.StatusUnprocessableEntity, "Enter a new code to confirm this."
+	case signed == "" && code == "":
 	default:
-		session := visitOf(r).session
-		err := s.Auth.Reauth(r.Context(), session, code)
-		if err == nil {
-			return true, nil
+		var confirmed bool
+		if confirmed, status, message, err = s.checkConfirmation(r, rt.destructive, description, code, signed); confirmed || err != nil {
+			return confirmed, err
 		}
-		var result string
-		var ok bool
-		if status, message, result, ok = refusal(r.Context(), err, "Wrong code. Each code works once, so wait for a new one if you have just used it."); !ok {
-			return false, err
-		}
-		s.audit(r, session.Login, "confirm", rt.destructive, result)
 	}
 	if rt.askAgain != nil {
 		return false, rt.askAgain(w, r, status, message)
@@ -78,6 +92,67 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		Destroys                             bool // something that cannot be had back
 	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, destroys})
 }
+
+// checkConfirmation checks and uses up a code, or a signature if there is one, and records a wrong one.
+// status and message are the answer if it is not right.
+func (s *server) checkConfirmation(r *http.Request, what, description, code, signed string) (confirmed bool, status int, message string, err error) {
+	session := visitOf(r).session
+	var result string
+	var ok bool
+	if signed != "" {
+		err = s.Auth.ConfirmWithPasskey(r.Context(), session, passkeyAnswer(r, what, description, signed))
+		status, message, result, ok = passkeyRefusal(r.Context(), err, "The panel does not accept this passkey here. Try it once more, or enter a code.")
+	} else {
+		err = s.Auth.Reauth(r.Context(), session, code)
+		status, message, result, ok = refusal(r.Context(), err, "Wrong code. Each code works once, so wait for a new one if you have just used it.")
+	}
+	if err == nil {
+		return true, 0, "", nil
+	}
+	if !ok {
+		return false, 0, "", err
+	}
+	if result != "" {
+		s.audit(r, session.Login, "confirm", what, result)
+	}
+	return false, status, message, nil
+}
+
+// errNoPasskeyYet makes the script send the form without a signature.
+var errNoPasskeyYet = &statusError{http.StatusConflict, "This cannot be confirmed with a passkey yet."}
+
+// beginConfirmation sends the script what the browser has to sign for this request.
+func (s *server) beginConfirmation(w http.ResponseWriter, r *http.Request, what, description string) error {
+	options, err := s.Auth.BeginPasskeyConfirmation(r.Context(), visitOf(r).session, placeOf(r), signedRequest(r, what, description))
+	if errors.Is(err, auth.ErrPasskeysBusy) {
+		return &statusError{http.StatusServiceUnavailable, sentence(err)}
+	}
+	if err != nil {
+		return err
+	}
+	askBrowser(w, options)
+	return nil
+}
+
+func passkeyAnswer(r *http.Request, what, description, signed string) auth.PasskeyAnswer {
+	return auth.PasskeyAnswer{At: placeOf(r), Request: signedRequest(r, what, description), Answer: signed}
+}
+
+// signedRequest is all that a signature is for: the route and the address with what it is about, what the
+// page says, and every field of the form, but for those of the confirmation itself. If any of it is
+// another one when the signature comes, that is worth nothing.
+func signedRequest(r *http.Request, what, description string) []string {
+	form := make(url.Values, len(r.PostForm))
+	for name, values := range r.PostForm {
+		for _, value := range values {
+			// A script reads line ends in another way than a form sends them.
+			form.Add(name, lineEnds.Replace(value))
+		}
+	}
+	return []string{r.Pattern, r.URL.RequestURI(), what, description, form.Encode()}
+}
+
+var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 // questionPart is a paragraph of a question, or a list.
 type questionPart struct {

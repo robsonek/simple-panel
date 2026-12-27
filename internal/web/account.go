@@ -54,16 +54,35 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	ctx, cancel := context.WithTimeout(r.Context(), s.authTimeout)
 	defer cancel()
 	session := visitOf(r).session
-	cookie, err := s.Auth.ChangePassword(ctx, session, r.PostForm.Get("current"), next, r.PostForm.Get("code"))
+	const what = "Change the password"
+	current, code, signed := r.PostForm.Get("current"), r.PostForm.Get("code"), r.PostForm.Get(confirmPasskeyField)
+	r.PostForm.Del("code")
+	r.PostForm.Del(confirmPasskeyField)
+	if signed == beginPasskey {
+		return s.beginConfirmation(w, r, what, "")
+	}
+	var cookie *http.Cookie
+	var err error
+	if signed != "" {
+		cookie, err = s.Auth.ChangePasswordWithPasskey(ctx, session, current, next, passkeyAnswer(r, what, "", signed))
+	} else {
+		cookie, err = s.Auth.ChangePassword(ctx, session, current, next, code)
+	}
 	if errors.Is(err, auth.ErrPasswordLength) {
 		return again(http.StatusUnprocessableEntity, accountForm{Errors: map[string]string{"password": sentence(err)}})
 	}
 	if err != nil {
-		status, message, result, ok := refusal(ctx, err, "Wrong current password or code. Each code works once, so wait for a new one if you have just used it.")
+		wrong := "Wrong current password or code. Each code works once, so wait for a new one if you have just used it."
+		if signed != "" {
+			wrong = "Wrong current password, or the panel does not accept this passkey here."
+		}
+		status, message, result, ok := passkeyRefusal(ctx, err, wrong)
 		if !ok {
 			return err
 		}
-		s.audit(r, session.Login, "password.change", session.Login, result)
+		if result != "" {
+			s.audit(r, session.Login, "password.change", session.Login, result)
+		}
 		return again(status, accountForm{Error: message})
 	}
 	s.audit(r, session.Login, "password.change", session.Login, resultOK)

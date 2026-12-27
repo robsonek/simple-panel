@@ -151,6 +151,20 @@ func (s *Service) Reauth(ctx context.Context, session *Session, code string) err
 // It requires the current password and a code, is limited like Reauth, and
 // returns ErrPasswordLength for the new password.
 func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string) (*http.Cookie, error) {
+	return s.changePassword(ctx, session, current, next, func(live store.Session) (store.Code, error) {
+		return s.confirm(ctx, live.User, &current, code)
+	})
+}
+
+// ChangePasswordWithPasskey is ChangePassword with a passkey in place of the code, and has the errors of
+// ConfirmWithPasskey in addition.
+func (s *Service) ChangePasswordWithPasskey(ctx context.Context, session *Session, current, next string, a PasskeyAnswer) (*http.Cookie, error) {
+	return s.changePassword(ctx, session, current, next, func(live store.Session) (store.Code, error) {
+		return s.confirmPasskey(ctx, live, &current, a)
+	})
+}
+
+func (s *Service) changePassword(ctx context.Context, session *Session, current, next string, confirm func(store.Session) (store.Code, error)) (*http.Cookie, error) {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return nil, err
@@ -161,7 +175,7 @@ func (s *Service) ChangePassword(ctx context.Context, session *Session, current,
 	if len(current) > maxPassword {
 		return nil, ErrInvalidCredentials
 	}
-	c, err := s.confirm(ctx, live.User, &current, code)
+	c, err := confirm(live)
 	if err != nil {
 		return nil, err
 	}

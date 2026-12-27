@@ -460,37 +460,60 @@ func (s *Service) BeginPasskeyConfirmation(ctx context.Context, session *Session
 	})
 }
 
-// ConfirmWithPasskey is Reauth with what the browser has answered to BeginPasskeyConfirmation. request
-// is what is to be done now, and has to be the same as then. The limits and errors are those of Reauth,
-// and in addition ErrPasskeyExpired and ErrPasskeyCount.
-func (s *Service) ConfirmWithPasskey(ctx context.Context, session *Session, at Place, request []string, answer string) error {
+// PasskeyAnswer is what the browser has answered to BeginPasskeyConfirmation.
+type PasskeyAnswer struct {
+	At      Place
+	Request []string // that is to be done now, which has to be the same as then
+	Answer  string
+}
+
+// ConfirmWithPasskey is Reauth with a passkey in place of a code. The limits and errors are those of
+// Reauth, and in addition ErrPasskeyExpired and ErrPasskeyCount.
+func (s *Service) ConfirmWithPasskey(ctx context.Context, session *Session, a PasskeyAnswer) error {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return err
 	}
-	signed, c, err := s.answered(answer, forConfirmation, sessionOwner(session.tokenHash))
+	c, err := s.confirmPasskey(ctx, live, nil, a)
 	if err != nil {
 		return err
 	}
-	if !s.confirms.take(live.User.Login, s.now()) {
-		return ErrTooManyAttempts
-	}
-	if requestHash(c.ceremony.Challenge, request) != c.about {
-		refused("the request is another one than the one that was confirmed")
-		return ErrInvalidCredentials
-	}
-	u, err := s.passkeysAt(ctx, live.User, at)
-	if err != nil {
-		s.confirms.refund(live.User.Login)
-		return err
-	}
-	use, err := s.verify(at, u, c, signed)
-	if err != nil {
-		return err
-	}
-	if err := s.store.UseCode(ctx, live.User, store.Code{Passkey: &use}); err != nil {
+	if err := s.store.UseCode(ctx, live.User, c); err != nil {
 		return invalidIfStale(err)
 	}
 	s.confirms.reset(live.User.Login)
 	return nil
+}
+
+// confirmPasskey is confirm with a passkey in place of a code.
+func (s *Service) confirmPasskey(ctx context.Context, live store.Session, password *string, a PasskeyAnswer) (store.Code, error) {
+	signed, c, err := s.answered(a.Answer, forConfirmation, sessionOwner(live.TokenHash))
+	if err != nil {
+		return store.Code{}, err
+	}
+	if !s.confirms.take(live.User.Login, s.now()) {
+		return store.Code{}, ErrTooManyAttempts
+	}
+	if requestHash(c.ceremony.Challenge, a.Request) != c.about {
+		refused("the request is another one than the one that was confirmed")
+		return store.Code{}, ErrInvalidCredentials
+	}
+	u, err := s.passkeysAt(ctx, live.User, a.At)
+	if err != nil {
+		s.confirms.refund(live.User.Login)
+		return store.Code{}, err
+	}
+	use, err := s.verify(a.At, u, c, signed)
+	if err != nil {
+		return store.Code{}, err
+	}
+	if password != nil {
+		if ok, err := verifyPassword(ctx, live.User.PasswordHash, *password); err != nil {
+			s.confirms.refund(live.User.Login)
+			return store.Code{}, err
+		} else if !ok {
+			return store.Code{}, ErrInvalidCredentials
+		}
+	}
+	return store.Code{Passkey: &use}, nil
 }

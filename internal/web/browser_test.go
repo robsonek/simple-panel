@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -25,6 +26,18 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const text = "first\nsecond \"&<\n\nż"
+	var kept []string
+	keep := func(w http.ResponseWriter, r *http.Request) error {
+		kept = append(kept, r.PostForm.Get("text"))
+		http.Redirect(w, r, "/account?changed", http.StatusSeeOther)
+		return nil
+	}
+	p.handle("POST /test/question", keep, destructive("Keep the text"))
+	p.handle("POST /test/form", keep, destructive("Keep the text"), inForm(func(w http.ResponseWriter, _ *http.Request, status int, _ string) error {
+		w.WriteHeader(status)
+		return nil
+	}))
 	server := httptest.NewUnstartedServer(p)
 	server.Listener.Close()
 	server.Listener = ln
@@ -93,6 +106,44 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	c.wait(`location.pathname === "/"`)
 	if lines := p.audited(); !strings.HasSuffix(lines[len(lines)-1], "ok, with the passkey Chrome") {
 		t.Errorf("audit log: %q", lines)
+	}
+
+	// Confirm with it what a page has asked, and a form that has no question. Line ends come in two ways.
+	for _, path := range []string{"/test/question", "/test/form"} {
+		c.open(panelOrigin + "/account")
+		c.eval(fmt.Sprintf(`(() => {
+			const form = document.querySelector("form[action='/account/password']").cloneNode();
+			form.id = "test";
+			form.setAttribute("action", %q);
+			form.innerHTML = '<textarea name="text"></textarea><input name="confirm_code" required><input type="hidden" name="confirm_passkey">' +
+				'<button type="button" data-passkey="confirm">x</button><p data-passkey-error></p>';
+			document.getElementById("main").prepend(form);
+			form.elements.text.value = %q;
+		})()`, path, text))
+		c.click(`#test button`)
+		if path == "/test/question" {
+			// Nobody has read a question yet, so it comes first.
+			c.click(`form[action="/test/question"]:not(#test) button[data-passkey]`)
+		}
+		c.wait(`location.search === "?changed"`)
+	}
+	if want := strings.ReplaceAll(text, "\n", "\r\n"); len(kept) != 2 || kept[0] != want || kept[1] != want {
+		t.Errorf("kept %q, want %q twice", kept, want)
+	}
+
+	// A new password, and then the passkey removes itself.
+	c.fill("current", goodPassword)
+	c.fill("password", "another good password")
+	c.fill("password2", "another good password")
+	c.eval(`document.querySelector("[name=current]").form.querySelector("[data-passkey]").click()`)
+	c.wait(`location.search === "?changed" && document.querySelector("[name=current]").value === ""`)
+	c.click(`form[action$="/remove"] button`)
+	c.click(`button[data-passkey=confirm]`)
+	c.wait(`location.search === "?passkey-removed"`)
+	for _, line := range p.audited() {
+		if strings.Contains(line, "| confirm |") || strings.Contains(line, "password.change") && !strings.HasSuffix(line, "| ok") {
+			t.Errorf("something was refused: %s", line)
+		}
 	}
 }
 

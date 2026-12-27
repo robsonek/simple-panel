@@ -1,10 +1,14 @@
 package web
 
 import (
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
@@ -213,7 +217,7 @@ func TestAddingAPasskeyNeedsACode(t *testing.T) {
 	if !question.isQuestion() || question.shows("create") {
 		t.Fatalf("no question: %d %s", question.StatusCode, question.text())
 	}
-	wantText(t, "question", question, `the passkey "My phone" for the account admin at panel.example.com`, "without your password and without a code")
+	wantText(t, "question", question, `the passkey "My phone" for the account admin at panel.example.com`, "without your password and confirm everything without a code")
 	if res := p.post("/account/passkeys", "name", "My phone", codeField, "000000"); res.StatusCode != http.StatusUnprocessableEntity || res.shows("create") {
 		t.Errorf("with a wrong code: %d", res.StatusCode)
 	}
@@ -294,6 +298,251 @@ func TestPasskeysFromOtherSites(t *testing.T) {
 		if res := p.get(path); res.StatusCode != http.StatusNotFound && res.StatusCode != http.StatusMethodNotAllowed {
 			t.Errorf("GET %s: %d", path, res.StatusCode)
 		}
+	}
+}
+
+// begin asks what the browser has to sign for a form, as the script does.
+func (p *panel) begin(action string, form url.Values) response {
+	p.t.Helper()
+	asking := maps.Clone(form)
+	asking.Set(confirmPasskeyField, beginPasskey)
+	return p.submit(action, asking)
+}
+
+// sign returns a form with the signature of the browser for it.
+func (p *panel) sign(b *passkeytest.Browser, action string, form url.Values) url.Values {
+	p.t.Helper()
+	asked := p.begin(action, form)
+	if asked.StatusCode != http.StatusOK || asked.Header.Get("Content-Type") != "application/json" {
+		p.t.Fatalf("%s: nothing to sign: %d %s", action, asked.StatusCode, asked.text())
+	}
+	answer, err := b.Get([]byte(asked.body))
+	signed := maps.Clone(form)
+	signed.Set(confirmPasskeyField, passkeytest.Must(p.t, answer, err))
+	return signed
+}
+
+func TestAPasskeyConfirms(t *testing.T) {
+	p, b := withPasskey(t)
+	var done []url.Values
+	question := "It deletes everything."
+	p.handle("POST /test/{id}/delete", func(w http.ResponseWriter, r *http.Request) error {
+		done = append(done, r.PostForm)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return nil
+	}, destructive("Delete the site"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return question, true, nil }))
+	const action = "/test/7/delete?all=yes"
+	page := p.post(action, "keep", "files", "keep", "database", "text", "one\r\ntwo")
+	if !page.isQuestion() || !page.shows("confirm") {
+		t.Fatalf("no question that a passkey can answer: %d %s", page.StatusCode, page.text())
+	}
+	form := page.form(action)
+	refused := func(name string, status int, action string, form url.Values) {
+		t.Helper()
+		if res := p.submit(action, form); res.StatusCode != status || len(done) != 0 {
+			t.Fatalf("%s: %d %s, done %v", name, res.StatusCode, res.text(), done)
+		}
+	}
+	with := func(form url.Values, name string, values ...string) url.Values {
+		other := maps.Clone(form)
+		if delete(other, name); len(values) > 0 {
+			other[name] = values
+		}
+		return other
+	}
+
+	// What is signed is what was asked, and nothing else.
+	for name, change := range map[string]func(signed url.Values) (string, url.Values){
+		"another site":        func(f url.Values) (string, url.Values) { return "/test/8/delete?all=yes", f },
+		"another query":       func(f url.Values) (string, url.Values) { return "/test/7/delete?all=no", f },
+		"another value":       func(f url.Values) (string, url.Values) { return action, with(f, "keep", "files", "logs") },
+		"another order":       func(f url.Values) (string, url.Values) { return action, with(f, "keep", "database", "files") },
+		"one value less":      func(f url.Values) (string, url.Values) { return action, with(f, "keep", "files") },
+		"one field less":      func(f url.Values) (string, url.Values) { return action, with(f, "text") },
+		"one field more":      func(f url.Values) (string, url.Values) { return action, with(f, "force", "yes") },
+		"an empty field more": func(f url.Values) (string, url.Values) { return action, with(f, "force", "") },
+	} {
+		path, other := change(p.sign(b, action, form))
+		refused(name, http.StatusUnprocessableEntity, path, other)
+		p.Auth.Reauth(t.Context(), p.session(), p.code()) // five failures in a row would end this test
+	}
+	p.wantAudit("admin | confirm | Delete the site | " + clientIP + " | invalid credentials")
+
+	// The question has changed since it was read, before and after the signature.
+	signed := p.sign(b, action, form)
+	question = "It deletes everything, and the backups."
+	refused("a new question", http.StatusConflict, action, signed)
+	if res := p.begin(action, form); res.StatusCode != http.StatusConflict || strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") {
+		t.Errorf("a question that nobody has read is there to be signed: %d %s", res.StatusCode, res.body)
+	}
+	if res := p.begin(action, with(form, readField)); res.StatusCode != http.StatusConflict {
+		t.Errorf("without a question: %d", res.StatusCode)
+	}
+	// He lies about what he has read, and signs the former one.
+	refused("the former question", http.StatusUnprocessableEntity, action, with(signed, readField, questionID(question)))
+	question = "It deletes everything."
+	refused("afterwards", http.StatusUnprocessableEntity, action, signed)
+
+	// Another session cannot use it.
+	signed = p.sign(b, action, form)
+	mine := p.cookie
+	p.signIn()
+	refused("another session", http.StatusUnprocessableEntity, action, signed)
+	p.cookie = mine
+
+	refused("nothing signed", http.StatusUnprocessableEntity, action, with(form, confirmPasskeyField, "{}"))
+	form.Set("text", "one\ntwo") // as the script has it
+	signed = p.sign(b, action, form)
+	signed.Set("text", "one\r\ntwo") // as the browser sends it
+	signed.Set(codeField, "123")     // half of a code
+	if res := p.submit(action, signed); !res.redirectsTo("/") || len(done) != 1 {
+		t.Fatalf("the right one: %d %s", res.StatusCode, res.text())
+	}
+	if want := "keep=files&keep=database&text=one%0D%0Atwo"; done[0].Encode() != want {
+		t.Errorf("the handler gets %v, want %s", done[0].Encode(), want)
+	}
+	if res := p.submit(action, signed); res.StatusCode != http.StatusUnprocessableEntity || len(done) != 1 {
+		t.Errorf("the same again: %d, done %d times", res.StatusCode, len(done))
+	}
+}
+
+// Several requests with the same signature do it once.
+func TestAConfirmationWorksOnce(t *testing.T) {
+	p, b := withPasskey(t)
+	var done atomic.Int32
+	p.handle("POST /test/delete", func(w http.ResponseWriter, _ *http.Request) error {
+		done.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}, destructive("Delete it"))
+	body := p.sign(b, "/test/delete", p.post("/test/delete").form("/test/delete")).Encode()
+	var wait sync.WaitGroup
+	for range 20 {
+		wait.Go(func() {
+			r := httptest.NewRequestWithContext(t.Context(), "POST", "/test/delete", strings.NewReader(body))
+			r.Host = panelHost
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.AddCookie(p.cookie)
+			p.ServeHTTP(httptest.NewRecorder(), r)
+		})
+	}
+	wait.Wait()
+	if done.Load() != 1 {
+		t.Errorf("done %d times", done.Load())
+	}
+}
+
+// Whoever has only the session gets no further than without passkeys: he can ask, and nobody signs it.
+func TestAskingForAConfirmationDoesNothing(t *testing.T) {
+	p, _ := withPasskey(t)
+	done := false
+	for path, option := range map[string]routeOption{
+		"/test/plain":   func(*route) {},
+		"/test/nothing": prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "", true, nil }),
+		"/test/form": inForm(func(w http.ResponseWriter, _ *http.Request, status int, _ string) error {
+			w.WriteHeader(status)
+			return nil
+		}),
+	} {
+		p.handle("POST "+path, func(http.ResponseWriter, *http.Request) error { done = true; return nil }, destructive("Delete it"), option)
+		p.begin(path, url.Values{})
+		if done {
+			t.Fatalf("%s: a question does it", path)
+		}
+	}
+	// Not the ones that ask for a code in another way, either.
+	if res := p.begin("/account/password", url.Values{"current": {p.password}, "password": {"another password"}, "password2": {"another password"}}); res.StatusCode != http.StatusOK || p.cookie == nil {
+		t.Errorf("a new password: %d", res.StatusCode)
+	}
+	p.signIn() // with the present one
+}
+
+// A form with a secret has no question. Its secret is in what is signed, and nowhere else.
+func TestAPasskeyConfirmsAFormWithASecret(t *testing.T) {
+	p, b := withPasskey(t)
+	var got string
+	p.handle("POST /test/secret", func(w http.ResponseWriter, r *http.Request) error {
+		got = r.PostForm.Get("password")
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}, destructive("Set the password"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "Sets the password.", true, nil }),
+		inForm(func(w http.ResponseWriter, _ *http.Request, status int, message string) error {
+			w.WriteHeader(status)
+			_, err := w.Write([]byte(message))
+			return err
+		}))
+	form := url.Values{"password": {"the secret"}}
+	if asked := p.begin("/test/secret", form); strings.Contains(asked.body, "secret") {
+		t.Errorf("the question has the secret: %s", asked.body)
+	}
+	other := p.sign(b, "/test/secret", form)
+	other.Set("password", "that of somebody else")
+	if res := p.submit("/test/secret", other); res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(res.body, "does not accept this passkey") || got != "" {
+		t.Errorf("another secret: %d %s", res.StatusCode, res.body)
+	}
+	if res := p.submit("/test/secret", p.sign(b, "/test/secret", form)); res.StatusCode != http.StatusNoContent || got != "the secret" {
+		t.Errorf("the same: %d %s", res.StatusCode, res.body)
+	}
+}
+
+func TestAPasskeyThatNobodyHasConfirmsNothing(t *testing.T) {
+	p := signedIn(t)
+	p.at(panelHost)
+	p.handle("POST /test/delete", func(http.ResponseWriter, *http.Request) error { t.Error("done"); return nil }, destructive("Delete it"))
+	page := p.post("/test/delete")
+	if page.shows("confirm") {
+		t.Error("the page asks for a passkey, and there is none")
+	}
+	if res := p.begin("/test/delete", page.form("/test/delete")); res.StatusCode != http.StatusNotFound {
+		t.Errorf("begin: %d", res.StatusCode)
+	}
+	p, _ = withPasskey(t)
+	p.at("192.0.2.1:8443")
+	p.signIn()
+	if page := p.post("/account/passkeys/1/remove"); !page.isQuestion() || page.shows("confirm") {
+		t.Errorf("at an address: %s", page.text())
+	}
+}
+
+// Every form that has a field for a code takes a passkey as well.
+func TestPagesWithACodeOfferAPasskey(t *testing.T) {
+	p := newServerPanel(t)
+	site := sitePath(p.activeSite("a.example"))
+	p.at(panelHost)
+	p.signIn()
+	p.addPasskey(&passkeytest.Browser{Origin: panelOrigin}, "Laptop")
+	for _, path := range []string{site + "/settings", site + "/databases", site + "/tls", site + "/access", "/account"} {
+		page := p.get(path)
+		for form := range page.forms("") {
+			code, button := false, false
+			for n := range form.Descendants() {
+				code = code || n.Data == "input" && (attr(n, "name") == codeField || attr(n, "name") == "code")
+				button = button || attr(n, "data-passkey") == "confirm"
+			}
+			if code != button {
+				t.Errorf("%s: the form for %s has a field for a code: %v, and a button for a passkey: %v", path, attr(form, "action"), code, button)
+			}
+		}
+	}
+}
+
+func TestANewPasswordWithAPasskey(t *testing.T) {
+	p, b := withPasskey(t)
+	const next = "another good password"
+	form := url.Values{"username": {"admin"}, "current": {"wrong"}, "password": {next}, "password2": {next}, "code": {""}}
+	res := p.submit("/account/password", p.sign(b, "/account/password", form))
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(res.text(), "Wrong current password, or the panel does not accept this passkey") {
+		t.Errorf("a wrong password: %d %s", res.StatusCode, res.text())
+	}
+	p.wantAudit("admin | password.change | admin | " + clientIP + " | invalid credentials")
+	form.Set("current", p.password)
+	if res := p.submit("/account/password", p.sign(b, "/account/password", form)); !res.redirectsTo("/account?changed") {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	p.password = next
+	p.signIn()
+	if res := p.begin("/account/password", url.Values{"current": {next}, "password": {"a"}, "password2": {"b"}}); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a form with a mistake: %d", res.StatusCode)
 	}
 }
 
