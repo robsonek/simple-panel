@@ -506,41 +506,66 @@ func (s *Service) BeginPasskeyConfirmation(ctx context.Context, session *Session
 	})
 }
 
-// ConfirmWithPasskey is Reauth with what the browser has answered to BeginPasskeyConfirmation. request
-// is what is to be done now, and has to be the same as then. The limits and errors are those of Reauth,
-// and in addition ErrPasskeyExpired and ErrPasskeyCount.
-func (s *Service) ConfirmWithPasskey(ctx context.Context, session *Session, at Place, request []string, answer string) error {
-	rp, err := at.relyingParty()
-	if err != nil {
-		return err
-	}
+// PasskeyAnswer is what the browser has answered to BeginPasskeyConfirmation.
+type PasskeyAnswer struct {
+	At      Place
+	Request []string // that is to be done now, which has to be the same as then
+	Answer  string
+}
+
+// ConfirmWithPasskey is Reauth with a passkey in place of a code. The limits and errors are those of
+// Reauth, and in addition ErrPasskeyExpired and ErrPasskeyCount. It returns the name of the passkey for
+// the audit log.
+func (s *Service) ConfirmWithPasskey(ctx context.Context, session *Session, a PasskeyAnswer) (name string, err error) {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
-		return err
+		return "", err
 	}
-	signed, c, err := s.answered(answer, forConfirmation, sessionOwner(session.tokenHash))
+	c, name, err := s.confirmPasskey(ctx, live, nil, a)
 	if err != nil {
-		return err
+		return "", err
+	}
+	if err := s.store.UseCode(ctx, live.User, c); err != nil {
+		return "", invalidIfStale(err)
+	}
+	s.confirms.reset(live.User.Login)
+	return name, nil
+}
+
+// confirmPasskey is confirm with a passkey in place of a code, and returns the name of that.
+func (s *Service) confirmPasskey(ctx context.Context, live store.Session, password *string, a PasskeyAnswer) (store.Code, string, error) {
+	rp, err := a.At.relyingParty()
+	if err != nil {
+		return store.Code{}, "", err
+	}
+	signed, c, err := s.answered(a.Answer, forConfirmation, sessionOwner(live.TokenHash))
+	if err != nil {
+		return store.Code{}, "", err
 	}
 	if !s.confirms.take(live.User.Login, s.now()) {
-		return ErrTooManyAttempts
+		return store.Code{}, "", ErrTooManyAttempts
 	}
-	if requestHash(c.ceremony.Challenge, request) != c.about {
+	if requestHash(c.ceremony.Challenge, a.Request) != c.about {
 		refused("the request is another one than the one that was confirmed")
-		return ErrInvalidCredentials
+		return store.Code{}, "", ErrInvalidCredentials
 	}
-	u, err := s.passkeysAt(ctx, live.User, at)
+	u, err := s.passkeysAt(ctx, live.User, a.At)
 	if err != nil {
 		s.confirms.refund(live.User.Login)
-		return err
+		return store.Code{}, "", err
 	}
 	use, err := s.verify(ctx, rp, u, c, signed)
 	if err != nil {
-		return err
+		return store.Code{}, "", err
 	}
-	if err := s.store.UseCode(ctx, live.User, store.Code{Passkey: &use}); err != nil {
-		return invalidIfStale(err)
+	if password != nil {
+		if ok, err := verifyPassword(ctx, live.User.PasswordHash, *password); err != nil {
+			s.confirms.refund(live.User.Login)
+			return store.Code{}, "", err
+		} else if !ok {
+			return store.Code{}, "", ErrInvalidCredentials
+		}
 	}
-	s.confirms.reset(live.User.Login)
-	return nil
+	i := slices.IndexFunc(u.passkeys, func(p store.Passkey) bool { return p.ID == use.ID }) // it is one of these
+	return store.Code{Passkey: &use}, u.passkeys[i].Name, nil
 }
