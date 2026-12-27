@@ -4,11 +4,15 @@ package vm
 
 import (
 	"crypto/tls"
+	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
 )
 
 // Keep the same browser session while certbot replaces the certificate.
@@ -61,6 +65,7 @@ func TestSetupTLSPanelSession(t *testing.T) {
 		t.Errorf("logout from a different port: got %d, want 403", r.status)
 	}
 	checkPage()
+	checkPasskey(t, b)
 	logout := b.post(t, "/logout", url.Values{}, "Origin", b.base)
 	if logout.status != 303 || logout.header.Get("Location") != "/login" {
 		t.Fatalf("logout from the panel: got %d, want a redirect to login", logout.status)
@@ -68,6 +73,37 @@ func TestSetupTLSPanelSession(t *testing.T) {
 	checkSessionCookie(t, logout, true)
 	if r := b.get(t, "/sites"); r.status != 303 || r.header.Get("Location") != "/login" {
 		t.Errorf("after logout: got %d, want a redirect to login", r.status)
+	}
+}
+
+// checkPasskey adds a passkey and signs in with it. nginx has to pass on the name and the port at which the
+// browser has opened the panel, or no signature would be right.
+func checkPasskey(t *testing.T, b *browser) {
+	t.Helper()
+	device := &passkeytest.Browser{Origin: b.base}
+	page := b.confirm(t, "/account/passkeys", b.post(t, "/account/passkeys", url.Values{"name": {"Phone"}}), "at panel.test")
+	m := regexp.MustCompile(`data-options="([^"]+)"`).FindStringSubmatch(page.body)
+	if m == nil {
+		t.Fatalf("the page asks the browser for no passkey: %d", page.status)
+	}
+	made, err := device.Create([]byte(html.UnescapeString(m[1])))
+	if a := b.post(t, "/account/passkeys/new", url.Values{"passkey": {passkeytest.Must(t, made, err)}}); a.status != 303 {
+		t.Fatalf("the passkey was not added: %d %s", a.status, a.body)
+	}
+	other := newBrowser(clientIP(3))
+	other.base, other.Transport = b.base, b.Transport
+	if a := other.post(t, "/login/passkey/begin", url.Values{}); a.status != 401 {
+		t.Errorf("nginx lets somebody ask for a passkey without its password: %d", a.status)
+	}
+	other.gate = b.gate
+	signed, err := device.Get([]byte(other.post(t, "/login/passkey/begin", url.Values{}).body))
+	login := other.post(t, "/login/passkey", url.Values{"passkey": {passkeytest.Must(t, signed, err)}})
+	if login.status != 303 || login.header.Get("Location") != "/" {
+		t.Fatalf("sign-in with the passkey: %d %s", login.status, login.body)
+	}
+	checkSessionCookie(t, login, false)
+	if a := other.get(t, "/account"); a.status != 200 || !strings.Contains(a.body, "Phone") {
+		t.Errorf("the account after the sign-in: %d", a.status)
 	}
 }
 
