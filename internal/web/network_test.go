@@ -226,7 +226,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 	res := question("/close")
 	wantText(t, "the question", res, "This closes the network of a.example.", "Refused from then on:", "a mail server, SSH, the panel, containers", "Try it afterwards:", "Reached lately and refused from then on: nothing that the panel has noted.")
 	step(p.agree(res), "Close the network of a.example", "closed, without exceptions")
-	wantText(t, "closed", p.get(p.path), "Closed This site reaches the internet, its databases, the websites on this server and name servers. Everything else on this server and in private networks is refused, so somebody", "By the settings of the panel, there are none.")
+	wantText(t, "closed", p.get(p.path), "Closed This site reaches the internet, its databases, the websites on this server (not over HTTP/3) and name servers. Everything else on this server and in private networks is refused, so somebody", "By the settings of the panel, there are none.")
 
 	res = question("/allow-port", "port", " 25 ")
 	wantText(t, "the question", res, "This lets a.example reach port 25 of this server, over TCP and UDP.", "whoever it belongs to", "past its password")
@@ -239,7 +239,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 	wantText(t, "the overview", p.get(p.path+"/line"), "Closed with 2 exceptions. Show what it reaches")
 
 	res = question("/allow-network", "network", "10.1.2.3/16")
-	wantText(t, "the question", res, "reach every port of 10.1.0.0/16, over TCP and UDP.", "every server and device from 10.1.0.0 to 10.1.255.255")
+	wantText(t, "the question", res, "reach everything at 10.1.0.0/16: each port over TCP and UDP, and ping.", "every server and device from 10.1.0.0 to 10.1.255.255")
 	step(p.confirm(res), "Allow 10.1.0.0/16 for a.example", "closed, except for port 25 of this server, 10.0.0.5 port 5432 and 10.1.0.0/16")
 
 	res = p.post(p.path+"/remove", "version", p.version(), "exception", "10.0.0.5 port 5432")
@@ -441,7 +441,6 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 		{"/allow-port", "port", "0", "port", "Invalid port"},
 		{"/allow-port", "port", "<b>", "port", "Invalid port"},
 		{"/allow-port", "port", "25", "port", "This port is allowed already."},
-		{"/allow-port", "port", "443", "port", "needs none."},
 		{"/allow-port", "port", "53", "port", "needs none."},
 		{"/allow-port", "port", "40000", "port", "Port 40000 of this server is one of those that the system also gives to programs."},
 		{"/allow-network", "network", "", "network", "Enter an address or a network"},
@@ -606,16 +605,19 @@ func TestAnOpeningThatHasFailedIsNotOpenYet(t *testing.T) {
 func TestWhatASiteReachesWithoutAnException(t *testing.T) {
 	const nothing, ends = "That changes nothing now: the site goes on reaching ", "Ends: each other connection there"
 	for _, tt := range []struct{ proxy, exception, remove, allow string }{
-		{"", "3306", "Goes on without an exception: its own databases, at 127.0.0.1.", "Not needed for: its own databases, at 127.0.0.1."},
+		{"", "3306", "except for what needs no exception. Goes on without an exception: its own databases, over TCP at 127.0.0.1. Ends:", "Not needed for: its own databases, over TCP at 127.0.0.1. The site reaches that without an exception. What is new: the other addresses of this server at this port, and UDP."},
 		{"", "53", nothing + "name servers.", ""},
-		{"", "443", "Goes on without an exception: the websites on this server, over TCP.", ""},
+		{"", "443", "Goes on without an exception: the websites on this server, over TCP.", "Not needed for: the websites on this server, over TCP. The site reaches that without an exception. What is new: UDP at this port, which HTTP/3 uses."},
+		{"", "80", "Goes on without an exception: the websites on this server, over TCP.", "What is new: UDP at this port."},
 		{"", "3000", ends, ""},
-		{"http://127.0.0.1:3000", "3000", "Goes on without an exception: the application behind it, at http://127.0.0.1:3000.", "Not needed for: the application behind it, at http://127.0.0.1:3000."},
+		{"http://127.0.0.1:3000", "3000", "Goes on without an exception: the application behind it, over TCP at http://127.0.0.1:3000.", "Not needed for: the application behind it, over TCP at http://127.0.0.1:3000. The site reaches that without an exception. What is new: the other addresses of this server at this port, and UDP."},
 		{"http://127.0.0.1:3000", "3001", ends, ""},
-		{"http://10.0.0.5:8080", "10.0.0.5/32 8080", "Goes on without an exception: the application behind it, at http://10.0.0.5:8080.", "Not needed for: the application behind it"},
+		{"http://10.0.0.5:8080", "10.0.0.5/32 8080", "Goes on without an exception: the application behind it, over TCP at http://10.0.0.5:8080.", "What is new: UDP at this port."},
 		{"http://10.0.0.5:8080", "8080", ends, ""},
 		{"", "10.0.0.5/32 53", nothing + "name servers.", ""},
-		{"", "10.0.0.0/8", "Goes on without an exception: name servers at port 53.", "Not needed for: name servers at port 53."},
+		{"", "10.0.0.0/8", "Goes on without an exception: name servers at port 53.", "Not needed for: name servers at port 53. The site reaches that without an exception. What is new: everything else there."},
+		{"http://10.0.0.5:8080", "10.0.0.0/8 8080", "the application behind it, over TCP at http://10.0.0.5:8080.", "What is new: UDP at this port, and the other addresses in this network."},
+		{"", "100.64.0.0/10", "", "Stays closed as well: 100.100.100.200, because clouds hand out the secrets of a server there."},
 	} {
 		fields := []string{"kind", "static"}
 		if tt.proxy != "" {
@@ -808,28 +810,36 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 
 // The target of a proxy is an address that a closed site reaches, as with an exception.
 func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
+	const no, ifHere = "no", ", if that is an address of this server"
 	for _, tt := range []struct {
 		here, there string // targets of the panel and of the server
 		allowed     api.NetworkSpec
-		asks        bool
+		asks        string // what the question names besides the target, or no if there is none
 	}{
-		{"http://127.0.0.1:6379", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
-		{"http://10.0.0.5:80", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
-		{"http://127.0.0.1:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
-		{"https://localhost:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, true}, // ::1 as well
-		{"https://127.0.0.1:3000", "http://localhost:3000", api.NetworkSpec{}, false},
-		{"http://127.0.0.2:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
-		{"http://[::1]:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
-		{"http://127.0.0.2:3306", "http://127.0.0.1:3000", api.NetworkSpec{}, true}, // MariaDB is at 127.0.0.1
-		{"http://127.0.0.1:3306", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
-		{"https://203.0.113.5", "http://127.0.0.1:3000", api.NetworkSpec{}, false}, // the internet
-		{"https://[2001:db8::5]:8443", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
-		{"http://100.64.0.9:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
-		{"http://10.0.0.5:53", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
-		{"http://127.0.0.1:80", "http://127.0.0.1:3000", api.NetworkSpec{}, false}, // every closed site reaches that
-		{"https://app.example.net", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
-		{"http://127.0.0.1:6379", "http://127.0.0.1:3000", closedExcept([]string{"6379"}), false},
-		{"http://10.0.0.5:80", "http://127.0.0.1:3000", closedExcept(nil, "10.0.0.0/8"), false},
+		{"http://127.0.0.1:6379", "http://127.0.0.1:3000", api.NetworkSpec{}, ""},
+		{"http://10.0.0.5:80", "http://127.0.0.1:3000", api.NetworkSpec{}, ""},
+		{"http://127.0.0.1:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, no},
+		{"https://localhost:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, ""}, // ::1 as well
+		{"https://127.0.0.1:3000", "http://localhost:3000", api.NetworkSpec{}, no},
+		{"http://127.0.0.2:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, ""},
+		{"http://[::1]:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, ""},
+		{"http://127.0.0.2:3306", "http://127.0.0.1:3000", api.NetworkSpec{}, ""}, // MariaDB is at 127.0.0.1
+		{"http://127.0.0.1:3306", "http://127.0.0.1:3000", api.NetworkSpec{}, no},
+		{"https://203.0.113.5", "http://127.0.0.1:3000", api.NetworkSpec{}, no},            // the internet, or a website of this server
+		{"https://[2001:db8::5]:8443", "http://127.0.0.1:3000", api.NetworkSpec{}, ifHere}, // this server can have it
+		{"http://203.0.113.7:6379", "http://127.0.0.1:3000", api.NetworkSpec{}, ifHere},
+		{"http://203.0.113.7:6379", "http://203.0.113.7:6379", api.NetworkSpec{}, no},
+		{"http://203.0.113.7:6379", "http://203.0.113.8:6379", api.NetworkSpec{}, ifHere},
+		{"http://203.0.113.7:6379", "http://127.0.0.1:3000", closedExcept([]string{"6379"}), no},
+		{"http://203.0.113.7:53", "http://127.0.0.1:3000", api.NetworkSpec{}, no},
+		{"http://10.0.0.5:6379", "http://127.0.0.1:3000", closedExcept([]string{"6379"}), ""}, // it can be elsewhere
+		{"http://100.64.0.9:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, ""},
+		{"http://10.0.0.5:53", "http://127.0.0.1:3000", api.NetworkSpec{}, no},
+		{"http://127.0.0.1:80", "http://127.0.0.1:3000", api.NetworkSpec{}, no}, // every closed site reaches that
+		{"https://app.example.net", "http://127.0.0.1:3000", api.NetworkSpec{}, no},
+		{"http://127.0.0.1:6379", "http://127.0.0.1:3000", closedExcept([]string{"6379"}), no},
+		{"http://10.0.0.5:80", "http://127.0.0.1:3000", closedExcept(nil, "10.0.0.0/8"), ifHere}, // no network opens this server
+		{"http://10.0.0.5:80", "http://127.0.0.1:3000", closedExcept([]string{"80"}, "10.0.0.0/8"), no},
 	} {
 		p := newNetworkPanel(t, "kind", "proxy", "proxy", tt.here)
 		network := tt.allowed
@@ -842,17 +852,18 @@ func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
 		p.agentHas(func() { p.applied.Proxy = &there })
 		site := sitePath(p.site())
 		res := p.post(site+"/apply", "version", p.version())
-		if res.isQuestion() != tt.asks {
+		if res.isQuestion() != (tt.asks != no) {
 			t.Errorf("%+v: %d %s", tt, res.StatusCode, res.text())
 			continue
 		}
-		if !tt.asks {
+		if tt.asks == no {
 			continue
 		}
-		named := "allow: the application behind it, at " + p.site().Spec.Proxy.String() + "."
+		application := "the application behind it, at " + p.site().Spec.Proxy.String()
+		named := "allow: the application behind it, at " + p.site().Spec.Proxy.String() + tt.asks + "."
 		wantText(t, tt.here, res, "The server refuses the site now what the settings of the panel "+named)
 		p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
-		wantText(t, tt.here, p.post(site+"/apply", "version", p.version()), "So it is not known whether the server refuses the site what the settings of the panel "+named)
+		wantText(t, tt.here, p.post(site+"/apply", "version", p.version()), "So it is not known whether the server refuses the site what the settings of the panel allow: ", application)
 		p.agentHas(func() { delete(p.fails, api.OpSiteList) })
 		// Its form asks for a code anyway, and names the target.
 		wantText(t, tt.here, p.change(p.get(site+"/settings"), site+"/settings", "proxy", "http://127.0.0.1:5000"), "are passed on to http://127.0.0.1:5000", "allow: the application behind it, at http://127.0.0.1:5000.")
@@ -860,7 +871,7 @@ func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
 		p.set(api.NetworkSpec{})
 		p.agentHas(func() { p.applied.Network, p.applied.Proxy = api.NetworkSpec{Closed: true}, &there })
 		question := p.change(p.get(p.path), p.path+"/close")
-		wantText(t, tt.here, question, "This closes the network", "At the same time:", named, "enter a new code")
+		wantText(t, tt.here, question, "This closes the network", "At the same time:", application, "enter a new code")
 		if res := p.confirm(question); res.StatusCode != 303 || !p.site().Spec.Network.Closed {
 			t.Errorf("%d %s", res.StatusCode, res.text())
 		}
@@ -955,6 +966,62 @@ func TestACreationThatIsTriedAgain(t *testing.T) {
 	wantText(t, "not known", p.post(site+"/apply", "version", p.version()), "The agent cannot tell at present what the server has for this site.", "enter a new code")
 	p.hasNoSites()
 	if res := p.post(site+"/apply", "version", p.version()); res.StatusCode != 303 {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	// Mostly its user is there already.
+	p.finish(store.JobFailed, "nginx rejected it")
+	for state, code := range map[string]bool{api.SiteIncomplete: false, api.SiteUnknown: true, api.SiteCutOff: true} {
+		p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+			switch op {
+			case api.OpSiteCheck:
+				return api.SiteCheck{Sites: []api.CheckedSite{{Domain: domain("a.example"), State: state}}}, nil
+			case api.OpSiteList:
+				return api.SiteList{Sites: []api.SiteRecord{}, Unsettled: []ident.Domain{domain("a.example")}}, nil
+			}
+			return nil, nil
+		})
+		res := p.post(site+"/apply", "version", p.version())
+		if res.isQuestion() != code {
+			t.Errorf("%s: %d %s", state, res.StatusCode, res.text())
+		}
+		if !code {
+			p.finish(store.JobFailed, "nginx rejected it")
+		}
+	}
+}
+
+// What somebody has entered is never gone without a word, also if there is no form for it any more.
+func TestWhatWasEnteredIsShownWithoutAForm(t *testing.T) {
+	var many []string
+	for i := range api.MaxNetworkExceptions {
+		many = append(many, fmt.Sprint(1000+i))
+	}
+	for name, now := range map[string]api.NetworkSpec{"opened": {}, "full": closedExcept(many)} {
+		p := newNetworkPanel(t)
+		p.set(api.NetworkSpec{Closed: true})
+		old := p.get(p.path)
+		question := p.change(old, p.path+"/allow-port", "port", "3000")
+		p.set(now)
+		for what, res := range map[string]response{
+			"You have entered: port 3000 of this server. It was not saved":   p.confirm(question),
+			"You have entered: 10.0.0.5, only port 80. It was not saved":     p.change(old, p.path+"/allow-network", "network", "10.0.0.5", "network_port", "80"),
+			"You have entered: 10.0.0.5 <b>x. It was not saved":              p.post(p.path+"/allow-network", "version", p.version(), "network", "10.0.0.5\n <b>x"),
+			"You have entered: only port 80, without an address.":            p.post(p.path+"/allow-network", "version", p.version(), "network_port", "80"),
+			"You have entered: port " + strings.Repeat("9", 100) + " ... of": p.post(p.path+"/allow-port", "version", p.version(), "port", strings.Repeat("9", 5000)),
+		} {
+			wantText(t, name, res, what)
+			if res.StatusCode != 409 || strings.Contains(res.body, "<b>x") {
+				t.Errorf("%s, %s: %d", name, what, res.StatusCode)
+			}
+		}
+		if page := p.get(p.path); strings.Contains(page.text(), "You have entered") {
+			t.Errorf("%s: nobody has entered anything", name)
+		}
+	}
+	// Where there is a form, it has what was entered, and nothing is said twice.
+	p := newNetworkPanel(t)
+	p.set(api.NetworkSpec{Closed: true})
+	if res := p.post(p.path+"/allow-port", "version", "99", "port", "3000"); res.form(p.path+"/allow-port").Get("port") != "3000" || strings.Contains(res.text(), "You have entered") {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }

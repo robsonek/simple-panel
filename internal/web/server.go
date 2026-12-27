@@ -104,6 +104,8 @@ func newServer(d Deps) *server {
 	s.handle("GET /static/", s.serveStatic, public)
 	s.handle("GET /login", s.loginPage, public)
 	s.handle("POST /login", s.login, public)
+	s.handle("POST /login/passkey/begin", s.beginPasskeyLogin, public)
+	s.handle("POST /login/passkey", s.passkeyLogin, public)
 	s.handle("GET /setup/{token}", s.setupPage, public)
 	s.handle("POST /setup/{token}", s.setup, public)
 
@@ -225,6 +227,9 @@ func newServer(d Deps) *server {
 	s.handle("GET /docs/{name}", s.docsPage)
 	s.handle("GET /account", s.accountPage)
 	s.handle("POST /account/password", s.changePassword)
+	s.handle("POST /account/passkeys", s.addPasskey)
+	s.handle("POST /account/passkeys/new", s.createPasskey)
+	s.handle("POST /account/passkeys/{id}/remove", s.removePasskey, destructive("Remove the passkey"), prepared(s.preparePasskeyRemoval))
 	s.handle("POST /logout", s.logout)
 	s.handle("/", func(http.ResponseWriter, *http.Request) error { return store.ErrNotFound })
 	return s

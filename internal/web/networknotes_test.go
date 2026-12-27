@@ -486,7 +486,7 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 	}
 	wantText(t, "the form", p.get(sitePath(p.site())+"/backups"), "The panel reads the backup next, which can take a minute")
 	wantText(t, "open", ask(api.BackupNetwork{}, nil), "Reaches in the network: everything on this server and in its private networks. It was open then.")
-	wantText(t, "closed", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}}, nil), "Reaches in the network: the internet, its databases, the websites on this server and name servers. It was closed then.")
+	wantText(t, "closed", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}}, nil), "Reaches in the network: the internet, its databases, the websites on this server (not over HTTP/3) and name servers. It was closed then.")
 	wantText(t, "with exceptions", ask(api.BackupNetwork{
 		Network: closedExcept([]string{"25", "3000"}, "10.0.0.5/32 5432"),
 		Ports:   []api.NetworkPort{{Port: port("3000"), Use: listening(api.NetworkListener{Program: "node"})}}, Unknown: []string{"SSH is not known."},

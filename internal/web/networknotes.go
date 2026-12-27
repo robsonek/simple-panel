@@ -572,7 +572,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 		return []string{"- Reaches in the network: everything on this server and in its private networks. It was open then."}
 	}
 	then := api.SiteSpec{Domain: want.Site, Network: network, Proxy: backup.Target}
-	reaches := []string{"the internet", "its databases", "the websites on this server", "name servers"}
+	reaches := []string{"the internet", "its databases", websites, "name servers"}
 	if own, _ := ownTarget(then); own != nil {
 		reaches = append(reaches, applicationName(then))
 	}
