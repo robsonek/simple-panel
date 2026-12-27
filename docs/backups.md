@@ -47,11 +47,12 @@ If one place fails, the other one goes on. The **Dashboard** and **Backups** pag
 
 The **Dashboard** tells apart whether a place has failed or single sites, and [the mails](notifications.md) do as well:
 
-- **A place:** nobody can reach it, no site could be saved there, or something of the panel itself was not. This is urgent.
+- **A place:** nobody can reach it, none of several sites could be saved there, there was no room, or something of the panel itself was not saved. This is urgent. The sites that fail with it are named as well.
 - **Single sites:** one warning names all of them, with the place and the reason, for example a table that cannot be read. Their earlier backups stay, and the next backup of everything tries it again. To do that at once, choose **Back up now** on the tab **Backups** of the site.
-- **Sites without a recent backup in any place:** this is urgent as well. What is recent depends on how often you back up, see below.
+- **Sites that have lost a database:** MariaDB does not have a database any more that the panel lists for the site. New backups have everything else, so this is not urgent, but no other attempt ends it. Restore the databases from an earlier backup, or delete the database in the panel if it can go.
+- **Sites without a recent backup in any place:** this is urgent as well. What is recent depends on how often you back up, see below. If the server was off, the backup that it makes then comes first.
 
-A site that is new and was not saved yet is no problem: the next backup has it. The warning goes away with the next backup of the site that succeeds in the same place, whoever has started it.
+A site that is new and was not saved yet is no problem: the next backup of everything has it. The warning goes away with the next backup of the site that succeeds in the same place, whoever has started it.
 
 The panel also warns when two backups in a row are missing in one of the places: after 12, 24 or 48 hours if you back up every 6, 12 or 24 hours. If you back up every hour, it warns after 6 hours, because an upload can take that long. The **Dashboard** uses the same limit for how long the server has been running without a first backup in that place.
 

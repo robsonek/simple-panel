@@ -42,7 +42,7 @@ Only a few answers are given within ten seconds, one after the other. So a scrip
 
 In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel, and for an agent that finishes its work before it restarts. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
 
-A cron job of a site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then. A backup of a single site that has failed is one for both. For the server, `names` of `backup-failed` has the places, which are `local` and `remote`, or the sites. It is a `danger` for a place, and for sites that have no recent backup in any place.
+A cron job of a site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then. A backup of a single site that has failed is one for both. For the server, `names` of `backup-failed` and `backup-old` has a place, which is `local` or `remote`, or sites. If a place is among them, the problem is about that place: the sites next to it could not be saved there, and may have a good backup in the other one. It is a `danger` for a place, and for sites that have no recent backup in any place. `last_success` and `failed` of a place do not count single sites; each site has its own.
 
 What is only under way is no alarm either, such as a backup that takes long, an update that stops a service for some minutes, or a site that is being changed right now: the code stays 0 if nothing else is wrong. What cannot be said during that time is only in the [JSON](#for-other-programs), under `skipped`.
 
@@ -147,8 +147,8 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `firewall-open` | The firewall lets in whatever no rule is about |
 | `backup-none` | The server makes no backups |
 | `backup-unscheduled` | No backup is scheduled |
-| `backup-old` | The last complete backup in a place is too old, or there never was one |
-| `backup-failed` | The last backup in a place, or of single sites, did not succeed |
+| `backup-old` | The last backup in a place is too old, or there never was one |
+| `backup-failed` | The last backup in a place, or of single sites, did not succeed, or lacks a database that MariaDB has lost |
 | `backup-damaged` | The last check of a place has found a problem |
 | `backup-not-expiring` | No old backup is deleted in a place |
 | `backup-no-remote` | The backups are only on this server |

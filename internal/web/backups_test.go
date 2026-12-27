@@ -640,6 +640,13 @@ func TestRemarksOfBackups(t *testing.T) {
 	}
 }
 
+func manySites(n int) (names []string) {
+	for i := range n {
+		names = append(names, fmt.Sprintf("s%02d.example", i))
+	}
+	return names
+}
+
 // Sites that were not saved are one warning, apart from the places that work. It is urgent only if there is nothing recent.
 func TestSitesWithoutABackup(t *testing.T) {
 	p := newServerPanel(t)
@@ -654,6 +661,13 @@ func TestSitesWithoutABackup(t *testing.T) {
 		one := api.BackupSite{Domain: domain(name), Error: reason, LastSuccess: hours(old)}
 		at := &p.backups.Places[place]
 		at.Error, at.Failing, at.Sites = strings.TrimSpace(at.Error+"\n"+name+": "+reason), append(at.Failing, one), append(at.Sites, one)
+	}
+	// lacks says that this was only because of lost databases, and all else was saved an hour ago.
+	lacks := func(place int, databases []string) {
+		at := &p.backups.Places[place]
+		for _, one := range []*api.BackupSite{&at.Failing[len(at.Failing)-1], &at.Sites[len(at.Sites)-1]} {
+			one.Lacks, one.LastSaved = databases, hours(1)
+		}
 	}
 	saved := func(place int, name string, old int) {
 		at := &p.backups.Places[place]
@@ -688,14 +702,74 @@ func TestSitesWithoutABackup(t *testing.T) {
 		"never one": {func() {
 			itself(well, well)
 			fails(0, "a.example", "x", 0)
-			p.backups.Places[0].Sites[0].LastSuccess = time.Time{}
+			p.backups.Places[0].Sites[0].LastSuccess, p.backups.Places[0].Sites[0].OfRun, p.backups.Places[0].Failing[0].LastSuccess = time.Time{}, true, time.Time{}
 		}, []string{"danger a.example has no recent backup: a.example"}, nil},
+		"a new one, before the first run": {func() {
+			itself(well, well)
+			fails(0, "a.example", "x", 0)
+			p.backups.Places[0].Sites[0].LastSuccess, p.backups.Places[0].Failing[0].LastSuccess = time.Time{}, time.Time{}
+		}, []string{"warning The last backup of a.example did not succeed: a.example"}, []string{"It has none yet. The next attempt comes by itself."}},
+		"another reason in each place": {func() {
+			itself(well, well)
+			fails(0, "a.example", "the table orders cannot be read", 32)
+			fails(1, "a.example", "the upload took more than 24 hours", 32)
+		}, []string{"warning The last backup of a.example did not succeed: a.example"}, []string{"a.example, on this server: the table orders cannot be read. And in the remote place: the upload took more than 24 hours."}},
+		"a lost database, for long": {func() {
+			itself(well, well)
+			for place := range 2 {
+				fails(place, "a.example", "MariaDB does not have the database shop any more", 500)
+				lacks(place, []string{"shop"})
+			}
+		}, []string{"warning The backups of a.example lack a database: a.example"}, []string{"Everything else is saved. Restore the databases from an earlier backup", "a.example: shop."}},
+		"lost databases of several sites, one of which has more": {func() {
+			itself(well, well)
+			fails(0, "a.example", "x", 500)
+			lacks(0, []string{"shop", "b", "c", "d", "e"})
+			fails(0, "b.example", "x", 500)
+			lacks(0, []string{"blog"})
+			fails(0, "c.example", "x", 32)
+			lacks(0, []string{"wiki"})
+			fails(1, "c.example", "the network is slow", 32)
+		}, []string{"warning The last backup of c.example did not succeed: c.example", "warning The backups of 2 sites lack a database: a.example b.example"}, nil},
+		"a lost database, and nothing is saved any more": {func() {
+			itself(well, well)
+			fails(0, "a.example", "x", 500)
+			lacks(0, []string{"shop"})
+			p.backups.Places[0].Sites[0].LastSaved, p.backups.Places[0].Failing[0].LastSaved = hours(60), hours(60)
+		}, []string{"danger a.example has no recent backup: a.example"}, nil},
+		"the server was off for days, and makes a backup now": {func() {
+			itself(well, well)
+			p.status.Started, p.backups.Running = hours(1), true
+			fails(0, "a.example", "x", 90)
+		}, []string{"warning The last backup of a.example did not succeed: a.example"}, nil},
+		"a backup every hour": {func() {
+			p.backups.Hours = 1
+			itself(api.PlaceItself{LastSuccess: hours(1)}, api.PlaceItself{LastSuccess: hours(1)})
+			fails(0, "a.example", "x", 7)
+			fails(0, "b.example", "x", 5)
+		}, []string{"danger a.example has no recent backup: a.example", "warning The last backup of b.example did not succeed: b.example"}, nil},
+		"more than have a name in the text": {func() {
+			itself(well, well)
+			for i := range 32 {
+				fails(0, fmt.Sprintf("s%02d.example", i), "x", 32)
+			}
+		}, []string{"warning The last backups of 32 sites did not succeed: " + strings.Join(manySites(32), " ")}, []string{"s28.example, s29.example and 2 others."}},
+		"a site whose record cannot be read": {func() {
+			itself(well, well)
+			p.broken["a.example"] = api.SiteUnknown
+			fails(0, "a.example", "x", 500)
+		}, []string{"danger a.example has no recent backup: a.example", "warning It is not known how a.example is: "}, nil},
+		"a change that was cut off": {func() {
+			itself(well, well)
+			p.broken["a.example"] = api.SiteCutOff
+			fails(0, "a.example", "x", 32)
+		}, []string{"danger The last change of a.example is not finished: ", "warning The last backup of a.example did not succeed: a.example"}, nil},
 		"many": {func() {
 			itself(well, well)
 			for _, name := range names {
 				fails(0, name, strings.Repeat("long ", 100)+"\x1b[31m\nfile", 32)
 			}
-		}, []string{"warning The last backups of 7 sites did not succeed: " + strings.Join(names, " ")}, []string{"Their earlier backups stay", "e.example, on this server: long long", "It is about a.example, b.example, c.example, d.example, e.example, f.example and g.example.", "The page Backups has the reasons of the other 2."}},
+		}, []string{"warning The last backups of 7 sites did not succeed: " + strings.Join(names, " ")}, []string{"Earlier backups stay", "e.example, on this server: long long", "It is about a.example, b.example, c.example, d.example, e.example, f.example and g.example.", "The page Backups has the reasons of the other 2."}},
 		// The place has a warning, and the sites are not told as if that were something else.
 		"nobody reaches a place": {func() {
 			itself(well, down)
@@ -734,18 +808,19 @@ func TestSitesWithoutABackup(t *testing.T) {
 	} {
 		p.backups.Places = []api.BackupPlace{{Name: api.BackupLocal, LastRun: hours(8), LastSuccess: hours(8)}, {Name: api.BackupRemote, LastRun: hours(8), LastSuccess: hours(8)}}
 		clear(p.broken)
+		p.backups.Hours, p.backups.Running, p.status.Started = 24, false, hours(100)
 		tt.change()
 		r := p.serverReport()
 		var got []string
 		for _, problem := range r.Problems {
 			got = append(got, fmt.Sprintf("%s %s: %s", problem.Level, problem.Title, strings.Join(problem.Names, " ")))
-			if strings.HasPrefix(problem.Title, "The files") {
+			if strings.HasPrefix(problem.Key, "site-") {
 				continue
 			}
 			if want := map[bool]string{true: "backup-old", false: "backup-failed"}[strings.Contains(problem.Text, "hours old")]; problem.Key != want || problem.Site != "" {
 				t.Errorf("%s: %+v", name, problem)
 			}
-			if len(problem.Text) > 2000 || strings.Contains(problem.Text, "\x1b") {
+			if len(problem.Text) > 3000 || strings.Contains(problem.Text, "\x1b") {
 				t.Errorf("%s: a text of %d bytes: %q", name, len(problem.Text), problem.Text)
 			}
 		}
@@ -770,5 +845,28 @@ func TestSitesWithoutABackup(t *testing.T) {
 	page := p.get("/backups").text()
 	if !strings.Contains(page, "Not complete") || !strings.Contains(page, "the last backup is not complete: a.example: the table orders cannot be read") || strings.Contains(page, "hours old") {
 		t.Errorf("the page: %s", page)
+	}
+}
+
+// How a place does is its own matter, wherever its last backup is shown: a site that fails for weeks makes it no older.
+func TestASiteMakesNoPlaceOlder(t *testing.T) {
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	old, last := p.time.Add(-500*time.Hour), p.time.Add(-8*time.Hour)
+	for i := range p.backups.Places {
+		at := &p.backups.Places[i]
+		one := api.BackupSite{Domain: domain("a.example"), Error: "x", LastSuccess: old}
+		at.LastSuccess, at.Error, at.Own, at.Failing, at.Sites = old, "a.example: x", &api.PlaceItself{LastSuccess: last}, []api.BackupSite{one}, []api.BackupSite{one}
+	}
+	for _, place := range p.serverReport().Server.Backups.Places {
+		if place.Failed || place.LastSuccess == nil || !place.LastSuccess.Equal(last) {
+			t.Errorf("%+v", place)
+		}
+	}
+	for _, path := range []string{"/", "/backups"} {
+		page := p.get(path)
+		if !strings.Contains(page.body, last.Format("2006-01-02T15:04")) {
+			t.Errorf("%s does not say when the last backup was", path)
+		}
 	}
 }

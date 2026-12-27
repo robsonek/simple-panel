@@ -76,8 +76,8 @@ func itself(p api.BackupPlace) api.PlaceItself {
 }
 
 func (s *server) describePlace(p api.BackupPlace, limit time.Duration) backupPlace {
-	place := backupPlace{BackupPlace: p, Title: placeNames[p.Name]}
-	own := itself(p)
+	place, own := backupPlace{BackupPlace: p, Title: placeNames[p.Name]}, itself(p)
+	place.LastSuccess = own.LastSuccess // a single site is said below the places
 	switch {
 	case p.Error != "" && own.Error == "":
 		place.statusLabel = statusLabel{"Not complete", "status-orange"}

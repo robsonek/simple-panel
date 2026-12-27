@@ -223,7 +223,7 @@ func (h *health) fillServer(to *status.Server) {
 	if b := h.Backups; b != nil {
 		to.Backups = &status.Backups{Next: known(b.Next), Places: []status.Place{}}
 		for _, p := range b.Places {
-			to.Backups.Places = append(to.Backups.Places, status.Place{Name: p.Name, LastSuccess: known(p.LastSuccess), Failed: p.Error != ""})
+			to.Backups.Places = append(to.Backups.Places, status.Place{Name: p.Name, LastSuccess: known(itself(p).LastSuccess), Failed: itself(p).Error != ""})
 		}
 	}
 	for _, a := range h.Advice {
