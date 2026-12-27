@@ -374,7 +374,11 @@ func (s *Setup) resultBackups(ctx context.Context) ([]string, error) {
 }
 
 func (s *Setup) resultPanel(ctx context.Context) ([]string, error) {
-	problems, err := s.unitProblems(ctx, panelUnits...)
+	timer, err := s.mails()
+	if err != nil {
+		return nil, err
+	}
+	problems, err := s.unitProblems(ctx, append(timer, panelUnits...)...)
 	if err != nil {
 		return nil, err
 	}

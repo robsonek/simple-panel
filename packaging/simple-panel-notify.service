@@ -1,0 +1,58 @@
+# Looks for problems and sends a mail about what is new, see "simple-panel notify". Started by
+# simple-panel-notify.timer.
+#
+# It is the only part of the panel that has the password of the mail server, which systemd hands to it, and the only
+# one besides the agent and the backups that reaches the network. So it has a user of its own and sees nothing else: no
+# site, no log, no backup, no database, and not the agent.
+[Unit]
+Description=simple-panel: send a mail about new problems
+Documentation=https://robsonek.github.io/simple-panel/docs/notifications.html
+ConditionPathExists=/etc/simple-panel/notify.json
+Wants=simple-panel-look.socket
+After=simple-panel-look.socket network-online.target
+
+[Service]
+Type=oneshot
+User=simple-panel-notify
+Group=simple-panel-notify
+LoadCredential=settings:/etc/simple-panel/notify.json
+ExecStart=/usr/bin/simple-panel notify-send
+SyslogIdentifier=simple-panel-notify
+TimeoutStartSec=4min
+# For what it remembers while the disk is full.
+RuntimeDirectory=simple-panel-notify
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# Each start and end would be a line in the journal.
+LogLevelMax=notice
+SyslogLevel=notice
+Nice=10
+MemoryMax=128M
+TasksMax=64
+UMask=0077
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/simple-panel/notify
+ProtectHome=yes
+InaccessiblePaths=-/var/www -/etc/simple-panel -/var/log -/var/backups -/var/lib/simple-panel/panel -/run/simple-panel -/run/dbus -/run/mysqld -/dev/shm -/dev/mqueue
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

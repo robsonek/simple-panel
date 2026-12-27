@@ -162,7 +162,7 @@ func TestStatusForTheUserOfASite(t *testing.T) {
 		"about another site":     {[]string{other}, 2, 0, "There was no answer."},
 	} {
 		r, asked := reloadServer(t, tt.answers...)
-		client := statusClient{socket: r.socket, about: domain, limit: 300 * time.Millisecond, pause: 5 * time.Millisecond}
+		client := statusClient{socket: r.socket, about: domain.String(), limit: 300 * time.Millisecond, pause: 5 * time.Millisecond}
 		if tt.code != 2 {
 			client.limit = 10 * time.Second
 		}
@@ -174,7 +174,7 @@ func TestStatusForTheUserOfASite(t *testing.T) {
 			t.Errorf("%s: %d questions, want %d", name, n, tt.asked)
 		}
 	}
-	client := statusClient{socket: filepath.Join(t.TempDir(), "s"), about: domain, limit: 10 * time.Second, pause: time.Second}
+	client := statusClient{socket: filepath.Join(t.TempDir(), "s"), about: domain.String(), limit: 10 * time.Second, pause: time.Second}
 	var stdout bytes.Buffer
 	if began, code := time.Now(), client.report(t.Context(), false, &stdout, io.Discard); code != 2 || time.Since(began) > 5*time.Second || !strings.Contains(stdout.String(), "Apply its settings again in the panel") {
 		t.Errorf("without a socket: exit %d after %s, %s", code, time.Since(began), stdout.String())

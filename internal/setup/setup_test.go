@@ -18,6 +18,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -816,6 +817,16 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			named("the backups on this server cannot be used", "the config file is damaged")(t, h, err)
 			if h.active("simple-panel.service") != "active" {
 				t.Error("the steps after it did not come")
+			}
+		}},
+
+		// The notifications, which only some servers have.
+		"no mails": {func(h *host) { h.write(notify.SettingsPath, "{}"); h.stop(notify.Timer) }, runs(notify.Timer)},
+		"mails are off on purpose": {func(h *host) { h.write(notify.SettingsPath, "{}"); off(notify.Timer, "disabled")(h) },
+			left(notify.Timer, "no mail comes about problems", "systemctl enable --now "+notify.Timer)},
+		"nobody wants mails": {func(h *host) { h.stop(notify.Timer) }, func(t *testing.T, h *host, err error) {
+			if err != nil || h.active(notify.Timer) == "active" || strings.Contains(h.out.String(), notify.Timer) {
+				t.Errorf("%v\n%s", err, h.out)
 			}
 		}},
 

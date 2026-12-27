@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/redis"
 )
 
@@ -29,6 +30,7 @@ const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--ad
        simple-panel program stop | start | restart DOMAIN NAME
        simple-panel nginx reload
        simple-panel telemetry [allow | block]
+       simple-panel notify setup | show | test | off
        simple-panel server clock | swap | mariadb-memory SIZE | overcommit
        simple-panel backup setup | forget-remote | retention | limit | unlock | run | list | restore
        simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
@@ -86,6 +88,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return nginxCommand(context.Background(), args[1:], stdout, stderr)
 	case "telemetry":
 		return telemetryCommand(context.Background(), args[1:], stdout, stderr)
+	case "notify":
+		return notifyCommand(context.Background(), args[1:], stdin, stdout, stderr)
 	case "server":
 		return serverCommand(context.Background(), args[1:], stdout, stderr)
 	case "backup":
@@ -94,6 +98,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return panelCopy(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case api.PanelStatus: // internal, started by "status" and by the socket of a site
 		return panelStatus(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
+	case notify.Command: // internal, started by its timer and by "notify"
+		return notifySend(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdin, stderr)
 	case "run-updates": // internal, started by the agent
 		return runUpdates(context.Background(), args[1:], stdout, stderr)
 	case "hook": // internal, started by apt and certbot

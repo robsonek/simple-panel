@@ -61,6 +61,18 @@ contents:
   - src: packaging/simple-panel-backup.timer
     dst: /usr/lib/systemd/system/simple-panel-backup.timer
     file_info: {mode: 0644}
+  - src: packaging/simple-panel-look.socket
+    dst: /usr/lib/systemd/system/simple-panel-look.socket
+    file_info: {mode: 0644}
+  - src: packaging/simple-panel-look@.service
+    dst: /usr/lib/systemd/system/simple-panel-look@.service
+    file_info: {mode: 0644}
+  - src: packaging/simple-panel-notify.service
+    dst: /usr/lib/systemd/system/simple-panel-notify.service
+    file_info: {mode: 0644}
+  - src: packaging/simple-panel-notify.timer
+    dst: /usr/lib/systemd/system/simple-panel-notify.timer
+    file_info: {mode: 0644}
   - src: packaging/sysusers.conf
     dst: /usr/lib/sysusers.d/simple-panel.conf
     file_info: {mode: 0644}

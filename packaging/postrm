@@ -35,6 +35,14 @@ deb-systemd-helper purge simple-panel-agent.socket simple-panel.socket \
 	simple-panel-backup.timer \
 	simple-panel-agent.service simple-panel.service >/dev/null || true
 rm -rf /var/lib/simple-panel/panel /etc/systemd/system/simple-panel-backup.timer.d
+# With the password of the mail server. The link is what "simple-panel notify setup" has enabled.
+rm -rf /etc/simple-panel/notify.json /var/lib/simple-panel/notify /run/simple-panel-notify \
+	/etc/systemd/system/timers.target.wants/simple-panel-notify.timer
+if getent passwd simple-panel-notify >/dev/null && ! userdel simple-panel-notify; then
+	echo "simple-panel: warning: the user simple-panel-notify was not deleted; once its processes have ended, run: userdel simple-panel-notify" >&2
+elif getent group simple-panel-notify >/dev/null; then
+	groupdel simple-panel-notify || true
+fi
 # This line names a command that is gone now. sed keeps the rest of the file, its mode and its
 # owner, but would put a copy in the place of a link.
 hosts=/etc/hosts
@@ -75,7 +83,8 @@ if [ -n "$sockets" ] && [ -d /run/systemd/system ]; then
 	systemctl start $sockets || true
 fi
 cat <<MSG
-Deleted: the database of the panel, with its accounts and settings$user$reports.
+Deleted: the database of the panel, with its accounts and settings, the settings
+of the notifications by mail$user$reports.
 Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration,
 their sockets for the reload of PHP and for their status, and their certificates in /etc/simple-panel and
 /etc/systemd/system, their Redis with its data in /var/lib/simple-panel/redis,

@@ -22,7 +22,10 @@ remove | deconfigure)
 		deb-systemd-invoke stop simple-panel.socket simple-panel-agent.socket \
 			simple-panel.service simple-panel-agent.service \
 			simple-panel-refresh.timer simple-panel-refresh.service \
-			simple-panel-backup.timer simple-panel-backup.service || true
+			simple-panel-backup.timer simple-panel-backup.service \
+			simple-panel-notify.timer simple-panel-notify.service \
+			simple-panel-look.socket || true
+		systemctl stop 'simple-panel-look@*.service' || true
 	fi
 	;;
 esac
