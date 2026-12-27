@@ -88,12 +88,14 @@ func (s *server) networkOf(ctx context.Context, site store.Site) networkNow {
 	rest := " Until that is repaired, it is not certain what the site reaches."
 	if !spec.Network.Closed {
 		// Its rules change after its record. A job that has succeeded has seen them.
-		if siteSettled(site) || !s.wasClosed(ctx, site) || serverErr == nil && server.NetworkProblem == "" && !server.NetworkUnknown {
+		known := serverErr == nil && !server.NetworkUnknown
+		doubt := !siteSettled(site) && (!known || server.NetworkProblem != "" && s.wasClosed(ctx, site))
+		if !doubt && !(known && stillRefused(server, domain)) {
 			now.statusLabel = statusLabel{"Open", "status-secondary"}
 			now.Text = "This site reaches everything on this server and in its private network, also the application behind another site, past its password." + applicationNote(*spec)
 			return now
 		}
-		begin = "The settings on the server open the network of this site, but no job has succeeded since it was closed, and "
+		begin = "The settings on the server open the network of this site, but "
 		rest = " Until that is repaired, the network may still be closed."
 	}
 	switch {
@@ -113,8 +115,16 @@ func (s *server) networkOf(ctx context.Context, site store.Site) networkNow {
 	return now
 }
 
+// stillRefused reports whether the agent names a site among the open ones for which the rules are still those of a closed one.
+// It does so in its text about what is wrong with them, and names no other open site there.
+func stillRefused(server api.ServerStatus, domain ident.Domain) bool {
+	words := strings.FieldsFunc(server.NetworkProblem, func(r rune) bool { return r == ' ' || r == ',' || r == ':' || r == ';' })
+	return slices.ContainsFunc(words, func(word string) bool { return strings.TrimSuffix(word, ".") == domain.String() })
+}
+
 // wasClosed reports whether the network of a site was closed by its last job that has succeeded, or was to be closed by one
-// since. Without that, no job that has failed can have left it closed. What is not known counts as closed.
+// since. Then a job that has failed can have left it closed, also before the agent has looked, see stillRefused. If somebody
+// has closed it behind the panel, only the agent knows. What is not known here counts as closed.
 func (s *server) wasClosed(ctx context.Context, site store.Site) bool {
 	jobs, err := s.Store.SiteJobs(ctx, site.Spec.Domain, 50)
 	if err != nil {
@@ -142,7 +152,7 @@ func (s *server) busyThere(ctx context.Context, domain ident.Domain) bool {
 // closedText says what a closed site reaches.
 func closedText(spec api.SiteSpec) string {
 	reaches := []string{"the internet", "its databases", "the websites on this server", "name servers"}
-	if _, _, own := ownTarget(spec); own {
+	if own, _ := ownTarget(spec); own != nil {
 		reaches = append(reaches, "the application behind it at "+spec.Proxy.String())
 	}
 	text := "This site reaches " + enumerate(reaches) + ". Everything else on this server and in private networks is refused"
@@ -165,38 +175,70 @@ func applicationNote(spec api.SiteSpec) string {
 	return " That is about the SSH sessions and cron jobs of the site. The application behind it, at " + spec.Proxy.String() + ", is no part of the site: nothing here restricts it, and it reaches what it reached before."
 }
 
-// ownTarget returns where a site forwards its requests, and whether it reaches that without an exception when its network is
-// closed. The agent looks no name up for that, and opens no address that stands for another one. The address is the zero one
-// for this server.
-func ownTarget(spec api.SiteSpec) (address netip.Addr, port string, reached bool) {
+// ownTarget returns the addresses and the port at which a site reaches the target of its requests without an exception when its
+// network is closed, as the agent opens them: exactly these. There are none for a name, which it does not look up, and for an
+// address that stands for another one.
+func ownTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port) {
 	if spec.Proxy == nil {
-		return address, "", false
+		return nil, port
 	}
 	target, err := url.Parse(spec.Proxy.String())
 	if err != nil {
-		return address, "", false
+		return nil, port
 	}
-	if port = target.Port(); port == "" {
-		port = map[string]string{"http": "80", "https": "443"}[target.Scheme]
+	number := target.Port()
+	if number == "" {
+		number = map[string]string{"http": "80", "https": "443"}[target.Scheme]
 	}
+	if port, err = ident.ParsePort(number); err != nil {
+		return nil, port
+	}
+	here := []netip.Addr{localhost, netip.IPv6Loopback()}
 	if target.Hostname() == "localhost" {
-		return address, port, true
+		return here, port
 	}
-	if address, err = netip.ParseAddr(target.Hostname()); err != nil {
-		return netip.Addr{}, port, false
+	address, err := netip.ParseAddr(target.Hostname())
+	if address = address.Unmap(); err != nil || slices.Contains(ident.Metadata, address) || within(address, translatedNetworks) {
+		return nil, port
 	}
-	if slices.Contains(ident.Metadata, address) { // from before such a target was refused
-		return address, port, false
+	if address.IsUnspecified() {
+		return here, port
 	}
-	for _, network := range []string{"64:ff9b::/32", "2002::/16"} {
-		if netip.MustParsePrefix(network).Contains(address) {
-			return address, port, false
+	return []netip.Addr{address}, port
+}
+
+var (
+	localhost = netip.AddrFrom4([4]byte{127, 0, 0, 1})
+
+	translatedNetworks = []string{"64:ff9b::/32", "2002::/16"}
+	// notInternet is what a closed site is refused, as the rules of the agent have it.
+	notInternet = []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/3",
+		"::/96", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8"}
+)
+
+func within(address netip.Addr, networks []string) bool {
+	return slices.ContainsFunc(networks, func(network string) bool { return netip.MustParsePrefix(network).Contains(address) })
+}
+
+// opensTarget reports whether the target of a proxy site opens an address for it that it does not reach with the settings
+// before. Every closed site reaches the internet, name servers, the websites and the databases of this server.
+func opensTarget(before, after api.SiteSpec) bool {
+	addresses, port := ownTarget(after)
+	present, presentPort := ownTarget(before)
+	number := port.String()
+	return slices.ContainsFunc(addresses, func(address netip.Addr) bool {
+		switch here := address.IsLoopback(); {
+		case !within(address, notInternet) || number == "53" || here && (number == "80" || number == "443") || address == localhost && number == "3306":
+			return false
+		case presentPort == port && slices.Contains(present, address):
+			return false
+		case here:
+			return !slices.Contains(before.Network.Ports, port)
+		default:
+			access := api.NetworkAccess{Network: netip.PrefixFrom(address, address.BitLen()), Port: &port}
+			return !slices.ContainsFunc(before.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) })
 		}
-	}
-	if address.IsLoopback() || address.IsUnspecified() {
-		address = netip.Addr{}
-	}
-	return address, port, true
+	})
 }
 
 // withoutPort says what a closed site reaches at a port of this server without an exception. all means that it is everything.
@@ -209,7 +251,7 @@ func withoutPort(spec api.SiteSpec, port ident.Port) (stays string, all bool) {
 	case "3306":
 		return "its own databases, at 127.0.0.1", false
 	}
-	if address, own, reached := ownTarget(spec); reached && !address.IsValid() && own == port.String() {
+	if addresses, own := ownTarget(spec); own == port && slices.ContainsFunc(addresses, netip.Addr.IsLoopback) {
 		return "the application behind it, at " + spec.Proxy.String(), false
 	}
 	return "", false
@@ -224,7 +266,7 @@ func withoutAccess(spec api.SiteSpec, access api.NetworkAccess) (stays string, a
 	if access.Port == nil {
 		parts = append(parts, "name servers at port 53")
 	}
-	if address, own, reached := ownTarget(spec); reached && address.IsValid() && access.Network.Contains(address) && (access.Port == nil || access.Port.String() == own) {
+	if addresses, own := ownTarget(spec); slices.ContainsFunc(addresses, access.Network.Contains) && (access.Port == nil || *access.Port == own) {
 		parts = append(parts, "the application behind it, at "+spec.Proxy.String())
 	}
 	return enumerate(parts), false
@@ -236,11 +278,11 @@ func withoutAccess(spec api.SiteSpec, access api.NetworkAccess) (stays string, a
 // does not have loses nothing.
 func (s *server) networkOpens(ctx context.Context, site store.Site, after api.SiteSpec) string {
 	gives := after.Network.Texts()
-	target, own := ownException(after)
-	if own {
+	// With nothing else before, for the case that nobody can say.
+	if after.Network.Closed && opensTarget(api.SiteSpec{}, after) {
 		gives = append(gives, applicationName(after))
 	}
-	if after.Network.Closed && len(gives) == 0 || site.New() { // the agent refuses a new one if the server has it
+	if after.Network.Closed && len(gives) == 0 {
 		return ""
 	}
 	const reaches = "the site, and whoever has broken into it, then reaches everything on this server and in its private networks."
@@ -271,40 +313,18 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 			more = append(more, api.NetworkSpec{Ports: []ident.Port{port}}.Texts()...)
 		}
 	}
-	allows := func(access api.NetworkAccess) bool {
-		return slices.ContainsFunc(now.Networks, func(other api.NetworkAccess) bool { return covers(other, access) })
-	}
 	for _, access := range after.Network.Networks {
-		if !allows(access) {
+		if !slices.ContainsFunc(now.Networks, func(other api.NetworkAccess) bool { return covers(other, access) }) {
 			more = append(more, access.Text())
 		}
 	}
-	if present, has := ownException(*spec); own && !(has && present.Text() == target.Text()) && !(target.Network.IsValid() && allows(target)) && !(!target.Network.IsValid() && slices.Contains(now.Ports, *target.Port)) {
+	if opensTarget(*spec, after) {
 		more = append(more, applicationName(after))
 	}
 	if len(more) == 0 {
 		return ""
 	}
 	return "The server refuses the site now what the settings of the panel allow: " + enumerate(more) + ". This allows it, also for whoever has broken into the site."
-}
-
-// ownException returns what the target of a proxy opens for a site whose network is closed, as an exception would. For this
-// server it has no network. There is none for what every closed site reaches.
-func ownException(spec api.SiteSpec) (access api.NetworkAccess, ok bool) {
-	address, number, reached := ownTarget(spec)
-	if !reached || !spec.Network.Closed {
-		return access, false
-	}
-	port, err := ident.ParsePort(number)
-	if err != nil {
-		return access, false
-	}
-	access.Port = &port
-	if address.IsValid() {
-		access.Network = netip.PrefixFrom(address, address.BitLen())
-		return access, true
-	}
-	return access, !slices.Contains([]string{"53", "80", "443", "3306"}, number)
 }
 
 func applicationName(spec api.SiteSpec) string {
@@ -534,7 +554,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 		return change, cannotClose(server.NetworkProblem) + " Nothing was changed."
 	}
 	stays := "the internet, its databases, the websites on this server and name servers"
-	if _, _, own := ownTarget(site.Spec); own {
+	if own, _ := ownTarget(site.Spec); own != nil {
 		stays += ", and the application behind it at " + site.Spec.Proxy.String()
 	}
 	lines := []string{"This closes the network of " + name + ".", "- Stays: " + stays + "."}

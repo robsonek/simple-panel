@@ -836,6 +836,7 @@ func TestAFailedJobNeedsAttention(t *testing.T) {
 	path := sitePath(site) + "/settings"
 	form := p.get(path).form(path)
 	form.Set("php", "8.5")
+	p.hasNoSites()
 	p.submit(path, form)
 	p.finish(store.JobFailed, "again")
 
@@ -850,6 +851,7 @@ func TestAFailedJobNeedsAttention(t *testing.T) {
 	}
 	p.wantAudit(fmt.Sprintf("admin | site.apply | Apply the settings of a.example | %s | queued as job %d", clientIP, retried.Job.ID))
 	p.finish(store.JobSucceeded, "")
+	p.hasPHP("8.3", "8.4", "8.5")
 	if page := p.get(sitePath(site)); strings.Contains(page.text(), "Try again") || !strings.Contains(page.text(), "Active") {
 		t.Errorf("after the success: %s", page.text())
 	}
@@ -1208,6 +1210,7 @@ func TestAnOldPageDoesNotRepeatOrDelete(t *testing.T) {
 	p := sitesPanel(t)
 	p.createSite("domain", "a.example", "php", "8.4")
 	p.finish(store.JobFailed, "message")
+	p.hasNoSites()
 	path := sitePath(p.site())
 	old, settings := p.get(path), p.get(path+"/settings")
 	p.change(settings, path+"/settings", "php", "8.5")
@@ -1329,7 +1332,8 @@ func TestAFailedSiteCanBeRepeatedWithoutTheAgent(t *testing.T) {
 	p.finish(store.JobFailed, "message")
 	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, fmt.Errorf("hang up") })
 	path := sitePath(p.site())
-	if res := p.change(p.get(path), path+"/apply"); res.StatusCode != 303 {
+	// Nobody can say that the server has nothing of it, so it takes a code.
+	if res := p.confirm(p.change(p.get(path), path+"/apply")); res.StatusCode != 303 {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }

@@ -546,7 +546,9 @@ func TestACreationSaysWhetherItTakesOver(t *testing.T) {
 		t.Errorf("a new site: %+v", req)
 	}
 	p.finish(store.JobFailed, "nginx rejected it")
+	p.change(func() { p.check = &api.SiteCheck{Sites: []api.CheckedSite{}} })
 	p.post(sitePath(p.site())+"/apply", "version", p.version())
+	p.change(func() { p.check = nil })
 	if req := request(p); !req.New || req.Existing {
 		t.Errorf("tried again: %+v", req)
 	}
