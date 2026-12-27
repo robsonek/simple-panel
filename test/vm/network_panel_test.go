@@ -103,6 +103,22 @@ func TestNetworkInThePanel(t *testing.T) {
 	says("taken back", tab, "Closed This site reaches", "except for 10.1.2.0/24 port 5432.")
 	reaches("taken back", false)
 
+	// Every closed site reaches the websites over TCP. An exception for their port adds UDP.
+	output(t, "/usr/bin/systemd-run", "--quiet", "--unit=sp-test-udp", "/usr/bin/python3", "-c", "import socket\ns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1', 443))\nwhile True: s.sendto(b'y', s.recvfrom(9)[1])")
+	udp := func(when, want string) {
+		t.Helper()
+		if !becomes(10*time.Second, func() bool {
+			return strings.Contains(php(t, spec, "python3 "+reachPath+" 'udp 127.0.0.1 443'"), "udp 127.0.0.1 443: "+want)
+		}) {
+			t.Errorf("UDP at 443, %s: %s", when, php(t, spec, "python3 "+reachPath+" 'udp 127.0.0.1 443'"))
+		}
+	}
+	udp("closed", "refused EPERM")
+	job(t, b, b.confirm(t, tab+"/allow-port", send("/allow-port", "port", "443"), "UDP at this port, which HTTP/3 uses."), "Succeeded")
+	udp("allowed", "reached")
+	agree("/remove", send("/remove", "exception", "port 443 of this server"), "the websites on this server, over TCP.")
+	udp("taken back", "refused EPERM")
+
 	// Root has opened the site on the server.
 	setClosed(t, spec, false)
 	says("opened by root", tab, "Open This site reaches everything", "On the server: open.", "In the panel: closed, except for 10.1.2.0/24 port 5432.")
