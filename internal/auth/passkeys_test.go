@@ -77,7 +77,12 @@ func (p *panel) signed(s *Session, b *passkeytest.Browser, request ...string) st
 }
 
 func (p *panel) confirmed(s *Session, request []string, answer string) error {
-	return p.ConfirmWithPasskey(p.t.Context(), s, PasskeyAnswer{here, request, answer})
+	p.t.Helper()
+	name, err := p.ConfirmWithPasskey(p.t.Context(), s, PasskeyAnswer{here, request, answer})
+	if (name != "") != (err == nil) {
+		p.t.Errorf("ConfirmWithPasskey: %q, %v", name, err)
+	}
+	return err
 }
 
 // logged returns what is logged from now on until the end of the test, of any level.
@@ -488,7 +493,7 @@ func TestNothingIsFinishedAtAnAddress(t *testing.T) {
 		if cookie, _, _, err := p.PasskeyLogin(t.Context(), at, passkeytest.Must(t, answer, err), home); !errors.Is(err, store.ErrNotFound) || cookie != nil {
 			t.Errorf("PasskeyLogin at %s: %v", name, err)
 		}
-		if err := p.ConfirmWithPasskey(t.Context(), s, PasskeyAnswer{at, nil, p.signed(s, b)}); !errors.Is(err, store.ErrNotFound) {
+		if _, err := p.ConfirmWithPasskey(t.Context(), s, PasskeyAnswer{at, nil, p.signed(s, b)}); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("ConfirmWithPasskey at %s: %v", name, err)
 		}
 	}
@@ -992,7 +997,7 @@ func TestAPasskeyInPlaceOfTheCodeForANewPassword(t *testing.T) {
 	p, a, s := withPasskey(t, b)
 	const next = "another good password"
 	change := func(current, next string, request ...string) error {
-		_, err := p.ChangePasswordWithPasskey(t.Context(), s, current, next, PasskeyAnswer{here, request, p.signed(s, b, "change")})
+		_, _, err := p.ChangePasswordWithPasskey(t.Context(), s, current, next, PasskeyAnswer{here, request, p.signed(s, b, "change")})
 		return err
 	}
 	for name, c := range map[string]struct {
@@ -1010,9 +1015,9 @@ func TestAPasskeyInPlaceOfTheCodeForANewPassword(t *testing.T) {
 	if !p.onlyPasskey(s).LastUsedAt.IsZero() {
 		t.Error("the passkey counts as used")
 	}
-	cookie, err := p.ChangePasswordWithPasskey(t.Context(), s, goodPassword, next, PasskeyAnswer{here, []string{"change"}, p.signed(s, b, "change")})
-	if err != nil {
-		t.Fatal(err)
+	cookie, name, err := p.ChangePasswordWithPasskey(t.Context(), s, goodPassword, next, PasskeyAnswer{here, []string{"change"}, p.signed(s, b, "change")})
+	if err != nil || name != "Laptop" {
+		t.Fatal(name, err)
 	}
 	if _, err := p.session(cookie); err != nil {
 		t.Errorf("the session does not go on: %v", err)

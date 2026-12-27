@@ -511,6 +511,7 @@ func TestAPasskeyConfirms(t *testing.T) {
 	if res := p.submit(action, signed); !res.redirectsTo("/") || len(done) != 1 {
 		t.Fatalf("the right one: %d %s", res.StatusCode, res.text())
 	}
+	p.wantAudit("admin | confirm | Delete the site | " + clientIP + " | ok, with the passkey iPhone")
 	if want := "keep=files&keep=database&text=one%0D%0Atwo"; done[0].Encode() != want {
 		t.Errorf("the handler gets %v, want %s", done[0].Encode(), want)
 	}
@@ -728,6 +729,7 @@ func TestANewPasswordWithAPasskey(t *testing.T) {
 	if res := p.submit("/account/password", p.sign(b, "/account/password", form)); !res.redirectsTo("/account?changed") {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
+	p.wantAudit("admin | password.change | admin | " + clientIP + " | ok, with the passkey iPhone")
 	p.password = next
 	p.signIn()
 	entries := len(p.audited())

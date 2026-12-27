@@ -44,7 +44,7 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 	addr := visitOf(r).addr
 	cookie, account, name, err := s.Auth.PasskeyLogin(r.Context(), placeOf(r), r.PostForm.Get(passkeyField), addr)
 	if err == nil {
-		s.audit(r, actor(account), "login", actor(account), fmt.Sprintf("%s, with the passkey %s", resultOK, name))
+		s.audit(r, actor(account), "login", actor(account), byPasskey(name))
 		http.SetCookie(w, cookie)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
@@ -75,6 +75,10 @@ func (s *server) hasPasskey(r *http.Request) (bool, error) {
 	list, err := s.Auth.Passkeys(r.Context(), session)
 	return slices.ContainsFunc(list, func(p store.Passkey) bool { return p.Domain == domain }), err
 }
+
+// byPasskey is the result in the audit log for what somebody has done with a passkey. The name was
+// chosen by the owner of the account.
+func byPasskey(name string) string { return resultOK + ", with the passkey " + name }
 
 // passkeyRefusal is refusal for a passkey. The result is empty if there is nothing to record: nobody
 // has tried anything.

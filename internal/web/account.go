@@ -62,13 +62,16 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		return s.beginConfirmation(w, r, what, "")
 	}
 	var cookie *http.Cookie
+	result := resultOK
 	var err error
 	switch {
 	case code == "" && (signed == "" || signed == askQuestion):
 		// Nobody has tried to guess anything.
 		return again(http.StatusUnprocessableEntity, accountForm{Error: "Enter a new code to confirm this."})
 	case code == "":
-		cookie, err = s.Auth.ChangePasswordWithPasskey(ctx, session, current, next, passkeyAnswer(r, what, "", signed))
+		var name string
+		cookie, name, err = s.Auth.ChangePasswordWithPasskey(ctx, session, current, next, passkeyAnswer(r, what, "", signed))
+		result = byPasskey(name)
 	default:
 		cookie, err = s.Auth.ChangePassword(ctx, session, current, next, code)
 	}
@@ -89,7 +92,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		}
 		return again(status, accountForm{Error: message})
 	}
-	s.audit(r, session.Login, "password.change", session.Login, resultOK)
+	s.audit(r, session.Login, "password.change", session.Login, result)
 	http.SetCookie(w, cookie) // the session goes on with another token
 	http.Redirect(w, r, "/account?changed", http.StatusSeeOther)
 	return nil

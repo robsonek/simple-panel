@@ -59,7 +59,7 @@ If a device with one of your passkeys is lost or stolen, do this at once, from a
 Somebody was signed in as you and had a code, or has the passkeys of your password manager.
 
 1. Have root run `sudo simple-panel user reset LOGIN` on the server, open the link at once and go through to the end. Only then are all passkeys of the account and all its sessions gone, and you get a new password, a new secret for the app and new recovery codes. Changing only the password leaves the passkeys.
-2. Look into the audit log on the page **Server** for `passkey.add`, and for what was done after it. It also says from which address.
+2. Look into the audit log on the page **Server** for `passkey.add`, and for `with the passkey` and its name: that is what was done with it, and from which address.
 3. Change the password in front of the panel with `sudo simple-panel access reset`.
 
 If you bring back a backup of the panel itself, passkeys that were removed after it are there again. Look at the list then.

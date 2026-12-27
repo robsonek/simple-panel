@@ -196,7 +196,7 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	c.click(`button[data-passkey=confirm]`)
 	c.wait(`location.search === "?passkey-removed"`)
 	for _, line := range p.audited() {
-		if strings.Contains(line, "| confirm |") || strings.Contains(line, "password.change") && !strings.HasSuffix(line, "| ok") {
+		if (strings.Contains(line, "| confirm |") || strings.Contains(line, "password.change")) && !strings.HasSuffix(line, "| ok, with the passkey Chrome") {
 			t.Errorf("something was refused: %s", line)
 		}
 	}

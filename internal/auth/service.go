@@ -160,11 +160,13 @@ func (s *Service) ChangePassword(ctx context.Context, session *Session, current,
 }
 
 // ChangePasswordWithPasskey is ChangePassword with a passkey in place of the code, and has the errors of
-// ConfirmWithPasskey in addition.
-func (s *Service) ChangePasswordWithPasskey(ctx context.Context, session *Session, current, next string, a PasskeyAnswer) (*http.Cookie, error) {
-	return s.changePassword(ctx, session, current, next, func(live store.Session) (store.Code, error) {
-		return s.confirmPasskey(ctx, live, &current, a)
+// ConfirmWithPasskey in addition. It returns the name of the passkey as well.
+func (s *Service) ChangePasswordWithPasskey(ctx context.Context, session *Session, current, next string, a PasskeyAnswer) (cookie *http.Cookie, name string, err error) {
+	cookie, err = s.changePassword(ctx, session, current, next, func(live store.Session) (c store.Code, err error) {
+		c, name, err = s.confirmPasskey(ctx, live, &current, a)
+		return c, err
 	})
+	return cookie, name, err
 }
 
 func (s *Service) changePassword(ctx context.Context, session *Session, current, next string, confirm func(store.Session) (store.Code, error)) (*http.Cookie, error) {

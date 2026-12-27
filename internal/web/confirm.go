@@ -137,7 +137,11 @@ func (s *server) checkConfirmation(r *http.Request, what, description, code, sig
 	var result string
 	var ok bool
 	if code == "" {
-		err = s.Auth.ConfirmWithPasskey(r.Context(), session, passkeyAnswer(r, what, description, signed))
+		var name string
+		if name, err = s.Auth.ConfirmWithPasskey(r.Context(), session, passkeyAnswer(r, what, description, signed)); err == nil {
+			// Whoever finds a passkey that he does not know has to see what was done with it.
+			s.audit(r, session.Login, "confirm", what, byPasskey(name))
+		}
 		status, message, result, ok = passkeyRefusal(r.Context(), err, "The panel does not accept this passkey here. Try it once more, or enter a code.")
 	} else {
 		err = s.Auth.Reauth(r.Context(), session, code)
