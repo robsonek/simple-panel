@@ -164,6 +164,9 @@ func ownTarget(spec api.SiteSpec) (address netip.Addr, port string, reached bool
 	if address, err = netip.ParseAddr(target.Hostname()); err != nil {
 		return netip.Addr{}, port, false
 	}
+	if slices.Contains(ident.Metadata, address) { // from before such a target was refused
+		return address, port, false
+	}
 	for _, network := range []string{"64:ff9b::/32", "2002::/16"} {
 		if netip.MustParsePrefix(network).Contains(address) {
 			return address, port, false
