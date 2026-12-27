@@ -32,7 +32,7 @@ sudo du -xh --max-depth=3 / | sort -h | tail -n 20 | cat -v
 
 If even that does not show where the space is, a program writes to a file that was deleted. A restart of this program, or of the server, frees it.
 
-The sites are counted every six hours, and earlier once a disk has changed a lot. The count works slowly on purpose, and for all sites together at most one hundredth of the time, so that visitors do not notice it. A site with millions of files is therefore counted more seldom, and the page shows how old each number is. A new site is counted within some minutes. During a backup, a restore or a deletion of a site, it waits. On a disk with XFS or Btrfs, copies of a file can share their space, and each of them counts as a whole here.
+The sites are counted every six hours, and earlier once a disk has changed a lot. The count works slowly on purpose, and for all sites together at most one twentieth of the time, so that visitors do not notice it. With many sites that have hundreds of thousands of files each, a number can therefore be days or even weeks old. The page shows when each one was counted, and says so if it was more than a week ago. A new site is counted within some minutes. During a backup, a restore or a deletion of a site, it waits. On a disk with XFS or Btrfs, copies of a file can share their space, and each of them counts as a whole here.
 
 ## Jobs
 

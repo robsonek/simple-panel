@@ -130,5 +130,6 @@ id="{{or .id .name}}" name="{{.name}}"
 {{range .Notes}}<p class="mb-0">{{.}}</p>
 {{end -}}
 {{if .Failed}}<p class="mb-0">It could not be counted{{if not .Tried.IsZero}} at {{template "time" .Tried}}{{end}}: {{.Failed}}</p>
-{{else if .Overdue}}<p class="mb-0">It was not counted for longer than it should be.</p>{{end}}
+{{else if .Overdue}}<p class="mb-0">It was not counted for longer than it should be.</p>
+{{else if .Old}}<p class="mb-0">This number is more than a week old. Large sites are counted seldom.</p>{{end}}
 {{- end}}

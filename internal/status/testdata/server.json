@@ -217,6 +217,7 @@
         "bytes": 17825792,
         "files": 1234,
         "at_least": true,
+        "old": true,
         "file_bytes": 6291456,
         "database_bytes": 8388608,
         "log_bytes": 1048576,

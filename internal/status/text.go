@@ -214,7 +214,11 @@ func (s Site) brief() string {
 	if s.Disk == nil {
 		words = append(words, "size "+notKnown)
 	} else {
-		words = append(words, s.Disk.size()+" on the disk")
+		size := s.Disk.size() + " on the disk"
+		if s.Disk.Old {
+			size += " on " + s.Disk.Counted.UTC().Format("2 Jan 2006")
+		}
+		words = append(words, size)
 	}
 	count := func(known bool, n int, one, many string) {
 		switch {

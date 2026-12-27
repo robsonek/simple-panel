@@ -17,8 +17,12 @@ import (
 // by tests.
 var usageDepth = 2048
 
-// usageRemembered is how many directories of a site are remembered, to find those that move while they are counted.
-var usageRemembered = 1 << 20
+// These are remembered to find what moves while it is counted: so many directories, and as many files as this large.
+// If there are more, nobody can tell for all of them, and the number is "at least". Replaced by tests.
+var (
+	usageRemembered       = 1 << 19 // which is about 20 MB of memory
+	usageLarge      int64 = 100 << 20
+)
 
 const (
 	// usageBatch is how many names of a directory are read at once. Those of every open directory are in the memory.
@@ -28,8 +32,8 @@ const (
 )
 
 // usageTurn is how long the count works before it rests for as long. Most disks of virtual servers know no
-// priorities, so this is what leaves at least half of a slow one to the sites.
-const usageTurn = 50 * time.Millisecond
+// priorities, so this is what leaves at least half of a slow one to the sites. Replaced by tests.
+var usageTurn = 50 * time.Millisecond
 
 // taken is what a directory needs with all that is in it.
 type taken struct {
@@ -42,7 +46,7 @@ type taken struct {
 // counter counts for a limited time.
 type counter struct {
 	taken
-	seen  map[uint64]bool // the directories that were counted, by their inode
+	seen  map[uint64]bool // the directories and the large files that were counted, by their inode
 	moved int64           // those that are there and were not
 	start time.Time
 	until time.Time
@@ -88,15 +92,17 @@ type level struct {
 	names []os.DirEntry
 }
 
-// count counts a directory, and then looks once more at the directories alone. One that was moved in between, from where
-// nobody had looked to where somebody had, would otherwise be in neither place and missing without a word.
+// count counts a directory, and then looks once more at the directories, and at the large files in those that have changed
+// since. One that was moved in between, from where nobody had looked to where somebody had, would otherwise be in neither
+// place and missing without a word. That is so for a smaller file that is moved just then: it is not worth another look
+// at every file.
 func (c *counter) count(root *os.Root, name string) error {
 	c.seen = map[uint64]bool{}
 	if err := c.walk(root, name, c.look); err != nil || c.late {
 		return err
 	}
 	if len(c.seen) >= usageRemembered {
-		c.unseen++ // nobody can tell for all of them
+		c.unseen++
 		return nil
 	}
 	return c.again(root, name)
@@ -167,16 +173,17 @@ func (c *counter) look(dir *os.File, entry os.DirEntry, disk deviceID, depth int
 		c.unseen++
 		return nil
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
-		c.add(&st)
-		return nil
-	}
-	if c.seen[st.Ino] {
+	isDir := st.Mode&unix.S_IFMT == unix.S_IFDIR
+	remember := isDir || large(&st)
+	if remember && c.seen[st.Ino] {
 		return nil // it was moved here after it was counted
 	}
 	c.add(&st)
-	if len(c.seen) < usageRemembered {
+	if remember && len(c.seen) < usageRemembered {
 		c.seen[st.Ino] = true
+	}
+	if !isDir {
+		return nil
 	}
 	if depth >= usageDepth {
 		c.unseen++
@@ -185,23 +192,37 @@ func (c *counter) look(dir *os.File, entry os.DirEntry, disk deviceID, depth int
 	return c.open(at, name)
 }
 
-// lookAgain only goes through the directories. One that is older than this count and was not in it has been moved.
+// large reports whether a file is remembered. One with several names is met more than once, and nothing moves with one.
+func large(st *unix.Stat_t) bool { return st.Nlink == 1 && int64(st.Blocks)*512 >= usageLarge }
+
+// lookAgain goes through all directories once more. What is older than this count and was not in it has been moved.
 func (c *counter) lookAgain(dir *os.File, entry os.DirEntry, disk deviceID, depth int) *os.File {
-	if !entry.IsDir() || depth >= usageDepth {
+	at, name := int(dir.Fd()), entry.Name()
+	if !entry.IsDir() && !c.changed(at) {
 		return nil
 	}
-	at, name := int(dir.Fd()), entry.Name()
 	var st unix.Stat_t
-	if err := unix.Fstatat(at, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil || deviceID(st.Dev) != disk || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+	if err := unix.Fstatat(at, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil || deviceID(st.Dev) != disk {
 		return nil // what it is about was said the first time
 	}
-	if !c.seen[st.Ino] {
+	isDir := st.Mode&unix.S_IFMT == unix.S_IFDIR
+	if (isDir || large(&st)) && !c.seen[st.Ino] {
 		if born, known := bornAt(at, name, &st); !known || born.Before(c.start) {
 			c.moved++
+			return nil
 		}
+		// It is new. What was moved into a new directory is not.
+	}
+	if !isDir || depth >= usageDepth {
 		return nil
 	}
 	return c.open(at, name)
+}
+
+// changed reports whether something was put into a directory since the count began. A site cannot set this time.
+func (c *counter) changed(dir int) bool {
+	var st unix.Stat_t
+	return unix.Fstat(dir, &st) != nil || !changedAt(&st).Before(c.start)
 }
 
 // open opens a directory, and nothing else that has taken its place.

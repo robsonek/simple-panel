@@ -74,7 +74,7 @@ The commands of programs and cron jobs are not in it, because they can have pass
 
 ### How large a site is
 
-`disk` says what a site takes of the disk: all of it in `bytes`, which is the sum of the files, databases, logs, Redis and temporary files, and the number of `files`. The server counts that every six hours, and more seldom if a site is so large that the count takes long. `counted` says when that was. With `at_least`, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is `null` for a site that was not counted yet.
+`disk` says what a site takes of the disk: all of it in `bytes`, which is the sum of the files, databases, logs, Redis and temporary files, and the number of `files`. The server counts that every six hours, and more seldom if there are many large sites. `counted` says when that was, and `old` that it was more than a week ago. With `at_least`, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is `null` for a site that was not counted yet.
 
 `backup_bytes` is the size of a site with its databases in its last backup. It can be smaller, because a backup has no logs, no Redis and no temporary files.
 

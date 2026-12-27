@@ -93,7 +93,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 		} else if h.Backups != nil {
 			f.backups, f.size = backupsIn(h.Backups.Places, f.site.Spec.Domain), sizeIn(h.Backups.Places, f.site.Spec.Domain)
 		}
-		r.Sites = append(r.Sites, f.describe(h))
+		r.Sites = append(r.Sites, f.describe(h, s.now()))
 	}
 	h.Unchecked = append(h.Unchecked, h.NotKnown...) // as on the dashboard
 	h.withoutAgent(r.Server.Agent)
@@ -338,7 +338,7 @@ func (f *siteFacts) askCron(ctx context.Context, s *server) {
 }
 
 // describe says how the site is. h has asked about it.
-func (f *siteFacts) describe(h *health) status.Site {
+func (f *siteFacts) describe(h *health, now time.Time) status.Site {
 	spec := f.site.Spec
 	site := status.Site{Domain: spec.Domain.String(), Kind: string(spec.Kind), State: string(f.site.Status()), Backups: f.backups, CronJobs: f.cronJobs()}
 	if trouble := h.troubles[f.site.ID]; trouble != nil {
@@ -361,7 +361,7 @@ func (f *siteFacts) describe(h *health) status.Site {
 		site.CronJobs = nil
 		return site
 	}
-	site.Disk = h.diskOf(spec.Domain)
+	site.Disk = h.diskOf(spec.Domain, now)
 	if u := f.usage; u != nil {
 		site.MemoryBytes, site.MemoryLimitBytes, site.Tasks, site.TasksLimit = atLeastZero(u.MemoryBytes), atLeastZero(u.MemoryMost), atLeastZero(u.Tasks), atLeastZero(u.TasksMost)
 	}
@@ -509,7 +509,7 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 	h.aboutSiteBackups(*site)
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 
-	described := f.describe(h)
+	described := f.describe(h, s.now())
 	if described.Differences = f.differences; owner {
 		described.Differences = f.own
 	}
