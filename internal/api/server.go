@@ -87,6 +87,9 @@ type ServerStatus struct {
 
 	// NetworkProblem says why the rules for what sites reach in the network are not in place, or "".
 	NetworkProblem string
+	// NetworkWaited names the closed sites that did not start with the server, because the rules were not there. That was
+	// repaired since, unless NetworkProblem says something.
+	NetworkWaited string
 
 	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
 	// it is not known.

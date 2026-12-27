@@ -117,6 +117,12 @@ func (a *Agent) machine() api.ServerStatus {
 	s.Unguarded = append(s.Unguarded, a.ofUnit...)
 	s.NetworkProblem = a.networkProblem
 	a.mu.Unlock()
+	if waited, err := a.networkWaited(); err != nil {
+		slog.Warn("cannot tell whether closed sites have waited at the start of the server", "error", err)
+		s.NetworkWaited = "it is not known which"
+	} else {
+		s.NetworkWaited = waited
+	}
 	if loaded, err := a.moduleProblem(); err != nil {
 		slog.Warn("cannot tell whether the module smc is loaded", "error", err)
 		s.Unguarded = append(s.Unguarded, api.Unguarded{About: api.UnguardedModule, What: "it is not known whether the kernel has the module smc"})

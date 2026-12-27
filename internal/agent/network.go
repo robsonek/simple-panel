@@ -38,6 +38,10 @@ const (
 	nftProgram   = "/usr/sbin/nft"
 	networkTable = "simple_panel" // of the family inet
 
+	// networkRecord says that closed sites could not start with the server. The agent repairs that within seconds, and
+	// nobody would know why they were away. It is gone with the next start.
+	networkRecord = "/run/simple-panel-network-start"
+
 	// networkLoad is how long a load may take. A thousand sites took two seconds on a busy machine.
 	networkLoad = 30 * time.Second
 )
@@ -192,7 +196,7 @@ func (a *Agent) ensureNetwork(ctx context.Context) error {
 		}
 		return err
 	}
-	down, err := a.ensureNetworkUnits(ctx)
+	down, err := a.ensureNetworkUnits(ctx, sites.closed)
 	if err != nil {
 		return err
 	}
@@ -267,7 +271,7 @@ func (a *Agent) networkLoaded(ctx context.Context) (bool, error) {
 
 // ensureNetworkUnits writes the unit and the drop-in, and makes sure that the unit counts as started. down says that it had
 // not: then what needs it did not start with the server.
-func (a *Agent) ensureNetworkUnits(ctx context.Context) (down bool, err error) {
+func (a *Agent) ensureNetworkUnits(ctx context.Context, closed []networkSite) (down bool, err error) {
 	known, err := a.hashesOf(networkPath)
 	if err != nil {
 		return false, err
@@ -305,10 +309,36 @@ func (a *Agent) ensureNetworkUnits(ctx context.Context) (down bool, err error) {
 	if state.running() {
 		return false, nil
 	}
+	if len(known) > 0 { // otherwise this is what brings the unit, and not a start of the server
+		if err := a.recordNetworkStart(closed); err != nil {
+			return false, err
+		}
+	}
 	if err := a.systemctl(ctx, "start", networkUnit); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// recordNetworkStart writes down which sites have waited, before that is repaired. An open one has missed nothing.
+func (a *Agent) recordNetworkStart(closed []networkSite) error {
+	var names []string
+	for _, site := range closed {
+		names = append(names, site.spec.Domain.String())
+	}
+	if ok, err := a.exists(networkRecord); err != nil || ok || len(names) == 0 {
+		return err
+	}
+	return a.writeFile(file{path: networkRecord, data: []byte(strings.Join(names, ", ") + "\n"), mode: 0o600})
+}
+
+// networkWaited returns the sites of networkRecord, or "".
+func (a *Agent) networkWaited() (string, error) {
+	data, err := os.ReadFile(a.at(networkRecord))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(data)), err
 }
 
 // freeOpenSites takes the dependency away from sites that are open.

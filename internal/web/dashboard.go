@@ -356,6 +356,11 @@ func (h *health) aboutServer() {
 			Text:    sentenceEnd(capital(h.Server.NetworkProblem)) + " Nothing that worked before is affected, and all sites that are not closed run as usual. The panel tries it again every few minutes. To see more, run on the server:",
 			Command: "sudo systemctl status simple-panel-network"})
 	}
+	if h.Server.NetworkWaited != "" {
+		h.warn(warning{Key: "network-rules", Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites did not start with the server",
+			Text:    "The rules for what they reach in the network could not be loaded then, and without them a closed site does not start: " + h.Server.NetworkWaited + ". The panel starts them once the rules are there. It could happen at the next start again, and this stays until then. To see why, run on the server:",
+			Command: "sudo journalctl --boot --unit=simple-panel-network"})
+	}
 }
 
 // aboutGuards says what sites are not kept from, with what helps against just that.

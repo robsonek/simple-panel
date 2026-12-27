@@ -348,10 +348,11 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 	for which, path := range paths {
 		within(t, time.Minute, "the program of the "+which+" site tries", func() bool { return len(readOptional(path)) > 0 })
 	}
+	known := 0 // how often the closed site was through while nftables.service or somebody had removed all rules
 	never := func(when string) {
 		t.Helper()
 		time.Sleep(500 * time.Millisecond)
-		if refused, reached := hammered(t, paths["closed"]); reached > 0 || refused == 0 {
+		if refused, reached := hammered(t, paths["closed"]); reached > known || refused == 0 {
 			t.Fatalf("%s: the closed site got through %d times, and not %d times", when, reached, refused)
 		}
 		if refused, reached := hammered(t, paths["open"]); reached == 0 || refused > 0 {
@@ -392,6 +393,14 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 		if !tableLoaded() {
 			t.Errorf("the table is gone after %v", args)
 		}
+	}
+	// nftables.service begins with "flush ruleset", and our rules come right after that. This is the moment between.
+	time.Sleep(500 * time.Millisecond)
+	var refused int
+	refused, known = hammered(t, paths["closed"])
+	t.Logf("while nftables.service was started or stopped five times: through %d times, refused %d times", known, refused)
+	if known > refused/100 {
+		t.Errorf("that is more than a moment")
 	}
 	output(t, "/usr/sbin/ufw", "--force", "enable")
 	output(t, "/usr/sbin/ufw", "reload")
@@ -458,6 +467,9 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec) {
 		x, err := request("http://closed.test/index.php", nil)
 		return err == nil && x.status == 200 && property(t, program, "ActiveState") == "active"
 	})
+	if out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); !strings.Contains(string(out), "a closed site does not start: closed.test.") {
+		t.Errorf("nobody says that it has waited: %s", out)
+	}
 	if string(readOptional(networkRules)) != string(rules) || networkProblem(t) != "" {
 		t.Errorf("the rules are other ones, or %s", networkProblem(t))
 	}

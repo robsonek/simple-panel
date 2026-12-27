@@ -198,12 +198,23 @@ func TestOnlyClosedSitesWaitForTheRules(t *testing.T) {
 	if !strings.Contains(all, "start "+networkUnit) || !strings.Contains(all, "enable "+networkUnit) || !strings.Contains(all, want) || strings.Contains(all, b.User.String()) || strings.Contains(all, "restart") {
 		t.Errorf("%s", all)
 	}
+	if waited := n.machine().NetworkWaited; waited != "" {
+		t.Errorf("the unit is new, and %s has waited", waited)
+	}
 	// Again, nothing is left to do but to load.
 	n.running[networkUnit], n.enabled[networkUnit] = true, true
 	n.reset()
 	n.run = n
 	if n.mustEnsure(); len(n.lines()) > 0 {
 		t.Errorf("%q", n.lines())
+	}
+	// The unit has failed when the server started. That is repaired, and not forgotten.
+	n.states[networkUnit] = "failed failed"
+	n.mustEnsure()
+	n.states[networkUnit] = "active exited"
+	n.mustEnsure()
+	if waited := n.machine().NetworkWaited; waited != "a.test" {
+		t.Errorf("%q has waited", waited)
 	}
 	// It is freed before the rules change.
 	n.close(a, false)
