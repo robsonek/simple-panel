@@ -101,8 +101,8 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 	if fields == nil {
 		fields = []string{"kind", "static"}
 	}
-	site := p.activeSite("a.example", fields...)
-	p.applied, p.path = &site.Spec, sitePath(site)+"/network"
+	p.path = sitePath(p.activeSite("a.example", fields...)) + "/network"
+	p.set(api.NetworkSpec{}) // as from before new ones were closed
 	return p
 }
 
@@ -138,11 +138,17 @@ func (p *panel) agree(question response) response {
 // set brings the site to this network, in the panel and on the server.
 func (p *networkPanel) set(network api.NetworkSpec) {
 	p.t.Helper()
+	p.requestNetwork(network)
+	p.done()
+}
+
+// requestNetwork gives the only site this network in the panel, with a job that waits.
+func (p *panel) requestNetwork(network api.NetworkSpec) {
+	p.t.Helper()
 	site := p.site()
 	if _, err := p.Store.UpdateSite(p.t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Network = network }, "Set", 0, p.time); err != nil {
 		p.t.Fatal(err)
 	}
-	p.done()
 }
 
 func (p *networkPanel) network() string { return networkInShort(p.site().Spec.Network) }
@@ -927,6 +933,8 @@ func TestARemovalLooksOnceMore(t *testing.T) {
 func TestACreationThatIsTriedAgain(t *testing.T) {
 	p := sitesPanel(t)
 	p.createSite("domain", "a.example", "kind", "static")
+	p.finish(store.JobFailed, "the network of the site cannot be closed")
+	p.requestNetwork(api.NetworkSpec{})
 	p.finish(store.JobFailed, "nginx rejected it")
 	site := sitePath(p.site())
 	wantText(t, "not known", p.post(site+"/apply", "version", p.version()), "The agent cannot tell at present what the server has for this site.", "enter a new code")
@@ -976,20 +984,6 @@ func TestTwoChangesOfANetworkAtTheSameMoment(t *testing.T) {
 	if res.StatusCode != 409 || !strings.Contains(res.text(), networkChanged) || p.network() != "closed, without exceptions" || p.site().Job.Title != "Another" {
 		t.Errorf("%d, %s, %s: %s", res.StatusCode, p.network(), p.site().Job.Title, res.text())
 	}
-}
-
-func TestQuestionsElsewhereNameTheNetwork(t *testing.T) {
-	p := newNetworkPanel(t)
-	const open = "If its network was closed, it is open then"
-	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
-		if op == api.OpSiteStatus {
-			return api.SiteState{Exists: true}, nil
-		}
-		return nil, nil
-	})
-	wantText(t, "a takeover", p.createSite("domain", "b.example", "kind", "static"), "This takes it over.", open)
-	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, errors.New("hang up") })
-	wantText(t, "no answer", p.createSite("domain", "b.example", "kind", "static"), "not known whether the server has a site", open)
 }
 
 // The other forms of a site leave its network alone.

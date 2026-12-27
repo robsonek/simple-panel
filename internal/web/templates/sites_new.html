@@ -2,6 +2,9 @@
 <p class="back"><a href="/sites">All sites</a></p>
 <h1>{{.Title}}</h1>
 {{with .Data -}}
+{{with .CannotClose -}}
+<div class="form-card">{{template "alert" (args "kind" "warning" "text" (printf "%s So a new site is open: it reaches everything on this server and in its private networks, and so does whoever breaks into it. That takes a code. To have it closed from the start, have that repaired first." .))}}</div>
+{{- end}}
 <form class="card form-card" method="post" action="/sites">
   <section class="card-body">
     <h2>Names</h2>
@@ -21,6 +24,10 @@
     <h2>What happens next</h2>
     <p>The panel creates a system user and a directory for the site in /var/www, and the web server starts to answer for its names.</p>
     <p>The site starts with a self-signed certificate, which browsers warn about. As soon as its DNS records point to this server, it gets a certificate from Let's Encrypt by itself. You can choose another certificate later.</p>
+    {{if not .CannotClose -}}
+    <p>The network of the site is closed: it reaches the internet, its databases and the websites on this server. What else it needs on this server or in a private network, such as a mail server or a PostgreSQL of your own, you allow on its tab Network. <a href="{{docs "sites.md#what-a-site-reaches"}}" target="_blank" rel="noopener">More about that<span class="visually-hidden">, in a new tab</span></a></p>
+    <fieldset data-kinds="proxy"><p>The application behind a reverse proxy is no part of the site, so this does not restrict it.</p></fieldset>
+    {{- end}}
     <div class="btn-list">
       <button class="btn btn-primary">Create site</button>
       <a class="btn" href="/sites">Cancel</a>

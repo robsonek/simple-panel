@@ -44,13 +44,17 @@ Only the site itself reaches its [Redis](redis.md), and whoever runs programs in
 
 ## What remains
 
-A site whose network is open can connect to services on the server and in its private networks. [Close the network](sites.md#what-a-site-reaches) of each site that does not need that. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.
+The network of a new site is closed. A site from before version 0.5, or one that somebody has opened, can connect to services on the server and in its private networks: [close the network](sites.md#closing-the-network) of each that does not need that. The application behind a reverse proxy is never restricted by that. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.
 
 A site whose [network is closed](sites.md#what-a-site-reaches) still reaches this:
 
 - **Name servers:** port 53 of this server and of the addresses in private networks, over UDP and TCP. If you run a name server there that takes changes or hands out whole zones without a key, give it one.
 - **The whole internet.** If the public address of this server is not on the server itself but at your provider, as at AWS, Google Cloud and Oracle Cloud, it is a part of the internet: the site then reaches there what everybody reaches, such as SSH and the panel, as far as the firewalls let it.
 - **The service of Azure at 168.63.129.16.** That is a public address, so the panel does not tell it from the internet. The addresses at which other clouds hand out the secrets of a server are closed, also if you allow a network around them.
+- **A private network behind a NAT64 prefix of your provider.** The panel knows only the usual prefixes, `64:ff9b::/96` and `64:ff9b:1::/48`.
+- **What MariaDB reaches,** if you have turned on an engine such as FEDERATED, see [Other databases](databases.md#other-databases).
+
+The kernel keeps one list of the connections of all programs together. A site can fill it, and then new connections fail for everybody until there is room again. `sudo journalctl -k` has "nf_conntrack: table full, dropping packet" then.
 
 A site can find out which other sites are on the server, and often what they run: the list of users and the list of all open sockets are for every program of a server, and the names of sites are in both. The way in which a connection fails tells it the same about a port: whether somebody listens there. It cannot read their files, databases or requests.
 

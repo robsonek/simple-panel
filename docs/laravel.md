@@ -177,6 +177,7 @@ If the migrations change something that a job at work still needs, have the queu
 
 - **500, or an empty page.** Look at `storage/logs/laravel.log` in the project, and at the tab **Logs**.
 - **404 or 403 from nginx.** The public directory of the site is empty, or the project is in another one. The tab **Overview** says which one it is.
+- **"Connection refused" with an address of this server or of a private network.** A new site does not reach other services there, see [What a site reaches](sites.md#what-a-site-reaches). The first one is mostly the mail server, with `MAIL_HOST=127.0.0.1` in `.env`: the mail about a lost password does not go out, and `storage/logs/laravel.log` has the address and the port, such as `127.0.0.1:25`. Allow that port on the tab **Network**. A mail that the queue was to send has failed then, and `php current/artisan queue:retry all` does all failed jobs again. The same goes for PostgreSQL on this server, port 5432. MariaDB, the Redis on the tab **Redis** and a mail provider in the internet need nothing.
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **A command says that a PHP extension is missing.** See [Extensions](php.md#extensions).
 - **A setting in `.env` has no effect.** Run `php current/artisan config:clear`.

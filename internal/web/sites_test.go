@@ -224,7 +224,7 @@ func TestCreateASiteOfEachKind(t *testing.T) {
 			want := api.SiteSpec{
 				Domain: domain("a.example"), User: ident.DeriveSiteUser(domain("a.example")), Kind: tt.kind,
 				Aliases: []ident.Domain{domain("www.a.example")}, PublicDir: dir, Enabled: true, PHP: tt.php, Proxy: tt.proxy,
-				TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt},
+				TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}, Network: api.NetworkSpec{Closed: true},
 			}
 			if !reflect.DeepEqual(site.Spec, want) {
 				t.Errorf("spec %+v\nwant %+v", site.Spec, want)
@@ -586,11 +586,14 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 	})
 	site, static := p.activeSite("a.example"), p.activeSite("b.example", "kind", "static")
 	page := p.get(sitePath(site) + "/server")
-	wantText(t, "PHP", page, "no files yet", "Add your SSH key", "/var/www/a.example/public", "create a database")
+	wantText(t, "PHP", page, "no files yet", "Add your SSH key", "/var/www/a.example/public", "create a database", "such as a mail server at 127.0.0.1 , PostgreSQL or a Redis of your own, allow that .")
+	if !strings.Contains(page.body, `href="`+sitePath(site)+`/network"`) {
+		t.Errorf("no way to its network: %s", page.body)
+	}
 	if !strings.Contains(page.body, `href="`+sitePath(site)+`/ssh"`) || !strings.Contains(page.body, `href="`+sitePath(site)+`/databases"`) {
 		t.Errorf("no way there: %s", page.body)
 	}
-	if page := p.get(sitePath(static) + "/server"); !strings.Contains(page.text(), "no files yet") || strings.Contains(page.text(), "database") {
+	if page := p.get(sitePath(static) + "/server"); !strings.Contains(page.text(), "no files yet") || strings.Contains(page.text(), "database") || strings.Contains(page.text(), "mail server") {
 		t.Errorf("static files: %s", page.text())
 	}
 	wantText(t, "Laravel", p.get(sitePath(p.activeSite("c.example", "kind", "laravel"))+"/server"), "Put the project into /var/www/c.example/current , so that artisan", "Laravel step by step")
@@ -1332,6 +1335,12 @@ func TestAFailedSiteCanBeRepeatedWithoutTheAgent(t *testing.T) {
 	p.finish(store.JobFailed, "message")
 	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, fmt.Errorf("hang up") })
 	path := sitePath(p.site())
+	if res := p.change(p.get(path), path+"/apply"); res.StatusCode != 303 { // its network is closed, so this opens nothing
+		t.Errorf("closed: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobFailed, "message")
+	p.requestNetwork(api.NetworkSpec{})
+	p.finish(store.JobFailed, "message")
 	// Nobody can say that the server has nothing of it, so it takes a code.
 	if res := p.confirm(p.change(p.get(path), path+"/apply")); res.StatusCode != 303 {
 		t.Errorf("%d %s", res.StatusCode, res.text())

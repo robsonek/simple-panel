@@ -790,3 +790,25 @@ func TestASiteThatIsBroughtBackWithoutTheRules(t *testing.T) {
 		t.Errorf("%v, %v", record, err)
 	}
 }
+
+// A new site is closed, so on a server that can load no rules it is not there at all afterwards, and its owner reads what else
+// he can do. It can be created open then.
+func TestANewSiteThatCannotBeClosed(t *testing.T) {
+	n := newNetKernel(t)
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	spec := phpSite(t, "a.test")
+	create := func(spec api.SiteSpec) error {
+		_, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: spec, New: true}, func(string) {})
+		return err
+	}
+	err := create(closedSpec(spec, nil, nil))
+	if err == nil || !strings.Contains(err.Error(), "the site was not created") || !strings.Contains(err.Error(), "Let this site reach everything") || !strings.Contains(err.Error(), "not supported") {
+		t.Errorf("%v", err)
+	}
+	if record, err := n.loadSpec(specPath(spec.Domain)); err != nil || record != nil || n.dropIns(spec) != 0 {
+		t.Errorf("something is left: %+v, %v, %d drop-ins", record, err, n.dropIns(spec))
+	}
+	if err := create(spec); err != nil {
+		t.Errorf("open: %v", err)
+	}
+}

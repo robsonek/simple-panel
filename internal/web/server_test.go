@@ -385,6 +385,8 @@ func TestMarkup(t *testing.T) {
 	pages["access, question"] = p.change(pages["access"], access, "redirects", "/a https://elsewhere.example/")
 	pages["settings, question"] = p.change(pages["failed site, settings"], site+"/settings", "public_dir", "", "php", "8.4")
 	network := site + "/network"
+	p.requestNetwork(api.NetworkSpec{})
+	p.finish(store.JobSucceeded, "")
 	pages["network"] = p.get(network)
 	pages["network, question without a code"] = p.change(pages["network"], network+"/close")
 	p.agree(pages["network, question without a code"])

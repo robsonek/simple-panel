@@ -1026,7 +1026,10 @@ func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, p
 		return nothing, nil
 	}
 	message := "the network of the site cannot be closed in this way on this server: "
-	if !changed {
+	switch {
+	case ctx.Value(newSiteKey{}) != nil && present == nil:
+		message = "the site was not created, because this server cannot close its network at present. If it is to be open, choose \"Let this site reach everything\" on its tab Network. The reason: "
+	case !changed:
 		message = "the network of the site is closed, and the rules for that could not be made, so it was not changed: "
 	}
 	return nil, withUndo(rpc.Failed(message+plain(err), err), undo())

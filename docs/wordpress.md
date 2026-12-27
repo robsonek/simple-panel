@@ -54,6 +54,14 @@ If the site has another public directory than `public`, use that one in the comm
 
 To look at the site before you change the DNS, add its name to the `hosts` file of your computer, with the address of the new server.
 
+## If WordPress sends no mails
+
+A new site does not reach a mail server that runs on this server, see [What a site reaches](sites.md#what-a-site-reaches). WordPress mostly shows that first to somebody who has lost his password: "The email could not be sent. Your site may not be correctly configured to send emails."
+
+If a plugin for mails has `localhost` or `127.0.0.1` as its mail server, its log or its test has "Connection refused". Open the tab **Network** of the site, enter the port from the settings of the plugin under **Allow a port of this server**, mostly 25, and confirm it with a code. Then have WordPress send the mail again.
+
+A mail provider in the internet, such as with port 587 or 465, is reached without that. If its mails do not arrive, the reason is another one: look at the user name and the password in the plugin.
+
 ## A faster site with Redis
 
 WordPress asks the database for the same things on every page. With [Redis](redis.md), it keeps the answers in the memory. That helps most where pages cannot be kept as a whole, for example in a shop or for visitors who are logged in.
