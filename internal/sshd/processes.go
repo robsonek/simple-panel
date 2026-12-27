@@ -1,6 +1,7 @@
 package sshd
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -16,7 +17,9 @@ type Listener struct {
 	Address      string // as in /proc/net/tcp
 	Port         int
 	UID          int    // of whoever has made the socket, or -1
-	Program, PID string // empty if not found
+	// Program and PID are empty if no process was found. Of several that share the socket it is the one that has started the
+	// others, but not systemd, which only keeps it for them.
+	Program, PID string
 
 	inode string
 }
@@ -82,19 +85,50 @@ func listeners(root, state string, files ...string) ([]Listener, error) {
 	if err != nil {
 		return nil, err
 	}
+	holders := map[int][]string{} // of each in found, their numbers
 	for _, link := range links {
 		// The process may have ended since.
 		target, err := os.Readlink(link)
 		i, ok := inodes[target]
-		if err != nil || !ok || found[i].Program != "" {
-			continue
+		pid := filepath.Base(filepath.Dir(filepath.Dir(link)))
+		if err == nil && ok && !slices.Contains(holders[i], pid) {
+			holders[i] = append(holders[i], pid)
 		}
-		dir := filepath.Dir(filepath.Dir(link))
-		if name, err := os.ReadFile(filepath.Join(dir, "comm")); err == nil {
-			found[i].Program, found[i].PID = strings.TrimSpace(string(name)), filepath.Base(dir)
+	}
+	for i, pids := range holders {
+		pid := first(root, pids)
+		if name, err := os.ReadFile(filepath.Join(root, "/proc", pid, "comm")); err == nil {
+			found[i].Program, found[i].PID = strings.TrimSpace(string(name)), pid
 		}
 	}
 	return found, nil
+}
+
+// first returns the process that has started the others.
+func first(root string, pids []string) string {
+	if len(pids) > 1 {
+		pids = slices.DeleteFunc(pids, func(pid string) bool { return pid == "1" })
+	}
+	slices.SortFunc(pids, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) })
+	for _, pid := range pids {
+		if !slices.Contains(pids, parent(root, pid)) {
+			return pid
+		}
+	}
+	return pids[0] // some have ended since
+}
+
+func parent(root, pid string) string {
+	status, err := os.ReadFile(filepath.Join(root, "/proc", pid, "status"))
+	if err != nil {
+		return "" // it has ended
+	}
+	for line := range strings.Lines(string(status)) {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "PPid:" {
+			return fields[1]
+		}
+	}
+	return ""
 }
 
 // Process is a running sshd that waits for connections.

@@ -5,11 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,7 +16,6 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
-	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -27,110 +23,147 @@ import (
 // each list has an end, and what is not known about a port takes away the button for it.
 
 const (
-	// noteRoom is the size of each set of notes, for all sites together.
-	noteRoom = 16384
 	// noteBurst and helperBurst are how many notes a site can add at once. Then it is one an hour.
 	noteBurst, helperBurst = 20, 5
 	// startedFor is the time limit of the element whose rest tells when the kernel got the table.
 	startedFor = 3650 * 24 * time.Hour
 
-	// networkNotesLimit is how long the answer may take. nft and systemd can be slow.
-	networkNotesLimit = 30 * time.Second
+	// networkAnswers is how many questions are answered at once. nft writes the notes of all sites each time, which can be
+	// some megabytes, and the agent and all that it starts have to live with MemoryMax of its unit.
+	networkAnswers = 2
+	// nftWait is how long nft may take for one answer altogether.
+	nftWait = 10 * time.Second
 )
 
-// How long the names of the targets of all sites together may take to be looked up for one answer. Replaced by tests.
-var noteLookups = 5 * time.Second
-
 // siteNetwork implements api.OpSiteNetwork.
-func (a *Agent) siteNetwork(ctx context.Context, req api.NetworkQuery, _ rpc.Progress) (api.SiteNetwork, error) {
+func (a *Agent) siteNetwork(client context.Context, req api.NetworkQuery, _ rpc.Progress) (api.SiteNetwork, error) {
 	var answer api.SiteNetwork
 	if err := req.Check(); err != nil {
 		return answer, rpc.Invalid(err.Error())
 	}
-	ctx, cancel := context.WithTimeout(ctx, networkNotesLimit)
+	ctx, cancel := context.WithTimeout(client, api.SiteNetworkWait)
 	defer cancel()
+	select {
+	case a.askingNetwork <- struct{}{}:
+		defer func() { <-a.askingNetwork }()
+	case <-ctx.Done():
+		return answer, rpc.Conflict("others are asking the server about the network of sites right now. Try again in a minute")
+	}
 	spec, uid, err := a.createdSite(req.Site)
 	if err != nil {
 		return answer, err
 	}
 	answer.Network = spec.Network
-	answer.Rules, answer.Problem = a.rulesFor(ctx, spec, uid)
+	noted := a.askKernel(ctx, spec, uid, &answer)
 
-	noted, err := a.allNotes(ctx, uid)
-	if err != nil {
-		slog.Error("the notes about what a site reaches in the network cannot be read", "site", spec.Domain.String(), "error", err)
-		// The exceptions and what is at their ports are known nevertheless.
-		answer.Rules, answer.Problem = api.NetworkRulesUnknown, cmp.Or(answer.Problem, "what the kernel has noted about the site cannot be read, so the lists are empty")
-	}
-	answer.Since = noted.since
-
-	sorting, err := a.sorting(spec)
+	place := a.whereabouts()
+	sorting, err := a.sorting(spec, place)
 	if err != nil {
 		return answer, err
 	}
-	if answer.Reached, err = sorting.lists(noted.reached, true, noted.reachedFull); err != nil {
+	if answer.Reached, err = sorting.lists(noted.reached, true, noted.lost); err != nil {
 		return answer, err
 	}
-	if answer.Refused, err = sorting.lists(noted.refused, false, noted.refusedFull); err != nil {
+	if answer.Refused, err = sorting.lists(noted.refused, false, noted.lost); err != nil {
 		return answer, err
 	}
 
-	asked := slices.Concat(spec.Network.Ports, req.Ports)
-	ports := slices.Clone(asked)
-	here := slices.Concat(answer.Reached.Here, answer.Reached.Helpers, answer.Refused.Here, answer.Refused.Helpers)
-	for _, note := range here {
-		if note.Port != nil {
-			ports = append(ports, *note.Port)
+	asked := networkAsked{site: req.Site, ports: slices.Concat(spec.Network.Ports, req.Ports), networks: slices.Concat(spec.Network.Networks, req.Networks)}
+	lists := []*api.NetworkNotes{&answer.Reached, &answer.Refused}
+	var others networkAsked // what the notes are about
+	for _, list := range lists {
+		for _, note := range slices.Concat(list.Here, list.Helpers, list.Away) {
+			switch {
+			case note.Port == nil:
+			case note.Address == nil:
+				others.ports = append(others.ports, *note.Port)
+			default:
+				others.networks = append(others.networks, accessOf(note))
+			}
 		}
 	}
-	uses := a.usesOf(ctx, ports)
-	answer.Unknown = append(sorting.unknown, uses.unknown...)
-	answer.Ports = uses.tell(asked)
-	for _, list := range [][]api.NetworkNote{answer.Reached.Here, answer.Reached.Helpers, answer.Refused.Here, answer.Refused.Helpers} {
-		for i := range list {
-			note := &list[i]
-			if note.Port == nil {
-				continue
+	uses := a.usesOf(ctx, place, asked, others)
+	answer.Unknown = uses.unknown
+	answer.Ports, answer.Networks = uses.tell(asked)
+	for _, list := range lists {
+		for _, notes := range [][]api.NetworkNote{list.Here, list.Helpers, list.Away} {
+			for i := range notes {
+				uses.describe(&notes[i], req.Site)
 			}
-			use := uses.of(*note.Port)
-			note.Use = &use.NetworkUse
-			note.Offer = note.Offer && len(answer.Unknown) == 0 && !use.Panel && !use.SSH && !use.ofOthers(req.Site)
 		}
 	}
 	return answer, nil
 }
 
+// accessOf is the exception that a note about a network asks for. It has no port for a ping.
+func accessOf(note api.NetworkNote) api.NetworkAccess {
+	return api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
+}
+
+// askKernel has nft say everything that is needed of it. What it does not say, the answer names, and everything else in the
+// answer does not depend on it.
+func (a *Agent) askKernel(ctx context.Context, spec api.SiteSpec, uid int, answer *api.SiteNetwork) siteNotes {
+	limited, cancel := context.WithTimeout(ctx, nftWait)
+	defer cancel()
+	unknown := func(what string, err error) {
+		if ctx.Err() == nil { // otherwise nobody is there any more who has asked
+			slog.Error("not everything is known about what a site reaches in the network", "site", spec.Domain.String(), "problem", what, "error", err)
+		}
+		if limited.Err() != nil {
+			what = "nft, which knows the rules and what they have noted, does not answer"
+		}
+		answer.Rules, answer.Problem = api.NetworkRulesUnknown, cmp.Or(answer.Problem, what)
+	}
+	var err error
+	if answer.Rules, answer.Problem, err = a.rulesFor(limited, spec, uid); err != nil {
+		unknown("it is not known whether the rules are there", err)
+	}
+	noted, err := a.allNotes(limited, uid)
+	const lost = "what the kernel has noted about the site cannot be read, so the lists are empty"
+	switch {
+	case err != nil:
+		unknown(lost, err)
+		return siteNotes{}
+	case noted.since.IsZero() && answer.Rules == api.NetworkRulesLoaded: // somebody has removed the table since
+		unknown(lost, errors.New("the kernel does not have the rules any more"))
+		return siteNotes{}
+	case noted.left > 0:
+		answer.Problem = cmp.Or(answer.Problem, fmt.Sprintf("%s of the kernel about the site cannot be read and %s missing in the lists", counted(noted.left, "note"), map[bool]string{true: "is", false: "are"}[noted.left == 1]))
+	}
+	answer.Since = noted.since
+	return noted
+}
+
 // rulesFor says whether the kernel has the rules that the panel has made, and this site in them.
-func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules, problem string) {
+func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules, problem string, err error) {
 	known, _, _ := a.networkTrouble()
 	const again = "The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard"
 	for range 3 {
 		before, ok := a.tableAfterLoad(ctx)
 		if !ok {
-			return api.NetworkRulesUnknown, "the rules are being loaded right now"
+			return api.NetworkRulesUnknown, "the rules are being loaded right now", nil
 		}
 		// Without the lock: the repair must not wait for this.
 		table, err := a.listNetwork(ctx)
 		if err != nil {
-			slog.Error("cannot tell which rules for the network the kernel has", "error", err)
-			return api.NetworkRulesUnknown, "it is not known whether the rules are there: " + plain(err)
+			return api.NetworkRulesUnknown, "", err
 		}
 		if after, ok := a.tableAfterLoad(ctx); !ok || after != before {
 			continue // they were loaded meanwhile
 		}
 		switch {
 		case table == "":
-			return api.NetworkRulesMissing, cmp.Or(known, "somebody has removed the rules. "+again)
+			return api.NetworkRulesMissing, cmp.Or(known, "somebody has removed the rules. "+again), nil
 		case before == "":
-			return api.NetworkRulesUnknown, cmp.Or(known, "the panel has not looked at the rules yet, because it has only just started")
+			return api.NetworkRulesUnknown, cmp.Or(known, "the panel has not looked at the rules yet, because it has only just started"), nil
 		case table != before:
-			return api.NetworkRulesUnknown, cmp.Or(known, "somebody has changed the rules. "+again)
+			return api.NetworkRulesUnknown, cmp.Or(known, "somebody has changed the rules. "+again), nil
 		case !hasSite(table, uid, spec.Network.Closed):
-			return api.NetworkRulesUnknown, cmp.Or(known, "the rules do not have the settings of this site yet. "+again)
+			return api.NetworkRulesUnknown, cmp.Or(known, "the rules do not have the settings of this site yet. "+again), nil
 		}
-		return api.NetworkRulesLoaded, known
+		return api.NetworkRulesLoaded, known, nil
 	}
-	return api.NetworkRulesUnknown, "the rules are being loaded right now"
+	return api.NetworkRulesUnknown, "the rules are being loaded right now", nil
 }
 
 // tableAfterLoad returns what the kernel had after the last load, or "". A load can take half a minute, so it is not waited
@@ -166,7 +199,6 @@ func hasSite(table string, uid int, closed bool) bool {
 
 // kernelNote is an element of a set of notes.
 type kernelNote struct {
-	uid     int
 	address netip.Addr
 	proto   string // "tcp", "udp" or "icmp"
 	port    int    // 0 for a ping
@@ -175,7 +207,7 @@ type kernelNote struct {
 
 // noteElement is one of them as nft writes it.
 var (
-	noteElement   = regexp.MustCompile(`^(\d+) \. ([0-9a-f.:]+) \. ([a-z0-9-]+) \. (\d+) (?:timeout \S+ )?expires (\S+)$`)
+	noteElement   = regexp.MustCompile(`^\d+ \. ([0-9a-f.:]+) \. ([a-z0-9-]+) \. (\d+) (?:timeout \S+ )?expires (\S+)$`)
 	markerElement = regexp.MustCompile(`^1 (?:timeout \S+ )?expires (\S+)$`)
 	nftTime       = regexp.MustCompile(`^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?(?:(\d+)ms)?$`)
 )
@@ -200,93 +232,113 @@ func parseNFTTime(text string) (time.Duration, error) {
 	return sum, nil
 }
 
-// notes returns the elements of a set, which stay for lasting after they were added. A set that is not there has none: the
-// rules have those for closed sites only once there is one. full says that it had no room for more.
-func (a *Agent) notes(ctx context.Context, set string, lasting time.Duration, now time.Time) (all []kernelNote, full bool, err error) {
+// noteSet has nft write a set and returns its elements. there is false for a set that is not there: the rules have those for
+// closed sites only once there is one.
+func (a *Agent) noteSet(ctx context.Context, set string) (elements string, there bool, err error) {
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: nftProgram, Args: []string{"list", "set", "inet", networkTable, set}})
 	if exit, ok := errors.AsType[*sysrun.ExitError](err); ok && strings.Contains(exit.Stderr, "No such file or directory") {
-		return nil, false, nil
+		return "", false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("the notes about the network: %w", withStderr(err))
+		return "", false, fmt.Errorf("the set %s: %w", set, withStderr(err))
+	}
+	if !strings.Contains(res.Stdout, "set "+set+" {") {
+		return "", false, fmt.Errorf("nft says about the set %s: %s", set, tail(res.Stdout))
 	}
 	_, elements, any := strings.Cut(res.Stdout, "elements = {")
-	if !any {
-		if !strings.Contains(res.Stdout, "set "+set+" {") {
-			return nil, false, fmt.Errorf("nft says about the set %s: %s", set, tail(res.Stdout))
-		}
-		return nil, false, nil
-	}
 	elements, _, whole := strings.Cut(elements, "}")
-	if !whole {
-		return nil, false, fmt.Errorf("nft has not written all of the set %s", set)
+	if any && !whole {
+		return "", false, fmt.Errorf("nft has not written all of the set %s", set)
 	}
-	for element := range strings.SplitSeq(elements, ",") {
-		element = strings.TrimSpace(element)
-		var note kernelNote
-		var rest string
-		if parts := noteElement.FindStringSubmatch(element); parts != nil {
-			uid, uidErr := strconv.Atoi(parts[1])
-			address, addressErr := netip.ParseAddr(parts[2])
-			port, portErr := strconv.ParseUint(parts[4], 10, 16)
-			if err := errors.Join(uidErr, addressErr, portErr); err != nil {
-				return nil, false, fmt.Errorf("the set %s: %w", set, err)
-			}
-			note, rest = kernelNote{uid: uid, address: address, proto: parts[3], port: int(port)}, parts[5]
-			if note.proto == "ipv6-icmp" {
-				note.proto = "icmp"
-			}
-		} else if parts := markerElement.FindStringSubmatch(element); parts != nil {
-			rest = parts[1]
-		} else {
-			return nil, false, fmt.Errorf("the set %s has an element %q", set, tail(element))
-		}
-		left, err := parseNFTTime(rest)
-		if err != nil {
-			return nil, false, err
-		}
-		note.first = now.Add(min(left-lasting, 0)).UTC()
-		all = append(all, note)
+	return strings.TrimSpace(elements), true, nil
+}
+
+// startOfNotes returns when the kernel got the rules, or zero if it does not have them.
+func (a *Agent) startOfNotes(ctx context.Context, now time.Time) (time.Time, error) {
+	element, _, err := a.noteSet(ctx, "started")
+	if err != nil || element == "" {
+		return time.Time{}, err
 	}
-	return all, len(all) >= noteRoom, nil
+	parts := markerElement.FindStringSubmatch(element)
+	if parts == nil {
+		return time.Time{}, fmt.Errorf("the set started has the element %q", tail(element))
+	}
+	left, err := parseNFTTime(parts[1])
+	return addedAt(now, startedFor, left), err
+}
+
+// addedAt is when an element was added that stays for lasting and is there for the time that is left.
+func addedAt(now time.Time, lasting, left time.Duration) time.Time {
+	return now.Add(min(left-lasting, 0)).UTC()
 }
 
 // siteNotes is what the kernel has noted about a site.
 type siteNotes struct {
-	since                    time.Time // zero if there are no rules
-	reached, refused         []kernelNote
-	reachedFull, refusedFull bool // no site had room for more
+	since            time.Time // zero if there are no rules
+	reached, refused []kernelNote
+	lost             bool // the kernel had no room for one, because of all sites together
+	left             int  // how many could not be read
 }
 
 func (a *Agent) allNotes(ctx context.Context, uid int) (noted siteNotes, err error) {
 	now := a.now()
-	started, _, err := a.notes(ctx, "started", startedFor, now)
+	if err := a.notesOf(ctx, "seen", uid, api.NetworkReachedFor, now, &noted.reached, &noted.left); err != nil {
+		return noted, err
+	}
+	if err := a.notesOf(ctx, "refused", uid, api.NetworkRefusedFor, now, &noted.refused, &noted.left); err != nil {
+		return noted, err
+	}
+	lost, _, err := a.noteSet(ctx, "lost")
 	if err != nil {
-		return siteNotes{}, err
+		return noted, err
 	}
-	if len(started) > 0 {
-		noted.since = started[0].first
-	}
-	if noted.reached, noted.reachedFull, err = a.notesOf(ctx, "seen", uid, api.NetworkReachedFor, now); err != nil {
-		return siteNotes{}, err
-	}
-	if noted.refused, noted.refusedFull, err = a.notesOf(ctx, "refused", uid, api.NetworkRefusedFor, now); err != nil {
-		return siteNotes{}, err
-	}
-	return noted, nil
+	noted.lost = slices.ContainsFunc(strings.Split(lost, ","), func(element string) bool {
+		return strings.HasPrefix(strings.TrimSpace(element), strconv.Itoa(uid)+" ")
+	})
+	// Last of all: if the table has gone meanwhile, this is not there either.
+	noted.since, err = a.startOfNotes(ctx, now)
+	return noted, err
 }
 
-// notesOf returns the notes about one user in both sets of a kind.
-func (a *Agent) notesOf(ctx context.Context, kind string, uid int, lasting time.Duration, now time.Time) (all []kernelNote, full bool, err error) {
+// notesOf adds the notes about one user in both sets of a kind. Those of others are passed over: there can be many.
+func (a *Agent) notesOf(ctx context.Context, kind string, uid int, lasting time.Duration, now time.Time, notes *[]kernelNote, left *int) error {
+	mine := strconv.Itoa(uid) + " . "
 	for _, set := range []string{kind + "4", kind + "6"} {
-		notes, setFull, err := a.notes(ctx, set, lasting, now)
+		elements, _, err := a.noteSet(ctx, set)
 		if err != nil {
-			return nil, false, err
+			return err
 		}
-		full = full || setFull
-		all = append(all, slices.DeleteFunc(notes, func(n kernelNote) bool { return n.uid != uid })...)
+		for element := range strings.SplitSeq(elements, ",") {
+			element = strings.TrimSpace(element)
+			if !strings.HasPrefix(element, mine) {
+				continue
+			}
+			note, err := parseNote(element, lasting, now)
+			if err != nil {
+				slog.Error("a note about what a site reaches in the network is left out", "set", set, "error", err)
+				*left++
+				continue
+			}
+			*notes = append(*notes, note)
+		}
 	}
-	return all, full, nil
+	return nil
+}
+
+// parseNote reads an element of a set of notes, which stays for lasting after it was added.
+func parseNote(element string, lasting time.Duration, now time.Time) (note kernelNote, err error) {
+	parts := noteElement.FindStringSubmatch(element)
+	if parts == nil {
+		return note, fmt.Errorf("the element %q", tail(element))
+	}
+	address, addressErr := netip.ParseAddr(parts[1])
+	port, portErr := strconv.ParseUint(parts[3], 10, 16)
+	left, leftErr := parseNFTTime(parts[4])
+	note = kernelNote{address: address, proto: parts[2], port: int(port), first: addedAt(now, lasting, left)}
+	if note.proto == "ipv6-icmp" {
+		note.proto = "icmp"
+	}
+	return note, errors.Join(addressErr, portErr, leftErr)
 }
 
 // usedUp reports whether whoever has added these notes had no room for another one at some time. The kernel counts by what
@@ -309,33 +361,23 @@ func usedUp(notes []kernelNote, burst float64) bool {
 // noteSorting is what it takes to make lists of the notes about a site.
 type noteSorting struct {
 	spec        api.SiteSpec
-	own         []netip.Addr // of this server
-	first, last int          // the ports that the kernel chooses
+	place       serverPlace
+	first, last int // the ports that the kernel chooses
 
 	target     []netip.Addr // of the site itself, if it is a proxy
 	targetPort ident.Port
-
-	unknown []string
 }
 
-func (a *Agent) sorting(spec api.SiteSpec) (s noteSorting, err error) {
-	s.spec = spec
+func (a *Agent) sorting(spec api.SiteSpec, place serverPlace) (s noteSorting, err error) {
+	s.spec, s.place = spec, place
 	if s.first, s.last, err = a.localRange(); err != nil {
 		return s, err
 	}
 	if s.last == 0 {
 		s.first, s.last = 32768, 60999 // as in networkFile
 	}
-	if s.own, err = a.interfaces(); err != nil {
-		slog.Error("cannot read the addresses of this server", "error", err)
-		s.unknown = append(s.unknown, "The addresses of this server cannot be read, so what is said about a network here could be about this server.")
-	}
 	s.target, s.targetPort, err = reachableTarget(spec)
 	return s, err
-}
-
-func (s noteSorting) isHere(address netip.Addr) bool {
-	return address.IsLoopback() || address.IsUnspecified() || slices.Contains(s.own, address)
 }
 
 // allows reports whether a closed site with the exceptions of this one reaches what a note is about.
@@ -355,14 +397,14 @@ func (s noteSorting) allows(n kernelNote, here bool) bool {
 	})
 }
 
-// lists sorts notes. Offer is only right for networks: what is at a port of this server is not known here.
-func (s noteSorting) lists(all []kernelNote, reached, full bool) (lists api.NetworkNotes, err error) {
+// lists sorts notes. Who is there, and whether a button may allow it, is not known here.
+func (s noteSorting) lists(all []kernelNote, reached, lost bool) (lists api.NetworkNotes, err error) {
 	var here, helpers, away, many []kernelNote
 	for _, note := range all {
 		switch {
-		case !s.isHere(note.address) && note.address.IsMulticast():
+		case !s.place.isHere(note.address) && note.address.IsMulticast():
 			many = append(many, note)
-		case !s.isHere(note.address):
+		case !s.place.isHere(note.address):
 			away = append(away, note)
 		case note.port >= s.first && note.port <= s.last:
 			helpers = append(helpers, note)
@@ -371,11 +413,11 @@ func (s noteSorting) lists(all []kernelNote, reached, full bool) (lists api.Netw
 		}
 	}
 	// The kernel counts what goes to many by itself.
-	lists.AwayFull = full || usedUp(away, noteBurst) || usedUp(many, noteBurst)
+	lists.AwayFull = lost || usedUp(away, noteBurst) || usedUp(many, noteBurst)
 	if reached {
-		lists.HereFull, lists.HelpersFull = full || usedUp(here, noteBurst), full || usedUp(helpers, helperBurst)
+		lists.HereFull, lists.HelpersFull = lost || usedUp(here, noteBurst), lost || usedUp(helpers, helperBurst)
 	} else {
-		lists.HereFull = full || usedUp(slices.Concat(here, helpers), noteBurst)
+		lists.HereFull = lost || usedUp(slices.Concat(here, helpers), noteBurst)
 	}
 	for _, list := range []struct {
 		to    *[]api.NetworkNote
@@ -386,8 +428,9 @@ func (s noteSorting) lists(all []kernelNote, reached, full bool) (lists api.Netw
 			return lists, err
 		}
 		if more := len(merged) - api.MaxNetworkNotes; more > 0 {
+			// What the site has needed for long must not go because of what an intruder tries now.
 			lists.More += more
-			merged = merged[:api.MaxNetworkNotes]
+			merged = slices.Delete(merged, api.MaxNetworkNotes/2, api.MaxNetworkNotes/2+more)
 		}
 		*list.to = merged
 	}
@@ -407,7 +450,7 @@ func (s noteSorting) merge(notes []kernelNote) (merged []api.NetworkNote, err er
 			continue // no program listens at port 0, and it cannot be allowed
 		}
 		to := target{note.address, note.port}
-		if s.isHere(note.address) {
+		if s.place.isHere(note.address) {
 			to.address = netip.Addr{}
 		}
 		about[to] = append(about[to], note)
@@ -435,14 +478,6 @@ func (s noteSorting) merge(notes []kernelNote) (merged []api.NetworkNote, err er
 				note.Protocols = append(note.Protocols, proto)
 			}
 		}
-		switch {
-		case note.Allowed || note.Port == nil:
-		case note.Address == nil:
-			note.Offer = to.port < s.first || to.port > s.last // otherwise refuseExceptions has something against it
-		default:
-			access := api.NetworkAccess{Network: netip.PrefixFrom(to.address, to.address.BitLen()), Port: note.Port}
-			note.Offer = access.Check() == nil
-		}
 		merged = append(merged, note)
 	}
 	slices.SortFunc(merged, func(a, b api.NetworkNote) int {
@@ -456,195 +491,4 @@ func textOf[T fmt.Stringer](value *T) string {
 		return ""
 	}
 	return (*value).String()
-}
-
-// portUse is what is known about a port of this server.
-type portUse struct {
-	api.NetworkUse
-	foreign bool // it belongs to somebody of whom the panel does not know more, but not to a site that is there
-	targets []ident.Domain
-	sites   []ident.Domain // whose programs listen there
-}
-
-// ofOthers reports whether the port belongs to another site than this one.
-func (u portUse) ofOthers(site ident.Domain) bool {
-	other := func(d ident.Domain) bool { return d != site }
-	return u.foreign || slices.ContainsFunc(u.targets, other) || slices.ContainsFunc(u.sites, other)
-}
-
-// portUses is what is known about some ports of this server.
-type portUses struct {
-	ports   map[ident.Port]*portUse
-	unknown []string // what could not be found out, in sentences
-}
-
-// of returns what is known about a port that usesOf was asked for.
-func (u portUses) of(port ident.Port) portUse {
-	return *u.ports[port]
-}
-
-// tell returns some of the ports, each once and in ascending order.
-func (u portUses) tell(asked []ident.Port) []api.NetworkPort {
-	ports := []api.NetworkPort{}
-	for _, port := range asked {
-		if !slices.ContainsFunc(ports, func(p api.NetworkPort) bool { return p.Port == port }) {
-			ports = append(ports, api.NetworkPort{Port: port, Use: u.of(port).NetworkUse})
-		}
-	}
-	slices.SortFunc(ports, func(a, b api.NetworkPort) int {
-		return cmp.Or(cmp.Compare(len(a.Port.String()), len(b.Port.String())), cmp.Compare(a.Port.String(), b.Port.String()))
-	})
-	return ports
-}
-
-// usesOf finds out what these ports of this server are there for today.
-func (a *Agent) usesOf(ctx context.Context, ports []ident.Port) portUses {
-	uses := portUses{ports: map[ident.Port]*portUse{}}
-	for _, port := range ports {
-		uses.ports[port] = new(portUse)
-	}
-	if len(ports) == 0 {
-		return uses
-	}
-	unknown := func(sentence string, err error) {
-		slog.Error("not everything is known about the ports of this server", "problem", sentence, "error", err)
-		uses.unknown = append(uses.unknown, sentence)
-	}
-	at := func(number string) *portUse {
-		port, err := ident.ParsePort(number)
-		if err != nil {
-			return nil
-		}
-		return uses.ports[port]
-	}
-	if use := at(PanelPort); use != nil {
-		use.Panel = true
-	}
-	fixed, err := a.fixedPorts(ctx)
-	if err != nil {
-		unknown("It is not known at which ports SSH listens.", err)
-	}
-	for _, port := range fixed {
-		if use := at(port.Port); use != nil && port.Purpose == sshPurpose {
-			use.SSH = true
-		}
-	}
-	if err := a.findTargets(ctx, at); err != nil {
-		unknown("The settings of some site cannot be read, so its application may be at one of these ports.", err)
-	}
-	if err := a.findListeners(uses); err != nil {
-		unknown("It cannot be told which programs listen at the ports of this server.", err)
-	}
-	for _, use := range uses.ports {
-		slices.SortFunc(use.targets, func(a, b ident.Domain) int { return cmp.Compare(a.String(), b.String()) })
-		use.TargetOf = use.targets
-		if len(use.TargetOf) > api.MaxNetworkUses {
-			use.TargetOf, use.More = use.TargetOf[:api.MaxNetworkUses], true
-		}
-		if len(use.Listeners) > api.MaxNetworkUses {
-			use.Listeners, use.More = use.Listeners[:api.MaxNetworkUses], true
-		}
-	}
-	return uses
-}
-
-// findTargets adds the sites that forward their requests to one of the ports. at returns nil for a port that nobody has
-// asked for.
-func (a *Agent) findTargets(ctx context.Context, at func(port string) *portUse) error {
-	ctx, cancel := context.WithTimeout(ctx, noteLookups)
-	defer cancel()
-	var unclear error
-	err := a.eachSpec(func(spec api.SiteSpec) {
-		if spec.Proxy == nil {
-			return
-		}
-		host, port, err := hostPort(*spec.Proxy)
-		if err != nil {
-			unclear = errors.Join(unclear, err)
-			return
-		}
-		use := at(strconv.Itoa(port))
-		if use == nil {
-			return
-		}
-		here, known, err := a.leads(ctx, host)
-		if err != nil {
-			unclear = errors.Join(unclear, err)
-		}
-		// Of a name that nobody can look up now, the worse is said.
-		if here || !known {
-			use.targets = append(use.targets, spec.Domain)
-		}
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil // no site was ever made here
-	}
-	return errors.Join(err, unclear)
-}
-
-// findListeners adds the programs that listen at the ports.
-func (a *Agent) findListeners(uses portUses) error {
-	accts, err := a.loadAccounts()
-	if err != nil {
-		return err
-	}
-	sites := map[int]ident.Domain{}
-	for _, acct := range accts.Users {
-		sites[acct.UID] = acct.Domain
-	}
-	for _, read := range []func(string) ([]sshd.Listener, error){sshd.Listeners, sshd.UDPListeners} {
-		sockets, err := read(a.at("/"))
-		if err != nil {
-			return err
-		}
-		for _, socket := range sockets {
-			port, err := ident.ParsePort(strconv.Itoa(socket.Port))
-			if err != nil {
-				continue // a socket that has no port yet
-			}
-			use := uses.ports[port]
-			if use == nil {
-				continue
-			}
-			listener := api.NetworkListener{}
-			if domain, ok := sites[socket.UID]; ok {
-				listener.Site = &domain
-				if !slices.Contains(use.sites, domain) {
-					use.sites = append(use.sites, domain)
-				}
-			} else if socket.UID >= minUID && socket.UID <= maxUID {
-				use.foreign = true // of a site that is being created or deleted
-			} else {
-				listener.Program = tail(socket.Program)
-				listener.Service = a.serviceOf(socket.PID)
-				listener.Container = socket.UID == 0 && socket.Program == "docker-proxy"
-			}
-			if !slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return sameListener(l, listener) }) {
-				use.Listeners = append(use.Listeners, listener)
-			}
-		}
-	}
-	return nil
-}
-
-func sameListener(a, b api.NetworkListener) bool {
-	return textOf(a.Site) == textOf(b.Site) && a.Container == b.Container && a.Service == b.Service && a.Program == b.Program
-}
-
-var systemService = regexp.MustCompile(`(?m)^0::/system\.slice/(?:[^/\n]+\.slice/)*([A-Za-z0-9:_.\\-]+)(?:@[^/\n]*)?\.service(?:/|$)`)
-
-// serviceOf returns the service of systemd in which a process runs, without its ending and what comes after @, or "" if it is
-// in none or has ended.
-func (a *Agent) serviceOf(pid string) string {
-	if pid == "" {
-		return ""
-	}
-	data, err := os.ReadFile(a.at(filepath.Join("/proc", pid, "cgroup")))
-	if err != nil {
-		return "" // the name of the program has to do
-	}
-	if parts := systemService.FindSubmatch(data); parts != nil {
-		return string(parts[1])
-	}
-	return ""
 }

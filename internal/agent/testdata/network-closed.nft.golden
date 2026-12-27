@@ -11,7 +11,7 @@ table inet simple_panel {
 	# One element, added with the table. What is left of its time tells since when anything is noted.
 	set started {
 		type inet_service
-		size 1
+		size 2
 		flags dynamic,timeout
 		timeout 3650d
 	}
@@ -30,6 +30,13 @@ table inet simple_panel {
 	set seen6 {
 		type uid . ipv6_addr . inet_proto . inet_service
 		size 16384
+		flags dynamic,timeout
+		timeout 30d
+	}
+	# The users about whom something was not noted because one of these sets had no room.
+	set lost {
+		type uid
+		size 10000
 		flags dynamic,timeout
 		timeout 30d
 	}
@@ -168,6 +175,9 @@ table inet simple_panel {
 		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
 		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
 		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
+		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
+		add @lost { meta skuid }
 		accept
 	}
 	chain note_helper {
@@ -176,6 +186,9 @@ table inet simple_panel {
 		add @limithelpers { meta skuid limit rate over 1/hour burst 5 packets } accept
 		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
 		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
+		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
+		add @lost { meta skuid }
 		accept
 	}
 	# A ping has no port.
@@ -185,6 +198,9 @@ table inet simple_panel {
 		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
 		add @seen4 { meta skuid . ip daddr . meta l4proto . 0 }
 		add @seen6 { meta skuid . ip6 daddr . meta l4proto . 0 }
+		meta skuid . ip daddr . meta l4proto . 0 @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . 0 @seen6 accept
+		add @lost { meta skuid }
 		accept
 	}
 
@@ -249,6 +265,9 @@ table inet simple_panel {
 		add @limitrefused { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } goto refuse
 		add @refused4 { meta skuid . ip daddr . meta l4proto . th dport }
 		add @refused6 { meta skuid . ip6 daddr . meta l4proto . th dport }
+		meta skuid . ip daddr . meta l4proto . th dport @refused4 goto refuse
+		meta skuid . ip6 daddr . meta l4proto . th dport @refused6 goto refuse
+		add @lost { meta skuid }
 		goto refuse
 	}
 	chain refuse {

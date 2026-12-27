@@ -90,6 +90,7 @@ type Agent struct {
 	addresses func() ([]netip.Addr, error) // of this server, the public ones
 	// interfaces returns all addresses of this server.
 	interfaces func() ([]netip.Addr, error)
+	bridges    func() ([]netip.Prefix, error) // see bridgeNetworks
 	fetch      func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
 	now        func() time.Time
 
@@ -154,6 +155,8 @@ type Agent struct {
 	unguarded error           // why GuardSites has failed
 	ofUnit    []api.Unguarded // see KeepGuards
 
+	askingNetwork chan struct{} // has room for whoever is answered by siteNetwork
+
 	guardUnsaid bool // atTheStart, which only KeepGuards calls, has written a record without knowing the start
 
 	networkPoke chan struct{} // see networkChanged
@@ -187,7 +190,7 @@ type Agent struct {
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
+		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, askingNetwork: make(chan struct{}, networkAnswers), bridges: bridgeNetworks, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
