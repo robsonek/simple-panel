@@ -776,9 +776,9 @@ func TestAPlaceThatWasHalfConnectedWaits(t *testing.T) {
 // is never an answer about the other one, in either direction, and his own numbers are there again.
 func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 	const other = "s3:https://s3.example/bucket/server2"
-	start := func(own int) (s *server, r *fakeRestic, connect func(prefix string) string, nights func(when string, own, lost int)) {
+	start := func(own int) (s *server, connect func(prefix string) string, nights func(when string, own, lost int)) {
 		t.Helper()
-		s, r, _ = backupServer(t)
+		s, r, _ := backupServer(t)
 		s.remote(t)
 		s.backUp(t)
 		r.repos[remoteAddress].snapshots = append(daily(s, "a.test", own, 1), r.repos[remoteAddress].snapshots...)
@@ -811,7 +811,7 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 				t.Errorf("%s: %d older ones are left in the own place, want at least %d, and %d of the lost server, want %d", when, a, own, b, lost)
 			}
 		}
-		return s, r, connect, nights
+		return s, connect, nights
 	}
 	set := func(s *server, change RetentionChange) {
 		t.Helper()
@@ -826,8 +826,12 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 		}
 	}
 
+	// To correct something about the own place, before anything was ever said.
+	s, connect, _ := start(13)
+	waits("the own one once more", s, false, connect("server1"))
+
 	// An answer for this server alone, and then back.
-	s, _, connect, nights := start(150)
+	s, connect, nights := start(150)
 	set(s, RetentionChange{Days: times(200), Months: times(12)})
 	waits("the lost one", s, true, connect("server2"))
 	set(s, RetentionChange{Days: times(7), Only: api.BackupLocal})
@@ -839,7 +843,7 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 	}
 
 	// An answer for the place of the lost one, and then back.
-	s, _, connect, nights = start(150)
+	s, connect, nights = start(150)
 	set(s, RetentionChange{Days: times(200), Months: times(12)})
 	connect("server2")
 	set(s, RetentionChange{Days: times(9), Only: api.BackupRemote})
@@ -848,7 +852,7 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 	waits("the same place once more", s, true, connect("server1"))
 
 	// The place is given up, something is said while there is none, and it comes back.
-	s, _, connect, nights = start(150)
+	s, connect, nights = start(150)
 	connect("server2")
 	if err := s.ForgetRemote(t.Context()); err != nil {
 		t.Fatal(err)
@@ -858,7 +862,7 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 	nights("connected again", 144, 60)
 
 	// The own one is given up and comes back, with nothing in between.
-	s, _, connect, nights = start(150)
+	s, connect, nights = start(150)
 	set(s, forDays(200))
 	if err := s.ForgetRemote(t.Context()); err != nil {
 		t.Fatal(err)

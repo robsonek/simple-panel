@@ -1022,6 +1022,10 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 		return none, err
 	}
 	defer release()
+	// It says about which place an answer is, and this can change that. So it has to be right before anything is changed.
+	if _, err := a.answers(); err != nil {
+		return none, damagedRetention(err)
+	}
 	before := new(RemoteConfig)
 	known, err := a.readJSON(remotePath, before)
 	if err != nil {

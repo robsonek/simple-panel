@@ -639,8 +639,8 @@ func TestChangingTheRetention(t *testing.T) {
 
 	// Nobody knows what a damaged file has had, so nothing of it is taken for none.
 	s.write(retentionPath, "local 7 days\nremote 7 days 8 wee")
-	refused(forDays(7), "Correct it by hand")
-	refused(RetentionChange{Days: times(7), Weeks: times(8), Months: times(12), Only: api.BackupRemote}, "Correct it by hand")
+	refused(forDays(7), "Correct the file by hand")
+	refused(RetentionChange{Days: times(7), Weeks: times(8), Months: times(12), Only: api.BackupRemote}, "Correct the file by hand")
 	good(RetentionChange{Days: times(7), Weeks: times(8), Months: times(0)}, "local 7 days 8 weeks\nremote 7 days 8 weeks\n", "Backups are kept for 7 days, and the last one of each of the last 8 weeks from now on")
 }
 

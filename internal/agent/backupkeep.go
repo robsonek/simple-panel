@@ -66,6 +66,21 @@ func (x answer) counts(id string) bool { return x.said && (x.of == "" || x.of ==
 // waitsIn reports whether nothing may expire in a repository, because what root has said is about another one.
 func (x answer) waitsIn(id string) bool { return x.waits || x.said && !x.counts(id) }
 
+// asks reports whether nothing may expire in a repository of a place until root has said for how long to keep the
+// backups there. elsewhere is whether another server has made some of them.
+func (all answers) asks(place, id string, elsewhere bool) bool {
+	x := all[place]
+	return x.waitsIn(id) || !x.said && elsewhere
+}
+
+// keptIn returns what is kept in a repository that does not ask.
+func (all answers) keptIn(r *repository) keeping {
+	if x := all[r.place]; x.counts(r.id) {
+		return x.keep
+	}
+	return keeping{Days: defaultRetention}
+}
+
 var retentionLine = regexp.MustCompile(`^(local|remote) (?:(not said)|(waits)|(\d+) days(?: (\d+) weeks)?(?: (\d+) months)?(?: for ([0-9a-f]{64}|` + noRepository + `))?)$`)
 
 // retentions returns what root has said about the backups that the places have now.
@@ -112,7 +127,7 @@ func (a *Agent) answers() (answers, error) {
 	if err != nil {
 		return nil, err
 	}
-	wrong := fmt.Errorf("%s cannot be read: it has neither a number of days from %d on nor a whole line for each place, such as \"local %[2]d days 8 weeks 12 months\" and \"remote not said\"", retentionPath, minRetention)
+	wrong := fmt.Errorf("%s is damaged: it has neither a number of days from %d on nor a whole line for each place", retentionPath, minRetention)
 	text := strings.TrimSpace(string(data))
 	if days, err := strconv.Atoi(text); err == nil {
 		if days < minRetention {
@@ -181,12 +196,17 @@ func (all answers) format() []byte {
 	return text
 }
 
+// damagedRetention says what to do about a file that cannot be read. What it had is not taken for nothing.
+func damagedRetention(err error) error {
+	return fmt.Errorf("%w. Until it is right, no old backup is deleted and this changes nothing. Correct the file by hand: it needs two lines, one that begins with local and one with remote, for example \"local 14 days\" and \"remote 14 days 8 weeks 12 months\". If you do not know what it had for a place, write \"local waits\" or \"remote waits\": then nothing expires there until you say for how long to keep the backups. Then run this again", err)
+}
+
 // changeAnswer changes what the file has about a place. The caller holds placesLock exclusively, so nobody expires
 // anything or says something new meanwhile.
 func (a *Agent) changeAnswer(place string, change func(answer) answer) error {
 	all, err := a.answers()
 	if err != nil {
-		return err
+		return damagedRetention(err)
 	}
 	before := all[place]
 	after := change(before)
@@ -398,8 +418,7 @@ func (a *Agent) needsRetention(state *backupState, r *repository, snaps []snapsh
 	if err != nil {
 		return false, err
 	}
-	x := all[r.place]
-	return x.waitsIn(r.id) || !x.said && a.madeElsewhere(state, r, snaps), nil
+	return all.asks(r.place, r.id, a.madeElsewhere(state, r, snaps)), nil
 }
 
 // checkClock finds out whether the time of this server can be trusted. With a clock that is
@@ -459,11 +478,11 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	if err := a.clearLocks(ctx, r); err != nil {
 		return err
 	}
-	keeps, err := a.retentions()
+	all, err := a.answers()
 	if err != nil {
 		return err
 	}
-	days := keeps.of(r.place).Days
+	days := all.keptIn(r).Days
 	state, err := a.loadBackupState()
 	if err != nil {
 		return err
@@ -528,7 +547,7 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 		return fmt.Errorf("the time for which backups are kept is being changed: %w", err)
 	}
 	defer release()
-	keeps, err := a.retentions()
+	all, err := a.answers()
 	if err != nil {
 		return err
 	}
@@ -549,7 +568,7 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	present := func(host string) bool {
 		return slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
 	}
-	old := slices.DeleteFunc(expired(found.good, present, a.now(), keeps.of(r.place)), func(id string) bool { return slices.Contains(keep, id) })
+	old := slices.DeleteFunc(expired(found.good, present, a.now(), all.keptIn(r)), func(id string) bool { return slices.Contains(keep, id) })
 	if len(old) == 0 {
 		return nil
 	}
@@ -710,7 +729,7 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 	if err != nil {
 		// What is not said must not be taken for none, or all weekly and monthly backups would go.
 		if change.Days == nil || change.Weeks == nil || change.Months == nil || change.Only != "" {
-			return fmt.Errorf("%w. Correct it by hand. Until then, no old backup is deleted", err)
+			return damagedRetention(err)
 		}
 		all = nil
 	}

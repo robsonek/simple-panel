@@ -773,21 +773,9 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		of, current := a.currentPlace(state, name, remote)
 		described := describePlace(name, of, here, req.Site)
 		described.Address, described.Keep = addresses[name], keeps.of(name)
-		// The last run has said so, or there was none yet since the place was connected. Either ends
-		// with the number of days.
-		waits := waitsForRetention(described.ExpiryError)
-		if waits {
-			described.ExpiryError = ""
-		}
-		waits = waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
-		id := of.Repository
-		if name == api.BackupRemote {
-			id = cmp.Or(remote.Repository, id)
-		}
-		if !(name == api.BackupRemote && remote.AppendOnly) {
-			if x := all[name]; x.waitsIn(id) || waits && !x.said {
-				described.AsksRetention, described.ExpiryError = true, noRetention
-			}
+		described.AsksRetention, described.ExpiryError = false, expiryProblem(state, all, name, of, remote)
+		if waitsForRetention(described.ExpiryError) {
+			described.AsksRetention = true
 		}
 		list.Places = append(list.Places, described)
 		if name == api.BackupRemote {
@@ -866,6 +854,23 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 	}
 	return list, nil
+}
+
+// expiryProblem returns why nothing expires in a place. That it waits for a number is not what the last run has
+// said: there may have been none yet since the place was connected, and the number ends it at once.
+func expiryProblem(state *backupState, all answers, name string, of *placeState, remote *RemoteConfig) string {
+	id, waits := of.Repository, waitsForRetention(of.ExpiryError)
+	if name == api.BackupRemote {
+		id = cmp.Or(remote.Repository, id)
+	}
+	elsewhere := waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
+	switch {
+	case !(name == api.BackupRemote && remote.AppendOnly) && all.asks(name, id, elsewhere):
+		return noRetention
+	case waits:
+		return ""
+	}
+	return of.ExpiryError
 }
 
 // restores reports whether a site is being restored. unit is what showUnits says about the service in
