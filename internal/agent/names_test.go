@@ -81,14 +81,14 @@ func TestTheUnitTakesTheNames(t *testing.T) {
 // What was so at the start counts until the next one, also if somebody has started the unit since.
 func TestTheStartIsRemembered(t *testing.T) {
 	s := guardedServer(t, "1")
-	if got, err := s.atTheStart(); err != nil || len(got) > 0 {
+	if got, err := s.atTheStart(t.Context()); err != nil || len(got) > 0 {
 		t.Errorf("%v, %v", got, err)
 	}
 	if err := os.Remove(s.at(guardRecord)); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 { // the second time there is a record
-		if got, err := s.atTheStart(); err != nil || len(got) != 1 || got[0].About != api.UnguardedStart || !strings.Contains(got[0].What, unitMissed) {
+		if got, err := s.atTheStart(t.Context()); err != nil || len(got) != 1 || got[0].About != api.UnguardedStart || !strings.Contains(got[0].What, unitMissed) {
 			t.Errorf("the unit has not run: %v, %v", got, err)
 		}
 	}
@@ -101,15 +101,21 @@ func TestTheStartIsRemembered(t *testing.T) {
 	if err := s.recordStart([]string{"sites can open ports: load:\nno", "more"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.atTheStart(); err != nil || len(got) != 2 || got[0].What != "when the server started, sites can open ports: load: no" {
+	if got, err := s.atTheStart(t.Context()); err != nil || len(got) != 2 || got[0].What != "when the server started, sites can open ports: load: no" {
 		t.Errorf("%v, %v", got, err)
 	}
+	// A soft reboot keeps the file, and starts all sites again.
+	s.userspace = time.Now().Add(time.Minute).Unix()
+	if got, err := s.atTheStart(t.Context()); err != nil || len(got) > 0 {
+		t.Errorf("after a soft reboot: %v, %v", got, err)
+	}
+	s.userspace = 0
 	// Names that systemd did not take over were free from then on, whatever else was there.
 	os.Remove(s.at(guardRecord))
 	if err := s.recordStart(nil, errors.New("systemd did not answer")); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.atTheStart(); err != nil || len(got) != 1 || !strings.Contains(got[0].What, "systemd did not answer") {
+	if got, err := s.atTheStart(t.Context()); err != nil || len(got) != 1 || !strings.Contains(got[0].What, "systemd did not answer") {
 		t.Errorf("%v, %v", got, err)
 	}
 	// An update that brings the unit is not the start of the server.

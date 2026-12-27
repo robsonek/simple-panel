@@ -50,7 +50,7 @@ type nameState struct {
 func (a *Agent) KeepGuards(ctx context.Context) {
 	for {
 		// First of all: keepNames can have the unit run again, which would write down that nothing was missing.
-		began, err := a.atTheStart()
+		began, err := a.atTheStart(ctx)
 		if err != nil {
 			slog.Error("it cannot be told whether sites were kept from everything since the start of the server", "error", err)
 			began = []api.Unguarded{{About: api.UnguardedStart, What: "it is not known whether " + guardUnit + " has done its work when the server started"}}
@@ -141,7 +141,10 @@ func (a *Agent) keptNames(ctx context.Context) (bool, error) {
 
 // atTheStart returns what guardRecord says. Without a record the unit has not run, and this makes one: somebody may start
 // it later, and what the sites have opened before stays.
-func (a *Agent) atTheStart() (began []api.Unguarded, err error) {
+//
+// "systemctl soft-reboot" starts all sites again, but keeps the kernel with its guards, /run and the unit, which does not
+// run again. So a record from before says nothing about this start, and what is missing now is found by GuardSites.
+func (a *Agent) atTheStart(ctx context.Context) (began []api.Unguarded, err error) {
 	if ok, err := a.exists(guardUnitFile); err != nil || !ok {
 		return nil, err
 	}
@@ -151,8 +154,22 @@ func (a *Agent) atTheStart() (began []api.Unguarded, err error) {
 		uid, gid := a.owner(0, 0)
 		err = sysrun.WriteFile(a.at(guardRecord), data, 0o600, uid, gid)
 	}
+	if err != nil || len(data) == 0 {
+		return nil, err
+	}
+	written, err := os.Stat(a.at(guardRecord))
 	if err != nil {
 		return nil, err
+	}
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--timestamp=unix", "--property=UserspaceTimestamp"}})
+	if err != nil {
+		return nil, withStderr(err)
+	}
+	_, at, _ := strings.Cut(strings.TrimSpace(res.Stdout), "@")
+	if started, err := strconv.ParseInt(at, 10, 64); err != nil {
+		return nil, fmt.Errorf("the start of systemd: %w", err)
+	} else if written.ModTime().Unix() < started {
+		return nil, nil
 	}
 	for line := range strings.Lines(string(data)) {
 		began = append(began, api.Unguarded{About: api.UnguardedStart, What: "when the server started, " + strings.TrimSpace(line)})
