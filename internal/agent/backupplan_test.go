@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -217,6 +218,54 @@ func TestTheFirstAnswerForTheBackupsOfAnotherServer(t *testing.T) {
 		if gone := 400 - count(r.repos[remoteAddress], "shop.test"); gone < place.Gone || place.Gone == 0 && gone > 0 {
 			t.Errorf("%s: %d have gone, and the question said %d", name, gone, place.Gone)
 		}
+	}
+}
+
+// The place does not answer in the moment in which root says something about it. Then the command knows least, and it
+// asks by what it has noted.
+func TestTheFirstAnswerWhileThePlaceIsAway(t *testing.T) {
+	const away = "is not known: "
+	plan := func(s *server, r *fakeRestic, change RetentionChange) RetentionPlace {
+		t.Helper()
+		r.fail["cat "+remoteAddress] = "Fatal: network is unreachable"
+		defer delete(r.fail, "cat "+remoteAddress)
+		places, err := s.PlanRetention(t.Context(), change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return places[len(places)-1]
+	}
+	change := RetentionChange{Days: times(14), Weeks: times(8)}
+	for _, nights := range []int{0, 1} { // the setup has noted it, and then each run says it
+		s, r, _ := backupServer(t)
+		r.repos[remoteAddress] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 400, 1)}
+		if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(s.at(retentionPath)); err != nil { // a version up to 0.4 has connected it
+			t.Fatal(err)
+		}
+		for range nights {
+			s.backUp(t)
+		}
+		place := plan(s, r, change)
+		if text := place.Question(); !place.Asks || !place.NeedsAnswer() || !strings.Contains(text, "until now none of them was deleted") || !strings.Contains(text, away) || !strings.Contains(text, "network is unreachable") {
+			t.Errorf("after %d nights: %+v, asked %v: %s", nights, place, place.NeedsAnswer(), text)
+		}
+	}
+
+	// Its own place, about which nobody has ever said anything. It may be one that the records know nothing about.
+	s, r, _ := backupServer(t)
+	s.remote(t)
+	s.backUp(t)
+	if place := plan(s, r, change); !place.NeedsAnswer() || !strings.Contains(place.Question(), "Nobody has said that before") || !strings.Contains(place.Question(), away) {
+		t.Errorf("its own place: %+v: %s", place, place.Question())
+	}
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if place := plan(s, r, change); place.NeedsAnswer() || !strings.Contains(place.Going(), away) {
+		t.Errorf("its own place, with an answer: %+v: %s", place, place.Going())
 	}
 }
 

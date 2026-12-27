@@ -710,6 +710,50 @@ func TestARestoreThatBeginsBeforeTheExpiryIsSeen(t *testing.T) {
 	}
 }
 
+// While backups are deleted, nobody else reads the place, until the last one has gone: those of deletions have a call
+// of their own.
+func TestThePlaceIsLockedWhileBackupsAreDeleted(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	repo.snapshots = append(daily(s, "a.test", 5, 1), madeAt("gone.test", "", at(21)), madeAt("gone.test", api.BackupBeforeDeletion, at(20)))
+	local, err := s.localRepository()
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	s.restic = func(c sysruntest.Call) (sysrun.Result, error) {
+		if slices.Contains(c.Args, "forget") {
+			calls++
+			if held, err := s.isHeld(local.lock()); err != nil || !held {
+				t.Errorf("call %d: somebody can read the place: %v, %v", calls, held, err)
+			}
+		}
+		return r.run(c)
+	}
+	s.backUp(t)
+	if calls != 2 || count(repo, "gone.test") != 0 {
+		t.Errorf("%d calls, and %d are left", calls, count(repo, "gone.test"))
+	}
+}
+
+// A site was deleted long ago, has come back, and has had no new backup yet. Its backups are those of a site that
+// is there.
+func TestTheBackupsOfASiteThatHasComeBack(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	for _, site := range []string{"a.test", "gone.test"} { // the first one is on the server
+		repo.snapshots = append(repo.snapshots, append(daily(s, site, 25, 21), madeAt(site, api.BackupBeforeDeletion, at(20)))...)
+	}
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := count(repo, "a.test"), count(repo, "gone.test"); a != 6 || b != 1 {
+		t.Errorf("%d are left of the site that is there, want all 6, and %d of the other one, want the last", a, b)
+	}
+}
+
 // If nobody can tell whether a site is being restored, its backups stay.
 func TestAnUnknownLockKeepsTheBackups(t *testing.T) {
 	s, r, _ := backupServer(t)

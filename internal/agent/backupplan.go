@@ -22,15 +22,17 @@ type RetentionPlace struct {
 	// Asks: there are backups of another server, and nothing expires until root has said for how long to
 	// keep them. KeepsAll: this server never deletes anything there.
 	Asks, KeepsAll bool
-	Count          int // of backups
-	Oldest         time.Time
-	Gone           int // how many go because of the change
-	GoneOldest     time.Time
-	Due            int // how many have expired already, and go as well
-	Growth         growth
-	Free, Room     uint64 // of the disk, and what backups may use of that; only for the place on this server
-	Doubt          bool   // it is not certain that the clock of this server is right
-	Err            error  // why nothing is known about what is there
+	// Unsaid: root has never said anything about these backups.
+	Unsaid     bool
+	Count      int // of backups
+	Oldest     time.Time
+	Gone       int // how many go because of the change
+	GoneOldest time.Time
+	Due        int // how many have expired already, and go as well
+	Growth     growth
+	Free, Room uint64 // of the disk, and what backups may use of that; only for the place on this server
+	Doubt      bool   // it is not certain that the clock of this server is right
+	Err        error  // why nothing is known about what is there
 }
 
 // growth is how much a repository gets in a day, how much one backup of everything has at most, and of
@@ -138,10 +140,16 @@ func (a *Agent) PlanRetention(ctx context.Context, change RetentionChange) ([]Re
 		return nil, err
 	}
 	defer release()
-	before, err := a.retentions()
+	all, err := a.answers()
 	unreadable := err != nil
 	if unreadable && !change.complete() {
 		return nil, damagedRetention(err)
+	}
+	before := retentions{}
+	if !unreadable {
+		if before, err = a.retentions(); err != nil {
+			return nil, err
+		}
 	}
 	after := before
 	if !change.empty() {
@@ -166,6 +174,11 @@ func (a *Agent) PlanRetention(ctx context.Context, change RetentionChange) ([]Re
 		place := RetentionPlace{Name: r.place, Now: before.of(r.place), Then: after.of(r.place), KeepsAll: r.appendOnly()}
 		if unreadable {
 			place.Now = keeping{}
+		} else {
+			// This comes from the records, before anybody asks the place. If it does not answer, it is the
+			// more important that root is asked.
+			_, said := before[r.place]
+			place.Unsaid, place.Asks = !said, !r.appendOnly() && a.asksByRecords(state, all, r.place)
 		}
 		a.lookAtPlace(ctx, r, state, present, unreadable, &place)
 		if ctx.Err() != nil {
@@ -200,9 +213,11 @@ func (a *Agent) lookAtPlace(ctx context.Context, r *repository, state *backupSta
 		return
 	}
 	if !unreadable {
-		if place.Asks, place.Err = a.needsRetention(state, r, found.good); place.Err != nil {
+		var asks bool
+		if asks, place.Err = a.needsRetention(state, r, found.good); place.Err != nil {
 			return
 		}
+		place.Asks = place.Asks || asks // the backups tell of other servers, too
 	}
 	certain, err := a.clockCertain(ctx)
 	if err != nil {
@@ -258,7 +273,7 @@ func (p RetentionPlace) Describe() []string {
 	case p.KeepsAll:
 		lines[0] = title + ", this server deletes no backup"
 	case p.Asks:
-		lines[0] = title + " are backups of another server, and nothing is deleted until you say for how long to keep them"
+		lines[0] = title + " are backups from before the place was connected, or of another server, and nothing is deleted until you say for how long to keep them"
 	}
 	if p.Err != nil {
 		return append(lines, "  What is there is not known: "+plain(p.Err))
@@ -336,11 +351,12 @@ func (p RetentionPlace) doubt() string {
 }
 
 // NeedsAnswer reports whether root has to confirm the change: fewer weeks or months, or the first answer for
-// the backups of another server, of which nothing was deleted until now. For fewer days nobody is asked:
-// scripts and those who need room at once say so.
+// the backups of another server, of which nothing was deleted until now. If a place does not answer and nobody has
+// ever said anything about it, that may be such a one. For fewer days nobody is asked: scripts and those who need
+// room at once say so.
 func (p RetentionPlace) NeedsAnswer() bool {
 	fewer := p.Then.Weeks < p.Now.Weeks || p.Then.Months < p.Now.Months || p.Now.Days == 0
-	return !p.KeepsAll && (p.Asks || fewer)
+	return !p.KeepsAll && (p.Asks || fewer || p.Err != nil && p.Unsaid)
 }
 
 // Question is what root has to confirm about this place.
@@ -348,10 +364,12 @@ func (p RetentionPlace) Question() string {
 	text := fmt.Sprintf("Backups %s are to be kept for %s. ", p.where(), p.Then)
 	switch {
 	case p.Asks:
-		text += "There are backups of another server, and until now none of them was deleted."
+		text += "There are backups from before this place was connected, or of another server, and until now none of them was deleted."
 		if p.Then.Beyond() == "" {
-			text += " If that server has kept weekly or monthly backups, say so with --weeks N and --months N, or those go too."
+			text += " If there are weekly or monthly ones among them that are to stay, say so with --weeks N and --months N, or those go too."
 		}
+	case p.Err != nil && p.Unsaid:
+		text += "Nobody has said that before, and it is not known whether there are backups of another server."
 	case p.Now.Days == 0:
 		text += "What was kept until now is not known, because the file with it cannot be read."
 	default:
