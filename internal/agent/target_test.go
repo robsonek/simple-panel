@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,7 +68,8 @@ func TestNoTargetAtAPortThatAnybodyGets(t *testing.T) {
 
 // Everybody who opens the site would read them. A site that has such a target from before stays changeable.
 func TestNoTargetWhereCloudsKeepSecrets(t *testing.T) {
-	for _, address := range ident.Metadata[1:] { // the first one, no target can have
+	addresses := append(slices.Clone(ident.Metadata[1:]), netip.MustParseAddr("::ffff:100.100.100.200")) // the first one, no target can have
+	for _, address := range addresses {
 		s := portServer(t)
 		spec := proxySite(t, "a.test", "http://"+netip.AddrPortFrom(address, 80).String())
 		if _, err := s.applySite(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), "secrets") {
