@@ -594,6 +594,25 @@ func TestAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	}
 	p.sleep(totpPeriod)
 	code := a.totp.Code(p.time)
+	p.challenges.list = nil
+	for i := range maxChallenges {
+		p.challenges.add(challenge{owner: fmt.Sprint(i)}, p.time)
+	}
+	if err := begin(a.password, code); err != ErrPasskeysBusy {
+		t.Errorf("with too many challenges: %v", err)
+	}
+	p.challenges.list = nil // the code is still good, see below
+	// This costs no hash, and is no attempt. Six of them would be too many.
+	for range maxFailures + 1 {
+		if err := begin(strings.Repeat("a", maxPassword+1), code); err != ErrInvalidCredentials {
+			t.Errorf("a password that nobody can have: %v", err)
+		}
+	}
+	if err := begin(a.password, code); err != nil {
+		t.Errorf("the code after that: %v", err)
+	}
+	p.sleep(totpPeriod)
+	code = a.totp.Code(p.time)
 	for name, c := range map[string][2]string{
 		"nothing": {"", ""}, "no password": {"", code}, "a wrong password": {"wrong", code}, "no code": {a.password, ""},
 		"a passkey in place of the code": {a.password, p.signed(s, b, "add a passkey")},
