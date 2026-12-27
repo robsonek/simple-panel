@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
 )
@@ -1009,7 +1010,7 @@ func TestAPasskeyAtTheTabNetwork(t *testing.T) {
 	read := p.submit(remove, first)
 	closed := p.site().Spec
 	closed.Network.Ports, closed.Network.Networks = nil, nil
-	p.now(func() { p.applied = &closed }) // the server refuses what the panel allows
+	p.agentHas(func() { p.applied = &closed }) // the server refuses what the panel allows
 	if res := p.agree(read); res.StatusCode != http.StatusConflict || !res.shows("confirm") || !strings.Contains(res.body, "data-options") {
 		t.Errorf("a removal that opens something now: %d %s", res.StatusCode, res.text())
 	}
@@ -1020,16 +1021,16 @@ func TestAPasskeyAtTheTabNetwork(t *testing.T) {
 	// Applying the settings again, which opens what the server refuses.
 	closed = p.site().Spec
 	closed.Network.Ports, closed.Network.Networks = nil, nil
-	p.now(func() { p.applied = &closed })
+	p.agentHas(func() { p.applied = &closed })
 	action, form = p.signQuestion(b, p.post(site+"/apply", "version", p.version()))
 	partly := p.site().Spec
 	partly.Network.Ports = nil
-	p.now(func() { p.applied = &partly }) // so less is opened than he has read
+	p.agentHas(func() { p.applied = &partly }) // so less is opened than he has read
 	if res := p.submit(action, form); res.StatusCode != http.StatusConflict || !res.shows("confirm") {
 		t.Errorf("a question that was not read: %d %s", res.StatusCode, res.text())
 	}
 	unchanged("a question that was not read")
-	p.now(func() { p.applied = &closed })
+	p.agentHas(func() { p.applied = &closed })
 	action, form = p.signQuestion(b, p.post(site+"/apply", "version", p.version()))
 	does("apply again", p.submit(action, form))
 
@@ -1037,6 +1038,33 @@ func TestAPasskeyAtTheTabNetwork(t *testing.T) {
 
 	action, form = p.signQuestion(b, p.change(p.get(p.path), p.path+"/open"))
 	does("open", p.submit(action, form))
+
+	// To close the network with ticks takes a code if the server is stricter already. The signature is for the ticks, and
+	// for what the question has said about the list.
+	closed = p.site().Spec
+	closed.Network = api.NetworkSpec{Closed: true}
+	p.agentHas(func() { p.applied = &closed })
+	ticked := url.Values{"version": {p.version()}, "keep": {"25", "10.0.0.7 5432"}}
+	question := p.submit(p.path+"/close", ticked)
+	action, form = p.signQuestion(b, question)
+	form["keep"] = []string{"25", "10.0.0.8 5432"}
+	if res := p.submit(action, form); res.StatusCode == http.StatusSeeOther {
+		t.Error("the signature counts for another tick")
+	}
+	unchanged("other ticks")
+	action, form = p.signQuestion(b, question)
+	form.Set(reachedField, "something else")
+	if res := p.submit(action, form); res.StatusCode == http.StatusSeeOther {
+		t.Error("the signature counts for another question")
+	}
+	unchanged("another question")
+	action, form = p.signQuestion(b, question)
+	does("close with ticks", p.submit(action, form))
+	if got := networkInShort(p.site().Spec.Network); got != "closed, except for port 25 of this server and 10.0.0.7 port 5432" {
+		t.Error(got)
+	}
+	action, form = p.signQuestion(b, p.change(p.get(p.path), p.path+"/open"))
+	does("open once more", p.submit(action, form))
 	if p.site().Spec.Network.Closed {
 		t.Error("the network is not open")
 	}

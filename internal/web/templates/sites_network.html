@@ -5,7 +5,7 @@
 {{$tab := .Tab -}}
 {{$disabled := or (and (eq .Status "working") (not $tab.Resend)) $tab.Locked -}}
 {{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
-{{with $tab.Typed}}<div class="form-card">{{template "alert" (args "kind" "info" "text" (printf "You have entered: %s. It was not saved, and at present this page has no form for it." .))}}</div>{{end}}
+{{with $tab.Typed}}<div class="form-card">{{template "alert" (args "kind" "info" "text" (printf "You have %s. It was not saved, and at present this page has no form for it." .))}}</div>{{end}}
 <p class="visually-hidden" id="network-said" aria-live="polite"></p>
 {{if $tab.View -}}
 <div id="network-now">
@@ -16,7 +16,8 @@
   <section class="card form-card mb-3">
     <div class="card-body">
       <h2>What the site reaches</h2>
-      <p class="mb-0">Asking the server.</p>
+      <p class="mb-0" data-loading>Asking the server. This can take half a minute.</p>
+      <p class="mb-0" data-not-loaded role="alert" hidden>That did not work. Load this page again.</p>
       <noscript><p class="mb-0"><a href="/sites/{{.ID}}/network?now=1">Show it without JavaScript</a>, which can take half a minute.</p></noscript>
     </div>
   </section>
@@ -197,7 +198,7 @@
   {{end -}}
 </ul>
 {{- end}}
-{{with .Helpers}}<p class="mb-0 mt-2">{{if $list.Refused}}Refused at ports that programs get by chance: {{.}}. The site reaches its own helpers there, and nobody else.{{else}}Ports that programs get by chance: {{.}}. Most likely these were helpers of the site itself, which go on working.{{end}}</p>{{end}}
+{{with .Helpers}}<p class="mb-0 mt-2">{{if $list.Refused}}Refused at ports that programs get by chance: {{.}}. The site reaches its own helpers there, and nobody else.{{else}}Ports that programs get by chance: {{.}}. {{if $list.Whose}}It is not known whose these were: helpers of the site itself go on working, and everybody else is refused.{{else}}Most likely these were helpers of the site itself, which go on working.{{end}}{{end}}</p>{{end}}
 {{- end}}
 {{- end}}
 

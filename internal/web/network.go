@@ -401,7 +401,7 @@ type networkTab struct {
 	CannotClose string   // why, if the site is open
 
 	Port, Network, NetworkPort string // of the forms
-	Typed                      string // the same in words, if the page has no form for it any more
+	Typed                      string // the same in words or what was ticked, if the page has no form for it any more
 	Errors                     map[string]string
 
 	Resend bool   // the forms can be sent again although a job runs
@@ -444,8 +444,10 @@ func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status in
 	if !site.Spec.Network.Closed {
 		tab.CannotClose = s.cannotClose(r.Context())
 	}
-	if !site.Spec.Network.Closed || tab.Full {
-		tab.Typed = tab.typed()
+	if typed := tab.typed(); typed != "" && (!site.Spec.Network.Closed || tab.Full) {
+		tab.Typed = "entered: " + typed
+	} else if site.Spec.Network.Closed && len(tab.Ticked) > 0 {
+		tab.Typed = "ticked: " + tickedNames(tab.Ticked)
 	}
 	if len(tab.Ticked) > 0 || r.Method == http.MethodGet && r.Form.Has("now") { // without a script, nothing is loaded afterwards
 		tab.View = new(s.networkViewOf(r.Context(), site, tab.Ticked, tab.Locked != ""))

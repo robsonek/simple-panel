@@ -37,6 +37,7 @@ type noteList struct {
 	Problem string // of the rules, for an open site. A closed one has it at its label
 	Rows    []noteRow
 	Helpers string // the ports of which nothing else is known, with commas
+	Whose   bool   // nobody could look whose some of these are
 }
 
 // Entries is how many it has altogether.
@@ -94,12 +95,13 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, 
 			list.Rows = append(list.Rows, row)
 		default:
 			helpers = append(helpers, note.Port.String())
+			list.Whose = list.Whose || note.Use == nil || note.Use.ListenersUnknown
 		}
 	}
 	for _, note := range slices.Concat(notes.Here, notes.Away) {
 		row := noteRowOf(note, site, note.Offer)
 		if !note.Allowed && !note.Offer {
-			row.Without = withoutOffer(note, unclear, list.Open)
+			row.Without = withoutOffer(note, site.Domain, unclear, list.Open)
 		}
 		list.Rows = append(list.Rows, row)
 	}
@@ -128,21 +130,31 @@ func noteRowOf(note api.NetworkNote, site api.SiteSpec, offer bool) noteRow {
 	}
 	switch {
 	case note.Address != nil && note.Never == "":
-		row.There = placeToday(use, site.Domain)
+		row.There = placeToday(use, site.Domain, false)
 	case note.Address == nil && note.Port != nil:
 		row.There = portToday(use, site.Domain)
 	}
 	return row
 }
 
+// ofAnother reports whether it is known that something belongs to the server or to another site.
+func ofAnother(use *api.NetworkUse, site ident.Domain) bool {
+	return use != nil && (use.Panel || use.SSH || use.OtherSite || ofAnotherSite(*use, site))
+}
+
+// ofAnotherSite reports whether another site is named.
+func ofAnotherSite(use api.NetworkUse, site ident.Domain) bool {
+	return slices.ContainsFunc(use.TargetOf, func(domain ident.Domain) bool { return domain != site }) ||
+		slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return l.Site != nil && *l.Site != site })
+}
+
 // ofSomebodyElse reports whether something at a port is known that is not of the site.
 func ofSomebodyElse(use api.NetworkUse, site ident.Domain) bool {
-	return use.Panel || use.SSH || use.OtherSite || slices.ContainsFunc(use.TargetOf, func(domain ident.Domain) bool { return domain != site }) ||
-		slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return l.Site == nil || *l.Site != site })
+	return ofAnother(&use, site) || slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return l.Site == nil })
 }
 
 // withoutOffer says why nothing allows what a note is about with a button.
-func withoutOffer(note api.NetworkNote, unclear, open bool) string {
+func withoutOffer(note api.NetworkNote, site ident.Domain, unclear, open bool) string {
 	byHand := "enter it by hand."
 	if open {
 		byHand = "enter it by hand once the network is closed."
@@ -157,7 +169,10 @@ func withoutOffer(note api.NetworkNote, unclear, open bool) string {
 	case unclear:
 		return "It is not certain enough what is there. If the site needs it nevertheless, " + byHand
 	}
-	return "This does not belong to the site. If it needs it nevertheless, " + byHand
+	if ofAnother(note.Use, site) {
+		return "This does not belong to the site. If it needs it nevertheless, " + byHand
+	}
+	return "The panel does not know whose it is. If the site needs it, " + byHand
 }
 
 // portToday says what a port of this server is there for.
@@ -171,7 +186,6 @@ func portToday(use api.NetworkUse, site ident.Domain) string {
 	}
 	there = append(there, applications(use, site)...)
 	var listeners []string
-	named := len(there) > 0
 	for _, l := range use.Listeners {
 		name := "a program of which the name is not known"
 		service, program := oneLine(l.Service), oneLine(l.Program)
@@ -179,7 +193,7 @@ func portToday(use api.NetworkUse, site ident.Domain) string {
 		case l.Site != nil && *l.Site == site:
 			name = "a program of this site"
 		case l.Site != nil:
-			name, named = "a program of the site "+l.Site.String(), true
+			name = "a program of the site " + l.Site.String()
 		case l.Container:
 			name = "a container"
 		case service != "" && program != "" && program != service:
@@ -192,7 +206,7 @@ func portToday(use api.NetworkUse, site ident.Domain) string {
 		}
 		listeners = append(listeners, name)
 	}
-	if use.OtherSite && !named {
+	if use.OtherSite && !ofAnotherSite(use, site) { // it has no name
 		there = append(there, "a program of another site")
 	}
 	if use.More || use.ListenersUnknown && len(listeners) > 0 {
@@ -211,27 +225,39 @@ func portToday(use api.NetworkUse, site ident.Domain) string {
 	return text + "The panel sees nobody listening there today, but a container could be there nevertheless."
 }
 
+// applications names those that are at a place. The agent also counts one whose target is a name that cannot be looked up now,
+// and does not say which that is.
 func applications(use api.NetworkUse, site ident.Domain) (names []string) {
 	for _, domain := range use.TargetOf {
 		if domain == site {
 			names = append(names, "the application of this site")
 		} else {
-			names = append(names, "the application of "+domain.String()+", which is reached here past the password of that site")
+			names = append(names, "the application of "+domain.String()+" as far as the panel can tell, which is reached here past the password of that site")
 		}
 	}
 	return names
 }
 
-// placeToday says what is known about an address in a private network, which is never who listens there.
-func placeToday(use api.NetworkUse, site ident.Domain) string {
-	text := ""
-	if names := applications(use, site); len(names) > 0 {
-		text = capital(strings.Join(names, "; ")) + ". "
-	} else if use.OtherSite {
-		text = "It belongs to another site. "
+// placeToday says what is known about an address in a private network, or about many of them. That is never who listens there.
+func placeToday(use api.NetworkUse, site ident.Domain, many bool) string {
+	names := applications(use, site)
+	if use.OtherSite && !ofAnotherSite(use, site) { // it has no name
+		names = append(names, "something of another site")
 	}
-	if use.Bridge {
+	if use.More {
+		names = append(names, "applications of more sites")
+	}
+	text := ""
+	if len(names) > 0 {
+		text = capital(strings.Join(names, "; ")) + ". "
+	}
+	switch {
+	case use.Bridge && many:
+		return text + "Some of these addresses are behind a bridge of this server, so most likely there are containers, which can also be a part of another site."
+	case use.Bridge:
 		return text + "It is behind a bridge of this server, so it is most likely a container, which can also be a part of another site."
+	case many:
+		return text + "The panel does not know who is at all of these addresses."
 	}
 	return text + "The panel does not know who is at this address."
 }
@@ -313,7 +339,7 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 		}
 		for _, place := range answer.Networks {
 			if slices.ContainsFunc(answer.Network.Networks, func(access api.NetworkAccess) bool { return access.Text() == place.Network.Text() }) {
-				view.Uses = append(view.Uses, place.Network.Text()+": "+placeToday(place.Use, name))
+				view.Uses = append(view.Uses, place.Network.Text()+": "+placeToday(place.Use, name, !place.Network.Network.IsSingleIP()))
 			}
 		}
 		for _, sentence := range answer.Unknown {
@@ -352,17 +378,9 @@ func (l *noteList) tick(values []string) {
 			l.Rows[i].Ticked = true
 			continue
 		}
-		port, access, err := keptException(value)
-		if err != nil {
-			continue // no box has this
+		if name := tickedNames([]string{value}); name != "" { // otherwise no box has this
+			l.Rows = append(l.Rows, noteRow{Name: name, Keep: value, Ticked: true})
 		}
-		row := noteRow{Keep: value, Ticked: true}
-		if port != nil {
-			row.Name = "port " + port.String() + " of this server"
-		} else {
-			row.Name = access.Text()
-		}
-		l.Rows = append(l.Rows, row)
 	}
 }
 
@@ -409,7 +427,7 @@ func todayLines(site ident.Domain, about api.NetworkSpec, ports []api.NetworkPor
 	for _, access := range about.Networks {
 		text := notFound
 		if i := slices.IndexFunc(places, func(place api.NetworkPlace) bool { return place.Network.Text() == access.Text() }); i >= 0 {
-			if text = placeToday(places[i].Use, site); places[i].Never != "" {
+			if text = placeToday(places[i].Use, site, !access.Network.IsSingleIP()); places[i].Never != "" {
 				text = sentenceEnd(oneLine(places[i].Never))
 			}
 		}
@@ -466,6 +484,21 @@ func keptException(value string) (port *ident.Port, access *api.NetworkAccess, e
 		return nil, nil, err
 	}
 	return nil, &api.NetworkAccess{Network: network, Port: &parsed}, nil
+}
+
+// tickedNames says in words what somebody has ticked.
+func tickedNames(values []string) string {
+	var names []string
+	for _, value := range values {
+		switch port, access, err := keptException(value); {
+		case err != nil: // no box has this
+		case port != nil:
+			names = append(names, "port "+port.String()+" of this server")
+		default:
+			names = append(names, access.Text())
+		}
+	}
+	return shortList(names)
 }
 
 // keptExceptions reads what somebody has ticked before the network of a site is closed.
@@ -529,8 +562,19 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 		}
 	}
 	text := "Reached lately and refused from then on: nothing that the panel has noted."
-	if len(lost) > 0 {
+	switch {
+	case len(lost) > 0:
 		text = "Reached lately and refused from then on: " + shortList(lost) + "."
+	case list.Helpers != "":
+		text = "Reached lately and refused from then on: nothing of which that is certain."
+	}
+	if list.Helpers != "" {
+		text += " The site also reached ports that programs get by chance: " + list.Helpers + ". "
+		if list.Whose {
+			text += "It is not known whose these were: helpers of the site itself go on working, and everybody else is refused."
+		} else {
+			text += "Most likely these were its own helpers, which go on working."
+		}
 	}
 	switch {
 	case answer.Since.IsZero():
