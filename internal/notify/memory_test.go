@@ -1547,3 +1547,65 @@ func TestASingleFileIsNamed(t *testing.T) {
 		t.Error(text)
 	}
 }
+
+// The mail server has refused everything for so long that the memory is full of urgent problems that are over. What is
+// there now does not wait behind them, also if it is over again soon.
+func TestWhatIsThereComesBeforeWhatIsOver(t *testing.T) {
+	w := newWalk(t)
+	w.refuses = true
+	for day := range 4 { // each time others
+		var all []status.Problem
+		for i := range 300 {
+			all = append(all, problem("site-damaged", status.Danger, fmt.Sprintf("s%d-%03d.test", day, i)))
+		}
+		for range 4 {
+			w.look(with(all...))
+		}
+		for range 4 {
+			w.look(with())
+		}
+	}
+	if r := newRoom(w.m.Things); r.ofSites != mostOfSites {
+		t.Fatalf("%d things", r.ofSites)
+	}
+	late := problem("site-damaged", status.Danger, "late.test")
+	w.look(with(late))
+	w.look(with(late))
+	w.refuses = false
+	told, over := map[string]bool{}, 0
+	for look := range 40 {
+		w.fresh = nil
+		r := with()
+		if look < 1 {
+			r = with(late)
+		}
+		if w.look(r) != "" {
+			for _, thing := range w.last.told {
+				told[thing.Site] = true
+			}
+			over += len(w.last.past)
+		}
+	}
+	if !told["late.test"] || len(told) != mostOfSites || over < mostOfSites-1 {
+		t.Errorf("late.test: %v, %d were told, %d of them as over", told["late.test"], len(told), over)
+	}
+	if len(w.m.Things) > 0 && slices.ContainsFunc(w.m.Things, func(t thing) bool { return t.Open || t.Owed }) {
+		t.Error("something still waits")
+	}
+}
+
+// But an urgent problem that is over gives its place to no warning: nobody was told of it.
+func TestAWarningDoesNotReplaceWhatWasUrgent(t *testing.T) {
+	things := []thing{{Key: "site-damaged", Site: "a.test", Level: status.Danger, Owed: true, Away: time.Hour}}
+	m, r := &Memory{Things: things}, newRoom(things)
+	if i := m.makesRoom("b.test", status.Warning, r); i != -1 {
+		t.Errorf("a warning takes the place %d", i)
+	}
+	if i := m.makesRoom("b.test", status.Danger, r); i != 0 {
+		t.Errorf("a danger finds no room: %d", i)
+	}
+	m.Things[0].Away = time.Minute // it can be back at the next look
+	if i := m.makesRoom("b.test", status.Danger, r); i != -1 {
+		t.Errorf("a danger takes the place %d of another one", i)
+	}
+}

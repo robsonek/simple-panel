@@ -530,6 +530,7 @@ const (
 	wasShort
 	hasOthers
 	isWarning
+	wasDanger
 	isDanger
 	keeps
 )
@@ -539,6 +540,8 @@ func (r *room) worth(t *thing) int {
 	switch {
 	case t.Open && !news && !t.Owed && r.open[t.id()] > 1 && r.also[[2]string{t.Key, t.Site}] < mostAlso:
 		return hasOthers
+	case t.Owed && !t.Open && t.ended(): // nobody was told of it, and what is there now is more urgent
+		return wasDanger
 	case t.Open || t.Owed:
 		return keeps
 	case t.Over:
