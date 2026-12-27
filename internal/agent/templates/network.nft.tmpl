@@ -13,7 +13,8 @@
 		meta skuid . ip6 daddr . tcp dport @targets6 accept
 {{- end}}
 		fib daddr type local goto {{if .Open}}open_{{end}}here
-		ip daddr { {{.Private4}} } goto {{if .Open}}open_{{end}}away
+		# There, Azure tells the server what to do. For everybody else it is an address of the internet like any other.
+		ip daddr { {{.Private4}}, {{.Platform}} } goto {{if .Open}}open_{{end}}away
 		ip6 daddr { {{.Private6}} } goto {{if .Open}}open_{{end}}away
 		# The same networks as NAT64 and 6to4 write them.
 		ip6 daddr { {{.Translated}} } goto {{template "network-rest" .}}

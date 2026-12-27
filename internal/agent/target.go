@@ -126,7 +126,9 @@ func (a *Agent) checkTarget(ctx context.Context, req api.SiteTarget, _ rpc.Progr
 	if err != nil {
 		return api.TargetVerdict{}, err
 	}
-	if address, err := netip.ParseAddr(host); err == nil && slices.Contains(ident.Metadata, address.Unmap()) {
+	if address, err := netip.ParseAddr(host); err == nil && address.Unmap() == ident.AzurePlatform {
+		return api.TargetVerdict{Refusal: fmt.Sprintf("at %s, Azure tells this server what to do, and all visitors would get there", address)}, nil
+	} else if err == nil && slices.Contains(ident.Metadata, address.Unmap()) {
 		return api.TargetVerdict{Refusal: fmt.Sprintf("at %s, a cloud hands out the secrets of the server, and all visitors would get them", address)}, nil
 	}
 	port, first, last, err := a.loosePort(ctx, req.Target)
