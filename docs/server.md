@@ -6,7 +6,7 @@ The server looks after itself for the most part. What needs you is on the **Dash
 
 If something is wrong, the **Dashboard** has it at the top, and it goes away once it is solved. "Everything that the panel checks is in order" means that nothing needs you. If it says "Nothing needs you right now" instead, there are [recommendations](#recommendations) that can wait, or that somebody has hidden. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.
 
-Look at it once a week, for example. The panel sends no messages, but `sudo simple-panel status` says the same on the server, and a monitoring system can run it for you, see [Status on the command line](status.md).
+Look at it once a week, for example, and have the server [send you a mail](notifications.md) when something is new there. `sudo simple-panel status` says the same on the server, and a monitoring system can run it for you, see [Status on the command line](status.md).
 
 ## Jobs
 
@@ -87,6 +87,14 @@ sudo simple-panel server overcommit
 The page recommends this only if a site has [Redis](redis.md). When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written. Nothing is interrupted.
 
 The setting is `vm.overcommit_memory = 1` in the file `/etc/sysctl.d/95-overcommit.conf`, and counts for all programs of the server. The file is yours: neither the panel nor an update changes it. To go back, delete it and restart the server. If another file has the setting already, that one stays and no new one is made. If a file with a later name has another value, the command names it and changes nothing.
+
+### Notifications by mail
+
+```sh
+sudo simple-panel notify setup
+```
+
+It asks for a mailbox at any mail provider and for your address, and sends a test mail. From then on, you get a mail when something needs you, see [Notifications by mail](notifications.md).
 
 ## The time zone
 

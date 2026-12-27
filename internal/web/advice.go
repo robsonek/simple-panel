@@ -30,10 +30,11 @@ const (
 	swapAdvice  = "swap"
 	poolAdvice  = "buffer-pool"
 	redisAdvice = "overcommit"
+	mailAdvice  = "notifications"
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis"}
+var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", mailAdvice: "the notifications"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -108,6 +109,13 @@ var adviceAboutRedis = advice{
 	Title:   "Redis may be unable to write its data to the disk",
 	Why:     "A second process does that. It needs hardly any memory of its own, but Linux can refuse to start it when Redis is large. Then a crash loses what came since the last time, or the files of Redis grow and grow. The command has Linux always start it, and interrupts nothing.",
 	Command: "sudo simple-panel server overcommit",
+}
+
+var adviceAboutMails = advice{
+	Key: mailAdvice, State: "none",
+	Title:   "Nobody gets a mail when something needs you",
+	Why:     "What is wrong is only on the dashboard, so whoever does not look there learns of missing backups or a full disk too late. The command asks for a mailbox at any mail provider and for your address, and sends a test mail.",
+	Command: "sudo simple-panel notify setup",
 }
 
 // swapRoom is what has to be free on the disk, in MB, so that enough is left after the 2 GB.
@@ -198,7 +206,11 @@ func (h *health) aboutSettings(hidden map[string]string) {
 		return
 	}
 	h.NotKnown = unknownSettings(*h.Settings)
-	for _, a := range adviceOf(*h.Settings) {
+	all := adviceOf(*h.Settings)
+	if h.Notify != nil && !h.Notify.On {
+		all = append(all, adviceAboutMails)
+	}
+	for _, a := range all {
 		if state, ok := hidden[a.Key]; ok && a.hiddenBy(state) {
 			h.Hidden = append(h.Hidden, a)
 			continue
@@ -218,6 +230,7 @@ func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]
 		return
 	}
 	known := knownTopics(*h.Settings)
+	known[mailAdvice] = h.Notify != nil
 	for key := range hidden {
 		about := func(a advice) bool { return a.Key == key }
 		if !known[key] || slices.ContainsFunc(h.Advice, about) || slices.ContainsFunc(h.Hidden, about) {

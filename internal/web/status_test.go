@@ -91,7 +91,7 @@ func warningsOn(page response) (all []string) {
 }
 
 // opsOfReport are the questions of a report to the agent.
-var opsOfReport = []string{api.OpServerStatus, api.OpServiceList, api.OpUpdatesList, api.OpBackupList, api.OpTLSList, api.OpFileList, api.OpFirewallStatus, api.OpSiteCheck, api.OpNginxCheck, api.OpServerSettings, api.OpServerVersions,
+var opsOfReport = []string{api.OpServerStatus, api.OpServiceList, api.OpUpdatesList, api.OpBackupList, api.OpTLSList, api.OpFileList, api.OpFirewallStatus, api.OpSiteCheck, api.OpNginxCheck, api.OpNotifyStatus, api.OpServerSettings, api.OpServerVersions,
 	api.OpSiteUsage, api.OpCronStatus, api.OpRedisStatus, api.OpProgramsStatus, api.OpSiteStatus}
 
 // wantKeysOfUnknown takes one answer of the agent away after the other. Each problem that is not in the report then has

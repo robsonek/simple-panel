@@ -34,6 +34,8 @@
         "firewall-open",
         "kernel-guard",
         "nginx-config",
+        "notify-failed",
+        "notify-stopped",
         "packages-broken",
         "packages-stuck",
         "panel-stopped",

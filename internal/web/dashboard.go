@@ -12,6 +12,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -56,6 +57,7 @@ const (
 	automaticSection = "automatic-title"
 	filesSection     = "files-title"
 	emailSection     = "email-title"
+	notifySection    = "notify-title"
 )
 
 // health is what the panel knows about the server right now. What is nil is not known.
@@ -75,6 +77,7 @@ type health struct {
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 	Settings     *api.ServerSettings
+	Notify       *api.NotifyStatus
 	Redis        []siteRedis    // of the sites that have any
 	Programs     []sitePrograms // the same
 
@@ -194,6 +197,7 @@ var dashboardQuestions = []struct {
 	{"the sites", aboutSites},
 	{"the configuration of nginx", []string{"nginx-config"}},
 	{"the settings of the server", []string{"clock"}},
+	{"the notifications by mail", []string{"notify-failed", "notify-stopped"}},
 }
 
 // health asks for everything at once, so it takes as long as the slowest answer.
@@ -227,6 +231,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
 	ask(ctx, s, &all, api.OpNginxCheck, struct{}{}, &h.Nginx, &problems[8])
 	ask(ctx, s, &all, api.OpServerSettings, struct{}{}, &h.Settings, &problems[9])
+	ask(ctx, s, &all, api.OpNotifyStatus, struct{}{}, &h.Notify, &problems[10])
 	s.askAboutSites(ctx, &all, append(s.askRedis(h, redis), s.askPrograms(h, programs)...))
 	all.Wait()
 	for i, about := range dashboardQuestions {
@@ -260,6 +265,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutUpdates(s.now())
 	h.aboutFiles()
 	h.aboutEmail()
+	h.aboutNotify()
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	return h, nil
 }
@@ -662,6 +668,29 @@ func (h *health) aboutUpdates(now time.Time) {
 			add("updates-failed", "warning", "The last installation of updates did not succeed", sentenceEnd(last.Error))
 		}
 	}
+}
+
+// aboutNotify warns if nobody would get a mail although somebody counts on it.
+func (h *health) aboutNotify() {
+	n := h.Notify
+	if n == nil || !n.On {
+		return
+	}
+	w := warning{Kind: "warning", Path: "/server", Section: notifySection}
+	switch {
+	case n.Broken:
+		w.Key, w.Title, w.Command = "notify-failed", "No mails about problems go out", "sudo simple-panel notify setup"
+		w.Text = "Their settings cannot be read. Until you enter them again, new problems are only here. Run on the server:"
+	case n.Stopped:
+		w.Key, w.Title, w.Command = "notify-stopped", "Nobody looks for problems to send a mail about", "sudo systemctl enable "+notify.Timer+"; sudo systemctl restart "+notify.Timer
+		w.Text = "The timer for that is off, or nothing has come of it for an hour. Until that is over, new problems are only here. To turn it on again, run on the server:"
+	case n.Failing != "" && n.Long:
+		w.Key, w.Title, w.Command = "notify-failed", "No mails about problems go out", "sudo simple-panel notify test"
+		w.Text = "Since " + n.Since.UTC().Format("2 Jan 2006, 15:04 UTC") + ": " + sentenceEnd(n.Failing) + " New problems are only here until then. If the settings are right, the next attempt comes by itself. To correct them, use notify setup in place of notify test. Run on the server:"
+	default:
+		return
+	}
+	h.warn(w)
 }
 
 func (h *health) aboutEmail() {

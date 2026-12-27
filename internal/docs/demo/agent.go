@@ -74,6 +74,8 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 		return updates(), nil
 	case api.OpNginxCheck:
 		return api.NginxCheck{}, nil
+	case api.OpNotifyStatus:
+		return api.NotifyStatus{On: true, Server: "smtp.example.com:587", User: "panel@example.com", From: "panel@example.com", To: "you@example.com", LastMail: now.Add(-50 * time.Hour)}, nil
 	case api.OpFileList:
 		return api.FileList{}, nil
 	case api.OpPHPList:

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 )
@@ -423,5 +424,47 @@ func TestAdviceOnTheDashboard(t *testing.T) {
 	page = p.get("/")
 	if wantText(t, "hidden", page, "Nothing needs you right now"); strings.Contains(page.body, "alert-warning") || strings.Contains(page.text(), "is in order") {
 		t.Errorf("hidden: %s", page.text())
+	}
+}
+
+// The page of the server says where the mails go. Without any, there is a recommendation, which can be hidden.
+func TestNotificationsOnThePageOfTheServer(t *testing.T) {
+	p := newServerPanel(t)
+	page := p.get("/server").text()
+	for _, part := range []string{"sends a mail to ola@example.com", "smtp.example.com:587", "None yet"} {
+		if !strings.Contains(page, part) {
+			t.Errorf("no %q on the page", part)
+		}
+	}
+	p.notify.LastMail, p.notify.Failing, p.notify.Limited = p.time.Add(-time.Hour), "it says no", true
+	page = p.get("/server").text()
+	for _, part := range []string{"The last attempt did not succeed: it says no.", "What comes now waits", "23 Dec 2026"} {
+		if !strings.Contains(page, part) {
+			t.Errorf("no %q on the page", part)
+		}
+	}
+	if home := p.get("/").text(); strings.Contains(home, "it says no") {
+		t.Error("the dashboard warns of a single attempt")
+	}
+	const none = "Nobody gets a mail when something needs you"
+	p.notify = api.NotifyStatus{}
+	page = p.get("/server").text()
+	if !strings.Contains(page, none) || !strings.Contains(page, "sudo simple-panel notify setup") || strings.Contains(page, "Mail server") {
+		t.Error("the page does not recommend mails")
+	}
+	if r := p.serverReport(); r.ExitCode() != 0 || len(r.Server.Recommendations) != 1 || r.Server.Recommendations[0].Key != mailAdvice {
+		t.Errorf("%+v", r.Server.Recommendations)
+	}
+	if err := p.Store.HideAdvice(t.Context(), mailAdvice, "none"); err != nil {
+		t.Fatal(err)
+	}
+	if home := p.get("/").text(); strings.Contains(home, "1 recommendation") {
+		t.Error("it is hidden, and the dashboard still counts it")
+	}
+	// Whoever sets them up and ends them later sees it again.
+	p.notify.On = true
+	p.get("/server")
+	if hidden, err := p.Store.HiddenAdvice(t.Context()); err != nil || hidden[mailAdvice] != "" {
+		t.Errorf("%v, %v", hidden, err)
 	}
 }

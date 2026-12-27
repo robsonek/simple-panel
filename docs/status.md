@@ -1,6 +1,6 @@
 # Status on the command line
 
-`simple-panel status` says what needs attention, without a browser. It is for a look in an SSH session, for scripts, and for a system that watches your servers and tells you when something is wrong. It only looks and changes nothing.
+`simple-panel status` says what needs attention, without a browser. It is for a look in an SSH session, for scripts, and for a system that watches your servers and tells you when something is wrong. It only looks and changes nothing. If you have no such system, the server can [send you a mail](notifications.md) itself, but not while it is down.
 
 ## The whole server
 
@@ -174,6 +174,8 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `files-changed` | Somebody has changed files of the panel by hand |
 | `files-attention` | Something else about the files of the panel is not as it should be |
 | `email-pending` | Let's Encrypt may still have the earlier e-mail address |
+| `notify-failed` | No mails about problems go out |
+| `notify-stopped` | Nobody looks for problems to send a mail about |
 | `updates-unknown` | It is not known which updates are pending |
 | `updates-off` | Updates are not installed by themselves |
 | `updates-overdue` | Security updates of Debian have been waiting for days |
