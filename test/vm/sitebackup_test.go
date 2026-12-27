@@ -99,7 +99,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 		t.Fatalf("a backup without the storage: %s", out)
 	}
 	a := asksAsRoot(t)
-	if len(a.Problems) != 2 || a.Problems[0].Level != said.Danger || !slices.Equal(a.Problems[0].Names, []string{"remote", "shop.test"}) || a.Problems[1].Title != failed || strings.Contains(a.Problems[1].Text, "remote place") {
+	if len(a.Problems) != 2 || a.Problems[0].Level != said.Danger || !slices.Equal(a.Problems[0].Names, []string{"remote"}) || a.Problems[1].Title != failed || strings.Contains(a.Problems[1].Text, "remote place") {
 		t.Errorf("without the storage: %s", a.out)
 	}
 	looks(t, 2)
