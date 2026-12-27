@@ -898,7 +898,7 @@ while (true) {
 	within(t, 8*time.Second, "it has its own time again", func() bool { return time.Until(programOutput(t, spec, "busy").Until) > 2*time.Hour })
 	time.Sleep(time.Until(began.Add(45 * time.Second)))
 	if now, state := mainPIDs(t, unit)[unit], programState(t, spec, "busy"); now != pid || state != api.ProgramFinishing {
-		t.Errorf("45 seconds after the site was disabled and enabled again it is %s, with the process %d and not %d", state, now, pid)
+		t.Errorf("45 seconds after the site was disabled and enabled again it is %s, with the process %s and not %s", state, now, pid)
 	}
 }
 
