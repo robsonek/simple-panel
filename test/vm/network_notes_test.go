@@ -1,0 +1,159 @@
+//go:build vm
+
+package vm
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+func networkOf(t *testing.T, spec api.SiteSpec, ports ...ident.Port) api.SiteNetwork {
+	t.Helper()
+	answer, err := call[api.SiteNetwork](t, api.OpSiteNetwork, api.NetworkQuery{Site: spec.Domain, Ports: ports})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return answer
+}
+
+// notesText writes each note as "25 tcp,udp {what is there} offer", and checks that it is about a time within the test.
+func notesText(t *testing.T, notes []api.NetworkNote, since time.Time) string {
+	t.Helper()
+	var lines []string
+	for _, note := range notes {
+		if note.First.Before(since.Add(-2*time.Second)) || note.First.After(time.Now().Add(2*time.Second)) {
+			t.Errorf("noted at %s, and the test began at %s", note.First, since)
+		}
+		words := []string{}
+		if note.Address != nil {
+			words = append(words, note.Address.String())
+		}
+		if note.Port != nil {
+			words = append(words, note.Port.String())
+		}
+		words = append(words, strings.Join(note.Protocols, ","))
+		if note.Use != nil {
+			use, err := json.Marshal(note.Use)
+			if err != nil {
+				t.Fatal(err)
+			}
+			words = append(words, string(use))
+		}
+		if note.Allowed {
+			words = append(words, "allowed")
+		}
+		if note.Offer {
+			words = append(words, "offer")
+		}
+		lines = append(lines, strings.Join(words, " "))
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
+}
+
+// The notes come from the kernel and from nft as they are, and the names of who listens from /proc and systemd.
+func TestNetworkNotesOfASite(t *testing.T) {
+	webServer(t)
+	aptGet(t, "install", "nftables", "curl")
+	needSandbox(t)
+	needBackups(t)
+	privateNetwork(t)
+	port := func(number string) ident.Port { return parse(t, ident.ParsePort, number) }
+	database := port("5432")
+	spec, neighbour := phpSpec(t, "noted.test", "8.4"), phpSpec(t, "neighbour.test", "8.4")
+	spec.Network = api.NetworkSpec{Closed: true, Ports: []ident.Port{port("3001")}, Networks: []api.NetworkAccess{{Network: netip.MustParsePrefix(otherIP + "/32"), Port: &database}}}
+	app := phpSpec(t, "app.test", "8.4")
+	target := parse(t, ident.ParseProxyTarget, "http://127.0.0.1:3000")
+	app.Kind, app.PHP, app.Proxy, app.PublicDir = api.KindProxy, nil, &target, ident.PublicDir{}
+	began := time.Now()
+	for _, s := range []api.SiteSpec{neighbour, spec, app} {
+		mustApply(t, s)
+	}
+	// A site can only listen where the kernel wants it to.
+	const listens = "/var/www/neighbour.test/port.txt"
+	put(t, neighbour, "listen.py", "import socket\ns = socket.create_server(('127.0.0.1', 0))\nopen('port.txt', 'w').write('%d\\n' % s.getsockname()[1])\nwhile True: s.accept()[0].close()\n")
+	mustSetPrograms(t, neighbour, []string{"web 1 python3 listen.py"})
+	within(t, time.Minute, "the program of the neighbour listens", func() bool { return strings.HasSuffix(string(readOptional(listens)), "\n") })
+	helper := strings.TrimSpace(string(readOptional(listens)))
+	ways := func(all ...string) string {
+		return "python3 " + waysPath + " <<'WAYS'\n" + strings.Join(all, "\n") + "\nWAYS\n"
+	}
+	tried := ways("tcp 127.0.0.1 25", "tcp ::1 25", "udp 127.0.0.1 25", "tcp 127.0.0.1 3000", "tcp 127.0.0.1 3001", "tcp 127.0.0.1 "+helper, "tcp "+serverIP+" 22", "tcp ::1 8443",
+		"tcp 127.0.0.1 40123", "tcp "+otherIP+" 5432", "tcp "+otherIP+" 5433", "tcp 169.254.169.254 80")
+	check := func(what, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s:\n%s\nwant:\n%s", what, got, want)
+		}
+	}
+
+	asSite(t, spec, tried)
+	got := networkOf(t, spec, port("3306"))
+	if got.Rules != api.NetworkRulesLoaded || got.Problem != "" || len(got.Unknown) != 0 || !got.Network.Closed || got.Since.Before(began.Add(-5*time.Second)) || got.Since.After(time.Now()) {
+		t.Errorf("%+v", got)
+	}
+	const here = `{"Listeners":[{"Service":"sp-test-here","Program":"python3"}]}`
+	check("refused here", notesText(t, got.Refused.Here, began), strings.Join([]string{
+		`22 tcp {"SSH":true,"Listeners":[{"Service":"ssh","Program":"sshd"}]}`,
+		`25 tcp,udp ` + here + ` offer`,
+		`3000 tcp {"TargetOf":["app.test"],"Listeners":[{"Service":"sp-test-here","Program":"python3"}]}`,
+		`8443 tcp {"Panel":true}`,
+	}, "\n"))
+	helpers := []string{"40123 tcp " + here, helper + ` tcp {"Listeners":[{"Site":"neighbour.test"}]}`}
+	slices.Sort(helpers)
+	check("refused helpers", notesText(t, got.Refused.Helpers, began), strings.Join(helpers, "\n"))
+	check("refused away", notesText(t, got.Refused.Away, began), otherIP+" 5433 tcp offer")
+	if len(got.Ports) != 2 || got.Ports[0].Port != port("3001") || got.Ports[1].Port != port("3306") || !slices.ContainsFunc(got.Ports[1].Use.Listeners, func(l api.NetworkListener) bool { return l.Service == "mariadb" }) {
+		t.Errorf("ports %+v", got.Ports)
+	}
+	if other := networkOf(t, neighbour); len(other.Refused.Here)+len(other.Reached.Here) != 0 {
+		t.Errorf("the neighbour has the notes of another site: %+v", other)
+	}
+
+	// A scan fills the list and says so. What was noted before stays.
+	var scan []string
+	for number := range 40 {
+		scan = append(scan, fmt.Sprintf("tcp 127.0.0.1 %d", 400+number))
+	}
+	asSite(t, spec, ways(scan...))
+	if got := networkOf(t, spec); !got.Refused.HereFull || got.Refused.AwayFull || len(got.Refused.Here) > 21 || !strings.Contains(notesText(t, got.Refused.Here, began), "25 tcp,udp ") {
+		t.Errorf("after a scan: %+v", got.Refused)
+	}
+
+	// Of an open site, the same things are noted, with what the rules never let anybody have.
+	open := spec
+	open.Network = api.NetworkSpec{}
+	mustApply(t, open)
+	asSite(t, open, tried)
+	got = networkOf(t, open)
+	if got.Rules != api.NetworkRulesLoaded || got.Network.Closed || len(got.Refused.Here) == 0 {
+		t.Errorf("%+v", got)
+	}
+	for _, line := range []string{`22 tcp {"SSH"`, "25 tcp,udp " + here + " offer", "3001 tcp " + here + " offer", `3000 tcp {"TargetOf"`} {
+		if text := notesText(t, got.Reached.Here, began); !strings.Contains(text, line) {
+			t.Errorf("reached here:\n%s\nwant %s", text, line)
+		}
+	}
+	check("reached helpers", notesText(t, slices.DeleteFunc(got.Reached.Helpers, func(n api.NetworkNote) bool { return n.Port.String() != "40123" }), began), "40123 tcp "+here)
+	check("reached away", notesText(t, got.Reached.Away, began), otherIP+" 5432 tcp offer\n"+otherIP+" 5433 tcp offer\n169.254.169.254 80 tcp")
+
+	// Somebody removes the rules, and with them the notes.
+	flushed := time.Now()
+	output(t, nft, "delete", "table", "inet", "simple_panel")
+	within(t, 20*time.Second, "the rules are there again", func() bool { return networkOf(t, open).Rules == api.NetworkRulesLoaded })
+	if got := networkOf(t, open); got.Since.Before(flushed.Add(-time.Second)) || len(got.Reached.Here) != 0 {
+		t.Errorf("after a removal: since %s, %+v", got.Since, got.Reached)
+	}
+
+	mustDelete(t, open)
+	mustDelete(t, neighbour)
+	mustDelete(t, app)
+}

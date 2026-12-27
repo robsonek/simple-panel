@@ -56,31 +56,22 @@ func (a *Agent) siteNetwork(ctx context.Context, req api.NetworkQuery, _ rpc.Pro
 	answer.Network = spec.Network
 	answer.Rules, answer.Problem = a.rulesFor(ctx, spec, uid)
 
-	now := a.now()
-	started, _, err := a.notes(ctx, "started", startedFor, now)
+	noted, err := a.allNotes(ctx, uid)
 	if err != nil {
-		return answer, err
+		slog.Error("the notes about what a site reaches in the network cannot be read", "site", spec.Domain.String(), "error", err)
+		// The exceptions and what is at their ports are known nevertheless.
+		answer.Rules, answer.Problem = api.NetworkRulesUnknown, cmp.Or(answer.Problem, "what the kernel has noted about the site cannot be read, so the lists are empty")
 	}
-	if len(started) > 0 {
-		answer.Since = started[0].first
-	}
-	reached, reachedFull, err := a.notesOf(ctx, "seen", uid, api.NetworkReachedFor, now)
-	if err != nil {
-		return answer, err
-	}
-	refused, refusedFull, err := a.notesOf(ctx, "refused", uid, api.NetworkRefusedFor, now)
-	if err != nil {
-		return answer, err
-	}
+	answer.Since = noted.since
 
 	sorting, err := a.sorting(spec)
 	if err != nil {
 		return answer, err
 	}
-	if answer.Reached, err = sorting.lists(reached, true, reachedFull); err != nil {
+	if answer.Reached, err = sorting.lists(noted.reached, true, noted.reachedFull); err != nil {
 		return answer, err
 	}
-	if answer.Refused, err = sorting.lists(refused, false, refusedFull); err != nil {
+	if answer.Refused, err = sorting.lists(noted.refused, false, noted.refusedFull); err != nil {
 		return answer, err
 	}
 
@@ -111,20 +102,18 @@ func (a *Agent) siteNetwork(ctx context.Context, req api.NetworkQuery, _ rpc.Pro
 
 // rulesFor says whether the kernel has the rules that the panel has made, and this site in them.
 func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules, problem string) {
-	a.mu.Lock()
-	known := a.networkProblem
-	a.mu.Unlock()
+	known, _, _ := a.networkTrouble()
 	const again = "The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard"
 	for range 3 {
 		before, ok := a.tableAfterLoad(ctx)
 		if !ok {
-			return api.NetworkRulesUnknown, "The rules are being loaded right now"
+			return api.NetworkRulesUnknown, "the rules are being loaded right now"
 		}
 		// Without the lock: the repair must not wait for this.
 		table, err := a.listNetwork(ctx)
 		if err != nil {
 			slog.Error("cannot tell which rules for the network the kernel has", "error", err)
-			return api.NetworkRulesUnknown, "It is not known whether the rules are there: " + plain(err)
+			return api.NetworkRulesUnknown, "it is not known whether the rules are there: " + plain(err)
 		}
 		if after, ok := a.tableAfterLoad(ctx); !ok || after != before {
 			continue // they were loaded meanwhile
@@ -141,7 +130,7 @@ func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules
 		}
 		return api.NetworkRulesLoaded, known
 	}
-	return api.NetworkRulesUnknown, "The rules are being loaded right now"
+	return api.NetworkRulesUnknown, "the rules are being loaded right now"
 }
 
 // tableAfterLoad returns what the kernel had after the last load, or "". A load can take half a minute, so it is not waited
@@ -161,7 +150,8 @@ func (a *Agent) tableAfterLoad(ctx context.Context) (table string, ok bool) {
 	return "", false
 }
 
-// hasSite reports whether a table, as listNetwork returns it, has a site as closed or as open.
+// hasSite reports whether a table, as listNetwork returns it, has a site as closed or as open. Once no site is closed, the
+// last ones stay in the set of the closed, which no rule asks any more.
 func hasSite(table string, uid int, closed bool) bool {
 	in := func(set string) bool {
 		_, elements, _ := strings.Cut(table, "\n"+set+": ")
@@ -171,7 +161,7 @@ func hasSite(table string, uid int, closed bool) bool {
 			return user == strconv.Itoa(uid)
 		})
 	}
-	return in("open") == !closed && in("own") == closed
+	return in("open") == !closed && (!closed || in("own"))
 }
 
 // kernelNote is an element of a set of notes.
@@ -261,6 +251,31 @@ func (a *Agent) notes(ctx context.Context, set string, lasting time.Duration, no
 	return all, len(all) >= noteRoom, nil
 }
 
+// siteNotes is what the kernel has noted about a site.
+type siteNotes struct {
+	since                    time.Time // zero if there are no rules
+	reached, refused         []kernelNote
+	reachedFull, refusedFull bool // no site had room for more
+}
+
+func (a *Agent) allNotes(ctx context.Context, uid int) (noted siteNotes, err error) {
+	now := a.now()
+	started, _, err := a.notes(ctx, "started", startedFor, now)
+	if err != nil {
+		return siteNotes{}, err
+	}
+	if len(started) > 0 {
+		noted.since = started[0].first
+	}
+	if noted.reached, noted.reachedFull, err = a.notesOf(ctx, "seen", uid, api.NetworkReachedFor, now); err != nil {
+		return siteNotes{}, err
+	}
+	if noted.refused, noted.refusedFull, err = a.notesOf(ctx, "refused", uid, api.NetworkRefusedFor, now); err != nil {
+		return siteNotes{}, err
+	}
+	return noted, nil
+}
+
 // notesOf returns the notes about one user in both sets of a kind.
 func (a *Agent) notesOf(ctx context.Context, kind string, uid int, lasting time.Duration, now time.Time) (all []kernelNote, full bool, err error) {
 	for _, set := range []string{kind + "4", kind + "6"} {
@@ -331,6 +346,9 @@ func (s noteSorting) allows(n kernelNote, here bool) bool {
 	}
 	if here {
 		return n.port != 0 && slices.ContainsFunc(s.spec.Network.Ports, func(p ident.Port) bool { return p.String() == port })
+	}
+	if n.address.IsLinkLocalUnicast() || slices.Contains(ident.Metadata, n.address) {
+		return false // the rules refuse it before they come to the exceptions
 	}
 	return slices.ContainsFunc(s.spec.Network.Networks, func(access api.NetworkAccess) bool {
 		return access.Network.Contains(n.address) && (access.Port == nil || access.Port.String() == port)
