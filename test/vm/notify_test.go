@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/notify/mailtest"
@@ -425,6 +427,9 @@ func TestOnlyPorts(t *testing.T) {
 			}
 		}
 	}
+	if fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_MPTCP); !errors.Is(err, unix.EPROTONOSUPPORT) {
+		t.Errorf("a socket that the limit does not see: %d, %v", fd, err)
+	}
 	if ln, err := net.Listen("tcp", "127.0.0.1:2525"); !errors.Is(err, syscall.EACCES) {
 		t.Errorf("it listens: %v, %v", ln, err)
 	}
@@ -533,7 +538,7 @@ can agent
 cannot mariadb
 cannot look
 cannot network
-can listen
+cannot listen
 can names
 cannot write
 cannot root`)

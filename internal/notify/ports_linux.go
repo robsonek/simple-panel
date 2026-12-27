@@ -14,6 +14,9 @@ const rulePort = 2
 // OnlyPorts keeps this process from connecting to any other TCP port and from listening at one, for good. The addresses
 // cannot be limited like that: the name server and even the mail server can be at a private one.
 func OnlyPorts(ports ...int) error {
+	if err := withoutMPTCP(); err != nil {
+		return err
+	}
 	set := struct{ files, network uint64 }{network: unix.LANDLOCK_ACCESS_NET_BIND_TCP | unix.LANDLOCK_ACCESS_NET_CONNECT_TCP}
 	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&set)), unsafe.Sizeof(set), 0)
 	if errno != 0 {
@@ -29,6 +32,28 @@ func OnlyPorts(ports ...int) error {
 	// For every thread of the program, which Go starts as it likes.
 	if _, _, errno := syscall.AllThreadsSyscall(unix.SYS_LANDLOCK_RESTRICT_SELF, fd, 0, 0); errno != 0 {
 		return fmt.Errorf("the limit for ports is refused: %w", errno)
+	}
+	return nil
+}
+
+// withoutMPTCP refuses sockets of that kind, which go on as TCP with whoever does not know it: the limit of the kernel for
+// ports does not see them. Go does without if there are none.
+func withoutMPTCP() error {
+	const (
+		number, protocol = 0, 16 + 2*8 // where the number of the call and its third argument are, see seccomp(2)
+		refused          = unix.SECCOMP_RET_ERRNO | uint32(unix.EPROTONOSUPPORT)
+	)
+	filter := []unix.SockFilter{
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: number},
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SYS_SOCKET, Jf: 3},
+		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: protocol},
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.IPPROTO_MPTCP, Jf: 1},
+		{Code: unix.BPF_RET | unix.BPF_K, K: refused},
+		{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ALLOW},
+	}
+	program := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
+	if _, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&program))); errno != 0 {
+		return fmt.Errorf("the kernel takes no filter for sockets: %w", errno)
 	}
 	return nil
 }
