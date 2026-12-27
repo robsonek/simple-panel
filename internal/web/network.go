@@ -76,7 +76,7 @@ func (s *server) networkOf(ctx context.Context, site store.Site) networkNow {
 		return unknown("The last change of this site did not finish, or its settings on the server cannot be read, so it is not known what it reaches right now. Its overview says more.")
 	case s.absent(ctx, domain):
 		return networkNow{statusLabel: statusLabel{"Not on the server", "status-secondary"}, Text: "The server does not have this site."}
-	case list.Sites != nil && s.busyThere(ctx, domain):
+	case list.Sites != nil && s.stateThere(ctx, domain) == api.SiteBusy:
 		return networkNow{statusLabel: statusLabel{"Being changed", "status-blue"}, Text: "The site is being changed right now."}
 	default:
 		return unknown("The agent has not told what this site reaches right now.")
@@ -143,10 +143,13 @@ func (s *server) wasClosed(ctx context.Context, site store.Site) bool {
 	return true
 }
 
-// busyThere reports whether the agent changes a site right now.
-func (s *server) busyThere(ctx context.Context, domain ident.Domain) bool {
+// stateThere returns the state in which the agent has a site, one of those of api.CheckedSite, or "" if it does not tell.
+func (s *server) stateThere(ctx context.Context, domain ident.Domain) string {
 	check, err := s.checkSites(ctx)
-	return err == nil && slices.ContainsFunc(check.Sites, func(site api.CheckedSite) bool { return site.Domain == domain && site.State == api.SiteBusy })
+	if i := slices.IndexFunc(check.Sites, func(site api.CheckedSite) bool { return site.Domain == domain }); err == nil && i >= 0 {
+		return check.Sites[i].State
+	}
+	return ""
 }
 
 // closedText says what a closed site reaches.
@@ -220,25 +223,33 @@ func within(address netip.Addr, networks []string) bool {
 	return slices.ContainsFunc(networks, func(network string) bool { return netip.MustParsePrefix(network).Contains(address) })
 }
 
-// opensTarget reports whether the target of a proxy site opens an address for it that it does not reach with the settings
-// before. Every closed site reaches the internet, name servers, the websites and the databases of this server.
-func opensTarget(before, after api.SiteSpec) bool {
+// opensTarget returns what the target of a proxy site opens for it that it does not reach with the settings before, or "".
+// Every closed site reaches name servers, the websites and the databases of this server, and the internet. But an address
+// that this server has itself is no part of the internet, and no exception for a network opens it. The panel does not know
+// which ones it has, so it says "if".
+func opensTarget(before, after api.SiteSpec) string {
 	addresses, port := ownTarget(after)
 	present, presentPort := ownTarget(before)
-	number := port.String()
-	return slices.ContainsFunc(addresses, func(address netip.Addr) bool {
-		switch here := address.IsLoopback(); {
-		case !within(address, notInternet) || number == "53" || here && (number == "80" || number == "443") || address == localhost && number == "3306":
-			return false
+	number, opens, ifHere := port.String(), false, true
+	for _, address := range addresses {
+		here, public := address.IsLoopback(), !within(address, notInternet)
+		access := api.NetworkAccess{Network: netip.PrefixFrom(address, address.BitLen()), Port: &port}
+		covered := slices.ContainsFunc(before.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) })
+		switch {
+		case number == "53" || (here || public) && (number == "80" || number == "443") || address == localhost && number == "3306":
 		case presentPort == port && slices.Contains(present, address):
-			return false
-		case here:
-			return !slices.Contains(before.Network.Ports, port)
+		case (here || public || covered) && slices.Contains(before.Network.Ports, port):
 		default:
-			access := api.NetworkAccess{Network: netip.PrefixFrom(address, address.BitLen()), Port: &port}
-			return !slices.ContainsFunc(before.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) })
+			opens, ifHere = true, ifHere && (public || covered)
 		}
-	})
+	}
+	switch {
+	case !opens:
+		return ""
+	case ifHere:
+		return applicationName(after) + ", if that is an address of this server"
+	}
+	return applicationName(after)
 }
 
 // withoutPort says what a closed site reaches at a port of this server without an exception. all means that it is everything.
@@ -279,8 +290,8 @@ func withoutAccess(spec api.SiteSpec, access api.NetworkAccess) (stays string, a
 func (s *server) networkOpens(ctx context.Context, site store.Site, after api.SiteSpec) string {
 	gives := after.Network.Texts()
 	// With nothing else before, for the case that nobody can say.
-	if after.Network.Closed && opensTarget(api.SiteSpec{}, after) {
-		gives = append(gives, applicationName(after))
+	if target := opensTarget(api.SiteSpec{}, after); after.Network.Closed && target != "" {
+		gives = append(gives, target)
 	}
 	if after.Network.Closed && len(gives) == 0 {
 		return ""
@@ -288,7 +299,7 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 	const reaches = "the site, and whoever has broken into it, then reaches everything on this server and in its private networks."
 	spec, _, err := s.recordOf(ctx, site)
 	if spec == nil {
-		if s.absent(ctx, site.Spec.Domain) {
+		if s.absent(ctx, site.Spec.Domain) || s.stateThere(ctx, site.Spec.Domain) == api.SiteIncomplete { // it never had settings
 			return ""
 		}
 		reason := "The agent cannot tell at present what the server has for this site."
@@ -318,8 +329,8 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 			more = append(more, access.Text())
 		}
 	}
-	if opensTarget(*spec, after) {
-		more = append(more, applicationName(after))
+	if target := opensTarget(*spec, after); target != "" {
+		more = append(more, target)
 	}
 	if len(more) == 0 {
 		return ""
