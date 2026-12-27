@@ -69,6 +69,9 @@ func validate(spec api.SiteSpec) error {
 	if spec.AnyCertificate && (spec.Proxy == nil || !strings.HasPrefix(spec.Proxy.String(), "https://")) {
 		return rpc.Invalid("only a proxy to https can accept any certificate")
 	}
+	if err := spec.Network.Check(); err != nil {
+		return rpc.Invalid(err.Error())
+	}
 	if spec.PHP != nil {
 		return validatePHP(*spec.PHP)
 	}
