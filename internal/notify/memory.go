@@ -722,21 +722,29 @@ func page(all []item) (now, rest []item) {
 	return now, rest
 }
 
-// names returns the names of all things that somebody is told of with an item.
+// names returns the names of all things that somebody is told of with an item. A place for backups is in the title with
+// other words.
 func (one *item) names() (all []string) {
 	for _, t := range one.things {
-		all = append(all, t.Name)
+		if !t.isPlace() {
+			all = append(all, t.Name)
+		}
 		all = append(all, slices.Sorted(maps.Keys(t.Also))...)
 	}
 	slices.Sort(all)
 	return slices.DeleteFunc(slices.Compact(all), func(name string) bool { return name == "" })
 }
 
+// onlyInText are the warnings whose title does not say what they are about even if that is a single thing. The names of all
+// others are in the title then, or are words of the panel that say nothing to anybody.
+var onlyInText = []string{"files-changed", "ssh-exceptions"}
+
 // namesAll has an entry list its names, unless it has them already: the title of a warning about several things often
-// has only their number, and its text can be too long, or is not in the mail. What is only about one thing says so.
+// has only their number, and its text can be too long, or is not in the mail. Most that are only about one thing
+// say so.
 func (one *item) namesAll(text string) {
 	names := one.names()
-	if len(names) < 2 && !slices.ContainsFunc(one.things, func(t *thing) bool { return len(t.With) > 1 }) {
+	if len(names) < 2 && !slices.ContainsFunc(one.things, func(t *thing) bool { return len(t.With) > 1 || slices.Contains(onlyInText, t.Key) }) {
 		return
 	}
 	says := harmless(one.Title, mostTitle) + "\n" + harmless(text, mostText)

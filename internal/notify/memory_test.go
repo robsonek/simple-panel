@@ -116,7 +116,7 @@ func (w *walk) named(n news) {
 		w.t.Helper()
 		if !slices.ContainsFunc(in, func(entry string) bool {
 			title, _, _ := strings.Cut(entry, "\n")
-			about := len(t.With) < 2 && len(t.Also) == 0 && strings.Contains(title, harmless(t.Title, mostTitle)) // which is only about this
+			about := len(t.With) < 2 && len(t.Also) == 0 && !slices.Contains(onlyInText, t.Key) && strings.Contains(title, harmless(t.Title, mostTitle)) // which is only about this
 			return (t.Site == "" || strings.Contains(title, t.Site)) && (about || name == "" || hasName(entry, harmless(name, mostWord)))
 		}) {
 			w.t.Fatalf("no entry in the mail says that %q of %s %s is %s:\n%.3000s", name, t.Key, t.Site, what, text)
@@ -1516,5 +1516,34 @@ func TestLongNamesAreTold(t *testing.T) {
 	first := len(w.fresh)
 	if fresh, _ := w.mails(with(all...)); first == 0 || first == 5*mostLines || first+fresh != 5*mostLines {
 		t.Errorf("%d and %d", first, fresh)
+	}
+}
+
+// A single file behind many urgent problems has no text in the mail, and its title does not say which one it is.
+func TestASingleFileIsNamed(t *testing.T) {
+	var all []status.Problem
+	for i := range mostEntries + 1 {
+		all = append(all, problem("site-damaged", status.Danger, fmt.Sprintf("s%02d.test", i)))
+	}
+	const path, line = "/etc/nginx/nginx.conf", "Match User x: PasswordAuthentication yes"
+	files := status.Problem{Key: "files-changed", Level: status.Warning, Names: []string{path}, Title: "Files of the panel were changed or deleted by hand", Text: "The panel leaves them like that: " + path + "."}
+	ssh := status.Problem{Key: "ssh-exceptions", Level: status.Warning, Names: []string{line}, Title: "SSH on this server makes exceptions", Text: "Remove these lines: " + line}
+	guard := status.Problem{Key: "kernel-guard", Level: status.Warning, Names: []string{"start"}, Title: "Sites were not kept from everything", Text: "x"}
+	w := newWalk(t)
+	w.quiet(5, with(files, ssh, guard))
+	w.quiet(1, with(append(slices.Clone(all), files, ssh, guard)...))
+	w.look(with(append(slices.Clone(all), files, ssh, guard)...))
+	_, text := tells(w.last, "web1", "", false)
+	for want, n := range map[string]int{"  It is about: " + path + "\n": 1, "  It is about: " + line + "\n": 1, "  It is about: ": 2} {
+		if strings.Count(text, want) != n {
+			t.Errorf("%q is not there %d times:\n%s", want, n, text)
+		}
+	}
+	// It has its text if there is room for that.
+	w = newWalk(t)
+	w.quiet(6, with(files))
+	w.look(with(files))
+	if _, text = tells(w.last, "web1", "", false); strings.Contains(text, "It is about") || !strings.Contains(text, path) {
+		t.Error(text)
 	}
 }
