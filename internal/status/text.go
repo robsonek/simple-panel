@@ -61,9 +61,9 @@ func (r Report) verdict() string {
 		return "One thing needs attention:"
 	case len(r.Problems) > 1:
 		return fmt.Sprintf("%d things need attention:", len(r.Problems))
-	case r.Status == Unknown:
+	case r.Server == nil && len(r.Sites) == 0:
 		return "Nothing could be found out."
-	case len(r.Unknown) > 0:
+	case r.Status == Unknown:
 		return "No problem is known, but not all could be looked at."
 	}
 	return "Everything that is looked at is in order."

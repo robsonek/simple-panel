@@ -32,8 +32,8 @@ of the site can see that himself, without the domain. It changes nothing.
 
 --json prints the same for other programs, such as a monitoring system.
 
-The exit code is 0 if all is well, 1 if something needs attention or could not be found out, and 2 if
-nothing at all could be found out, or if the command was used in a wrong way.`
+The exit code is 0 if all is well, 1 if something needs attention, and 2 if no problem is known, but
+something could not be found out, or if the command was used in a wrong way.`
 
 const (
 	// panelStatusLimit is how long the report itself can take. The unit behind the socket of a site has a limit of its own.

@@ -389,7 +389,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 	p.updates.Looking = true // it is only not known yet
 	page := p.get("/")
 	wantText(t, "updates that apt is still looking for", page, "could not be checked", "the pending updates", "Unmet dependencies")
-	if p.wantSameReport(page); len(p.serverReport().Problems) > 0 {
+	if p.wantSameReport(page); p.serverReport().ExitCode() != 2 {
 		t.Errorf("%+v", p.serverReport().Problems)
 	}
 	p = newServerPanel(t)

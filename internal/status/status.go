@@ -18,8 +18,8 @@ const Version = 1
 // Values of Report.Status, and the exit codes that belong to them.
 const (
 	OK        = "ok"        // 0: all is well
-	Attention = "attention" // 1: there is a problem, or something could not be found out, as the dashboard shows both
-	Unknown   = "unknown"   // 2: there is no report at all
+	Attention = "attention" // 1: there is a problem, whether all could be looked at or not
+	Unknown   = "unknown"   // 2: no problem is known, but something could not be found out
 )
 
 // Values of Problem.Level, as the panel shows it: red or yellow.
@@ -209,10 +209,8 @@ func (r *Report) Finish() {
 	switch {
 	case len(r.Problems) > 0:
 		r.Status = Attention
-	case r.Server == nil && len(r.Sites) == 0:
+	case len(r.Unknown) > 0, r.Server == nil && len(r.Sites) == 0:
 		r.Status = Unknown
-	case len(r.Unknown) > 0:
-		r.Status = Attention
 	default:
 		r.Status = OK
 	}

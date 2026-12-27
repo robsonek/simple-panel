@@ -85,11 +85,12 @@ func TestExitCodes(t *testing.T) {
 		{Report{Server: &Server{}}, OK, 0},
 		{Report{Sites: []Site{{}}}, OK, 0},
 		{Report{Server: &Server{}, Problems: problem}, Attention, 1},
-		{Report{Server: &Server{}, Unknown: missing}, Attention, 1},
-		{Report{Sites: []Site{{}}, Unknown: missing}, Attention, 1},
+		{Report{Server: &Server{}, Unknown: missing}, Unknown, 2},
+		{Report{Sites: []Site{{}}, Unknown: missing}, Unknown, 2},
 		{Report{Server: &Server{}, Problems: problem, Unknown: missing}, Attention, 1},
 		{Report{Sites: []Site{{}}, Status: OK, Problems: problem}, Attention, 1}, // whoever has written it
-		// Without a report, unless a problem is known nevertheless.
+		{Report{Sites: []Site{{}}, Status: OK, Unknown: missing}, Unknown, 2},
+		// Without anything about the server or a site. A problem can be known nevertheless.
 		{Report{}, Unknown, 2},
 		{Nothing(AboutServer, "x", time.Now()), Unknown, 2},
 		{Report{Status: OK, Unknown: missing}, Unknown, 2},

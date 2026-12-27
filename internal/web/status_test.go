@@ -370,7 +370,7 @@ func TestWhatIsNotKnownAboutASite(t *testing.T) {
 			reports["server"] = p.serverReport()
 		}
 		for who, r := range reports {
-			if r.Status != status.Attention || r.ExitCode() != 1 || len(r.Unknown) == 0 || len(r.Problems) > 0 {
+			if r.Status != status.Unknown || r.ExitCode() != 2 || len(r.Unknown) == 0 || len(r.Problems) > 0 {
 				t.Errorf("%s, %s: exit code %d, %+v, %+v", op, who, r.ExitCode(), r.Unknown, r.Problems)
 			}
 			i := slices.IndexFunc(r.Sites, func(site status.Site) bool { return site.Domain == "shop.example" })
@@ -507,7 +507,7 @@ func TestAReportEnds(t *testing.T) {
 	defer cancel()
 	began := time.Now()
 	r, err := SiteReport(ctx, p.reportDeps(), p.site.Spec.Domain, true)
-	if err != nil || r.ExitCode() != 1 || len(r.Unknown) < 3 || time.Since(began) > 5*time.Second {
+	if err != nil || r.ExitCode() != 2 || len(r.Unknown) < 3 || time.Since(began) > 5*time.Second {
 		t.Errorf("after %s: %+v, %v", time.Since(began), r, err)
 	}
 }
@@ -604,7 +604,8 @@ func TestReportWithoutTheAgent(t *testing.T) {
 		}
 		for _, owner := range []bool{false, true} {
 			r, err = SiteReport(t.Context(), d, p.site.Spec.Domain, owner)
-			if err != nil || r.ExitCode() != 1 || len(r.Unknown) < 7 || r.Sites[0].State != "active" || r.Sites[0].PHP == nil || len(r.Problems) > 0 == owner {
+			code := map[bool]int{false: 1, true: 2}[owner] // he learns only that hardly anything is known
+			if err != nil || r.ExitCode() != code || len(r.Unknown) < 7 || r.Sites[0].State != "active" || r.Sites[0].PHP == nil || len(r.Problems) > 0 == owner {
 				t.Errorf("%s, owner: %v: %+v, %v", state, owner, r, err)
 			}
 		}
