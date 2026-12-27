@@ -150,6 +150,15 @@ func TestTextsAreHarmless(t *testing.T) {
 	}
 }
 
+// The text is harmless by itself, also if somebody prints a report that nobody has finished.
+func TestAnUnfinishedReportIsHarmless(t *testing.T) {
+	var text strings.Builder
+	(Report{About: "a\x1b[2J", Problems: []Problem{{Title: "b\u009b31m"}}}).Print(&text)
+	if found := regexp.MustCompile(`[^\n\x20-\x7e]`).FindString(text.String()); found != "" {
+		t.Errorf("the text has %q: %q", found, text.String())
+	}
+}
+
 func TestKeysAreShortAndStable(t *testing.T) {
 	for key, means := range Keys {
 		if !regexp.MustCompile(`^[a-z]+(-[a-z]+)*$`).MatchString(key) || len(key) > 25 || means == "" {
