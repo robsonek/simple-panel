@@ -425,6 +425,12 @@ func (h *health) aboutServices(now time.Time) {
 	}
 }
 
+// catchesUp reports whether the backup that a server has missed while it was off is about to begin: nobody has tried since
+// its start, and the timer waits for a part of an hour by chance before it does.
+func catchesUp(next, lastRun, started, now time.Time) bool {
+	return !next.IsZero() && next.Sub(now) < time.Hour && lastRun.Before(started)
+}
+
 // serviceIsBusy says why it is no wonder that a service does not run right now, or returns "". A restore turns a site
 // off for as long as it takes, and an update stops a service before it installs another version.
 func (h *health) serviceIsBusy(service api.ServiceState, now time.Time) string {
@@ -432,7 +438,11 @@ func (h *health) serviceIsBusy(service api.ServiceState, now time.Time) string {
 	case service.State == api.ServiceRuns:
 	case service.Site != nil && h.isWorkedOn(*service.Site):
 		return "The site is being changed right now."
-	case h.Updates != nil && h.Updates.Busy && (service.State == api.ServiceStopped || service.State == api.ServiceMissing) && (service.Since.IsZero() || now.Sub(service.Since) < longStart):
+	case h.Updates == nil || !h.Updates.Busy:
+	case service.State == api.ServiceStopped && !service.Since.IsZero() && now.Sub(service.Since) < longStart,
+		// Nobody knows since when it is so. But apt can also wait for an answer for days, and then no package is at work.
+		// One that hangs is a problem of its own after some time.
+		(service.State == api.ServiceMissing || service.State == api.ServiceStopped && service.Since.IsZero()) && h.Updates.Script != nil:
 		return "Packages are being installed or removed right now."
 	}
 	return ""
@@ -543,8 +553,8 @@ func (h *health) aboutBackups(s *server) {
 		place := s.describePlace(p, limit)
 		title := "Backups: " + place.Title
 		switch {
-		case place.Stale != "" && h.Backups.Running && h.Server != nil && s.now().Sub(h.Server.Started) < limit:
-			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one right now.", "backup-old", "backup-failed")
+		case place.Stale != "" && h.Server != nil && s.now().Sub(h.Server.Started) < limit && (h.Backups.Running || catchesUp(h.Backups.Next, p.LastRun, h.Server.Started, s.now())):
+			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old", "backup-failed")
 		case place.Stale != "":
 			text := place.Stale
 			if p.Error != "" {

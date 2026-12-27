@@ -214,6 +214,25 @@ func (p *serverPanel) wantNothingTakenForGone(more map[string]func() (undo func(
 			}
 		}
 	}
+	// New certificates and another address are ordered.
+	email, err := ident.ParseEmail("ola@example.com")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	ordered := []store.NewJob{{Op: api.OpTLSEmail, Title: "x", Payload: mustJSON(p.t, api.TLSEmail{Email: email})}}
+	for _, site := range sites {
+		ordered = append(ordered, store.NewJob{Op: api.OpTLSIssue, Title: "x", Payload: mustJSON(p.t, api.SiteRef{Domain: site.Spec.Domain})})
+	}
+	for _, job := range ordered {
+		if _, err := p.Store.CreateJob(p.t.Context(), job, p.time); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	compare("certificates and another address are ordered")
+	for range ordered {
+		p.finish(store.JobSucceeded, "")
+	}
+
 	change(true)
 	for _, answers := range []bool{true, false} {
 		p.silent[api.OpSiteCheck] = !answers
@@ -339,8 +358,14 @@ func TestWhatIsUnderWayIsNoAlarm(t *testing.T) {
 			p.updates.Busy, p.updates.Last = true, &api.UpdatesRun{Began: p.time, Running: true}
 			p.services.Services[1].State, p.services.Services[1].Since = api.ServiceStopped, p.time.Add(-7*time.Minute)
 		}, 0},
+		"the first backup after some days without power is about to begin": {func(p *fullSitePanel) {
+			p.backups.Next, p.status.Started = p.time.Add(25*time.Minute), p.time.Add(-3*time.Minute)
+			for i := range p.backups.Places {
+				p.backups.Places[i].LastRun, p.backups.Places[i].LastSuccess = p.time.Add(-100*time.Hour), p.time.Add(-100*time.Hour)
+			}
+		}, 0},
 		"an update installs nginx, which is not there in between": {func(p *fullSitePanel) {
-			p.updates.Busy = true
+			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "nginx", Command: "dpkg", Since: p.time.Add(-time.Minute)}
 			p.services.Services[0].State, p.services.Services[0].Since = api.ServiceMissing, time.Time{}
 		}, 0},
 		"all services restart": {func(p *fullSitePanel) {
@@ -420,6 +445,14 @@ func TestWhatIsUnderWayIsNoAlarm(t *testing.T) {
 		"the timer is off while somebody makes a backup": {func(p *fullSitePanel) {
 			p.backups.Running, p.backups.Next = true, time.Time{}
 		}, "backup-unscheduled"},
+		"nginx is gone, and an apt waits for an answer": {func(p *fullSitePanel) {
+			p.updates.Busy = true
+			p.services.Services[0].State, p.services.Services[0].Since = api.ServiceMissing, time.Time{}
+		}, "service-missing"},
+		"the backup after some days without power has failed": {func(p *fullSitePanel) {
+			p.backups.Next, p.status.Started = p.time.Add(25*time.Minute), p.time.Add(-3*time.Hour)
+			p.backups.Places[0].LastRun, p.backups.Places[0].LastSuccess = p.time.Add(-2*time.Hour), p.time.Add(-100*time.Hour)
+		}, "backup-old"},
 		"a backup that is too old, on a server that was on all the time": {func(p *fullSitePanel) {
 			p.backups.Running, p.backups.NextLater, p.backups.Next = true, true, time.Time{}
 			p.backups.Places[0].LastSuccess = p.time.Add(-90 * time.Hour)
@@ -605,4 +638,13 @@ func TestWhatDependsOnASite(t *testing.T) {
 			t.Errorf("%s only depends on whether a site is turned on", key)
 		}
 	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
