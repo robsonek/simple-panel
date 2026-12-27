@@ -71,9 +71,9 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 		}
 		return a.Problems[0]
 	}
-	const failed = "The last backup of shop.test did not succeed"
+	const failed, over = "The backups of shop.test lack a database", "The last backup of shop.test did not succeed"
 	p := problem("one site", "shop.test")
-	if p.Level != said.Warning || p.Title != failed || !strings.Contains(p.Text, "shop.test, on this server and in the remote place: MariaDB does not have the database shop any more") {
+	if p.Level != said.Warning || p.Title != failed || !strings.Contains(p.Text, "Everything else is saved.") || !strings.Contains(p.Text, "shop.test: shop.") {
 		t.Errorf("one site: %+v", p)
 	}
 	if a := asksAsRoot(t, "shop.test"); a.code != 1 || !slices.Contains(a.keys(), "backup-failed") || a.Problems[0].Level != said.Warning {
@@ -82,7 +82,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	if a := asksAsRoot(t, "blog.test"); a.code != 0 {
 		t.Errorf("the other site alone: %s", a.out)
 	}
-	if page := b.get(t, "/backups"); !strings.Contains(page.body, "Not complete") || !strings.Contains(page.body, "Sites without a new backup") {
+	if page := b.get(t, "/backups"); !strings.Contains(page.body, "Not complete") || !strings.Contains(page.body, "Sites whose last backup did not succeed") {
 		t.Error("the page Backups does not name the site")
 	}
 	looks(t, 6)
@@ -99,7 +99,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 		t.Fatalf("a backup without the storage: %s", out)
 	}
 	a := asksAsRoot(t)
-	if len(a.Problems) != 2 || a.Problems[0].Level != said.Danger || !slices.Equal(a.Problems[0].Names, []string{"remote"}) || a.Problems[1].Title != failed || strings.Contains(a.Problems[1].Text, "remote place") {
+	if len(a.Problems) != 2 || a.Problems[0].Level != said.Danger || !slices.Equal(a.Problems[0].Names, []string{"remote"}) || a.Problems[1].Title != failed {
 		t.Errorf("without the storage: %s", a.out)
 	}
 	looks(t, 2)
@@ -122,7 +122,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	mustRun(t, "backup", "run", "--site", "shop.test")
 	wantStatus(t, "the site is saved", time.Minute, func() statusAsked { return asksAsRoot(t) })
 	looks(t, 4)
-	mails = append(mails, "Solved: "+failed)
+	mails = append(mails, "Solved: "+over)
 	wantMails(t, "the site is saved", s, mails...)
 	looks(t, 10)
 	wantMails(t, "in the end", s, mails...)
