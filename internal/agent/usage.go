@@ -260,7 +260,8 @@ func (a *Agent) CountSite(ctx context.Context, domain ident.Domain) error {
 	return errors.Join(countErr, a.writeJSON(usagePath(domain), record))
 }
 
-// whileFree returns a context that ends when somebody holds the lock of a site. The caller must call stop.
+// whileFree returns a context that ends when somebody holds the lock of a site. The caller must call stop, after which
+// nobody here looks at the lock any more, so that it can be taken.
 func (a *Agent) whileFree(ctx context.Context, domain ident.Domain) (free context.Context, stop func()) {
 	free, cancel := context.WithCancel(ctx)
 	look := func() bool {
@@ -274,7 +275,9 @@ func (a *Agent) whileFree(ctx context.Context, domain ident.Domain) (free contex
 		cancel()
 		return free, cancel
 	}
+	ended := make(chan struct{})
 	go func() {
+		defer close(ended)
 		for {
 			select {
 			case <-free.Done():
@@ -287,7 +290,7 @@ func (a *Agent) whileFree(ctx context.Context, domain ident.Domain) (free contex
 			}
 		}
 	}()
-	return free, cancel
+	return free, func() { cancel(); <-ended }
 }
 
 func (a *Agent) countParts(ctx context.Context, spec api.SiteSpec, uid int) (api.SiteCount, error) {
