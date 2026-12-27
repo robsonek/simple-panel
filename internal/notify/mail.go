@@ -187,7 +187,12 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 		where += "."
 	}
 	fmt.Fprintf(&b, "%s\nThe same on the server: sudo simple-panel status\n\n", where)
-	list := func(sites []string) string { return strings.Join(sites[:min(len(sites), mostEntries)], ", ") }
+	list := func(sites []string) string {
+		if more := len(sites) - mostEntries; more > 0 {
+			return fmt.Sprintf("%s and %d more", strings.Join(sites[:mostEntries], ", "), more)
+		}
+		return strings.Join(sites, ", ")
+	}
 	if len(n.last) > 0 {
 		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, only what is urgent there makes another one, and at most %d times. The dashboard has the rest.\n\n", list(n.last), mostForSite, mostDangersForSite-mostForSite)
 	}

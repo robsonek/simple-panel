@@ -53,6 +53,21 @@ func newWorld(r *rand.Rand, sites, programs int) *world {
 	return w
 }
 
+// newWorldOfSingles has many sites with a few different warnings each, so that no two of them are about the same.
+func newWorldOfSingles(r *rand.Rand, sites int) *world {
+	w := newWorld(r, 0, 0)
+	for i := range sites {
+		for _, key := range []string{"php-old", "certificate-ends", "redis-almost"} {
+			can := []status.Problem{{Key: key, Level: status.Warning}}
+			if i%3 == 0 { // more of them than there is room for dangers alone
+				can = []status.Problem{{Key: "site-damaged", Level: status.Danger}}
+			}
+			w.aspects = append(w.aspects, &aspect{site: fmt.Sprintf("s%d.test", i), name: key, can: can})
+		}
+	}
+	return w
+}
+
 // passes goes on by five minutes.
 func (w *world) passes() {
 	for _, a := range w.aspects {
@@ -101,38 +116,55 @@ func (w *world) report() status.Report {
 	return r
 }
 
-// is reports whether the same is wrong right now, or something that takes its place, whether a report says so or not.
-func (w *world) is(t *thing) bool {
-	return slices.ContainsFunc(w.aspects, func(a *aspect) bool {
-		return a.site == t.Site && a.name == t.Name && a.now != nil && (a.now.Key == t.Key || Becomes(t.Key, a.now.Key))
-	})
+// now returns the IDs of all that is wrong right now, whether a report says so or not.
+func (w *world) now() map[[3]string]bool {
+	all := map[[3]string]bool{}
+	for _, a := range w.aspects {
+		if a.now != nil {
+			all[[3]string{a.now.Key, a.site, mark(a.name)}] = true
+		}
+	}
+	return all
 }
 
 // Whatever happens in whatever order: all that somebody was told of is told as over in the end, once, and never while it
-// is still there. That also holds if the mail server refuses mails for a while, if the server restarts, if so many mails
-// go out that a limit is reached, and if there is more than the memory takes. And once the mail server takes mails again,
-// nobody hears for long that none go out.
+// is still there. Before that it is only told as new again if it was gone in between, or got worse. That also holds if
+// the mail server refuses mails for a while, if the server restarts, if so many mails go out that a limit is reached, and
+// if there is more than the memory takes. And once the mail server takes mails again, nobody hears for long that none go
+// out.
 func TestRandomEverythingEnds(t *testing.T) {
-	for _, size := range []struct{ sites, programs int }{{0, 0}, {1, 3}, {6, 4}, {45, 28}} {
-		t.Run(fmt.Sprintf("%d sites with %d programs", size.sites, size.programs), func(t *testing.T) {
-			looks, usual := 2000, 3
-			if size.sites > 10 { // each look takes long
-				looks, usual = 200, 1
-			}
-			randomtest.Each(t, usual, 1, func(t *testing.T, seed uint64) {
-				walkAtRandom(t, newWorld(rand.New(rand.NewPCG(seed, 0)), size.sites, size.programs), looks, size.sites > 10)
+	for name, tt := range map[string]struct {
+		world        func(*rand.Rand) *world
+		looks, usual int
+		full         bool
+	}{
+		"only the server":        {func(r *rand.Rand) *world { return newWorld(r, 0, 0) }, 2000, 3, false},
+		"one site":               {func(r *rand.Rand) *world { return newWorld(r, 1, 3) }, 2000, 3, false},
+		"some sites":             {func(r *rand.Rand) *world { return newWorld(r, 6, 4) }, 2000, 3, false},
+		"too many programs":      {func(r *rand.Rand) *world { return newWorld(r, 45, 28) }, 200, 1, true},
+		"too many single things": {func(r *rand.Rand) *world { return newWorldOfSingles(r, 600) }, 300, 1, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			randomtest.Each(t, tt.usual, 1, func(t *testing.T, seed uint64) {
+				walkAtRandom(t, tt.world(rand.New(rand.NewPCG(seed, 0))), tt.looks, tt.full)
 			})
 		})
 	}
+}
+
+// told is what somebody was told of, and not yet that it is over.
+type told struct {
+	level  string
+	absent int  // looks without it, one after the other
+	gone   bool // it was gone since, for long enough
 }
 
 // walkAtRandom goes through a world, with more in it than there is room for if full is set.
 func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 	t.Helper()
 	w := newWalk(t)
-	most := 0
-	open := map[string]bool{} // what was told and not yet that it is over
-	works, mails, ends := 0, 0, 0
+	open := map[[3]string]*told{}
+	works, mails, ends, most := 0, 0, 0, 0
 	// So long that every limit has room again, for what is over at the same time as well.
 	for look := range looks + 9*24*12 {
 		if world.calm = look >= looks; world.calm {
@@ -144,9 +176,19 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 			w.at = Moment{fmt.Sprint("start ", look), time.Minute}
 		}
 		world.passes()
-		w.last = news{}
+		now := world.now()
+		for id, one := range open {
+			if one.absent++; now[id] {
+				one.absent = 0
+			}
+			one.gone = one.gone || one.absent >= 3
+		}
+		w.last, w.fresh, w.over = news{}, nil, nil
 		said := w.look(world.report())
-		most = max(most, len(w.m.Things))
+		ofSites := newRoom(w.m.Things).ofSites
+		if most = max(most, ofSites); ofSites > mostOfSites || len(w.m.Things)-ofSites > mostOfServer {
+			t.Fatalf("look %d: %d things of sites and %d others", look, ofSites, len(w.m.Things)-ofSites)
+		}
 		if works++; w.refuses {
 			works = 0
 		}
@@ -157,50 +199,41 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 			continue
 		}
 		mails++
-		// If a site has more than there is room for, one of several programs stands for the others.
-		id := func(t *thing) string {
-			if full {
-				return t.Key + " " + t.Site
-			}
-			return t.Key + " " + t.Site + " " + t.Name
-		}
+		levels := map[[3]string]string{}
 		for _, thing := range w.last.told {
-			open[id(thing)] = true
+			levels[thing.id()] = thing.Level
 		}
-		over := map[string]bool{}
-		for _, thing := range w.last.told {
-			if thing.Over { // told as over at the same time
-				over[id(thing)] = true
+		for _, id := range w.fresh {
+			if one := open[id]; one != nil && !one.gone && (one.level != status.Warning || levels[id] != status.Danger) {
+				t.Fatalf("look %d: %q is told as new again: %s", look, id, said)
 			}
+			open[id] = &told{level: levels[id]}
+		}
+		for _, id := range w.over {
+			ends++
+			if open[id] == nil {
+				t.Fatalf("look %d: %q is told as over, and nobody was told of it: %s", look, id, said)
+			}
+			if now[id] || slices.ContainsFunc(turnsInto[id[0]], func(key string) bool { return now[[3]string{key, id[1], id[2]}] }) {
+				t.Fatalf("look %d: %q is told as over, and is there: %s", look, id, said)
+			}
+			delete(open, id)
 		}
 		for _, thing := range w.last.gone {
-			ends++
-			if !open[id(thing)] {
-				t.Fatalf("look %d: %s is told as over, and nobody was told of it: %s", look, id(thing), said)
-			}
-			if world.is(thing) {
-				t.Fatalf("look %d: %s is told as over, and is there: %s", look, id(thing), said)
-			}
 			if !slices.ContainsFunc(w.last.Gone, func(e Entry) bool {
 				return e.Site == thing.Site && strings.HasPrefix(e.Title, thing.Key+" ") && (thing.Name == "" || strings.Contains(e.Title, " "+thing.Name))
 			}) {
-				t.Fatalf("look %d: no line says that %s is over: %s", look, id(thing), said)
-			}
-			over[id(thing)] = true
-		}
-		for id := range over {
-			if !full || !slices.ContainsFunc(w.m.Things, func(t thing) bool { return t.Open && t.Key+" "+t.Site == id }) {
-				delete(open, id)
+				t.Fatalf("look %d: no line says that %s of %q, %q is over: %s", look, thing.Key, thing.Site, thing.Name, said)
 			}
 		}
 	}
-	if len(open) > 0 {
-		t.Errorf("nobody was told that this is over: %q", slices.Sorted(maps.Keys(open)))
+	for id := range open {
+		t.Errorf("nobody was told that this is over: %q", id)
 	}
 	if i := slices.IndexFunc(w.m.Things, func(t thing) bool { return t.Open || t.Here || t.Owed }); i >= 0 {
 		t.Errorf("it still waits for %+v", w.m.Things[i])
 	}
-	if mails == 0 || ends == 0 || full != (most == mostThings) {
-		t.Errorf("%d mails, %d ends, %d things", mails, ends, most)
+	if mails == 0 || ends == 0 || full != (most >= mostOfSites-forDangers) {
+		t.Errorf("%d mails, %d ends, %d things of sites", mails, ends, most)
 	}
 }

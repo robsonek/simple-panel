@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -97,6 +98,10 @@ type thing struct {
 	Over   bool   // it was told as over, and is only kept for the next time
 	Rounds int    // how often it was told as new, each time less than a day after it was gone
 	Owed   bool   // it is a danger that waits for the next mail, and is told whether it is over by then or not
+
+	// Also are other names of the same warning that somebody was told of, by mark, with the level: there was no room for
+	// things of their own. This one is only over with them.
+	Also map[string]string `json:",omitempty"`
 }
 
 // flaps reports whether it was told that this comes and goes.
@@ -125,9 +130,13 @@ const keyUnknown = "unknown"
 // Nobody has as much trouble as this. The limits are for a panel that somebody has taken over: it makes the report.
 const (
 	mostNames    = 30 // of one problem that are told apart
-	mostProblems = 500
-	mostThings   = 1000
+	mostProblems = 1500
 	mostWord     = 200 // bytes of a name, a title and the like
+
+	// What there is of the server and of the sites takes no room from each other. The last of it is only for dangers.
+	mostOfServer = 300
+	mostOfSites  = 1000
+	forDangers   = 100
 
 	// MostMemory is how many bytes the file of a memory has at most. With all the limits above it stays well below that.
 	MostMemory = 8 << 20
@@ -337,9 +346,9 @@ func (m *Memory) uses(s Settings) {
 	}
 	if m.To != s.To.String() {
 		m.To, m.Sending = s.To.String(), nil
-		m.Things = slices.DeleteFunc(m.Things, func(t thing) bool { return !t.Here })
+		m.Things = slices.DeleteFunc(m.Things, func(t thing) bool { return !t.Here && !t.Owed })
 		for i := range m.Things {
-			m.Things[i].Told, m.Things[i].Open, m.Things[i].Rounds = "", false, 0
+			m.Things[i].Told, m.Things[i].Open, m.Things[i].Rounds, m.Things[i].Also = "", false, 0, nil
 		}
 	}
 }
@@ -361,6 +370,7 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 	for i := range m.Things {
 		at[m.Things[i].id()] = i
 	}
+	all := allIn(r)
 	for _, p := range problemsOf(r) {
 		names := namesOf(p)
 		var marks []string
@@ -371,17 +381,29 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 			t := thing{Key: p.Key, Site: p.Site, Name: name}
 			i, known := at[t.id()]
 			if !known {
-				if len(m.Things) < mostThings {
+				told, among := "", -1
+				if name, stands := room.stands[t.id()]; stands {
+					among = at[(&thing{Key: p.Key, Site: p.Site, Name: name}).id()]
+					told = m.Things[among].Also[mark(t.Name)]
+				}
+				free := room.isFree(p)
+				if among >= 0 && !free && (told != status.Warning || p.Level != status.Danger) {
+					continue // it goes on without one of its own
+				}
+				if free {
 					i = len(m.Things)
-					m.Things, seen = append(m.Things, t), append(seen, false)
+					m.Things, seen = append(m.Things, thing{}), append(seen, false)
 				} else if i = m.makesRoom(p, room); i >= 0 {
 					delete(at, m.Things[i].id())
-					room.count(m.Things[i], -1)
-					m.Things[i], seen[i] = t, false
+					m.forgets(i, room)
 				} else {
 					continue
 				}
-				at[t.id()] = i
+				if among >= 0 {
+					t.Told, t.Level, t.Open, t.Here, t.Calm, t.Rounds = told, told, true, true, goneAfter, 1 // it is no news
+					m.isBack(&t, room)
+				}
+				m.Things[i], seen[i], at[t.id()] = t, false, i
 				room.count(t, 1)
 			}
 			if seen[i] { // two warnings about the same, such as one for each half of it
@@ -391,7 +413,6 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 			m.Things[i].Title, m.Things[i].With, seen[i] = p.Title, marks, true
 		}
 	}
-	all := allIn(r)
 	for i := range m.Things {
 		if t := &m.Things[i]; !seen[i] && !all[t.id()] && !cannotTell(r, t) {
 			if !t.Here {
@@ -431,84 +452,152 @@ func (t *thing) isThere(level string, elapsed time.Duration) {
 	t.Here, t.Away, t.Level = true, 0, level
 }
 
-// room has how many things there are of each site, and how many of each warning somebody was told of.
+// room says what there is in the memory while a report is taken in.
 type room struct {
-	sites map[string]int
-	open  map[[2]string]int // by key and site
+	sites   map[string]int       // how many things of each site; "" is the server
+	ofSites int                  // of all of them together
+	open    map[[2]string]int    // by key and site, how many somebody was told of
+	also    map[[2]string]int    // and how many others these stand for
+	stands  map[[3]string]string // by the ID of those, the name of the one that stands for it
 }
 
-func newRoom(things []thing) room {
-	r := room{map[string]int{}, map[[2]string]int{}}
+func newRoom(things []thing) *room {
+	r := &room{sites: map[string]int{}, open: map[[2]string]int{}, also: map[[2]string]int{}, stands: map[[3]string]string{}}
 	for _, t := range things {
 		r.count(t, 1)
 	}
 	return r
 }
 
-func (r room) count(t thing, n int) {
-	r.sites[t.Site] += n
+// count adds a thing, or takes it out if n is -1.
+func (r *room) count(t thing, n int) {
+	if r.sites[t.Site] += n; t.Site != "" {
+		r.ofSites += n
+	}
+	warning := [2]string{t.Key, t.Site}
 	if t.Open {
-		r.open[[2]string{t.Key, t.Site}] += n
+		r.open[warning] += n
+	}
+	r.also[warning] += n * len(t.Also)
+	for name := range t.Also {
+		r.stands[[3]string{t.Key, t.Site, name}] = t.Name
 	}
 }
 
-// worth is how much would be lost with a thing. Something new is worth as much as what is there and was not told, so
-// that two of them never push each other out in turn: then neither would ever be there for long enough to be told.
-func (r room) worth(t *thing) int {
+// isFree reports whether there is room for a new problem without forgetting anything.
+func (r *room) isFree(p status.Problem) bool {
+	n, most := r.ofSites, mostOfSites
+	if p.Site == "" {
+		n, most = r.sites[""], mostOfServer
+	}
+	if p.Level != status.Danger {
+		most -= forDangers
+	}
+	return n < most
+}
+
+// What would be lost with a thing. keeps is never forgotten for anything: somebody waits for the end of it, or for the
+// news. One of several names of a warning is different, because the others can stand for it.
+const (
+	isOld = iota
+	wasShort
+	hasOthers
+	isWarning
+	isDanger
+	keeps
+)
+
+func (r *room) worth(t *thing) int {
+	warning := [2]string{t.Key, t.Site}
+	news := t.Here && (t.Told == "" || t.Told == status.Warning && t.Level == status.Danger)
 	switch {
-	case t.Open && r.open[[2]string{t.Key, t.Site}] == 1: // nobody else would tell that this is over
-		return 5
+	case t.Open && !news && !t.Owed && r.open[warning] > 1 && r.also[warning] < mostNames:
+		return hasOthers
+	case t.Open || t.Owed:
+		return keeps
 	case t.Over:
-		return 0
-	case t.Owed || t.Level == status.Danger && (t.Here || t.Open):
-		return 4
-	case t.Open:
-		return 3
-	case t.Here:
-		return 2
+		return isOld
+	case !t.Here:
+		return wasShort
+	case t.Level == status.Danger:
+		return isDanger
 	}
-	return 1
+	return isWarning
 }
 
-// makesRoom returns the thing that is forgotten for a new problem because there are too many, or -1 if it is the new one
-// that nobody takes in. It is the least worth of the site that has the most, so no site can keep the owner from learning
-// of another one, and none at all of the server.
-func (m *Memory) makesRoom(p status.Problem, r room) int {
-	largest := ""
-	for site, n := range r.sites {
-		if site != "" && n > 0 && (largest == "" || n > r.sites[largest] || n == r.sites[largest] && site < largest) {
-			largest = site
-		}
-	}
-	least := -1
+// isBack takes a thing from the one that stands for it, because it gets a place of its own.
+func (m *Memory) isBack(t *thing, r *room) {
+	name := mark(t.Name)
 	for i := range m.Things {
-		if m.Things[i].Site == largest && (least < 0 || r.worth(&m.Things[i]) <= r.worth(&m.Things[least])) { // the last one of them
-			least = i
+		if other := &m.Things[i]; other.Key == t.Key && other.Site == t.Site {
+			if _, has := other.Also[name]; has {
+				r.count(*other, -1)
+				delete(other.Also, name)
+				r.count(*other, 1)
+			}
 		}
 	}
-	mine := r.worth(&thing{Level: p.Level, Here: true})
-	switch {
-	case largest == "" && p.Site != "": // which is only so if somebody has made the report up
-		return -1
-	case largest != "" && (p.Site == "" || r.sites[largest] > r.sites[p.Site]+1):
-	case r.worth(&m.Things[least]) < mine:
-	default:
-		return -1
+	delete(r.stands, t.id())
+}
+
+// makesRoom returns the thing that is forgotten for a new problem because there are too many, or -1 if the new one has to
+// wait until something has ended. It is the least worth of the site that has the most, of those that have something to
+// give. What is worth just as much only gives way if its site has more than that of the new one: two of them must not push
+// each other out in turn, or neither would ever be there for long enough to be told.
+func (m *Memory) makesRoom(p status.Problem, r *room) int {
+	mine, best, least := r.worth(&thing{Level: p.Level, Here: true}), -1, 0
+	for i := range m.Things {
+		t := &m.Things[i]
+		if (t.Site == "") != (p.Site == "") {
+			continue
+		}
+		worth := r.worth(t)
+		if worth > mine || worth == mine && r.sites[t.Site] <= r.sites[p.Site]+1 {
+			continue
+		}
+		if best >= 0 {
+			before := m.Things[best].Site
+			if n, most := r.sites[t.Site], r.sites[before]; n < most || n == most && (t.Site > before || t.Site == before && worth > least) {
+				continue
+			}
+		}
+		best, least = i, worth
 	}
-	return least
+	return best
+}
+
+// forgets makes room at a place. Whoever was told of it is told of the end with another name of the same warning.
+func (m *Memory) forgets(i int, r *room) {
+	t := m.Things[i]
+	r.count(t, -1)
+	if !t.Open {
+		return
+	}
+	other := &m.Things[slices.IndexFunc(m.Things, func(other thing) bool {
+		return other.Open && other.Key == t.Key && other.Site == t.Site && other.Name != t.Name
+	})]
+	r.count(*other, -1)
+	if other.Also == nil {
+		other.Also = map[string]string{}
+	}
+	maps.Copy(other.Also, t.Also)
+	other.Also[mark(t.Name)] = t.Told
+	r.count(*other, 1)
 }
 
 // waitsForOthers reports whether something that is over is not told yet, because it was only a part of what is still there, or
 // something else has taken its place. That is so whether somebody was told of the other one or not. all is what the
 // report has: not all of it is among the things.
 func (m *Memory) waitsForOthers(t *thing, all map[[3]string]bool) bool {
-	for _, name := range t.With {
-		if all[[3]string{t.Key, t.Site, name}] {
-			return true
-		}
+	is := func(name string) bool { return all[[3]string{t.Key, t.Site, name}] }
+	became := func(name string) bool {
+		return slices.ContainsFunc(turnsInto[t.Key], func(key string) bool { return all[[3]string{key, t.Site, name}] })
 	}
-	for _, key := range turnsInto[t.Key] {
-		if all[[3]string{key, t.Site, mark(t.Name)}] {
+	if slices.ContainsFunc(t.With, is) || became(mark(t.Name)) {
+		return true
+	}
+	for name := range t.Also {
+		if is(name) || became(name) {
 			return true
 		}
 	}
@@ -578,6 +667,7 @@ type news struct {
 	New, Gone, Still, Unknown []Entry
 
 	told []*thing
+	past []*thing // those of them that are told as over at the same time
 	gone []*thing
 	why  Sent     // the reasons for this mail
 	last []string // the sites for which only something urgent makes another mail for now
@@ -613,10 +703,15 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 	if !m.enough(&n, due) {
 		return news{}, false
 	}
+	present := allIn(r)
 	for i := range m.Things {
 		if t := &m.Things[i]; t.missed() {
 			n.told = append(n.told, t)
-			if e := (Entry{Urgent: true, Site: t.Site, Title: t.Title, Past: t.Away >= goneAfter, Now: true}); !slices.Contains(n.New, e) {
+			past := t.isGone() && !cannotTell(r, t) && !m.waitsForOthers(t, present)
+			if past {
+				n.past = append(n.past, t)
+			}
+			if e := (Entry{Urgent: true, Site: t.Site, Title: t.Title, Past: past, Now: true}); !slices.Contains(n.New, e) {
 				n.New = append(n.New, e)
 			}
 		}
@@ -736,12 +831,13 @@ func (m *Memory) arrived(n news, at time.Time) {
 			t.Rounds++
 		}
 		t.Told, t.Open, t.Owed = t.Level, true, false
-		if !t.Here && t.Away >= goneAfter { // and was told as over
-			t.Told, t.Open, t.Over = "", false, true
+		if !t.Here { // the mail says nothing of its end, so what counts for that begins now
+			t.Away = 0
 		}
 	}
+	n.gone = append(n.gone, n.past...)
 	for _, t := range n.gone {
-		t.Told, t.Open, t.Over, t.Owed = "", false, true, false
+		t.Told, t.Open, t.Over, t.Owed, t.Also = "", false, true, false, nil
 	}
 	m.Sending, m.LastMail, m.Sent = nil, at, append(m.Sent, n.why)
 	m.works()
