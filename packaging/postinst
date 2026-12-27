@@ -54,6 +54,11 @@ for unit in $activators; do
 		systemctl start "$unit" || warn "cannot start $unit"
 	fi
 done
+# "simple-panel notify setup" enables this one. It is still enabled if the package was removed and comes back.
+notify=simple-panel-notify.timer
+if systemctl --quiet is-enabled "$notify" 2>/dev/null && allowed "$notify" start; then
+	systemctl start "$notify" || warn "cannot start $notify"
+fi
 # Without waiting: the agent finishes its operation before it stops, and that
 # operation may be the very apt that runs this script.
 for unit in $services; do

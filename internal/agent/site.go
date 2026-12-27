@@ -385,9 +385,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	configured := false
 	defer func() {
 		if !configured {
-			if errors.Is(failed, syscall.ENOSPC) && !isReported(failed) {
-				failed = rpc.Failed("the disk of the server is full, so the site was not changed", failed)
-			}
+			failed = saidFull(failed)
 			if err := undoNetwork(); err != nil {
 				failed = withUndo(failed, err)
 			}
@@ -423,6 +421,14 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, notOpened{openErr}
 	}
 	return struct{}{}, nil
+}
+
+// saidFull has an error of a site that was not changed say that the disk is full, if that is the reason and nobody has said it.
+func saidFull(err error) error {
+	if errors.Is(err, syscall.ENOSPC) && !isReported(err) {
+		return rpc.Failed("the disk of the server is full, so the site was not changed", err)
+	}
+	return err
 }
 
 // notOpened is the error of applySite if only the rules for the network are missing: a site that is to be open may still be

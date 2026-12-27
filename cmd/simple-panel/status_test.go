@@ -14,6 +14,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/status"
@@ -83,6 +84,7 @@ func TestStatusForRoot(t *testing.T) {
 		"it has failed":                 {answerOf(t, well), nil, "ActiveState=failed\nSubState=failed\n", nil, 1, "panel-stopped", status.Stopped},
 		"it ends after each start":      {answerOf(t, well), nil, "ActiveState=activating\nSubState=auto-restart\n", nil, 1, "panel-stopped", status.Stopped},
 		"stopped, and there is trouble": {answerOf(t, bad), nil, stopped, nil, 1, "panel-stopped clock", status.Stopped},
+		"it ends right now":             {answerOf(t, well), nil, "ActiveState=deactivating\nSubState=stop-sigterm\n", nil, 0, "", status.Running},
 		"systemd is silent":             {answerOf(t, well), nil, "", failure, 2, "", status.NotSure},
 		"systemd says nothing":          {answerOf(t, well), nil, "", nil, 2, "", status.NotSure},
 		"nobody can look":               {"", failure, runs, nil, 2, "", ""},
@@ -111,6 +113,9 @@ func TestStatusForRoot(t *testing.T) {
 			keys = append(keys, p.Key)
 			if status.Keys[p.Key] == "" {
 				t.Errorf("%s: nobody knows the key %s", name, p.Key)
+			}
+			if notify.CommandFor(p.Key, p.Command) != p.Command {
+				t.Errorf("%s: no mail has the command %q", name, p.Command)
 			}
 		}
 		web := ""
@@ -162,7 +167,7 @@ func TestStatusForTheUserOfASite(t *testing.T) {
 		"about another site":     {[]string{other}, 2, 0, "There was no answer."},
 	} {
 		r, asked := reloadServer(t, tt.answers...)
-		client := statusClient{socket: r.socket, about: domain, limit: 300 * time.Millisecond, pause: 5 * time.Millisecond}
+		client := statusClient{socket: r.socket, about: domain.String(), limit: 300 * time.Millisecond, pause: 5 * time.Millisecond}
 		if tt.code != 2 {
 			client.limit = 10 * time.Second
 		}
@@ -174,7 +179,7 @@ func TestStatusForTheUserOfASite(t *testing.T) {
 			t.Errorf("%s: %d questions, want %d", name, n, tt.asked)
 		}
 	}
-	client := statusClient{socket: filepath.Join(t.TempDir(), "s"), about: domain, limit: 10 * time.Second, pause: time.Second}
+	client := statusClient{socket: filepath.Join(t.TempDir(), "s"), about: domain.String(), limit: 10 * time.Second, pause: time.Second}
 	var stdout bytes.Buffer
 	if began, code := time.Now(), client.report(t.Context(), false, &stdout, io.Discard); code != 2 || time.Since(began) > 5*time.Second || !strings.Contains(stdout.String(), "Apply its settings again in the panel") {
 		t.Errorf("without a socket: exit %d after %s, %s", code, time.Since(began), stdout.String())
@@ -302,5 +307,33 @@ func TestAReportIsFinishedAgainWhenItIsRead(t *testing.T) {
 	r, err := readReport([]byte(`{"version":1,"about":"a.test","status":"ok","problems":[{"key":"clock","title":"a\u001b[2J\nb"}],"sites":[{"domain":"a.test"}]}`))
 	if err != nil || r.ExitCode() != 1 || r.Problems[0].Title != "a[2J b" || r.Unknown == nil || r.Problems[0].Names == nil {
 		t.Errorf("%+v, %v", r, err)
+	}
+}
+
+// An agent that gives no answer because it finishes its work first is no trouble, and nobody gets a mail about it.
+func TestAnAgentThatFinishesItsWork(t *testing.T) {
+	for unit, want := range map[string]string{
+		"ActiveState=deactivating\nSubState=stop-sigterm\n": "",
+		"ActiveState=activating\nSubState=start\n":          "",
+		"ActiveState=activating\nSubState=auto-restart\n":   "agent-stopped",
+		"ActiveState=inactive\nSubState=dead\n":             "agent-stopped",
+		"ActiveState=active\nSubState=running\n":            "agent-stopped", // it hangs
+	} {
+		fake := &sysruntest.Fake{}
+		fake.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
+			if c.Args[len(c.Args)-1] == agentUnit {
+				return sysrun.Result{Stdout: unit}, nil
+			}
+			return sysrun.Result{Stdout: "ActiveState=active\nSubState=running\n"}, nil
+		}
+		r := status.Report{About: status.AboutServer, Server: &status.Server{}, Problems: []status.Problem{{Key: "agent-stopped"}}}
+		addUnits(t.Context(), fake, &r)
+		got := ""
+		for _, p := range r.Problems {
+			got += p.Key
+		}
+		if got != want || want == "" && (r.ExitCode() != 2 || !r.CanHave("agent-stopped", "")) {
+			t.Errorf("%q: %q, %+v", unit, got, r.Unknown)
+		}
 	}
 }

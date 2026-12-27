@@ -105,7 +105,7 @@ func TestTheStartIsRemembered(t *testing.T) {
 		t.Errorf("%v, %v", got, err)
 	}
 	// A soft reboot keeps the file, and starts all sites again. It ends the agent.
-	reboot := func(count int) { s.softReboots, s.networkStart = count, "" }
+	reboot := func(count int) { s.softReboots, s.networkStart, s.guardUnsaid = count, "", false }
 	reboot(1)
 	if got, err := s.atTheStart(t.Context()); err != nil || len(got) > 0 {
 		t.Errorf("after a soft reboot: %v, %v", got, err)
@@ -135,6 +135,31 @@ func TestTheStartIsRemembered(t *testing.T) {
 	reboot(1)
 	if got, err := s.atTheStart(t.Context()); err != nil || len(got) > 0 {
 		t.Errorf("after a soft reboot once it was known: %v, %v", got, err)
+	}
+	// If the server starts softly before systemd has answered, the next agent cannot know which start the record is about.
+	noAnswer := func(count int) {
+		t.Helper()
+		os.Remove(s.at(guardRecord))
+		reboot(count)
+		s.fail[systemctl+" show --property=SoftRebootsCount"] = "no answer"
+		if got, err := s.atTheStart(t.Context()); err == nil {
+			t.Errorf("nobody knows which start this is: %v", got)
+		}
+		clear(s.fail)
+	}
+	noAnswer(0)
+	reboot(1)
+	for range 2 {
+		if got, err := s.atTheStart(t.Context()); err != nil || len(got) > 0 {
+			t.Errorf("a record from before the soft reboot: %v, %v", got, err)
+		}
+	}
+	// The agent that has written it knows that, also after a soft reboot.
+	noAnswer(1)
+	for range 2 {
+		if got, err := s.atTheStart(t.Context()); err != nil || len(got) != 1 {
+			t.Errorf("once systemd answers after a soft reboot: %v, %v", got, err)
+		}
 	}
 	reboot(0)
 	// Names that systemd did not take over were free from then on, whatever else was there.
