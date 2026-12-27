@@ -428,7 +428,7 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 	// systemd did not answer while it started itself again, and the agent tries that again.
 	within(t, time.Minute, "nothing is wrong", func() bool { return networkProblem(t) == "" })
 
-	checkRulesThatDoNotLoad(t, open, closed)
+	checkRulesThatDoNotLoad(t, open, closed, visitorOf{t, clientIP(2), closed, key})
 }
 
 // checkNobodyWaitsForTheRules follows the order in which systemd starts units: a load of the rules that hangs must only hold
@@ -455,7 +455,7 @@ func checkNobodyWaitsForTheRules(t *testing.T) {
 }
 
 // checkRulesThatDoNotLoad has the closed site start as after a start of the server at which the rules could not be loaded.
-func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec) {
+func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor visitorOf) {
 	t.Helper()
 	rules := readOptional(networkRules)
 	output(t, "/usr/bin/systemctl", "stop", agentUnit)
@@ -480,6 +480,9 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec) {
 	}
 	if x, err := request("http://closed.test/index.php", nil); err != nil || x.status != 502 {
 		t.Errorf("the closed site answers %d, %v", x.status, err)
+	}
+	if out, exit := visitor.run("echo in"); exit == 0 || !strings.Contains(out, "does not separate SSH sessions") {
+		t.Errorf("an SSH session of the closed site without the rules: %d %s", exit, out)
 	}
 	checkSite(t, open)
 	time.Sleep(3 * time.Second)

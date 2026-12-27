@@ -140,8 +140,8 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "when the server started, the unit did not do its work"}}
 		}, "/server", []string{"Sites were not kept from everything", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},
 		{"no rules for the network", func(p *serverPanel, _ store.Site) {
-			p.status.NetworkProblem = "the rules for what sites reach are not in place: no"
-		}, "/server", []string{"The rules for what sites reach in the network are missing", "are not in place: no.", "sudo systemctl status simple-panel-network"}},
+			p.status.NetworkProblem = "the rules for what sites reach in the network could not be brought up to date: no"
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "sudo systemctl status simple-panel-network"}},
 		{"closed sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Closed sites did not start with the server", "does not start: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
 		{"a module", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedModule, What: "the kernel has the module smc"}}

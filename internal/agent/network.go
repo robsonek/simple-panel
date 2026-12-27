@@ -150,7 +150,7 @@ func EnsureNetwork(ctx context.Context, r sysrun.Runner) (problem string, err er
 
 // networkText says that the rules are not as they should be.
 func networkText(err error) string {
-	return "the rules for what sites reach in the network are not in place: " + plain(err)
+	return "the rules for what sites reach in the network could not be brought up to date: " + plain(err)
 }
 
 // ensureNetwork makes the rules, loads them and has closed sites depend on them. The caller has changeLock.
