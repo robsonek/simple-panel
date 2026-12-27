@@ -497,7 +497,7 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 	}
 	s.aboutState(ctx, h, *site, &f, owner)
 	s.aboutCronJobs(h, &f.siteFacts)
-	h.aboutSiteBackups(*site)
+	h.aboutSiteBackups(*site, s.now())
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 
 	described := f.describe(h)
@@ -663,14 +663,14 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 	}
 }
 
-func (h *health) aboutSiteBackups(site store.Site) {
+func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 	if h.Backups == nil {
 		return
 	}
 	name := site.Spec.Domain.String()
 	for _, p := range h.Backups.Places {
 		if p.Site != nil && p.Site.Error != "" {
-			h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: "danger", Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed", Text: sentenceEnd(p.Site.Error)})
+			h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: h.failureKind(name, now), Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed", Text: sentenceEnd(p.Site.Error)})
 		}
 	}
 }

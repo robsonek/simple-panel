@@ -28,7 +28,7 @@ var Keys = map[string]string{
 	"backup-none":          "the server makes no backups",
 	"backup-unscheduled":   "no backup is scheduled",
 	"backup-old":           "the last complete backup in a place is too old, or there never was one",
-	"backup-failed":        "the last backup in a place, or of a site, did not succeed",
+	"backup-failed":        "the last backup in a place, or of single sites, did not succeed",
 	"backup-damaged":       "the last check of a place has found a problem",
 	"backup-not-expiring":  "no old backup is deleted in a place",
 	"backup-no-remote":     "the backups are only on this server",

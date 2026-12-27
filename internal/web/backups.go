@@ -67,9 +67,20 @@ type backupPlace struct {
 	Stale string // since when nothing was saved, or ""
 }
 
+// itself returns how a place does apart from single sites. If that is not known yet, everything counts as its own.
+func itself(p api.BackupPlace) api.PlaceItself {
+	if p.Own != nil {
+		return *p.Own
+	}
+	return api.PlaceItself{LastSuccess: p.LastSuccess, Error: p.Error, Whole: p.Error != ""}
+}
+
 func (s *server) describePlace(p api.BackupPlace, limit time.Duration) backupPlace {
 	place := backupPlace{BackupPlace: p, Title: placeNames[p.Name]}
+	own := itself(p)
 	switch {
+	case p.Error != "" && own.Error == "":
+		place.statusLabel = statusLabel{"Not complete", "status-orange"}
 	case p.Error != "":
 		place.statusLabel = statusLabel{"Failed", "status-red"}
 	case p.LastRun.IsZero():
@@ -78,10 +89,10 @@ func (s *server) describePlace(p api.BackupPlace, limit time.Duration) backupPla
 		place.statusLabel = statusLabel{"In order", "status-green"}
 	}
 	switch {
-	case p.LastSuccess.IsZero() && p.LastRun.IsZero(): // it is new
-	case p.LastSuccess.IsZero():
+	case own.LastSuccess.IsZero() && p.LastRun.IsZero(): // it is new
+	case own.LastSuccess.IsZero():
 		place.Stale = "A complete backup was never made here."
-	case s.now().Sub(p.LastSuccess) > limit:
+	case s.now().Sub(own.LastSuccess) > limit:
 		place.Stale = fmt.Sprintf("The last complete backup is more than %d hours old.", limit/time.Hour)
 	}
 	if place.Stale != "" && place.Class == "status-green" {

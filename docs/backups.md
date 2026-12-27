@@ -43,6 +43,16 @@ What changes while a backup runs is in it as it was when its turn came. The file
 
 If one place fails, the other one goes on. The **Dashboard** and **Backups** pages show which place failed, warn if there is no remote place and report damage found by the weekly check.
 
+### When a backup fails
+
+The **Dashboard** tells apart whether a place has failed or single sites, and [the mails](notifications.md) do as well:
+
+- **A place:** nobody can reach it, no site could be saved there, or something of the panel itself was not. This is urgent.
+- **Single sites:** one warning names all of them, with the place and the reason, for example a table that cannot be read. Their earlier backups stay, and the next backup of everything tries it again. To do that at once, choose **Back up now** on the tab **Backups** of the site.
+- **Sites without a recent backup in any place:** this is urgent as well. What is recent depends on how often you back up, see below.
+
+A site that is new and was not saved yet is no problem: the next backup has it. The warning goes away with the next backup of the site that succeeds in the same place, whoever has started it.
+
 The panel also warns when two backups in a row are missing in one of the places: after 12, 24 or 48 hours if you back up every 6, 12 or 24 hours. If you back up every hour, it warns after 6 hours, because an upload can take that long. The **Dashboard** uses the same limit for how long the server has been running without a first backup in that place.
 
 All places are used one after the other: first every site is saved on the server, then every site in the remote place. So no site waits for the upload of another one before it is saved on the server. But a new run begins only when the last one has ended: while a remote backup runs, no new local one starts. A slow upload to the remote place therefore delays the next backup of every site, also the one on the server: if your uploads take hours, there are fewer local backups than you have chosen.
@@ -249,7 +259,7 @@ This needs a login that may delete there. If your storage keeps deleted objects,
 - **"A backup, a restore or another setup is running on this server"**: `sudo simple-panel backup setup` changes the remote place only while nothing uses it. Run it again once that has ended; the page **Backups** shows it.
 - **"There is another one now than the one that was set up"**: somebody has put other backups in the place of those that the panel knows, for example from an old disk. The message has the command that makes the panel use them.
 - **"A restore of ... needs the database ..."**: a restore keeps the names of its databases and of their users for itself until it has ended. Wait for that, or choose another name.
-- **One site fails, the others do not**: the page **Backups** names it with the reason. Its earlier backups stay.
+- **One site fails, the others do not**: the **Dashboard** and the page **Backups** name it with the reason. Its earlier backups stay, see [When a backup fails](#when-a-backup-fails).
 - **"MariaDB does not have the database ... any more"**: the site itself has deleted it, which its database user may do. New backups have everything else. The last one that has the database stays until you decide: restore the databases of the site from it, or delete the database in the panel if it can go.
 - **A timer that is off, or a repository that is gone**: `sudo simple-panel setup` can run at any time. It starts the backups again unless you have turned them off, makes a new repository if there is none, and says so.
 - **A check has failed**: something in the repository is damaged. Move the directory `/var/backups/simple-panel` away and run `sudo simple-panel setup`, or use another directory for the remote place, so that new backups are good. Keep the old repository: most of it can still be read.

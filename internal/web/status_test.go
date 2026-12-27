@@ -304,6 +304,9 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 					mine := p.place // the last place has the newest one
 					mine.Newest = &api.BackupSnapshot{Time: hour(-9 + i), Size: int64(4+i) << 20}
 					list.Places[i].Sites = []api.BackupSite{{Domain: p.other.Spec.Domain}, mine}
+					if mine.Error != "" {
+						list.Places[i].Failing = []api.BackupSite{mine}
+					}
 				}
 			}
 			if query.Site != nil {
@@ -371,7 +374,7 @@ func TestTroublesOfASite(t *testing.T) {
 		"a killed cron job":    {func(p *fullSitePanel) { p.cron.Jobs[0].Last.Signal = 9 }, "cron-failed danger", true},
 		"no cron job starts":   {func(p *fullSitePanel) { p.cron.Problem = "cron does not run" }, "cron-stopped danger", true},
 		"a problem with a job": {func(p *fullSitePanel) { p.cron.Jobs[0].Problem = "bad unit" }, "cron-stopped danger", true},
-		"a failed backup":      {func(p *fullSitePanel) { p.place.Error = "no room" }, "backup-failed danger", true},
+		"a failed backup":      {func(p *fullSitePanel) { p.place.Error = "no room" }, "backup-failed warning", true}, // see TestSitesWithoutABackup
 		"a difference":         {func(p *fullSitePanel) { p.state.Drift = []string{"php.log is missing"} }, "site-differs warning", true},
 		"other settings":       {func(p *fullSitePanel) { p.state.Applied = "x" }, "site-differs warning", true},
 		"a warning":            {func(p *fullSitePanel) { p.state.Warnings = []string{"The target is loose."} }, "site-attention warning", true},
@@ -391,7 +394,11 @@ func TestTroublesOfASite(t *testing.T) {
 			}
 		}
 		all := p.serverReport()
-		if !tt.only && !slices.Equal(problemsOf(all), problemsOf(p.siteReport(p.site.Spec.Domain, false))) || tt.only && all.ExitCode() != 0 {
+		if name == "a failed backup" {
+			if got := problemsOf(all); !slices.Equal(got, []string{"backup-failed warning The last backup of shop.example did not succeed"}) {
+				t.Errorf("%s: the server: %q", name, got)
+			}
+		} else if !tt.only && !slices.Equal(problemsOf(all), problemsOf(p.siteReport(p.site.Spec.Domain, false))) || tt.only && all.ExitCode() != 0 {
 			t.Errorf("%s: the server: %q", name, problemsOf(all))
 		}
 		p.wantSameReport(p.get("/"))

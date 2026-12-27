@@ -42,7 +42,7 @@ Only a few answers are given within ten seconds, one after the other. So a scrip
 
 In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
 
-A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.
+A cron job of a site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then. A backup of a single site that has failed is one for both. For the server, `names` of `backup-failed` has the places, which are `local` and `remote`, or the sites. It is a `danger` for a place, and for sites that have no recent backup in any place.
 
 ## For other programs
 
@@ -144,7 +144,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `backup-none` | The server makes no backups |
 | `backup-unscheduled` | No backup is scheduled |
 | `backup-old` | The last complete backup in a place is too old, or there never was one |
-| `backup-failed` | The last backup in a place, or of a site, did not succeed |
+| `backup-failed` | The last backup in a place, or of single sites, did not succeed |
 | `backup-damaged` | The last check of a place has found a problem |
 | `backup-not-expiring` | No old backup is deleted in a place |
 | `backup-no-remote` | The backups are only on this server |

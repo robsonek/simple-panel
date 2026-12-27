@@ -13,6 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/notify"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -260,6 +261,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
+	h.aboutFailedSites(s.now())
 	h.aboutRedis()
 	h.aboutPrograms()
 	h.aboutUpdates(s.now())
@@ -445,17 +447,23 @@ func (h *health) aboutBackups(s *server) {
 	for _, p := range h.Backups.Places {
 		remote = remote || p.Name == api.BackupRemote
 		names = []string{p.Name}
+		own := itself(p)
+		if own.Whole { // see aboutFailedSites
+			for _, site := range p.Failing {
+				names = append(names, site.Domain.String())
+			}
+		}
 		place := s.describePlace(p, limit)
 		title := "Backups: " + place.Title
 		switch {
 		case place.Stale != "":
 			text := place.Stale
-			if p.Error != "" {
-				text += " The last attempt did not succeed: " + p.Error
+			if own.Error != "" {
+				text += " The last attempt did not succeed: " + own.Error
 			}
 			add("backup-old", "danger", title, text)
-		case p.Error != "":
-			add("backup-failed", "danger", title, "The last backup did not succeed: "+p.Error)
+		case own.Error != "":
+			add("backup-failed", "danger", title, "The last backup did not succeed: "+own.Error)
 		case p.LastRun.IsZero() && h.Server != nil && !h.Server.Started.IsZero() && s.now().Sub(h.Server.Started) > limit:
 			add("backup-old", "danger", title, fmt.Sprintf("The server has been running for more than %d hours, but no backup was ever made here.", limit/time.Hour))
 		}
@@ -469,6 +477,108 @@ func (h *health) aboutBackups(s *server) {
 	if names = nil; !remote {
 		add("backup-no-remote", "warning", "The backups are only on this server", "If its disk breaks or somebody takes the server over, they are lost with the sites.")
 	}
+}
+
+// inPlaces are the places within a sentence.
+var inPlaces = map[string]string{api.BackupLocal: "on this server", api.BackupRemote: "in the remote place"}
+
+const (
+	shownFailures = 5   // sites with their reasons in a warning
+	mostReason    = 200 // characters of one: a site can have chosen a part of it, such as the name of a file
+)
+
+// failedSite is a site whose last backup did not succeed.
+type failedSite struct {
+	name, reason string
+	places       []string
+}
+
+func (f failedSite) String() string {
+	reason := []rune(status.Line(f.reason))
+	if len(reason) > mostReason {
+		reason = append(reason[:mostReason-1], '…')
+	}
+	return fmt.Sprintf("%s, %s: %s", f.name, enumerate(f.places), sentenceEnd(string(reason)))
+}
+
+// aboutFailedSites warns of single sites that were not saved, in one warning for all of them. It comes after aboutSites.
+//
+// If a whole place has failed, its own warning is enough, and has these sites among its names: whoever compares two
+// reports must not take them for saved. A site that is damaged, half restored or the like has a
+// warning that says more.
+func (h *health) aboutFailedSites(now time.Time) {
+	if h.Backups == nil {
+		return
+	}
+	var failed []*failedSite
+	for _, p := range h.Backups.Places {
+		if itself(p).Whole {
+			continue
+		}
+		for _, one := range p.Failing {
+			name := one.Domain.String()
+			if site := h.site(one.Domain); site != nil && h.troubles[site.ID] != nil {
+				continue
+			}
+			i := slices.IndexFunc(failed, func(f *failedSite) bool { return f.name == name })
+			if i < 0 {
+				failed, i = append(failed, &failedSite{name: name, reason: one.Error}), len(failed)
+			}
+			failed[i].places = append(failed[i].places, inPlaces[p.Name])
+		}
+	}
+	kinds := map[string][]*failedSite{}
+	for _, f := range failed {
+		kind := h.failureKind(f.name, now)
+		kinds[kind] = append(kinds[kind], f)
+	}
+	for _, kind := range []string{"danger", "warning"} {
+		if sites := kinds[kind]; len(sites) > 0 {
+			h.warn(failureOf(kind, sites))
+		}
+	}
+}
+
+// failureKind is danger if a site has no recent backup anywhere. Otherwise there is something to go back to, and the
+// next attempt comes by itself.
+func (h *health) failureKind(site string, now time.Time) string {
+	recent := func(one api.BackupSite) bool {
+		return one.Domain.String() == site && !one.LastSuccess.IsZero() && now.Sub(one.LastSuccess) <= backupAgeLimit(h.Backups.Hours)
+	}
+	for _, p := range h.Backups.Places {
+		if slices.ContainsFunc(p.Sites, recent) || p.Site != nil && recent(*p.Site) {
+			return "warning"
+		}
+	}
+	return "danger"
+}
+
+func failureOf(kind string, sites []*failedSite) warning {
+	w := warning{Key: "backup-failed", Kind: kind, Path: "/backups", Link: "Go to the backups"}
+	var reasons []string
+	for i, f := range sites {
+		w.Names = append(w.Names, f.name)
+		if i < shownFailures {
+			reasons = append(reasons, f.String())
+		}
+	}
+	if more := len(sites) - shownFailures; more > 0 {
+		reasons = append(reasons, fmt.Sprintf("And %d more, see the page Backups.", more))
+	}
+	const stay = " earlier backups stay, and the next attempt comes by itself."
+	one, name, many := len(sites) == 1, sites[0].name, counted(len(sites), "site")
+	switch {
+	case kind == "danger" && one:
+		w.Title, w.Text = name+" has no recent backup", "Its backups do not succeed, so what changes on it is saved nowhere."
+	case kind == "danger":
+		w.Title, w.Text = many+" have no recent backup", "Their backups do not succeed, so what changes on them is saved nowhere."
+	case one:
+		w.Title, w.Text = "The last backup of "+name+" did not succeed", "Its"+stay
+	default:
+		w.Title, w.Text = "The last backups of "+many+" did not succeed", "Their"+stay
+	}
+	w.Text += " The tab Backups of a site starts one at once.\n" + strings.Join(reasons, "\n")
+	return w
 }
 
 func (h *health) aboutCertificates(now time.Time) {
