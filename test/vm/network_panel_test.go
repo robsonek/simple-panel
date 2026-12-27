@@ -99,7 +99,7 @@ func TestNetworkInThePanel(t *testing.T) {
 	says("closed", tab+"/line", "Closed")
 	reaches("closed", false)
 	says("what it was refused", tab+"/now", "Refused lately", "Port 3000 of this server", "Allow : port 3000 of this server")
-	says("what it was refused", tab+"/line", "Refused last: port 3000 of this server, first on")
+	says("what it was refused", tab+"/line", "New on the list of refusals: port 3000 of this server, since")
 
 	if refused := send("/allow-port", "port", "40000"); refused.status != http.StatusUnprocessableEntity || !strings.Contains(refused.body, "is one of those that the system also gives to programs") {
 		t.Errorf("a port of the kernel's choice: %d %s", refused.status, refused.body)
