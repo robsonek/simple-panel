@@ -237,7 +237,7 @@ func TestDatabases(t *testing.T) {
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("new site: %d %s", a.status, a.body)
 	}
-	eventually(t, "the site is created", func() bool { return strings.Contains(b.get(t, "/sites/1").body, ">Active</span>") })
+	within(t, time.Minute, "the site is created", func() bool { return strings.Contains(b.get(t, "/sites/1").body, ">Active</span>") })
 	one := phpSpec(t, "one.test", "8.4")
 	two := phpSpec(t, "two.test", "8.4")
 	mustApply(t, two)
