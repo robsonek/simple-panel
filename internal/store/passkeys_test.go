@@ -163,6 +163,24 @@ func TestSignaturesCountUp(t *testing.T) {
 	}
 }
 
+func TestASignOfACopyStays(t *testing.T) {
+	s := withUser(t)
+	u := s.openSessions(t)
+	at := testTime.Add(time.Hour)
+	for _, id := range []int64{1, 99} {
+		if err := s.MarkPasskeyCopied(t.Context(), id, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.UseCode(t.Context(), u, Code{Passkey: &PasskeyUse{ID: 1, SignCount: 50, At: at}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Passkeys(t.Context(), 1)
+	if err != nil || len(list) != 2 || !list[0].CopiedAt.Equal(at) || !list[1].CopiedAt.IsZero() {
+		t.Errorf("Passkeys: %+v, %v", list, err)
+	}
+}
+
 func TestRemovePasskey(t *testing.T) {
 	s := withUser(t)
 	s.addPasskey(t, "Laptop")
