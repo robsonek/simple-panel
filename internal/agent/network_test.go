@@ -1005,7 +1005,7 @@ func TestWhenTheRulesAreMade(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.mustEnsure()
-	if rules := n.read(networkRules); strings.Contains(rules, "add element") {
+	if rules := n.read(networkRules); strings.Contains(rules, "simple_panel open { ") {
 		t.Errorf("a site without a user is among them: %s", rules)
 	}
 
