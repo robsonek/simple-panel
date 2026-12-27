@@ -37,7 +37,7 @@ var (
 	ErrPasskeyCount = errors.New("this passkey was refused, because it counts its signatures and has not counted up. Somebody may have a copy of it. Remove it on the page Account, and add another one")
 
 	// ErrPasskeysBusy means that too many people sign in at the same time.
-	ErrPasskeysBusy = errors.New("too many passkeys are being used at the moment. Try again in two minutes, or use a code")
+	ErrPasskeysBusy = errors.New("too many passkeys are being used at the moment. Try again in five minutes, or use a code")
 
 	// ErrPasskeyFormat means that the browser has sent something else than a new passkey for the panel.
 	ErrPasskeyFormat = errors.New("the browser has not sent a passkey that the panel can use")
@@ -294,15 +294,15 @@ func PasskeyLabel(typed string) (string, error) {
 	return name, nil
 }
 
-// CheckNewPasskey says whether the user of the session can have another passkey with this name. The
-// errors are ErrPasskeyLabel, ErrPasskeyName and ErrTooManyPasskeys.
-func (s *Service) CheckNewPasskey(ctx context.Context, session *Session, name string) error {
+// CheckNewPasskey says whether the user of the session can have another passkey with this name at this
+// place. The errors are ErrPasskeyLabel, ErrPasskeyName and ErrTooManyPasskeys.
+func (s *Service) CheckNewPasskey(ctx context.Context, session *Session, at Place, name string) error {
 	if label, err := PasskeyLabel(name); err != nil {
 		return err
 	} else if label != name {
 		return ErrPasskeyLabel
 	}
-	return plain(s.store.CheckNewPasskey(ctx, session.UserID, name))
+	return plain(s.store.CheckNewPasskey(ctx, session.UserID, at.domain, name))
 }
 
 // plain returns an error for the user without what the store has put before it.
@@ -323,7 +323,7 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 	if at.domain == "" {
 		return nil, store.ErrNotFound
 	}
-	if err := s.CheckNewPasskey(ctx, session, name); err != nil {
+	if err := s.CheckNewPasskey(ctx, session, at, name); err != nil {
 		return nil, err
 	}
 	live, err := s.liveSession(ctx, session.tokenHash)
@@ -335,8 +335,11 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 		return nil, err
 	}
 	if u.handle == nil {
-		u.handle = make([]byte, passkeyHandleSize)
-		if _, err := io.ReadFull(s.random, u.handle); err != nil {
+		next := make([]byte, passkeyHandleSize)
+		if _, err := io.ReadFull(s.random, next); err != nil {
+			return nil, err
+		}
+		if u.handle, err = s.store.MakePasskeyHandle(ctx, live.User.ID, next); err != nil {
 			return nil, err
 		}
 	}
@@ -356,8 +359,9 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 }
 
 // CreatePasskey stores the passkey that the browser has made after BeginPasskeyCreation, and records
-// that for a request from addr. It returns the name. The errors are ErrPasskeyExpired,
-// ErrPasskeyFormat, ErrPasskeyKnown, those of CheckNewPasskey, and ErrNoSession.
+// that for a request from addr. It returns the name. A browser can send the same answer again by
+// itself if the connection ends; that is a success as well once the passkey is stored. The errors are
+// ErrPasskeyExpired, ErrPasskeyFormat, ErrPasskeyKnown, those of CheckNewPasskey, and ErrNoSession.
 func (s *Service) CreatePasskey(ctx context.Context, session *Session, at Place, answer string, addr netip.Addr) (name string, err error) {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
@@ -368,9 +372,11 @@ func (s *Service) CreatePasskey(ctx context.Context, session *Session, at Place,
 		refused(err.Error())
 		return "", ErrPasskeyFormat
 	}
+	s.creating.Lock() // so that the second one of two sees what the first one has stored
+	defer s.creating.Unlock()
 	c, ok := s.challenges.take(made.Response.CollectedClientData.Challenge, forCreation, sessionOwner(session.tokenHash), s.now())
 	if !ok {
-		return "", ErrPasskeyExpired
+		return s.createdBefore(ctx, live.User, at, made.RawID)
 	}
 	credential, err := newCredential(at, passkeyUser{handle: c.ceremony.UserID, login: live.User.Login}, c, made)
 	if err != nil {
@@ -388,6 +394,15 @@ func (s *Service) CreatePasskey(ctx context.Context, session *Session, at Place,
 		return "", ErrPasskeyExpired
 	}
 	return c.name, plain(err)
+}
+
+// createdBefore returns the name of a passkey that the user has already, or ErrPasskeyExpired.
+func (s *Service) createdBefore(ctx context.Context, u store.User, at Place, credentialID []byte) (string, error) {
+	owner, _, p, err := s.store.PasskeyByCredential(ctx, credentialID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && (owner.ID != u.ID || p.Domain != at.domain) {
+		return "", ErrPasskeyExpired
+	}
+	return p.Name, err
 }
 
 // newCredential checks a new passkey. The panel does not ask who has built the authenticator. A browser
@@ -423,10 +438,11 @@ func knownTransports(said []protocol.AuthenticatorTransport) []string {
 	return known
 }
 
-// RemovePasskey removes a passkey of the user of the session, and records that for a request from addr.
+// RemovePasskey removes a passkey of the user of the session, ends the other sessions that were opened
+// with it, and records that for a request from addr.
 // The error is store.ErrNotFound if he has no such passkey.
 func (s *Service) RemovePasskey(ctx context.Context, session *Session, p store.Passkey, addr netip.Addr) error {
-	return s.store.RemovePasskey(ctx, session.UserID, p.ID,
+	return s.store.RemovePasskey(ctx, session.UserID, p.ID, session.tokenHash,
 		store.AuditEntry{At: s.now(), Actor: session.Login, Action: "passkey.remove", Target: p.Name, Addr: addr.String(), Result: "ok"})
 }
 

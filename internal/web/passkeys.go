@@ -108,7 +108,7 @@ func (s *server) prepareNewPasskey(w http.ResponseWriter, r *http.Request) (stri
 	typed := r.PostForm.Get("name")
 	name, err := auth.PasskeyLabel(typed)
 	if err == nil {
-		err = s.Auth.CheckNewPasskey(r.Context(), session, name)
+		err = s.Auth.CheckNewPasskey(r.Context(), session, place, name)
 	}
 	for _, known := range []error{auth.ErrPasskeyLabel, auth.ErrPasskeyName, auth.ErrTooManyPasskeys} {
 		if errors.Is(err, known) {

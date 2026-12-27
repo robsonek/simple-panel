@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 )
@@ -41,6 +42,8 @@ type Browser struct {
 	Algorithm int  // of new passkeys, ES256 if it is 0
 	Synced    bool // new passkeys can be, and are, on several devices
 	Counts    bool // it counts the signatures of each passkey
+
+	Timeout time.Duration // how long the panel had it wait, the last time that it has asked
 
 	// What the panel has to refuse.
 	CrossOrigin bool                 // the page is in a frame of another site
@@ -82,12 +85,13 @@ type options struct {
 	}
 }
 
-func read(asked []byte) (options, error) {
+func (b *Browser) read(asked []byte) (options, error) {
 	var o options
 	err := json.Unmarshal(asked, &o)
 	if err == nil && len(decode(o.PublicKey.Challenge)) < 16 {
 		err = fmt.Errorf("no challenge: %s", asked)
 	}
+	b.Timeout = time.Duration(o.PublicKey.Timeout) * time.Millisecond
 	return o, err
 }
 
@@ -103,7 +107,7 @@ func decode(s string) []byte {
 
 // Create makes a passkey, as navigator.credentials.create does, and returns the answer for the panel.
 func (b *Browser) Create(asked []byte) (string, error) {
-	o, err := read(asked)
+	o, err := b.read(asked)
 	if err != nil {
 		return "", err
 	}
@@ -171,7 +175,7 @@ func (b *Browser) Create(asked []byte) (string, error) {
 // Get signs with a passkey, as navigator.credentials.get does, and returns the answer for the panel.
 // Without a list of allowed ones it takes the newest one for the domain.
 func (b *Browser) Get(asked []byte) (string, error) {
-	o, err := read(asked)
+	o, err := b.read(asked)
 	if err != nil {
 		return "", err
 	}
@@ -227,6 +231,9 @@ func (b *Browser) Rename(user []byte) { b.keys[len(b.keys)-1].user = user }
 
 // Sync puts the newest passkey on several devices, or takes it from them.
 func (b *Browser) Sync(synced bool) { b.keys[len(b.keys)-1].synced = synced }
+
+// Passkeys returns how many the authenticator has.
+func (b *Browser) Passkeys() int { return len(b.keys) }
 
 // UserHandle returns what the authenticator knows the account of its newest passkey by.
 func (b *Browser) UserHandle() []byte { return b.keys[len(b.keys)-1].user }

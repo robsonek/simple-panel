@@ -233,8 +233,8 @@ func TestAddingAPasskeyNeedsACode(t *testing.T) {
 		t.Errorf("in another session: %d", res.StatusCode)
 	}
 	p.cookie = thief
-	for i, want := range []int{http.StatusSeeOther, http.StatusUnprocessableEntity} {
-		if res := p.post("/account/passkeys/new", passkeyField, answer); res.StatusCode != want {
+	for i := range 2 { // a browser can send it again by itself
+		if res := p.post("/account/passkeys/new", passkeyField, answer); !res.redirectsTo("/account?passkey-added") {
 			t.Errorf("attempt %d: %d %s", i, res.StatusCode, res.text())
 		}
 	}
