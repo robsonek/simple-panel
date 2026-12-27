@@ -264,7 +264,7 @@
     {{with index $view.About "notify-title"}}<div>{{template "warnings" .}}</div>{{end}}
     {{if not .Broken -}}
     <p>When something needs you, and when that is over, this server sends a mail to <strong>{{.To}}</strong>. If the whole server is down, no mail comes.</p>
-    <dl class="facts">
+    <dl class="facts mb-3">
       <div><dt>From</dt><dd>{{.From}}</dd></div>
       <div><dt>Mail server</dt><dd>{{.Server}}</dd></div>
       <div><dt>Last mail</dt><dd>{{if .LastMail.IsZero}}None yet{{else}}{{template "time" .LastMail}}{{end}}</dd></div>
