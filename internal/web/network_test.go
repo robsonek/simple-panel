@@ -180,7 +180,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 	res := question("/close")
 	wantText(t, "the question", res, "This closes the network of a.example.", "Refused from then on:", "a mail server, SSH, the panel, containers", "Try it afterwards:", "Connection refused")
 	step(p.agree(res), "Close the network of a.example", "closed, without exceptions")
-	wantText(t, "closed", p.get(p.path), "Closed This site reaches the internet, its databases, the websites on this server and name servers. Everything else on this server and in private networks is refused, so somebody", "There are none.")
+	wantText(t, "closed", p.get(p.path), "Closed This site reaches the internet, its databases, the websites on this server and name servers. Everything else on this server and in private networks is refused, so somebody", "By the settings of the panel, there are none.")
 
 	res = question("/allow-port", "port", " 25 ")
 	wantText(t, "the question", res, "This lets a.example reach port 25 of this server, over TCP and UDP.", "whoever it belongs to", "past its password")
@@ -190,7 +190,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 	wantText(t, "the question", res, "This lets a.example reach 10.0.0.5 port 5432, over TCP and UDP.", "this server itself")
 	step(p.confirm(res), "Allow 10.0.0.5 port 5432 for a.example", "closed, except for port 25 of this server and 10.0.0.5 port 5432")
 	wantText(t, "with exceptions", p.get(p.path), "is refused, except for port 25 of this server and 10.0.0.5 port 5432.", "Port 25 of this server Remove")
-	wantText(t, "the overview", p.get(p.path+"/line"), "Closed , with 2 exceptions. Show what it reaches")
+	wantText(t, "the overview", p.get(p.path+"/line"), "Closed with 2 exceptions. Show what it reaches")
 
 	res = question("/allow-network", "network", "10.1.2.3/16")
 	wantText(t, "the question", res, "reach every port of 10.1.0.0/16, over TCP and UDP.", "every server and device from 10.1.0.0 to 10.1.255.255")
@@ -203,7 +203,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 	res = question("/open")
 	wantText(t, "the question", res, "This opens the network of a.example.", "Forgotten: what you have allowed one by one, port 25 of this server and 10.1.0.0/16.")
 	step(p.confirm(res), "Open the network of a.example", "open")
-	wantText(t, "the overview", p.get(p.path+"/line"), "Open . Show what it reaches")
+	wantText(t, "the overview", p.get(p.path+"/line"), "Open Show what it reaches")
 	if page := p.get(other); !strings.Contains(page.body, `hx-get="`+p.path+`/line"`) {
 		t.Error("the overview has no line about the network")
 	}

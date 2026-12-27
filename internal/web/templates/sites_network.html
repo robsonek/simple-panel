@@ -46,15 +46,14 @@
       {{end -}}
     </ul>
     {{- else -}}
-    <p class="mb-0">There are none. If something of the site does not work since its network is closed, its log most likely has "Connection refused" with an address and a port. Allow just that below.</p>
+    <p class="mb-0">By the settings of the panel, there are none. If something of the site does not work since its network is closed, its log most likely has "Connection refused" with an address and a port. Allow just that below.</p>
     {{- end}}
   </div>
 </section>
 {{if $tab.Full -}}
 <div class="form-card">{{template "alert" (args "kind" "info" "text" "There are 20 exceptions, the most there can be. Remove one to add another.")}}</div>
 {{- else -}}
-<div class="card form-card mb-3">
-<form method="post" action="/sites/{{.ID}}/network/allow-port">
+<form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/network/allow-port">
 <fieldset{{if $disabled}} disabled{{end}}>
   {{template "site-version" .}}
   <section class="card-body">
@@ -66,7 +65,7 @@
   </section>
 </fieldset>
 </form>
-<form method="post" action="/sites/{{.ID}}/network/allow-network">
+<form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/network/allow-network">
 <fieldset{{if $disabled}} disabled{{end}}>
   {{template "site-version" .}}
   <section class="card-body">
@@ -81,7 +80,6 @@
   </section>
 </fieldset>
 </form>
-</div>
 {{- end}}
 <form class="card form-card" method="post" action="/sites/{{.ID}}/network/open">
 <fieldset{{if $disabled}} disabled{{end}}>
