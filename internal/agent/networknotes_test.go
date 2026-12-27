@@ -603,6 +603,11 @@ func TestTheRoomForNotes(t *testing.T) {
 		n.note("seen4", 20000, "10.0.0.1", "tcp", 3000+port, 5)
 	}
 	expect("20 at once", [5]bool{1: true, 3: true})
+	for port := range 15 {
+		n.note("refused4", 20000, "10.0.0.1", "udp", 3000+port, 5)
+		n.note("refused4", 20000, "224.0.0.1", "udp", 3000+port, 5)
+	}
+	expect("15 to one device and 15 to many", [5]bool{}) // which the kernel counts apart
 	for i := range 40 {
 		n.note("refused4", 20000, "10.0.0.1", "tcp", 3000+i, i) // one an hour
 		n.note("seen6", 20000, "::1", "tcp", 40000+i, 2*i)
