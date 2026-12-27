@@ -272,6 +272,22 @@ func TestAClosedSiteOnAServerWithoutRules(t *testing.T) {
 	if said := n.mustRequest(changed); !slices.ContainsFunc(said, func(m string) bool { return strings.Contains(m, "could not be checked") }) || n.dropIns(spec) != 3 {
 		t.Errorf("%q, %d drop-ins", said, n.dropIns(spec))
 	}
+	// One that is off stays off without the rules.
+	n.refuse, n.broken = "", ""
+	off := changed
+	off.Enabled = false
+	n.mustRequest(off)
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	n.networkContent = "" // and the agent has started since
+	if _, err := n.request(changed); err == nil || !strings.Contains(err.Error(), "so it was not changed") {
+		t.Errorf("a site was turned on without its rules: %v", err)
+	}
+	if record, err := n.loadSpec(specPath(spec.Domain)); err != nil || record.Enabled || n.running[fpmUnit(spec.User.String())+".service"] {
+		t.Errorf("%+v, %v", record, err)
+	}
+	n.refuse, n.broken = "", ""
+	n.mustRequest(changed)
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
 	other := changed
 	other.Network.Ports = ports(t, "3000")
 	if _, err := n.request(other); err == nil || !strings.Contains(err.Error(), "Operation not supported") {

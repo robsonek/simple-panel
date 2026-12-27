@@ -930,13 +930,17 @@ func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, p
 	switch {
 	case err == nil:
 		return undo, nil
-	case !changed && ctx.Err() == nil:
+	case !changed && present.Enabled && ctx.Err() == nil: // one that is off must not start without them
 		// What the site reaches is not the matter of this change, and KeepNetwork goes on trying.
 		slog.Error("the rules for what sites reach in the network could not be made again", "error", err)
 		p("What the site reaches in the network could not be checked. The dashboard says what is wrong, and the panel tries it again")
 		return nothing, nil
 	}
-	return nil, withUndo(rpc.Failed("the network of the site cannot be closed in this way on this server: "+plain(err), err), undo())
+	message := "the network of the site cannot be closed in this way on this server: "
+	if !changed {
+		message = "the network of the site is closed, and the rules for that could not be made, so it was not changed: "
+	}
+	return nil, withUndo(rpc.Failed(message+plain(err), err), undo())
 }
 
 // withUndo adds to an error that the rules could not be set back at once either, if so.
