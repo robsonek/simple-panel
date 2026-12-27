@@ -1281,6 +1281,9 @@ func TestSettingsAfterAFailedDeletion(t *testing.T) {
 				if op == api.OpPHPList {
 					return api.PHPList{Versions: []ident.PHPVersion{ident.DefaultPHP()}}, nil
 				}
+				if op == api.OpSiteList && tt.err == nil {
+					return nil, nil // see siteList
+				}
 				return tt.state, tt.err
 			})
 			page := p.get(path + "/settings")

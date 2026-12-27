@@ -32,6 +32,8 @@ Enter under **Forward requests to** where the requests go: scheme, host and port
 
 An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on. Let the application listen at `127.0.0.1`, at a port below 32768. Every site here can connect to it directly, past the password of its site, unless [its network is closed](#what-a-site-reaches).
 
+The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. A name as the target is not checked for that, because its owner can change where it leads, so use only names that you trust.
+
 If the target has `https`, its certificate has to be valid. Turn on **Accept any certificate** only for a target that you trust and that has no valid one.
 
 ## The overview of a site
@@ -151,7 +153,7 @@ A site can have 20 exceptions. The panel asks for a code before it allows someth
 - **Not certain:** the network should be closed, or was to be opened, but something is wrong with the rules. The [dashboard](server.md#the-dashboard) says what to do.
 - **Not known:** the panel could not find it out. Load the page again in a moment.
 
-If the server has other settings than the panel, for example because a change has failed, the tab shows both. What the server has counts. If the settings of the panel would open something that the server refuses now, the panel asks for a code before it applies them, also if you change something else, such as the limits of PHP.
+If the server has other settings than the panel, for example because a change has failed, the tab shows both. What the server has counts. If the settings of the panel would open something that the server refuses now, the panel asks for a code before it applies them, also if you change something else, such as the limits of PHP. It does the same if it cannot find out at that moment what the server has.
 
 ## If a site does not work
 

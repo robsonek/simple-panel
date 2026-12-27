@@ -31,11 +31,10 @@ type networkNow struct {
 }
 
 // appliedNetwork returns what the agent has applied last for a site, or nil if it has nothing or does not tell.
-func (s *server) appliedNetwork(ctx context.Context, site store.Site) *api.NetworkSpec {
+func (s *server) appliedNetwork(ctx context.Context, site store.Site) (*api.NetworkSpec, error) {
 	sites, err := s.Store.Sites(ctx)
 	if err != nil {
-		s.Log.Error("cannot ask about the network of a site", "site", site.Spec.Domain.String(), "error", err)
-		return nil
+		return nil, err
 	}
 	var others api.SiteListQuery
 	for _, other := range sites {
@@ -45,9 +44,9 @@ func (s *server) appliedNetwork(ctx context.Context, site store.Site) *api.Netwo
 	}
 	list, err := callAgent[api.SiteList](ctx, s, api.OpSiteList, others)
 	if i := slices.IndexFunc(list.Sites, func(record api.SiteRecord) bool { return record.Spec.Domain == site.Spec.Domain }); err == nil && i >= 0 {
-		return &list.Sites[i].Spec.Network
+		return &list.Sites[i].Spec.Network, nil
 	}
-	return nil
+	return nil, err
 }
 
 // networkOf asks the agent what a site reaches now. The answer is nil if there is none.
@@ -143,6 +142,9 @@ func ownTarget(spec api.SiteSpec) (address netip.Addr, port string, reached bool
 	if address, err = netip.ParseAddr(target.Hostname()); err != nil {
 		return netip.Addr{}, port, false
 	}
+	if slices.Contains(ident.Metadata, address) { // from before such a target was refused
+		return address, port, false
+	}
 	for _, network := range []string{"64:ff9b::/32", "2002::/16"} {
 		if netip.MustParsePrefix(network).Contains(address) {
 			return address, port, false
@@ -185,19 +187,35 @@ func withoutAccess(spec api.SiteSpec, access api.NetworkAccess) (stays string, a
 	return enumerate(parts), false
 }
 
-// networkOpens says what these settings give to a site that the server refuses it now, or returns "". Whoever sends them
-// needs a code for that, also if it was given for them once: what the server has instead can have come from somebody who
-// wanted it closed. If the agent does not tell, there is nothing to say: nothing can be applied then either.
+// networkOpens says what these settings give to a site that the server refuses it now, or may refuse it, or returns "". Whoever
+// sends them needs a code for that, also if it was given for them once: what the server has instead can have come from
+// somebody who wanted it closed. What is not known is not taken for open. A site that the server certainly does not have
+// loses nothing.
 func (s *server) networkOpens(ctx context.Context, site store.Site, after api.NetworkSpec) string {
-	if after.Closed && len(after.Texts()) == 0 {
+	texts := after.Texts()
+	if after.Closed && len(texts) == 0 || site.New() { // the agent refuses a new one if the server has it
 		return ""
 	}
-	now := s.appliedNetwork(ctx, site)
-	if now == nil || !now.Closed {
+	const reaches = "the site, and whoever has broken into it, then reaches everything on this server and in its private networks."
+	now, err := s.appliedNetwork(ctx, site)
+	if now == nil {
+		if s.absent(ctx, site.Spec.Domain) {
+			return ""
+		}
+		reason := "The agent cannot tell at present what the server has for this site."
+		if err != nil {
+			reason = agentProblem(err)
+		}
+		if !after.Closed {
+			return reason + " So it is not known whether the network of the site is closed on the server. If it is, this opens it: " + reaches
+		}
+		return reason + " So it is not known whether the server refuses the site what the settings of the panel allow: " + enumerate(texts) + ". If it does, this allows it, also for whoever has broken into the site."
+	}
+	if !now.Closed {
 		return ""
 	}
 	if !after.Closed {
-		return "The network of the site is " + networkInShort(*now) + " on the server now. This opens it: the site, and whoever has broken into it, then reaches everything on this server and in its private networks."
+		return "The network of the site is " + networkInShort(*now) + " on the server now. This opens it: " + reaches
 	}
 	var more []string
 	for _, port := range after.Ports {
@@ -222,7 +240,7 @@ func (s *server) prepareSettings(w http.ResponseWriter, r *http.Request) (descri
 	if err != nil {
 		return "", false, err
 	}
-	if versionOf(r) != site.Version() || site.Status() == store.SiteWorking {
+	if versionOf(r) != site.Version() || site.Status() == store.SiteWorking || s.lockReason(r.Context(), site) != "" {
 		return "", true, nil // the form does nothing then, and says why
 	}
 	opens := s.networkOpens(r.Context(), site, site.Spec.Network)
@@ -233,7 +251,7 @@ func (s *server) prepareSettings(w http.ResponseWriter, r *http.Request) (descri
 }
 
 // opensNetworkFirst answers a form that cannot name what it would open, because it says itself what it does.
-const opensNetworkFirst = "Nothing was done, because this would also open what the server refuses the site in the network now. First bring the server to the settings of the panel: \"Try again\" on this page, if it is there, or \"Apply the settings again\" on the overview. That says what it opens and asks for a code."
+const opensNetworkFirst = "Nothing was done, because this would also open what the server refuses the site in the network now, or it is not known at present whether it would. First bring the server to the settings of the panel: \"Try again\" on this page, if it is there, or \"Apply the settings again\" on the overview. That says what it opens and asks for a code. If nothing is wrong there, the agent did not answer for a moment, and you can try this again."
 
 func sameNetwork(a, b api.NetworkSpec) bool {
 	return a.Closed == b.Closed && slices.Equal(a.Texts(), b.Texts())
@@ -418,7 +436,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	if site.Spec.Proxy != nil {
 		lines = append(lines, "- Not closed:"+applicationNote(site.Spec))
 	}
-	if now := s.appliedNetwork(ctx, site); now != nil && now.Closed && len(now.Texts()) > 0 {
+	if now, err := s.appliedNetwork(ctx, site); err == nil && now != nil && now.Closed && len(now.Texts()) > 0 {
 		lines = append(lines, "- Forgotten: what the server still allows, "+enumerate(now.Texts())+". Allow it again afterwards if the site needs it.")
 	}
 	if texts := kept.Texts(); len(texts) > 0 {

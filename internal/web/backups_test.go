@@ -69,6 +69,9 @@ func newBackupPanel(t *testing.T) *backupPanel {
 			if err := json.Unmarshal(req, &query); err != nil {
 				return nil, err
 			}
+			if p.records == nil && p.check == nil {
+				return nil, nil // see siteList
+			}
 			except := func(record api.SiteRecord) bool { return slices.Contains(query.Except, record.Spec.Domain) }
 			return api.SiteList{Sites: slices.DeleteFunc(slices.Clone(p.records), except)}, nil
 		case api.OpBackupNetwork:
