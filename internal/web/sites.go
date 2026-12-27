@@ -56,6 +56,7 @@ var siteTabs = []struct {
 	{"/cron", "Cron", "sites_cron", false},
 	{"/programs", "Programs", "sites_programs", true},
 	{"/ssh", "SSH", "sites_ssh", false},
+	{"/network", "Network", "sites_network", false},
 	{"/backups", "Backups", "sites_backups", false},
 	{"/logs", "Logs", "sites_logs", false},
 }
@@ -440,7 +441,7 @@ func (s *server) takeover(ctx context.Context, spec api.SiteSpec) string {
 		has += " Any programs that it has go on running, and the tab Programs offers to take them over."
 	}
 	return fmt.Sprintf("The server has a site %s already, which the panel does not know, for example because the panel was installed again. This takes it over. %s\n"+
-		"Its settings, such as its kind, public directory, PHP version, other names, redirects, password and certificate, are replaced by those of this form, and what the form does not have is reset.", spec.Domain, has)
+		"Its settings, such as its kind, public directory, PHP version, other names, redirects, password and certificate, are replaced by those of this form, and what the form does not have is reset. If its network was closed, it is open then, and the site reaches everything on this server and in its private networks.", spec.Domain, has)
 }
 
 // belongings returns how many cron jobs and SSH keys a site has on the server, which can be

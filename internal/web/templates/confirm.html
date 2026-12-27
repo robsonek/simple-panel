@@ -13,12 +13,13 @@
   <p class="question">{{.Text}}</p>
   {{- end}}
   {{end -}}
-  <p>To confirm this, enter a new code, not one that you have used already, for example to sign in.</p>
+  {{if .NeedsCode}}<p>To confirm this, enter a new code, not one that you have used already, for example to sign in.</p>
+  {{- else}}{{with .CodeError}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}{{end}}
   {{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">
   {{end}}{{end -}}
   <input type="hidden" name="{{backField}}" value="{{.Back}}">
   {{if .Description}}<input type="hidden" name="{{readField}}" value="{{.Read}}">{{end}}
-  {{template "code-field" .CodeError}}
+  {{if .NeedsCode}}{{template "code-field" .CodeError}}{{end}}
   <div class="btn-list">
     <button class="btn {{if .Destroys}}btn-danger{{else}}btn-primary{{end}}">{{$.Title}}</button>
     <a class="btn" href="{{or .Back "/"}}">Cancel</a>

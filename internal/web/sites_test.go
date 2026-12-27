@@ -176,7 +176,7 @@ func TestNewSiteDefaults(t *testing.T) {
 
 func TestTheProxyFormSaysWhatAnApplicationNeeds(t *testing.T) {
 	p := signedIn(t)
-	wantText(t, "the form", p.get("/sites/new"), "has to run as a service of its own", "Every site here can connect to it directly", "whoever controls its DNS")
+	wantText(t, "the form", p.get("/sites/new"), "has to run as a service of its own", "Every site here whose network is open can connect to it directly", "whoever controls its DNS")
 }
 
 func TestCreateASiteOfEachKind(t *testing.T) {
@@ -632,7 +632,7 @@ func TestFormsNameWhatTheyReplace(t *testing.T) {
 	p := sitesPanel(t)
 	site := p.activeSite("a.example")
 	path := sitePath(site) + "/changed-by-hand"
-	for _, tab := range []string{"settings", "php", "tls", "access"} {
+	for _, tab := range []string{"settings", "php", "tls", "access", "network"} {
 		if page := p.get(sitePath(site) + "/" + tab); !strings.Contains(page.body, `hx-get="`+path+`"`) {
 			t.Errorf("%s does not ask", tab)
 		}

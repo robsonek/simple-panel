@@ -42,7 +42,7 @@ Only the site itself reaches its [Redis](redis.md), and whoever runs programs in
 
 ## What remains
 
-PHP can connect to services on the server and on its private network. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.
+A site whose network is open can connect to services on the server and in its private networks. [Close the network](sites.md#what-a-site-reaches) of each site that does not need that. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.
 
 A site can find out which other sites are on the server, and often what they run: the list of users and the list of all open sockets are for every program of a server, and the names of sites are in both. The way in which a connection fails tells it the same about a port: whether somebody listens there. It cannot read their files, databases or requests.
 

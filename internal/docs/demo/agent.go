@@ -55,6 +55,7 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 		Domain, Site *ident.Domain
 		ID           int64
 		Kind         string
+		Except       []ident.Domain // the only one about several
 	}
 	if err := json.Unmarshal(req, &about); err != nil {
 		return nil, err
@@ -81,7 +82,13 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 	case api.OpTLSList:
 		return certificates(sites), nil
 	case api.OpSiteList:
-		return api.SiteList{}, nil // none that the panel does not know
+		list := api.SiteList{Sites: []api.SiteRecord{}} // the panel knows them all
+		for _, site := range sites {
+			if !slices.Contains(about.Except, site.Spec.Domain) {
+				list.Sites = append(list.Sites, api.SiteRecord{Spec: site.Spec})
+			}
+		}
+		return list, nil
 	case api.OpSiteCheck:
 		check := api.SiteCheck{Sites: []api.CheckedSite{}}
 		for _, site := range sites {

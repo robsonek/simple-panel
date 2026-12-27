@@ -25,6 +25,9 @@
       <p class="mb-0">Checking the server.</p>
       <noscript><p class="mb-0">This needs JavaScript.</p></noscript>
     </div>
+    <dl class="facts mt-3">
+      <div><dt>Network</dt><dd hx-get="/sites/{{.ID}}/network/line" hx-trigger="load"><a href="/sites/{{.ID}}/network">Show what it reaches</a></dd></div>
+    </dl>
     {{- end}}
   </section>
   <section class="card-body">
@@ -49,6 +52,11 @@
 {{/* The certificate in one sentence. Argument: a tlsSummary. */}}
 {{define "tls-summary" -}}
 <p class="mb-0">{{.Text}} <a href="/sites/{{.Site}}/tls">Show the certificate</a></p>
+{{- end}}
+
+{{/* What the site reaches in the network. Argument: a networkLine. */}}
+{{define "network-line" -}}
+{{template "status-label" .}}{{with .Exceptions}}, with {{.}}{{end}}. {{if .Differs}}The settings of the panel are others. {{end}}<a href="/sites/{{.Site}}/network">Show what it reaches</a>
 {{- end}}
 
 {{/* How the site looks on the server. Argument: a serverState. */}}

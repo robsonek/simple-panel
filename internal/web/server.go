@@ -169,6 +169,13 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/ssh/apply", s.applySSHKeys)
 	s.handle("POST /sites/{id}/ssh/{key}/delete", s.deleteSSHKey, destructive("Delete the SSH key"), prepared(s.prepareKeyDeletion))
 	s.handle("POST /sites/{id}/ssh/unlisted/delete", s.deleteUnlistedKey, destructive("Delete the SSH key"), prepared(s.prepareUnlistedKeyDeletion))
+	s.handle("GET /sites/{id}/network", s.siteNetworkPage)
+	s.handle("GET /sites/{id}/network/line", s.siteNetworkLine)
+	s.handle("POST /sites/{id}/network/close", s.changeNetwork(s.closeNetwork), asks("Close the network"), prepared(s.prepareNetwork(s.closeNetwork)))
+	s.handle("POST /sites/{id}/network/open", s.changeNetwork(s.openNetwork), destructive("Let this site reach everything"), prepared(s.prepareNetwork(s.openNetwork)))
+	s.handle("POST /sites/{id}/network/allow-port", s.changeNetwork(s.allowPort), destructive("Allow this port"), prepared(s.prepareNetwork(s.allowPort)))
+	s.handle("POST /sites/{id}/network/allow-network", s.changeNetwork(s.allowNetwork), destructive("Allow this network"), prepared(s.prepareNetwork(s.allowNetwork)))
+	s.handle("POST /sites/{id}/network/remove", s.changeNetwork(s.removeException), asks("Remove the exception"), prepared(s.prepareNetwork(s.removeException)))
 	s.handle("GET /sites/{id}/logs", s.siteLogsPage)
 	s.handle("GET /sites/{id}/logs/view", s.siteLogText, automatic)
 	s.handle("GET /sites/{id}/backups", s.siteBackupsPage)
@@ -226,7 +233,8 @@ type route struct {
 	pattern     string // for http.ServeMux
 	public      bool
 	automatic   bool     // pages ask for it by themselves
-	destructive string   // what the user has to confirm, empty if nothing
+	destructive string   // what the user has to confirm with a code, empty if nothing
+	asks        string   // what he has to confirm without one, empty if nothing
 	unechoed    []string // fields that the confirmation page must not repeat
 	prepare     prepare
 	askAgain    askAgain
@@ -267,7 +275,12 @@ func destructive(what string, unechoed ...string) routeOption {
 	return func(rt *route) { rt.destructive, rt.unechoed = what, unechoed }
 }
 
-// prepare looks at a request to a destructive route before a code is asked for or
+// asks makes a POST route show what it does before it does that, without a code. It is for what can break something and be
+// undone, and gives nobody more than he has. The route needs a prepare, and its question is only confirmed by a request that
+// names it, so nobody confirms another one than he has read.
+func asks(what string) routeOption { return func(rt *route) { rt.asks = what } }
+
+// prepare looks at a request to a destructive route, or to one that asks, before a code is asked for or
 // used up. It returns what exactly will happen, for example to which site, for the
 // confirmation page; each line of it is a paragraph. An empty text means that this
 // request needs no code. Unless the request is ok, prepare has answered it, or returns
@@ -278,7 +291,7 @@ func destructive(what string, unechoed ...string) routeOption {
 // change in between, or the form has to have the version that it was made from.
 type prepare func(http.ResponseWriter, *http.Request) (description string, ok bool, err error)
 
-// prepared adds a prepare to a destructive route. It runs for every request, so
+// prepared adds a prepare to such a route. It runs for every request, so
 // the handler can rely on what it has checked.
 func prepared(p prepare) routeOption {
 	return func(rt *route) { rt.prepare = p }
@@ -304,6 +317,9 @@ func (s *server) handle(pattern string, h handler, options ...routeOption) {
 	if rt.destructive != "" && (rt.public || !strings.HasPrefix(pattern, "POST ")) {
 		panic(fmt.Sprintf("web: %s: only a private POST route can be destructive", pattern))
 	}
+	if rt.asks != "" && (rt.public || rt.destructive != "" || rt.prepare == nil || !strings.HasPrefix(pattern, "POST ")) {
+		panic(fmt.Sprintf("web: %s: only a private POST route that says what it does and needs no code can ask", pattern))
+	}
 	s.routes = append(s.routes, rt)
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		if err := s.serve(rt, h, w, r); err != nil {
@@ -328,7 +344,7 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 	if err := parseForm(r); err != nil {
 		return err
 	}
-	if rt.destructive != "" {
+	if rt.destructive != "" || rt.asks != "" {
 		if confirmed, err := s.confirm(w, r, rt); !confirmed || err != nil {
 			return err
 		}
