@@ -115,7 +115,7 @@ func (a *Agent) machine() api.ServerStatus {
 	s.Unguarded = a.guardProblems()
 	a.mu.Lock()
 	s.Unguarded = append(s.Unguarded, a.ofUnit...)
-	s.NetworkProblem, s.NetworkUnknown, s.NetworkClosed = a.networkProblem, !a.networkLooked, a.networkClosed
+	s.NetworkProblem, s.NetworkUnknown, s.NetworkClosed, s.NetworkLoose = a.networkProblem, !a.networkLooked, a.networkClosed, a.networkLoose
 	if s.NetworkProblem == "" && a.networkAway != "" {
 		s.NetworkProblem = "the rules for what sites reach in the network cannot be loaded again: " + a.networkAway
 	}

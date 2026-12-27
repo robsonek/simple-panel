@@ -444,6 +444,12 @@ func TestAServerWithoutRulesForTheNetwork(t *testing.T) {
 	if warned() {
 		t.Error("the dashboard still has it")
 	}
+	// Nothing is in order that nobody knows.
+	p.silent[api.OpServerSettings] = true
+	if page := p.wantAdvice("without the settings", nil, []string{"network-rules"}); strings.Contains(page.text(), "panel checks are in order.") || !strings.Contains(page.text(), "could not be asked for") {
+		t.Errorf("the page says %s", page.text())
+	}
+	p.silent[api.OpServerSettings] = false
 	p.status.NetworkClosed = true
 	p.wantAdvice("a site is closed", nil, nil)
 	if !warned() {
