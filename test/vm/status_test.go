@@ -307,7 +307,7 @@ func checkStatusWithoutThePanel(t *testing.T, shop api.SiteSpec) {
 	if a := asksAsRoot(t, "shop.test"); a.code != 1 || !slices.Equal(a.keys(), []string{"agent-stopped"}) {
 		t.Errorf("without the agent, the site for root: %s", a.out)
 	}
-	if a := asksAsSite(t, shop); a.code != 1 || len(a.Unknown) < 5 || len(a.Problems) > 0 {
+	if a := asksAsSite(t, shop); a.code != 2 || len(a.Unknown) < 5 || len(a.Problems) > 0 {
 		t.Errorf("without the agent, the site: %s", a.out)
 	}
 	if code := checkedAsDocumented(t); code != 2 {
