@@ -258,6 +258,25 @@
   </div>
 </section>
 {{- end}}
+{{with .Notify}}{{if .On -}}
+<section class="card form-card mb-3" aria-labelledby="notify-title">
+  <div class="card-body">
+    <h2 id="notify-title">Notifications</h2>
+    {{with index $view.About "notify-title"}}<div>{{template "warnings" .}}</div>{{end}}
+    {{if not .Broken -}}
+    <p>When something needs you, and when that is over, this server sends a mail to <strong>{{.To}}</strong>. If the whole server is down, no mail comes.</p>
+    <dl class="facts mb-3">
+      <div><dt>From</dt><dd>{{.From}}</dd></div>
+      <div><dt>Mail server</dt><dd>{{.Server}}</dd></div>
+      <div><dt>Last mail</dt><dd>{{if .LastMail.IsZero}}None yet{{else}}{{template "time" .LastMail}}{{end}}</dd></div>
+    </dl>
+    {{if .Limited}}<p>As many mails as one day may have went out. Until some of them are older than a day, only urgent ones go out, and the first one about each site.</p>{{end}}
+    {{if and .Failing (not .Long)}}<p>The last attempt did not succeed: {{.Failing}}. The next one comes by itself.</p>{{end}}
+    {{- end}}
+    <p class="mb-0">Only root can change this, because the panel does not have the password of the mail server. On the server, <code>sudo simple-panel notify setup</code> changes it, <code>notify test</code> sends a test mail, and <code>notify off</code> ends the mails.</p>
+  </div>
+</section>
+{{- end}}{{end}}
 <section class="card form-card" aria-labelledby="audit-title">
   <div class="card-body">
     <h2 id="audit-title">Audit log</h2>

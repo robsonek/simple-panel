@@ -117,7 +117,7 @@ func TestAddressesOfTheSiteAreRight(t *testing.T) {
 		t.Errorf("there is no %s", SiteDiskFull)
 	}
 	address := regexp.MustCompile(regexp.QuoteMeta(Site) + `[A-Za-z0-9_.#/-]*`)
-	for _, file := range []string{"../../README.md", "../../packaging/simple-panel-backup.service"} {
+	for _, file := range []string{"../../README.md", "../../packaging/simple-panel-backup.service", "../../packaging/simple-panel-notify.service"} {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
