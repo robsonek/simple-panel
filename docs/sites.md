@@ -115,8 +115,8 @@ By itself a site is open: it reaches everything on this server and in its privat
 Choose **Close the network** and read what stops working. The site then reaches only this:
 
 - the internet
-- its databases
-- the websites on this server, also its own
+- its databases, at `127.0.0.1`
+- the websites on this server, also its own, over TCP: a program that insists on HTTP/3, which uses UDP, needs an exception for port 443
 - name servers, also those in a private network
 - what its own programs open for each other at a port that the system has chosen, as a browser for PDF files does
 - for a reverse proxy, the application behind it, if **Forward requests to** has an address or `localhost` and no name
@@ -133,8 +133,8 @@ If you are not sure what a site uses, close its network when you can try everyth
 
 The log of the application most likely has "Connection refused" with an address and a port, for example `127.0.0.1:25` for the mail server on this server. Over UDP it is "Operation not permitted". Allow just that:
 
-- **Allow a port of this server** is for `127.0.0.1`, `localhost` and every other address of this server. Whatever waits for connections at that port is reached then, whoever it belongs to. A container is reached at `127.0.0.1` and the port that it publishes, and not at the address of the container.
-- **Allow a private network** is for another server or device. Enter its address, and its port if you know it. This server itself stays closed, also if one of its own addresses is in that network. Containers on this server that have an address there are opened, also at ports that they do not publish: `172.16.0.0/12` is what Docker uses mostly.
+- **Allow a port of this server** is for `127.0.0.1`, `localhost` and every other address of this server. It counts for TCP and UDP, over IPv4 and IPv6. Whatever waits for connections at that port is reached then, whoever it belongs to. A container is reached at `127.0.0.1` and the port that it publishes, and not at the address of the container.
+- **Allow a private network** is for another server or device. Enter its address, and its port if you know it. With a port, that counts for TCP and UDP, and without one for everything there, also ping. The addresses at which clouds hand out the secrets of a server stay closed also within such a network. This server itself stays closed, also if one of its own addresses is in that network. Containers on this server that have an address there are opened, also at ports that they do not publish: `172.16.0.0/12` is what Docker uses mostly.
 - The application behind another site needs no exception if you call it by the domain of its site, such as `https://api.example.com`. The password of that site counts then.
 
 A site can have 20 exceptions. The panel asks for a code before it allows something, because that also helps whoever has broken into the site. **Remove** takes an exception away again without a code. A port that the system gives to any program that asks for one, mostly those from 32768 on, cannot be allowed: let the application use a lower one.
