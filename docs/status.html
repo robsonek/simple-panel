@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Status on the command line · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <nav class="menu" id="main-menu" aria-label="Main menu" popover>
+      <a href="../index.html">Home</a>
+      <a href="../docs/demo/index.html">Demo</a>
+      <a href="../docs/index.html" aria-current="true">Documentation</a>
+    </nav>
+    <div class="bar-end">
+      <a href="https://github.com/robsonek/simple-panel">Source code</a>
+      <a class="bar-button" href="../docs/installation.html">Install</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">All pages of the documentation</a></p>
+<main id="main">
+<h1 id="status-on-the-command-line">Status on the command line</h1>
+<p><code>simple-panel status</code> says what needs attention, without a browser. It is for a look in an SSH session, for scripts, and for a system that watches your servers and tells you when something is wrong. It only looks and changes nothing.</p>
+<h2 id="the-whole-server">The whole server <a class="anchor" href="#the-whole-server" aria-label="Link to: The whole server">#</a></h2>
+<p>Run this on the server:</p>
+<pre><code class="language-sh">sudo simple-panel status
+</code></pre>
+<p>It begins with everything that the <strong>Dashboard</strong> warns about, in the same words, and with what it could not find out. Below that are the server, and one line for each site.</p>
+<p>For more about one site, put its domain behind it. That also names cron jobs and backups of this site that have failed, and how the server is not as the panel has left it:</p>
+<pre><code class="language-sh">sudo simple-panel status example.com
+</code></pre>
+<p>It works while the web interface of the panel does not run, and says so then. It also says so if the agent does not run, which is the part of the panel that manages the server. Hardly anything else can be found out then, and each of these things is named.</p>
+<h2 id="your-own-site">Your own site <a class="anchor" href="#your-own-site" aria-label="Link to: Your own site">#</a></h2>
+<p>The user of a site has the same command, without <code>sudo</code> and without a domain, in an SSH session, a cron job, a program or PHP:</p>
+<pre><code class="language-sh">simple-panel status
+</code></pre>
+<p>It shows only this site: PHP and its limits, memory and processes, programs, Redis, cron jobs, the certificate, the backups and what differs. It says nothing about other sites. If the reason for a problem of your site is only for the administrator to know, it says that there is a problem, and he sees the rest in the panel. What is wrong with the server as a whole is not in it.</p>
+<p>Only a few answers are given within ten seconds, one after the other. So a script that asks all the time waits longer and longer.</p>
+<h2 id="the-exit-code">The exit code <a class="anchor" href="#the-exit-code" aria-label="Link to: The exit code">#</a></h2>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Exit code</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>All is well</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Something needs attention: one of the problems <a href="status.html#keys-of-problems">below</a>, whether everything else could be found out or not</td>
+</tr>
+<tr>
+<td>2</td>
+<td>No problem is known, but something could not be found out. Or the command was used in a wrong way</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.</p>
+<p>A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.</p>
+<h2 id="for-other-programs">For other programs <a class="anchor" href="#for-other-programs" aria-label="Link to: For other programs">#</a></h2>
+<p>With <code>--json</code> the same comes as JSON:</p>
+<pre><code class="language-sh">sudo simple-panel status --json
+</code></pre>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Field</th>
+<th>What it has</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>version</code></td>
+<td>1. It only changes if a program that reads this would have to be changed as well. New fields can come at any time</td>
+</tr>
+<tr>
+<td><code>about</code></td>
+<td><code>server</code>, or the domain of the site</td>
+</tr>
+<tr>
+<td><code>time</code></td>
+<td>When this was looked at</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td><code>ok</code>, <code>attention</code> or <code>unknown</code>, for the exit codes 0, 1 and 2</td>
+</tr>
+<tr>
+<td><code>problems</code></td>
+<td>What needs attention: a fixed <code>key</code> from <a href="status.html#keys-of-problems">the list below</a>, the <code>level</code>, which is <code>danger</code> or <code>warning</code>, the <code>site</code> or an empty text, <code>names</code> of what it is about, such as a program, a disk or the lines of a file, a <code>title</code>, a <code>text</code>, and a <code>command</code> for the server if one helps</td>
+</tr>
+<tr>
+<td><code>unknown</code></td>
+<td><code>what</code> could not be found out about which <code>site</code>, and the <code>reason</code></td>
+</tr>
+<tr>
+<td><code>server</code></td>
+<td>Panel, load, memory, disks, services, updates, backups, versions and recommendations. It is <code>null</code> if you ask about a site</td>
+</tr>
+<tr>
+<td><code>sites</code></td>
+<td>All sites, or the one that you ask about</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Each text is on one line. Times are in UTC, such as <code>2026-12-26T22:10:00Z</code>, and sizes in bytes. What is not known is <code>null</code> and never missing, and so is what there is not, such as <code>php</code> for a static site. While a site is being changed, its <code>state</code> is <code>working</code>, and more than usual can be <code>null</code>. <code>differences</code> is <code>null</code> in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is <code>null</code>, because the server has not looked for any yet.</p>
+<p>A program whose <code>state</code> is <code>unknown</code> is there, but it cannot be told whether it works or is paused.</p>
+<p>The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel.</p>
+<h3 id="how-large-a-site-is">How large a site is <a class="anchor" href="#how-large-a-site-is" aria-label="Link to: How large a site is">#</a></h3>
+<p><code>backup_bytes</code> is the size of a site with its databases in its last backup. To count the files themselves would take minutes on a large site.</p>
+<h2 id="an-account-that-may-only-look">An account that may only look <a class="anchor" href="#an-account-that-may-only-look" aria-label="Link to: An account that may only look">#</a></h2>
+<p>A monitoring system needs no account with all rights. These commands create the user <code>watch</code>, which can run the command above and nothing else as root. Run them on the server. In the third one, put the public key of the monitoring system in place of <code>ssh-ed25519 AAAA</code>:</p>
+<pre><code class="language-sh">sudo useradd --system --home-dir /var/lib/watch --shell /bin/sh watch
+sudo install -d -m 755 /var/lib/watch /var/lib/watch/.ssh
+echo 'restrict,command=&quot;sudo simple-panel status --json&quot; ssh-ed25519 AAAA' | sudo tee /var/lib/watch/.ssh/authorized_keys
+echo 'watch ALL=(root) NOPASSWD: /usr/bin/simple-panel status, /usr/bin/simple-panel status --json' | sudo tee /etc/sudoers.d/simple-panel-watch
+sudo chmod 440 /etc/sudoers.d/simple-panel-watch &amp;&amp; sudo visudo -c
+</code></pre>
+<p>The key gets the JSON at each login, and nothing else, whatever the other side asks for. The exit code comes over SSH as well:</p>
+<pre><code class="language-sh">ssh watch@ADDRESS
+</code></pre>
+<p>If your firewall lets only some addresses reach SSH, add that of the monitoring system on the page <strong>Firewall</strong>.</p>
+<p>To take it back, run <code>sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch &amp;&amp; sudo userdel watch</code>. If <code>userdel</code> says that a process still uses the account, its last login has ended only seconds ago: run <code>sudo userdel watch</code> a moment later. It can do nothing any more by then.</p>
+<h3 id="nagios-and-what-works-like-it">Nagios and what works like it <a class="anchor" href="#nagios-and-what-works-like-it" aria-label="Link to: Nagios and what works like it">#</a></h3>
+<p>These systems take 1 for a warning, 2 for critical and 3 for unknown. This script gives them that: critical if one of the problems is a <code>danger</code>, such as a service or the agent of the panel that does not run, a warning for other problems, and unknown if something could not be found out. Put it for example into the file <code>/usr/local/lib/check-panel</code> on the monitoring system:</p>
+<pre><code class="language-sh">#!/bin/sh
+report=$(ssh watch@ADDRESS)
+case $? in
+0) echo &quot;All is well&quot;; exit 0 ;;
+1) ;;
+*) echo &quot;Something could not be found out&quot;; exit 3 ;;
+esac
+case $report in
+*'&quot;level&quot;: &quot;danger&quot;'*) echo &quot;Something is wrong, see the dashboard&quot;; exit 2 ;;
+esac
+echo &quot;Something needs attention, see the dashboard&quot;
+exit 1
+</code></pre>
+<p>If <code>ssh</code> does not reach the server, that is unknown as well.</p>
+<h2 id="keys-of-problems">Keys of problems <a class="anchor" href="#keys-of-problems" aria-label="Link to: Keys of problems">#</a></h2>
+<p>The title of a problem can change with a new version of the panel. Its key does not.</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Key</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>panel-stopped</code></td>
+<td>The web interface of the panel does not run</td>
+</tr>
+<tr>
+<td><code>agent-stopped</code></td>
+<td>The agent, which manages the server, does not run or does not answer</td>
+</tr>
+<tr>
+<td><code>nginx-config</code></td>
+<td>Nginx cannot start again with its present files</td>
+</tr>
+<tr>
+<td><code>service-down</code></td>
+<td>A service does not run, or does not come to the end of its start</td>
+</tr>
+<tr>
+<td><code>service-off</code></td>
+<td>Somebody has turned a service off, now or from the next restart of the server on</td>
+</tr>
+<tr>
+<td><code>service-missing</code></td>
+<td>A service is not installed</td>
+</tr>
+<tr>
+<td><code>service-replaced</code></td>
+<td>Another package has taken the place of cron</td>
+</tr>
+<tr>
+<td><code>service-old-program</code></td>
+<td>A service still runs the program from before an update</td>
+</tr>
+<tr>
+<td><code>disk-full</code></td>
+<td>A disk is almost full</td>
+</tr>
+<tr>
+<td><code>reboot-needed</code></td>
+<td>The server has to be restarted for an update</td>
+</tr>
+<tr>
+<td><code>clock</code></td>
+<td>Nothing sets the clock of the server</td>
+</tr>
+<tr>
+<td><code>ssh-open</code></td>
+<td>SSH accepts passwords, or logins of root</td>
+</tr>
+<tr>
+<td><code>ssh-exceptions</code></td>
+<td>SSH makes exceptions for some connections</td>
+</tr>
+<tr>
+<td><code>ssh-old-config</code></td>
+<td>The SSH server has not read its files since somebody has changed them</td>
+</tr>
+<tr>
+<td><code>ssh-config</code></td>
+<td>The SSH server cannot read its configuration</td>
+</tr>
+<tr>
+<td><code>ssh-down</code></td>
+<td>No SSH server runs</td>
+</tr>
+<tr>
+<td><code>firewall-off</code></td>
+<td>There is no firewall, or it is off</td>
+</tr>
+<tr>
+<td><code>firewall-open</code></td>
+<td>The firewall lets in whatever no rule is about</td>
+</tr>
+<tr>
+<td><code>backup-none</code></td>
+<td>The server makes no backups</td>
+</tr>
+<tr>
+<td><code>backup-unscheduled</code></td>
+<td>No backup is scheduled</td>
+</tr>
+<tr>
+<td><code>backup-old</code></td>
+<td>The last complete backup in a place is too old, or there never was one</td>
+</tr>
+<tr>
+<td><code>backup-failed</code></td>
+<td>The last backup in a place, or of a site, did not succeed</td>
+</tr>
+<tr>
+<td><code>backup-damaged</code></td>
+<td>The last check of a place has found a problem</td>
+</tr>
+<tr>
+<td><code>backup-not-expiring</code></td>
+<td>No old backup is deleted in a place</td>
+</tr>
+<tr>
+<td><code>backup-no-remote</code></td>
+<td>The backups are only on this server</td>
+</tr>
+<tr>
+<td><code>certificate-missing</code></td>
+<td>A certificate is missing or cannot be read</td>
+</tr>
+<tr>
+<td><code>certificate-expired</code></td>
+<td>A certificate has expired</td>
+</tr>
+<tr>
+<td><code>certificate-ends</code></td>
+<td>A certificate ends soon, and should have been renewed</td>
+</tr>
+<tr>
+<td><code>certificate-not-real</code></td>
+<td>A site still waits for its certificate from Let's Encrypt</td>
+</tr>
+<tr>
+<td><code>site-missing</code></td>
+<td>The server does not have a site any more</td>
+</tr>
+<tr>
+<td><code>site-damaged</code></td>
+<td>The files or the system user of a site are gone</td>
+</tr>
+<tr>
+<td><code>site-unfinished</code></td>
+<td>The creation, the last change, the deletion or a restore of a site was cut off</td>
+</tr>
+<tr>
+<td><code>site-unknown</code></td>
+<td>A record of a site on the server cannot be read</td>
+</tr>
+<tr>
+<td><code>site-failed</code></td>
+<td>The last change of a site did not succeed</td>
+</tr>
+<tr>
+<td><code>site-differs</code></td>
+<td>A site is not as the panel has left it</td>
+</tr>
+<tr>
+<td><code>site-attention</code></td>
+<td>Something else about a site needs somebody</td>
+</tr>
+<tr>
+<td><code>php-old</code></td>
+<td>A site runs a version of PHP that gets no security updates any more</td>
+</tr>
+<tr>
+<td><code>cron-failed</code></td>
+<td>The last run of a cron job has failed</td>
+</tr>
+<tr>
+<td><code>cron-stopped</code></td>
+<td>No cron job of a site starts at its time, or systemd reports a problem with one</td>
+</tr>
+<tr>
+<td><code>redis-down</code></td>
+<td>An instance of Redis does not run</td>
+</tr>
+<tr>
+<td><code>redis-full</code></td>
+<td>An instance of Redis takes no new data</td>
+</tr>
+<tr>
+<td><code>redis-almost</code></td>
+<td>An instance of Redis that must not lose anything is almost full</td>
+</tr>
+<tr>
+<td><code>redis-differs</code></td>
+<td>An instance of Redis is missing, was not removed, or has other settings than in the panel</td>
+</tr>
+<tr>
+<td><code>program-broken</code></td>
+<td>A program ends with an error right after each start, or cannot be started</td>
+</tr>
+<tr>
+<td><code>program-stopped</code></td>
+<td>A program does not run although it should</td>
+</tr>
+<tr>
+<td><code>program-paused</code></td>
+<td>The site has paused a program</td>
+</tr>
+<tr>
+<td><code>program-differs</code></td>
+<td>A program is missing, was not deleted, is not known to the panel, or has other settings than there</td>
+</tr>
+<tr>
+<td><code>files-outdated</code></td>
+<td>Files of the panel are still those of an earlier version</td>
+</tr>
+<tr>
+<td><code>files-changed</code></td>
+<td>Somebody has changed files of the panel by hand</td>
+</tr>
+<tr>
+<td><code>files-attention</code></td>
+<td>Something else about the files of the panel is not as it should be</td>
+</tr>
+<tr>
+<td><code>email-pending</code></td>
+<td>Let's Encrypt may still have the earlier e-mail address</td>
+</tr>
+<tr>
+<td><code>updates-unknown</code></td>
+<td>It is not known which updates are pending</td>
+</tr>
+<tr>
+<td><code>updates-off</code></td>
+<td>Updates are not installed by themselves</td>
+</tr>
+<tr>
+<td><code>updates-overdue</code></td>
+<td>Security updates of Debian have been waiting for days</td>
+</tr>
+<tr>
+<td><code>updates-held</code></td>
+<td>Updates are held back</td>
+</tr>
+<tr>
+<td><code>updates-failed</code></td>
+<td>The last installation of updates did not succeed</td>
+</tr>
+<tr>
+<td><code>packages-broken</code></td>
+<td>Packages are only half installed, or do not go together</td>
+</tr>
+<tr>
+<td><code>packages-stuck</code></td>
+<td>A script of a package has been running for a long time</td>
+</tr>
+<tr>
+<td><code>repository</code></td>
+<td>A repository was changed, cannot be read, or its key ends</td>
+</tr>
+<tr>
+<td><code>updates-not-seen</code></td>
+<td>The server has not looked for updates for days</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>One key can come several times, for example for each site whose certificate ends.</p>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Deployments</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="status.html" aria-current="page">Status on the command line</a>
+      <ul>
+        <li><a href="#the-whole-server">The whole server</a></li>
+        <li><a href="#your-own-site">Your own site</a></li>
+        <li><a href="#the-exit-code">The exit code</a></li>
+        <li><a href="#for-other-programs">For other programs</a></li>
+        <li><a href="#an-account-that-may-only-look">An account that may only look</a></li>
+        <li><a href="#keys-of-problems">Keys of problems</a></li>
+        </ul></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</div></footer>
+</body>
+</html>

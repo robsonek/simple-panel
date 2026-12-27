@@ -76,7 +76,7 @@
 <h2 id="updates">Updates <a class="anchor" href="#updates" aria-label="Link to: Updates">#</a></h2>
 <p>Redis comes from <a href="https://packages.redis.io">packages.redis.io</a>, and is updated by itself like everything else, see <a href="server.html#updates">Updates</a>. Each Redis is restarted for that, one after the other. The site does not reach it for about a second, or for longer if it has much data to read, and then it has all of it again.</p>
 <h2 id="backups-and-restores">Backups and restores <a class="anchor" href="#backups-and-restores" aria-label="Link to: Backups and restores">#</a></h2>
-<p><strong>No backup has the data of a Redis,</strong> only its settings. A cache fills itself again, but jobs that wait and sessions cannot be had back.</p>
+<p><strong>No backup has the data of a Redis,</strong> only its settings. A cache fills itself again, but jobs that wait and sessions cannot be had back. If jobs that wait have to outlast the loss of the server, keep the queue in the database, which is in every backup: <code>QUEUE_CONNECTION=database</code> with Laravel. They then come back as they were at that moment, so jobs that were done after the backup run again, and may send a mail a second time.</p>
 <ul>
 <li><strong>A restore of the databases of a site empties its Redis.</strong> Jobs and sessions that are newer than the databases would not go together with them.</li>
 <li><strong>A restore of only the files leaves it as it is.</strong></li>
@@ -148,6 +148,7 @@ redis-cli -s SOCKET FLUSHALL
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
     <li><a href="security.html">Security</a></li>
@@ -156,7 +157,7 @@ redis-cli -s SOCKET FLUSHALL
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.3.1. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

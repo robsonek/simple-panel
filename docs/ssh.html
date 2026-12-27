@@ -55,7 +55,9 @@ sftp sp_example_com_0123ab@example.com
 <h2 id="what-a-session-can-do">What a session can do <a class="anchor" href="#what-a-session-can-do" aria-label="Link to: What a session can do">#</a></h2>
 <ul>
 <li><code>php</code> is the version of the site. <code>git</code>, <code>curl</code> and <code>rsync</code> are there as well, but no Node.js.</li>
-<li><code>site-reload</code> has the PHP of the site begin anew and restarts its <a href="programs.html">programs</a>, as the last step of a <a href="deployment.html#why-site-reload-comes-last">deployment</a>.</li>
+<li><code>simple-panel site reload</code> has the PHP of the site begin anew and restarts its <a href="programs.html">programs</a>, as the last step of a <a href="deployment.html#why-the-reload-comes-last">deployment</a>.</li>
+<li><code>simple-panel program list</code> shows the programs of the site. With <code>stop</code>, <code>start</code> or <code>restart</code> and a name, you pause one, start it again or restart it, see <a href="programs.html#pausing-a-program-from-the-site">Pausing a program from the site</a>.</li>
+<li><code>simple-panel help</code> lists all that <code>simple-panel</code> can do for a site. The other commands of it are for the administrator.</li>
 <li>It sees the files of its own site and of no other one, and no processes outside of the session.</li>
 <li>Programs that you start end with the connection, also in the background. What has to run by itself belongs on the tab <strong>Cron</strong>, and what has to run all the time on the tab <strong>Programs</strong>.</li>
 <li>It cannot choose a port to listen on. The only tunnel is the one to MariaDB, see <a href="databases.html#using-a-database-program-on-your-computer">Using a database program on your computer</a>.</li>
@@ -118,6 +120,7 @@ sftp sp_example_com_0123ab@example.com
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
     <li><a href="security.html">Security</a></li>
@@ -126,7 +129,7 @@ sftp sp_example_com_0123ab@example.com
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.3.1. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

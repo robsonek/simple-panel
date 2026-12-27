@@ -77,9 +77,8 @@
 <p>Copy the files into <code>public</code> over SFTP, all but <code>wp-config.php</code>. In a copy of that file, enter the name, the user and the password of the new database, with <code>localhost</code> as the host, and copy it last.</p>
 </li>
 <li>
-<p>Copy the export into the directory of the site, not into <code>public</code>. Log in over SSH, read it with the command below, and delete it. It asks for the password of the database:</p>
-<pre><code class="language-sh">mariadb -u USER -p DATABASE &lt; dump.sql
-rm dump.sql
+<p>Copy the export into the directory of the site, not into <code>public</code>. Log in over SSH, read it with the command below, which deletes it if all of it was read. It asks for the password of the database:</p>
+<pre><code class="language-sh">mariadb -u USER -p DATABASE &lt; dump.sql &amp;&amp; rm dump.sql
 </code></pre>
 </li>
 <li>
@@ -150,6 +149,7 @@ rm dump.sql
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
     <li><a href="security.html">Security</a></li>
@@ -158,7 +158,7 @@ rm dump.sql
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.3.1. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

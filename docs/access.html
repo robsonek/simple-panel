@@ -169,6 +169,14 @@ sudo simple-panel email you@example.com
 <td>deletes a site after a last backup, once you have entered its name; <code>--yes</code> for scripts</td>
 </tr>
 <tr>
+<td><code>sudo simple-panel site reload DOMAIN</code></td>
+<td>has PHP and the programs of a site use its new files, see <a href="deployment.html#why-the-reload-comes-last">Deployments</a></td>
+</tr>
+<tr>
+<td><code>sudo simple-panel program list DOMAIN</code></td>
+<td>shows the <a href="programs.html">programs</a> of a site; also <code>stop</code>, <code>start</code> and <code>restart</code> with the domain and the name of one</td>
+</tr>
+<tr>
 <td><code>sudo simple-panel nginx reload</code></td>
 <td>tests the configuration of nginx, also <a href="own-settings.html">your own directives</a>, and has nginx use it</td>
 </tr>
@@ -206,7 +214,7 @@ sudo simple-panel email you@example.com
 sudo simple-panel telemetry allow
 sudo simple-panel telemetry block
 </code></pre>
-<p>The first command says how it is, the second one allows the reports, and the third one ends that. PHP takes a change up at its next start or reload. To have that at once, run <code>site-reload</code> in an SSH session of each site, or restart its PHP on the page <strong>Server</strong> under <strong>Services</strong>.</p>
+<p>The first command says how it is, the second one allows the reports, and the third one ends that. PHP takes a change up at its next start or reload. To have that at once, run <code>simple-panel site reload</code> in an SSH session of each site, or restart its PHP on the page <strong>Server</strong> under <strong>Services</strong>.</p>
 <ul>
 <li><strong>Some providers write <code>/etc/hosts</code> again at every start of the server.</strong> The panel puts the line back when it starts, a few minutes later and then every six hours. PHP that starts before that can send a report.</li>
 <li><strong>If you have a line of your own for <code>telemetry.sury.org</code>,</strong> it stays as it is and decides, and the panel adds none.</li>
@@ -260,6 +268,7 @@ sudo simple-panel telemetry block
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
     <li><a href="security.html">Security</a></li>
@@ -268,7 +277,7 @@ sudo simple-panel telemetry block
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.3.1. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

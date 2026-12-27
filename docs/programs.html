@@ -44,14 +44,40 @@
 <h2 id="new-code">New code <a class="anchor" href="#new-code" aria-label="Link to: New code">#</a></h2>
 <p>A program reads its code once, when it starts. After you have changed the code, it has to start again:</p>
 <ul>
-<li><strong>After a deployment,</strong> <code>site-reload</code> runs at the end, which restarts the programs of the site as well, see <a href="deployment.html#why-site-reload-comes-last">Deployments</a>.</li>
-<li><strong>By hand,</strong> run <code>site-reload</code> in an SSH session, or choose <strong>Restart</strong> on the page of the program.</li>
+<li><strong>After a deployment,</strong> <code>simple-panel site reload</code> runs at the end, which restarts the programs of the site as well, see <a href="deployment.html#why-the-reload-comes-last">Deployments</a>.</li>
+<li><strong>By hand,</strong> run <code>simple-panel site reload</code> in an SSH session, or <code>simple-panel program restart</code> with the name for one alone, or choose <strong>Restart</strong> on the page of the program.</li>
 </ul>
 <p>An update of PHP and another PHP version for the site restart the programs too.</p>
+<p>An update of the panel leaves running programs alone. If it changes the sandbox, the new restrictions apply when a program next starts. To have them at once, choose <strong>Restart</strong> on the page of the program: it finishes its present job first.</p>
+<h3 id="a-program-that-deployments-leave-alone">A program that deployments leave alone <a class="anchor" href="#a-program-that-deployments-leave-alone" aria-label="Link to: A program that deployments leave alone">#</a></h3>
+<p>This is for a program that has nothing to do with the code of your project, such as one that keeps a connection to a messenger open. Take out the tick at <strong>Restart it for new code</strong>, in the form for a new program or on the page of one that is there. Then neither <code>simple-panel site reload</code> nor an update of PHP or another version of it restarts the program. You need no code for that, and the program goes on meanwhile.</p>
+<p>It then uses what it has loaded until somebody restarts it, also if an update of PHP or of the server has closed a security hole in that. So restart it now and then, on its page or with <code>simple-panel program restart</code>. It also starts again with the server, after a crash, and with another command. For Horizon and a queue worker, leave the tick where it is, or they do their work with old code.</p>
+<h2 id="pausing-a-program-from-the-site">Pausing a program from the site <a class="anchor" href="#pausing-a-program-from-the-site" aria-label="Link to: Pausing a program from the site">#</a></h2>
+<p>This is for deployments and scripts of your project that must not have a program at work meanwhile, for example while they change the tables that it uses. The user of the site can do that himself, in an SSH session, a cron job, PHP or another program:</p>
+<pre><code class="language-sh">simple-panel program list
+simple-panel program stop queue
+simple-panel program start queue
+simple-panel program restart queue
+</code></pre>
+<ul>
+<li><strong><code>list</code></strong> shows the programs of the site and how they are.</li>
+<li><strong><code>stop</code></strong> has the program finish what it is doing, waits for that, and ends once the program has ended.</li>
+<li><strong><code>start</code></strong> starts it again, with the files that are there then. In a script that does not know whether the program is paused, write <code>simple-panel program start --if-paused queue</code>: if it is not paused, is switched off or does not exist, this does nothing and is no error.</li>
+<li><strong><code>restart</code></strong> is both, for one program alone. It also works for one that deployments leave alone.</li>
+</ul>
+<p><a href="deployment.html#a-deployment-that-has-to-stop-the-queue">A deployment that has to stop the queue</a> is a complete example. As the administrator, you put <code>sudo</code> in front of it and the domain before the name, for example <code>sudo simple-panel program stop example.com queue</code>.</p>
+<p>What you should know about that:</p>
+<ul>
+<li><strong>There is no time limit for the work.</strong> <code>stop</code> and <code>restart</code> wait for as long as it takes, and say so. If you end that with Ctrl-C, the program finishes its work all the same. After <code>stop</code> it then stands still, and after <code>restart</code> it starts again. Only if you end <code>restart</code> within the first two seconds, it may not have begun, and then nothing happens.</li>
+<li><strong>A pause lasts until somebody ends it,</strong> also over <code>simple-panel site reload</code>, another command, a restart of the server and an update of the panel. So a script that begins one has to end it, also if something fails in between.</li>
+<li><strong>The panel shows it:</strong> the program is &quot;Paused&quot;, with a warning on the dashboard and on the overview of the site. <strong>Restart</strong> on its page ends the pause and starts the program. That needs a code, because a deployment may still be at work.</li>
+<li><strong>What you switch on in the panel is not paused,</strong> even if it was before you have switched it off.</li>
+</ul>
+<p>If one of these commands says that a program was started before the panel was updated, run <code>simple-panel site reload</code> once. That is so for programs that have run since a version before 0.4.</p>
 <h2 id="finishing-the-work">Finishing the work <a class="anchor" href="#finishing-the-work" aria-label="Link to: Finishing the work">#</a></h2>
 <p>None of this cuts a job off. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says &quot;Finishing its work&quot;, and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.</p>
 <p>How long that may take is <strong>Time to finish its work (minutes)</strong>, which is 10 unless you change it, and 180 at most. Enter more than your longest job needs. What is not done by then is cut off. A program that is finishing its work already keeps the time that it has: another one that you save meanwhile counts only from the next time on. So do that before you deploy or restart.</p>
-<p>In some cases there is less time:</p>
+<p>What happens decides how much time there is:</p>
 <div class="table-box">
 <table class="table">
 <thead>
@@ -62,7 +88,7 @@
 </thead>
 <tbody>
 <tr>
-<td><strong>Restart</strong>, <code>site-reload</code>, another command, switched off</td>
+<td><strong>Restart</strong>, <code>simple-panel site reload</code>, another command, switched off</td>
 <td>the time of the program</td>
 </tr>
 <tr>
@@ -72,6 +98,10 @@
 <tr>
 <td>The program is deleted, or the site is disabled, restored or deleted</td>
 <td>30 seconds</td>
+</tr>
+<tr>
+<td><code>simple-panel program stop</code> or <code>restart</code></td>
+<td>no limit, until one of the others comes in between</td>
 </tr>
 </tbody>
 </table>
@@ -87,6 +117,8 @@
 <li><strong>&quot;Finishing its work&quot;:</strong> see above.</li>
 <li><strong>&quot;Starts again in a moment&quot;:</strong> it has ended. One that ends itself now and then, such as <code>queue:work --max-time=3600</code>, is there for a second. If it ends right after each start, the pauses grow to a minute: then it has nothing to do, or is no program that runs all the time.</li>
 <li><strong>&quot;Broken&quot;:</strong> it ends with an error right after each start, at least three times in a row, or the server cannot start it at all. The overview of the site and the dashboard say so as well. The server goes on trying once a minute, so it comes back by itself once the reason is gone.</li>
+<li><strong>&quot;Paused&quot;:</strong> the site has stopped it with <code>simple-panel program stop</code>, see <a href="programs.html#pausing-a-program-from-the-site">Pausing a program from the site</a>. If no deployment is at work, somebody has forgotten to start it again, and nothing does its work. <strong>Restart</strong> ends that.</li>
+<li><strong>&quot;Not known right now&quot;:</strong> it is there, but the panel cannot tell whether it works or is paused, because what the site has written about that cannot be read. That is usually over after a moment. If it stays, choose <strong>Restart</strong>.</li>
 <li><strong>&quot;Off&quot;:</strong> you have switched it off, or the site is disabled.</li>
 <li><strong>&quot;Does not run&quot;:</strong> somebody has stopped it on the server. <strong>Restart</strong> brings it back.</li>
 <li><strong>&quot;Stopped for a restore&quot;:</strong> the site is being <a href="backups.html#restoring-a-site">restored</a>, or that was cut off. It starts again by itself once that has ended or was undone.</li>
@@ -97,6 +129,7 @@
 <ul>
 <li><strong>For another command,</strong> you need a code, and so for whatever else you do here that starts a command that does not run now. The present one finishes its work first.</li>
 <li><strong>For another time to finish its work,</strong> you need none, and the program is not restarted. If it is finishing its work at that moment, the new time counts only from the next time on.</li>
+<li><strong>For another tick at Restart it for new code,</strong> you need none either, and the program goes on.</li>
 <li><strong>Without the tick at Runs,</strong> the program finishes its work and stays off.</li>
 <li><strong>Delete</strong> stops the program and deletes it with its log. That needs a code as well.</li>
 </ul>
@@ -121,7 +154,8 @@
 <li><strong>&quot;Broken&quot;, and the output names a file that is not there:</strong> the command runs in the directory of the site, and not in the one of the project. With Laravel, <code>artisan</code> is in <code>current</code>.</li>
 <li><strong>&quot;Broken&quot;, and the server cannot start it:</strong> the site has used up its processes, or its memory. It runs again once there is room.</li>
 <li><strong>&quot;ended by SIGKILL&quot;:</strong> it took too much memory. All programs, PHP, the cron jobs and Redis of the site share it.</li>
-<li><strong>It still does what the old code did:</strong> it has not started again yet. Its page says since when it runs. Run <code>site-reload</code>.</li>
+<li><strong>It still does what the old code did:</strong> it has not started again yet. Its page says since when it runs. Run <code>simple-panel site reload</code>. If that does not name it, the tick at <strong>Restart it for new code</strong> is missing on its page.</li>
+<li><strong>It does nothing, and the panel shows no error:</strong> the site may have paused it. Its page says so, and <code>simple-panel program list</code> in an SSH session as well.</li>
 <li><strong>A job is done twice, or is cut off after a minute:</strong> that is a setting of the project, see <a href="laravel.html#jobs-that-take-long">Jobs that take long</a>.</li>
 <li><strong>A program and a cron job do the same work:</strong> the tab says so if both work on the queue of Laravel. Once the program runs, <a href="laravel.html#if-a-cron-job-does-the-queue-so-far">disable the cron job, and delete it when it has finished</a>.</li>
 </ul>
@@ -146,6 +180,7 @@
       <ul>
         <li><a href="#adding-a-program">Adding a program</a></li>
         <li><a href="#new-code">New code</a></li>
+        <li><a href="#pausing-a-program-from-the-site">Pausing a program from the site</a></li>
         <li><a href="#finishing-the-work">Finishing the work</a></li>
         <li><a href="#what-the-states-mean">What the states mean</a></li>
         <li><a href="#the-output">The output</a></li>
@@ -171,6 +206,7 @@
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
     <li><a href="security.html">Security</a></li>
@@ -179,7 +215,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.3.1. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

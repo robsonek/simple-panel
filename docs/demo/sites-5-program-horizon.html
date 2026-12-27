@@ -41,9 +41,6 @@
 <main id="main" class="container-xl content">
 
 
-
-
-
 <p class="back"><a href="sites.html">All sites</a></p>
 <div class="page-head">
   <h1>shop.example.com</h1>
@@ -87,6 +84,7 @@
   <dl class="facts">
     <div><dt>State</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span> since <time datetime="2026-12-18T13:26:00Z">18 Dec 2026, 13:26 UTC</time></dd></div>
     <div><dt>Memory in use</dt><dd>205.0 MB</dd></div>
+    
     
     
   </dl>
@@ -168,6 +166,15 @@
   </label>
   
   <p class="form-hint" id="enabled-hint">Without it, the program finishes its work and stays off.</p>
+</div>
+
+<div class="mb-3">
+  <label class="form-check" for="newcode">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="newcode" aria-describedby="newcode-hint"/>
+    <span class="form-check-label">Restart it for new code</span>
+  </label>
+  
+  <p class="form-hint" id="newcode-hint">A program of your project has to start again after a deployment and after an update of PHP. Take the tick away only for one that has nothing to do with the project: it goes on over that, and gets nothing of what is new before somebody restarts it.</p>
 </div>
       <p>If this starts a command that does not run now, you confirm the next step with a code. A program that runs may first finish what it is doing.</p>
       <div><button class="btn btn-primary">Save</button></div>

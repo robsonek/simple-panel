@@ -43,7 +43,7 @@
 <ul>
 <li><strong>Three locks:</strong> a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.</li>
 <li><strong>Two processes:</strong> the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as &quot;run this command&quot; or &quot;write this file&quot;.</li>
-<li><strong>Isolated sites:</strong> each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs, programs and SSH. The only thing that a site can have root do is to reload its own PHP and restart its own programs, and it can say nothing about how.</li>
+<li><strong>Isolated sites:</strong> each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs, programs and SSH. The only thing that a site can have root do is to reload its own PHP and restart its own programs, and it can say nothing about how. It can also ask how it is itself, which changes nothing and tells nothing about the server or other sites.</li>
 <li><strong>Careful changes:</strong> configuration is tested before it is used, and the previous one comes back if something fails.</li>
 <li><strong>Updates:</strong> they are installed every day, and do not wait for a new version of the panel.</li>
 <li><strong>Packages that you can check:</strong> those of the panel are signed with a key that is not at GitHub, and <a href="installation.html#where-a-package-comes-from">everybody can check</a> that they were built from the public code.</li>
@@ -53,10 +53,12 @@
 <h2 id="what-a-site-cannot-do">What a site cannot do <a class="anchor" href="#what-a-site-cannot-do" aria-label="Link to: What a site cannot do">#</a></h2>
 <p>A program that builds a sandbox of its own does not work as a site, for example Chrome without <code>--no-sandbox</code> or containers without root, and neither do programs of 32 bits. A site cannot choose a port to listen on.</p>
 <h3 id="its-programs">Its programs <a class="anchor" href="#its-programs" aria-label="Link to: Its programs">#</a></h3>
-<p>A <a href="programs.html">program that runs all the time</a> can do what a cron job of the site can do, and no more: it runs as the same user in the same sandbox. Whoever has taken over the site cannot add one, because that needs the panel and a code. But he can change the files that a program runs, and then his code runs all the time. Disabling the site ends it within 30 seconds.</p>
+<p>A <a href="programs.html">program that runs all the time</a> can do what a cron job of the site can do, and no more: it runs as the same user in the same sandbox. Whoever has taken over the site cannot add one, because that needs the panel and a code. But he can change the files that a program runs, and then his code runs all the time. He can also pause the programs of this site with <code>simple-panel program</code>, which the panel shows, and none of another site. Disabling the site ends it within 30 seconds.</p>
 <h3 id="its-redis">Its Redis <a class="anchor" href="#its-redis" aria-label="Link to: Its Redis">#</a></h3>
 <p>Only the site itself reaches its <a href="redis.html">Redis</a>, and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs, programs and Redis together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.</p>
 <h2 id="what-remains">What remains <a class="anchor" href="#what-remains" aria-label="Link to: What remains">#</a></h2>
+<p>PHP can connect to services on the server and on its private network. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.</p>
+<p>The sites share disk space. The panel sets no quota for the space or the number of files a site can use. Monitor both free space and free inodes on the filesystems that hold sites, logs and databases.</p>
 <p>Somebody who takes over the web process of the panel cannot become root, but can change and delete sites. He can also bring back a site that was deleted, as long as there is a backup of it, and then read its files and databases. If nobody may get at those any more, <a href="backups.html#removing-backups-by-hand">remove its backups</a> on the server and in the remote place. He cannot delete a backup, but the backups of a site that was deleted expire after two weeks, unless you have chosen another time. Only a remote place that refuses deletions helps against somebody who is root, see <a href="backups.html#if-somebody-takes-the-server-over">If somebody takes the server over</a>.</p>
 <p>The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet.</p>
 <h2 id="if-somebody-has-broken-into-a-site">If somebody has broken into a site <a class="anchor" href="#if-somebody-has-broken-into-a-site" aria-label="Link to: If somebody has broken into a site">#</a></h2>
@@ -105,6 +107,7 @@
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
     <li><a href="security.html" aria-current="page">Security</a>
@@ -121,7 +124,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.3.1. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>
