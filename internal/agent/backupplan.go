@@ -32,21 +32,26 @@ type RetentionPlace struct {
 	Err            error  // why nothing is known about what is there
 }
 
-// growth is how much a repository gets in a day, how much one backup of everything has at most, and how
-// many days there are already. The first two are 0 if that is not known.
-type growth struct{ daily, whole, days float64 }
+// growth is how much a repository gets in a day, how much one backup of everything has at most, and of
+// how many of the days that are kept until now there is a backup. The first two are 0 if that is not known.
+type growth struct {
+	daily, whole float64
+	days         int
+}
 
-// leastSpan is for how long there must have been backups until something can be said about it.
-const leastSpan = 3 * 24 * time.Hour
+// leastSpan is for how long there must have been backups until something can be said about it. A server
+// that keeps them for minRetention days always has as many: two nights apart, and those of a night do
+// not begin at the same minute.
+const leastSpan = 40 * time.Hour
 
-// growthOf looks at the last days, of which all backups are there. What the first backup of a site has
+// growthOf looks at the backups of the last days. What the first backup of a site has
 // added says nothing about the next ones, and it cannot be told from the oldest one that is left.
 func growthOf(snaps []snapshot, now time.Time, days int) growth {
 	since := now.AddDate(0, 0, -min(days, 30))
 	first, whole := map[string]snapshot{}, map[string]int64{}
 	key := func(snap snapshot) string { return snap.Host + " " + snap.Server }
 	var recent []snapshot
-	var oldest time.Time
+	dates := map[string]bool{}
 	for _, snap := range snaps {
 		if snap.Time.After(now) {
 			continue
@@ -54,11 +59,9 @@ func growthOf(snaps []snapshot, now time.Time, days int) growth {
 		if before, ok := first[key(snap)]; !ok || snap.Time.Before(before.Time) {
 			first[key(snap)] = snap
 		}
-		if oldest.IsZero() || snap.Time.Before(oldest) {
-			oldest = snap.Time
-		}
 		if !snap.Time.Before(since) {
 			recent = append(recent, snap)
+			dates[dayOf(snap.Time)] = true
 			whole[key(snap)] = max(whole[key(snap)], snap.Size)
 		}
 	}
@@ -67,9 +70,8 @@ func growthOf(snaps []snapshot, now time.Time, days int) growth {
 	}
 	byTime := func(a, b snapshot) int { return a.Time.Compare(b.Time) }
 	span := slices.MaxFunc(recent, byTime).Time.Sub(slices.MinFunc(recent, byTime).Time)
-	found := growth{days: now.Sub(oldest).Hours() / 24}
 	if span < leastSpan {
-		return found
+		return growth{}
 	}
 	var added float64
 	for _, snap := range recent {
@@ -78,26 +80,35 @@ func growthOf(snaps []snapshot, now time.Time, days int) growth {
 		}
 	}
 	if added == 0 {
-		return found // even a backup that finds nothing new adds something, so nobody has noted it
+		return growth{} // even a backup that finds nothing new adds something, so nobody has noted it
 	}
-	found.daily = added / (span.Hours() / 24)
+	// A day of which there is no backup any more says nothing.
+	found := growth{daily: added / min(span.Hours()/24, float64(len(dates)))}
 	for _, size := range whole {
 		found.whole += float64(size)
 	}
 	return found
 }
 
-// growthFor is growthOf before the days change. Of the new days there may be only a part, and of the
-// present ones too few to say something, so the one counts that needs more.
+// growthFor is growthOf before the days change. Of the last days there are all backups, however long they were
+// kept, but they are few. Of the present and the new days, only some may be there, such as the last one of a
+// day or a week, and with them it looks like less than it is. So the number counts that needs more.
 func growthFor(snaps []snapshot, now time.Time, before, after int) growth {
-	if before == 0 {
-		return growthOf(snaps, now, after)
+	found := growth{}
+	for _, days := range []int{minRetention, before, after} {
+		if more := growthOf(snaps, now, days); more.daily > found.daily {
+			found = more
+		}
 	}
-	a, b := growthOf(snaps, now, before), growthOf(snaps, now, after)
-	if b.daily > a.daily {
-		return b
+	days := map[string]bool{}
+	since := now.AddDate(0, 0, -min(before, mostDays))
+	for _, snap := range snaps {
+		if !snap.Time.Before(since) && !snap.Time.After(now) {
+			days[dayOf(snap.Time)] = true
+		}
 	}
-	return a
+	found.days = len(days)
+	return found
 }
 
 const daysOfWeek, daysOfMonth = 7, 31
@@ -107,10 +118,10 @@ const daysOfWeek, daysOfMonth = 7, 31
 func (g growth) one(days int) float64 { return min(g.daily*float64(days), g.whole) }
 
 // most is what a place needs at most, on top of what it has, until there are as many days, weeks and
-// months. Until now it keeps so many days, and all of them are there if there were backups for as long.
-func (g growth) most(keep keeping, until int) float64 {
+// months.
+func (g growth) most(keep keeping) float64 {
 	weeks, months := float64(keep.Weeks), float64(keep.Months)
-	missing := max(0, float64(keep.Days)-min(g.days, float64(until))) * g.daily
+	missing := float64(max(0, keep.Days-g.days)) * g.daily
 	each := missing + weeks*g.one(daysOfWeek) + months*g.one(daysOfMonth)
 	return min(each, g.daily*max(float64(keep.Days), daysOfWeek*weeks, daysOfMonth*months))
 }
@@ -271,7 +282,7 @@ func (p RetentionPlace) More() (lines []string) {
 	if p.Growth.daily == 0 {
 		return []string{"How much more space the backups " + p.where() + " will need is not known yet. Look again in some days: sudo simple-panel backup retention"}
 	}
-	need := p.Growth.most(p.Then, p.Now.Days)
+	need := p.Growth.most(p.Then)
 	lines = []string{fmt.Sprintf("The backups %s will need at most about %s more until there are as many. What was deleted before does not come back", p.where(), formatSize(uint64(need)))}
 	if p.Name == api.BackupLocal && need > float64(p.Room) {
 		lines = append(lines, fmt.Sprintf("Warning: that may be more than there is. Backups can use %s more of this disk, and then no new one is made on this server. Keep fewer there, with --only local", formatSize(p.Room)))

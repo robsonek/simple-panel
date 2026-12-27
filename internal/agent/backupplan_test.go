@@ -29,10 +29,10 @@ func TestGrowth(t *testing.T) {
 		t.Errorf("%.0f MB for a week, %.0f MB for a month", week, month)
 	}
 	// All of it can never need more than what is added until then.
-	if most := got.most(keeping{Days: 14, Weeks: 4, Months: 2}, 14); most > got.daily*62 {
+	if most := got.most(keeping{Days: 14, Weeks: 4, Months: 2}); most > got.daily*62 {
 		t.Errorf("4 weeks and 2 months need %.0f MB, more than all of 62 days", most/mb)
 	}
-	if most := got.most(keeping{Days: 14, Months: 1}, 14); most > got.one(31) {
+	if most := got.most(keeping{Days: 14, Months: 1}); most > got.one(31) {
 		t.Errorf("one month needs %.0f MB", most/mb)
 	}
 	// A site whose files are all new every day: one more backup has at most everything.
@@ -252,7 +252,10 @@ func TestTheEstimateIsEnough(t *testing.T) {
 	const mb = 1 << 20
 	s, r, _ := backupServer(t)
 	repo := r.repos[localAddress]
-	repo.snapshots = daily(s, "a.test", 14, 0)
+	for days := 98; days > 14; days -= 7 { // of weeks before that
+		repo.snapshots = append(repo.snapshots, daily(s, "a.test", days, days)...)
+	}
+	repo.snapshots = append(repo.snapshots, daily(s, "a.test", 14, 0)...)
 	for i := range repo.snapshots {
 		repo.snapshots[i].Added = 100 * mb
 		repo.snapshots[i].Size = 40_000 * mb
@@ -266,19 +269,64 @@ func TestTheEstimateIsEnough(t *testing.T) {
 		"days and months": {keeping{Days: 14}, RetentionChange{Days: times(30), Months: times(12)}, 11 * 30},
 		"days alone":      {keeping{Days: 14}, forDays(365), 365 - 14},
 		"fewer days":      {keeping{Days: 60}, RetentionChange{Days: times(14), Weeks: times(8)}, 7 * 7},
-		"a young server":  {keeping{Days: 60}, RetentionChange{Weeks: times(1)}, 60 - 14},
+		// Root has said 60 days a while ago, and there are not as many yet.
+		"days that are missing": {keeping{Days: 60, Weeks: 8}, RetentionChange{Weeks: times(9)}, 60 - 15 - 7},
+		"with weeks":            {keeping{Days: 14, Weeks: 8}, RetentionChange{Days: times(30), Months: times(12)}, 11 * 30},
 	} {
 		s.write(retentionPath, string(retentions{api.BackupLocal: test.now, api.BackupRemote: test.now}.format()))
 		places, err := s.PlanRetention(t.Context(), test.change)
 		if err != nil {
 			t.Fatal(err)
 		}
-		most := places[0].Growth.most(places[0].Then, places[0].Now.Days) / (100 * mb)
-		if most < test.need || most > 2*test.need+20 {
+		most := places[0].Growth.most(places[0].Then) / (100 * mb)
+		if most < test.need || most > 1.5*test.need+60 {
 			t.Errorf("%s: what is added in %.0f days, want at least that of %.0f", name, most, test.need)
 		}
 		if up := places[0].Then.Days > test.now.Days || places[0].Then.Weeks+places[0].Then.Months > 0; up != (len(places[0].More()) > 0) {
 			t.Errorf("%s: %q", name, places[0].More())
+		}
+	}
+}
+
+// Which backups are there depends on what was kept until now. Before the last days there is only one of each
+// week, which has added no more than one night.
+func TestTheEstimateLooksAtWholeDays(t *testing.T) {
+	const mb = 1 << 20
+	now := time.Date(2026, 12, 23, 3, 0, 0, 0, time.UTC)
+	at := func(days int, added int64) snapshot {
+		return snapshot{ID: fmt.Sprint(days), Host: "a.test", Time: now.AddDate(0, 0, -days).Add(-time.Duration(days%2) * 20 * time.Minute), Size: 40_000 * mb, Added: added * mb}
+	}
+	var weeks, more []snapshot
+	for days := 100; days > 14; days -= 7 {
+		weeks = append(weeks, at(days, 100))
+	}
+	few := append(slices.Clone(weeks), at(9, 100))
+	for days := 14; days >= 0; days-- {
+		weeks = append(weeks, at(days, 100))
+	}
+	for days := 3; days >= 0; days-- {
+		few = append(few, at(days, 100))
+	}
+	for days := 60; days >= 0; days-- {
+		if days > 14 {
+			more = append(more, at(days, 1))
+		} else {
+			more = append(more, at(days, 100))
+		}
+	}
+	// Every hour, and only the last three days are whole: root has said more days only now.
+	var hours []snapshot
+	for i := range 40 * 24 {
+		if i < 3*24 || i%24 == 0 {
+			hours = append(hours, snapshot{ID: fmt.Sprint(i), Host: "a.test", Time: now.Add(-time.Duration(i) * time.Hour), Size: 40_000 * mb, Added: 100 * mb / 24})
+		}
+	}
+	for name, test := range map[string]struct {
+		snaps         []snapshot
+		before, after int
+	}{"every hour": {hours, 30, 60}, "nights that are missing": {few, 60, 60}, "more days": {weeks, 14, 30}, "more than the fewest days": {few, 3, 14}, "fewer days, and more every night lately": {more, 60, 14}} {
+		if got := growthFor(test.snaps, now, test.before, test.after).daily / mb; got < 99 || got > 160 {
+			t.Errorf("%s: %.0f MB a day, want at least 100", name, got)
 		}
 	}
 }
