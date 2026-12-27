@@ -402,7 +402,13 @@ func checkStatusFlood(t *testing.T, b *browser, shop, blog api.SiteSpec) {
 	frozen := make(chan string)
 	go func() { frozen <- asSite(t, blog, freezer) }()
 	time.Sleep(time.Second)
-	if a := asksAsSite(t, blog); a.code == 0 || len(a.Unknown) == 0 || a.took > 40*time.Second {
+	// They only live for a moment, so it does not catch one each time. An answer in time is right as well.
+	var a statusAsked
+	caught := becomes(15*time.Second, func() bool {
+		a = asksAsSite(t, blog)
+		return a.code != 0 || a.took > 40*time.Second
+	})
+	if !caught || len(a.Unknown) == 0 || a.took > 40*time.Second {
 		t.Errorf("a site that stops the processes of the agent: exit code %d after %s: %s", a.code, a.took, a.out)
 	}
 	others("while a site stops the processes of the agent")
@@ -499,6 +505,8 @@ func checkStatusAtItsLimits(t *testing.T, blog api.SiteSpec, others func(when st
 			t.Errorf("%s: the blog was not at its limit", tt.what)
 		}
 		asSite(t, blog, "pkill -KILL -f limit.py; true")
+		// Those that were killed count until they have ended, and PHP could not start what comes next. It would not say so.
+		within(t, 30*time.Second, "what was killed has ended", func() bool { return number("pids.current") < 100 })
 	}
 	if err := os.WriteFile(group+"/memory.max", []byte(fmt.Sprint(before)), 0o644); err != nil {
 		t.Fatal(err)

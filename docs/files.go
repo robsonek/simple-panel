@@ -11,5 +11,5 @@ import "embed"
 //go:embed sites.md php.md databases.md redis.md certificates.md ssh.md cron.md programs.md logs.md
 //go:embed wordpress.md laravel.md deployment.md
 //go:embed backups.md recovery.md
-//go:embed server.md status.md firewall.md own-settings.md security.md php-without-sury.md
+//go:embed server.md notifications.md status.md firewall.md own-settings.md security.md php-without-sury.md
 var Files embed.FS

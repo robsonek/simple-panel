@@ -1,0 +1,74 @@
+# Looks for problems and sends a mail about what is new, see "simple-panel notify". Started by
+# simple-panel-notify.timer.
+#
+# It is the only part of the panel that has the password of the mail server, which systemd hands to it, and the only
+# one besides the agent and the backups that reaches the network. So it has a user of its own and sees nothing else: no
+# site, no log, no backup, no database, and not the agent.
+#
+# The program itself also gives up every TCP port but that of the mail server and of name servers. IPAddressDeny= for
+# this server and for private networks would keep it from a name server there, and with that from every mail.
+#
+# "simple-panel notify test" sends its mail with the same settings below [Service], see notOfSandbox.
+[Unit]
+Description=simple-panel: send a mail about new problems
+Documentation=https://robsonek.github.io/simple-panel/docs/notifications.html
+ConditionPathExists=/etc/simple-panel/notify.json
+# Several looks within seconds, as after "simple-panel notify test", must not keep it from the next one.
+StartLimitIntervalSec=0
+Wants=simple-panel-look.socket
+After=simple-panel-look.socket network-online.target
+
+[Service]
+Type=oneshot
+User=simple-panel-notify
+Group=simple-panel-notify
+LoadCredential=settings:/etc/simple-panel/notify.json
+ExecStart=/usr/bin/simple-panel notify-send
+SyslogIdentifier=simple-panel-notify
+TimeoutStartSec=4min
+# For what it remembers while the disk is full.
+RuntimeDirectory=simple-panel-notify
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# Each start and end would be a line in the journal.
+LogLevelMax=notice
+SyslogLevel=notice
+Nice=10
+MemoryMax=128M
+TasksMax=64
+UMask=0077
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/simple-panel/notify
+ProtectHome=yes
+InaccessiblePaths=-/var/www -/etc/simple-panel -/var/log -/var/backups -/var/lib/simple-panel/panel -/dev/shm -/dev/mqueue
+# Of /run only what it needs. The names in there tell which sites there are.
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=-/run/simple-panel-look.sock -/run/systemd/resolve -/run/resolvconf -/run/NetworkManager
+BindPaths=-/run/simple-panel-notify
+SocketBindDeny=any
+# It has the password in its memory.
+LimitCORE=0
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @sandbox
+# What goes through a ring of io_uring passes every filter for system calls.
+SystemCallFilter=~@privileged @resources io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -25,6 +27,9 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 		return err
 	}
 	s.audit(ctx, "panel.domain", name.String()) // it stays, whatever comes now
+	if err := s.tellMails(name); err != nil {
+		s.note("The mails about problems still name the earlier address. To correct that, run: sudo simple-panel notify setup. The reason: " + err.Error())
+	}
 	err := s.trustedCertificate(ctx)
 	if err == nil {
 		err = s.checkPanel(ctx, "") // nginx reloads in the background
@@ -48,6 +53,27 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 		fmt.Fprintf(&b, "Its certificate is self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:\n  %s\n", agent.Fingerprint(pair.Leaf))
 	}
 	_, err = fmt.Fprint(s.out, b.String())
+	return err
+}
+
+// tellMails has the mails about problems, if there are any, name another domain of the panel.
+func (s *Setup) tellMails(name ident.Domain) error {
+	data, err := os.ReadFile(s.at(notify.SettingsPath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	settings, err := notify.ReadSettings(data)
+	if err != nil {
+		return err
+	}
+	settings.Panel = name
+	if data, err = settings.Encode(); err != nil {
+		return err
+	}
+	_, err = s.ensure(notify.SettingsPath, data, 0o600, 0)
 	return err
 }
 

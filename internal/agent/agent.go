@@ -229,6 +229,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpServiceList, a.listServices)
 	rpc.Handle(s, api.OpServiceRestart, a.restartService)
 	rpc.HandleRead(s, api.OpNginxCheck, a.checkNginx)
+	rpc.HandleRead(s, api.OpNotifyStatus, a.notifyStatus)
 	rpc.HandleRead(s, api.OpUpdatesList, a.listUpdates)
 	rpc.HandleLong(s, api.OpUpdatesLook, a.lookForUpdates)
 	// Next to the others: it only follows a service that installs.

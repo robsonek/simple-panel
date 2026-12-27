@@ -21,6 +21,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -90,6 +91,35 @@ func warningsOn(page response) (all []string) {
 	return all
 }
 
+// opsOfReport are the questions of a report to the agent.
+var opsOfReport = []string{api.OpServerStatus, api.OpServiceList, api.OpUpdatesList, api.OpBackupList, api.OpTLSList, api.OpFileList, api.OpFirewallStatus, api.OpSiteCheck, api.OpNginxCheck, api.OpNotifyStatus, api.OpServerSettings, api.OpServerVersions,
+	api.OpSiteUsage, api.OpCronStatus, api.OpRedisStatus, api.OpProgramsStatus, api.OpSiteStatus}
+
+// wantKeysOfUnknown takes one answer of the agent away after the other. Each problem that is not in the report then has
+// to be among the keys of what is not known, or whoever compares two reports would take it for gone.
+func (p *serverPanel) wantKeysOfUnknown() {
+	p.t.Helper()
+	before := p.serverReport()
+	for _, op := range opsOfReport {
+		if p.silent[op] {
+			continue
+		}
+		p.mu.Lock()
+		p.silent[op] = true
+		p.mu.Unlock()
+		r := p.serverReport()
+		p.mu.Lock()
+		delete(p.silent, op)
+		p.mu.Unlock()
+		for _, problem := range before.Problems {
+			same := func(other status.Problem) bool { return other.Key == problem.Key && other.Site == problem.Site }
+			if !slices.ContainsFunc(r.Problems, same) && !r.CanHave(problem.Key, problem.Site) {
+				p.t.Errorf("without %s, nobody says that %s of %q may be there: %+v, %+v", op, problem.Key, problem.Site, r.Unknown, r.Skipped)
+			}
+		}
+	}
+}
+
 // wantSameReport compares what the command says with the dashboard: the same problems with the same words, and no
 // silence about what is not known.
 func (p *serverPanel) wantSameReport(page response) {
@@ -101,6 +131,9 @@ func (p *serverPanel) wantSameReport(page response) {
 		inReport = append(inReport, problem.Level+" "+problem.Title)
 		if status.Keys[problem.Key] == "" {
 			p.t.Errorf("%q has the key %q, which nobody knows", problem.Title, problem.Key)
+		}
+		if inMail := problem.Key != notify.KeyFailed && problem.Key != notify.KeyStopped && problem.Key != "packages-stuck"; inMail && notify.CommandFor(problem.Key, problem.Command) != problem.Command {
+			p.t.Errorf("no mail about %s has the command %q, see commands in package notify", problem.Key, problem.Command)
 		}
 		if problem.Text == "" || !strings.Contains(page.text(), plain(problem.Text)) || !strings.Contains(page.text(), problem.Command) {
 			p.t.Errorf("the page does not say %q %q", problem.Text, problem.Command)
@@ -119,6 +152,7 @@ func (p *serverPanel) wantSameReport(page response) {
 	if calm != (r.ExitCode() == 0) {
 		p.t.Errorf("all is well on the dashboard: %v, exit code %d", calm, r.ExitCode())
 	}
+	p.wantKeysOfUnknown()
 }
 
 // Every warning has a key that is known, and every key that is known is that of a warning.
@@ -139,6 +173,12 @@ func TestEveryWarningHasAKey(t *testing.T) {
 		}
 		ast.Inspect(parsed, func(n ast.Node) bool {
 			switch n := n.(type) {
+			case *ast.ValueSpec: // these only say what an answer is needed for, as the next ones
+				return !strings.HasPrefix(n.Names[0].Name, "about") && n.Names[0].Name != "dashboardQuestions"
+			case *ast.CallExpr:
+				if called, ok := n.Fun.(*ast.SelectorExpr); ok && (strings.HasPrefix(called.Sel.Name, "cannotCheck") || called.Sel.Name == "skip") {
+					return false
+				}
 			case *ast.BasicLit:
 				if text, err := strconv.Unquote(n.Value); err == nil && status.Keys[text] != "" {
 					used[text] = true
@@ -356,6 +396,7 @@ func TestTroublesOfASite(t *testing.T) {
 			t.Errorf("%s: the server: %q", name, problemsOf(all))
 		}
 		p.wantSameReport(p.get("/"))
+		p.wantNothingTakenForGone(p.coversOfSite())
 	}
 }
 
@@ -592,14 +633,14 @@ func TestAReportEnds(t *testing.T) {
 
 func TestReportOfTheServer(t *testing.T) {
 	p := newFullSitePanel(t)
-	p.settings.SwapMB = 0
+	p.settings.SwapMB, p.status.Panel = 0, domain("panel.example")
 	p.updates.Pending = []api.Update{{Name: "a", Source: api.SourceSecurity}, {Name: "b", Source: api.SourceNginx}}
 	r := p.serverReport()
 	if r.Status != status.OK || r.About != status.AboutServer || !r.Time.Equal(p.time) || len(r.Sites) != 2 {
 		t.Errorf("%+v", r)
 	}
 	s := r.Server
-	if s.Agent != status.Running || s.Panel != testVersion || *s.MemoryBytes != 4000<<20 || *s.MemoryFree != 1000<<20 || len(s.Disks) != 1 || len(s.Services) != 4 || *s.Updates.Pending != 2 || *s.Updates.Security != 1 ||
+	if s.Agent != status.Running || s.Panel != testVersion || s.Address != "https://panel.example:8443" || *s.MemoryBytes != 4000<<20 || *s.MemoryFree != 1000<<20 || len(s.Disks) != 1 || len(s.Services) != 4 || *s.Updates.Pending != 2 || *s.Updates.Security != 1 ||
 		*s.RebootNeeded || len(s.Backups.Places) != 2 || s.Versions["nginx"] != "1.28.0" || len(s.Recommendations) != 1 || s.Recommendations[0].Key != "swap" {
 		t.Errorf("%+v", s)
 	}
@@ -660,13 +701,12 @@ func TestReportWithoutTheAgent(t *testing.T) {
 	stopped.Agent = rpc.NewClient(filepath.Join(t.TempDir(), "none"))
 	for state, d := range map[string]Deps{status.Stopped: stopped, status.NotSure: silent} {
 		if state == status.NotSure { // it takes connections, and answers nothing
-			for _, op := range []string{api.OpServerStatus, api.OpServiceList, api.OpUpdatesList, api.OpBackupList, api.OpTLSList, api.OpFileList, api.OpFirewallStatus, api.OpSiteCheck, api.OpNginxCheck, api.OpServerSettings, api.OpServerVersions,
-				api.OpSiteUsage, api.OpCronStatus, api.OpRedisStatus, api.OpProgramsStatus, api.OpSiteStatus} {
+			for _, op := range opsOfReport {
 				p.silent[op] = true
 			}
 		}
 		r, err := ServerReport(t.Context(), d)
-		if err != nil || r.Server.Agent != state || r.ExitCode() != 1 || !slices.Equal(problemsOf(r), []string{"agent-stopped danger " + r.Problems[0].Title}) || r.Problems[0].Command == "" || len(r.Sites) != 2 {
+		if err != nil || r.Server.Agent != state || r.ExitCode() != 1 || !slices.Equal(problemsOf(r), []string{"agent-stopped danger " + r.Problems[0].Title}) || r.Problems[0].Command == "" || notify.CommandFor("agent-stopped", r.Problems[0].Command) != r.Problems[0].Command || len(r.Sites) != 2 {
 			t.Fatalf("%s: %+v, %v", state, r, err)
 		}
 		if s := r.Server; s.MemoryBytes != nil || s.Load != nil || s.Services != nil || s.Updates != nil || s.Backups != nil || s.RebootNeeded != nil || s.Disks != nil || s.Versions != nil {
@@ -691,5 +731,72 @@ func TestReportWithoutTheAgent(t *testing.T) {
 				t.Errorf("%s, owner: %v: %+v, %v", state, owner, r, err)
 			}
 		}
+	}
+}
+
+// notInMails are the commands that a mail leaves out, with the reason.
+var notInMails = map[string]string{
+	"sudo kill ":                                  "it has the number of a process, and whoever has taken over the panel could write that of another one",
+	"sudo systemctl enable ":                      "only a page has it, or it is about the mails",
+	"sudo simple-panel notify setup":              "no mail is about the mails",
+	"sudo simple-panel notify test":               "no mail is about the mails",
+	"sudo simple-panel server swap":               "it is advice",
+	"sudo simple-panel server overcommit":         "it is advice",
+	"sudo simple-panel server mariadb-memory %dM": "it is advice",
+}
+
+// Each command that the panel shows is one that a mail has, too, or somebody has decided that it does not. That it has
+// it for the right key is for wantSameReport.
+func TestTheMailsKnowAllCommands(t *testing.T) {
+	paths, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, path := range append(paths, "../../cmd/simple-panel/status.go") {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			literal, ok := n.(*ast.BasicLit)
+			if !ok {
+				return true
+			}
+			command, err := strconv.Unquote(literal.Value)
+			if err != nil || !strings.HasPrefix(command, "sudo ") {
+				return true
+			}
+			found++
+			known := func(key string) bool { return notify.CommandFor(key, command) != "" }
+			if notInMails[command] == "" && !slices.ContainsFunc(slices.Collect(maps.Keys(status.Keys)), known) {
+				t.Errorf("%s: no mail has the command %q, see commands in package notify", path, command)
+			}
+			return true
+		})
+	}
+	if found < 15 {
+		t.Errorf("only %d commands", found)
+	}
+}
+
+// Several troubles with the same key are told apart by what they are about, or the second one would be no news.
+func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.SSH.Passwords, p.status.SSH.Root = true, true
+	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedStart} {
+		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
+	}
+	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkLoose, p.status.NetworkWaited = "no", true, "a.example", "a.example"
+	var got []string
+	for _, problem := range p.serverReport().Problems {
+		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
+	}
+	slices.Sort(got)
+	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard start", "network-rules files", "network-rules rules", "network-rules start", "ssh-open passwords+logins of root"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }

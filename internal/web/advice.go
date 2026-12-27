@@ -32,10 +32,11 @@ const (
 	poolAdvice    = "buffer-pool"
 	redisAdvice   = "overcommit"
 	networkAdvice = "network-rules"
+	mailAdvice    = "notifications"
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network"}
+var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", mailAdvice: "the notifications"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -72,9 +73,9 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 	h := new(health) // only for its list
 	switch {
 	case s.ClockSoon:
-		h.cannotCheck("whether the clock is right", "The server has only just started, and it takes some minutes until the clock is set.")
+		h.cannotCheck("whether the clock is right", "The server has only just started, and it takes some minutes until the clock is set.", "clock")
 	case !s.ClockKnown:
-		h.cannotCheck("whether the clock is right", inAgentLog)
+		h.cannotCheck("whether the clock is right", inAgentLog, "clock")
 	}
 	if s.SwapMB < 0 {
 		h.cannotCheck("the swap", inAgentLog)
@@ -101,6 +102,11 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 const (
 	networkTitle   = "The rules for what sites reach in the network are missing or out of date"
 	networkCommand = "sudo systemctl status simple-panel-network"
+
+	// What the warnings with the key "network-rules" are about.
+	networkMissing = "rules"
+	networkFiles   = "files"
+	networkStart   = "start"
 )
 
 // adviceAboutNetwork is about rules that cannot be loaded while no site is closed. A server whose kernel has none for such
@@ -128,6 +134,13 @@ var adviceAboutRedis = advice{
 	Title:   "Redis may be unable to write its data to the disk",
 	Why:     "A second process does that. It needs hardly any memory of its own, but Linux can refuse to start it when Redis is large. Then a crash loses what came since the last time, or the files of Redis grow and grow. The command has Linux always start it, and interrupts nothing.",
 	Command: "sudo simple-panel server overcommit",
+}
+
+var adviceAboutMails = advice{
+	Key: mailAdvice, State: "none",
+	Title:   "Nobody gets a mail when something needs you",
+	Why:     "What is wrong is only on the dashboard, so whoever does not look there learns of missing backups or a full disk too late. The command asks for a mailbox at any mail provider and for your address, and sends a test mail.",
+	Command: "sudo simple-panel notify setup",
 }
 
 // swapRoom is what has to be free on the disk, in MB, so that enough is left after the 2 GB.
@@ -224,15 +237,21 @@ func (h *health) aboutSettings(hidden map[string]string) {
 		h.NotKnown = unknownSettings(*h.Settings)
 		all = append(all, adviceOf(*h.Settings)...)
 	}
+	if h.Notify != nil && !h.Notify.On {
+		all = append(all, adviceAboutMails)
+	}
 	for _, a := range all {
 		if state, ok := hidden[a.Key]; ok && a.hiddenBy(state) {
 			h.Hidden = append(h.Hidden, a)
+			if a.warns() {
+				h.skip("", adviceTopics[a.Key], "Somebody has hidden that on the page Server.", a.Key)
+			}
 			continue
 		}
 		h.Advice = append(h.Advice, a)
 		switch a.Key { // the others can wait
 		case networkAdvice:
-			h.warn(warning{Key: networkAdvice, Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: a.Why})
+			h.warn(warning{Key: networkAdvice, Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: a.Why})
 		case clockAdvice:
 			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command,
 				Text: "Once it is wrong, nobody can sign in to this panel any more. To have a program set it, run on the server:"})
@@ -243,7 +262,7 @@ func (h *health) aboutSettings(hidden map[string]string) {
 // forgetSolved ends the hiding of advice that nobody would get any more, so that it is there again if
 // the same goes wrong another time. What is not known may still be wrong.
 func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]string) {
-	known := map[string]bool{networkAdvice: h.Server != nil && !h.Server.NetworkUnknown}
+	known := map[string]bool{networkAdvice: h.Server != nil && !h.Server.NetworkUnknown, mailAdvice: h.Notify != nil}
 	if h.Settings != nil {
 		maps.Copy(known, knownTopics(*h.Settings))
 	}

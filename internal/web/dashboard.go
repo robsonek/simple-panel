@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -56,12 +59,14 @@ const (
 	automaticSection = "automatic-title"
 	filesSection     = "files-title"
 	emailSection     = "email-title"
+	notifySection    = "notify-title"
 )
 
 // health is what the panel knows about the server right now. What is nil is not known.
 type health struct {
 	Warnings  []warning
 	Unchecked []unchecked
+	Skipped   []status.Missing // see skip
 
 	Sites        []store.Site
 	Server       *api.ServerStatus
@@ -72,9 +77,11 @@ type health struct {
 	Files        *api.FileList
 	Check        *api.SiteCheck
 	troubles     map[int64]*siteTrouble // of the sites, see troublesOf; aboutSites fills it in
+	pending      []store.Job            // those that wait or run and explain a warning, see underWay
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 	Settings     *api.ServerSettings
+	Notify       *api.NotifyStatus
 	Redis        []siteRedis    // of the sites that have any
 	Programs     []sitePrograms // the same
 
@@ -85,21 +92,34 @@ type health struct {
 // unchecked is what could not be checked for the same reason.
 type unchecked struct {
 	What   []string
-	Sites  []string // for each of these the site that it is about, or ""
+	Sites  []string   // for each of these the site that it is about, or ""
+	Keys   [][]string // and the warnings that there could be, see status.Missing
 	Reason string
 }
 
-func (h *health) cannotCheck(what, reason string) { h.cannotCheckAt("", what, reason) }
+// cannotCheck notes that something about the server is not known. keys are those of the warnings that are missing if
+// there is a reason for them.
+func (h *health) cannotCheck(what, reason string, keys ...string) {
+	h.cannotCheckAt("", what, reason, keys...)
+}
 
 // cannotCheckAt is cannotCheck for something about a site.
-func (h *health) cannotCheckAt(site, what, reason string) {
+func (h *health) cannotCheckAt(site, what, reason string, keys ...string) {
 	for i := range h.Unchecked {
 		if h.Unchecked[i].Reason == reason {
-			h.Unchecked[i].What, h.Unchecked[i].Sites = append(h.Unchecked[i].What, what), append(h.Unchecked[i].Sites, site)
+			h.Unchecked[i].What, h.Unchecked[i].Sites, h.Unchecked[i].Keys = append(h.Unchecked[i].What, what), append(h.Unchecked[i].Sites, site), append(h.Unchecked[i].Keys, keys)
 			return
 		}
 	}
-	h.Unchecked = append(h.Unchecked, unchecked{[]string{what}, []string{site}, reason})
+	h.Unchecked = append(h.Unchecked, unchecked{[]string{what}, []string{site}, [][]string{keys}, reason})
+}
+
+// skip notes what was not looked at, because the answer would say nothing right now. That is no trouble, so no page says
+// it, and it does not change the exit code of "simple-panel status". But without it, whoever compares two reports would
+// take a warning for gone that is only left out. So each place here that leaves one out calls this, or cannotCheck.
+// site is "" for the server.
+func (h *health) skip(site, what, reason string, keys ...string) {
+	h.Skipped = append(h.Skipped, status.Missing{Site: site, What: what, Reason: reason, Keys: keys})
 }
 
 // inAgentLog is the reason if the agent has none for the page.
@@ -160,6 +180,46 @@ func (s *server) askAboutSites(ctx context.Context, all *sync.WaitGroup, questio
 	})
 }
 
+// What the warnings are about that need the same answer of the agent.
+var (
+	aboutServices     = []string{"service-down", "service-off", "service-missing", "service-replaced", "service-old-program"}
+	aboutUpdates      = []string{"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository"}
+	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
+	aboutCertificates = []string{"certificate-missing", "certificate-expired", "certificate-ends", "certificate-not-real"}
+	aboutFiles        = []string{"files-outdated", "files-changed", "files-attention"}
+	aboutSites        = []string{"site-missing", "site-damaged", "site-unfinished", "site-unknown", "site-failed", "program-differs", "redis-differs"}
+	aboutSSH          = []string{"ssh-open", "ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down"}
+	aboutRedis        = []string{"redis-down", "redis-full", "redis-almost", "redis-differs"}
+	aboutPrograms     = []string{"program-broken", "program-stopped", "program-paused", "program-differs"}
+)
+
+// aboutOneSite are all warnings about a site that depend on what the server has of it.
+var aboutOneSite = slices.Compact(slices.Sorted(slices.Values(slices.Concat(aboutSites, aboutServices, aboutCertificates, aboutRedis, aboutPrograms, aboutCron, []string{"site-differs", "site-attention"}))))
+
+// aboutWhatRuns are those of them that a site cannot have as long as it is turned off.
+var aboutWhatRuns = slices.DeleteFunc(slices.Clone(aboutOneSite), func(key string) bool {
+	return strings.HasPrefix(key, "site-") || strings.HasSuffix(key, "-differs")
+})
+
+// dashboardQuestions is what health asks the agent about the server, in this order.
+var dashboardQuestions = []struct {
+	what string
+	keys []string
+}{
+	// It also says since when the server runs, without which nobody can tell whether something is overdue.
+	{"the disks", []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "email-pending", "backup-old", "updates-not-seen"}},
+	{"the services", aboutServices},
+	{"the updates", aboutUpdates},
+	{"the backups", aboutBackups},
+	{"the certificates", aboutCertificates},
+	{"the files of the panel", aboutFiles},
+	{"the firewall", []string{"firewall-off", "firewall-open"}},
+	{"the sites", aboutSites},
+	{"the configuration of nginx", []string{"nginx-config"}},
+	{"the settings of the server", []string{"clock"}},
+	{"the notifications by mail", []string{"notify-failed", "notify-stopped"}},
+}
+
 // health asks for everything at once, so it takes as long as the slowest answer.
 func (s *server) health(ctx context.Context) (*health, error) {
 	h := new(health)
@@ -179,8 +239,11 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	if err != nil {
 		return nil, err
 	}
+	if h.pending, err = s.Store.PendingJobs(ctx, api.OpTLSIssue, api.OpTLSEmail); err != nil {
+		return nil, err
+	}
 	var all sync.WaitGroup
-	problems := make([]error, 10)
+	problems := make([]error, len(dashboardQuestions))
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
@@ -191,27 +254,35 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
 	ask(ctx, s, &all, api.OpNginxCheck, struct{}{}, &h.Nginx, &problems[8])
 	ask(ctx, s, &all, api.OpServerSettings, struct{}{}, &h.Settings, &problems[9])
+	ask(ctx, s, &all, api.OpNotifyStatus, struct{}{}, &h.Notify, &problems[10])
 	s.askAboutSites(ctx, &all, append(s.askRedis(h, redis), s.askPrograms(h, programs)...))
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx", "the settings of the server"} {
+	for i, about := range dashboardQuestions {
 		if problems[i] != nil {
-			h.cannotCheck(name, agentProblem(problems[i]))
+			h.cannotCheck(about.what, agentProblem(problems[i]), about.keys...)
 		}
 	}
 	if h.Server != nil && len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0 {
-		h.cannotCheck("the disks", inAgentLog)
+		h.cannotCheck("the disks", inAgentLog, "disk-full")
 	}
 	if h.Server != nil && len(h.Server.UnknownDisks) > 0 {
-		h.cannotCheck("the disk with "+enumerate(h.Server.UnknownDisks), inAgentLog)
+		h.cannotCheck("the disk with "+enumerate(h.Server.UnknownDisks), inAgentLog, "disk-full")
 	}
 	if h.Server != nil && h.Server.EmailUnknown {
-		h.cannotCheck("the e-mail address for Let's Encrypt", inAgentLog)
+		h.cannotCheck("the e-mail address for Let's Encrypt", inAgentLog, "email-pending")
+	}
+	if h.Files != nil && h.Files.Unclear {
+		h.cannotCheck("all files of the panel", inAgentLog, "files-outdated", "files-attention")
 	}
 	if h.Server != nil && h.Server.NetworkUnknown {
-		h.cannotCheck("the rules for what sites reach in the network", "The agent has started and has not looked at them yet.")
+		h.cannotCheck("the rules for what sites reach in the network", "The agent has started and has not looked at them yet.", "network-rules")
 	}
 	if h.Files != nil && h.Files.Looking {
-		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.")
+		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.", aboutFiles...)
+	}
+
+	if h.Services != nil && h.Services.OldUnknown {
+		h.cannotCheck("which services still run the program from before an update", inAgentLog, "service-old-program")
 	}
 
 	h.aboutNginx()
@@ -227,6 +298,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutUpdates(s.now())
 	h.aboutFiles()
 	h.aboutEmail()
+	h.aboutNotify()
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	return h, nil
 }
@@ -259,6 +331,22 @@ func (h *health) warn(w warning) {
 	h.Warnings = append(h.Warnings, w)
 }
 
+// isWorkedOn reports whether the agent changes or restores a site right now. A job that only waits is no reason for
+// anything that is wrong with the site, and neither is a restore that was cut off.
+func (h *health) isWorkedOn(domain ident.Domain) bool {
+	busy := func(site api.CheckedSite) bool { return site.Domain == domain && site.State == api.SiteBusy }
+	site := h.site(domain)
+	return h.Check != nil && slices.ContainsFunc(h.Check.Sites, busy) || site != nil && site.Job.Status == store.JobRunning
+}
+
+// isOrdered reports whether a job looks after the certificate of a site.
+func (h *health) isOrdered(domain ident.Domain) bool {
+	return slices.ContainsFunc(h.pending, func(job store.Job) bool {
+		var ref api.SiteRef
+		return job.Op == api.OpTLSIssue && json.Unmarshal(job.Payload, &ref) == nil && ref.Domain == domain
+	})
+}
+
 // site returns a site by its name, or nil.
 func (h *health) site(domain ident.Domain) *store.Site {
 	for i := range h.Sites {
@@ -273,7 +361,7 @@ func (h *health) aboutNginx() {
 	switch {
 	case h.Nginx == nil:
 	case h.Nginx.Unknown != "":
-		h.cannotCheck("the configuration of nginx", h.Nginx.Unknown)
+		h.cannotCheck("the configuration of nginx", h.Nginx.Unknown, "nginx-config")
 	case h.Nginx.Problem != "":
 		h.warn(warning{Key: "nginx-config", Kind: "danger", Path: "/server", Section: nginxSection, Title: "nginx cannot start again with its present files",
 			Text:    "nginx says: " + sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] ")) + "\nThe nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says:",
@@ -296,6 +384,10 @@ func (h *health) aboutServices(now time.Time) {
 			old := w
 			old.Key, old.Kind, old.Title, old.Text = "service-old-program", "warning", title+" still runs the program from before an update", text
 			h.warn(old)
+		}
+		if reason := h.serviceIsBusy(service, now); reason != "" {
+			h.skip(w.Site, title, reason, "service-down", "service-off", "service-missing", "service-replaced")
+			continue
 		}
 		switch service.State {
 		case api.ServiceFailed, api.ServiceStopped:
@@ -325,6 +417,7 @@ func (h *health) aboutServices(now time.Time) {
 			}
 		case api.ServiceStarting:
 			if service.Since.IsZero() || now.Sub(service.Since) < longStart {
+				h.skip(w.Site, title, "It is starting.", "service-down", "service-off", "service-missing", "service-replaced")
 				continue
 			}
 			w.Key, w.Kind, w.Title, w.Text = "service-down", "danger", title+" does not come to the end of its start", fmt.Sprintf("As long as that is so, %s.", without)
@@ -333,6 +426,29 @@ func (h *health) aboutServices(now time.Time) {
 		}
 		h.warn(w)
 	}
+}
+
+// catchesUp reports whether the backup that a server has missed while it was off is about to begin: nobody has tried since
+// its start, and the timer waits for a part of an hour by chance before it does.
+func catchesUp(next, lastRun, started, now time.Time) bool {
+	return !next.IsZero() && next.Sub(now) < time.Hour && lastRun.Before(started)
+}
+
+// serviceIsBusy says why it is no wonder that a service does not run right now, or returns "". A restore turns a site
+// off for as long as it takes, and an update stops a service before it installs another version.
+func (h *health) serviceIsBusy(service api.ServiceState, now time.Time) string {
+	switch {
+	case service.State == api.ServiceRuns:
+	case service.Site != nil && h.isWorkedOn(*service.Site):
+		return "The site is being changed right now."
+	case h.Updates == nil || !h.Updates.Busy:
+	case service.State == api.ServiceStopped && !service.Since.IsZero() && now.Sub(service.Since) < longStart,
+		// Nobody knows since when it is so. But apt can also wait for an answer for days, and then no package is at work.
+		// One that hangs is a problem of its own after some time.
+		(service.State == api.ServiceMissing || service.State == api.ServiceStopped && service.Since.IsZero()) && h.Updates.Script != nil:
+		return "Packages are being installed or removed right now."
+	}
+	return ""
 }
 
 func (h *health) aboutServer() {
@@ -355,16 +471,16 @@ func (h *health) aboutServer() {
 	}
 	h.aboutGuards()
 	if h.Server.NetworkProblem != "" && h.Server.NetworkClosed { // otherwise see adviceAboutNetwork
-		h.warn(warning{Key: "network-rules", Kind: "warning", Path: "/server", Section: stateSection, Title: networkTitle,
+		h.warn(warning{Key: "network-rules", Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: stateSection, Title: networkTitle,
 			Text:    sentenceEnd(capital(h.Server.NetworkProblem)) + " All sites that are not closed run as usual. The panel tries it again every few minutes. To see more, run on the server:",
 			Command: networkCommand})
 	}
 	if h.Server.NetworkLoose != "" {
-		h.warn(warning{Key: "network-rules", Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites could start without their rules",
+		h.warn(warning{Key: "network-rules", Names: []string{networkFiles}, Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites could start without their rules",
 			Text: "Somebody has changed or deleted a file simple-panel-network.conf of these closed sites: " + h.Server.NetworkLoose + ". As long as that is so, they start after a restart of the server also if the rules for what they reach in the network are missing. The page of the site names the file. To have it written anew, apply the settings of the site again."})
 	}
 	if h.Server.NetworkWaited != "" {
-		h.warn(warning{Key: "network-rules", Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites did not start with the server",
+		h.warn(warning{Key: "network-rules", Names: []string{networkStart}, Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites did not start with the server",
 			Text:    "The rules for what they reach in the network could not be loaded then, and without them a closed site does not start: " + h.Server.NetworkWaited + ". The panel starts them once the rules are there. It could happen at the next start again, and this stays until then. To see why, run on the server:",
 			Command: "sudo journalctl --boot --unit=simple-panel-network"})
 	}
@@ -373,25 +489,25 @@ func (h *health) aboutServer() {
 // aboutGuards says what sites are not kept from, with what helps against just that.
 func (h *health) aboutGuards() {
 	var kernel []string
-	add := func(title, text, command string) {
-		h.warn(warning{Key: "kernel-guard", Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
+	add := func(about, title, text, command string) {
+		h.warn(warning{Key: "kernel-guard", Names: []string{about}, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
 	for _, one := range h.Server.Unguarded {
 		what := sentenceEnd(capital(one.What))
 		switch one.About {
 		case api.UnguardedName:
-			add("A site can hear what this server starts", what+" It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.", "")
+			add(one.About, "A site can hear what this server starts", what+" It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.", "")
 		case api.UnguardedModule:
-			add("The kernel has a module that no site needs", what+" It goes when the server restarts, so nothing has to be done before the next restart.", "")
+			add(one.About, "The kernel has a module that no site needs", what+" It goes when the server restarts, so nothing has to be done before the next restart.", "")
 		case api.UnguardedStart:
-			add("Sites were not kept from everything", what+" The panel makes up for it as far as it can, but what sites have opened before that stays until they end it. A restart of the server puts it right, if the unit works again. To see how it is, run on the server:",
+			add(one.About, "Sites were not kept from everything", what+" The panel makes up for it as far as it can, but what sites have opened before that stays until they end it. A restart of the server puts it right, if the unit works again. To see how it is, run on the server:",
 				"sudo systemctl status simple-panel-guard")
 		default:
 			kernel = append(kernel, one.What)
 		}
 	}
 	if len(kernel) > 0 {
-		add("The kernel does not keep sites from all that it should", "Sites go on as before, but this is not as it should be: "+sentenceEnd(strings.Join(kernel, "; "))+
+		add(api.UnguardedKernel, "The kernel does not keep sites from all that it should", "Sites go on as before, but this is not as it should be: "+sentenceEnd(strings.Join(kernel, "; "))+
 			" The panel tries it at every start. A kernel of your own, or a server that is a container, may not have what it takes. To try it again, run on the server:",
 			"sudo systemctl restart simple-panel-agent")
 	}
@@ -411,6 +527,9 @@ func (h *health) aboutFirewall() {
 		add("firewall-off", "The firewall is off")
 	case h.Firewall.Incoming == "allow":
 		add("firewall-open", "The firewall lets in whatever no rule is about")
+	}
+	if !h.Firewall.Installed || !h.Firewall.Active {
+		h.skip("", "what the firewall lets in", "There is none, or it is off.", "firewall-open")
 	}
 }
 
@@ -432,9 +551,15 @@ func (h *health) aboutBackups(s *server) {
 	}
 	if !h.Backups.Ready {
 		add("backup-none", "danger", "This server makes no backups", "What is lost or deleted cannot be had back.")
+		h.skip("", "how the backups go", "There are none.", aboutBackups...)
 		return
 	}
-	if h.Backups.Next.IsZero() {
+	switch {
+	case h.Backups.NextUnknown:
+		h.cannotCheck("when the next backup runs", inAgentLog, "backup-unscheduled")
+	case h.Backups.NextLater:
+		h.skip("", "when the next backup runs", "One runs right now.", "backup-unscheduled")
+	case h.Backups.Next.IsZero():
 		add("backup-unscheduled", "danger", "No backup is scheduled", "Somebody has turned the timer off.")
 	}
 	limit := backupAgeLimit(h.Backups.Hours)
@@ -445,6 +570,8 @@ func (h *health) aboutBackups(s *server) {
 		place := s.describePlace(p, limit)
 		title := "Backups: " + place.Title
 		switch {
+		case place.Stale != "" && h.Server != nil && s.now().Sub(h.Server.Started) < limit && (h.Backups.Running || catchesUp(h.Backups.Next, p.LastRun, h.Server.Started, s.now())):
+			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old", "backup-failed")
 		case place.Stale != "":
 			text := place.Stale
 			if p.Error != "" {
@@ -455,6 +582,8 @@ func (h *health) aboutBackups(s *server) {
 			add("backup-failed", "danger", title, "The last backup did not succeed: "+p.Error)
 		case p.LastRun.IsZero() && h.Server != nil && !h.Server.Started.IsZero() && s.now().Sub(h.Server.Started) > limit:
 			add("backup-old", "danger", title, fmt.Sprintf("The server has been running for more than %d hours, but no backup was ever made here.", limit/time.Hour))
+		case p.LastRun.IsZero(): // after a restart of the server, that is said again only once it has run for long enough
+			h.skip("", "whether the backups are too old", "None was made yet in a place, and the server has not been running for long.", "backup-old")
 		}
 		if p.CheckError != "" {
 			add("backup-damaged", "danger", title, "The last check has found a problem, so backups there may be damaged: "+p.CheckError)
@@ -483,6 +612,10 @@ func (h *health) aboutCertificates(now time.Time) {
 			}
 		} else {
 			w.Command = "sudo simple-panel setup"
+		}
+		if cert.Site != nil && (h.isWorkedOn(*cert.Site) || h.isOrdered(*cert.Site)) && (cert.NotAfter.IsZero() || h.waitsForLetsEncrypt(cert)) {
+			h.skip(w.Site, what, "It is being ordered, or the site is being changed.", aboutCertificates...)
+			continue
 		}
 		switch left := cert.NotAfter.Sub(now); {
 		case cert.NotAfter.IsZero():
@@ -540,7 +673,7 @@ func (h *health) aboutSites(now time.Time) {
 	if h.Check != nil {
 		var err error
 		if h.troubles, err = troublesOf(*h.Check, h.Sites); err != nil {
-			h.cannotCheck("the sites", inAgentLog)
+			h.cannotCheck("the sites", inAgentLog, aboutSites...)
 		}
 	}
 	for _, site := range h.Sites {
@@ -565,6 +698,25 @@ func (h *health) aboutSites(now time.Time) {
 			h.warn(warning{Key: "php-old", Site: name, Kind: "warning", Title: name + " runs an old PHP", Text: text + " Choose a newer version.", Path: path + "/settings", Link: "Go to its settings"})
 		}
 	}
+	h.skipSites()
+}
+
+// skipSites notes the sites of which the server cannot say, or not say now, how they are.
+func (h *health) skipSites() {
+	changing := h.changingSites()
+	for _, site := range h.Sites {
+		name := site.Spec.Domain.String()
+		switch trouble := h.troubles[site.ID]; {
+		case site.Status() == store.SiteWorking || changing[site.Spec.Domain]:
+			h.skip(name, name, "It is being changed right now.", aboutOneSite...)
+		case trouble != nil:
+			h.skip(name, name, "The server does not have it as it should be, so what is missing there says nothing.", aboutOneSite...)
+		case h.lacks(site.Spec.Domain): // its creation has failed, which is said
+			h.skip(name, name, "It was never created.", aboutOneSite...)
+		case !site.Spec.Enabled:
+			h.skip(name, "what runs for "+name, "The site is turned off.", aboutWhatRuns...)
+		}
+	}
 }
 
 func (h *health) aboutUpdates(now time.Time) {
@@ -578,9 +730,10 @@ func (h *health) aboutUpdates(now time.Time) {
 	}
 	add := func(key, kind, title, text string) { addTo(updatesSection, key, kind, title, text) }
 	automatic := func(key, kind, title, text string) { addTo(automaticSection, key, kind, title, text) }
+	h.skipUpdates(u)
 	switch {
 	case u.Unknown != "" && u.Looking: // which is no trouble: the server or the agent has just started
-		h.cannotCheck("the pending updates", sentenceEnd(u.Unknown))
+		h.cannotCheck("the pending updates", sentenceEnd(u.Unknown), aboutUpdates...)
 	case u.Unknown != "":
 		add("updates-unknown", "warning", "The pending updates are not known", sentenceEnd(u.Unknown))
 	}
@@ -650,8 +803,10 @@ func (h *health) aboutUpdates(now time.Time) {
 	// If only some of them could not be read, that is said above.
 	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
 		add("updates-not-seen", "warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006, 15:04 UTC"), "What is pending may therefore not be all.")
-	case u.Tried.IsZero() && !u.Soon && h.Server != nil && now.Sub(h.Server.Started) > day:
+	case u.Tried.IsZero() && !u.Soon && h.Server != nil && !h.Server.Started.IsZero() && now.Sub(h.Server.Started) > day:
 		add("updates-not-seen", "warning", "Updates were never looked for", "What is pending may therefore not be all.")
+	case u.Tried.IsZero():
+		h.skip("", "whether the server looks for updates", "It has not been running for long.", "updates-not-seen")
 	}
 	if len(u.Unfinished) > 0 {
 		add("packages-broken", "danger", "Packages are only half installed", strings.Join(u.Unfinished, ", ")+". Whatever needs them may not work. The page Server can finish that.")
@@ -667,10 +822,52 @@ func (h *health) aboutUpdates(now time.Time) {
 	}
 }
 
+// skipUpdates notes which warnings aboutUpdates leaves out.
+func (h *health) skipUpdates(u *api.UpdatesList) {
+	const what = "the updates"
+	switch {
+	case u.Busy || u.Last != nil && u.Last.Running:
+		h.skip("", what, "Packages are being installed or removed right now.", aboutUpdates...)
+	case u.Unknown != "" || u.Unmet:
+		h.skip("", what, "It is not known which ones are pending.", aboutUpdates...)
+	}
+	if len(u.Off) > 0 || !u.Security {
+		h.skip("", "which updates wait for longer than they should", "They are not installed by themselves.", "updates-off", "updates-overdue")
+	}
+	if slices.ContainsFunc(u.Sources, func(source api.UpdateSource) bool { return source.Host == "" }) {
+		h.skip("", "the updates of a repository", "It was changed, and does not say where it is.", "updates-off", "updates-overdue", "updates-held")
+	}
+}
+
+// aboutNotify warns if nobody would get a mail although somebody counts on it.
+func (h *health) aboutNotify() {
+	n := h.Notify
+	if n == nil || !n.On {
+		return
+	}
+	w := warning{Kind: "warning", Path: "/server", Section: notifySection}
+	switch {
+	case n.Broken:
+		w.Key, w.Title, w.Command = "notify-failed", "No mails about problems go out", "sudo simple-panel notify setup"
+		w.Text = "Their settings cannot be read. Until you enter them again, new problems are only here. Run on the server:"
+	case n.Stopped:
+		w.Key, w.Title, w.Command = "notify-stopped", "Nobody looks for problems to send a mail about", "sudo systemctl enable "+notify.Timer+"; sudo systemctl restart "+notify.Timer
+		w.Text = "The timer for that is off, or nothing has come of it for an hour. Until that is over, new problems are only here. To turn it on again, run on the server:"
+	case n.Failing != "" && n.Long:
+		w.Key, w.Title, w.Command = "notify-failed", "No mails about problems go out", "sudo simple-panel notify test"
+		w.Text = "Since " + n.Since.UTC().Format("2 Jan 2006, 15:04 UTC") + ": " + sentenceEnd(n.Failing) + " New problems are only here until then. If the settings are right, the next attempt comes by itself. To correct them, use notify setup in place of notify test. Run on the server:"
+	default:
+		return
+	}
+	h.warn(w)
+}
+
 func (h *health) aboutEmail() {
-	if h.Server != nil && h.Server.EmailPending {
+	if slices.ContainsFunc(h.pending, func(job store.Job) bool { return job.Op == api.OpTLSEmail }) {
+		h.skip("", "the e-mail address for Let's Encrypt", "It is being changed right now.", "email-pending")
+	} else if h.Server != nil && h.Server.EmailPending {
 		h.warn(warning{Key: "email-pending", Kind: "warning", Path: "/server", Section: emailSection, Title: "Let's Encrypt may still have the earlier e-mail address",
-			Text: "The panel has " + h.Server.Email + ", but the account at Let's Encrypt has not got that yet, or it is not known. If no job is about it right now, change the address again. The last attempt says what was in the way."})
+			Text: "The panel has " + h.Server.Email + ", but the account at Let's Encrypt has not got that yet, or it is not known. Change the address again. The last attempt says what was in the way."})
 	}
 }
 
@@ -786,8 +983,8 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	for _, unknown := range h.NotKnown { // the page of the server has these in the card about them
-		for _, what := range unknown.What {
-			h.cannotCheck(what, unknown.Reason)
+		for i, what := range unknown.What {
+			h.cannotCheck(what, unknown.Reason, unknown.Keys[i]...)
 		}
 	}
 	view := dashboard{health: h, Advised: h.advised(), Calm: len(h.Warnings) == 0 && len(h.Unchecked) == 0 && h.Server != nil && !sshNeedsAttention(h.Server.SSH)}
