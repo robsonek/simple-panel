@@ -21,8 +21,13 @@ const (
 	OpBackupNetwork = "backup.network"
 )
 
-// BackupNetworkWait is after how long OpBackupNetwork gives up.
-const BackupNetworkWait = time.Minute
+const (
+	// SiteNetworkWait is after how long OpSiteNetwork has answered or gives up. Mostly it takes a fraction of a second. It
+	// can be all of that if others ask at the same time, or if nft or sshd do not answer.
+	SiteNetworkWait = 30 * time.Second
+	// BackupNetworkWait is after how long OpBackupNetwork gives up.
+	BackupNetworkWait = time.Minute
+)
 
 // MaxNetworkExceptions is how many exceptions the network of a site can have, of both kinds together.
 const MaxNetworkExceptions = 20
@@ -123,11 +128,13 @@ type NetworkQuery struct {
 	// Ports of this server that SiteNetwork.Ports has to tell about besides those of the exceptions, such as one that
 	// somebody wants to allow. At most MaxNetworkExceptions.
 	Ports []ident.Port `json:",omitempty"`
+	// Networks are the same for SiteNetwork.Networks.
+	Networks []NetworkAccess `json:",omitempty"`
 }
 
 func (q NetworkQuery) Check() error {
-	if len(q.Ports) > MaxNetworkExceptions {
-		return fmt.Errorf("at most %d ports can be asked about at once", MaxNetworkExceptions)
+	if len(q.Ports) > MaxNetworkExceptions || len(q.Networks) > MaxNetworkExceptions {
+		return fmt.Errorf("at most %d ports and as many networks can be asked about at once", MaxNetworkExceptions)
 	}
 	return nil
 }
@@ -142,12 +149,17 @@ const (
 // SiteNetwork is what a site reaches, and what it has tried.
 //
 // Whoever is in the site writes the notes in it, by connecting to whatever he wants to have there. So a page never
-// ticks a box because of a note, says next to each what listens there, and has a button for it only with Offer.
+// ticks a box because of a note, says next to each what listens there, and has a button for it only with Offer. What is offered
+// can belong to somebody else a moment later. So whoever is about to allow something asks for that very port or network again,
+// and says in the question what Use has about it.
+//
+// All of this is for the administrator. If the user of a site is shown his own notes one day, then without Use, Ports,
+// Networks and Unknown, which tell about other sites and the server.
 type SiteNetwork struct {
 	// Network is what counts on the server. The settings of the panel can already be others.
 	Network NetworkSpec
 	Rules   string // one of those above
-	Problem string `json:",omitempty"` // why they are missing or it is not known, or what is wrong nevertheless, for people
+	Problem string `json:",omitempty"` // why they are missing or it is not known, or what is wrong or missing in the lists nevertheless, for people
 
 	// Since is when the kernel began to take notes, mostly at the start of the server: it forgets all of them with a
 	// restart. What the site has done before is not in them. Zero if that is not known. If the notes cannot be read, Rules is
@@ -156,14 +168,17 @@ type SiteNetwork struct {
 	// Reached is what an open site has reached and a closed one would be refused, for NetworkReachedFor. A site that was
 	// closed meanwhile still has it.
 	Reached NetworkNotes
-	// Refused is what a closed site was refused, for NetworkRefusedFor. Addresses at which clouds hand out secrets are
-	// not in it, and neither are pings.
+	// Refused is what a closed site was refused, for NetworkRefusedFor. Never in it are attempts to reach link-local
+	// addresses, such as 169.254.169.254, and the others at which clouds hand out secrets, and pings: they are refused, and
+	// the kernel does not note them. So an empty list does not say that the site has tried nothing.
 	Refused NetworkNotes
 
 	// Ports tells about those of the exceptions and those that were asked for, each once, in ascending order.
 	Ports []NetworkPort
-	// Unknown is what could not be found out about ports of this server, each as a sentence for people. No note about
-	// this server has Offer then.
+	// Networks does the same for networks, in the order in which the exceptions and the question have them.
+	Networks []NetworkPlace
+	// Unknown is what could not be found out about ports of this server and about networks, each as a sentence for people.
+	// Nothing has Offer then.
 	Unknown []string `json:",omitempty"`
 }
 
@@ -173,13 +188,15 @@ const (
 	NetworkRefusedFor = 7 * 24 * time.Hour
 )
 
-// MaxNetworkNotes is how many notes each list has at most.
+// MaxNetworkNotes is how many notes each list has at most. If there are more, it has the newest and the oldest, half of each,
+// because what a site has needed for long counts as much as what it has tried now.
 const MaxNetworkNotes = 100
 
 // NetworkNotes are lists with the newest note first.
 //
 // A site can add 20 notes about this server and 20 about networks at once, then one of each kind every hour. Full says
-// that it has used all that up at some time, so that others may be missing: somebody may be looking around in the site.
+// that it has used all that up at some time, or that the kernel had no room because of all sites together, so that others may be
+// missing: somebody may be looking around in the site. That can also be so with More and without Full: one new port every hour fits.
 type NetworkNotes struct {
 	Here     []NetworkNote `json:",omitempty"` // about ports of this server
 	HereFull bool          `json:",omitempty"`
@@ -201,10 +218,12 @@ type NetworkNote struct {
 	Address   *netip.Addr `json:",omitempty"`
 	Port      *ident.Port `json:",omitempty"` // nil for a ping
 	Protocols []string    // some of "tcp", "udp" and "icmp" (a ping), in this order
-	Use       *NetworkUse `json:",omitempty"` // of a port of this server
+	Use       *NetworkUse `json:",omitempty"` // of a port of this server, or of an address about which something is known
 	// Allowed: a closed site with the exceptions of this one reaches it, so nothing has to be done. An exception came
 	// after the note, or it is the application of the site itself.
 	Allowed bool `json:",omitempty"`
+	// Never says what the address is if no exception opens it, such as one of multicast, as a sentence for people.
+	Never string `json:",omitempty"`
 	// Offer: a button may allow it. Whatever else an owner wants to allow, he types himself: what belongs to the panel, SSH
 	// or another site, a whole address, and what cannot be allowed at all.
 	Offer bool `json:",omitempty"`
@@ -212,20 +231,38 @@ type NetworkNote struct {
 
 // NetworkPort tells about a port of this server.
 type NetworkPort struct {
-	Port ident.Port
-	Use  NetworkUse
+	Port  ident.Port
+	Use   NetworkUse
+	Offer bool `json:",omitempty"` // as in NetworkNote, at this moment, also if it is an exception already
 }
 
-// NetworkUse is what a port of this server is there for today. When a note was taken, that could be something else.
+// NetworkPlace tells about a private network, or an address in it. Its Use has only TargetOf, Bridge and More.
+type NetworkPlace struct {
+	Network NetworkAccess
+	Use     NetworkUse
+	Never   string `json:",omitempty"` // as in NetworkNote
+	Offer   bool   `json:",omitempty"` // as in NetworkPort, and only for one port of one address
+}
+
+// NetworkUse is what a port of this server, or an address in a network, is there for today. When a note was taken, that could
+// be something else.
 type NetworkUse struct {
 	Panel bool `json:",omitempty"` // the port of the panel
 	SSH   bool `json:",omitempty"` // sshd listens there or will
 	// TargetOf are the sites that forward their requests there, so it is their application. Whoever reaches it directly
-	// is past the password and the other rules of such a site.
+	// is past the password and the other rules of such a site. A site whose target is a name that cannot be looked up now is
+	// among them, because it could lead there.
 	TargetOf []ident.Domain `json:",omitempty"`
 	// Listeners has whoever listens there, for TCP or UDP, each once. Without any, the panel sees none: a container
-	// whose port only the firewall forwards is not seen.
-	Listeners []NetworkListener `json:",omitempty"`
+	// whose port only the firewall forwards is not seen. With ListenersUnknown, it could not look.
+	Listeners        []NetworkListener `json:",omitempty"`
+	ListenersUnknown bool              `json:",omitempty"`
+	// Bridge: the address is in the network of a bridge of this server, so mostly it is a container, and can belong to the
+	// application of another site without anybody knowing.
+	Bridge bool `json:",omitempty"`
+	// OtherSite: it belongs to another site than the one that was asked about. That is so for some in TargetOf and Listeners,
+	// and for a program of a site that is being created or deleted, which has no name there.
+	OtherSite bool `json:",omitempty"`
 	// More: TargetOf or Listeners were cut after MaxNetworkUses.
 	More bool `json:",omitempty"`
 }
@@ -233,7 +270,8 @@ type NetworkUse struct {
 // MaxNetworkUses is how many sites and how many listeners a NetworkUse names.
 const MaxNetworkUses = 10
 
-// NetworkListener is a program that waits for connections. One of the first three says what it is, if any does.
+// NetworkListener is a program that waits for connections. One of the first three says what it is, if any does. Of a service with
+// several processes at the same socket, it is the one that has started the others, so it is the same each time.
 type NetworkListener struct {
 	Site      *ident.Domain `json:",omitempty"` // it runs as the user of this site
 	Container bool          `json:",omitempty"` // it forwards to a container of Docker
@@ -244,7 +282,11 @@ type NetworkListener struct {
 // BackupNetwork is what a site reaches according to a backup.
 type BackupNetwork struct {
 	Network NetworkSpec
-	// Ports tells for each exception for a port what is there on this server today. The backup may be from another one.
-	Ports   []NetworkPort
-	Unknown []string `json:",omitempty"` // as in SiteNetwork
+	// Target is the application of a proxy site. The site reaches that as well, and what the application reaches is not
+	// restricted. Nil for other sites.
+	Target *ident.ProxyTarget `json:",omitempty"`
+	// Ports and Networks tell for each exception what is there today, without Offer. The backup may be from another server.
+	Ports    []NetworkPort
+	Networks []NetworkPlace
+	Unknown  []string `json:",omitempty"` // as in SiteNetwork
 }

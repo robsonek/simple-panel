@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -47,6 +48,9 @@ func notesText(t *testing.T, notes []api.NetworkNote, since time.Time) string {
 			}
 			words = append(words, string(use))
 		}
+		if note.Never != "" {
+			words = append(words, "never")
+		}
 		if note.Allowed {
 			words = append(words, "allowed")
 		}
@@ -62,11 +66,15 @@ func notesText(t *testing.T, notes []api.NetworkNote, since time.Time) string {
 // The notes come from the kernel and from nft as they are, the names of who listens from /proc and systemd, and the exceptions
 // from a backup that a command in a service of its own reads.
 func TestNetworkNotesAndABackup(t *testing.T) {
-	webServer(t)
+	a := webServer(t)
 	aptGet(t, "install", "nftables", "curl")
 	needSandbox(t)
 	needBackups(t)
 	privateNetwork(t)
+	const container = "172.30.0.2" // where one would be, behind a bridge of this server
+	for _, command := range []string{"link add sp-test-bridge type bridge", "addr add 172.30.0.1/24 dev sp-test-bridge", "link set sp-test-bridge up"} {
+		output(t, "/usr/sbin/ip", strings.Fields(command)...)
+	}
 	port := func(number string) ident.Port { return parse(t, ident.ParsePort, number) }
 	database := port("5432")
 	spec, neighbour := phpSpec(t, "noted.test", "8.4"), phpSpec(t, "neighbour.test", "8.4")
@@ -88,7 +96,7 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 		return "python3 " + waysPath + " <<'WAYS'\n" + strings.Join(all, "\n") + "\nWAYS\n"
 	}
 	tried := ways("tcp 127.0.0.1 25", "tcp ::1 25", "udp 127.0.0.1 25", "tcp 127.0.0.1 3000", "tcp 127.0.0.1 3001", "tcp 127.0.0.1 "+helper, "tcp "+serverIP+" 22", "tcp ::1 8443",
-		"tcp 127.0.0.1 40123", "tcp "+otherIP+" 5432", "tcp "+otherIP+" 5433", "tcp 169.254.169.254 80")
+		"tcp 127.0.0.1 40123", "tcp "+otherIP+" 5432", "tcp "+otherIP+" 5433", "tcp 169.254.169.254 80", "tcp "+container+" 3000", "udp 239.1.1.1 3000")
 	check := func(what, got, want string) {
 		t.Helper()
 		if got != want {
@@ -105,13 +113,17 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 	check("refused here", notesText(t, got.Refused.Here, began), strings.Join([]string{
 		`22 tcp {"SSH":true,"Listeners":[{"Service":"ssh","Program":"sshd"}]}`,
 		`25 tcp,udp ` + here + ` offer`,
-		`3000 tcp {"TargetOf":["app.test"],"Listeners":[{"Service":"sp-test-here","Program":"python3"}]}`,
+		`3000 tcp {"TargetOf":["app.test"],"Listeners":[{"Service":"sp-test-here","Program":"python3"}],"OtherSite":true}`,
 		`8443 tcp {"Panel":true}`,
 	}, "\n"))
-	helpers := []string{"40123 tcp " + here, helper + ` tcp {"Listeners":[{"Site":"neighbour.test"}]}`}
+	helpers := []string{"40123 tcp " + here, helper + ` tcp {"Listeners":[{"Site":"neighbour.test"}],"OtherSite":true}`}
 	slices.Sort(helpers)
 	check("refused helpers", notesText(t, got.Refused.Helpers, began), strings.Join(helpers, "\n"))
-	check("refused away", notesText(t, got.Refused.Away, began), otherIP+" 5433 tcp offer")
+	behind := container + ` 3000 tcp {"Bridge":true}`
+	check("refused away", notesText(t, got.Refused.Away, began), otherIP+" 5433 tcp offer\n"+behind+"\n239.1.1.1 3000 udp never")
+	if len(got.Networks) != 1 || !got.Networks[0].Offer {
+		t.Errorf("networks %+v", got.Networks)
+	}
 	if len(got.Ports) != 2 || got.Ports[0].Port != port("3001") || got.Ports[1].Port != port("3306") || !slices.ContainsFunc(got.Ports[1].Use.Listeners, func(l api.NetworkListener) bool { return l.Service == "mariadb" }) {
 		t.Errorf("ports %+v", got.Ports)
 	}
@@ -129,8 +141,9 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 		t.Errorf("after a scan: %+v", got.Refused)
 	}
 
-	// Of an open site, the same things are noted, with what the rules never let anybody have.
 	mustRun(t, "backup", "run", "--site", "noted.test")
+
+	// Of an open site, the same things are noted, with what the rules never let anybody have.
 	open := spec
 	open.Network = api.NetworkSpec{}
 	mustApply(t, open)
@@ -145,7 +158,7 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 		}
 	}
 	check("reached helpers", notesText(t, slices.DeleteFunc(got.Reached.Helpers, func(n api.NetworkNote) bool { return n.Port.String() != "40123" }), began), "40123 tcp "+here)
-	check("reached away", notesText(t, got.Reached.Away, began), otherIP+" 5432 tcp offer\n"+otherIP+" 5433 tcp offer\n169.254.169.254 80 tcp")
+	check("reached away", notesText(t, got.Reached.Away, began), otherIP+" 5432 tcp offer\n"+otherIP+" 5433 tcp offer\n169.254.169.254 80 tcp never\n"+behind+"\n239.1.1.1 3000 udp never")
 
 	// Somebody removes the rules, and with them the notes.
 	flushed := time.Now()
@@ -155,6 +168,26 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 		t.Errorf("after a removal: since %s, %+v", got.Since, got.Reached)
 	}
 
+	// The kernel has no room for more notes of all sites together. The agent would put its own rules in place of these.
+	a.signal(t, syscall.SIGTERM)
+	small := strings.ReplaceAll(string(readOptional(networkRules)), "size 16384", "size 3")
+	write(t, "/root/small.nft", "table inet simple_panel\ndelete table inet simple_panel\n"+small)
+	output(t, nft, "-f", "/root/small.nft")
+	lost := func() string { return output(t, nft, "list", "set", "inet", "simple_panel", "lost") }
+	uid := fmt.Sprint(siteUser(t, open).Uid)
+	connect := func(ports string) string {
+		return asSite(t, open, "python3 -c \"import socket; print([len(socket.create_connection(('127.0.0.1', p)).recv(5)) for p in ("+ports+")])\"")
+	}
+	connect("25, 3000, 3001")
+	if said := lost(); strings.Contains(said, uid) {
+		t.Errorf("three have room: %s", said)
+	}
+	if said := connect("5432,"); strings.TrimSpace(said) != "[5]" || !strings.Contains(lost(), uid+" expires ") {
+		t.Errorf("one more: %s, %s", said, lost())
+	}
+	output(t, nft, "delete", "table", "inet", "simple_panel")
+	startAgent(t)
+
 	// The question before the site is brought back.
 	snapshots := siteBackups(t, spec).Snapshots
 	mustDelete(t, open)
@@ -162,7 +195,7 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 	for _, what := range []string{"read", "remembered"} {
 		start := time.Now()
 		in, err := call[api.BackupNetwork](t, api.OpBackupNetwork, request)
-		if err != nil || !in.Network.Closed || !slices.Equal(in.Network.Texts(), spec.Network.Texts()) || len(in.Unknown) != 0 || len(in.Ports) != 1 || len(in.Ports[0].Use.Listeners) != 1 {
+		if err != nil || !in.Network.Closed || !slices.Equal(in.Network.Texts(), spec.Network.Texts()) || len(in.Unknown) != 0 || len(in.Ports) != 1 || len(in.Ports[0].Use.Listeners) != 1 || len(in.Networks) != 1 {
 			t.Errorf("%s: %+v, %v", what, in, err)
 		}
 		t.Logf("%s in %s", what, time.Since(start))

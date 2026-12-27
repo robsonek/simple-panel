@@ -29,7 +29,8 @@
             {
               "Site": "api.example.com"
             }
-          ]
+          ],
+          "OtherSite": true
         },
         "Allowed": true
       }
@@ -83,6 +84,21 @@
     "HereFull": true,
     "Away": [
       {
+        "First": "2026-12-26T18:00:00Z",
+        "Address": "172.18.0.2",
+        "Port": "3000",
+        "Protocols": [
+          "tcp"
+        ],
+        "Use": {
+          "TargetOf": [
+            "api.example.com"
+          ],
+          "Bridge": true,
+          "OtherSite": true
+        }
+      },
+      {
         "First": "2026-12-25T07:00:00Z",
         "Address": "10.0.0.7",
         "Port": "5432",
@@ -90,6 +106,15 @@
           "tcp"
         ],
         "Offer": true
+      },
+      {
+        "First": "2026-12-25T06:00:00Z",
+        "Address": "224.0.0.251",
+        "Port": "5353",
+        "Protocols": [
+          "udp"
+        ],
+        "Never": "224.0.0.251 is an address of many receivers at once (multicast). No exception opens it."
       }
     ],
     "Helpers": [
@@ -104,7 +129,8 @@
             {
               "Site": "shop.example.com"
             }
-          ]
+          ],
+          "OtherSite": true
         }
       }
     ],
@@ -121,8 +147,19 @@
           {
             "Site": "api.example.com"
           }
-        ]
+        ],
+        "OtherSite": true
       }
+    }
+  ],
+  "Networks": [
+    {
+      "Network": {
+        "Network": "10.0.0.5/32",
+        "Port": "5432"
+      },
+      "Use": {},
+      "Offer": true
     }
   ]
 }
