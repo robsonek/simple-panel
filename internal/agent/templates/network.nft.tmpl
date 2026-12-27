@@ -1,3 +1,44 @@
+{{- define "network-reach"}}
+	chain {{if .Open}}open_{{end}}site {
+{{- if .Open}}
+		# Only what begins something is noted.
+		tcp flags & (fin | syn | rst | ack) != syn accept
+{{- else}}
+		# Not only the first packet is looked at, so a connection from before ends as well.
+		ct direction reply goto answer
+{{- end}}
+		fib daddr type { broadcast, multicast, anycast } goto {{template "network-rest" .}}
+		fib daddr type local goto {{if .Open}}open_{{end}}here
+		ip daddr { {{.Private4}} } goto {{if .Open}}open_{{end}}away
+		ip6 daddr { {{.Private6}} } goto {{if .Open}}open_{{end}}away
+		# The same networks as NAT64 and 6to4 write them.
+		ip6 daddr { {{.Translated}} } goto {{template "network-rest" .}}
+		accept
+	}
+	# This server: the database, the websites, names, and listeners of the site itself at ports that the kernel
+	# has chosen.
+	chain {{if .Open}}open_{{end}}here {
+		ip daddr 127.0.0.1 tcp dport 3306 accept
+		tcp dport { 80, 443 } accept
+{{- if .Open}}
+		meta l4proto { tcp, udp } th dport {{.FirstPort}}-{{.LastPort}} goto note_helper
+{{- else}}
+		# A first packet without data may pass, and what follows only if the answer came from the same user.
+		tcp dport {{.FirstPort}}-{{.LastPort}} tcp flags & (syn | ack | rst | fin) == syn goto ask
+		tcp dport {{.FirstPort}}-{{.LastPort}} meta skuid . ct mark @own accept
+{{- end}}
+		meta l4proto { tcp, udp } th dport 53 accept
+		goto {{template "network-rest" .}}
+	}
+	# Private networks: names. Never the addresses at which clouds hand out secrets.
+	chain {{if .Open}}open_{{end}}away {
+		ip daddr 169.254.0.0/16 goto {{if .Open}}note{{else}}refuse{{end}}
+		ip6 daddr { fe80::/10, fd00:ec2::254 } goto {{if .Open}}note{{else}}refuse{{end}}
+		meta l4proto { tcp, udp } th dport 53 accept
+		goto {{template "network-rest" .}}
+	}
+{{- end}}
+{{- define "network-rest"}}{{if .Open}}note{{else}}rest{{end}}{{end -}}
 # Managed by simple-panel; changes are overwritten.
 #
 # What the processes of sites reach on this server and in its private networks. They are told apart by their
@@ -70,8 +111,11 @@ table inet simple_panel {
 		type filter hook output priority filter; policy accept;
 	}
 	chain open_site { }
+	chain open_here { }
+	chain open_away { }
 	chain note { }
 	chain note_helper { }
+	chain note_other { }
 {{- if .Closed}}
 	chain site { }
 	chain answer { }
@@ -95,21 +139,11 @@ table inet simple_panel {
 {{- end}}
 	}
 
-	# Every way through these three ends with "accept", which leaves the rest to other tables. What a closed site
-	# reaches as well is not noted: names, and of this server the websites and the database.
-	chain open_site {
-		meta l4proto != { tcp, udp } accept
-		tcp flags & (fin | syn | rst | ack) != syn accept
-		th dport 53 accept
-		fib daddr type local tcp dport { 80, 443 } accept
-		ip daddr 127.0.0.1 tcp dport 3306 accept
-		fib daddr type local th dport {{.FirstPort}}-{{.LastPort}} goto note_helper
-		fib daddr type local goto note
-		ip daddr { {{.Private4}} } goto note
-		ip6 daddr { {{.Private6}} } goto note
-		accept
-	}
+	# Every way through these ends with "accept", which leaves the rest to other tables. What is noted is what a closed
+	# site is refused, so these chains are the same as for one.
+{{- template "network-reach" .ForOpen}}
 	chain note {
+		meta l4proto != { tcp, udp } goto note_other
 		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
 		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
 		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
@@ -125,33 +159,23 @@ table inet simple_panel {
 		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
 		accept
 	}
+	# A ping has no port.
+	chain note_other {
+		meta skuid . ip daddr . meta l4proto . 0 @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . 0 @seen6 accept
+		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
+		add @seen4 { meta skuid . ip daddr . meta l4proto . 0 }
+		add @seen6 { meta skuid . ip6 daddr . meta l4proto . 0 }
+		accept
+	}
 {{- if .Closed}}
 
-	# A closed site. Not only the first packet is looked at, so a connection from before ends as well.
-	chain site {
-		ct direction reply goto answer
-		fib daddr type { broadcast, multicast, anycast } goto rest
-		fib daddr type local goto here
-		ip daddr { {{.Private4}} } goto away
-		ip6 daddr { {{.Private6}} } goto away
-		# The same networks as NAT64 and 6to4 write them.
-		ip6 daddr { {{.Translated}} } goto rest
-	}
+	# A closed site.
+{{- template "network-reach" .ForClosed}}
 	# Whoever answers writes his number into the mark of the connection, see the chain here.
 	chain answer {
 		oif lo tcp flags & (syn | ack) == syn | ack ct mark set meta skuid
 		accept
-	}
-	# This server: the database, the websites, names, and listeners of the site itself at ports that the kernel
-	# has chosen. For those, a first packet without data may pass, and what follows only if the answer came from
-	# the same user.
-	chain here {
-		ip daddr 127.0.0.1 tcp dport 3306 accept
-		tcp dport { 80, 443 } accept
-		tcp dport {{.FirstPort}}-{{.LastPort}} tcp flags & (syn | ack | rst | fin) == syn goto ask
-		tcp dport {{.FirstPort}}-{{.LastPort}} meta skuid . ct mark @own accept
-		meta l4proto { tcp, udp } th dport 53 accept
-		goto rest
 	}
 	chain ask {
 		tcp option fastopen exists goto rest
@@ -159,13 +183,6 @@ table inet simple_panel {
 		# It has no data if its length is that of its headers.
 		ip length . tcp doff { 40 . 5, 44 . 6, 48 . 7, 52 . 8, 56 . 9, 60 . 10, 64 . 11, 68 . 12, 72 . 13, 76 . 14, 80 . 15 } accept
 		ip6 length . tcp doff { 20 . 5, 24 . 6, 28 . 7, 32 . 8, 36 . 9, 40 . 10, 44 . 11, 48 . 12, 52 . 13, 56 . 14, 60 . 15 } accept
-		goto rest
-	}
-	# Private networks: names. Never the addresses at which clouds hand out secrets.
-	chain away {
-		ip daddr 169.254.0.0/16 goto refuse
-		ip6 daddr { fe80::/10, fd00:ec2::254 } goto refuse
-		meta l4proto { tcp, udp } th dport 53 accept
 		goto rest
 	}
 	chain rest {

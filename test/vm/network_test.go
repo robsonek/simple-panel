@@ -245,18 +245,22 @@ for a in "`+serverIP+`", "`+serverIPv6+`":
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Second)
+	for _, translated := range []string{"64:ff9b::/96", "2002::/16"} { // or the kernel sends nothing there
+		output(t, "/usr/sbin/ip", "route", "add", translated, "via", "fd00:5::2")
+	}
 	asSite(t, spec, `python3 -c 'import socket
 for i in range(40):
     l = socket.socket(); l.bind(("127.0.0.1", 0)); l.listen(); socket.create_connection(l.getsockname()).close(); l.close()
-for a in (("127.0.0.1", 22), ("127.0.0.1", 3998)):
-    try: socket.create_connection(a).close()
+for a in (("127.0.0.1", 22), ("127.0.0.1", 3998), ("64:ff9b::a00:5", 5432), ("2002:a00:5::1", 5432), ("64:ff9b::a00:5", 53)):
+    try: socket.create_connection(a, 1).close()
     except OSError: pass'`)
 	if heard, err := io.ReadAll(said); err != nil || strings.Contains(string(heard), "simple_panel") {
 		t.Errorf("the kernel says what it notes, and the agent would look each time: %v %s", err, heard)
 	}
 	_ = watching.Wait() // timeout has ended it
 	notes := output(t, nft, "list", "set", "inet", "simple_panel", "seen4") + output(t, nft, "list", "set", "inet", "simple_panel", "seen6")
-	for _, want := range []string{"127.0.0.1 . tcp . 3000", "127.0.0.1 . tcp . 22", "127.0.0.1 . tcp . 3998", "::1 . tcp . 3000", "fd00:5::2 . tcp . 3000"} {
+	for _, want := range []string{"127.0.0.1 . tcp . 3000", "127.0.0.1 . tcp . 22", "127.0.0.1 . tcp . 3998", "::1 . tcp . 3000", "fd00:5::2 . tcp . 3000",
+		"64:ff9b::a00:5 . tcp . 5432", "2002:a00:5::1 . tcp . 5432", "64:ff9b::a00:5 . tcp . 53", "127.0.0.1 . icmp . 0"} {
 		if !strings.Contains(notes, fmt.Sprintf("%d . %s", uid, want)) {
 			t.Errorf("it was not noted that the site has reached %s: %s", want, notes)
 		}
@@ -266,7 +270,7 @@ for a in (("127.0.0.1", 22), ("127.0.0.1", 3998)):
 			t.Errorf("somebody else was noted: %s", line[0])
 		}
 	}
-	if regexp.MustCompile(`\. (443|80|53|3306)\b`).MatchString(notes) {
+	if regexp.MustCompile(`\. (443|80|3306)\b|(127\.0\.0\.\d+|fd00:\S+|::1) \. \w+ \. 53\b`).MatchString(notes) {
 		t.Errorf("something was noted that a closed site reaches as well: %s", notes)
 	}
 	if helpers := regexp.MustCompile(`\. tcp \. [3-6]\d{4}\b`).FindAllString(notes, -1); len(helpers) == 0 || len(helpers) > 5 {
@@ -456,6 +460,37 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 	within(t, 2*time.Second, "the closed site is known again", func() bool {
 		return strings.Contains(output(t, nft, "list", "set", "inet", "simple_panel", "own"), "elements")
 	})
+	// Another command has the server for a long time, such as the removal of a version of PHP. The agent cannot even begin
+	// with its own renewal, and the rules come back nevertheless, also with a file that is not a good one any more.
+	func() {
+		busy, err := os.OpenFile("/run/simple-panel-agent.lock", os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer busy.Close()
+		within(t, time.Minute, "nobody else has the server", func() bool { return syscall.Flock(int(busy.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil })
+		output(t, "/usr/bin/systemctl", "restart", agentUnit)
+		time.Sleep(5 * time.Second)
+		rules := readOptional(networkRules)
+		for i := range 4 {
+			if i == 3 {
+				write(t, networkRules, "table inet simple_panel { chain output { nonsense } }\n")
+			}
+			output(t, nft, "flush", "ruleset")
+			within(t, 2*time.Second, "the rules are back while another command has the server", tableLoaded)
+			time.Sleep(500 * time.Millisecond)
+		}
+		if out := php(t, closed, "python3 "+reachPath+" 'tcp 127.0.0.1 3000'"); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: refused ECONNREFUSED\n") {
+			t.Errorf("with the last rules that have worked: %s", out)
+		}
+		if server, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{}); err != nil || !server.NetworkUnknown {
+			t.Errorf("nobody says that the agent has not looked at the rest yet: %+v, %v", server, err)
+		}
+		if err := syscall.Flock(int(busy.Fd()), syscall.LOCK_UN); err != nil {
+			t.Fatal(err)
+		}
+		within(t, time.Minute, "the file is the right one again", func() bool { return string(readOptional(networkRules)) == string(rules) })
+	}()
 	// systemd did not answer while it started itself again, and the agent tries that again.
 	within(t, time.Minute, "nothing is wrong", func() bool { return networkProblem(t) == "" })
 
@@ -539,8 +574,24 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 	if n := strings.Count(output(t, "/usr/bin/journalctl", "--output=cat", fmt.Sprintf("--since=@%d", since.Unix())), "Failed to start "+networkUnit); n > 20 {
 		t.Errorf("systemd has tried it %d times", n)
 	}
-	// The agent repairs all of it.
+	// The agent repairs all of it. The first start of the site fails, and that is not the end of it.
+	fails := "/run/systemd/system/" + fpmUnit(closed) + ".service.d"
+	if err := os.MkdirAll(fails, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, fails+"/test.conf", "[Unit]\nRequires=sp-test-missing.service\nAfter=sp-test-missing.service\n")
+	write(t, "/run/systemd/system/sp-test-missing.service", "[Service]\nType=oneshot\nExecStart=/bin/false\n")
+	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "start", agentSock, agentUnit)
+	within(t, 2*time.Minute, "it is said that the site does not start", func() bool { return strings.Contains(networkProblem(t), "do not start: closed.test") })
+	if state := property(t, networkUnit, "ActiveState"); state != "active" {
+		t.Errorf("the rules are %s", state)
+	}
+	if err := os.RemoveAll(fails); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "restart", agentUnit) // which does not forget it either
 	within(t, time.Minute, "the closed site is back", func() bool {
 		x, err := request("http://closed.test/index.php", nil)
 		return err == nil && x.status == 200 && property(t, program, "ActiveState") == "active"

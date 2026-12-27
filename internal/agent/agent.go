@@ -152,21 +152,25 @@ type Agent struct {
 	unguarded error           // why GuardSites has failed
 	ofUnit    []api.Unguarded // see KeepGuards
 
-	networkProblem  string        // see KeepNetwork
-	networkLooked   bool          // it has said how the rules are
-	networkClosed   bool          // a site is closed, or nobody can tell
-	networkPoke     chan struct{} // see networkChanged
-	networkRange    string        // the ports that the rules have, only for KeepNetwork
-	networkLock     sync.Mutex    // for a load of the rules, and the next one:
-	networkTable    string        // what the kernel had after the last load, or ""
-	networkContent  string        // of the file at the last load that has worked, and
-	networkSeen     string        // what the kernel had after it
-	networkReload   bool          // units were written that systemd has not read, with changeLock
-	networkSaid     string        // what has gone wrong at the last look, only for KeepNetwork
-	networkRepaired int           // see networkRepairs, only for KeepNetwork
-	networkBoot     sync.Once     // for networkStart, see startOfServer
-	networkStart    string
-	hearNetwork     func(ctx context.Context, changed func()) error
+	networkPoke chan struct{} // see networkChanged
+
+	networkLock    sync.Mutex // for a load of the rules, and all of these:
+	networkTable   string     // what the kernel had after the last load, or ""
+	networkContent string     // of the rules at the last load that has worked, and
+	networkSeen    string     // what the kernel had after it
+	networkRange   string     // the ports that the rules have
+
+	networkRepaired int // see networkRepairs, only for repairNetwork
+
+	// With mu:
+	networkProblem string // see renewNetwork
+	networkAway    string // why repairNetwork cannot bring the table back, or ""
+	networkLooked  bool   // renewNetwork has said how the rules are
+	networkClosed  bool   // a site is closed, or nobody can tell
+	networkWaiting string // the closed sites that were started only after the server, see startNetworkUnit
+	networkStart   string // see startOfServer
+
+	hearNetwork func(ctx context.Context, changed func()) error
 }
 
 // New returns an Agent that starts programs with r.
