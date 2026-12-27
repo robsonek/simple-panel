@@ -452,7 +452,7 @@ func TestADangerNowAndThen(t *testing.T) {
 
 // backup is the warning about places and sites whose backup has failed.
 func backup(level string, names ...string) status.Problem {
-	return problem(keyBackup, level, "", names...)
+	return problem("backup-failed", level, "", names...)
 }
 
 // attack is what sites bring about at a look.
@@ -873,38 +873,49 @@ func TestBackupsOfSites(t *testing.T) {
 	worse := with(backup(status.Danger, "a.test"), backup(status.Warning, "b.test"))
 	w.quiet(1, worse)
 	w.wants("new: backup-failed a.test; still: backup-failed b.test", worse)
-	// Nobody reaches the place. That is news about the place, and neither site is well again.
+	// Nobody reaches the place. That is news about the place, and nobody knows whether the sites are well again.
 	down := with(backup(status.Danger, "remote", "a.test", "b.test"))
 	w.quiet(1, down)
-	w.wants("new: backup-failed remote+a.test+b.test", down)
+	w.wants("new: backup-failed remote+a.test+b.test; unknown: backup-failed a.test, backup-failed b.test", down)
 	w.quiet(20, down)
 	old := problem("backup-old", status.Danger, "", "remote", "a.test", "b.test")
 	w.quiet(1, with(old))
-	w.wants("new: backup-old remote+a.test+b.test", with(old))
+	w.wants("new: backup-old remote+a.test+b.test; unknown: backup-failed a.test, backup-failed b.test", with(old))
 	w.quiet(20, with(old))
-	w.quiet(3, with(backup(status.Warning, "a.test")))
-	if got := w.look(with(backup(status.Warning, "a.test"))); !strings.Contains(got, "gone: backup-old remote+a.test+b.test") {
-		t.Errorf("the place is back: %q", got)
-	}
+	// The place is back, and so is one of the sites. The other one has been told.
+	a := with(backup(status.Warning, "a.test"))
+	w.quiet(3, a)
+	w.wants("gone: backup-failed remote+a.test+b.test, backup-old remote+a.test+b.test, The last backup of b.test did not succeed; still: backup-failed a.test", a)
+	w.quiet(3, with())
+	w.wants("gone: The last backup of a.test did not succeed", with())
 
-	// The place is back, and one of its sites has failed for a reason of its own. The other one is not told apart.
+	// A site that failed together with a place, and then for a reason of its own: that was not told yet.
 	w = newWalk(t)
 	down = with(backup(status.Danger, "remote", "a.test", "b.test"))
 	w.quiet(1, down)
 	w.wants("new: backup-failed remote+a.test+b.test", down)
-	left := with(backup(status.Warning, "a.test"))
-	w.quiet(3, left)
-	w.wants("gone: backup-failed remote+a.test+b.test; still: backup-failed a.test", left)
-	w.quiet(20, left)
+	if len(w.fresh) != 1 {
+		t.Errorf("%d are told", len(w.fresh))
+	}
+	w.quiet(3, a)
+	w.wants("gone: backup-failed remote+a.test+b.test; new: backup-failed a.test", a)
+	w.quiet(20, a)
+	// And then it has no recent backup anywhere, which is worse.
+	none := with(backup(status.Danger, "a.test"))
+	w.quiet(1, none)
+	w.wants("new: backup-failed a.test", none)
+	if !w.last.New[0].Urgent {
+		t.Error("it is not urgent")
+	}
 	// A site that fails here, and then nobody reaches the other place either.
 	w = newWalk(t)
-	w.quiet(6, left)
-	w.wants("new: backup-failed a.test", left)
+	w.quiet(6, a)
+	w.wants("new: backup-failed a.test", a)
 	away := with(backup(status.Danger, "remote"), backup(status.Warning, "a.test"))
 	w.quiet(1, away)
 	w.wants("new: backup-failed remote; still: backup-failed a.test", away)
-	w.quiet(3, left)
-	w.wants("gone: backup-failed remote; still: backup-failed a.test", left)
+	w.quiet(3, a)
+	w.wants("gone: backup-failed remote; still: backup-failed a.test", a)
 
 	// Its files are gone, which says more, so the report does not have its backup any more. That is not solved by it.
 	w = newWalk(t)
@@ -912,16 +923,16 @@ func TestBackupsOfSites(t *testing.T) {
 	w.wants("new: backup-failed a.test", with(backup(status.Warning, "a.test")))
 	damaged := problem("site-damaged", status.Danger, "a.test")
 	report := with(damaged)
-	report.Skipped = []status.Missing{{Site: "a.test", What: "the backup of a.test", Keys: []string{keyBackup}}}
+	report.Skipped = []status.Missing{{Site: "a.test", What: "the backup of a.test", Keys: []string{"backup-failed"}}}
 	w.quiet(1, report)
 	w.wants("new: site-damaged a.test; unknown: backup-failed a.test", report)
 	w.quiet(10, report)
 	w.quiet(3, with(backup(status.Warning, "a.test")))
 	w.wants("gone: site-damaged a.test; still: backup-failed a.test", with(backup(status.Warning, "a.test")))
 	w.quiet(3, with())
-	w.wants("gone: backup-failed a.test", with())
-	if status.Keys[keyBackup] == "" {
-		t.Errorf("there is no key %q", keyBackup)
+	w.wants("gone: The last backup of a.test did not succeed", with())
+	if status.Keys["backup-failed"] == "" {
+		t.Errorf("there is no key %q", "backup-failed")
 	}
 }
 
@@ -1607,5 +1618,61 @@ func TestAWarningDoesNotReplaceWhatWasUrgent(t *testing.T) {
 	m.Things[0].Away = time.Minute // it can be back at the next look
 	if i := m.makesRoom("b.test", status.Danger, r); i != -1 {
 		t.Errorf("a danger takes the place %d of another one", i)
+	}
+}
+
+// However many sites fail, one more is news, and so is one that has no recent backup any more. Each of them ends alone.
+func TestManySitesWithoutABackup(t *testing.T) {
+	var names []string
+	for i := range 40 {
+		names = append(names, fmt.Sprintf("s%02d.test", i))
+	}
+	failing := func(level string, names ...string) status.Problem {
+		p := backup(level, names...)
+		p.Title = fmt.Sprintf("The last backups of %d sites did not succeed", len(names))
+		return p
+	}
+	w := newWalk(t)
+	w.quiet(6, with(failing(status.Warning, names...)))
+	if w.look(with(failing(status.Warning, names...))); len(w.fresh) != 40 {
+		t.Fatalf("%d were told", len(w.fresh))
+	}
+	more := append(slices.Clone(names), "shop.test")
+	w.quiet(6, with(failing(status.Warning, more...)))
+	if w.look(with(failing(status.Warning, more...))); len(w.fresh) != 1 || w.fresh[0][2] != mark("shop.test") {
+		t.Errorf("one more: %q", w.fresh)
+	}
+	worse := with(failing(status.Danger, "shop.test"), failing(status.Warning, names...))
+	w.quiet(1, worse)
+	if w.look(worse); len(w.fresh) != 1 || !w.last.New[0].Urgent {
+		t.Errorf("one is worse: %q", w.fresh)
+	}
+	w.quiet(3, with(failing(status.Warning, names[1:]...)))
+	w.look(with(failing(status.Warning, names[1:]...)))
+	if len(w.over) != 2 || len(w.last.Gone) != 1 || w.last.Gone[0].Names != "s00.test, shop.test" {
+		t.Errorf("%d are over: %+v", len(w.over), w.last.Gone)
+	}
+}
+
+// Sites that somebody has taken over fail and succeed in turns while a place is away for days. That is no news about the
+// server, whatever the place has among its names.
+func TestSitesMakeNoNewsOfAPlace(t *testing.T) {
+	for _, key := range []string{"backup-failed", "backup-old"} {
+		w := newWalk(t)
+		mails := 0
+		for look := range 24 * 12 {
+			names := []string{"remote"}
+			for i := range 5 {
+				if look/12%2 == i%2 {
+					names = append(names, fmt.Sprintf("bad%d.test", i))
+				}
+			}
+			if w.look(with(problem(key, status.Danger, "", names...))) != "" {
+				mails++
+			}
+		}
+		if mails != 1 {
+			t.Errorf("%s: %d mails", key, mails)
+		}
 	}
 }

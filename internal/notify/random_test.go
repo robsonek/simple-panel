@@ -20,12 +20,14 @@ type aspect struct {
 	can        []status.Problem // without a name
 	now        *status.Problem  // or nil if all is well
 	left       int              // looks until something about it changes
+	whole      bool             // it is a place, and no site can be saved there
 }
 
 // world makes the reports of a server in which things go wrong and right again at random.
 type world struct {
 	r       *rand.Rand
 	aspects []*aspect
+	steady  bool            // everything stays as it is, but that no place is broken and all sites can be looked at
 	calm    bool            // nothing goes wrong any more
 	hidden  map[string]bool // sites that are being changed; "" is the whole server
 }
@@ -54,6 +56,15 @@ func newWorld(r *rand.Rand, sites, programs int) *world {
 	return w
 }
 
+// newWorldOfBackups has many sites whose backups fail.
+func newWorldOfBackups(r *rand.Rand, sites int) *world {
+	w := newWorld(r, 0, 0)
+	for i := range sites {
+		w.aspects = append(w.aspects, &aspect{name: fmt.Sprintf("s%d.test", i), can: []status.Problem{{Key: "backup-failed", Level: status.Warning}, {Key: "backup-failed", Level: status.Danger}}})
+	}
+	return w
+}
+
 // newWorldOfSingles has many sites with a few different warnings each, so that no two of them are about the same.
 func newWorldOfSingles(r *rand.Rand, sites int) *world {
 	w := newWorld(r, 0, 0)
@@ -71,6 +82,11 @@ func newWorldOfSingles(r *rand.Rand, sites int) *world {
 
 // passes goes on by five minutes.
 func (w *world) passes() {
+	if w.steady {
+		clear(w.hidden)
+		w.place().now = nil
+		return
+	}
 	for _, a := range w.aspects {
 		if a.left--; a.left >= 0 && !w.calm {
 			continue
@@ -78,7 +94,7 @@ func (w *world) passes() {
 		// Moments, half hours, and days.
 		a.left = []int{1, 3, 8, 40, 300}[w.r.IntN(5)]
 		if a.now = nil; !w.calm && w.r.IntN(3) > 0 {
-			a.now = &a.can[w.r.IntN(len(a.can))]
+			a.now, a.whole = &a.can[w.r.IntN(len(a.can))], w.r.IntN(2) == 0
 		}
 	}
 	if w.r.IntN(12) == 0 || w.calm {
@@ -89,6 +105,10 @@ func (w *world) passes() {
 	}
 }
 
+func (w *world) place() *aspect {
+	return w.aspects[slices.IndexFunc(w.aspects, func(a *aspect) bool { return a.name == "local" })]
+}
+
 func (w *world) report() status.Report {
 	var r status.Report
 	at := map[string]int{}
@@ -96,9 +116,17 @@ func (w *world) report() status.Report {
 		if a.now == nil || w.hidden[a.site] || w.hidden[""] {
 			continue
 		}
-		p := *a.now
+		p, group := *a.now, ""
+		if a.site == "" && strings.HasSuffix(a.name, ".test") {
+			// If no site can be saved in a place, those that have failed there are only among the names of its warning.
+			if place := w.place(); place.now != nil && place.whole {
+				p = *place.now
+			} else {
+				group = "sites "
+			}
+		}
 		p.Site = a.site
-		group := p.Key + p.Level + p.Site
+		group += p.Key + p.Level + p.Site
 		i, known := at[group]
 		if !known {
 			i = len(r.Problems)
@@ -130,10 +158,21 @@ func (w *world) now() map[[3]string]bool {
 	return all
 }
 
+// levels returns how bad each of them is.
+func (w *world) levels() map[[3]string]string {
+	all := map[[3]string]string{}
+	for _, a := range w.aspects {
+		if a.now != nil {
+			all[[3]string{a.now.Key, a.site, mark(a.name)}] = a.now.Level
+		}
+	}
+	return all
+}
+
 // Whatever happens in whatever order: all that somebody was told of is told as over in the end, once, and never while it
 // is still there. Before that it is only told as new again if it was gone in between, or got worse. That also holds if
 // the mail server refuses mails for a while, if the server restarts, if so many mails go out that a limit is reached, and
-// if there is more than the memory takes. And once the mail server takes mails again, nobody hears for long that none go
+// if there is more than the memory takes. What stays is told, as bad as it is. And once the mail server takes mails again, nobody hears for long that none go
 // out.
 func TestRandomEverythingEnds(t *testing.T) {
 	for name, tt := range map[string]struct {
@@ -144,6 +183,7 @@ func TestRandomEverythingEnds(t *testing.T) {
 		"only the server":        {func(r *rand.Rand) *world { return newWorld(r, 0, 0) }, 2000, 3, false},
 		"one site":               {func(r *rand.Rand) *world { return newWorld(r, 1, 3) }, 2000, 3, false},
 		"some sites":             {func(r *rand.Rand) *world { return newWorld(r, 6, 4) }, 2000, 3, false},
+		"many backups":           {func(r *rand.Rand) *world { return newWorldOfBackups(r, 120) }, 2000, 2, false},
 		"too many programs":      {func(r *rand.Rand) *world { return newWorld(r, 45, 28) }, 200, 1, true},
 		"too many single things": {func(r *rand.Rand) *world { return newWorldOfSingles(r, 600) }, 300, 1, true},
 	} {
@@ -167,19 +207,33 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 	t.Helper()
 	w := newWalk(t)
 	open := map[[3]string]*told{}
+	alone := map[[3]string]bool{} // it was a problem of its own since it was last over, and not only one of a place
 	works, mails, ends, most, later := 0, 0, 0, 0, 0
 	// So long that every limit has room again, for what is over at the same time as well.
-	for look := range looks + 9*24*12 {
-		if world.calm = look >= looks; world.calm {
+	const steady = 3 * 24 * 12
+	for look := range looks + steady + 9*24*12 {
+		if world.steady, world.calm = look >= looks && look < looks+steady, look >= looks+steady; look == looks+steady && !full {
+			// Nothing has changed for three days: somebody was told of all of it, and how bad it is.
+			for id, level := range world.levels() {
+				if one := open[id]; one == nil || level == status.Danger && one.level != level {
+					t.Errorf("look %d: nobody was told of %q, a %s: %+v", look, id, level, one)
+				}
+			}
+		}
+		if world.steady || world.calm {
 			w.refuses = false
 		} else if world.r.IntN(60) == 0 {
 			w.refuses = world.r.IntN(2) == 0
 		}
-		if !world.calm && world.r.IntN(400) == 0 {
+		if look < looks && world.r.IntN(400) == 0 {
 			w.at = Moment{fmt.Sprint("start ", look), time.Minute}
 		}
 		world.passes()
 		now := world.now()
+		whole := world.place().now != nil && world.place().whole
+		for id := range now {
+			alone[id] = alone[id] || !whole
+		}
 		for id, one := range open {
 			if one.absent++; now[id] {
 				one.absent = 0
@@ -214,6 +268,9 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 			if one := open[id]; one != nil && !one.gone && (one.level != status.Warning || levels[id] != status.Danger) {
 				t.Fatalf("look %d: %q is told as new again: %s", look, id, said)
 			}
+			if whole && id[0] == "backup-failed" && id[2] != mark("local") && !alone[id] {
+				t.Fatalf("look %d: that no site can be saved in a place counts as told of the site %q: %s", look, id, said)
+			}
 			open[id] = &told{level: levels[id]}
 		}
 		for _, id := range w.over {
@@ -225,6 +282,7 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 				t.Fatalf("look %d: %q is told as over, and is there: %s", look, id, said)
 			}
 			delete(open, id)
+			delete(alone, id)
 		}
 	}
 	for id := range open {
