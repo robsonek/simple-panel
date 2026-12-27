@@ -76,6 +76,7 @@ type networkReach struct {
 	Open                           bool
 	FirstPort, LastPort            int
 	Private4, Private6, Translated string // see below
+	Secret4, Secret6               string // where clouds hand out secrets: link-local addresses, and ident.Metadata
 }
 
 // The networks that are not the internet, and the IPv4 ones among them as NAT64 and 6to4 write them.
@@ -173,6 +174,7 @@ func reachableTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port
 		switch address = address.Unmap(); {
 		case address.IsUnspecified(): // it leads to the server itself
 			return here, port, nil
+		case slices.Contains(ident.Metadata, address): // from before the panel refused it
 		case !slices.ContainsFunc(strings.Split(translated, ", "), func(network string) bool { return netip.MustParsePrefix(network).Contains(address) }):
 			return []netip.Addr{address}, port, nil
 		}
@@ -253,7 +255,14 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 	if last == 0 {
 		first, last = 32768, 60999 // what the kernel has if nobody says otherwise
 	}
-	reach := networkReach{FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated}
+	reach := networkReach{FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated, Secret4: "169.254.0.0/16", Secret6: "fe80::/10"}
+	for _, address := range ident.Metadata {
+		secrets := &reach.Secret4
+		if address.Is6() {
+			secrets = &reach.Secret6
+		}
+		*secrets += ", " + address.String()
+	}
 	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, ForOpen: reach, ForClosed: reach}
 	data.ForOpen.Open = true
 	for _, site := range sites.open {
