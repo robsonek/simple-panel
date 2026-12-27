@@ -1029,6 +1029,10 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 		return none, err
 	}
 	defer release()
+	// It says about which place an answer is, and this can change that. So it has to be right before anything is changed.
+	if _, err := a.answers(); err != nil {
+		return none, fmt.Errorf("%w. Then run this again", damagedRetention(err))
+	}
 	before := new(RemoteConfig)
 	known, err := a.readJSON(remotePath, before)
 	if err != nil {
@@ -1123,7 +1127,7 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	// The address goes last: without it there is no remote repository. It has the ID, by which
 	// everybody sees from this moment on that the state is still about the previous one.
 	o.Config.Repository = r.id
-	if err := a.noteElsewhere(r, snaps); err != nil {
+	if err := a.bindAnswer(r, a.repositoryAt(r.place), snaps); err != nil {
 		return none, err
 	}
 	var txn sysrun.Txn
@@ -1142,7 +1146,7 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 		return none, errors.Join(err, txn.Rollback())
 	}
 	// What was known about the previous one says nothing about this one.
-	if err := a.replacePlace(r, snaps); err != nil || o.Config.AppendOnly {
+	if err := errors.Join(a.replacePlace(r, snaps), a.freeAnswer(r, snaps)); err != nil || o.Config.AppendOnly {
 		return result, err
 	}
 	result.Elsewhere, err = a.elsewhereNote(r, snaps)
@@ -1191,6 +1195,15 @@ func (a *Agent) ForgetRemote(ctx context.Context) error {
 		return err
 	} else if !ok {
 		return errors.New("there is no remote place for backups on this server")
+	}
+	// The place may get another one after this, and this one may come back.
+	if err := a.changeAnswer(api.BackupRemote, func(x answer) answer {
+		if x.said && x.of == "" {
+			x.of = cmp.Or(a.repositoryAt(api.BackupRemote), noRepository)
+		}
+		return x
+	}); err != nil {
+		return err
 	}
 	// Without it there is no remote repository. It also has the keys of S3.
 	if err := a.remove(remotePath); err != nil {

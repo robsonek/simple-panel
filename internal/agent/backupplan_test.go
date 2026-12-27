@@ -273,7 +273,7 @@ func TestTheEstimateIsEnough(t *testing.T) {
 		"days that are missing": {keeping{Days: 60, Weeks: 8}, RetentionChange{Weeks: times(9)}, 60 - 15 - 7},
 		"with weeks":            {keeping{Days: 14, Weeks: 8}, RetentionChange{Days: times(30), Months: times(12)}, 11 * 30},
 	} {
-		s.write(retentionPath, string(retentions{api.BackupLocal: test.now, api.BackupRemote: test.now}.format()))
+		s.write(retentionPath, string(answers{api.BackupLocal: {keep: test.now, said: true}, api.BackupRemote: {keep: test.now, said: true}}.format()))
 		places, err := s.PlanRetention(t.Context(), test.change)
 		if err != nil {
 			t.Fatal(err)

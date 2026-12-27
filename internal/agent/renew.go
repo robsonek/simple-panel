@@ -521,7 +521,7 @@ func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied m
 		if closed, err := a.networkFilesOf(spec, uid); err != nil {
 			return err
 		} else if len(closed) > 0 {
-			if err := a.bindClosedSites(ctx, []networkSite{{spec, uid}}); err != nil {
+			if err := a.bindClosedSites(ctx, []networkSite{{spec: spec, uid: uid}}); err != nil {
 				return err
 			}
 		}

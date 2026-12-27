@@ -809,18 +809,10 @@ func TestAPlaceThatWasHalfConnectedWaits(t *testing.T) {
 	if err := json.Unmarshal([]byte(settings), &before); err != nil {
 		t.Fatal(err)
 	}
-	state, err := s.loadBackupState()
-	if err != nil {
-		t.Fatal(err)
+	if got, want := s.read(retentionPath), "local 7 days\nremote 7 days for "+before.Repository+"\n"; got != want {
+		t.Errorf("the file has %q, want %q", got, want)
 	}
-	for key := range state.Notes {
-		if place, id, _ := strings.Cut(key, " "); place == api.BackupRemote && id != before.Repository {
-			config.Repository = id
-		}
-	}
-	if config.Repository == "" || state.place(api.BackupRemote).Repository != before.Repository {
-		t.Fatalf("notes %v, the place is recorded as %q", state.Notes, state.place(api.BackupRemote).Repository)
-	}
+	config.Repository = r.repos[remote].identity()
 	if err := s.writeJSON(remotePath, config); err != nil {
 		t.Fatal(err)
 	}
@@ -835,6 +827,105 @@ func TestAPlaceThatWasHalfConnectedWaits(t *testing.T) {
 	if of := s.backups(t, "").Places; !of[1].AsksRetention || of[0].AsksRetention {
 		t.Errorf("the panel shows %+v", of)
 	}
+}
+
+// The owner looks into the place of a lost server and goes back to his own one. What he has said about the one
+// is never an answer about the other one, in either direction, and his own numbers are there again.
+func TestAnAnswerBelongsToItsRepository(t *testing.T) {
+	const other = "s3:https://s3.example/bucket/server2"
+	start := func(own int) (s *server, connect func(prefix string) string, nights func(when string, own, lost int)) {
+		t.Helper()
+		s, r, _ := backupServer(t)
+		s.remote(t)
+		s.backUp(t)
+		r.repos[remoteAddress].snapshots = append(daily(s, "a.test", own, 1), r.repos[remoteAddress].snapshots...)
+		r.repos[other] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
+		connect = func(prefix string) string {
+			t.Helper()
+			o := RemoteOptions{Config: s3Config()}
+			if o.Config.S3.Prefix = prefix; prefix == "server2" {
+				o.RecoveryKey = "old key"
+			}
+			result, err := s.SetUpRemote(t.Context(), o, quiet)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result.Elsewhere
+		}
+		nights = func(when string, own, lost int) {
+			t.Helper()
+			for range 2 {
+				s.setClock(r, s.now().AddDate(0, 0, 1))
+				s.backUp(t)
+			}
+			a, b := 0, count(r.repos[other], "shop.test")
+			for _, snap := range r.repos[remoteAddress].snapshots {
+				if snap.host == "a.test" && snap.Time.Before(s.now().AddDate(0, 0, -7)) {
+					a++
+				}
+			}
+			if a < own || b != lost {
+				t.Errorf("%s: %d older ones are left in the own place, want at least %d, and %d of the lost server, want %d", when, a, own, b, lost)
+			}
+		}
+		return s, connect, nights
+	}
+	set := func(s *server, change RetentionChange) {
+		t.Helper()
+		if err := s.SetRetention(t.Context(), change, quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waits := func(when string, s *server, want bool, text string) {
+		t.Helper()
+		if got := s.backups(t, "").Places[1].AsksRetention; got != want || strings.Contains(text, "Nothing is deleted until you say so") != want {
+			t.Errorf("%s: it waits: %v, and the setup says %q", when, got, text)
+		}
+	}
+
+	// To correct something about the own place, before anything was ever said.
+	s, connect, _ := start(13)
+	waits("the own one once more", s, false, connect("server1"))
+
+	// An answer for this server alone, and then back.
+	s, connect, nights := start(150)
+	set(s, RetentionChange{Days: times(200), Months: times(12)})
+	waits("the lost one", s, true, connect("server2"))
+	set(s, RetentionChange{Days: times(7), Only: api.BackupLocal})
+	nights("the lost one", 144, 60)
+	waits("back", s, false, connect("server1"))
+	nights("back", 144, 60)
+	if keep := s.backups(t, "").Places; keep[1].Keep != (keeping{Days: 200, Months: 12}) || keep[0].Keep != (keeping{Days: 7, Months: 12}) {
+		t.Errorf("kept %+v and %+v", keep[0].Keep, keep[1].Keep)
+	}
+
+	// An answer for the place of the lost one, and then back.
+	s, connect, nights = start(150)
+	set(s, RetentionChange{Days: times(200), Months: times(12)})
+	connect("server2")
+	set(s, RetentionChange{Days: times(9), Only: api.BackupRemote})
+	waits("back after an answer about the other one", s, true, connect("server1"))
+	nights("back after an answer about the other one", 144, 60)
+	waits("the same place once more", s, true, connect("server1"))
+
+	// The place is given up, something is said while there is none, and it comes back.
+	s, connect, nights = start(150)
+	connect("server2")
+	if err := s.ForgetRemote(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	set(s, forDays(7))
+	waits("connected again", s, true, connect("server2"))
+	nights("connected again", 144, 60)
+
+	// The own one is given up and comes back, with nothing in between.
+	s, connect, nights = start(150)
+	set(s, forDays(200))
+	if err := s.ForgetRemote(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waits("the own one given up", s, false, connect("server1"))
+	nights("the own one given up", 144, 60)
 }
 
 // It counts how the place came to this server, also if nothing in the backups tells of another one.

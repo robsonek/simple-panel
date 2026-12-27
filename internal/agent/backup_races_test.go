@@ -329,9 +329,35 @@ func TestForgettingTheRemotePlace(t *testing.T) {
 	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err != nil {
 		t.Errorf("set up again: %v", err)
 	}
-	// The backups there are its own, so nobody has to say for how long they are kept.
-	if list := s.backups(t, "a.test"); len(list.Places) != 2 || len(list.Snapshots) != kept+3 || list.Places[1].AsksRetention {
+	// Nobody has ever said for how long they are kept, and the place has come back with backups in it: nothing goes
+	// until somebody does. After that the same place can be given up and come back as often as he likes.
+	if list := s.backups(t, "a.test"); len(list.Places) != 2 || len(list.Snapshots) != kept+3 || !list.Places[1].AsksRetention {
 		t.Errorf("afterwards: %d places, %d backups", len(list.Places), len(list.Snapshots))
+	}
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ForgetRemote(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if s.backups(t, "").Places[1].AsksRetention {
+		t.Error("the answer about the same place is gone")
+	}
+
+	// With a damaged file, nobody knows whose answer it had. Both say what to do, and change nothing.
+	s.write(retentionPath, "local 14 days\n")
+	settings := s.read(remotePath)
+	_, moved := s.SetUpRemote(t.Context(), RemoteOptions{Config: otherPlace(), Create: true}, quiet)
+	for what, err := range map[string]error{"the setup": moved, "to give it up": s.ForgetRemote(t.Context())} {
+		if err == nil || !strings.Contains(err.Error(), retentionPath) || !strings.Contains(err.Error(), "say everything") {
+			t.Errorf("%s with a damaged file: %v", what, err)
+		}
+	}
+	if s.read(remotePath) != settings {
+		t.Error("the place was changed with a damaged file")
 	}
 }
 

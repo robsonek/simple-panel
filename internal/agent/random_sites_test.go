@@ -865,7 +865,7 @@ func (w *walk) pick() step {
 				w.keeps = append(w.keeps, after)
 			}
 		}
-		return step{fmt.Sprintf("keep %q", w.keeps[len(w.keeps)-1].format()), "everything", func() error { return w.s.SetRetention(ctx, change, quiet) }, nothing, false}
+		return step{fmt.Sprintf("keep %v", w.keeps[len(w.keeps)-1]), "everything", func() error { return w.s.SetRetention(ctx, change, quiet) }, nothing, false}
 	default:
 		var of []fakeSnapshot
 		for _, snap := range w.r.repos[localAddress].snapshots {

@@ -102,6 +102,7 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
     {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code"
       "hint" codeHint)}}
     <div><button class="btn btn-danger">Delete database</button></div>
+    {{template "confirm-passkey" $}}
   </section>
 </fieldset>
 </form>

@@ -141,7 +141,7 @@ func (a *Agent) PlanRetention(ctx context.Context, change RetentionChange) ([]Re
 	before, err := a.retentions()
 	unreadable := err != nil
 	if unreadable && !change.complete() {
-		return nil, unreadableRetention(err)
+		return nil, damagedRetention(err)
 	}
 	after := before
 	if !change.empty() {
@@ -361,12 +361,6 @@ func (p RetentionPlace) Question() string {
 		return text + " " + going + "."
 	}
 	return text + " None that is there now is deleted because of that."
-}
-
-// unreadableRetention says how to write the file anew. What it had is not taken for none, or all
-// weekly and monthly backups would go.
-func unreadableRetention(err error) error {
-	return fmt.Errorf("%w. To write it anew, say everything: sudo simple-panel backup retention --days N --weeks N --months N, with 0 for no weekly or monthly backups", err)
 }
 
 func (c RetentionChange) empty() bool { return c.Days == nil && c.Weeks == nil && c.Months == nil }
