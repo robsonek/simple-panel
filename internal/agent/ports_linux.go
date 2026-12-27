@@ -316,12 +316,12 @@ func guardSites() error {
 	if names != nil {
 		names = &socketError{listensToSystemd, names}
 	}
-	return errors.Join(guardKernel(), names)
+	return errors.Join(append(guardKernel(), names)...)
 }
 
 var guarding sync.Mutex
 
-func guardKernel() error {
+func guardKernel() []error {
 	const cgroups, pins = "/sys/fs/cgroup", "/sys/fs/bpf"
 	root, err := os.Open(cgroups)
 	if err != nil {
@@ -388,7 +388,7 @@ func guardKernel() error {
 			results[i] = g.says(fmt.Errorf("%s: %w", g.name, results[i]))
 		}
 	}
-	return errors.Join(results...)
+	return results
 }
 
 // guardProgram is a program for one kind of system call, which kind and at say.

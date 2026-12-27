@@ -49,7 +49,7 @@ func TestPortsProblemNamesWhatIsOpen(t *testing.T) {
 		"both":           {errors.Join(bind, bind, ranged), true, true},
 		"no directory":   {errors.New("no bpf"), true, false},
 		"sockets":        {errors.Join(socket), false, false},
-		"nothing at all": {nothingGuarded(errors.New("no control groups")), true, false},
+		"nothing at all": {errors.Join(nothingGuarded(errors.New("no control groups"))...), true, false},
 	} {
 		s := newServer(t)
 		s.unguarded = tt.err
@@ -102,7 +102,7 @@ func TestUnusualSocketsAreAMatterOfTheServer(t *testing.T) {
 // If nothing could be loaded, the owner has to know all of it.
 func TestNothingGuardedNamesAll(t *testing.T) {
 	s := newServer(t)
-	s.unguarded = nothingGuarded(errors.New("no control groups"))
+	s.unguarded = errors.Join(nothingGuarded(errors.New("no control groups"))...)
 	if got := s.machine().Unguarded; len(got) != 3 || !strings.Contains(got[0], "open ports") || !strings.Contains(got[1], "unusual kinds") || !strings.Contains(got[2], "abstract name") {
 		t.Errorf("%q", got)
 	}

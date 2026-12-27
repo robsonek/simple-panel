@@ -184,6 +184,27 @@ while True:
     c, _ = s.accept(); print("heard", c.recv(200), flush=True)
 `
 
+// leaveNames gives up the name of Plymouth. webServer has set the server up within this process, which has taken it as
+// "simple-panel setup" does until it ends.
+func leaveNames(t *testing.T) {
+	t.Helper()
+	fields := strings.Fields(output(t, "/usr/bin/grep", plymouth, "/proc/net/unix"))
+	files, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if to, _ := os.Readlink("/proc/self/fd/" + f.Name()); to == "socket:["+fields[6]+"]" {
+			n, _ := strconv.Atoi(f.Name())
+			if err := syscall.Close(n); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("this process does not have the name")
+}
+
 // checkNameOfPlymouth has a site at the name before the agent is there, which is as on a server without the package. It
 // returns the agent that runs afterwards.
 func checkNameOfPlymouth(t *testing.T, a *agentProcess, spec api.SiteSpec) *agentProcess {
@@ -196,6 +217,7 @@ func checkNameOfPlymouth(t *testing.T, a *agentProcess, spec api.SiteSpec) *agen
 		t.Errorf("a site has the name while the agent runs: %s", out)
 	}
 	a.signal(t, syscall.SIGTERM)
+	leaveNames(t)
 	cred := siteUser(t, spec)
 	out, err := os.Create(heard)
 	if err != nil {

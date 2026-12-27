@@ -114,7 +114,7 @@ func (a *Agent) guardProblems() (ports string, sockets []string) {
 	if a.unguarded == nil {
 		return "", nil
 	}
-	all := []error{a.unguarded}
+	all := []error{a.unguarded} // or what errors.Join has put together, which must not be joined twice
 	if joined, ok := a.unguarded.(interface{ Unwrap() []error }); ok {
 		all = joined.Unwrap()
 	}
@@ -163,9 +163,9 @@ const (
 	abstractNames  = "sites can reach programs of each other that listen at an abstract name"
 )
 
-// nothingGuarded is the error if it has failed before the first program: then all of it is open.
-func nothingGuarded(err error) error {
-	return errors.Join(err, &socketError{unusualSockets, err}, &socketError{abstractNames, err})
+// nothingGuarded has the errors if it has failed before the first program: then all of it is open.
+func nothingGuarded(err error) []error {
+	return []error{err, &socketError{unusualSockets, err}, &socketError{abstractNames, err}}
 }
 
 func (e *socketError) Unwrap() error { return e.error }
