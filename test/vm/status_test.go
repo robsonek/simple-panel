@@ -160,6 +160,10 @@ func TestPackageStatusWithBackups(t *testing.T) {
 	checkWatchingAccount(t)
 	uid := siteUser(t, blog).Uid
 	mustDelete(t, blog)
+	// The panel lists it still.
+	if a := asksAsRoot(t, "blog.test"); a.code != 1 || !slices.Equal(a.keys(), []string{"site-missing"}) {
+		t.Errorf("a site that is gone from the server: exit code %d: %s", a.code, a.out)
+	}
 	if left := remains(t, blog, uid); slices.ContainsFunc(left, func(s string) bool { return strings.Contains(s, "sp-status-") }) {
 		t.Errorf("a deleted site leaves %q", left)
 	}
@@ -191,6 +195,10 @@ func checkStatusAnswers(t *testing.T, shop, blog api.SiteSpec) {
 		if strings.Contains(out, "canary") {
 			t.Errorf("the answer has the command of a program or a cron job: %s", out)
 		}
+	}
+	// The process that answers the site is in its slice, and does not count.
+	if site := asksAsRoot(t, "shop.test"); site.Sites[0].Tasks == nil || max(*site.Sites[0].Tasks-*one.Tasks, *one.Tasks-*site.Sites[0].Tasks) > 3 {
+		t.Errorf("the site has %d processes for its user, and for root: %s", *one.Tasks, site.out)
 	}
 	ola := reloadVisitor(t, shop, "ola")
 	for where, run := range map[string]func(string) string{
@@ -248,6 +256,9 @@ func checkStatusTroubles(t *testing.T, b *browser, shop api.SiteSpec, job int64)
 		wantStatus(t, tt.what+", the server", 30*time.Second, server, tt.server...)
 		wantStatus(t, tt.what+", the site for root", 30*time.Second, site, tt.sites...)
 		wantStatus(t, tt.what+", the site for its user", 60*time.Second, owner, tt.sites...)
+		if a := owner(); strings.Contains(a.out, "sudo") || strings.Contains(a.out, "blog.test") || strings.Contains(a.out, "fail2ban") {
+			t.Errorf("%s: the user of the site reads %s", tt.what, a.out)
+		}
 		// The dashboard has the same words.
 		page := b.get(t, "/").body
 		for _, p := range server().Problems {
@@ -285,16 +296,22 @@ func checkStatusWithoutThePanel(t *testing.T, shop api.SiteSpec) {
 		t.Errorf("without the web interface, the site: %s", a.out)
 	}
 	output(t, "/usr/bin/systemctl", "stop", agentSock, agentUnit)
-	if a := server(); a.code != 1 || a.Server.Web != said.Stopped || a.Server.Agent != said.Stopped || len(a.Unknown) < 5 {
+	if a := server(); a.code != 1 || !slices.Equal(a.keys(), []string{"agent-stopped", "panel-stopped"}) || a.Server.Web != said.Stopped || a.Server.Agent != said.Stopped || len(a.Unknown) < 5 {
 		t.Errorf("without both: %s", a.out)
 	}
 	output(t, "/usr/bin/systemctl", "start", serveSock, serveUnit) // which brings the socket of the agent back
 	output(t, "/usr/bin/systemctl", "stop", agentSock, agentUnit)
-	if a := server(); a.code != 2 || len(a.Problems) > 0 || a.Server.Agent != said.Stopped || a.Server.Web != said.Running || a.Server.Services != nil || a.took > 20*time.Second {
+	if a := server(); a.code != 1 || !slices.Equal(a.keys(), []string{"agent-stopped"}) || len(a.Unknown) < 14 || len(a.Sites) != 2 || a.Server.Agent != said.Stopped || a.Server.Web != said.Running || a.Server.Services != nil || a.took > 20*time.Second {
 		t.Errorf("without the agent, after %s: %s", a.took, a.out)
 	}
-	if a := asksAsSite(t, shop); a.code != 2 || len(a.Unknown) < 5 {
+	if a := asksAsRoot(t, "shop.test"); a.code != 1 || !slices.Equal(a.keys(), []string{"agent-stopped"}) {
+		t.Errorf("without the agent, the site for root: %s", a.out)
+	}
+	if a := asksAsSite(t, shop); a.code != 1 || len(a.Unknown) < 5 || len(a.Problems) > 0 {
 		t.Errorf("without the agent, the site: %s", a.out)
+	}
+	if code := checkedAsDocumented(t); code != 2 {
+		t.Errorf("the script for Nagios ends with %d without the agent", code)
 	}
 	output(t, "/usr/bin/systemctl", "start", agentSock, agentUnit)
 	wantStatus(t, "both run again", 4*time.Minute, server)
@@ -372,14 +389,16 @@ func checkStatusFlood(t *testing.T, b *browser, shop, blog api.SiteSpec) {
 	frozen := make(chan string)
 	go func() { frozen <- asSite(t, blog, freezer) }()
 	time.Sleep(time.Second)
-	if a := asksAsSite(t, blog); a.code != 2 || a.took > 40*time.Second {
+	if a := asksAsSite(t, blog); a.code == 0 || len(a.Unknown) == 0 || a.took > 40*time.Second {
 		t.Errorf("a site that stops the processes of the agent: exit code %d after %s: %s", a.code, a.took, a.out)
 	}
 	others("while a site stops the processes of the agent")
 	<-frozen
 	asSite(t, blog, "pkill -CONT -u $(id -u); true")
 
-	// It has no process left, and does not read the answer.
+	checkStatusAtItsLimits(t, blog, others)
+
+	// It does not read the answer.
 	if out := asSite(t, blog, `timeout 5 python3 -c 'import socket, time; s = socket.socket(socket.AF_UNIX); s.connect("`+api.StatusSocket(blog.User.String())+`"); time.sleep(60)'; true`); strings.Contains(out, "Error") {
 		t.Errorf("a client that does not read: %s", out)
 	}
@@ -391,6 +410,94 @@ func checkStatusFlood(t *testing.T, b *browser, shop, blog api.SiteSpec) {
 	if failed := output(t, "/usr/bin/systemctl", "list-units", "--failed", "--plain", "--no-legend"); strings.Contains(failed, "sp-status-") {
 		t.Errorf("failed units: %s", failed)
 	}
+}
+
+// forks and eats bring the blog to its limits, for as many seconds as the argument says. What the kernel ends comes again.
+const (
+	forks = `import os, sys, time
+end = time.time() + int(sys.argv[1])
+while time.time() < end:
+    try:
+        if os.fork() == 0:
+            time.sleep(max(0, end - time.time())); os._exit(0)
+    except OSError: time.sleep(0.01)
+`
+	eats = `import os, sys, time
+end = time.time() + int(sys.argv[1])
+while time.time() < end:
+    if os.fork() == 0:
+        mine = []
+        while time.time() < end: mine.append(bytearray(b'x' * (10 << 20)))
+        os._exit(0)
+    os.wait()
+`
+)
+
+// checkStatusAtItsLimits has the blog ask while it has used up its processes, and then its memory. Whether there is an
+// answer is up to the site. But the client ends in time, and others do not notice.
+func checkStatusAtItsLimits(t *testing.T, blog api.SiteSpec, others func(when string)) {
+	t.Helper()
+	slice := "sp-site-" + blog.User.String() + ".slice"
+	group := "/sys/fs/cgroup" + property(t, slice, "ControlGroup")
+	number := func(name string) (n int) {
+		fmt.Sscan(strings.TrimSpace(string(readOptional(group+"/"+name))), &n)
+		return n
+	}
+	// How often the kernel has refused something because of the limit.
+	refused := func(file, name string) (n int) {
+		for line := range strings.Lines(string(readOptional(group + "/" + file))) {
+			if words := strings.Fields(line); len(words) == 2 && words[0] == name {
+				fmt.Sscan(words[1], &n)
+			}
+		}
+		return n
+	}
+	before := number("memory.max")
+	if before < 256<<20 {
+		t.Fatalf("the slice of the blog has a limit of %d bytes", before)
+	}
+	for _, tt := range []struct {
+		what, script, limit, file, event string
+	}{
+		{"no process left", forks, "pids.current", "pids.events", "max"},
+		{"no memory left", eats, "memory.current", "memory.events", "oom_kill"},
+	} {
+		if tt.what == "no memory left" { // less than it may have, so that this small server is not full before
+			if err := os.WriteFile(group+"/memory.max", []byte("200M"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put(t, blog, "limit.py", tt.script)
+		was := refused(tt.file, tt.event)
+		php(t, blog, "setsid python3 /var/www/blog.test/limit.py 50 >/dev/null 2>&1 &")
+		within(t, 30*time.Second, tt.what, func() bool { return refused(tt.file, tt.event) > was })
+		a := asksAsSite(t, blog)
+		t.Logf("%s (%d): exit code %d after %s, %q, not known: %d", tt.what, number(tt.limit), a.code, a.took, a.keys(), len(a.Unknown))
+		if a.took > 50*time.Second {
+			t.Errorf("%s: an answer after %s: %s", tt.what, a.took, a.out)
+		}
+		others(tt.what)
+		if now := refused(tt.file, tt.event); now <= was {
+			t.Errorf("%s: the blog was not at its limit", tt.what)
+		}
+		asSite(t, blog, "pkill -KILL -f limit.py; true")
+	}
+	if err := os.WriteFile(group+"/memory.max", []byte(fmt.Sprint(before)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkedAsDocumented runs the script for Nagios of docs/status.md on this server itself, and returns its exit code.
+func checkedAsDocumented(t *testing.T) int {
+	t.Helper()
+	script := docBlock(t, "status.md", "sh", "ssh watch@ADDRESS)")
+	cmd := exec.Command("/bin/sh", "-s")
+	cmd.Stdin = strings.NewReader(strings.Replace(script, "ssh watch@ADDRESS", "simple-panel status --json </dev/null", 1))
+	out, err := cmd.Output()
+	if len(out) == 0 {
+		t.Errorf("the script for Nagios says nothing: %v", err)
+	}
+	return exitCodeOf(t, err)
 }
 
 // checkWatchingAccount makes the account of docs/status.md with the commands as they stand there.
@@ -417,7 +524,18 @@ func checkWatchingAccount(t *testing.T) {
 	if out, code := login(""); code != 1 || !strings.Contains(out, "service-down") {
 		t.Errorf("trouble: exit code %d: %s", code, out)
 	}
+	if code := checkedAsDocumented(t); code != 2 {
+		t.Errorf("the script for Nagios ends with %d for something critical", code)
+	}
 	output(t, "/usr/bin/systemctl", "start", "fail2ban")
+	if code := checkedAsDocumented(t); code != 0 {
+		t.Errorf("the script for Nagios ends with %d if all is well", code)
+	}
+	write(t, "/run/reboot-required", "")
+	if code := checkedAsDocumented(t); code != 1 {
+		t.Errorf("the script for Nagios ends with %d for a warning", code)
+	}
+	os.Remove("/run/reboot-required")
 	// Also with a shell of its own, it can do nothing else.
 	watch := credential(t, "watch")
 	if out := asUser(watch, "sudo -n simple-panel status"); !strings.HasPrefix(out, "This server, ") {
