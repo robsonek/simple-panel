@@ -629,6 +629,26 @@ func TestWhatIsBeingRestoredDoesNotExpire(t *testing.T) {
 	night(0, 18)
 }
 
+// The answer to a clock that was wrong names a number of days. It must be the one of the place, for that
+// place alone if the other one has another, or whoever follows it would shorten or answer for the other one.
+func TestTheAnswerToAWrongClockChangesNoNumber(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	for text, want := range map[string]string{
+		"30\n": "retention --days 30",
+		"local 14 days 8 weeks\nremote 14 days\n": "retention --days 14",
+		"local 7 days\nremote 30 days\n":          "retention --days 30 --only remote",
+		"remote 14 days\n":                        "retention --days 14 --only remote",
+	} {
+		r.repos[remote].snapshots = []fakeSnapshot{madeAt("a.test", "", s.now().AddDate(0, 0, 9))}
+		s.write(retentionPath, text)
+		s.backUp(t)
+		if said := s.backups(t, "").Places[1].ExpiryError; !strings.HasSuffix(said, want) {
+			t.Errorf("%q: %q, want %q at the end", text, said, want)
+		}
+	}
+}
+
 // Each place deletes by its own numbers, night after night, and nothing while they cannot be read.
 func TestEachPlaceKeepsWhatWasSaidForIt(t *testing.T) {
 	s, r, _ := backupServer(t)

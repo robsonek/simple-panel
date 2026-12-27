@@ -100,6 +100,13 @@ func TestPlanRetention(t *testing.T) {
 		t.Errorf("a look has changed something: %v, %v", ok, err)
 	}
 
+	// What goes with the next backup in any case is not because of the change.
+	for _, place := range plan(RetentionChange{Days: times(14), Weeks: times(0), Months: times(0)}) {
+		if place.Gone != 0 {
+			t.Errorf("%s: %d go because of a change that changes nothing", place.Name, place.Gone)
+		}
+	}
+
 	// More: no question, and what it needs.
 	more := RetentionChange{Days: times(14), Weeks: times(8), Months: times(3)}
 	places := plan(more)
