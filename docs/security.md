@@ -14,6 +14,7 @@ The panel is made to be reached from the internet, without a VPN. This page says
 ## What protects the server
 
 - **Three locks:** a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.
+- **Passkeys:** a [passkey](access.md#passkeys) can take the place of your password and the code, but not of the password of nginx. It is made for the domain of the panel and has to check who you are each time. The panel stores nothing with which somebody could sign in.
 - **Two processes:** the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as "run this command" or "write this file".
 - **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs, programs and SSH. The only thing that a site can have root do is to reload its own PHP and restart its own programs, and it can say nothing about how. It can also ask how it is itself, which changes nothing and tells nothing about the server or other sites.
 - **Careful changes:** configuration is tested before it is used, and the previous one comes back if something fails.
@@ -45,6 +46,8 @@ Only the site itself reaches its [Redis](redis.md), and whoever runs programs in
 PHP can connect to services on the server and on its private network. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.
 
 A site can find out which other sites are on the server, and often what they run: the list of users and the list of all open sockets are for every program of a server, and the names of sites are in both. It cannot read their files, databases or requests.
+
+Do not give a site a name below the domain of the panel, such as `shop.panel.example.com`. Browsers let such a site ask for passkeys of the panel. It cannot sign in with what it gets, because the browser signs the address of the page as well. But if you agree to its question, it could replace your passkey with one that the panel does not know. Then you sign in with your password and a code, and add a new one.
 
 The sites share disk space. The panel sets no quota for the space or the number of files a site can use. Monitor both free space and free inodes on the filesystems that hold sites, logs and databases.
 

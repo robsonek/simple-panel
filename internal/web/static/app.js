@@ -354,10 +354,88 @@
 		setInterval(refresh, every);
 	});
 
+	// Passkeys. The server sends what the browser needs with all bytes as base64url, and gets the
+	// answer in the same way, in a field of the form. The browser refuses a page whose certificate it
+	// does not trust. It signs the address of the page as well, which the server compares.
+	const toBytes = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
+	const toText = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+	const askAuthenticator = async ({ publicKey }) => {
+		const creates = "user" in publicKey;
+		publicKey.challenge = toBytes(publicKey.challenge);
+		for (const known of [...(publicKey.allowCredentials ?? []), ...(publicKey.excludeCredentials ?? [])]) {
+			known.id = toBytes(known.id);
+		}
+		if (creates) {
+			publicKey.user.id = toBytes(publicKey.user.id);
+		}
+		const answer = await (creates ? navigator.credentials.create({ publicKey }) : navigator.credentials.get({ publicKey }));
+		const response = { clientDataJSON: toText(answer.response.clientDataJSON) };
+		if (creates) {
+			response.attestationObject = toText(answer.response.attestationObject);
+			response.transports = answer.response.getTransports?.() ?? [];
+		} else {
+			response.authenticatorData = toText(answer.response.authenticatorData);
+			response.signature = toText(answer.response.signature);
+			if (answer.response.userHandle) {
+				response.userHandle = toText(answer.response.userHandle);
+			}
+		}
+		return JSON.stringify({ id: toText(answer.rawId), rawId: toText(answer.rawId), type: answer.type, response });
+	};
+	const passkeyProblem = (error) => {
+		switch (error.name) {
+			case "NotAllowedError":
+				return "No passkey was used: it was cancelled, it took too long, or there is none for this address here. If the browser warns of the certificate of this page, passkeys do not work until that is solved.";
+			case "InvalidStateError":
+				return "This device or password manager has a passkey of your account already.";
+			default:
+				return "The passkey could not be used: " + error.message;
+		}
+	};
+	const passkeyQuestions = {
+		create: (button) => JSON.parse(button.dataset.options), // the server has sent it with the page
+		login: async () => {
+			const answer = await fetch("/login/passkey/begin", { method: "POST", signal: AbortSignal.timeout(20000) });
+			if (!answer.ok || !answer.headers.get("Content-Type")?.startsWith("application/json")) {
+				throw new Error("the panel does not ask for one at the moment. Reload the page, or sign in with your password and a code.");
+			}
+			return answer.json();
+		},
+	};
+	document.addEventListener("click", async (event) => {
+		const button = event.target.closest("button[data-passkey]");
+		if (!button || button.disabled) {
+			return;
+		}
+		const form = button.form;
+		const problem = form.querySelector("[data-passkey-error]");
+		problem.hidden = true;
+		button.disabled = true;
+		try {
+			form.elements.passkey.value = await askAuthenticator(await passkeyQuestions[button.dataset.passkey](button));
+			form.submit(); // the button stays as it is: the answer works once
+		} catch (error) {
+			problem.textContent = passkeyProblem(error);
+			problem.hidden = false;
+			button.disabled = false;
+		}
+	});
+	document.addEventListener("DOMContentLoaded", () => {
+		if (!window.PublicKeyCredential || !navigator.credentials) {
+			return;
+		}
+		for (const element of document.querySelectorAll("[data-passkeys]")) {
+			element.hidden = false;
+		}
+		for (const element of document.querySelectorAll("[data-no-passkeys]")) {
+			element.hidden = true;
+		}
+	});
+
 	// A second click must not send a form twice: a setup link works once, and
 	// the answer to the first request would be lost.
 	const setButtons = (form, disabled) => {
-		for (const button of form.querySelectorAll("button:not([type=button])")) {
+		for (const button of form.querySelectorAll("button:not([type=button]), button[data-passkey]")) {
 			button.disabled = disabled;
 		}
 	};

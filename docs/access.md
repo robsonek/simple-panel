@@ -1,6 +1,6 @@
 # Signing in and access
 
-The panel has three locks, one behind the other: a password that the browser asks for, your own password, and a code from your authenticator app.
+The panel has three locks, one behind the other: a password that the browser asks for, your own password, and a code from your authenticator app. A [passkey](#passkeys) can take the place of the last two.
 
 ## Signing in
 
@@ -18,9 +18,42 @@ Each code works once. If you have just used one to sign in, wait up to 30 second
 
 In place of a code from the app, you can enter one of your ten recovery codes. Each of them works once, too.
 
+## Passkeys
+
+With a passkey you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code. It is kept by your device, your password manager or a security key. A page that only looks like the panel can do nothing with it.
+
+1. Sign in, and open the page **Account**.
+2. Under **Add a passkey**, enter a name by which you know it again, such as `iPhone`, and choose **Add a passkey**.
+3. Confirm it with a new code.
+4. Choose **Create the passkey**, and do what the browser asks for.
+
+From then on, the page for the sign-in has the button **Sign in with a passkey**. The browser still asks for the password in front of the panel first. Your password, the codes and the recovery codes go on working, so keep them: they are the way in if the passkey is lost.
+
+Passkeys need three things:
+
+- **The domain of the panel.** They do not work at the IP address, and each one only works at the domain at which it was made. If you [give the panel another domain](#another-domain-or-e-mail-address), sign in there with your password and a code, add new passkeys and remove the old ones.
+- **A certificate that the browser trusts.** If the browser warns of the certificate, wait until the panel has one from Let's Encrypt.
+- **JavaScript** and a recent browser.
+
+Whoever can unlock what keeps your passkey can sign in as you. A passkey in a password manager is on all its devices, and in the list the panel says **On several devices** for it. An account can have 20.
+
+To take one away, choose **Remove** on the page **Account** and confirm it with a code. If a device is lost or stolen, do that at once. Then delete the passkey in your password manager as well, or it goes on offering it.
+
+If the panel says that a passkey has not counted up, somebody may have a copy of it. Some security keys count what they sign, and this one has signed something that the panel does not know. Remove it, and make another one with another key.
+
+### A passkey that you do not know
+
+Somebody was signed in as you and had a code, or has the passkeys of your password manager.
+
+1. Have root run `sudo simple-panel user reset LOGIN` on the server, and open the link. That removes all passkeys of the account and ends all its sessions, and you get a new password, a new secret for the app and new recovery codes. Changing only the password leaves the passkeys.
+2. Look into the audit log on the page **Server** for `passkey.add`, and for what was done after it. It also says from which address.
+3. Change the password in front of the panel with `sudo simple-panel access reset`.
+
+If you bring back a backup of the panel itself, passkeys that were removed after it are there again. Look at the list then.
+
 ## Your account
 
-The page **Account**, behind your name at the top, changes your password and shows all accounts. Everybody in this list can do everything in the panel. When you change the password, your other sessions are signed out.
+The page **Account**, behind your name at the top, changes your password, has your passkeys and shows all accounts. Everybody in this list can do everything in the panel. When you change the password, your other sessions are signed out. Your passkeys stay.
 
 Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session could give himself an account that stays.
 
@@ -44,7 +77,7 @@ Run these commands on the server, in an SSH session as its administrator.
   sudo simple-panel access reset
   ```
 
-- **Your own password is lost, or the app together with the recovery codes.** This prints a link with which you choose a new password and set up the app again:
+- **Your own password is lost, or the app together with the recovery codes.** This prints a link with which you choose a new password and set up the app again. Once you have used it, the passkeys of the account are gone, too:
 
   ```sh
   sudo simple-panel user reset LOGIN
@@ -123,7 +156,7 @@ sudo simple-panel domain panel.example.com
 sudo simple-panel email you@example.com
 ```
 
-The first one gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. The panel also goes on answering at the IP address. The second one changes the address to which Let's Encrypt can write, which is possible on the page **Server** as well.
+The first one gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. The panel also goes on answering at the IP address. [Passkeys](#passkeys) that were made at another domain do not work at the new one. The second one changes the address to which Let's Encrypt can write, which is possible on the page **Server** as well.
 
 ## Commands on the server
 

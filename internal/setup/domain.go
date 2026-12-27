@@ -20,11 +20,15 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
+	previous := s.record.Domain
 	// Meanwhile no site can get the name.
 	if err := s.exclusively(ctx, s.run, func() error { return s.changeDomain(ctx, name) }); err != nil {
 		return err
 	}
 	s.audit(ctx, "panel.domain", name.String()) // it stays, whatever comes now
+	if previous != (ident.Domain{}) && previous != name {
+		s.note(fmt.Sprintf("If you sign in to the panel with a passkey: those that were made at %s do not work at %s. Sign in with your password and a code, and add new ones on the page Account.", previous, name))
+	}
 	err := s.trustedCertificate(ctx)
 	if err == nil {
 		err = s.checkPanel(ctx, "") // nginx reloads in the background

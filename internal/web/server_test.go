@@ -34,7 +34,7 @@ func (rt route) path() (method, path string) {
 func TestRoutesNeedASession(t *testing.T) {
 	p := newPanel(t)
 	p.createJob("Secret title")
-	public := []string{"GET /login", "POST /login", "GET /setup/{token}", "POST /setup/{token}", "GET /static/"}
+	public := []string{"GET /login", "POST /login", "POST /login/passkey/begin", "POST /login/passkey", "GET /setup/{token}", "POST /setup/{token}", "GET /static/"}
 	for _, rt := range p.routes {
 		if rt.public != slices.Contains(public, rt.pattern) {
 			t.Errorf("%s: public = %v", rt.pattern, rt.public)
@@ -722,6 +722,9 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /firewall/unlisted/delete":          never, // the same for one that is not in the list
 		"POST /firewall/{rule}/delete":            never, // closes a port, and never one of the server
 		"POST /account/password":                  never, // asks for the password and a code itself
+		"POST /account/passkeys":                  always,
+		"POST /account/passkeys/new":              never, // only takes the answer to what the one above has sent after the code
+		"POST /account/passkeys/{id}/remove":      always,
 		"POST /logout":                            never,
 	}
 	p := newPanel(t)
