@@ -69,6 +69,9 @@ func validate(spec api.SiteSpec) error {
 	if spec.AnyCertificate && (spec.Proxy == nil || !strings.HasPrefix(spec.Proxy.String(), "https://")) {
 		return rpc.Invalid("only a proxy to https can accept any certificate")
 	}
+	if err := spec.Network.Check(); err != nil {
+		return rpc.Invalid(err.Error())
+	}
 	if spec.PHP != nil {
 		return validatePHP(*spec.PHP)
 	}
@@ -297,9 +300,6 @@ type newSiteKey struct{}
 
 // applyRequested implements api.OpSiteApply.
 func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Progress) (struct{}, error) {
-	if req.Network.Closed {
-		return struct{}{}, rpc.Invalid("the network of a site cannot be closed yet")
-	}
 	if req.Existing {
 		ctx = context.WithValue(ctx, existingKey{}, true)
 	}
@@ -351,6 +351,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.refuseTarget(ctx, spec, before); err != nil {
 		return struct{}{}, err
 	}
+	if err := a.refuseExceptions(spec, before); err != nil {
+		return struct{}{}, err
+	}
 
 	if problem, err := a.filesGone(spec.Domain); err != nil {
 		return struct{}{}, err
@@ -372,6 +375,17 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err != nil {
 		return struct{}{}, rpc.Failed("cannot create the system user of the site", err)
 	}
+	// Before anything of the site starts.
+	undoNetwork, err := a.changeNetwork(ctx, spec, uid, present, p)
+	if err != nil {
+		return struct{}{}, err
+	}
+	configured := false
+	defer func() {
+		if !configured {
+			undoNetwork()
+		}
+	}()
 	if err := a.ensureSSHLimits(ctx, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot limit the SSH sessions of the site", err)
 	}
@@ -390,6 +404,10 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 	if err := a.configure(ctx, spec, uid, p); err != nil {
+		return struct{}{}, err
+	}
+	configured = true
+	if err := a.openNetwork(ctx, spec, present, p); err != nil {
 		return struct{}{}, err
 	}
 	// Only a target from before can need it, see refuseTarget. Those of the other sites are the
@@ -890,6 +908,9 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	} else if warning != "" {
 		state.Warnings = append(state.Warnings, warning)
 	}
+	if warning := a.networkWarning(*spec); warning != "" {
+		state.Warnings = append(state.Warnings, warning)
+	}
 	state.Applied = spec.Fingerprint()
 	if state.ByHand, err = a.byHandOf(*spec); err != nil {
 		return state, err
@@ -932,6 +953,7 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	}
 	if _, uid, err := a.createdSite(spec.Domain); err == nil { // drift says what is wrong with the user
 		files = append(files, sshLimits(uid))
+		files = append(files, networkFilesOf(spec, uid)...)
 	}
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
@@ -1106,6 +1128,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 	}
 	if err := a.sshDrift(ctx, user, uid, add, addServer); err != nil {
 		return nil, nil, err
+	}
+	for _, f := range networkFilesOf(spec, uid) {
+		if err := add(a.checkWritten(f)); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	service := fpmUnit(user) + ".service"

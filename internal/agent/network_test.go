@@ -228,8 +228,9 @@ func TestOnlyClosedSitesWaitForTheRules(t *testing.T) {
 	// It is freed before the rules change.
 	n.close(a, false)
 	n.refuse = "syntax error"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 3 {
-		t.Errorf("%v: nothing may change if the new rules are wrong, %d drop-ins", err, n.dropIns(a))
+	before := n.read(networkRules)
+	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 || n.read(networkRules) != before {
+		t.Errorf("%v: an open site must never wait for rules that are wrong, and the others stay: %d drop-ins", err, n.dropIns(a))
 	}
 	n.refuse, n.broken = "", "netlink: no"
 	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 || !strings.Contains(n.read(networkRules), "20000 . 20000") {
@@ -430,19 +431,5 @@ func TestTheNetworkIsForgotten(t *testing.T) {
 	os.Remove(n.at(nftProgram))
 	if said, err := n.forgetNetwork(t.Context()); err != nil || said != "" {
 		t.Errorf("%q, %v", said, err)
-	}
-}
-
-// No operation closes a site yet, and an open one has the same fingerprint as before there was a choice.
-func TestNoSiteIsClosedYet(t *testing.T) {
-	n := newNetKernel(t)
-	spec := phpSite(t, "a.test")
-	before := spec.Fingerprint()
-	spec.Network.Closed = true
-	if spec.Fingerprint() == before {
-		t.Error("a closed one looks the same")
-	}
-	if _, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: spec}, quiet); err == nil || !strings.Contains(err.Error(), "cannot be closed yet") {
-		t.Errorf("%v", err)
 	}
 }

@@ -11,13 +11,13 @@ import (
 // with nothing else.
 type ProxyTarget struct{ url string }
 
-// metadataIPv6 is where AWS has its metadata service for IPv6. Unlike the others it
+// MetadataIPv6 is where AWS has its metadata service for IPv6. Unlike the others it
 // is not link-local.
-var metadataIPv6 = netip.MustParseAddr("fd00:ec2::254")
+var MetadataIPv6 = netip.MustParseAddr("fd00:ec2::254")
 
 // ParseProxyTarget accepts http or https URLs without credentials, path, query
 // or fragment. The host is a domain, localhost or an IP address that is neither
-// link-local nor metadataIPv6, which keeps the usual metadata services of clouds
+// link-local nor MetadataIPv6, which keeps the usual metadata services of clouds
 // out of reach by address.
 //
 // A domain may lead to such an address as well, now or once its DNS record has
@@ -76,7 +76,7 @@ func ParseProxyTarget(s string) (ProxyTarget, error) {
 		if plain := ip.Unmap(); plain.IsLinkLocalUnicast() || plain.IsLinkLocalMulticast() {
 			return fail("link-local addresses are not allowed")
 		}
-		if ip.WithZone("") == metadataIPv6 {
+		if ip.WithZone("") == MetadataIPv6 {
 			return fail("the address of a metadata service is not allowed")
 		}
 		host = ip.String()

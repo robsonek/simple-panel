@@ -6,15 +6,18 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -50,8 +53,9 @@ const (
 var networkEvery, networkAgain = 10 * time.Second, 5 * time.Minute
 
 type networkData struct {
-	Open, Closed []int // the users
-	Names        map[int]ident.Domain
+	Open   []int // the users
+	Closed []closedSite
+	Names  map[int]ident.Domain // by user
 
 	FirstUID, LastUID, FirstPort, LastPort int
 	Private4, Private6, Translated         string // see below
@@ -65,6 +69,100 @@ const (
 	translated = "64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, " +
 		"64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32"
 )
+
+// closedSite is a closed site with its exceptions, by the sets of the table. Each has the user again.
+type closedSite struct {
+	UID                  int
+	Ports                []allowedPort
+	Networks4, Networks6 []allowedNetwork
+	NetPorts4, NetPorts6 []allowedNetwork
+	Targets4, Targets6   []allowedTarget
+}
+
+type (
+	allowedPort struct {
+		UID  int
+		Port ident.Port
+	}
+	allowedNetwork struct {
+		UID     int
+		Network netip.Prefix
+		Port    ident.Port // only in NetPorts4 and NetPorts6
+	}
+	allowedTarget struct {
+		UID     int
+		Address netip.Addr
+		Port    ident.Port
+	}
+)
+
+// closedSiteOf leaves out what another exception of the site covers: nft refuses a file with networks that overlap.
+func closedSiteOf(site networkSite) (closedSite, error) {
+	c := closedSite{UID: site.uid}
+	for _, port := range site.spec.Network.Ports {
+		c.Ports = append(c.Ports, allowedPort{site.uid, port})
+	}
+	covers := func(whole, part api.NetworkAccess) bool {
+		if whole.Port != nil && (part.Port == nil || *whole.Port != *part.Port) || !whole.Network.Contains(part.Network.Addr()) {
+			return false
+		}
+		return whole.Network.Bits() < part.Network.Bits() || whole.Network.Bits() == part.Network.Bits() && whole.Port == nil && part.Port != nil
+	}
+	for _, access := range site.spec.Network.Networks {
+		if slices.ContainsFunc(site.spec.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) }) {
+			continue
+		}
+		allowed := allowedNetwork{UID: site.uid, Network: access.Network}
+		networks, ports := &c.Networks4, &c.NetPorts4
+		if access.Network.Addr().Is6() {
+			networks, ports = &c.Networks6, &c.NetPorts6
+		}
+		if access.Port == nil {
+			*networks = append(*networks, allowed)
+		} else {
+			allowed.Port = *access.Port
+			*ports = append(*ports, allowed)
+		}
+	}
+	addresses, port, err := reachableTarget(site.spec)
+	for _, address := range addresses {
+		targets := &c.Targets4
+		if address.Is6() {
+			targets = &c.Targets6
+		}
+		*targets = append(*targets, allowedTarget{site.uid, address, port})
+	}
+	return c, err
+}
+
+// reachableTarget is where the application of a proxy site listens, which the site itself reaches, for example to test it
+// after a deployment. It is exactly that address. A name is not looked up: its owner could lead it anywhere.
+func reachableTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port, err error) {
+	if spec.Proxy == nil {
+		return nil, port, nil
+	}
+	host, number, err := hostPort(*spec.Proxy)
+	if err == nil {
+		port, err = ident.ParsePort(strconv.Itoa(number))
+	}
+	if err != nil {
+		return nil, port, err
+	}
+	here := []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}
+	if host == "localhost" {
+		return here, port, nil
+	}
+	if address, err := netip.ParseAddr(host); err == nil {
+		switch address = address.Unmap(); {
+		case address.IsUnspecified(): // it leads to the server itself
+			return here, port, nil
+		case !slices.ContainsFunc(strings.Split(translated, ", "), func(network string) bool { return netip.MustParsePrefix(network).Contains(address) }):
+			return []netip.Addr{address}, port, nil
+		}
+		// It could be one at which a cloud hands out secrets.
+	}
+	return nil, port, nil
+}
 
 func networkUnitFile() file {
 	return file{path: networkPath, data: render("network.service", networkRules), mode: 0o644}
@@ -92,13 +190,14 @@ type networkSite struct {
 	uid  int
 }
 
-// networkSites reads all records. If one cannot be read, there is no answer: that site would be cut off, or open.
-func (a *Agent) networkSites() (sites networkSites, err error) {
+// networkSites reads all records. If one cannot be read, there is no answer: that site would be cut off, or open. If with is
+// not nil, it counts in place of the record of its site.
+func (a *Agent) networkSites(with *api.SiteSpec) (sites networkSites, err error) {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return sites, err
 	}
-	err = a.eachSpec(func(spec api.SiteSpec) {
+	add := func(spec api.SiteSpec) {
 		acct, ok := accts.Users[spec.User.String()]
 		switch site := (networkSite{spec, acct.UID}); {
 		case !ok: // it is being created or deleted, and nothing of it runs
@@ -106,6 +205,14 @@ func (a *Agent) networkSites() (sites networkSites, err error) {
 			sites.closed = append(sites.closed, site)
 		default:
 			sites.open = append(sites.open, site)
+		}
+	}
+	if with != nil {
+		add(*with)
+	}
+	err = a.eachSpec(func(spec api.SiteSpec) {
+		if with == nil || spec.Domain != with.Domain {
+			add(spec)
 		}
 	})
 	if errors.Is(err, fs.ErrNotExist) {
@@ -124,15 +231,21 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 		first, last = 32768, 60999 // what the kernel has if nobody says otherwise
 	}
 	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated}
-	numbers := func(sites []networkSite) (uids []int) {
-		for _, site := range sites {
-			uids = append(uids, site.uid)
-			data.Names[site.uid] = site.spec.Domain
-		}
-		slices.Sort(uids)
-		return uids
+	for _, site := range sites.open {
+		data.Open = append(data.Open, site.uid)
 	}
-	data.Open, data.Closed = numbers(sites.open), numbers(sites.closed)
+	for _, site := range sites.closed {
+		closed, err := closedSiteOf(site)
+		if err != nil {
+			return file{}, fmt.Errorf("the network of %s: %w", site.spec.Domain, err)
+		}
+		data.Closed = append(data.Closed, closed)
+	}
+	for _, site := range slices.Concat(sites.open, sites.closed) {
+		data.Names[site.uid] = site.spec.Domain
+	}
+	slices.Sort(data.Open)
+	slices.SortFunc(data.Closed, func(a, b closedSite) int { return a.UID - b.UID })
 	return file{path: networkRules, data: render("network.nft", data), mode: 0o600}, nil
 }
 
@@ -155,17 +268,24 @@ func networkText(err error) string {
 
 // ensureNetwork makes the rules, loads them and has closed sites depend on them. The caller has changeLock.
 //
-// If the kernel does not take the rules, nothing at all has changed: there is no unit and no drop-in that something could
-// wait for. A site depends on the unit only once its rules were seen to be there, and an open one is freed before.
-func (a *Agent) ensureNetwork(ctx context.Context) error {
+// If the kernel does not take the rules, they stay as they were, and if there were none, there is no unit and no drop-in
+// that something could wait for. A site depends on the unit only once its rules were seen to be there, and an open one is
+// freed before anything else, so that it can always be opened.
+func (a *Agent) ensureNetwork(ctx context.Context) error { return a.ensureNetworkWith(ctx, nil) }
+
+// ensureNetworkWith is ensureNetwork for a site that is about to get this spec.
+func (a *Agent) ensureNetworkWith(ctx context.Context, with *api.SiteSpec) error {
+	sites, err := a.networkSites(with)
+	if err != nil {
+		return fmt.Errorf("the record of a site cannot be read, so they stay as they were: %w", err)
+	}
+	if err := a.freeOpenSites(ctx, sites.open); err != nil {
+		return err
+	}
 	if ok, err := a.exists(nftProgram); err != nil {
 		return err
 	} else if !ok {
 		return errors.New("the package nftables is not installed. To install it, run on the server: sudo apt-get install nftables")
-	}
-	sites, err := a.networkSites()
-	if err != nil {
-		return fmt.Errorf("the record of a site cannot be read, so they stay as they were: %w", err)
 	}
 	rules, err := a.networkFile(sites)
 	if err != nil {
@@ -183,9 +303,6 @@ func (a *Agent) ensureNetwork(ctx context.Context) error {
 		if err := a.writeFile(rules); err != nil {
 			return err
 		}
-	}
-	if err := a.freeOpenSites(ctx, sites.open); err != nil {
-		return err
 	}
 	if err := a.loadNetwork(ctx); err != nil {
 		if fresh {
@@ -445,6 +562,128 @@ func (a *Agent) startClosedSites(ctx context.Context, closed []networkSite) erro
 	return a.systemctl(ctx, append([]string{"--no-block", "start"}, units...)...)
 }
 
+// networkFilesOf are the files of a site that has them because it is closed.
+func networkFilesOf(spec api.SiteSpec, uid int) []file {
+	if !spec.Network.Closed {
+		return nil
+	}
+	return networkDropIns(spec.User.String(), uid)
+}
+
+// closedOnly is a site for bindClosedSites, or none if it is open.
+func closedOnly(spec api.SiteSpec, uid int) []networkSite {
+	if !spec.Network.Closed {
+		return nil
+	}
+	return []networkSite{{spec, uid}}
+}
+
+// refuseExceptions refuses an exception for a port that the kernel gives to anybody, as refuseTarget does for a proxy:
+// while the application is not running, another site could take its place there. Those that the site had stay.
+func (a *Agent) refuseExceptions(spec api.SiteSpec, before *api.SiteSpec) error {
+	first, last, err := a.localRange()
+	if err != nil {
+		return err
+	}
+	for _, port := range spec.Network.Ports {
+		number, err := strconv.Atoi(port.String())
+		if err != nil {
+			return err
+		}
+		if number < first || number > last || before != nil && slices.Contains(before.Network.Ports, port) {
+			continue
+		}
+		return rpc.Conflict(fmt.Sprintf("port %d of this server cannot be allowed: it is one of those that the system also gives to programs which ask for any (%d to %d), those of other sites included. "+
+			"While the application is not running, one of them could take its place. Let the application use %s", number, first, last, betterPort(first, last)))
+	}
+	return nil
+}
+
+// changeNetwork makes the rules for a site that is closed, or gets other exceptions, before anything of it runs with its
+// new settings. They are made from the records of all sites, and that of this one comes later: so undo, for the case that
+// it does not come, makes them from the records again. A site that will be open only loses its dependency on the rules here,
+// so that it starts whatever is wrong with them, and openNetwork does the rest.
+func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, present *api.SiteSpec, p rpc.Progress) (undo func(), err error) {
+	if !spec.Network.Closed && (present == nil || !present.Network.Closed) {
+		// It may have files from a closing that was cut off.
+		return func() {}, a.freeOpenSites(ctx, []networkSite{{spec, uid}})
+	}
+	undo = func() {
+		// The end of the caller's context may be the reason for the failure.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		if err := a.networkFromRecords(gently(ctx), spec, uid); err != nil {
+			slog.Error("the rules for what a site reaches in the network are not those from before its change", "site", spec.Domain.String(), "error", err)
+		}
+	}
+	if !spec.Network.Closed {
+		return undo, a.freeOpenSites(ctx, []networkSite{{spec, uid}})
+	}
+	changed := present == nil || !sameNetwork(*present, spec)
+	if changed && (present == nil || !present.Network.Closed) {
+		p("Closing the network of the site")
+	} else if changed {
+		p("Changing what the site reaches in the network")
+	}
+	// Other files are not the matter of this site.
+	if err = a.ensureNetworkWith(gently(ctx), &spec); err == nil {
+		err = a.bindClosedSites(ctx, closedOnly(spec, uid))
+	}
+	switch {
+	case err == nil:
+		return undo, nil
+	case !changed && ctx.Err() == nil:
+		// What the site reaches is not the matter of this change, and KeepNetwork goes on trying.
+		slog.Error("the rules for what sites reach in the network could not be made again", "error", err)
+		p("What the site reaches in the network could not be checked. The dashboard says what is wrong, and the panel tries it again")
+		return func() {}, nil
+	}
+	undo()
+	return nil, rpc.Failed("the network of the site cannot be closed in this way on this server: "+plain(err), err)
+}
+
+// networkFromRecords makes the rules after a change of a site that did not come to its record.
+func (a *Agent) networkFromRecords(ctx context.Context, spec api.SiteSpec, uid int) error {
+	record, err := a.loadSpec(specPath(spec.Domain))
+	if err == nil && record == nil { // it is no site yet, so nobody else would find these
+		err = a.freeOpenSites(ctx, []networkSite{{spec, uid}})
+	}
+	return errors.Join(err, a.ensureNetwork(ctx))
+}
+
+// openNetwork lets a site that was closed reach everything, once its record says so.
+func (a *Agent) openNetwork(ctx context.Context, spec api.SiteSpec, present *api.SiteSpec, p rpc.Progress) error {
+	if spec.Network.Closed || present == nil || !present.Network.Closed {
+		return nil // networkChanged is enough for a new one
+	}
+	p("Opening the network of the site")
+	if err := a.ensureNetwork(gently(ctx)); err != nil {
+		return rpc.Failed("the site has its new settings, but its network is still closed. The panel tries it again by itself: "+plain(err), err)
+	}
+	return nil
+}
+
+// sameNetwork reports whether the rules for both are the same.
+func sameNetwork(a, b api.SiteSpec) bool {
+	target := func(s api.SiteSpec) string {
+		if s.Proxy == nil {
+			return ""
+		}
+		return s.Proxy.String()
+	}
+	return a.Network.Closed == b.Network.Closed && slices.Equal(a.Network.Texts(), b.Network.Texts()) && target(a) == target(b)
+}
+
+// networkWarning is what the page of a closed site says if something is wrong with the rules, or "".
+func (a *Agent) networkWarning(spec api.SiteSpec) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !spec.Network.Closed || a.networkProblem == "" {
+		return ""
+	}
+	return "The network of this site is closed, but " + a.networkProblem + ". Until that is repaired, the site may not start after a restart of the server, and it is not certain what it reaches."
+}
+
 // networkChanged has KeepNetwork make the rules again soon: a site was added, changed or deleted.
 func (a *Agent) networkChanged() {
 	select {
@@ -573,6 +812,14 @@ func (a *Agent) watchNetwork(ctx context.Context, removed chan<- struct{}) {
 	}
 }
 
+// openAll is for root, once the package is gone. First no site needs the rules any more, and then they go.
+const openAll = "  rm -f " + unitDir + "/*.d/simple-panel-network.conf " + nftablesDropIn + "\n" +
+	"  systemctl disable " + networkUnit + "\n" +
+	"  rm -f " + networkPath + " " + networkRules + "\n" +
+	"  systemctl daemon-reload\n" +
+	"  systemctl stop " + networkUnit + "\n" +
+	"  nft delete table inet " + networkTable
+
 // ForgetNetwork takes everything away again before the package is removed, and says what it has done. If a site is closed,
 // all of it stays: without the rules that site would be open, and nobody would have decided that.
 func ForgetNetwork(ctx context.Context, r sysrun.Runner) (string, error) {
@@ -586,7 +833,7 @@ func ForgetNetwork(ctx context.Context, r sysrun.Runner) (string, error) {
 }
 
 func (a *Agent) forgetNetwork(ctx context.Context) (string, error) {
-	sites, err := a.networkSites()
+	sites, err := a.networkSites(nil)
 	if err != nil {
 		return "", fmt.Errorf("the rules for what sites reach in the network stay, because it cannot be told whether a site is closed: %w", err)
 	}
@@ -595,7 +842,8 @@ func (a *Agent) forgetNetwork(ctx context.Context) (string, error) {
 		for _, site := range sites.closed {
 			names = append(names, site.spec.Domain.String())
 		}
-		return "The network of these sites stays closed, by " + networkUnit + " and " + networkRules + ": " + strings.Join(names, ", "), nil
+		return "The network of these sites stays closed, also after a restart of the server: " + strings.Join(names, ", ") + ". The rules for that stay with them, in " + networkRules + " and " + networkUnit + ".\n" +
+			"To change what a site reaches, install simple-panel again. To let all of them reach everything without it, run as root:\n" + openAll, nil
 	}
 	if there, err := a.exists(networkPath); err != nil {
 		return "", err

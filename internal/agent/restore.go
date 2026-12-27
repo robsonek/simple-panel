@@ -994,6 +994,9 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 		}
 	}
 	p("Creating the site")
+	if exceptions := spec.Network.Texts(); len(exceptions) > 0 {
+		p("The site has the exceptions from its backup and also reaches " + strings.Join(exceptions, "; ") + ". If this is another server than then, check that these still lead to what the site needs")
+	}
 	_, err = a.applySite(overwriting(ctx, p), spec, p) // nothing here belongs to anybody else
 	return err
 }

@@ -56,6 +56,33 @@ table inet simple_panel {
 	set own {
 		type uid . mark
 	}
+	# The exceptions of each: ports of this server, private networks as a whole, and single ports there.
+	set ports {
+		type uid . inet_service
+	}
+	set nets4 {
+		type uid . ipv4_addr
+		flags interval
+	}
+	set nets6 {
+		type uid . ipv6_addr
+		flags interval
+	}
+	set netports4 {
+		type uid . ipv4_addr . inet_service
+		flags interval
+	}
+	set netports6 {
+		type uid . ipv6_addr . inet_service
+		flags interval
+	}
+	# Where the application of a proxy site listens, for that site.
+	set targets4 {
+		type uid . ipv4_addr . inet_service
+	}
+	set targets6 {
+		type uid . ipv6_addr . inet_service
+	}
 	chain output {
 		type filter hook output priority filter; policy accept;
 	}
@@ -72,6 +99,13 @@ table inet simple_panel {
 flush table inet simple_panel
 flush set inet simple_panel open
 flush set inet simple_panel own
+flush set inet simple_panel ports
+flush set inet simple_panel nets4
+flush set inet simple_panel nets6
+flush set inet simple_panel netports4
+flush set inet simple_panel netports6
+flush set inet simple_panel targets4
+flush set inet simple_panel targets6
 table inet simple_panel {
 	chain output {
 		meta skuid @open goto open_site
@@ -98,25 +132,30 @@ table inet simple_panel {
 
 	# A closed site. Not only the first packet is looked at, so a connection from before ends as well.
 	chain site {
-		ct direction reply goto answer
+		ct direction reply oif lo jump answer
 		fib daddr type { broadcast, multicast, anycast } goto rest
+		meta skuid . ip daddr . tcp dport @targets4 accept
+		meta skuid . ip6 daddr . tcp dport @targets6 accept
 		fib daddr type local goto here
 		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } goto away
 		ip6 daddr { ::/96, fc00::/7, fe80::/10, fec0::/10, ff00::/8 } goto away
 		# The same networks as NAT64 and 6to4 write them.
 		ip6 daddr { 64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, 64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32 } goto rest
 	}
-	# Whoever answers writes his number into the mark of the connection, see the chain here.
+	# A listener of the site answers, and writes the number of the site into the mark of the connection. Without that mark
+	# it is no answer, whatever the kernel says: of a connection from before these rules it only knows who has sent
+	# something first since then.
 	chain answer {
-		oif lo tcp flags & (syn | ack) == syn | ack ct mark set meta skuid
-		accept
+		tcp flags & (syn | ack) == syn | ack ct mark set meta skuid accept
+		meta l4proto tcp meta skuid . ct mark @own accept
 	}
-	# This server: the database, the websites, names, and listeners of the site itself at ports that the kernel
-	# has chosen. For those, a first packet without data may pass, and what follows only if the answer came from
+	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
+	# the kernel has chosen. For those, a first packet without data may pass, and what follows only if the answer came from
 	# the same user.
 	chain here {
 		ip daddr 127.0.0.1 tcp dport 3306 accept
 		tcp dport { 80, 443 } accept
+		meta l4proto { tcp, udp } meta skuid . th dport @ports accept
 		tcp dport 32768-60999 tcp flags & (syn | ack | rst | fin) == syn goto ask
 		tcp dport 32768-60999 meta skuid . ct mark @own accept
 		meta l4proto { tcp, udp } th dport 53 accept
@@ -130,11 +169,15 @@ table inet simple_panel {
 		ip6 length . tcp doff { 20 . 5, 24 . 6, 28 . 7, 32 . 8, 36 . 9, 40 . 10, 44 . 11, 48 . 12, 52 . 13, 56 . 14, 60 . 15 } accept
 		goto rest
 	}
-	# Private networks: names. Never the addresses at which clouds hand out secrets.
+	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets.
 	chain away {
 		ip daddr 169.254.0.0/16 goto refuse
 		ip6 daddr { fe80::/10, fd00:ec2::254 } goto refuse
 		meta l4proto { tcp, udp } th dport 53 accept
+		meta skuid . ip daddr @nets4 accept
+		meta skuid . ip6 daddr @nets6 accept
+		meta l4proto { tcp, udp } meta skuid . ip daddr . th dport @netports4 accept
+		meta l4proto { tcp, udp } meta skuid . ip6 daddr . th dport @netports6 accept
 		goto rest
 	}
 	chain rest {
