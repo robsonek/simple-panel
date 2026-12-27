@@ -117,7 +117,6 @@ func TestProgramsThatStayAndPause(t *testing.T) {
 	}
 	checkPauses(t, w, session)
 	checkPauseFromEverywhere(t, w)
-	checkPauseIsOfTheSite(t, w)
 
 	// The server restarts during a pause.
 	session("simple-panel program stop queue")
@@ -399,10 +398,19 @@ func checkPauseFromEverywhere(t *testing.T, w pausedWork) {
 	mustSetPrograms(t, spec, nil, "other")
 }
 
-// checkPauseIsOfTheSite has the site do to the files what it can, and to those of another one.
-func checkPauseIsOfTheSite(t *testing.T, w pausedWork) {
-	t.Helper()
-	spec := w.spec
+// Whoever has taken over a site does to the files of a pause what he can, and to those of another site. Nothing of
+// root follows him, and the other site does not notice.
+func TestPausesBelongToTheirSite(t *testing.T) {
+	webServer(t)
+	spec := phpSpec(t, "a.test", "8.4")
+	w := pausedWork{t, spec}
+	mustApply(t, spec)
+	put(t, spec, "public/shell.php", shell)
+	put(t, spec, "worker.php", programWorker)
+	put(t, spec, "release", "0")
+	w.asks("queue", "first", 0)
+	mustSetPrograms(t, spec, []string{"queue 1 php worker.php queue"})
+	w.once("queue", "first", "0")
 	files := func(spec api.SiteSpec) (pause, state string) {
 		log := strings.TrimSuffix(programLog(spec, "queue"), ".log")
 		return log + ".pause", log + ".state"

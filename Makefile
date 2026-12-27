@@ -93,7 +93,7 @@ vm-test:
 # Local release checks on disposable Debian machines. Each case gets a fresh clone.
 VM_SECURITY_TESTS := TestNothingOfAnotherSiteIsInReach TestSitesAreIsolated \
 	TestProcessesOfASiteStayInTheirSandbox TestSiteBackgroundPrivileges TestSiteSSH \
-	TestProgramsBelongToTheirSite TestRedisBelongsToItsSite TestSiteReloadBelongsToItsSite \
+	TestProgramsBelongToTheirSite TestPausesBelongToTheirSite TestRedisBelongsToItsSite TestSiteReloadBelongsToItsSite \
 	TestProxyTargetsThatAnotherSiteCouldTake TestProxyNeverReachesMetadataServices \
 	TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser TestSiteFSCannotEscape \
 	TestSiteUserCannotFreezeTheAgent TestASiteCannotFillTheSwap \
