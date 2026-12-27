@@ -411,7 +411,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"backup.list", "backup.restore", "backup.run", "backup.schedule",
 		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
 		"db.create", "db.drop", "db.list", "db.reset_password",
-		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check",
+		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check", "notify.status",
 		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "programs.apply", "programs.output", "programs.restart", "programs.status", "redis.apply", "redis.status", "server.reboot", "server.settings", "server.status", "server.versions", "service.list", "service.restart",
 		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.restore", "site.status", "site.usage",
 		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.email", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.look", "updates.mode",
