@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -187,5 +188,25 @@ func TestAFailedCreationCanBeOpened(t *testing.T) {
 	wantText(t, "the question", question, "This opens the network of b.example.")
 	if res := p.confirm(question); res.StatusCode != 303 || p.site().Spec.Network.Closed || !p.site().New() {
 		t.Errorf("%d, %+v, new: %t", res.StatusCode, p.site().Spec.Network, p.site().New())
+	}
+}
+
+// The question about an open site takes a passkey in place of a code, and only for the site that it names.
+func TestANewSiteIsOpenWithAPasskey(t *testing.T) {
+	p := newSites(t)
+	p.at(panelHost)
+	p.signIn()
+	b := &passkeytest.Browser{Origin: panelOrigin}
+	p.addPasskey(b, "Laptop")
+	p.server.NetworkProblem = "the kernel has no nf_tables"
+	question := p.createSite("domain", "b.example", "kind", "static")
+	action, form := p.signQuestion(b, question)
+	form.Set("domain", "c.example")
+	if res := p.submit(action, form); res.StatusCode == 303 || p.jobs() != 0 {
+		t.Errorf("the signature counts for another site: %d", res.StatusCode)
+	}
+	action, form = p.signQuestion(b, question)
+	if res := p.submit(action, form); res.StatusCode != 303 || p.site().Spec.Network.Closed {
+		t.Errorf("%d, %+v", res.StatusCode, p.site().Spec.Network)
 	}
 }
