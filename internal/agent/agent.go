@@ -163,6 +163,7 @@ type Agent struct {
 	networkTable   string     // what the kernel had after the last load, or ""
 	networkContent string     // of the rules at the last load that has worked, and
 	networkSeen    string     // what the kernel had after it
+	networkGiven   string     // what nft may have loaded last, also if nobody has seen it, or "" before the first load
 	networkLoads   int        // since the agent has started
 	networkRange   string     // the ports that the rules have
 
@@ -171,13 +172,14 @@ type Agent struct {
 	networkUnsure   int // how often in a row the kernel has not said what it has
 
 	// With mu:
-	networkProblem string // see renewNetwork
-	networkAway    string // why repairNetwork cannot bring the table back, or ""
-	networkLooked  bool   // renewNetwork has said how the rules are
-	networkClosed  bool   // a site is closed, or nobody can tell
-	networkLoose   string // the closed sites that could start without the rules
-	networkWaiting string // the closed sites that were started only after the server, see startNetworkUnit
-	networkStart   string // see startOfServer
+	networkProblem string   // see renewNetwork
+	networkAway    string   // why repairNetwork cannot bring the table back, or ""
+	networkLooked  bool     // renewNetwork has said how the rules are
+	networkClosed  bool     // a site is closed, or nobody can tell
+	networkLoose   string   // the closed sites that could start without the rules
+	networkIdle    []string // the closed sites that do not start although the rules are there again
+	networkWaiting string   // the closed sites that were started only after the server, see startNetworkUnit
+	networkStart   string   // see startOfServer
 
 	hearNetwork func(ctx context.Context, changed func()) error
 }

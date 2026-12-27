@@ -50,7 +50,7 @@ func reachOf(spec *api.SiteSpec) string {
 }
 
 // Whichever command fails while a site is closed, opened or gets another exception, and wherever the agent is cut off: it is
-// said, the site is as before or as asked, and at no moment does its record say that it is closed while it is open.
+// said, the site is as before or as asked, and at no moment does its record say that it is closed while it is open or could start without the rules.
 func TestEachStepOfAClosingCanFail(t *testing.T) {
 	const uid = 20000
 	open := func(t *testing.T) *api.SiteSpec { return new(phpSite(t, "a.test")) }
@@ -103,7 +103,7 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 				n.mustEnsure()
 				after := c.after(t)
 				after.Aliases = append(after.Aliases, domain(t, "alias.test")) // for which nginx has to be tested
-				begin := n.keep()
+				begin, rules := n.keep(), n.server.read(networkRules)
 				record := func() *api.SiteSpec {
 					t.Helper()
 					spec, err := n.loadSpec(specPath(after.Domain))
@@ -122,8 +122,8 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 					var cut moment
 					step := func(what string) error {
 						number++
-						if spec := record(); spec != nil && spec.Network.Closed && n.reach(uid) == "open" {
-							t.Errorf("%d %s: the record says that the site is closed, and it is open", at, what)
+						if spec := record(); spec != nil && spec.Network.Closed && (n.reach(uid) == "open" || n.dropIns(*spec) != 3) {
+							t.Errorf("%d %s: the record says that the site is closed, and it is %s, with %d files that bind it to the rules", at, what, n.reach(uid), n.dropIns(*spec))
 						}
 						if number != at && (how != "all fail" || number < at) {
 							return nil
@@ -172,6 +172,10 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 					default:
 						if reachOf(now) != reachOf(before) && reachOf(now) != reachOf(after) {
 							t.Errorf("%s: the record is %q", was, reachOf(now))
+						}
+						if strings.Contains(err.Error(), "could not be set back at once") && reachOf(now) == reachOf(before) && (now == nil || reach == reachOf(now)) &&
+							n.dropIns(*after) == map[bool]int{true: 3}[before != nil && before.Network.Closed] && n.server.read(networkRules) == rules {
+							t.Errorf("%s: everything is as before, and nobody would think so", was)
 						}
 						if now != nil && reach != reachOf(now) && !strings.Contains(err.Error(), "could not be set back at once") && !strings.Contains(err.Error(), "may still be closed") {
 							t.Errorf("%s: the record is %q and the site %q, and nobody says so", was, reachOf(now), reach)

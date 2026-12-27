@@ -13,7 +13,7 @@ import (
 
 func TestWhatANetworkCanBe(t *testing.T) {
 	for network, want := range map[string]string{
-		"10.0.0.5/32": "", "10.0.0.0/8": "", "172.31.0.0/16": "", "192.168.1.0/24": "", "100.100.100.200/32": "", "fd00:1::/64": "", "fec0::/16": "", "fc00::/7": "",
+		"10.0.0.5/32": "", "10.0.0.0/8": "", "172.31.0.0/16": "", "192.168.1.0/24": "", "100.100.100.201/32": "", "100.100.100.0/24": "", "fd00:1::/64": "", "fec0::/16": "", "fc00::/7": "",
 		"10.0.0.5/24":            "not a network",
 		"0.0.0.0/0":              "every address",
 		"8.0.0.0/6":              "not within a private network", // with all of 10.0.0.0/8
@@ -32,6 +32,11 @@ func TestWhatANetworkCanBe(t *testing.T) {
 		"169.254.169.254/32":     "secrets",
 		"fe80::/10":              "secrets",
 		"fd00:ec2::254/128":      "secrets",
+		"100.100.100.200/32":     "secrets",
+		"fd20:ce::254/128":       "secrets",
+		"fd00:c1::a9fe:a9fe/128": "secrets",
+		"fd00:42::42/128":        "secrets",
+		"fd00:a9fe:a9fe::1/128":  "secrets",
 		"::ffff:10.0.0.5/128":    "not a network",
 		"::ffff:169.254.1.1/128": "not a network",
 	} {

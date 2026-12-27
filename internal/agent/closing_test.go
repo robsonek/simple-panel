@@ -1,7 +1,10 @@
 package agent
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +14,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 func ports(t *testing.T, texts ...string) (ports []ident.Port) {
@@ -81,19 +85,22 @@ func TestTheExceptionsOfSites(t *testing.T) {
 
 func TestWhereAProxySiteReachesItsTarget(t *testing.T) {
 	for target, want := range map[string]string{
-		"http://localhost:3000":             "127.0.0.1 ::1",
-		"http://127.0.0.1:3000":             "127.0.0.1",
-		"http://[::1]:3000":                 "::1",
-		"http://0.0.0.0:3000":               "127.0.0.1 ::1",
-		"http://[::]:3000":                  "127.0.0.1 ::1",
-		"http://[::ffff:10.0.0.5]:3000":     "10.0.0.5",
-		"https://10.0.0.5:3000":             "10.0.0.5",
-		"http://app.example.com:3000":       "",
-		"http://[64:ff9b::a9fe:a9fe]:3000":  "", // the secrets of a cloud, by NAT64
-		"http://[2002:a9fe:a9fe::1]:3000":   "",
-		"http://[2001:db8::1]:3000":         "2001:db8::1",
-		"http://203.0.113.7:3000":           "203.0.113.7",
-		"http://[64:ff9b::203.0.113.7]:300": "64:ff9b::cb00:7107",
+		"http://localhost:3000":              "127.0.0.1 ::1",
+		"http://127.0.0.1:3000":              "127.0.0.1",
+		"http://[::1]:3000":                  "::1",
+		"http://0.0.0.0:3000":                "127.0.0.1 ::1",
+		"http://[::]:3000":                   "127.0.0.1 ::1",
+		"http://[::ffff:10.0.0.5]:3000":      "10.0.0.5",
+		"https://10.0.0.5:3000":              "10.0.0.5",
+		"http://app.example.com:3000":        "",
+		"http://[64:ff9b::a9fe:a9fe]:3000":   "", // the secrets of a cloud, by NAT64
+		"http://[2002:a9fe:a9fe::1]:3000":    "",
+		"http://100.100.100.200:80":          "", // the secrets of clouds, from before they were refused
+		"http://[::ffff:100.100.100.200]:80": "",
+		"http://[fd20:ce::254]:80":           "",
+		"http://[2001:db8::1]:3000":          "2001:db8::1",
+		"http://203.0.113.7:3000":            "203.0.113.7",
+		"http://[64:ff9b::203.0.113.7]:300":  "64:ff9b::cb00:7107",
 	} {
 		addresses, port, err := reachableTarget(proxySite(t, "a.test", target))
 		var got []string
@@ -285,6 +292,9 @@ func TestAClosedSiteOnAServerWithoutRules(t *testing.T) {
 	if record, err := n.loadSpec(specPath(spec.Domain)); err != nil || record.Enabled || n.running[fpmUnit(spec.User.String())+".service"] {
 		t.Errorf("%+v, %v", record, err)
 	}
+	renamed := off // nothing of it starts, so it can get other settings
+	renamed.Aliases = []ident.Domain{domain(t, "alias.test")}
+	n.mustRequest(renamed)
 	n.refuse, n.broken = "", ""
 	n.mustRequest(changed)
 	n.refuse, n.broken = "Operation not supported", "Operation not supported"
@@ -324,6 +334,9 @@ func TestTheFilesOfAClosedSite(t *testing.T) {
 	n := newNetKernel(t)
 	spec := closedSpec(phpSite(t, "a.test"), nil, nil)
 	n.mustRequest(spec)
+	if err := n.renewNetwork(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if state := n.status(spec); len(state.Drift) > 0 || len(state.Warnings) > 0 {
 		t.Errorf("%q, %q", state.Drift, state.Warnings)
 	}
@@ -339,6 +352,21 @@ func TestTheFilesOfAClosedSite(t *testing.T) {
 	n.mustRequest(spec)
 	if state := n.status(spec); len(state.Drift) > 0 {
 		t.Errorf("%q", state.Drift)
+	}
+	n.networkIdle = []string{"b.test"} // which is no matter of this site
+	if state := n.status(spec); len(state.Warnings) != 0 {
+		t.Errorf("%q", state.Warnings)
+	}
+	for want, set := range map[string]func(){
+		"still does not start":       func() { n.networkIdle = []string{"b.test", "a.test"} },
+		"cannot be loaded again: no": func() { n.networkAway = "no" },
+		"is not known yet":           func() { n.networkLooked = false },
+	} {
+		n.networkIdle, n.networkAway, n.networkLooked = nil, "", true
+		set()
+		if state := n.status(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], want) {
+			t.Errorf("%q, want %q", state.Warnings, want)
+		}
 	}
 	n.networkProblem = "the rules are missing"
 	if state := n.status(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "the rules are missing") {
@@ -375,5 +403,204 @@ func TestASiteThatIsBroughtBackKeepsItsExceptions(t *testing.T) {
 	}
 	if table, _ := n.loaded(); n.dropIns(spec) != 3 || !strings.Contains(table, ". 40000 }") || !strings.Contains(table, ". 10.0.0.5/32 . 5432 }") {
 		t.Errorf("%d drop-ins, %s", n.dropIns(spec), table)
+	}
+}
+
+// Whatever is wrong with the rules, everything else of a site that is opened gets its new settings, and what is wrong with
+// another site is not its matter.
+func TestTheRestOfASiteThatCannotBeOpened(t *testing.T) {
+	n := newNetKernel(t)
+	n.write("/etc/cron.d/.placeholder", "")
+	n.running["cron.service"] = true
+	if err := os.Symlink("/usr/share/zoneinfo/UTC", n.at("/etc/localtime")); err != nil {
+		t.Fatal(err)
+	}
+	spec := phpSite(t, "a.test")
+	closed := closedSpec(spec, nil, nil)
+	n.mustRequest(closed)
+	if err := n.applyCron(closed, cronJob(t, 1, "* * * * *", "true", true)); err != nil {
+		t.Fatal(err)
+	}
+	n.mustSetPrograms(closed, []string{"queue 1 php queue.php"})
+	table := cronTablePath(spec.User.String())
+	if there, err := n.exists(table); err != nil || !there || !n.running[unitOfProgram(spec, "queue")] {
+		t.Fatalf("%t %v, %v", there, err, n.running)
+	}
+	off := spec
+	off.Enabled = false
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	_, err := n.request(off)
+	if err == nil || !strings.Contains(err.Error(), "may still be closed") {
+		t.Errorf("%v", err)
+	}
+	if there, err := n.exists(table); err != nil || there || n.running[unitOfProgram(spec, "queue")] || n.dropIns(spec) != 0 {
+		t.Errorf("the site is off, and the jobs are there: %t %v, the program runs: %t, %d drop-ins", there, err, n.running[unitOfProgram(spec, "queue")], n.dropIns(spec))
+	}
+	n.refuse, n.broken = "", ""
+	n.mustRequest(closed)
+
+	// Another closed site, about which systemd says nothing.
+	other := closedSpec(phpSite(t, "other.test"), nil, nil)
+	n.mustRequest(other)
+	n.fail["InactiveExitTimestampMonotonic"] = "no answer"
+	if _, err := n.request(spec); err != nil {
+		t.Errorf("the site is open, and this is about another one: %v", err)
+	}
+	if n.reach(20000) != "open" {
+		t.Error("it is closed")
+	}
+
+	// A new one next to it is there, with all that it needs, and without the rules at worst.
+	clear(n.fail)
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	fresh := phpSite(t, "fresh.test")
+	fresh.TLS.Mode = api.TLSLetsEncrypt
+	n.reset()
+	n.run = n
+	said, err := n.request(fresh)
+	if err == nil || !strings.Contains(err.Error(), "may still be closed") || !strings.Contains(strings.Join(said, "\n"), "Let's Encrypt") {
+		t.Errorf("%q, %v", said, err)
+	}
+}
+
+// A closing whose caller has gone is taken back nevertheless.
+func TestAClosingThatIsCancelled(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.mustRequest(spec)
+	n.mustEnsure()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	n.run = sysrunFunc(func(of context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+		if c.Path == nginxProgram && slices.Contains(c.Args, "-t") && n.reach(20000) != "open" {
+			cancel()
+		}
+		if err := of.Err(); err != nil {
+			return sysrun.Result{}, err
+		}
+		return n.Run(of, c)
+	})
+	closed := closedSpec(spec, nil, nil)
+	closed.Aliases = []ident.Domain{domain(t, "alias.test")}
+	if _, err := n.applySite(overwriting(ctx, quiet), closed, quiet); err == nil || ctx.Err() == nil {
+		t.Fatalf("%v, %v", err, ctx.Err())
+	}
+	if record, err := n.loadSpec(specPath(spec.Domain)); err != nil || record.Network.Closed || n.reach(20000) != "open" || n.dropIns(spec) != 0 {
+		t.Errorf("%+v %v, %s, %d drop-ins", record, err, n.reach(20000), n.dropIns(spec))
+	}
+}
+
+// The rules have where the application of a closed site listens.
+func TestANewTargetNeedsTheRules(t *testing.T) {
+	n := newNetKernel(t)
+	proxy := func(target string) api.SiteSpec {
+		return closedSpec(proxySite(t, "a.test", target), nil, nil)
+	}
+	n.mustRequest(proxy("http://127.0.0.1:3000"))
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	if _, err := n.request(proxy("http://127.0.0.1:3001")); err == nil || !strings.Contains(err.Error(), "Operation not supported") {
+		t.Errorf("%v", err)
+	}
+	if said := n.mustRequest(proxy("https://127.0.0.1:3000")); slices.ContainsFunc(said, func(m string) bool { return strings.Contains(m, "Changing what") }) {
+		t.Errorf("the address is the same: %q", said)
+	}
+}
+
+// Files that bind a site which is open come from a change that was cut off.
+func TestLeftoversOfACutOffChange(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	closed := closedSpec(spec, nil, nil)
+	n.mustRequest(closed)
+	n.close(spec, false) // the agent ended right after the record
+	n.mustRequest(spec)
+	if n.dropIns(spec) != 0 {
+		t.Errorf("%d drop-ins of an open site", n.dropIns(spec))
+	}
+	n.mustRequest(closed)
+	n.close(spec, false)
+	for _, f := range networkDropIns(spec.User.String(), 20000) { // and between a file and what is known about it
+		if err := os.Remove(n.at(f.path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n.mustRequest(closed)
+	if state := n.status(closed); n.dropIns(spec) != 3 || len(state.Drift) > 0 {
+		t.Errorf("%d drop-ins, %q", n.dropIns(spec), state.Drift)
+	}
+}
+
+// What was not changed needs no word about setting it back.
+func TestNothingToSetBack(t *testing.T) {
+	for name, prepare := range map[string]func(n *netKernel){
+		"no nft": func(n *netKernel) {
+			if err := os.Remove(n.at(nftProgram)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"no rules at all": func(n *netKernel) { n.refuse, n.broken = "Operation not supported", "Operation not supported" },
+		"the load alone":  func(n *netKernel) { n.broken = "Operation not supported" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newNetKernel(t)
+			n.t = t
+			spec := phpSite(t, "a.test")
+			n.apply(spec)
+			n.mustEnsure()
+			prepare(n)
+			_, err := n.request(closedSpec(spec, nil, nil))
+			if err == nil || strings.Contains(err.Error(), "set back") || !strings.Contains(err.Error(), "cannot be closed") {
+				t.Errorf("%v", err)
+			}
+		})
+	}
+}
+
+// Whoever has taken over the panel asks for whatever he wants. Nothing is written, and nft is not asked.
+func TestTheAgentChecksTheExceptions(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.mustRequest(spec)
+	n.mustEnsure()
+	many := make([]string, api.MaxNetworkExceptions+1)
+	for i := range many {
+		many[i] = fmt.Sprint(3000 + i)
+	}
+	opened := spec
+	opened.Network.Ports = ports(t, "3000")
+	for name, asked := range map[string]api.SiteSpec{
+		"this server itself":      closedSpec(spec, nil, []api.NetworkAccess{{Network: netip.MustParsePrefix("127.0.0.0/8")}}),
+		"everything":              closedSpec(spec, nil, []api.NetworkAccess{{Network: netip.MustParsePrefix("0.0.0.0/0")}}),
+		"secrets of a cloud":      closedSpec(spec, nil, []api.NetworkAccess{{Network: netip.MustParsePrefix("100.100.100.200/32")}}),
+		"exceptions without need": opened,
+		"too many":                closedSpec(spec, ports(t, many...), nil),
+	} {
+		n.reset()
+		n.run = n
+		_, loads := n.loaded()
+		_, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: asked}, quiet)
+		wantErr(t, err, rpc.CodeInvalid)
+		if _, now := n.loaded(); now != loads || len(n.lines()) > 0 || n.dropIns(spec) != 0 {
+			t.Errorf("%s: something was done: %q", name, n.lines())
+		}
+	}
+}
+
+// What has not started while a site was open, has not waited for the rules.
+func TestAClosingIsNoWaiting(t *testing.T) {
+	n := newNetKernel(t)
+	spec, other := phpSite(t, "a.test"), closedSpec(phpSite(t, "other.test"), nil, nil)
+	n.mustRequest(spec)
+	n.mustRequest(other)
+	n.neverStarted(spec)
+	n.neverStarted(other)
+	n.states[networkUnit] = "failed failed"
+	n.mustRequest(closedSpec(spec, nil, nil))
+	static := staticSite(t, "static.test")
+	n.mustRequest(static)
+	n.states[networkUnit] = "failed failed"
+	n.mustRequest(closedSpec(static, nil, nil))
+	if waited := n.machine().NetworkWaited; waited != "other.test" {
+		t.Errorf("%q have waited", waited)
 	}
 }
