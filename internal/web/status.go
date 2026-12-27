@@ -88,7 +88,9 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 		if f.cron == nil {
 			h.cannotCheckAt(name, "how the cron jobs of "+name+" ran", agentProblem(f.cronErr))
 		}
-		if h.Backups != nil {
+		if h.Backups != nil && f.missing(h) {
+			f.backups, f.size = backupsLeft(h.Backups, f.site.Spec.Domain)
+		} else if h.Backups != nil {
 			f.backups, f.size = backupsIn(h.Backups.Places, f.site.Spec.Domain), sizeIn(h.Backups.Places, f.site.Spec.Domain)
 		}
 		r.Sites = append(r.Sites, f.describe(h))
@@ -264,6 +266,45 @@ func sizeIn(places []api.BackupPlace, domain ident.Domain) int64 {
 	return newest.Size
 }
 
+// backupsLeft returns what backups there are of a site that the server does not have any more, and how large the newest
+// one is, or 0. How the last attempt went is nothing that counts for it.
+func backupsLeft(list *api.BackupList, domain ident.Domain) (places []status.Place, size int64) {
+	snaps := list.Snapshots // if this site alone was asked for
+	for _, d := range list.Deleted {
+		if d.Domain == domain {
+			snaps = append(slices.Clone(snaps), d.Newest...)
+		}
+	}
+	places = []status.Place{}
+	var newest *api.BackupSnapshot
+	for _, p := range list.Places {
+		place := status.Place{Name: p.Name}
+		for i, snap := range snaps {
+			if snap.Place != p.Name {
+				continue
+			}
+			if place.LastSuccess == nil || snap.Time.After(*place.LastSuccess) {
+				place.LastSuccess = known(snap.Time)
+			}
+			if newest == nil || snap.Time.After(newest.Time) {
+				newest = &snaps[i]
+			}
+		}
+		places = append(places, place)
+	}
+	if newest == nil {
+		return places, 0
+	}
+	return places, newest.Size
+}
+
+// stateByTrouble is what a site is, whatever the last job of the panel says, if something is wrong with it on the server.
+var stateByTrouble = map[string]string{"site-missing": status.SiteMissing, "site-damaged": status.SiteDamaged, "site-unfinished": string(store.SiteAttention), "site-unknown": status.NotSure}
+
+func (f *siteFacts) missing(h *health) bool {
+	return h.troubles[f.site.ID] != nil && h.troubles[f.site.ID].Missing
+}
+
 // siteFacts is what is known about a site besides the warnings.
 type siteFacts struct {
 	site    store.Site
@@ -286,6 +327,9 @@ func (f *siteFacts) askCron(ctx context.Context, s *server) {
 func (f *siteFacts) describe(h *health) status.Site {
 	spec := f.site.Spec
 	site := status.Site{Domain: spec.Domain.String(), Kind: string(spec.Kind), State: string(f.site.Status()), Backups: f.backups, CronJobs: f.cronJobs()}
+	if trouble := h.troubles[f.site.ID]; trouble != nil {
+		site.State = stateByTrouble[trouble.Key]
+	}
 	if php := spec.PHP; php != nil {
 		site.PHP = &status.PHP{Version: php.Version.String(), MemoryMB: php.MemoryMB, UploadMB: php.UploadMB, MaxSeconds: php.MaxExecSec, MaxInputVars: php.MaxInputVars, MaxRequests: php.MaxChildren}
 		if h.Services != nil {
@@ -296,6 +340,13 @@ func (f *siteFacts) describe(h *health) status.Site {
 			}
 		}
 	}
+	if f.size > 0 {
+		site.BackupBytes = &f.size
+	}
+	if f.missing(h) { // nothing of the rest is there
+		site.CronJobs = nil
+		return site
+	}
 	if u := f.usage; u != nil {
 		site.MemoryBytes, site.MemoryLimitBytes, site.Tasks, site.TasksLimit = atLeastZero(u.MemoryBytes), atLeastZero(u.MemoryMost), atLeastZero(u.Tasks), atLeastZero(u.TasksMost)
 	}
@@ -305,9 +356,6 @@ func (f *siteFacts) describe(h *health) status.Site {
 				site.Certificate = &status.Certificate{Ends: known(cert.NotAfter), Trusted: !cert.NotAfter.IsZero() && !cert.SelfSigned}
 			}
 		}
-	}
-	if f.size > 0 {
-		site.BackupBytes = &f.size
 	}
 	site.Programs, site.Redis = h.programsIn(f.site), h.redisIn(f.site)
 	return site
@@ -514,15 +562,17 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	if f.cron == nil {
 		h.cannotCheckAt(name, "how the cron jobs ran", noAnswer(f.cronErr))
 	}
+	h.aboutServices(s.now())
+	h.aboutCertificates(s.now())
+	h.aboutSites(s.now())
 	if h.Backups != nil {
-		f.backups = backupsIn(h.Backups.Places, domain)
+		if f.backups = backupsIn(h.Backups.Places, domain); f.missing(h) {
+			f.backups, _ = backupsLeft(h.Backups, domain)
+		}
 		if len(h.Backups.Snapshots) > 0 {
 			f.size = h.Backups.Snapshots[0].Size
 		}
 	}
-	h.aboutServices(s.now())
-	h.aboutCertificates(s.now())
-	h.aboutSites(s.now())
 	h.aboutRedis()
 	h.aboutPrograms()
 	return h, f, nil

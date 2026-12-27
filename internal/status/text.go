@@ -203,6 +203,9 @@ func (s Site) brief() string {
 	if s.PHP != nil {
 		words = []string{"PHP " + s.PHP.Version}
 	}
+	if s.State == SiteMissing {
+		return strings.Join(append(words, "not on the server any more", s.lastBackup()), ", ")
+	}
 	if s.MemoryBytes == nil {
 		words = append(words, "memory "+notKnown)
 	} else {
@@ -224,19 +227,26 @@ func (s Site) brief() string {
 	if s.State != disabled {
 		words = append(words, "certificate "+s.Certificate.text())
 	}
-	last := "backups " + notKnown
-	if s.Backups != nil {
-		var newest *time.Time
-		for _, p := range s.Backups {
-			if p.LastSuccess != nil && (newest == nil || p.LastSuccess.After(*newest)) {
-				newest = p.LastSuccess
-			}
-		}
-		if last = "no backup yet"; newest != nil {
-			last = "last backup " + moment(*newest)
+	return strings.Join(append(words, s.lastBackup()), ", ")
+}
+
+func (s Site) lastBackup() string {
+	if s.Backups == nil {
+		return "backups " + notKnown
+	}
+	var newest *time.Time
+	for _, p := range s.Backups {
+		if p.LastSuccess != nil && (newest == nil || p.LastSuccess.After(*newest)) {
+			newest = p.LastSuccess
 		}
 	}
-	return strings.Join(append(words, last), ", ")
+	switch {
+	case newest != nil:
+		return "last backup " + moment(*newest)
+	case s.State == SiteMissing:
+		return "no backup"
+	}
+	return "no backup yet"
 }
 
 func (s Site) print(w io.Writer) {
@@ -249,6 +259,10 @@ func (s Site) print(w io.Writer) {
 		}
 		row(w, "PHP", text, fmt.Sprintf("memory_limit %d MB, uploads up to %d MB, %d seconds, %d input variables, %d requests at the same time",
 			php.MemoryMB, php.UploadMB, php.MaxSeconds, php.MaxInputVars, php.MaxRequests))
+	}
+	if s.State == SiteMissing {
+		s.printBackups(w)
+		return
 	}
 	row(w, "Memory", ofLimit(s.MemoryBytes, s.MemoryLimitBytes, Size))
 	number := func(n int64) string { return fmt.Sprint(n) }
@@ -291,12 +305,19 @@ func (s Site) print(w io.Writer) {
 	} else {
 		row(w, "Certificate", s.Certificate.text())
 	}
+	s.printBackups(w)
+	lists("Differences", s.Differences != nil, s.Differences)
+}
+
+func (s Site) printBackups(w io.Writer) {
 	backups := placeLines(s.Backups)
-	if s.BackupBytes != nil {
+	switch {
+	case s.Backups == nil:
+		backups = []string{notKnown}
+	case s.BackupBytes != nil:
 		backups = append(backups, Size(*s.BackupBytes)+" in the last one")
 	}
-	lists("Backups", s.Backups != nil, backups)
-	lists("Differences", s.Differences != nil, s.Differences)
+	row(w, "Backups", backups...)
 }
 
 func (job CronJob) line() string {

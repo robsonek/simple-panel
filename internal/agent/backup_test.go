@@ -635,6 +635,37 @@ func TestFailingDumpLeavesNoSnapshot(t *testing.T) {
 	}
 }
 
+// A site that is gone has the newest of its backups in each place in the list.
+func TestTheListHasTheNewestBackupsOfASiteThatIsGone(t *testing.T) {
+	s, r, _ := backupServer(t)
+	began := s.now()
+	for i := range 2 {
+		s.now = func() time.Time { return began.Add(time.Duration(i) * time.Hour) }
+		r.now = s.now
+		s.backUp(t)
+	}
+	before := s.backups(t, "a.test").Snapshots
+	accts, err := s.loadAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(accts.Users, ident.DeriveSiteUser(domain(t, "a.test")).String())
+	if err := s.saveAccounts(accts); err != nil {
+		t.Fatal(err)
+	}
+	list := s.backups(t, "")
+	i := slices.IndexFunc(list.Deleted, func(d api.DeletedSite) bool { return d.Domain == domain(t, "a.test") })
+	if i < 0 || len(list.Deleted[i].Newest) != len(list.Deleted[i].Places) || len(list.Deleted[i].Places) == 0 {
+		t.Fatalf("%+v", list.Deleted)
+	}
+	for j, snap := range list.Deleted[i].Newest {
+		k := slices.IndexFunc(before, func(one api.BackupSnapshot) bool { return one.Place == snap.Place })
+		if snap.Place != list.Deleted[i].Places[j] || snap != before[k] || snap.Time.Sub(began) != time.Hour {
+			t.Errorf("%+v, want %+v", snap, before[k])
+		}
+	}
+}
+
 // The list of all sites has how large each is in its last backup, without another question for each.
 func TestTheListOfAllSitesHasTheirNewestBackups(t *testing.T) {
 	s, r, _ := backupServer(t)

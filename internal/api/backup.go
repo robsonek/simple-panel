@@ -187,6 +187,8 @@ type DeletedSite struct {
 	Domain ident.Domain
 	Last   time.Time // of its last backup
 	Places []string
+	// Newest has its newest snapshot in each of Places, in the same order.
+	Newest []BackupSnapshot
 	// Expires: somebody has deleted it, and its backups go in all places once they are
 	// old enough. Those of a site that was lost in another way stay.
 	Expires bool

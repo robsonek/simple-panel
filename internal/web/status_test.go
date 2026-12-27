@@ -386,6 +386,64 @@ func TestWhatIsNotKnownAboutASite(t *testing.T) {
 	}
 }
 
+// What the panel lists and the server does not have any more is no active site without memory and backups.
+func TestAReportSaysThatASiteIsNotThere(t *testing.T) {
+	hour := func(p *fullSitePanel, n int) time.Time { return p.time.Add(time.Duration(n) * time.Hour) }
+	for state, want := range map[string]string{"gone": status.SiteMissing, api.SiteNoFiles: status.SiteDamaged, api.SiteNoUser: status.SiteDamaged, api.SiteCutOff: "attention", api.SiteUnknown: status.NotSure, "": "active"} {
+		p := newFullSitePanel(t)
+		p.broken["shop.example"] = state
+		left := []api.BackupSnapshot{{Place: api.BackupLocal, Time: hour(p, -30), Size: 3 << 20}, {Place: api.BackupRemote, Time: hour(p, -8), Size: 5 << 20}}
+		if state == "gone" { // the agent knows none of its records then
+			p.state = api.SiteState{}
+			p.services.Services = slices.Delete(p.services.Services, 4, 5)
+			p.backups.Deleted = []api.DeletedSite{{Domain: domain("else.example"), Newest: []api.BackupSnapshot{{Place: api.BackupLocal, Time: p.time, Size: 1}}}, {Domain: p.site.Spec.Domain, Newest: left}}
+			before := p.agent
+			p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+				answer, err := before(op, req, progress)
+				if list, ok := answer.(api.BackupList); ok {
+					one := list.Snapshots != nil
+					for i := range list.Places {
+						list.Places[i].Site, list.Places[i].Sites = nil, nil
+					}
+					if list.Snapshots = nil; one {
+						list.Snapshots, list.Deleted = []api.BackupSnapshot{left[1], left[0]}, nil
+					}
+					answer = list
+				}
+				return answer, err
+			})
+		}
+		for who, r := range map[string]status.Report{"server": p.serverReport(), "root": p.siteReport(p.site.Spec.Domain, false)} {
+			site := r.Sites[slices.IndexFunc(r.Sites, func(site status.Site) bool { return site.Domain == "shop.example" })]
+			if site.State != want || site.PHP == nil || len(r.Unknown) > 0 || (r.ExitCode() == 0) != (state == "") {
+				t.Errorf("%q, %s: %+v, exit code %d, not known: %+v", state, who, site, r.ExitCode(), r.Unknown)
+			}
+			if site.BackupBytes == nil || *site.BackupBytes != 5<<20 {
+				t.Errorf("%q, %s: the size of the last backup: %v", state, who, site.BackupBytes)
+			}
+			if state != "gone" {
+				if site.MemoryBytes == nil || site.Programs == nil || site.CronJobs == nil || site.Backups[0].LastSuccess == nil {
+					t.Errorf("%q, %s: what is there is missing: %+v", state, who, site)
+				}
+				continue
+			}
+			if site.MemoryBytes != nil || site.Tasks != nil || site.Programs != nil || site.Redis != nil || site.CronJobs != nil || site.Certificate != nil || site.PHP.State != nil || site.Differences != nil {
+				t.Errorf("%s: a site that is not there has %+v", who, site)
+			}
+			for i, place := range site.Backups {
+				if place.LastSuccess == nil || !place.LastSuccess.Equal(left[i].Time) || place.Name != left[i].Place {
+					t.Errorf("%s: its backups: %+v", who, site.Backups)
+				}
+			}
+			r.Sites = slices.DeleteFunc(r.Sites, func(site status.Site) bool { return site.Domain != "shop.example" })
+			var text strings.Builder
+			if r.Print(&text); strings.Contains(text.String(), "no backup yet") || strings.Contains(text.String(), "0 B") || !strings.Contains(text.String(), "missing") || !strings.Contains(text.String(), "23 Dec 2026, 02:") {
+				t.Errorf("%s: %s", who, text.String())
+			}
+		}
+	}
+}
+
 // Whether a program is paused can be unknown while everything else about it is known. That is neither a trouble nor well.
 func TestAPauseThatNobodyKnows(t *testing.T) {
 	p := newFullSitePanel(t)
