@@ -338,7 +338,9 @@ func (s *server) siteOnDisk(w http.ResponseWriter, r *http.Request) error {
 		view.Problem = agentProblem(err)
 	}
 	for _, use := range usage.Sites {
-		view.Space = (&health{}).spaceOf(use, everyPart)
+		if use.Domain == site.Spec.Domain {
+			view.Space = (&health{}).spaceOf(use, everyPart)
+		}
 	}
 	return s.renderBlock(w, "sites_show", "site-disk", view)
 }

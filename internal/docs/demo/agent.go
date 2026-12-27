@@ -146,7 +146,7 @@ const gigabyte = 1 << 30
 func serverStatus() api.ServerStatus {
 	return api.ServerStatus{
 		SSH: api.SSHStatus{Port: 22}, MemoryMB: 7940, FreeMB: 4710, Load: [3]float64{0.42, 0.36, 0.31}, CPUs: 4,
-		Disks: []api.Disk{{Path: "/", Used: 61 * gigabyte, Total: 157 * gigabyte, Percent: 41}},
+		Disks: []api.Disk{{Path: "/", Used: 61 * gigabyte, Total: 157 * gigabyte, Percent: 41, Free: 88 * gigabyte, Files: 1_240_518, FreeFiles: 9_245_242}},
 		Boot:  "demo", Started: at(time.November, 27, 4, 2), Panel: domain(panelDomain), Email: "hostmaster@example.com",
 	}
 }
@@ -155,7 +155,6 @@ func serverStatus() api.ServerStatus {
 func diskUsage(sites []store.Site) api.DiskUsage {
 	const megabyte = 1 << 20
 	disk := serverStatus().Disks[0]
-	disk.Free, disk.Files, disk.FreeFiles = 88*gigabyte, 1_240_518, 9_245_242
 	usage := api.DiskUsage{Looked: now, Disks: []api.DiskUse{{Disk: disk, Holds: []string{api.UseFiles, api.UseDatabases, api.UseLogs, api.UseRedis, api.UseTemporary, api.UseBackups, api.UseMariaDB}}},
 		Others: []api.OtherUse{{Name: api.UseBackups, Time: now.Add(-2 * time.Hour), Amount: api.Amount{Bytes: 23 * gigabyte, Files: 1650}}, {Name: api.UseMariaDB, Time: now.Add(-2 * time.Hour), Amount: api.Amount{Bytes: 310 * megabyte, Files: 214}}}}
 	for i, site := range sites {
