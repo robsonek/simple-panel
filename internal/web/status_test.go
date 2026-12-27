@@ -337,7 +337,7 @@ func TestReportOfASite(t *testing.T) {
 			fmt.Sprintf(`"cron_jobs":[{"id":%d,"schedule":"*/5 * * * *","enabled":true,"result":"succeeded","started":"2026-12-23T09:01:00Z","ended":"2026-12-23T09:01:03Z","exit_code":0,"next":"2026-12-23T11:01:00Z"}],`, p.cron.Jobs[0].ID) +
 			`"certificate":{"ends":"2027-02-21T10:01:00Z","trusted":true},` +
 			`"backups":[{"name":"local","last_success":"2026-12-23T02:01:00Z","failed":false},{"name":"remote","last_success":"2026-12-23T02:01:00Z","failed":false}],` +
-			`"disk":{"counted":"2026-12-23T08:01:00Z","bytes":3221225472,"files":1005,"at_least":false,"file_bytes":2147483648,"database_bytes":1073741824,"log_bytes":0,"redis_bytes":0,"temporary_bytes":0},` +
+			`"disk":{"counted":"2026-12-23T08:01:00Z","bytes":3221225472,"files":1005,"at_least":false,"old":false,"file_bytes":2147483648,"database_bytes":1073741824,"log_bytes":0,"redis_bytes":0,"temporary_bytes":0},` +
 			`"backup_bytes":5242880,"differences":[]}`
 		if string(data) != want {
 			t.Errorf("owner: %v:\n%s\nwant\n%s", owner, data, want)

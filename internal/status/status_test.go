@@ -37,7 +37,7 @@ func full() Report {
 				Programs:    []Program{{"mailer", "paused", before(1), nil, 0}, {"queue", "running", before(3), new(int64(40 << 20)), 2}},
 				Redis:       []Redis{{"main", "running", new(int64(10 << 20)), new(int64(256 << 20)), true}},
 				CronJobs:    []CronJob{{ID: 7, Schedule: "*/5 * * * *", Enabled: true, Result: CronFailed, Started: before(1), Ended: before(1), ExitCode: new(3)}, {ID: 9, Schedule: "@daily", Result: CronNever}},
-				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Disk: &SiteDisk{at.Add(-2 * time.Hour), 17 << 20, 1234, true, 6 << 20, 8 << 20, 1 << 20, 2 << 20, 0}, Differences: []string{"php.log is missing"},
+				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Disk: &SiteDisk{at.Add(-2 * time.Hour), 17 << 20, 1234, true, true, 6 << 20, 8 << 20, 1 << 20, 2 << 20, 0}, Differences: []string{"php.log is missing"},
 			},
 		},
 	}

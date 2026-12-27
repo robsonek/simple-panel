@@ -290,7 +290,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 
 	h.aboutNginx()
 	h.aboutServices(s.now())
-	h.aboutServer()
+	h.aboutServer(s.now())
 	h.aboutGrowth(s.now())
 	h.aboutSettings(hidden)
 	h.aboutFirewall()
@@ -456,13 +456,13 @@ func (h *health) serviceIsBusy(service api.ServiceState, now time.Time) string {
 	return ""
 }
 
-func (h *health) aboutFullDisks() {
+func (h *health) aboutFullDisks(now time.Time) {
 	for _, disk := range h.Server.Disks {
 		if disk.Percent < api.FullDisk {
 			continue
 		}
 		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: diskLink, Title: fmt.Sprintf("The disk with %s is %d%% full", disk.Path, disk.Percent),
-			Text: "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once." + h.largestOn(disk)}
+			Text: "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once." + h.largestOn(disk, now)}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
 		}
@@ -470,11 +470,11 @@ func (h *health) aboutFullDisks() {
 	}
 }
 
-func (h *health) aboutServer() {
+func (h *health) aboutServer(now time.Time) {
 	if h.Server == nil {
 		return
 	}
-	h.aboutFullDisks()
+	h.aboutFullDisks(now)
 	if h.Server.Reboot != nil {
 		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
 	}

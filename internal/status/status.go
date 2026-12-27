@@ -158,7 +158,9 @@ type SiteDisk struct {
 	Bytes   int64     `json:"bytes"` // the sum of those below
 	Files   int64     `json:"files"` // how many there are, with the directories
 	// AtLeast: not everything could be counted.
-	AtLeast        bool  `json:"at_least"`
+	AtLeast bool `json:"at_least"`
+	// Old: it was counted more than a week ago.
+	Old            bool  `json:"old"`
 	FileBytes      int64 `json:"file_bytes"` // in the directory of the site
 	DatabaseBytes  int64 `json:"database_bytes"`
 	LogBytes       int64 `json:"log_bytes"`

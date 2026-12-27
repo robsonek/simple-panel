@@ -12,3 +12,5 @@ import (
 func bornAt(_ int, _ string, st *unix.Stat_t) (at time.Time, known bool) {
 	return time.Unix(st.Btim.Sec, st.Btim.Nsec), true
 }
+
+func changedAt(st *unix.Stat_t) time.Time { return time.Unix(st.Ctim.Unix()) }

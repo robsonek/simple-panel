@@ -195,8 +195,9 @@ func TestWhatIsNotKnownAboutTheSites(t *testing.T) {
 		"never worked": {func(_ *serverPanel, u *api.DiskUsage) {
 			u.Sites[0].Last, u.Sites[0].Failed, u.Sites[0].Overdue = nil, "/secret: no", true
 		}, true, false, "Disk: not known"},
-		"failed once": {func(_ *serverPanel, u *api.DiskUsage) { u.Sites[0].Failed = "/secret: no" }, false, true, "Disk: at least 3.0 GB"},
-		"overdue":     {func(_ *serverPanel, u *api.DiskUsage) { u.Sites[0].Overdue = true }, true, true, "Disk: 3.0 GB on 23 Dec 2026"},
+		"failed once":       {func(_ *serverPanel, u *api.DiskUsage) { u.Sites[0].Failed = "/secret: no" }, false, true, "Disk: at least 3.0 GB"},
+		"overdue":           {func(_ *serverPanel, u *api.DiskUsage) { u.Sites[0].Overdue = true }, true, true, "Disk: 3.0 GB on 23 Dec 2026"},
+		"older than a week": {func(p *serverPanel, u *api.DiskUsage) { u.Sites[0].Last.Time = u.Looked.Add(-8 * day) }, false, true, "Disk: 3.0 GB on 15 Dec 2026"},
 		"a site of nobody": {func(p *serverPanel, u *api.DiskUsage) {
 			u.Sites = append(u.Sites, api.SiteUse{Domain: p.lookUp("b.example"), Overdue: true})
 		}, false, true, "Disk: 3.0 GB"},
@@ -299,6 +300,7 @@ func TestWhatIsNotKnownOnADisk(t *testing.T) {
 		"a failed count":        {usage: func(u *api.DiskUsage) { u.Sites[0].Failed, u.Sites[0].Tried = "no memory", u.Looked }, want: []string{vague, "At least 3.0 GB", "It could not be counted at", "no memory"}, not: exact},
 		"one that was ended":    {usage: func(u *api.DiskUsage) { u.Sites[0].Last.Late = true }, want: []string{vague, "At least 3.0 GB", "took too long"}, not: exact},
 		"an old count":          {usage: func(u *api.DiskUsage) { u.Sites[0].Overdue = true }, want: []string{vague, "It was not counted for longer than it should be."}, not: exact},
+		"older than a week":     {usage: func(u *api.DiskUsage) { u.Sites[0].Last.Time = u.Looked.Add(-8 * day) }, want: []string{vague, "more than a week old"}, not: exact},
 		"a new site":            {usage: func(u *api.DiskUsage) { u.Sites[0].Last = nil }, want: []string{"and what was not counted At most 50.0 GB"}, not: exact},
 		"the backups":           {usage: func(u *api.DiskUsage) { u.Others[0] = api.OtherUse{Name: api.UseBackups} }, want: []string{"and what was not counted At most 56.0 GB", "Backups on this server Not known"}, not: exact},
 		"deleted since":         {status: func(s *api.ServerStatus) { s.Disks[0].Used = gb }, want: []string{"its programs and logs 0 B"}, not: exact},

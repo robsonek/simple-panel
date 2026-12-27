@@ -138,7 +138,7 @@ func TestAHurryHasALimit(t *testing.T) {
 	d := newDiskServer(t)
 	a := domain(t, "a.test")
 	count := func(took, ago time.Duration, hurry bool) bool {
-		d.tried = map[ident.Domain]attempt{a: {seen: d.clock, took: took, ended: time.Now().Add(-ago)}}
+		d.tried = map[ident.Domain]attempt{a: {seen: d.clock, uid: d.uidOf(t, phpSite(t, "a.test").User.String()), took: took, ended: time.Now().Add(-ago)}}
 		before := d.counts
 		d.all(hurry)
 		return d.counts > before
@@ -149,7 +149,7 @@ func TestAHurryHasALimit(t *testing.T) {
 		want      bool
 	}{
 		{time.Second, usageHurry, false, false}, {time.Second, usageHurry, true, true}, {time.Second, usageHurry - time.Minute, true, false},
-		{30 * time.Minute, 4 * time.Hour, true, false}, {30 * time.Minute, 5 * time.Hour, true, true}, {30 * time.Minute, 49 * time.Hour, false, false},
+		{30 * time.Minute, 4 * time.Hour, true, false}, {30 * time.Minute, 5 * time.Hour, true, true}, {30 * time.Minute, 9 * time.Hour, false, false},
 	} {
 		if got := count(tt.took, tt.ago, tt.hurry); got != tt.want {
 			t.Errorf("%+v: %v", tt, got)
