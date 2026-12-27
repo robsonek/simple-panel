@@ -98,7 +98,7 @@
   <section class="card-body">
     <h2>Close the network</h2>
     {{with $tab.CannotClose}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-    <p>The site then only reaches the internet, its databases and the websites on this server. Whoever breaks into it gets to nothing else on this server and in private networks. For its visitors nothing changes, unless the site itself needs one of these:</p>
+    <p>The site then only reaches the internet, its databases and the websites on this server. Whoever breaks into it gets to nothing else on this server and in private networks but name servers. For its visitors nothing changes, unless the site itself needs one of these:</p>
     <ul>
       <li>A mail server on this server, for example to send mail about lost passwords. One in the internet is reached as before.</li>
       <li>A service that you have set up on this server yourself, such as a search engine, PostgreSQL or a Redis of your own. The Redis on the tab Redis is not concerned.</li>
