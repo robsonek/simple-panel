@@ -107,6 +107,7 @@ type Setup struct {
 	install    func(context.Context, apt.Runner, rpc.Progress, ...string) error
 	minimal    func(context.Context, apt.Runner, rpc.Progress, ...string) error // install without recommended packages
 	nginxBase  func(context.Context, sysrun.Runner, rpc.Progress) error
+	network    func(context.Context, sysrun.Runner) (problem string, err error) // agent.EnsureNetwork
 	// forPackages returns what apt has to use. If packages of MariaDB are only half installed, apt
 	// finishes them with whatever it does, and no backup and no restore may need MariaDB then.
 	forPackages func(ctx context.Context, r sysrun.Runner) (apt.Runner, error)
@@ -142,6 +143,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		install:      apt.Install,
 		minimal:      apt.InstallMinimal,
 		nginxBase:    agent.EnsureNginxBase,
+		network:      agent.EnsureNetwork,
 		exclusively:  agent.Exclusively,
 		forPackages:  agent.RunnerForPackages,
 		spareMariaDB: agent.WhileNobodyNeedsMariaDB,

@@ -50,6 +50,7 @@ const (
 	mariadbPart = "MariaDB"
 	updatesPart = "automatic updates"
 	hookPart    = "the hook of certbot"
+	networkPart = "the rules for what sites reach in the network"
 
 	// This one is about a mask.
 	redisPart = "the service of Redis"
@@ -76,6 +77,8 @@ func partOf(path string) string {
 		return updatesPart
 	case path == renewalHook:
 		return hookPart
+	case path == networkPath || path == nftablesDropIn:
+		return networkPart
 	}
 	return ""
 }
@@ -209,6 +212,13 @@ func (a *Agent) renewServer(ctx context.Context, r *renewal, only []api.ChangedF
 	part(mariadbPart, func() error { return a.renewMariaDB(ctx) })
 	part(updatesPart, func() error { return a.renewAutomatic(ctx) })
 	part(hookPart, func() error { return a.renewHook(ctx) })
+	part(networkPart, func() error {
+		if only == nil {
+			a.networkChanged() // KeepNetwork does it, and has a warning of its own
+			return nil
+		}
+		return a.ensureNetwork(ctx)
+	})
 	part(redisPart, func() error {
 		what, err := a.guardRedis(ctx)
 		if what != "" {
@@ -667,6 +677,12 @@ func (a *Agent) serverFiles(ctx context.Context) ([]file, error) {
 		return nil, err
 	}
 	files = append(slices.Concat(files, nginx, jails, mariadb), automatic)
+	// They are only there once the kernel has taken the rules.
+	if known, err := a.hashesOf(networkPath); err != nil {
+		return nil, err
+	} else if len(known) > 0 {
+		files = append(files, networkUnitFile(), nftablesFile())
+	}
 	if ok, err := a.hasHook(); err != nil {
 		return nil, err
 	} else if ok {

@@ -822,6 +822,12 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		// The panel.
 		"the panel does not run":       {func(h *host) { h.stop("simple-panel.service") }, runs("simple-panel.service")},
 		"its socket is disabled":       {off("simple-panel.socket", "disabled"), runs("simple-panel.socket")},
+		"no rules for the network": {func(h *host) { h.noNetwork = "the rules for what sites reach in the network are not in place: no" }, func(t *testing.T, h *host, err error) {
+			if err != nil || !strings.Contains(h.out.String(), except) || !strings.Contains(h.out.String(), "are not in place: no") {
+				t.Errorf("%v\n%s", err, h.out)
+			}
+		}},
+		"the rules are not loaded":     {func(h *host) { h.stop("simple-panel-network.service") }, runs("simple-panel-network.service")},
 		"the guard has not run":        {func(h *host) { h.stop("simple-panel-guard.service") }, runs("simple-panel-guard.service")},
 		"the guard is off on purpose":  {off("simple-panel-guard.service", "masked"), left("simple-panel-guard.service", "sites run for a moment", "systemctl unmask simple-panel-guard.service && systemctl enable --now simple-panel-guard.service")},
 		"the agent does not run":       {func(h *host) { h.stop("simple-panel-agent.service") }, runs("simple-panel-agent.service")},

@@ -29,6 +29,9 @@ var (
 	ufwUnit      = service{unit: "ufw.service", without: "every port is open after the next start of the system", once: true}
 	sshUnit      = service{unit: sshService, without: "nobody can log in over SSH after the next start of the system", once: true}
 
+	// The setup only looks at it if the kernel has taken the rules, and then agent.EnsureNetwork has started it.
+	networkUnit = service{unit: "simple-panel-network.service", without: "sites whose network is closed do not start with the server"}
+
 	backupTimer = service{unit: "simple-panel-backup.timer", without: "no site is backed up by itself"}
 
 	updateTimers = []service{

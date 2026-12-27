@@ -30,6 +30,10 @@ var templateData = map[string]any{
 	"status.socket":       statusData{},
 	"cron.service":        cronData{},
 	"program.service":     programTemplate{},
+	"network.nft":         networkData{},
+	"network.service":     "",
+	"nftables.service":    "",
+	"network-site.conf":   nil,
 	"redis.conf":          redisTemplate{},
 	"redis.service":       redisTemplate{},
 	"nginx.conf":          map[string]any{},
@@ -59,6 +63,8 @@ var inserted = []struct{ data, fields, why string }{
 	{"vhostData", "Root", "the domain and the public directory, which is an ident.PublicDir"},
 	{"vhostData", "Proxy ProxyHost", "an ident.ProxyTarget and its host"},
 	{"vhostRedirect", "From To", "api.AccessSpec.Check only lets through what means nothing to nginx, see redirectFrom and redirectTo"},
+
+	{"networkData", "Private4 Private6 Translated", constant},
 
 	{"fpmData", "User Unit Socket Pool Slice", ofAccount},
 	{"fpmData", "Home RunDir LogDir Log", ofDomain},

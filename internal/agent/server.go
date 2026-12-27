@@ -115,6 +115,7 @@ func (a *Agent) machine() api.ServerStatus {
 	s.Unguarded = a.guardProblems()
 	a.mu.Lock()
 	s.Unguarded = append(s.Unguarded, a.ofUnit...)
+	s.NetworkProblem = a.networkProblem
 	a.mu.Unlock()
 	if loaded, err := a.moduleProblem(); err != nil {
 		slog.Warn("cannot tell whether the module smc is loaded", "error", err)

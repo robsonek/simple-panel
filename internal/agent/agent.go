@@ -151,12 +151,18 @@ type Agent struct {
 
 	unguarded error           // why GuardSites has failed
 	ofUnit    []api.Unguarded // see KeepGuards
+
+	networkProblem string        // see KeepNetwork
+	networkPoke    chan struct{} // see networkChanged
+	networkRange   string        // the ports that the rules have, only for KeepNetwork
+	networkLock    sync.Mutex    // for a load of the rules, and the next one:
+	networkTable   string        // what the kernel had after the last load, or ""
 }
 
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardSites, nameLook: lookAtNames, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
+		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,

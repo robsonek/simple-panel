@@ -297,6 +297,9 @@ type newSiteKey struct{}
 
 // applyRequested implements api.OpSiteApply.
 func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Progress) (struct{}, error) {
+	if req.Network.Closed {
+		return struct{}{}, rpc.Invalid("the network of a site cannot be closed yet")
+	}
 	if req.Existing {
 		ctx = context.WithValue(ctx, existingKey{}, true)
 	}
@@ -324,6 +327,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 	defer a.begin(spec.Domain)()
+	defer a.networkChanged()
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return struct{}{}, err

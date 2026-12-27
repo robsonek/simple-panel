@@ -1,0 +1,8 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# This service begins with "flush ruleset" and ends with it, which also takes the rules of simple-panel away.
+# They come back here at once. If that fails, it is no failure of this service.
+[Service]
+ExecStartPost=-/usr/sbin/nft -f /etc/simple-panel/network.nft
+ExecReload=-/usr/sbin/nft -f /etc/simple-panel/network.nft
+ExecStopPost=-/usr/sbin/nft -f /etc/simple-panel/network.nft

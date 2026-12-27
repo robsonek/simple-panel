@@ -130,6 +130,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `service-missing` | A service is not installed |
 | `service-replaced` | Another package has taken the place of cron |
 | `service-old-program` | A service still runs the program from before an update |
+| `network-rules` | The rules for what sites reach in the network are missing or cannot be loaded |
 | `disk-full` | A disk is almost full |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |

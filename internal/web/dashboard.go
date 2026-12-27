@@ -351,6 +351,11 @@ func (h *health) aboutServer() {
 		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
 	}
 	h.aboutGuards()
+	if h.Server.NetworkProblem != "" {
+		h.warn(warning{Key: "network-rules", Kind: "warning", Path: "/server", Section: stateSection, Title: "The rules for what sites reach in the network are missing",
+			Text:    sentenceEnd(capital(h.Server.NetworkProblem)) + " Nothing that worked before is affected, and all sites that are not closed run as usual. The panel tries it again every few minutes. To see more, run on the server:",
+			Command: "sudo systemctl status simple-panel-network"})
+	}
 }
 
 // aboutGuards says what sites are not kept from, with what helps against just that.

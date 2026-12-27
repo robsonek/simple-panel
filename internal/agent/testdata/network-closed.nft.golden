@@ -1,0 +1,155 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# What the processes of sites reach on this server and in its private networks. They are told apart by their
+# user, wherever they run. Rules of your own belong into a table of your own: this file only knows the table
+# simple_panel, and nothing here lets anything pass that another table refuses.
+#
+# Everything is one transaction: either all of it counts or nothing changes. The table is never deleted, so
+# what was noted stays.
+add table inet simple_panel
+table inet simple_panel {
+	# Users of sites that reach everything, as sites from before there were these rules. They are only noted.
+	set open {
+		type uid
+	}
+	# What they have reached, for the day on which somebody wants to close one. A set that is full only ends
+	# the rule that adds to it.
+	set seen4 {
+		type uid . ipv4_addr . inet_proto . inet_service
+		size 16384
+		flags dynamic,timeout
+		timeout 30d
+	}
+	set seen6 {
+		type uid . ipv6_addr . inet_proto . inet_service
+		size 16384
+		flags dynamic,timeout
+		timeout 30d
+	}
+	# How many of those a site can have at once, for this server and for networks: a scan must not fill it all.
+	set limitseen {
+		type uid . fib_addrtype
+		size 20000
+		flags dynamic,timeout
+		timeout 30d
+	}
+	# What closed sites were refused, in the same way.
+	set refused4 {
+		type uid . ipv4_addr . inet_proto . inet_service
+		size 16384
+		flags dynamic,timeout
+		timeout 7d
+	}
+	set refused6 {
+		type uid . ipv6_addr . inet_proto . inet_service
+		size 16384
+		flags dynamic,timeout
+		timeout 7d
+	}
+	set limitrefused {
+		type uid . fib_addrtype
+		size 20000
+		flags dynamic,timeout
+		timeout 7d
+	}
+	# Each closed site with its own number as a mark, see the chain here.
+	set own {
+		type uid . mark
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+	}
+	chain open_site { }
+	chain note { }
+	chain site { }
+	chain answer { }
+	chain here { }
+	chain ask { }
+	chain away { }
+	chain rest { }
+	chain refuse { }
+}
+flush table inet simple_panel
+flush set inet simple_panel open
+flush set inet simple_panel own
+table inet simple_panel {
+	chain output {
+		meta skuid @open goto open_site
+		meta skuid 20000-29999 goto site
+	}
+
+	# Every way through these two ends with "accept", which leaves the rest to other tables.
+	chain open_site {
+		meta l4proto != { tcp, udp } accept
+		tcp flags & (fin | syn | rst | ack) != syn accept
+		fib daddr type local goto note
+		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } goto note
+		ip6 daddr { ::/96, fc00::/7, fe80::/10, fec0::/10, ff00::/8 } goto note
+		accept
+	}
+	chain note {
+		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
+		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
+		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
+		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
+		accept
+	}
+
+	# A closed site. Not only the first packet is looked at, so a connection from before ends as well.
+	chain site {
+		ct direction reply goto answer
+		fib daddr type { broadcast, multicast, anycast } goto rest
+		fib daddr type local goto here
+		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } goto away
+		ip6 daddr { ::/96, fc00::/7, fe80::/10, fec0::/10, ff00::/8 } goto away
+		# The same networks as NAT64 and 6to4 write them.
+		ip6 daddr { 64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, 64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32 } goto rest
+	}
+	# Whoever answers writes his number into the mark of the connection, see the chain here.
+	chain answer {
+		oif lo tcp flags & (syn | ack) == syn | ack ct mark set meta skuid
+		accept
+	}
+	# This server: the database, the websites, names, and listeners of the site itself at ports that the kernel
+	# has chosen. For those, a first packet without data may pass, and what follows only if the answer came from
+	# the same user.
+	chain here {
+		ip daddr 127.0.0.1 tcp dport 3306 accept
+		tcp dport { 80, 443 } accept
+		tcp dport 32768-60999 tcp flags & (syn | ack | rst | fin) == syn goto ask
+		tcp dport 32768-60999 meta skuid . ct mark @own accept
+		meta l4proto { tcp, udp } th dport 53 accept
+		goto rest
+	}
+	chain ask {
+		tcp option fastopen exists goto rest
+		ct mark set 0
+		# It has no data if its length is that of its headers.
+		ip length . tcp doff { 40 . 5, 44 . 6, 48 . 7, 52 . 8, 56 . 9, 60 . 10, 64 . 11, 68 . 12, 72 . 13, 76 . 14, 80 . 15 } accept
+		ip6 length . tcp doff { 20 . 5, 24 . 6, 28 . 7, 32 . 8, 36 . 9, 40 . 10, 44 . 11, 48 . 12, 52 . 13, 56 . 14, 60 . 15 } accept
+		goto rest
+	}
+	# Private networks: names. Never the addresses at which clouds hand out secrets.
+	chain away {
+		ip daddr 169.254.0.0/16 goto refuse
+		ip6 daddr { fe80::/10, fd00:ec2::254 } goto refuse
+		meta l4proto { tcp, udp } th dport 53 accept
+		goto rest
+	}
+	chain rest {
+		meta l4proto != { tcp, udp } goto refuse
+		meta skuid . ip daddr . meta l4proto . th dport @refused4 goto refuse
+		meta skuid . ip6 daddr . meta l4proto . th dport @refused6 goto refuse
+		add @limitrefused { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } goto refuse
+		add @refused4 { meta skuid . ip daddr . meta l4proto . th dport }
+		add @refused6 { meta skuid . ip6 daddr . meta l4proto . th dport }
+		goto refuse
+	}
+	chain refuse {
+		meta l4proto tcp reject with tcp reset
+		reject with icmpx port-unreachable
+	}
+}
+add element inet simple_panel open { 20001 } # b.test
+add element inet simple_panel own { 20000 . 20000 } # a.test

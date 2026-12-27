@@ -85,6 +85,9 @@ type ServerStatus struct {
 	// Unguarded is what all sites should be kept from and are not, or were not when the server started.
 	Unguarded []Unguarded
 
+	// NetworkProblem says why the rules for what sites reach in the network are not in place, or "".
+	NetworkProblem string
+
 	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
 	// it is not known.
 	Panel ident.Domain `json:",omitzero"`
