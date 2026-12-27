@@ -625,14 +625,45 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 		// Everything else is as before.
 		for name, change := range map[string]func(){
 			"the same": func() {}, "looser on the server": func() { p.applied.Network = api.NetworkSpec{} },
-			"not known": func() { p.fails[api.OpSiteList] = errors.New("hang up") },
 		} {
 			p.now(change)
 			if res := send(action); res.StatusCode != 303 {
 				t.Errorf("%s, %s: %d %s", action, name, res.StatusCode, res.text())
 			}
 			p.done()
+		}
+
+		// What is not known is not taken for open.
+		for name, tt := range map[string]struct {
+			network api.NetworkSpec
+			fails   error
+			want    string // "" for no question
+		}{
+			"open, no answer":        {api.NetworkSpec{}, errors.New("hang up"), "The panel cannot reach its agent, the service that manages this server. So it is not known whether the network of the site is closed on the server. If it is, this opens it"},
+			"open, in no list":       {api.NetworkSpec{}, nil, "The agent cannot tell at present what the server has for this site. So it is not known whether the network of the site is closed on the server."},
+			"exceptions, no answer":  {closedExcept([]string{"25"}, "10.0.0.5/32"), errors.New("hang up"), "So it is not known whether the server refuses the site what the settings of the panel allow: port 25 of this server and 10.0.0.5. If it does, this allows it"},
+			"closed, and no answer":  {api.NetworkSpec{Closed: true}, errors.New("hang up"), ""},
+			"closed, and in no list": {api.NetworkSpec{Closed: true}, nil, ""},
+		} {
+			p.set(tt.network)
+			jobs := p.jobs()
+			p.now(func() { p.applied, p.fails[api.OpSiteList] = nil, tt.fails })
+			res := send(action)
+			if tt.want == "" {
+				if res.StatusCode != 303 {
+					t.Errorf("%s, %s: %d %s", action, name, res.StatusCode, res.text())
+				}
+			} else {
+				wantText(t, action+", "+name, res, tt.want, "enter a new code")
+				if p.jobs() != jobs {
+					t.Errorf("%s, %s: done without a code", action, name)
+				}
+				if res := p.confirm(res); res.StatusCode != 303 {
+					t.Errorf("%s, %s: %d %s", action, name, res.StatusCode, res.text())
+				}
+			}
 			p.now(func() { delete(p.fails, api.OpSiteList) })
+			p.done()
 		}
 	}
 
@@ -645,6 +676,11 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 			t.Errorf("%s: %d %s", action, res.StatusCode, res.text())
 		}
 	}
+	p.now(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
+	if res := p.post(site+"/access/password", "version", p.version(), codeField, p.code(), "user", "bob", "password", "long enough"); res.StatusCode != 409 || !strings.Contains(res.text(), "or it is not known at present whether it would") {
+		t.Errorf("a password without an answer: %d %s", res.StatusCode, res.text())
+	}
+	p.now(func() { delete(p.fails, api.OpSiteList) })
 	p.confirm(send("/apply"))
 	p.done()
 	p.post(site+"/access/password", "version", p.version(), codeField, p.code(), "user", "bob", "password", "long enough")
