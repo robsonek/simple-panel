@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/status"
 )
 
@@ -25,8 +26,8 @@ type Memory struct {
 	Address    string // of the panel, for a look at which nobody knows it
 
 	Things []thing
-	Sent   []time.Duration // how long ago the mails of the last day went out
-	Idle   time.Duration   // since the mail server has taken a mail or a login
+	Sent   []Sent        // the mails of the last day
+	Idle   time.Duration // since the mail server has taken a mail or a login
 
 	LastMail time.Time // only shown
 	Failing  *Failing
@@ -77,6 +78,13 @@ type thing struct {
 	Told string // the level that was told, or ""
 }
 
+// Sent is a mail that went out so long ago.
+type Sent struct {
+	Ago   time.Duration
+	For   []string `json:",omitempty"` // its reasons, see thing.reason
+	Sites bool     `json:",omitempty"` // all of them are sites
+}
+
 // keyUnknown is for what nobody could find out. It is not one of status.Keys.
 const keyUnknown = "unknown"
 
@@ -87,6 +95,25 @@ const (
 	mostThings   = 1000
 	mostWord     = 200 // characters of a name, a title and the like
 )
+
+// site returns the site that can bring this about itself, or "".
+func (t *thing) site() string {
+	if t.Site == "" && t.Key == keyBackup && t.Name != api.BackupLocal && t.Name != api.BackupRemote {
+		return t.Name
+	}
+	return t.Site
+}
+
+// reason is what a mail about this goes out for: the site, or the thing itself.
+func (t *thing) reason() string {
+	if site := t.site(); site != "" {
+		return site
+	}
+	return t.Key + " " + t.Name // which no site is called
+}
+
+// keyBackup is for places, and for sites by their names.
+const keyBackup = "backup-failed"
 
 func (t *thing) is(p status.Problem, name string) bool {
 	return t.Key == p.Key && t.Site == p.Site && t.Name == name
@@ -139,6 +166,9 @@ var turnsInto = map[string][]string{
 	"updates-unknown":  {"updates-not-seen"},
 }
 
+// coversBackup are the problems of a site that say more than that its backup has failed, which is not told then.
+var coversBackup = []string{"site-missing", "site-damaged", "site-unfinished", "site-unknown"}
+
 // problemsOf are the problems of a report that the mails are about, with what nobody could find out among them.
 func problemsOf(r status.Report) []status.Problem {
 	var all []status.Problem
@@ -190,9 +220,9 @@ func (m *Memory) passes(now Moment) time.Duration {
 	m.Moment = now
 	m.Idle += elapsed
 	for i := range m.Sent {
-		m.Sent[i] += elapsed
+		m.Sent[i].Ago += elapsed
 	}
-	m.Sent = slices.DeleteFunc(m.Sent, func(ago time.Duration) bool { return ago >= day })
+	m.Sent = slices.DeleteFunc(m.Sent, func(mail Sent) bool { return mail.Ago >= day })
 	if f := m.Failing; f != nil {
 		f.For += elapsed
 		f.Wait -= elapsed
@@ -263,6 +293,9 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 // else.
 func (m *Memory) isPart(t thing) bool {
 	return slices.ContainsFunc(m.Things, func(other thing) bool {
+		if other.Here && t.Key == keyBackup && t.Site == "" && other.Site == t.Name && slices.Contains(coversBackup, other.Key) {
+			return true
+		}
 		if other.Site != t.Site || !other.Here {
 			return false
 		}
@@ -312,6 +345,8 @@ type news struct {
 
 	told []*thing
 	gone []*thing
+
+	why Sent // the reasons for this mail
 }
 
 // newsOf returns what is to be told after a look at a report, or false if there is nothing.
@@ -327,8 +362,16 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 		return things
 	}
 	n.gone, n.Gone = m.goneNow()
-	due := len(n.gone) > 0 || slices.ContainsFunc(problems, func(p status.Problem) bool { return slices.ContainsFunc(of(p), (*thing).due) })
-	if !due {
+	due := slices.Clone(n.gone)
+	for _, p := range problems {
+		for _, t := range of(p) {
+			if t.due() {
+				due = append(due, t)
+			}
+		}
+	}
+	var enough bool
+	if n.why, enough = m.reasons(due); !enough {
 		return news{}, false
 	}
 	for _, p := range problems {
@@ -348,6 +391,29 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 		}
 	}
 	return n, true
+}
+
+// reasons reports whether what is due is enough for a mail, and why. A reason that had its mails today is none.
+func (m *Memory) reasons(due []*thing) (why Sent, enough bool) {
+	count := func(is func(Sent) bool) (n int) {
+		for _, mail := range m.Sent {
+			if is(mail) {
+				n++
+			}
+		}
+		return n
+	}
+	bySites := count(func(mail Sent) bool { return mail.Sites })
+	why.Sites = true
+	for _, t := range due {
+		reason, bySite := t.reason(), t.site() != ""
+		if slices.Contains(why.For, reason) || bySite && bySites >= mostForSites || count(func(mail Sent) bool { return slices.Contains(mail.For, reason) }) >= mostForSame {
+			continue
+		}
+		why.For = append(why.For, reason)
+		why.Sites = why.Sites && bySite
+	}
+	return why, len(why.For) > 0
 }
 
 // content tells one mail from another: what it says is new or gone, and to whom.
@@ -389,7 +455,7 @@ func (m *Memory) arrived(n news, at time.Time) {
 			left = append(left, m.Things[i])
 		}
 	}
-	m.Things, m.Sending, m.LastMail, m.Sent = left, nil, at, append(m.Sent, 0)
+	m.Things, m.Sending, m.LastMail, m.Sent = left, nil, at, append(m.Sent, n.why)
 	m.works()
 }
 

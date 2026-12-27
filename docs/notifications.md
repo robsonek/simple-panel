@@ -36,10 +36,13 @@ A mail names what is new, in the same words as the dashboard, with the command t
 - **What is over comes after a quarter of an hour** without the problem.
 - **Each problem comes once,** and once more if it gets worse. There are no reminders.
 - **What comes at the same time is in one mail,** and there are at most 20 mails within a day. What is too much waits, and comes later if it is still there. The last mail before that says so.
+- **What comes and goes makes few mails:** at most four a day for the same thing, and so does everything about the same site. All sites together make at most twelve. So a site that somebody has broken into cannot keep the mails about the server from you. What is new about it is in the next mail that goes out for another reason.
 
 What could not be looked at counts neither as a problem nor as solved. If something cannot be found out for six hours, that is a mail of its own.
 
-A cron job or the backup of a single site that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does [`simple-panel status`](status.md#the-whole-server) with its domain.
+A backup of a single site that has failed is in the mails as well. If the site has no recent backup in any place, that is urgent, see [When a backup fails](backups.md#when-a-backup-fails).
+
+A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does [`simple-panel status`](status.md#the-whole-server) with its domain.
 
 ## If the server is down
 

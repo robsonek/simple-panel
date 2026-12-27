@@ -165,6 +165,12 @@ const (
 	mostMails = 20
 	day       = 24 * time.Hour
 
+	// A site can break something of its own and repair it again as often as it likes, and it can fill the disk of the
+	// server and empty it. So only this many of the mails go out because of one site or of the same thing, and because
+	// of all sites. What is new goes along with the next mail for another reason, or waits.
+	mostForSame  = 4
+	mostForSites = 12
+
 	// checkAfter is how long nothing went out until the sender only logs in, to see whether it still can.
 	checkAfter = day
 

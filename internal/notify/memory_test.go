@@ -416,3 +416,129 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 		t.Errorf("%d bytes, %d things, %v", len(data), len(w.m.Things), err)
 	}
 }
+
+// A site that breaks something of its own again and again gets a few mails a day, and leaves the others to the server
+// and to other sites. What is new about it is not lost.
+func TestASiteCannotUseUpTheMails(t *testing.T) {
+	evil := func(site string) []status.Problem {
+		return []status.Problem{problem("program-broken", status.Danger, site, "x"), problem(keyBackup, status.Warning, "", site)}
+	}
+	for i, what := range []string{"its programs", "its backups"} {
+		w := newWalk(t)
+		// flaps has it break and be well again, as fast as each of these makes a mail, for so many looks.
+		flaps := func(looks int, sites []string, always ...status.Problem) (mails int) {
+			for at := range looks {
+				r := with(always...)
+				if at%20 < 10 {
+					for _, site := range sites {
+						r.Problems = append(r.Problems, evil(site)[i])
+					}
+				}
+				if w.look(r) != "" {
+					mails++
+				}
+			}
+			return mails
+		}
+		if mails := flaps(250, []string{"evil.test"}); mails != mostForSame {
+			t.Errorf("%s: %d mails", what, mails)
+		}
+		// Another site and the server are told as ever.
+		w.quiet(3, with())
+		other := problem("program-broken", status.Danger, "shop.test", "queue")
+		w.quiet(1, with(other))
+		if got := w.look(with(other)); !strings.Contains(got, "program-broken shop.test queue") {
+			t.Errorf("%s: another site: %q", what, got)
+		}
+		w.quiet(1, with(other, dbDown, evil("evil.test")[i]))
+		got := w.look(with(other, dbDown, evil("evil.test")[i]))
+		if !strings.Contains(got, "service-down mariadb") || !strings.Contains(got, "evil.test") {
+			t.Errorf("%s: the server, and what goes along: %q", what, got)
+		}
+
+		// However many sites do it, the server has its mails.
+		w = newWalk(t)
+		var sites []string
+		for n := range 10 {
+			sites = append(sites, fmt.Sprintf("evil%d.test", n))
+		}
+		mails := 0
+		for _, site := range sites {
+			mails += flaps(25, []string{site})
+		}
+		if mails > mostForSites || mails < mostForSites-2 {
+			t.Errorf("%s: %d mails by ten sites", what, mails)
+		}
+		w.quiet(1, with(dbDown))
+		if w.look(with(dbDown)) == "" {
+			t.Errorf("%s: nothing about the server", what)
+		}
+	}
+}
+
+// A site can fill the disk and empty it, and that is about the server. The same thing makes a few mails a day only.
+func TestTheSameThingAgainAndAgain(t *testing.T) {
+	w := newWalk(t)
+	full, mails := problem("disk-full", status.Danger, "", "/"), 0
+	for at := range 250 {
+		r := with()
+		if at%20 < 10 {
+			r = with(full)
+		}
+		if w.look(r) != "" {
+			mails++
+		}
+	}
+	if mails != mostForSame {
+		t.Errorf("%d mails", mails)
+	}
+	w.quiet(3, with())
+	w.quiet(1, with(dbDown))
+	if got := w.look(with(dbDown)); !strings.Contains(got, "new: service-down mariadb") {
+		t.Errorf("something else: %q", got)
+	}
+}
+
+// The backup of a site by its name.
+func TestBackupsOfSites(t *testing.T) {
+	backup := func(level string, names ...string) status.Problem { return problem(keyBackup, level, "", names...) }
+	w := newWalk(t)
+	w.quiet(6, with(backup(status.Warning, "a.test")))
+	w.wants("new: backup-failed a.test", with(backup(status.Warning, "a.test")))
+	// A second one is news. After two days without any, it is urgent, which is told once more.
+	both := with(backup(status.Warning, "a.test", "b.test"))
+	w.quiet(6, both)
+	w.wants("new: backup-failed a.test+b.test", both)
+	worse := with(backup(status.Danger, "a.test"), backup(status.Warning, "b.test"))
+	w.quiet(1, worse)
+	w.wants("new: backup-failed a.test; still: backup-failed b.test", worse)
+	// Nobody reaches the place. That is news about the place, and neither site is well again.
+	down := with(backup(status.Danger, "remote", "a.test", "b.test"))
+	w.quiet(1, down)
+	w.wants("new: backup-failed remote+a.test+b.test", down)
+	w.quiet(20, down)
+	old := problem("backup-old", status.Danger, "", "remote", "a.test", "b.test")
+	w.quiet(1, with(old))
+	w.wants("new: backup-old remote+a.test+b.test", with(old))
+	w.quiet(20, with(old))
+	w.quiet(3, with(backup(status.Warning, "a.test")))
+	if got := w.look(with(backup(status.Warning, "a.test"))); !strings.Contains(got, "gone: backup-old remote+a.test+b.test") {
+		t.Errorf("the place is back: %q", got)
+	}
+
+	// Its files are gone, which says more. Then both are over.
+	w = newWalk(t)
+	w.quiet(6, with(backup(status.Warning, "a.test")))
+	w.wants("new: backup-failed a.test", with(backup(status.Warning, "a.test")))
+	damaged := problem("site-damaged", status.Danger, "a.test")
+	w.quiet(1, with(damaged))
+	w.wants("new: site-damaged a.test", with(damaged))
+	w.quiet(10, with(damaged))
+	w.quiet(3, with())
+	w.wants("gone: site-damaged a.test", with())
+	for _, key := range append(coversBackup, keyBackup) {
+		if status.Keys[key] == "" {
+			t.Errorf("there is no key %q", key)
+		}
+	}
+}
