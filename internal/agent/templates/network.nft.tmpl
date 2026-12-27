@@ -60,6 +60,13 @@
 # what was noted stays.
 add table inet simple_panel
 table inet simple_panel {
+	# One element, added with the table. What is left of its time tells since when anything is noted.
+	set started {
+		type inet_service
+		size 1
+		flags dynamic,timeout
+		timeout 3650d
+	}
 	# Users of sites that reach everything, as sites from before there were these rules. They are only noted.
 	set open {
 		type uid
@@ -247,6 +254,7 @@ table inet simple_panel {
 	}
 {{- end}}
 }
+add element inet simple_panel started { 1 }
 {{- range .Open}}
 add element inet simple_panel open { {{.}} } # {{index $.Names .}}
 {{- end}}
