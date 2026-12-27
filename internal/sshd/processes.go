@@ -14,9 +14,9 @@ import (
 
 // Listener is a socket that waits for connections.
 type Listener struct {
-	Address      string // as in /proc/net/tcp
-	Port         int
-	UID          int    // of whoever has made the socket, or -1
+	Address string // as in /proc/net/tcp
+	Port    int
+	UID     int // of whoever has made the socket, or -1
 	// Program and PID are empty if no process was found. Of several that share the socket it is the one that has started the
 	// others, but not systemd, which only keeps it for them.
 	Program, PID string
