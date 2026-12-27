@@ -415,7 +415,9 @@ func (g guardProgram) attach(cgroup *os.File, pin string) error {
 	loaded := errors.Is(err, fs.ErrNotExist)
 	if loaded {
 		var log [4096]byte
-		license := [13]byte([]byte("Dual MIT/GPL\x00")) // the kernel lets only these read its memory
+		// These few instructions may also be used under the GNU General Public License, version 2, as the README says:
+		// the kernel lets only such programs read its memory. Everything else is under the MIT licence alone.
+		license := [13]byte([]byte("Dual MIT/GPL\x00"))
 		load := bpfLoad{
 			kind: g.kind, attachType: g.at, count: uint32(len(g.insns)),
 			insns: unsafe.Pointer(&g.insns[0]), license: unsafe.Pointer(&license),

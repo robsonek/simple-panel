@@ -31,6 +31,9 @@ var (
 	ufwUnit      = service{unit: "ufw.service", without: "every port is open after the next start of the system", once: true}
 	sshUnit      = service{unit: sshService, without: "nobody can log in over SSH after the next start of the system", once: true}
 
+	// The setup only looks at it if the kernel has taken the rules, and then agent.EnsureNetwork has started it.
+	networkUnit = service{unit: "simple-panel-network.service", without: "nothing notes what sites reach in the network after the next start of the system, until the panel has started"}
+
 	backupTimer = service{unit: "simple-panel-backup.timer", without: "no site is backed up by itself"}
 
 	// Only a server for which somebody has set up the notifications needs this one, see mails.

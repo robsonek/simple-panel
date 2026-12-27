@@ -141,7 +141,15 @@ func (s *Setup) nginx(ctx context.Context) error {
 		if err := s.repairPanelHost(); err != nil {
 			return err
 		}
-		return s.nginxBase(ctx, s.run, s.note)
+		if err := s.nginxBase(ctx, s.run, s.note); err != nil {
+			return err
+		}
+		// A kernel that does not take these rules is no reason to stop: no site is worse off than before there were any.
+		problem, err := s.network(ctx, s.run)
+		if problem != "" {
+			s.named[networkRules] = problem
+		}
+		return err
 	})
 }
 

@@ -297,6 +297,9 @@ type newSiteKey struct{}
 
 // applyRequested implements api.OpSiteApply.
 func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Progress) (struct{}, error) {
+	if req.Network.Closed {
+		return struct{}{}, rpc.Invalid("the network of a site cannot be closed yet")
+	}
 	if req.Existing {
 		ctx = context.WithValue(ctx, existingKey{}, true)
 	}
@@ -324,6 +327,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 	defer a.begin(spec.Domain)()
+	defer a.networkChanged()
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return struct{}{}, err
@@ -928,6 +932,11 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	}
 	if _, uid, err := a.createdSite(spec.Domain); err == nil { // drift says what is wrong with the user
 		files = append(files, sshLimits(uid))
+		closed, err := a.networkFilesOf(spec, uid)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, closed...)
 	}
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
@@ -1102,6 +1111,15 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 	}
 	if err := a.sshDrift(ctx, user, uid, add, addServer); err != nil {
 		return nil, nil, err
+	}
+	closed, err := a.networkFilesOf(spec, uid)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, f := range closed {
+		if err := add(a.checkWritten(f)); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	service := fpmUnit(user) + ".service"

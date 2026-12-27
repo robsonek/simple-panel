@@ -99,6 +99,7 @@ var commands = map[string][]string{
 	"certificate-missing": {setupCommand},
 	"clock":               {"sudo simple-panel server clock"},
 	"kernel-guard":        {"sudo systemctl restart simple-panel-agent", "sudo systemctl status simple-panel-guard"},
+	"network-rules":       {"sudo systemctl status simple-panel-network", "sudo journalctl --boot --unit=simple-panel-network"},
 	"nginx-config":        {"sudo simple-panel nginx reload"},
 	"panel-stopped":       {"sudo systemctl restart simple-panel.service; sudo systemctl status simple-panel.service"},
 	"repository":          {setupCommand},

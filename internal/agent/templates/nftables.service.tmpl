@@ -1,0 +1,9 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# This service begins with "flush ruleset" and ends with it, which also takes the rules of simple-panel away.
+# They come back here at once. If that fails, it is no failure of this service. Nor does it hold it up, for which
+# the network of a server waits when it starts.
+[Service]
+ExecStartPost=-/usr/bin/timeout --signal=KILL 10 /usr/sbin/nft -f {{.}}
+ExecReload=-/usr/bin/timeout --signal=KILL 10 /usr/sbin/nft -f {{.}}
+ExecStopPost=-/usr/bin/timeout --signal=KILL 10 /usr/sbin/nft -f {{.}}

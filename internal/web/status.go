@@ -227,7 +227,7 @@ func (h *health) fillServer(to *status.Server) {
 		}
 	}
 	for _, a := range h.Advice {
-		if a.Key != clockAdvice { // which is a warning
+		if !a.warns() {
 			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Title: a.Title, Text: a.Why, Command: a.Command})
 		}
 	}

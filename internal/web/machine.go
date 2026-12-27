@@ -446,11 +446,13 @@ func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (descript
 		text += "\nIt counts from the next start of MariaDB on."
 	}
 	for part, effect := range map[string]string{
-		"/etc/fail2ban/":           "fail2ban restarts then, and keeps the addresses that it has banned.",
-		"/nginx.service.d/":        "nginx restarts then, which cuts off whoever loads something from a site at that moment.",
-		"/etc/simple-panel/nginx/": "nginx reads it at once, without an interruption.",
-		"/etc/sysctl.d/":           "The settings count at once, unless somebody has set a stricter value.",
-		"/etc/modprobe.d/":         "It counts when a program next asks for one of these modules. One that is loaded already stays until the server restarts.",
+		"/etc/fail2ban/":               "fail2ban restarts then, and keeps the addresses that it has banned.",
+		"/nginx.service.d/":            "nginx restarts then, which cuts off whoever loads something from a site at that moment.",
+		"/etc/simple-panel/nginx/":     "nginx reads it at once, without an interruption.",
+		"/etc/sysctl.d/":               "The settings count at once, unless somebody has set a stricter value.",
+		"simple-panel-network.service": "It counts from the next start of the server on. Sites and their connections go on.",
+		"/nftables.service.d/":         "It counts from the next start or reload of nftables.service on.",
+		"/etc/modprobe.d/":             "It counts when a program next asks for one of these modules. One that is loaded already stays until the server restarts.",
 	} {
 		if strings.Contains(asked.Path, part) {
 			text += "\n" + effect

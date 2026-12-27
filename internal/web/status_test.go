@@ -790,12 +790,13 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedStart} {
 		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
 	}
+	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkLoose, p.status.NetworkWaited = "no", true, "a.example", "a.example"
 	var got []string
 	for _, problem := range p.serverReport().Problems {
 		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
 	}
 	slices.Sort(got)
-	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard start", "ssh-open passwords+logins of root"}; !slices.Equal(got, want) {
+	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard start", "network-rules files", "network-rules rules", "network-rules start", "ssh-open passwords+logins of root"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

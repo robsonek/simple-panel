@@ -111,6 +111,9 @@ func (p *serverPanel) coversOf() map[string]func() {
 		"SSH is not clear, with exceptions": func() {
 			p.status.SSH = api.SSHStatus{Unclear: true, Exceptions: []string{"Match User x"}}
 		},
+		"the rules for the network were not looked at": func() {
+			p.status.NetworkProblem, p.status.NetworkLoose, p.status.NetworkWaited, p.status.NetworkUnknown = "", "", "", true
+		},
 		"the disks do not answer": func() { p.status.Disks = nil },
 		"one disk does not answer": func() {
 			p.status.Disks, p.status.UnknownDisks = nil, []string{"/"}
@@ -375,7 +378,7 @@ func TestWhatIsUnderWayIsNoAlarm(t *testing.T) {
 			p.redis[0].State = api.ServiceStarting
 		}, 0},
 		"the server and its agent have just started": {func(p *fullSitePanel) {
-			p.status.Started = p.time.Add(-time.Minute)
+			p.status.Started, p.status.NetworkUnknown = p.time.Add(-time.Minute), true
 			p.files = api.FileList{Looking: true}
 			p.updates = api.UpdatesList{Unknown: "apt is still looking for them", Looking: true, Security: true, Soon: true, Sources: p.updates.Sources}
 			p.settings.ClockSynced, p.settings.ClockKnown, p.settings.ClockSoon = false, false, true
@@ -615,6 +618,18 @@ func TestHiddenAdviceIsNotSolved(t *testing.T) {
 	}
 	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("clock", "") {
 		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
+	}
+	// The same for the rules for the network, until a site is closed.
+	p.status.NetworkProblem = "the kernel has none"
+	if err := p.Store.HideAdvice(t.Context(), networkAdvice, "all-open"); err != nil {
+		t.Fatal(err)
+	}
+	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("network-rules", "") {
+		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
+	}
+	p.status.NetworkClosed = true
+	if r := p.serverReport(); len(r.Problems) != 1 || r.Problems[0].Key != "network-rules" {
+		t.Errorf("%+v", r.Problems)
 	}
 }
 

@@ -940,6 +940,9 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 // content, Redis, cron jobs, programs and SSH keys.
 func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restoreJournal, p rpc.Progress) error {
 	spec := record.Spec
+	if spec.Network.Closed { // only a later version can close one, and to bring it back open would be nobody's decision
+		return rpc.Conflict("the network of " + spec.Domain.String() + " is closed in this backup, which this version of the panel cannot do. Update the panel first")
+	}
 	if err := a.missRedis(ctx, record, p); err != nil {
 		return err
 	}
