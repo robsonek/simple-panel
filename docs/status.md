@@ -65,6 +65,8 @@ sudo simple-panel status --json
 
 Each text is on one line. Times are in UTC, such as `2026-12-26T22:10:00Z`, and sizes in bytes. What is not known is `null` and never missing, and so is what there is not, such as `php` for a static site. While a site is being changed, its `state` is `working`, and more than usual can be `null`. `differences` is `null` in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is `null`, because the server has not looked for any yet.
 
+A program whose `state` is `unknown` is there, but it cannot be told whether it works or is paused.
+
 The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel.
 
 ### How large a site is

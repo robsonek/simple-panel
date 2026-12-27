@@ -1050,12 +1050,13 @@ func (a *Agent) stoppedForRestore(spec api.SiteSpec) (bool, error) {
 
 // pauseOf is what there is about the pause of a program. Without one, state is "".
 type pauseOf struct {
-	state string    // ProgramPaused or ProgramPausing
-	since time.Time // when the site has asked for it, or zero
+	unknown bool      // it is not known whether there is one
+	state   string    // ProgramPaused or ProgramPausing
+	since   time.Time // when the site has asked for it, or zero
 }
 
 // readPauses reads what a site says about the pauses of these programs. It can write what it likes there, which
-// only changes what is shown about its own programs. What cannot be read is no pause.
+// only changes what is shown about its own programs.
 func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, programs []api.Program) map[ident.ProgramName]pauseOf {
 	pauses := map[ident.ProgramName]pauseOf{}
 	var names []string
@@ -1076,6 +1077,9 @@ func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, pr
 	}
 	if err != nil {
 		slog.Debug("it is not known whether programs of a site are paused", "site", domain.String(), "error", err)
+		for _, program := range programs {
+			pauses[program.Name] = pauseOf{unknown: true}
+		}
 		return pauses
 	}
 	for i, program := range programs {
@@ -1083,6 +1087,7 @@ func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, pr
 		// Between the two, for up to two seconds, the program does not know of it yet.
 		state := map[string]string{"paused": api.ProgramPaused, "ends": api.ProgramPausing}[says]
 		if len(asked) == 0 || state == "" {
+			pauses[program.Name] = pauseOf{unknown: oddState(texts[2*i : 2*i+2])}
 			continue
 		}
 		pause := pauseOf{state: state}
@@ -1156,8 +1161,10 @@ func (a *Agent) describePrograms(ctx context.Context, spec api.SiteSpec, uid int
 		// The record has the new settings before the unit follows them.
 		status.Unfinished = kind != "" || !(spec.Enabled && program.Enabled) && (shown[units[i]]["UnitFileState"] == "enabled" || status.State == api.ProgramRuns)
 		// systemd only sees the script that waits. One that is asked to end is not waiting any more.
-		if pause, ok := pauses[program.Name]; ok && shown[units[i]]["ActiveState"] == "active" {
-			status.State, status.Since = pause.state, pause.since
+		if pause := pauses[program.Name]; shown[units[i]]["ActiveState"] == "active" {
+			if status.PauseUnknown = pause.unknown; pause.state != "" {
+				status.State, status.Since = pause.state, pause.since
+			}
 		}
 		if bytes, err := strconv.ParseInt(shown[units[i]]["MemoryCurrent"], 10, 64); err == nil && bytes > 0 { // "[not set]" if it does not run
 			status.MemoryBytes = bytes

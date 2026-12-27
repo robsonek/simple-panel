@@ -365,7 +365,10 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool) programFacts {
 	wanted := status.Enabled && siteEnabled
 	switch status.State {
 	case api.ProgramRuns:
-		label("Running", "status-green")
+		if label("Running", "status-green"); status.PauseUnknown {
+			label("Not known right now", "status-orange")
+			facts.Note = "It is there, but it cannot be told whether it works or the site has paused it. If that stays so, restart it."
+		}
 	case api.ProgramFinishing:
 		label("Finishing its work", "status-blue")
 		facts.Until, facts.Note = status.Until, finishingProgram(status, siteEnabled)
@@ -1205,6 +1208,18 @@ func (all sitePrograms) troubles() (troubles, differences []programTrouble) {
 	return troubles, differences
 }
 
+const unknownPause = "What the site has written about it cannot be read, or makes no sense."
+
+// pausesUnknown are the programs of which nobody knows whether they work or stand still.
+func (all sitePrograms) pausesUnknown() (names []string) {
+	for _, one := range all.server {
+		if one.PauseUnknown {
+			names = append(names, one.Name.String())
+		}
+	}
+	return names
+}
+
 // programNotes are for the overview of a site: warnings about its programs, and how those of the server are
 // not what the panel wants. That one does not run is among what the agent says about the site.
 func (s *server) programNotes(ctx context.Context, site store.Site) (warnings, differences []string) {
@@ -1220,6 +1235,9 @@ func (s *server) programNotes(ctx context.Context, site store.Site) (warnings, d
 	}
 	if all.ask(ctx, s); all.silent != nil { // also if the panel lists none, because the server can have some
 		return []string{unknown}, nil
+	}
+	for _, name := range all.pausesUnknown() {
+		warnings = append(warnings, "It is not known right now whether the program "+name+" is paused. "+unknownPause)
 	}
 	troubles, others := all.troubles()
 	for _, one := range troubles {
@@ -1257,6 +1275,9 @@ func (h *health) aboutPrograms() {
 		if all.silent != nil {
 			h.cannotCheckAt(all.site.Spec.Domain.String(), "the programs of "+all.site.Spec.Domain.String(), noAnswer(all.silent))
 			continue
+		}
+		for _, name := range all.pausesUnknown() {
+			h.cannotCheckAt(all.site.Spec.Domain.String(), "whether the program "+name+" of "+all.site.Spec.Domain.String()+" is paused", unknownPause)
 		}
 		troubles, differences := all.troubles()
 		if h.lacks(all.site.Spec.Domain) { // which is said anyway

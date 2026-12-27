@@ -304,6 +304,9 @@ func (h *health) programsIn(site store.Site) []status.Program {
 		programs := []status.Program{}
 		for _, one := range all.server {
 			program := status.Program{Name: one.Name.String(), State: one.State, Since: known(one.Since), Crashes: one.Crashes}
+			if one.PauseUnknown {
+				program.State = status.NotSure
+			}
 			if one.MemoryBytes > 0 {
 				program.MemoryBytes = &one.MemoryBytes
 			}

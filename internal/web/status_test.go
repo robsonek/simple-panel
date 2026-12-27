@@ -384,6 +384,24 @@ func TestWhatIsNotKnownAboutASite(t *testing.T) {
 	}
 }
 
+// Whether a program is paused can be unknown while everything else about it is known. That is neither a trouble nor well.
+func TestAPauseThatNobodyKnows(t *testing.T) {
+	p := newFullSitePanel(t)
+	p.programs[0].PauseUnknown = true
+	for who, r := range map[string]status.Report{"root": p.siteReport(p.site.Spec.Domain, false), "owner": p.siteReport(p.site.Spec.Domain, true), "server": p.serverReport()} {
+		i := slices.IndexFunc(r.Sites, func(site status.Site) bool { return site.Domain == "shop.example" })
+		one := r.Sites[i].Programs[0]
+		if r.ExitCode() != 2 || len(r.Problems) > 0 || len(r.Unknown) != 1 || r.Unknown[0].What != "whether the program queue of shop.example is paused" || r.Unknown[0].Site != "shop.example" || one.State != status.NotSure || one.MemoryBytes == nil {
+			t.Errorf("%s: exit code %d, %+v, %+v, %+v", who, r.ExitCode(), r.Problems, r.Unknown, one)
+		}
+	}
+	page := p.get("/")
+	wantText(t, "dashboard", page, "could not be checked", "whether the program queue of shop.example is paused")
+	p.wantSameReport(page)
+	wantText(t, "overview", p.get(sitePath(p.site)+"/server"), "It is not known right now whether the program queue is paused.")
+	wantText(t, "its page", p.get(pageOf(p.site, "queue")), "Not known right now", "restart it")
+}
+
 // Whoever reads the report of his site learns nothing about the server, another site or a password from it, whatever
 // the agent says.
 func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
@@ -394,7 +412,7 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	// its units, whose names follow from its own.
 	user := p.site.Spec.User.String()
 	mine := []string{"/etc/systemd/system/sp-fpm-" + user + ".service was changed", "/etc/simple-panel/nginx/sites/shop.example.conf is still that of an earlier version of the panel",
-		"sp-reload-" + user + ".socket is not running, so the site cannot reload its PHP", "/var/log/simple-panel/sites/shop.example/php.log is missing"}
+		"sp-reload-" + user + ".socket is not running, so the site cannot reload its PHP", "/var/log/simple-panel/sites/shop.example/php.log is missing", "/run/sp-fpm-" + user + "/fpm.sock is missing"}
 	p.state.OfServer = []string{leak, "fs.protected_symlinks is 0, so a site can lead programs of others astray with links in shared directories such as /tmp", agent.LinkProblem(api.SiteLogDir),
 		"/etc/ssh/sshd_config.d/01-simple-panel-sites.conf was changed", "the account " + user + " is open, although a key of the site itself could let somebody in: /etc/ssh/sshd_config.d/01-simple-panel-sites.conf was changed"}
 	p.state.Drift = append(slices.Clone(mine), p.state.OfServer...)

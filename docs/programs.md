@@ -93,6 +93,7 @@ How the command starts the program does not matter. After `cd current &&`, with 
 - **"Starts again in a moment":** it has ended. One that ends itself now and then, such as `queue:work --max-time=3600`, is there for a second. If it ends right after each start, the pauses grow to a minute: then it has nothing to do, or is no program that runs all the time.
 - **"Broken":** it ends with an error right after each start, at least three times in a row, or the server cannot start it at all. The overview of the site and the dashboard say so as well. The server goes on trying once a minute, so it comes back by itself once the reason is gone.
 - **"Paused":** the site has stopped it with `simple-panel program stop`, see [Pausing a program from the site](#pausing-a-program-from-the-site). If no deployment is at work, somebody has forgotten to start it again, and nothing does its work. **Restart** ends that.
+- **"Not known right now":** it is there, but the panel cannot tell whether it works or is paused, because what the site has written about that cannot be read. That is usually over after a moment. If it stays, choose **Restart**.
 - **"Off":** you have switched it off, or the site is disabled.
 - **"Does not run":** somebody has stopped it on the server. **Restart** brings it back.
 - **"Stopped for a restore":** the site is being [restored](backups.md#restoring-a-site), or that was cut off. It starts again by itself once that has ended or was undone.

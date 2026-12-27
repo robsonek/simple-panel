@@ -151,7 +151,7 @@ type PHP struct {
 // Program runs all the time. Its command is not here: it can have a password in it, and this goes to other programs.
 type Program struct {
 	Name        string     `json:"name"`
-	State       string     `json:"state"` // see api.ProgramStatus
+	State       string     `json:"state"` // see api.ProgramStatus, or "unknown"
 	Since       *time.Time `json:"since"`
 	MemoryBytes *int64     `json:"memory_bytes"`
 	Crashes     int        `json:"crashes"`

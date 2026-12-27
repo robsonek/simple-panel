@@ -990,6 +990,9 @@ func (s *server) programStates(spec api.SiteSpec) string {
 		if !one.Since.IsZero() {
 			text += fmt.Sprintf(" %d", one.Since.Unix())
 		}
+		if one.PauseUnknown {
+			text += " or paused"
+		}
 		all = append(all, text)
 	}
 	return strings.Join(all, ", ")
@@ -1009,14 +1012,15 @@ func TestAPauseIsWhatTheSiteSays(t *testing.T) {
 		"it finishes its work":             {"1700000000\n", "ends\n", "pausing 1700000000"},
 		"it is paused":                     {"1700000000\n", "paused\n", "paused 1700000000"},
 		"the pause has just ended":         {"", "paused\n", "running 1690000000"},
-		"a script from an earlier version": {"1700000000\n", "", "running 1690000000"},
+		"a script from an earlier version": {"1700000000\n", "", "running 1690000000 or paused"},
 		"with more in the line":            {"1700000000 0a1b2c3d s\n", "paused \n", "paused 1700000000"},
 		"by hand":                          {"x\n", "paused\n", "paused"},
 		"in the future":                    {"99999999999\n", "paused\n", "paused"},
 		"before all times":                 {"-5\n", "paused\n", "paused"},
 		"no number":                        {"999999999999999999999999999\n", "paused\n", "paused"},
-		"something else":                   {"1700000000\n", "<b>paused</b>\n", "running 1690000000"},
-		"far too much":                     {strings.Repeat("9", 1<<20), strings.Repeat("paused\n", 1<<18), "running 1690000000"},
+		"something else":                   {"1700000000\n", "<b>paused</b>\n", "running 1690000000 or paused"},
+		"far too much":                     {strings.Repeat("9", 1<<20), strings.Repeat("paused\n", 1<<18), "running 1690000000 or paused"},
+		"something else without a pause":   {"", "<b>\n", "running 1690000000"},
 	} {
 		s.shown[unit] = "ActiveEnterTimestamp=@1690000000\nStateChangeTimestamp=@1690000000\n"
 		s.write(programPause(spec.Domain, "queue"), tt.pause)
@@ -1078,11 +1082,16 @@ func TestAPauseIsWhatTheSiteSays(t *testing.T) {
 	if state := s.status(spec); len(state.Drift) > 0 {
 		t.Errorf("drift %q", state.Drift)
 	}
-	// If nobody answers, or the files are gone, the state is that of systemd.
+	// If nobody answers, or the files are gone, the state is that of systemd. Without an answer, that is not all.
 	s.fail["fsop read-tails"] = "no"
-	if got := s.programStates(spec); strings.Contains(got, "paused") {
+	if got := s.programStates(spec); strings.Contains(got, "queue paused") || strings.Count(got, " or paused") != 2 {
 		t.Errorf("without an answer: %q", got)
 	}
+	s.states[unit] = "inactive dead"
+	if got := s.programStates(spec); strings.Count(got, " or paused") != 1 {
+		t.Errorf("one that does not run is not paused: %q", got)
+	}
+	delete(s.states, unit)
 	delete(s.fail, "fsop read-tails")
 	s.mustDo(errors.Join(os.Remove(s.at(programPause(spec.Domain, "queue"))), os.Remove(s.at(programSays(spec.Domain, "queue")))))
 	if got := s.programStates(spec); strings.Contains(got, "paused") {
@@ -1096,7 +1105,7 @@ func TestNobodyWaitsForASiteThatDoesNotTellItsPauses(t *testing.T) {
 		s, spec := programSite(t, queueWorker)
 		s.hang = func(line string) bool { return strings.Contains(line, "fsop read-tails") }
 		began := time.Now()
-		if got := s.programStates(spec); got != "queue running" || time.Since(began) > pauseLimit+time.Second {
+		if got := s.programStates(spec); got != "queue running or paused" || time.Since(began) > pauseLimit+time.Second {
 			t.Errorf("%q after %s", got, time.Since(began))
 		}
 	})
