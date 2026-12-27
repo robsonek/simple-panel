@@ -224,8 +224,7 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) storeTLSMode(r *http.Request, site store.Site, mode tlsMode) (title string, changed store.Site, err error) {
 	title = mode.title + site.Spec.Domain.String()
-	changed, err = s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), func(spec *api.SiteSpec) { spec.TLS.Mode = mode.Value },
-		title, visitOf(r).session.UserID, time.Now())
+	changed, err = s.updateSettings(r, site, func(spec *api.SiteSpec) { spec.TLS.Mode = mode.Value }, title)
 	return title, changed, err
 }
 
@@ -250,7 +249,7 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
 		return "", false, err
 	}
-	if modeOf(site.Spec) != api.TLSCustom && s.networkOpens(r.Context(), site, site.Spec.Network) != "" { // which has the site applied
+	if modeOf(site.Spec) != api.TLSCustom && s.networkOpens(r.Context(), site, site.Spec) != "" { // which has the site applied
 		return "", false, s.renderTLS(w, r, http.StatusConflict, site, opensNetworkFirst, tab)
 	}
 	for field, missing := range map[string]string{"certificate": "Paste the certificate.", "key": "Paste the private key."} {

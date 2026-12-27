@@ -536,7 +536,7 @@ func TestStateOnTheServer(t *testing.T) {
 	}{
 		"in order": {api.SiteState{Exists: true}, nil, "matches the settings", false},
 		"the same": {api.SiteState{Exists: true, Applied: site.Spec.Fingerprint()}, nil, "matches the settings", false},
-		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "The server has other settings for this site than the panel", true},
+		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "So what the panel shows here and under Settings, PHP, Certificate, Access and Network is not in force.", true},
 		"busy":     {api.SiteState{Exists: true, Busy: true}, nil, "is being changed", false},
 		"missing":  {api.SiteState{}, nil, "does not exist on the server", false},
 		"drift":    {api.SiteState{Exists: true, Drift: []string{"/etc/<b> was changed"}}, nil, "/etc/<b> was changed", true},
