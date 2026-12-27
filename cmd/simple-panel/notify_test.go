@@ -287,7 +287,7 @@ func TestTheTestMailHasTheSandboxOfTheSender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"User=simple-panel-notify", "NoNewPrivileges=yes", "ProtectSystem=strict", "SocketBindDeny=any", "LimitCORE=0", "SystemCallFilter=~@privileged @resources", "CapabilityBoundingSet="} {
+	for _, want := range []string{"User=simple-panel-notify", "NoNewPrivileges=yes", "ProtectSystem=strict", "SocketBindDeny=any", "LimitCORE=0", "SystemCallFilter=~@privileged @resources io_uring_setup io_uring_enter io_uring_register", "CapabilityBoundingSet="} {
 		if !slices.Contains(options, "--property="+want) {
 			t.Errorf("no %s in %q", want, options)
 		}

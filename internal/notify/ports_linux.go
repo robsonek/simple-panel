@@ -14,7 +14,7 @@ const rulePort = 2
 // OnlyPorts keeps this process from connecting to any other TCP port and from listening at one, for good. The addresses
 // cannot be limited like that: the name server and even the mail server can be at a private one.
 func OnlyPorts(ports ...int) error {
-	if err := withoutMPTCP(); err != nil {
+	if err := onlyPlainSockets(); err != nil {
 		return err
 	}
 	set := struct{ files, network uint64 }{network: unix.LANDLOCK_ACCESS_NET_BIND_TCP | unix.LANDLOCK_ACCESS_NET_CONNECT_TCP}
@@ -36,20 +36,25 @@ func OnlyPorts(ports ...int) error {
 	return nil
 }
 
-// withoutMPTCP refuses sockets of that kind, which go on as TCP with whoever does not know it: the limit of the kernel for
-// ports does not see them. Go does without if there are none.
-func withoutMPTCP() error {
+// onlyPlainSockets refuses all protocols but TCP and UDP. The limit of the kernel for ports only sees TCP, and MPTCP goes
+// on as that with whoever does not know it. Go does without if it is refused. The unit has to refuse io_uring, which
+// makes sockets that no filter sees.
+func onlyPlainSockets() error {
 	const (
 		number, protocol = 0, 16 + 2*8 // where the number of the call and its third argument are, see seccomp(2)
-		refused          = unix.SECCOMP_RET_ERRNO | uint32(unix.EPROTONOSUPPORT)
+		load             = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS
+		equal            = unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K
+		end              = unix.BPF_RET | unix.BPF_K
 	)
 	filter := []unix.SockFilter{
-		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: number},
-		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.SYS_SOCKET, Jf: 3},
-		{Code: unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, K: protocol},
-		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: unix.IPPROTO_MPTCP, Jf: 1},
-		{Code: unix.BPF_RET | unix.BPF_K, K: refused},
-		{Code: unix.BPF_RET | unix.BPF_K, K: unix.SECCOMP_RET_ALLOW},
+		{Code: load, K: number},
+		{Code: equal, K: unix.SYS_SOCKET, Jf: 5},
+		{Code: load, K: protocol},
+		{Code: equal, K: 0, Jt: 3}, // the usual one of its kind, such as a unix socket
+		{Code: equal, K: unix.IPPROTO_TCP, Jt: 2},
+		{Code: equal, K: unix.IPPROTO_UDP, Jt: 1},
+		{Code: end, K: unix.SECCOMP_RET_ERRNO | uint32(unix.EPROTONOSUPPORT)},
+		{Code: end, K: unix.SECCOMP_RET_ALLOW},
 	}
 	program := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
 	if _, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&program))); errno != 0 {

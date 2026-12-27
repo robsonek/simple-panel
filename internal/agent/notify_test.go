@@ -158,7 +158,14 @@ func TestTheMailsEnd(t *testing.T) {
 // Each time that settings are saved they have another ID, and nobody but the command and the sender sees the password.
 func TestTheSettingsOfTheMails(t *testing.T) {
 	s := notifyServer(t, time.Minute)
+	s.write(SetupPath, `{"Domain": "panel.example.com", "Email": "admin@example.com"}`)
+	if err := s.SetUpNotify(t.Context(), mailSettings(t)); err != nil {
+		t.Fatal(err)
+	}
 	first, ok, err := s.NotifySettings()
+	if first.Panel != domain(t, "panel.example.com") {
+		t.Errorf("the address of the panel is %s", first.Panel)
+	}
 	if err != nil || !ok || first.Password != mailSecret || first.ID == "" {
 		t.Errorf("%v, %v", ok, err)
 	}
