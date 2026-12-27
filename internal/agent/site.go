@@ -322,7 +322,7 @@ func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Pro
 
 // applySite brings the server to a spec. What somebody has changed by hand is only replaced with a
 // context of overwriting. The caller has changeLock.
-func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
+func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (_ struct{}, failed error) {
 	if err := validate(spec); err != nil {
 		return struct{}{}, err
 	}
@@ -383,7 +383,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	configured := false
 	defer func() {
 		if !configured {
-			undoNetwork()
+			if err := undoNetwork(); err != nil {
+				failed = withUndo(failed, err)
+			}
 		}
 	}()
 	if err := a.ensureSSHLimits(ctx, uid); err != nil {

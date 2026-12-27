@@ -213,10 +213,13 @@ func (a *Agent) networkSites(with *api.SiteSpec) (sites networkSites, err error)
 	if err != nil {
 		return sites, err
 	}
+	var unknown error
 	add := func(spec api.SiteSpec) {
 		acct, ok := accts.Users[spec.User.String()]
 		switch site := (networkSite{spec, acct.UID}); {
-		case !ok: // it is being created or deleted, and nothing of it runs
+		case !ok && spec.Network.Closed: // its record comes after its number and goes before it, so one of the two is damaged
+			unknown = fmt.Errorf("the number of the user of %s is not known, so its network cannot be closed", spec.Domain)
+		case !ok: // there is nothing to open
 		case spec.Network.Closed:
 			sites.closed = append(sites.closed, site)
 		default:
@@ -232,9 +235,9 @@ func (a *Agent) networkSites(with *api.SiteSpec) (sites networkSites, err error)
 		}
 	})
 	if errors.Is(err, fs.ErrNotExist) {
-		return sites, nil // no site was ever made here
+		err = nil // no site was ever made here
 	}
-	return sites, err
+	return sites, errors.Join(err, unknown)
 }
 
 // networkFile is what networkRules should be.
@@ -293,6 +296,8 @@ func (a *Agent) ensureNetwork(ctx context.Context) error { return a.ensureNetwor
 
 // ensureNetworkWith is ensureNetwork for a site that is about to get this spec.
 func (a *Agent) ensureNetworkWith(ctx context.Context, with *api.SiteSpec) error {
+	ctx, cancel := context.WithTimeout(ctx, networkRenewal) // the caller has changeLock
+	defer cancel()
 	sites, err := a.networkSites(with)
 	if err != nil {
 		return a.keepNetworkRules(ctx, sites.closed, fmt.Errorf("the record of a site cannot be read, so they stay as they were: %w", err))
@@ -882,21 +887,32 @@ func (a *Agent) refuseExceptions(spec api.SiteSpec, before *api.SiteSpec) error 
 // new settings. They are made from the records of all sites, and that of this one comes later: so undo, for the case that
 // it does not come, makes them from the records again. A site that will be open only loses its dependency on the rules here,
 // so that it starts whatever is wrong with them, and openNetwork does the rest.
-func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, present *api.SiteSpec, p rpc.Progress) (undo func(), err error) {
+//
+// So whatever fails and wherever it is cut off, the record says how the site is to be, and KeepNetwork makes it so. An error
+// says if that has not been possible at once.
+func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, present *api.SiteSpec, p rpc.Progress) (undo func() error, err error) {
+	nothing := func() error { return nil }
+	changing, cancel := context.WithTimeout(ctx, networkRenewal)
+	defer cancel()
 	if !spec.Network.Closed && (present == nil || !present.Network.Closed) {
 		// It may have files from a closing that was cut off.
-		return func() {}, a.freeOpenSites(ctx, []networkSite{{spec, uid}})
+		return nothing, a.freeOpenSites(changing, []networkSite{{spec, uid}})
 	}
-	undo = func() {
+	undo = func() error {
 		// The end of the caller's context may be the reason for the failure.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), networkRenewal)
 		defer cancel()
-		if err := a.networkFromRecords(gently(ctx), spec, uid); err != nil {
+		err := a.networkFromRecords(gently(ctx), spec, uid)
+		if err != nil {
 			slog.Error("the rules for what a site reaches in the network are not those from before its change", "site", spec.Domain.String(), "error", err)
 		}
+		return err
 	}
 	if !spec.Network.Closed {
-		return undo, a.freeOpenSites(ctx, []networkSite{{spec, uid}})
+		if err := a.freeOpenSites(changing, []networkSite{{spec, uid}}); err != nil {
+			return nil, withUndo(rpc.Failed("the network of the site cannot be opened now: "+plain(err), err), undo())
+		}
+		return undo, nil
 	}
 	changed := present == nil || !sameNetwork(*present, spec)
 	if changed && (present == nil || !present.Network.Closed) {
@@ -905,8 +921,8 @@ func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, p
 		p("Changing what the site reaches in the network")
 	}
 	// Other files are not the matter of this site.
-	if err = a.ensureNetworkWith(gently(ctx), &spec); err == nil {
-		err = a.bindClosedSites(ctx, []networkSite{{spec, uid}})
+	if err = a.ensureNetworkWith(gently(changing), &spec); err == nil {
+		err = a.bindClosedSites(changing, []networkSite{{spec, uid}})
 	}
 	switch {
 	case err == nil:
@@ -915,10 +931,23 @@ func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, p
 		// What the site reaches is not the matter of this change, and KeepNetwork goes on trying.
 		slog.Error("the rules for what sites reach in the network could not be made again", "error", err)
 		p("What the site reaches in the network could not be checked. The dashboard says what is wrong, and the panel tries it again")
-		return func() {}, nil
+		return nothing, nil
 	}
-	undo()
-	return nil, rpc.Failed("the network of the site cannot be closed in this way on this server: "+plain(err), err)
+	return nil, withUndo(rpc.Failed("the network of the site cannot be closed in this way on this server: "+plain(err), err), undo())
+}
+
+// withUndo adds to an error that the rules could not be set back at once either, if so.
+func withUndo(err, undoErr error) error {
+	if undoErr == nil {
+		return err
+	}
+	const text = ". What the site reaches in the network could not be set back at once either: %s. The panel goes on trying that by itself, and the dashboard says so as long as something is wrong"
+	if reported, ok := errors.AsType[*rpc.Error](err); ok {
+		both := *reported
+		both.Message += fmt.Sprintf(text, plain(undoErr))
+		return &both
+	}
+	return rpc.Failed("the site could not be changed"+fmt.Sprintf(text, plain(undoErr)), errors.Join(err, undoErr))
 }
 
 // networkFromRecords makes the rules after a change of a site that did not come to its record.
@@ -930,14 +959,22 @@ func (a *Agent) networkFromRecords(ctx context.Context, spec api.SiteSpec, uid i
 	return errors.Join(err, a.ensureNetwork(ctx))
 }
 
-// openNetwork lets a site that was closed reach everything, once its record says so.
+// openNetwork lets a site reach everything that was closed, or that is new and still counts as closed by its number, once
+// its record says so.
 func (a *Agent) openNetwork(ctx context.Context, spec api.SiteSpec, present *api.SiteSpec, p rpc.Progress) error {
-	if spec.Network.Closed || present == nil || !present.Network.Closed {
-		return nil // networkChanged is enough for a new one
+	switch {
+	case spec.Network.Closed || present != nil && !present.Network.Closed:
+		return nil
+	case present == nil:
+		sites, err := a.networkSites(nil)
+		if err == nil && len(sites.closed) == 0 {
+			return nil // nothing is refused to anybody
+		}
+	default:
+		p("Opening the network of the site")
 	}
-	p("Opening the network of the site")
 	if err := a.ensureNetwork(gently(ctx)); err != nil {
-		return rpc.Failed("the site has its new settings, but its network is still closed. The panel tries it again by itself: "+plain(err), err)
+		return rpc.Failed("the site has its new settings, but the rules for what it reaches in the network could not be brought up to date, so it may still be closed. The panel tries it again by itself: "+plain(err), err)
 	}
 	return nil
 }
@@ -1135,8 +1172,6 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 				return err
 			}
 			defer release()
-			ctx, cancel := context.WithTimeout(ctx, networkRenewal)
-			defer cancel()
 			return a.ensureNetwork(gently(ctx))
 		}()
 	}

@@ -246,6 +246,7 @@ table inet simple_panel {
 		reject with icmpx port-unreachable
 	}
 }
+add element inet simple_panel open { 20005 } # f.test
 add element inet simple_panel own { 20000 . 20000 } # a.test
 add element inet simple_panel ports { 20000 . 3000 }
 add element inet simple_panel ports { 20000 . 25 }

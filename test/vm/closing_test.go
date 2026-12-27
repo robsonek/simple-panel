@@ -422,7 +422,7 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 		checkEnded()
 	}
 	output(t, nft, "delete", "table", "inet", "follows")
-	startAgent(t)
+	a = startAgent(t)
 
 	// Another range of ports of the kernel. The agent looks every ten seconds once the setup is done.
 	finishedSetup(t)
@@ -438,10 +438,61 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 	mustApply(t, neighbour)
 	check("an open site from PHP, which was closed before", php(t, spec, command), nil)
 	checkHealthy(t, spec)
+	a.signal(t, syscall.SIGTERM) // it would hear that somebody changes the rules
+	checkNotedIsRefused(t, spec, all, always, command)
+	startAgent(t)
 	mustApply(t, closed)
 	mustDelete(t, closed)
 	if rules := string(readOptional(networkRules)); becomes(20*time.Second, func() bool { return !strings.Contains(string(readOptional(networkRules)), "closed.test") }) == false {
 		t.Errorf("the rules still have the site: %s", rules)
+	}
+}
+
+// checkNotedIsRefused has an open site go all ways, and compares what was noted with what a closed one was refused.
+func checkNotedIsRefused(t *testing.T, spec api.SiteSpec, all []string, always map[string]bool, command string) {
+	t.Helper()
+	// There are more ways than the lists have room for, so the same rules get more of it.
+	rules := string(readOptional(networkRules))
+	roomy := strings.NewReplacer("burst 20 packets", "burst 1000 packets", "burst 5 packets", "burst 1000 packets").Replace(rules)
+	if roomy == rules || strings.Contains(rules, "reject") {
+		t.Fatalf("these are not the rules with all sites open: %s", rules)
+	}
+	write(t, "/root/roomy.nft", "table inet simple_panel\ndelete table inet simple_panel\n"+roomy)
+	output(t, nft, "-f", "/root/roomy.nft")
+	defer output(t, "/usr/bin/systemctl", "reload", networkUnit)
+	asSite(t, spec, command)
+	uid := siteUser(t, spec).Uid
+	noted := map[string]bool{}
+	for _, set := range []string{"seen4", "seen6"} {
+		for _, element := range regexp.MustCompile(fmt.Sprintf(`%d \. (\S+) \. (\S+) \. (\d+) `, uid)).FindAllStringSubmatch(output(t, nft, "list", "set", "inet", "simple_panel", set), -1) {
+			noted[strings.Join(element[1:], " ")] = true
+		}
+	}
+	of := func(way string) string {
+		words := strings.Fields(way)
+		address, kind := netip.MustParseAddr(words[1]).WithZone("").Unmap(), "tcp"
+		switch {
+		case words[0] == "udp":
+			kind = "udp"
+		case words[0] == "ping" && address.Is6():
+			kind = "ipv6-icmp"
+		case words[0] == "ping":
+			kind = "icmp"
+		}
+		return address.String() + " " + kind + " " + words[2]
+	}
+	for _, way := range all {
+		if noted[of(way)] == always[way] {
+			t.Errorf("%s: a closed site reaches it: %t, and of an open one it was noted: %t", way, always[way], noted[of(way)])
+		}
+	}
+	for _, way := range all { // what is left are its own helpers
+		delete(noted, of(way))
+	}
+	for what := range noted {
+		if !regexp.MustCompile(`^(127\.0\.0\.1|::1) tcp [3-6]\d{4}$`).MatchString(what) {
+			t.Errorf("%s was noted, and it is not known whether a closed site reaches it", what)
+		}
 	}
 }
 
