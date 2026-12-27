@@ -210,10 +210,8 @@ before('artisan:migrate', 'site:pause');
 
 desc('Starts the queue again, and lets visitors in');
 task('site:resume', function () {
-    // After an ordinary deployment there is nothing to start.
-    if (test('simple-panel program list | grep -q "^{{queue_program}} .*paused"')) {
-        run('simple-panel program start {{queue_program}}');
-    }
+    // After an ordinary deployment there is nothing to start, and this does nothing.
+    run('simple-panel program start --if-paused {{queue_program}}');
     invoke('artisan:up');
 });
 after('site:reload', 'site:resume');
@@ -253,7 +251,7 @@ php artisan up
 )
 ```
 
-If one of the lines fails, those after it are not run: the queue stays paused, and visitors go on seeing the page. The last message says why. Then choose one of these:
+If one of the lines fails, those after it are not run, and the last message says why. If it is one after `php artisan down`, the queue stays paused, and visitors go on seeing the page. If it is one before, visitors notice nothing, but the queue can be paused already. Then choose one of these:
 
 - **Repair it, and run all of it again.** What is paused or closed already is no error.
 - **Go back to how it was.** [Restore the files and the databases](backups.md#restoring-a-site) from the backup, so that both fit each other. That leaves the queue paused, so start it with `simple-panel program start queue`. If visitors still see the page, run `php current/artisan up`.

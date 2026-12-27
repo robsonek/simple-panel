@@ -47,7 +47,7 @@ simple-panel program restart queue
 
 - **`list`** shows the programs of the site and how they are.
 - **`stop`** has the program finish what it is doing, waits for that, and ends once the program has ended.
-- **`start`** starts it again, with the files that are there then.
+- **`start`** starts it again, with the files that are there then. In a script that does not know whether the program is paused, write `simple-panel program start --if-paused queue`: if it is not paused, is switched off or does not exist, this does nothing and is no error.
 - **`restart`** is both, for one program alone. It also works for one that deployments leave alone.
 
 [A deployment that has to stop the queue](deployment.md#a-deployment-that-has-to-stop-the-queue) is a complete example. As the administrator, you put `sudo` in front of it and the domain before the name, for example `sudo simple-panel program stop example.com queue`.

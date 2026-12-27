@@ -274,6 +274,16 @@ func checkPauses(t *testing.T, w pausedWork, session func(string) string) {
 		if text := session("simple-panel program start " + kind); text != kind+" runs.\n" {
 			t.Errorf("the start says %q", text)
 		}
+		// As at the end of a deployment: at no moment of a reload may the pause be overlooked.
+		for i := range 5 {
+			session("simple-panel program stop " + kind)
+			if text := session("simple-panel site reload >/dev/null && simple-panel program list && simple-panel program start --if-paused " + kind); !strings.Contains(text, " paused since ") || !strings.HasSuffix(text, kind+" runs.\n") {
+				t.Errorf("reload %d with a pause: %q", i, text)
+			}
+		}
+		if text := session("simple-panel program start --if-paused " + kind); text != "Nothing was started: "+kind+" is not paused.\n" {
+			t.Errorf("without a pause it says %q", text)
+		}
 		w.once(kind, "next", "3")
 
 		// A restart by the site cuts nothing off either, and the next job has the present release.

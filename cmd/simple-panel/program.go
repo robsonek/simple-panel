@@ -22,30 +22,43 @@ import (
 
 const programUsage = `usage: simple-panel program list DOMAIN
        simple-panel program stop | start | restart DOMAIN NAME
+       simple-panel program start --if-paused DOMAIN NAME
 
 Shows the programs of a site that run all the time, and how they are. "stop" has one
 finish its work, for which there is no limit of time, and pauses it. It stays so until
 "start", also over a restart of the server. "restart" has it finish its work and starts it
-with the present files. The user of the site can do the same without the domain.`
+with the present files. "start --if-paused" is for scripts: it does nothing, and is no
+error, if the program is not paused, is off or does not exist. The user of the site can do
+the same without the domain.`
+
+const startIfPaused = "start --if-paused"
 
 // programWords are the commands, with how many names of programs follow.
-var programWords = map[string]int{"list": 0, "stop": 1, "start": 1, "restart": 1}
+var programWords = map[string]int{"list": 0, "stop": 1, "start": 1, startIfPaused: 1, "restart": 1}
+
+// programWord takes the command off what follows "program".
+func programWord(args []string) (word string, rest []string) {
+	switch {
+	case len(args) == 0:
+		return "", nil
+	case len(args) > 1 && args[0]+" "+args[1] == startIfPaused:
+		return startIfPaused, args[2:]
+	}
+	return args[0], args[1:]
+}
 
 // programCommand is run for root.
 func programCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	word := ""
-	if len(args) > 0 {
-		word = args[0]
-	}
-	if names, known := programWords[word]; !known || len(args) != 2+names {
+	word, args := programWord(args)
+	if names, known := programWords[word]; !known || len(args) != 1+names {
 		fmt.Fprintln(stderr, programUsage)
 		return 2
 	}
 	code := 0
 	return max(asRootQuietly("program "+word, stderr, func() error {
-		site, err := siteNamed(args[1])
+		site, err := siteNamed(args[0])
 		if err == nil {
-			code = newProgramClient(*site, true).run(ctx, word, args[2:], stdout, stderr)
+			code = newProgramClient(*site, true).run(ctx, word, args[1:], stdout, stderr)
 		}
 		return err
 	}), code)
@@ -138,6 +151,9 @@ func (p ownProgram) isPaused() bool {
 	return err == nil && info.Size() > 0
 }
 
+// isPausedForGood is isPaused without the pause of a restart, which ends it itself.
+func (p ownProgram) isPausedForGood() bool { return p.isPaused() && !isBrief(readStart(p.pause())) }
+
 // stateOnce is state, once that makes sense. It can be about to be written for the first time, and what the site has
 // put there itself is not.
 func (p ownProgram) stateOnce() (said string, works bool) {
@@ -153,6 +169,12 @@ func (p ownProgram) stateOnce() (said string, works bool) {
 // describe says how it is, for the list.
 func (p ownProgram) describe() string {
 	said, works := p.stateOnce()
+	paused := func() string {
+		if since := pausedSince(readStart(p.pause())); !since.IsZero() {
+			return "paused since " + since.Format("2 Jan 2006, 15:04 UTC")
+		}
+		return "paused"
+	}
 	switch {
 	case !p.isWanted():
 		return "off"
@@ -161,12 +183,12 @@ func (p ownProgram) describe() string {
 	case said == "":
 		return "not known right now"
 	case !works || said == saysBegins:
+		if p.isPausedForGood() { // such as during a reload: the script looks for a pause before it starts anything
+			return paused()
+		}
 		return "about to start"
 	case said == saysPaused:
-		if since := pausedSince(readStart(p.pause())); !since.IsZero() {
-			return "paused since " + since.Format("2 Jan 2006, 15:04 UTC")
-		}
-		return "paused"
+		return paused()
 	case said == saysEnds && p.isPaused():
 		return "finishing its work, then paused"
 	case said == saysEnds:
@@ -191,6 +213,10 @@ func (c programClient) run(ctx context.Context, word string, names []string, std
 			return c.list(stdout)
 		}
 		p, err := c.named(names[0])
+		if word == startIfPaused && errors.Is(err, errNoProgram) {
+			fmt.Fprintf(stdout, "Nothing was started: %v\n", err)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -199,6 +225,8 @@ func (c programClient) run(ctx context.Context, word string, names []string, std
 			return p.stop(ctx, stdout)
 		case "start":
 			return p.start(ctx, stdout)
+		case startIfPaused:
+			return p.startIfPaused(ctx, stdout)
 		default:
 			return p.restart(ctx, stdout)
 		}
@@ -241,6 +269,8 @@ func (c programClient) list(stdout io.Writer) error {
 	return err
 }
 
+var errNoProgram = errors.New("there is no program")
+
 func (c programClient) named(name string) (ownProgram, error) {
 	programs, err := c.all()
 	if err != nil {
@@ -254,9 +284,9 @@ func (c programClient) named(name string) (ownProgram, error) {
 		names = append(names, p.name)
 	}
 	if len(names) == 0 {
-		return ownProgram{}, fmt.Errorf("there is no program %q: this site has none", name)
+		return ownProgram{}, fmt.Errorf("%w %q: this site has none", errNoProgram, name)
 	}
-	return ownProgram{}, fmt.Errorf("there is no program %q. This site has: %s", name, strings.Join(names, ", "))
+	return ownProgram{}, fmt.Errorf("%w %q. This site has: %s", errNoProgram, name, strings.Join(names, ", "))
 }
 
 func (p ownProgram) off() error {
@@ -321,17 +351,17 @@ func (p ownProgram) changePause(next func(now string) string) (err error) {
 		return err
 	}
 	now := string(data)
-	switch text := next(now); text {
+	text := next(now)
+	switch text {
 	case now:
 		return nil
 	case "":
 		return f.Truncate(0)
-	default:
-		if _, err := f.WriteAt([]byte(text), 0); err != nil {
-			return err
-		}
-		return f.Truncate(int64(len(text))) // the site can have made it longer
 	}
+	if _, err := f.WriteAt([]byte(text), 0); err != nil || len(now) <= len(text) {
+		return err // to set the length for nothing would fill the file with zeros if the agent has just emptied it
+	}
+	return f.Truncate(int64(len(text))) // the site has made it longer
 }
 
 // beginPause begins a pause that lasts, or makes one that is there last. It returns its line.
@@ -501,6 +531,20 @@ func (p ownProgram) start(ctx context.Context, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "%s runs.\n", p.name)
 	}
 	return nil
+}
+
+// startIfPaused is for the end of a deployment, which may have paused the program or not, also a former one that has
+// failed. It looks at the pause itself and not at what the script says: right after a reload, that says nothing yet.
+func (p ownProgram) startIfPaused(ctx context.Context, stdout io.Writer) error {
+	switch {
+	case !p.isWanted(): // switching it on ends its pause
+		fmt.Fprintf(stdout, "Nothing was started: %v\n", p.off())
+		return nil
+	case !p.isPausedForGood():
+		fmt.Fprintf(stdout, "Nothing was started: %s is not paused.\n", p.name)
+		return nil
+	}
+	return p.start(ctx, stdout)
 }
 
 // restart pauses the program only until its script knows of it. That starts it again after its work by itself, also

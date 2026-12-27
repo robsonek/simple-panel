@@ -297,7 +297,10 @@ func TestASitePausesItsProgram(t *testing.T) {
 	if took, code := p.stop(); took > time.Second || code != 0 {
 		t.Errorf("it ends after %s with %d", took, code)
 	}
-	p.shows("queue about to start")
+	// This is also the moment right after a reload by a deployment. It will not start, whatever it said last.
+	p.shows("queue paused since 14 Nov 2023, 22:13 UTC")
+	p.write("logs/program-queue.state", "begins \n")
+	p.shows("queue paused since 14 Nov 2023, 22:13 UTC")
 	p.must("queue is paused.", "stop", "queue")
 	p.write("code", "two")
 	p.start()
@@ -435,6 +438,10 @@ func TestAStateThatIsNotThereYet(t *testing.T) {
 	}
 	p.write("logs/program-queue.state", "begins \n")
 	p.shows("queue about to start")
+	p.write("logs/program-queue.pause", newPause(time.Now(), brief)) // a restart, which ends it itself
+	p.shows("queue about to start")
+	p.write("logs/program-queue.pause", newPause(time.Unix(1700000000, 0), lasting))
+	p.shows("queue paused since 14 Nov 2023, 22:13 UTC")
 }
 
 // Two signals can come at the same moment, for a pause and for a restart. The second one then does the same in the
@@ -521,6 +528,81 @@ func TestAPauseIsNeverEmptiedByAnotherStop(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The agent empties the file without the lock, at any moment. What is there afterwards is a pause or none, and
+// never something that nobody has written.
+func TestAPauseThatTheAgentEndsMeanwhile(t *testing.T) {
+	p := newPausing(t)
+	queue := ownProgram{p.client, "queue"}
+	stop, ended := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				ended <- nil
+				return
+			default:
+			}
+			if err := os.Truncate(queue.pause(), 0); err != nil {
+				ended <- err
+				return
+			}
+		}
+	}()
+	for round := range 20000 {
+		if _, err := queue.beginPause(); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(queue.pause()); err != nil || bytes.ContainsRune(data, 0) {
+			t.Errorf("round %d: %q, %v", round, data, err)
+			break
+		}
+	}
+	close(stop)
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+}
+
+// The end of a deployment does not know whether anything is paused, and comes right after a reload.
+func TestAStartOnlyIfPaused(t *testing.T) {
+	const word = "start --if-paused"
+	p := newPausing(t)
+	p.program("chat", "x")
+	p.remove(p.link("chat"))
+	p.write("logs/program-chat.pause", newPause(time.Now(), lasting))
+	p.must("Nothing was started: chat is off: it is switched off in the panel", word, "chat")
+	p.must(`Nothing was started: there is no program "none". This site has: chat, queue`, word, "none")
+	p.must("Nothing was started: queue is not paused.", word, "queue")
+	p.start()
+	p.did("begins with one")
+	p.must("Nothing was started: queue is not paused.", word, "queue")
+	p.write("logs/program-queue.pause", newPause(time.Now(), brief))
+	p.must("Nothing was started: queue is not paused.", word, "queue") // a restart is at it
+	p.write("logs/program-queue.pause", "")
+
+	// The script of before has ended, and the next one has not begun.
+	p.must("queue is paused.", "stop", "queue")
+	if _, code := p.stop(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	p.write("code", "two")
+	starts := p.begins(t.Context(), word, "queue")
+	p.until("the end of the pause", func() bool { return p.read("logs/program-queue.pause") == "" })
+	p.start()
+	if out, code := starts(); code != 0 || out != "queue runs.\n" {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	p.did("begins with one", "ends", "begins with two")
+
+	// One that was paused and does not start is an error, or a deployment would succeed without it.
+	p.must("queue is paused.", "stop", "queue")
+	if _, code := p.stop(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	p.client.late = 200 * time.Millisecond
+	p.refuses("queue does not start. Its page in the panel says more", word, "queue")
 }
 
 // What several commands do that are at it at the same moment.

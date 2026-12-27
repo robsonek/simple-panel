@@ -43,28 +43,31 @@ func TestTheUserOfASiteHasCommandsOfHisOwn(t *testing.T) {
 		code int
 		says string // before the usage
 	}{
-		"":                             {2, ""},
-		"help":                         {0, ""},
-		"--help":                       {0, ""},
-		"site":                         {2, ""},
-		"program":                      {2, ""},
-		"program stop":                 {2, ""},
-		"program list queue":           {2, ""},
-		"program stop queue other":     {2, ""},
-		"program status queue":         {2, ""},
-		"site reload a.test":           {2, own},
-		"program list b.test":          {2, own},
-		"program stop b.test queue":    {2, own},
-		"program restart a.test queue": {2, own},
-		"site delete a.test":           {2, `only the administrator of the server can use "site delete"`},
-		"backup run":                   {2, `only the administrator of the server can use "backup run"`},
-		"setup":                        {2, `only the administrator of the server can use "setup"`},
-		"user add me":                  {2, `only the administrator of the server can use "user add"`},
-		"agent":                        {2, `only the administrator of the server can use "agent"`},
-		"hook refresh":                 {2, `unknown command "hook"`},
-		"site-reload":                  {2, `unknown command "site-reload"`},
-		"reload":                       {2, `unknown command "reload"`},
-		"site reload now":              {2, own},
+		"":                                       {2, ""},
+		"help":                                   {0, ""},
+		"--help":                                 {0, ""},
+		"site":                                   {2, ""},
+		"program":                                {2, ""},
+		"program stop":                           {2, ""},
+		"program list queue":                     {2, ""},
+		"program stop queue other":               {2, ""},
+		"program status queue":                   {2, ""},
+		"program start --if-paused":              {2, ""},
+		"program stop --if-paused x":             {2, ""},
+		"site reload a.test":                     {2, own},
+		"program list b.test":                    {2, own},
+		"program stop b.test queue":              {2, own},
+		"program restart a.test queue":           {2, own},
+		"program start --if-paused a.test queue": {2, own},
+		"site delete a.test":                     {2, `only the administrator of the server can use "site delete"`},
+		"backup run":                             {2, `only the administrator of the server can use "backup run"`},
+		"setup":                                  {2, `only the administrator of the server can use "setup"`},
+		"user add me":                            {2, `only the administrator of the server can use "user add"`},
+		"agent":                                  {2, `only the administrator of the server can use "agent"`},
+		"hook refresh":                           {2, `unknown command "hook"`},
+		"site-reload":                            {2, `unknown command "site-reload"`},
+		"reload":                                 {2, `unknown command "reload"`},
+		"site reload now":                        {2, own},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := site.ownCommand(t.Context(), strings.Fields(command), &stdout, &stderr)
@@ -95,16 +98,16 @@ func TestTheUserOfASiteHasCommandsOfHisOwn(t *testing.T) {
 }
 
 func TestRootNamesTheSite(t *testing.T) {
-	for _, args := range [][]string{{"program"}, {"program", "list"}, {"program", "stop", "a.test"}, {"program", "list", "a.test", "queue"}, {"program", "x", "a.test"}, {"program", "stop", "a.test", "queue", "x"}} {
+	for _, args := range [][]string{{"program"}, {"program", "list"}, {"program", "stop", "a.test"}, {"program", "list", "a.test", "queue"}, {"program", "x", "a.test"}, {"program", "stop", "a.test", "queue", "x"}, {"program", "start", "--if-paused", "a.test"}, {"program", "stop", "--if-paused", "a.test", "queue"}} {
 		var stderr bytes.Buffer
 		if code := run(args, nil, io.Discard, &stderr); code != 2 || stderr.String() != programUsage+"\n" {
 			t.Errorf("%q: exit %d, %q", args, code, stderr.String())
 		}
 	}
 	if os.Getuid() != 0 {
-		for _, args := range [][]string{{"program", "list", "a.test"}, {"program", "stop", "a.test", "queue"}, {"site", "reload", "a.test"}} {
+		for _, args := range [][]string{{"program", "list", "a.test"}, {"program", "stop", "a.test", "queue"}, {"program", "start", "--if-paused", "a.test", "queue"}, {"site", "reload", "a.test"}} {
 			var stderr bytes.Buffer
-			if code := run(args, nil, io.Discard, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "simple-panel "+args[0]+" "+args[1]+": run this as root") {
+			if code := run(args, nil, io.Discard, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "simple-panel "+strings.TrimSuffix(strings.Join(args[:len(args)-1], " "), " a.test")+": run this as root") {
 				t.Errorf("%q: exit %d, %q", args, code, stderr.String())
 			}
 		}

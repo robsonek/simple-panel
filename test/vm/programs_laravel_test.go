@@ -344,6 +344,13 @@ P`)
 	push(7)
 	dev.run(deploy)
 	pages.says(t, "switched off", pages.own("horizon"), ">Off</span>")
+	// Nor that there is none of this name.
+	dev.run("cp deploy.php kept.php && sed -i \"s/'queue_program', 'horizon'/'queue_program', 'missing'/\" deploy.php && grep -q \"'missing'\" deploy.php")
+	push(8)
+	if out := dev.run(strings.TrimSpace(deploy) + " -v"); !strings.Contains(out, "there is no program \"missing\"") {
+		t.Errorf("a deployment without the program: %s", out)
+	}
+	dev.run("mv kept.php deploy.php")
 	action := pages.own("horizon")
 	job(t, b, b.confirm(t, action, pages.send(t, action, action, "enabled", "on"), "This switches the program horizon"), "Succeeded")
 	pages.says(t, "switched on", action, ">Running</span>")
