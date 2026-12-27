@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -100,8 +102,8 @@ type thing struct {
 	Rounds int    // how often it was told as new, each time less than a day after it was gone
 	Owed   bool   // it is a danger that waits for the next mail, and is told whether it is over by then or not
 
-	// Also are other names of the same warning that somebody was told of, by mark, with the level: there was no room for
-	// things of their own. This one is only over with them.
+	// Also are other names of the same warning that somebody was told of, with the level: there was no room for things of
+	// their own. This one is only over with them.
 	Also map[string]string `json:",omitempty"`
 }
 
@@ -131,6 +133,7 @@ const keyUnknown = "unknown"
 // Nobody has as much trouble as this. The limits are for a panel that somebody has taken over: it makes the report.
 const (
 	mostNames    = 30 // of one problem that are told apart
+	mostAlso     = 10 // of these that have no place of their own
 	mostProblems = 1500
 	mostWord     = 200 // bytes of a name, a title and the like
 
@@ -225,18 +228,6 @@ var turnsInto = map[string][]string{
 // Becomes reports whether a problem with the key other can take the place of one with this key about the same, so that
 // the first one is not solved although no report has it any more.
 func Becomes(key, other string) bool { return slices.Contains(turnsInto[key], other) }
-
-// namesFor returns the names of a problem if its title or its text is too long to have all of them in a mail.
-func namesFor(p status.Problem) string {
-	if len(p.Names) == 0 || !strings.HasSuffix(p.Title, "…") && len([]rune(status.Line(p.Text))) <= mostText {
-		return ""
-	}
-	names := strings.Join(namesOf(p), ", ")
-	if more := len(p.Names) - mostNames; more > 0 {
-		names += fmt.Sprintf(" and %d more", more)
-	}
-	return names
-}
 
 // problemsOf are the problems of a report that the mails are about, with what nobody could find out among them. If there
 // are too many, those that count least are left out, see inTurn.
@@ -397,7 +388,7 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 				told, among := "", -1
 				if name, stands := room.stands[t.id()]; stands {
 					among = at[(&thing{Key: p.Key, Site: p.Site, Name: name}).id()]
-					told = m.Things[among].Also[mark(t.Name)]
+					told = m.Things[among].Also[t.Name]
 				}
 				free := room.isFree(p)
 				if among >= 0 && !free && (told != status.Warning || p.Level != status.Danger) {
@@ -422,8 +413,10 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 			if seen[i] { // two warnings about the same, such as one for each half of it
 				continue
 			}
+			room.count(m.Things[i], -1)
 			m.Things[i].isThere(p.Level, elapsed)
 			m.Things[i].Title, m.Things[i].With, seen[i] = p.Title, marks, true
+			room.count(m.Things[i], 1)
 		}
 	}
 	for i := range m.Things {
@@ -469,13 +462,13 @@ func (t *thing) isThere(level string, elapsed time.Duration) {
 type room struct {
 	sites   map[string]int       // how many things of each site; "" is the server
 	ofSites int                  // of all of them together
-	open    map[[2]string]int    // by key and site, how many somebody was told of
-	also    map[[2]string]int    // and how many others these stand for
+	open    map[[3]string]int    // by ID, how many of those that somebody was told of were in one warning with it, itself included
+	also    map[[2]string]int    // by key and site, how many have no place of their own
 	stands  map[[3]string]string // by the ID of those, the name of the one that stands for it
 }
 
 func newRoom(things []thing) *room {
-	r := &room{sites: map[string]int{}, open: map[[2]string]int{}, also: map[[2]string]int{}, stands: map[[3]string]string{}}
+	r := &room{sites: map[string]int{}, open: map[[3]string]int{}, also: map[[2]string]int{}, stands: map[[3]string]string{}}
 	for _, t := range things {
 		r.count(t, 1)
 	}
@@ -489,11 +482,13 @@ func (r *room) count(t thing, n int) {
 	}
 	warning := [2]string{t.Key, t.Site}
 	if t.Open {
-		r.open[warning] += n
+		for _, name := range t.With {
+			r.open[[3]string{t.Key, t.Site, name}] += n
+		}
 	}
 	r.also[warning] += n * len(t.Also)
 	for name := range t.Also {
-		r.stands[[3]string{t.Key, t.Site, name}] = t.Name
+		r.stands[[3]string{t.Key, t.Site, mark(name)}] = t.Name
 	}
 }
 
@@ -521,10 +516,9 @@ const (
 )
 
 func (r *room) worth(t *thing) int {
-	warning := [2]string{t.Key, t.Site}
 	news := t.Here && (t.Told == "" || t.Told == status.Warning && t.Level == status.Danger)
 	switch {
-	case t.Open && !news && !t.Owed && r.open[warning] > 1 && r.also[warning] < mostNames:
+	case t.Open && !news && !t.Owed && r.open[t.id()] > 1 && r.also[[2]string{t.Key, t.Site}] < mostAlso:
 		return hasOthers
 	case t.Open || t.Owed:
 		return keeps
@@ -540,12 +534,11 @@ func (r *room) worth(t *thing) int {
 
 // isBack takes a thing from the one that stands for it, because it gets a place of its own.
 func (m *Memory) isBack(t *thing, r *room) {
-	name := mark(t.Name)
 	for i := range m.Things {
 		if other := &m.Things[i]; other.Key == t.Key && other.Site == t.Site {
-			if _, has := other.Also[name]; has {
+			if _, has := other.Also[t.Name]; has {
 				r.count(*other, -1)
-				delete(other.Also, name)
+				delete(other.Also, t.Name)
 				r.count(*other, 1)
 			}
 		}
@@ -579,7 +572,8 @@ func (m *Memory) makesRoom(p status.Problem, r *room) int {
 	return best
 }
 
-// forgets makes room at a place. Whoever was told of it is told of the end with another name of the same warning.
+// forgets makes room at a place. Whoever was told of it is told of the end with another name that was in one warning with
+// it.
 func (m *Memory) forgets(i int, r *room) {
 	t := m.Things[i]
 	r.count(t, -1)
@@ -587,14 +581,14 @@ func (m *Memory) forgets(i int, r *room) {
 		return
 	}
 	other := &m.Things[slices.IndexFunc(m.Things, func(other thing) bool {
-		return other.Open && other.Key == t.Key && other.Site == t.Site && other.Name != t.Name
+		return other.Open && other.Key == t.Key && other.Site == t.Site && other.Name != t.Name && slices.Contains(other.With, mark(t.Name))
 	})]
 	r.count(*other, -1)
 	if other.Also == nil {
 		other.Also = map[string]string{}
 	}
 	maps.Copy(other.Also, t.Also)
-	other.Also[mark(t.Name)] = t.Told
+	other.Also[t.Name] = t.Told
 	r.count(*other, 1)
 }
 
@@ -610,7 +604,7 @@ func (m *Memory) waitsForOthers(t *thing, all map[[3]string]bool) bool {
 		return true
 	}
 	for name := range t.Also {
-		if is(name) || became(name) {
+		if name := mark(name); is(name) || became(name) {
 			return true
 		}
 	}
@@ -661,7 +655,7 @@ type Entry struct {
 	Often       bool   // it comes and goes
 	Past        bool   // it is over again
 	Now         bool   // it was due, and does not only go along
-	Names       string // what it is about, if the text is too long to have all of that in the mail
+	Names       string // what it is about, if the rest of the entry does not have all of that
 }
 
 // item is an entry with the things that it is about. Somebody was only told of them once a mail has it.
@@ -670,6 +664,7 @@ type item struct {
 	things []*thing
 	past   bool // it says that they are over as well
 	goes   bool // it is a reason for this mail
+	more   int  // so many names of the problem are not told apart, and nobody is told of them
 }
 
 // add adds an item to others, or to the one that says the same.
@@ -691,9 +686,65 @@ func page(all []item) (now, rest []item) {
 		return x.order() - y.order()
 	}
 	slices.SortStableFunc(all, first)
-	now, rest = all[:min(len(all), mostLines)], all[min(len(all), mostLines):]
+	n, size := 0, 0
+	for n < min(len(all), mostLines) {
+		for _, name := range all[n].names() {
+			size += len(name)
+		}
+		if n > 0 && size > mostOfNames {
+			break
+		}
+		n++
+	}
+	now, rest = all[:n], all[n:]
 	slices.SortStableFunc(now, func(x, y item) int { return x.order() - y.order() })
 	return now, rest
+}
+
+// names returns the names of all things that somebody is told of with an item.
+func (one *item) names() (all []string) {
+	for _, t := range one.things {
+		all = append(all, t.Name)
+		all = append(all, slices.Sorted(maps.Keys(t.Also))...)
+	}
+	slices.Sort(all)
+	return slices.DeleteFunc(slices.Compact(all), func(name string) bool { return name == "" })
+}
+
+// namesAll has an entry list its names, unless it has them already: the title of a warning about several things often
+// has only their number, and its text can be too long, or is not in the mail. What is only about one thing says so.
+func (one *item) namesAll(text string) {
+	names := one.names()
+	if len(names) < 2 && !slices.ContainsFunc(one.things, func(t *thing) bool { return len(t.With) > 1 }) {
+		return
+	}
+	says := harmless(one.Title, mostTitle) + "\n" + harmless(text, mostText)
+	if !slices.ContainsFunc(names, func(name string) bool { return !hasName(says, harmless(name, mostWord)) }) {
+		return
+	}
+	one.Names = strings.Join(names, ", ")
+	if one.more > 0 {
+		one.Names += fmt.Sprintf(" and %d more", one.more)
+	}
+}
+
+// hasName reports whether a text has a name, and not only a longer one that it is a part of.
+func hasName(text, name string) bool {
+	text, name = strings.ToLower(text), strings.ToLower(name)
+	part := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("-_/", r) }
+	for from := 0; ; {
+		i := strings.Index(text[from:], name)
+		if i < 0 {
+			return false
+		}
+		i += from
+		before, _ := utf8.DecodeLastRuneInString(text[:i])
+		after := []rune(text[i+len(name):min(len(text), i+len(name)+2*utf8.UTFMax)] + "  ")
+		if !part(before) && before != '.' && !part(after[0]) && (after[0] != '.' || !part(after[1])) {
+			return true
+		}
+		from = i + len(name)
+	}
 }
 
 func entriesOf(items []item) (all []Entry) {
@@ -721,7 +772,7 @@ func (e Entry) order() (n int) {
 // news is what is due for a mail.
 type news struct {
 	New, Gone, Still, Unknown []Entry
-	moreNew, moreGone         int // what has no room in this mail, and comes in the next one
+	moreNew, moreGone         int // what has no room in this mail, and comes in the next ones
 
 	told []*thing
 	past []*thing // those of them that are told as over at the same time
@@ -779,8 +830,7 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 		case slices.ContainsFunc(things, (*thing).along):
 			e.Often = slices.ContainsFunc(things, func(t *thing) bool { return t.Told == "" && t.Rounds+1 >= mostRounds })
 			e.Now = slices.ContainsFunc(things, (*thing).due)
-			e.Names = namesFor(p)
-			all = append(all, item{Entry: e, things: things})
+			all = append(all, item{Entry: e, things: things, more: max(0, len(p.Names)-mostNames)})
 		case slices.ContainsFunc(things, func(t *thing) bool { return t.Open }):
 			n.Still = append(n.Still, e)
 		}
@@ -792,6 +842,16 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 	}
 	all, waiting := page(all)
 	gone, later := page(gone)
+	for i := range all {
+		text := all[i].Text
+		if i >= mostEntries {
+			text = ""
+		}
+		all[i].namesAll(text)
+	}
+	for i := range gone {
+		gone[i].namesAll("")
+	}
 	n.New, n.Gone, n.moreNew, n.moreGone = entriesOf(all), entriesOf(gone), len(waiting), len(later)
 	for _, one := range all {
 		if n.told = append(n.told, one.things...); one.past {
@@ -801,9 +861,9 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 	for _, one := range gone {
 		n.gone = append(n.gone, one.things...)
 	}
-	for _, one := range waiting {
+	for _, one := range append(slices.Clone(all), waiting...) {
 		for _, t := range one.things {
-			t.Owed = t.Owed || goes(t) && t.Told == "" && t.Level == status.Danger // it can be over by the next mail
+			t.Owed = t.Owed || goes(t) && t.Told == "" && t.Level == status.Danger // it can be over before a mail has it
 		}
 	}
 	n.because(append(slices.Clone(n.told), n.gone...), reasons)
