@@ -184,8 +184,9 @@ func TestTailLogIsBounded(t *testing.T) {
 		t.Errorf("%d bytes, shortened %v", got, tail.Shortened)
 	}
 	// Out of time.
+	usual := logTime
 	logTime = 0
-	t.Cleanup(func() { logTime = 1200 * time.Millisecond })
+	t.Cleanup(func() { logTime = usual })
 	if tail := s.tail(q); !tail.Partial {
 		t.Errorf("without time: %+v", tail)
 	}

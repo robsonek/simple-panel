@@ -620,7 +620,7 @@ func TestAnInstanceThatGivesNoGoodAnswer(t *testing.T) {
 	redisPatience = 50 * time.Millisecond
 	defer func() { redisPatience = patience }()
 	for name, says := range hostile {
-		t.Run(name, func(t *testing.T) {
+		inBubble(t, name, func(t *testing.T) {
 			s, spec := redisSite(t, "main 256", "second 64 refuse")
 			if says == nil {
 				s.hang = func(line string) bool { return strings.HasSuffix(line, "-main/redis.sock") }

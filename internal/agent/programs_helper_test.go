@@ -267,7 +267,8 @@ func programSite(t *testing.T, programs ...string) (*server, api.SiteSpec) {
 }
 
 // noTurnAfter returns the context of somebody who gives up waiting: once a program with this in its command
-// line runs, something else changes the server for a while.
+// line runs, something else changes the server for a while. This belongs into a bubble: on a computer that is busy,
+// the while could be over before it has given up.
 func (s *server) noTurnAfter(line string) context.Context {
 	ctx, cancel := context.WithCancel(s.t.Context())
 	s.t.Cleanup(cancel)

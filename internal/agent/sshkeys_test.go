@@ -129,8 +129,12 @@ func (s *sshServer) readSSH() {
 	}
 	s.loaded = s.configured()
 	s.write("/run/sshd.pid", "650\n")
-	// Later than all files, whatever the resolution of the file system is.
-	soon := time.Now().Add(10 * time.Millisecond)
+	// Later than all files, whatever the resolution of the file system is. Its clock is not that of synctest.
+	info, err := os.Stat(s.at("/run/sshd.pid"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	soon := info.ModTime().Add(10 * time.Millisecond)
 	if err := os.Chtimes(s.at("/run/sshd.pid"), soon, soon); err != nil {
 		s.t.Fatal(err)
 	}
@@ -1076,38 +1080,40 @@ func TestEndingSSHSessionsIsBounded(t *testing.T) {
 		"systemd hangs":      func(s *sshServer, _ api.SiteSpec) { s.hang = func(line string) bool { return line == stop } },
 		"systemd refuses":    func(s *sshServer, _ api.SiteSpec) { s.fail[stop] = "no" },
 	} {
-		s := newSSHServer(t)
-		spec := phpSite(t, "a.test")
-		s.apply(spec)
-		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
-		breakIt(s, spec)
-		s.reset()
-		// Nobody is told that the key is gone for good while a session may be open.
-		if _, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla)); err == nil {
-			t.Errorf("%s: no error", name)
-		}
-		if n := strings.Count(strings.Join(s.lines(), "\n"), stop); n == 0 || name == "a login that stays" && n < 2 {
-			t.Errorf("%s: the slice was stopped %d times", name, n)
-		}
-		for _, enabled := range []bool{true, false} {
-			spec.Enabled = enabled
-			var progress []string
-			if _, err := s.applySite(t.Context(), spec, func(m string) { progress = append(progress, m) }); err != nil {
-				t.Errorf("%s: apply, enabled %v: %v", name, enabled, err)
+		inBubble(t, name, func(t *testing.T) {
+			s := newSSHServer(t)
+			spec := phpSite(t, "a.test")
+			s.apply(spec)
+			s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
+			breakIt(s, spec)
+			s.reset()
+			// Nobody is told that the key is gone for good while a session may be open.
+			if _, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla)); err == nil {
+				t.Errorf("%s: no error", name)
 			}
-			if text := strings.Join(progress, "\n"); !strings.Contains(text, "sessions that should have ended may still be open") {
-				t.Errorf("%s: nothing about the sessions: %s", name, text)
+			if n := strings.Count(strings.Join(s.lines(), "\n"), stop); n == 0 || name == "a login that stays" && n < 2 {
+				t.Errorf("%s: the slice was stopped %d times", name, n)
 			}
-		}
-		if s.files(unfinishedDir) != sshSessionsMarker(spec.User.String()) {
-			t.Errorf("%s: markers %q", name, s.files(unfinishedDir))
-		}
-		if err := s.delete(spec); err != nil {
-			t.Errorf("%s: delete: %v", name, err)
-		}
-		if marker := s.files(unfinishedDir); marker != "" || strings.Contains(s.read("/etc/passwd"), spec.User.String()) {
-			t.Errorf("%s: left of the site: markers %q", name, marker)
-		}
+			for _, enabled := range []bool{true, false} {
+				spec.Enabled = enabled
+				var progress []string
+				if _, err := s.applySite(t.Context(), spec, func(m string) { progress = append(progress, m) }); err != nil {
+					t.Errorf("%s: apply, enabled %v: %v", name, enabled, err)
+				}
+				if text := strings.Join(progress, "\n"); !strings.Contains(text, "sessions that should have ended may still be open") {
+					t.Errorf("%s: nothing about the sessions: %s", name, text)
+				}
+			}
+			if s.files(unfinishedDir) != sshSessionsMarker(spec.User.String()) {
+				t.Errorf("%s: markers %q", name, s.files(unfinishedDir))
+			}
+			if err := s.delete(spec); err != nil {
+				t.Errorf("%s: delete: %v", name, err)
+			}
+			if marker := s.files(unfinishedDir); marker != "" || strings.Contains(s.read("/etc/passwd"), spec.User.String()) {
+				t.Errorf("%s: left of the site: markers %q", name, marker)
+			}
+		})
 	}
 }
 

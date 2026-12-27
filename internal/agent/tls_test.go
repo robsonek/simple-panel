@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -358,25 +359,27 @@ func TestNameThatReachesThisServerIsRight(t *testing.T) {
 
 // nginx reloads in the background, so it may not know a new site yet.
 func TestNameIsTriedOnceNginxKnowsTheSite(t *testing.T) {
-	s := newTLS(t)
-	s.records["a.test"], s.answers["203.0.113.9"] = "203.0.113.9", "file"
-	fetch, local := s.fetch, 0
-	s.fetch = func(ctx context.Context, to netip.Addr, name, path string) (int, string, error) {
-		s.mu.Lock()
-		if to.IsLoopback() {
-			local++
+	synctest.Test(t, func(t *testing.T) { // with a clock that only runs while everybody waits
+		s := newTLS(t)
+		s.records["a.test"], s.answers["203.0.113.9"] = "203.0.113.9", "file"
+		fetch, local := s.fetch, 0
+		s.fetch = func(ctx context.Context, to netip.Addr, name, path string) (int, string, error) {
+			s.mu.Lock()
+			if to.IsLoopback() {
+				local++
+			}
+			ready := local > 2
+			s.mu.Unlock()
+			if !ready {
+				return 0, "", errors.New("EOF")
+			}
+			return fetch(ctx, to, name, path)
 		}
-		ready := local > 2
-		s.mu.Unlock()
-		if !ready {
-			return 0, "", errors.New("EOF")
-		}
-		return fetch(ctx, to, name, path)
-	}
-	spec := leSite(t, "a.test")
-	s.apply(spec)
-	s.wantOrders("a new site", "a.test")
-	s.uses("a new site", spec, api.TLSLetsEncrypt, true)
+		spec := leSite(t, "a.test")
+		s.apply(spec)
+		s.wantOrders("a new site", "a.test")
+		s.uses("a new site", spec, api.TLSLetsEncrypt, true)
+	})
 }
 
 func TestDoubtsAreOnlyWarnings(t *testing.T) {
