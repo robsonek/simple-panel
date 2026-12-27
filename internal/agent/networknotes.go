@@ -232,30 +232,30 @@ func parseNFTTime(text string) (time.Duration, error) {
 	return sum, nil
 }
 
-// noteSet has nft write a set and returns its elements. there is false for a set that is not there: the rules have those for
-// closed sites only once there is one.
-func (a *Agent) noteSet(ctx context.Context, set string) (elements string, there bool, err error) {
+// noteSet has nft write a set and returns its elements. A set that is not there has none: the rules have those for closed
+// sites only once there is one.
+func (a *Agent) noteSet(ctx context.Context, set string) (elements string, err error) {
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: nftProgram, Args: []string{"list", "set", "inet", networkTable, set}})
 	if exit, ok := errors.AsType[*sysrun.ExitError](err); ok && strings.Contains(exit.Stderr, "No such file or directory") {
-		return "", false, nil
+		return "", nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("the set %s: %w", set, withStderr(err))
+		return "", fmt.Errorf("the set %s: %w", set, withStderr(err))
 	}
 	if !strings.Contains(res.Stdout, "set "+set+" {") {
-		return "", false, fmt.Errorf("nft says about the set %s: %s", set, tail(res.Stdout))
+		return "", fmt.Errorf("nft says about the set %s: %s", set, tail(res.Stdout))
 	}
 	_, elements, any := strings.Cut(res.Stdout, "elements = {")
 	elements, _, whole := strings.Cut(elements, "}")
 	if any && !whole {
-		return "", false, fmt.Errorf("nft has not written all of the set %s", set)
+		return "", fmt.Errorf("nft has not written all of the set %s", set)
 	}
-	return strings.TrimSpace(elements), true, nil
+	return strings.TrimSpace(elements), nil
 }
 
 // startOfNotes returns when the kernel got the rules, or zero if it does not have them.
 func (a *Agent) startOfNotes(ctx context.Context, now time.Time) (time.Time, error) {
-	element, _, err := a.noteSet(ctx, "started")
+	element, err := a.noteSet(ctx, "started")
 	if err != nil || element == "" {
 		return time.Time{}, err
 	}
@@ -288,7 +288,7 @@ func (a *Agent) allNotes(ctx context.Context, uid int) (noted siteNotes, err err
 	if err := a.notesOf(ctx, "refused", uid, api.NetworkRefusedFor, now, &noted.refused, &noted.left); err != nil {
 		return noted, err
 	}
-	lost, _, err := a.noteSet(ctx, "lost")
+	lost, err := a.noteSet(ctx, "lost")
 	if err != nil {
 		return noted, err
 	}
@@ -304,7 +304,7 @@ func (a *Agent) allNotes(ctx context.Context, uid int) (noted siteNotes, err err
 func (a *Agent) notesOf(ctx context.Context, kind string, uid int, lasting time.Duration, now time.Time, notes *[]kernelNote, left *int) error {
 	mine := strconv.Itoa(uid) + " . "
 	for _, set := range []string{kind + "4", kind + "6"} {
-		elements, _, err := a.noteSet(ctx, set)
+		elements, err := a.noteSet(ctx, set)
 		if err != nil {
 			return err
 		}

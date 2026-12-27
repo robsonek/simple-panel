@@ -240,7 +240,7 @@ func neverOpened(network netip.Prefix) string {
 	within := func(networks string) bool {
 		return slices.ContainsFunc(strings.Split(networks, ", "), func(whole string) bool { return netip.MustParsePrefix(whole).Overlaps(network) })
 	}
-	what := ""
+	var what string
 	switch {
 	case address.IsMulticast():
 		what = "an address of many receivers at once (multicast)"
