@@ -412,7 +412,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"backup.list", "backup.restore", "backup.run", "backup.schedule",
 		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
 		"db.create", "db.drop", "db.list", "db.reset_password",
-		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check",
+		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check", "notify.status",
 		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "programs.apply", "programs.output", "programs.restart", "programs.status", "redis.apply", "redis.status", "server.reboot", "server.settings", "server.status", "server.versions", "service.list", "service.restart",
 		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.restore", "site.status", "site.usage",
 		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.email", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.look", "updates.mode",
@@ -466,6 +466,30 @@ func TestSchedule(t *testing.T) {
 	golden(t, "backup-timer.conf", []byte(s.read(timerDropIn)))
 }
 
+// While the timer runs a backup, systemd has no next time. That is not the same as a timer that is off.
+func TestWhenTheNextBackupIsNotKnown(t *testing.T) {
+	for name, tt := range map[string]struct {
+		state          string
+		fails          string
+		later, unknown bool
+	}{
+		"a backup runs":           {state: "active running", later: true},
+		"somebody has stopped it": {state: "inactive dead"},
+		"it waits for nothing":    {state: "active elapsed"},
+		"systemd says nothing":    {state: "active running", fails: "list-timers", unknown: true},
+		"nothing about its state": {state: "active running", fails: "Id,ActiveState,SubState", unknown: true},
+	} {
+		s, _, _ := backupServer(t)
+		s.states[backupTimer] = tt.state
+		if tt.fails != "" {
+			s.fail[tt.fails] = "no"
+		}
+		if list := s.backups(t, ""); !list.Next.IsZero() || list.NextLater != tt.later || list.NextUnknown != tt.unknown {
+			t.Errorf("%s: %v, later: %v, unknown: %v", name, list.Next, list.NextLater, list.NextUnknown)
+		}
+	}
+}
+
 // backups asks for the state, and for the snapshots of a site unless it is "".
 func (s *server) backups(t *testing.T, site string) api.BackupList {
 	t.Helper()
@@ -514,10 +538,10 @@ func TestTheFileWithTheRetention(t *testing.T) {
 	for text, want := range map[string]retentions{
 		"14\n":     both(keeping{Days: 14}), // of all versions up to 0.4
 		" 100000 ": both(keeping{Days: 100000}),
-		"local 14 days 8 weeks\nremote 14 days 8 weeks\n": both(keeping{Days: 14, Weeks: 8}),
-		"local 7 days\n": {api.BackupLocal: {Days: 7}},
+		"local 14 days 8 weeks\nremote 14 days 8 weeks\n":  both(keeping{Days: 14, Weeks: 8}),
+		"local 7 days\nremote not said\n":                  {api.BackupLocal: {Days: 7}},
 		"local 7 days\nremote 14 days 8 weeks 12 months\n": {api.BackupLocal: {Days: 7}, api.BackupRemote: {Days: 14, Weeks: 8, Months: 12}},
-		"remote 3 days 12 months":                          {api.BackupRemote: {Days: 3, Months: 12}},
+		"remote 3 days 12 months\nlocal not said\n":        {api.BackupRemote: {Days: 3, Months: 12}},
 	} {
 		s.write(retentionPath, text)
 		got, err := s.retentions()
@@ -529,11 +553,19 @@ func TestTheFileWithTheRetention(t *testing.T) {
 			t.Errorf("%q is written as %q: %v, %v", text, got.format(), again, err)
 		}
 	}
-	for _, text := range []string{"", "\n", "2", "-14", "14 days", "14 8 12", "local 2 days", "local 14", "local 14 days 8 weeks 12", "local 14 days 12 months 8 weeks", "local 14 days\nlocal 15 days", "other 14 days",
-		"local 14 days\nremote 14 days 8 wee", "local 99999999999999999999 days", "local 14 days 99999999999999999999 weeks", "local -14 days", "local 14 days -8 weeks", "local 14 days\n\nremote 14 days"} {
+	for _, text := range []string{"", "\n", "2", "-14", "14 days", "14 8 12", "remote 14 days\n", "local 14 days 8 weeks 12 months\n",
+		"local 2 days\nremote 14 days\n", "local 14\nremote 14 days\n", "local 14 days 8 weeks 12\nremote 14 days\n", "local 14 days 12 months 8 weeks\nremote 14 days\n", "local 14 days\nlocal 15 days\n", "local not said\nlocal 14 days\nremote 14 days\n", "other 14 days\nremote 14 days\n",
+		"local 99999999999999999999 days\nremote 14 days\n", "local 14 days 99999999999999999999 weeks\nremote 14 days\n", "local -14 days\nremote 14 days\n", "local 14 days -8 weeks\nremote 14 days\n", "local 14 days\n\nremote 14 days\n"} {
 		s.write(retentionPath, text)
 		if got, err := s.retentions(); err == nil {
 			t.Errorf("%q was read as %v", text, got)
+		}
+	}
+	const whole = "local 14 days 8 weeks 12 months\nremote 14 days 8 weeks 12 months\n"
+	for end := range len(whole) {
+		s.write(retentionPath, whole[:end])
+		if got, err := s.retentions(); err == nil {
+			t.Errorf("%q, which is cut off, was read as %v", whole[:end], got)
 		}
 	}
 	if got := string(both(keeping{Days: 14}).format()); got != "14\n" {
@@ -638,13 +670,67 @@ func TestTheAnswerToAWrongClockChangesNoNumber(t *testing.T) {
 		"30\n": "retention --days 30",
 		"local 14 days 8 weeks\nremote 14 days\n": "retention --days 14",
 		"local 7 days\nremote 30 days\n":          "retention --days 30 --only remote",
-		"remote 14 days\n":                        "retention --days 14 --only remote",
+		"local not said\nremote 14 days\n":        "retention --days 14 --only remote",
 	} {
 		r.repos[remote].snapshots = []fakeSnapshot{madeAt("a.test", "", s.now().AddDate(0, 0, 9))}
 		s.write(retentionPath, text)
 		s.backUp(t)
 		if said := s.backups(t, "").Places[1].ExpiryError; !strings.HasSuffix(said, want) {
 			t.Errorf("%q: %q, want %q at the end", text, said, want)
+		}
+	}
+}
+
+// The numbers of one place are never those of the other one, whatever is done with them.
+func TestOnlyOnePlace(t *testing.T) {
+	const remote = remoteAddress
+	start := func(file string, days int) (*server, *fakeRestic) {
+		t.Helper()
+		s, r, _ := backupServer(t)
+		s.remote(t)
+		for _, address := range []string{localAddress, remote} {
+			r.repos[address].snapshots = daily(s, "a.test", 40+days, days)
+		}
+		s.write(retentionPath, file)
+		return s, r
+	}
+	left := func(r *fakeRestic) [2]int {
+		return [2]int{count(r.repos[localAddress], "a.test"), count(r.repos[remote], "a.test")}
+	}
+
+	// Ten days without a backup are a pause only for the place that keeps them for five days.
+	s, r := start("local 30 days\nremote 5 days\n", 10)
+	s.backUp(t)
+	if got := left(r); got[0] == 42 || got[1] != 42 {
+		t.Errorf("after ten days without a backup %v are left, want less than 42 here and all 42 there", got)
+	}
+	s, r = start("local 5 days\nremote 30 days\n", 10)
+	s.backUp(t)
+	if got := left(r); got[0] != 42 || got[1] == 42 {
+		t.Errorf("after ten days without a backup %v are left, want all 42 here and less there", got)
+	}
+
+	// The command only touches the place that it is about. Backups with a time in the future are only
+	// taken for right where root has read of them.
+	for _, only := range []string{api.BackupLocal, api.BackupRemote} {
+		s, r = start("30\n", 0)
+		for _, address := range []string{localAddress, remote} {
+			r.repos[address].snapshots = append(r.repos[address].snapshots, madeAt("a.test", "", s.now().AddDate(0, 0, 9)))
+		}
+		if err := s.SetRetention(t.Context(), RetentionChange{Days: times(5), Only: only}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		if got := left(r); got[1] != 42 || (got[0] == 42) != (only == api.BackupRemote) {
+			t.Errorf("--only %s: %v are left of 42", only, got)
+		}
+		state, err := s.loadBackupState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, place := range []string{api.BackupLocal, api.BackupRemote} {
+			if noted := len(state.place(place).Misdated) > 0; noted != (place == only) {
+				t.Errorf("--only %s: that of %s with a time in the future is noted: %v", only, place, noted)
+			}
 		}
 	}
 }

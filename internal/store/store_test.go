@@ -244,7 +244,7 @@ func TestMigrationNamesAreNumbered(t *testing.T) {
 func TestSchema(t *testing.T) {
 	s := openTemp(t)
 	for _, table := range []string{
-		"users", "recovery_codes", "sessions", "setup_tokens", "sites", "site_names",
+		"users", "recovery_codes", "passkeys", "sessions", "setup_tokens", "sites", "site_names",
 		"cron_jobs", "ssh_keys", "redis_instances", "programs", "firewall_rules", "jobs", "job_log", "audit", "settings",
 	} {
 		var n int

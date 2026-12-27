@@ -18,7 +18,9 @@
   <code>sudo simple-panel backup setup</code>
 </div>
 {{- end}}
-{{if .List.Next.IsZero -}}
+{{if .List.NextUnknown -}}
+{{template "alert" (args "kind" "warning" "text" "The server does not tell when the next backup runs. The reason is in the log of the agent.")}}
+{{- else if and .List.Next.IsZero (not .List.NextLater) -}}
 <div class="alert alert-danger" role="alert">
   <p class="mb-1">There is no next backup: somebody has turned the timer off. To turn it on, run on the server:</p>
   <code>sudo systemctl enable --now simple-panel-backup.timer</code>
@@ -53,7 +55,7 @@
 <section class="card form-card mb-3" aria-labelledby="schedule-title">
   <div class="card-body">
     <h2 id="schedule-title">Schedule</h2>
-    <p>{{if .List.Next.IsZero}}No backup is scheduled.{{else}}The next backup starts at about {{template "time" .List.Next}}.{{end}}</p>
+    <p>{{if .List.NextUnknown}}It is not known when the next backup starts.{{else if .List.NextLater}}The time of the next backup is there once the present one has ended.{{else if .List.Next.IsZero}}No backup is scheduled.{{else}}The next backup starts at about {{template "time" .List.Next}}.{{end}}</p>
     <form method="post" action="/backups/schedule">
       {{template "select" (args "name" "hours" "label" "Back up everything" "options" .Intervals "error" .Error)}}
       <button class="btn btn-primary">Save</button>

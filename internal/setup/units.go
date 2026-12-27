@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/robsonek/simple-panel/internal/notify"
 )
 
 // service is a unit of systemd that the server needs.
@@ -33,6 +35,9 @@ var (
 	networkUnit = service{unit: "simple-panel-network.service", without: "nothing notes what sites reach in the network after the next start of the system, until the panel has started"}
 
 	backupTimer = service{unit: "simple-panel-backup.timer", without: "no site is backed up by itself"}
+
+	// Only a server for which somebody has set up the notifications needs this one, see mails.
+	notifyTimer = service{unit: notify.Timer, without: "no mail comes about problems"}
 
 	updateTimers = []service{
 		{unit: "apt-daily.timer", without: "the server does not look for security updates"},
@@ -148,4 +153,12 @@ func (s *Setup) restart(ctx context.Context, u service) error {
 		return fmt.Errorf("%s does not start, so %s; look at \"journalctl -u %s\": %w", u.unit, u.without, u.unit, err)
 	}
 	return nil
+}
+
+// mails returns the timer of the notifications if somebody has set them up.
+func (s *Setup) mails() ([]service, error) {
+	if on, err := s.exists(notify.SettingsPath); err != nil || !on {
+		return nil, err
+	}
+	return []service{notifyTimer}, nil
 }

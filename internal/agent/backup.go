@@ -823,8 +823,9 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		slices.SortFunc(list.Deleted, func(a, b api.DeletedSite) int { return strings.Compare(a.Domain.String(), b.Domain.String()) })
 	}
 	// The rest is of use without these.
-	if list.Next, err = a.nextBackup(ctx); err != nil {
+	if list.Next, list.NextLater, err = a.nextBackup(ctx); err != nil {
 		slog.Warn("cannot tell when the next backup runs", "error", err)
+		list.NextUnknown = true
 	}
 	units := []string{backupService}
 	if req.Site != nil {
@@ -917,9 +918,26 @@ func describePlace(name string, s *placeState, here map[string]bool, site *ident
 	return place
 }
 
-// nextBackup asks systemd when the next backup of everything runs. The time is zero
-// if none will.
-func (a *Agent) nextBackup(ctx context.Context) (time.Time, error) {
+// nextBackup asks systemd when the next backup of everything runs. The time is zero if none will, or if the timer has
+// started one that still runs: systemd only knows the next time once that has ended, and later is true then.
+func (a *Agent) nextBackup(ctx context.Context) (next time.Time, later bool, err error) {
+	for range 2 { // a backup can begin or end between the two questions
+		if next, err = a.nextOfTimer(ctx); err != nil || !next.IsZero() {
+			return next, false, err
+		}
+		shown, err := a.showUnits(ctx, "Id,ActiveState,SubState", []string{backupTimer})
+		if err != nil {
+			return next, false, err
+		}
+		timer := shown[backupTimer]
+		if later = timer["ActiveState"] == "active" && timer["SubState"] == "running"; later || timer["ActiveState"] != "active" {
+			return next, later, nil
+		}
+	}
+	return next, false, nil
+}
+
+func (a *Agent) nextOfTimer(ctx context.Context) (time.Time, error) {
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"list-timers", "--all", "--output=json", backupTimer}})
 	if err != nil {
 		return time.Time{}, withStderr(err)

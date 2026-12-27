@@ -74,6 +74,7 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	old, err := a.oldPrograms()
 	if err != nil {
 		slog.Error("it is not known which services run an old program", "error", err)
+		list.OldUnknown = true
 	}
 	for i, unit := range units {
 		// Whoever has restarted it meanwhile, another process has the new program.

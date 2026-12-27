@@ -1118,6 +1118,9 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	// The address goes last: without it there is no remote repository. It has the ID, by which
 	// everybody sees from this moment on that the state is still about the previous one.
 	o.Config.Repository = r.id
+	if err := a.noteElsewhere(r, snaps); err != nil {
+		return none, err
+	}
 	var txn sysrun.Txn
 	config, err := json.MarshalIndent(o.Config, "", "  ")
 	if err != nil {
