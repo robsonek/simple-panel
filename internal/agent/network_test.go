@@ -1286,3 +1286,44 @@ func TestAClosedSiteDoesNotComeBackOpen(t *testing.T) {
 		t.Errorf("%+v, %v", record, err)
 	}
 }
+
+// Somebody removes the table each time right after it was loaded. That is no look that has failed, so nobody waits for the
+// next one.
+func TestATableThatIsRemovedRightAfterEachLoad(t *testing.T) {
+	every, soon := networkEvery, networkSoon
+	networkEvery, networkSoon = time.Hour, time.Hour
+	defer func() { networkEvery, networkSoon = every, soon }()
+	n := newNetKernel(t)
+	n.apply(phpSite(t, "a.test"))
+	n.mustEnsure()
+	changed := make(chan struct{}, 1)
+	n.losing = 5
+	run := n.run
+	n.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+		res, err := run.Run(ctx, c)
+		if len(c.Args) > 1 && c.Args[0] == "-f" {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}
+		return res, err
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { n.repairNetwork(ctx, changed, make(chan struct{}, 1)); close(done) }()
+	defer func() { cancel(); <-done }()
+	n.flush()
+	changed <- struct{}{}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		n.mu.Lock()
+		back := n.losing == 0 && n.table != ""
+		n.mu.Unlock()
+		if back {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the table is away")
+		}
+	}
+}

@@ -328,6 +328,12 @@ type notSeen struct{ error }
 
 func (e notSeen) Unwrap() error { return e.error }
 
+// These are about somebody who is quicker than the first look, and not about a look that has failed.
+var (
+	errGoneAgain    = errors.New("nft has loaded the rules, but the kernel does not have them")
+	errChangedAgain = errors.New("somebody changes the rules again as soon as they are loaded")
+)
+
 // loadNetwork loads the file, which is a complete one at every moment.
 func (a *Agent) loadNetwork(ctx context.Context) error {
 	a.networkLock.Lock()
@@ -376,7 +382,7 @@ func (a *Agent) loadRules(ctx context.Context, content string, load sysrun.Cmd) 
 		}
 		table, err := a.listNetwork(ctx)
 		if err == nil && !strings.Contains(table, "hook output") {
-			err = errors.New("nft has loaded the rules, but the kernel does not have them")
+			err = errGoneAgain
 		}
 		if err != nil {
 			return notSeen{err}
@@ -387,7 +393,7 @@ func (a *Agent) loadRules(ctx context.Context, content string, load sysrun.Cmd) 
 		}
 		seen = table
 	}
-	return notSeen{errors.New("somebody changes the rules again as soon as they are loaded")}
+	return notSeen{errChangedAgain}
 }
 
 // networkLoaded reports whether the kernel still has what it had after the last load.
@@ -784,28 +790,29 @@ func (a *Agent) repairNetwork(ctx context.Context, changed <-chan struct{}, anew
 			}
 		}
 		var soon <-chan time.Time
-		if err == nil {
+		deaf := false
+		switch {
+		case err == nil:
 			again = networkSoon
-		} else { // the kernel may only have been busy with the change
-			soon = time.After(again)
+		case errors.Is(err, errGoneAgain) || errors.Is(err, errChangedAgain): // that is heard like any other change
+			soon = time.After(networkSoon)
+		default:
+			// The kernel may only have been busy with the change. Until the next try, it would report each of our own loads.
+			soon, deaf = time.After(again), true
 			again = min(2*again, networkEvery)
 		}
-		for waits := true; waits; {
-			// After a look that has failed, each of our own loads would be a change that the kernel reports.
-			hears := changed
-			if soon != nil || a.networkRepaired >= networkRepairs {
-				hears = nil
+		hears := changed
+		if limited := a.networkRepaired >= networkRepairs; deaf || limited {
+			if hears = nil; !deaf {
+				soon = nil
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-hears:
-				waits = false
-			case <-soon:
-				waits = false
-			case <-look.C:
-				a.networkRepaired, waits = 0, false
-			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-hears:
+		case <-soon:
+		case <-look.C:
+			a.networkRepaired = 0
 		}
 	}
 }
