@@ -180,6 +180,11 @@ func checkStatusAnswers(t *testing.T, shop, blog api.SiteSpec) {
 	}
 	mine := asksAsSite(t, shop)
 	one := mine.Sites[0]
+	for _, site := range all.Sites {
+		if site.BackupBytes == nil || site.Domain == "shop.test" && one.BackupBytes != nil && *site.BackupBytes != *one.BackupBytes {
+			t.Errorf("the size of %s in its last backup is another one in the list: %s", site.Domain, all.out)
+		}
+	}
 	if one.PHP == nil || one.PHP.Version != setupPHP || one.MemoryBytes == nil || *one.MemoryBytes <= 0 || one.MemoryLimitBytes == nil || *one.MemoryLimitBytes < 256<<20 || one.Tasks == nil || *one.Tasks <= 0 || one.TasksLimit == nil || *one.TasksLimit != 1024 ||
 		len(one.Programs) != 1 || one.Programs[0].State != api.ProgramRuns || len(one.CronJobs) != 1 || one.CronJobs[0].Result != said.CronSucceeded || one.Certificate == nil || len(one.Backups) != 2 || one.Backups[1].LastSuccess == nil || one.BackupBytes == nil ||
 		one.Differences == nil || len(one.Differences) > 0 {
