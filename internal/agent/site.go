@@ -530,17 +530,22 @@ func (a *Agent) prepareHome(ctx context.Context, spec api.SiteSpec, uid int, p r
 	return nil
 }
 
+// filesOfSite is siteFiles for a change of the site.
+func (a *Agent) filesOfSite(spec api.SiteSpec, uid, webGID int) ([]file, error) {
+	programs, err := a.programsToReload(spec)
+	if err != nil {
+		return nil, err
+	}
+	return siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs)
+}
+
 // configure writes the files of a site and has nginx and PHP-FPM use them.
 func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc.Progress) error {
 	webGID, err := a.webGID()
 	if err != nil {
 		return err
 	}
-	programs, err := a.programsToReload(spec)
-	if err != nil {
-		return err
-	}
-	files, err := siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs)
+	files, err := a.filesOfSite(spec, uid, webGID)
 	if err != nil {
 		return err
 	}
