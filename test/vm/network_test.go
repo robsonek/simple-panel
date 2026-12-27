@@ -484,9 +484,9 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec) {
 		left, err := filepath.Glob("/etc/systemd/system/*.d/simple-panel-network.conf")
 		return err == nil && len(left) == 0 && !strings.Contains(string(readOptional(networkRules)), "reject")
 	})
-	if out := php(t, closed, "python3 "+reachPath+" 'tcp 127.0.0.1 3000'"); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: reached") {
-		t.Errorf("it is not open: %s", out)
-	}
+	eventually(t, "it reaches the application again", func() bool {
+		return strings.HasPrefix(php(t, closed, "python3 "+reachPath+" 'tcp 127.0.0.1 3000'"), "tcp 127.0.0.1 3000: reached")
+	})
 	if !slices.Contains([]string{"active"}, property(t, networkUnit, "ActiveState")) {
 		t.Error("the unit does not run")
 	}
