@@ -822,7 +822,9 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		// The panel.
 		"the panel does not run": {func(h *host) { h.stop("simple-panel.service") }, runs("simple-panel.service")},
 		"its socket is disabled": {off("simple-panel.socket", "disabled"), runs("simple-panel.socket")},
-		"no rules for the network": {func(h *host) { h.noNetwork = "the rules for what sites reach in the network could not be brought up to date: no" }, func(t *testing.T, h *host, err error) {
+		"no rules for the network": {func(h *host) {
+			h.noNetwork = "the rules for what sites reach in the network could not be brought up to date: no"
+		}, func(t *testing.T, h *host, err error) {
 			if err != nil || !strings.Contains(h.out.String(), except) || !strings.Contains(h.out.String(), "could not be brought up to date: no") {
 				t.Errorf("%v\n%s", err, h.out)
 			}
