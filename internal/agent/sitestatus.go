@@ -131,9 +131,14 @@ func (a *Agent) siteUsage(ctx context.Context, req api.SiteUsageQuery, _ rpc.Pro
 	if len(req.Sites) == 0 {
 		return all, nil
 	}
-	var units []string
+	var units, asking []string
 	for _, domain := range req.Sites {
-		units = append(units, sliceName(ident.DeriveSiteUser(domain).String()))
+		user := ident.DeriveSiteUser(domain).String()
+		units, asking = append(units, sliceName(user)), append(asking, statusUnit(user)+"@")
+	}
+	// What answers the user of a site is in the slice as well, and is no part of what the site needs.
+	for _, unit := range asking {
+		units = append(units, unit+"*.service") // those that run
 	}
 	shown, err := a.showUnits(ctx, "Id,ActiveState,MemoryCurrent,MemoryMax,TasksCurrent,TasksMax", units)
 	if err != nil {
@@ -147,7 +152,16 @@ func (a *Agent) siteUsage(ctx context.Context, req api.SiteUsageQuery, _ rpc.Pro
 			}
 			return -1 // "[not set]", or "infinity"
 		}
-		usage := api.SiteUsage{Domain: domain, MemoryBytes: number("MemoryCurrent"), MemoryMost: number("MemoryMax"), Tasks: number("TasksCurrent"), TasksMost: number("TasksMax")}
+		without := func(name string) int64 {
+			n := number(name)
+			for id, of := range shown {
+				if own, err := strconv.ParseInt(of[name], 10, 64); err == nil && n >= 0 && strings.HasPrefix(id, asking[i]) {
+					n = max(0, n-own)
+				}
+			}
+			return n
+		}
+		usage := api.SiteUsage{Domain: domain, MemoryBytes: without("MemoryCurrent"), MemoryMost: number("MemoryMax"), Tasks: without("TasksCurrent"), TasksMost: number("TasksMax")}
 		if unit["ActiveState"] == "inactive" {
 			usage.MemoryBytes, usage.Tasks = 0, 0
 		}

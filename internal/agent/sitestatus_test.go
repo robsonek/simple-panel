@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"slices"
@@ -209,14 +210,41 @@ func TestASocketThatDidNotStartComesLater(t *testing.T) {
 
 // The user of a site reads what differs about the site, and not what is about the server.
 func TestWhatIsAboutTheServerIsNamed(t *testing.T) {
-	s := newServer(t)
-	spec := phpSite(t, "a.test")
-	s.apply(spec)
-	s.write("/proc/sys/fs/protected_symlinks", "0\n")
-	delete(s.enabled, statusUnit(spec.User.String())+".socket")
-	state := s.status(spec)
-	if len(state.Drift) != 2 || len(state.OfServer) != 1 || !strings.Contains(state.OfServer[0], "protected_symlinks") || !slices.Contains(state.Drift, state.OfServer[0]) {
-		t.Errorf("%+v", state)
+	for name, tt := range map[string]struct {
+		happens func(s *sshServer)
+		want    []string // a part of each text, in this order
+	}{
+		"nothing":                 {func(*sshServer) {}, nil},
+		"a setting of the kernel": {func(s *sshServer) { s.write("/proc/sys/fs/protected_symlinks", "0\n") }, []string{"fs.protected_symlinks is 0"}},
+		"the guard of the ports":  {func(s *sshServer) { s.unguarded = errors.New("no bpf") }, []string{"sites can open ports of this server"}},
+		"a link for all their logs": {func(s *sshServer) {
+			moved := s.at("/var/moved")
+			if err := errors.Join(os.Rename(s.at(siteLogDir), moved), os.Symlink(moved, s.at(siteLogDir))); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{siteLogDir + " is a link"}},
+		"a file of the SSH server": {func(s *sshServer) { s.write(sshSession, "#!/bin/sh\n") }, []string{sshSession + " was changed", "although a key of the site itself could let somebody in"}},
+		"and the site was shut out for it": {func(s *sshServer) {
+			s.write(sshSession, "#!/bin/sh\n")
+			s.watchSSH(t.Context())
+		}, []string{sshSession + " was changed", "nobody can log in to this site over SSH"}},
+	} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		delete(s.enabled, statusUnit(spec.User.String())+".socket") // this one is about the site
+		tt.happens(s)
+		state := s.status(spec)
+		if len(state.OfServer) != len(tt.want) || len(state.Drift) != len(tt.want)+1 {
+			t.Errorf("%s: of the server: %q, all: %q", name, state.OfServer, state.Drift)
+			continue
+		}
+		for i, text := range state.OfServer {
+			if !strings.Contains(text, tt.want[i]) || !slices.Contains(state.Drift, text) {
+				t.Errorf("%s: %q, want %q", name, text, tt.want[i])
+			}
+		}
 	}
 }
 
@@ -237,6 +265,19 @@ func TestSiteUsage(t *testing.T) {
 	}
 	if n := len(s.Calls()); n != 1 {
 		t.Errorf("%d programs for three sites", n)
+	}
+	// What answers the user of the site is no part of it, also if there are two for a moment.
+	s.Fake.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
+		id := statusUnit(ident.DeriveSiteUser(a).String()) + "@"
+		if !slices.Contains(c.Args, id+"*.service") {
+			t.Errorf("nobody asks what answers: %q", c.Args)
+		}
+		return sysrun.Result{Stdout: "Id=" + sliceName(ident.DeriveSiteUser(a).String()) + "\nActiveState=active\nMemoryCurrent=1000\nMemoryMax=5000\nTasksCurrent=30\nTasksMax=1024\n\n" +
+			"Id=" + id + "4-1-1001.service\nActiveState=activating\nMemoryCurrent=300\nTasksCurrent=9\n\nId=" + id + "5-2-1001.service\nActiveState=activating\nMemoryCurrent=[not set]\nTasksCurrent=1\n"}, nil
+	}
+	got, err = s.siteUsage(t.Context(), api.SiteUsageQuery{Sites: []ident.Domain{a}}, nil)
+	if want := (api.SiteUsage{Domain: a, MemoryBytes: 700, MemoryMost: 5000, Tasks: 20, TasksMost: 1024}); err != nil || len(got.Sites) != 1 || got.Sites[0] != want {
+		t.Errorf("while somebody asks: %+v, %v", got, err)
 	}
 	if got, err := s.siteUsage(t.Context(), api.SiteUsageQuery{}, nil); err != nil || got.Sites == nil || len(got.Sites) > 0 {
 		t.Errorf("without a site: %+v, %v", got, err)
