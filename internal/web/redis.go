@@ -902,22 +902,32 @@ func (h *health) aboutRedis() {
 			h.warn(w)
 		}
 		if one.Unknown != "" {
-			h.cannotCheckAt(name, "the Redis of "+name, one.Unknown)
+			h.cannotCheckAt(name, "the Redis of "+name, one.Unknown, aboutRedis...)
 			continue
 		}
 		for _, instance := range one.Instances {
 			if slices.Contains(one.List.Going, instance.Name) {
+				h.skip(name, "Redis "+instance.Name.String()+" of "+name, "It is to be removed.", "redis-down", "redis-full", "redis-almost")
 				continue // see below: nobody has to give it more memory
 			}
-			if redisUnclear(instance) {
-				h.cannotCheckAt(name, fmt.Sprintf("how full Redis %s of %s is", instance.Name, name), "It gives no answer. The tab Redis of the site says more.")
+			if instance.State == api.ServiceStarting {
+				h.skip(name, "Redis "+instance.Name.String()+" of "+name, "It is starting.", "redis-down", "redis-full", "redis-almost")
 			}
-			if w := redisWarning(instance); w != nil {
+			if instance.State == api.ServiceRuns && !answers(instance) && !redisUnclear(instance) { // which is no trouble
+				h.skip(name, "how full Redis "+instance.Name.String()+" of "+name+" is", "It gives no answer.", "redis-full", "redis-almost")
+			}
+			if redisUnclear(instance) {
+				h.cannotCheckAt(name, fmt.Sprintf("how full Redis %s of %s is", instance.Name, name), "It gives no answer. The tab Redis of the site says more.", "redis-full", "redis-almost")
+			}
+			if instance.State != api.ServiceRuns && h.isWorkedOn(one.Site.Spec.Domain) {
+				h.skip(name, "Redis "+instance.Name.String()+" of "+name, "The site is being changed right now.", "redis-down", "redis-full", "redis-almost")
+			} else if w := redisWarning(instance); w != nil {
 				warn(*w)
 			}
 		}
 		// A site that the server does not have lacks all of it, which is said anyway.
 		if !redisSettled(one.Site, one.List) || h.lacks(one.Site.Spec.Domain) {
+			h.skip(name, "whether the Redis of "+name+" is as in the panel", notSettled, "redis-differs")
 			continue
 		}
 		for _, name := range one.List.Going {
@@ -930,6 +940,7 @@ func (h *health) aboutRedis() {
 			switch text := redisDifference(wanted, found); {
 			case text == "":
 			case found == nil:
+				h.skip(name, "Redis "+wanted.Name.String()+" of "+name, "The server does not have it.", "redis-down", "redis-full", "redis-almost")
 				warn(warning{Key: "redis-differs", Names: []string{wanted.Name.String()}, Kind: "danger", Title: strings.TrimSuffix(text, "."), Text: "The panel lists it, so the site may need it. Apply it again on the tab Redis."})
 			default:
 				warn(warning{Key: "redis-differs", Names: []string{wanted.Name.String()}, Kind: "warning", Title: "Redis " + wanted.Name.String() + " has other settings than in the panel", Text: text + " Apply it again on the tab Redis, or save there what it is to have."})

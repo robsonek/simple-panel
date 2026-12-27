@@ -160,6 +160,10 @@ func takeNames() (fresh []*os.File, err error) {
 	return fresh, errors.Join(errs...)
 }
 
+// firstPassed is the number that systemd gives to the first of the files that it passes on. In a process of the tests, that
+// one belongs to Go.
+var firstPassed = 3
+
 // passedNames are the sockets that systemd has kept from the run before.
 func passedNames() (map[string]*os.File, error) {
 	kept := map[string]*os.File{}
@@ -170,7 +174,7 @@ func passedNames() (map[string]*os.File, error) {
 	if err != nil {
 		return kept, fmt.Errorf("LISTEN_FDS: %w", err)
 	}
-	for fd := 3; fd < 3+n; fd++ {
+	for fd := firstPassed; fd < firstPassed+n; fd++ {
 		unix.CloseOnExec(fd)
 		address, err := unix.Getsockname(fd)
 		if err != nil {

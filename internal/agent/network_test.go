@@ -646,10 +646,26 @@ func TestWhoHasWaitedForTheRules(t *testing.T) {
 			t.Errorf("%s: %q have waited", state, waited)
 		}
 	}
-	// What was so at the start stays, whatever comes later.
-	n.neverStarted(runs)
+	// What was so at the start stays, whatever comes later: a site that somebody has stopped with the unit did start.
+	delete(n.running, fpmUnit(runs.User.String())+".service")
+	n.states[networkUnit] = "inactive dead"
 	n.mustEnsure()
 	if waited := n.machine().NetworkWaited; waited != "waits.test" {
+		t.Errorf("%q have waited", waited)
+	}
+	// systemd does not answer about the units at first. The one that is missing is added once it does.
+	if err := n.remove(networkRecord); err != nil {
+		t.Fatal(err)
+	}
+	n.states[networkUnit] = "failed failed"
+	n.neverStarted(waits)
+	n.fail["InactiveExitTimestampMonotonic"] = "no"
+	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.machine().NetworkWaited != "static.test" {
+		t.Errorf("%v, %q have waited", err, n.machine().NetworkWaited)
+	}
+	delete(n.fail, "InactiveExitTimestampMonotonic")
+	n.mustEnsure()
+	if waited := n.machine().NetworkWaited; waited != "static.test, waits.test" {
 		t.Errorf("%q have waited", waited)
 	}
 	// The server is only starting, and systemd has yet to come to the site.
@@ -942,11 +958,15 @@ func TestWhatIsNotedIsWhatClosingRefuses(t *testing.T) {
 		}
 		return lines
 	}
-	// These are about the way in which a site reaches its own helpers, and about answers. A closed site is refused all
+	// These are the exceptions, about the way in which a site reaches its own helpers, and about answers. A closed site is refused all
 	// others of these ports, which is why they are noted as well, in a list of their own.
 	apart := map[string][]string{
-		"site": {"ct direction reply goto answer", "tcp flags & (fin | syn | rst | ack) != syn accept"},
-		"here": {"tcp dport 32768-60999 tcp flags & (syn | ack | rst | fin) == syn goto ask", "tcp dport 32768-60999 meta skuid . ct mark @own accept", "meta l4proto { tcp, udp } th dport 32768-60999 goto note_helper"},
+		"site": {"ct direction reply oif lo jump answer", "tcp flags & (fin | syn | rst | ack) != syn accept",
+			"meta skuid . ip daddr . tcp dport @targets4 accept", "meta skuid . ip6 daddr . tcp dport @targets6 accept"},
+		"away": {"meta skuid . ip daddr @nets4 accept", "meta skuid . ip6 daddr @nets6 accept",
+			"meta l4proto { tcp, udp } meta skuid . ip daddr . th dport @netports4 accept", "meta l4proto { tcp, udp } meta skuid . ip6 daddr . th dport @netports6 accept"},
+		"here": {"meta l4proto { tcp, udp } meta skuid . th dport @ports accept",
+			"tcp dport 32768-60999 tcp flags & (syn | ack | rst | fin) == syn goto ask", "tcp dport 32768-60999 meta skuid . ct mark @own accept", "meta l4proto { tcp, udp } th dport 32768-60999 goto note_helper"},
 	}
 	seen := 0
 	for _, name := range []string{"site", "here", "away"} {
@@ -968,7 +988,7 @@ func TestWhatIsNotedIsWhatClosingRefuses(t *testing.T) {
 			t.Errorf("chain %s refuses nothing", name)
 		}
 	}
-	if seen != 5 {
+	if seen != 12 {
 		t.Errorf("%d of the lines apart are there", seen)
 	}
 	if !strings.Contains(rules, translated) || strings.Count(rules, translated) != 2 {

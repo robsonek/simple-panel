@@ -70,6 +70,7 @@ var mayReplace = map[string]string{
 	"agent.returnRedis: writes":       "the data that Redis had before a restore",
 	"agent.putBackFiles: writes":      "the directory that a site had before a restore",
 	"agent.hardenKernel: writes":      "the running kernel, in /proc/sys",
+	"agent.readForeign: writes":       "only reads",
 	"agent.reserve: writes":           "the running kernel, in /proc/sys",
 	"agent.limitSwap: writes":         "the running kernel, in /sys/fs/cgroup: what systemd has read from its files",
 	"agent.MakeSwap: writes":          "fstab with one more line, by a command of root",

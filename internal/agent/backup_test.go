@@ -412,7 +412,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"backup.list", "backup.restore", "backup.run", "backup.schedule",
 		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
 		"db.create", "db.drop", "db.list", "db.reset_password",
-		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check",
+		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check", "notify.status",
 		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "programs.apply", "programs.output", "programs.restart", "programs.status", "redis.apply", "redis.status", "server.reboot", "server.settings", "server.status", "server.versions", "service.list", "service.restart",
 		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.restore", "site.status", "site.usage",
 		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.email", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.look", "updates.mode",
@@ -464,6 +464,30 @@ func TestSchedule(t *testing.T) {
 		}
 	}
 	golden(t, "backup-timer.conf", []byte(s.read(timerDropIn)))
+}
+
+// While the timer runs a backup, systemd has no next time. That is not the same as a timer that is off.
+func TestWhenTheNextBackupIsNotKnown(t *testing.T) {
+	for name, tt := range map[string]struct {
+		state          string
+		fails          string
+		later, unknown bool
+	}{
+		"a backup runs":           {state: "active running", later: true},
+		"somebody has stopped it": {state: "inactive dead"},
+		"it waits for nothing":    {state: "active elapsed"},
+		"systemd says nothing":    {state: "active running", fails: "list-timers", unknown: true},
+		"nothing about its state": {state: "active running", fails: "Id,ActiveState,SubState", unknown: true},
+	} {
+		s, _, _ := backupServer(t)
+		s.states[backupTimer] = tt.state
+		if tt.fails != "" {
+			s.fail[tt.fails] = "no"
+		}
+		if list := s.backups(t, ""); !list.Next.IsZero() || list.NextLater != tt.later || list.NextUnknown != tt.unknown {
+			t.Errorf("%s: %v, later: %v, unknown: %v", name, list.Next, list.NextLater, list.NextUnknown)
+		}
+	}
 }
 
 // backups asks for the state, and for the snapshots of a site unless it is "".
