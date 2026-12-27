@@ -33,6 +33,14 @@ table inet simple_panel {
 		flags dynamic,timeout
 		timeout 30d
 	}
+	# The same for ports of this server that the kernel gives to programs which ask for any. Most of them are helpers
+	# of the site itself, each time at another port, and must not take the place of what matters.
+	set limithelpers {
+		type uid
+		size 10000
+		flags dynamic,timeout
+		timeout 30d
+	}
 {{- if .Closed}}
 	# What closed sites were refused, in the same way.
 	set refused4 {
@@ -63,6 +71,7 @@ table inet simple_panel {
 	}
 	chain open_site { }
 	chain note { }
+	chain note_helper { }
 {{- if .Closed}}
 	chain site { }
 	chain answer { }
@@ -86,10 +95,15 @@ table inet simple_panel {
 {{- end}}
 	}
 
-	# Every way through these two ends with "accept", which leaves the rest to other tables.
+	# Every way through these three ends with "accept", which leaves the rest to other tables. What a closed site
+	# reaches as well is not noted: names, and of this server the websites and the database.
 	chain open_site {
 		meta l4proto != { tcp, udp } accept
 		tcp flags & (fin | syn | rst | ack) != syn accept
+		th dport 53 accept
+		fib daddr type local tcp dport { 80, 443 } accept
+		ip daddr 127.0.0.1 tcp dport 3306 accept
+		fib daddr type local th dport {{.FirstPort}}-{{.LastPort}} goto note_helper
 		fib daddr type local goto note
 		ip daddr { {{.Private4}} } goto note
 		ip6 daddr { {{.Private6}} } goto note
@@ -99,6 +113,14 @@ table inet simple_panel {
 		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
 		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
 		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
+		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
+		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
+		accept
+	}
+	chain note_helper {
+		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
+		add @limithelpers { meta skuid limit rate over 1/hour burst 5 packets } accept
 		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
 		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
 		accept

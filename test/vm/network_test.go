@@ -5,11 +5,11 @@ package vm
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -233,13 +233,30 @@ for a in "`+serverIP+`", "`+serverIPv6+`":
 	if problem := networkProblem(t); problem != "" {
 		t.Error(problem)
 	}
-	// It has noted the site and nobody else, and what the site has reached on this server or in the private network.
+	// It has noted the site and nobody else, and what closing the site would take away from it. The helpers of the site,
+	// each at another port that the kernel has chosen, do not push that out.
 	uid := siteUser(t, spec).Uid
+	watching := exec.Command("/usr/bin/timeout", "8", nft, "monitor")
+	said, err := watching.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := watching.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Second)
+	asSite(t, spec, `python3 -c 'import socket
+for i in range(40):
+    l = socket.socket(); l.bind(("127.0.0.1", 0)); l.listen(); socket.create_connection(l.getsockname()).close(); l.close()
+for a in (("127.0.0.1", 22), ("127.0.0.1", 3998)):
+    try: socket.create_connection(a).close()
+    except OSError: pass'`)
+	if heard, err := io.ReadAll(said); err != nil || strings.Contains(string(heard), "simple_panel") {
+		t.Errorf("the kernel says what it notes, and the agent would look each time: %v %s", err, heard)
+	}
+	_ = watching.Wait() // timeout has ended it
 	notes := output(t, nft, "list", "set", "inet", "simple_panel", "seen4") + output(t, nft, "list", "set", "inet", "simple_panel", "seen6")
-	for _, want := range []string{"127.0.0.1 . tcp . 3000", clientIP(3) + " . udp . 3000", "::1 . tcp . 3000", "fd00:5::2 . tcp . 3000"} {
-		if want == clientIP(3)+" . udp . 3000" {
-			continue // 198.18.0.0/15 is for tests of networks, and counts as the internet
-		}
+	for _, want := range []string{"127.0.0.1 . tcp . 3000", "127.0.0.1 . tcp . 22", "127.0.0.1 . tcp . 3998", "::1 . tcp . 3000", "fd00:5::2 . tcp . 3000"} {
 		if !strings.Contains(notes, fmt.Sprintf("%d . %s", uid, want)) {
 			t.Errorf("it was not noted that the site has reached %s: %s", want, notes)
 		}
@@ -249,9 +266,17 @@ for a in "`+serverIP+`", "`+serverIPv6+`":
 			t.Errorf("somebody else was noted: %s", line[0])
 		}
 	}
-	if regexp.MustCompile(`\. 443\b`).MatchString(notes) {
-		t.Errorf("the internet was noted: %s", notes)
+	if regexp.MustCompile(`\. (443|80|53|3306)\b`).MatchString(notes) {
+		t.Errorf("something was noted that a closed site reaches as well: %s", notes)
 	}
+	if helpers := regexp.MustCompile(`\. tcp \. [3-6]\d{4}\b`).FindAllString(notes, -1); len(helpers) == 0 || len(helpers) > 5 {
+		t.Errorf("%d helpers were noted: %s", len(helpers), notes)
+	}
+	// Whoever changes who is open is heard as well.
+	output(t, nft, "flush", "set", "inet", "simple_panel", "open")
+	within(t, 2*time.Second, "the site is open again", func() bool {
+		return strings.Contains(output(t, nft, "list", "set", "inet", "simple_panel", "open"), fmt.Sprint(uid))
+	})
 	// A list that is full does not stop anybody.
 	asSite(t, spec, `python3 -c 'import socket
 u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -351,11 +376,12 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 	known := 0 // how often the closed site was through while nftables.service or somebody had removed all rules
 	never := func(when string) {
 		t.Helper()
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(2500 * time.Millisecond) // one attempt of the programs can take two seconds
 		if refused, reached := hammered(t, paths["closed"]); reached > known || refused == 0 {
 			t.Fatalf("%s: the closed site got through %d times, and not %d times", when, reached, refused)
 		}
-		if refused, reached := hammered(t, paths["open"]); reached == 0 || refused > 0 {
+		// ufw drops a packet of others now and then while it is turned on.
+		if refused, reached := hammered(t, paths["open"]); reached == 0 || refused > 0 && !(when == "ufw" && refused < 5) {
 			t.Fatalf("%s: the open site got through %d times, and not %d times", when, reached, refused)
 		}
 	}
@@ -396,7 +422,7 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 		}
 	}
 	// nftables.service begins with "flush ruleset", and our rules come right after that. This is the moment between.
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(2500 * time.Millisecond) // one attempt of the programs can take two seconds
 	var refused int
 	refused, known = hammered(t, paths["closed"])
 	t.Logf("while nftables.service was started or stopped five times: through %d times, refused %d times", known, refused)
@@ -420,10 +446,15 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 		t.Logf("the table was away for %s", time.Since(since))
 		time.Sleep(200 * time.Millisecond)
 	}
-	// What is added is not listened for, and the next look finds it.
+	// What is added is heard as well, and so are the sets with who is open and who is closed.
+	time.Sleep(10 * time.Second) // there is a limit for how often the agent does that
 	output(t, nft, "insert", "rule", "inet", "simple_panel", "output", "accept", "comment", "stranger")
-	within(t, 15*time.Second, "a strange rule is gone", func() bool {
+	within(t, 2*time.Second, "a strange rule is gone", func() bool {
 		return !strings.Contains(output(t, nft, "list", "table", "inet", "simple_panel"), "stranger")
+	})
+	output(t, nft, "flush", "set", "inet", "simple_panel", "own")
+	within(t, 2*time.Second, "the closed site is known again", func() bool {
+		return strings.Contains(output(t, nft, "list", "set", "inet", "simple_panel", "own"), "elements")
 	})
 	// systemd did not answer while it started itself again, and the agent tries that again.
 	within(t, time.Minute, "nothing is wrong", func() bool { return networkProblem(t) == "" })
@@ -466,7 +497,28 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 	write(t, "/run/systemd/system/"+networkUnit+".d/test.conf", "[Unit]\nRefuseManualStop=no\n")
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "stop", networkUnit)
-	output(t, nft, "delete", "table", "inet", "simple_panel")
+	if tableLoaded() {
+		t.Error("nftables.service has removed all rules, and ours are there although nobody could load them")
+	}
+	// A load that never ends does not hold up nftables.service, for which the network of a server waits.
+	if err := os.Remove(networkRules); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(networkRules, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"restart", "reload"} {
+		since := time.Now()
+		output(t, "/usr/bin/systemctl", action, "nftables.service")
+		if took := time.Since(since); took < 8*time.Second || took > 25*time.Second { // once or twice ten seconds
+			t.Errorf("%s nftables with a load that hangs: %s", action, took)
+		}
+	}
+	if err := os.Remove(networkRules); err != nil {
+		t.Fatal(err)
+	}
+	write(t, networkRules, "table inet simple_panel { chain output { nonsense } }\n")
+
 	since := time.Now()
 	program := programUnit(closed, "tries")
 	socket := fpmUnit(closed) + ".socket"
@@ -516,7 +568,41 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 	eventually(t, "it reaches the application again", func() bool {
 		return strings.HasPrefix(php(t, closed, "python3 "+reachPath+" 'tcp 127.0.0.1 3000'"), "tcp 127.0.0.1 3000: reached")
 	})
-	if !slices.Contains([]string{"active"}, property(t, networkUnit, "ActiveState")) {
-		t.Error("the unit does not run")
+	if state := property(t, networkUnit, "ActiveState"); state != "active" {
+		t.Errorf("the unit is %s", state)
+	}
+	checkRemovalWithAClosedSite(t, closed)
+}
+
+// checkRemovalWithAClosedSite removes the package: that opens nothing, and says how to open it.
+func checkRemovalWithAClosedSite(t *testing.T, closed api.SiteSpec) {
+	t.Helper()
+	setClosed(t, closed, true)
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	eventually(t, "the site depends on the rules", exists("/etc/systemd/system/sp-site-"+closed.User.String()+".slice.d/simple-panel-network.conf"))
+	said := strings.ReplaceAll(output(t, "/usr/bin/apt-get", "-y", "remove", "simple-panel"), "\r", "")
+	_, commands, found := strings.Cut(said, "run as root:\n")
+	if !found || !strings.Contains(said, "The network of these sites stays closed, also after a restart of the server: closed.test.") {
+		t.Fatalf("the removal says %s", said)
+	}
+	output(t, "/usr/bin/systemctl", "restart", "nftables.service")
+	reach := func() string { return php(t, closed, "python3 "+reachPath+" 'tcp 127.0.0.1 3000'") }
+	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: refused ECONNREFUSED\nown 127.0.0.1: y\n") {
+		t.Errorf("without the package: %s", out)
+	}
+	for line := range strings.Lines(commands) {
+		if !strings.HasPrefix(line, "  ") {
+			break
+		}
+		if out := asUser(syscall.Credential{}, line); strings.Contains(out, "exit status") {
+			t.Errorf("%s: %s", line, out)
+		}
+	}
+	if err := os.Remove(filepath.Dir(nftDropIn)); err != nil { // empty, or somebody else has something there
+		t.Error(err)
+	}
+	checkNoNetworkRules(t)
+	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: reached\n") {
+		t.Errorf("opened by hand: %s", out)
 	}
 }

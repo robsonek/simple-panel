@@ -517,6 +517,13 @@ func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied m
 		if err := a.ensureSSHLimits(ctx, uid); err != nil {
 			return err
 		}
+		if closed, err := a.networkFilesOf(spec, uid); err != nil {
+			return err
+		} else if len(closed) > 0 {
+			if err := a.bindClosedSites(ctx, []networkSite{{spec, uid}}); err != nil {
+				return err
+			}
+		}
 		// The rest of the site does not wait for that. But the marker stays, so it is tried again: by the
 		// files alone nobody would know that an instance has not read them.
 		trouble := a.renewRedis(ctx, spec, uid, copied)
@@ -652,6 +659,11 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 	if files = append(files, cron...); table.data != nil {
 		files = append(files, table)
 	}
+	closed, err := a.networkFilesOf(spec, acct.UID)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, closed...)
 	return slices.DeleteFunc(append(files, sshLimits(acct.UID)), func(f file) bool { return !fromTemplate(f.path) }), nil
 }
 

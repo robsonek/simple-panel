@@ -38,7 +38,7 @@
   </div>
 </section>
 {{- end}}
-{{if .Settings -}}
+{{if or .Settings .Advice .Hidden -}}
 <section class="card form-card mb-3" aria-labelledby="advice-title">
   <div class="card-body">
     <h2 id="advice-title">Recommendations</h2>

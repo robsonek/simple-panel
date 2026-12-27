@@ -824,8 +824,9 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"its socket is disabled": {off("simple-panel.socket", "disabled"), runs("simple-panel.socket")},
 		"no rules for the network": {func(h *host) {
 			h.noNetwork = "the rules for what sites reach in the network could not be brought up to date: no"
+			h.stop("simple-panel-network.service") // which is no news then
 		}, func(t *testing.T, h *host, err error) {
-			if err != nil || !strings.Contains(h.out.String(), except) || !strings.Contains(h.out.String(), "could not be brought up to date: no") {
+			if err != nil || !strings.Contains(h.out.String(), except) || !strings.Contains(h.out.String(), "could not be brought up to date: no") || strings.Contains(h.out.String(), "simple-panel-network") {
 				t.Errorf("%v\n%s", err, h.out)
 			}
 		}},

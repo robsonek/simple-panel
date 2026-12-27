@@ -85,8 +85,10 @@ type ServerStatus struct {
 	// Unguarded is what all sites should be kept from and are not, or were not when the server started.
 	Unguarded []Unguarded
 
-	// NetworkProblem says why the rules for what sites reach in the network are not in place, or "".
-	NetworkProblem string
+	// NetworkProblem says why the rules for what sites reach in the network are not in place, or "". NetworkUnknown: the
+	// agent has only just started and has not looked yet. NetworkClosed: a site is closed, or could be, so the rules matter.
+	NetworkProblem                string
+	NetworkUnknown, NetworkClosed bool
 	// NetworkWaited names the closed sites that did not start with the server, because the rules were not there. That was
 	// repaired since, unless NetworkProblem says something.
 	NetworkWaited string

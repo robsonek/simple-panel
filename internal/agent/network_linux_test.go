@@ -29,10 +29,11 @@ func TestWhatTheKernelSaysAboutTables(t *testing.T) {
 		"the table":               {message(unix.NFT_MSG_DELTABLE, networkTable), true},
 		"the table after another": {append(other[:len(other):len(other)], message(unix.NFT_MSG_DELTABLE, networkTable)...), true},
 		"a rule":                  {message(unix.NFT_MSG_DELRULE, networkTable), true},
-		"a new rule":              {message(unix.NFT_MSG_NEWRULE, networkTable), false},
+		"a new rule":              {message(unix.NFT_MSG_NEWRULE, networkTable), true},
+		"an element":              {message(unix.NFT_MSG_DELSETELEM, networkTable), true},
 		"half a message":          {message(unix.NFT_MSG_DELTABLE, "filter")[:20], true},
 	} {
-		if got := saysGone(c.said); got != c.want {
+		if got := aboutNetwork(c.said); got != c.want {
 			t.Errorf("%s: %t", what, got)
 		}
 	}
