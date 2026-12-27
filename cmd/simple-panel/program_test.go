@@ -628,6 +628,38 @@ func TestAStopWhosePauseIsGone(t *testing.T) {
 		t.Errorf("%v, it is paused: %v", err, queue.isPaused())
 	}
 
+	// Nobody begins a pause between the look at the present one and what is written because of it: it would be gone.
+	first, err = queue.beginPause()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stops := make(chan error, 1)
+	if err := queue.changePause(func(now string) string {
+		if now != first {
+			t.Errorf("%q is there, and not %q", now, first)
+		}
+		go func() {
+			_, err := queue.beginPause()
+			stops <- err
+		}()
+		time.Sleep(200 * time.Millisecond)
+		return ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stops; err != nil || !queue.isPaused() {
+		t.Errorf("%v, the pause of the second one is there: %v", err, queue.isPaused())
+	}
+
+	// The site can have written whatever it likes. A pause that is not its own line could not be taken back.
+	p.write("logs/program-queue.pause", "1700000000 and much more than a pause has\n")
+	if mine, err = queue.beginPause(); err != nil || p.read("logs/program-queue.pause") != strings.TrimSpace(mine) || !strings.HasPrefix(mine, "1700000000 ") {
+		t.Errorf("%q instead of %q, %v", p.read("logs/program-queue.pause"), mine, err)
+	}
+	if err := queue.takeBack(mine); err != nil || queue.isPaused() {
+		t.Errorf("%v, it is paused: %v", err, queue.isPaused())
+	}
+
 	// A process of the site keeps the file. Nobody waits for ever, root least of all.
 	other, err := os.OpenFile(queue.pause(), os.O_RDWR, 0)
 	if err != nil {

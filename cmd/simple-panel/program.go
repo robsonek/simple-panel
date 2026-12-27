@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"math/rand/v2"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -273,7 +273,7 @@ func (p ownProgram) off() error {
 const lasting, brief = "s", "r"
 
 func newPause(since time.Time, kind string) string {
-	return fmt.Sprintf("%010d %08x %s\n", since.Unix(), rand.Uint32(), kind)
+	return fmt.Sprintf("%010d %s %s\n", since.Unix(), rand.Text()[:8], kind)
 }
 
 // since is when a pause was asked for first, by its line, or zero.
@@ -288,7 +288,7 @@ func pausedSince(line string) time.Time {
 
 // changePause puts what next makes of the present pause in its place. "" is none. It never creates the file: only
 // root can, and it would belong to the wrong user then.
-func (p ownProgram) changePause(next func(now string) string) error {
+func (p ownProgram) changePause(next func(now string) string) (err error) {
 	for _, path := range []string{p.pause(), p.says()} {
 		if info, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
 			return fmt.Errorf("the files for a pause of %s are missing. Apply the settings of the site again in the panel", p.name)
@@ -303,7 +303,7 @@ func (p ownProgram) changePause(next func(now string) string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close() // with the lock
+	defer func() { err = errors.Join(err, f.Close()) }() // with the lock
 	for began := time.Now(); ; time.Sleep(5 * time.Millisecond) {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
