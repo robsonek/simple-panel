@@ -379,3 +379,23 @@ func TestAProblemWithManyNames(t *testing.T) {
 	}
 	w.quiet(20, with(problem("files-changed", status.Danger, "", names...)))
 }
+
+// Whoever has taken over the panel can make the report as large as he likes. The memory stays small enough for the agent,
+// which reads it, and a look ends soon.
+func TestAReportThatIsFarTooLarge(t *testing.T) {
+	var problems []status.Problem
+	for i := range 600 {
+		var names []string
+		for j := range 50 {
+			names = append(names, fmt.Sprint(i, " ", j, strings.Repeat("ż", 1000)))
+		}
+		problems = append(problems, status.Problem{Key: "disk-full", Site: strings.Repeat("s", 1000) + fmt.Sprint(i), Level: status.Danger, Names: names, Title: strings.Repeat("t", 1000)})
+	}
+	w := newWalk(t)
+	w.look(with(problems...))
+	w.look(with(problems...))
+	data, err := json.Marshal(w.m)
+	if err != nil || len(data) > 16<<20 || len(w.m.Things) != mostThings {
+		t.Errorf("%d bytes, %d things, %v", len(data), len(w.m.Things), err)
+	}
+}

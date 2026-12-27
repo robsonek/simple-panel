@@ -25,8 +25,8 @@ import (
 // notifyMemories are where the sender keeps what it remembers, see Sender.Places.
 var notifyMemories = []string{notify.MemoryPath, notify.SpareMemoryPath}
 
-// mostMemory is more than a memory ever has.
-const mostMemory = 4 << 20
+// mostMemory is more than a memory ever has, see mostThings in package notify.
+const mostMemory = 16 << 20
 
 // NotifySettings returns the settings for the commands of root, or false if there are none.
 func (a *Agent) NotifySettings() (notify.Settings, bool, error) {

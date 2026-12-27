@@ -80,8 +80,13 @@ type thing struct {
 // keyUnknown is for what nobody could find out. It is not one of status.Keys.
 const keyUnknown = "unknown"
 
-// mostNames is how many names of one problem are told apart.
-const mostNames = 30
+// Nobody has as much trouble as this. The limits are for a panel that somebody has taken over: it makes the report.
+const (
+	mostNames    = 30 // of one problem that are told apart
+	mostProblems = 500
+	mostThings   = 1000
+	mostWord     = 200 // characters of a name, a title and the like
+)
 
 func (t *thing) is(p status.Problem, name string) bool {
 	return t.Key == p.Key && t.Site == p.Site && t.Name == name
@@ -91,7 +96,11 @@ func namesOf(p status.Problem) []string {
 	if len(p.Names) == 0 {
 		return []string{""}
 	}
-	return p.Names[:min(len(p.Names), mostNames)]
+	names := slices.Clone(p.Names[:min(len(p.Names), mostNames)])
+	for i := range names {
+		names[i] = cut(names[i], mostWord)
+	}
+	return names
 }
 
 // after is how long it has to be there until it is told, whatever its level.
@@ -142,7 +151,7 @@ func problemsOf(r status.Report) []status.Problem {
 		all = append(all, p)
 	}
 	if silent {
-		return all
+		return short(all)
 	}
 	for _, m := range r.Unknown {
 		p := status.Problem{Key: keyUnknown, Level: status.Warning, Site: m.Site, Names: []string{m.What}, Title: "Not known: " + m.What, Text: m.Reason}
@@ -151,7 +160,17 @@ func problemsOf(r status.Report) []status.Problem {
 		}
 		all = append(all, p)
 	}
-	return all
+	return short(all)
+}
+
+func short(problems []status.Problem) []status.Problem {
+	problems = problems[:min(len(problems), mostProblems)]
+	for i := range problems {
+		for _, text := range []*string{&problems[i].Key, &problems[i].Site, &problems[i].Title} {
+			*text = cut(*text, mostWord)
+		}
+	}
+	return problems
 }
 
 // cannotTell reports whether a problem can be there although the report does not have it.
@@ -206,6 +225,9 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 		for _, name := range names {
 			i := slices.IndexFunc(m.Things, func(t thing) bool { return t.is(p, name) })
 			if i < 0 {
+				if len(m.Things) == mostThings {
+					continue
+				}
 				m.Things, seen, i = append(m.Things, thing{Key: p.Key, Site: p.Site, Name: name}), append(seen, false), len(m.Things)
 			}
 			if seen[i] { // two warnings about the same, such as one for each half of it
