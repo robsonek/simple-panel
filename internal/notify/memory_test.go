@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +62,7 @@ func (w *walk) look(r status.Report) string {
 	w.m.looks(r, w.m.passes(w.at))
 	w.at.At += 5*time.Minute + 2*time.Second
 	n, due := w.m.newsOf(r)
-	if !due || w.m.waits() || w.m.Limited() {
+	if !due || w.m.waits() {
 		return ""
 	}
 	w.last = n
@@ -75,7 +77,7 @@ func (w *walk) look(r status.Report) string {
 
 func titles(n news) string {
 	var all []string
-	for head, list := range map[string][]Entry{"new": n.New, "gone": n.Gone, "still": n.Still} {
+	for head, list := range map[string][]Entry{"new": n.New, "gone": n.Gone, "still": n.Still, "unknown": n.Unknown} {
 		if len(list) == 0 {
 			continue
 		}
@@ -127,7 +129,7 @@ func TestWhenSomethingIsTold(t *testing.T) {
 	w.quiet(3, with())
 	// A moment, as while an update restarts a service.
 	w.wants("", with(dbDown))
-	w.quiet(3, with())
+	w.quiet(4, with())
 	// For five minutes.
 	w.wants("", with(dbDown))
 	w.wants("new: service-down mariadb", with(dbDown))
@@ -190,7 +192,7 @@ func TestSeveralNamesInOneWarning(t *testing.T) {
 	w.quiet(3, with())
 	w.wants("gone: program-broken shop.test queue", with())
 	w.quiet(10, with())
-	if len(w.m.Things) != 0 {
+	if slices.ContainsFunc(w.m.Things, func(t thing) bool { return t.Told != "" || !t.Over }) {
 		t.Errorf("it remembers %+v", w.m.Things)
 	}
 
@@ -218,7 +220,7 @@ func TestWhatNobodyKnows(t *testing.T) {
 	r := with()
 	r.Unknown = []status.Missing{missing("", "the services", "service-down", "service-off")}
 	w.quiet(3, r)
-	w.wants("gone: program-paused shop.test queue; still: service-down mariadb", r)
+	w.wants("gone: program-paused shop.test queue; unknown: service-down mariadb", r)
 	w.quiet(20, r)
 	w.quiet(20, with(dbDown))
 	// Another site has nothing to do with it.
@@ -233,7 +235,7 @@ func TestWhatNobodyKnows(t *testing.T) {
 	stopped := with(problem("agent-stopped", status.Danger, ""))
 	stopped.Unknown = r.Unknown
 	w.quiet(1, stopped)
-	w.wants("new: agent-stopped; still: Not known: the programs of shop.test", stopped)
+	w.wants("new: agent-stopped; unknown: Not known: the programs of shop.test", stopped)
 	w.quiet(100, stopped)
 	w.quiet(3, with())
 	w.wants("gone: Not known: the programs of shop.test, agent-stopped", with())
@@ -254,7 +256,7 @@ func TestWhatNobodyKnows(t *testing.T) {
 	w.wants("new: service-down mariadb", with(dbDown))
 	nothing := status.Nothing(status.AboutServer, "x", time.Time{})
 	w.quiet(6, nothing)
-	w.wants("new: Nothing is known about the server; still: service-down mariadb", nothing)
+	w.wants("new: Nothing is known about the server; unknown: service-down mariadb", nothing)
 	w.quiet(100, nothing)
 	w.quiet(3, with(dbDown))
 	w.wants("gone: Nothing is known about the server; still: service-down mariadb", with(dbDown))
@@ -292,30 +294,277 @@ func TestRestartsCountForNothing(t *testing.T) {
 	w.quiet(1, with(old))
 }
 
-func TestTheLimitOfADay(t *testing.T) {
+// sequence has the sender look at one problem again and again: "#" with it, "." without it, "?" if nobody knows, and a
+// number for so many hours of what follows. It returns what the mails say, with the time of the look in minutes.
+func sequence(t *testing.T, p status.Problem, looks string) string {
+	t.Helper()
 	w := newWalk(t)
-	mails, looks := 0, 0
-	for ; !w.m.Limited(); looks++ {
-		if looks > 1000 {
-			t.Fatal("there is no limit")
+	var said []string
+	for _, part := range regexp.MustCompile(`(\d*)([#.?])`).FindAllStringSubmatch(looks, -1) {
+		n := 1
+		if part[1] != "" {
+			hours, err := strconv.Atoi(part[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			n = hours * 12
 		}
-		// One comes and goes all the time.
-		if w.look(with(problem("service-down", status.Danger, "", fmt.Sprint(looks/2)))) != "" {
+		for range n {
+			r := with()
+			switch part[2] {
+			case "#":
+				r = with(p)
+			case "?":
+				r.Unknown = []status.Missing{{What: "it", Keys: []string{p.Key}}}
+			}
+			at := int((w.at.At - time.Hour).Minutes()) / 5 * 5
+			switch mail := w.look(r); {
+			case mail == "":
+			case strings.HasPrefix(mail, "gone: "):
+				said = append(said, fmt.Sprintf("gone %d", at))
+			case w.last.New[0].Often:
+				said = append(said, fmt.Sprintf("often %d", at))
+			default:
+				said = append(said, fmt.Sprintf("new %d", at))
+			}
+		}
+	}
+	return strings.Join(said, ", ")
+}
+
+// The table of the design: what is told when. Each look is five minutes after the one before.
+func TestSequences(t *testing.T) {
+	warning := problem("reboot-needed", status.Warning, "")
+	for name, tt := range map[string]struct {
+		p     status.Problem
+		looks string
+		want  string
+	}{
+		"a danger that stays":                   {dbDown, "24#", "new 5"},
+		"a moment, as in an update":             {dbDown, "#1.", ""},
+		"two moments, far apart":                {dbDown, "#....#1.", ""},
+		"two moments, close together":           {dbDown, "#.#1.", "new 10, gone 30"},
+		"a danger at every second look":         {dbDown, "#.#.#.#.#.#.#.#.#.#.#.#.1.", "new 10, gone 130"},
+		"a danger at every third look":          {dbDown, "#..#..#..#..#..1.", "new 15, gone 80"},
+		"a warning that stays":                  {warning, "24#", "new 30"},
+		"a warning for 25 minutes":              {warning, "#####1.", ""},
+		"a warning at every second look":        {warning, "#.#.#.#.#.#.#.#.#.#.#.#.1.", "new 60, gone 130"},
+		"a warning at two of three looks":       {warning, "##.##.##.##.##.##.1.", "new 45, gone 100"},
+		"over, and back after an hour":          {dbDown, "##1.1#", "new 5, gone 25, new 75"},
+		"back a third time":                     {dbDown, "##1.##1.##1.##1.12.", "new 5, gone 25, new 75, gone 95, often 145, gone 580"},
+		"it comes and goes every hour":          {dbDown, "##1.##1.##1.##1.##1.##1.##1.##1.##1.", "new 5, gone 25, new 75, gone 95, often 145"},
+		"back a day after it was over":          {dbDown, "##1.##1.##25.1#", "new 5, gone 25, new 75, gone 95, often 145, gone 510, new 1665"},
+		"not known for hours, and there before": {dbDown, "##5?1#1.", "new 5, gone 385"},
+		"not known for hours, and over after":   {dbDown, "##5?1.", "new 5, gone 325"},
+		"not known before the second look":      {dbDown, "#???#", "new 20"},
+		"not known at every second look":        {dbDown, "##.?.?.?.1.", "new 5, gone 40"},
+	} {
+		if got := sequence(t, tt.p, tt.looks); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
+		}
+	}
+}
+
+// A level that goes up and down is a danger if it is one again and again.
+func TestADangerNowAndThen(t *testing.T) {
+	full := func(level string) status.Report { return with(problem("disk-full", level, "", "/")) }
+	w := newWalk(t)
+	w.quiet(1, full(status.Warning))
+	w.quiet(1, full(status.Danger))
+	w.quiet(1, full(status.Warning))
+	w.wants("new: disk-full /", full(status.Danger))
+	w.quiet(50, full(status.Warning))
+	w.quiet(50, full(status.Danger))
+}
+
+// backup is the warning about places and sites whose backup has failed.
+func backup(level string, names ...string) status.Problem {
+	return problem(keyBackup, level, "", names...)
+}
+
+// attack is what sites bring about at a look.
+type attack func(look int) []status.Problem
+
+// Whatever a site does, or several together: a danger about the server, and one about a site that has nothing to do with
+// it, is in a mail within ten minutes, at whatever time it comes, and what sites bring about makes few mails.
+func TestSitesCannotKeepADangerFromTheOwner(t *testing.T) {
+	redis := func(site string, n int) status.Problem {
+		return problem("redis-full", status.Danger, site, fmt.Sprint(n))
+	}
+	each := func(sites, period int) attack { // all of them at the same time
+		return func(look int) (all []status.Problem) {
+			for n := range sites {
+				if look%period < 2 {
+					all = append(all, redis(fmt.Sprintf("evil%d.test", n), 0))
+				}
+			}
+			return all
+		}
+	}
+	for name, tt := range map[string]struct {
+		brings attack
+		most   int // mails within a day
+	}{
+		// The one of the review: three instances that take turns.
+		"instances that take turns": {func(look int) []status.Problem { return []status.Problem{redis("evil.test", look/2%3)} }, 7},
+		"as fast as it goes": {func(look int) (all []status.Problem) {
+			for n := range 30 {
+				if (look+n)%6 < 2 {
+					all = append(all, redis("evil.test", n))
+				}
+			}
+			return all
+		}, 7},
+		"warnings and dangers": {func(look int) (all []status.Problem) {
+			if look%14 < 8 {
+				all = append(all, problem("program-paused", status.Warning, "evil.test", fmt.Sprint(look/14%5)))
+			}
+			if look%7 < 2 {
+				all = append(all, redis("evil.test", look/7%4))
+			}
+			return all
+		}, 7},
+		"ten sites together": {each(10, 7), 20},
+		"ten sites one after the other": {func(look int) []status.Problem {
+			return []status.Problem{redis(fmt.Sprintf("evil%d.test", look/3%10), look/30)}
+		}, 70},
+		// A site drops its database and makes it again, or fills what it may use: all of them are in one warning, without
+		// a site of its own.
+		"a backup that fails and does not": {func(look int) []status.Problem {
+			if look%10 < 6 {
+				return []status.Problem{backup(status.Danger, "evil.test")}
+			}
+			return nil
+		}, 7},
+		"backups of ten sites that take turns": {func(look int) []status.Problem {
+			return []status.Problem{backup(status.Danger, fmt.Sprintf("evil%d.test", look/3%10)), backup(status.Warning, fmt.Sprintf("evil%d.test", (look/3+5)%10))}
+		}, 70},
+		"backups and all the rest": {func(look int) (all []status.Problem) {
+			if look%12 < 8 {
+				all = append(all, backup(status.Warning, "evil.test"))
+			}
+			if look%7 < 2 {
+				all = append(all, redis("evil.test", look/7%4))
+			}
+			return all
+		}, 7},
+		"nobody": {func(int) []status.Problem { return nil }, 0},
+	} {
+		for _, target := range []status.Problem{dbDown, problem("program-broken", status.Danger, "shop.test", "queue"), problem("site-missing", status.Danger, "shop.test"), backup(status.Danger, "remote"), backup(status.Danger, "shop.test")} {
+			ofServer := (&thing{Key: target.Key, Site: target.Site, Name: namesOf(target)[0]}).site() == ""
+			for _, at := range []int{3, 40, 41, 100, 287} {
+				w := newWalk(t)
+				mails := 0
+				for look := range at {
+					if w.look(with(tt.brings(look)...)) != "" {
+						mails++
+					}
+				}
+				if at == 287 && mails > tt.most {
+					t.Errorf("%s: %d mails within a day", name, mails)
+				}
+				told := ""
+				for look := range 2 {
+					told += w.look(with(append(tt.brings(at+look), target)...)) + "; "
+				}
+				if !strings.Contains(told, target.Title) {
+					t.Errorf("%s: %s after %d looks is in no mail: %q", name, target.Title, at, told)
+				}
+				if first := w.last.New; len(first) > 0 && ofServer && first[0].Title != target.Title {
+					t.Errorf("%s: the mail begins with %q", name, first[0].Title)
+				}
+			}
+		}
+	}
+}
+
+// Warnings of sites leave some mails for those of the server, and a hundred mails keep no danger of the server back.
+func TestWhatIsLeftForTheServer(t *testing.T) {
+	w := newWalk(t)
+	mails := 0
+	for look := range 280 {
+		// Every 35 minutes, another one of ten sites has something new.
+		if w.look(with(problem("program-paused", status.Warning, fmt.Sprintf("evil%d.test", look/8%10), fmt.Sprint(look/80)))) != "" {
 			mails++
 		}
 	}
-	if mails != mostMails {
-		t.Fatalf("%d mails", mails)
+	if mails > mostForSites {
+		t.Errorf("%d mails because of sites", mails)
+	}
+	warning := problem("reboot-needed", status.Warning, "")
+	w.quiet(6, with(warning))
+	if got := w.look(with(warning)); !strings.Contains(got, "new: reboot-needed") {
+		t.Errorf("a warning about the server: %q", got)
+	}
+
+	w = newWalk(t)
+	w.m.Sent = make([]Sent, mostEver)
+	shop := problem("program-broken", status.Danger, "shop.test", "queue")
+	w.quiet(1, with(shop))
+	w.quiet(1, with(shop)) // this many mails would end those of any provider
+	w.quiet(1, with(shop, dbDown))
+	w.wants("new: service-down mariadb, program-broken shop.test queue", with(shop, dbDown))
+}
+
+// However much there is, warnings and what is over wait, and nothing is lost.
+func TestTheLimitOfADay(t *testing.T) {
+	w := newWalk(t)
+	looks := 0
+	for ; !w.m.Limited(); looks++ {
+		if looks > 2000 {
+			t.Fatal("there is no limit")
+		}
+		// One warning after the other, each about something else of the server.
+		w.look(with(problem("updates-held", status.Warning, "", fmt.Sprint(looks/8))))
 	}
 	started := w.at.At
-	// What comes now waits, and is told later if it is still there.
-	for w.look(with(dbDown)) == "" {
-		if w.at.At-started > 25*time.Hour {
-			t.Fatal("no mail comes any more")
+	if started > 24*time.Hour {
+		t.Fatalf("after %s", started)
+	}
+	w.quiet(8, with(old))
+	w.quiet(1, with(old, dbDown))
+	if got := w.look(with(old, dbDown)); !strings.Contains(got, "new: service-down mariadb, php-old shop.test") {
+		t.Errorf("a danger, and what goes along: %q", got)
+	}
+	later := problem("reboot-needed", status.Warning, "")
+	for w.look(with(old, dbDown, later)) == "" {
+		if w.at.At-started > 30*time.Hour {
+			t.Fatal("what waits is lost")
 		}
 	}
-	if waited := w.at.At - started; waited < 20*time.Hour || len(w.last.New) != 1 || w.last.New[0].Title != dbDown.Title {
-		t.Errorf("after %s: %+v", waited, w.last)
+	if len(w.last.New) != 1 || w.last.New[0].Title != later.Title {
+		t.Errorf("%+v", w.last)
+	}
+}
+
+// The mail says why the next one may not come, and that something comes and goes.
+func TestWhatIsSaidAboutTheLimits(t *testing.T) {
+	w := newWalk(t)
+	var texts []string
+	for look := range 100 {
+		var r status.Report
+		if look%14 < 7 {
+			r = with(problem("program-paused", status.Warning, "evil.test", fmt.Sprint(look/14)))
+		}
+		if w.look(r) != "" {
+			_, text := tells(w.last, "web1", "", false)
+			texts = append(texts, text)
+		}
+	}
+	if len(texts) != mostForSite || !strings.Contains(texts[3], "Because of evil.test, 4 mails went out within a day.") || strings.Contains(texts[2], "Because of") {
+		t.Errorf("%d mails: %q", len(texts), texts)
+	}
+	w = newWalk(t)
+	for look := range 40 {
+		var r status.Report
+		if look%8 < 2 {
+			r = with(dbDown)
+		}
+		w.look(r)
+	}
+	_, text := tells(w.last, "web1", "", false)
+	if !strings.Contains(text, "* Urgent: service-down mariadb, and comes and goes") || !strings.Contains(text, "stayed away for 6 hours") {
+		t.Errorf("%s", text)
 	}
 }
 
@@ -417,91 +666,8 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 	}
 }
 
-// A site that breaks something of its own again and again gets a few mails a day, and leaves the others to the server
-// and to other sites. What is new about it is not lost.
-func TestASiteCannotUseUpTheMails(t *testing.T) {
-	evil := func(site string) []status.Problem {
-		return []status.Problem{problem("program-broken", status.Danger, site, "x"), problem(keyBackup, status.Warning, "", site)}
-	}
-	for i, what := range []string{"its programs", "its backups"} {
-		w := newWalk(t)
-		// flaps has it break and be well again, as fast as each of these makes a mail, for so many looks.
-		flaps := func(looks int, sites []string, always ...status.Problem) (mails int) {
-			for at := range looks {
-				r := with(always...)
-				if at%20 < 10 {
-					for _, site := range sites {
-						r.Problems = append(r.Problems, evil(site)[i])
-					}
-				}
-				if w.look(r) != "" {
-					mails++
-				}
-			}
-			return mails
-		}
-		if mails := flaps(250, []string{"evil.test"}); mails != mostForSame {
-			t.Errorf("%s: %d mails", what, mails)
-		}
-		// Another site and the server are told as ever.
-		w.quiet(3, with())
-		other := problem("program-broken", status.Danger, "shop.test", "queue")
-		w.quiet(1, with(other))
-		if got := w.look(with(other)); !strings.Contains(got, "program-broken shop.test queue") {
-			t.Errorf("%s: another site: %q", what, got)
-		}
-		w.quiet(1, with(other, dbDown, evil("evil.test")[i]))
-		got := w.look(with(other, dbDown, evil("evil.test")[i]))
-		if !strings.Contains(got, "service-down mariadb") || !strings.Contains(got, "evil.test") {
-			t.Errorf("%s: the server, and what goes along: %q", what, got)
-		}
-
-		// However many sites do it, the server has its mails.
-		w = newWalk(t)
-		var sites []string
-		for n := range 10 {
-			sites = append(sites, fmt.Sprintf("evil%d.test", n))
-		}
-		mails := 0
-		for _, site := range sites {
-			mails += flaps(25, []string{site})
-		}
-		if mails > mostForSites || mails < mostForSites-2 {
-			t.Errorf("%s: %d mails by ten sites", what, mails)
-		}
-		w.quiet(1, with(dbDown))
-		if w.look(with(dbDown)) == "" {
-			t.Errorf("%s: nothing about the server", what)
-		}
-	}
-}
-
-// A site can fill the disk and empty it, and that is about the server. The same thing makes a few mails a day only.
-func TestTheSameThingAgainAndAgain(t *testing.T) {
-	w := newWalk(t)
-	full, mails := problem("disk-full", status.Danger, "", "/"), 0
-	for at := range 250 {
-		r := with()
-		if at%20 < 10 {
-			r = with(full)
-		}
-		if w.look(r) != "" {
-			mails++
-		}
-	}
-	if mails != mostForSame {
-		t.Errorf("%d mails", mails)
-	}
-	w.quiet(3, with())
-	w.quiet(1, with(dbDown))
-	if got := w.look(with(dbDown)); !strings.Contains(got, "new: service-down mariadb") {
-		t.Errorf("something else: %q", got)
-	}
-}
-
 // The backup of a site by its name.
 func TestBackupsOfSites(t *testing.T) {
-	backup := func(level string, names ...string) status.Problem { return problem(keyBackup, level, "", names...) }
 	w := newWalk(t)
 	w.quiet(6, with(backup(status.Warning, "a.test")))
 	w.wants("new: backup-failed a.test", with(backup(status.Warning, "a.test")))

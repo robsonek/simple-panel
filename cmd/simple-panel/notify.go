@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -68,11 +69,7 @@ func notifyCommand(ctx context.Context, args []string, stdin io.Reader, stdout, 
 		return 2
 	}
 	run := func(ctx context.Context) error {
-		uid, gid, err := lookupUser(notify.User)
-		if err != nil {
-			return err
-		}
-		return do(notifier{a: operations.New(sysrun.Exec{}), run: sysrun.Exec{}, as: sysrun.Cred{UID: uint32(uid), GID: uint32(gid)}, out: stdout}, ctx)
+		return do(notifier{a: operations.New(sysrun.Exec{}), run: sysrun.Exec{}, unit: "/usr/lib/systemd/system/" + notify.Service, out: stdout}, ctx)
 	}
 	if args[0] != "show" {
 		run = alone(run)
@@ -89,10 +86,10 @@ type notifier struct {
 		NotifyStatus(ctx context.Context) (api.NotifyStatus, error)
 		PanelEmail() string
 	}
-	q   *asker
-	run sysrun.Runner
-	as  sysrun.Cred // the user of the sender
-	out io.Writer
+	q    *asker
+	run  sysrun.Runner
+	unit string // the file with the sandbox of the sender
+	out  io.Writer
 }
 
 // notifyFlags are what "notify setup" was told. What is nil was not.
@@ -292,15 +289,48 @@ func (n notifier) password(q *asker, f notifyFlags, stdin io.Reader, s, before n
 	return answer, err
 }
 
-// try sends a test mail in the way that the others go: by a process of the sender, which gets the settings on its
+// notOfSandbox are the settings of the unit of the sender that say something else than what it may do.
+var notOfSandbox = []string{"Type", "LoadCredential", "ExecStart", "TimeoutStartSec", "RuntimeDirectory", "RuntimeDirectoryMode", "RuntimeDirectoryPreserve"}
+
+// sandbox reads what the sender may do from its unit, as options of systemd-run. So the test mail finds out whether it
+// can be sent from in there.
+func (n notifier) sandbox() ([]string, error) {
+	data, err := os.ReadFile(n.unit)
+	if err != nil {
+		return nil, err
+	}
+	var options []string
+	section := ""
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSpace(line)
+		key, _, setting := strings.Cut(line, "=")
+		switch {
+		case strings.HasPrefix(line, "["):
+			section = line
+		case section == "[Service]" && setting && !strings.HasPrefix(line, "#") && !slices.Contains(notOfSandbox, key):
+			options = append(options, "--property="+line)
+		}
+	}
+	if !slices.Contains(options, "--property=User="+notify.User) {
+		return nil, fmt.Errorf("%s is not that of this version; install the package again", n.unit)
+	}
+	return options, nil
+}
+
+// try sends a test mail in the way that the others go: from the sandbox of the sender, which gets the settings on its
 // standard input.
 func (n notifier) try(ctx context.Context, s notify.Settings) error {
 	data, err := s.Encode()
 	if err != nil {
 		return err
 	}
+	options, err := n.sandbox()
+	if err != nil {
+		return err
+	}
 	fmt.Fprintf(n.out, "Sending a test mail to %s through %s ...\n", s.To, s.Server())
-	_, err = n.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/simple-panel", Args: []string{notify.Command, notify.Test}, As: &n.as, Stdin: strings.NewReader(string(data))})
+	args := append([]string{"--quiet", "--pipe", "--wait", "--collect"}, options...)
+	_, err = n.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/systemd-run", Args: append(args, "--", "/usr/bin/simple-panel", notify.Command, notify.Test), Stdin: strings.NewReader(string(data))})
 	if exit, ok := errors.AsType[*sysrun.ExitError](err); ok {
 		if said := status.Line(exit.Stderr); said != "" {
 			return errors.New(said)
@@ -380,7 +410,7 @@ func (n notifier) show(ctx context.Context) error {
 	}
 	fmt.Fprintf(n.out, "To:         %s\nFrom:       %s\nServer:     %s\nUser:       %s\nLast mail:  %s\n", s.To, s.From, s.Server, user, last)
 	if s.Limited {
-		fmt.Fprintln(n.out, "\nAs many mails as one day may have went out. What comes now waits, and the dashboard has it.")
+		fmt.Fprintln(n.out, "\nAs many mails as one day may have went out. Until some of them are older than a day, only what is urgent makes another one.")
 	}
 	if s.Stopped {
 		return errors.New("nobody looks for problems, so no mail comes. Turn that on again with: sudo systemctl enable " + notify.Timer + "; sudo systemctl restart " + notify.Timer)
@@ -432,6 +462,10 @@ func notifySend(ctx context.Context, uid int, args []string, stdin io.Reader, st
 	if err != nil {
 		log.Error("cannot use the settings", "error", err)
 		return 1
+	}
+	// Port 53 is for a name server whose answer is too long for UDP.
+	if err := notify.OnlyPorts(settings.Port, 53); err != nil {
+		log.Warn("the sender could connect to more than the mail server", "error", err)
 	}
 	name, err := os.Hostname()
 	if err != nil {

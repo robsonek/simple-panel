@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -118,8 +119,16 @@ func replaceFile(path string, data []byte) error {
 	if err != nil {
 		return errors.Join(err, os.Remove(next))
 	}
-	return nil
+	// Or the file could be the one before after a power failure, although the mail is out.
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
+
+// neverEnded is the reason if nobody has noted how an attempt ended.
+const neverEnded = "the program that sends the mails has ended in the middle of an attempt. If that happens again and again, the mail server answers with something that it cannot take. Its log says more: sudo journalctl -u " + Service
 
 // Run looks once, and sends one mail at most. It is an error only if it cannot do its work: a mail server that refuses
 // something is noted, for the panel to say.
@@ -140,21 +149,28 @@ func (s *Sender) Run(ctx context.Context) error {
 
 	m := s.load()
 	elapsed := m.passes(now)
+	if m.Trying { // the power has failed, or the attempt itself ends this program each time
+		m.fails(neverEnded, s.now().UTC().Truncate(time.Second))
+	}
 	m.uses(s.Settings)
 	m.looks(report, elapsed)
 	n, due := m.newsOf(report)
 	check := !due && m.Idle >= checkAfter
-	if !due && !check || m.waits() || due && m.Limited() {
+	if !due && !check || m.waits() {
 		return s.save(m)
 	}
-	to := s.server(s.Settings, s.Name)
+	to, id := s.server(s.Settings, s.Name), ""
+	if due {
+		id = m.begins(n, newID(s.From.String()))
+	}
+	// Before the attempt, so that a mail that arrives twice has the same ID, and one that never ends is noted.
+	m.Trying = true
+	if err := s.save(m); err != nil {
+		return err
+	}
 	if check {
 		err = to.login(ctx)
 	} else {
-		id := m.begins(n, newID(s.From.String()))
-		if err := s.save(m); err != nil { // before the mail, so that a mail that arrives twice has the same ID
-			return err
-		}
 		subject, text := tells(n, s.Name, m.Address, len(m.Sent) == mostMails-1)
 		err = s.mail(ctx, to, id, subject, text)
 	}

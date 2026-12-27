@@ -695,7 +695,7 @@ func TestSitesWithoutABackup(t *testing.T) {
 			for _, name := range names {
 				fails(0, name, strings.Repeat("long ", 100)+"\x1b[31m\nfile", 32)
 			}
-		}, []string{"warning The last backups of 7 sites did not succeed: " + strings.Join(names, " ")}, []string{"Their earlier backups stay", "e.example, on this server: long long", "And 2 more, see the page Backups."}},
+		}, []string{"warning The last backups of 7 sites did not succeed: " + strings.Join(names, " ")}, []string{"Their earlier backups stay", "e.example, on this server: long long", "It is about a.example, b.example, c.example, d.example, e.example, f.example and g.example.", "The page Backups has the reasons of the other 2."}},
 		// The place has a warning, and the sites are not told as if that were something else.
 		"nobody reaches a place": {func() {
 			itself(well, down)

@@ -1,0 +1,29 @@
+# What the kernel keeps sites from is in place before anything of a site runs: ports of
+# their own choice, unusual kinds of sockets, and abstract names of unix sockets. The
+# agent does the same when it starts and every few minutes, but that can be after the
+# first program of a site.
+#
+# Everything else that starts comes after sysinit.target: cron, the services, sockets and
+# slices of sites, SSH and the sessions of users. That target only wants this unit and does
+# not require it, so nothing stays down if it fails. The dashboard and "simple-panel status"
+# then say what is missing.
+[Unit]
+Description=simple-panel: what sites may not do in the kernel
+DefaultDependencies=no
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+# The programs in the kernel stay until the server restarts. The unit stays active because
+# systemd keeps a name for it, see internal/agent/names_linux.go, and gives it back when
+# the unit stops. Nothing stops it before the server does. A restart keeps the name: systemd
+# passes it on to the next run.
+RemainAfterExit=yes
+ExecStart=/usr/bin/simple-panel guard
+NotifyAccess=main
+FileDescriptorStoreMax=4
+# The start of the server waits for this no longer than that.
+TimeoutStartSec=10s
+
+[Install]
+WantedBy=sysinit.target

@@ -32,7 +32,7 @@ fi
 [ "$1" = purge ] || exit 0
 
 deb-systemd-helper purge simple-panel-agent.socket simple-panel.socket \
-	simple-panel-backup.timer \
+	simple-panel-backup.timer simple-panel-guard.service \
 	simple-panel-agent.service simple-panel.service >/dev/null || true
 rm -rf /var/lib/simple-panel/panel /etc/systemd/system/simple-panel-backup.timer.d
 # With the password of the mail server. The link is what "simple-panel notify setup" has enabled.
