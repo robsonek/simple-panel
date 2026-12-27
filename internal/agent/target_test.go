@@ -65,6 +65,26 @@ func TestNoTargetAtAPortThatAnybodyGets(t *testing.T) {
 	}
 }
 
+// Everybody who opens the site would read them. A site that has such a target from before stays changeable.
+func TestNoTargetWhereCloudsKeepSecrets(t *testing.T) {
+	for _, address := range ident.Metadata[1:] { // the first one, no target can have
+		s := portServer(t)
+		spec := proxySite(t, "a.test", "http://"+netip.AddrPortFrom(address, 80).String())
+		if _, err := s.applySite(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), "secrets") {
+			t.Errorf("%s: %v", address, err)
+		}
+		record := spec
+		record.Aliases = []ident.Domain{domain(t, "alias.test")}
+		s.apply(proxySite(t, "a.test", "http://127.0.0.1:3000"))
+		f, err := specFile(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.write(f.path, string(f.data))
+		s.apply(record)
+	}
+}
+
 func TestTheRangeIsThatOfTheKernel(t *testing.T) {
 	s := portServer(t)
 	s.write(portRange, "1024\t65535\n")
