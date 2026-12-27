@@ -44,6 +44,11 @@ func (a *Agent) NotifySettings() (notify.Settings, bool, error) {
 // SetUpNotify saves settings and has the sender look from now on.
 func (a *Agent) SetUpNotify(ctx context.Context, s notify.Settings) error {
 	s.ID = rand.Text()
+	panel, err := a.panelSetup()
+	if err != nil {
+		return err
+	}
+	s.Panel = panel.Domain
 	data, err := s.Encode()
 	if err != nil {
 		return err

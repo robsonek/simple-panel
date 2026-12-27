@@ -7,10 +7,10 @@ import (
 	"mime"
 	"mime/quotedprintable"
 	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/status"
 )
 
@@ -83,27 +83,28 @@ func (e Entry) title() string {
 	if e.Often {
 		title += ", and comes and goes"
 	}
+	if e.Past {
+		title += ", and is over again"
+	}
 	return title
 }
 
-// command returns that of root which helps, or "" if it is none of the panel's: whoever has taken over the panel writes
-// the report, and could have somebody run something else.
-func (e Entry) command() string {
-	command := status.Line(e.Command)
-	if !strings.HasPrefix(command, "sudo ") || strings.Contains(command, "://") || len(command) > mostText {
-		return ""
-	}
-	return command
-}
+// commands are those that the panel has somebody run, and nothing that takes anything away. Whoever has taken over the
+// panel writes the report, and would have him run something else.
+var commands = regexp.MustCompile(`^sudo (` + strings.Join([]string{
+	`simple-panel (setup|nginx reload|ssh confirm|notify (setup|test)|server (clock|swap|overcommit|mariadb-memory [0-9]{1,7}M))`,
+	`systemctl (enable|enable --now|restart|reload|status)( [a-z0-9@._-]{1,100}){1,3}`,
+	`apt-get install cron`,
+}, "|") + `)$`)
 
-// addressOfPanel returns the address of a panel if that is one, and otherwise "".
-func addressOfPanel(text string) string {
-	name, ok := strings.CutPrefix(text, "https://")
-	name, port := strings.CutSuffix(name, ":8443")
-	if domain, err := ident.ParseDomain(name); err == nil && ok && port && domain.String() == name {
-		return text
+// InMail reports whether a mail has this command. Otherwise it says that the dashboard has it.
+func InMail(command string) bool {
+	for one := range strings.SplitSeq(command, "; ") {
+		if !commands.MatchString(one) {
+			return false
+		}
 	}
-	return ""
+	return len(command) <= mostText
 }
 
 // subjectOf says what a mail is about, the most important first.
@@ -145,9 +146,15 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 			}
 			fmt.Fprintf(&b, "* %s%s\n", urgent, e.title())
 			if whole {
-				fmt.Fprintf(&b, "  %s\n", harmless(e.Text, mostText))
-				if command := e.command(); command != "" {
+				if text := harmless(e.Text, mostText); text != "" {
+					fmt.Fprintf(&b, "  %s\n", text)
+				}
+				switch command := status.Line(e.Command); {
+				case command == "":
+				case InMail(command):
 					fmt.Fprintf(&b, "\n      %s\n", command)
+				default:
+					b.WriteString("  The dashboard has the command.\n")
 				}
 				if e.Often {
 					fmt.Fprintf(&b, "\n  It was over and came back several times within a day. From now on, no mail comes each time, but only once it has stayed away for %d hours.\n", hoursOf(restedAfter))

@@ -62,6 +62,17 @@ type Settings struct {
 	User     string // "" for a server that asks for none
 	Password string
 	From, To ident.Email
+
+	// Panel is its domain, as root has set it. That in a report could be that of somebody who has taken over the panel.
+	Panel ident.Domain `json:",omitzero"`
+}
+
+// address returns that of the panel, or "" if it has no domain.
+func (s Settings) address() string {
+	if s.Panel == (ident.Domain{}) {
+		return ""
+	}
+	return "https://" + s.Panel.String() + ":8443"
 }
 
 // DefaultPort is the one for programs that send mail.
@@ -193,14 +204,20 @@ const (
 	forgetsAfter = 24 * time.Hour
 	day          = 24 * time.Hour
 
-	// mostMails go out within a day, apart from dangers. A site can bring something about as often as it likes. So it is
-	// the reason for a few mails only, and all sites together leave some for the server. Dangers have more room: one
-	// about the server always goes out, and one about a site for as long as that site has not used up its own.
+	// mostMails go out within a day, apart from those for dangers and the first one about each site, which count neither
+	// for this nor for all sites together. A site can bring something about as often as it likes. So it is the reason for
+	// a few mails only, and all sites together leave some for the server. Dangers have more room: one about the server
+	// always goes out, and one about a site for as long as that site has not used up its own.
 	mostMails          = 20
 	mostForSite        = 4
 	mostForSites       = 12
 	mostDangersForSite = 6
 	mostEver           = 100 // whatever many sites do together, but for dangers about the server
+
+	// After so many mails for dangers about the server within a day, the next ones are collected for a while: a provider
+	// would close the mailbox. What is over again meanwhile is told as well.
+	mostAtOnce   = 30
+	collectedFor = 29 * time.Minute
 
 	// checkAfter is how long nothing went out until the sender only logs in, to see whether it still can.
 	checkAfter = day

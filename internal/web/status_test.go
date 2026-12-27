@@ -21,6 +21,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -729,5 +730,51 @@ func TestReportWithoutTheAgent(t *testing.T) {
 				t.Errorf("%s, owner: %v: %+v, %v", state, owner, r, err)
 			}
 		}
+	}
+}
+
+// notInMails are the commands that a mail leaves out, with the reason.
+var notInMails = map[string]string{
+	"sudo kill ": "it has the number of a process, and whoever has taken over the panel could write that of another one",
+}
+
+// Each command that the panel shows is one that a mail has, too, or somebody has decided that it does not.
+func TestTheMailsKnowAllCommands(t *testing.T) {
+	paths, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, path := range append(paths, "../../cmd/simple-panel/status.go") {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			literal, ok := n.(*ast.BasicLit)
+			if !ok {
+				return true
+			}
+			command, err := strconv.Unquote(literal.Value)
+			if err != nil || !strings.HasPrefix(command, "sudo ") {
+				return true
+			}
+			found++
+			// What comes behind it is a unit or a number.
+			whole := strings.ReplaceAll(command, "%d", "1152")
+			if strings.HasSuffix(whole, " ") {
+				whole += "a.timer"
+			}
+			if notInMails[command] == "" && !notify.InMail(whole) {
+				t.Errorf("%s: no mail has the command %q, see commands in package notify", path, command)
+			}
+			return true
+		})
+	}
+	if found < 15 {
+		t.Errorf("only %d commands", found)
 	}
 }

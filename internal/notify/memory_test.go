@@ -462,13 +462,40 @@ func TestWhatIsLeftForTheServer(t *testing.T) {
 			mails++
 		}
 	}
-	if mails > mostForSites {
+	if mails > mostForSites+10 { // the first one about each is free
 		t.Errorf("%d mails because of sites", mails)
 	}
 	warning := problem("reboot-needed", status.Warning, "")
 	w.quiet(6, with(warning))
 	if got := w.look(with(warning)); !strings.Contains(got, "new: reboot-needed") {
 		t.Errorf("a warning about the server: %q", got)
+	}
+
+	// Dangers of sites that are taken over together, as in the review: each has its own mails, and they cost nobody
+	// else any. A warning about the server or about another site comes in its usual time.
+	for _, sites := range []int{2, 3, 4, 10} {
+		for _, warning := range []status.Problem{problem("disk-full", status.Warning, "", "/"), old} {
+			w = newWalk(t)
+			dangers := 0
+			evil := func(look int) status.Problem {
+				return problem("redis-full", status.Danger, fmt.Sprintf("evil%d.test", look/3%sites), fmt.Sprint(look/3/sites%3))
+			}
+			for look := range 150 {
+				if w.look(with(evil(look))) != "" {
+					dangers++
+				}
+			}
+			if dangers < 2*sites {
+				t.Fatalf("%d sites make %d mails, so this proves nothing", sites, dangers)
+			}
+			told := ""
+			for look := range 7 {
+				told += w.look(with(evil(150+look), warning))
+			}
+			if !strings.Contains(told, warning.Title) {
+				t.Errorf("%d sites: %s waits: %q; %+v", sites, warning.Title, told, w.m.Sent)
+			}
+		}
 	}
 
 	w = newWalk(t)
@@ -495,13 +522,14 @@ func TestTheLimitOfADay(t *testing.T) {
 	if started > 24*time.Hour {
 		t.Fatalf("after %s", started)
 	}
-	w.quiet(8, with(old))
-	w.quiet(1, with(old, dbDown))
-	if got := w.look(with(old, dbDown)); !strings.Contains(got, "new: service-down mariadb, php-old shop.test") {
+	clock := problem("clock", status.Warning, "")
+	w.quiet(8, with(clock))
+	w.quiet(1, with(clock, dbDown))
+	if got := w.look(with(clock, dbDown)); !strings.Contains(got, "new: service-down mariadb, clock") {
 		t.Errorf("a danger, and what goes along: %q", got)
 	}
 	later := problem("reboot-needed", status.Warning, "")
-	for w.look(with(old, dbDown, later)) == "" {
+	for w.look(with(clock, dbDown, later)) == "" {
 		if w.at.At-started > 30*time.Hour {
 			t.Fatal("what waits is lost")
 		}
@@ -509,6 +537,62 @@ func TestTheLimitOfADay(t *testing.T) {
 	if len(w.last.New) != 1 || w.last.New[0].Title != later.Title {
 		t.Errorf("%+v", w.last)
 	}
+}
+
+// A server that breaks apart, or a panel that somebody has taken over, has another danger at each look. The mails are
+// collected then, and none of the dangers is left out, not even one that is over again by the next mail.
+func TestDangersWithoutAnEnd(t *testing.T) {
+	w := newWalk(t)
+	told, first := map[string]bool{}, map[string]int{}
+	var at []int
+	const looks = 280
+	for look := range looks {
+		var problems []status.Problem
+		for n := max(0, look-2); n <= look; n++ { // each of them for three looks
+			problems = append(problems, problem("service-down", status.Danger, "", fmt.Sprint(n)))
+		}
+		if w.look(with(problems...)) == "" {
+			continue
+		}
+		at = append(at, look)
+		for _, e := range w.last.New {
+			if !told[e.Title] {
+				told[e.Title], first[e.Title] = true, look
+			}
+		}
+	}
+	if len(at) < mostAtOnce || len(at) > mostAtOnce+looks/6+1 {
+		t.Errorf("%d mails, at the looks %v", len(at), at)
+	}
+	for n := range looks - 12 {
+		title := fmt.Sprint("service-down ", n)
+		if !told[title] || first[title]-n > 7 {
+			t.Errorf("%s began at look %d and was told at look %d, %v", title, n, first[title], told[title])
+		}
+	}
+	_, text := tells(news{New: []Entry{{Urgent: true, Title: "MariaDB does not run", Past: true}}}, "web1", "", false)
+	if !strings.Contains(text, "* Urgent: MariaDB does not run, and is over again\n") {
+		t.Errorf("%s", text)
+	}
+}
+
+// A danger that could not be sent while it was there is told once somebody takes the mail.
+func TestADangerWhileNobodyTakesMails(t *testing.T) {
+	w := newWalk(t)
+	w.quiet(1, with(dbDown))
+	w.refuses = true
+	w.wants("refused", with(dbDown))
+	w.refuses = false
+	for range 20 {
+		if got := w.look(with()); got != "" {
+			if got != "new: service-down mariadb" || !w.last.New[0].Past {
+				t.Errorf("%q, %+v", got, w.last)
+			}
+			w.quiet(20, with())
+			return
+		}
+	}
+	t.Error("nobody is told of it")
 }
 
 // The mail says why the next one may not come, and that something comes and goes.

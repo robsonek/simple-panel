@@ -22,7 +22,6 @@ type Memory struct {
 
 	SettingsID string
 	To         string
-	Address    string // of the panel, for a look at which nobody knows it
 
 	Things []thing
 	Sent   []Sent        // the mails of the last day
@@ -39,6 +38,10 @@ type Sent struct {
 	Ago   time.Duration
 	For   []string `json:",omitempty"` // its reasons, see thing.reason
 	Sites bool     `json:",omitempty"` // all of them are sites
+
+	// Free: it counts for no limit of all together, because it went out for a danger, or was the first one of the day
+	// about a site. It would have gone out without all the rest.
+	Free bool `json:",omitempty"`
 }
 
 // Moment is a time that no change of the clock reaches: the start of the system by its ID, and how long ago it was.
@@ -86,10 +89,14 @@ type thing struct {
 	Told   string // the level that was told, or ""
 	Over   bool   // it was told and is gone, and only kept for the next time
 	Rounds int    // how often it was told as new, each time less than a day after it was gone
+	Owed   bool   // it is a danger that waits for the next mail, and is told whether it is over by then or not
 }
 
 // flaps reports whether it was told that this comes and goes.
 func (t *thing) flaps() bool { return t.Rounds >= mostRounds }
+
+// missed reports whether it is a danger that somebody was to be told of, and that is not there right now.
+func (t *thing) missed() bool { return t.Owed && !t.Here && t.Told == "" }
 
 // isGone reports whether it has been away for long enough.
 func (t *thing) isGone() bool {
@@ -246,9 +253,6 @@ func (m *Memory) uses(s Settings) {
 
 // looks takes in what a report says. elapsed has passed since the one before.
 func (m *Memory) looks(r status.Report, elapsed time.Duration) {
-	if r.Server != nil && r.Server.Address != "" {
-		m.Address = addressOfPanel(r.Server.Address)
-	}
 	seen := make([]bool, len(m.Things))
 	for _, p := range problemsOf(r) {
 		names := namesOf(p)
@@ -286,7 +290,7 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 		}
 	}
 	m.Things = slices.DeleteFunc(m.Things, func(t thing) bool {
-		return !t.Here && t.Told == "" && (t.Over && t.Away >= forgetsAfter || !t.Over && t.Away >= goneAfter)
+		return !t.Here && t.Told == "" && !t.Owed && (t.Over && t.Away >= forgetsAfter || !t.Over && t.Away >= goneAfter)
 	})
 }
 
@@ -314,7 +318,7 @@ func (t *thing) isThere(level string, elapsed time.Duration) {
 
 // leastWorth returns the thing that can be forgotten first if there are too many, or -1.
 func (m *Memory) leastWorth(seen []bool) int {
-	for _, is := range []func(*thing) bool{func(t *thing) bool { return t.Over }, func(t *thing) bool { return !t.Here && t.Told == "" }} {
+	for _, is := range []func(*thing) bool{func(t *thing) bool { return t.Over }, func(t *thing) bool { return !t.Here && t.Told == "" && !t.Owed }} {
 		for i := range m.Things {
 			if !seen[i] && is(&m.Things[i]) {
 				return i
@@ -370,14 +374,20 @@ type Entry struct {
 	Site                 string
 	Title, Text, Command string
 	Often                bool // it comes and goes
+	Past                 bool // it is over again
+	Now                  bool // it was due, and does not only go along
 }
 
-// order is where an entry comes in a mail: what is urgent first, and then what is about the server.
+// order is where an entry comes in a mail: what is urgent first, then what is about the server, and what only goes along
+// last: a list does not have all of them.
 func (e Entry) order() (n int) {
 	if !e.Urgent {
-		n += 2
+		n += 4
 	}
 	if e.Site != "" {
+		n += 2
+	}
+	if !e.Now {
 		n++
 	}
 	return n
@@ -414,14 +424,28 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 			}
 		}
 	}
+	for i := range m.Things {
+		if t := &m.Things[i]; t.missed() && t.Away >= goneAfter {
+			due = append(due, t)
+		}
+	}
 	if !m.enough(&n, due) {
 		return news{}, false
+	}
+	for i := range m.Things {
+		if t := &m.Things[i]; t.missed() {
+			n.told = append(n.told, t)
+			if e := (Entry{Urgent: true, Site: t.Site, Title: t.Title, Past: t.Away >= goneAfter, Now: true}); !slices.Contains(n.New, e) {
+				n.New = append(n.New, e)
+			}
+		}
 	}
 	for _, p := range problems {
 		e, things := Entry{Urgent: p.Level == status.Danger, Site: p.Site, Title: p.Title, Text: p.Text, Command: p.Command}, of(p)
 		switch {
 		case slices.ContainsFunc(things, (*thing).along):
 			e.Often = slices.ContainsFunc(things, func(t *thing) bool { return t.Told == "" && t.Rounds+1 >= mostRounds })
+			e.Now = slices.ContainsFunc(things, (*thing).due)
 			n.New, n.told = append(n.New, e), append(n.told, things...)
 		case slices.ContainsFunc(things, func(t *thing) bool { return t.Told != "" }):
 			n.Still = append(n.Still, e)
@@ -443,12 +467,20 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 
 // enough reports whether what is due is enough for a mail, and notes why it goes out.
 func (m *Memory) enough(n *news, due []*thing) bool {
-	bySites := 0
+	calm, bySites, ofServer, last := 0, 0, 0, time.Duration(day)
 	for _, mail := range m.Sent {
-		if mail.Sites {
-			bySites++
+		switch {
+		case !mail.Free:
+			calm++
+			if mail.Sites {
+				bySites++
+			}
+		case !mail.Sites:
+			ofServer++
+			last = min(last, mail.Ago)
 		}
 	}
+	collects := ofServer >= mostAtOnce && last < collectedFor
 	n.why.Sites = true
 	for _, t := range due {
 		mine := 0
@@ -457,10 +489,18 @@ func (m *Memory) enough(n *news, due []*thing) bool {
 				mine++
 			}
 		}
-		ok := len(m.Sent) < mostMails && (t.Site == "" || mine < mostForSite && bySites < mostForSites)
-		if t.Here && t.Level == status.Danger { // and it was not told as one
-			ok = t.Site == "" || mine < mostDangersForSite && len(m.Sent) < mostEver
+		ok := calm < mostMails && (t.Site == "" || mine < mostForSite && bySites < mostForSites)
+		free := t.Site != "" && mine == 0 && len(m.Sent) < mostEver
+		danger := t.Told == "" && t.Owed || t.Here && t.Level == status.Danger // and it was not told as one
+		if danger && t.Site == "" {
+			free, t.Owed = true, true
+		} else if danger {
+			free = mine < mostDangersForSite && len(m.Sent) < mostEver
 		}
+		if ok = ok || free; t.Site == "" && collects {
+			ok = false
+		}
+		n.why.Free = n.why.Free || ok && free
 		if !ok || slices.Contains(n.why.For, t.reason()) {
 			continue
 		}
@@ -503,10 +543,13 @@ func (m *Memory) arrived(n news, at time.Time) {
 		if t.Told == "" {
 			t.Rounds++
 		}
-		t.Told = t.Level
+		if t.Told = t.Level; !t.Here && t.Away >= goneAfter { // and was told as over
+			t.Told, t.Over = "", true
+		}
+		t.Owed = false
 	}
 	for _, t := range n.gone {
-		t.Told, t.Over = "", true
+		t.Told, t.Over, t.Owed = "", true, false
 	}
 	m.Sending, m.LastMail, m.Sent = nil, at, append(m.Sent, n.why)
 	m.works()
@@ -527,7 +570,17 @@ func (m *Memory) fails(reason string, at time.Time) {
 }
 
 // Limited reports whether only dangers make another mail, because of the limit for a day.
-func (m *Memory) Limited() bool { return len(m.Sent) >= mostMails }
+func (m *Memory) Limited() bool { return m.calm() >= mostMails }
+
+// calm counts the mails of a day that count for the limit.
+func (m *Memory) calm() (n int) {
+	for _, mail := range m.Sent {
+		if !mail.Free {
+			n++
+		}
+	}
+	return n
+}
 
 // waits reports whether the last attempt was a short time ago.
 func (m *Memory) waits() bool { return m.Failing != nil && m.Failing.Wait > 0 }

@@ -171,7 +171,7 @@ func (s *Sender) Run(ctx context.Context) error {
 	if check {
 		err = to.login(ctx)
 	} else {
-		subject, text := tells(n, s.Name, m.Address, len(m.Sent) == mostMails-1)
+		subject, text := tells(n, s.Name, s.address(), !n.why.Free && m.calm() == mostMails-1)
 		err = s.mail(ctx, to, id, subject, text)
 	}
 	switch {
