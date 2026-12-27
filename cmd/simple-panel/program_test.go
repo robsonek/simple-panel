@@ -482,23 +482,28 @@ func TestTwoSignalsAtOnceAreOne(t *testing.T) {
 // On a server without room, the copy of the script can take long to become the command. It is told after that.
 func TestASignalLongBeforeTheCommandIsThere(t *testing.T) {
 	p := newPausing(t)
-	const start = "\t/usr/bin/env -i"
-	// The copy waits, with the arguments and the traps of the script, before it becomes the command.
+	const start, tells = "\t/usr/bin/env -i", "\t\tkill -TERM \"$pid\"\n"
+	// The copy waits for the test, with the arguments and the traps of the script, before it becomes the command.
 	script := regexp.MustCompile(`(?s)\t/usr/bin/env -i.*?9>&- &\n`).ReplaceAllStringFunc(p.read("run"), func(starts string) string {
-		return "\t{\n\t\ttrap : TERM\n\t\tsleep 2.5\n\t\texec " + strings.TrimPrefix(strings.TrimSuffix(starts, " &\n"), "\t") + "\n\t} &\n"
+		return "\t{\n\t\ttrap : TERM\n\t\twhile [ ! -e \"$HOME/go\" ]; do sleep 0.05; done\n\t\texec " + strings.TrimPrefix(strings.TrimSuffix(starts, " &\n"), "\t") + "\n\t} &\n"
 	})
-	if !strings.Contains(script, "exec "+strings.TrimPrefix(start, "\t")) {
-		t.Fatal("the script starts the command in another way")
+	if !strings.Contains(script, "exec "+strings.TrimPrefix(start, "\t")) || strings.Count(script, tells) != 1 {
+		t.Fatal("the script starts the command, or tells it to end, in another way")
 	}
-	p.write("run", script)
-	began := time.Now()
+	p.write("run", strings.Replace(script, tells, tells+"\t\techo told >>\"$HOME/told\"\n", 1))
 	p.start()
 	p.until("the start", func() bool { return p.read("logs/program-queue.state") == "runs" })
-	time.Sleep(200 * time.Millisecond)
-	// From the start, because nobody knows how late this one is on a computer that is busy.
-	if _, code := p.stop(); code != 0 || time.Since(began) < 2500*time.Millisecond {
-		t.Errorf("exit code %d after %s", code, time.Since(began))
+	p.signals()
+	p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+	time.Sleep(1500 * time.Millisecond) // it does not give up either
+	if told := p.read("told"); told != "" || len(p.end) != 0 {
+		t.Errorf("before the command is there, it was told %q, and the script has ended: %v", told, len(p.end) != 0)
 	}
+	p.write("go", "")
+	if code := p.ended(); code != 0 || p.read("told") != "told" {
+		t.Errorf("exit code %d, and the command was told %q", code, p.read("told"))
+	}
+	// It can be told before its first line, and then it does nothing at all.
 	if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {
 		t.Errorf("it did %q", did)
 	}
