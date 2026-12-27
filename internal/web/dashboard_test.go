@@ -135,7 +135,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		}, "/server", []string{"The kernel does not keep sites from all that it should", "no such program; sites can open ports.", "sudo systemctl restart simple-panel-agent"}},
 		{"a site at the name", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedName, What: "systemd tells somebody: a program of the user sp_x has the name (process 7)"}}
-		}, "/server", []string{"A site can hear what this server starts", "Systemd tells somebody: a program of the user sp_x has the name (process 7).", "turn that site off", "sudo systemctl restart simple-panel-guard"}},
+		}, "/server", []string{"A site can hear what this server starts", "Systemd tells somebody: a program of the user sp_x has the name (process 7).", "turn that site off", "A restart of the server ends it as well"}},
 		{"a start without guards", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "when the server started, the unit did not do its work"}}
 		}, "/server", []string{"Sites were not kept from everything", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},

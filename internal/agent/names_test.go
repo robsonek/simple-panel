@@ -45,16 +45,16 @@ func TestTheUnitTakesTheNames(t *testing.T) {
 		about       string // "" if all is well
 		want        string
 	}{
-		"all is well":                     {"1", "1", nameState{}, nameState{}, 0, "", ""},
-		"the unit has failed before":      {"0", "1", nameState{}, nameState{}, 1, "", ""},
-		"Plymouth still runs":             {"1", "1", nameState{ending: true}, nameState{ending: true}, 0, "", ""},
-		"the unit came after Plymouth":    {"0", "1", nameState{ending: true}, nameState{ending: true}, 1, "", ""},
-		"Plymouth has ended":              {"1", "1", nameState{loose: true}, nameState{}, 1, "", ""},
-		"a site was there first":          {"0", "0", nameState{stranger: stranger}, nameState{stranger: stranger}, 1, api.UnguardedName, stranger},
-		"it does not work":                {"0", "0", nameState{}, nameState{}, 1, api.UnguardedStart, "cannot keep sites from hearing"},
-		"what was left still takes it":    {"1", "1", nameState{loose: true}, nameState{loose: true}, 1, api.UnguardedStart, "cannot keep sites from hearing"},
-		"another process of root has it":  {"0", "0", nameState{}, nameState{}, 1, api.UnguardedStart, guardUnit},
-		"one that had it, and it is gone": {"0", "1", nameState{stranger: stranger}, nameState{}, 1, "", ""},
+		"all is well":                    {"1", "1", nameState{}, nameState{}, 0, "", ""},
+		"the unit has failed before":     {"0", "1", nameState{}, nameState{}, 1, "", ""},
+		"Plymouth still runs":            {"1", "1", nameState{ending: true}, nameState{ending: true}, 0, "", ""},
+		"the unit came after Plymouth":   {"0", "1", nameState{ending: true}, nameState{ending: true}, 1, "", ""},
+		"Plymouth has ended":             {"1", "1", nameState{loose: true}, nameState{}, 1, "", ""},
+		"a site was there first":         {"0", "0", nameState{stranger: stranger}, nameState{stranger: stranger}, 0, api.UnguardedName, stranger},
+		"it does not work":               {"0", "0", nameState{}, nameState{}, 1, api.UnguardedStart, "cannot keep sites from hearing"},
+		"what was left still takes it":   {"1", "1", nameState{loose: true}, nameState{loose: true}, 1, api.UnguardedStart, "cannot keep sites from hearing"},
+		"another process of root has it": {"0", "0", nameState{}, nameState{}, 1, api.UnguardedStart, guardUnit},
+		"a site was faster":              {"0", "0", nameState{}, nameState{stranger: stranger}, 1, api.UnguardedName, stranger},
 	} {
 		s := guardedServer(t, tt.kept)
 		restarts := onRestart(s, func(int) { s.shown[guardUnit] = "NFileDescriptorStore=" + tt.after + "\n" })
@@ -65,7 +65,7 @@ func TestTheUnitTakesTheNames(t *testing.T) {
 			return tt.then, nil
 		}
 		got, soon, err := s.keepNames(t.Context())
-		if soon != tt.then.ending {
+		if soon != (tt.then.ending || tt.then.stranger != "") {
 			t.Errorf("%s: it looks again soon: %v", name, soon)
 		}
 		if err != nil || *restarts != tt.restarts || (len(got) > 0) != (tt.about != "") {

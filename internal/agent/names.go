@@ -33,7 +33,8 @@ const (
 	unitMissed = guardUnit + " did not do its work"
 )
 
-// guardEvery is how often KeepGuards looks, and guardSoon the same while Plymouth has not ended yet. Replaced by tests.
+// guardEvery is how often KeepGuards looks, and guardSoon the same while somebody has a name who will end: Plymouth,
+// or a site that is being turned off. Replaced by tests.
 var guardEvery, guardSoon = 5 * time.Minute, 5 * time.Second
 
 // nameState is how it is with spokenNames.
@@ -93,6 +94,9 @@ func (a *Agent) keepNames(ctx context.Context) (missing []api.Unguarded, soon bo
 	if kept && !state.loose {
 		return nil, state.ending, nil
 	}
+	if state.stranger != "" { // the unit could not have it either, until that program has ended
+		return heardBy(state.stranger), true, nil
+	}
 	started := a.systemctl(ctx, "restart", guardUnit)
 	if kept, err = a.keptNames(ctx); err != nil {
 		return nil, false, err
@@ -104,13 +108,17 @@ func (a *Agent) keepNames(ctx context.Context) (missing []api.Unguarded, soon bo
 	case kept && !state.loose:
 		return nil, state.ending, nil
 	case state.stranger != "":
-		return []api.Unguarded{{About: api.UnguardedName, What: listensToSystemd + ": " + state.stranger}}, false, nil
+		return heardBy(state.stranger), true, nil
 	}
 	what := guardUnit + " cannot keep sites from hearing what systemd starts"
 	if started != nil {
 		what += ": " + started.Error()
 	}
 	return []api.Unguarded{{About: api.UnguardedStart, What: what}}, false, nil
+}
+
+func heardBy(stranger string) []api.Unguarded {
+	return []api.Unguarded{{About: api.UnguardedName, What: listensToSystemd + ": " + stranger}}
 }
 
 const listensToSystemd = "systemd tells somebody the name of each unit that it starts, and so which sites there are and what they run"

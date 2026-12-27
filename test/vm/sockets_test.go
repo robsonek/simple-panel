@@ -480,12 +480,12 @@ func checkTheNameStays(t *testing.T, spec api.SiteSpec) {
 		return len(got) == 1 && strings.HasPrefix(got[0], "name: ") && strings.Contains(got[0], "a program of the user "+spec.User.String()+" has the name")
 	})
 	out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput()
-	if !strings.Contains(string(out), "A site can hear what this server starts") || !strings.Contains(string(out), "sudo systemctl restart simple-panel-guard") {
+	if !strings.Contains(string(out), "A site can hear what this server starts") || !strings.Contains(string(out), "turn that site off in the panel") {
 		t.Errorf("the status: %s", out)
 	}
 }
 
-// What the panel advises then: turn the site off, and start the unit again.
+// What the panel advises then: turn the site off, wait until the line has gone, and turn it on again.
 func TestPackageGuardTakesTheNameBack(t *testing.T) {
 	spec := installedSite(t)
 	write(t, waitingPath, waitingScript)
@@ -501,15 +501,15 @@ func TestPackageGuardTakesTheNameBack(t *testing.T) {
 	if stored := property(t, guardUnit, "NFileDescriptorStore"); stored != "0" {
 		t.Errorf("%s names although the site has it", stored)
 	}
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	within(t, time.Minute, "it is said", func() bool { got := unguarded(t); return len(got) == 1 && strings.HasPrefix(got[0], "name: ") })
 	spec.Enabled = false
 	mustApply(t, spec)
-	output(t, "/usr/bin/systemctl", "restart", guardUnit)
+	within(t, 50*time.Second, "the line has gone", func() bool { return len(unguarded(t)) == 0 })
 	checkGuardUnit(t)
 	spec.Enabled = true
 	mustApply(t, spec)
 	within(t, time.Minute, "the program waits again", func() bool { return inFile(heard, "waits")() && !either() })
-	output(t, "/usr/bin/systemctl", "restart", agentUnit)
-	eventually(t, "nothing is said any more", func() bool { return len(unguarded(t)) == 0 })
 	time.Sleep(3 * time.Second)
 	if either() {
 		t.Error("the site has the name again")
@@ -536,7 +536,7 @@ func TestPackageGuardWithPlymouth(t *testing.T) {
 	const site, spy = "/var/www/package.test/waiting.txt", "sp-test-waiting.service"
 	if _, err := os.Stat(rebootFile); err != nil {
 		spec := installedSite(t)
-		aptGet(t, "install", "plymouth")
+		aptGet(t, "install", "plymouth", "plymouth-themes")
 		write(t, waitingPath, waitingScript)
 		write(t, "/etc/systemd/system/"+spy, "[Unit]\nDefaultDependencies=no\nAfter=sysinit.target\nBefore=cron.service "+agentUnit+"\n[Service]\nType=exec\nUser="+spec.User.String()+
 			"\nExecStart=/bin/sh -c 'exec python3 "+waitingPath+" "+plymouth+" >"+site+"'\n[Install]\nWantedBy=basic.target\n")
@@ -554,6 +554,10 @@ func TestPackageGuardWithPlymouth(t *testing.T) {
 	}
 	journal := output(t, "/usr/bin/journalctl", "--boot", "--output=short-monotonic", "--unit=plymouth-start.service", "--unit=plymouth-quit.service", "--unit="+guardUnit)
 	t.Logf("%s", journal)
+	// It tells systemd so once it has the name, and that is before anything of a site.
+	if !strings.Contains(output(t, "/usr/bin/journalctl", "--boot", "--output=cat"), " (plymouthd).") || !strings.Contains(journal, "Started plymouth-start.service") {
+		t.Fatal("Plymouth has not run, so this proves nothing")
+	}
 	if exec.Command("/usr/bin/pgrep", "-x", "plymouthd").Run() == nil {
 		output(t, "/usr/bin/plymouth", "quit")
 		eventually(t, "Plymouth has ended", func() bool { return exec.Command("/usr/bin/pgrep", "-x", "plymouthd").Run() != nil })

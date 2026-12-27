@@ -363,8 +363,7 @@ func (h *health) aboutGuards() {
 		what := sentenceEnd(capital(one.What))
 		switch one.About {
 		case api.UnguardedName:
-			add("A site can hear what this server starts", what+" It cannot do anything with that but learn. To end it, turn that site off in the panel, which ends its programs. Then run this on the server, and turn the site on again:",
-				"sudo systemctl restart simple-panel-guard")
+			add("A site can hear what this server starts", what+" It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.", "")
 		case api.UnguardedModule:
 			add("The kernel has a module that no site needs", what+" It goes when the server restarts, so nothing has to be done before the next restart.", "")
 		case api.UnguardedStart:
