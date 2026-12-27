@@ -20,13 +20,14 @@ import (
 // netKernel is nft and what the kernel has.
 type netKernel struct {
 	*server
-	mu     sync.Mutex
-	table  string // the content of the last file that was loaded, or ""
-	loads  int
-	refuse string // what "nft -c" says about any file
-	broken string // what "nft -f" says, although -c was fine
-	silent string // what "nft list" says
-	losing int    // how many loads somebody undoes at once
+	mu       sync.Mutex
+	table    string // the content of the last file that was loaded, or ""
+	loads    int
+	refuse   string // what "nft -c" says about any file
+	broken   string // what "nft -f" says, although -c was fine
+	silent   string // what "nft list" says
+	losing   int    // how many loads somebody undoes at once
+	meddling int    // how often somebody takes the open sites out right after a load
 
 	changed  func()              // what hearNetwork calls
 	elements map[string][]string // of the sets that a load has filled
@@ -58,6 +59,10 @@ func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error
 			n.elements[line[1]] = append(n.elements[line[1]], line[2])
 		}
 		n.table, n.loads = string(data), n.loads+1
+		if n.meddling > 0 {
+			n.meddling--
+			delete(n.elements, "open")
+		}
 		if n.losing > 0 {
 			n.losing--
 			n.table = ""
@@ -520,6 +525,13 @@ func TestATableThatGoesDuringALoadComesBack(t *testing.T) {
 	}
 	if _, now := n.loaded(); now != loads {
 		t.Error("the rules were loaded because of a question without an answer")
+	}
+	n.silent = ""
+	// Somebody changes the rules between the load and the first look. That must not count as right from then on.
+	n.apply(phpSite(t, "c.test"))
+	n.meddling = 1
+	if err := n.ensureNetwork(gently(t.Context())); err != nil || len(n.elements["open"]) == 0 {
+		t.Errorf("%v, %q", err, n.elements["open"])
 	}
 	// Without a file there is nothing to load.
 	n = newNetKernel(t)

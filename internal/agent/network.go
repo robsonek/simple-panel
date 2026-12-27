@@ -279,23 +279,39 @@ type notSeen struct{ error }
 
 func (e notSeen) Unwrap() error { return e.error }
 
-// loadNetwork loads the file, which is a complete one at every moment, and remembers what the kernel has then.
+// loadNetwork loads the file, which is a complete one at every moment, and remembers what the kernel has then. If the file is
+// a new one, it does so until the kernel has the same twice: what somebody changes between a load and the first look would
+// otherwise count as right from then on.
 func (a *Agent) loadNetwork(ctx context.Context) error {
 	a.networkLock.Lock()
 	defer a.networkLock.Unlock()
 	a.networkTable = ""
-	if err := a.nft(ctx, "-f", a.at(networkRules)); err != nil {
+	content, err := os.ReadFile(a.at(networkRules))
+	if err != nil {
 		return err
 	}
-	table, err := a.listNetwork(ctx)
-	if err == nil && !strings.Contains(table, "hook output") {
-		err = errors.New("nft has loaded the rules, but the kernel does not have them")
+	seen := ""
+	if a.networkContent == string(content) {
+		seen = a.networkSeen
 	}
-	if err != nil {
-		return notSeen{err}
+	for range 4 {
+		if err := a.nft(ctx, "-f", a.at(networkRules)); err != nil {
+			return err
+		}
+		table, err := a.listNetwork(ctx)
+		if err == nil && !strings.Contains(table, "hook output") {
+			err = errors.New("nft has loaded the rules, but the kernel does not have them")
+		}
+		if err != nil {
+			return notSeen{err}
+		}
+		if table == seen {
+			a.networkTable, a.networkSeen, a.networkContent = table, table, string(content)
+			return nil
+		}
+		seen = table
 	}
-	a.networkTable = table
-	return nil
+	return notSeen{errors.New("somebody changes the rules again as soon as they are loaded")}
 }
 
 // networkLoaded reports whether the kernel still has what it had after the last load.

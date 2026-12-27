@@ -159,6 +159,8 @@ type Agent struct {
 	networkRange    string        // the ports that the rules have, only for KeepNetwork
 	networkLock     sync.Mutex    // for a load of the rules, and the next one:
 	networkTable    string        // what the kernel had after the last load, or ""
+	networkContent  string        // of the file at the last load that has worked, and
+	networkSeen     string        // what the kernel had after it
 	networkReload   bool          // units were written that systemd has not read, with changeLock
 	networkSaid     string        // what has gone wrong at the last look, only for KeepNetwork
 	networkRepaired int           // see networkRepairs, only for KeepNetwork
