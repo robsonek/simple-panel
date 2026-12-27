@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -65,6 +66,15 @@ func (p *panel) signed(s *Session, b *passkeytest.Browser, request ...string) st
 	}
 	answer, err := b.Get(asked)
 	return passkeytest.Must(p.t, answer, err)
+}
+
+// logged returns what is logged from now on until the end of the test, of any level.
+func logged(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	log, before := &bytes.Buffer{}, slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	return log
 }
 
 func (p *panel) onlyPasskey(s *Session) store.Passkey {
@@ -393,6 +403,9 @@ func TestACopyOfAPasskeyThatCountsIsNoticed(t *testing.T) {
 	if _, err := p.passkeyLogin(thief); err != ErrPasskeyCount {
 		t.Errorf("PasskeyLogin with the copy: %v", err)
 	}
+	if at := p.onlyPasskey(s).CopiedAt; !at.Equal(p.time) {
+		t.Errorf("the owner does not see it: %v", at)
+	}
 	thief.Counts = false // it says the number of the last time once more
 	if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, p.signed(s, thief)); err != ErrPasskeyCount {
 		t.Errorf("ConfirmWithPasskey with the copy: %v", err)
@@ -440,6 +453,61 @@ func TestPasskeysAreForOneDomain(t *testing.T) {
 	}
 }
 
+// At an address there is no origin to compare with, and an empty one must not be right.
+func TestNothingIsFinishedAtAnAddress(t *testing.T) {
+	b := &passkeytest.Browser{}
+	p, _, s := withPasskey(t, b)
+	nowhere := func(d map[string]any) { d["origin"] = "" }
+	b.ClientData = nowhere
+	for name, at := range map[string]Place{"an address": PlaceOf("192.0.2.1:8443"), "nowhere": {}, "no origin": {domain: "panel.example.com"}} {
+		asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Phone")
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, err := (&passkeytest.Browser{Origin: panelOrigin, ClientData: nowhere}).Create(asked)
+		if _, err := p.CreatePasskey(t.Context(), s, at, passkeytest.Must(t, answer, err), home); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("CreatePasskey at %s: %v", name, err)
+		}
+		asked, err = p.BeginPasskeyLogin(here, home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, err = b.Get(asked)
+		if cookie, _, _, err := p.PasskeyLogin(t.Context(), at, passkeytest.Must(t, answer, err), home); !errors.Is(err, store.ErrNotFound) || cookie != nil {
+			t.Errorf("PasskeyLogin at %s: %v", name, err)
+		}
+		if err := p.ConfirmWithPasskey(t.Context(), s, at, nil, p.signed(s, b)); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("ConfirmWithPasskey at %s: %v", name, err)
+		}
+	}
+	p.onlyPasskey(s)
+}
+
+// What the library compares is what the browser has signed. That the passkey was made for this domain, and
+// for whom, only the panel knows.
+func TestThePanelComparesWhatItHasStored(t *testing.T) {
+	for change, reason := range map[string]string{
+		"UPDATE passkeys SET domain = 'cp.example.org'":       "no account has it for this domain",
+		"UPDATE users SET passkey_handle = x'00'":             "it belongs to another account",
+		"UPDATE users SET passkey_handle = NULL WHERE id = 1": "it belongs to another account",
+	} {
+		b := &passkeytest.Browser{}
+		p, _, _ := withPasskey(t, b)
+		db, err := sql.Open("sqlite", "file:"+p.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(change); err != nil {
+			t.Fatal(err)
+		}
+		log := logged(t)
+		if _, err := p.passkeyLogin(b); err != ErrInvalidCredentials || !strings.Contains(log.String(), reason) {
+			t.Errorf("%s: %v, %s", change, err, log)
+		}
+	}
+}
+
 func TestPlaceOf(t *testing.T) {
 	for host, want := range map[string]Place{
 		"panel.example.com:8443": {"panel.example.com", "https://panel.example.com:8443"},
@@ -448,6 +516,9 @@ func TestPlaceOf(t *testing.T) {
 		"panel.example.com":      {"panel.example.com", "https://panel.example.com"},
 		"192.0.2.1:8443":         {}, "192.0.2.1": {}, "[2001:db8::1]:8443": {}, "2001:db8::1": {}, "[2001:db8::1]": {},
 		"localhost:18080": {}, "": {}, ":8443": {}, "panel": {}, "a b.example.com:1": {}, "panel.example.com/x": {},
+		"PANEL.example.com.:8443": {"panel.example.com", "https://panel.example.com:8443"},
+		"127.1:8443":              {}, "0x7f.1": {}, "2130706433:8443": {}, "1.2.3.4.5": {}, ".": {}, "panel..example.com": {}, "user@panel.example.com": {},
+		"[fe80::1%25eth0]:8443": {}, "[::ffff:192.0.2.1]:8443": {}, "panel.example.com:8443:1": {}, "https://panel.example.com": {},
 	} {
 		if got := PlaceOf(host); got != want {
 			t.Errorf("PlaceOf(%q) = %+v, want %+v", host, got, want)
@@ -459,20 +530,21 @@ func TestCreatingAPasskeyIsRefused(t *testing.T) {
 	for name, c := range map[string]struct {
 		browser passkeytest.Browser
 		want    error
+		reason  string // in the log; empty if the library has to find it out
 	}{
-		"a site below the domain":         {passkeytest.Browser{Origin: "https://shop.panel.example.com:8443"}, ErrPasskeyFormat},
-		"another port":                    {passkeytest.Browser{Origin: "https://panel.example.com"}, ErrPasskeyFormat},
-		"in a frame of another site":      {passkeytest.Browser{Origin: panelOrigin, CrossOrigin: true}, ErrPasskeyFormat},
-		"nobody has touched it":           {passkeytest.Browser{Origin: panelOrigin, Absent: true}, ErrPasskeyFormat},
-		"nobody was checked":              {passkeytest.Browser{Origin: panelOrigin, Unverified: true}, ErrPasskeyFormat},
-		"an algorithm that nobody wanted": {passkeytest.Browser{Origin: panelOrigin, Algorithm: passkeytest.ES384}, ErrPasskeyFormat},
-		"a certificate":                   {passkeytest.Browser{Origin: panelOrigin, Statement: "packed with a certificate"}, ErrPasskeyFormat},
-		"another statement":               {passkeytest.Browser{Origin: panelOrigin, Statement: "tpm"}, ErrPasskeyFormat},
-		"a statement nobody knows":        {passkeytest.Browser{Origin: panelOrigin, Statement: "mine"}, ErrPasskeyFormat},
+		"a site below the domain":         {passkeytest.Browser{Origin: "https://shop.panel.example.com:8443"}, ErrPasskeyFormat, ""},
+		"another port":                    {passkeytest.Browser{Origin: "https://panel.example.com"}, ErrPasskeyFormat, ""},
+		"in a frame of another site":      {passkeytest.Browser{Origin: panelOrigin, CrossOrigin: true}, ErrPasskeyFormat, ""},
+		"nobody has touched it":           {passkeytest.Browser{Origin: panelOrigin, Absent: true}, ErrPasskeyFormat, ""},
+		"nobody was checked":              {passkeytest.Browser{Origin: panelOrigin, Unverified: true}, ErrPasskeyFormat, ""},
+		"an algorithm that nobody wanted": {passkeytest.Browser{Origin: panelOrigin, Algorithm: passkeytest.ES384}, ErrPasskeyFormat, ""},
+		"a certificate":                   {passkeytest.Browser{Origin: panelOrigin, Statement: "packed with a certificate"}, ErrPasskeyFormat, "it has a certificate of its maker"},
+		"another statement":               {passkeytest.Browser{Origin: panelOrigin, Statement: "tpm"}, ErrPasskeyFormat, "it has a statement of its maker"},
+		"a statement nobody knows":        {passkeytest.Browser{Origin: panelOrigin, Statement: "mine"}, ErrPasskeyFormat, "it has a statement of its maker"},
 		"a signature": {passkeytest.Browser{Origin: panelOrigin, ClientData: func(d map[string]any) { d["type"] = "webauthn.get" }},
-			ErrPasskeyFormat},
+			ErrPasskeyFormat, ""},
 		"another challenge": {passkeytest.Browser{Origin: panelOrigin, ClientData: func(d map[string]any) { d["challenge"] = strings.Repeat("A", 43) }},
-			ErrPasskeyExpired},
+			ErrPasskeyExpired, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPanel(t)
@@ -482,8 +554,17 @@ func TestCreatingAPasskeyIsRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 			answer, err := c.browser.Create(asked)
-			if name, err := p.CreatePasskey(t.Context(), s, here, passkeytest.Must(t, answer, err), home); err != c.want || name != "" {
-				t.Errorf("CreatePasskey: %q, %v, want %v", name, err, c.want)
+			wantName := "Laptop" // for the audit log
+			if c.want == ErrPasskeyExpired {
+				wantName = ""
+			}
+			log := logged(t)
+			if name, err := p.CreatePasskey(t.Context(), s, here, passkeytest.Must(t, answer, err), home); err != c.want || name != wantName {
+				t.Errorf("CreatePasskey: %q, %v, want %q, %v", name, err, wantName, c.want)
+			}
+			// The library would refuse some of them as well, but only after it has read them.
+			if !strings.Contains(log.String(), c.reason) {
+				t.Errorf("the reason: %s, want %q", log, c.reason)
 			}
 			if list, err := p.Passkeys(t.Context(), s); err != nil || len(list) != 0 {
 				t.Errorf("%d passkeys, %v", len(list), err)
@@ -784,7 +865,14 @@ func TestARemovedPasskeySignsOut(t *testing.T) {
 	}
 }
 
+// Everybody can send these as often as he likes.
 func TestBrokenAnswers(t *testing.T) {
+	log := logged(t)
+	defer func() {
+		if strings.Contains(log.String(), "level=INFO") {
+			t.Errorf("the log fills up: %.300s", log)
+		}
+	}()
 	p, _, s := withPasskey(t, &passkeytest.Browser{})
 	for _, answer := range []string{"", "null", "{}", "[]", `{"id":"AA","rawId":"AA","type":"public-key","response":{}}`, strings.Repeat("[", 60000),
 		`{"id":"AA","rawId":"AA","type":"public-key","response":{"clientDataJSON":"e30","authenticatorData":"AA","signature":"AA","attestationObject":"oA"}}`} {
