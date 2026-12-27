@@ -1,12 +1,15 @@
 package web
 
 import (
+	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
 )
 
@@ -170,6 +173,9 @@ func TestAPasskeyThatWasCopied(t *testing.T) {
 		t.Errorf("the copy: %d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("admin | login | admin | " + clientIP + " | the passkey has not counted up, there may be a copy")
+	if p.failures.String() != clientIP+" login failed\n" {
+		t.Errorf("fail2ban sees %q", p.failures)
+	}
 }
 
 // At an address, or at another domain, nobody is asked for what he cannot have, and nobody is locked out.
@@ -241,6 +247,46 @@ func TestAddingAPasskeyNeedsACode(t *testing.T) {
 	wantText(t, "account", p.get("/account"), "My phone")
 }
 
+// The script shows what the page says.
+func TestTooManyPasskeysAtTheSignIn(t *testing.T) {
+	p, _ := withPasskey(t)
+	for i := range 5000 {
+		if _, err := p.Auth.BeginPasskeyLogin(auth.PlaceOf(panelHost), netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)})); errors.Is(err, auth.ErrPasskeysBusy) {
+			break
+		}
+	}
+	res := p.post("/login/passkey/begin")
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	for n := range res.nodes() {
+		if has(n, "data-reason") {
+			if !strings.Contains(n.FirstChild.Data, "Too many passkeys are being used at the moment") {
+				t.Errorf("the reason is %q", n.FirstChild.Data)
+			}
+			return
+		}
+	}
+	t.Errorf("no reason for the script: %s", res.body)
+}
+
+func TestARemovedPasskeySignsOut(t *testing.T) {
+	p, b := withPasskey(t)
+	mine := p.cookie
+	p.signInWithPasskey(b)
+	lost := p.cookie
+	p.cookie = mine
+	remove := attr(slices.Collect(p.get("/account").forms("/remove"))[0], "action")
+	question := p.post(remove)
+	wantText(t, "question", question, "all other sessions that were opened with it end")
+	p.confirm(question)
+	wantText(t, "account", p.get("/account?passkey-removed"), "is signed out", "change your password too")
+	p.cookie = lost
+	if res := p.get("/account"); !res.redirectsTo("/login") {
+		t.Errorf("the lost device is still signed in: %d", res.StatusCode)
+	}
+}
+
 func TestNamesForPasskeys(t *testing.T) {
 	p, _ := withPasskey(t)
 	for name, want := range map[string]string{"": "must have 1 to 40", strings.Repeat("a", 41): "must have 1 to 40", "a\u202eb": "without control characters", "iPhone": "have a passkey with this name already"} {
@@ -260,7 +306,7 @@ func TestAPasskeyThatThePanelCannotUse(t *testing.T) {
 	if res.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("%d", res.StatusCode)
 	}
-	wantText(t, "account", res, "No passkey was added: the browser has not sent a passkey that the panel can use.")
+	wantText(t, "account", res, "No passkey was added: the browser has not sent a passkey that the panel can use. Your device may have kept one")
 	if lines := p.audited(); slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, "passkey.add") }) {
 		t.Errorf("audit log %q", lines)
 	}

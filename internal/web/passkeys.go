@@ -96,7 +96,7 @@ type newPasskey struct {
 // passkeyNotes are what the page Account says after something was done, by the query of its address.
 var passkeyNotes = map[string]string{
 	"passkey-added":   "The passkey was added. Try it: sign out, and sign in with it.",
-	"passkey-removed": "The passkey was removed. Delete it in your password manager as well, or it will go on offering it.",
+	"passkey-removed": "The passkey was removed. Whoever had signed in with it somewhere else is signed out. Delete it in your password manager as well, or it goes on offering it. If you have lost the device, change your password too: that ends the sessions that were opened with a code.",
 }
 
 // prepareNewPasskey is asked before a passkey can be made, which is a way in that stays.
@@ -145,7 +145,7 @@ func (s *server) createPasskey(w http.ResponseWriter, r *http.Request) error {
 	_, err := s.Auth.CreatePasskey(r.Context(), visitOf(r).session, placeOf(r), r.PostForm.Get(passkeyField), visitOf(r).addr)
 	for _, known := range []error{auth.ErrPasskeyExpired, auth.ErrPasskeyFormat, auth.ErrPasskeyKnown, auth.ErrPasskeyName, auth.ErrTooManyPasskeys} {
 		if errors.Is(err, known) {
-			return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{Passkeys: passkeyList{Problem: "No passkey was added: " + err.Error() + "."}})
+			return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{Passkeys: passkeyList{Problem: "No passkey was added: " + err.Error() + ". Your device may have kept one nevertheless. The next one that you add takes its place, or you delete it there."}})
 		}
 	}
 	if err != nil {
@@ -177,7 +177,7 @@ func (s *server) preparePasskeyRemoval(_ http.ResponseWriter, r *http.Request) (
 	if err != nil {
 		return "", false, err
 	}
-	return fmt.Sprintf("This removes the passkey \"%s\" of your account, which was added on %s. It then opens nothing any more. You can still sign in with your password and a code.",
+	return fmt.Sprintf("This removes the passkey \"%s\" of your account, which was added on %s. Nobody can sign in with it any more, and all other sessions that were opened with it end. You can still sign in with your password and a code.",
 		p.Name, p.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC")), true, nil
 }
 

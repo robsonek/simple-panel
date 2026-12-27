@@ -8,6 +8,15 @@ const vm = require("node:vm");
 const script = fs.readFileSync(process.argv[2], "utf8");
 const buffer = (...bytes) => Uint8Array.from(bytes).buffer;
 
+let now = 1_000_000;
+class Clock extends Date {
+	static now() { return now; }
+}
+// Of a page, this test only has the reasons in it.
+class Parser {
+	parseFromString(text) { return { querySelectorAll: (selector) => (selector === "[data-reason]" && text ? [{ textContent: ` ${text}\n` }] : []) }; }
+}
+
 // A browser with one form. credentials is undefined in one that has no passkeys.
 const open = ({ kind, options, credentials, fetch }) => {
 	const listeners = {};
@@ -19,18 +28,19 @@ const open = ({ kind, options, credentials, fetch }) => {
 	const lists = { "[data-passkeys]": [shown], "[data-no-passkeys]": [instead] };
 	const document = {
 		documentElement: { dataset: {} }, addEventListener: listen, getElementById: () => null, querySelector: () => null,
-		querySelectorAll: (selector) => lists[selector] ?? [],
+		querySelectorAll: (selector) => lists[selector] ?? (selector.includes("button[data-passkey]") ? [button] : []),
 	};
 	const window = { addEventListener: listen, PublicKeyCredential: credentials && class {} };
 	vm.runInNewContext(script, {
 		window, document, navigator: { credentials }, fetch, localStorage: { getItem: () => null }, matchMedia: () => ({ matches: false, addEventListener() {} }),
-		AbortSignal, atob, btoa, Date, Number, String, setTimeout, setInterval, console, Intl,
+		AbortSignal, atob, btoa, DOMParser: Parser, Date: Clock, Number, String, setTimeout, setInterval, console, Intl,
 	});
 	for (const listener of listeners.DOMContentLoaded) {
 		listener({});
 	}
 	const click = () => Promise.all(listeners.click.map((listener) => listener({ target: { closest: (selector) => (selector === "button[data-passkey]" ? button : null) } })));
-	return { problem, form, button, shown, instead, click };
+	const back = () => listeners.pageshow.forEach((listener) => listener({}));
+	return { problem, form, button, shown, instead, click, back };
 };
 const refuse = (name, message) => Object.assign(new Error(message), { name });
 const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, json: async () => JSON.parse(body) });
@@ -69,11 +79,13 @@ const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, 
 	assert.strictEqual(login.form.sent, 1, "a second click sends it again");
 
 	// Making one.
-	const options = JSON.stringify({ publicKey: { challenge: "AAE", user: { id: "AgM", name: "admin" }, excludeCredentials: [{ id: "BA" }] } });
-	let failure = refuse("NotAllowedError", "cancelled");
+	const options = JSON.stringify({ publicKey: { challenge: "AAE", timeout: 600000, user: { id: "AgM", name: "admin" }, excludeCredentials: [{ id: "BA" }] } });
+	let failure = refuse("NotAllowedError", "cancelled"), waits = 0, asks = 0;
 	const create = open({
 		kind: "create", options,
 		credentials: { create: async ({ publicKey }) => {
+			asks++;
+			waits = publicKey.timeout;
 			if (failure) {
 				throw failure;
 			}
@@ -81,25 +93,43 @@ const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, 
 			return { type: "public-key", rawId: buffer(9), response: { clientDataJSON: buffer(1), attestationObject: buffer(2), getTransports: () => ["internal"] } };
 		} },
 	});
-	for (const [error, says] of [[failure, /cancelled.*certificate/], [refuse("InvalidStateError", ""), /has a passkey of your account already/], [refuse("SecurityError", "wrong domain"), /wrong domain/]]) {
+	for (const [error, says] of [[failure, /cancelled.*certificate/], [refuse("InvalidStateError", ""), /has a passkey of your account already/], [refuse("SecurityError", "wrong domain"), /It says: wrong domain/]]) {
 		failure = error;
 		await create.click();
 		assert.match(create.problem.textContent, says);
 		assert(!create.problem.hidden && !create.button.disabled && create.form.sent === 0, "nobody can try again");
 	}
 	failure = null;
+	now += 599_000;
 	await create.click();
+	assert(create.form.sent === 0 && asks === 3, "a passkey is made that comes too late");
+	assert.match(create.problem.textContent, /open for too long.*new code/);
+	now -= 499_000;
+	await create.click();
+	assert.strictEqual(waits, 500_000, "the browser waits longer than the panel");
 	assert(create.form.sent === 1 && create.problem.hidden, "it does not work after a failure");
 	assert.deepStrictEqual(JSON.parse(create.form.elements.passkey.value).response, { clientDataJSON: "AQ", attestationObject: "Ag", transports: ["internal"] });
 
+	// Back on the page: the device has made one, so it is sent again. Another one would take its place there.
+	const first = create.form.elements.passkey.value;
+	create.back();
+	assert(!create.button.disabled, "the button stays off after the way back");
+	create.form.elements.passkey.value = "";
+	await create.click();
+	assert(asks === 4 && create.form.sent === 2 && create.form.elements.passkey.value === first, "the device makes a second one");
+
 	// The panel answers with a page, or not at all.
-	for (const fetch of [
-		async () => ({ ok: false, status: 503, headers: { get: () => "text/html" } }),
-		async () => ({ ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" } }),
-		async () => { throw refuse("TypeError", "no connection"); },
+	for (const [fetch, says] of [
+		[async () => ({ ok: false, status: 503, headers: { get: () => "text/html" }, text: async () => "Too many are used." }), /^Too many are used\.$/],
+		[async () => ({ ok: false, status: 502, headers: { get: () => "text/html" }, text: async () => "" }), /cannot ask for a passkey at the moment/],
+		[async () => ({ ok: false, status: 500, headers: { get: () => "application/json" }, text: async () => "" }), /cannot ask for a passkey at the moment/],
+		[async () => ({ ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "" }), /cannot ask for a passkey at the moment/],
+		[async () => { throw refuse("TypeError", "Failed to fetch"); }, /^The panel did not answer/],
+		[async () => { throw refuse("TimeoutError", "signal timed out"); }, /^The panel did not answer/],
 	]) {
 		const broken = open({ kind: "login", fetch, credentials: { get: () => assert.fail("the browser is asked for nothing") } });
 		await broken.click();
+		assert.match(broken.problem.textContent, says);
 		assert(!broken.problem.hidden && broken.form.sent === 0 && !broken.button.disabled, "nobody is told");
 	}
 })().catch((error) => {

@@ -22,8 +22,9 @@ const userUsage = `usage: simple-panel user add LOGIN
        simple-panel user list
 
 add prints a link with which somebody creates the panel account LOGIN, and reset one with which
-the owner of the account chooses a new password and sets up the authenticator app again. That
-also removes the passkeys of the account. Every account is a full administrator. delete also ends the sessions of the account at once.`
+the owner of the account chooses a new password and sets up the authenticator app again. Once
+that link is used, the passkeys of the account are gone. Every account is a full administrator.
+delete also ends the sessions of the account at once.`
 
 func userCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	name, login := "", ""

@@ -37,9 +37,17 @@ Passkeys need three things:
 
 Whoever can unlock what keeps your passkey can sign in as you. A passkey in a password manager is on all its devices, and in the list the panel says **On several devices** for it. An account can have 20.
 
-To take one away, choose **Remove** on the page **Account** and confirm it with a code. If a device is lost or stolen, do that at once. Then delete the passkey in your password manager as well, or it goes on offering it.
+To take one away, choose **Remove** on the page **Account** and confirm it with a code. That also signs out whoever has signed in with it somewhere else. Then delete the passkey in your password manager as well, or it goes on offering it.
 
-If the panel says that a passkey has not counted up, somebody may have a copy of it. Some security keys count what they sign, and this one has signed something that the panel does not know. Remove it, and make another one with another key.
+If the panel says that a passkey has not counted up, somebody may have a copy of it. Some security keys count what they sign, and the panel remembers the last number. This time the number was not higher, so the last signature may have come from another key. Remove the passkey, and make another one with another key.
+
+### A lost device
+
+If a device with one of your passkeys is lost or stolen, do this at once, from another one:
+
+1. Sign in with your password and a code, or with a recovery code if the app is gone as well.
+2. On the page **Account**, remove the passkey of the device. If it is one of your password manager, block the device there first: the passkey is on your other devices, too.
+3. Change your password on the same page. That signs out the sessions that were opened there with a code.
 
 ### A passkey that you do not know
 
@@ -83,7 +91,7 @@ Run these commands on the server, in an SSH session as its administrator.
   sudo simple-panel user reset LOGIN
   ```
 
-- **Only the phone is lost.** Sign in with a recovery code. To connect another phone, run the command above, which also gives you new recovery codes.
+- **Only the phone is lost.** Sign in with a recovery code. If the phone had a passkey, [remove it](#a-lost-device). To connect another phone, run the command above, which also gives you new recovery codes.
 - **The browser shows "403 Forbidden", and asks for no password.** Only some addresses can reach the panel, and yours has changed. This lets everybody in to the password again, and you can then [allow the new address](#letting-only-some-addresses-in):
 
   ```sh
