@@ -462,6 +462,11 @@ func checkStatusAtItsLimits(t *testing.T, blog api.SiteSpec, others func(when st
 		{"no process left", forks, "pids.current", "pids.events", "max"},
 		{"no memory left", eats, "memory.current", "memory.events", "oom_kill"},
 	} {
+		// PHP can have been ended by what was before.
+		within(t, time.Minute, "the blog answers", func() bool {
+			x, err := request("http://blog.test/shell.php", nil)
+			return err == nil && x.status < 500
+		})
 		if tt.what == "no memory left" { // less than it may have, so that this small server is not full before
 			if err := os.WriteFile(group+"/memory.max", []byte("200M"), 0o644); err != nil {
 				t.Fatal(err)

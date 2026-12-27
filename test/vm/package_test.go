@@ -721,7 +721,10 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 	// The site asks how it is all the time meanwhile, which does not keep the user of the panel.
 	asking := make(chan string)
 	go func() {
-		asking <- asSite(t, spec, `timeout 20 sh -c 'while :; do simple-panel status >/dev/null 2>&1; python3 -c "import socket; s = socket.socket(socket.AF_UNIX); s.connect(\"`+api.StatusSocket(spec.User.String())+`\"); s.recv(100)" 2>/dev/null; done'; true`)
+		asking <- asSite(t, spec, `SECONDS=0
+while [ "$SECONDS" -lt 20 ]; do
+	python3 -c 'import socket; s = socket.socket(socket.AF_UNIX); s.connect("`+api.StatusSocket(spec.User.String())+`"); s.recv(100)' 2>/dev/null
+done; true`)
 	}()
 	time.Sleep(2 * time.Second)
 	out := aptGet(t, "purge", "simple-panel")
