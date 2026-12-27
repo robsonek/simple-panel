@@ -231,12 +231,16 @@ func (n notifier) ask(ctx context.Context, f notifyFlags, stdin io.Reader) (s no
 	if s.Password, err = n.password(q, f, stdin, s, before); err != nil {
 		return s, err
 	}
+	from := addressOr(ident.Email{}, s.User)
+	if s.User == before.User { // another one may not send from the address of the earlier one
+		from = addressOr(before.From, s.User)
+	}
 	for _, address := range []struct {
 		to                        *ident.Email
 		flag                      *ident.Email
 		name, question, suggested string
 	}{
-		{&s.From, f.from, "--from", "Sender of the mails, an address that your provider lets you use.", addressOr(before.From, s.User)},
+		{&s.From, f.from, "--from", "Sender of the mails, an address that your provider lets you use.", from},
 		{&s.To, f.to, "--to", "Who gets the mails? Best somebody with a mailbox that does not depend on this server.", addressOr(before.To, n.a.PanelEmail())},
 	} {
 		if address.flag != nil {
@@ -410,7 +414,7 @@ func (n notifier) show(ctx context.Context) error {
 	}
 	fmt.Fprintf(n.out, "To:         %s\nFrom:       %s\nServer:     %s\nUser:       %s\nLast mail:  %s\n", s.To, s.From, s.Server, user, last)
 	if s.Limited {
-		fmt.Fprintln(n.out, "\nAs many mails as one day may have went out. Until some of them are older than a day, only what is urgent makes another one.")
+		fmt.Fprintln(n.out, "\nAs many mails as one day may have went out. Until some of them are older than a day, only urgent ones go out, and the first one about each site.")
 	}
 	if s.Stopped {
 		return errors.New("nobody looks for problems, so no mail comes. Turn that on again with: sudo systemctl enable " + notify.Timer + "; sudo systemctl restart " + notify.Timer)

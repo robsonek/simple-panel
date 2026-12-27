@@ -180,8 +180,21 @@ func TestNotifySetup(t *testing.T) {
 	if err := m.setsUp(t, "", nil, "--non-interactive", "--smtp-host", "other.example.com", "--password-file", file); err != nil || m.agent.settings.Password != "from a file" {
 		t.Errorf("%v", err)
 	}
+	// The sender stays as long as the user is the same.
+	if err := m.setsUp(t, "", nil, "--non-interactive", "--from", "panel@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.setsUp(t, "", nil, "--non-interactive", "--smtp-port", "2525"); err != nil || m.agent.settings.From != mailTo(t, "panel@example.com") {
+		t.Errorf("%v, %+v", err, m.agent.settings)
+	}
+	if err := m.setsUp(t, "a", nil, "--non-interactive", "--smtp-user", "jan@example.com", "--password-file", "-"); err != nil || m.agent.settings.From != mailTo(t, "jan@example.com") {
+		t.Errorf("%v, %+v", err, m.agent.settings)
+	}
+	if err := m.setsUp(t, "a", nil, "--non-interactive", "--smtp-user", "key", "--password-file", "-"); err == nil || !strings.Contains(err.Error(), "needs --from") {
+		t.Errorf("%v", err)
+	}
 	// Without a user there is no password either.
-	if err := m.setsUp(t, "", nil, "--non-interactive", "--smtp-user", ""); err != nil || m.agent.settings.Password != "" || m.agent.settings.User != "" {
+	if err := m.setsUp(t, "", nil, "--non-interactive", "--smtp-user", "", "--from", "panel@example.com"); err != nil || m.agent.settings.Password != "" || m.agent.settings.User != "" {
 		t.Errorf("%v, %+v", err, m.agent.settings)
 	}
 
@@ -260,7 +273,7 @@ func TestTheOtherCommandsAboutMails(t *testing.T) {
 		"new":      {func(s *api.NotifyStatus) { s.LastMail, s.User = time.Time{}, "" }, "User:       none\nLast mail:  none yet\n", ""},
 		"stopped":  {func(s *api.NotifyStatus) { s.Stopped = true }, "To:", "nobody looks for problems"},
 		"failing":  {func(s *api.NotifyStatus) { s.Failing, s.Since = "it says no", at }, "To:", "since 27 Dec 2026, 09:00 UTC, nothing can be sent: it says no. "},
-		"too many": {func(s *api.NotifyStatus) { s.Limited = true }, "only what is urgent makes another one", ""},
+		"too many": {func(s *api.NotifyStatus) { s.Limited = true }, "only urgent ones go out, and the first one about each site", ""},
 		"broken":   {func(s *api.NotifyStatus) { *s = api.NotifyStatus{On: true, Broken: true} }, "", "Enter them again"},
 	} {
 		m.out.Reset()

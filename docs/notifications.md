@@ -25,7 +25,7 @@ echo "$PASSWORD" | sudo simple-panel notify setup --non-interactive \
   --smtp-host smtp.example.com --smtp-user panel@example.com --password-file - --to you@example.com
 ```
 
-The port is 587 unless you give another one with `--smtp-port`. The mails are from the user of the mail server; if that is no address, or if they are to come from another one, add `--from`.
+The port is 587 unless you give another one with `--smtp-port`. The mails are from the user of the mail server; if that is no address, or if they are to come from another one, add `--from`. If you change the settings later, the sender stays as it is until you enter another user or another sender.
 
 ## What you get
 
@@ -33,13 +33,13 @@ A mail names what is new, in the same words as the dashboard, with the command t
 
 - **Urgent problems come after five to ten minutes,** such as MariaDB that does not run. These are the red ones on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.
 - **Warnings come after half an hour.** These are the yellow ones, such as an update for which the server has to be restarted.
-- **What is over comes after a quarter of an hour** without the problem.
+- **What is over comes after a quarter of an hour** without the problem. If something else about the same is wrong by then, such as a service that did not run and is turned off now, both are told as over together.
 - **A problem that stays comes once,** and once more if it gets worse. There are no reminders.
 - **What comes back is told again.** At the third time within a day, the mail says that it comes and goes. From then on, you only get one more when it has stayed away for six hours.
-- **What comes at the same time is in one mail,** and there are at most 20 mails within a day, apart from urgent ones. The rest waits, and comes later if it is still there.
-- **One website cannot use up your mails.** At most four a day go out because of one site, and six if they are urgent. What is urgent for the server or for another site always comes in its usual time, whatever a site does that somebody has broken into. If more than thirty mails about urgent things of the server go out within a day, the next ones are collected for half an hour each. Only if dozens of sites are taken over at once, what is urgent for the others can have to wait; for the server it still comes.
+- **What comes at the same time is in one mail,** and there are at most 20 mails within a day. Two kinds do not count for that: urgent ones, and the first one of the day about each site. The rest waits, and comes later if it is still there.
+- **One website cannot use up your mails.** At most four a day go out because of one site, and six if some of them are urgent. After that nothing about this site makes a mail until the first ones are a day old; the last mail says so, and the dashboard has the rest. What is urgent for the server or for another site always comes in its usual time, whatever a site does that somebody has broken into. If more than thirty mails about urgent things of the server go out within a day, the next ones are collected for half an hour each. Only if more than fifteen sites are taken over at once, what is urgent for the others can have to wait; for the server it still comes.
 
-What could not be looked at counts neither as a problem nor as solved. So while a site is being changed or is turned off, no mail says that its broken program works again: that only comes once it was looked at. If something cannot be found out for six hours, that is a mail of its own.
+What could not be looked at counts neither as a problem nor as solved. So while a site is being changed or is turned off, no mail says that its broken program works again: that only comes once it was looked at. What is only under way makes no mail either: a backup that takes half the night, an update that stops a service for some minutes, a restore, or a certificate that is being ordered. If something cannot be found out for six hours, that is a mail of its own.
 
 A cron job or the backup of a single site that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does [`simple-panel status`](status.md#the-whole-server) with its domain.
 
