@@ -105,6 +105,22 @@ func checkPasskey(t *testing.T, b *browser) {
 	if a := other.get(t, "/account"); a.status != 200 || !strings.Contains(a.body, "Phone") {
 		t.Errorf("the account after the sign-in: %d", a.status)
 	}
+
+	// It confirms as well, here that it is removed.
+	m = regexp.MustCompile(`action="(/account/passkeys/\d+/remove)"`).FindStringSubmatch(other.get(t, "/account").body)
+	if m == nil {
+		t.Fatal("the passkey cannot be removed")
+	}
+	form := url.Values{}
+	for _, field := range hiddenField.FindAllStringSubmatch(other.post(t, m[1], url.Values{}).body, -1) {
+		form.Set(html.UnescapeString(field[1]), html.UnescapeString(field[2]))
+	}
+	form.Set("confirm_passkey", "begin")
+	signed, err = device.Get([]byte(other.post(t, m[1], form).body))
+	form.Set("confirm_passkey", passkeytest.Must(t, signed, err))
+	if a := other.post(t, m[1], form); a.status != 303 || a.header.Get("Location") != "/account?passkey-removed" {
+		t.Errorf("a removal that the passkey confirms: %d %s", a.status, a.body)
+	}
 }
 
 func checkSessionCookie(t *testing.T, r answer, expired bool) {

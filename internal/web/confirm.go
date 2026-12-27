@@ -48,7 +48,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	if signed == beginPasskey {
 		// Only what the user can see is signed: the question that he has read, or a form that says itself
 		// what happens. Otherwise the script sends the form as it is, and the question comes.
-		if needsNothing || rt.askAgain == nil && (!asked || read != questionID(description)) {
+		if needsNothing || rt.askAgain == nil && read != questionID(description) {
 			return false, errNoPasskeyYet
 		}
 		return false, s.beginConfirmation(w, r, rt.destructive, description)

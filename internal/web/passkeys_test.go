@@ -184,6 +184,9 @@ func TestPasskeysAtAnotherAddress(t *testing.T) {
 		p.signIn() // with a code
 		account := p.get("/account")
 		wantText(t, host, account, "iPhone", "Does not work here", "panel.example.com")
+		if account.shows("confirm") {
+			t.Errorf("%s: the page asks for a passkey in place of a code", host)
+		}
 		address := !strings.HasPrefix(host, "cp.")
 		if canAdd := slices.Collect(account.forms("/account/passkeys")); (len(canAdd) == 0) != address || address != strings.Contains(account.text(), "at its IP address") {
 			t.Errorf("%s: %s", host, account.text())
