@@ -69,6 +69,20 @@ func cronResult(t *testing.T, e cronEnv, id int64) (run api.CronRun, output stri
 	return run, string(out)
 }
 
+// waitForOutput waits until job 1 has written that.
+func waitForOutput(t *testing.T, e cronEnv, slot int, want string) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		data, _ := os.ReadFile(filepath.Join(e.home, api.CronLogFile(1, slot))) // it may not be there yet
+		if string(data) == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("slot %d: output %q, want %q", slot, data, want)
+		}
+	}
+}
+
 // runJob runs a command as cron-run does it.
 func runJob(t *testing.T, command string) (e cronEnv, run api.CronRun, output string) {
 	t.Helper()
@@ -172,17 +186,7 @@ func TestCronRunShowsTheOutputWhileItRuns(t *testing.T) {
 	addCronJob(t, e, 1, "echo first; while [ ! -e go ]; do sleep 0.05; done; echo last")
 	done := make(chan error, 1)
 	go func() { done <- e.run(context.Background(), 1, 0) }()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		data, _ := os.ReadFile(filepath.Join(e.home, api.CronLogFile(1, 0)))
-		if string(data) == "first\n" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("output while running: %q", data)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForOutput(t, e, 0, "first\n")
 	var run api.CronRun
 	data, err := os.ReadFile(filepath.Join(e.home, api.CronRunFile(1, 0)))
 	if err != nil || json.Unmarshal(data, &run) != nil || run.Start.IsZero() || !run.End.IsZero() {
@@ -202,9 +206,13 @@ func TestCronRunShowsTheOutputWhileItRuns(t *testing.T) {
 func TestCronRunIsStopped(t *testing.T) {
 	e := newCronEnv(t)
 	addCronJob(t, e, 1, "echo begun; sleep 60; echo ended")
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	if err := e.run(ctx, 1, 0); err != nil {
+	done := make(chan error, 1)
+	go func() { done <- e.run(ctx, 1, 0) }()
+	waitForOutput(t, e, 0, "begun\n")
+	cancel()
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	run, output := cronResult(t, e, 1)
@@ -292,23 +300,13 @@ func TestCronRunKeepsTheResultsOfASlotApart(t *testing.T) {
 	e := newCronEnv(t)
 	addCronJob(t, e, 1, `echo "run $(ls | grep -c begun)"; touch begun$$; while [ ! -e go ]; do sleep 0.05; done; exit $(cat go)`)
 	done := make(chan error, 2)
-	record := func(slot int) (run api.CronRun, output string) {
-		data, _ := os.ReadFile(filepath.Join(e.home, api.CronRunFile(1, slot)))
-		_ = json.Unmarshal(data, &run) // it may not be there yet
-		log, _ := os.ReadFile(filepath.Join(e.home, api.CronLogFile(1, slot)))
-		return run, string(log)
-	}
 	for i, slot := range []int{3, 10} {
 		go func() { done <- e.run(context.Background(), 1, slot) }()
-		deadline := time.Now().Add(10 * time.Second)
-		for _, output := record(slot); output != "run "+strconv.Itoa(i)+"\n"; _, output = record(slot) {
-			if time.Now().After(deadline) {
-				t.Fatalf("slot %d: output %q", slot, output)
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
+		waitForOutput(t, e, slot, "run "+strconv.Itoa(i)+"\n")
 	}
-	if err := os.WriteFile(filepath.Join(e.home, "go"), []byte("4"), 0o644); err != nil {
+	// With its content at once: a job that finds it empty would end with 0.
+	path := filepath.Join(e.home, "go")
+	if err := errors.Join(os.WriteFile(path+".new", []byte("4"), 0o644), os.Rename(path+".new", path)); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -317,8 +315,10 @@ func TestCronRunKeepsTheResultsOfASlotApart(t *testing.T) {
 		}
 	}
 	for _, slot := range []int{3, 10} {
-		if run, _ := record(slot); run.ExitCode != 4 || run.End.IsZero() {
-			t.Errorf("slot %d: %+v", slot, run)
+		var run api.CronRun
+		data, err := os.ReadFile(filepath.Join(e.home, api.CronRunFile(1, slot)))
+		if err != nil || json.Unmarshal(data, &run) != nil || run.ExitCode != 4 || run.End.IsZero() {
+			t.Errorf("slot %d: %s, %v", slot, data, err)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(e.home, api.CronRunFile(1, 0))); !errors.Is(err, fs.ErrNotExist) {
