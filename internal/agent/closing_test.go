@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -602,5 +604,28 @@ func TestAClosingIsNoWaiting(t *testing.T) {
 	n.mustRequest(closedSpec(static, nil, nil))
 	if waited := n.machine().NetworkWaited; waited != "other.test" {
 		t.Errorf("%q have waited", waited)
+	}
+}
+
+// Nothing could be written, so nothing has changed, and the owner reads why.
+func TestAClosingWithAFullDisk(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.mustRequest(spec)
+	n.mustEnsure()
+	n.Agent.write = func(path string, data []byte, mode fs.FileMode, uid, gid int) error {
+		if strings.Contains(path, "/fpm/") {
+			return &fs.PathError{Op: "write", Path: path, Err: syscall.ENOSPC}
+		}
+		return sysrun.WriteFile(path, data, mode, uid, gid)
+	}
+	closed := closedSpec(spec, nil, nil)
+	closed.PHP = new(*spec.PHP)
+	closed.PHP.MemoryMB++
+	if _, err := n.request(closed); err == nil || err.Error() != "failed: the disk of the server is full, so the site was not changed" {
+		t.Errorf("%v", err)
+	}
+	if n.reach(20000) != "open" || n.dropIns(spec) != 0 {
+		t.Errorf("it is %s, with %d drop-ins", n.reach(20000), n.dropIns(spec))
 	}
 }

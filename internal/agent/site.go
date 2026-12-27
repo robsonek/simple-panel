@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -384,6 +385,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	configured := false
 	defer func() {
 		if !configured {
+			if errors.Is(failed, syscall.ENOSPC) && !isReported(failed) {
+				failed = rpc.Failed("the disk of the server is full, so the site was not changed", failed)
+			}
 			if err := undoNetwork(); err != nil {
 				failed = withUndo(failed, err)
 			}
