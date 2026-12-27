@@ -47,6 +47,7 @@ for unit in $activators $services; do
 done
 
 [ -d /run/systemd/system ] || exit 0
+rm -f /run/systemd/system/simple-panel-guard.service # from a removal, see prerm
 systemctl daemon-reload || warn "systemctl daemon-reload failed"
 for unit in $activators; do
 	if systemctl --quiet is-enabled "$unit" && allowed "$unit" start; then

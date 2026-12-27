@@ -92,7 +92,8 @@ func TestThePackageGuardsSitesAtTheStart(t *testing.T) {
 	if !strings.Contains(read("postinst"), `activators="simple-panel-guard.service `) {
 		t.Error("an update does not start it before the agent")
 	}
-	if strings.Contains(read("prerm"), "simple-panel-guard") {
+	_, stopped, _ := strings.Cut(read("prerm"), "deb-systemd-invoke stop")
+	if stopped == "" || strings.Contains(stopped, "guard") {
 		t.Error("a removal stops it, and gives back what sites must not have")
 	}
 	var out, errOut strings.Builder
