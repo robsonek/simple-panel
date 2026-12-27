@@ -502,7 +502,9 @@ func TestWhatIsLeftForTheServer(t *testing.T) {
 	redis := func(look, sites int) status.Problem {
 		return problem("redis-full", status.Danger, fmt.Sprintf("evil%d.test", look/3%sites), fmt.Sprint(look/3/sites%3))
 	}
-	noBackup := func(look, sites int) status.Problem { return backup(status.Danger, fmt.Sprintf("evil%d.test", look/5%sites)) }
+	noBackup := func(look, sites int) status.Problem {
+		return backup(status.Danger, fmt.Sprintf("evil%d.test", look/5%sites))
+	}
 	for what, evil := range map[string]func(look, sites int) status.Problem{"Redis": redis, "backups": noBackup} {
 		for _, sites := range []int{2, 3, 4, 10} {
 			for _, warning := range []status.Problem{problem("disk-full", status.Warning, "", "/"), old, backup(status.Warning, "shop.test")} {
