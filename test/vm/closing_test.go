@@ -340,6 +340,17 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 	closed.Network.Closed = true
 	mustApply(t, closed)
 	checkEnded()
+	// Somebody has emptied what binds the site to the rules. Applying its settings repairs it.
+	slice := "sp-site-" + spec.User.String() + ".slice"
+	write(t, "/etc/systemd/system/"+slice+".d/simple-panel-network.conf", "")
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	if needs := property(t, slice, "Requires"); strings.Contains(needs, networkUnit) {
+		t.Errorf("the slice still needs the rules, so this proves nothing: %s", needs)
+	}
+	mustApply(t, closed)
+	if needs := property(t, slice, "Requires"); !strings.Contains(needs, networkUnit) {
+		t.Errorf("the slice needs %s", needs)
+	}
 	before := readOptional(hereLog)
 	for who, ask := range from {
 		check("the closed site from "+who, ask(), always)

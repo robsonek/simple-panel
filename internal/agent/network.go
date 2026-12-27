@@ -297,6 +297,11 @@ func (a *Agent) ensureNetworkWith(ctx context.Context, with *api.SiteSpec) error
 		return err
 	}
 	fresh := errors.Is(err, fs.ErrNotExist)
+	if fresh {
+		if err := a.forgetGoneNetwork(sites.closed); err != nil {
+			return err
+		}
+	}
 	if string(previous) != string(rules.data) {
 		if err := a.testNetwork(ctx, rules); err != nil {
 			return err
@@ -327,6 +332,32 @@ func (a *Agent) ensureNetworkWith(ctx context.Context, with *api.SiteSpec) error
 		return err
 	}
 	return a.startNetworkUnit(ctx, sites.closed, first)
+}
+
+// forgetGoneNetwork has all of it made anew if nothing of it is left, as after openAll and a new installation. By the records
+// of its files alone, somebody would seem to have deleted them for good.
+func (a *Agent) forgetGoneNetwork(closed []networkSite) error {
+	files := []string{networkPath, nftablesDropIn}
+	for _, path := range files {
+		if there, err := a.exists(path); err != nil || there {
+			return err
+		}
+	}
+	for _, site := range closed {
+		for _, f := range networkDropIns(site.spec.User.String(), site.uid) {
+			if there, err := a.exists(f.path); err != nil {
+				return err
+			} else if !there {
+				files = append(files, f.path)
+			}
+		}
+	}
+	for _, path := range files {
+		if err := a.remove(path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // testNetwork asks nft and the kernel, without a change of anything. The file is not in its place yet: a server that stops
@@ -1015,7 +1046,7 @@ func (a *Agent) forgetNetwork(ctx context.Context) (string, error) {
 			names = append(names, site.spec.Domain.String())
 		}
 		return "The network of these sites stays closed, also after a restart of the server: " + strings.Join(names, ", ") + ". The rules for that stay with them, in " + networkRules + " and " + networkUnit + ".\n" +
-			"To change what a site reaches, install simple-panel again. To let all of them reach everything without it, run as root:\n" + openAll, nil
+			"To change what a site reaches, install simple-panel again. To let all of them reach everything without it, run as root what follows. A new installation closes them again.\n" + openAll, nil
 	}
 	if there, err := a.exists(networkPath); err != nil {
 		return "", err

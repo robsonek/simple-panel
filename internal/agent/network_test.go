@@ -720,3 +720,80 @@ func TestWhoHasTheRulesMadeAgain(t *testing.T) {
 		t.Errorf("%v, %s", r.Problems, n.read(networkPath))
 	}
 }
+
+// Whoever keeps changing the rules does not keep the server busy: after some loads, only the look counts.
+func TestTheRulesAreNotLoadedWithoutEnd(t *testing.T) {
+	every := networkEvery
+	networkEvery = time.Hour
+	defer func() { networkEvery = every }()
+	n := newNetKernel(t)
+	n.now = time.Now
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { n.KeepNetwork(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	back := func(limit time.Duration) bool {
+		for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if table, _ := n.loaded(); table != "" {
+				return true
+			}
+		}
+		return false
+	}
+	if !back(10 * time.Second) {
+		t.Fatal("there are no rules")
+	}
+	_, before := n.loaded()
+	flushed := 0
+	for ; flushed < 3*networkRepairs; flushed++ {
+		if n.flush(); flushed < networkRepairs-1 && !back(10*time.Second) || flushed >= networkRepairs-1 && !back(200*time.Millisecond) {
+			break
+		}
+	}
+	// The one load that may belong to the beginning is one more.
+	if _, now := n.loaded(); flushed < networkRepairs-1 || flushed > networkRepairs+1 || now-before > networkRepairs+1 {
+		t.Errorf("%d loads after %d removals", now-before, flushed)
+	}
+}
+
+// Before there is a unit, a closed site has no files that name it: it could not start at all. After all of it was taken away
+// by hand and the panel was installed again, they come back.
+func TestTheFilesOfAClosedSiteComeWithTheUnit(t *testing.T) {
+	n := newNetKernel(t)
+	a := phpSite(t, "a.test")
+	n.apply(a)
+	n.close(a, true)
+	a.Network.Closed = true
+	if files, err := n.networkFilesOf(a, 20000); err != nil || len(files) > 0 {
+		t.Errorf("%v, %v", files, err)
+	}
+	if state := n.status(a); len(state.Drift) > 0 {
+		t.Errorf("%q", state.Drift)
+	}
+	n.mustEnsure()
+	if files, err := n.networkFilesOf(a, 20000); err != nil || len(files) != 3 || n.dropIns(a) != 3 {
+		t.Errorf("%v, %v", files, err)
+	}
+	paths := []string{networkPath, nftablesDropIn}
+	for _, f := range networkDropIns(a.User.String(), 20000) {
+		paths = append(paths, f.path)
+	}
+	for _, path := range paths {
+		if err := os.Remove(n.at(path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n.mustEnsure() // the rules are still there, so somebody has deleted these alone
+	if ok, _ := n.exists(networkPath); ok || n.dropIns(a) > 0 {
+		t.Error("what somebody has deleted is back")
+	}
+	if err := os.Remove(n.at(networkRules)); err != nil {
+		t.Fatal(err)
+	}
+	n.mustEnsure()
+	for _, path := range paths {
+		if ok, _ := n.exists(path); !ok {
+			t.Errorf("%s does not come back", path)
+		}
+	}
+}

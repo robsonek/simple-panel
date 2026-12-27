@@ -563,8 +563,8 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 func checkRemovalWithAClosedSite(t *testing.T, closed api.SiteSpec) {
 	t.Helper()
 	setClosed(t, closed, true)
-	said := strings.ReplaceAll(output(t, "/usr/bin/apt-get", "-y", "remove", "simple-panel"), "\r", "")
-	_, commands, found := strings.Cut(said, "run as root:\n")
+	said := strings.ReplaceAll(aptGet(t, "remove", "simple-panel"), "\r", "")
+	_, commands, found := strings.Cut(said, "A new installation closes them again.\n")
 	if !found || !strings.Contains(said, "The network of these sites stays closed, also after a restart of the server: closed.test.") {
 		t.Fatalf("the removal says %s", said)
 	}
@@ -587,5 +587,14 @@ func checkRemovalWithAClosedSite(t *testing.T, closed api.SiteSpec) {
 	checkNoNetworkRules(t)
 	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: reached\n") {
 		t.Errorf("opened by hand: %s", out)
+	}
+
+	// For the panel it is closed still, and nobody has deleted the files one by one.
+	installDeb(t, newDeb)
+	within(t, time.Minute, "all of it is back", func() bool {
+		return property(t, networkUnit, "ActiveState") == "active" && exists(nftDropIn)() && strings.Contains(property(t, "sp-site-"+closed.User.String()+".slice", "Requires"), networkUnit) && networkProblem(t) == ""
+	})
+	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: refused ECONNREFUSED\n") {
+		t.Errorf("with a new installation: %s", out)
 	}
 }
