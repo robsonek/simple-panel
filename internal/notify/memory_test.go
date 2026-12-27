@@ -723,3 +723,182 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 		t.Errorf("%d bytes, %d things, %v", len(data), len(w.m.Things), err)
 	}
 }
+
+// However much trouble sites have, what is urgent for the server always finds room in the memory, and then what is
+// urgent for the others.
+func TestThereIsAlwaysRoomForTheServer(t *testing.T) {
+	broken := func(sites, programs int) (all []status.Problem) {
+		for i := range sites {
+			var names []string
+			for j := range programs {
+				names = append(names, fmt.Sprint("p", j))
+			}
+			all = append(all, problem("program-broken", status.Danger, fmt.Sprintf("s%03d.test", i), names...))
+		}
+		return all
+	}
+	told := func(w *walk, key, site string) bool {
+		return slices.ContainsFunc(w.m.Things, func(t thing) bool { return t.Key == key && t.Site == site && t.Told != "" })
+	}
+	w := newWalk(t)
+	all := broken(100, 10)
+	for range 20 {
+		w.look(with(all...))
+	}
+	if len(w.m.Things) != mostThings || !told(w, "program-broken", "s000.test") {
+		t.Fatalf("%d things", len(w.m.Things))
+	}
+	// Whether the report has it before them or behind them.
+	w.quiet(1, with(append(slices.Clone(all), dbDown)...))
+	if got := w.look(with(append(slices.Clone(all), dbDown)...)); !strings.HasPrefix(got, "new: service-down mariadb") {
+		t.Fatalf("%q", got)
+	}
+	// It has taken the place of one program, which comes and goes in no mail because of that.
+	w.quiet(50, with(append(slices.Clone(all), dbDown)...))
+	w.quiet(3, with(all...))
+	if got := w.look(with(all...)); !strings.HasPrefix(got, "gone: service-down mariadb") {
+		t.Fatalf("%q", got)
+	}
+
+	// Another site finds room as well, at the expense of those that have more.
+	other := problem("site-damaged", status.Danger, "zz.test")
+	w.quiet(1, with(append(slices.Clone(all), other)...))
+	if got := w.look(with(append(slices.Clone(all), other)...)); !strings.HasPrefix(got, "new: site-damaged zz.test") {
+		t.Fatalf("%q", got)
+	}
+
+	// One site that has everything keeps nobody out, and its own warnings make room for what is urgent there.
+	w = newWalk(t)
+	var one []status.Problem
+	for i := range mostProblems {
+		one = append(one, problem("program-paused", status.Warning, "bad.test", fmt.Sprint("a", i), fmt.Sprint("b", i), fmt.Sprint("c", i)))
+	}
+	for range 10 {
+		w.look(with(one...))
+	}
+	small := []status.Problem{old, other, dbDown, problem("site-damaged", status.Danger, "bad.test")}
+	w.quiet(1, with(append(slices.Clone(one), small...)...))
+	if got := w.look(with(append(slices.Clone(one), small...)...)); !strings.HasPrefix(got, "new: service-down mariadb") || !told(w, "site-damaged", "zz.test") || !told(w, "site-damaged", "bad.test") {
+		t.Fatalf("%q", got)
+	}
+	for range 8 {
+		w.look(with(append(slices.Clone(one), small...)...))
+	}
+	if !told(w, "php-old", "shop.test") {
+		t.Error("a warning of another site is not told")
+	}
+}
+
+// Those that find no room must not push each other out in turn, or none of them would be there for long enough.
+func TestWhatFindsNoRoomDoesNotPushOthersOut(t *testing.T) {
+	var all []status.Problem
+	for i := range 60 {
+		var names []string
+		for j := range mostNames {
+			names = append(names, fmt.Sprint(j))
+		}
+		all = append(all, problem("program-broken", status.Danger, fmt.Sprintf("s%02d.test", i), names...))
+	}
+	w := newWalk(t)
+	w.look(with(all...))
+	w.look(with(all...))
+	ids := func() map[[3]string]bool {
+		all := map[[3]string]bool{}
+		for _, t := range w.m.Things {
+			all[t.id()] = true
+		}
+		return all
+	}
+	before := ids()
+	for range 60 {
+		w.look(with(all...))
+		if after := ids(); !maps.Equal(before, after) {
+			t.Fatal("others are there after another look")
+		}
+	}
+	sites := map[string]int{}
+	for id := range before {
+		sites[id[1]]++
+	}
+	for site, n := range sites {
+		if n < mostThings/60-1 || n > mostThings/60+2 {
+			t.Errorf("%d of %s", n, site)
+		}
+	}
+	if len(sites) != 60 {
+		t.Errorf("%d sites", len(sites))
+	}
+	for _, thing := range w.m.Things {
+		if thing.Danger < time.Hour {
+			t.Fatalf("%+v", thing)
+		}
+	}
+}
+
+// What a report leaves out is not solved, whether it says so or has more than is taken in.
+func TestWhatIsLeftOutIsNotSolved(t *testing.T) {
+	broken := problem("program-broken", status.Danger, "shop.test", "queue")
+	changing := with()
+	changing.Skipped = []status.Missing{{Site: "shop.test", What: "shop.test", Reason: "It is being changed right now.", Keys: []string{"program-broken"}}}
+	w := newWalk(t)
+	w.quiet(1, with(broken))
+	w.wants("new: program-broken shop.test queue", with(broken))
+	w.quiet(200, changing) // that it is left out is no news either
+	w.quiet(3, with(broken))
+	w.wants("new: service-down mariadb; still: program-broken shop.test queue", func() status.Report {
+		w.quiet(1, with(dbDown, broken))
+		return with(dbDown, broken)
+	}())
+	changing.Skipped[0].Site = "blog.test"
+	w.quiet(3, with(changing.Problems...))
+	w.wants("gone: program-broken shop.test queue, service-down mariadb", changing)
+
+	// Nobody asks about a site that is being changed, so what was not known there is not known now either.
+	unclear := with()
+	unclear.Unknown = []status.Missing{{Site: "shop.test", What: "the Redis of shop.test", Keys: []string{"redis-down"}}}
+	changing.Skipped[0] = status.Missing{Site: "shop.test", What: "shop.test", Keys: []string{"redis-down", "site-missing"}}
+	w = newWalk(t)
+	w.quiet(72, unclear)
+	w.wants("new: Not known: the Redis of shop.test", unclear)
+	w.quiet(20, changing)
+	w.quiet(3, with())
+	w.wants("gone: Not known: the Redis of shop.test", with())
+
+	// The thirty names that are told apart can be others each time.
+	var names []string
+	for i := range mostNames {
+		names = append(names, fmt.Sprintf("b%02d", i))
+	}
+	w = newWalk(t)
+	w.quiet(1, with(problem("files-changed", status.Danger, "", names...)))
+	if w.look(with(problem("files-changed", status.Danger, "", names...))) == "" {
+		t.Fatal("no mail")
+	}
+	more := names
+	for i := range mostNames {
+		more = append([]string{fmt.Sprintf("a%02d", i)}, more...)
+	}
+	for range 10 {
+		w.look(with(problem("files-changed", status.Danger, "", more...)))
+	}
+	for _, thing := range w.m.Things {
+		if !thing.Here || thing.Told == "" {
+			t.Errorf("%+v", thing)
+		}
+	}
+
+	// And so can the problems.
+	w = newWalk(t)
+	w.quiet(1, with(old, dbDown))
+	w.wants("new: service-down mariadb, php-old shop.test", with(old, dbDown))
+	var many []status.Problem
+	for i := range 2 * mostProblems {
+		many = append(many, problem("disk-full", status.Danger, "", fmt.Sprint(i)))
+	}
+	for range 10 {
+		got, _, _ := strings.Cut(w.look(with(append(slices.Clone(many), old)...)), ";")
+		if strings.HasPrefix(got, "gone") && strings.Contains(got, "php-old") {
+			t.Fatalf("%q", got)
+		}
+	}
+}

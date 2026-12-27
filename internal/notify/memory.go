@@ -211,7 +211,7 @@ func allOf(r status.Report) []status.Problem {
 		all = append(all, p)
 	}
 	if silent {
-		return short(all)
+		return all
 	}
 	for _, m := range r.Unknown {
 		p := status.Problem{Key: keyUnknown, Level: status.Warning, Site: m.Site, Names: []string{m.What}, Title: "Not known: " + m.What, Text: m.Reason}
@@ -220,28 +220,61 @@ func allOf(r status.Report) []status.Problem {
 		}
 		all = append(all, p)
 	}
-	return short(all)
+	return all
 }
 
-func short(problems []status.Problem) []status.Problem {
-	problems = problems[:min(len(problems), mostProblems)]
-	for i := range problems {
-		for _, text := range []*string{&problems[i].Key, &problems[i].Site, &problems[i].Title} {
-			*text = Cut(*text, mostWord)
+// inTurn sorts problems so that no site is behind another one because that has more of them: first what is about the
+// server, then the first one of each site, then the second ones, and so on, and of each what is urgent before the rest.
+func inTurn(problems []status.Problem) []status.Problem {
+	slices.SortStableFunc(problems, func(x, y status.Problem) int { return urgency(x) - urgency(y) })
+	turn, order, count := make([]int, len(problems)), make([]int, len(problems)), map[string]int{}
+	for i, p := range problems {
+		if order[i] = i; p.Site != "" {
+			count[p.Site]++
+			turn[i] = count[p.Site]
 		}
 	}
-	return problems
+	slices.SortStableFunc(order, func(x, y int) int { return turn[x] - turn[y] })
+	sorted := make([]status.Problem, len(problems))
+	for i, from := range order {
+		sorted[i] = problems[from]
+	}
+	return sorted
+}
+
+func urgency(p status.Problem) int {
+	if p.Level == status.Danger {
+		return 0
+	}
+	return 1
+}
+
+// id tells a thing from all others.
+func (t *thing) id() [3]string { return [3]string{t.Key, t.Site, t.Name} }
+
+// allIn returns the ID of all that a report has, however much of it is taken in.
+func allIn(r status.Report) map[[3]string]bool {
+	all := map[[3]string]bool{}
+	for _, p := range allOf(r) {
+		key, site := Cut(p.Key, mostWord), Cut(p.Site, mostWord)
+		if len(p.Names) == 0 {
+			all[[3]string{key, site, ""}] = true
+		}
+		for _, name := range p.Names {
+			all[[3]string{key, site, Cut(name, mostWord)}] = true
+		}
+	}
+	return all
 }
 
 // cannotTell reports whether a problem can be there although the report does not have it.
 func cannotTell(r status.Report, t *thing) bool {
 	if t.Key == keyUnknown {
 		return slices.ContainsFunc(r.Problems, func(p status.Problem) bool { return p.Key == "agent-stopped" }) ||
-			t.Name != status.Everything && slices.ContainsFunc(r.Unknown, func(m status.Missing) bool { return m.What == status.Everything })
+			t.Name != status.Everything && slices.ContainsFunc(r.Unknown, func(m status.Missing) bool { return m.What == status.Everything }) ||
+			t.Site != "" && r.CanHave("site-missing", t.Site) // nobody has asked about a site that is being changed
 	}
-	return slices.ContainsFunc(r.Unknown, func(m status.Missing) bool {
-		return (m.Site == "" || m.Site == t.Site) && slices.Contains(m.Keys, t.Key)
-	})
+	return r.CanHave(t.Key, t.Site)
 }
 
 // passes lets the time go on to now and returns how much counts for what is there.
@@ -276,30 +309,40 @@ func (m *Memory) uses(s Settings) {
 
 // looks takes in what a report says. elapsed has passed since the one before.
 func (m *Memory) looks(r status.Report, elapsed time.Duration) {
-	seen := make([]bool, len(m.Things))
+	seen, at, count := make([]bool, len(m.Things)), map[[3]string]int{}, map[string]int{} // how many things each site has
+	for i, t := range m.Things {
+		at[t.id()] = i
+		count[t.Site]++
+	}
 	for _, p := range problemsOf(r) {
 		names := namesOf(p)
 		for _, name := range names {
-			i := slices.IndexFunc(m.Things, func(t thing) bool { return t.is(p, name) })
-			if i < 0 {
-				if len(m.Things) == mostThings {
-					if i = m.leastWorth(seen); i < 0 {
-						continue
-					}
-					m.Things, seen = slices.Delete(m.Things, i, i+1), slices.Delete(seen, i, i+1)
+			t := thing{Key: p.Key, Site: p.Site, Name: name}
+			i, known := at[t.id()]
+			if !known {
+				if len(m.Things) < mostThings {
+					i = len(m.Things)
+					m.Things, seen = append(m.Things, t), append(seen, false)
+				} else if i = m.makesRoom(p, count); i >= 0 {
+					delete(at, m.Things[i].id())
+					count[m.Things[i].Site]--
+					m.Things[i], seen[i] = t, false
+				} else {
+					continue
 				}
-				m.Things, seen, i = append(m.Things, thing{Key: p.Key, Site: p.Site, Name: name}), append(seen, false), len(m.Things)
+				at[t.id()] = i
+				count[t.Site]++
 			}
 			if seen[i] { // two warnings about the same, such as one for each half of it
 				continue
 			}
-			t := &m.Things[i]
-			t.isThere(p.Level, elapsed)
-			t.Title, t.With, seen[i] = p.Title, names, true
+			m.Things[i].isThere(p.Level, elapsed)
+			m.Things[i].Title, m.Things[i].With, seen[i] = p.Title, names, true
 		}
 	}
+	all := allIn(r)
 	for i := range m.Things {
-		if t := &m.Things[i]; !seen[i] && !cannotTell(r, t) {
+		if t := &m.Things[i]; !seen[i] && !all[t.id()] && !cannotTell(r, t) {
 			if !t.Here {
 				t.Away += elapsed
 			}
@@ -339,16 +382,48 @@ func (t *thing) isThere(level string, elapsed time.Duration) {
 	t.Here, t.Away, t.Level = true, 0, level
 }
 
-// leastWorth returns the thing that can be forgotten first if there are too many, or -1.
-func (m *Memory) leastWorth(seen []bool) int {
-	for _, is := range []func(*thing) bool{func(t *thing) bool { return t.Over }, func(t *thing) bool { return !t.Here && t.Told == "" && !t.Owed }} {
-		for i := range m.Things {
-			if !seen[i] && is(&m.Things[i]) {
-				return i
-			}
+// worth is how much would be lost with a thing. Something new is worth as much as what is there and was not told, so
+// that two of them never push each other out in turn: then neither would ever be there for long enough to be told.
+func (t *thing) worth() int {
+	switch {
+	case t.Over:
+		return 0
+	case t.Owed || t.Level == status.Danger && (t.Here || t.Told != ""):
+		return 4
+	case t.Told != "":
+		return 3
+	case t.Here:
+		return 2
+	}
+	return 1
+}
+
+// makesRoom returns the thing that is forgotten for a new problem because there are too many, or -1 if it is the new one
+// that nobody takes in. It is the least worth of the site that has the most, so no site can keep the owner from learning
+// of another one, and none at all of the server. count has how many things there are of each site.
+func (m *Memory) makesRoom(p status.Problem, count map[string]int) int {
+	largest := ""
+	for site, n := range count {
+		if site != "" && n > 0 && (largest == "" || n > count[largest] || n == count[largest] && site < largest) {
+			largest = site
 		}
 	}
-	return -1
+	least := -1
+	for i := range m.Things {
+		if m.Things[i].Site == largest && (least < 0 || m.Things[i].worth() <= m.Things[least].worth()) { // the last one of them
+			least = i
+		}
+	}
+	mine := (&thing{Level: p.Level, Here: true}).worth()
+	switch {
+	case largest == "" && p.Site != "": // which is only so if somebody has made the report up
+		return -1
+	case largest != "" && (p.Site == "" || count[largest] > count[p.Site]+1):
+	case m.Things[least].worth() < mine:
+	default:
+		return -1
+	}
+	return least
 }
 
 // isPart reports whether something that is gone was only a part of what is still there, or has turned into something
