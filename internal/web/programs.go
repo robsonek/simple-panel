@@ -1273,11 +1273,11 @@ func (h *health) aboutPrograms() {
 	for _, all := range h.Programs {
 		asked[all.site.ID] = true
 		if all.silent != nil {
-			h.cannotCheckAt(all.site.Spec.Domain.String(), "the programs of "+all.site.Spec.Domain.String(), noAnswer(all.silent))
+			h.cannotCheckAt(all.site.Spec.Domain.String(), "the programs of "+all.site.Spec.Domain.String(), noAnswer(all.silent), aboutPrograms...)
 			continue
 		}
 		for _, name := range all.pausesUnknown() {
-			h.cannotCheckAt(all.site.Spec.Domain.String(), "whether the program "+name+" of "+all.site.Spec.Domain.String()+" is paused", unknownPause)
+			h.cannotCheckAt(all.site.Spec.Domain.String(), "whether the program "+name+" of "+all.site.Spec.Domain.String()+" is paused", unknownPause, "program-paused")
 		}
 		troubles, differences := all.troubles()
 		if h.lacks(all.site.Spec.Domain) { // which is said anyway
@@ -1298,7 +1298,7 @@ func (h *health) aboutPrograms() {
 			continue
 		}
 		if checked.ProgramsUnknown {
-			h.cannotCheckAt(site.Spec.Domain.String(), "the programs of "+site.Spec.Domain.String(), inAgentLog)
+			h.cannotCheckAt(site.Spec.Domain.String(), "the programs of "+site.Spec.Domain.String(), inAgentLog, aboutPrograms...)
 			continue
 		}
 		if !(sitePrograms{site: *site}).settled() {

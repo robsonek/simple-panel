@@ -59,8 +59,8 @@ sudo simple-panel status --json
 | `time` | When this was looked at |
 | `status` | `ok`, `attention` or `unknown`, for the exit codes 0, 1 and 2 |
 | `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, and a `command` for the server if one helps |
-| `unknown` | `what` could not be found out about which `site`, and the `reason` |
-| `server` | Panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
+| `unknown` | `what` could not be found out about which `site`, the `reason`, and `keys`: the problems that there could be without anybody knowing. If one of them was there before and is not among the `problems` now, that does not mean that it is gone |
+| `server` | The version and the address of the panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
 | `sites` | All sites, or the one that you ask about |
 
 Each text is on one line. Times are in UTC, such as `2026-12-26T22:10:00Z`, and sizes in bytes. What is not known is `null` and never missing, and so is what there is not, such as `php` for a static site. The `state` of a site is `active`, `disabled`, `working` while it is being changed, when more than usual can be `null`, or `attention`. It is `missing` if the panel lists a site that the server does not have any more: then only its settings and its backups are there, and the rest is `null`. It is `damaged` if its files or its system user are gone. `differences` is `null` in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is `null`, because the server has not looked for any yet.

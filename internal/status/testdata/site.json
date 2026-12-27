@@ -18,7 +18,11 @@
     {
       "site": "blog.test",
       "what": "the programs of blog.test",
-      "reason": "The server did not answer in time."
+      "reason": "The server did not answer in time.",
+      "keys": [
+        "program-broken",
+        "program-stopped"
+      ]
     }
   ],
   "server": null,

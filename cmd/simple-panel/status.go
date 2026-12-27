@@ -149,7 +149,7 @@ func (r rootStatus) addWeb(ctx context.Context, report *status.Report) {
 		report.Problems = slices.Insert(report.Problems, 0, status.Problem{Key: "panel-stopped", Level: status.Danger, Names: []string{webUnit}, Title: "The web interface of the panel does not run",
 			Text: "Nobody can use the panel. The sites do not need it. To start it, and to see what is wrong if it fails, run on the server:", Command: "sudo systemctl restart simple-panel.service; sudo systemctl status simple-panel.service"})
 	case status.NotSure:
-		report.Unknown = append(report.Unknown, status.Missing{What: "whether the web interface of the panel runs", Reason: "systemd does not answer."})
+		report.Unknown = append(report.Unknown, status.Missing{What: "whether the web interface of the panel runs", Reason: "systemd does not answer.", Keys: []string{"panel-stopped"}})
 	}
 	if report.Server != nil {
 		report.Server.Web = state

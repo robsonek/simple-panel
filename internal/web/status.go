@@ -86,7 +86,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 			h.cannotCheckAt(name, "how much memory "+name+" uses", inAgentLog)
 		}
 		if f.cron == nil {
-			h.cannotCheckAt(name, "how the cron jobs of "+name+" ran", agentProblem(f.cronErr))
+			h.cannotCheckAt(name, "how the cron jobs of "+name+" ran", agentProblem(f.cronErr), aboutCron...)
 		}
 		if h.Backups != nil && f.missing(h) {
 			f.backups, f.size = backupsLeft(h.Backups, f.site.Spec.Domain)
@@ -99,13 +99,16 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 	h.withoutAgent(r.Server.Agent)
 	if h.Server == nil { // which has more than the disks, that the dashboard names
 		h.cannotCheck("the load, the memory, and whether the server has to be restarted", notTold)
-		h.cannotCheck("who can log in over SSH", notTold)
+		h.cannotCheck("who can log in over SSH", notTold, aboutSSH...)
 	}
 	h.fillServer(r.Server)
 	h.addTo(&r)
 	r.Finish()
 	return r, nil
 }
+
+// aboutCron are the warnings that need an answer about the cron jobs of a site.
+var aboutCron = []string{"cron-failed", "cron-stopped"}
 
 const notTold = "The agent has not told."
 
@@ -146,7 +149,7 @@ func (h *health) addTo(r *status.Report) {
 		} else {
 			warnings = append(sshWarnings(ssh), warnings...)
 			if ssh.Unclear && len(ssh.Exceptions) == 0 {
-				h.cannotCheck("who can log in over SSH", inAgentLog)
+				h.cannotCheck("who can log in over SSH", inAgentLog, aboutSSH...)
 			}
 		}
 	}
@@ -157,7 +160,7 @@ func (h *health) addTo(r *status.Report) {
 	for _, unknown := range h.Unchecked {
 		for i, what := range unknown.What {
 			reason := strings.ReplaceAll(unknown.Reason, "Load this page again", "Try it again")
-			r.Unknown = append(r.Unknown, status.Missing{Site: unknown.Sites[i], What: what, Reason: reason})
+			r.Unknown = append(r.Unknown, status.Missing{Site: unknown.Sites[i], What: what, Reason: reason, Keys: unknown.Keys[i]})
 		}
 	}
 }
@@ -179,6 +182,9 @@ func atLeastZero(n int64) *int64 {
 
 func (h *health) fillServer(to *status.Server) {
 	if s := h.Server; s != nil {
+		if s.Panel != (ident.Domain{}) {
+			to.Address = "https://" + s.Panel.String() + ":8443"
+		}
 		to.Started, to.CPUs, to.RebootNeeded = known(s.Started), &s.CPUs, new(s.Reboot != nil)
 		if s.Load[0] >= 0 {
 			to.Load = s.Load[:]
@@ -550,9 +556,12 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	questions = append(questions, s.askPrograms(h, map[int64]store.ProgramList{site.ID: programs})...) // also if the panel lists none
 	s.askAboutSites(ctx, &all, questions)
 	all.Wait()
-	for i, what := range []string{"whether PHP runs", "the backups", "the certificate", "the site", "how much memory the site uses"} {
+	for i, about := range []struct {
+		what string
+		keys []string
+	}{{"whether PHP runs", aboutServices}, {"the backups", []string{"backup-failed"}}, {"the certificate", aboutCertificates}, {"the site", aboutSites}, {"how much memory the site uses", nil}} {
 		if problems[i] != nil {
-			h.cannotCheckAt(name, what, agentProblem(problems[i]))
+			h.cannotCheckAt(name, about.what, agentProblem(problems[i]), about.keys...)
 		}
 	}
 	h.onlyAbout(domain)
@@ -560,7 +569,7 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 		h.cannotCheckAt(name, "how much memory the site uses", inAgentLog)
 	}
 	if f.cron == nil {
-		h.cannotCheckAt(name, "how the cron jobs ran", noAnswer(f.cronErr))
+		h.cannotCheckAt(name, "how the cron jobs ran", noAnswer(f.cronErr), aboutCron...)
 	}
 	h.aboutServices(s.now())
 	h.aboutCertificates(s.now())
@@ -598,7 +607,7 @@ func (h *health) onlyAbout(domain ident.Domain) {
 func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *oneSite, owner bool) {
 	name := site.Spec.Domain.String()
 	if f.stateErr != nil {
-		h.cannotCheckAt(name, "how the server differs from the panel", noAnswer(f.stateErr))
+		h.cannotCheckAt(name, "how the server differs from the panel", noAnswer(f.stateErr), "site-differs", "site-attention")
 		return
 	}
 	said := slices.ContainsFunc(h.Warnings, func(w warning) bool { return strings.HasPrefix(w.Key, "site-") })

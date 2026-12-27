@@ -90,6 +90,38 @@ func warningsOn(page response) (all []string) {
 	return all
 }
 
+// opsOfReport are the questions of a report to the agent.
+var opsOfReport = []string{api.OpServerStatus, api.OpServiceList, api.OpUpdatesList, api.OpBackupList, api.OpTLSList, api.OpFileList, api.OpFirewallStatus, api.OpSiteCheck, api.OpNginxCheck, api.OpServerSettings, api.OpServerVersions,
+	api.OpSiteUsage, api.OpCronStatus, api.OpRedisStatus, api.OpProgramsStatus, api.OpSiteStatus}
+
+// wantKeysOfUnknown takes one answer of the agent away after the other. Each problem that is not in the report then has
+// to be among the keys of what is not known, or whoever compares two reports would take it for gone.
+func (p *serverPanel) wantKeysOfUnknown() {
+	p.t.Helper()
+	before := p.serverReport()
+	for _, op := range opsOfReport {
+		if p.silent[op] {
+			continue
+		}
+		p.mu.Lock()
+		p.silent[op] = true
+		p.mu.Unlock()
+		r := p.serverReport()
+		p.mu.Lock()
+		delete(p.silent, op)
+		p.mu.Unlock()
+		for _, problem := range before.Problems {
+			same := func(other status.Problem) bool { return other.Key == problem.Key && other.Site == problem.Site }
+			covers := func(m status.Missing) bool {
+				return (m.Site == "" || m.Site == problem.Site) && slices.Contains(m.Keys, problem.Key)
+			}
+			if !slices.ContainsFunc(r.Problems, same) && !slices.ContainsFunc(r.Unknown, covers) {
+				p.t.Errorf("without %s, nobody says that %s of %q may be there: %+v", op, problem.Key, problem.Site, r.Unknown)
+			}
+		}
+	}
+}
+
 // wantSameReport compares what the command says with the dashboard: the same problems with the same words, and no
 // silence about what is not known.
 func (p *serverPanel) wantSameReport(page response) {
@@ -119,6 +151,7 @@ func (p *serverPanel) wantSameReport(page response) {
 	if calm != (r.ExitCode() == 0) {
 		p.t.Errorf("all is well on the dashboard: %v, exit code %d", calm, r.ExitCode())
 	}
+	p.wantKeysOfUnknown()
 }
 
 // Every warning has a key that is known, and every key that is known is that of a warning.
@@ -139,6 +172,12 @@ func TestEveryWarningHasAKey(t *testing.T) {
 		}
 		ast.Inspect(parsed, func(n ast.Node) bool {
 			switch n := n.(type) {
+			case *ast.ValueSpec: // these only say what an answer is needed for, as the next ones
+				return !strings.HasPrefix(n.Names[0].Name, "about") && n.Names[0].Name != "dashboardQuestions"
+			case *ast.CallExpr:
+				if called, ok := n.Fun.(*ast.SelectorExpr); ok && strings.HasPrefix(called.Sel.Name, "cannotCheck") {
+					return false
+				}
 			case *ast.BasicLit:
 				if text, err := strconv.Unquote(n.Value); err == nil && status.Keys[text] != "" {
 					used[text] = true
@@ -592,14 +631,14 @@ func TestAReportEnds(t *testing.T) {
 
 func TestReportOfTheServer(t *testing.T) {
 	p := newFullSitePanel(t)
-	p.settings.SwapMB = 0
+	p.settings.SwapMB, p.status.Panel = 0, domain("panel.example")
 	p.updates.Pending = []api.Update{{Name: "a", Source: api.SourceSecurity}, {Name: "b", Source: api.SourceNginx}}
 	r := p.serverReport()
 	if r.Status != status.OK || r.About != status.AboutServer || !r.Time.Equal(p.time) || len(r.Sites) != 2 {
 		t.Errorf("%+v", r)
 	}
 	s := r.Server
-	if s.Agent != status.Running || s.Panel != testVersion || *s.MemoryBytes != 4000<<20 || *s.MemoryFree != 1000<<20 || len(s.Disks) != 1 || len(s.Services) != 4 || *s.Updates.Pending != 2 || *s.Updates.Security != 1 ||
+	if s.Agent != status.Running || s.Panel != testVersion || s.Address != "https://panel.example:8443" || *s.MemoryBytes != 4000<<20 || *s.MemoryFree != 1000<<20 || len(s.Disks) != 1 || len(s.Services) != 4 || *s.Updates.Pending != 2 || *s.Updates.Security != 1 ||
 		*s.RebootNeeded || len(s.Backups.Places) != 2 || s.Versions["nginx"] != "1.28.0" || len(s.Recommendations) != 1 || s.Recommendations[0].Key != "swap" {
 		t.Errorf("%+v", s)
 	}
@@ -660,8 +699,7 @@ func TestReportWithoutTheAgent(t *testing.T) {
 	stopped.Agent = rpc.NewClient(filepath.Join(t.TempDir(), "none"))
 	for state, d := range map[string]Deps{status.Stopped: stopped, status.NotSure: silent} {
 		if state == status.NotSure { // it takes connections, and answers nothing
-			for _, op := range []string{api.OpServerStatus, api.OpServiceList, api.OpUpdatesList, api.OpBackupList, api.OpTLSList, api.OpFileList, api.OpFirewallStatus, api.OpSiteCheck, api.OpNginxCheck, api.OpServerSettings, api.OpServerVersions,
-				api.OpSiteUsage, api.OpCronStatus, api.OpRedisStatus, api.OpProgramsStatus, api.OpSiteStatus} {
+			for _, op := range opsOfReport {
 				p.silent[op] = true
 			}
 		}

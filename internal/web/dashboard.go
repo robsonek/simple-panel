@@ -85,21 +85,26 @@ type health struct {
 // unchecked is what could not be checked for the same reason.
 type unchecked struct {
 	What   []string
-	Sites  []string // for each of these the site that it is about, or ""
+	Sites  []string   // for each of these the site that it is about, or ""
+	Keys   [][]string // and the warnings that there could be, see status.Missing
 	Reason string
 }
 
-func (h *health) cannotCheck(what, reason string) { h.cannotCheckAt("", what, reason) }
+// cannotCheck notes that something about the server is not known. keys are those of the warnings that are missing if
+// there is a reason for them.
+func (h *health) cannotCheck(what, reason string, keys ...string) {
+	h.cannotCheckAt("", what, reason, keys...)
+}
 
 // cannotCheckAt is cannotCheck for something about a site.
-func (h *health) cannotCheckAt(site, what, reason string) {
+func (h *health) cannotCheckAt(site, what, reason string, keys ...string) {
 	for i := range h.Unchecked {
 		if h.Unchecked[i].Reason == reason {
-			h.Unchecked[i].What, h.Unchecked[i].Sites = append(h.Unchecked[i].What, what), append(h.Unchecked[i].Sites, site)
+			h.Unchecked[i].What, h.Unchecked[i].Sites, h.Unchecked[i].Keys = append(h.Unchecked[i].What, what), append(h.Unchecked[i].Sites, site), append(h.Unchecked[i].Keys, keys)
 			return
 		}
 	}
-	h.Unchecked = append(h.Unchecked, unchecked{[]string{what}, []string{site}, reason})
+	h.Unchecked = append(h.Unchecked, unchecked{[]string{what}, []string{site}, [][]string{keys}, reason})
 }
 
 // inAgentLog is the reason if the agent has none for the page.
@@ -160,6 +165,37 @@ func (s *server) askAboutSites(ctx context.Context, all *sync.WaitGroup, questio
 	})
 }
 
+// What the warnings are about that need the same answer of the agent.
+var (
+	aboutServices     = []string{"service-down", "service-off", "service-missing", "service-replaced", "service-old-program"}
+	aboutUpdates      = []string{"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository"}
+	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
+	aboutCertificates = []string{"certificate-missing", "certificate-expired", "certificate-ends", "certificate-not-real"}
+	aboutFiles        = []string{"files-outdated", "files-changed", "files-attention"}
+	aboutSites        = []string{"site-missing", "site-damaged", "site-unfinished", "site-unknown", "site-failed", "program-differs", "redis-differs"}
+	aboutSSH          = []string{"ssh-open", "ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down"}
+	aboutRedis        = []string{"redis-down", "redis-full", "redis-almost", "redis-differs"}
+	aboutPrograms     = []string{"program-broken", "program-stopped", "program-paused", "program-differs"}
+)
+
+// dashboardQuestions is what health asks the agent about the server, in this order.
+var dashboardQuestions = []struct {
+	what string
+	keys []string
+}{
+	// It also says since when the server runs, without which nobody can tell whether something is overdue.
+	{"the disks", []string{"disk-full", "reboot-needed", "kernel-guard", "email-pending", "backup-old", "updates-not-seen"}},
+	{"the services", aboutServices},
+	{"the updates", aboutUpdates},
+	{"the backups", aboutBackups},
+	{"the certificates", aboutCertificates},
+	{"the files of the panel", aboutFiles},
+	{"the firewall", []string{"firewall-off", "firewall-open"}},
+	{"the sites", aboutSites},
+	{"the configuration of nginx", []string{"nginx-config"}},
+	{"the settings of the server", []string{"clock"}},
+}
+
 // health asks for everything at once, so it takes as long as the slowest answer.
 func (s *server) health(ctx context.Context) (*health, error) {
 	h := new(health)
@@ -180,7 +216,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		return nil, err
 	}
 	var all sync.WaitGroup
-	problems := make([]error, 10)
+	problems := make([]error, len(dashboardQuestions))
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
@@ -193,22 +229,22 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpServerSettings, struct{}{}, &h.Settings, &problems[9])
 	s.askAboutSites(ctx, &all, append(s.askRedis(h, redis), s.askPrograms(h, programs)...))
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx", "the settings of the server"} {
+	for i, about := range dashboardQuestions {
 		if problems[i] != nil {
-			h.cannotCheck(name, agentProblem(problems[i]))
+			h.cannotCheck(about.what, agentProblem(problems[i]), about.keys...)
 		}
 	}
 	if h.Server != nil && len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0 {
-		h.cannotCheck("the disks", inAgentLog)
+		h.cannotCheck("the disks", inAgentLog, "disk-full")
 	}
 	if h.Server != nil && len(h.Server.UnknownDisks) > 0 {
-		h.cannotCheck("the disk with "+enumerate(h.Server.UnknownDisks), inAgentLog)
+		h.cannotCheck("the disk with "+enumerate(h.Server.UnknownDisks), inAgentLog, "disk-full")
 	}
 	if h.Server != nil && h.Server.EmailUnknown {
-		h.cannotCheck("the e-mail address for Let's Encrypt", inAgentLog)
+		h.cannotCheck("the e-mail address for Let's Encrypt", inAgentLog, "email-pending")
 	}
 	if h.Files != nil && h.Files.Looking {
-		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.")
+		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.", aboutFiles...)
 	}
 
 	h.aboutNginx()
@@ -270,7 +306,7 @@ func (h *health) aboutNginx() {
 	switch {
 	case h.Nginx == nil:
 	case h.Nginx.Unknown != "":
-		h.cannotCheck("the configuration of nginx", h.Nginx.Unknown)
+		h.cannotCheck("the configuration of nginx", h.Nginx.Unknown, "nginx-config")
 	case h.Nginx.Problem != "":
 		h.warn(warning{Key: "nginx-config", Kind: "danger", Path: "/server", Section: nginxSection, Title: "nginx cannot start again with its present files",
 			Text:    "nginx says: " + sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] ")) + "\nThe nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says:",
@@ -501,7 +537,7 @@ func (h *health) aboutSites(now time.Time) {
 	if h.Check != nil {
 		var err error
 		if h.troubles, err = troublesOf(*h.Check, h.Sites); err != nil {
-			h.cannotCheck("the sites", inAgentLog)
+			h.cannotCheck("the sites", inAgentLog, aboutSites...)
 		}
 	}
 	for _, site := range h.Sites {
@@ -541,7 +577,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	automatic := func(key, kind, title, text string) { addTo(automaticSection, key, kind, title, text) }
 	switch {
 	case u.Unknown != "" && u.Looking: // which is no trouble: the server or the agent has just started
-		h.cannotCheck("the pending updates", sentenceEnd(u.Unknown))
+		h.cannotCheck("the pending updates", sentenceEnd(u.Unknown), aboutUpdates...)
 	case u.Unknown != "":
 		add("updates-unknown", "warning", "The pending updates are not known", sentenceEnd(u.Unknown))
 	}
@@ -747,8 +783,8 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	for _, unknown := range h.NotKnown { // the page of the server has these in the card about them
-		for _, what := range unknown.What {
-			h.cannotCheck(what, unknown.Reason)
+		for i, what := range unknown.What {
+			h.cannotCheck(what, unknown.Reason, unknown.Keys[i]...)
 		}
 	}
 	view := dashboard{health: h, Advised: h.advised(), Calm: len(h.Warnings) == 0 && len(h.Unchecked) == 0 && h.Server != nil && !sshNeedsAttention(h.Server.SSH)}

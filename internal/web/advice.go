@@ -70,9 +70,9 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 	h := new(health) // only for its list
 	switch {
 	case s.ClockSoon:
-		h.cannotCheck("whether the clock is right", "The server has only just started, and it takes some minutes until the clock is set.")
+		h.cannotCheck("whether the clock is right", "The server has only just started, and it takes some minutes until the clock is set.", "clock")
 	case !s.ClockKnown:
-		h.cannotCheck("whether the clock is right", inAgentLog)
+		h.cannotCheck("whether the clock is right", inAgentLog, "clock")
 	}
 	if s.SwapMB < 0 {
 		h.cannotCheck("the swap", inAgentLog)

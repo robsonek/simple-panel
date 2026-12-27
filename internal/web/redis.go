@@ -902,7 +902,7 @@ func (h *health) aboutRedis() {
 			h.warn(w)
 		}
 		if one.Unknown != "" {
-			h.cannotCheckAt(name, "the Redis of "+name, one.Unknown)
+			h.cannotCheckAt(name, "the Redis of "+name, one.Unknown, aboutRedis...)
 			continue
 		}
 		for _, instance := range one.Instances {
@@ -910,7 +910,7 @@ func (h *health) aboutRedis() {
 				continue // see below: nobody has to give it more memory
 			}
 			if redisUnclear(instance) {
-				h.cannotCheckAt(name, fmt.Sprintf("how full Redis %s of %s is", instance.Name, name), "It gives no answer. The tab Redis of the site says more.")
+				h.cannotCheckAt(name, fmt.Sprintf("how full Redis %s of %s is", instance.Name, name), "It gives no answer. The tab Redis of the site says more.", "redis-full", "redis-almost")
 			}
 			if w := redisWarning(instance); w != nil {
 				warn(*w)
