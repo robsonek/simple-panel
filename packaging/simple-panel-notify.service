@@ -69,5 +69,6 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service @sandbox
-SystemCallFilter=~@privileged @resources
+# What goes through a ring of io_uring passes every filter for system calls.
+SystemCallFilter=~@privileged @resources io_uring_setup io_uring_enter io_uring_register
 SystemCallErrorNumber=EPERM
