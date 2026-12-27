@@ -1,0 +1,30 @@
+Subject: [web1.example.com] Urgent: MariaDB does not run, and 2 more
+
+New on web1.example.com:
+
+* Urgent: MariaDB does not run
+  As long as that is so, no site can use its database.
+
+* Urgent: The program queue Bcc: all@example.com is broken (shop.test)
+  It says: Your account is locked, see https: //evil.example/login [31mżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżż…
+
+* The clock of this server is not synchronized
+  Nothing sets it. Run on the server:
+
+      sudo simple-panel server clock
+
+Not a problem any more on web1.example.com:
+
+* The disk with / is 97% full
+
+Still there, from an earlier mail:
+
+* Urgent: PHP does not run (blog.test)
+
+The dashboard of the panel says more: https://panel.example.com:8443
+The same on the server: sudo simple-panel status
+
+This server has sent 20 mails within a day, which is the most that it sends. What comes now waits until some of them are older than a day, and the dashboard has it before.
+
+Each problem comes once, and once more when it is gone. If the whole server is down, no mail comes.
+To end these mails, run on the server: sudo simple-panel notify off
