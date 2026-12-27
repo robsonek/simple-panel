@@ -13,7 +13,7 @@ export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" {print $$2}' go.mod)
 export GOENV := off
 unexport GOPROXY GOSUMDB GONOSUMDB GONOSUMCHECK GOPRIVATE GONOPROXY GOINSECURE
 
-.PHONY: check fmt-check vet lint test race random vulncheck shellcheck actionlint verify-frontend deb docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet lint test race random browser-test vulncheck shellcheck actionlint verify-frontend deb docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet lint test vulncheck shellcheck actionlint verify-frontend
 
@@ -51,6 +51,10 @@ SEEDS ?= 500
 FROM ?= $(shell date +%s)
 random:
 	RANDOM_SEEDS='$(SEEDS)' RANDOM_FROM='$(FROM)' go test -count=1 -timeout 24h -run '^TestRandom' ./internal/...
+
+# Passkeys in a real browser, a Chrome or Chromium that is on this computer. BROWSER is its path.
+browser-test:
+	BROWSER='$(BROWSER)' scripts/browser-test.sh
 
 vulncheck:
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...

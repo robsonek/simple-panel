@@ -286,7 +286,7 @@ var shown = map[string][2]string{
 var notShown = map[string]string{
 	"layout": "it is the frame of all pages", "blocks": "it has parts of pages", "site_blocks": "it has parts of pages",
 	"docs": "the documentation is on the site already", "error": "nothing goes wrong here",
-	"confirm": "it answers a form", "login": "nobody has to sign in", "setup": "it has secrets", "recovery": "it has secrets",
+	"confirm": "it answers a form", "account_passkey": "it answers a form", "login": "nobody has to sign in", "setup": "it has secrets", "recovery": "it has secrets",
 }
 
 func TestEveryPageOfThePanelIsShown(t *testing.T) {

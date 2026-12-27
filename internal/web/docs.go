@@ -26,6 +26,7 @@ var documentation = sync.OnceValue(func() *docs.Docs {
 // The layout links it.
 var help = map[string]string{
 	"account":           "access.md#your-account",
+	"account_passkey":   "access.md#passkeys",
 	"audit":             "server.md#the-audit-log",
 	"backups":           "backups.md",
 	"backups_restore":   "backups.md#a-site-that-was-deleted",
