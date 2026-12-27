@@ -89,8 +89,12 @@ func TestContradictoryRoutesPanic(t *testing.T) {
 		"destructive public": func() { p.handle("POST /c", nothing, public, destructive("Delete")) },
 		"asks, GET":          func() { p.handle("GET /d", nothing, asks("Close"), prepared(question)) },
 		"asks, public":       func() { p.handle("POST /e", nothing, public, asks("Close"), prepared(question)) },
-		"asks for nothing":   func() { p.handle("POST /f", nothing, asks("Close")) },
-		"asks twice":         func() { p.handle("POST /g", nothing, asks("Close"), destructive("Delete"), prepared(question)) },
+		"asks, in a form": func() {
+			again := func(http.ResponseWriter, *http.Request, int, string) error { return nil }
+			p.handle("POST /h", nothing, asks("Close"), prepared(question), inForm(again))
+		},
+		"asks for nothing": func() { p.handle("POST /f", nothing, asks("Close")) },
+		"asks twice":       func() { p.handle("POST /g", nothing, asks("Close"), destructive("Delete"), prepared(question)) },
 	} {
 		func() {
 			defer func() {
@@ -752,8 +756,18 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 			continue
 		}
 		needs, known := want[rt.pattern]
-		if delete(want, rt.pattern); !known || (needs != never) != (rt.destructive != "" || rt.asks != "") {
-			t.Errorf("%s: a code: %q, want %q", rt.pattern, rt.destructive, needs)
+		delete(want, rt.pattern)
+		fits := false
+		switch needs {
+		case always:
+			fits = rt.destructive != "" // one that asks lets some requests pass without a code
+		case sometimes:
+			fits = (rt.destructive != "" || rt.asks != "") && rt.prepare != nil // only that can say when
+		case never:
+			fits = rt.destructive == "" && rt.asks == ""
+		}
+		if !known || !fits {
+			t.Errorf("%s: with a code %q, only asks %q, want %q", rt.pattern, rt.destructive, rt.asks, needs)
 		}
 	}
 	for pattern := range want {

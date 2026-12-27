@@ -132,6 +132,8 @@ chmod 0640 "$log" "$log.1" "$place.pause" "$place.state" 2>/dev/null
 true >>"$log" 2>/dev/null || log=/dev/null
 # The site can have made this one longer, and then "say" would leave the rest there.
 [ ! -s "$place.state" ] || truncate -s 8 "$place.state" 2>/dev/null
+# Before the lock is there: whoever finds that taken must not read here how the run before was.
+say begins
 # "simple-panel program" looks at the lock for a moment. If another process of the site has it, there is none.
 if { command exec 9>>"$place.state"; } 2>/dev/null; then
 	flock --timeout 5 9

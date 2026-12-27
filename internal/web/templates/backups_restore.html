@@ -6,7 +6,7 @@
   {{if .Restore}}{{template "status-label" (args "Label" "Not on the server" "Class" "status-secondary")}}{{end}}
 </div>
 {{if .Waits}}<div hx-get="{{if .Restore}}{{.Restore.Path}}{{else}}/backups/restore/{{.Domain}}{{end}}/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
-{{with .Notice}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
 {{with .Job -}}
 <div class="alert alert-{{if eq .Status "failed" "interrupted"}}danger{{else}}info{{end}}" role="status">
   {{if eq .Status "failed" "interrupted" -}}
