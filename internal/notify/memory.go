@@ -98,10 +98,15 @@ const (
 
 // site returns the site that can bring this about itself, or "".
 func (t *thing) site() string {
-	if t.Site == "" && t.Key == keyBackup && t.Name != api.BackupLocal && t.Name != api.BackupRemote {
+	if t.Site == "" && t.Key == keyBackup && !t.isPlace() {
 		return t.Name
 	}
 	return t.Site
+}
+
+// isPlace reports whether it is about a whole place for backups.
+func (t *thing) isPlace() bool {
+	return strings.HasPrefix(t.Key, "backup-") && (t.Name == api.BackupLocal || t.Name == api.BackupRemote)
 }
 
 // reason is what a mail about this goes out for: the site, or the thing itself.
@@ -274,6 +279,9 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 				t.Danger = 0 // it is one from now on, or not any more
 			}
 			t.Here, t.Away, t.Level, t.Title, t.With, seen[i] = true, 0, p.Level, p.Title, names, true
+			if t.isPlace() { // it can be well again while some of its sites are not
+				t.With = []string{name}
+			}
 		}
 	}
 	for i := range m.Things {

@@ -702,6 +702,13 @@ func TestSitesWithoutABackup(t *testing.T) {
 			fails(1, "a.example", "from the day before", 56)
 			saved(0, "a.example", 8)
 		}, []string{"danger Backups: Remote: remote a.example"}, []string{"The last backup did not succeed: the network is down"}},
+		"nobody reaches a place, and the site fails in the other one": {func() {
+			itself(well, down)
+			fails(0, "a.example", "x", 32)
+			fails(1, "a.example", "x", 32)
+			fails(1, "b.example", "x", 32)
+			saved(0, "b.example", 8)
+		}, []string{"danger Backups: Remote: remote b.example", "warning The last backup of a.example did not succeed: a.example"}, nil},
 		"a place and a site": {func() {
 			itself(api.PlaceItself{LastSuccess: hours(32), Error: "the panel: no"}, well)
 			fails(0, "a.example", "x", 32)

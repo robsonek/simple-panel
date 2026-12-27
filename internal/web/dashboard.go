@@ -450,7 +450,9 @@ func (h *health) aboutBackups(s *server) {
 		own := itself(p)
 		if own.Whole { // see aboutFailedSites
 			for _, site := range p.Failing {
-				names = append(names, site.Domain.String())
+				if !h.failsElsewhere(site.Domain) {
+					names = append(names, site.Domain.String())
+				}
 			}
 		}
 		place := s.describePlace(p, limit)
@@ -503,8 +505,8 @@ func (f failedSite) String() string {
 
 // aboutFailedSites warns of single sites that were not saved, in one warning for all of them. It comes after aboutSites.
 //
-// If a whole place has failed, its own warning is enough, and has these sites among its names: whoever compares two
-// reports must not take them for saved. A site that is damaged, half restored or the like has a
+// If a whole place has failed, its own warning is enough, and has these sites among its names unless they are here as
+// well: whoever compares two reports must neither take them for saved nor find them twice. A site that is damaged, half restored or the like has a
 // warning that says more.
 func (h *health) aboutFailedSites(now time.Time) {
 	if h.Backups == nil {
@@ -537,6 +539,13 @@ func (h *health) aboutFailedSites(now time.Time) {
 			h.warn(failureOf(kind, sites))
 		}
 	}
+}
+
+// failsElsewhere reports whether a site has failed in a place that works for others, so that aboutFailedSites names it.
+func (h *health) failsElsewhere(site ident.Domain) bool {
+	return slices.ContainsFunc(h.Backups.Places, func(p api.BackupPlace) bool {
+		return !itself(p).Whole && slices.ContainsFunc(p.Failing, func(one api.BackupSite) bool { return one.Domain == site })
+	})
 }
 
 // failureKind is danger if a site has no recent backup anywhere. Otherwise there is something to go back to, and the

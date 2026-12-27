@@ -526,6 +526,25 @@ func TestBackupsOfSites(t *testing.T) {
 		t.Errorf("the place is back: %q", got)
 	}
 
+	// The place is back, and one of its sites has failed for a reason of its own. The other one is not told apart.
+	w = newWalk(t)
+	down = with(backup(status.Danger, "remote", "a.test", "b.test"))
+	w.quiet(1, down)
+	w.wants("new: backup-failed remote+a.test+b.test", down)
+	left := with(backup(status.Warning, "a.test"))
+	w.quiet(3, left)
+	w.wants("gone: backup-failed remote+a.test+b.test; still: backup-failed a.test", left)
+	w.quiet(20, left)
+	// A site that fails here, and then nobody reaches the other place either.
+	w = newWalk(t)
+	w.quiet(6, left)
+	w.wants("new: backup-failed a.test", left)
+	away := with(backup(status.Danger, "remote"), backup(status.Warning, "a.test"))
+	w.quiet(1, away)
+	w.wants("new: backup-failed remote; still: backup-failed a.test", away)
+	w.quiet(3, left)
+	w.wants("gone: backup-failed remote; still: backup-failed a.test", left)
+
 	// Its files are gone, which says more. Then both are over.
 	w = newWalk(t)
 	w.quiet(6, with(backup(status.Warning, "a.test")))
