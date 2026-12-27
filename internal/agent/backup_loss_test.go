@@ -237,7 +237,7 @@ func TestNothingExpiresWithAClockThatIsWrong(t *testing.T) {
 		t.Fatalf("%d backups, want %d", n, before+3)
 	}
 	// Root has looked at the clock.
-	if err := s.SetRetention(t.Context(), 14, quiet); err != nil {
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(repo, "a.test"); n > 17 {
@@ -418,7 +418,7 @@ func TestANearlyFullDiskStopsOnlyWhatNeedsIt(t *testing.T) {
 
 	// What the docs tell to do.
 	var said []string
-	if err := s.SetRetention(t.Context(), 7, func(line string) { said = append(said, line) }); err != nil {
+	if err := s.SetRetention(t.Context(), forDays(7), func(line string) { said = append(said, line) }); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(r.repos[localAddress], "a.test"); n > 9 || n < 7 {
@@ -445,7 +445,7 @@ func TestANearlyFullDiskStopsOnlyWhatNeedsIt(t *testing.T) {
 func TestRetentionKeepsTheLastBackupOfEverySite(t *testing.T) {
 	s, r, _ := backupServer(t)
 	r.repos[localAddress].snapshots = append(daily(s, "gone.test", 40, 31), madeAt("gone.test", api.BackupBeforeDeletion, s.now().AddDate(0, 0, -30)))
-	if err := s.SetRetention(t.Context(), 7, quiet); err != nil {
+	if err := s.SetRetention(t.Context(), forDays(7), quiet); err != nil {
 		t.Fatal(err)
 	}
 	if got := hosts(r.repos[localAddress]); !slices.Equal(got, []string{"gone.test"}) {
@@ -684,7 +684,7 @@ func TestTheBackupsOfAnotherServerWaitForTheNumberOfDays(t *testing.T) {
 		t.Errorf("with one from the future: %+v", of)
 	}
 	s.synchronized = "yes"
-	if err := s.SetRetention(t.Context(), 30, quiet); err != nil {
+	if err := s.SetRetention(t.Context(), forDays(30), quiet); err != nil {
 		t.Fatal(err)
 	}
 	if of := s.backups(t, "").Places[1]; of.AsksRetention || of.ExpiryError != "" {
@@ -714,7 +714,7 @@ func TestAServerWithAnotherIDSaysThatItWaits(t *testing.T) {
 		}
 	}
 	places(true)
-	if err := s.SetRetention(t.Context(), 14, quiet); err != nil {
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
 		t.Fatal(err)
 	}
 	places(false)
@@ -761,7 +761,7 @@ func TestBackupsThatWereThereBefore(t *testing.T) {
 
 	// This server has a number already, for example because of a full disk.
 	s, r, _ = backupServer(t)
-	if err := s.SetRetention(t.Context(), 7, quiet); err != nil {
+	if err := s.SetRetention(t.Context(), forDays(7), quiet); err != nil {
 		t.Fatal(err)
 	}
 	r.repos[remote] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
@@ -928,7 +928,7 @@ func TestAPruneLeavesTheReserveFree(t *testing.T) {
 	s.space = func(string) (uint64, uint64, error) { return free, 100 * gigabyte, nil }
 	const limited = "--max-unused 10% --max-repack-size 2147483648"
 	s.reset()
-	if err := s.SetRetention(t.Context(), 14, quiet); err != nil {
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.prunes(localAddress); !slices.Equal(got, []string{"--max-unused unlimited", limited}) {
@@ -959,7 +959,7 @@ func TestAPruneLeavesTheReserveFree(t *testing.T) {
 		t.Errorf("at night without room: %q", got)
 	}
 	s.reset()
-	if err := s.SetRetention(t.Context(), 14, quiet); err != nil {
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.prunes(localAddress); !slices.Equal(got, []string{"--max-unused unlimited"}) {

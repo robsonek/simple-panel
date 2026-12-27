@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,10 +26,89 @@ const timedatectl = "/usr/bin/timedatectl"
 // after it is synchronized, without anybody having to care.
 const clockSkew = 10 * time.Minute
 
-// keeping says how many backups of each site stay in a place, see expired.
-type keeping struct {
-	Days          int // at least minRetention
-	Weeks, Months int // 0 for none beyond the days
+// keeping says how many backups of each site stay in a place, see expired. It has at least
+// minRetention days.
+type keeping = api.BackupKeep
+
+// retentions are what root has said about the places, by their names. A place that is missing
+// has the usual number, unless there are backups of another server: see needsRetention.
+type retentions map[string]keeping
+
+func (all retentions) of(place string) keeping {
+	if keep, said := all[place]; said {
+		return keep
+	}
+	return keeping{Days: defaultRetention}
+}
+
+var retentionLine = regexp.MustCompile(`^(local|remote) (\d+) days(?: (\d+) weeks)?(?: (\d+) months)?$`)
+
+// retentions reads how long backups are kept. As long as both places keep them for the same days and
+// for nothing else, the file has only that number, as in all versions up to 0.4. Otherwise it has a line
+// for each place, which those versions refuse. That is on purpose: after a step back to one of them, the
+// first night would delete all weekly and monthly backups for good if it could read the days alone. So
+// it deletes nothing, and says that it cannot read the file.
+func (a *Agent) retentions() (retentions, error) {
+	data, err := os.ReadFile(a.at(retentionPath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	wrong := fmt.Errorf("%s cannot be read: it has neither a number of days from %d on nor lines such as \"local %[2]d days 8 weeks 12 months\"", retentionPath, minRetention)
+	text := strings.TrimSpace(string(data))
+	if days, err := strconv.Atoi(text); err == nil {
+		if days < minRetention {
+			return nil, wrong
+		}
+		return retentions{api.BackupLocal: {Days: days}, api.BackupRemote: {Days: days}}, nil
+	}
+	all := retentions{}
+	for line := range strings.Lines(text) {
+		parts := retentionLine.FindStringSubmatch(strings.TrimSpace(line))
+		if parts == nil {
+			return nil, wrong
+		}
+		var numbers [3]int
+		for i, digits := range parts[2:] {
+			if digits == "" {
+				continue
+			}
+			if numbers[i], err = strconv.Atoi(digits); err != nil { // it is too large
+				return nil, wrong
+			}
+		}
+		if _, twice := all[parts[1]]; twice || numbers[0] < minRetention {
+			return nil, wrong
+		}
+		all[parts[1]] = keeping{Days: numbers[0], Weeks: numbers[1], Months: numbers[2]}
+	}
+	if len(all) == 0 {
+		return nil, wrong
+	}
+	return all, nil
+}
+
+// format is what the file has.
+func (all retentions) format() []byte {
+	local, remote := all[api.BackupLocal], all[api.BackupRemote]
+	if len(all) == 2 && local == remote && local.Beyond() == "" {
+		return fmt.Appendf(nil, "%d\n", local.Days)
+	}
+	var text []byte
+	for _, place := range slices.Sorted(maps.Keys(all)) {
+		keep := all[place]
+		text = fmt.Appendf(text, "%s %d days", place, keep.Days)
+		if keep.Weeks > 0 {
+			text = fmt.Appendf(text, " %d weeks", keep.Weeks)
+		}
+		if keep.Months > 0 {
+			text = fmt.Appendf(text, " %d months", keep.Months)
+		}
+		text = append(text, '\n')
+	}
+	return text
 }
 
 // expired returns the IDs of the snapshots that are not kept any longer. Of each site these
@@ -172,14 +254,15 @@ func (a *Agent) elsewhereNote(r *repository, snaps []snapshot) (string, error) {
 	if asks, err := a.needsRetention(state, r, snaps); err != nil || asks {
 		return "About " + r.title() + ": " + noRetention, err
 	}
-	days, err := a.retention()
-	return fmt.Sprintf("About %s: there are backups of another server. This one keeps backups for %d days, which counts for them as well: the next backup of everything deletes older ones for good. To keep them for longer, run before that: sudo simple-panel backup retention --days N", r.title(), days), err
+	keeps, err := a.retentions()
+	return fmt.Sprintf("About %s: there are backups of another server. This one keeps backups for %s, which counts for them as well: the next backup of everything deletes older ones for good. To keep them for longer, run before that: sudo simple-panel backup retention --days N", r.title(), keeps.of(r.place)), err
 }
 
 // needsRetention reports whether there are such backups, and nobody has told this server for how
 // long to keep them. The number of a lost server is on no other, and the usual one may be less.
 func (a *Agent) needsRetention(state *backupState, r *repository, snaps []snapshot) (bool, error) {
-	if known, err := a.exists(retentionPath); err != nil || known {
+	keeps, err := a.retentions()
+	if _, said := keeps[r.place]; err != nil || said {
 		return false, err
 	}
 	return a.madeElsewhere(state, r, snaps), nil
@@ -187,7 +270,7 @@ func (a *Agent) needsRetention(state *backupState, r *repository, snaps []snapsh
 
 // checkClock finds out whether the time of this server can be trusted. With a clock that is
 // wrong, a backup looks like the newest or the oldest one and is neither.
-func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot, misdated []string, days int) error {
+func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot, misdated []string) error {
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: timedatectl, Args: []string{"show", "--property=NTPSynchronized", "--value"}})
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -195,13 +278,18 @@ func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot,
 	if answer := strings.TrimSpace(res.Stdout); err != nil || answer != "yes" {
 		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted. This solves it: sudo simple-panel server clock", backupTime(a.now()))}
 	}
-	number := strconv.Itoa(days)
-	if known, err := a.exists(retentionPath); err != nil {
+	keeps, err := a.retentions()
+	if err != nil {
 		return err
-	} else if !known {
+	}
+	// The answer changes nothing about what is kept, also if the places differ.
+	number := strconv.Itoa(keeps.of(r.place).Days)
+	if _, said := keeps[r.place]; !said {
 		// Whoever runs this decides for all places, and one of them may have older backups of another
 		// server.
 		number = "N, where N is for how many days backups are to be kept from then on, in every place"
+	} else if len(keeps) < 2 || keeps[api.BackupLocal].Days != keeps[api.BackupRemote].Days {
+		number += " --only " + r.place
 	}
 	if future := fromTheFuture(snaps, a.now(), misdated); len(future) > 0 {
 		last := slices.MaxFunc(future, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
@@ -237,10 +325,11 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	if err := a.clearLocks(ctx, r); err != nil {
 		return err
 	}
-	days, err := a.retention()
+	keeps, err := a.retentions()
 	if err != nil {
 		return err
 	}
+	days := keeps.of(r.place).Days
 	state, err := a.loadBackupState()
 	if err != nil {
 		return err
@@ -256,7 +345,7 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	} else if asks {
 		return &notExpiring{noRetention}
 	}
-	if err := a.checkClock(ctx, r, found.good, place.Misdated, days); err != nil {
+	if err := a.checkClock(ctx, r, found.good, place.Misdated); err != nil {
 		return err
 	}
 	paused := afterPause(found.good, began, days) && !place.Paused
@@ -305,7 +394,7 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 		return fmt.Errorf("the time for which backups are kept is being changed: %w", err)
 	}
 	defer release()
-	days, err := a.retention()
+	keeps, err := a.retentions()
 	if err != nil {
 		return err
 	}
@@ -316,7 +405,7 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	present := func(host string) bool {
 		return slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
 	}
-	old := slices.DeleteFunc(expired(found.good, present, a.now(), keeping{Days: days}), func(id string) bool { return slices.Contains(keep, id) })
+	old := slices.DeleteFunc(expired(found.good, present, a.now(), keeps.of(r.place)), func(id string) bool { return slices.Contains(keep, id) })
 	if len(old) == 0 {
 		return nil
 	}
@@ -384,38 +473,68 @@ func (a *Agent) prune(ctx context.Context, r *repository, thorough bool) error {
 	})
 }
 
-// SetRetention sets for how many days backups are kept, and removes at once from this server
+// RetentionChange says what is to be kept from now on. What is nil stays as it is, so nobody who
+// changes the days, for example because of a full disk or a wrong clock, ends the weeks and months by
+// that.
+type RetentionChange struct {
+	Days, Weeks, Months *int
+	Only                string // api.BackupLocal, api.BackupRemote, or "" for both
+}
+
+// after returns what is kept once root has said that.
+func (c RetentionChange) after(before retentions) (retentions, error) {
+	switch {
+	case c.Days == nil && c.Weeks == nil && c.Months == nil:
+		return nil, errors.New("say how many days, weeks or months")
+	case c.Days != nil && *c.Days < minRetention:
+		return nil, fmt.Errorf("backups must be kept for at least %d days", minRetention)
+	case c.Weeks != nil && *c.Weeks < 0, c.Months != nil && *c.Months < 0:
+		return nil, errors.New("the weeks and months cannot be less than 0")
+	}
+	after := retentions{}
+	maps.Copy(after, before)
+	for _, place := range []string{api.BackupLocal, api.BackupRemote} {
+		if c.Only != "" && c.Only != place {
+			continue
+		}
+		if _, said := before[place]; !said && c.Days == nil {
+			// The usual number may be less than what a lost server has kept.
+			return nil, fmt.Errorf("nobody has said yet for how many days backups are kept there, so say that as well, with --days N. On a server that has no backups of another one, it is %d until then", defaultRetention)
+		}
+		keep := before.of(place)
+		for number, said := range map[*int]*int{&keep.Days: c.Days, &keep.Weeks: c.Weeks, &keep.Months: c.Months} {
+			if said != nil {
+				*number = *said
+			}
+		}
+		after[place] = keep
+	}
+	return after, nil
+}
+
+// SetRetention sets for how long backups are kept, and removes at once from this server
 // what is older now. The backups of everything do that only after a new one has succeeded,
 // which never happens on a disk that is too full. Here root asks for it, and the newest
 // backup of every site stays in any case. Only the command of root calls it.
-func (a *Agent) SetRetention(ctx context.Context, days int, p rpc.Progress) error {
-	if days < minRetention {
-		return fmt.Errorf("backups must be kept for at least %d days", minRetention)
+func (a *Agent) SetRetention(ctx context.Context, change RetentionChange, p rpc.Progress) error {
+	if _, err := change.after(nil); err != nil && change.Days != nil {
+		return err // before anything waits
 	}
 	release, err := a.usePlaces(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	repos, err := a.repositories()
+	repos, err := a.repositoriesAt(change.Only)
 	if err != nil {
 		return err
 	}
-	before := ""
-	if known, err := a.exists(retentionPath); err == nil && known {
-		if number, err := a.retention(); err == nil && number != days {
-			before = fmt.Sprintf(". It was %d", number)
-		}
-	} else if err == nil && days != defaultRetention {
-		before = fmt.Sprintf(". It was %d", defaultRetention)
-	}
-	if err := a.writeRetention(ctx, days, p); err != nil {
+	if err := a.writeRetention(ctx, change, p); err != nil {
 		return err
 	}
-	p(fmt.Sprintf("Backups are kept for %d days from now on%s", days, before))
 	var errs []error
 	for _, r := range repos {
-		if err := a.applyRetention(ctx, r, days, p); err != nil {
+		if err := a.applyRetention(ctx, r, p); err != nil {
 			if r.remote != nil {
 				// The next backup of everything does the same.
 				p("Warning: what is in the remote repository was not looked at: " + plain(err))
@@ -427,8 +546,8 @@ func (a *Agent) SetRetention(ctx context.Context, days int, p rpc.Progress) erro
 	return errors.Join(errs...)
 }
 
-// writeRetention waits until nothing is deleted any more by the previous number.
-func (a *Agent) writeRetention(ctx context.Context, days int, p rpc.Progress) error {
+// writeRetention waits until nothing is deleted any more by the previous numbers.
+func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rpc.Progress) error {
 	release, err := a.acquireWithin(ctx, expiryLock, time.Second)
 	if err != nil && ctx.Err() == nil {
 		p("Waiting until a backup has deleted what is older than the present number of days")
@@ -438,12 +557,55 @@ func (a *Agent) writeRetention(ctx context.Context, days int, p rpc.Progress) er
 		return fmt.Errorf("nothing was changed, because a backup deletes old ones right now; run this again: %w", err)
 	}
 	defer release()
-	return a.writeFile(file{path: retentionPath, data: fmt.Appendf(nil, "%d\n", days), mode: 0o600})
+	before, err := a.retentions()
+	if err != nil {
+		// What is not said must not be taken for none, or all weekly and monthly backups would go.
+		if change.Days == nil || change.Weeks == nil || change.Months == nil || change.Only != "" {
+			return fmt.Errorf("%w. To write it anew, say everything: sudo simple-panel backup retention --days N --weeks N --months N, with 0 for no weekly or monthly backups", err)
+		}
+		before = nil
+	}
+	known := err == nil
+	after, err := change.after(before)
+	if err != nil {
+		return err
+	}
+	if err := a.writeFile(file{path: retentionPath, data: after.format(), mode: 0o600}); err != nil {
+		return err
+	}
+	if !known {
+		before = after
+	}
+	for _, line := range after.since(before, change.Only) {
+		p(line)
+	}
+	return nil
+}
+
+// since says what is kept from now on, and what it was before.
+func (all retentions) since(before retentions, only string) []string {
+	line := func(where, place string) string {
+		text := fmt.Sprintf("Backups%s are kept for %s from now on", where, all.of(place))
+		if was := before.of(place); was != all.of(place) {
+			text += fmt.Sprintf(". It was %s", was)
+		}
+		return text
+	}
+	local, remote := line(" on this server", api.BackupLocal), line(" in the remote place", api.BackupRemote)
+	switch {
+	case only == api.BackupLocal:
+		return []string{local}
+	case only == api.BackupRemote:
+		return []string{remote}
+	case all.of(api.BackupLocal) == all.of(api.BackupRemote) && before.of(api.BackupLocal) == before.of(api.BackupRemote):
+		return []string{line("", api.BackupLocal)}
+	}
+	return []string{local, remote}
 }
 
 // applyRetention removes from the local repository what has expired. In all places it notes
 // which snapshots are from the future: root has read that and says that the clock is right.
-func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p rpc.Progress) error {
+func (a *Agent) applyRetention(ctx context.Context, r *repository, p rpc.Progress) error {
 	if _, err := a.probe(ctx, r); err != nil {
 		return err
 	}
@@ -460,7 +622,7 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p r
 	}
 	why := ""
 	if !r.appendOnly() {
-		err := a.checkClock(ctx, r, found.good, misdated, days)
+		err := a.checkClock(ctx, r, found.good, misdated)
 		if _, ok := errors.AsType[*notExpiring](err); err != nil && !ok {
 			return err
 		} else if ok {

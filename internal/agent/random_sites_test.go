@@ -167,6 +167,7 @@ type walk struct {
 	ctx      context.Context // of what somebody does in the middle of something else
 	mixed    map[string]int
 	lost     map[string]int
+	keeps    []retentions // what could be said about the backups at some moment of this step
 }
 
 func (w *walk) say(format string, args ...any) { w.log = append(w.log, fmt.Sprintf(format, args...)) }
@@ -849,8 +850,22 @@ func (w *walk) pick() step {
 		o := DeleteOptions{WithoutBackup: w.rnd.IntN(2) == 0}
 		return step{fmt.Sprintf("delete %+v", o), name, func() error { return w.s.DeleteSite(ctx, d, o, quiet) }, func(sites map[string]*siteModel) { delete(sites, name) }, false}
 	case k == 14:
-		days := 3 + w.rnd.IntN(12)
-		return step{fmt.Sprintf("keep %d days", days), "everything", func() error { return w.s.SetRetention(ctx, days, quiet) }, nothing, false}
+		change := forDays(minRetention + w.rnd.IntN(12))
+		if w.rnd.IntN(2) == 0 {
+			change.Weeks = times(w.rnd.IntN(9))
+		}
+		if w.rnd.IntN(2) == 0 {
+			change.Months = times(w.rnd.IntN(4))
+		}
+		if w.rnd.IntN(3) == 0 {
+			change.Only = api.BackupLocal
+		}
+		for _, before := range w.keeps { // of two at the same time, each can be the first
+			if after, err := change.after(before); err == nil {
+				w.keeps = append(w.keeps, after)
+			}
+		}
+		return step{fmt.Sprintf("keep %q", w.keeps[len(w.keeps)-1].format()), "everything", func() error { return w.s.SetRetention(ctx, change, quiet) }, nothing, false}
 	default:
 		var of []fakeSnapshot
 		for _, snap := range w.r.repos[localAddress].snapshots {
@@ -1160,7 +1175,85 @@ func firstOf(r any) string {
 	return "(with input)"
 }
 
+// step does something, and looks that no backup has gone that is to be kept.
 func (w *walk) step() {
+	keeps, err := w.s.retentions()
+	if err != nil {
+		w.wrong("%v", err)
+	}
+	w.keeps = []retentions{keeps}
+	good := w.good()
+	here := maps.Clone(w.sites)
+	w.oneStep()
+	if keeps, err = w.s.retentions(); err != nil || !slices.ContainsFunc(w.keeps, func(k retentions) bool { return maps.Equal(k, keeps) }) {
+		w.wrong("backups are kept for %v now, error %v, want one of %v", keeps, err, w.keeps)
+	}
+	left := map[string]bool{}
+	for _, snap := range w.r.repos[localAddress].snapshots {
+		left[snap.ID] = true
+	}
+	all := slices.Clone(good)
+	for _, snap := range w.good() {
+		if !slices.ContainsFunc(good, func(s snapshot) bool { return s.ID == snap.ID }) {
+			all = append(all, snap)
+		}
+	}
+	for _, snap := range good {
+		if left[snap.ID] {
+			continue
+		}
+		w.lost["backups that have expired"]++
+		like := slices.DeleteFunc(slices.Clone(all), func(s snapshot) bool { return s.Host != snap.Host || s.Server != snap.Server })
+		present := snap.Host == panelHost || here[snap.Host] != nil && w.sites[snap.Host] != nil
+		if !slices.ContainsFunc(w.keeps, func(k retentions) bool { return !stays(snap, like, present, w.now, k.of(api.BackupLocal)) }) {
+			w.wrong("a backup of %s from %s has gone, which is to be kept by each of %v at %s", snap.Host, backupTime(snap.Time), w.keeps, backupTime(w.now))
+		}
+	}
+}
+
+// good returns the backups on this server that have come to their end.
+func (w *walk) good() []snapshot {
+	r, err := w.s.localRepository()
+	if err != nil {
+		w.wrong("%v", err)
+		return nil
+	}
+	snaps, err := w.s.snapshotsIn(w.t.Context(), r, "")
+	if err != nil {
+		w.wrong("the backups cannot be read: %v", err)
+	}
+	return snaps
+}
+
+// past gives the server a backup for most days of the last months, all with what is there now. Without
+// them a walk would be over before anything is old enough to go.
+func (w *walk) past() {
+	change := RetentionChange{Days: times(minRetention + w.rnd.IntN(12)), Weeks: times(w.rnd.IntN(9)), Months: times(w.rnd.IntN(4))}
+	if err := errors.Join(w.s.SetRetention(w.t.Context(), change, quiet), w.s.RunBackups(w.t.Context(), quiet)); err != nil {
+		w.wrong("the first backup: %v", err)
+		return
+	}
+	w.learn(w.sites)
+	repo := w.r.repos[localAddress]
+	var before []fakeSnapshot
+	for days := 100; days > 0; days-- {
+		if w.rnd.IntN(4) == 0 {
+			continue
+		}
+		for _, snap := range repo.snapshots {
+			old := snap
+			old.Time = snap.Time.AddDate(0, 0, -days)
+			old.ID = madeAt(snap.host, "", old.Time).ID
+			if of := w.snaps[snap.ID]; of != nil {
+				w.snaps[old.ID] = of
+			}
+			before = append(before, old)
+		}
+	}
+	repo.snapshots = append(before, repo.snapshots...)
+}
+
+func (w *walk) oneStep() {
 	if w.rnd.IntN(3) == 0 {
 		w.now = w.now.Add(time.Duration(1+w.rnd.IntN(60)) * time.Hour)
 	} else {
@@ -1442,6 +1535,7 @@ func TestRandomSites(t *testing.T) {
 				w.install()
 			}
 			w.look()
+			w.past()
 			for range 40 {
 				w.step()
 				if steps++; w.odd > 0 {
@@ -1566,7 +1660,7 @@ func (w *walk) lose() {
 	before := len(w.r.repos[remoteAddress].snapshots)
 	w.now = w.now.Add(20 * time.Hour)
 	w.s.setClock(w.r, w.now)
-	if err := w.s.SetRetention(w.t.Context(), 200, quiet); err != nil {
+	if err := w.s.SetRetention(w.t.Context(), forDays(200), quiet); err != nil {
 		w.wrong("%v", err)
 	}
 	if err := w.s.RunBackups(w.t.Context(), quiet); err != nil {

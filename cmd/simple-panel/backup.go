@@ -208,7 +208,7 @@ func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func
 		return nil, err
 	}
 	return alone(func(ctx context.Context) error {
-		if err := operations.New(sysrun.Exec{}).SetRetention(ctx, *days, printTo(stdout)); err != nil {
+		if err := operations.New(sysrun.Exec{}).SetRetention(ctx, operations.RetentionChange{Days: days}, printTo(stdout)); err != nil {
 			return err
 		}
 		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.retention", fmt.Sprintf("%d days", *days))

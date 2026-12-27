@@ -621,7 +621,7 @@ func TestALongerRetentionCountsAtOnce(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if err := s.SetRetention(ctx, 90, quiet); err == nil || strings.TrimSpace(s.read(retentionPath)) != "60" {
+	if err := s.SetRetention(ctx, forDays(90), quiet); err == nil || strings.TrimSpace(s.read(retentionPath)) != "60" {
 		t.Errorf("error %v, %s days", err, s.read(retentionPath))
 	}
 	release()

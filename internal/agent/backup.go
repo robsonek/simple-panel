@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -260,22 +259,6 @@ func (a *Agent) changeBackupState(change func(*backupState) error) error {
 	return a.writeJSON(backupStatePath, s)
 }
 
-// retention returns for how many days backups are kept.
-func (a *Agent) retention() (int, error) {
-	data, err := os.ReadFile(a.at(retentionPath))
-	if errors.Is(err, fs.ErrNotExist) {
-		return defaultRetention, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	days, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || days < minRetention {
-		return 0, fmt.Errorf("%s does not have a number of days from %d on", retentionPath, minRetention)
-	}
-	return days, nil
-}
-
 // backupsReady refuses to go on if this server has no repository.
 func (a *Agent) backupsReady() error {
 	ok, err := a.exists(localKeyPath)
@@ -423,18 +406,16 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 	case err != nil:
 		return local, err
 	}
-	days, err := a.retention()
+	keeps, err := a.retentions()
 	if err != nil {
 		return local, err
 	}
-	local.Kept = fmt.Sprintf("for %d days", days)
+	local.Kept = "for " + keeps.of(repo.place).String()
 	// Those of the panel tell more, but nobody waits for restic here.
 	if local.Elsewhere, err = a.elsewhereNote(repo, nil); err != nil {
 		return local, err
 	}
-	if known, err := a.exists(retentionPath); err != nil {
-		return local, err
-	} else if local.Elsewhere != "" && !known {
+	if _, said := keeps[repo.place]; local.Elsewhere != "" && !said {
 		local.Kept = "until you say for how long"
 	}
 	return local, nil
@@ -746,8 +727,9 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		return list, err
 	}
 	list.Ready = true
-	if list.RetentionDays, err = a.retention(); err != nil {
-		return list, err
+	keeps, err := a.retentions()
+	if err != nil {
+		return list, rpc.Failed("It is not known for how long backups are kept, so none is deleted: "+err.Error(), err)
 	}
 	if list.Hours, err = a.scheduledHours(); err != nil {
 		return list, err
@@ -781,7 +763,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
 		described := describePlace(name, of, here, req.Site)
-		described.Address = addresses[name]
+		described.Address, described.Keep = addresses[name], keeps.of(name)
 		// The last run has said so, or there was none yet since the place was connected. Either ends
 		// with the number of days.
 		waits := described.ExpiryError == noRetention
@@ -790,11 +772,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 		waits = waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
 		if waits && !(name == api.BackupRemote && remote.AppendOnly) {
-			known, err := a.exists(retentionPath)
-			if err != nil {
-				return list, err
-			}
-			if !known {
+			if _, said := keeps[name]; !said {
 				described.AsksRetention, described.ExpiryError = true, noRetention
 			}
 		}
