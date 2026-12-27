@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,6 +33,9 @@ const (
 	guardRecord = "/run/simple-panel-guard-start"
 
 	unitMissed = guardUnit + " did not do its work"
+	// writtenAt begins the record of an agent, before the start of the server that it is about, see startOfServer. The
+	// unit has none: it cannot ask systemd yet.
+	writtenAt = "written at "
 )
 
 // guardEvery is how often KeepGuards looks, and guardSoon the same while somebody has a name who will end: Plymouth,
@@ -143,35 +147,45 @@ func (a *Agent) keptNames(ctx context.Context) (bool, error) {
 // it later, and what the sites have opened before stays.
 //
 // "systemctl soft-reboot" starts all sites again, but keeps the kernel with its guards, /run and the unit, which does not
-// run again. So a record from before says nothing about this start, and what is missing now is found by GuardSites.
+// run again. So a record from before says nothing about this start, and what is missing now is found by GuardSites. The time
+// of the record does not tell which start it is about: the clock may be set after the start.
 func (a *Agent) atTheStart(ctx context.Context) (began []api.Unguarded, err error) {
 	if ok, err := a.exists(guardUnitFile); err != nil || !ok {
 		return nil, err
 	}
+	write := func(data []byte) error {
+		uid, gid := a.owner(0, 0)
+		return sysrun.WriteFile(a.at(guardRecord), data, 0o600, uid, gid)
+	}
+	start, startErr := a.startOfServer(ctx)
 	data, err := os.ReadFile(a.at(guardRecord))
 	if errors.Is(err, fs.ErrNotExist) {
-		data = []byte(unitMissed + "\n")
-		uid, gid := a.owner(0, 0)
-		err = sysrun.WriteFile(a.at(guardRecord), data, 0o600, uid, gid)
+		// Also without an answer of systemd: the next run of the unit would write down that nothing was missing.
+		data = []byte(writtenAt + cmp.Or(start, "?") + "\n" + unitMissed + "\n")
+		err = write(data)
 	}
 	if err != nil || len(data) == 0 {
 		return nil, err
 	}
-	written, err := os.Stat(a.at(guardRecord))
-	if err != nil {
-		return nil, err
+	if startErr != nil {
+		return nil, startErr
 	}
-	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--timestamp=unix", "--property=UserspaceTimestamp"}})
-	if err != nil {
-		return nil, withStderr(err)
+	lines := string(data)
+	if at, rest, ofAgent := strings.Cut(lines, "\n"); ofAgent && strings.HasPrefix(at, writtenAt) {
+		switch strings.TrimPrefix(at, writtenAt) {
+		case start:
+		case "?": // from now on it is known, or the record would count for every later start as well
+			if err := write([]byte(writtenAt + start + "\n" + rest)); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, nil
+		}
+		lines = rest
+	} else if _, count, _ := strings.Cut(start, "="); count != "" && count != "0" {
+		return nil, nil // the unit only runs at the first start with this kernel
 	}
-	_, at, _ := strings.Cut(strings.TrimSpace(res.Stdout), "@")
-	if started, err := strconv.ParseInt(at, 10, 64); err != nil {
-		return nil, fmt.Errorf("the start of systemd: %w", err)
-	} else if written.ModTime().Unix() < started {
-		return nil, nil
-	}
-	for line := range strings.Lines(string(data)) {
+	for line := range strings.Lines(lines) {
 		began = append(began, api.Unguarded{About: api.UnguardedStart, What: "when the server started, " + strings.TrimSpace(line)})
 	}
 	return began, nil

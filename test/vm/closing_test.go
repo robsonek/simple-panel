@@ -167,12 +167,12 @@ func privateNetwork(t *testing.T) {
 	} {
 		output(t, "/usr/sbin/ip", strings.Fields(command)...)
 	}
-	for _, address := range []string{"172.20.0.3", "192.168.50.3", "100.64.0.9", "169.254.169.254", internetIP} {
+	for _, address := range []string{"172.20.0.3", "192.168.50.3", "100.64.0.9", "100.100.100.200", "169.254.169.254", internetIP} {
 		output(t, "/usr/sbin/ip", "-n", outside, "addr", "add", address+"/32", "dev", "lo")
 		output(t, "/usr/sbin/ip", "route", "add", address+"/32", "via", otherIP, "src", lanIP)
 	}
 	// 10.1.2.3 as NAT64 and 6to4 write it, and the secrets of a cloud.
-	for _, address := range []string{"64:ff9b::a01:203", "64:ff9b::a9fe:a9fe", "64:ff9b:1::5", "2002:a01:203::1", "fd00:ec2::254", "fec0::5", "2001:db8:7::7"} {
+	for _, address := range []string{"64:ff9b::a01:203", "64:ff9b::a9fe:a9fe", "64:ff9b:1::5", "2002:a01:203::1", "fd00:ec2::254", "fd20:ce::254", "fec0::5", "2001:db8:7::7"} {
 		output(t, "/usr/sbin/ip", "-n", outside, "addr", "add", address+"/128", "dev", "lo", "nodad")
 		output(t, "/usr/sbin/ip", "route", "add", address+"/128", "via", "fd00:5::2")
 	}
@@ -224,10 +224,10 @@ func ways(t *testing.T) (all []string, always, excepted map[string]bool) {
 
 	add(always, "tcp udp", otherIP+" 53", internetIP+" 3000", "2001:db8:7::7 3000", clientIP(3)+" 3000")
 	add(always, "ping", internetIP+" 0")
-	add(excepted, "tcp udp", otherIP+" 5432", "fd00:5::2 3000", "fd00:5::2 5433")
+	add(excepted, "tcp udp", otherIP+" 5432", "fd00:5::2 3000", "fd00:5::2 5433", "100.64.0.9 3000", "fec0::5 3000")
 	add(excepted, "ping", "fd00:5::2 0")
-	add(nil, "tcp udp", otherIP+" 5433", "10.1.2.4 5432", "172.20.0.3 3000", "192.168.50.3 3000", "100.64.0.9 3000", "fec0::5 3000",
-		"169.254.169.254 80", "169.254.169.254 53", "fd00:ec2::254 80", "fd00:ec2::254 53", link+"%sp0 3000",
+	add(nil, "tcp udp", otherIP+" 5433", "10.1.2.4 5432", "172.20.0.3 3000", "192.168.50.3 3000", "fec0::5 5432",
+		"169.254.169.254 80", "169.254.169.254 53", "fd00:ec2::254 80", "fd00:ec2::254 53", "100.100.100.200 80", "100.100.100.200 53", "fd20:ce::254 80", link+"%sp0 3000",
 		"64:ff9b::a01:203 5432", "64:ff9b::a01:203 53", "64:ff9b::a9fe:a9fe 80", "64:ff9b:1::5 80", "2002:a01:203::1 5432", "::ffff:10.1.2.3 5433")
 	add(nil, "udp", "10.1.2.255 3000", "10.1.2.255 53", "239.1.1.1 3000", "239.1.1.1 53", "ff02::1:5%sp0 3000", "ff02::1:5%sp0 53")
 	add(nil, "ping", otherIP+" 0")
@@ -373,11 +373,13 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 
 	// With exceptions, and only for this site.
 	port := func(n string) ident.Port { return parse(t, ident.ParsePort, n) }
-	database := port("5432")
+	database, application := port("5432"), port("3000")
 	allowed := closed
 	allowed.Network.Ports = []ident.Port{port("3000")}
 	allowed.Network.Networks = []api.NetworkAccess{
-		{Network: netip.MustParsePrefix(otherIP + "/32"), Port: &database}, {Network: netip.MustParsePrefix("fd00:5::/64")},
+		{Network: netip.MustParsePrefix(otherIP + "/32"), Port: &database}, {Network: netip.MustParsePrefix("fec0::5/128"), Port: &application},
+		// With addresses in them at which clouds hand out secrets.
+		{Network: netip.MustParsePrefix("100.64.0.0/10")}, {Network: netip.MustParsePrefix("fd00::/8")},
 		{Network: netip.MustParsePrefix("fd00:5::2/128"), Port: &database}, // which the one before has already
 	}
 	mustApply(t, allowed)
@@ -508,6 +510,12 @@ func checkProxySite(t *testing.T) {
 	if want := "tcp 127.0.0.1 3001: reached\nudp 127.0.0.1 3001: refused\ntcp ::1 3001: refused\ntcp 127.0.0.1 3000: refused\ntcp " + serverIP + " 3001: refused\n"; !strings.HasPrefix(said, want) {
 		t.Errorf("a proxy site: %s", said)
 	}
+	target = parse(t, ident.ParseProxyTarget, "http://localhost:3001")
+	mustApply(t, spec)
+	said = asSite(t, spec, "printf 'tcp 127.0.0.1 3001\\ntcp ::1 3001\\nudp ::1 3001\\ntcp ::1 3000\\ntcp "+serverIPv6+" 3001\\n' | python3 "+waysPath)
+	if want := "tcp 127.0.0.1 3001: reached\ntcp ::1 3001: reached\nudp ::1 3001: refused\ntcp ::1 3000: refused\ntcp " + serverIPv6 + " 3001: refused\n"; !strings.HasPrefix(said, want) {
+		t.Errorf("a proxy site to localhost: %s", said)
+	}
 	mustDelete(t, spec)
 }
 
@@ -613,7 +621,7 @@ func TestAFullDiskWhileASiteIsClosed(t *testing.T) {
 	}
 	reaches(true)
 	full(func() {
-		if err := change(closed); err == nil || !strings.Contains(err.Error(), "no space left") {
+		if err := change(closed); err == nil || !strings.Contains(err.Error(), "no space left") && !strings.Contains(err.Error(), "disk of the server is full") {
 			t.Errorf("it was closed: %v", err)
 		} else {
 			t.Log(err)

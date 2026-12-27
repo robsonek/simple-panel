@@ -11,14 +11,31 @@ import (
 // with nothing else.
 type ProxyTarget struct{ url string }
 
-// MetadataIPv6 is where AWS has its metadata service for IPv6. Unlike the others it
-// is not link-local.
+// MetadataIPv6 is where AWS has its metadata service for IPv6:
+// https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html
 var MetadataIPv6 = netip.MustParseAddr("fd00:ec2::254")
+
+// Metadata are the addresses at which clouds tell a server about itself, in most of them with its secrets, and which are
+// not link-local as all others. They are within networks that are private otherwise.
+var Metadata = []netip.Addr{
+	MetadataIPv6,
+	// Alibaba Cloud: https://www.alibabacloud.com/help/en/ecs/user-guide/view-instance-metadata/
+	netip.MustParseAddr("100.100.100.200"),
+	// Google Cloud: https://docs.cloud.google.com/compute/docs/metadata/querying-metadata
+	netip.MustParseAddr("fd20:ce::254"),
+	// Oracle Cloud: https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/gettingmetadata.htm
+	netip.MustParseAddr("fd00:c1::a9fe:a9fe"),
+	// Scaleway: https://www.scaleway.com/en/docs/instances/how-to/use-cloud-init/
+	netip.MustParseAddr("fd00:42::42"),
+	// Akamai, formerly Linode: https://techdocs.akamai.com/cloud-computing/docs/metadata-service-api
+	netip.MustParseAddr("fd00:a9fe:a9fe::1"),
+}
 
 // ParseProxyTarget accepts http or https URLs without credentials, path, query
 // or fragment. The host is a domain, localhost or an IP address that is neither
 // link-local nor MetadataIPv6, which keeps the usual metadata services of clouds
-// out of reach by address.
+// out of reach by address. The others of Metadata are refused by the agent, and
+// only for a site that does not have one yet: its record has to stay readable.
 //
 // A domain may lead to such an address as well, now or once its DNS record has
 // changed, so looking it up here would prove nothing. Whatever connects to the

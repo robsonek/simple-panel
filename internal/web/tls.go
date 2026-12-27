@@ -250,6 +250,9 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
 		return "", false, err
 	}
+	if modeOf(site.Spec) != api.TLSCustom && s.networkOpens(r.Context(), site, site.Spec.Network) != "" { // which has the site applied
+		return "", false, s.renderTLS(w, r, http.StatusConflict, site, opensNetworkFirst, tab)
+	}
 	for field, missing := range map[string]string{"certificate": "Paste the certificate.", "key": "Paste the private key."} {
 		if strings.TrimSpace(r.PostForm.Get(field)) == "" {
 			tab.Errors[field] = missing

@@ -465,6 +465,9 @@ func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, s.renderAccess(w, r, http.StatusOK, site, "Nothing was saved yet. Read the warning at the end of the form first.", tab)
 	}
 	opens, rest := accessOpens(site.Spec.Domain, site.Spec.Access, after)
+	if network := s.networkOpens(r.Context(), site, site.Spec.Network); network != "" {
+		opens = append(opens, network)
+	}
 	if len(opens) == 0 {
 		return "", true, nil
 	}
@@ -518,7 +521,10 @@ const passwordAgain = "Enter the password again."
 // prepareSitePassword checks everything about a new password except the code. The form itself
 // says what happens.
 func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
-	site, _, _, ok, err := s.newSitePassword(w, r)
+	site, tab, _, ok, err := s.newSitePassword(w, r)
+	if ok && s.networkOpens(r.Context(), site, site.Spec.Network) != "" {
+		return "", false, s.renderAccess(w, r, http.StatusConflict, site, opensNetworkFirst, tab)
+	}
 	return "This sets the password of " + site.Spec.Domain.String() + ".", ok, err
 }
 
@@ -590,8 +596,12 @@ func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return "", false, err
 	}
+	network := s.networkOpens(r.Context(), site, site.Spec.Network)
+	if network != "" {
+		network = "\n" + network
+	}
 	return fmt.Sprintf("This removes the password of %s, which visitors have to enter with the user name %s now. Everybody on the internet can open the site then, as far as its other access settings let them.",
-		site.Spec.Domain, site.Spec.Access.BasicAuth.User), true, nil
+		site.Spec.Domain, site.Spec.Access.BasicAuth.User) + network, true, nil
 }
 
 // removeSitePassword runs after preparePasswordRemoval and with a valid code.

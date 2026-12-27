@@ -61,7 +61,7 @@
   {{template "site-version" .}}
   <section class="card-body">
     <h2>Allow a private network</h2>
-    <p>For another server or device that this one reaches in a private network or a VPN, such as a database server.</p>
+    <p>For another server or device that this one reaches in a private network or a VPN, such as a database server. That opens containers on this server too, if they have an address there.</p>
     {{template "field" (args "name" "network" "label" "Address or network" "value" $tab.Network "autocomplete" "off" "error" $tab.Errors.network
       "hint" "An address such as 10.0.0.5, or a network such as 10.0.0.0/24. The narrower, the better.")}}
     {{template "field" (args "name" "network_port" "label" "Only this port (optional)" "value" $tab.NetworkPort "maxlength" 5 "numeric" true "autocomplete" "off" "optional" true "error" $tab.Errors.network_port
@@ -89,7 +89,7 @@
   <section class="card-body">
     <h2>Close the network</h2>
     {{with $tab.CannotClose}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-    <p>The site then only reaches the internet, its databases and the websites on this server. Whoever breaks into it gets to nothing else on this server and in private networks but name servers. For its visitors nothing changes, unless the site itself needs one of these:</p>
+    <p>The site then only reaches the internet, its databases and the websites on this server. Whoever breaks into it gets to nothing else on this server and in private networks but name servers.{{with .Spec.Proxy}} That is about its SSH sessions and cron jobs. <strong>The application behind the site, at {{.}}, is not closed:</strong> it is no part of the site, runs as a service of its own and still reaches everything.{{end}} For its visitors nothing changes, unless the site itself needs one of these:</p>
     <ul>
       <li>A mail server on this server, for example to send mail about lost passwords. One in the internet is reached as before.</li>
       <li>A service that you have set up on this server yourself, such as a search engine, PostgreSQL or a Redis of your own. The Redis on the tab Redis is not concerned.</li>
@@ -116,7 +116,7 @@
     <li>On the server: {{.Here}}.</li>
     <li>In the panel: {{.Wanted}}.</li>
   </ul>
-  <p class="mb-0">What the server has counts. The next change of this site, whatever it is about, brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}</p>
+  <p class="mb-0">What the server has counts. The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}</p>
 </div>
 {{- end}}
 <section class="card form-card mb-3">

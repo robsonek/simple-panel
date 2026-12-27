@@ -108,7 +108,8 @@ func (n NetworkAccess) Check() error {
 	switch {
 	case address.IsLoopback() || address.IsUnspecified():
 		return fmt.Errorf("%s is this server itself: allow a port of this server instead", n.Network)
-	case address.IsLinkLocalUnicast() || n.Network == netip.PrefixFrom(ident.MetadataIPv6, 128):
+	// A larger network can contain such an address, which the rules refuse nevertheless.
+	case address.IsLinkLocalUnicast() || n.Network.IsSingleIP() && slices.Contains(ident.Metadata, address):
 		return fmt.Errorf("%s cannot be allowed: at such addresses, clouds hand out the secrets of the server", n.Network)
 	case !slices.ContainsFunc(openable, func(whole netip.Prefix) bool { return whole.Bits() <= n.Network.Bits() && whole.Contains(address) }):
 		return fmt.Errorf("%s is not within a private network, such as 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7. What is in the internet, a site reaches without an exception", n.Network)

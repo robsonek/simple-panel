@@ -143,7 +143,7 @@ func newNetKernel(t *testing.T) *netKernel {
 	return n
 }
 
-// close makes the network of a site closed, by hand: no operation does that yet.
+// close makes the network of a site closed or open in its record alone, as if a change was cut off right after that.
 func (n *netKernel) close(spec api.SiteSpec, closed bool) {
 	n.t.Helper()
 	spec.Network.Closed = closed

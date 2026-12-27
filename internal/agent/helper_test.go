@@ -103,8 +103,8 @@ func proxySite(t *testing.T, name, target string) api.SiteSpec {
 // of its own. It remembers which units run.
 type server struct {
 	*Agent
-	userspace int64           // when systemd has started, in seconds
-	waits     map[string]bool // units that have never started since the server has
+	softReboots int             // since the kernel has started
+	waits       map[string]bool // units that have never started since the server has
 	*sysruntest.Fake
 	t       *testing.T
 	running map[string]bool
@@ -652,11 +652,8 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 	if args[0] != "show" {
 		return sysrun.Result{}
 	}
-	if slices.Contains(args, "--property=UserspaceTimestamp") {
-		return sysrun.Result{Stdout: fmt.Sprintf("UserspaceTimestamp=@%d\n", s.userspace)}
-	}
 	if len(args) == 2 && args[1] == "--property=SoftRebootsCount" {
-		return sysrun.Result{Stdout: "SoftRebootsCount=0\n"}
+		return sysrun.Result{Stdout: fmt.Sprintf("SoftRebootsCount=%d\n", s.softReboots)}
 	}
 	var blocks []string
 	names := false
