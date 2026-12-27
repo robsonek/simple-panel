@@ -14,6 +14,21 @@ remove | purge)
 		rm -f /etc/apt/sources.list.d/simple-panel.sources /etc/apt/preferences.d/simple-panel.pref
 	;;
 esac
+# without_panel says what somebody has to know from now on whose sites go on.
+without_panel() {
+	cat <<MSG
+The command simple-panel is gone, also for the users of the sites. At the end of a
+deployment, run this instead as root, with the user of the site for USER:
+  systemctl reload sp-fpm-USER.service
+  systemctl --job-mode=ignore-dependencies --no-block try-restart 'sp-program-USER-*.service'
+A program NAME of the site DOMAIN that is paused goes on after this:
+  truncate -s 0 /var/log/simple-panel/sites/DOMAIN/program-NAME.pause
+MSG
+}
+if [ "$1" = remove ] && [ -d /etc/simple-panel ]; then
+	echo "The sites on this server keep working without the panel."
+	without_panel
+fi
 [ "$1" = purge ] || exit 0
 
 deb-systemd-helper purge simple-panel-agent.socket simple-panel.socket \
@@ -47,15 +62,15 @@ fi
 cat <<MSG
 Deleted: the database of the panel, with its accounts and settings$user$reports.
 Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration,
-their sockets for site-reload and their certificates in /etc/simple-panel and
+their sockets for the reload of PHP and their certificates in /etc/simple-panel and
 /etc/systemd/system, their Redis with its data in /var/lib/simple-panel/redis,
 their SSH keys in /etc/ssh/authorized_keys.d, their logs in /var/log/simple-panel
 and the record of their users in /var/lib/simple-panel, and the backups in
 /var/backups/simple-panel with their recovery key in /etc/simple-panel/backup.
 The sites, their cron jobs, their programs, their Redis and their SSH access keep
-working, but no results of jobs are recorded, site-reload only says what root has
-to run instead, and nothing is backed up any more.
+working, but no results of jobs are recorded, and nothing is backed up any more.
 After the next start of the system one protection is weaker: once any package
 reloads systemd, code of a site can listen on ports of this server above 1023
 that nothing else uses. The firewall still closes them.
 MSG
+without_panel

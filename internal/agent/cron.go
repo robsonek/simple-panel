@@ -306,7 +306,7 @@ func (a *Agent) ensureSiteBin(user string, uid int) error {
 }
 
 func (a *Agent) removeSiteBin(user string) error {
-	if err := a.remove(reloadCommandPath(user)); err != nil { // with its record
+	if err := a.remove(formerCommandPath(user)); err != nil { // with its record
 		return err
 	}
 	return os.RemoveAll(a.at(siteBin(user)))

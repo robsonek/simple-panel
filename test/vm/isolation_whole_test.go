@@ -172,7 +172,7 @@ func TestNothingOfAnotherSiteIsInReach(t *testing.T) {
 			put(t, a, "once.sh", command+"\n")
 			mustSetPrograms(t, a, []string{fmt.Sprintf("probe 1 bash once.sh >%s.new 2>&1; mv %s.new %s; exec sleep 900", answer, answer, answer)})
 			within(t, 3*time.Minute, "the program has an answer", exists("/var/www/a.test/"+answer))
-			mustSetPrograms(t, a, nil, "probe") // or it would do the same again after the next site-reload
+			mustSetPrograms(t, a, nil, "probe") // or it would do the same again after the next simple-panel site reload
 			return string(readOptional("/var/www/a.test/" + answer))
 		}},
 		{"SSH", true, func(command string) string { out, _ := ola.run(command); return out }},

@@ -28,7 +28,7 @@ func siteRecord(t *testing.T, names ...string) api.SiteRecord {
 		CronJobs: []api.CronJob{{ID: 7, Schedule: schedule, Command: "one", Enabled: true, Overlap: true}, {ID: 9, Schedule: schedule, Command: "two"}},
 		SSHKeys:  []api.SSHKey{{Name: "laptop", Key: key}},
 		Redis:    []api.RedisInstance{{Name: mainRedis, MemoryMB: 128}, {Name: secondRedis, MemoryMB: 64, Refuse: true}},
-		Programs: []api.Program{{Name: programNamed(t, "bot"), Command: "php bot", StopMinutes: 1}, {Name: programNamed(t, "queue"), Command: "php worker", StopMinutes: 60, Enabled: true}},
+		Programs: []api.Program{{Name: programNamed(t, "bot"), Command: "php bot", StopMinutes: 1, Apart: true}, {Name: programNamed(t, "queue"), Command: "php worker", StopMinutes: 60, Enabled: true}},
 	}
 }
 

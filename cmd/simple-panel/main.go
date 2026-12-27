@@ -22,6 +22,9 @@ const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--ad
        simple-panel user add | reset | delete LOGIN
        simple-panel user list
        simple-panel site delete DOMAIN [--yes] [--without-backup]
+       simple-panel site reload DOMAIN
+       simple-panel program list DOMAIN
+       simple-panel program stop | start | restart DOMAIN NAME
        simple-panel nginx reload
        simple-panel telemetry [allow | block]
        simple-panel server clock | swap | mariadb-memory SIZE | overcommit
@@ -38,14 +41,20 @@ func main() {
 
 // run dispatches to a subcommand and returns the process exit code.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 || !byAgent[args[0]] {
+		if site := siteOfUser(min(os.Getuid(), os.Geteuid())); site != nil {
+			return site.ownCommand(context.Background(), args, stdout, stderr)
+		}
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	switch args[0] {
-	case "help", "--help", "-help", "-h":
+	if isHelp(args[0]) {
 		fmt.Fprintln(stdout, usage)
 		return 0
+	}
+	switch args[0] {
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return 0
@@ -67,6 +76,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return userCommand(context.Background(), args[1:], stdout, stderr)
 	case "site":
 		return siteCommand(context.Background(), args[1:], stdout, stderr)
+	case "program":
+		return programCommand(context.Background(), args[1:], stdout, stderr)
 	case "nginx":
 		return nginxCommand(context.Background(), args[1:], stdout, stderr)
 	case "telemetry":
@@ -87,8 +98,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return accounts(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "cron-run": // internal, started by the unit of a cron job
 		return cronRunCommand(min(os.Getuid(), os.Geteuid()), args[1:], stderr)
-	case "site-reload": // internal, started by the command of that name that each site has
-		return siteReloadCommand(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "audit": // internal, started by package setup
 		return audit(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stderr)
 	case "ask-agent": // internal, started by package setup

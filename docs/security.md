@@ -28,7 +28,7 @@ A program that builds a sandbox of its own does not work as a site, for example 
 
 ### Its programs
 
-A [program that runs all the time](programs.md) can do what a cron job of the site can do, and no more: it runs as the same user in the same sandbox. Whoever has taken over the site cannot add one, because that needs the panel and a code. But he can change the files that a program runs, and then his code runs all the time. Disabling the site ends it within 30 seconds.
+A [program that runs all the time](programs.md) can do what a cron job of the site can do, and no more: it runs as the same user in the same sandbox. Whoever has taken over the site cannot add one, because that needs the panel and a code. But he can change the files that a program runs, and then his code runs all the time. He can also pause the programs of this site with `simple-panel program`, which the panel shows, and none of another site. Disabling the site ends it within 30 seconds.
 
 ### Its Redis
 

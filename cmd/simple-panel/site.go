@@ -16,8 +16,12 @@ import (
 )
 
 const siteUsage = `usage: simple-panel site delete DOMAIN [--yes] [--without-backup [--drop-previous-tables]]
+       simple-panel site reload DOMAIN
 
-Deletes a site with its files, databases and settings, after a last backup of it.
+"reload" has the PHP of a site and its programs use the new files, at the end of a
+deployment. The user of the site can do that himself, without the domain.
+
+"delete" deletes a site with its files, databases and settings, after a last backup of it.
 If that backup fails, nothing is deleted, unless you give --without-backup.
 Once that backup is older than backups are kept, all earlier ones of the site
 are deleted together with it.
@@ -27,6 +31,16 @@ undone; without it, the command says where the tables from before the restore ar
 
 // siteCommand is for what the panel cannot or must not do about a site.
 func siteCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == "reload" {
+		code := 0
+		return max(asRootQuietly("site reload", stderr, func() error {
+			site, err := siteNamed(args[1])
+			if err == nil {
+				code = newReloadClient(*site).report(ctx, stdout, stderr)
+			}
+			return err
+		}), code)
+	}
 	if len(args) < 2 || args[0] != "delete" {
 		fmt.Fprintln(stderr, siteUsage)
 		return 2

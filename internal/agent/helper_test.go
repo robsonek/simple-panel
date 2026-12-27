@@ -503,7 +503,7 @@ func name(units []string) string { return units[len(units)-1] }
 // they run or have failed.
 func (s *server) known(units []string) (all []string) {
 	for _, unit := range units {
-		if !strings.Contains(unit, "*") {
+		if !strings.ContainsAny(unit, "*[") {
 			all = append(all, unit)
 			continue
 		}

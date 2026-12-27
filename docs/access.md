@@ -139,6 +139,8 @@ Most things happen in the browser. New accounts, the password in front of the pa
 | `sudo simple-panel access allow ADDRESS` | lets only these addresses reach the panel; `--any` ends that |
 | `sudo simple-panel user add LOGIN` | prints a link for a new account; also `reset`, `delete` and `list` |
 | `sudo simple-panel site delete DOMAIN` | deletes a site after a last backup, once you have entered its name; `--yes` for scripts |
+| `sudo simple-panel site reload DOMAIN` | has PHP and the programs of a site use its new files, see [Deployments](deployment.md#why-the-reload-comes-last) |
+| `sudo simple-panel program list DOMAIN` | shows the [programs](programs.md) of a site; also `stop`, `start` and `restart` with the domain and the name of one |
 | `sudo simple-panel nginx reload` | tests the configuration of nginx, also [your own directives](own-settings.md), and has nginx use it |
 | `sudo simple-panel telemetry` | says whether PHP may report its version; `allow` and `block` change that, see [below](#what-php-reports) |
 | `sudo simple-panel server clock` | has a program set the clock, see [Recommendations](server.md#recommendations) |
@@ -159,7 +161,7 @@ sudo simple-panel telemetry allow
 sudo simple-panel telemetry block
 ```
 
-The first command says how it is, the second one allows the reports, and the third one ends that. PHP takes a change up at its next start or reload. To have that at once, run `site-reload` in an SSH session of each site, or restart its PHP on the page **Server** under **Services**.
+The first command says how it is, the second one allows the reports, and the third one ends that. PHP takes a change up at its next start or reload. To have that at once, run `simple-panel site reload` in an SSH session of each site, or restart its PHP on the page **Server** under **Services**.
 
 - **Some providers write `/etc/hosts` again at every start of the server.** The panel puts the line back when it starts, a few minutes later and then every six hours. PHP that starts before that can send a report.
 - **If you have a line of your own for `telemetry.sury.org`,** it stays as it is and decides, and the panel adds none.

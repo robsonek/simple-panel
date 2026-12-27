@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 // reloadServer is what systemd does at the socket of a site: each connection gets the next of the
@@ -81,7 +83,7 @@ func TestSiteReloadOutcomes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, asked := reloadServer(t, tt.answers...)
-			err := e.reload(t.Context())
+			_, err := e.reload(t.Context())
 			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
 				t.Errorf("%v, want %q", err, tt.want)
 			}
@@ -105,7 +107,7 @@ func TestSiteReloadGivesUp(t *testing.T) {
 		e, _ := reloadServer(t, answer)
 		e.limit = 200 * time.Millisecond
 		began := time.Now()
-		if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", answer, err, want)
 		}
 		if took := time.Since(began); took > 2*time.Second {
@@ -118,19 +120,19 @@ func TestSiteReloadGivesUp(t *testing.T) {
 func TestSiteReloadKeepsTheReason(t *testing.T) {
 	e, _ := reloadServer(t, "active\n", "nothing")
 	e.limit = 300 * time.Millisecond
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "usually because the panel has not finished a change of this site") || !strings.Contains(err.Error(), "not certain") {
+	if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "usually because the panel has not finished a change of this site") || !strings.Contains(err.Error(), "not certain") {
 		t.Errorf("the last attempt gets no answer: %v", err)
 	}
 	over, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := e.reload(over); err == nil || strings.Contains(err.Error(), "too many") {
+	if _, err := e.reload(over); err == nil || strings.Contains(err.Error(), "too many") {
 		t.Errorf("the time is over before the connection: %v", err)
 	}
 }
 
 func TestSiteReloadWithoutASocket(t *testing.T) {
 	e := reloadClient{socket: filepath.Join(t.TempDir(), "s"), limit: time.Second, pause: time.Millisecond}
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "disabled or has no PHP") {
+	if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "disabled or has no PHP") {
 		t.Errorf("no socket: %v", err)
 	}
 }
@@ -151,7 +153,7 @@ func TestSiteReloadRefused(t *testing.T) {
 	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: e.socket}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
+	if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
 		t.Errorf("without a listener: %v", err)
 	}
 	if err := syscall.Listen(fd, 1); err != nil {
@@ -164,44 +166,36 @@ func TestSiteReloadRefused(t *testing.T) {
 		}
 		defer conn.Close()
 	}
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
+	if _, err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
 		t.Errorf("a full queue: %v", err)
 	}
 }
 
 func TestSiteReloadCommand(t *testing.T) {
-	run := func(uid int, args ...string) (code int, stdout, stderr string) {
-		var o, e bytes.Buffer
-		code = siteReloadCommand(context.Background(), uid, args, &o, &e)
-		return code, o.String(), e.String()
-	}
-	if code, _, stderr := run(0); code != 1 || !strings.Contains(stderr, "systemctl reload sp-fpm-USER.service") {
-		t.Errorf("as root: %d %q", code, stderr)
-	}
-	if code, _, stderr := run(1000, "x"); code != 2 || !strings.Contains(stderr, "usage: site-reload") {
-		t.Errorf("with an argument: %d %q", code, stderr)
-	}
-	if code, stdout, stderr := run(os.Getuid()); os.Getuid() != 0 && (code != 1 || stdout != "" || !strings.Contains(stderr, "is not the user of a site")) {
-		t.Errorf("as somebody else: %d %q %q", code, stdout, stderr)
-	}
-
 	server, _ := reloadServer(t, "active\nok\n")
 	var o, e bytes.Buffer
 	if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\n" || e.Len() > 0 {
 		t.Errorf("success: %d %q %q", code, o.String(), e.String())
 	}
-	// With programs, it says what becomes of them.
-	server.programs = t.TempDir()
-	if err := os.WriteFile(filepath.Join(server.programs, "queue.command"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	o.Reset()
-	if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\nIts programs start again with the new files, each once it has finished what it is doing.\n" || e.Len() > 0 {
-		t.Errorf("exit %d, %q, %q", code, o.String(), e.String())
+	// With programs, it says what becomes of them. A unit from before this version does not name them.
+	for answer, want := range map[string]string{
+		"active\nok\n":                         "",
+		"active\nprograms horizon queue\nok\n": "Programs that start again with the new files, each once it has finished what it is doing: horizon, queue.\n",
+		"active\n[now] test is successful\nprograms chat queue\nok\n": "Programs that start again with the new files, each once it has finished what it is doing: queue.\nPrograms that are paused, and start with the new files after \"simple-panel program start\": chat.\n",
+		"active\nprograms chat\nok\n":                                 "Programs that are paused, and start with the new files after \"simple-panel program start\": chat.\n",
+		"active\nprograms -n \x1b[2J queue\nok\n":                     "Programs that start again with the new files, each once it has finished what it is doing: queue.\n",
+		"active\nprograms horizon\nsomething\nok\n":                   "",
+	} {
+		server, _ = reloadServer(t, answer)
+		server.paused = func(program ident.ProgramName) bool { return program.String() == "chat" }
+		o.Reset()
+		if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\n"+want || e.Len() > 0 {
+			t.Errorf("%q: exit %d, %q, %q", answer, code, o.String(), e.String())
+		}
 	}
 	server, _ = reloadServer(t, "inactive\n")
 	o.Reset()
-	if code := server.report(t.Context(), &o, &e); code != 1 || o.Len() > 0 || strings.Count(e.String(), "\n") != 1 || !strings.HasPrefix(e.String(), "site-reload: ") {
+	if code := server.report(t.Context(), &o, &e); code != 1 || o.Len() > 0 || strings.Count(e.String(), "\n") != 1 || !strings.HasPrefix(e.String(), "simple-panel site reload: ") {
 		t.Errorf("failure: %d %q %q", code, o.String(), e.String())
 	}
 }

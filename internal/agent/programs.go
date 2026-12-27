@@ -13,6 +13,11 @@ package agent
 //
 // Two scripts belong to all programs. program-run.sh is the first process of each and passes the signal to
 // end on. program-end.sh measures the time that a program has for that, and keeps how it has ended.
+//
+// The site can pause a program with "simple-panel program stop", for example while a deployment changes the
+// database. Nothing of root has a part in that: the command writes into a file next to the log, and program-run.sh looks
+// there. That directory belongs to root, so the site can write into these files, but never put something else in
+// their place, and the names of the panel are the only ones there. systemd sees a program that runs.
 
 import (
 	"bytes"
@@ -56,6 +61,9 @@ const (
 var (
 	programGrace = api.ProgramGrace
 	programPoll  = 200 * time.Millisecond
+
+	// pauseLimit is for the look at what a site has written about its pauses. A page waits for it.
+	pauseLimit = 5 * time.Second
 )
 
 //go:embed templates/program-run.sh
@@ -80,6 +88,20 @@ func programLog(domain ident.Domain, name string) string {
 	return filepath.Join(siteLogs(domain), "program-"+name+".log")
 }
 
+// programPause and programSays are the files of a program for its pauses, see program-run.sh. The site
+// writes both.
+func programPause(domain ident.Domain, name string) string { return api.ProgramPause(domain, name) }
+func programSays(domain ident.Domain, name string) string  { return api.ProgramSays(domain, name) }
+
+// programWrites are all files that a program or the site writes about it.
+func programWrites(domain ident.Domain, name string) []string {
+	log := programLog(domain, name)
+	return []string{log, log + ".1", programPause(domain, name), programSays(domain, name)}
+}
+
+// reloadMarker is that of a change of what "simple-panel site reload" does. No domain has a colon.
+func reloadMarker(user string) string { return "reload:" + user }
+
 // programMarker is that of a change after which a program has to start again. No domain has a colon.
 func programMarker(user, name string) string { return "program:" + user + "-" + name }
 
@@ -95,7 +117,7 @@ func (a *Agent) systemctlPrograms(ctx context.Context, verb string, units ...str
 // place, and that goes last. So a deletion that was cut off is finished by the next change of the site.
 type programRecord struct {
 	api.Program
-	PHP  string `json:",omitempty"` // the version that it was started with last
+	PHP  string `json:",omitempty"` // the version of the site when it was applied last
 	Gone bool   `json:",omitempty"`
 }
 
@@ -204,6 +226,9 @@ func (a *Agent) followPrograms(ctx context.Context, spec api.SiteSpec, uid int) 
 	if err := a.syncPrograms(ctx, ctx, spec, uid, programs); err != nil {
 		return err
 	}
+	if err := a.followReload(ctx, spec); err != nil { // also if there is none left
+		return err
+	}
 	return a.remove(markerPath(sitePrograms(spec.User.String())))
 }
 
@@ -246,6 +271,9 @@ func (a *Agent) syncPrograms(ctx, own context.Context, spec api.SiteSpec, uid in
 	if err := a.reloadSlice(ctx, sliceName(user)); err != nil {
 		return err
 	}
+	if err := a.followReload(ctx, spec); err != nil {
+		return err
+	}
 	if !spec.Enabled {
 		if at, err := a.atWork(ctx, user); err != nil {
 			return err
@@ -261,18 +289,65 @@ func (a *Agent) syncPrograms(ctx, own context.Context, spec api.SiteSpec, uid in
 	return nil
 }
 
+// programsToReload returns the programs of a site that has a unit to reload it, which names them. For another one, a
+// record that cannot be read is no reason not to disable it.
+func (a *Agent) programsToReload(spec api.SiteSpec) ([]api.Program, error) {
+	if !runsPHP(spec) {
+		return nil, nil
+	}
+	programs, _, err := a.loadPrograms(spec.User.String())
+	return programs, err
+}
+
+// followReload has "simple-panel site reload" restart those programs that a site has now, and that are to have the
+// new files. The caller has changeLock.
+func (a *Agent) followReload(ctx context.Context, spec api.SiteSpec) error {
+	marker := reloadMarker(spec.User.String())
+	if !runsPHP(spec) {
+		return a.remove(markerPath(marker)) // then nothing can be reloaded
+	}
+	programs, err := a.programsToReload(spec)
+	if err != nil {
+		return err
+	}
+	_, unit := reloadFiles(spec, programs)
+	due, err := a.mustWrite(ctx, &unit)
+	if err != nil {
+		return err
+	}
+	if wrong, err := a.check(unit); err != nil {
+		return err
+	} else if wrong != "" && !due {
+		tell(ctx, "Somebody has changed "+unit.path+" by hand. So \"simple-panel site reload\" goes on to restart the programs that are named there")
+	}
+	return a.once(marker, due, func() error {
+		if due {
+			if err := a.writeFile(unit); err != nil {
+				return err
+			}
+		}
+		return a.systemctl(ctx, "daemon-reload")
+	})
+}
+
 // writeProgram writes the files of a program. again reports whether it has to start again because of that.
 // Then, and if it is new, its marker stays until runProgram.
 func (a *Agent) writeProgram(ctx context.Context, spec api.SiteSpec, uid int, program api.Program) (again bool, err error) {
 	user, name := spec.User.String(), program.Name.String()
-	for _, path := range []string{programLog(spec.Domain, name), programLog(spec.Domain, name) + ".1"} {
-		if err := a.ensureSiteLog(path, uid); err != nil {
-			return false, err
-		}
-	}
 	before, err := a.loadProgramRecord(user, name)
 	if err != nil {
 		return false, err
+	}
+	// Somebody has switched it on, and it is not to wait for a site that has forgotten its pause.
+	if program.Enabled && (before == nil || !before.Enabled) {
+		if err := a.endPause(spec.Domain, name, uid); err != nil {
+			return false, err
+		}
+	}
+	for _, path := range programWrites(spec.Domain, name) {
+		if err := a.ensureSiteLog(path, uid); err != nil {
+			return false, err
+		}
 	}
 	kind, err := a.unfinished(programMarker(user, name))
 	if err != nil {
@@ -284,7 +359,7 @@ func (a *Agent) writeProgram(ctx context.Context, spec api.SiteSpec, uid int, pr
 	if err != nil {
 		return false, err
 	}
-	again = kind != "" || before != nil && (other || before.PHP != record.PHP)
+	again = kind != "" || before != nil && (other || before.PHP != record.PHP && !program.Apart)
 	if (again || before == nil) && kind == "" {
 		if err := a.mark(programMarker(user, name), markApply); err != nil {
 			return false, err
@@ -569,9 +644,8 @@ func (a *Agent) removePrograms(ctx context.Context, domain ident.Domain, names [
 	for _, name := range names {
 		unit := programUnit(user, name.String())
 		all = append(all, unit)
-		log := programLog(domain, name.String())
-		for _, path := range []string{programUnitPath(user, name.String()), programCommandPath(user, name.String()), markerPath(programMarker(user, name.String())),
-			log, log + ".1", filepath.Join(programEndsDir, unit), filepath.Join(programEndsDir, unit+".asked"), hurryPath(unit), untilPath(unit)} {
+		for _, path := range append(programWrites(domain, name.String()), programUnitPath(user, name.String()), programCommandPath(user, name.String()), markerPath(programMarker(user, name.String())),
+			filepath.Join(programEndsDir, unit), filepath.Join(programEndsDir, unit+".asked"), hurryPath(unit), untilPath(unit)) {
 			if err := a.remove(path); err != nil {
 				return err
 			}
@@ -609,13 +683,20 @@ func (a *Agent) removeSitePrograms(ctx context.Context, domain ident.Domain) err
 	if err := a.removePrograms(ctx, domain, gone); err != nil {
 		return err
 	}
-	return a.remove(markerPath(sitePrograms(ident.DeriveSiteUser(domain).String())))
+	user := ident.DeriveSiteUser(domain).String()
+	return errors.Join(a.remove(markerPath(reloadMarker(user))), a.remove(markerPath(sitePrograms(user))))
 }
 
 // restartSitePrograms has the programs of a site start again that run, once each has finished what it is
-// doing, because the PHP of the site has changed.
+// doing, because the PHP of the site has changed. Those that have nothing to do with the code of the site go on.
 func (a *Agent) restartSitePrograms(ctx context.Context, user string) error {
-	units, err := a.programUnitsOf(user)
+	programs, _, err := a.loadPrograms(user)
+	var units []string
+	for _, program := range programs {
+		if !program.Apart {
+			units = append(units, programUnit(user, program.Name.String()))
+		}
+	}
 	if err != nil || len(units) == 0 {
 		return err
 	}
@@ -640,6 +721,11 @@ func (a *Agent) programDrift(ctx context.Context, spec api.SiteSpec, uid int, ad
 		if err := add(a.checkWritten(f)); err != nil {
 			return err
 		}
+	}
+	if kind, err := a.unfinished(reloadMarker(user)); err != nil {
+		return err
+	} else if kind != "" {
+		add("the change of which programs \"simple-panel site reload\" restarts was interrupted", nil)
 	}
 	for _, program := range programs {
 		name := program.Name.String()
@@ -793,7 +879,10 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 		err = a.syncPrograms(ctx, overwriting(ctx, p), spec, uid, req.Programs) // somebody has just chosen them
 	}
 	if err == nil {
-		if leaving, err = a.retirePrograms(ctx, user, going); err == nil && len(leaving) > 0 {
+		if leaving, err = a.retirePrograms(ctx, user, going); err == nil && len(going) > 0 {
+			err = a.followReload(ctx, spec)
+		}
+		if err == nil && len(leaving) > 0 {
 			p(fmt.Sprintf("Waiting for at most %d seconds until what goes has finished what it is doing", int(programGrace.Seconds())))
 		}
 	}
@@ -818,7 +907,7 @@ func (a *Agent) recreatePrograms(ctx context.Context, record *siteRecord, p rpc.
 // restartProgram implements api.OpProgramRestart. The caller has changeLock.
 func (a *Agent) restartProgram(ctx context.Context, ref api.ProgramRef, p rpc.Progress) (struct{}, error) {
 	var none struct{}
-	spec, _, err := a.changingSite(ctx, ref.Site)
+	spec, uid, err := a.changingSite(ctx, ref.Site)
 	if err != nil {
 		return none, err
 	}
@@ -838,10 +927,18 @@ func (a *Agent) restartProgram(ctx context.Context, ref api.ProgramRef, p rpc.Pr
 	} else if !ok {
 		return none, rpc.Conflict("the program is not set up on the server; save it again")
 	}
-	if err := a.oncePer(unit+" was restarted", maxProgramRestarts, ". The site itself can do it at any time with the command site-reload, which reloads its PHP as well"); err != nil {
+	if err := a.oncePer(unit+" was restarted", maxProgramRestarts, ". The site itself can do it at any time with the command \"simple-panel program restart\""); err != nil {
 		return none, err
 	}
 	state, err := a.unitState(ctx, unit)
+	pause := pauseOf{}
+	if err == nil && state.running() {
+		pause = a.readPauses(ctx, spec.Domain, uid, []api.Program{program})[program.Name]
+	}
+	if err == nil {
+		// Whatever the site has forgotten or left there: whoever does this wants the program to run.
+		err = a.endPause(spec.Domain, program.Name.String(), uid)
+	}
 	if err == nil {
 		err = a.forgetEnds(unit)
 	}
@@ -853,6 +950,10 @@ func (a *Agent) restartProgram(ctx context.Context, ref api.ProgramRef, p rpc.Pr
 	}
 	if state.active == "deactivating" {
 		p("The program is finishing its work already, and starts again after that") // its time can be another one by now
+	} else if pause.state == api.ProgramPaused {
+		p("The program was paused. That has ended, and it was started")
+	} else if pause.state == api.ProgramPausing {
+		p(fmt.Sprintf("The program was about to be paused. That is over, and it starts again once it has finished what it is doing, after at most %s", counted(program.StopMinutes, "minute")))
 	} else if state.running() {
 		p(fmt.Sprintf("The program starts again once it has finished what it is doing, after at most %s", counted(program.StopMinutes, "minute")))
 	} else {
@@ -946,8 +1047,77 @@ func (a *Agent) stoppedForRestore(spec api.SiteSpec) (bool, error) {
 	return j.unsettled() || kind != "", err
 }
 
-// describePrograms returns how programs of a site are.
-func (a *Agent) describePrograms(ctx context.Context, spec api.SiteSpec, programs []api.Program) ([]api.ProgramStatus, error) {
+// pauseOf is what there is about the pause of a program. Without one, state is "".
+type pauseOf struct {
+	state string    // ProgramPaused or ProgramPausing
+	since time.Time // when the site has asked for it, or zero
+}
+
+// readPauses reads what a site says about the pauses of these programs. It can write what it likes there, which
+// only changes what is shown about its own programs. What cannot be read is no pause.
+func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, programs []api.Program) map[ident.ProgramName]pauseOf {
+	pauses := map[ident.ProgramName]pauseOf{}
+	var names []string
+	for _, program := range programs {
+		names = append(names, filepath.Base(programPause(domain, program.Name.String())), filepath.Base(programSays(domain, program.Name.String())))
+	}
+	ctx, cancel := context.WithTimeout(ctx, pauseLimit)
+	defer cancel()
+	logs, err := sysrun.NewSiteFS(a.run, siteLogs(domain), sysrun.Cred{UID: uint32(uid), GID: uint32(uid)})
+	var texts [][]byte
+	// A state can be about to be written. If it makes no sense after a moment either, the script is one from before
+	// there were pauses, which writes none and heeds none, or the site has put something there itself.
+	for try := 0; err == nil && try < 4 && (try == 0 || oddState(texts)); try++ {
+		if try > 0 {
+			time.Sleep(programPoll / 4)
+		}
+		texts, err = logs.ReadTails(ctx, ".", names, 64)
+	}
+	if err != nil {
+		slog.Debug("it is not known whether programs of a site are paused", "site", domain.String(), "error", err)
+		return pauses
+	}
+	for i, program := range programs {
+		asked, says := texts[2*i], strings.TrimSpace(string(texts[2*i+1]))
+		// Between the two, for up to two seconds, the program does not know of it yet.
+		state := map[string]string{"paused": api.ProgramPaused, "ends": api.ProgramPausing}[says]
+		if len(asked) == 0 || state == "" {
+			continue
+		}
+		pause := pauseOf{state: state}
+		if at, err := strconv.ParseInt(strings.SplitN(strings.TrimSpace(string(asked)), " ", 2)[0], 10, 64); err == nil && at > 0 && at <= a.now().Unix() {
+			pause.since = time.Unix(at, 0).UTC()
+		}
+		pauses[program.Name] = pause
+	}
+	return pauses
+}
+
+// oddState reports whether a program is to be paused, by what readPauses has read, and the script says nothing that it
+// can say.
+func oddState(texts [][]byte) bool {
+	for i := 0; i < len(texts); i += 2 {
+		if len(texts[i]) > 0 && !slices.Contains([]string{"begins", "runs", "ends", "paused"}, strings.TrimSpace(string(texts[i+1]))) {
+			return true
+		}
+	}
+	return false
+}
+
+// endPause has a program not be paused any more, as "simple-panel program start" does. It empties the file and never
+// makes a new one: a command that begins a pause at this moment would write into the one from before, and say that
+// the program stands still. The directory belongs to root, so nothing else can be in its place. It does not wait for
+// the lock of those commands, which the site could keep.
+func (a *Agent) endPause(domain ident.Domain, name string, uid int) error {
+	path := programPause(domain, name)
+	if err := os.Truncate(a.at(path), 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return a.ensureSiteLog(path, uid)
+}
+
+// describePrograms returns how programs of a site are. uid is that of the site.
+func (a *Agent) describePrograms(ctx context.Context, spec api.SiteSpec, uid int, programs []api.Program) ([]api.ProgramStatus, error) {
 	user := spec.User.String()
 	list := make([]api.ProgramStatus, 0, len(programs))
 	if len(programs) == 0 {
@@ -966,6 +1136,10 @@ func (a *Agent) describePrograms(ctx context.Context, spec api.SiteSpec, program
 	if err != nil {
 		return nil, err
 	}
+	pauses := map[ident.ProgramName]pauseOf{}
+	if slices.ContainsFunc(units, func(unit string) bool { return shown[unit]["ActiveState"] == "active" }) {
+		pauses = a.readPauses(ctx, spec.Domain, uid, programs)
+	}
 	for i, program := range programs {
 		status := api.ProgramStatus{Program: program, Restoring: restoring}
 		ends := a.readEnds(units[i])
@@ -980,6 +1154,10 @@ func (a *Agent) describePrograms(ctx context.Context, spec api.SiteSpec, program
 		}
 		// The record has the new settings before the unit follows them.
 		status.Unfinished = kind != "" || !(spec.Enabled && program.Enabled) && (shown[units[i]]["UnitFileState"] == "enabled" || status.State == api.ProgramRuns)
+		// systemd only sees the script that waits. One that is asked to end is not waiting any more.
+		if pause, ok := pauses[program.Name]; ok && shown[units[i]]["ActiveState"] == "active" {
+			status.State, status.Since = pause.state, pause.since
+		}
 		if bytes, err := strconv.ParseInt(shown[units[i]]["MemoryCurrent"], 10, 64); err == nil && bytes > 0 { // "[not set]" if it does not run
 			status.MemoryBytes = bytes
 		}
@@ -991,7 +1169,7 @@ func (a *Agent) describePrograms(ctx context.Context, spec api.SiteSpec, program
 // programsStatus implements api.OpProgramsStatus.
 func (a *Agent) programsStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.ProgramsStatus, error) {
 	status := api.ProgramsStatus{Programs: []api.ProgramStatus{}}
-	spec, _, err := a.createdSite(ref.Domain)
+	spec, uid, err := a.createdSite(ref.Domain)
 	if isReported(err) {
 		return status, nil // the site is not on the server yet
 	}
@@ -1002,7 +1180,7 @@ func (a *Agent) programsStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progr
 	if err != nil {
 		return status, err
 	}
-	list, err := a.describePrograms(ctx, spec, programs)
+	list, err := a.describePrograms(ctx, spec, uid, programs)
 	if err == nil {
 		status.Programs = list
 	}
@@ -1020,7 +1198,7 @@ func (a *Agent) programOutput(ctx context.Context, ref api.ProgramRef, _ rpc.Pro
 	if err != nil {
 		return out, err
 	}
-	list, err := a.describePrograms(ctx, spec, []api.Program{program})
+	list, err := a.describePrograms(ctx, spec, uid, []api.Program{program})
 	if err != nil {
 		return out, err
 	}

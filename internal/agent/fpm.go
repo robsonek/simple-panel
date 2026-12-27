@@ -3,7 +3,6 @@ package agent
 import (
 	"bytes"
 	"context"
-	_ "embed" // for the command of the sites
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,7 +27,7 @@ func poolPath(user string) string    { return filepath.Join(fpmDir, user+".conf"
 func servicePath(user string) string { return filepath.Join(unitDir, fpmUnit(user)+".service") }
 func socketPath(user string) string  { return filepath.Join(unitDir, fpmUnit(user)+".socket") }
 
-// The site has its PHP reloaded with the command site-reload, which connects to the socket of
+// The site has its PHP reloaded with "simple-panel site reload", which connects to the socket of
 // systemd below. That starts the service, which does one fixed thing.
 func reloadUnit(user string) string       { return "sp-reload-" + user }
 func reloadSocket(user string) string     { return api.ReloadSocket(user) }
@@ -36,10 +35,9 @@ func reloadSocketPath(user string) string { return filepath.Join(unitDir, reload
 func reloadServicePath(user string) string {
 	return filepath.Join(unitDir, reloadUnit(user)+"@.service")
 }
-func reloadCommandPath(user string) string { return filepath.Join(siteBin(user), "site-reload") }
 
-//go:embed templates/site-reload.sh
-var siteReloadScript []byte
+// formerCommandPath is the command that a site had before version 0.4 in place of "simple-panel site reload".
+func formerCommandPath(user string) string { return filepath.Join(siteBin(user), "site-reload") }
 
 // sliceName is the slice of everything that runs as the user of a site.
 func sliceName(user string) string { return "sp-site-" + user + ".slice" }
@@ -94,12 +92,18 @@ type reloadData struct {
 	User, Unit, Socket, Slice, PHPUnit string
 	Program, Pool                      string
 	Marker                             string // of a change of the site
-	Programs                           string // a pattern for their units
+	Programs                           []reloadedProgram
 }
 
-// reloadFiles are the units behind site-reload, for a site whose PHP runs, and the command itself,
-// for every site with PHP.
-func reloadFiles(spec api.SiteSpec) (socket, service, command file) {
+// reloadedProgram is one that starts again with "simple-panel site reload".
+type reloadedProgram struct {
+	Name    ident.ProgramName
+	Pattern string // for its unit
+}
+
+// reloadFiles are the units behind "simple-panel site reload", for a site whose PHP runs. programs are all
+// that the site has.
+func reloadFiles(spec api.SiteSpec, programs []api.Program) (socket, service file) {
 	user := spec.User.String()
 	data := reloadData{
 		Domain:  spec.Domain,
@@ -111,12 +115,50 @@ func reloadFiles(spec api.SiteSpec) (socket, service, command file) {
 		Program: fpmProgram(spec.PHP.Version),
 		Pool:    poolPath(user),
 		Marker:  markerPath(spec.Domain.String()),
-
-		Programs: programUnit(user, "*"),
+	}
+	for _, program := range programs {
+		if program.Enabled && !program.Apart {
+			unit := programUnit(user, program.Name.String())
+			data.Programs = append(data.Programs, reloadedProgram{program.Name, strings.TrimSuffix(unit, "e") + "[e]"})
+		}
 	}
 	return file{path: reloadSocketPath(user), data: render("reload.socket", data), mode: 0o644},
-		file{path: reloadServicePath(user), data: render("reload.service", data), mode: 0o644},
-		file{path: reloadCommandPath(user), data: siteReloadScript, mode: 0o755}
+		file{path: reloadServicePath(user), data: render("reload.service", data), mode: 0o644}
+}
+
+// formerCommand says what is left of the command from before version 0.4. due is that it can go without asking
+// anybody, and byHand that somebody has changed it.
+func (a *Agent) formerCommand(user string) (due, byHand bool, err error) {
+	path := formerCommandPath(user)
+	known, err := a.hashesOf(path)
+	if err != nil {
+		return false, false, err
+	}
+	there, err := a.exists(path)
+	if err != nil || !there && len(known) == 0 {
+		return false, false, err
+	}
+	edit, err := a.edited(path)
+	return edit == "", edit != "", err
+}
+
+// dropFormerCommand deletes the command from before version 0.4. What somebody has changed by hand only goes with a
+// context of overwriting, which says so.
+func (a *Agent) dropFormerCommand(ctx context.Context, user string) error {
+	due, byHand, err := a.formerCommand(user)
+	if err != nil {
+		return err
+	}
+	path := formerCommandPath(user)
+	if say, overwrites := ctx.Value(overwriteKey{}).(rpc.Progress); byHand && overwrites && ctx.Value(gentleKey{}) == nil {
+		if due = true; say != nil {
+			say("Deleting what somebody has changed by hand in " + path + ": the command is \"simple-panel site reload\" now")
+		}
+	}
+	if !due {
+		return nil
+	}
+	return a.remove(path)
 }
 
 // swapLimit is what sandbox.tmpl says about the swap.
@@ -234,7 +276,7 @@ func (a *Agent) runPoolTest(ctx context.Context, version ident.PHPVersion, pool 
 // slice, if nothing else has changed in it; otherwise that counts as a change of the service.
 type fpmChanges struct {
 	pool, service, socket, swap bool
-	reload, reloadSocket        bool // the units of site-reload
+	reload, reloadSocket        bool // the units of "simple-panel site reload"
 }
 
 // startFPM makes the PHP-FPM service of a site run with its present files.
@@ -289,7 +331,7 @@ func (a *Agent) undoFPM(ctx context.Context, user string, uid int, changed fpmCh
 }
 
 // reloadPrevious has PHP read its previous files again after a change that nginx has refused before
-// PHP was told about it. site-reload does nothing during a change, but after a reload right before
+// PHP was told about it. "simple-panel site reload" does nothing during a change, but after a reload right before
 // that, PHP waits for its requests and may only then have read the new files. Nothing here makes the
 // change an unfinished one: a site can bring that about, and what it has then is its own doing.
 func (a *Agent) reloadPrevious(ctx context.Context, user string, uid int) {
@@ -308,7 +350,7 @@ func (a *Agent) reloadPrevious(ctx context.Context, user string, uid int) {
 	}
 }
 
-// startReload has systemd listen for site-reload. startFPM comes first, which has systemd read
+// startReload has systemd listen for "simple-panel site reload". startFPM comes first, which has systemd read
 // the units.
 func (a *Agent) startReload(ctx context.Context, user string, changed bool) error {
 	// Somebody can have deleted it, which nobody repairs without being asked, see gently.
@@ -331,7 +373,7 @@ func (a *Agent) startReload(ctx context.Context, user string, changed bool) erro
 	return nil
 }
 
-// reloadProblem says why site-reload does not work, or returns "". That a file is missing is said
+// reloadProblem says why "simple-panel site reload" does not work, or returns "". That a file is missing is said
 // elsewhere.
 func (a *Agent) reloadProblem(ctx context.Context, user string) (string, error) {
 	if ok, err := a.exists(reloadSocketPath(user)); err != nil || !ok {
@@ -345,7 +387,7 @@ func (a *Agent) reloadProblem(ctx context.Context, user string) (string, error) 
 	return socket + " is not running, so the site cannot reload its PHP", nil
 }
 
-// removeReload turns site-reload off and removes its units. The caller has systemd notice that.
+// removeReload turns "simple-panel site reload" off and removes its units. The caller has systemd notice that.
 func (a *Agent) removeReload(ctx context.Context, user string) error {
 	ok, err := a.exists(reloadSocketPath(user))
 	if err != nil {

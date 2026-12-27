@@ -192,10 +192,38 @@ func TestProgramsInThePanel(t *testing.T) {
 	if started("bot") != bot {
 		t.Error("the bot was started again as well")
 	}
-	// A new release is a matter of site-reload, as the page says.
+	// A new release is a matter of simple-panel site reload, as the page says.
 	put(t, spec, "release", "three")
-	asSite(t, spec, reloadCommand(spec))
-	says("after site-reload", own("queue"), "worker of three with --tries=3 begins")
+	asSite(t, spec, reloadCommand)
+	says("after a reload", own("queue"), "worker of three with --tries=3 begins")
+	within(t, time.Minute, "the bot starts again as well", func() bool { now := started("bot"); return now != "" && now != bot })
+
+	// The bot has nothing to do with the project any more, for which nobody has to confirm anything.
+	bot = started("bot")
+	job(t, b, send(own("bot"), own("bot"), "newcode", "-"), "Succeeded")
+	says("the bot is apart", own("bot"), "It is not restarted for that", ">Running</span>")
+	asSite(t, spec, reloadCommand)
+	time.Sleep(3 * time.Second)
+	if started("bot") != bot {
+		t.Error("the bot was started again although it is apart")
+	}
+	if form := formOn(t, b.get(t, own("bot")), own("bot")); form.Has("newcode") {
+		t.Errorf("the form of the bot: %v", form)
+	}
+	job(t, b, send(own("bot"), own("bot"), "newcode", "on"), "Succeeded")
+
+	// A deployment has paused the worker, and somebody has forgotten that.
+	if out := asSite(t, spec, programCommand+"stop queue"); !strings.Contains(out, "queue is paused.") {
+		t.Errorf("%q", out)
+	}
+	says("a pause", own("queue"), ">Paused</span>", `until the site starts it again with "simple-panel program start queue", or somebody restarts it here.`)
+	says("a pause", path, ">Paused</span>")
+	everywhere("a pause", "The program queue is paused", true)
+	put(t, spec, "jobs/waits.job", "0")
+	confirmed(send(own("queue"), own("queue")+"/restart"), own("queue")+"/restart", "This ends the pause.")
+	within(t, 20*time.Second, "it works after the pause", func() bool { return strings.Contains(done(), "waits by three\n") })
+	says("after the pause", own("queue"), ">Running</span>")
+	everywhere("after the pause", "The program queue", false)
 
 	// One that cannot run.
 	confirmed(send(own("bot"), own("bot"), "command", "php missing.php"), own("bot"), "Command: php missing.php")

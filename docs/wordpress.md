@@ -44,11 +44,10 @@ If the site has another public directory than `public`, use that one in the comm
 2. Export the database at the previous provider, for example with phpMyAdmin.
 3. Set a password on the tab **Access** before you copy anything.
 4. Copy the files into `public` over SFTP, all but `wp-config.php`. In a copy of that file, enter the name, the user and the password of the new database, with `localhost` as the host, and copy it last.
-5. Copy the export into the directory of the site, not into `public`. Log in over SSH, read it with the command below, and delete it. It asks for the password of the database:
+5. Copy the export into the directory of the site, not into `public`. Log in over SSH, read it with the command below, which deletes it if all of it was read. It asks for the password of the database:
 
    ```sh
-   mariadb -u USER -p DATABASE < dump.sql
-   rm dump.sql
+   mariadb -u USER -p DATABASE < dump.sql && rm dump.sql
    ```
 
 6. Look at the site, and then remove the password on the tab **Access**.

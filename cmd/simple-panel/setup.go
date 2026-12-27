@@ -238,6 +238,19 @@ func asRoot(ctx context.Context, name string, stderr io.Writer, command func(con
 	return 0
 }
 
+// asRootQuietly is asRoot for what changes nothing that a signal could leave half done.
+func asRootQuietly(name string, stderr io.Writer, command func() error) int {
+	err := errors.New("run this as root, for example with sudo")
+	if os.Geteuid() == 0 {
+		err = command()
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "simple-panel %s: %v\n", name, err)
+		return 1
+	}
+	return 0
+}
+
 // interruption is err for whoever has pressed Ctrl-C, without what package context calls that.
 func interruption(err error) string {
 	text := strings.ReplaceAll(err.Error(), ": "+context.Canceled.Error(), "")

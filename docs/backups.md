@@ -170,7 +170,7 @@ The tab also shows how the last restore of the site went. That matters if the pa
 
 If you restore the databases, all tables in them are those of the backup. A database that was deleted since then comes back, and one that is not in the backup stays as it is. If the site has Redis, it is emptied, because jobs and sessions in it would not go together with the other databases.
 
-If the site has [programs](programs.md), a restore gives them 30 seconds to finish what they are doing, and then cuts it off. They start again at the end, with the files and databases of the backup. If a job must not be cut off, switch the program off before, and begin once it is "Off".
+If the site has [programs](programs.md), a restore gives them 30 seconds to finish what they are doing, and then cuts it off. They start again at the end, with the files and databases of the backup. One that the site has [paused](programs.md#pausing-a-program-from-the-site) stays so. If a job must not be cut off, switch the program off before, and begin once it is "Off".
 
 If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. The same holds if you restore both. So if you have changed such a password since then because somebody else knew it, change it again after the restore, with **New password** on the tab **Databases**, and enter the new one in the configuration. Settings, cron jobs, programs, SSH keys and Redis with its data stay as they are. What somebody has changed by hand in the files that the panel writes for a site, such as its virtual host, stays as well if you restore only the files or only the databases. So does a deleted table of the cron jobs, while other files that are gone are written again. A restore of both writes all of these files again, as if you applied the site.
 
@@ -197,7 +197,7 @@ In the panel, open **Backups**. The list **Not on this server** has all such sit
 All of the site comes back as it was in that backup: files, databases with their passwords, settings, certificates, cron jobs, programs and SSH keys. Think of what that means before you confirm it:
 
 - Its Redis comes back empty, if it had any.
-- Its programs and enabled cron jobs run again, for example to send mail.
+- Its programs and enabled cron jobs run again, for example to send mail, also a program that was paused.
 - The SSH keys of that time let people in again, also a key that you have deleted since then. Look at the tab **SSH** afterwards.
 - The databases have the passwords of that time, also if you have changed them since then because somebody else knew them. In that case choose **New password** on the tab **Databases** afterwards, and enter the new one in the configuration of the application.
 - If somebody had broken into the site, take a backup from before that.

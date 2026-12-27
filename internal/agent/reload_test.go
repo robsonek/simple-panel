@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,19 +9,17 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
-	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 func TestReloadGolden(t *testing.T) {
 	spec := phpSite(t, "general.test")
-	socket, service, command := reloadFiles(spec)
+	socket, service := reloadFiles(spec, []api.Program{aProgram(t, "horizon 180 x"), aProgram(t, "queue 10 x")})
 	golden(t, "reload.socket", socket.data)
 	golden(t, "reload.service", service.data)
 	user := spec.User.String()
 	for f, want := range map[*file]string{
 		&socket:  unitDir + "/sp-reload-" + user + ".socket",
 		&service: unitDir + "/sp-reload-" + user + "@.service",
-		&command: "/etc/simple-panel/bin/" + user + "/site-reload",
 	} {
 		if f.path != want || f.uid != 0 || f.gid != 0 || f.mode.Perm()&0o022 != 0 {
 			t.Errorf("%s %o %d:%d, want %s that only root can write", f.path, f.mode, f.uid, f.gid, want)
@@ -33,11 +30,11 @@ func TestReloadGolden(t *testing.T) {
 	}
 }
 
-// reloadParts returns what there is of the socket for site-reload, and whether systemd listens.
+// reloadParts returns what there is of the socket for "simple-panel site reload", and whether systemd listens.
 func (s *server) reloadParts(spec api.SiteSpec) (parts []string, listens bool) {
 	s.t.Helper()
 	user := spec.User.String()
-	for _, path := range []string{reloadSocketPath(user), reloadServicePath(user), reloadCommandPath(user)} {
+	for _, path := range []string{reloadSocketPath(user), reloadServicePath(user)} {
 		if ok, err := s.exists(path); err != nil {
 			s.t.Fatal(err)
 		} else if ok {
@@ -57,7 +54,7 @@ func (s *server) reloadParts(spec api.SiteSpec) (parts []string, listens bool) {
 func TestSiteReloadUnitsFollowTheSite(t *testing.T) {
 	s := newServer(t)
 	spec := phpSite(t, "a.test")
-	all := []string{".socket", "@.service", "site-reload"}
+	all := []string{".socket", "@.service"}
 	check := func(when string, want []string, wantListens bool) {
 		t.Helper()
 		if parts, listens := s.reloadParts(spec); !slices.Equal(parts, want) || listens != wantListens {
@@ -66,14 +63,10 @@ func TestSiteReloadUnitsFollowTheSite(t *testing.T) {
 	}
 	s.apply(spec)
 	check("created", all, true)
-	if info, err := os.Lstat(s.at(reloadCommandPath(spec.User.String()))); err != nil || info.Mode() != 0o755 {
-		t.Errorf("the command: %v, %v", info, err)
-	}
 
 	spec.Enabled = false
 	s.apply(spec)
-	// The command says why it does nothing.
-	check("disabled", all[2:], false)
+	check("disabled", nil, false)
 	spec.Enabled = true
 	s.apply(spec)
 	check("enabled again", all, true)
@@ -92,7 +85,7 @@ func TestSiteReloadUnitsFollowTheSite(t *testing.T) {
 
 	spec.Enabled = false
 	s.apply(spec)
-	check("created and disabled", all[2:], false)
+	check("created and disabled", nil, false)
 }
 
 func TestDriftOfSiteReload(t *testing.T) {
@@ -105,7 +98,6 @@ func TestDriftOfSiteReload(t *testing.T) {
 		"stopped":                   func() { delete(s.running, unit) },
 		"not started by the server": func() { delete(s.enabled, unit) },
 		"without its unit":          func() { os.Remove(s.at(reloadSocketPath(user))) },
-		"without the command":       func() { os.Remove(s.at(reloadCommandPath(user))) },
 	} {
 		breakIt()
 		if drift := s.status(spec).Drift; len(drift) != 1 || !strings.Contains(drift[0], "reload") {
@@ -137,7 +129,7 @@ func (s *server) beforeSiteReload(spec api.SiteSpec) {
 		s.t.Fatal("the pool has no process_control_timeout")
 	}
 	s.writeAsPanel(poolPath(user), strings.Join(old, ""))
-	for _, path := range []string{reloadSocketPath(user), reloadServicePath(user), reloadCommandPath(user)} {
+	for _, path := range []string{reloadSocketPath(user), reloadServicePath(user)} {
 		if err := s.remove(path); err != nil {
 			s.t.Fatal(err)
 		}
@@ -153,9 +145,6 @@ func TestAnUpgradeAddsTheReloadSocket(t *testing.T) {
 	s := installed(t, shop, off, static)
 	want := s.snapshot()
 	s.beforeSiteReload(shop)
-	if err := s.remove(reloadCommandPath(off.User.String())); err != nil {
-		t.Fatal(err)
-	}
 	s.reset()
 	if !s.RenewFiles(t.Context()) {
 		t.Fatalf("not done: %+v", s.renewal)
@@ -223,7 +212,7 @@ func TestAnUpgradeThatFailsAddsTheReloadSocketLater(t *testing.T) {
 func TestAnUpgradeThatWasCutOffAddsTheReloadSocket(t *testing.T) {
 	shop := phpSite(t, "shop.test")
 	user := shop.User.String()
-	for _, path := range []string{reloadServicePath(user), reloadSocketPath(user), reloadCommandPath(user)} {
+	for _, path := range []string{reloadServicePath(user), reloadSocketPath(user)} {
 		s := installed(t, shop)
 		want := s.read(path)
 		s.beforeSiteReload(shop)
@@ -450,23 +439,81 @@ func TestSiteReloadTestsThePool(t *testing.T) {
 	}
 }
 
-// The command says what to do when the panel is gone.
-func TestSiteReloadWithoutThePanel(t *testing.T) {
-	if _, err := os.Stat(panelProgram); err == nil {
-		t.Skip("there is a panel")
+// Before version 0.4, each site with PHP had a command of its own. It goes with the update, whatever the site is, and
+// only what somebody has made of it stays until he has the site applied again.
+func TestTheFormerCommandGoes(t *testing.T) {
+	const script = "#!/bin/sh\nexec /usr/bin/simple-panel site-reload \"$@\"\n"
+	shop, off, mine := phpSite(t, "shop.test"), phpSite(t, "off.test"), phpSite(t, "mine.test")
+	off.Enabled = false
+	s := installed(t, shop, off, mine)
+	path := func(spec api.SiteSpec) string { return formerCommandPath(spec.User.String()) }
+	gone := func(when string, spec api.SiteSpec) {
+		t.Helper()
+		there, err := s.exists(path(spec))
+		if known, knownErr := s.hashesOf(path(spec)); there || len(known) > 0 || err != nil || knownErr != nil {
+			t.Errorf("%s: %s is there: %v, its records: %q, %v, %v", when, path(spec), there, known, err, knownErr)
+		}
+		if state := s.status(spec); len(state.Drift) > 0 || len(state.ByHand) > 0 {
+			t.Errorf("%s: drift %q, by hand %q", when, state.Drift, state.ByHand)
+		}
 	}
-	command := filepath.Join(t.TempDir(), "site-reload")
-	if err := os.WriteFile(command, siteReloadScript, 0o755); err != nil {
+	for _, spec := range []api.SiteSpec{shop, off, mine} {
+		gone("a new site", spec)
+		s.writeAsPanel(path(spec), script)
+	}
+	if drift := s.status(shop).Drift; len(drift) != 1 || !strings.Contains(drift[0], "site-reload is still there from an earlier version of the panel") {
+		t.Errorf("drift %q", drift)
+	}
+	const theirs = script + "echo done\n"
+	s.write(path(mine), theirs)
+	s.reset()
+	if !s.RenewFiles(t.Context()) {
+		t.Fatalf("not done: %+v", s.renewal)
+	}
+	gone("after the update", shop)
+	gone("after the update, disabled", off)
+	if lines := strings.Join(s.acts(), "\n"); strings.Contains(lines, "sp-fpm-") || strings.Contains(lines, nginxService) {
+		t.Errorf("PHP and nginx have nothing to do with it:\n%s", lines)
+	}
+	s.reset()
+	if !s.RenewFiles(t.Context()) || len(s.acts()) > 0 {
+		t.Errorf("again: %q", s.acts())
+	}
+
+	// What somebody has changed stays, and is shown. Applying the site says that it goes.
+	if state := s.status(mine); s.read(path(mine)) != theirs || !slices.Equal(state.ByHand, []string{path(mine)}) || len(state.Drift) != 1 {
+		t.Errorf("by hand %q, drift %q", state.ByHand, state.Drift)
+	}
+	said := ""
+	if _, err := s.applyCertified(t.Context(), mine, func(line string) { said += line + "\n" }); err != nil {
 		t.Fatal(err)
 	}
-	res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: command})
-	var exit *sysrun.ExitError
-	if !errors.As(err, &exit) || exit.Code != 1 || res.Stdout != "" || strings.Count(res.Stderr, "\n") != 1 || !strings.Contains(res.Stderr, "systemctl reload sp-fpm-") {
-		t.Errorf("%v: %q %q", err, res.Stdout, res.Stderr)
+	if !strings.Contains(said, "Deleting what somebody has changed by hand in "+path(mine)+": the command is \"simple-panel site reload\" now\n") {
+		t.Errorf("said %q", said)
+	}
+	gone("applied again", mine)
+
+	// Its record can be all that is left.
+	s.writeAsPanel(path(shop), script)
+	s.mustDo(os.Remove(s.at(path(shop))))
+	if !s.RenewFiles(t.Context()) {
+		t.Errorf("not done: %+v", s.renewal)
+	}
+	gone("deleted by hand", shop)
+	// A site can get another kind, or go, before the update has got to it.
+	s.writeAsPanel(path(shop), script)
+	s.apply(staticSite(t, "shop.test"))
+	gone("a static site", staticSite(t, "shop.test"))
+	s.writeAsPanel(path(off), script)
+	if err := s.delete(off); err != nil {
+		t.Fatal(err)
+	}
+	if known, err := s.hashesOf(path(off)); err != nil || len(known) > 0 {
+		t.Errorf("a deleted site leaves %q, %v", known, err)
 	}
 }
 
-// A restore stops PHP, and site-reload has to be able to say that.
+// A restore stops PHP, and "simple-panel site reload" has to be able to say that.
 func TestARestoreLeavesTheReloadSocket(t *testing.T) {
 	s := newServer(t)
 	spec := phpSite(t, "a.test")

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"path/filepath"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -18,7 +19,7 @@ const (
 	OpProgramsApply = "programs.apply"
 
 	// OpProgramRestart takes a ProgramRef, and returns once the restart is accepted. A program that is
-	// finishing its work already is not disturbed: it starts again after that in any case.
+	// finishing its work already is not disturbed: it starts again after that in any case. It ends a pause.
 	OpProgramRestart = "programs.restart"
 
 	// OpProgramsStatus takes a SiteRef and returns a ProgramsStatus.
@@ -49,9 +50,23 @@ const (
 	// the command alone, which the user may read.
 	ProgramDir = "/etc/simple-panel/programs"
 
+	// SiteReloadPrograms is the first word of the line with the names of the programs that start again, in what
+	// reload.service.tmpl prints for "simple-panel site reload".
+	SiteReloadPrograms = "programs"
+
 	// ProgramOutputLimit is how much of the end of the output of a program is returned.
 	ProgramOutputLimit = 64 << 10
 )
+
+// ProgramPause is the file of a program that has something in it as long as the program is paused, and ProgramSays
+// is where its script writes how it is, see program-run.sh. Both belong to the site, in a directory of root.
+func ProgramPause(domain ident.Domain, name string) string {
+	return filepath.Join(SiteLogDir, domain.String(), "program-"+name+".pause")
+}
+
+func ProgramSays(domain ident.Domain, name string) string {
+	return filepath.Join(SiteLogDir, domain.String(), "program-"+name+".state")
+}
 
 // Program is a command that runs all the time.
 type Program struct {
@@ -61,6 +76,10 @@ type Program struct {
 	// the next time on that it is asked.
 	StopMinutes int
 	Enabled     bool
+	// Apart: it has nothing to do with the code of the site. So what gives the others new code leaves it alone:
+	// "simple-panel site reload", an update or an extension of PHP, and another version of PHP. It is left out if it
+	// is false, because the backups of a site have this, and a version before 0.4 refuses what it does not know.
+	Apart bool `json:",omitempty"`
 }
 
 // ProgramsApply has the programs of a site that are to be set up or changed. All others stay as they are: a
@@ -94,6 +113,12 @@ const (
 	// started again and again nevertheless, at most once in a minute.
 	ProgramBroken = "broken"
 	ProgramOff    = "off" // it does not run, and nothing starts it by itself
+	// ProgramPausing: somebody has asked for a pause with "simple-panel program stop", usually the site itself, and
+	// the program may first finish what it is doing, for which there is no limit. ProgramPaused: it has ended, and
+	// starts again with "simple-panel program start", or once somebody restarts it in the panel. Both are what
+	// files of the site say.
+	ProgramPausing = "pausing"
+	ProgramPaused  = "paused"
 )
 
 // ProgramsStatus describes the programs of a site as they are on the server.
@@ -101,12 +126,12 @@ type ProgramsStatus struct {
 	Programs []ProgramStatus // sorted by name
 }
 
-// ProgramStatus describes one program. State, times and memory come from systemd. But the site can end its
-// own processes, and it decides how a program ends.
+// ProgramStatus describes one program. State, times and memory come from systemd, but for a pause. But the site can
+// end its own processes, and it decides how a program ends.
 type ProgramStatus struct {
 	Program           // as it was applied last
 	State   string    // one of those above
-	Since   time.Time // when that has begun, or zero
+	Since   time.Time // when that has begun, or zero. For a pause it is when somebody has asked for it
 	// Until is when a program that is finishing is cut off, or zero if that is not known. It does not follow from
 	// StopMinutes, which can have changed since it was asked to end: a new time counts from the next end on. And
 	// the server may have begun to restart, or the site was disabled.

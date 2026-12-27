@@ -5,6 +5,7 @@ package vm
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
@@ -161,6 +162,16 @@ func (d developer) run(command string) string {
 	out, err := d.try(command)
 	if err != nil {
 		d.t.Fatalf("%s: %v\n%s", command, err, out)
+	}
+	return out
+}
+
+// fails is run for a command that has to fail.
+func (d developer) fails(command string) string {
+	d.t.Helper()
+	out, err := d.try(command)
+	if err == nil {
+		d.t.Fatalf("%s does not fail:\n%s", command, out)
 	}
 	return out
 }
@@ -367,7 +378,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 	deployed(1, dev.run("vendor/bin/dep releases\n"+strings.ReplaceAll(docBlock(t, "deployment.md", "sh", "rollback_candidate=3"), "=3", "=1")), "1")
 
 	checkDeploymentHelp(t, spec, dev, site, page, deploy)
-	checkReloadLimits(t, page, func() { site("site-reload") })
+	checkReloadLimits(t, page, func() { site("simple-panel site reload") })
 	checkProjectFromGit(t)
 	checkNewDeployment(t, dev, server)
 	checkPlainDeployment(t, dev, server)
@@ -491,7 +502,7 @@ func checkProjectFromGit(t *testing.T) {
 			asSite(t, spec, "cd /var/www/"+name+"/current && git reset --quiet --hard HEAD~1") // there is something new
 		}
 		block := docBlock(t, "laravel.md", "sh", part)
-		out, code := visitor.run("set -e\n" + block)
+		out, code := visitor.run(block)
 		t.Logf("%s$ %s\n%s", name, block, out)
 		if code != 0 {
 			t.Fatalf("%s: exit %d\n%s", block, code, out)
@@ -506,7 +517,54 @@ func checkProjectFromGit(t *testing.T) {
 			t.Errorf("after %s: %d %v %.300s", block, a.status, err, a.body)
 		}
 	}
+	checkFailedMigration(t, spec, visitor)
 	checkHealthy(t, spec)
+}
+
+// checkFailedMigration runs the lines for a new version as they stand in the pages, with a migration that fails.
+// Neither visitors nor the queue may get to a database that is half changed. Once that is repaired, the same lines
+// do all of it.
+func checkFailedMigration(t *testing.T, spec api.SiteSpec, visitor visitorOf) {
+	t.Helper()
+	const migration = "current/database/migrations/2099_01_01_000000_fails.php"
+	status := func() int {
+		a, err := request("http://"+spec.Domain.String()+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.status
+	}
+	mustSetPrograms(t, spec, []string{"queue 5 php current/artisan queue:work"})
+	eventually(t, "the worker runs", func() bool { return programState(t, spec, "queue") == api.ProgramRuns })
+	for _, lines := range []struct {
+		page, part string
+		pauses     bool
+	}{{"laravel.md", "git pull", false}, {"deployment.md", "program stop queue", true}} {
+		block := docBlock(t, lines.page, "sh", lines.part)
+		put(t, spec, migration, "<?php return new class extends Illuminate\\Database\\Migrations\\Migration { public function up(): void { throw new Exception('it fails'); } };")
+		out, code := visitor.run(block)
+		t.Logf("%s$ %s\n%s", spec.Domain, block, out)
+		if code == 0 || !strings.Contains(out, "it fails") || strings.Contains(out, "has been reloaded") {
+			t.Errorf("%s: it goes on after a migration that has failed: exit %d", lines.page, code)
+		}
+		if got := status(); got != http.StatusServiceUnavailable {
+			t.Errorf("%s: after a migration that has failed visitors get %d", lines.page, got)
+		}
+		if state := programState(t, spec, "queue"); (state == api.ProgramPaused) != lines.pauses {
+			t.Errorf("%s: after a migration that has failed the queue is %s", lines.page, state)
+		}
+		if err := os.Remove("/var/www/" + spec.Domain.String() + "/" + migration); err != nil {
+			t.Fatal(err)
+		}
+		if out, code := visitor.run(block); code != 0 || !strings.Contains(out, reloaded) {
+			t.Errorf("%s: once it is repaired: exit %d\n%s", lines.page, code, out)
+		}
+		if got := status(); got != http.StatusOK {
+			t.Errorf("%s: once it is repaired visitors get %d", lines.page, got)
+		}
+		eventually(t, "the worker runs again", func() bool { return programState(t, spec, "queue") == api.ProgramRuns })
+	}
+	mustSetPrograms(t, spec, nil, "queue")
 }
 
 // checkNewDeployment brings the project to a site that has had nothing before, with the settings that

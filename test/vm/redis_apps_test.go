@@ -210,7 +210,7 @@ func TestRedisWithARealLaravel(t *testing.T) {
 		t.Helper()
 		put(t, spec, "current/.env", env)
 		site(configCache)
-		site("site-reload")
+		site("simple-panel site reload")
 		eventually(t, "the project has its new settings", func() bool {
 			return strings.HasPrefix(newGuest(t, "shop.test").get("/who"), "200 ")
 		})
@@ -320,7 +320,7 @@ func TestRedisWithARealLaravel(t *testing.T) {
 	at := redisPart + cachePart
 	put(t, spec, "current/config/database.php", config[:at+host[3]]+tab.copied(t, "lines-config")+config[at+host[1]:])
 	site(configCache)
-	site("site-reload")
+	site("simple-panel site reload")
 	eventually(t, "the cache is in its own Redis", func() bool {
 		return newGuest(t, "shop.test").get("/remember?value=three") == "200 ok" && strings.Contains(keys("main"), "thing")
 	})
@@ -385,7 +385,7 @@ func checkDeploymentWithRedis(t *testing.T, spec api.SiteSpec, site func(string)
 		put(t, spec, "releases/"+release+"/routes/web.php", string(readOptional("/var/www/shop.test/releases/"+release+"/routes/web.php"))+"\nRoute::get('/release', fn () => '"+release+" '.session('user', 'nobody'));\n")
 		site("cd releases/" + release + " && php artisan config:cache")
 	}
-	site("site-reload")
+	site("simple-panel site reload")
 	eventually(t, "the first release", func() bool { return g.get("/release") == "200 1 ola" })
 	stop, done := make(chan struct{}), make(chan []string)
 	go func() {
@@ -555,7 +555,10 @@ func TestUpgradeFrom020(t *testing.T) {
 	pids := mainPIDs(t, units...)
 	t.Logf("%s", installDeb(t, newDeb))
 	// The agent restarts the PHP of the sites meanwhile, which is looked at below.
-	maps.DeleteFunc(before, func(unit, _ string) bool { return strings.HasPrefix(unit, "sp-fpm-") })
+	// Their sockets for a reload start again as well, because their units name the command, which is another one now.
+	maps.DeleteFunc(before, func(unit, _ string) bool {
+		return strings.HasPrefix(unit, "sp-fpm-") || strings.HasPrefix(unit, "sp-reload-")
+	})
 	checkRestarted(t, before, newVersion)
 	time.Sleep(20 * time.Second) // the agent renews its files after its start
 	// Only PHP is restarted, once and because its sandbox has changed since that release. Its visitors do not
@@ -581,6 +584,7 @@ func TestUpgradeFrom020(t *testing.T) {
 	}
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		checkHealthy(t, spec)
+		checkFormerCommandIsGone(t, spec)
 	}
 	checkQueueBecomesAProgram(t, b, queue, queueJob)
 	nothing := func(when string) {
@@ -614,6 +618,7 @@ func TestUpgradeFrom020(t *testing.T) {
 
 	// Now one of the sites wants it. The others do not notice.
 	pids = mainPIDs(t, units...)
+	reloads := reloadsOf(shop) + reloadsOf(blog)
 	log := strings.Join(tab.add(t, "main", "64", "remove"), "\n")
 	if !strings.Contains(log, "Installing Redis") {
 		t.Errorf("the job says %s", log)
@@ -624,7 +629,7 @@ func TestUpgradeFrom020(t *testing.T) {
 			t.Errorf("%s was restarted for Redis", unit)
 		}
 	}
-	if reloadsOf(shop)+reloadsOf(blog) != 0 {
+	if reloadsOf(shop)+reloadsOf(blog) != reloads {
 		t.Error("PHP was reloaded for Redis")
 	}
 	wantPage(t, "the tab", b.get(t, tab.path), ">Running</span>")

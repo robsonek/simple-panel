@@ -61,7 +61,8 @@ var inserted = []struct{ data, fields, why string }{
 	{"fpmData", "User Unit Socket Pool Slice", ofAccount},
 	{"fpmData", "Home RunDir LogDir Log", ofDomain},
 
-	{"reloadData", "User Unit Socket Slice PHPUnit Pool Programs", ofAccount},
+	{"reloadData", "User Unit Socket Slice PHPUnit Pool", ofAccount},
+	{"reloadedProgram", "Pattern", "the account and the name of the program, which is an ident.ProgramName"},
 	{"reloadData", "Program", "a constant with the version, which is an ident.PHPVersion"},
 	{"reloadData", "Marker", ofDomain},
 

@@ -271,20 +271,17 @@ func specFile(spec api.SiteSpec) (file, error) {
 
 // siteFiles returns the files of a site except for certificates, the vhost last.
 // Any of them only refers to files before it. gid is the group of the site, webGID
-// that of nginx.
-func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, error) {
+// that of nginx, and programs are those of the site.
+func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse, programs []api.Program) ([]file, error) {
 	record, err := specFile(spec)
 	if err != nil {
 		return nil, err
 	}
 	files := []file{record}
-	if spec.PHP != nil {
-		reloadSocket, reloadService, command := reloadFiles(spec)
-		if runsPHP(spec) {
-			pool, service, socket := fpmFiles(spec, gid)
-			files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service, reloadService, reloadSocket)
-		}
-		files = append(files, command)
+	if runsPHP(spec) {
+		pool, service, socket := fpmFiles(spec, gid)
+		reloadSocket, reloadService := reloadFiles(spec, programs)
+		files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service, reloadService, reloadSocket)
 	}
 	if auth := spec.Access.BasicAuth; auth != nil {
 		files = append(files, passwordFile(spec.Domain, *auth, webGID))
@@ -406,6 +403,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
+	}
+	if err := a.dropFormerCommand(ctx, spec.User.String()); err != nil {
+		return struct{}{}, rpc.Failed("cannot delete a command of an earlier version of the panel, apply the site again", err)
 	}
 	// After the php of the site, which they start with.
 	if err := a.followPrograms(ctx, spec, uid); err != nil {
@@ -530,13 +530,22 @@ func (a *Agent) prepareHome(ctx context.Context, spec api.SiteSpec, uid int, p r
 	return nil
 }
 
+// filesOfSite is siteFiles for a change of the site.
+func (a *Agent) filesOfSite(spec api.SiteSpec, uid, webGID int) ([]file, error) {
+	programs, err := a.programsToReload(spec)
+	if err != nil {
+		return nil, err
+	}
+	return siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs)
+}
+
 // configure writes the files of a site and has nginx and PHP-FPM use them.
 func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc.Progress) error {
 	webGID, err := a.webGID()
 	if err != nil {
 		return err
 	}
-	files, err := siteFiles(spec, uid, webGID, a.chooseCertificate(spec))
+	files, err := a.filesOfSite(spec, uid, webGID)
 	if err != nil {
 		return err
 	}
@@ -906,7 +915,11 @@ func (a *Agent) isEmpty(ctx context.Context, spec api.SiteSpec) bool {
 
 // byHandOf returns the files of a site that somebody has changed, and that applying it replaces.
 func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
-	files, err := siteFiles(spec, 0, 0, a.chooseCertificate(spec)) // only the names matter
+	programs, _, err := a.loadPrograms(spec.User.String())
+	if err != nil {
+		return nil, err
+	}
+	files, err := siteFiles(spec, 0, 0, a.chooseCertificate(spec), programs) // only the names matter
 	if err != nil {
 		return nil, err
 	}
@@ -925,10 +938,6 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	programs, _, err := a.loadPrograms(spec.User.String())
-	if err != nil {
-		return nil, err
-	}
 	for _, f := range slices.Concat(files, redisFilesOf(spec, 0, instances), units, []file{table}, programFilesOf(spec, programs)) {
 		edit, err := a.edited(f.path)
 		if err != nil {
@@ -937,6 +946,11 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 		if edit != "" && !slices.Contains(changed, f.path) {
 			changed = append(changed, f.path)
 		}
+	}
+	if _, byHand, err := a.formerCommand(spec.User.String()); err != nil {
+		return nil, err
+	} else if byHand {
+		changed = append(changed, formerCommandPath(spec.User.String()))
 	}
 	return changed, nil
 }
@@ -1018,7 +1032,16 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 			drift = append(drift, LinkProblem(dir))
 		}
 	}
-	files, err := siteFiles(spec, uid, groups[webUser], use)
+	programs, _, err := a.loadPrograms(user)
+	if err != nil {
+		return nil, err
+	}
+	if there, err := a.exists(formerCommandPath(user)); err != nil {
+		return nil, err
+	} else if there {
+		drift = append(drift, formerCommandPath(user)+" is still there from an earlier version of the panel. The command is \"simple-panel site reload\" now")
+	}
+	files, err := siteFiles(spec, uid, groups[webUser], use, programs)
 	if err != nil {
 		return nil, err
 	}
