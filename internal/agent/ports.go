@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+
+	"github.com/robsonek/simple-panel/internal/api"
 )
 
 // GuardSites keeps the processes of sites from opening ports and unusual kinds of sockets, until the
@@ -30,37 +32,41 @@ import (
 // sites are in the network of the server, so each could connect to that of another one, past nginx. The
 // kernel does not say whose a name is, so a site cannot connect to its own either. What it wants to share
 // between its programs has a path. A site can still listen at such a name, for which there is no hook, and
-// other users of the server, root included, can connect there.
+// other users of the server can connect there. The names to which root itself connects are taken, see spokenNames.
 //
-// Until the agent has started after a restart of the server, none of this counts but what the units say and
-// modulesFile. Sockets that a site has at that moment stay.
+// After a start of the server, simple-panel-guard.service does all this before anything of a site runs. The agent
+// does it again when it starts, with each change of a site and every guardEvery, to know what is missing. Sockets that a site has before the guard is there stay.
 //
 // The rules are about the numbers from minUID to maxUID, which belong to sites. They hold for another
 // user with such a number as well.
 func (a *Agent) GuardSites() {
 	err := a.guard()
-	if err != nil {
-		slog.Error("the kernel does not keep sites from all that it should", "error", err)
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err != nil && (a.unguarded == nil || a.unguarded.Error() != err.Error()) { // once, and not every time
+		slog.Error("the kernel does not keep sites from all that it should", "error", err)
+	}
 	a.unguarded = err
 }
 
 // portsProblem says what sites can do with ports because GuardSites has failed, or returns "".
 func (a *Agent) portsProblem() string {
-	ports, _ := a.guardProblems()
-	return ports
+	for _, one := range a.guardProblems() {
+		if one.About == api.UnguardedPorts {
+			return one.What
+		}
+	}
+	return ""
 }
 
-// guardProblems says what GuardSites has not managed, or returns "".
-func (a *Agent) guardProblems() (ports string, sockets []string) {
+// guardProblems says what GuardSites has not managed.
+func (a *Agent) guardProblems() (problems []api.Unguarded) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.unguarded == nil {
-		return "", nil
+		return nil
 	}
-	all := []error{a.unguarded}
+	all := []error{a.unguarded} // or what errors.Join has put together, which must not be joined twice
 	if joined, ok := a.unguarded.(interface{ Unwrap() []error }); ok {
 		all = joined.Unwrap()
 	}
@@ -85,10 +91,13 @@ func (a *Agent) guardProblems() (ports string, sockets []string) {
 		if what == openPorts || what == chosenPorts {
 			ofPorts = append(ofPorts, problem)
 		} else {
-			sockets = append(sockets, problem)
+			problems = append(problems, api.Unguarded{About: api.UnguardedKernel, What: problem})
 		}
 	}
-	return strings.Join(ofPorts, "; "), sockets
+	if len(ofPorts) > 0 {
+		problems = append([]api.Unguarded{{About: api.UnguardedPorts, What: strings.Join(ofPorts, "; ")}}, problems...)
+	}
+	return problems
 }
 
 // rangeError is an error about IP_LOCAL_PORT_RANGE only.
@@ -109,9 +118,9 @@ const (
 	abstractNames  = "sites can reach programs of each other that listen at an abstract name"
 )
 
-// nothingGuarded is the error if it has failed before the first program: then all of it is open.
-func nothingGuarded(err error) error {
-	return errors.Join(err, &socketError{unusualSockets, err}, &socketError{abstractNames, err})
+// nothingGuarded has the errors if it has failed before the first program: then all of it is open.
+func nothingGuarded(err error) []error {
+	return []error{err, &socketError{unusualSockets, err}, &socketError{abstractNames, err}}
 }
 
 func (e *socketError) Unwrap() error { return e.error }

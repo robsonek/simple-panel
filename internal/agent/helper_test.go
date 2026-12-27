@@ -179,6 +179,7 @@ func newServer(t *testing.T) *server {
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }
+	s.nameLook = func() (nameState, error) { return nameState{}, nil }
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
 	s.locked = func(path string) (bool, error) { return s.held[path], nil }

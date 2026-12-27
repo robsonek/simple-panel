@@ -1256,7 +1256,7 @@ func (w *walk) twin() *server {
 	c := *w.s
 	c.before = nil
 	a := New(w.s.Fake)
-	a.guard, a.root, a.owner, a.locked, a.holdPackages, a.now, a.space = w.s.guard, w.s.root, w.s.owner, w.s.locked, w.s.holdPackages, w.s.now, w.s.space
+	a.guard, a.nameLook, a.root, a.owner, a.locked, a.holdPackages, a.now, a.space = w.s.guard, w.s.nameLook, w.s.root, w.s.owner, w.s.locked, w.s.holdPackages, w.s.now, w.s.space
 	a.packages, a.ensureRepo, a.install = w.s.packages, w.s.ensureRepo, w.s.install
 	c.Agent = a
 	a.run = &c

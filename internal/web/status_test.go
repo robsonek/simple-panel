@@ -529,7 +529,7 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	p.services.Services[0].State, p.services.Services[5].State = api.ServiceFailed, api.ServiceFailed
 	p.services.Services[4].OldSince, p.services.Services[4].OldReason = p.time, leak
 	p.certs.Certificates[0].NotAfter, p.certs.Certificates[2].NotAfter = time.Time{}, time.Time{}
-	p.status.SSH.Passwords, p.status.Unguarded = true, []string{"sites can open sockets of unusual kinds"}
+	p.status.SSH.Passwords, p.status.Unguarded = true, []api.Unguarded{{About: api.UnguardedKernel, What: "sites can open sockets of unusual kinds"}, {About: api.UnguardedName, What: "an unusual name"}}
 	for _, attention := range []string{"", leak} {
 		p.state.Attention = attention
 		r := p.siteReport(p.site.Spec.Domain, true)

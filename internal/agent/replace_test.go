@@ -54,6 +54,8 @@ var mayReplace = map[string]string{
 	"agent.scheduleBackups: writes":   "calls recordFile",
 	"agent.setUpdatesMode: writes":    "calls recordFile, and refuses before if somebody has changed the file",
 	"agent.writeHosts: writes":        "the line about the reports of PHP; everything else in the file stays",
+	"agent.atTheStart: writes":        "a record below /run, which nobody else has",
+	"agent.recordStart: writes":       "the same",
 	"agent.recordWritten: writes":     "the records themselves",
 	"agent.ensureLink: writes":        "the php of a site, and the mask that keeps systemd from running programs of a site outside of its sandbox",
 	"agent.SetUpRemote: writes":       "keys and addresses of the remote backups",

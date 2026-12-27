@@ -31,7 +31,7 @@ In the network, a site can use TCP, UDP and ping, which is all that websites and
 
 Programs of a site can talk to each other over a socket that is a file in its directory. A site cannot connect to a socket with an abstract name, which is written as `@name` and is no file, not even to its own. It can still listen at one, and other users of the server reach it there, so let a program listen at a file.
 
-After a restart of the server, these two begin to count when the panel has started. After an update they count at once, but a socket that is open already stays until its program ends.
+This counts before the first program of a site starts. After the update that brings it, a socket that is open already stays until its program ends.
 
 ### Its programs
 
@@ -44,6 +44,8 @@ Only the site itself reaches its [Redis](redis.md), and whoever runs programs in
 ## What remains
 
 PHP can connect to services on the server and on its private network. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.
+
+A site can find out which other sites are on the server, and often what they run: the list of users and the list of all open sockets are for every program of a server, and the names of sites are in both. It cannot read their files, databases or requests.
 
 The sites share disk space. The panel sets no quota for the space or the number of files a site can use. Monitor both free space and free inodes on the filesystems that hold sites, logs and databases.
 

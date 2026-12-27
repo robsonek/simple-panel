@@ -14,6 +14,13 @@ if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
 	fi
 fi
 
+# systemd keeps a name for the guard that no site may have, see its unit, and would give it back as
+# soon as it does not find the unit any more. So the unit stays until the server restarts.
+guard=simple-panel-guard.service
+if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -f "/usr/lib/systemd/system/$guard" ]; then
+	cp "/usr/lib/systemd/system/$guard" "/run/systemd/system/$guard" || true
+fi
+
 case "$1" in
 remove | deconfigure)
 	if [ -d /run/systemd/system ]; then

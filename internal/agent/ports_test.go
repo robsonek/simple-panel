@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
 )
 
 func TestSitesCannotOpenPorts(t *testing.T) {
@@ -47,7 +49,7 @@ func TestPortsProblemNamesWhatIsOpen(t *testing.T) {
 		"both":           {errors.Join(bind, bind, ranged), true, true},
 		"no directory":   {errors.New("no bpf"), true, false},
 		"sockets":        {errors.Join(socket), false, false},
-		"nothing at all": {nothingGuarded(errors.New("no control groups")), true, false},
+		"nothing at all": {errors.Join(nothingGuarded(errors.New("no control groups"))...), true, false},
 	} {
 		s := newServer(t)
 		s.unguarded = tt.err
@@ -83,7 +85,7 @@ func TestUnusualSocketsAreAMatterOfTheServer(t *testing.T) {
 			continue
 		}
 		for i := range got {
-			if !strings.Contains(got[i], tt.want[i]) {
+			if !strings.Contains(got[i].What, tt.want[i]) || (got[i].About == api.UnguardedPorts) != strings.Contains(got[i].What, "ports") {
 				t.Errorf("%v: %q", tt.err, got)
 			}
 		}
@@ -100,8 +102,8 @@ func TestUnusualSocketsAreAMatterOfTheServer(t *testing.T) {
 // If nothing could be loaded, the owner has to know all of it.
 func TestNothingGuardedNamesAll(t *testing.T) {
 	s := newServer(t)
-	s.unguarded = nothingGuarded(errors.New("no control groups"))
-	if got := s.machine().Unguarded; len(got) != 3 || !strings.Contains(got[0], "open ports") || !strings.Contains(got[1], "unusual kinds") || !strings.Contains(got[2], "abstract name") {
+	s.unguarded = errors.Join(nothingGuarded(errors.New("no control groups"))...)
+	if got := s.machine().Unguarded; len(got) != 3 || !strings.Contains(got[0].What, "open ports") || !strings.Contains(got[1].What, "unusual kinds") || !strings.Contains(got[2].What, "abstract name") {
 		t.Errorf("%q", got)
 	}
 }
@@ -113,7 +115,7 @@ func TestAModuleFromBeforeIsSaid(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 	s.write("/sys/module/smc/refcnt", "0\n")
-	if got := s.machine().Unguarded; len(got) != 1 || !strings.Contains(got[0], "module smc") || !strings.Contains(got[0], "restarts") {
+	if got := s.machine().Unguarded; len(got) != 1 || got[0].About != api.UnguardedModule || !strings.Contains(got[0].What, "module smc") {
 		t.Errorf("%q", got)
 	}
 	s.write(modulesConf, "# I need it\n")
