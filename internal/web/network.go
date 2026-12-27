@@ -28,6 +28,7 @@ type networkNow struct {
 	Text    string
 	Network *api.NetworkSpec // what the agent has applied last, nil if that is not known
 	Differs bool             // it is not what the panel has, and no job is about to change that
+	Problem string           // what is wrong with the rules of the server, if that is known
 }
 
 // networkOf asks the agent what a site reaches now.
@@ -71,7 +72,7 @@ func (s *server) networkOf(ctx context.Context, site store.Site) networkNow {
 	}
 
 	spec := list.Sites[i].Spec
-	now := networkNow{Network: &spec.Network}
+	now := networkNow{Network: &spec.Network, Problem: server.NetworkProblem}
 	now.Differs = !sameNetwork(spec.Network, site.Spec.Network) && site.Status() != store.SiteWorking
 	const closed = "The settings on the server close the network of this site, but "
 	switch {
@@ -167,20 +168,15 @@ func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status in
 	if tab.Now.Differs {
 		tab.Here, tab.Wanted = networkInShort(*tab.Now.Network), networkInShort(site.Spec.Network)
 	}
-	if !site.Spec.Network.Closed {
-		tab.CannotClose = s.cannotClose(r.Context())
+	if !site.Spec.Network.Closed && tab.Now.Problem != "" {
+		tab.CannotClose = cannotClose(tab.Now.Problem)
 	}
 	return s.renderSite(w, r, status, "sites_network", site, notice, tab)
 }
 
-// cannotClose says why no network of a site can be closed at present, or returns "", also if that is not known: the agent
-// refuses it then.
-func (s *server) cannotClose(ctx context.Context) string {
-	server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{})
-	if err != nil || server.NetworkProblem == "" {
-		return ""
-	}
-	return "This server cannot close the network of a site at present: " + sentenceEnd(server.NetworkProblem) + " The page Server says how to find out more."
+// cannotClose says why no network of a site can be closed at present.
+func cannotClose(problem string) string {
+	return "This server cannot close the network of a site at present: " + sentenceEnd(problem) + " The page Server says how to find out more."
 }
 
 func (s *server) siteNetworkPage(w http.ResponseWriter, r *http.Request) error {
@@ -292,8 +288,9 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	if site.Spec.Network.Closed {
 		return change, "The settings of this site close its network already, so nothing was done."
 	}
-	if reason := s.cannotClose(ctx); reason != "" {
-		return change, reason + " Nothing was changed."
+	// Without an answer the agent decides, which closes nothing without the rules.
+	if server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{}); err == nil && server.NetworkProblem != "" {
+		return change, cannotClose(server.NetworkProblem) + " Nothing was changed."
 	}
 	stays := "the internet, its databases, the websites on this server and name servers"
 	if ownTarget(site.Spec) {
