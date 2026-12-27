@@ -1,0 +1,323 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// usageServer has the site a.test, and answers for the service that counts.
+type usageServer struct {
+	*server
+	clock  time.Time
+	counts int
+	// says is what the service says about each directory, "done" by default at the end.
+	files, end string
+	during     func(context.Context)
+	fails      error
+}
+
+func newUsageServer(t *testing.T, sites ...string) *usageServer {
+	t.Helper()
+	u := &usageServer{server: newServer(t), clock: time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC), files: "5000 7 0", end: "done"}
+	u.now = func() time.Time { return u.clock }
+	u.space = func(string) (uint64, uint64, error) { return 1 << 30, 1 << 40, nil }
+	for _, site := range append([]string{"a.test"}, sites...) {
+		u.apply(phpSite(t, site))
+	}
+	if err := os.MkdirAll(u.at("/proc/1/root/var/tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u.reset()
+	u.run = u
+	old := usageWatch
+	usageWatch = 5 * time.Millisecond
+	t.Cleanup(func() { usageWatch = old })
+	return u
+}
+
+func (u *usageServer) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if c.Path != systemdRun {
+		return u.server.Run(ctx, c)
+	}
+	if _, err := u.Fake.Run(ctx, c); err != nil {
+		return sysrun.Result{}, err
+	}
+	u.counts++
+	if u.during != nil {
+		u.during(ctx)
+	}
+	if ctx.Err() != nil {
+		return sysrun.Result{}, ctx.Err()
+	}
+	if u.fails != nil {
+		return sysrun.Result{}, u.fails
+	}
+	var out strings.Builder
+	at := slices.Index(c.Args, usageSandbox)
+	for _, name := range c.Args[at+3:] {
+		says := "100 1 0"
+		if name == api.UseFiles {
+			says = u.files
+		}
+		fmt.Fprintf(&out, "%s %s\n", name, says)
+	}
+	return sysrun.Result{Stdout: out.String() + u.end + "\n"}, nil
+}
+
+func (u *usageServer) site(name string) api.SiteUse {
+	u.t.Helper()
+	usage, err := u.diskUsage(u.t.Context(), struct{}{}, nil)
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	for _, site := range usage.Sites {
+		if site.Domain.String() == name {
+			return site
+		}
+	}
+	u.t.Fatalf("%s is missing in %+v", name, usage)
+	return api.SiteUse{}
+}
+
+func (u *usageServer) count() {
+	u.t.Helper()
+	if err := u.countSites(u.t.Context()); err != nil {
+		u.t.Fatal(err)
+	}
+}
+
+func TestASiteIsCounted(t *testing.T) {
+	u := newUsageServer(t)
+	user := phpSite(t, "a.test").User.String()
+	if site := u.site("a.test"); site.Last != nil || site.Failed != "" {
+		t.Errorf("before the first count: %+v", site)
+	}
+	u.write(redisDataDir+"/"+user+"-cache/dump.rdb", "x")
+	u.write("/proc/1/root/var/tmp/systemd-private-1234-sp-fpm-"+user+".service-AbCdEf/tmp/x", "x")
+	u.write("/proc/1/root/var/tmp/systemd-private-1234-sp-fpm-sp_b_test_012345.service-AbCdEf/tmp/x", "x")
+	u.write(siteLogDir+"/a.test/php.log", strings.Repeat("x", 9000))
+	u.write(databasesPath, `{"Databases": {"shop": {"Site": "a.test", "User": "shop", "Complete": true}, "gone": {"Site": "a.test", "User": "gone", "Complete": true}, "other": {"Site": "b.test", "User": "other", "Complete": true}}}`)
+	u.write(mariadbDir+"/shop/a.ibd", strings.Repeat("x", 20000))
+	u.write(mariadbDir+"/other/a.ibd", strings.Repeat("x", 20000))
+
+	u.count()
+	last := u.site("a.test").Last
+	if last == nil {
+		t.Fatal("nothing was counted")
+	}
+	if last.Files != (api.Amount{Bytes: 5000, Files: 7}) || last.Redis != (api.Amount{Bytes: 100, Files: 1}) || last.Temporary != (api.Amount{Bytes: 100, Files: 1}) || !last.Time.Equal(u.clock) {
+		t.Errorf("%+v", last)
+	}
+	if last.Logs.Bytes < 9000 || !slices.Equal(last.Unknown, []string{api.UseDatabases}) || !last.AtLeast() {
+		t.Errorf("without the directory of MariaDB: %+v", last)
+	}
+	args := strings.Join(u.Calls()[len(u.Calls())-1].Args, "\n") + "\n"
+	uid := fmt.Sprint(u.uidOf(t, user))
+	if strings.Count(args, "\n"+"--property=User="+uid+"\n") != 1 {
+		t.Errorf("not as the user %s of the site:\n%s", uid, args)
+	}
+	golden(t, "usage.args", []byte(strings.NewReplacer("="+uid+"\n", "=UID\n").Replace(args)))
+
+	u.write(mariadbDir+"/mysql/db.frm", "x")
+	u.clock = u.clock.Add(usageEvery)
+	if err := os.Rename(u.at("/proc/1/root/var/tmp"), u.at("/away")); err != nil {
+		t.Fatal(err)
+	}
+	u.tried = map[ident.Domain]usageAttempt{}
+	if u.count(); !slices.Equal(u.site("a.test").Last.Unknown, []string{api.UseTemporary}) {
+		t.Errorf("temporary files that nobody can see: %+v", u.site("a.test").Last)
+	}
+	if err := os.Rename(u.at("/away"), u.at("/proc/1/root/var/tmp")); err != nil {
+		t.Fatal(err)
+	}
+	u.clock = u.clock.Add(usageEvery)
+	u.tried = map[ident.Domain]usageAttempt{}
+	u.count()
+	last = u.site("a.test").Last
+	if len(last.Databases) != 2 || last.Databases[1].Name.String() != "shop" || last.Databases[1].Bytes < 20000 || last.Databases[0].Bytes != 0 || last.AtLeast() {
+		t.Errorf("%+v", last)
+	}
+	if total := last.Total(); total.Bytes != 5200+last.Logs.Bytes+last.Databases[1].Bytes {
+		t.Errorf("total %+v of %+v", total, last)
+	}
+}
+
+func (s *server) uidOf(t *testing.T, user string) int {
+	t.Helper()
+	accts, err := s.loadAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return accts.Users[user].UID
+}
+
+// A count never gets in the way of a backup, a restore or a deletion, and records nothing next to one.
+func TestACountGivesWay(t *testing.T) {
+	u := newUsageServer(t)
+	hold := func() func() {
+		release, err := u.acquire(t.Context(), siteLock(domain(t, "a.test")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return release
+	}
+	release := hold()
+	u.count()
+	if u.counts != 0 {
+		t.Error("a site was counted during its backup")
+	}
+	release()
+
+	u.during = func(ctx context.Context) {
+		release = hold()
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Minute):
+			t.Error("the count goes on")
+		}
+	}
+	u.count()
+	release()
+	if site := u.site("a.test"); u.counts != 1 || site.Last != nil || site.Failed != "" {
+		t.Errorf("after %d counts next to a backup: %+v", u.counts, site)
+	}
+	// It is tried again at the next look.
+	u.during = nil
+	u.count()
+	if u.site("a.test").Last == nil {
+		t.Error("it was not counted afterwards")
+	}
+}
+
+func TestAFailedCount(t *testing.T) {
+	u := newUsageServer(t)
+	u.count()
+	first := u.site("a.test").Last
+	next := func(after time.Duration) {
+		u.clock = u.clock.Add(after)
+		u.tried = map[ident.Domain]usageAttempt{}
+		u.count()
+	}
+	u.fails = &sysrun.ExitError{Cmd: systemdRun, Code: 1, Stderr: "no memory"}
+	next(usageEvery)
+	site := u.site("a.test")
+	if site.Last == nil || !site.Last.Time.Equal(first.Time) || !strings.Contains(site.Failed, "no memory") || !site.Tried.Equal(u.clock) {
+		t.Errorf("the last number with the reason is missing: %+v", site)
+	}
+	if !slices.ContainsFunc(u.lines(), func(line string) bool { return line == systemctl+" stop "+usageUnit }) {
+		t.Error("the service was not stopped")
+	}
+	next(usageLook)
+	if u.counts != 2 {
+		t.Error("it was tried again at once")
+	}
+	u.fails = nil
+	for _, says := range []string{"5000 7", "-5 7 0", "5000 7 x", "9999999999999999 7 0", "0 0 1", "-"} {
+		u.files = says
+		next(usageSoon)
+		if site := u.site("a.test"); site.Failed == "" || !site.Last.Time.Equal(first.Time) {
+			t.Errorf("%q was believed: %+v", says, site)
+		}
+	}
+	u.files, u.end = "6000 7 2", "late"
+	next(usageSoon)
+	if site := u.site("a.test"); site.Failed != "" || site.Last.Files.Bytes != 6000 || !site.Last.Late || site.Last.Unseen != 2 || !site.Last.AtLeast() {
+		t.Errorf("%+v", site)
+	}
+
+	// Nothing can be recorded: that must not make it count all the time.
+	counts := u.counts
+	u.Agent.write = func(string, []byte, fs.FileMode, int, int) error { return errors.New("no space left on device") }
+	u.clock = u.clock.Add(usageEvery)
+	u.tried = map[ident.Domain]usageAttempt{}
+	u.count()
+	u.count()
+	if u.counts != counts+1 {
+		t.Errorf("%d counts on a full disk", u.counts-counts)
+	}
+}
+
+func TestWhenASiteIsDue(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		age, took time.Duration
+		due       bool
+	}{
+		{5 * time.Hour, time.Second, false},
+		{6 * time.Hour, time.Second, true},
+		{15 * time.Hour, 10 * time.Minute, false}, // at most 1 % of the time
+		{17 * time.Hour, 10 * time.Minute, true},
+		{-time.Hour, time.Second, true}, // from a clock that was ahead
+	} {
+		r := &usageRecord{Counts: []api.SiteCount{{Time: now.Add(-tt.age), Took: tt.took}}}
+		if r.due(now) != tt.due {
+			t.Errorf("%s after a count of %s: %t", tt.age, tt.took, r.due(now))
+		}
+	}
+	if r := (&usageRecord{}); !r.due(now) {
+		t.Error("a new site is not due")
+	}
+}
+
+func TestCountsAreThinnedOut(t *testing.T) {
+	r, now := &usageRecord{}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for range 24 * 30 {
+		now = now.Add(time.Hour)
+		r.keep(api.SiteCount{Time: now})
+	}
+	if n := len(r.Counts); n < 20 || n > 32 || !r.last().Time.Equal(now) {
+		t.Errorf("%d counts, the last at %s", n, r.last().Time)
+	}
+	// There is one to compare with for every span that matters.
+	for _, age := range []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour, 72 * time.Hour} {
+		if !slices.ContainsFunc(r.Counts, func(c api.SiteCount) bool { a := now.Sub(c.Time); return a >= age && a <= 2*age }) {
+			t.Errorf("none from about %s ago: %v", age, r.Counts)
+		}
+	}
+	r.keep(api.SiteCount{Time: now.Add(-24 * time.Hour)})
+	for _, c := range r.Counts {
+		if c.Time.After(now.Add(-24 * time.Hour)) {
+			t.Error("one from the future stays")
+		}
+	}
+}
+
+// The next site with the same name begins without the past of this one.
+func TestADeletedSiteLeavesNoCount(t *testing.T) {
+	u := newUsageServer(t, "b.test")
+	u.count()
+	if err := u.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := u.exists(usagePath(domain(t, "a.test"))); ok || err != nil {
+		t.Errorf("the record is still there: %v", err)
+	}
+	// One that was left behind, for example by a power cut.
+	u.write(usageDir+"/old.test.json", "{}")
+	u.count()
+	files, err := filepath.Glob(u.at(usageDir + "/*"))
+	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "b.test.json" {
+		t.Errorf("%q, %v", files, err)
+	}
+	u.write(usagePath(domain(t, "b.test")), "damaged")
+	if site := u.site("b.test"); site.Last != nil || site.Failed == "" {
+		t.Errorf("a damaged record: %+v", site)
+	}
+	u.tried = map[ident.Domain]usageAttempt{}
+	u.count()
+	if site := u.site("b.test"); site.Last == nil || site.Failed != "" {
+		t.Errorf("it does not begin anew: %+v", site)
+	}
+}

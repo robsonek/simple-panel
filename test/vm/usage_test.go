@@ -1,0 +1,188 @@
+//go:build vm
+
+package vm
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const usageUnit = "simple-panel-usage.service"
+
+// used returns what the agent says that a site takes.
+func used(t *testing.T, spec api.SiteSpec) api.SiteUse {
+	t.Helper()
+	usage, err := call[api.DiskUsage](t, api.OpDiskUsage, struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(usage.Sites, func(s api.SiteUse) bool { return s.Domain == spec.Domain })
+	if i < 0 {
+		t.Fatalf("%s is missing in %+v", spec.Domain, usage)
+	}
+	return usage.Sites[i]
+}
+
+// du is what the usual program says, in bytes and in files.
+func du(t *testing.T, path string) api.Amount {
+	t.Helper()
+	var all [2]int64
+	for i, how := range []string{"--block-size=1", "--inodes"} {
+		n, err := strconv.ParseInt(strings.Fields(output(t, "/usr/bin/du", "--summarize", how, path))[0], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all[i] = n
+	}
+	return api.Amount{Bytes: all[0], Files: all[1]}
+}
+
+// lockSite holds the lock of a site as a backup does.
+func lockSite(t *testing.T, spec api.SiteSpec) (release func()) {
+	t.Helper()
+	f, err := os.OpenFile("/run/simple-panel-site-"+spec.User.String()+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	return func() { f.Close() }
+}
+
+func TestWhatSitesTakeOfTheDisk(t *testing.T) {
+	webServer(t)
+	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	mustApply(t, a)
+	mustApply(t, b)
+	name := parse(t, ident.ParseDBName, "shop")
+	if _, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: a.Domain, Name: name, User: name}); err != nil {
+		t.Fatal(err)
+	}
+	sql(t, "USE shop; CREATE TABLE shop.x (v LONGTEXT) ENGINE=MyISAM; INSERT INTO shop.x SELECT REPEAT('x', 1000) FROM seq_1_to_20000;")
+	put(t, b, "public/large.bin", strings.Repeat("x", 3<<20))
+	put(t, a, "public/index.php", `<?php if (isset($_GET["tmp"])) { file_put_contents("/var/tmp/x", str_repeat("x", 2 << 20)); } if (isset($_GET["kill"])) { exec("kill -9 -1"); } echo "ok";`)
+	if out := asSite(t, a, `cd /var/www/a.test && mkdir -p many deep closed && for d in $(seq 60); do mkdir many/$d; (cd many/$d && seq 1000 | xargs touch); done
+		dd if=/dev/zero of=large bs=1M count=4 status=none; ln large second; truncate -s 5T holes; ln -s /var/www/b.test other; ln -s / everything; mkfifo pipe
+		python3 -c 'import os; os.chdir("deep"); [(os.mkdir("n" * 100), os.chdir("n" * 100)) for i in range(300)]'`); strings.TrimSpace(out) != "" {
+		t.Fatal(out)
+	}
+	get(t, "http://a.test/index.php?tmp=1")
+	counter := agent.New(sysrun.Exec{})
+	count := func() {
+		t.Helper()
+		if err := counter.CountSite(t.Context(), a.Domain); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count()
+	want, last := du(t, "/var/www/a.test"), used(t, a).Last
+	if last.Files != want || last.AtLeast() {
+		t.Errorf("the files take %+v, but du says %+v; %+v", last.Files, want, last)
+	}
+	t.Logf("%d files in %s", last.Files.Files, last.Took)
+	if last.Temporary.Bytes < 2<<20 || last.Temporary.Bytes > 3<<20 {
+		t.Errorf("temporary files: %+v", last.Temporary)
+	}
+	if last.Logs != (api.Amount{}) && last.Logs != du(t, "/var/log/simple-panel/sites/a.test") && last.Logs.Bytes == 0 {
+		t.Errorf("logs: %+v", last.Logs)
+	}
+	if len(last.Databases) != 1 || last.Databases[0].Bytes < 20_000_000 {
+		t.Errorf("databases: %+v", last.Databases)
+	}
+
+	// A closed directory does not make it smaller without a word.
+	asSite(t, a, "mv /var/www/a.test/many/1 /var/www/a.test/closed/ && chmod 000 /var/www/a.test/closed")
+	count()
+	if last := used(t, a).Last; last.Unseen != 1 || !last.AtLeast() || last.Files.Files >= want.Files-1000 {
+		t.Errorf("with a closed directory: %+v", last)
+	}
+
+	// While it counts: what is it, and what can it see? The site cannot end it.
+	uid := siteUser(t, a).Uid
+	done := make(chan error, 1)
+	running := func() string {
+		t.Helper()
+		go func() { done <- counter.CountSite(t.Context(), a.Domain) }()
+		pid := "0"
+		eventually(t, "the count to run", func() bool {
+			pid = property(t, usageUnit, "MainPID")
+			return pid != "0" && exists("/proc/"+pid+"/root/var/count/files/many")()
+		})
+		return pid
+	}
+	pid := running()
+	state := processStatus(t, pid)
+	if state["Uid"][0] != fmt.Sprint(uid) || state["CapEff"][0] != "0000000000000000" || state["CapBnd"][0] != "0000000000000000" || state["NoNewPrivs"][0] != "1" {
+		t.Errorf("the count runs as %v", state)
+	}
+	for path, want := range map[string]string{"/var": "count", "/var/count": "files temporary0"} {
+		entries, err := os.ReadDir("/proc/" + pid + "/root" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		if got := strings.Join(names, " "); got != want {
+			t.Errorf("it sees %q in %s, want %q", got, path, want)
+		}
+	}
+	get(t, "http://a.test/index.php?kill=1")
+	if err := <-done; err != nil {
+		t.Errorf("after the site has killed all that it can: %v", err)
+	}
+
+	// A backup, a restore or a deletion does not wait for it.
+	before := used(t, a).Last.Time
+	running()
+	release := lockSite(t, a)
+	began := time.Now()
+	if err := <-done; err == nil || time.Since(began) > 5*time.Second {
+		t.Errorf("the count went on for %s: %v", time.Since(began), err)
+	}
+	if out, _ := exec.Command("/usr/bin/systemctl", "is-active", usageUnit).Output(); strings.TrimSpace(string(out)) == "active" {
+		t.Error("its service goes on")
+	}
+	release()
+	asSite(t, a, "rm /var/www/a.test/holes") // the last backup would read all of it
+	if now := used(t, a); !now.Last.Time.Equal(before) || now.Failed != "" {
+		t.Errorf("something was recorded: %+v", now)
+	}
+	running()
+	left := siteUser(t, a).Uid
+	mustDelete(t, a)
+	<-done // it can have ended before the deletion had the lock
+	if left := remains(t, a, left); len(left) > 0 {
+		t.Errorf("left: %q", left)
+	}
+}
+
+// The agent counts by itself, soon after its start.
+func TestTheAgentCountsSitesByItself(t *testing.T) {
+	webServer(t)
+	a, static := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	static.Kind, static.PHP = api.KindStatic, nil
+	mustApply(t, a)
+	mustApply(t, static)
+	deadline := time.Now().Add(5 * time.Minute)
+	for used(t, a).Last == nil || used(t, static).Last == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("nothing was counted: %+v", used(t, a))
+		}
+		time.Sleep(5 * time.Second)
+	}
+}
