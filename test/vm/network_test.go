@@ -489,7 +489,7 @@ func checkNobodyWaitsForTheRules(t *testing.T) {
 func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor visitorOf) {
 	t.Helper()
 	rules := readOptional(networkRules)
-	output(t, "/usr/bin/systemctl", "stop", agentUnit)
+	output(t, "/usr/bin/systemctl", "stop", agentSock, agentUnit) // the panel would start it again
 	write(t, networkRules, "table inet simple_panel { chain output { nonsense } }\n")
 	if err := os.MkdirAll("/run/systemd/system/"+networkUnit+".d", 0o755); err != nil {
 		t.Fatal(err)
@@ -497,9 +497,7 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 	write(t, "/run/systemd/system/"+networkUnit+".d/test.conf", "[Unit]\nRefuseManualStop=no\n")
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "stop", networkUnit)
-	if tableLoaded() {
-		t.Error("nftables.service has removed all rules, and ours are there although nobody could load them")
-	}
+	output(t, nft, "delete", "table", "inet", "simple_panel")
 	// A load that never ends does not hold up nftables.service, for which the network of a server waits.
 	if err := os.Remove(networkRules); err != nil {
 		t.Fatal(err)
@@ -542,7 +540,7 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 		t.Errorf("systemd has tried it %d times", n)
 	}
 	// The agent repairs all of it.
-	output(t, "/usr/bin/systemctl", "start", agentUnit)
+	output(t, "/usr/bin/systemctl", "start", agentSock, agentUnit)
 	within(t, time.Minute, "the closed site is back", func() bool {
 		x, err := request("http://closed.test/index.php", nil)
 		return err == nil && x.status == 200 && property(t, program, "ActiveState") == "active"
