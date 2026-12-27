@@ -370,12 +370,14 @@ func (m *Memory) goneNow() (all []*thing, titles []Entry) {
 
 // Entry is something that a mail tells.
 type Entry struct {
-	Urgent               bool
-	Site                 string
-	Title, Text, Command string
-	Often                bool // it comes and goes
-	Past                 bool // it is over again
-	Now                  bool // it was due, and does not only go along
+	Urgent      bool
+	Site        string
+	Title, Text string
+	Command     string // one of commands, and not from the report
+	HasCommand  bool   // the report has one, which the dashboard shows
+	Often       bool   // it comes and goes
+	Past        bool   // it is over again
+	Now         bool   // it was due, and does not only go along
 }
 
 // order is where an entry comes in a mail: what is urgent first, then what is about the server, and what only goes along
@@ -441,7 +443,7 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 		}
 	}
 	for _, p := range problems {
-		e, things := Entry{Urgent: p.Level == status.Danger, Site: p.Site, Title: p.Title, Text: p.Text, Command: p.Command}, of(p)
+		e, things := Entry{Urgent: p.Level == status.Danger, Site: p.Site, Title: p.Title, Text: p.Text, Command: CommandFor(p.Key, p.Command), HasCommand: p.Command != ""}, of(p)
 		switch {
 		case slices.ContainsFunc(things, (*thing).along):
 			e.Often = slices.ContainsFunc(things, func(t *thing) bool { return t.Told == "" && t.Rounds+1 >= mostRounds })

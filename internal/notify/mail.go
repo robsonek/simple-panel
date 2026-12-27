@@ -7,7 +7,7 @@ import (
 	"mime"
 	"mime/quotedprintable"
 	"net/mail"
-	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,22 +89,34 @@ func (e Entry) title() string {
 	return title
 }
 
-// commands are those that the panel has somebody run, and nothing that takes anything away. Whoever has taken over the
-// panel writes the report, and would have him run something else.
-var commands = regexp.MustCompile(`^sudo (` + strings.Join([]string{
-	`simple-panel (setup|nginx reload|ssh confirm|notify (setup|test)|server (clock|swap|overcommit|mariadb-memory [0-9]{1,7}M))`,
-	`systemctl (enable|enable --now|restart|reload|status)( [a-z0-9@._-]{1,100}){1,3}`,
-	`apt-get install cron`,
-}, "|") + `)$`)
+// commands are those that can be in a mail, by the key of the problem. Whoever has taken over the panel writes the
+// report, and would have the owner run something else. So what a mail shows as a command is always one of these, and
+// never a text of the report: that only chooses among those for its key.
+var commands = map[string][]string{
+	"agent-stopped":       {"sudo systemctl restart simple-panel-agent.socket simple-panel-agent.service; sudo systemctl status simple-panel-agent.service"},
+	"certificate-ends":    {setupCommand},
+	"certificate-expired": {setupCommand},
+	"certificate-missing": {setupCommand},
+	"clock":               {"sudo simple-panel server clock"},
+	"kernel-guard":        {"sudo systemctl restart simple-panel-agent", "sudo systemctl status simple-panel-guard"},
+	"nginx-config":        {"sudo simple-panel nginx reload"},
+	"panel-stopped":       {"sudo systemctl restart simple-panel.service; sudo systemctl status simple-panel.service"},
+	"repository":          {setupCommand},
+	"service-missing":     {setupCommand},
+	"service-replaced":    {"sudo apt-get install cron"},
+	"ssh-down":            {"sudo systemctl enable --now ssh.service; sudo systemctl status ssh.service"},
+	"ssh-old-config":      {"sudo systemctl reload ssh"},
+	"ssh-open":            {"sudo simple-panel ssh confirm"},
+}
 
-// InMail reports whether a mail has this command. Otherwise it says that the dashboard has it.
-func InMail(command string) bool {
-	for one := range strings.SplitSeq(command, "; ") {
-		if !commands.MatchString(one) {
-			return false
-		}
+const setupCommand = "sudo simple-panel setup"
+
+// CommandFor returns the command that a mail has for a problem of a report, or "" if the dashboard has to say it.
+func CommandFor(key, command string) string {
+	if i := slices.Index(commands[key], command); i >= 0 {
+		return commands[key][i]
 	}
-	return len(command) <= mostText
+	return ""
 }
 
 // subjectOf says what a mail is about, the most important first.
@@ -149,11 +161,9 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 				if text := harmless(e.Text, mostText); text != "" {
 					fmt.Fprintf(&b, "  %s\n", text)
 				}
-				switch command := status.Line(e.Command); {
-				case command == "":
-				case InMail(command):
-					fmt.Fprintf(&b, "\n      %s\n", command)
-				default:
+				if e.Command != "" {
+					fmt.Fprintf(&b, "\n      %s\n", e.Command)
+				} else if e.HasCommand {
 					b.WriteString("  The dashboard has the command.\n")
 				}
 				if e.Often {
