@@ -79,7 +79,7 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site ident.Domain, 
 			row.There = thereToday(*note.Use, site)
 		}
 		if !note.Allowed && !note.Offer {
-			row.Without = withoutOffer(note, len(answer.Unknown) > 0)
+			row.Without = withoutOffer(note, len(answer.Unknown) > 0, list.Open)
 		}
 		list.Rows = append(list.Rows, row)
 	}
@@ -97,7 +97,11 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site ident.Domain, 
 }
 
 // withoutOffer says why nothing allows what a note is about with a button.
-func withoutOffer(note api.NetworkNote, unclear bool) string {
+func withoutOffer(note api.NetworkNote, unclear, open bool) string {
+	byHand := "enter it by hand."
+	if open {
+		byHand = "enter it by hand once the network is closed."
+	}
 	switch {
 	case note.Port == nil && note.Address == nil:
 		return "A ping to this server cannot be allowed."
@@ -109,9 +113,9 @@ func withoutOffer(note api.NetworkNote, unclear bool) string {
 			return sentence(err)
 		}
 	case unclear:
-		return "It is not certain enough what is there. If the site needs it nevertheless, enter the port by hand."
+		return "It is not certain enough what is there. If the site needs it nevertheless, " + byHand
 	}
-	return "This does not belong to the site. If it needs it nevertheless, enter it by hand."
+	return "This does not belong to the site. If it needs it nevertheless, " + byHand
 }
 
 // thereToday says what a port of this server is there for.

@@ -180,7 +180,7 @@
   {{end -}}
 </ul>
 {{- end}}
-{{with .Helpers}}<p class="mb-0 mt-2">Ports that programs get by chance: {{.}}. The helpers of this site use such ports and go on working. If an application of somebody else has one, give it a port below 32768 first, because a closed site cannot reach it there.</p>{{end}}
+{{with .Helpers}}<p class="mb-0 mt-2">{{if $list.Refused}}Refused at ports that programs get by chance: {{.}}. The site reaches its own helpers there, and nobody else. If{{else}}Ports that programs get by chance: {{.}}. The helpers of this site use such ports and go on working. If{{end}} an application of somebody else has one, give it a port below 32768 first, because a closed site cannot reach it there.</p>{{end}}
 {{if .More}}<p class="mb-0 mt-2">{{.More}} older {{if eq .More 1}}entry is{{else}}entries are{{end}} not shown.</p>{{end}}
 {{- end}}
 {{- end}}

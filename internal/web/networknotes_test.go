@@ -52,7 +52,7 @@ func TestTheListOfRefusals(t *testing.T) {
 		"So an entry does not mean that the site needs it.",
 		"Port 25 of this server First on 26 Dec 2026, 18:02 UTC , TCP. Listening there today: postfix (master). Allow : port 25 of this server Port 8443 of this server First on 26 Dec 2026, 17:59 UTC , TCP, UDP. The panel itself. Listening there today: nginx. This does not belong to the site. If it needs it nevertheless, enter it by hand. Port 6379 of this server",
 		"The panel sees nobody listening there today, but a container could be there nevertheless.",
-		"10.0.0.7 port 5432 First on 25 Dec 2026, 07:00 UTC , TCP. Allow", "Ports that programs get by chance: 40123.", "12 older entries are not shown.",
+		"10.0.0.7 port 5432 First on 25 Dec 2026, 07:00 UTC , TCP. Allow", "Refused at ports that programs get by chance: 40123.", "12 older entries are not shown.",
 		"What it has reached while its network was open 1 entry", "The application of api.example.com, which is reached here past the password of that site. Listening there today: a program of the site api.example.com. This is allowed now.")
 	var forms []string
 	for n := range page.nodes() {
@@ -140,7 +140,7 @@ func TestWhatTheListsSay(t *testing.T) {
 		"It is not certain enough what is there":         {Port: &one},
 		"If it needs it nevertheless, enter it by hand.": {Port: &one, Protocols: []string{"x"}},
 	} {
-		if got := withoutOffer(note, note.Protocols == nil); !strings.Contains(got, want) {
+		if got := withoutOffer(note, note.Protocols == nil, false); !strings.Contains(got, want) {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}
@@ -170,7 +170,7 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 	if !slices.Equal(boxes, []string{"25", "10.0.0.7 5432"}) {
 		t.Errorf("boxes %q", boxes)
 	}
-	wantText(t, "the tab", page, "Tick only what you know that it needs.", "SSH. The panel sees nobody", "Go on allowing this : port 25 of this server")
+	wantText(t, "the tab", page, "Tick only what you know that it needs.", "SSH. The panel sees nobody", "enter it by hand once the network is closed.", "Go on allowing this : port 25 of this server")
 
 	// Nothing is ticked.
 	wantText(t, "nothing ticked", p.change(page, p.path+"/close"), "Reached lately and refused from then on: port 25 of this server, port 22 of this server, 10.0.0.7 port 5432.")

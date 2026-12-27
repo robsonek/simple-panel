@@ -79,40 +79,53 @@ func TestNetworkInThePanel(t *testing.T) {
 		job(t, b, b.post(t, tab+action, form), "Succeeded")
 	}
 
-	says("open", tab, "Open This site reaches everything")
+	says("open", tab+"/now", "Open This site reaches everything")
 	says("open", tab+"/line", "Open")
 	reaches("open", true)
+	says("what it has reached", tab+"/now", "What it has reached lately", "Port 3000 of this server", "Listening there today: "+strings.TrimSuffix(appUnit, ".service")+" (python3).", "Go on allowing this")
+	if page := b.get(t, tab+"/now"); !strings.Contains(page.body, `name="keep" value="3000"`) || strings.Contains(page.body, " checked") {
+		t.Errorf("no empty box: %s", page.body)
+	}
 
-	agree("/close", send("/close"), "This closes the network of app.test.")
-	says("closed", tab, "Closed This site reaches the internet", "By the settings of the panel, there are none.")
+	// With the tick, it goes on.
+	agree("/close", send("/close", "keep", "3000"), "Allowed as well:</strong> port 3000 of this server")
+	says("closed with a tick", tab+"/now", "Closed This site reaches", "except for port 3000 of this server.")
+	reaches("closed with a tick", true)
+	job(t, b, b.confirm(t, tab+"/open", send("/open"), "This opens the network of app.test."), "Succeeded")
+
+	agree("/close", send("/close"), "Reached lately and refused from then on:</strong> port 3000 of this server.")
+	says("closed", tab+"/now", "Closed This site reaches the internet")
+	says("closed", tab, "By the settings of the panel, there are none.")
 	says("closed", tab+"/line", "Closed")
 	reaches("closed", false)
+	says("what it was refused", tab+"/now", "Refused lately", "Port 3000 of this server", "Allow : port 3000 of this server")
+	says("what it was refused", tab+"/line", "Refused last: port 3000 of this server, first on")
 
 	if refused := send("/allow-port", "port", "40000"); refused.status != http.StatusUnprocessableEntity || !strings.Contains(refused.body, "is one of those that the system also gives to programs") {
 		t.Errorf("a port of the kernel's choice: %d %s", refused.status, refused.body)
 	}
 	question := send("/allow-port", "port", "3000")
 	reaches("before the code", false)
-	job(t, b, b.confirm(t, tab+"/allow-port", question, "This lets app.test reach port 3000 of this server"), "Succeeded")
-	says("an exception", tab, "Closed This site reaches", "except for port 3000 of this server.")
+	job(t, b, b.confirm(t, tab+"/allow-port", question, "At port 3000:</strong> Listening there today: "+strings.TrimSuffix(appUnit, ".service")+" (python3)."), "Succeeded")
+	says("an exception", tab+"/now", "Closed This site reaches", "except for port 3000 of this server.")
 	says("an exception", tab+"/line", "Closed with 1 exception.")
 	reaches("an exception", true)
 	job(t, b, b.confirm(t, tab+"/allow-network", send("/allow-network", "network", "10.1.2.3/24", "network_port", "5432"), "10.1.2.0/24 port 5432"), "Succeeded")
 
 	agree("/remove", send("/remove", "exception", "port 3000 of this server"), "does not reach port 3000 of this server any more")
-	says("taken back", tab, "Closed This site reaches", "except for 10.1.2.0/24 port 5432.")
+	says("taken back", tab+"/now", "Closed This site reaches", "except for 10.1.2.0/24 port 5432.")
 	reaches("taken back", false)
 
 	// Root has opened the site on the server.
 	setClosed(t, spec, false)
-	says("opened by root", tab, "Open This site reaches everything", "On the server: open.", "In the panel: closed, except for 10.1.2.0/24 port 5432.")
+	says("opened by root", tab+"/now", "Open This site reaches everything", "On the server: open.", "In the panel: closed, except for 10.1.2.0/24 port 5432.")
 	reaches("opened by root", true)
 	job(t, b, b.post(t, site+"/apply", url.Values{"version": {versionOn(t, b.get(t, tab))}}), "Succeeded")
-	says("applied again", tab, "Closed This site reaches")
+	says("applied again", tab+"/now", "Closed This site reaches")
 	reaches("applied again", false)
 
 	job(t, b, b.confirm(t, tab+"/open", send("/open"), "This opens the network of app.test."), "Succeeded")
-	says("open again", tab, "Open This site reaches everything")
+	says("open again", tab+"/now", "Open This site reaches everything")
 	reaches("open again", true)
 	checkHealthy(t, spec)
 }
