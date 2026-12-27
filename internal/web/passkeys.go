@@ -125,7 +125,8 @@ func (s *server) addPasskey(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if errors.Is(err, auth.ErrPasskeysBusy) {
-		return &statusError{http.StatusServiceUnavailable, sentence(err)}
+		form.Refused = "Too many passkeys are being used at the moment, so nothing was done, and your code is still good. Try again in five minutes."
+		return again(http.StatusServiceUnavailable)
 	}
 	if err != nil {
 		status, message, result, ok := refusal(ctx, err, "Wrong password or code. Each code works once, so wait for a new one if you have just used it.")

@@ -249,6 +249,16 @@ func TestAddingAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 		}
 	}
 	p.wantAudit("admin | passkey.add | admin | " + clientIP + " | invalid credentials")
+	p.fillChallenges()
+	unused := p.code()
+	if res := p.post("/account/passkeys", "name", "My phone", "current", p.password, "code", unused); res.StatusCode != http.StatusServiceUnavailable ||
+		!strings.Contains(res.text(), "your code is still good") || res.form("/account/passkeys").Get("name") != "My phone" {
+		t.Errorf("with too many challenges: %d %s", res.StatusCode, res.text())
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+		t.Errorf("the code after that: %v", err)
+	}
+	p.time = p.time.Add(5 * time.Minute)
 	// The question for a sign-in is one that everybody gets.
 	asked := p.post("/login/passkey/begin").body
 	challenge := strings.Split(strings.Split(asked, `"challenge":"`)[1], `"`)[0]
