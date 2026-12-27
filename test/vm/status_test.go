@@ -499,6 +499,8 @@ func checkStatusAtItsLimits(t *testing.T, blog api.SiteSpec, others func(when st
 			t.Errorf("%s: the blog was not at its limit", tt.what)
 		}
 		asSite(t, blog, "pkill -KILL -f limit.py; true")
+		// Those that were killed count until they have ended, and PHP could not start what comes next. It would not say so.
+		within(t, 30*time.Second, "what was killed has ended", func() bool { return number("pids.current") < 100 })
 	}
 	if err := os.WriteFile(group+"/memory.max", []byte(fmt.Sprint(before)), 0o644); err != nil {
 		t.Fatal(err)
