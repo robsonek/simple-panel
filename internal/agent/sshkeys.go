@@ -1358,8 +1358,9 @@ func (a *Agent) wrongShell(user, want string) (string, error) {
 	return fmt.Sprintf("the shell of %s is %s and not %s", user, now, want), nil
 }
 
-// sshDrift adds how the SSH access of a site differs from what it should be.
-func (a *Agent) sshDrift(ctx context.Context, user string, uid int, add func(string, error) error) error {
+// sshDrift adds how the SSH access of a site differs from what it should be. What is about the SSH server goes to
+// addServer.
+func (a *Agent) sshDrift(ctx context.Context, user string, uid int, add, addServer func(string, error) error) error {
 	if err := add(a.checkWritten(sshLimits(uid))); err != nil {
 		return err
 	}
@@ -1377,17 +1378,20 @@ func (a *Agent) sshDrift(ctx context.Context, user string, uid int, add func(str
 			return err
 		}
 		for _, f := range sshServerFiles() {
-			if err := add(a.check(f)); err != nil {
+			if err := addServer(a.check(f)); err != nil {
 				return err
 			}
 		}
 	}
-	doubt := a.sshDoubt(ctx, user)
-	if err := add(a.accountDrift(user, doubt)); err != nil {
+	doubt, about := a.sshDoubt(ctx, user), add
+	if doubt != "" {
+		about = addServer
+	}
+	if err := about(a.accountDrift(user, doubt)); err != nil {
 		return err
 	}
 	if now, err := a.shellOf(user); err == nil && keys && now == noShell && doubt != "" {
-		return add(withoutShell(doubt), nil)
+		return addServer(withoutShell(doubt), nil)
 	}
 	return add(a.wrongShell(user, shell))
 }

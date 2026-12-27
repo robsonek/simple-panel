@@ -36,6 +36,48 @@ func (s *Store) CronJobs(ctx context.Context, siteID int64) (CronList, error) {
 	return list, nil
 }
 
+// AllCronJobs returns the cron jobs of all sites that have any, by the ID of the site.
+func (s *Store) AllCronJobs(ctx context.Context) (map[int64]CronList, error) {
+	all := map[int64]CronList{}
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		sites, err := sitesWithCronJobs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, site := range sites {
+			var list CronList
+			if list.Applied, err = appliedBy(ctx, tx, cronJobColumn, site); err != nil {
+				return err
+			}
+			if list.Jobs, err = cronJobs(ctx, tx, site); err != nil {
+				return err
+			}
+			all[site] = list
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("cron jobs of all sites: %w", err)
+	}
+	return all, nil
+}
+
+func sitesWithCronJobs(ctx context.Context, tx *sql.Tx) (sites []int64, err error) {
+	rows, err := tx.QueryContext(ctx, "SELECT DISTINCT site_id FROM cron_jobs")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var site int64
+		if err := rows.Scan(&site); err != nil {
+			return nil, err
+		}
+		sites = append(sites, site)
+	}
+	return sites, rows.Err()
+}
+
 // AddCronJob stores a new cron job of a site, whose ID it chooses, together with
 // the job that applies all of them, and returns both.
 //

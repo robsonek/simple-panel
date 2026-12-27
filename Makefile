@@ -108,7 +108,7 @@ vm-security:
 	$(MAKE) vm-test BASE=web RUN='$(VM_SECURITY_TESTS)'
 
 vm-panel-security:
-	$(MAKE) vm-test BASE=clean RUN='TestInstallFromLocalRepo TestSetupInterrupted TestSetupFirewallRules TestSetupTLSPanelSession TestSetupAccountRecovery'
+	$(MAKE) vm-test BASE=clean RUN='TestInstallFromLocalRepo TestSetupInterrupted TestSetupFirewallRules TestSetupTLSPanelSession TestSetupAccountRecovery TestPackageStatusWithBackups'
 	$(MAKE) vm-test BASE=web RUN=TestTLSForSites
 
 # The panel with nginx and PHP in a VM of its own, for a browser on this machine.

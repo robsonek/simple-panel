@@ -1,0 +1,61 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# Runs for each connection to {{.Unit}}.socket, and tells the user of the site how the site is. It has the
+# rights of the panel and not those of root, only looks, and leaves out what is about the server or another site.
+[Unit]
+Description=Status of {{.Domain}} for its user
+# Or systemd would remember each one that has failed.
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+User={{.Panel}}
+Group={{.Panel}}
+# What a flood of calls costs is on the account of the site.
+Slice={{.Slice}}
+MemoryMax=192M
+TasksMax=64
+StandardInput=null
+# systemd puts the address of the client into these, which the site chooses.
+UnsetEnvironment=REMOTE_ADDR REMOTE_PORT
+StandardOutput=socket
+# What went wrong is for the administrator.
+StandardError=journal
+ExecStart=/usr/bin/simple-panel {{.Command}} own {{.Domain}}
+# The client waits for longer.
+TimeoutStartSec=25s
+# Each start and end would be a line in the journal.
+LogLevelMax=notice
+SyslogLevel=notice
+UMask=0077
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Whoever reads the database of the panel has to take part in its locks, which are files next to it.
+ReadWritePaths=/var/lib/simple-panel/panel
+ReadOnlyPaths=/run
+ProtectHome=yes
+InaccessiblePaths=-/var/www -/etc/simple-panel -/var/log -/var/backups -/run/dbus -/dev/shm -/dev/mqueue
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+# As for what runs for the site: it sees its own control group alone.
+ProtectControlGroups=strict
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

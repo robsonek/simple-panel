@@ -67,14 +67,17 @@ func TestTheEndOfAProgramSaysUntilWhen(t *testing.T) {
 	const unit, clock = "sp-program-sp_a-queue.service", 2_000_000_000
 	for name, tt := range map[string]struct {
 		minutes, happens string
-		want             []int // seconds from the beginning
+		then             string // a round later
+		want             []int  // seconds from the beginning
 	}{
-		"its own time":        {"180", "", []int{180 * 60}},
-		"the site is off":     {"180", `: >"$dir/` + unit + `.soon"`, []int{180 * 60, 30}},
-		"the server restarts": {"180", "echo stopping", []int{180 * 60, 600}},
-		"it was off before":   {"180", "", []int{30}},
-		"both":                {"180", `: >"$dir/` + unit + `.soon"; echo stopping`, []int{180 * 60, 30}},
-		"it has less anyway":  {"1", "echo stopping", []int{60}},
+		"its own time":          {"180", "", "", []int{180 * 60}},
+		"the site is off":       {"180", `: >"$dir/` + unit + `.soon"`, "", []int{180 * 60, 30}},
+		"it is on again":        {"180", `: >"$dir/` + unit + `.soon"`, `rm "$dir/` + unit + `.soon"`, []int{180 * 60, 30, 180 * 60}},
+		"it was off, and is on": {"180", `rm "$dir/` + unit + `.soon"`, "", []int{30, 180 * 60}},
+		"the server restarts":   {"180", "echo stopping", "", []int{180 * 60, 600}},
+		"it was off before":     {"180", "", "", []int{30}},
+		"both":                  {"180", `: >"$dir/` + unit + `.soon"; echo stopping`, "", []int{180 * 60, 30}},
+		"it has less anyway":    {"1", "echo stopping", "", []int{60}},
 	} {
 		root := t.TempDir()
 		dir := filepath.Join(root, "programs")
@@ -89,10 +92,10 @@ func TestTheEndOfAProgramSaysUntilWhen(t *testing.T) {
 		uptime := write("uptime", "1000.99 1.00\n")
 		happens := cmp.Or(tt.happens, ":")
 		if strings.Contains(happens, "stopping") {
-			// Nobody asks for that any more then, so there is no fourth round, and the time passes by itself.
+			// Nobody asks for that any more then, so there is no fifth round, and the time passes by itself.
 			happens += `; (sleep 3; echo "99999.00 1.00" >"` + uptime + `") >/dev/null 2>&1 &`
 		}
-		// The fourth round is after the end of any time.
+		// The fifth round is after the end of any time.
 		systemctl := write("systemctl", `#!/bin/sh
 dir="`+dir+`"
 case $1 in
@@ -101,7 +104,8 @@ is-system-running)
 	echo x >>"`+root+`/rounds"
 	case $(grep -c x "`+root+`/rounds") in
 	2) `+happens+` ;;
-	4) echo "99999.00 1.00" >"`+uptime+`" ;;
+	3) `+cmp.Or(tt.then, ":")+` ;;
+	5) echo "99999.00 1.00" >"`+uptime+`" ;;
 	esac ;;
 kill) cat "$dir/`+unit+`.until" >>"`+root+`/said"; echo "$*" >>"`+root+`/killed" ;;
 esac
@@ -114,7 +118,7 @@ echo $MAINPID >"`+root+`/pid"
 "`+end+`" stop `+unit+` `+tt.minutes+`
 kill $MAINPID
 `)
-		if name == "it was off before" {
+		if strings.HasPrefix(name, "it was off") {
 			if err := errors.Join(os.Mkdir(dir, 0o700), os.WriteFile(filepath.Join(dir, unit+".soon"), nil, 0o600)); err != nil {
 				t.Fatal(err)
 			}
@@ -295,6 +299,19 @@ func TestAProgramAtWorkIsLeftAlone(t *testing.T) {
 	s.mustSetPrograms(spec, []string{"queue off 10 four"})
 	if hurried() {
 		t.Error("a program that is switched off by itself does not keep its time")
+	}
+	s.finishes(unit)
+	busy("")
+
+	// Its site is disabled while it still finishes its work, and enabled again. It stays off, and has its own time again.
+	s.mustSetPrograms(spec, []string{"queue 10 four"})
+	s.programs.busy[unit] = true
+	s.mustSetPrograms(spec, []string{"queue off 10 four"})
+	disable()
+	spec.Enabled = true
+	s.apply(spec)
+	if hurried() {
+		t.Error("a program that is switched off by itself is still in a hurry after its site was enabled again")
 	}
 	s.finishes(unit)
 	busy("")
@@ -977,6 +994,9 @@ func (s *server) programStates(spec api.SiteSpec) string {
 		if !one.Since.IsZero() {
 			text += fmt.Sprintf(" %d", one.Since.Unix())
 		}
+		if one.PauseUnknown {
+			text += " or paused"
+		}
 		all = append(all, text)
 	}
 	return strings.Join(all, ", ")
@@ -996,14 +1016,15 @@ func TestAPauseIsWhatTheSiteSays(t *testing.T) {
 		"it finishes its work":             {"1700000000\n", "ends\n", "pausing 1700000000"},
 		"it is paused":                     {"1700000000\n", "paused\n", "paused 1700000000"},
 		"the pause has just ended":         {"", "paused\n", "running 1690000000"},
-		"a script from an earlier version": {"1700000000\n", "", "running 1690000000"},
+		"a script from an earlier version": {"1700000000\n", "", "running 1690000000 or paused"},
 		"with more in the line":            {"1700000000 0a1b2c3d s\n", "paused \n", "paused 1700000000"},
 		"by hand":                          {"x\n", "paused\n", "paused"},
 		"in the future":                    {"99999999999\n", "paused\n", "paused"},
 		"before all times":                 {"-5\n", "paused\n", "paused"},
 		"no number":                        {"999999999999999999999999999\n", "paused\n", "paused"},
-		"something else":                   {"1700000000\n", "<b>paused</b>\n", "running 1690000000"},
-		"far too much":                     {strings.Repeat("9", 1<<20), strings.Repeat("paused\n", 1<<18), "running 1690000000"},
+		"something else":                   {"1700000000\n", "<b>paused</b>\n", "running 1690000000 or paused"},
+		"far too much":                     {strings.Repeat("9", 1<<20), strings.Repeat("paused\n", 1<<18), "running 1690000000 or paused"},
+		"something else without a pause":   {"", "<b>\n", "running 1690000000"},
 	} {
 		s.shown[unit] = "ActiveEnterTimestamp=@1690000000\nStateChangeTimestamp=@1690000000\n"
 		s.write(programPause(spec.Domain, "queue"), tt.pause)
@@ -1065,11 +1086,16 @@ func TestAPauseIsWhatTheSiteSays(t *testing.T) {
 	if state := s.status(spec); len(state.Drift) > 0 {
 		t.Errorf("drift %q", state.Drift)
 	}
-	// If nobody answers, or the files are gone, the state is that of systemd.
+	// If nobody answers, or the files are gone, the state is that of systemd. Without an answer, that is not all.
 	s.fail["fsop read-tails"] = "no"
-	if got := s.programStates(spec); strings.Contains(got, "paused") {
+	if got := s.programStates(spec); strings.Contains(got, "queue paused") || strings.Count(got, " or paused") != 2 {
 		t.Errorf("without an answer: %q", got)
 	}
+	s.states[unit] = "inactive dead"
+	if got := s.programStates(spec); strings.Count(got, " or paused") != 1 {
+		t.Errorf("one that does not run is not paused: %q", got)
+	}
+	delete(s.states, unit)
 	delete(s.fail, "fsop read-tails")
 	s.mustDo(errors.Join(os.Remove(s.at(programPause(spec.Domain, "queue"))), os.Remove(s.at(programSays(spec.Domain, "queue")))))
 	if got := s.programStates(spec); strings.Contains(got, "paused") {
@@ -1083,7 +1109,7 @@ func TestNobodyWaitsForASiteThatDoesNotTellItsPauses(t *testing.T) {
 		s, spec := programSite(t, queueWorker)
 		s.hang = func(line string) bool { return strings.Contains(line, "fsop read-tails") }
 		began := time.Now()
-		if got := s.programStates(spec); got != "queue running" || time.Since(began) > pauseLimit+time.Second {
+		if got := s.programStates(spec); got != "queue running or paused" || time.Since(began) > pauseLimit+time.Second {
 			t.Errorf("%q after %s", got, time.Since(began))
 		}
 	})

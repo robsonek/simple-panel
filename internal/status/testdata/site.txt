@@ -1,0 +1,25 @@
+shop.test, 26 Dec 2026, 22:10 UTC
+One thing needs attention:
+
+  danger: The certificate of shop.test has expired [certificate-expired]
+    Browsers warn everybody who opens it.
+
+This could not be found out, so it may need you:
+  - the programs of blog.test: The server did not answer in time.
+
+The site
+  State           active
+  PHP             8.4, running
+                  memory_limit 256 MB, uploads up to 64 MB, 60 seconds, 3000 input variables, 5 requests at the same time
+  Memory          120.0 MB of 3.0 GB
+  Processes       14 of 1024, with their threads
+  Programs        mailer  paused since 26 Dec 2026, 21:10 UTC
+                  queue  running since 26 Dec 2026, 19:10 UTC, 40.0 MB, ended with an error: 2 times
+  Redis           main  running, 10.0 MB of 256.0 MB, takes no new data
+  Cron jobs       7  */5 * * * *  failed with exit code 3, started 26 Dec 2026, 21:10 UTC
+                  9  @daily  never, switched off
+  Certificate     until 26 Dec 2026, 21:10 UTC
+  Backups         on this server: 26 Dec 2026, 02:10 UTC
+                  remote: never, and the last attempt has failed
+                  5.0 MB in the last one
+  Differences     php.log is missing

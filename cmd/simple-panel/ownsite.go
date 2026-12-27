@@ -23,6 +23,7 @@ const ownUsage = `usage: simple-panel site reload
        simple-panel program list
        simple-panel program stop | start | restart NAME
        simple-panel program start --if-paused NAME
+       simple-panel status [--json]
        simple-panel version
 
 All of this is about your own site.
@@ -31,7 +32,10 @@ All of this is about your own site.
   program stop     has one finish its work, and pauses it
   program start    starts one that is paused. With --if-paused, for scripts, it is no
                    error if there is nothing to start
-  program restart  has one finish its work, and starts it with the present files`
+  program restart  has one finish its work, and starts it with the present files
+  status           shows how the site is, and what needs attention; --json is for other programs.
+                   The exit code is 0 if all is well, 1 if something needs attention, and 2 if
+                   no problem is known, but something could not be found out`
 
 // byAgent are what the agent and cron start as the user of a site. No person does.
 var byAgent = map[string]bool{"cron-run": true, "fsop": true, redis.Command: true}
@@ -106,6 +110,16 @@ func (site siteAccount) ownCommand(ctx context.Context, args []string, stdout, s
 			return refuse("this is always about your own site, so it takes no domain")
 		}
 		return newReloadClient(site).report(ctx, stdout, stderr)
+	case word == "status":
+		domain, asJSON, ok := statusArgs(rest)
+		switch {
+		case ok && domain != "":
+			return refuse("this is always about your own site, so it takes no domain")
+		case !ok:
+			fmt.Fprintln(stderr, ownUsage)
+			return 2
+		}
+		return newStatusClient(site).report(ctx, asJSON, stdout, stderr)
 	case about && len(names) > 0 && strings.Contains(names[0], "."): // no name of a program has one
 		return refuse("this is always about your own site, so it takes no domain")
 	case about && len(names) == count:

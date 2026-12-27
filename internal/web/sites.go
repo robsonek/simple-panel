@@ -228,6 +228,7 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 // siteTrouble is what an owner has to know at once about a site on the server.
 type siteTrouble struct {
 	statusLabel
+	Key               string // one of status.Keys
 	Kind, Title, Text string // of the warning on the first page
 	Missing           bool   // the server does not have the site any more
 }
@@ -273,27 +274,27 @@ func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble
 			continue
 		}
 		name := site.Spec.Domain.String()
-		trouble := func(kind, label, title, text string) {
+		trouble := func(key, kind, label, title, text string) {
 			class := map[string]string{"danger": "status-red", "warning": "status-orange"}[kind]
-			troubles[site.ID] = &siteTrouble{statusLabel{label, class}, kind, title, text, !there}
+			troubles[site.ID] = &siteTrouble{statusLabel{label, class}, key, kind, title, text, !there}
 		}
 		switch {
 		case !there:
-			trouble("danger", "Not on the server", name+" is not on this server any more", "Nobody reaches it here. Somebody may have deleted it on the server. Its page says how to have it back, and can delete it here as well.")
+			trouble("site-missing", "danger", "Not on the server", name+" is not on this server any more", "Nobody reaches it here. Somebody may have deleted it on the server. Its page says how to have it back, and can delete it here as well.")
 		case state.State == api.SiteNoFiles:
-			trouble("danger", "Files are gone", "The files of "+name+" are gone", "The directory "+path.Join(api.WebDir, name)+" is not there any more, so visitors get an error. The page of the site says how to bring it back.")
+			trouble("site-damaged", "danger", "Files are gone", "The files of "+name+" are gone", "The directory "+path.Join(api.WebDir, name)+" is not there any more, so visitors get an error. The page of the site says how to bring it back.")
 		case state.State == api.SiteNoUser:
-			trouble("danger", "Its user is gone", "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs and programs can run without it. Apply the site again: that creates the user again.")
+			trouble("site-damaged", "danger", "Its user is gone", "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs and programs can run without it. Apply the site again: that creates the user again.")
 		case state.State == api.SiteIncomplete:
-			trouble("danger", "Not complete", name+" was not completely created", "Apply its settings again on its page, or delete it.")
+			trouble("site-unfinished", "danger", "Not complete", name+" was not completely created", "Apply its settings again on its page, or delete it.")
 		case state.State == api.SiteCutOff:
-			trouble("danger", "Not complete", "The last change of "+name+" is not finished", "Its page says why. To apply its settings again there finishes it.")
+			trouble("site-unfinished", "danger", "Not complete", "The last change of "+name+" is not finished", "Its page says why. To apply its settings again there finishes it.")
 		case state.State == api.SiteDeletion:
-			trouble("danger", "Not deleted completely", "The deletion of "+name+" was cut off", "Delete it again on its page to finish that.")
+			trouble("site-unfinished", "danger", "Not deleted completely", "The deletion of "+name+" was cut off", "Delete it again on its page to finish that.")
 		case state.State == api.SiteRestoring:
-			trouble("danger", "Being put back", "A restore of "+name+" was cut off", state.Text)
+			trouble("site-unfinished", "danger", "Being put back", "A restore of "+name+" was cut off", state.Text)
 		case state.State == api.SiteUnknown:
-			trouble("warning", "Not known", "It is not known how "+name+" is", "A record of it on the server cannot be read. "+inAgentLog)
+			trouble("site-unknown", "warning", "Not known", "It is not known how "+name+" is", "A record of it on the server cannot be read. "+inAgentLog)
 		}
 	}
 	return troubles, nil
@@ -581,16 +582,16 @@ type nextSteps struct {
 	Databases bool // it can use some
 }
 
-// siteOnServer asks the agent about a site. The overview loads it separately,
-// because the agent may take its time.
-func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
+// siteSettled reports whether the last job of a site has succeeded.
+func siteSettled(site store.Site) bool {
+	return site.Status() == store.SiteActive || site.Status() == store.SiteDisabled
+}
+
+// describeState says how a site is on the server, from what the agent has answered. Its Redis and its programs are
+// not among that.
+func (s *server) describeState(ctx context.Context, site store.Site, state api.SiteState, err error) serverState {
 	view := serverState{Class: "status-orange", Repair: &site}
-	settled := site.Status() == store.SiteActive || site.Status() == store.SiteDisabled
+	settled := siteSettled(site)
 	switch {
 	case err != nil:
 		view = serverState{Label: "Unknown", Class: "status-secondary", Text: agentProblem(err)}
@@ -605,7 +606,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		}
 		// Whatever would apply the settings creates an empty site, see lockReason.
 		view.Class, view.Missing = "status-red", &missingSite{Site: site}
-		switch last, err := s.backupOfMissing(r.Context(), site.Spec.Domain); {
+		switch last, err := s.backupOfMissing(ctx, site.Spec.Domain); {
 		case err != nil:
 			view.Text += " It is not known whether there are backups of it, from which it could be restored: " + agentProblem(err)
 		case last.IsZero():
@@ -614,10 +615,10 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. One of them brings it back with its files, databases, settings, cron jobs, programs and SSH keys.", backupTime(last))
 			view.Missing.Backups = true
 		}
-	case notTaken(r.Context(), site) != "":
-		view = serverState{Label: "Not taken over", Class: "status-orange", Text: notTaken(r.Context(), site)}
+	case notTaken(ctx, site) != "":
+		view = serverState{Label: "Not taken over", Class: "status-orange", Text: notTaken(ctx, site)}
 	case awaitsSettings(site):
-		view = serverState{Label: "Restored", Class: "status-orange", Text: withoutSettings(r.Context(), site.Spec.Domain)}
+		view = serverState{Label: "Restored", Class: "status-orange", Text: withoutSettings(ctx, site.Spec.Domain)}
 	case len(state.Drift) > 0:
 		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
 	// Somebody may have deleted the site on the server and restored an older backup of it.
@@ -633,6 +634,19 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	default:
 		view = serverState{Label: "In order", Class: "status-green", Text: "The server matches the settings."}
 	}
+	return view
+}
+
+// siteOnServer asks the agent about a site. The overview loads it separately,
+// because the agent may take its time.
+func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
+	settled := siteSettled(site)
+	view := s.describeState(r.Context(), site, state, err)
 	if !settled {
 		view.Repair = nil // the header says what to do
 	}
@@ -1135,6 +1149,15 @@ func callAgent[Resp any](ctx context.Context, s *server, op string, req any) (Re
 }
 
 func callAgentWithin[Resp any](ctx context.Context, s *server, limit time.Duration, op string, req any) (Resp, error) {
+	if s.agentRoom != nil {
+		select {
+		case s.agentRoom <- struct{}{}:
+			defer func() { <-s.agentRoom }()
+		case <-ctx.Done():
+			var none Resp
+			return none, ctx.Err()
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	resp, err := rpc.Call[any, Resp](ctx, s.Agent, op, req, nil)

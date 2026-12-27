@@ -1,0 +1,25 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# "simple-panel status" of the user of the site connects here. Nothing is ever read from the connection: that somebody
+# connects is all there is to know, and only the user of the site can. {{.Unit}}@.service answers.
+[Unit]
+Description=Status socket for {{.Domain}}
+
+[Socket]
+ListenStream={{.Socket}}
+SocketUser={{.User}}
+SocketMode=0600
+Accept=yes
+# An answer asks the agent a dozen questions, whose work is not on the account of the site. So there is one at a time,
+# and after a few within ten seconds the next one waits. Whoever makes many has to wait himself.
+MaxConnections=1
+PollLimitIntervalSec=10s
+PollLimitBurst=4
+TriggerLimitIntervalSec=0
+# Also those that have given up are answered in turn, so a long queue would keep the site from
+# its own socket for minutes afterwards.
+Backlog=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

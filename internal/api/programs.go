@@ -136,6 +136,9 @@ type ProgramStatus struct {
 	// StopMinutes, which can have changed since it was asked to end: a new time counts from the next end on. And
 	// the server may have begun to restart, or the site was disabled.
 	Until time.Time
+	// PauseUnknown: it runs for systemd, and it cannot be told whether it works or stands still: what the site has written
+	// about a pause cannot be read, or makes no sense.
+	PauseUnknown bool `json:",omitempty"`
 	// Restoring: a restore has stopped the programs of the site, or has been cut off. They start by themselves
 	// once it has ended or was undone, and cannot be changed before that.
 	Restoring bool

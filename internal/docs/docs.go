@@ -57,7 +57,7 @@ var contents = []chapter{
 	{"Sites", []string{"sites.md", "php.md", "databases.md", "redis.md", "certificates.md", "ssh.md", "cron.md", "programs.md", "logs.md"}},
 	{"Step by step", []string{"wordpress.md", "laravel.md", "deployment.md"}},
 	{"Backups", []string{"backups.md", "recovery.md"}},
-	{"The server", []string{"server.md", "firewall.md", "own-settings.md", "security.md", "php-without-sury.md"}},
+	{"The server", []string{"server.md", "status.md", "firewall.md", "own-settings.md", "security.md", "php-without-sury.md"}},
 }
 
 // Docs are all pages, with links that fit the place where they are shown.

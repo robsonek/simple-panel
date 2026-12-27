@@ -1,0 +1,33 @@
+This server, 26 Dec 2026, 22:10 UTC
+2 things need attention:
+
+  danger: The certificate of shop.test has expired [certificate-expired]
+    Browsers warn everybody who opens it.
+
+  warning: The clock of this server is not synchronized [clock]
+    Once it is wrong, nobody can sign in. Run on the server:
+      sudo simple-panel server clock
+
+This could not be found out, so it may need you:
+  - the programs of blog.test: The server did not answer in time.
+
+Server
+  Panel           0.4.0, web interface running, agent running
+  Started         22 Dec 2026, 18:10 UTC
+  Load            0.42 now, 0.50 within 5 minutes, 0.60 within 15 minutes, processors: 2
+  Memory          1.0 GB of 4.0 GB used
+  Disks           /  41% used, 40.0 GB of 100.0 GB
+  Services        nginx running, mariadb running
+  Updates         3 pending, 1 of them for the security of Debian; the server has to be restarted
+  Backups         on this server: 26 Dec 2026, 02:10 UTC
+                  remote: never, and the last attempt has failed
+                  the next one 27 Dec 2026, 02:10 UTC
+  Versions        debian 13.2, nginx 1.28.0, php8.4 8.4.15
+
+Recommendations, which are no problems
+  - This server has no swap
+      sudo simple-panel server swap
+
+Sites
+  blog.test  disabled   static, 0 B of memory, programs not known, no backup yet
+  shop.test  active     PHP 8.4, 120.0 MB of memory, 2 programs, 1 Redis, 2 cron jobs, certificate until 26 Dec 2026, 21:10 UTC, last backup 26 Dec 2026, 02:10 UTC

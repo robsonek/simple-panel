@@ -522,6 +522,9 @@ func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied m
 		if err := a.followPrograms(ctx, spec, uid); err != nil {
 			return err
 		}
+		if err := a.followStatus(ctx, spec); err != nil {
+			return err
+		}
 		if trouble != nil {
 			return trouble
 		}
@@ -568,6 +571,9 @@ func (a *Agent) staleSite(ctx context.Context, domain ident.Domain) (due bool, e
 		}
 	}
 	if kind, err := a.unfinished(reloadMarker(spec.User.String())); err != nil || kind != "" {
+		return err == nil, err
+	}
+	if kind, err := a.unfinished(statusMarker(spec.User.String())); err != nil || kind != "" {
 		return err == nil, err
 	}
 	if due, _, err := a.formerCommand(spec.User.String()); err != nil || due {
@@ -624,6 +630,7 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 	}
 	files = append(files, redisFilesOf(spec, acct.UID, instances)...)
 	files = append(files, programFilesOf(spec, programs)...)
+	files = append(files, statusFiles(spec)...)
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
 		return nil, err

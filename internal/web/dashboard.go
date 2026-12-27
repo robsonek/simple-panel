@@ -36,7 +36,10 @@ const (
 
 // warning is something that needs somebody.
 type warning struct {
-	Kind        string // danger or warning
+	Key         string   // one of status.Keys, for "simple-panel status"
+	Site        string   // the domain of the site that it is about, or ""
+	Names       []string // what it is about, see status.Problem
+	Kind        string   // danger or warning
 	Title, Text string
 	Command     string // for the server, "" if there is none
 	Path, Link  string // where it can be solved, "" if only on the server
@@ -81,17 +84,21 @@ type health struct {
 // unchecked is what could not be checked for the same reason.
 type unchecked struct {
 	What   []string
+	Sites  []string // for each of these the site that it is about, or ""
 	Reason string
 }
 
-func (h *health) cannotCheck(what, reason string) {
+func (h *health) cannotCheck(what, reason string) { h.cannotCheckAt("", what, reason) }
+
+// cannotCheckAt is cannotCheck for something about a site.
+func (h *health) cannotCheckAt(site, what, reason string) {
 	for i := range h.Unchecked {
 		if h.Unchecked[i].Reason == reason {
-			h.Unchecked[i].What = append(h.Unchecked[i].What, what)
+			h.Unchecked[i].What, h.Unchecked[i].Sites = append(h.Unchecked[i].What, what), append(h.Unchecked[i].Sites, site)
 			return
 		}
 	}
-	h.Unchecked = append(h.Unchecked, unchecked{[]string{what}, reason})
+	h.Unchecked = append(h.Unchecked, unchecked{[]string{what}, []string{site}, reason})
 }
 
 // inAgentLog is the reason if the agent has none for the page.
@@ -207,7 +214,6 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutServices(s.now())
 	h.aboutServer()
 	h.aboutSettings(hidden)
-	s.forgetSolved(ctx, h, hidden)
 	h.aboutFirewall()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
@@ -218,6 +224,20 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutFiles()
 	h.aboutEmail()
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
+	return h, nil
+}
+
+// pageHealth is health for a page, which notes that advice was followed. A command only looks.
+func (s *server) pageHealth(ctx context.Context) (*health, error) {
+	h, err := s.health(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := s.Store.HiddenAdvice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.forgetSolved(ctx, h, hidden)
 	return h, nil
 }
 
@@ -251,7 +271,7 @@ func (h *health) aboutNginx() {
 	case h.Nginx.Unknown != "":
 		h.cannotCheck("the configuration of nginx", h.Nginx.Unknown)
 	case h.Nginx.Problem != "":
-		h.warn(warning{Kind: "danger", Path: "/server", Section: nginxSection, Title: "nginx cannot start again with its present files",
+		h.warn(warning{Key: "nginx-config", Kind: "danger", Path: "/server", Section: nginxSection, Title: "nginx cannot start again with its present files",
 			Text:    "nginx says: " + sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] ")) + "\nThe nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says:",
 			Command: "sudo simple-panel nginx reload"})
 	}
@@ -262,33 +282,36 @@ func (h *health) aboutServices(now time.Time) {
 		return
 	}
 	for _, service := range h.Services.Services {
-		w := warning{Path: "/server", Section: servicesSection}
+		w := warning{Names: []string{service.Name}, Path: "/server", Section: servicesSection}
+		if service.Site != nil {
+			w.Site = service.Site.String()
+		}
 		title := serviceTitle(service.ServiceRef)
 		_, without := serviceEffect(service.Name)
 		if text := oldProgram(service); text != "" {
 			old := w
-			old.Kind, old.Title, old.Text = "warning", title+" still runs the program from before an update", text
+			old.Key, old.Kind, old.Title, old.Text = "service-old-program", "warning", title+" still runs the program from before an update", text
 			h.warn(old)
 		}
 		switch service.State {
 		case api.ServiceFailed, api.ServiceStopped:
-			w.Kind, w.Title, w.Text = "danger", title+" does not run", fmt.Sprintf("As long as that is so, %s.", without)
+			w.Key, w.Kind, w.Title, w.Text = "service-down", "danger", title+" does not run", fmt.Sprintf("As long as that is so, %s.", without)
 		case api.ServiceOff:
-			w.Kind, w.Title, w.Text = "warning", title+" is turned off", fmt.Sprintf("Somebody has done that on the server. As long as that is so, %s.", without)
+			w.Key, w.Kind, w.Title, w.Text = "service-off", "warning", title+" is turned off", fmt.Sprintf("Somebody has done that on the server. As long as that is so, %s.", without)
 		case api.ServiceRuns:
 			if !service.Disabled {
 				continue
 			}
-			w.Kind, w.Title, w.Text = "warning", title+" does not start again with the server", fmt.Sprintf("Somebody has turned it off, and it was started again since. After the next restart of the server, %s.", without)
+			w.Key, w.Kind, w.Title, w.Text = "service-off", "warning", title+" does not start again with the server", fmt.Sprintf("Somebody has turned it off, and it was started again since. After the next restart of the server, %s.", without)
 		case api.ServiceMissing:
 			if service.Instead != "" {
-				w.Kind, w.Title, w.Command = "warning", title+" was replaced by "+service.Instead, "sudo apt-get install cron"
+				w.Key, w.Kind, w.Title, w.Command = "service-replaced", "warning", title+" was replaced by "+service.Instead, "sudo apt-get install cron"
 				w.Text = "Cron jobs of sites may run with it, but the panel cannot tell whether they do. To have the one back that it knows, run on the server:"
 				break
 			}
 			// The setup installs all of them, and a site has its own as long as it is enabled, so
 			// no other one is missing on purpose.
-			w.Kind, w.Title, w.Text = "danger", title+" is not installed", fmt.Sprintf("As long as that is so, %s. ", without)
+			w.Key, w.Kind, w.Title, w.Text = "service-missing", "danger", title+" is not installed", fmt.Sprintf("As long as that is so, %s. ", without)
 			if service.Site == nil {
 				w.Text += "The setup installs it again. Run on the server:"
 				w.Command = "sudo simple-panel setup"
@@ -300,7 +323,7 @@ func (h *health) aboutServices(now time.Time) {
 			if service.Since.IsZero() || now.Sub(service.Since) < longStart {
 				continue
 			}
-			w.Kind, w.Title, w.Text = "danger", title+" does not come to the end of its start", fmt.Sprintf("As long as that is so, %s.", without)
+			w.Key, w.Kind, w.Title, w.Text = "service-down", "danger", title+" does not come to the end of its start", fmt.Sprintf("As long as that is so, %s.", without)
 		default:
 			continue
 		}
@@ -316,7 +339,7 @@ func (h *health) aboutServer() {
 		if disk.Percent < api.FullDisk {
 			continue
 		}
-		w := warning{Kind: "warning", Path: "/server", Section: stateSection, Title: fmt.Sprintf("The disk with %s is %d%% full", disk.Path, disk.Percent),
+		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: "/server", Section: stateSection, Title: fmt.Sprintf("The disk with %s is %d%% full", disk.Path, disk.Percent),
 			Text: "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once."}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
@@ -324,7 +347,7 @@ func (h *health) aboutServer() {
 		h.warn(w)
 	}
 	if h.Server.Reboot != nil {
-		h.warn(warning{Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
+		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
 	}
 }
 
@@ -332,16 +355,16 @@ func (h *health) aboutFirewall() {
 	if h.Firewall == nil {
 		return
 	}
-	add := func(title string) {
-		h.warn(warning{Kind: "danger", Title: title, Text: "Every program on this server that listens on a port can then be reached from outside, those of sites included.", Path: "/firewall", Link: "Go to the firewall"})
+	add := func(key, title string) {
+		h.warn(warning{Key: key, Kind: "danger", Title: title, Text: "Every program on this server that listens on a port can then be reached from outside, those of sites included.", Path: "/firewall", Link: "Go to the firewall"})
 	}
 	switch {
 	case !h.Firewall.Installed:
-		add("This server has no firewall")
+		add("firewall-off", "This server has no firewall")
 	case !h.Firewall.Active:
-		add("The firewall is off")
+		add("firewall-off", "The firewall is off")
 	case h.Firewall.Incoming == "allow":
-		add("The firewall lets in whatever no rule is about")
+		add("firewall-open", "The firewall lets in whatever no rule is about")
 	}
 }
 
@@ -357,20 +380,22 @@ func (h *health) aboutBackups(s *server) {
 	if h.Backups == nil {
 		return
 	}
-	add := func(kind, title, text string) {
-		h.warn(warning{Kind: kind, Title: title, Text: text, Path: "/backups", Link: "Go to the backups"})
+	var names []string
+	add := func(key, kind, title, text string) {
+		h.warn(warning{Key: key, Names: names, Kind: kind, Title: title, Text: text, Path: "/backups", Link: "Go to the backups"})
 	}
 	if !h.Backups.Ready {
-		add("danger", "This server makes no backups", "What is lost or deleted cannot be had back.")
+		add("backup-none", "danger", "This server makes no backups", "What is lost or deleted cannot be had back.")
 		return
 	}
 	if h.Backups.Next.IsZero() {
-		add("danger", "No backup is scheduled", "Somebody has turned the timer off.")
+		add("backup-unscheduled", "danger", "No backup is scheduled", "Somebody has turned the timer off.")
 	}
 	limit := backupAgeLimit(h.Backups.Hours)
 	remote := false
 	for _, p := range h.Backups.Places {
 		remote = remote || p.Name == api.BackupRemote
+		names = []string{p.Name}
 		place := s.describePlace(p, limit)
 		title := "Backups: " + place.Title
 		switch {
@@ -379,21 +404,21 @@ func (h *health) aboutBackups(s *server) {
 			if p.Error != "" {
 				text += " The last attempt did not succeed: " + p.Error
 			}
-			add("danger", title, text)
+			add("backup-old", "danger", title, text)
 		case p.Error != "":
-			add("danger", title, "The last backup did not succeed: "+p.Error)
+			add("backup-failed", "danger", title, "The last backup did not succeed: "+p.Error)
 		case p.LastRun.IsZero() && h.Server != nil && !h.Server.Started.IsZero() && s.now().Sub(h.Server.Started) > limit:
-			add("danger", title, fmt.Sprintf("The server has been running for more than %d hours, but no backup was ever made here.", limit/time.Hour))
+			add("backup-old", "danger", title, fmt.Sprintf("The server has been running for more than %d hours, but no backup was ever made here.", limit/time.Hour))
 		}
 		if p.CheckError != "" {
-			add("danger", title, "The last check has found a problem, so backups there may be damaged: "+p.CheckError)
+			add("backup-damaged", "danger", title, "The last check has found a problem, so backups there may be damaged: "+p.CheckError)
 		}
 		if p.ExpiryError != "" {
-			add("warning", title, "New backups are made, but no old one is deleted at present, so they need more and more space: "+sentenceEnd(p.ExpiryError))
+			add("backup-not-expiring", "warning", title, "New backups are made, but no old one is deleted at present, so they need more and more space: "+sentenceEnd(p.ExpiryError))
 		}
 	}
-	if !remote {
-		add("warning", "The backups are only on this server", "If its disk breaks or somebody takes the server over, they are lost with the sites.")
+	if names = nil; !remote {
+		add("backup-no-remote", "warning", "The backups are only on this server", "If its disk breaks or somebody takes the server over, they are lost with the sites.")
 	}
 }
 
@@ -405,6 +430,7 @@ func (h *health) aboutCertificates(now time.Time) {
 		w := warning{Kind: "danger"}
 		what := "The certificate of the panel"
 		if cert.Site != nil {
+			w.Site = cert.Site.String()
 			what = "The certificate of " + cert.Site.String()
 			if site := h.site(*cert.Site); site != nil {
 				w.Path, w.Link = fmt.Sprintf("/sites/%d/tls", site.ID), "Go to the certificate"
@@ -414,15 +440,15 @@ func (h *health) aboutCertificates(now time.Time) {
 		}
 		switch left := cert.NotAfter.Sub(now); {
 		case cert.NotAfter.IsZero():
-			w.Title, w.Text = strings.Replace(what, "The certificate of", "There is no certificate for", 1), "It is missing or cannot be read. Browsers refuse the connection."
+			w.Key, w.Title, w.Text = "certificate-missing", strings.Replace(what, "The certificate of", "There is no certificate for", 1), "It is missing or cannot be read. Browsers refuse the connection."
 		case left <= 0:
-			w.Title, w.Text = what+" has expired", "Browsers warn everybody who opens it."
+			w.Key, w.Title, w.Text = "certificate-expired", what+" has expired", "Browsers warn everybody who opens it."
 		case h.waitsForLetsEncrypt(cert):
 			w.Kind = "warning"
-			w.Title, w.Text = cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The tab Certificate of the site says what is in the way."
+			w.Key, w.Title, w.Text = "certificate-not-real", cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The tab Certificate of the site says what is in the way."
 		case left < soonExpired:
 			w.Kind = "warning"
-			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), h.whoRenews(cert)
+			w.Key, w.Title, w.Text = "certificate-ends", what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), h.whoRenews(cert)
 		default:
 			continue
 		}
@@ -476,7 +502,7 @@ func (h *health) aboutSites(now time.Time) {
 		name, path := site.Spec.Domain.String(), fmt.Sprintf("/sites/%d", site.ID)
 		trouble := troubles[site.ID]
 		if trouble != nil {
-			w := warning{Kind: trouble.Kind, Title: trouble.Title, Text: trouble.Text, Path: path, Link: "Go to the site"}
+			w := warning{Key: trouble.Key, Site: name, Kind: trouble.Kind, Title: trouble.Title, Text: trouble.Text, Path: path, Link: "Go to the site"}
 			if trouble.Missing && h.Backups != nil && slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return d.Domain == site.Spec.Domain }) {
 				w.Text += " There are backups of it."
 				w.Path, w.Link = path+"/backups", "Restore the site"
@@ -485,13 +511,13 @@ func (h *health) aboutSites(now time.Time) {
 		}
 		// Its page has both. One of them is enough here.
 		if site.Status() == store.SiteAttention && (trouble == nil || trouble.Kind != "danger") {
-			h.warn(warning{Kind: "danger", Title: name + " needs attention", Text: "Its last change did not succeed, so the server may not have what the panel shows.", Path: path, Link: "Go to the site"})
+			h.warn(warning{Key: "site-failed", Site: name, Kind: "danger", Title: name + " needs attention", Text: "Its last change did not succeed, so the server may not have what the panel shows.", Path: path, Link: "Go to the site"})
 		}
 		if site.Spec.PHP == nil {
 			continue
 		}
 		if text := unsupported(site.Spec.PHP.Version, now); text != "" {
-			h.warn(warning{Kind: "warning", Title: name + " runs an old PHP", Text: text + " Choose a newer version.", Path: path + "/settings", Link: "Go to its settings"})
+			h.warn(warning{Key: "php-old", Site: name, Kind: "warning", Title: name + " runs an old PHP", Text: text + " Choose a newer version.", Path: path + "/settings", Link: "Go to its settings"})
 		}
 	}
 }
@@ -501,21 +527,25 @@ func (h *health) aboutUpdates(now time.Time) {
 	if u == nil {
 		return
 	}
-	addTo := func(section, kind, title, text string) {
-		h.warn(warning{Kind: kind, Title: title, Text: text, Path: "/server", Section: section})
+	var names []string
+	addTo := func(section, key, kind, title, text string) {
+		h.warn(warning{Key: key, Names: names, Kind: kind, Title: title, Text: text, Path: "/server", Section: section})
 	}
-	add := func(kind, title, text string) { addTo(updatesSection, kind, title, text) }
-	automatic := func(kind, title, text string) { addTo(automaticSection, kind, title, text) }
-	if u.Unknown != "" {
-		add("warning", "The pending updates are not known", sentenceEnd(u.Unknown))
+	add := func(key, kind, title, text string) { addTo(updatesSection, key, kind, title, text) }
+	automatic := func(key, kind, title, text string) { addTo(automaticSection, key, kind, title, text) }
+	switch {
+	case u.Unknown != "" && u.Looking: // which is no trouble: the server or the agent has just started
+		h.cannotCheck("the pending updates", sentenceEnd(u.Unknown))
+	case u.Unknown != "":
+		add("updates-unknown", "warning", "The pending updates are not known", sentenceEnd(u.Unknown))
 	}
 	if len(u.Off) > 0 {
-		automatic("danger", "No updates are installed by themselves", "Security updates of Debian are not either. The reason: "+strings.Join(u.Off, "; ")+".")
+		automatic("updates-off", "danger", "No updates are installed by themselves", "Security updates of Debian are not either. The reason: "+strings.Join(u.Off, "; ")+".")
 	} else if !u.Security {
-		automatic("danger", "Security updates of Debian are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out of Unattended-Upgrade::Origins-Pattern.")
+		automatic("updates-off", "danger", "Security updates of Debian are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out of Unattended-Upgrade::Origins-Pattern.")
 	}
 	if len(u.Overdue) > 0 && len(u.Off) == 0 && u.Security {
-		automatic("warning", "Security updates of Debian have been waiting since "+u.OverdueSince.UTC().Format("2 Jan 2006, 15:04 UTC"),
+		automatic("updates-overdue", "warning", "Security updates of Debian have been waiting since "+u.OverdueSince.UTC().Format("2 Jan 2006, 15:04 UTC"),
 			"They should have been installed by themselves: "+some(u.Overdue)+". What keeps them from it is in /var/log/unattended-upgrades/unattended-upgrades.log on the server. The list of pending updates has a button that installs them now.")
 	}
 	if script := u.Script; script != nil && now.Sub(script.Since) > longScript {
@@ -526,7 +556,7 @@ func (h *health) aboutUpdates(now time.Time) {
 		if script.Waits != "" {
 			text += "It waits for: " + script.Waits + "\n"
 		}
-		w := warning{Kind: "warning", Path: "/server", Section: updatesSection, Title: title, Text: text + "Until it ends, nothing else can be installed, not even security updates. "}
+		w := warning{Key: "packages-stuck", Kind: "warning", Path: "/server", Section: updatesSection, Title: title, Text: text + "Until it ends, nothing else can be installed, not even security updates. "}
 		if script.PID == "" {
 			w.Text += "Do not end dpkg itself: that leaves packages half installed. The log on the server may say more: /var/log/dpkg.log"
 		} else {
@@ -537,60 +567,64 @@ func (h *health) aboutUpdates(now time.Time) {
 	}
 	if !u.KeptSince.IsZero() {
 		back := slices.DeleteFunc(slices.Clone(u.Kept), func(name string) bool { return slices.Contains(u.Held, name) })
-		add("warning", "Updates of "+some(back)+" are held back", "The first one has been waiting since "+u.KeptSince.UTC().Format("2 Jan 2006")+". Nobody installs them, not even if they are security updates, because they do not go together with what is installed, or others would have to be removed for them. The page Server says how to look at that.")
+		add("updates-held", "warning", "Updates of "+some(back)+" are held back", "The first one has been waiting since "+u.KeptSince.UTC().Format("2 Jan 2006")+". Nobody installs them, not even if they are security updates, because they do not go together with what is installed, or others would have to be removed for them. The page Server says how to look at that.")
 	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)
+		names = []string{source.Name}
 		switch {
 		case source.Host == "": // see below
 		case !source.Auto && source.Really:
-			automatic("warning", "Automatic updates of "+name+" are turned off, but go on", fmt.Sprintf("A file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
+			automatic("updates-off", "warning", "Automatic updates of "+name+" are turned off, but go on", fmt.Sprintf("A file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
 		case !source.Auto:
-			automatic("warning", "Automatic updates of "+name+" are turned off", waitingUpdates(u, source.Name)+" Security updates wait as well, until somebody installs them on the page Server.")
+			automatic("updates-off", "warning", "Automatic updates of "+name+" are turned off", waitingUpdates(u, source.Name)+" Security updates wait as well, until somebody installs them on the page Server.")
 		case !source.Really && len(u.Off) == 0:
-			automatic("warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
+			automatic("updates-off", "warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
 		}
 		switch {
 		case source.Altered != "" && source.Host == "":
-			automatic("warning", "The repository of "+name+" was changed", source.Altered+" does not say where the repository is, so the panel does not know its updates. If that was not on purpose, run install.sh again.")
+			automatic("repository", "warning", "The repository of "+name+" was changed", source.Altered+" does not say where the repository is, so the panel does not know its updates. If that was not on purpose, run install.sh again.")
 		case source.Altered != "":
-			h.warn(warning{Kind: "warning", Path: "/server", Section: automaticSection, Title: "The repository of " + name + " was changed", Command: "sudo simple-panel setup",
+			h.warn(warning{Key: "repository", Names: names, Kind: "warning", Path: "/server", Section: automaticSection, Title: "The repository of " + name + " was changed", Command: "sudo simple-panel setup",
 				Text: fmt.Sprintf("%s is gone or has another content than the panel gives it, so the panel does not renew the key of the repository. If that was not on purpose, run this on the server:", source.Altered)})
 		case !source.KeyEnds.IsZero():
-			automatic("warning", "The key of the repository of "+name+" ends on "+source.KeyEnds.UTC().Format("2 Jan 2006, 15:04 UTC"), "After that there are no updates from it, not even security updates. The panel looks for a newer one every day, but has none: "+sentenceEnd(source.KeyProblem))
+			automatic("repository", "warning", "The key of the repository of "+name+" ends on "+source.KeyEnds.UTC().Format("2 Jan 2006, 15:04 UTC"), "After that there are no updates from it, not even security updates. The panel looks for a newer one every day, but has none: "+sentenceEnd(source.KeyProblem))
 		}
 	}
 	for _, problem := range u.Problems {
 		title := "A list of packages cannot be read"
+		names = nil
 		if problem.Source != "" {
+			names = []string{problem.Source}
 			title = "The repository " + sourceHost(u, problem.Source) + " cannot be read or verified"
 		}
-		add("warning", title, "There are no updates from it until that works again: "+sentenceEnd(problem.Message))
+		add("repository", "warning", title, "There are no updates from it until that works again: "+sentenceEnd(problem.Message))
 	}
+	names = nil
 	switch {
 	// If only some of them could not be read, that is said above.
 	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
-		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006, 15:04 UTC"), "What is pending may therefore not be all.")
+		add("updates-not-seen", "warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006, 15:04 UTC"), "What is pending may therefore not be all.")
 	case u.Tried.IsZero() && !u.Soon && h.Server != nil && now.Sub(h.Server.Started) > day:
-		add("warning", "Updates were never looked for", "What is pending may therefore not be all.")
+		add("updates-not-seen", "warning", "Updates were never looked for", "What is pending may therefore not be all.")
 	}
 	if len(u.Unfinished) > 0 {
-		add("danger", "Packages are only half installed", strings.Join(u.Unfinished, ", ")+". Whatever needs them may not work. The page Server can finish that.")
+		add("packages-broken", "danger", "Packages are only half installed", strings.Join(u.Unfinished, ", ")+". Whatever needs them may not work. The page Server can finish that.")
 	} else if u.Unmet {
-		add("danger", "The versions of some packages do not go together", "An installation was cut off between packages that need each other. Until that is finished, nothing else can be installed, not even security updates. The page Server can finish it.")
+		add("packages-broken", "danger", "The versions of some packages do not go together", "An installation was cut off between packages that need each other. Until that is finished, nothing else can be installed, not even security updates. The page Server can finish it.")
 	}
 	if last := u.Last; last != nil && !last.Running {
 		if last.Ended.IsZero() {
-			add("danger", "The last installation of updates was cut off", "It began at "+last.Began.UTC().Format("2 Jan 2006, 15:04 UTC")+". Install the updates again: that finishes it.")
+			add("updates-failed", "danger", "The last installation of updates was cut off", "It began at "+last.Began.UTC().Format("2 Jan 2006, 15:04 UTC")+". Install the updates again: that finishes it.")
 		} else if last.Error != "" {
-			add("warning", "The last installation of updates did not succeed", sentenceEnd(last.Error))
+			add("updates-failed", "warning", "The last installation of updates did not succeed", sentenceEnd(last.Error))
 		}
 	}
 }
 
 func (h *health) aboutEmail() {
 	if h.Server != nil && h.Server.EmailPending {
-		h.warn(warning{Kind: "warning", Path: "/server", Section: emailSection, Title: "Let's Encrypt may still have the earlier e-mail address",
+		h.warn(warning{Key: "email-pending", Kind: "warning", Path: "/server", Section: emailSection, Title: "Let's Encrypt may still have the earlier e-mail address",
 			Text: "The panel has " + h.Server.Email + ", but the account at Let's Encrypt has not got that yet, or it is not known. If no job is about it right now, change the address again. The last attempt says what was in the way."})
 	}
 }
@@ -600,7 +634,7 @@ func (h *health) aboutFiles() {
 		return
 	}
 	if len(h.Files.Problems) > 0 {
-		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Some files are still those of an earlier version of the panel",
+		h.warn(warning{Key: "files-outdated", Kind: "warning", Path: "/server", Section: filesSection, Title: "Some files are still those of an earlier version of the panel",
 			Text: "They could not be brought up to date, so what is new in them does not work yet. The panel tries again by itself. " + sentenceEnd(strings.Join(h.Files.Problems, "; "))})
 	}
 	if len(h.Files.Notes) > 0 {
@@ -608,14 +642,14 @@ func (h *health) aboutFiles() {
 		for _, note := range h.Files.Notes {
 			text = append(text, sentenceEnd(note))
 		}
-		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Something about the files of the panel is not as it should be", Text: strings.Join(text, " ")})
+		h.warn(warning{Key: "files-attention", Kind: "warning", Path: "/server", Section: filesSection, Title: "Something about the files of the panel is not as it should be", Text: strings.Join(text, " ")})
 	}
 	if len(h.Files.Changed) > 0 {
 		var paths []string
 		for _, f := range h.Files.Changed {
 			paths = append(paths, f.Path)
 		}
-		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Files of the panel were changed or deleted by hand",
+		h.warn(warning{Key: "files-changed", Names: paths, Kind: "warning", Path: "/server", Section: filesSection, Title: "Files of the panel were changed or deleted by hand",
 			Text: "The panel leaves them like that, so new versions of it do not improve them: " + strings.Join(paths, ", ") + "."})
 	}
 }
@@ -702,7 +736,7 @@ const shownJobs = 5
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 	s.importSites(r)
-	h, err := s.health(r.Context())
+	h, err := s.pageHealth(r.Context())
 	if err != nil {
 		return err
 	}

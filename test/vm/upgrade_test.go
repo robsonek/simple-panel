@@ -84,21 +84,44 @@ func reloadsOf(spec api.SiteSpec) int {
 // setUpBy has a release set up this server, and returns a browser of its owner.
 func setUpBy(t *testing.T, version string) *browser {
 	t.Helper()
+	return setUpWith(t, releasedDeb(version), version)
+}
+
+// setUpWith is setUpBy for any package.
+func setUpWith(t *testing.T, deb, version string) *browser {
+	t.Helper()
 	exec.Command("cloud-init", "status", "--wait").Run()
 	idleDailyApt(t)
 	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
 		t.Fatal(err)
 	}
-	installDeb(t, releasedDeb(version))
+	installDeb(t, deb)
 	checkInstalled(t, version)
 	outsideNetwork(t)
 	_, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	noNightlyBackup(t)
 	refreshed(t)
 	b := newBrowser(clientIP(2))
 	b.gate = out.gate(t)
 	b.signIn(t, "admin", b.createAccount(t, out.link(t), "admin"))
 	return b
+}
+
+// noNightlyBackup lets the timer of the backups wait for a day that no test sees. Otherwise a test that runs at night
+// has one backup more than it has made. The timer stays on, also over an upgrade, so nothing warns of it.
+func noNightlyBackup(t *testing.T) {
+	t.Helper()
+	const dir = "/run/systemd/system/" + backupTimer + ".d"
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir+"/zz-test.conf", "[Timer]\nOnCalendar=\nOnCalendar=2099-01-01\nRandomizedDelaySec=0\n")
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "restart", backupTimer)
+	if next := property(t, backupTimer, "NextElapseUSecRealtime"); !strings.Contains(next, "2099") {
+		t.Fatalf("the next backup is at %q", next)
+	}
 }
 
 // upgradeJobs are the numbers of the cron jobs in the test below.
@@ -331,6 +354,12 @@ pcntl_async_signals(true); $ends = false; pcntl_signal(SIGTERM, function () use 
 	}
 	checkHealthy(t, shop)
 	checkHealthy(t, off)
+	// Each site can ask how it is, also the one that is disabled.
+	for _, spec := range []api.SiteSpec{shop, off, mine} {
+		if out := asSite(t, spec, "/usr/bin/simple-panel status"); !strings.HasPrefix(out, spec.Domain.String()+", ") || strings.Contains(out, "no answer") {
+			t.Errorf("%s asks how it is: %s", spec.Domain, out)
+		}
+	}
 	page := b.get(t, pages.path())
 	if wantPage(t, "the tab", page, ">queue</a>", ">bot</a>", ">Running</span>"); strings.Contains(page.body, "programs/apply") || strings.Contains(page.body, "It is not restarted for that") {
 		t.Errorf("the tab finds a difference: %s", page.body)

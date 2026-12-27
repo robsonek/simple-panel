@@ -188,7 +188,7 @@ func TestNothingOfAnotherSiteIsInReach(t *testing.T) {
 	// The database and the DNS are for everybody. The journal takes lines from everybody, and who has sent one is
 	// known. systemd listens only to the units that it has started when they tell it something, and only about
 	// themselves. uuidd counts numbers.
-	mayReach := regexp.MustCompile(`^/run/(mysqld/mysqld\.sock|systemd/journal/.*|systemd/notify|systemd/resolve/io\.systemd\.Resolve(\.Monitor)?|uuidd/request|sp-reload-` + user + `\.sock)$|` +
+	mayReach := regexp.MustCompile(`^/run/(mysqld/mysqld\.sock|systemd/journal/.*|systemd/notify|systemd/resolve/io\.systemd\.Resolve(\.Monitor)?|uuidd/request|sp-(reload|status)-` + user + `\.sock)$|` +
 		`^/var/lib/simple-panel/redis/` + user + `-(main|second)/redis\.sock$`)
 	mayConnect := []int{22, 80, 443, 3306}
 	for _, way := range ways {

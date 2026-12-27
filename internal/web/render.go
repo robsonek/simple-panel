@@ -45,8 +45,8 @@ type page struct {
 	Title   string
 	Path    string
 	Session *auth.Session // nil hides the menu
-	SSH     api.SSHStatus // for a warning
-	NoSSH   string        // why SSH is not known, or ""
+	SSH     []warning     // about who can log in to the server
+	NoSSH   string        // why that is not known, or ""
 	Help    string        // the place in the documentation about this page, or ""
 	Data    any
 }
@@ -159,7 +159,10 @@ func siteStatusOf(s store.SiteStatus) statusLabel {
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, title string, data any) error {
 	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
 	if p.Session != nil {
-		p.SSH, p.NoSSH = s.sshStatus(r.Context())
+		ssh, unknown := s.sshStatus(r.Context())
+		if p.SSH, p.NoSSH = sshWarnings(ssh), unknown; p.NoSSH == "" && ssh.Unclear && len(ssh.Exceptions) == 0 {
+			p.NoSSH = sshUnclear
+		}
 		p.Help = help[name]
 	}
 	return s.execute(w, status, name, "layout", p)

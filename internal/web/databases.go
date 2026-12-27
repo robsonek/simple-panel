@@ -12,6 +12,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -48,19 +49,7 @@ func freeName(base string, taken []string) string {
 }
 
 // humanSize writes a number of bytes for people. A negative one is not known.
-func humanSize(n int64) string {
-	switch {
-	case n < 0:
-		return "Unknown"
-	case n < 1024:
-		return fmt.Sprintf("%d B", n)
-	}
-	size, unit := float64(n)/1024, 0
-	for ; size >= 1024 && unit < 3; unit++ {
-		size /= 1024
-	}
-	return fmt.Sprintf("%.1f %s", size, []string{"KB", "MB", "GB", "TB"}[unit])
-}
+func humanSize(n int64) string { return status.Size(n) }
 
 // databasesTab is the data of the Databases tab.
 type databasesTab struct {

@@ -412,8 +412,8 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
 		"db.create", "db.drop", "db.list", "db.reset_password",
 		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check",
-		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "programs.apply", "programs.output", "programs.restart", "programs.status", "redis.apply", "redis.status", "server.reboot", "server.settings", "server.status", "service.list", "service.restart",
-		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.restore", "site.status",
+		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "programs.apply", "programs.output", "programs.restart", "programs.status", "redis.apply", "redis.status", "server.reboot", "server.settings", "server.status", "server.versions", "service.list", "service.restart",
+		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.restore", "site.status", "site.usage",
 		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.email", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.look", "updates.mode",
 	}
 	// Before you add an operation here: it must not delete or expire a backup,
@@ -632,6 +632,40 @@ func TestFailingDumpLeavesNoSnapshot(t *testing.T) {
 	place := s.backups(t, "a.test").Places[0]
 	if place.Site == nil || !strings.Contains(place.Site.Error, "shop") || len(place.Failing) != 1 {
 		t.Errorf("place = %+v", place)
+	}
+}
+
+// The list of all sites has how large each is in its last backup, without another question for each.
+func TestTheListOfAllSitesHasTheirNewestBackups(t *testing.T) {
+	s, r, _ := backupServer(t)
+	began := s.now()
+	for i := range 2 {
+		s.now = func() time.Time { return began.Add(time.Duration(i) * time.Hour) }
+		r.now = s.now
+		if err := s.RunBackups(t.Context(), quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, one := s.backups(t, ""), s.backups(t, "a.test")
+	for i, place := range all.Places {
+		if len(place.Sites) == 0 || one.Places[i].Sites != nil {
+			t.Errorf("%s: %+v, and for one site %+v", place.Name, place.Sites, one.Places[i].Sites)
+		}
+		for _, site := range place.Sites {
+			if site.Newest == nil || site.Newest.Place != place.Name || site.Newest.Size <= 0 {
+				t.Errorf("%s: %+v", place.Name, site)
+				continue
+			}
+			if site.Newest.Time.Sub(began) < time.Hour {
+				t.Errorf("%s: %s is not the newest one: %s", place.Name, site.Domain, site.Newest.Time)
+			}
+			if site.Domain != domain(t, "a.test") {
+				continue
+			}
+			if j := slices.IndexFunc(one.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == place.Name }); *site.Newest != one.Snapshots[j] {
+				t.Errorf("%s: %+v, want %+v", place.Name, *site.Newest, one.Snapshots[j])
+			}
+		}
 	}
 }
 
