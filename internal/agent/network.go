@@ -557,35 +557,24 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 	return err
 }
 
-// watchNetwork listens to the kernel until ctx ends, and says at once when the table goes.
+// watchNetwork listens to the kernel until ctx ends, and says at once when somebody deletes the table or a part of it.
 func (a *Agent) watchNetwork(ctx context.Context, removed chan<- struct{}) {
-	for {
-		if ok, err := a.exists(nftProgram); err == nil && ok {
-			_, err := a.run.Run(ctx, sysrun.Cmd{Path: nftProgram, Args: []string{"monitor", "tables"}, Stdout: tableWatcher{removed: removed}})
-			if ctx.Err() == nil {
-				slog.Warn("nobody says at once when the rules for what sites reach are removed, until nft listens again", "error", withStderr(err))
+	for ctx.Err() == nil {
+		err := a.hearRemovals(ctx, func() {
+			select {
+			case removed <- struct{}{}:
+			default: // a look is due already
 			}
+		})
+		if ctx.Err() != nil {
+			return
 		}
+		slog.Warn("nobody says at once when the rules for what sites reach are removed, until the agent listens again", "error", err)
 		select {
 		case <-ctx.Done():
-			return
 		case <-time.After(networkEvery):
 		}
 	}
-}
-
-// tableWatcher gets what "nft monitor" says, one or several lines at a time. A line that comes in two parts is not found, and
-// then the next look finds it.
-type tableWatcher struct{ removed chan<- struct{} }
-
-func (w tableWatcher) Write(said []byte) (int, error) {
-	if strings.Contains(string(said), "delete table inet "+networkTable) {
-		select {
-		case w.removed <- struct{}{}:
-		default:
-		}
-	}
-	return len(said), nil
 }
 
 // ForgetNetwork takes everything away again before the package is removed, and says what it has done. If a site is closed,

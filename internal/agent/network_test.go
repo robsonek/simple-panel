@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,7 +24,7 @@ type netKernel struct {
 	refuse string // what "nft -c" says about any file
 	broken string // what "nft -f" says, although -c was fine
 
-	watching io.Writer // of "nft monitor"
+	gone func() // what hearRemovals calls
 }
 
 func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
@@ -38,11 +37,6 @@ func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error
 		return sysrun.Result{Stderr: what}, &sysrun.ExitError{Cmd: nftProgram, Code: 1, Stderr: what}
 	}
 	switch args := strings.Join(c.Args, " "); {
-	case strings.HasPrefix(args, "monitor"):
-		n.watching = c.Stdout
-		n.mu.Unlock()
-		<-ctx.Done()
-		return sysrun.Result{}, ctx.Err()
 	case strings.HasPrefix(args, "-c -f"):
 		if n.refuse != "" {
 			return fail(n.refuse)
@@ -71,10 +65,11 @@ func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error
 // flush is "nft flush ruleset" by somebody.
 func (n *netKernel) flush() {
 	n.mu.Lock()
-	defer n.mu.Unlock()
+	gone := n.gone
 	n.table = ""
-	if n.watching != nil {
-		io.WriteString(n.watching, "delete table inet filter\ndelete table inet simple_panel\n")
+	n.mu.Unlock()
+	if gone != nil {
+		gone()
 	}
 }
 
@@ -91,6 +86,13 @@ func newNetKernel(t *testing.T) *netKernel {
 	n.write(portRange, "32768\t60999\n")
 	n.write(SetupPath, `{"Finished": true}`)
 	n.run = n
+	n.hearRemovals = func(ctx context.Context, gone func()) error {
+		n.mu.Lock()
+		n.gone = gone
+		n.mu.Unlock()
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return n
 }
 
@@ -323,6 +325,29 @@ func TestTheRulesComeBack(t *testing.T) {
 	n.close(phpSite(t, "a.test"), false)
 	n.networkChanged()
 	wait("a change of a site is followed", func() bool { now, _ := n.loaded(); return !strings.Contains(now, "1024-65535") })
+}
+
+// What the kernel says is enough: nobody waits for the next look.
+func TestARemovalIsHeard(t *testing.T) {
+	every := networkEvery
+	networkEvery = time.Hour
+	defer func() { networkEvery = every }()
+	n := newNetKernel(t)
+	n.now = time.Now
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { n.KeepNetwork(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	for i := range 20 {
+		deadline := time.Now().Add(10 * time.Second)
+		for table := ""; table == ""; table, _ = n.loaded() {
+			if time.Now().After(deadline) {
+				t.Fatalf("the table is not there, after %d removals", i)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		n.flush()
+	}
 }
 
 // After a removal nothing is left, unless a site is closed.

@@ -274,7 +274,7 @@ for n in range(5000):
 	if err := os.Rename(nft, real); err != nil {
 		t.Fatal(err)
 	}
-	write(t, nft, "#!/bin/sh\n[ \"$1\" != monitor ] || exec sleep 1000\necho 'Error: Could not process rule: Operation not supported' >&2\nexit 1\n")
+	write(t, nft, "#!/bin/sh\necho 'Error: Could not process rule: Operation not supported' >&2\nexit 1\n")
 	if err := os.Chmod(nft, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -412,16 +412,18 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 	}
 	waitActive(t, agentUnit)
 	time.Sleep(time.Second)
-	gone := func(what string, limit time.Duration) {
-		t.Helper()
+	for range 20 {
 		since := time.Now()
 		output(t, nft, "flush", "ruleset")
-		within(t, limit, what, tableLoaded)
-		t.Logf("%s: the table was away for %s", what, time.Since(since))
+		within(t, 2*time.Second, "the agent hears that the table is gone", tableLoaded)
+		t.Logf("the table was away for %s", time.Since(since))
+		time.Sleep(200 * time.Millisecond)
 	}
-	gone("somebody listens", 2*time.Second)
-	output(t, "/usr/bin/pkill", "-x", "nft")
-	gone("nobody listens", 15*time.Second)
+	// What is added is not listened for, and the next look finds it.
+	output(t, nft, "insert", "rule", "inet", "simple_panel", "output", "accept", "comment", "stranger")
+	within(t, 15*time.Second, "a strange rule is gone", func() bool {
+		return !strings.Contains(output(t, nft, "list", "table", "inet", "simple_panel"), "stranger")
+	})
 	// systemd did not answer while it started itself again, and the agent tries that again.
 	within(t, time.Minute, "nothing is wrong", func() bool { return networkProblem(t) == "" })
 
