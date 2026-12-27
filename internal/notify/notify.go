@@ -29,6 +29,9 @@ const (
 	// MemoryPath is what the sender remembers. The directory belongs to it.
 	MemoryPath = "/var/lib/simple-panel/notify/memory.json"
 
+	// SpareMemoryPath is in memory, for a time in which the disk is full.
+	SpareMemoryPath = "/run/simple-panel-notify/memory.json"
+
 	// LookSocket is where it gets the report.
 	LookSocket = "/run/simple-panel-look.sock"
 
@@ -132,6 +135,9 @@ type Known struct {
 	User     string
 	From, To ident.Email
 }
+
+// Server is that of the Settings.
+func (k Known) Server() string { return Settings{Host: k.Host, Port: k.Port}.Server() }
 
 // ReadKnown reads the same file as ReadSettings.
 func ReadKnown(data []byte) (Known, error) {

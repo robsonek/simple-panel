@@ -49,12 +49,8 @@ func email(t *testing.T, address string) ident.Email {
 // look returns what a mail after this look says, or "". After a report, it has to be read again from its file.
 func (w *walk) look(r status.Report) string {
 	w.t.Helper()
-	data, err := json.Marshal(w.m)
-	if err != nil {
-		w.t.Fatal(err)
-	}
 	w.m.Seq++
-	data, err = json.Marshal(w.m)
+	data, err := json.Marshal(w.m)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -358,6 +354,9 @@ func TestTheIDOfAMail(t *testing.T) {
 
 // Each problem that turns into another one is one that there is.
 func TestTurnsInto(t *testing.T) {
+	if status.Keys[KeyFailed] == "" || status.Keys[KeyStopped] == "" {
+		t.Error("the keys that no mail is about have another name")
+	}
 	for _, from := range slices.Sorted(maps.Keys(turnsInto)) {
 		for _, key := range append(turnsInto[from], from) {
 			if status.Keys[key] == "" {
