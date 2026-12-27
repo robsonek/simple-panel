@@ -1,0 +1,14 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# The site is closed: it does not start without the rules that keep it from the rest of this server and from
+# private networks.
+[Unit]
+Requires=simple-panel-network.service
+After=simple-panel-network.service
+# systemd has everything of the server wait for its sockets, such as SSH and nginx. They must not wait for this
+# one, or for the rules: so this has all that a socket gets by default, but not "Before=sockets.target".
+DefaultDependencies=no
+Requires=sysinit.target
+After=sysinit.target
+Conflicts=shutdown.target
+Before=shutdown.target

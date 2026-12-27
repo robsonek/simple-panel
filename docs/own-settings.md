@@ -55,6 +55,10 @@ bantime = 1d
 
 Then restart fail2ban on the page **Server** under **Services**.
 
+## Rules of nftables
+
+If you use rules of `nftables` besides the firewall of the panel, put them into a table of your own. The table `simple_panel` belongs to the panel, which writes it again whenever it is changed or gone. `flush ruleset` also removes the rules of the firewall and of fail2ban, and those do not come back by themselves: after that, run `sudo ufw reload && sudo systemctl restart fail2ban`.
+
 ## Programs of your own
 
 You can install other packages with `apt`, and run services of your own. Give each service a system user of its own, and let it listen at `127.0.0.1` if visitors reach it through a [reverse proxy](sites.md#a-reverse-proxy). Do not give it a user with a number from 20000 to 29999: these are for sites, which cannot open ports and are [kept from more than that](security.md#what-a-site-cannot-do).

@@ -139,6 +139,14 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"a start without guards", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "when the server started, the unit did not do its work"}}
 		}, "/server", []string{"Sites were not kept from everything", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},
+		{"no rules for the network", func(p *serverPanel, _ store.Site) {
+			p.status.NetworkProblem = "the rules for what sites reach in the network could not be brought up to date: no"
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so you can hide this", "sudo systemctl status simple-panel-network"}},
+		{"no rules for closed sites", func(p *serverPanel, _ store.Site) {
+			p.status.NetworkProblem, p.status.NetworkClosed = "the rules for what sites reach in the network could not be brought up to date: no", true
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "All sites that are not closed run as usual", "sudo systemctl status simple-panel-network"}},
+		{"closed sites without their files", func(p *serverPanel, _ store.Site) { p.status.NetworkLoose = "a.example" }, "/server", []string{"Closed sites could start without their rules", "of these closed sites: a.example.", "apply the settings of the site again"}},
+		{"closed sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Closed sites did not start with the server", "does not start: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
 		{"a module", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedModule, What: "the kernel has the module smc"}}
 		}, "/server", []string{"has a module that no site needs", "when the server restarts"}},

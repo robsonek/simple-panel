@@ -20,6 +20,8 @@ const (
 	// renewedTimeout bounds how long the hook of certbot waits for the agent. The
 	// agent finds what it has missed.
 	renewedTimeout = 5 * time.Minute
+	// forgetTimeout bounds how long a removal of the package waits.
+	forgetTimeout = 2 * time.Minute
 )
 
 // hookCommand runs "hook post-dpkg", which apt calls after dpkg, see
@@ -30,6 +32,19 @@ const (
 func hookCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 2 && args[0] == "packages" {
 		if err := apt.CheckPlan(os.Stdin, args[1]); err != nil {
+			fmt.Fprintln(stderr, "simple-panel:", err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) == 1 && args[0] == "forget-network" { // by prerm, before the package is removed
+		ctx, cancel := context.WithTimeout(ctx, forgetTimeout)
+		defer cancel()
+		said, err := operations.ForgetNetwork(ctx, sysrun.Exec{})
+		if said != "" {
+			fmt.Fprintln(stdout, said)
+		}
+		if err != nil {
 			fmt.Fprintln(stderr, "simple-panel:", err)
 			return 1
 		}

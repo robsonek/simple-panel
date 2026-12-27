@@ -50,6 +50,7 @@ const (
 	mariadbPart = "MariaDB"
 	updatesPart = "automatic updates"
 	hookPart    = "the hook of certbot"
+	networkPart = "the rules for what sites reach in the network"
 
 	// This one is about a mask.
 	redisPart = "the service of Redis"
@@ -76,6 +77,8 @@ func partOf(path string) string {
 		return updatesPart
 	case path == renewalHook:
 		return hookPart
+	case path == networkPath || path == nftablesDropIn:
+		return networkPart
 	}
 	return ""
 }
@@ -209,6 +212,14 @@ func (a *Agent) renewServer(ctx context.Context, r *renewal, only []api.ChangedF
 	part(mariadbPart, func() error { return a.renewMariaDB(ctx) })
 	part(updatesPart, func() error { return a.renewAutomatic(ctx) })
 	part(hookPart, func() error { return a.renewHook(ctx) })
+	part(networkPart, func() error {
+		if only == nil {
+			a.networkChanged() // KeepNetwork does it, and has a warning of its own
+			return nil
+		}
+		defer a.networkChanged() // what it has said is no longer so
+		return a.ensureNetwork(ctx)
+	})
 	part(redisPart, func() error {
 		what, err := a.guardRedis(ctx)
 		if what != "" {
@@ -292,7 +303,7 @@ func (a *Agent) renewAutomatic(ctx context.Context) error {
 	if _, err := apt.ReadAutomatic(ctx, a.run); err != nil {
 		return errors.Join(err, txn.Rollback())
 	}
-	return nil
+	return a.isThere(f.path)
 }
 
 // hasHook reports whether there is a hook of certbot, or was one: it comes with the first
@@ -507,6 +518,13 @@ func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied m
 		if err := a.ensureSSHLimits(ctx, uid); err != nil {
 			return err
 		}
+		if closed, err := a.networkFilesOf(spec, uid); err != nil {
+			return err
+		} else if len(closed) > 0 {
+			if err := a.bindClosedSites(ctx, []networkSite{{spec, uid}}); err != nil {
+				return err
+			}
+		}
 		// The rest of the site does not wait for that. But the marker stays, so it is tried again: by the
 		// files alone nobody would know that an instance has not read them.
 		trouble := a.renewRedis(ctx, spec, uid, copied)
@@ -642,6 +660,11 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 	if files = append(files, cron...); table.data != nil {
 		files = append(files, table)
 	}
+	closed, err := a.networkFilesOf(spec, acct.UID)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, closed...)
 	return slices.DeleteFunc(append(files, sshLimits(acct.UID)), func(f file) bool { return !fromTemplate(f.path) }), nil
 }
 
@@ -667,6 +690,12 @@ func (a *Agent) serverFiles(ctx context.Context) ([]file, error) {
 		return nil, err
 	}
 	files = append(slices.Concat(files, nginx, jails, mariadb), automatic)
+	// They are only there once the kernel has taken the rules.
+	if known, err := a.hashesOf(networkPath); err != nil {
+		return nil, err
+	} else if len(known) > 0 {
+		files = append(files, networkUnitFile(), nftablesFile())
+	}
 	if ok, err := a.hasHook(); err != nil {
 		return nil, err
 	} else if ok {

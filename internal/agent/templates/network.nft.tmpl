@@ -1,0 +1,208 @@
+{{- define "network-reach"}}
+	chain {{if .Open}}open_{{end}}site {
+{{- if .Open}}
+		# Only what begins something is noted.
+		tcp flags & (fin | syn | rst | ack) != syn accept
+{{- else}}
+		# Not only the first packet is looked at, so a connection from before ends as well.
+		ct direction reply goto answer
+{{- end}}
+		fib daddr type { broadcast, multicast, anycast } goto {{template "network-rest" .}}
+		fib daddr type local goto {{if .Open}}open_{{end}}here
+		ip daddr { {{.Private4}} } goto {{if .Open}}open_{{end}}away
+		ip6 daddr { {{.Private6}} } goto {{if .Open}}open_{{end}}away
+		# The same networks as NAT64 and 6to4 write them.
+		ip6 daddr { {{.Translated}} } goto {{template "network-rest" .}}
+		accept
+	}
+	# This server: the database, the websites, names, and listeners of the site itself at ports that the kernel
+	# has chosen.
+	chain {{if .Open}}open_{{end}}here {
+		ip daddr 127.0.0.1 tcp dport 3306 accept
+		tcp dport { 80, 443 } accept
+{{- if .Open}}
+		meta l4proto { tcp, udp } th dport {{.FirstPort}}-{{.LastPort}} goto note_helper
+{{- else}}
+		# A first packet without data may pass, and what follows only if the answer came from the same user.
+		tcp dport {{.FirstPort}}-{{.LastPort}} tcp flags & (syn | ack | rst | fin) == syn goto ask
+		tcp dport {{.FirstPort}}-{{.LastPort}} meta skuid . ct mark @own accept
+{{- end}}
+		meta l4proto { tcp, udp } th dport 53 accept
+		goto {{template "network-rest" .}}
+	}
+	# Private networks: names. Never the addresses at which clouds hand out secrets.
+	chain {{if .Open}}open_{{end}}away {
+		ip daddr 169.254.0.0/16 goto {{if .Open}}note{{else}}refuse{{end}}
+		ip6 daddr { fe80::/10, fd00:ec2::254 } goto {{if .Open}}note{{else}}refuse{{end}}
+		meta l4proto { tcp, udp } th dport 53 accept
+		goto {{template "network-rest" .}}
+	}
+{{- end}}
+{{- define "network-rest"}}{{if .Open}}note{{else}}rest{{end}}{{end -}}
+# Managed by simple-panel; changes are overwritten.
+#
+# What the processes of sites reach on this server and in its private networks. They are told apart by their
+# user, wherever they run. Rules of your own belong into a table of your own: this file only knows the table
+# simple_panel, and nothing here lets anything pass that another table refuses.
+#
+# Everything is one transaction: either all of it counts or nothing changes. The table is never deleted, so
+# what was noted stays.
+add table inet simple_panel
+table inet simple_panel {
+	# Users of sites that reach everything, as sites from before there were these rules. They are only noted.
+	set open {
+		type uid
+	}
+	# What they have reached, for the day on which somebody wants to close one. A set that is full only ends
+	# the rule that adds to it.
+	set seen4 {
+		type uid . ipv4_addr . inet_proto . inet_service
+		size 16384
+		flags dynamic,timeout
+		timeout 30d
+	}
+	set seen6 {
+		type uid . ipv6_addr . inet_proto . inet_service
+		size 16384
+		flags dynamic,timeout
+		timeout 30d
+	}
+	# How many of those a site can have at once, for this server and for networks: a scan must not fill it all.
+	set limitseen {
+		type uid . fib_addrtype
+		size 20000
+		flags dynamic,timeout
+		timeout 30d
+	}
+	# The same for ports of this server that the kernel gives to programs which ask for any. Most of them are helpers
+	# of the site itself, each time at another port, and must not take the place of what matters.
+	set limithelpers {
+		type uid
+		size 10000
+		flags dynamic,timeout
+		timeout 30d
+	}
+{{- if .Closed}}
+	# What closed sites were refused, in the same way.
+	set refused4 {
+		type uid . ipv4_addr . inet_proto . inet_service
+		size 16384
+		flags dynamic,timeout
+		timeout 7d
+	}
+	set refused6 {
+		type uid . ipv6_addr . inet_proto . inet_service
+		size 16384
+		flags dynamic,timeout
+		timeout 7d
+	}
+	set limitrefused {
+		type uid . fib_addrtype
+		size 20000
+		flags dynamic,timeout
+		timeout 7d
+	}
+	# Each closed site with its own number as a mark, see the chain here.
+	set own {
+		type uid . mark
+	}
+{{- end}}
+	chain output {
+		type filter hook output priority filter; policy accept;
+	}
+	chain open_site { }
+	chain open_here { }
+	chain open_away { }
+	chain note { }
+	chain note_helper { }
+	chain note_other { }
+{{- if .Closed}}
+	chain site { }
+	chain answer { }
+	chain here { }
+	chain ask { }
+	chain away { }
+	chain rest { }
+	chain refuse { }
+{{- end}}
+}
+flush table inet simple_panel
+flush set inet simple_panel open
+{{- if .Closed}}
+flush set inet simple_panel own
+{{- end}}
+table inet simple_panel {
+	chain output {
+		meta skuid @open goto open_site
+{{- if .Closed}}
+		meta skuid {{.FirstUID}}-{{.LastUID}} goto site
+{{- end}}
+	}
+
+	# Every way through these ends with "accept", which leaves the rest to other tables. What is noted is what a closed
+	# site is refused, so these chains are the same as for one.
+{{- template "network-reach" .ForOpen}}
+	chain note {
+		meta l4proto != { tcp, udp } goto note_other
+		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
+		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
+		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
+		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
+		accept
+	}
+	chain note_helper {
+		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
+		add @limithelpers { meta skuid limit rate over 1/hour burst 5 packets } accept
+		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
+		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
+		accept
+	}
+	# A ping has no port.
+	chain note_other {
+		meta skuid . ip daddr . meta l4proto . 0 @seen4 accept
+		meta skuid . ip6 daddr . meta l4proto . 0 @seen6 accept
+		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
+		add @seen4 { meta skuid . ip daddr . meta l4proto . 0 }
+		add @seen6 { meta skuid . ip6 daddr . meta l4proto . 0 }
+		accept
+	}
+{{- if .Closed}}
+
+	# A closed site.
+{{- template "network-reach" .ForClosed}}
+	# Whoever answers writes his number into the mark of the connection, see the chain here.
+	chain answer {
+		oif lo tcp flags & (syn | ack) == syn | ack ct mark set meta skuid
+		accept
+	}
+	chain ask {
+		tcp option fastopen exists goto rest
+		ct mark set 0
+		# It has no data if its length is that of its headers.
+		ip length . tcp doff { 40 . 5, 44 . 6, 48 . 7, 52 . 8, 56 . 9, 60 . 10, 64 . 11, 68 . 12, 72 . 13, 76 . 14, 80 . 15 } accept
+		ip6 length . tcp doff { 20 . 5, 24 . 6, 28 . 7, 32 . 8, 36 . 9, 40 . 10, 44 . 11, 48 . 12, 52 . 13, 56 . 14, 60 . 15 } accept
+		goto rest
+	}
+	chain rest {
+		meta l4proto != { tcp, udp } goto refuse
+		meta skuid . ip daddr . meta l4proto . th dport @refused4 goto refuse
+		meta skuid . ip6 daddr . meta l4proto . th dport @refused6 goto refuse
+		add @limitrefused { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } goto refuse
+		add @refused4 { meta skuid . ip daddr . meta l4proto . th dport }
+		add @refused6 { meta skuid . ip6 daddr . meta l4proto . th dport }
+		goto refuse
+	}
+	chain refuse {
+		meta l4proto tcp reject with tcp reset
+		reject with icmpx port-unreachable
+	}
+{{- end}}
+}
+{{- range .Open}}
+add element inet simple_panel open { {{.}} } # {{index $.Names .}}
+{{- end}}
+{{- range .Closed}}
+add element inet simple_panel own { {{.}} . {{.}} } # {{index $.Names .}}
+{{- end}}

@@ -33,3 +33,10 @@ remove | deconfigure)
 	fi
 	;;
 esac
+
+# After the agent has ended, which would bring them back: the rules for what sites reach, with all that belongs to
+# them. If a site is closed, they stay, and this says so.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+	/usr/bin/simple-panel hook forget-network ||
+		echo "simple-panel: warning: the rules for what sites reach in the network may still be there. A closed site stays closed, also after a restart of the server" >&2
+fi

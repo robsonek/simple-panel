@@ -41,11 +41,12 @@ var mayReplace = map[string]string{
 	"agent.startSite: byHand":     "the table of cron as somebody has left it, which a restore takes away for a while",
 	"agent.automaticFile: byHand": "the present content, which is not written",
 
-	// recordWritten: without the check of recordFile.
-	"agent.recordFile: recordWritten":    "this is the check",
-	"agent.vhostWith: recordWritten":     "the present content, which is just what the panel writes",
-	"agent.RecordWritten: recordWritten": "for the setup, as ensureNginxBase",
-	"setup.wrote: RecordWritten":         "for the setup, as ensureNginxBase",
+	// recordWritten and recordAs: without the check of recordFile.
+	"agent.recordFile: recordAs":     "this is the check",
+	"agent.recordWritten: recordAs":  "those who call it are here",
+	"agent.vhostWith: recordWritten": "the present content, which is just what the panel writes",
+	"agent.RecordWritten: recordAs":  "for the setup, as ensureNginxBase",
+	"setup.wrote: RecordWritten":     "for the setup, as ensureNginxBase",
 
 	// Writers of files. What they get for a place of templates has been through recordFile or wrote.
 	"agent.writeFile: writes":         "calls recordFile",
@@ -56,7 +57,8 @@ var mayReplace = map[string]string{
 	"agent.writeHosts: writes":        "the line about the reports of PHP; everything else in the file stays",
 	"agent.atTheStart: writes":        "a record below /run, which nobody else has",
 	"agent.recordStart: writes":       "the same",
-	"agent.recordWritten: writes":     "the records themselves",
+	"agent.recordAs: writes":          "the records themselves",
+	"agent.isThere: writes":           "the records themselves",
 	"agent.ensureLink: writes":        "the php of a site, and the mask that keeps systemd from running programs of a site outside of its sandbox",
 	"agent.SetUpRemote: writes":       "keys and addresses of the remote backups",
 	"agent.acquireAs: writes":         "a lock",
@@ -174,10 +176,11 @@ func replaces(n ast.Node) string {
 			}
 		}
 		switch {
-		case name == "overwriting", name == "recordWritten", name == "RecordWritten":
+		case name == "overwriting", name == "recordWritten", name == "RecordWritten", name == "recordAs":
 			return name
 		case name == "WriteOwned", name == "WriteFile" && (of == "sysrun" || of == "os"),
 			name == "Write" && len(n.Args) == 3, // of a sysrun.Txn
+			name == "write" && len(n.Args) == 5, // of an Agent
 			of == "os" && (name == "Create" || name == "OpenFile"),
 			strings.HasPrefix(name, "Rename"): // of any package
 			return "writes"
