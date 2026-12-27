@@ -125,6 +125,11 @@ func (s *server) addPasskey(w http.ResponseWriter, r *http.Request) error {
 	}
 	form := passkeyList{Name: r.PostForm.Get("name")}
 	again := func(status int) error { return s.renderAccount(w, r, status, accountForm{Passkeys: form}) }
+	if r.PostForm.Get(confirmPasskeyField) != "" {
+		// No script of the panel sends that. Whatever it is, it must not go on with a code that is beside it.
+		form.Refused = "A new passkey takes your password and a code, and no other passkey. Nothing was done, and a code that you have entered is still good."
+		return again(http.StatusUnprocessableEntity)
+	}
 	name, err := auth.PasskeyLabel(form.Name)
 	var options []byte
 	ctx, cancel := context.WithTimeout(r.Context(), s.authTimeout)

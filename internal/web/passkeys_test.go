@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -359,6 +360,18 @@ func TestAPasskeyDoesNotAddAPasskey(t *testing.T) {
 			t.Errorf("the signature for %s adds a passkey: %d %s", other, res.StatusCode, res.text())
 		}
 	}
+	// Nor does it go on with what is beside it, as everywhere.
+	unused := p.code()
+	fields.Set("code", unused)
+	for _, signed := range []string{askQuestion, beginPasskey, fields.Get(confirmPasskeyField)} {
+		fields.Set(confirmPasskeyField, signed)
+		if res := p.submit("/account/passkeys", fields); res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(res.text(), "no other passkey. Nothing was done") {
+			t.Errorf("%.10s with a code: %d %s", signed, res.StatusCode, res.text())
+		}
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+		t.Errorf("the code after that: %v", err)
+	}
 	list, err := p.Auth.Passkeys(t.Context(), p.session())
 	if err != nil || len(list) != 1 {
 		t.Errorf("%d passkeys, %v", len(list), err)
@@ -672,6 +685,31 @@ func TestAskingForAConfirmationDoesNothing(t *testing.T) {
 		t.Errorf("the code after that: %v", err)
 	}
 	p.signIn() // with the present one
+}
+
+// Each notice has the mark by which the script finds it, also on pages that come later.
+func TestNoticesAreMarked(t *testing.T) {
+	names, err := fs.Glob(files, "templates/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, name := range names {
+		content, err := files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.SplitSeq(string(content), "\n") {
+			if strings.Contains(line, "with .Notice}}") {
+				if found++; !strings.Contains(line, `"notice" true`) {
+					t.Errorf("%s: %s", name, line)
+				}
+			}
+		}
+	}
+	if found < 4 {
+		t.Errorf("only %d notices: are they written in another way now?", found)
+	}
 }
 
 // A page that was loaded before a change stays, and the script says what has happened, so the answer has

@@ -405,14 +405,14 @@
 	const reasonOf = async (answer) => {
 		const page = new DOMParser().parseFromString(await answer.text(), "text/html");
 		const reasons = [...page.querySelectorAll("[data-reason]")].map((element) => element.textContent.trim());
-		if (answer.status === 409 && reasons.length === 0) {
+		const notice = page.querySelector("[data-notice]")?.textContent.trim() ?? ""; // why nothing was done
+		if (answer.status === 409 && (notice || reasons.length === 0)) {
 			// Something is not as it was when this page was loaded. The rest of the notice is about the page
 			// that the panel has sent, which nobody sees.
-			const notice = page.querySelector("[data-notice]")?.textContent.trim() ?? "";
 			const why = /^.*?\.(?=\s|$)/s.exec(notice)?.[0] ?? "Something was changed meanwhile, so nothing was done.";
 			return why + " Load this page again. What you have entered here is gone then, so copy it first.";
 		}
-		return reasons.join(" ") || "The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code.";
+		return [notice, ...reasons].filter(Boolean).join(" ") || "The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code.";
 	};
 	const isQuestion = (answer) => answer.ok && answer.headers.get("Content-Type")?.startsWith("application/json");
 	const passkeyQuestions = {

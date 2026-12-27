@@ -15,9 +15,12 @@ class Clock extends Date {
 // Of a page, this test only has the reasons in it.
 class Parser {
 	parseFromString(text) {
-		const [kind, content] = text.startsWith("NOTICE ") ? ["[data-notice]", text.slice(7)] : ["[data-reason]", text];
-		const element = { textContent: ` ${content}\n` };
-		return { querySelectorAll: (selector) => (selector === kind && content ? [element] : []), querySelector: (selector) => (selector === kind ? element : null) };
+		const [reason, notice] = text.split("NOTICE ");
+		const of = (content) => ({ textContent: ` ${content}\n` });
+		return {
+			querySelectorAll: (selector) => (selector === "[data-reason]" && reason ? [of(reason)] : []),
+			querySelector: (selector) => (selector === "[data-notice]" && notice ? of(notice) : null),
+		};
 	}
 }
 
@@ -159,6 +162,11 @@ const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, 
 		[page(422, "The key does not fit."), /^The key does not fit\.$/], [page(503, "Too many."), /^Too many\.$/], [page(502, ""), /at the moment/],
 		[page(409, "NOTICE The site a.example was changed meanwhile, so nothing was done. These are its current settings."),
 			/^The site a\.example was changed meanwhile, so nothing was done\. Load this page again\./],
+		// The page has a problem of its own as well, which was there before.
+		[page(409, "The site has a problem.NOTICE It was changed meanwhile. This is its state."), /^It was changed meanwhile\. Load this page again\./],
+		[page(422, "NOTICE The certificate was not accepted, and nothing was changed. Your code was not used. It is too weak."),
+			/^The certificate was not accepted, and nothing was changed\. Your code was not used\. It is too weak\.$/],
+		[page(503, "NOTICE The server agent did not answer."), /^The server agent did not answer\.$/],
 		[page(409, ""), /^Something was changed meanwhile, so nothing was done\. Load this page again\./],
 		[page(409, "This needs none."), /^This needs none\.$/],
 		[page(200, "", { redirected: true, url: "https://panel.example.com:8443/login" }), /signed out.*another tab/],
