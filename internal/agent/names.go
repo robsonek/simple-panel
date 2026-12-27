@@ -162,7 +162,9 @@ func (a *Agent) atTheStart(ctx context.Context) (began []api.Unguarded, err erro
 	if errors.Is(err, fs.ErrNotExist) {
 		// Also without an answer of systemd: the next run of the unit would write down that nothing was missing.
 		data = []byte(writtenAt + cmp.Or(start, "?") + "\n" + unitMissed + "\n")
-		err = write(data)
+		if err = write(data); err == nil && start == "" {
+			a.guardUnsaid = true
+		}
 	}
 	if err != nil || len(data) == 0 {
 		return nil, err
@@ -170,11 +172,18 @@ func (a *Agent) atTheStart(ctx context.Context) (began []api.Unguarded, err erro
 	if startErr != nil {
 		return nil, startErr
 	}
+	_, count, _ := strings.Cut(start, "=")
+	first := count == "" || count == "0" // the first start with this kernel, so the only one that a record can be about
 	lines := string(data)
 	if at, rest, ofAgent := strings.Cut(lines, "\n"); ofAgent && strings.HasPrefix(at, writtenAt) {
 		switch strings.TrimPrefix(at, writtenAt) {
 		case start:
-		case "?": // from now on it is known, or the record would count for every later start as well
+		case "?":
+			// A soft reboot ends the agent. So whoever has written this knows which start it is about, and another one does not.
+			if !first && !a.guardUnsaid {
+				return nil, nil
+			}
+			// From now on it is known, or the record would count for later starts as well.
 			if err := write([]byte(writtenAt + start + "\n" + rest)); err != nil {
 				return nil, err
 			}
@@ -182,8 +191,8 @@ func (a *Agent) atTheStart(ctx context.Context) (began []api.Unguarded, err erro
 			return nil, nil
 		}
 		lines = rest
-	} else if _, count, _ := strings.Cut(start, "="); count != "" && count != "0" {
-		return nil, nil // the unit only runs at the first start with this kernel
+	} else if !first {
+		return nil, nil // the unit only runs at the first start
 	}
 	for line := range strings.Lines(lines) {
 		began = append(began, api.Unguarded{About: api.UnguardedStart, What: "when the server started, " + strings.TrimSpace(line)})

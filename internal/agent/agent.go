@@ -154,6 +154,8 @@ type Agent struct {
 	unguarded error           // why GuardSites has failed
 	ofUnit    []api.Unguarded // see KeepGuards
 
+	guardUnsaid bool // atTheStart, which only KeepGuards calls, has written a record without knowing the start
+
 	readingBackup  chan struct{}                       // has room for whoever reads a backup in networkInBackup
 	backupNetworks map[api.SiteRestore]api.NetworkSpec // what that has found, with mu
 
