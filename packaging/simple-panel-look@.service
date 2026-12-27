@@ -1,0 +1,56 @@
+# Runs for each connection to simple-panel-look.socket. It has the rights of the panel, only looks, and cannot reach
+# the network. Whoever sends mails is another user, who can do nothing of this.
+[Unit]
+Description=simple-panel: report for the notifications
+# Or systemd would remember each one that has failed.
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+User=simple-panel
+Group=simple-panel
+StandardInput=null
+StandardOutput=socket
+StandardError=journal
+SyslogIdentifier=simple-panel-look
+ExecStart=/usr/bin/simple-panel panel-status server whole
+TimeoutStartSec=45s
+# Each start and end would be a line in the journal.
+LogLevelMax=notice
+SyslogLevel=notice
+Nice=10
+MemoryMax=256M
+TasksMax=64
+UMask=0077
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Whoever reads the database of the panel has to take part in its locks, which are files next to it.
+ReadWritePaths=/var/lib/simple-panel/panel
+ReadOnlyPaths=/run
+ProtectHome=yes
+# /run/dbus stays: it asks systemd whether the web interface runs.
+InaccessiblePaths=-/var/www -/etc/simple-panel -/var/log -/var/backups -/var/lib/simple-panel/notify -/run/mysqld -/dev/shm -/dev/mqueue
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# What goes through a ring of io_uring passes every filter for system calls.
+SystemCallFilter=~@privileged @resources io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM

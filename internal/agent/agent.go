@@ -156,6 +156,8 @@ type Agent struct {
 	unguarded error           // why GuardSites has failed
 	ofUnit    []api.Unguarded // see KeepGuards
 
+	guardUnsaid bool // atTheStart, which only KeepGuards calls, has written a record without knowing the start
+
 	networkPoke chan struct{} // see networkChanged
 
 	networkLock    sync.Mutex // for a load of the rules, and all of these:
@@ -228,6 +230,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpServiceList, a.listServices)
 	rpc.Handle(s, api.OpServiceRestart, a.restartService)
 	rpc.HandleRead(s, api.OpNginxCheck, a.checkNginx)
+	rpc.HandleRead(s, api.OpNotifyStatus, a.notifyStatus)
 	rpc.HandleRead(s, api.OpUpdatesList, a.listUpdates)
 	rpc.HandleLong(s, api.OpUpdatesLook, a.lookForUpdates)
 	// Next to the others: it only follows a service that installs.

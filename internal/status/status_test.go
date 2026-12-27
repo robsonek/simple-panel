@@ -22,9 +22,9 @@ func full() Report {
 			{Key: "certificate-expired", Level: Danger, Site: "shop.test", Title: "The certificate of shop.test has expired", Text: "Browsers warn everybody who opens it."},
 			{Key: "clock", Level: Warning, Title: "The clock of this server is not synchronized", Text: "Once it is wrong, nobody can sign in.\nRun on the server:", Command: "sudo simple-panel server clock"},
 		},
-		Unknown: []Missing{{Site: "blog.test", What: "the programs of blog.test", Reason: "The server did not answer in time."}},
+		Unknown: []Missing{{Site: "blog.test", What: "the programs of blog.test", Reason: "The server did not answer in time.", Keys: []string{"program-broken", "program-stopped"}}},
 		Server: &Server{
-			Panel: "0.4.0", Web: Running, Agent: Running, Started: before(100), CPUs: new(2), Load: []float64{0.42, 0.5, 0.6}, MemoryBytes: new(int64(4 << 30)), MemoryFree: new(int64(3 << 30)),
+			Panel: "0.4.0", Address: "https://panel.test:8443", Web: Running, Agent: Running, Started: before(100), CPUs: new(2), Load: []float64{0.42, 0.5, 0.6}, MemoryBytes: new(int64(4 << 30)), MemoryFree: new(int64(3 << 30)),
 			Disks: []Disk{{"/", 40 << 30, 100 << 30, 41}}, Services: []Service{{"nginx", "running"}, {"mariadb", "running"}}, Updates: &Updates{Pending: new(3), Security: new(1), Looked: before(2)}, RebootNeeded: new(true),
 			Backups:         &Backups{Next: new(at.Add(4 * time.Hour)), Places: []Place{{"local", before(20), false}, {"remote", nil, true}}},
 			Versions:        map[string]string{"nginx": "1.28.0", "debian": "13.2", "php8.4": "8.4.15"},

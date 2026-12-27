@@ -602,6 +602,7 @@ func TestTheServerPageSaysWhatItDoesNotKnow(t *testing.T) {
 			wantText(t, path, page, "Let's Encrypt may still have the earlier e-mail address", "new@example.com", "The last attempt says")
 		}
 	}
+	p.wantNothingTakenForGone(nil)
 	p.status.Email, p.status.EmailPending, p.status.EmailUnknown = "", false, true
 	for _, path := range []string{"/", "/server"} {
 		wantText(t, path, p.get(path), "could not be checked", "the e-mail address for Let's Encrypt")
