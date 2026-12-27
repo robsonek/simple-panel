@@ -179,6 +179,12 @@ type BackupSite struct {
 	LastSuccess time.Time
 	Error       string // of the last one
 	Note        string // what the last one had to leave out
+	// LastSaved is LastSuccess, or later if a backup has everything but databases that MariaDB has lost. Lacks has these
+	// if the last one was like that.
+	LastSaved time.Time `json:",omitzero"`
+	Lacks     []string  `json:",omitempty"`
+	// OfRun: a run of everything has come to the site and has ended. Before that, nobody could expect a backup.
+	OfRun bool `json:",omitempty"`
 	// Newest is the newest snapshot of the site in the place, or nil. Only BackupPlace.Sites has it.
 	Newest *BackupSnapshot `json:",omitempty"`
 }

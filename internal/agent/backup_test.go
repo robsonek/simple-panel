@@ -1344,8 +1344,8 @@ func TestTheOnlySiteOfAPlace(t *testing.T) {
 		"no room":        {&noSpace{path: "/var"}, true},
 		"no room within": {fmt.Errorf("x: %w", &noSpace{path: "/var"}), true},
 	} {
-		run := &placeRun{tried: 1}
-		run.missed(tt.err)
+		run := &placeRun{sites: []string{"a.test"}}
+		run.missed(domain(t, "a.test"), tt.err)
 		now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 		if got := run.result("a.test: x", time.Time{}, now); got.Whole != tt.whole || (got.Error != "") != tt.whole || got.LastSuccess.Equal(now) == tt.whole {
 			t.Errorf("%s: %+v", name, got)
@@ -1373,6 +1373,201 @@ func TestABusySiteWithAFreshBackupIsNoProblem(t *testing.T) {
 		}
 		if err := s.RunBackups(t.Context(), quiet); err != nil {
 			t.Errorf("with a fresh one: %v", err)
+		}
+	})
+}
+
+// Somebody backs up a site by hand, which is saved here at once and then uploaded for hours. The run of everything finds it
+// at work, and what it notes then must not stay once that has ended well.
+func TestARunDoesNotBlameABackupByHand(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		s.now = time.Now
+		s.remote(t)
+		a := domain(t, "a.test")
+		failing := func(what string, want int) {
+			t.Helper()
+			for _, place := range s.backups(t, "").Places {
+				if len(place.Failing) != want {
+					t.Errorf("%s: %s: %+v", what, place.Name, place.Failing)
+				}
+			}
+		}
+		s.backUp(t)
+		time.Sleep(20 * time.Hour)
+		repos, err := s.repositories()
+		if err != nil {
+			t.Fatal(err)
+		}
+		release, err := s.acquire(t.Context(), siteLock(a))
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := s.now()
+		if err := s.recordSiteBackup(repos[0], a, siteOutcome{read: read}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(3 * time.Hour)
+		if err := s.RunBackups(t.Context(), quiet); err != nil {
+			t.Errorf("while it is uploaded: %v", err)
+		}
+		failing("while it is uploaded", 0)
+		// It takes so long that the last one in the other place is older than the schedule.
+		time.Sleep(3 * time.Hour)
+		if err := s.RunBackups(t.Context(), quiet); err == nil {
+			t.Error("a site without a recent backup was at work, and nobody says so")
+		}
+		if list := s.backups(t, ""); len(list.Places[0].Failing) != 0 || len(list.Places[1].Failing) != 1 {
+			t.Errorf("%+v", list.Places)
+		}
+		if err := s.recordSiteBackup(repos[1], a, siteOutcome{read: read}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		failing("once it has ended", 0)
+	})
+}
+
+// A site that has lost a database is saved but for that.
+func TestABackupWithoutALostDatabase(t *testing.T) {
+	s, _, m := backupServer(t)
+	clock := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	s.apply(phpSite(t, "b.test"))
+	s.createDB(t, "b.test", "blog", "blog")
+	s.backUp(t)
+	good := clock
+	delete(m.tables, "shop")
+	delete(m.tables, "blog")
+	clock = clock.Add(72 * time.Hour)
+	if err := s.RunBackups(t.Context(), quiet); err == nil {
+		t.Error("nobody has to know")
+	}
+	place := s.backups(t, "").Places[0]
+	if place.Own == nil || place.Own.Whole || place.Own.Error != "" || len(place.Failing) != 2 {
+		t.Fatalf("all sites have lost one, and the place is %+v, %+v", place.Own, place.Failing)
+	}
+	if of := place.Failing[0]; !of.LastSuccess.Equal(good) || !of.LastSaved.Equal(clock) || !slices.Equal(of.Lacks, []string{"shop"}) || !of.OfRun {
+		t.Errorf("%+v", of)
+	}
+	if one := s.backups(t, "a.test").Places[0].Site; one == nil || !one.LastSaved.Equal(clock) || len(one.Lacks) != 1 {
+		t.Errorf("asked for alone: %+v", one)
+	}
+}
+
+// What was noted about a site is not about another one that gets the name later.
+func TestAnotherSiteOfTheSameNameHasNoFailures(t *testing.T) {
+	s, _, _ := backupServer(t)
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := domain(t, "b.test")
+	s.apply(staticSite(t, "b.test"))
+	if err := s.recordSiteBackup(repos[0], b, siteOutcome{}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recordSiteBackup(repos[0], b, siteOutcome{err: errors.New("no")}, quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if place := s.backups(t, "").Places[0]; len(place.Failing) != 1 || place.Failing[0].LastSuccess.IsZero() {
+		t.Fatalf("%+v", place.Failing)
+	}
+	s.mustDo(s.delete(staticSite(t, "b.test")))
+	s.apply(staticSite(t, "b.test"))
+	of := func() *api.BackupSite { return s.backups(t, "b.test").Places[0].Site }
+	if got := of(); got != nil {
+		t.Errorf("the new one has %+v", got)
+	}
+	// Its first failure takes nothing over from there either.
+	if err := s.recordSiteBackup(repos[0], b, siteOutcome{err: errors.New("no")}, quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if got := of(); got == nil || got.Error != "no" || !got.LastSuccess.IsZero() || got.OfRun {
+		t.Errorf("%+v", got)
+	}
+	// A record of an earlier version has no UID, and is about the site that is there.
+	s.mustDo(s.changeBackupState(func(state *backupState) error {
+		state.place(api.BackupLocal).Sites["b.test"] = siteBackupState{Error: "old"}
+		return nil
+	}))
+	if got := of(); got == nil || got.Error != "old" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// The account comes first. A site that is created while a run comes to it has nothing to save yet.
+func TestASiteThatIsBeingCreatedIsNoFailure(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.apply(staticSite(t, "b.test"))
+	s.mustRemove(specPath(domain(t, "b.test")))
+	s.backUp(t)
+	place := s.backups(t, "").Places[0]
+	if len(place.Failing) != 0 || place.Own == nil || place.Own.Error != "" || slices.ContainsFunc(place.Sites, func(one api.BackupSite) bool { return one.Domain.String() == "b.test" }) {
+		t.Errorf("%+v", place)
+	}
+}
+
+// What cannot be noted for a site is said for the place, and by the job.
+func TestWhatCannotBeNotedIsSaid(t *testing.T) {
+	for name, fails := range map[string]error{"a backup that is there": nil, "one that has failed": errors.New("the table orders cannot be read")} {
+		run := &placeRun{sites: []string{"a.test", "b.test"}}
+		run.missed(domain(t, "a.test"), &unrecorded{fails, errors.New("no room for the state")})
+		got := run.result("x", time.Time{}, time.Now())
+		if got.Whole || !strings.Contains(got.Error, "a.test: ") || !strings.Contains(got.Error, "no room for the state") || fails != nil && !strings.Contains(got.Error, "the table orders") {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if want := map[bool]int{true: 1}[fails != nil]; run.failed != want {
+			t.Errorf("%s: %d have failed, want %d", name, run.failed, want)
+		}
+	}
+	// The state of the backups cannot be written.
+	s, _, _ := backupServer(t)
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.RemoveAll(s.at(backupStatePath)), os.MkdirAll(s.at(backupStatePath+"/x"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	err = s.recordSiteBackup(repos[0], domain(t, "a.test"), siteOutcome{}, func(text string) { said = append(said, text) })
+	if _, ok := errors.AsType[*unrecorded](err); !ok || len(said) != 1 || !strings.Contains(said[0], "a.test") {
+		t.Errorf("%v, %q", err, said)
+	}
+}
+
+// A place whose list cannot be tidied up has a problem of its own.
+func TestAPlaceThatCannotBeTidiedUp(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.fail["snapshots "+localAddress] = "Fatal: no"
+	if err := s.RunBackups(t.Context(), quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if own := s.backups(t, "").Places[0].Own; own == nil || own.Error == "" || own.Whole || !own.LastSuccess.IsZero() {
+		t.Errorf("%+v", own)
+	}
+}
+
+// Whoever stops a run is no failure of the site that it was at.
+func TestARunThatIsStoppedNotesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		ctx, stop := context.WithCancel(t.Context())
+		go func() {
+			time.Sleep(time.Second)
+			stop()
+		}()
+		if err := s.RunBackups(ctx, quiet); !errors.Is(err, context.Canceled) {
+			t.Errorf("%v", err)
+		}
+		if place := s.backups(t, "").Places[0]; len(place.Failing) != 0 || !place.LastRun.IsZero() {
+			t.Errorf("%+v", place)
 		}
 	})
 }

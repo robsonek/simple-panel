@@ -196,8 +196,37 @@ type siteBackupState struct {
 	// LastDeletion is LastSuccess of the last backup that was made for the deletion of the site.
 	LastDeletion time.Time `json:",omitzero"`
 	Error, Note  string
+	// UID is that of the site when this was recorded. Another site of the same name has another one, and none of this is
+	// about that. It is 0 in the records of an earlier version.
+	UID int `json:",omitempty"`
+	// LastSaved is LastSuccess, or later if a backup has everything but the databases that MariaDB has lost. Read is when
+	// that one began to read the site, and Lacks has the databases if the last one was like that.
+	LastSaved, Read time.Time `json:",omitzero"`
+	Lacks           []string  `json:",omitempty"`
+	// OfRun: a run of everything has come to the site and has ended.
+	OfRun bool `json:",omitempty"`
 	// Slow: the last backup was given up because of its limits. It comes last next time.
 	Slow bool `json:",omitempty"`
+}
+
+// of returns what is known about the site with this UID: nothing if this is about one before it.
+func (s siteBackupState) of(uid int) siteBackupState {
+	if s.UID != 0 && uid != 0 && s.UID != uid {
+		return siteBackupState{}
+	}
+	return s
+}
+
+func (s siteBackupState) isNothing() bool {
+	return s.LastSuccess.IsZero() && s.saved().IsZero() && s.Error == ""
+}
+
+// saved returns when the site was last saved, but for databases that MariaDB has lost.
+func (s siteBackupState) saved() time.Time {
+	if s.LastSuccess.After(s.LastSaved) {
+		return s.LastSuccess
+	}
+	return s.LastSaved
 }
 
 func (s *backupState) place(name string) *placeState {
@@ -761,9 +790,9 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	if err != nil {
 		return list, err
 	}
-	here := map[string]bool{panelHost: true}
+	here, uids := map[string]bool{panelHost: true}, map[string]int{}
 	for _, acct := range accts.Users {
-		here[acct.Domain.String()] = true
+		here[acct.Domain.String()], uids[acct.Domain.String()] = true, acct.UID
 	}
 	remote := new(RemoteConfig)
 	hasRemote, err := a.readJSON(remotePath, remote)
@@ -781,7 +810,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	deleted := map[ident.Domain]*api.DeletedSite{}
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
-		described := describePlace(name, of, here, req.Site)
+		described := describePlace(name, of, uids, req.Site)
 		described.Address = addresses[name]
 		// The last run has said so, or there was none yet since the place was connected. Either ends
 		// with the number of days.
@@ -920,15 +949,17 @@ func addNewest(place api.BackupPlace, snaps []snapshot) {
 	}
 }
 
-func describePlace(name string, s *placeState, here map[string]bool, site *ident.Domain) api.BackupPlace {
+// describePlace says how a place is. uids are those of the sites that are here.
+func describePlace(name string, s *placeState, uids map[string]int, site *ident.Domain) api.BackupPlace {
 	place := api.BackupPlace{Name: name, LastRun: s.LastRun, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError, Own: s.Own}
 	for _, host := range slices.Sorted(maps.Keys(s.Sites)) {
 		domain, err := ident.ParseDomain(host)
-		if err != nil || !here[host] {
+		uid, here := uids[host]
+		of := s.Sites[host].of(uid)
+		if err != nil || !here || of.isNothing() {
 			continue
 		}
-		of := s.Sites[host]
-		described := api.BackupSite{Domain: domain, LastSuccess: of.LastSuccess, Error: of.Error, Note: of.Note}
+		described := api.BackupSite{Domain: domain, LastSuccess: of.LastSuccess, LastSaved: of.saved(), Lacks: of.Lacks, OfRun: of.OfRun, Error: of.Error, Note: of.Note}
 		if site != nil && domain == *site {
 			place.Site = &described
 		} else if site == nil {
