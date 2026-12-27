@@ -677,6 +677,21 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 		checkSite(t, spec)
 	}
 	gone()
+	noStatus := func(when string) {
+		t.Helper()
+		socket := "sp-status-" + spec.User.String() + ".socket"
+		if state := property(t, socket, "ActiveState"); state != "active" {
+			t.Errorf("%s: %s is %s", when, socket, state)
+		}
+		out := asSite(t, spec, `python3 -c 'import socket; s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect("`+api.StatusSocket(spec.User.String())+`"); print("answer", s.recv(100))'`)
+		if strings.TrimSpace(out) != "answer b''" {
+			t.Errorf("%s: the socket for the status says %q", when, out)
+		}
+		if failed := output(t, "/usr/bin/systemctl", "list-units", "--failed", "--plain", "--no-legend"); strings.Contains(failed, "sp-status-") {
+			t.Errorf("%s: failed units: %s", when, failed)
+		}
+	}
+	noStatus("after the removal")
 	if now := readOptional("/etc/hosts"); !bytes.Equal(now, blocked) {
 		t.Errorf("the removal has changed /etc/hosts:\n%s", now)
 	}
@@ -703,14 +718,22 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 	checkPanel(t, link)
 	checkHealthy(t, spec)
 
+	// The site asks how it is all the time meanwhile, which does not keep the user of the panel.
+	asking := make(chan string)
+	go func() {
+		asking <- asSite(t, spec, `timeout 20 sh -c 'while :; do simple-panel status >/dev/null 2>&1; python3 -c "import socket; s = socket.socket(socket.AF_UNIX); s.connect(\"`+api.StatusSocket(spec.User.String())+`\"); s.recv(100)" 2>/dev/null; done'; true`)
+	}()
+	time.Sleep(2 * time.Second)
 	out := aptGet(t, "purge", "simple-panel")
+	<-asking
+	noStatus("after the purge")
 	deleted, kept := purgeSummary(t, out)
 	for _, want := range []string{"database", "accounts", "settings", "system user simple-panel"} {
 		if !strings.Contains(deleted, want) {
 			t.Errorf("purge does not say that it deleted the %s:\n%s", want, out)
 		}
 	}
-	if !strings.Contains(kept, "sites") || !strings.Contains(kept, "sockets for the reload of PHP") || !strings.Contains(kept, "Redis with its data in /var/lib/simple-panel/redis") {
+	if !strings.Contains(kept, "sites") || !strings.Contains(kept, "sockets for the reload of PHP and for their status") || !strings.Contains(kept, "Redis with its data in /var/lib/simple-panel/redis") {
 		t.Errorf("purge does not say what it keeps:\n%s", out)
 	}
 	if state := property(t, reloadUnit(spec)+".socket", "ActiveState"); state != "active" {

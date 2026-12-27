@@ -50,7 +50,18 @@ from its next start on"
 		echo "simple-panel: warning: $hosts was left as it is; the line for telemetry.sury.org keeps PHP from reporting its version, remove it yourself if you do not want that" >&2
 	fi
 fi
-# userdel refuses while a process of the user runs. The purge goes on.
+# What answers a site that asks how it is runs as this user, and userdel refuses while a process of the user runs. The
+# sockets start again below, as the other units of the sites stay: a new installation needs them. Until then each
+# question fails at once.
+sockets=
+for unit in /etc/systemd/system/sp-status-*.socket; do
+	[ ! -e "$unit" ] || sockets="$sockets ${unit##*/}"
+done
+if [ -n "$sockets" ] && [ -d /run/systemd/system ]; then
+	# shellcheck disable=SC2086 # one word for each
+	systemctl stop $sockets 'sp-status-*@*.service' || true
+fi
+# The purge goes on if the user stays.
 user=", and the system user simple-panel"
 if getent passwd simple-panel >/dev/null && ! userdel simple-panel; then
 	user=
@@ -59,10 +70,14 @@ elif getent group simple-panel >/dev/null && ! groupdel simple-panel; then
 	user=
 	echo "simple-panel: warning: the group simple-panel was not deleted" >&2
 fi
+if [ -n "$sockets" ] && [ -d /run/systemd/system ]; then
+	# shellcheck disable=SC2086 # one word for each
+	systemctl start $sockets || true
+fi
 cat <<MSG
 Deleted: the database of the panel, with its accounts and settings$user$reports.
 Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration,
-their sockets for the reload of PHP and their certificates in /etc/simple-panel and
+their sockets for the reload of PHP and for their status, and their certificates in /etc/simple-panel and
 /etc/systemd/system, their Redis with its data in /var/lib/simple-panel/redis,
 their SSH keys in /etc/ssh/authorized_keys.d, their logs in /var/log/simple-panel
 and the record of their users in /var/lib/simple-panel, and the backups in
