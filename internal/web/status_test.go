@@ -113,11 +113,8 @@ func (p *serverPanel) wantKeysOfUnknown() {
 		p.mu.Unlock()
 		for _, problem := range before.Problems {
 			same := func(other status.Problem) bool { return other.Key == problem.Key && other.Site == problem.Site }
-			covers := func(m status.Missing) bool {
-				return (m.Site == "" || m.Site == problem.Site) && slices.Contains(m.Keys, problem.Key)
-			}
-			if !slices.ContainsFunc(r.Problems, same) && !slices.ContainsFunc(r.Unknown, covers) {
-				p.t.Errorf("without %s, nobody says that %s of %q may be there: %+v", op, problem.Key, problem.Site, r.Unknown)
+			if !slices.ContainsFunc(r.Problems, same) && !r.CanHave(problem.Key, problem.Site) {
+				p.t.Errorf("without %s, nobody says that %s of %q may be there: %+v, %+v", op, problem.Key, problem.Site, r.Unknown, r.Skipped)
 			}
 		}
 	}
@@ -179,7 +176,7 @@ func TestEveryWarningHasAKey(t *testing.T) {
 			case *ast.ValueSpec: // these only say what an answer is needed for, as the next ones
 				return !strings.HasPrefix(n.Names[0].Name, "about") && n.Names[0].Name != "dashboardQuestions"
 			case *ast.CallExpr:
-				if called, ok := n.Fun.(*ast.SelectorExpr); ok && strings.HasPrefix(called.Sel.Name, "cannotCheck") {
+				if called, ok := n.Fun.(*ast.SelectorExpr); ok && (strings.HasPrefix(called.Sel.Name, "cannotCheck") || called.Sel.Name == "skip") {
 					return false
 				}
 			case *ast.BasicLit:
@@ -399,6 +396,7 @@ func TestTroublesOfASite(t *testing.T) {
 			t.Errorf("%s: the server: %q", name, problemsOf(all))
 		}
 		p.wantSameReport(p.get("/"))
+		p.wantNothingTakenForGone(p.coversOfSite())
 	}
 }
 
@@ -782,5 +780,22 @@ func TestTheMailsKnowAllCommands(t *testing.T) {
 	}
 	if found < 15 {
 		t.Errorf("only %d commands", found)
+	}
+}
+
+// Several troubles with the same key are told apart by what they are about, or the second one would be no news.
+func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.SSH.Passwords, p.status.SSH.Root = true, true
+	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedStart} {
+		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
+	}
+	var got []string
+	for _, problem := range p.serverReport().Problems {
+		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
+	}
+	slices.Sort(got)
+	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard start", "ssh-open passwords+logins of root"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }

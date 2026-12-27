@@ -163,21 +163,44 @@ func (t *thing) along() bool {
 
 // turnsInto are problems that take the place of another one. That is news, but not that the first one is gone.
 var turnsInto = map[string][]string{
-	"backup-failed":    {"backup-old"},
-	"certificate-ends": {"certificate-expired"},
-	"program-stopped":  {"program-broken"},
-	"redis-almost":     {"redis-full", "redis-down"},
-	"redis-full":       {"redis-down"},
-	"service-off":      {"service-down", "service-missing"},
-	"service-down":     {"service-missing", "service-off"},
-	"site-damaged":     {"site-missing"},
-	"site-failed":      {"site-missing", "site-damaged", "site-unfinished"},
-	"site-unfinished":  {"site-missing", "site-damaged", "site-failed"},
-	"updates-unknown":  {"updates-not-seen"},
+	"backup-failed":        {"backup-old"},
+	"certificate-ends":     {"certificate-missing", "certificate-expired", "certificate-not-real"},
+	"certificate-expired":  {"certificate-missing", "certificate-not-real"},
+	"certificate-missing":  {"certificate-expired", "certificate-not-real"},
+	"certificate-not-real": {"certificate-missing", "certificate-expired"},
+	"program-broken":       {"program-stopped", "program-paused"},
+	"program-paused":       {"program-broken", "program-stopped"},
+	"program-stopped":      {"program-broken", "program-paused"},
+	"redis-almost":         {"redis-full", "redis-down"},
+	"redis-full":           {"redis-down"},
+	"service-down":         {"service-missing", "service-off", "service-replaced"},
+	"service-missing":      {"service-down", "service-off", "service-replaced"},
+	"service-off":          {"service-down", "service-missing", "service-replaced"},
+	"service-replaced":     {"service-down", "service-missing", "service-off"},
+	"site-damaged":         {"site-missing"},
+	"site-failed":          {"site-missing", "site-damaged", "site-unfinished"},
+	"site-unfinished":      {"site-missing", "site-damaged", "site-failed"},
+	"updates-unknown":      {"updates-not-seen"},
 }
 
-// problemsOf are the problems of a report that the mails are about, with what nobody could find out among them.
+// Becomes reports whether a problem with the key other can take the place of one with this key about the same, so that
+// the first one is not solved although no report has it any more.
+func Becomes(key, other string) bool { return slices.Contains(turnsInto[key], other) }
+
+// problemsOf are the problems of a report that the mails are about, with what nobody could find out among them. If there
+// are too many, those that count least are left out, see inTurn.
 func problemsOf(r status.Report) []status.Problem {
+	all := inTurn(allOf(r))
+	all = all[:min(len(all), mostProblems)]
+	for i := range all {
+		for _, text := range []*string{&all[i].Key, &all[i].Site, &all[i].Title} {
+			*text = Cut(*text, mostWord)
+		}
+	}
+	return all
+}
+
+func allOf(r status.Report) []status.Problem {
 	var all []status.Problem
 	silent := false // if the agent does not run, that is the reason for all that is not known
 	for _, p := range r.Problems {
@@ -335,7 +358,7 @@ func (m *Memory) isPart(t thing) bool {
 		if other.Site != t.Site || !other.Here {
 			return false
 		}
-		return other.Key == t.Key && slices.Contains(t.With, other.Name) || other.Name == t.Name && slices.Contains(turnsInto[t.Key], other.Key)
+		return other.Key == t.Key && slices.Contains(t.With, other.Name) || other.Name == t.Name && Becomes(t.Key, other.Key)
 	})
 }
 

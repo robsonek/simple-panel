@@ -44,6 +44,8 @@ In the first minutes after a start of the server it can be 2, because it is not 
 
 A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.
 
+A site that is being changed right now is no alarm either: the code stays 0 if nothing else is wrong. What cannot be said about the site during that time is only in the [JSON](#for-other-programs), under `skipped`.
+
 ## For other programs
 
 With `--json` the same comes as JSON:
@@ -60,6 +62,7 @@ sudo simple-panel status --json
 | `status` | `ok`, `attention` or `unknown`, for the exit codes 0, 1 and 2 |
 | `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, and a `command` for the server if one helps |
 | `unknown` | `what` could not be found out about which `site`, the `reason`, and `keys`: the problems that there could be without anybody knowing. If one of them was there before and is not among the `problems` now, that does not mean that it is gone |
+| `skipped` | The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for `status` and the exit code. A program that remembers problems from one answer to the next has to look at these `keys` as well before it takes one for gone |
 | `server` | The version and the address of the panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
 | `sites` | All sites, or the one that you ask about |
 

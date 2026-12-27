@@ -1283,6 +1283,7 @@ func (h *health) aboutPrograms() {
 		if h.lacks(all.site.Spec.Domain) { // which is said anyway
 			differences = nil
 		}
+		h.skipPrograms(all, differences)
 		if inWork[all.site.Spec.Domain] {
 			troubles = slices.DeleteFunc(troubles, func(one programTrouble) bool { return one.troubleKind == programsStopped })
 		}
@@ -1302,6 +1303,7 @@ func (h *health) aboutPrograms() {
 			continue
 		}
 		if !(sitePrograms{site: *site}).settled() {
+			h.skip(site.Spec.Domain.String(), "the programs of "+site.Spec.Domain.String(), notSettled, "program-differs")
 			continue
 		}
 		var troubles []programTrouble
@@ -1309,6 +1311,30 @@ func (h *health) aboutPrograms() {
 			troubles = append(troubles, programTrouble{programsUnlisted, name.String(), ""})
 		}
 		h.warnOfPrograms(*site, troubles)
+	}
+}
+
+// notSettled is the reason if a difference between the panel and the server is no trouble.
+const notSettled = "Its last change has not ended yet, or the site was just put back."
+
+// skipPrograms notes what troubles leaves out.
+func (h *health) skipPrograms(all sitePrograms, differences []programTrouble) {
+	name := all.site.Spec.Domain.String()
+	for _, one := range all.server {
+		what := "the program " + one.Name.String() + " of " + name
+		if slices.Contains(all.list.Going, one.Name) {
+			h.skip(name, what, "It is to be deleted.", "program-broken", "program-stopped", "program-paused")
+		} else if one.Restoring {
+			h.skip(name, what, "It waits for the end of a restore.", "program-broken", "program-stopped", "program-paused")
+		}
+	}
+	if !all.settled() {
+		h.skip(name, "whether the programs of "+name+" are as in the panel", notSettled, "program-differs")
+	}
+	for _, one := range differences {
+		if one.troubleKind == programsMissing || one.troubleKind == programsOffMissing {
+			h.skip(name, "the program "+one.name+" of "+name, "The server does not have it.", "program-broken", "program-stopped", "program-paused")
+		}
 	}
 }
 
