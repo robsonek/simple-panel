@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -532,6 +533,11 @@ func TestATableThatGoesDuringALoadComesBack(t *testing.T) {
 	if _, now := n.loaded(); now != loads {
 		t.Error("the rules were loaded because of a question without an answer")
 	}
+	if stays, _ := n.networkStays(t.Context()); !stays {
+		if _, now := n.loaded(); now == loads {
+			t.Error("the table may be away, and nobody loads it")
+		}
+	}
 	n.silent = ""
 	// Somebody changes the rules between the load and the first look. That must not count as right from then on.
 	n.apply(phpSite(t, "c.test"))
@@ -1051,5 +1057,28 @@ func TestWhoHasTheRulesMadeAgain(t *testing.T) {
 	n.renewServer(gently(t.Context(), seen...), r, seen)
 	if len(r.Problems) > 0 || n.read(networkPath) != want {
 		t.Errorf("%v, %s", r.Problems, n.read(networkPath))
+	}
+}
+
+// Rules that cannot be loaded are not tried every second for ever.
+func TestTheRepairBecomesRarer(t *testing.T) {
+	every := networkEvery
+	networkEvery = 400 * time.Millisecond
+	defer func() { networkEvery = every }()
+	n := newNetKernel(t)
+	n.write(networkRules, "nonsense\n")
+	var tries atomic.Int32
+	run := n.run
+	n.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+		if len(c.Args) > 1 && c.Args[0] == "-f" {
+			tries.Add(1)
+		}
+		return run.Run(ctx, c)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	n.repairNetwork(ctx, nil, make(chan struct{}, 1))
+	if got := tries.Load(); got < 2 || got > 5 {
+		t.Errorf("%d tries in one second", got)
 	}
 }

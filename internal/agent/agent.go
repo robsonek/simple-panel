@@ -160,7 +160,9 @@ type Agent struct {
 	networkSeen    string     // what the kernel had after it
 	networkRange   string     // the ports that the rules have
 
-	networkRepaired int // see networkRepairs, only for repairNetwork
+	// Only for repairNetwork:
+	networkRepaired int // see networkRepairs
+	networkUnsure   int // how often in a row the kernel has not said what it has
 
 	// With mu:
 	networkProblem string // see renewNetwork

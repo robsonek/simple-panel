@@ -774,6 +774,8 @@ func (a *Agent) KeepNetwork(ctx context.Context) {
 func (a *Agent) repairNetwork(ctx context.Context, changed <-chan struct{}, anew chan<- struct{}) {
 	look := time.NewTicker(networkEvery)
 	defer look.Stop()
+	first := min(time.Second, networkEvery)
+	again := first
 	for ctx.Err() == nil {
 		stays, err := a.networkStays(ctx)
 		if !stays {
@@ -783,8 +785,11 @@ func (a *Agent) repairNetwork(ctx context.Context, changed <-chan struct{}, anew
 			}
 		}
 		var soon <-chan time.Time
-		if err != nil { // the kernel may only have been busy with the change
-			soon = time.After(min(time.Second, networkEvery))
+		if err == nil {
+			again = first
+		} else if again < networkEvery { // the kernel may only have been busy with the change
+			soon = time.After(again)
+			again *= 2
 		}
 		for waits := true; waits; {
 			select {
@@ -808,12 +813,17 @@ func (a *Agent) networkStays(ctx context.Context) (stays bool, err error) {
 	a.networkLock.Unlock()
 	loaded := false
 	if known {
-		loaded, err = a.networkLoaded(ctx)
+		if loaded, err = a.networkLoaded(ctx); err == nil {
+			a.networkUnsure = 0
+		} else if a.networkUnsure++; a.networkUnsure > 1 {
+			// Twice without an answer: the table may be away, and to load the same rules once more does no harm.
+			loaded, err = false, nil
+		}
 	} else if there, err := a.exists(networkRules); err != nil || !there {
 		return false, err // nothing was ever loaded here, or nobody can tell
 	}
 	if err == nil && !loaded {
-		if known {
+		if known && a.networkUnsure == 0 {
 			slog.Warn("somebody has removed or changed the rules for what sites reach in the network, so they are loaded again")
 		}
 		a.networkRepaired++
