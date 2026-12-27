@@ -18,7 +18,7 @@ For more about one site, put its domain behind it. That also names cron jobs and
 sudo simple-panel status example.com
 ```
 
-It works while the web interface of the panel does not run, and says so then. If the agent does not run, which manages the server, hardly anything can be found out, and that is what it says.
+It works while the web interface of the panel does not run, and says so then. It also says so if the agent does not run, which is the part of the panel that manages the server. Hardly anything else can be found out then, and each of these things is named.
 
 ## Your own site
 
@@ -28,7 +28,7 @@ The user of a site has the same command, without `sudo` and without a domain, in
 simple-panel status
 ```
 
-It shows only this site: PHP and its limits, memory and processes, programs, Redis, cron jobs, the certificate, the backups and what differs. It says nothing about the server or other sites. If something is only for the administrator to know, it says that there is something, and he sees the rest in the panel.
+It shows only this site: PHP and its limits, memory and processes, programs, Redis, cron jobs, the certificate, the backups and what differs. It says nothing about other sites. If the reason for a problem of your site is only for the administrator to know, it says that there is a problem, and he sees the rest in the panel. What is wrong with the server as a whole is not in it.
 
 Only a few answers are given within ten seconds, one after the other. So a script that asks all the time waits longer and longer.
 
@@ -36,11 +36,11 @@ Only a few answers are given within ten seconds, one after the other. So a scrip
 
 | Exit code | What it means |
 |---|---|
-| 0 | All that was looked at is well |
-| 1 | Something needs attention. That is so for everything that the dashboard shows in red or yellow |
-| 2 | No problem is known, but something could not be found out. Or the command was used in a wrong way |
+| 0 | All is well |
+| 1 | Something needs attention, or could not be found out. That is so for everything that the dashboard shows in red or yellow |
+| 2 | Nothing at all could be found out, for example because the panel was just updated and has not started since. Or the command was used in a wrong way |
 
-In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you only if it stays like that for ten minutes, for example.
+In the first minutes after a start of the server it can be 1, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you only if it stays like that for ten minutes, for example.
 
 A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.
 
@@ -57,13 +57,13 @@ sudo simple-panel status --json
 | `version` | 1. It only changes if a program that reads this would have to be changed as well. New fields can come at any time |
 | `about` | `server`, or the domain of the site |
 | `time` | When this was looked at |
-| `status` | `ok`, `attention` or `unknown`, like the exit code |
-| `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program or a disk, a `title`, a `text`, and a `command` for the server if one helps |
+| `status` | `ok`, `attention` or `unknown`, for the exit codes 0, 1 and 2 |
+| `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, and a `command` for the server if one helps |
 | `unknown` | `what` could not be found out about which `site`, and the `reason` |
 | `server` | Panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
 | `sites` | All sites, or the one that you ask about |
 
-Times are in UTC, such as `2026-12-26T22:10:00Z`, and sizes in bytes. What is not known is `null` and never missing, and so is what there is not, such as `php` for a static site. While a site is being changed, its `state` is `working`, and more than usual can be `null`. `differences` is `null` in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is `null`, because the server has not looked for any yet.
+Each text is on one line. Times are in UTC, such as `2026-12-26T22:10:00Z`, and sizes in bytes. What is not known is `null` and never missing, and so is what there is not, such as `php` for a static site. While a site is being changed, its `state` is `working`, and more than usual can be `null`. `differences` is `null` in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is `null`, because the server has not looked for any yet.
 
 The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel.
 
@@ -95,17 +95,24 @@ To take it back, run `sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watc
 
 ### Nagios and what works like it
 
-These systems take 2 for critical and 3 for unknown. So put this in between, for example as the file `/usr/local/lib/check-panel` on the monitoring system:
+These systems take 1 for a warning, 2 for critical and 3 for unknown. This script gives them that: critical if one of the problems is a `danger`, such as a service or the agent of the panel that does not run, and a warning for everything else. Put it for example into the file `/usr/local/lib/check-panel` on the monitoring system:
 
 ```sh
 #!/bin/sh
-ssh watch@ADDRESS
-code=$?
-[ "$code" -ne 2 ] || code=3
-exit "$code"
+report=$(ssh watch@ADDRESS)
+case $? in
+0) echo "All is well"; exit 0 ;;
+1) ;;
+*) echo "The server gives no report"; exit 3 ;;
+esac
+case $report in
+*'"level": "danger"'*) echo "Something is wrong, see the dashboard"; exit 2 ;;
+esac
+echo "Something needs attention, see the dashboard"
+exit 1
 ```
 
-`ssh` itself ends with 255 if it does not reach the server, which also counts as unknown there.
+If `ssh` does not reach the server, that is unknown as well.
 
 ## Keys of problems
 
@@ -114,6 +121,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | Key | What it means |
 |---|---|
 | `panel-stopped` | The web interface of the panel does not run |
+| `agent-stopped` | The agent, which manages the server, does not run or does not answer |
 | `nginx-config` | Nginx cannot start again with its present files |
 | `service-down` | A service does not run, or does not come to the end of its start |
 | `service-off` | Somebody has turned a service off, now or from the next restart of the server on |
