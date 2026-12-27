@@ -1,10 +1,11 @@
-# "simple-panel notify setup" turns this on, and "simple-panel notify off" turns it off. The times count from the start
-# of the server and from the end of the last look, so a clock that is set changes nothing.
+# "simple-panel notify setup" turns this on, and "simple-panel notify off" turns it off. The times count from its own
+# start, such as that of the server, and from the end of the last look, so a clock that is set changes nothing. OnBootSec
+# would not do: systemd leaves that out for a timer that has run before and is started again.
 [Unit]
 Description=simple-panel: look for problems to send a mail about
 
 [Timer]
-OnBootSec=3min
+OnActiveSec=3min
 OnUnitInactiveSec=5min
 AccuracySec=30s
 

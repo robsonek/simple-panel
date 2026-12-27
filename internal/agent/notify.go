@@ -51,12 +51,12 @@ func (a *Agent) SetUpNotify(ctx context.Context, s notify.Settings) error {
 	if err := a.writeFile(file{path: notify.SettingsPath, data: data, mode: 0o600}); err != nil {
 		return err
 	}
-	if err := a.systemctl(ctx, "enable", notify.Timer); err != nil {
-		return fmt.Errorf("the settings are saved, but nobody looks for problems yet: %w", err)
-	}
-	// Not only started: one that has nothing to wait for any more would never begin again.
-	if err := a.systemctl(ctx, "restart", notify.Timer); err != nil {
-		return fmt.Errorf("the settings are saved, but nobody looks for problems yet: %w", err)
+	// The timer not only started: one that has nothing to wait for any more would never begin again. The first look
+	// comes at once.
+	for _, args := range [][]string{{"enable", notify.Timer}, {"restart", notify.Timer}, {"start", "--no-block", notify.Service}} {
+		if err := a.systemctl(ctx, args...); err != nil {
+			return fmt.Errorf("the settings are saved, but nobody looks for problems yet: %w", err)
+		}
 	}
 	return nil
 }

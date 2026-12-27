@@ -176,7 +176,7 @@ func TestUpgradeFrom040WithMails(t *testing.T) {
 	if err := os.MkdirAll(slower, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	write(t, slower+"/test.conf", "[Timer]\nOnUnitInactiveSec=\nOnBootSec=\nOnBootSec=3min\nOnUnitInactiveSec=1d\n")
+	write(t, slower+"/test.conf", "[Timer]\nOnUnitInactiveSec=\nOnActiveSec=\nOnActiveSec=3min\nOnUnitInactiveSec=1d\n")
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	for range 6 {
 		looks(t, 1)
