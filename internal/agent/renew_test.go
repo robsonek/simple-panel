@@ -493,6 +493,21 @@ func TestThePageSaysWhatIsNotKnownAboutTheFiles(t *testing.T) {
 	if list := s.listed(); list.Looking || len(list.Problems) > 0 {
 		t.Errorf("after the setup: %+v", list)
 	}
+	if s.listed().Unclear {
+		t.Error("it is not clear although everything was looked at")
+	}
+	// The last look has ended in the middle, or nobody can tell what is mounted.
+	s.renewal = &renewal{Broken: true}
+	if list := s.listed(); !list.Unclear || len(list.Notes) != 1 {
+		t.Errorf("after half a look: %+v", list)
+	}
+	s.renewal = last
+	mounted := s.read("/proc/self/mountinfo")
+	s.remove("/proc/self/mountinfo")
+	if list := s.listed(); !list.Unclear {
+		t.Errorf("without a list of what is mounted: %+v", list)
+	}
+	s.write("/proc/self/mountinfo", mounted)
 	// The agent has just started.
 	s.renewal = nil
 	if list := s.listed(); !list.Looking {

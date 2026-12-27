@@ -542,6 +542,9 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	if err != nil {
 		return nil, f, err
 	}
+	if h.pending, err = s.Store.PendingJobs(ctx, api.OpTLSIssue); err != nil {
+		return nil, f, err
+	}
 	var all sync.WaitGroup
 	var usage *api.SiteUsages
 	problems := make([]error, 5)

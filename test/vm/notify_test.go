@@ -200,6 +200,7 @@ func TestUpgradeFrom040WithMails(t *testing.T) {
 	base := []string{"Test of", first}
 	checkMailOf(t, s, 1, b)
 	mailsOfTroubles(t, s, base)
+	noMailAboutALongBackup(t, s, b)
 	mailsWithoutTheServer(t, s, b)
 	attemptsThatNeverEnd(t, s)
 	whatTheSenderCanDo(t, spec)
@@ -282,6 +283,61 @@ func mailsOfTroubles(t *testing.T, s *mailtest.Server, base []string) {
 	wantMails(t, "with MariaDB", s, base...)
 	looks(t, 10)
 	wantMails(t, "nothing is new", s, base...)
+}
+
+// noMailAboutALongBackup: while the timer runs a backup, systemd has no next time for it. That is not a timer that
+// somebody has turned off, however long the backup takes.
+func noMailAboutALongBackup(t *testing.T, s *mailtest.Server, b *browser) {
+	t.Helper()
+	const timer, service = backupTimer, backupUnit
+	systemctl := func(args ...string) { t.Helper(); output(t, "/usr/bin/systemctl", args...) }
+	n := len(s.Mails())
+	dropIns := map[string]string{
+		timer:   "[Timer]\nOnCalendar=\nOnCalendar=*-*-* *:*:0/10\nRandomizedDelaySec=0\nAccuracySec=1s\nPersistent=no\n",
+		service: "[Service]\nExecStartPre=/usr/bin/sleep infinity\n",
+	}
+	for unit, text := range dropIns {
+		if err := os.MkdirAll("/etc/systemd/system/"+unit+".d", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, "/etc/systemd/system/"+unit+".d/zz-test.conf", text)
+	}
+	systemctl("daemon-reload")
+	systemctl("restart", timer)
+	within(t, time.Minute, "the timer starts a backup", func() bool { return property(t, service, "ActiveState") == "activating" })
+	timers := output(t, "/usr/bin/systemctl", "list-timers", "--all", "--output=json", timer)
+	if state := property(t, timer, "SubState"); state != "running" || !strings.Contains(timers, `"next":null`) {
+		t.Errorf("the timer is %s, and says %s", state, timers)
+	}
+	for range 4 {
+		looks(t, 1)
+		if a := asksAsRoot(t); slices.Contains(a.keys(), "backup-unscheduled") || !a.CanHave("backup-unscheduled", "") {
+			t.Errorf("while a backup runs: %s", a.out)
+		}
+	}
+	if got := subjects(s)[n:]; len(got) > 0 {
+		t.Errorf("mails about a backup that takes long: %q", got)
+	}
+	if page := b.get(t, "/backups"); strings.Contains(page.body, "turned the timer off") || !strings.Contains(page.body, "once the present one has ended") {
+		t.Error("the page says that no backup is scheduled")
+	}
+
+	systemctl("stop", timer, service)
+	for unit := range dropIns {
+		if err := os.Remove("/etc/systemd/system/" + unit + ".d/zz-test.conf"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	systemctl("daemon-reload")
+	looks(t, 2)
+	if got := subjects(s)[n:]; len(got) != 1 || !strings.HasPrefix(got[0], "Urgent: No backup is scheduled") {
+		t.Errorf("with a timer that is off: %q", got)
+	}
+	systemctl("start", timer)
+	looks(t, 4)
+	if got := subjects(s)[n:]; len(got) != 2 || !strings.HasPrefix(got[1], "Solved: No backup is scheduled") {
+		t.Errorf("with the timer: %q", got)
+	}
 }
 
 // mailsWithoutTheServer: the mail server is away, and refuses, and is there again.

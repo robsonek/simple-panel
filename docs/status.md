@@ -40,11 +40,11 @@ Only a few answers are given within ten seconds, one after the other. So a scrip
 | 1 | Something needs attention: one of the problems [below](#keys-of-problems), whether everything else could be found out or not |
 | 2 | No problem is known, but something could not be found out. Or the command was used in a wrong way |
 
-In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
+In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel, and for an agent that finishes its work before it restarts. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
 
 A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.
 
-A site that is being changed right now is no alarm either: the code stays 0 if nothing else is wrong. What cannot be said about the site during that time is only in the [JSON](#for-other-programs), under `skipped`.
+What is only under way is no alarm either, such as a backup that takes long, an update that stops a service for some minutes, or a site that is being changed right now: the code stays 0 if nothing else is wrong. What cannot be said during that time is only in the [JSON](#for-other-programs), under `skipped`.
 
 ## For other programs
 

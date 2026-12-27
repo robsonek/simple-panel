@@ -123,28 +123,56 @@ func (r rootStatus) report(ctx context.Context, question []string, asJSON bool, 
 		report = status.Nothing(about, "The program that looks at the server has failed.", time.Now())
 	}
 	if report.About == status.AboutServer {
-		addWeb(ctx, r.run, &report)
+		addUnits(ctx, r.run, &report)
 	}
 	return printReport(report, asJSON, stdout, stderr)
 }
 
 const webUnit = "simple-panel.service"
 
-// addWeb says whether the web interface runs, about which it cannot warn itself.
-func addWeb(ctx context.Context, run sysrun.Runner, report *status.Report) {
-	state := status.NotSure
-	res, err := run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/systemctl", Args: []string{"show", "--property=ActiveState,SubState", webUnit}})
-	if err == nil {
-		lines := strings.Fields(res.Stdout)
-		again := slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "SubState=auto-restart") })
-		switch {
-		case slices.Contains(lines, "ActiveState=active"), slices.Contains(lines, "ActiveState=reloading"), slices.Contains(lines, "ActiveState=activating") && !again:
-			state = status.Running
-		case slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "ActiveState=") }):
-			state = status.Stopped
-		}
+const agentUnit = "simple-panel-agent.service"
+
+// addUnits says what systemd knows: whether the web interface runs, about which it cannot warn itself, and whether an
+// agent that gives no answer only finishes its work, such as an installation, before an update of the panel.
+func addUnits(ctx context.Context, run sysrun.Runner, report *status.Report) {
+	addWeb(report, stateOf(ctx, run, webUnit))
+	i := slices.IndexFunc(report.Problems, func(p status.Problem) bool { return p.Key == "agent-stopped" })
+	if i >= 0 && stateOf(ctx, run, agentUnit) == changing {
+		report.Problems = slices.Delete(report.Problems, i, i+1)
+		report.Unknown = append(report.Unknown, status.Missing{What: "whether the agent of the panel works", Reason: "It finishes its work before it ends or starts again.", Keys: []string{"agent-stopped"}})
 	}
+	report.Finish()
+}
+
+// changing is what stateOf returns for a unit that ends or starts, besides status.Running, status.Stopped and
+// status.NotSure.
+const changing = "changing"
+
+func stateOf(ctx context.Context, run sysrun.Runner, unit string) string {
+	res, err := run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/systemctl", Args: []string{"show", "--property=ActiveState,SubState", unit}})
+	if err != nil {
+		return status.NotSure
+	}
+	lines := strings.Fields(res.Stdout)
+	is := func(states ...string) bool {
+		return slices.ContainsFunc(states, func(state string) bool { return slices.Contains(lines, "ActiveState="+state) })
+	}
+	again := slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "SubState=auto-restart") })
+	switch {
+	case is("active", "reloading"):
+		return status.Running
+	case is("activating", "deactivating") && !again:
+		return changing
+	case slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "ActiveState=") }):
+		return status.Stopped
+	}
+	return status.NotSure
+}
+
+func addWeb(report *status.Report, state string) {
 	switch state {
+	case changing:
+		state = status.Running
 	case status.Stopped:
 		report.Problems = slices.Insert(report.Problems, 0, status.Problem{Key: "panel-stopped", Level: status.Danger, Names: []string{webUnit}, Title: "The web interface of the panel does not run",
 			Text: "Nobody can use the panel. The sites do not need it. To start it, and to see what is wrong if it fails, run on the server:", Command: "sudo systemctl restart simple-panel.service; sudo systemctl status simple-panel.service"})
@@ -154,7 +182,6 @@ func addWeb(ctx context.Context, run sysrun.Runner, report *status.Report) {
 	if report.Server != nil {
 		report.Server.Web = state
 	}
-	report.Finish()
 }
 
 // readReport reads what "panel-status" has printed.
@@ -235,7 +262,7 @@ func panelStatusFrom(ctx context.Context, uid int, path, agentSocket string, arg
 		report = status.Nothing(about, noReport(err), time.Now())
 	}
 	if whole {
-		addWeb(ctx, sysrun.Exec{}, &report)
+		addUnits(ctx, sysrun.Exec{}, &report)
 	}
 	if err := json.NewEncoder(stdout).Encode(report); err != nil {
 		log.Error("the answer has not arrived", "error", err)

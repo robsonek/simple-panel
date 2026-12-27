@@ -276,6 +276,8 @@ type FileList struct {
 	Notes []string
 	// Looking is true as long as the agent has not looked at all of them since it has started.
 	Looking bool
+	// Unclear: there can be more Problems or Notes, but nobody can tell.
+	Unclear bool `json:",omitempty"`
 }
 
 // ChangedFile is a file of the panel as somebody has left it.
