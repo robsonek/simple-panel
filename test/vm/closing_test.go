@@ -608,7 +608,9 @@ func TestAFullDiskWhileASiteIsClosed(t *testing.T) {
 		_, err := call[struct{}](t, api.OpSiteApply, api.SiteApply{SiteSpec: to})
 		return err
 	}
-	isClosed := func() bool { return strings.Contains(string(readOptional("/etc/simple-panel/sites/a.test.json")), `"Closed": true`) }
+	isClosed := func() bool {
+		return strings.Contains(string(readOptional("/etc/simple-panel/sites/a.test.json")), `"Closed": true`)
+	}
 	reaches(true)
 	full(func() {
 		if err := change(closed); err == nil || !strings.Contains(err.Error(), "no space left") {
