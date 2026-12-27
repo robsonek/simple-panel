@@ -50,7 +50,7 @@ const (
 
 	// A site is counted this often, but all of them together only for usageShare of the time, see share.
 	usageEvery = 6 * time.Hour
-	usageShare = 0.01
+	usageShare = 0.05
 
 	// What has failed is tried again after usageSoon, and what was disturbed after usagePause. Each pause is twice as
 	// long as the last one, up to usageEvery.
@@ -66,7 +66,9 @@ const (
 
 	hostRoot = "/proc/1/root" // what the server has at /. This process has a /tmp and a /var/tmp of its own
 
-	usageKeptAll, usageKept = 12 * time.Hour, 9 * 24 * time.Hour
+	// The counts of the last hours are kept, one for each day, and always the last one before the present one, however
+	// long ago that is.
+	usageKeptAll, usageKept = 12 * time.Hour, 31 * 24 * time.Hour
 )
 
 // Replaced by tests.
@@ -113,6 +115,7 @@ var errDisturbed, errBusy = errors.New("something else began to work on the site
 
 // attempt is what this process knows about the last count of a site, also if nothing could be recorded.
 type attempt struct {
+	uid   int       // of the site: another one of the same name begins anew
 	seen  time.Time // when the site was there for the first time, by the clock
 	ended time.Time // zero if there was none
 	took  time.Duration
@@ -169,10 +172,14 @@ func (r *usageRecord) due(t attempt, rest time.Duration, now time.Time) bool {
 	return last == nil || past(last.Time, rest)
 }
 
-// keep adds a count. Those of the last hours stay, and of those before one for each half of a day.
+// keep adds a count, and leaves out some of those before.
 func (r *usageRecord) keep(count api.SiteCount) {
 	r.Failed, r.Tried = "", time.Time{}
-	r.Counts = append(thinOut(r.Counts, count.Time, func(c api.SiteCount) time.Time { return c.Time }, usageKeptAll, 12*time.Hour, usageKept), count)
+	kept := thinOut(r.Counts, count.Time, func(c api.SiteCount) time.Time { return c.Time }, usageKeptAll, 24*time.Hour, usageKept)
+	if last := r.last(); len(kept) == 0 && last != nil && last.Time.Before(count.Time) {
+		kept = append(kept, *last)
+	}
+	r.Counts = append(kept, count)
 }
 
 // thinOut leaves out what is older than all, except for the first of each span until most. What comes from a clock that
@@ -209,55 +216,21 @@ func (a *Agent) KeepUsage(ctx context.Context) {
 	}
 }
 
-// countSites counts all sites that are due, one after the other.
+// countSites counts all sites that are due, one after the other. After each it looks anew who is, because with many
+// large sites that takes days, and a site that was added meanwhile must not wait for the end.
 func (a *Agent) countSites(ctx context.Context) error {
-	domains, err := a.siteDomains()
-	if err != nil {
-		return err
-	}
-	a.dropUsage(domains)
-	now := a.now()
-	records, loads := map[ident.Domain]*usageRecord{}, map[ident.Domain]load{}
-	for _, domain := range domains {
-		record, err := a.loadUsage(domain)
-		if err != nil {
-			slog.Error("the record of what a site takes of the disk cannot be read and starts anew", "site", domain.String(), "error", err)
-			record = new(usageRecord)
+	records, had := map[ident.Domain]*usageRecord{}, map[ident.Domain]bool{} // those that had their turn
+	for {
+		domain, found, err := a.nextCount(records, had)
+		if err != nil || !found {
+			return err
 		}
-		t, known := a.tried[domain]
-		if !known {
-			t.seen = now
-			a.tried[domain] = t
-		}
-		records[domain], loads[domain] = record, loadOf(record, t)
-	}
-	rest := share(loads, usageShare)
-	counted := func(domain ident.Domain) time.Time { // or zero
-		if last := records[domain].last(); last != nil {
-			return last.Time
-		}
-		return time.Time{}
-	}
-	late := map[ident.Domain]time.Time{}
-	var due []ident.Domain
-	for _, domain := range domains {
-		late[domain] = a.tried[domain].seen.Add(usageLate)
-		if at := counted(domain); !at.IsZero() {
-			late[domain] = at.Add(rest[domain] + usageLate)
-		}
-		if records[domain].due(a.tried[domain], rest[domain], now) {
-			due = append(due, domain)
-		}
-	}
-	a.setLate(late)
-	// The one that waits the longest comes first, or the last ones would never have their turn.
-	slices.SortStableFunc(due, func(a, b ident.Domain) int { return counted(a).Compare(counted(b)) })
-	for _, domain := range due {
 		began := time.Now()
-		err := a.CountSite(ctx, domain)
+		err = a.CountSite(ctx, domain)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		had[domain] = true
 		if errors.Is(err, errBusy) {
 			continue // nothing was done, so it is tried again at the next look
 		}
@@ -266,9 +239,6 @@ func (a *Agent) countSites(ctx context.Context) error {
 		switch {
 		case err == nil:
 			t.row = 0
-			late = maps.Clone(late) // the other one may be read right now
-			late[domain] = a.now().Add(rest[domain] + usageLate)
-			a.setLate(late)
 		case errors.Is(err, errDisturbed):
 			t.row, t.pause = t.row+1, usagePause
 		default:
@@ -276,8 +246,56 @@ func (a *Agent) countSites(ctx context.Context) error {
 			slog.Warn("cannot count what a site takes of the disk", "site", domain.String(), "error", err)
 		}
 		a.tried[domain] = t
+		delete(records, domain) // there is another one now
 	}
-	return nil
+}
+
+// nextCount returns the site that is due and waits the longest, and says from when on each count is overdue. records
+// has what was read before, and those in had are left out.
+func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, had map[ident.Domain]bool) (next ident.Domain, found bool, err error) {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return next, false, err
+	}
+	var domains []ident.Domain
+	loads := map[ident.Domain]load{}
+	now := a.now()
+	for _, acct := range accts.Users {
+		domain := acct.Domain
+		domains = append(domains, domain)
+		t := a.tried[domain]
+		if t.seen.IsZero() || t.uid != acct.UID {
+			t = attempt{seen: now, uid: acct.UID}
+			a.tried[domain] = t
+			delete(records, domain)
+		}
+		if records[domain] == nil {
+			record, err := a.loadUsage(domain)
+			if err != nil {
+				slog.Error("the record of what a site takes of the disk cannot be read and starts anew", "site", domain.String(), "error", err)
+				record = new(usageRecord)
+			}
+			records[domain] = record
+		}
+		loads[domain] = loadOf(records[domain], t)
+	}
+	a.dropUsage(domains)
+	rest, late := share(loads, usageShare), map[ident.Domain]time.Time{}
+	slices.SortFunc(domains, func(a, b ident.Domain) int { return strings.Compare(a.String(), b.String()) })
+	var waits time.Time // since when next waits, zero if it was never counted
+	for _, domain := range domains {
+		t, last := a.tried[domain], records[domain].last()
+		since := time.Time{}
+		if late[domain] = t.seen.Add(usageLate); last != nil {
+			since = last.Time
+			late[domain] = since.Add(rest[domain] + usageLate)
+		}
+		if !had[domain] && records[domain].due(t, rest[domain], now) && (!found || since.Before(waits)) {
+			next, waits, found = domain, since, true
+		}
+	}
+	a.setLate(late)
+	return next, found, nil
 }
 
 func (a *Agent) setLate(late map[ident.Domain]time.Time) {

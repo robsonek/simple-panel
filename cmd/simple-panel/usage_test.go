@@ -162,6 +162,9 @@ func counting(t *testing.T) (*counter, *os.Root, func(path string) string) {
 // A site knows its own directories and can move one while they are counted, from where nobody has looked to where
 // somebody has, and the other way round.
 func TestADirectoryThatMovesIsNotMissing(t *testing.T) {
+	oldLarge := usageLarge
+	usageLarge = 4096
+	defer func() { usageLarge = oldLarge }()
 	for _, change := range []struct {
 		name  string
 		do    func(in func(string) string) error
@@ -175,6 +178,24 @@ func TestADirectoryThatMovesIsNotMissing(t *testing.T) {
 			return os.Mkdir(in("files/new"), 0o755)
 		}, 7, 0},
 		{"deleted", func(in func(string) string) error { return os.RemoveAll(in("files/unread/large")) }, 5, 0},
+		{"out of sight, into a new one", func(in func(string) string) error {
+			time.Sleep(20 * time.Millisecond)
+			return errors.Join(os.Mkdir(in("files/read/new"), 0o755), os.Rename(in("files/unread/large"), in("files/read/new/large")))
+		}, 5, 1},
+		{"a large file", func(in func(string) string) error {
+			return os.Rename(in("files/unread/large/b"), in("files/read/b"))
+		}, 6, 1},
+		{"a large file into a new directory", func(in func(string) string) error {
+			time.Sleep(20 * time.Millisecond)
+			return errors.Join(os.Mkdir(in("files/read/new"), 0o755), os.Rename(in("files/unread/large/b"), in("files/read/new/b")))
+		}, 6, 1},
+		{"a new large file", func(in func(string) string) error {
+			time.Sleep(20 * time.Millisecond)
+			return os.WriteFile(in("files/read/new"), make([]byte, 5000), 0o644)
+		}, 7, 0},
+		{"a small file", func(in func(string) string) error {
+			return os.Rename(in("files/unread/small"), in("files/read/small"))
+		}, 6, 0},
 	} {
 		c, root, in := counting(t)
 		for _, dir := range []string{"files/read", "files/unread/large"} {
@@ -182,8 +203,8 @@ func TestADirectoryThatMovesIsNotMissing(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, file := range []string{"files/read/a", "files/unread/large/b", "files/c"} {
-			if err := os.WriteFile(in(file), make([]byte, 5000), 0o644); err != nil {
+		for file, size := range map[string]int{"files/read/a": 5000, "files/unread/large/b": 5000, "files/unread/small": 0} {
+			if err := os.WriteFile(in(file), make([]byte, size), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -210,18 +231,49 @@ func TestADirectoryThatMovesIsNotMissing(t *testing.T) {
 		}
 	}
 
-	// Moved to where it is met again: it counts once.
+	// Moved to where it is met again: it counts once. A file with two names counts with both of them, which is once.
 	c, root, in := counting(t)
-	if err := os.MkdirAll(in("files/a/large"), 0o755); err != nil {
+	if err := errors.Join(os.MkdirAll(in("files/a/large"), 0o755), os.WriteFile(in("files/a/b"), make([]byte, 5000), 0o644), os.WriteFile(in("files/c"), make([]byte, 5000), 0o644), os.Link(in("files/c"), in("files/d"))); err != nil {
 		t.Fatal(err)
 	}
 	c.seen = map[uint64]bool{}
-	if err := errors.Join(c.walk(root, "files", c.look), c.walk(root, "files/a", c.look)); err != nil || c.files != 3 {
+	if err := errors.Join(c.walk(root, "files", c.look), c.walk(root, "files/a", c.look)); err != nil || c.files != 5 {
 		t.Errorf("counted twice: %v, %v", c.files, err)
 	}
 
+	// The whole count takes the second look. As soon as the second of two directories is open and not read yet, what is
+	// in it goes to the first one, which is closed by then.
+	c, root, in = counting(t)
+	for _, dir := range []string{"files/a/of-a", "files/b/of-b"} {
+		if err := os.MkdirAll(in(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	c.start = time.Now()
+	seen := func(path string) bool {
+		info, err := os.Lstat(in(path))
+		return err == nil && c.seen[info.Sys().(*syscall.Stat_t).Ino]
+	}
+	oldTurn, moved := usageTurn, false
+	usageTurn = 0
+	defer func() { usageTurn = oldTurn }()
+	c.rest = func(time.Duration) {
+		for first, second := range map[string]string{"a": "b", "b": "a"} {
+			if !moved && seen("files/"+first+"/of-"+first) && seen("files/"+second) {
+				moved = true
+				if err := os.Rename(in("files/"+second+"/of-"+second), in("files/"+first+"/of-"+second)); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+	}
+	if err := c.count(root, "files"); err != nil || !moved || c.files != 4 || c.unseen != 1 {
+		t.Errorf("moved during a count (%v): %v files, %d unseen, %v", moved, c.files, c.unseen, err)
+	}
+
 	old := usageRemembered
-	usageRemembered = 2
+	usageRemembered, c.unseen = 2, 0
 	defer func() { usageRemembered = old }()
 	if err := c.count(root, "files"); err != nil || c.unseen != 1 {
 		t.Errorf("more than can be remembered: %d unseen, %v", c.unseen, err)

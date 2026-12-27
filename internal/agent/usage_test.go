@@ -415,7 +415,7 @@ func TestWhenASiteIsDue(t *testing.T) {
 }
 
 // Whatever the sites are like, all of them together never take more than their part of the time.
-func TestAllSitesShareOnePercent(t *testing.T) {
+func TestAllSitesShareTheirPartOfTheTime(t *testing.T) {
 	sites := func(took ...time.Duration) map[ident.Domain]load {
 		loads := map[ident.Domain]load{}
 		for i, d := range took {
@@ -432,12 +432,12 @@ func TestAllSitesShareOnePercent(t *testing.T) {
 	}{
 		"none":                          {sites(), 0, 0},
 		"one small":                     {sites(time.Second), usageEvery, usageEvery},
-		"one large":                     {sites(30 * time.Minute), 50 * time.Hour, 50 * time.Hour},
+		"one large":                     {sites(30 * time.Minute), 10 * time.Hour, 10 * time.Hour},
 		"never counted":                 {sites(0, 0), usageEvery, usageEvery},
 		"a hundred small":               {hundred(time.Second), usageEvery, usageEvery},
-		"a hundred of 216 s":            {hundred(216 * time.Second), 600 * time.Hour, 600 * time.Hour},
-		"small ones do not wait for it": {hundred(time.Second, 30*time.Minute), usageEvery, 93 * time.Hour},
-		"two large ones share":          {sites(30*time.Minute, 30*time.Minute), 100 * time.Hour, 100 * time.Hour},
+		"a hundred of 216 s":            {hundred(216 * time.Second), 120 * time.Hour, 120 * time.Hour},
+		"small ones do not wait for it": {hundred(time.Second, 30*time.Minute), usageEvery, 11 * time.Hour},
+		"two large ones share":          {sites(30*time.Minute, 30*time.Minute), 20 * time.Hour, 20 * time.Hour},
 	} {
 		rest := share(tt.loads, usageShare)
 		all, first, last := 0.0, time.Duration(0), time.Duration(0)
@@ -498,7 +498,7 @@ func TestPausesGrow(t *testing.T) {
 		t.Errorf("after a failure: %+v", tried)
 	}
 	u.fails = nil
-	u.tried = map[ident.Domain]attempt{a: {row: 3, pause: usageSoon, seen: u.clock}}
+	u.tried = map[ident.Domain]attempt{a: {row: 3, pause: usageSoon, seen: u.clock, uid: u.uidOf(t, phpSite(t, "a.test").User.String())}}
 	u.clock = u.clock.Add(usageSoon)
 	u.count()
 	if tried := u.tried[a]; tried.row != 0 || u.site("a.test").Last == nil {
@@ -582,26 +582,108 @@ func TestACountOfAnEarlierSiteIsForgotten(t *testing.T) {
 	}
 }
 
-func TestCountsAreThinnedOut(t *testing.T) {
+func TestCountsAreKeptForAMonth(t *testing.T) {
 	r, now := &usageRecord{}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	for range 24 * 30 {
+	for range 24 * 60 {
 		now = now.Add(time.Hour)
 		r.keep(api.SiteCount{Time: now})
 	}
-	if n := len(r.Counts); n < 20 || n > 32 || !r.last().Time.Equal(now) {
+	if n := len(r.Counts); n < 40 || n > 46 || !r.last().Time.Equal(now) {
 		t.Errorf("%d counts, the last at %s", n, r.last().Time)
 	}
-	// There is one to compare with for every span that matters.
-	for _, age := range []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour, 72 * time.Hour} {
+	for _, age := range []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour, 72 * time.Hour, 29 * 24 * time.Hour} {
 		if !slices.ContainsFunc(r.Counts, func(c api.SiteCount) bool { a := now.Sub(c.Time); return a >= age && a <= 2*age }) {
 			t.Errorf("none from about %s ago: %v", age, r.Counts)
 		}
+	}
+	// There are always two to compare, however seldom a site is counted.
+	r.keep(api.SiteCount{Time: now.Add(90 * 24 * time.Hour)})
+	if len(r.Counts) != 2 || !r.Counts[0].Time.Equal(now) {
+		t.Errorf("after 90 days: %v", r.Counts)
 	}
 	r.keep(api.SiteCount{Time: now.Add(-24 * time.Hour)})
 	for _, c := range r.Counts {
 		if c.Time.After(now.Add(-24 * time.Hour)) {
 			t.Error("one from the future stays")
 		}
+	}
+}
+
+// What share says holds for real: with recorded counts, after one that was never recorded, and with the length that a
+// count really had.
+func TestTheLimitOfTimeHolds(t *testing.T) {
+	u := newUsageServer(t, "b.test")
+	a, b := domain(t, "a.test"), domain(t, "b.test")
+	for _, d := range []ident.Domain{a, b} {
+		if err := errors.Join(os.MkdirAll(u.at(usageDir), 0o700), u.writeJSON(usagePath(d), usageRecord{Counts: []api.SiteCount{{Time: u.clock, Took: 30 * time.Minute}}})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	begin := u.clock
+	for want, after := range []time.Duration{0: 19 * time.Hour, 2: 20 * time.Hour} { // each has half of 5 %
+		if after == 0 {
+			continue
+		}
+		u.clock, u.counts, u.tried = begin.Add(after), 0, map[ident.Domain]attempt{}
+		if u.count(); u.counts != want {
+			t.Errorf("%d counts after %s, want %d", u.counts, after, want)
+		}
+	}
+
+	// A count that takes long and fails is remembered with its length.
+	u.tried, u.fails = map[ident.Domain]attempt{}, errors.New("no")
+	u.during = func(context.Context) { time.Sleep(30 * time.Millisecond) }
+	u.clock = u.clock.Add(1000 * time.Hour)
+	u.count()
+	if tried := u.tried[a]; tried.took < 30*time.Millisecond || tried.row != 1 {
+		t.Errorf("%+v", tried)
+	}
+	u.fails, u.tried = nil, map[ident.Domain]attempt{}
+	u.clock = u.clock.Add(1000 * time.Hour)
+	u.count()
+	if last := u.site("a.test").Last; last.Took < 30*time.Millisecond || last.Took > time.Minute {
+		t.Errorf("it took %s", last.Took)
+	}
+}
+
+// While many sites are counted, one that is added has its turn next, and one that was created again begins anew.
+func TestANewSiteDoesNotWaitForAllOthers(t *testing.T) {
+	u := newUsageServer(t, "b.test", "c.test")
+	u.count()
+	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]attempt{}
+	u.reset()
+	u.run = u
+	added := false
+	u.during = func(context.Context) {
+		if !added {
+			added = true
+			run := u.run
+			u.run = u.server
+			u.apply(phpSite(t, "z.test"))
+			u.run = run
+		}
+	}
+	u.count()
+	var order []string
+	for _, c := range u.Calls() {
+		for _, arg := range c.Args {
+			if site, ok := strings.CutSuffix(arg, ":"+usageSandbox+"/files"); ok {
+				order = append(order, filepath.Base(site))
+			}
+		}
+	}
+	if !slices.Equal(order, []string{"a.test", "z.test", "b.test", "c.test"}) {
+		t.Errorf("%q", order)
+	}
+
+	a := domain(t, "a.test")
+	u.tried[a] = attempt{seen: u.clock, uid: u.tried[a].uid + 1, ended: time.Now(), took: time.Hour, row: 5}
+	if err := u.remove(usagePath(a)); err != nil {
+		t.Fatal(err)
+	}
+	before := u.counts
+	if u.count(); u.counts != before+1 || u.site("a.test").Last == nil || u.tried[a].took >= time.Hour {
+		t.Errorf("%d counts of a site that was created again; %+v", u.counts-before, u.tried[a])
 	}
 }
 
