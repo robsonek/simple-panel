@@ -474,7 +474,7 @@ func mailsAfterARestart(t *testing.T) {
 		return json.Unmarshal(readOptional(notify.MemoryPath), &m) == nil && strings.TrimSpace(string(readOptional("/proc/sys/kernel/random/boot_id"))) == m.Boot
 	})
 	s := mailServer(t, 587)
-	looks(t, 3)
+	looks(t, 2) // the first one was a while ago
 	wantMails(t, "after the restart", s)
 	looks(t, 1)
 	wantMails(t, "a quarter of an hour later", s, "Solved: The server has to be restarted")
