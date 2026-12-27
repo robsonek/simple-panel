@@ -204,6 +204,7 @@ func TestUpgradeFrom040WithMails(t *testing.T) {
 	attemptsThatNeverEnd(t, s)
 	whatTheSenderCanDo(t, spec)
 	whatPortsTheSenderHas(t)
+	theMailsNameThePanel(t, s)
 	nothingSecretOfTheMails(t, b)
 
 	// The setup repairs the timer, and leaves it alone if somebody wants that.
@@ -392,6 +393,24 @@ func attemptsThatNeverEnd(t *testing.T, s *mailtest.Server) {
 	looks(t, 1)
 }
 
+// theMailsNameThePanel: root gives the panel a domain, and the next mail has its address.
+func theMailsNameThePanel(t *testing.T, s *mailtest.Server) {
+	t.Helper()
+	n := len(s.Mails())
+	if text := textOf(t, s, n-1); strings.Contains(text, ":8443") {
+		t.Errorf("the panel has no domain, and a mail names one:\n%s", text)
+	}
+	out, err := simplePanel("domain", "panel.example.com")
+	t.Logf("a domain for the panel: %v\n%s", err, out) // nobody can reach it, so there is no certificate
+	output(t, "/usr/bin/systemctl", "stop", "cron")
+	looks(t, 2)
+	if len(s.Mails()) != n+1 || !strings.Contains(textOf(t, s, n), "https://panel.example.com:8443\n") {
+		t.Errorf("%d mails, the last one:\n%s", len(s.Mails())-n, textOf(t, s, len(s.Mails())-1))
+	}
+	output(t, "/usr/bin/systemctl", "start", "cron")
+	looks(t, 4)
+}
+
 const onlyPortsOf = "SP_TEST_ONLY_PORTS"
 
 // whatPortsTheSenderHas has a process give up its ports as the sender does. It is this program once more.
@@ -427,8 +446,21 @@ func TestOnlyPorts(t *testing.T) {
 			}
 		}
 	}
-	if fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_MPTCP); !errors.Is(err, unix.EPROTONOSUPPORT) {
-		t.Errorf("a socket that the limit does not see: %d, %v", fd, err)
+	for name, tt := range map[string]struct {
+		kind, protocol int
+		want           error
+	}{
+		"MPTCP": {unix.SOCK_STREAM, unix.IPPROTO_MPTCP, unix.EPROTONOSUPPORT}, "SCTP": {unix.SOCK_STREAM, unix.IPPROTO_SCTP, unix.EPROTONOSUPPORT},
+		"UDP-Lite": {unix.SOCK_DGRAM, unix.IPPROTO_UDPLITE, unix.EPROTONOSUPPORT}, "ICMP": {unix.SOCK_DGRAM, unix.IPPROTO_ICMP, unix.EPROTONOSUPPORT},
+		"TCP": {unix.SOCK_STREAM, 0, nil}, "TCP by its number": {unix.SOCK_STREAM, unix.IPPROTO_TCP, nil}, "UDP": {unix.SOCK_DGRAM, unix.IPPROTO_UDP, nil},
+	} {
+		fd, err := unix.Socket(unix.AF_INET, tt.kind, tt.protocol)
+		if !errors.Is(err, tt.want) {
+			t.Errorf("a socket for %s: %d, %v", name, fd, err)
+		}
+		if err == nil {
+			unix.Close(fd)
+		}
 	}
 	if ln, err := net.Listen("tcp", "127.0.0.1:2525"); !errors.Is(err, syscall.EACCES) {
 		t.Errorf("it listens: %v, %v", ln, err)
@@ -470,6 +502,10 @@ can network python3 -c 'import socket; socket.create_connection(("127.0.0.1", 58
 can listen python3 -c 'import socket; socket.create_server(("0.0.0.0", 2525))'
 names() { [ -n "$(ls /run/php /run/sp-* 2>/dev/null)" ]; }
 can names names
+# What goes through a ring of io_uring passes the filter for sockets, such as those of MPTCP, and those pass the limit for
+# ports. Its first call needs a structure of 120 bytes.
+ring() { python3 -c 'import ctypes, sys; sys.exit(ctypes.CDLL(None).syscall(425, 4, ctypes.create_string_buffer(120)) < 0)'; }
+can ring ring
 can write touch /etc/x /usr/x /var/lib/x
 can root sudo -n true
 `
@@ -511,6 +547,7 @@ can look
 can network
 cannot listen
 cannot names
+cannot ring
 cannot write
 cannot root
 can memory
@@ -541,6 +578,7 @@ cannot look
 cannot network
 cannot listen
 can names
+cannot ring
 cannot write
 cannot root`)
 	})
