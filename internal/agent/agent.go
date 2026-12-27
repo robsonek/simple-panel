@@ -142,6 +142,8 @@ type Agent struct {
 	// Tests set these to work in a directory of their own without being root.
 	root  string
 	owner func(uid, gid int) (int, int)
+	// write is sysrun.WriteFile, for the files and records of writeFile.
+	write func(path string, data []byte, mode fs.FileMode, uid, gid int) error
 
 	mu      sync.Mutex
 	busy    ident.Domain // site of the running operation, or the zero value
@@ -158,6 +160,7 @@ type Agent struct {
 	networkTable   string     // what the kernel had after the last load, or ""
 	networkContent string     // of the rules at the last load that has worked, and
 	networkSeen    string     // what the kernel had after it
+	networkLoads   int        // since the agent has started
 	networkRange   string     // the ports that the rules have
 
 	// Only for repairNetwork:
@@ -169,6 +172,7 @@ type Agent struct {
 	networkAway    string // why repairNetwork cannot bring the table back, or ""
 	networkLooked  bool   // renewNetwork has said how the rules are
 	networkClosed  bool   // a site is closed, or nobody can tell
+	networkLoose   string // the closed sites that could start without the rules
 	networkWaiting string // the closed sites that were started only after the server, see startNetworkUnit
 	networkStart   string // see startOfServer
 
@@ -182,7 +186,7 @@ func New(r sysrun.Runner) *Agent {
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
-		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(),
+		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile,
 	}
 	a.lookup = a.lookupAddresses
 	a.locked, a.holdPackages = a.isLocked, a.lockPackages
@@ -484,7 +488,10 @@ func (a *Agent) writeFile(f file) error {
 		return err
 	}
 	uid, gid := a.owner(f.uid, f.gid)
-	return sysrun.WriteFile(a.at(f.path), f.data, f.mode, uid, gid)
+	if err := a.write(a.at(f.path), f.data, f.mode, uid, gid); err != nil || f.byHand {
+		return err
+	}
+	return a.isThere(f.path)
 }
 
 // remove deletes a file. It is not an error if there is none.

@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -52,39 +49,6 @@ func reachOf(spec *api.SiteSpec) string {
 	return strings.Join(allowed, " ")
 }
 
-// copyTree copies what the agent has on the disk, as it is at a moment.
-func copyTree(t *testing.T, from string) (to string) {
-	t.Helper()
-	to = t.TempDir()
-	err := filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(to, strings.TrimPrefix(path, from))
-		switch entry.Type() {
-		case fs.ModeDir:
-			return os.MkdirAll(target, 0o755)
-		case fs.ModeSymlink:
-			link, err := os.Readlink(path)
-			if err != nil {
-				return err
-			}
-			return os.Symlink(link, target)
-		case 0:
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			return os.WriteFile(target, data, 0o600)
-		}
-		return nil // a socket
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return to
-}
-
 // Whichever command fails while a site is closed, opened or gets another exception, and wherever the agent is cut off: it is
 // said, the site is as before or as asked, and at no moment does its record say that it is closed while it is open.
 func TestEachStepOfAClosingCanFail(t *testing.T) {
@@ -110,94 +74,97 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 		// how is what goes wrong with the command of a number: it fails, it and all later ones fail, or the agent ends.
 		for _, how := range []string{"fails", "all fail", "the agent ends"} {
 			t.Run(name+", "+how, func(t *testing.T) {
-				t.Parallel()
-				step := 1
-				if how != "fails" {
-					step = 3 // or it takes too long
+				n := &world{netKernel: newNetKernel(t)}
+				n.t, n.run = t, n
+				// The number of the site is the same in all cases.
+				next := func(uid int) {
+					accts, err := n.loadAccounts()
+					if err != nil {
+						t.Fatal(err)
+					}
+					accts.NextUID = uid
+					if err := n.saveAccounts(accts); err != nil {
+						t.Fatal(err)
+					}
 				}
-				for at := 0; ; at += step {
-					n := newNetKernel(t)
-					n.t = t
-					var before *api.SiteSpec
-					if c.before != nil {
-						before = c.before(t)
-						n.mustRequest(*before)
-					} else { // the number of the site is the same in all cases
-						accts, err := n.loadAccounts()
-						if err != nil {
-							t.Fatal(err)
-						}
-						accts.NextUID = uid + 1
-						if err := n.saveAccounts(accts); err != nil {
-							t.Fatal(err)
-						}
+				var before *api.SiteSpec
+				if c.before != nil {
+					before = c.before(t)
+					n.mustRequest(*before)
+				} else {
+					next(uid + 1)
+				}
+				if c.other {
+					n.mustRequest(closedSpec(phpSite(t, "other.test"), nil, nil))
+				}
+				if c.before == nil {
+					next(uid)
+				}
+				n.mustEnsure()
+				after := c.after(t)
+				after.Aliases = append(after.Aliases, domain(t, "alias.test")) // for which nginx has to be tested
+				begin := n.keep()
+				record := func() *api.SiteSpec {
+					t.Helper()
+					spec, err := n.loadSpec(specPath(after.Domain))
+					if err != nil {
+						t.Fatal(err)
 					}
-					if c.other {
-						n.mustRequest(closedSpec(phpSite(t, "other.test"), nil, nil))
-					}
-					if c.before == nil {
-						accts, err := n.loadAccounts()
-						if err != nil {
-							t.Fatal(err)
-						}
-						accts.NextUID = uid
-						if err := n.saveAccounts(accts); err != nil {
-							t.Fatal(err)
-						}
-					}
-					n.mustEnsure()
-					after := c.after(t)
-					after.Aliases = append(after.Aliases, domain(t, "alias.test")) // for which nginx has to be tested
-
-					record := func() *api.SiteSpec {
-						t.Helper()
-						spec, err := n.loadSpec(specPath(after.Domain))
-						if err != nil {
-							t.Fatal(err)
-						}
-						return spec
-					}
-					number, line, tree := -1, "", ""
-					var table string
-					var elements map[string][]string
-					n.run = sysrunFunc(func(ctx context.Context, cmd sysrun.Cmd) (sysrun.Result, error) {
+					return spec
+				}
+				stride := strideOf(1)
+				if how != "fails" {
+					stride = strideOf(5) // or it takes too long
+				}
+				for at := 0; ; at += stride {
+					n.goOn(begin.copy(t), false)
+					number, line := -1, ""
+					var cut moment
+					step := func(what string) error {
 						number++
 						if spec := record(); spec != nil && spec.Network.Closed && n.reach(uid) == "open" {
-							t.Errorf("%d %s %v: the record says that the site is closed, and it is open", at, cmd.Path, cmd.Args)
+							t.Errorf("%d %s: the record says that the site is closed, and it is open", at, what)
 						}
-						if number == at || how == "all fail" && number > at {
-							if number == at {
-								line = cmd.Path + " " + strings.Join(cmd.Args, " ")
-							}
-							if how != "the agent ends" {
-								return sysrun.Result{Stderr: "injected"}, &sysrun.ExitError{Cmd: cmd.Path, Code: 1, Stderr: "injected"}
-							}
-							tree = copyTree(t, n.at("/"))
-							n.mu.Lock()
-							table, elements = n.table, maps.Clone(n.elements)
-							n.mu.Unlock()
+						if number != at && (how != "all fail" || number < at) {
+							return nil
+						}
+						if number == at {
+							line = what
+						}
+						if how != "the agent ends" {
+							return errors.New("injected")
+						}
+						cut = n.keep()
+						return nil
+					}
+					n.run = sysrunFunc(func(ctx context.Context, cmd sysrun.Cmd) (sysrun.Result, error) {
+						if err := step(cmd.Path + " " + strings.Join(cmd.Args, " ")); err != nil {
+							return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: cmd.Path, Code: 1, Stderr: err.Error()}
 						}
 						return n.Run(ctx, cmd)
 					})
+					n.Agent.write = func(path string, data []byte, mode fs.FileMode, uid, gid int) error {
+						if err := step("write " + path); err != nil {
+							return err
+						}
+						return sysrun.WriteFile(path, data, mode, uid, gid)
+					}
 					said, err := n.request(*after)
-					n.run = n
-					if number < at { // there are no more commands
+					n.run, n.Agent.write = n, sysrun.WriteFile
+					if number < at { // there are no more steps
 						if err != nil || at < 10 {
-							t.Errorf("%d commands, %v", at, err)
+							t.Errorf("%d steps, %v", at, err)
 						}
 						return
 					}
 					now, reach := record(), n.reach(uid)
-					was := fmt.Sprintf("command %d, %s: %v", at, line, err)
+					was := fmt.Sprintf("step %d, %s: %v", at, line, err)
 					switch {
 					case how == "the agent ends":
 						if err != nil {
 							t.Fatal(was)
 						}
-						root, owner, clock := tree, n.owner, n.now
-						n.Agent = New(n)
-						n.root, n.owner, n.now = root, owner, clock
-						n.table, n.elements = table, elements
+						n.goOn(cut, true)
 					case err == nil:
 						if reachOf(now) != reachOf(after) || reach != reachOf(after) || n.dropIns(*after) != map[bool]int{true: 3}[after.Network.Closed] {
 							t.Errorf("%s: it is said to have worked, but the record is %q, the site %q, with %d files: %q", was, reachOf(now), reach, n.dropIns(*after), said)

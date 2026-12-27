@@ -42,6 +42,7 @@
 <section class="card form-card mb-3" aria-labelledby="advice-title">
   <div class="card-body">
     <h2 id="advice-title">Recommendations</h2>
+    {{if not .Settings}}<p>The settings of the server could not be asked for, so it is not known whether the others are in order.</p>{{end}}
     {{if .NotKnown}}<div>{{template "unchecked" (args "Unchecked" .NotKnown)}}</div>{{end}}
     {{if .Advice -}}
     <p>The panel changes none of these settings by itself. To follow a recommendation, log in to the server over SSH and run its command.</p>
@@ -62,7 +63,7 @@
       </li>
       {{end -}}
     </ul>
-    {{- else if not .NotKnown -}}
+    {{- else if and .Settings (not .NotKnown) -}}
     <p>{{if .Hidden}}The other settings that the panel checks are in order.{{else}}The settings that the panel checks are in order.{{end}}</p>
     {{- end}}
     {{with .Hidden -}}

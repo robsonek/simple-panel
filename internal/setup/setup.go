@@ -367,10 +367,13 @@ func (s *Setup) ensure(path string, data []byte, mode fs.FileMode, gid int) (cha
 		return false, err
 	}
 	uid, gid := s.owner(0, gid)
-	return true, sysrun.WriteFile(s.at(path), data, mode, uid, gid)
+	if err := sysrun.WriteFile(s.at(path), data, mode, uid, gid); err != nil {
+		return true, err
+	}
+	return true, s.wrote(path, data)
 }
 
-// wrote records what is about to be written, so that the agent can tell after an upgrade whether
+// wrote records what is about to be written, and that it is there, so that the agent can tell after an upgrade whether
 // somebody has changed it since.
 func (s *Setup) wrote(path string, data []byte) error {
 	return agent.RecordWritten(s.root, s.owner, path, data)

@@ -145,6 +145,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"no rules for closed sites", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkClosed = "the rules for what sites reach in the network could not be brought up to date: no", true
 		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "All sites that are not closed run as usual", "sudo systemctl status simple-panel-network"}},
+		{"closed sites without their files", func(p *serverPanel, _ store.Site) { p.status.NetworkLoose = "a.example" }, "/server", []string{"Closed sites could start without their rules", "of these closed sites: a.example.", "apply the settings of the site again"}},
 		{"closed sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Closed sites did not start with the server", "does not start: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
 		{"a module", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedModule, What: "the kernel has the module smc"}}

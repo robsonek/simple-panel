@@ -17,7 +17,6 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/rpc"
-	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // A new version of the panel can bring other templates. The agent then writes the files again
@@ -33,6 +32,10 @@ const (
 
 	// keptHashes is how many contents of a file are remembered.
 	keptHashes = 4
+
+	// notYet is the first line of the record of a file that is only about to be created. Without it, a file whose
+	// creation was cut off, by a full disk or a power cut, would count as deleted by somebody, and never come.
+	notYet = "not-yet"
 )
 
 // ownFiles are the places of files that come from templates. Records, keys, passwords and
@@ -65,6 +68,12 @@ func (a *Agent) hashesOf(path string) ([]string, error) {
 		return nil, nil
 	}
 	hashes := strings.Fields(string(data))
+	if err == nil && len(hashes) > 0 && hashes[0] == notYet {
+		if there, err := a.exists(path); err != nil || !there {
+			return nil, err // as if nobody had begun
+		}
+		hashes = hashes[1:]
+	}
 	if err == nil && len(hashes) == 0 {
 		// None would say that the file is from before there were records, and so of the panel.
 		return []string{"damaged"}, nil
@@ -73,7 +82,10 @@ func (a *Agent) hashesOf(path string) ([]string, error) {
 }
 
 // recordWritten has to be called before data is written to path.
-func (a *Agent) recordWritten(path string, data []byte) error {
+func (a *Agent) recordWritten(path string, data []byte) error { return a.recordAs(path, data, false) }
+
+// recordAs is recordWritten. created says that this is the first time that there is such a file: then isThere has to follow.
+func (a *Agent) recordAs(path string, data []byte, created bool) error {
 	if !fromTemplate(path) {
 		return nil
 	}
@@ -83,7 +95,7 @@ func (a *Agent) recordWritten(path string, data []byte) error {
 	}
 	hash := hashOf(data)
 	if len(known) > 0 && known[0] == hash {
-		return nil
+		return a.isThere(path)
 	}
 	known = append([]string{hash}, slices.DeleteFunc(known, func(h string) bool { return h == hash })...)
 	if len(known) > keptHashes {
@@ -98,11 +110,32 @@ func (a *Agent) recordWritten(path string, data []byte) error {
 		}
 		known = known[:keptHashes]
 	}
+	if created {
+		known = append([]string{notYet}, known...)
+	}
 	uid, gid := a.owner(0, 0)
 	if err := os.MkdirAll(a.at(writtenDir), 0o700); err != nil {
 		return err
 	}
-	return sysrun.WriteFile(a.at(writtenPath(path)), []byte(strings.Join(known, "\n")+"\n"), 0o600, uid, gid)
+	return a.write(a.at(writtenPath(path)), []byte(strings.Join(known, "\n")+"\n"), 0o600, uid, gid)
+}
+
+// isThere has to be called once a new file has been created, see notYet.
+func (a *Agent) isThere(path string) error {
+	record := a.at(writtenPath(path))
+	data, err := os.ReadFile(record)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	hashes, begun := strings.CutPrefix(string(data), notYet+"\n")
+	if err != nil || !begun {
+		return err
+	}
+	if there, err := a.exists(path); err != nil || !there {
+		return err
+	}
+	uid, gid := a.owner(0, 0)
+	return a.write(record, []byte(hashes), 0o600, uid, gid)
 }
 
 // handmade reports whether somebody has changed or deleted a file after the panel wrote it. Of a
@@ -152,7 +185,8 @@ func (a *Agent) derived(f file, data []byte) (file, error) {
 
 // recordFile is recordWritten for a file that is about to be written, and the last word about
 // whether it may be: it refuses to replace the work of somebody, unless mustWrite has said for
-// this very content that it goes. So a writer that has forgotten to ask fails.
+// this very content that it goes. So a writer that has forgotten to ask fails. The writer calls isThere afterwards, or a new
+// file counts as never created.
 func (a *Agent) recordFile(f file) error {
 	if f.byHand {
 		return nil
@@ -164,7 +198,11 @@ func (a *Agent) recordFile(f file) error {
 	if edit != "" && edit != f.replaces && edit != hashOf(f.data) {
 		return fmt.Errorf("%s was changed by somebody, and is not replaced without a word", f.path)
 	}
-	return a.recordWritten(f.path, f.data)
+	created, err := a.unknown(f.path)
+	if err != nil {
+		return err
+	}
+	return a.recordAs(f.path, f.data, created)
 }
 
 // edited returns the hash of the present content of a file if somebody has changed that after
@@ -180,11 +218,16 @@ func (a *Agent) edited(path string) (hash string, err error) {
 	return a.presentHash(path)
 }
 
-// RecordWritten is recordWritten for the setup, which writes some of these files itself.
+// RecordWritten is recordWritten for the setup, which writes some of these files itself. It has to be called before and after
+// that, see notYet.
 func RecordWritten(root string, owner func(uid, gid int) (int, int), path string, data []byte) error {
 	a := New(nil)
 	a.root, a.owner = root, owner
-	return a.recordWritten(path, data)
+	created, err := a.unknown(path)
+	if err != nil {
+		return err
+	}
+	return a.recordAs(path, data, created)
 }
 
 // untouched reports whether nobody has changed a file since the panel wrote it, whatever the

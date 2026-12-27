@@ -359,6 +359,10 @@ func (h *health) aboutServer() {
 			Text:    sentenceEnd(capital(h.Server.NetworkProblem)) + " All sites that are not closed run as usual. The panel tries it again every few minutes. To see more, run on the server:",
 			Command: networkCommand})
 	}
+	if h.Server.NetworkLoose != "" {
+		h.warn(warning{Key: "network-rules", Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites could start without their rules",
+			Text: "Somebody has changed or deleted a file simple-panel-network.conf of these closed sites: " + h.Server.NetworkLoose + ". As long as that is so, they start after a restart of the server also if the rules for what they reach in the network are missing. The page of the site names the file. To have it written anew, apply the settings of the site again."})
+	}
 	if h.Server.NetworkWaited != "" {
 		h.warn(warning{Key: "network-rules", Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites did not start with the server",
 			Text:    "The rules for what they reach in the network could not be loaded then, and without them a closed site does not start: " + h.Server.NetworkWaited + ". The panel starts them once the rules are there. It could happen at the next start again, and this stays until then. To see why, run on the server:",

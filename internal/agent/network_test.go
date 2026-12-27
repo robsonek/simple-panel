@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -389,12 +390,6 @@ func TestTheRulesComeBack(t *testing.T) {
 	n.elements["open"] = nil
 	n.mu.Unlock()
 	wait("the site is open again", func() bool { n.mu.Lock(); defer n.mu.Unlock(); return len(n.elements["open"]) == 1 })
-	time.Sleep(50 * time.Millisecond)
-	_, before := n.loaded()
-	time.Sleep(50 * time.Millisecond)
-	if _, now := n.loaded(); now != before {
-		t.Errorf("%d loads although nothing has changed", now-before)
-	}
 
 	// Something else fails, for example systemd. A table that is removed comes back nevertheless.
 	n.failing.Lock()
@@ -560,8 +555,8 @@ func TestAClosedSiteThatNeedsNoRules(t *testing.T) {
 	if err := n.renewNetwork(t.Context()); err != nil || n.read(path) != "" {
 		t.Errorf("%v, %q", err, n.read(path))
 	}
-	if status := n.machine(); !strings.Contains(status.NetworkProblem, "could start without the rules") || !strings.Contains(status.NetworkProblem, "a.test") {
-		t.Errorf("%q", status.NetworkProblem)
+	if status := n.machine(); status.NetworkLoose != "a.test" || status.NetworkProblem != "" {
+		t.Errorf("%q, %q", status.NetworkLoose, status.NetworkProblem)
 	}
 	a.Network.Closed = true
 	if state := n.status(a); !slices.Contains(state.ByHand, path) || len(state.Drift) != 1 {
@@ -772,6 +767,15 @@ func TestAWaitingSiteStartsWithTheRulesThatAreThere(t *testing.T) {
 			}
 			n.fail["daemon-reload"] = "no"
 		},
+		"the programs of another closed site are damaged": func(n *netKernel) {
+			b := phpSite(t, "b.test")
+			n.apply(b)
+			n.close(b, true)
+			n.write(programRecords(b.User.String())+"/work.json", "{")
+		},
+		"the Redis of the site itself is damaged": func(n *netKernel) {
+			n.write(redisRecordPath(phpSite(t, "a.test").User.String(), ident.RedisNames()[0]), "{")
+		},
 		"nothing can be written down": func(n *netKernel) {
 			if err := os.MkdirAll(n.at(markerPath(waitingMarker))+"/x", 0o755); err != nil {
 				t.Fatal(err)
@@ -788,7 +792,7 @@ func TestAWaitingSiteStartsWithTheRulesThatAreThere(t *testing.T) {
 			n.states[networkUnit] = "failed failed"
 			n.neverStarted(a)
 			wrong(n)
-			if err := n.ensureNetwork(gently(t.Context())); err == nil && name != "nothing can be written down" {
+			if err := n.ensureNetwork(gently(t.Context())); err == nil && name != "nothing can be written down" && !strings.HasSuffix(name, "damaged") { // others say that
 				t.Error("nobody says that something is wrong")
 			}
 			if service := fpmUnit(a.User.String()) + ".service"; !n.running[service] {
@@ -1046,43 +1050,11 @@ func TestWhoHasTheRulesMadeAgain(t *testing.T) {
 	seen := []api.ChangedFile{{Path: networkPath, Hash: hashOf([]byte("[Unit]\n"))}}
 	r := &renewal{}
 	n.renewServer(gently(t.Context(), seen...), r, seen)
+	if !poked() {
+		t.Error("not after a repair with a code")
+	}
 	if len(r.Problems) > 0 || n.read(networkPath) != want {
 		t.Errorf("%v, %s", r.Problems, n.read(networkPath))
-	}
-}
-
-// Whoever keeps changing the rules does not keep the server busy: after some loads, only the look counts.
-func TestTheRulesAreNotLoadedWithoutEnd(t *testing.T) {
-	every := networkEvery
-	networkEvery = time.Hour
-	defer func() { networkEvery = every }()
-	n := newNetKernel(t)
-	n.now = time.Now
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { n.KeepNetwork(ctx); close(done) }()
-	defer func() { cancel(); <-done }()
-	back := func(limit time.Duration) bool {
-		for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-			if table, _ := n.loaded(); table != "" {
-				return true
-			}
-		}
-		return false
-	}
-	if !back(10 * time.Second) {
-		t.Fatal("there are no rules")
-	}
-	_, before := n.loaded()
-	flushed := 0
-	for ; flushed < 3*networkRepairs; flushed++ {
-		if n.flush(); flushed < networkRepairs-1 && !back(10*time.Second) || flushed >= networkRepairs-1 && !back(200*time.Millisecond) {
-			break
-		}
-	}
-	// The one load that may belong to the beginning is one more.
-	if _, now := n.loaded(); flushed < networkRepairs-1 || flushed > networkRepairs+1 || now-before > networkRepairs+1 {
-		t.Errorf("%d loads after %d removals", now-before, flushed)
 	}
 }
 
@@ -1128,25 +1100,240 @@ func TestTheFilesOfAClosedSiteComeWithTheUnit(t *testing.T) {
 	}
 }
 
-// Rules that cannot be loaded are not tried every second for ever.
+// Rules that nft loads and cannot list are tried less and less often, although the kernel says after each load that they have
+// changed.
 func TestTheRepairBecomesRarer(t *testing.T) {
-	every := networkEvery
-	networkEvery = 400 * time.Millisecond
-	defer func() { networkEvery = every }()
+	every, soon := networkEvery, networkSoon
+	networkEvery, networkSoon = 1200*time.Millisecond, 100*time.Millisecond
+	defer func() { networkEvery, networkSoon = every, soon }()
 	n := newNetKernel(t)
-	n.write(networkRules, "nonsense\n")
+	n.apply(phpSite(t, "a.test"))
+	n.mustEnsure()
+	n.silent = "netlink: Error: cache initialization failed: Resource temporarily unavailable"
+	changed := make(chan struct{}, 1)
 	var tries atomic.Int32
 	run := n.run
 	n.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 		if len(c.Args) > 1 && c.Args[0] == "-f" {
 			tries.Add(1)
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
 		}
 		return run.Run(ctx, c)
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 1100*time.Millisecond)
 	defer cancel()
-	n.repairNetwork(ctx, nil, make(chan struct{}, 1))
-	if got := tries.Load(); got < 2 || got > 5 {
-		t.Errorf("%d tries in one second", got)
+	n.repairNetwork(ctx, changed, make(chan struct{}, 1))
+	// The first look asks, the second one after 0.1 s loads, and then after 0.2, 0.4 and 0.8 s: the last is too late.
+	if got := tries.Load(); got < 1 || got > 3 {
+		t.Errorf("%d loads", got)
+	}
+}
+
+// Whoever keeps changing the rules does not keep the server busy: after some loads, only the look counts.
+func TestTheRulesAreNotLoadedWithoutEnd(t *testing.T) {
+	every := networkEvery
+	networkEvery = time.Hour
+	defer func() { networkEvery = every }()
+	n := newNetKernel(t)
+	n.apply(phpSite(t, "a.test"))
+	n.mustEnsure()
+	changed := make(chan struct{}, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { n.repairNetwork(ctx, changed, make(chan struct{}, 1)); close(done) }()
+	defer func() { cancel(); <-done }()
+	_, before := n.loaded()
+	flushed := 0
+	for ; flushed < 3*networkRepairs; flushed++ {
+		n.flush()
+		select {
+		case changed <- struct{}{}:
+		case <-time.After(300 * time.Millisecond): // nobody listens any more
+		}
+		back, limit := false, 10*time.Second
+		if flushed >= networkRepairs {
+			limit = 300 * time.Millisecond
+		}
+		for deadline := time.Now().Add(limit); !back && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			table, _ := n.loaded()
+			back = table != ""
+		}
+		if !back {
+			break
+		}
+	}
+	if _, now := n.loaded(); flushed != networkRepairs || now-before != networkRepairs {
+		t.Errorf("%d loads after %d removals", now-before, flushed)
+	}
+}
+
+// Nothing is loaded while nothing changes.
+func TestALookLoadsNothing(t *testing.T) {
+	n := newNetKernel(t)
+	n.apply(phpSite(t, "a.test"))
+	if err := n.renewNetwork(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, before := n.loaded()
+	for range 5 {
+		if stays, err := n.networkStays(t.Context()); !stays || err != nil {
+			t.Errorf("%t, %v", stays, err)
+		}
+	}
+	if _, now := n.loaded(); now != before {
+		t.Errorf("%d loads", now-before)
+	}
+}
+
+// The server would start with the file. If somebody has damaged or deleted it, the renewal makes it anew at once, and a table
+// that is removed comes back nevertheless.
+func TestAFileThatSomebodyHasDamaged(t *testing.T) {
+	for name, damage := range map[string]func(n *netKernel){
+		"damaged": func(n *netKernel) { n.write(networkRules, "nonsense") },
+		"deleted": func(n *netKernel) {
+			if err := os.Remove(n.at(networkRules)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"deleted, and the last load has failed": func(n *netKernel) {
+			n.losing = 1
+			if err := n.ensureNetwork(gently(t.Context())); err == nil {
+				t.Fatal("it has worked")
+			}
+			if err := os.Remove(n.at(networkRules)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		n := newNetKernel(t)
+		n.apply(phpSite(t, "a.test"))
+		if err := n.renewNetwork(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		want := n.read(networkRules)
+		damage(n)
+		if stays, _ := n.networkStays(t.Context()); stays {
+			t.Errorf("%s: nobody asks for a new file", name)
+		}
+		n.flush()
+		if stays, err := n.networkStays(t.Context()); stays || err != nil {
+			t.Errorf("%s: %t, %v", name, stays, err)
+		}
+		if table, _ := n.loaded(); table == "" {
+			t.Errorf("%s: the table is away", name)
+		}
+		if err := n.renewNetwork(t.Context()); err != nil || n.read(networkRules) != want {
+			t.Errorf("%s: %v, %s", name, err, n.read(networkRules))
+		}
+		// Rules that the kernel does not take leave the last good ones there.
+		damage(n)
+		n.broken = "no"
+		n.apply(phpSite(t, "b.test"))
+		if err := n.ensureNetwork(gently(t.Context())); err == nil || n.read(networkRules) != want {
+			t.Errorf("%s: %v, the server would start with %q", name, err, n.read(networkRules))
+		}
+	}
+}
+
+// Without the numbers of the users nobody knows which rules there have to be. A closed site stays closed, and who waits is not
+// forgotten.
+func TestWithoutTheNumbersOfTheUsers(t *testing.T) {
+	for name, content := range map[string]string{"missing": "", "damaged": "{"} {
+		n := newNetKernel(t)
+		a := phpSite(t, "a.test")
+		n.apply(a)
+		n.close(a, true)
+		if err := n.renewNetwork(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		rules, numbers := n.read(networkRules), n.read(accountsPath)
+		damage := func() {
+			if err := os.Remove(n.at(accountsPath)); err != nil {
+				t.Fatal(err)
+			}
+			if content != "" {
+				n.write(accountsPath, content)
+			}
+		}
+		damage()
+		if err := n.renewNetwork(t.Context()); err == nil || n.read(networkRules) != rules {
+			t.Errorf("%s: %v, the closed site is open", name, err)
+		}
+		if status := n.machine(); status.NetworkProblem == "" || !status.NetworkClosed {
+			t.Errorf("%s: %+v", name, status)
+		}
+		if _, err := n.forgetNetwork(t.Context()); err == nil || n.read(networkRules) != rules || !strings.Contains(err.Error(), "nft delete table") {
+			t.Errorf("%s: a removal: %v", name, err)
+		}
+		// The unit and the site were stopped meanwhile.
+		service := fpmUnit(a.User.String()) + ".service"
+		delete(n.running, networkUnit)
+		delete(n.running, service)
+		if err := n.renewNetwork(t.Context()); err == nil || !n.running[networkUnit] {
+			t.Errorf("%s: %v, the unit runs: %t", name, err, n.running[networkUnit])
+		}
+		n.write(accountsPath, numbers)
+		if err := n.renewNetwork(t.Context()); !errors.Is(err, errSitesWait) || !n.running[service] {
+			t.Errorf("%s: %v, the site runs: %t", name, err, n.running[service])
+		}
+	}
+}
+
+// If systemd does not say how often it has started, nobody knows who has waited. That is asked again.
+func TestTheStartOfTheServerIsAskedAgain(t *testing.T) {
+	n := newNetKernel(t)
+	n.apply(phpSite(t, "a.test"))
+	n.write(networkRecord, "another start\na.test\n")
+	n.fail["--property=SoftRebootsCount"] = "no"
+	if err := n.renewNetwork(t.Context()); err == nil || !n.machine().NetworkUnknown {
+		t.Errorf("%v, unknown: %t", err, n.machine().NetworkUnknown)
+	}
+	clear(n.fail)
+	if err := n.renewNetwork(t.Context()); err != nil || n.machine().NetworkUnknown {
+		t.Errorf("%v, unknown: %t", err, n.machine().NetworkUnknown)
+	}
+}
+
+// Somebody removes the table each time right after it was loaded. That is no look that has failed, so nobody waits for the
+// next one.
+func TestATableThatIsRemovedRightAfterEachLoad(t *testing.T) {
+	every, soon := networkEvery, networkSoon
+	networkEvery, networkSoon = time.Hour, time.Hour
+	defer func() { networkEvery, networkSoon = every, soon }()
+	n := newNetKernel(t)
+	n.apply(phpSite(t, "a.test"))
+	n.mustEnsure()
+	changed := make(chan struct{}, 1)
+	n.losing = 5
+	run := n.run
+	n.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+		res, err := run.Run(ctx, c)
+		if len(c.Args) > 1 && c.Args[0] == "-f" {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}
+		return res, err
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { n.repairNetwork(ctx, changed, make(chan struct{}, 1)); close(done) }()
+	defer func() { cancel(); <-done }()
+	n.flush()
+	changed <- struct{}{}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		n.mu.Lock()
+		back := n.losing == 0 && n.table != ""
+		n.mu.Unlock()
+		if back {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the table is away")
+		}
 	}
 }

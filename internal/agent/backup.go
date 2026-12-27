@@ -515,6 +515,9 @@ func (a *Agent) scheduleBackups(ctx context.Context, req api.BackupSchedule, p r
 	if err := txn.Write(a.at(f.path), f.data, f.mode); err != nil {
 		return struct{}{}, err
 	}
+	if err := a.isThere(f.path); err != nil {
+		return struct{}{}, err
+	}
 	// Enabled too: a compromised web process cannot turn backups off, and whoever
 	// changes the schedule wants to have some.
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", backupTimer}, {"restart", backupTimer}} {
