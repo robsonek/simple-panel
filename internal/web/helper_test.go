@@ -69,6 +69,7 @@ type panel struct {
 	agent rpctest.Handler // nil answers everything with null
 
 	cookie *http.Cookie // the browser's session
+	host   string       // at which the browser has the panel open, example.com if it is empty
 
 	login, password string
 	totp            auth.TOTP
@@ -289,6 +290,9 @@ func (p *panel) send(r *http.Request) response {
 	if p.cookie != nil {
 		r.AddCookie(p.cookie)
 	}
+	if p.host != "" {
+		r.Host = p.host
+	}
 	w := httptest.NewRecorder()
 	p.ServeHTTP(w, r)
 	res := response{Response: w.Result()}
@@ -429,6 +433,17 @@ func (r response) form(action string) url.Values {
 		panic("no form for " + action + ": " + r.body)
 	}
 	return values
+}
+
+// forms returns those whose action ends in this.
+func (r response) forms(action string) func(yield func(*html.Node) bool) {
+	return func(yield func(*html.Node) bool) {
+		for n := range r.nodes() {
+			if n.Data == "form" && strings.HasSuffix(attr(n, "action"), action) && !yield(n) {
+				return
+			}
+		}
+	}
 }
 
 func isDisabled(n *html.Node) bool {
