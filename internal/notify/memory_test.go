@@ -499,27 +499,30 @@ func TestWhatIsLeftForTheServer(t *testing.T) {
 
 	// Dangers of sites that are taken over together, as in the review: each has its own mails, and they cost nobody
 	// else any. A warning about the server or about another site comes in its usual time.
-	for _, sites := range []int{2, 3, 4, 10} {
-		for _, warning := range []status.Problem{problem("disk-full", status.Warning, "", "/"), old} {
-			w = newWalk(t)
-			dangers := 0
-			evil := func(look int) status.Problem {
-				return problem("redis-full", status.Danger, fmt.Sprintf("evil%d.test", look/3%sites), fmt.Sprint(look/3/sites%3))
-			}
-			for look := range 150 {
-				if w.look(with(evil(look))) != "" {
-					dangers++
+	redis := func(look, sites int) status.Problem {
+		return problem("redis-full", status.Danger, fmt.Sprintf("evil%d.test", look/3%sites), fmt.Sprint(look/3/sites%3))
+	}
+	noBackup := func(look, sites int) status.Problem { return backup(status.Danger, fmt.Sprintf("evil%d.test", look/5%sites)) }
+	for what, evil := range map[string]func(look, sites int) status.Problem{"Redis": redis, "backups": noBackup} {
+		for _, sites := range []int{2, 3, 4, 10} {
+			for _, warning := range []status.Problem{problem("disk-full", status.Warning, "", "/"), old, backup(status.Warning, "shop.test")} {
+				w = newWalk(t)
+				mails := 0
+				for look := range 150 {
+					if w.look(with(evil(look, sites))) != "" {
+						mails++
+					}
 				}
-			}
-			if dangers < 2*sites {
-				t.Fatalf("%d sites make %d mails, so this proves nothing", sites, dangers)
-			}
-			told := ""
-			for look := range 7 {
-				told += w.look(with(evil(150+look), warning))
-			}
-			if !strings.Contains(told, warning.Title) {
-				t.Errorf("%d sites: %s waits: %q; %+v", sites, warning.Title, told, w.m.Sent)
+				if mails < 2*sites {
+					t.Fatalf("%s: %d sites make %d mails, so this proves nothing", what, sites, mails)
+				}
+				told := ""
+				for look := range 7 {
+					told += w.look(with(evil(150+look, sites), warning))
+				}
+				if !strings.Contains(told, warning.Title) {
+					t.Errorf("%s: %d sites: %s waits: %q; %+v", what, sites, warning.Title, told, w.m.Sent)
+				}
 			}
 		}
 	}
