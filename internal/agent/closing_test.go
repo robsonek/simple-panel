@@ -323,3 +323,35 @@ func TestTheFilesOfAClosedSite(t *testing.T) {
 		t.Errorf("%q", state.Warnings)
 	}
 }
+
+// Also with a port that this server would not let a new site have, and with a word about each: on another server, something
+// else may be there.
+func TestASiteThatIsBroughtBackKeepsItsExceptions(t *testing.T) {
+	s, _, _ := backupServer(t)
+	n := &netKernel{server: s}
+	n.run = n
+	n.write(nftProgram, "")
+	n.write(portRange, "60000\t60999\n")
+	spec := closedSpec(phpSite(t, "a.test"), ports(t, "40000"), networks(t, "10.0.0.5 5432"))
+	n.mustRequest(spec)
+	s.backUp(t)
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	n.mustEnsure()
+	n.write(portRange, "32768\t60999\n")
+	var said []string
+	if err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain}, func(m string) { said = append(said, m) }); err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "port 40000 of this server; 10.0.0.5 port 5432") {
+		t.Errorf("nobody says what it reaches: %s", all)
+	}
+	record, err := s.loadSpec(specPath(spec.Domain))
+	if err != nil || record.Fingerprint() != spec.Fingerprint() {
+		t.Errorf("%+v, %v", record, err)
+	}
+	if table, _ := n.loaded(); n.dropIns(spec) != 3 || !strings.Contains(table, ". 40000 }") || !strings.Contains(table, ". 10.0.0.5/32 . 5432 }") {
+		t.Errorf("%d drop-ins, %s", n.dropIns(spec), table)
+	}
+}

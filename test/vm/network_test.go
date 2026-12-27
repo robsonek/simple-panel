@@ -3,7 +3,6 @@
 package vm
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -117,22 +116,11 @@ func checkNoNetworkRules(t *testing.T) {
 	}
 }
 
-// setClosed changes the record of a site, because no operation does that yet, and has the agent look.
+// setClosed closes or opens the network of a site.
 func setClosed(t *testing.T, spec api.SiteSpec, closed bool) {
 	t.Helper()
-	path := "/etc/simple-panel/sites/" + spec.Domain.String() + ".json"
-	var record map[string]any
-	if err := json.Unmarshal([]byte(output(t, "/usr/bin/cat", path)), &record); err != nil {
-		t.Fatal(err)
-	}
-	record["Network"] = map[string]any{"Closed": closed}
-	data, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	spec.Network.Closed = closed
+	mustApply(t, spec)
 }
 
 func networkProblem(t *testing.T) string {
@@ -383,8 +371,7 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 		}
 	}
 
-	// Whatever happens to the rules. An apply keeps the record, which would open the site, so the sites are changed by
-	// hand here.
+	// Whatever happens to the rules.
 	for range 100 {
 		output(t, "/usr/bin/systemctl", "reload", networkUnit)
 	}
