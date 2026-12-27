@@ -222,6 +222,9 @@ func (s server) said(what string, err error) error {
 	return fmt.Errorf("the mail server %s %s: %s", s.Server(), what, s.withoutSecret(reason))
 }
 
+// padding is what can be left of base64.
+var padding = regexp.MustCompile(`\*\*\*(\s*=)+`)
+
 // inAnyLines finds a text whatever white space is in it.
 func inAnyLines(text string) *regexp.Regexp {
 	var parts []string
@@ -248,6 +251,7 @@ func (s server) withoutSecret(text string) string {
 				text = inAnyLines(form).ReplaceAllString(text, "***")
 			}
 		}
+		text = padding.ReplaceAllString(text, "***")
 	}
 	return Cut(status.Line(text), mostReason)
 }

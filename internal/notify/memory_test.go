@@ -467,7 +467,9 @@ func TestWhatIsLeftForTheServer(t *testing.T) {
 	}
 	warning := problem("reboot-needed", status.Warning, "")
 	w.quiet(6, with(warning))
-	w.wants("new: reboot-needed", with(warning))
+	if got := w.look(with(warning)); !strings.Contains(got, "new: reboot-needed") {
+		t.Errorf("a warning about the server: %q", got)
+	}
 
 	w = newWalk(t)
 	w.m.Sent = make([]Sent, mostEver)
