@@ -100,11 +100,28 @@ func setUpWith(t *testing.T, deb, version string) *browser {
 	outsideNetwork(t)
 	_, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	noNightlyBackup(t)
 	refreshed(t)
 	b := newBrowser(clientIP(2))
 	b.gate = out.gate(t)
 	b.signIn(t, "admin", b.createAccount(t, out.link(t), "admin"))
 	return b
+}
+
+// noNightlyBackup lets the timer of the backups wait for a day that no test sees. Otherwise a test that runs at night
+// has one backup more than it has made. The timer stays on, also over an upgrade, so nothing warns of it.
+func noNightlyBackup(t *testing.T) {
+	t.Helper()
+	const dir = "/run/systemd/system/" + backupTimer + ".d"
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir+"/zz-test.conf", "[Timer]\nOnCalendar=\nOnCalendar=2099-01-01\nRandomizedDelaySec=0\n")
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "restart", backupTimer)
+	if next := property(t, backupTimer, "NextElapseUSecRealtime"); !strings.Contains(next, "2099") {
+		t.Fatalf("the next backup is at %q", next)
+	}
 }
 
 // upgradeJobs are the numbers of the cron jobs in the test below.
