@@ -70,6 +70,9 @@ func newMails(t *testing.T) *mails {
 		if c.Path != "/usr/bin/systemd-run" || !strings.HasPrefix(args, "--quiet --pipe --wait --collect --property=") || !strings.HasSuffix(args, " -- /usr/bin/simple-panel notify-send test") {
 			t.Errorf("%+v", c)
 		}
+		if options, err := m.sandbox(); err != nil || !strings.Contains(args, " "+strings.Join(options, " ")+" -- ") {
+			t.Errorf("the test mail is not in the sandbox: %v, %s", err, args)
+		}
 		if m.refuses != "" {
 			return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: m.refuses + "\n"}
 		}

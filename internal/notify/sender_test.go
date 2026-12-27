@@ -48,7 +48,7 @@ func newMailServer(t *testing.T, how mailtest.How) (*mailtest.Server, func(Setti
 }
 
 func TestAnyMailServer(t *testing.T) {
-	const password = `p4 ss"wörd=`
+	const password = `p4 ss"wörd=x` // whose base64 ends with =
 	encoded := base64.StdEncoding.EncodeToString([]byte(password))
 	for name, tt := range map[string]struct {
 		how    mailtest.How

@@ -452,6 +452,32 @@ func TestSitesCannotKeepADangerFromTheOwner(t *testing.T) {
 	}
 }
 
+// Warnings of sites leave some mails for those of the server, and a hundred mails keep no danger of the server back.
+func TestWhatIsLeftForTheServer(t *testing.T) {
+	w := newWalk(t)
+	mails := 0
+	for look := range 280 {
+		// Every 35 minutes, another one of ten sites has something new.
+		if w.look(with(problem("program-paused", status.Warning, fmt.Sprintf("evil%d.test", look/8%10), fmt.Sprint(look/80)))) != "" {
+			mails++
+		}
+	}
+	if mails > mostForSites {
+		t.Errorf("%d mails because of sites", mails)
+	}
+	warning := problem("reboot-needed", status.Warning, "")
+	w.quiet(6, with(warning))
+	w.wants("new: reboot-needed", with(warning))
+
+	w = newWalk(t)
+	w.m.Sent = make([]Sent, mostEver)
+	shop := problem("program-broken", status.Danger, "shop.test", "queue")
+	w.quiet(1, with(shop))
+	w.quiet(1, with(shop)) // this many mails would end those of any provider
+	w.quiet(1, with(shop, dbDown))
+	w.wants("new: service-down mariadb, program-broken shop.test queue", with(shop, dbDown))
+}
+
 // However much there is, warnings and what is over wait, and nothing is lost.
 func TestTheLimitOfADay(t *testing.T) {
 	w := newWalk(t)
