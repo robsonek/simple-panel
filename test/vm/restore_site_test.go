@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 // backupChoice finds the backups that a form offers: the value of each, and what it says.
@@ -38,6 +40,11 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 	key, public := newKey(t, "ola")
 	applyKeys(t, spec, public)
 	mustSetRedis(t, spec, []string{"second 64 refuse"})
+	// Its network is closed, with exceptions, which no page shows yet.
+	aptGet(t, "install", "nftables")
+	database := parse(t, ident.ParsePort, "5432")
+	spec.Network = api.NetworkSpec{Closed: true, Ports: []ident.Port{parse(t, ident.ParsePort, "3000")}, Networks: []api.NetworkAccess{{Network: netip.MustParsePrefix("10.0.0.5/32"), Port: &database}}}
+	mustApply(t, spec)
 	const restoreForm = "/backups/restore/shop.test"
 	path := func() string {
 		t.Helper()
@@ -80,6 +87,10 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 		}
 		if tab := b.get(t, path()+"/cron"); !strings.Contains(html.UnescapeString(tab.body), "echo ran >>/var/www/shop.test/ran.txt") {
 			t.Errorf("%s: the tab Cron: %s", when, tab.body)
+		}
+		rules, record := string(readOptional(networkRules)), string(readOptional("/etc/simple-panel/sites/shop.test.json"))
+		if !strings.Contains(record, "10.0.0.5/32") || !strings.Contains(rules, " . 3000 }") || !strings.Contains(rules, " . 10.0.0.5/32 . 5432 }") {
+			t.Errorf("%s: the network of the site is another one: %s", when, record)
 		}
 		checkShop(t, spec, "apple one")
 		checkObjects(t, spec, "shop", password)

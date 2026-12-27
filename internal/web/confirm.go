@@ -32,7 +32,8 @@ const (
 
 // confirm checks and uses up the code of a request to a route that needs one, or the signature of a
 // passkey in its place, and takes it out of the form. Unless the request is confirmed, it has
-// answered with a page that asks for the code, or returns an error.
+// answered with a page that asks for the code, or returns an error. For a route that only asks,
+// whoever has read the question has confirmed it.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
 	var description string
 	if rt.prepare != nil {
@@ -48,18 +49,21 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	r.PostForm.Del(backField)
 	r.PostForm.Del(readField)
 	r.PostForm.Del(confirmPasskeyField)
+	what := rt.destructive + rt.asks // a route has one of them
+	onlyAsks := rt.asks != "" && !visitOf(r).needsCode
+	toRead := signed == askQuestion
 	needsNothing := rt.prepare != nil && description == ""
 	switch {
 	case (signed == beginPasskey || signed == askQuestion) && needsNothing:
 		return false, &statusError{http.StatusConflict, "Something has changed, so this needs no confirmation any more. Go back to where you have come from, and do it once more."}
-	case signed == beginPasskey && rt.askAgain == nil && read != questionID(description):
+	case signed == beginPasskey && (onlyAsks || rt.askAgain == nil && read != questionID(description)):
 		// Only what the user can see is signed: the question that he has read, or a form that says itself
-		// what happens. So the script gets the question first.
+		// what happens. So the script gets the question first, also one that takes no code any more.
 		askBrowser(w, []byte(`{"ask":true}`))
 		return false, nil
 	case signed == beginPasskey:
-		return false, s.beginConfirmation(w, r, rt.destructive, description)
-	case signed == askQuestion:
+		return false, s.beginConfirmation(w, r, what, description)
+	case toRead:
 		code, signed = "", ""
 	case needsNothing:
 		return true, nil // it needs no code this time
@@ -67,17 +71,20 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 
 	status, message := http.StatusOK, ""
 	switch {
+	case onlyAsks && asked && read == questionID(description) && !toRead:
+		return true, nil
 	case asked && read != questionID(description):
 		status, message = http.StatusConflict, "What this does has changed since you have read it. Read it again, and then confirm it."
 		if code != "" {
 			message += " Your code was not used."
 		}
+	case onlyAsks:
 	case signed == "" && code == "" && rt.askAgain != nil:
 		status, message = http.StatusUnprocessableEntity, "Enter a new code to confirm this."
 	case signed == "" && code == "":
 	default:
 		var confirmed bool
-		if confirmed, status, message, err = s.checkConfirmation(r, rt.destructive, description, code, signed); confirmed || err != nil {
+		if confirmed, status, message, err = s.checkConfirmation(r, what, description, code, signed); confirmed || err != nil {
 			return confirmed, err
 		}
 	}
@@ -92,23 +99,26 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	for _, name := range rt.unechoed {
 		r.PostForm.Del(name)
 	}
-	options, err := s.passkeyOptions(r, rt.destructive, description)
-	if err != nil {
-		return false, err
+	options := ""
+	if !onlyAsks {
+		if options, err = s.passkeyOptions(r, what, description); err != nil {
+			return false, err
+		}
 	}
 	destroys := slices.ContainsFunc([]string{"Delete ", "Remove ", "Restore "}, func(verb string) bool { return strings.HasPrefix(rt.destructive, verb) })
-	return false, s.render(w, r, status, "confirm", rt.destructive,
-		question{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, destroys, options})
+	return false, s.render(w, r, status, "confirm", what,
+		question{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, !onlyAsks, destroys, options})
 }
 
-// question is the data of the page that asks for a code.
+// question is the data of the page that asks for a code, or only whether somebody means it.
 type question struct {
 	Action, Description, CodeError, Back string
 
-	Read     string
-	Fields   url.Values
-	Destroys bool   // something that cannot be had back
-	Options  string // for the script: what a passkey has to sign, or ""
+	Read      string
+	Fields    url.Values
+	NeedsCode bool   // or a passkey
+	Destroys  bool   // something that cannot be had back
+	Options   string // for the script: what a passkey has to sign, or ""
 }
 
 // passkeyOptions returns what a passkey has to sign for the question that is about to be shown. This way

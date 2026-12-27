@@ -472,7 +472,7 @@ func (h *health) aboutServer() {
 	h.aboutGuards()
 	if h.Server.NetworkProblem != "" && h.Server.NetworkClosed { // otherwise see adviceAboutNetwork
 		h.warn(warning{Key: "network-rules", Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: stateSection, Title: networkTitle,
-			Text:    sentenceEnd(capital(h.Server.NetworkProblem)) + " All sites that are not closed run as usual. The panel tries it again every few minutes. To see more, run on the server:",
+			Text:    sentenceEnd(capital(h.Server.NetworkProblem)) + " All other sites run as usual. The panel tries it again every few minutes. To see more, run on the server:",
 			Command: networkCommand})
 	}
 	if h.Server.NetworkLoose != "" {

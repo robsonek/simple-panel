@@ -1,0 +1,126 @@
+//go:build vm
+
+package vm
+
+import (
+	"html"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The tab Network with the real agent: what the panel says is what the site reaches. The application behind another site
+// waits at port 3000.
+func TestNetworkInThePanel(t *testing.T) {
+	needWebBase(t)
+	stopDailyApt(t)
+	aptGet(t, "install", "nftables")
+	if err := os.MkdirAll("/etc/simple-panel", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	finishedSetup(t) // before the agent starts, which makes no rules otherwise
+	b := signedInPanel(t)
+	networkScripts(t)
+	spec := phpSpec(t, "app.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/shell.php", shell)
+	eventually(t, "the rules are there", tableLoaded)
+
+	m := regexp.MustCompile(`<a href="(/sites/\d+)">app\.test</a>`).FindStringSubmatch(b.get(t, "/sites").body) // which takes it over
+	if m == nil {
+		t.Fatal("the panel does not list the site")
+	}
+	site, tab := m[1], m[1]+"/network"
+	says := func(when, address string, words ...string) {
+		t.Helper()
+		page := ""
+		if !becomes(time.Minute, func() bool {
+			a := b.get(t, address)
+			page = strings.Join(strings.Fields(html.UnescapeString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(a.body, " "))), " ")
+			for _, w := range words {
+				if !strings.Contains(page, w) {
+					return false
+				}
+			}
+			return a.status == http.StatusOK
+		}) {
+			t.Fatalf("%s: %s does not say %q: %s", when, address, words, page)
+		}
+	}
+	reaches := func(when string, want bool) {
+		t.Helper()
+		got := php(t, spec, "python3 "+reachPath+" 'tcp 127.0.0.1 3000' 'tcp 127.0.0.1 3306'")
+		if strings.Contains(got, "tcp 127.0.0.1 3000: reached") != want || !strings.Contains(got, "tcp 127.0.0.1 3306: reached") || !strings.Contains(got, "own 127.0.0.1: y") {
+			t.Errorf("%s: %s", when, got)
+		}
+	}
+	send := func(action string, fields ...string) answer {
+		t.Helper()
+		form := url.Values{"version": {versionOn(t, b.get(t, tab))}}
+		for i := 0; i < len(fields); i += 2 {
+			form.Set(fields[i], fields[i+1])
+		}
+		return b.post(t, tab+action, form)
+	}
+	// agree answers a question that needs no code.
+	agree := func(action string, question answer, want string) {
+		t.Helper()
+		if question.status != http.StatusOK || strings.Contains(question.body, `name="confirm_code"`) || !strings.Contains(html.UnescapeString(question.body), want) {
+			t.Fatalf("no question without a code, with %q: %d %s", want, question.status, question.body)
+		}
+		form := url.Values{}
+		for _, field := range hiddenField.FindAllStringSubmatch(question.body, -1) {
+			form.Add(html.UnescapeString(field[1]), html.UnescapeString(field[2]))
+		}
+		job(t, b, b.post(t, tab+action, form), "Succeeded")
+	}
+
+	says("open", tab, "Open This site reaches everything")
+	says("open", tab+"/line", "Open")
+	reaches("open", true)
+
+	agree("/close", send("/close"), "This closes the network of app.test.")
+	says("closed", tab, "Closed This site reaches the internet", "By the settings of the panel, there are none.")
+	says("closed", tab+"/line", "Closed")
+	reaches("closed", false)
+
+	if refused := send("/allow-port", "port", "40000"); refused.status != http.StatusUnprocessableEntity || !strings.Contains(refused.body, "is one of those that the system also gives to programs") {
+		t.Errorf("a port of the kernel's choice: %d %s", refused.status, refused.body)
+	}
+	question := send("/allow-port", "port", "3000")
+	reaches("before the code", false)
+	job(t, b, b.confirm(t, tab+"/allow-port", question, "This lets app.test reach port 3000 of this server"), "Succeeded")
+	says("an exception", tab, "Closed This site reaches", "except for port 3000 of this server.")
+	says("an exception", tab+"/line", "Closed with 1 exception.")
+	reaches("an exception", true)
+	job(t, b, b.confirm(t, tab+"/allow-network", send("/allow-network", "network", "10.1.2.3/24", "network_port", "5432"), "10.1.2.0/24 port 5432"), "Succeeded")
+
+	agree("/remove", send("/remove", "exception", "port 3000 of this server"), "does not reach port 3000 of this server any more")
+	says("taken back", tab, "Closed This site reaches", "except for 10.1.2.0/24 port 5432.")
+	reaches("taken back", false)
+
+	// Root has opened the site on the server.
+	setClosed(t, spec, false)
+	says("opened by root", tab, "Open This site reaches everything", "On the server: open.", "In the panel: closed, except for 10.1.2.0/24 port 5432.")
+	reaches("opened by root", true)
+	job(t, b, b.post(t, site+"/apply", url.Values{"version": {versionOn(t, b.get(t, tab))}}), "Succeeded")
+	says("applied again", tab, "Closed This site reaches")
+	reaches("applied again", false)
+
+	job(t, b, b.confirm(t, tab+"/open", send("/open"), "This opens the network of app.test."), "Succeeded")
+	says("open again", tab, "Open This site reaches everything")
+	reaches("open again", true)
+
+	// Root has closed it. The settings of the panel would open it again, which needs a code.
+	setClosed(t, spec, true)
+	says("closed by root", tab, "Closed This site reaches", "On the server: closed, without exceptions.", "In the panel: open.")
+	question = b.post(t, site+"/apply", url.Values{"version": {versionOn(t, b.get(t, tab))}})
+	reaches("before the code", false)
+	job(t, b, b.confirm(t, site+"/apply", question, "On the server, the network of the site is closed, without exceptions. This opens it"), "Succeeded")
+	reaches("opened with a code", true)
+	checkHealthy(t, spec)
+}

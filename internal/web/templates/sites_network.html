@@ -1,0 +1,116 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{template "ask-changed-by-hand" .}}
+{{$tab := .Tab -}}
+{{$disabled := or (and (eq .Status "working") (not $tab.Resend)) $tab.Locked -}}
+{{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{if $tab.Now.Differs -}}
+<div class="alert alert-warning form-card" role="status">
+  <p>The server has other settings for the network of this site than the panel:</p>
+  <ul>
+    <li>On the server: {{$tab.Here}}.</li>
+    <li>In the panel: {{$tab.Wanted}}.</li>
+  </ul>
+  <p class="mb-0">What the server has counts. The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel.{{if $tab.Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}</p>
+</div>
+{{- end}}
+<section class="card form-card mb-3">
+  <div class="card-body">
+    <h2>What the site reaches</h2>
+    {{template "status-label" $tab.Now}}
+    <p class="message mb-0">{{$tab.Now.Text}}</p>
+    {{if not .Spec.Enabled}}<p class="mb-0 mt-2">The site is disabled, so its PHP, cron jobs and programs do not run. For its SSH sessions this counts nevertheless.</p>{{end}}
+  </div>
+</section>
+{{if .Spec.Network.Closed -}}
+<section class="card form-card mb-3">
+  <div class="card-body">
+    <h2>Exceptions</h2>
+    {{if $tab.Exceptions -}}
+    <p>By the settings of the panel, the site also reaches:</p>
+    <ul class="entries">
+      {{range $tab.Exceptions -}}
+      <li>
+        <strong class="entry-title">{{capital .}}</strong>
+        <div class="entry-actions">
+          <form method="post" action="/sites/{{$.Data.ID}}/network/remove">
+            <fieldset{{if $disabled}} disabled{{end}}>
+              {{template "site-version" $.Data}}
+              <input type="hidden" name="exception" value="{{.}}">
+              <button class="btn btn-sm">Remove<span class="visually-hidden">: {{.}}</span></button>
+            </fieldset>
+          </form>
+        </div>
+      </li>
+      {{end -}}
+    </ul>
+    {{- else -}}
+    <p class="mb-0">By the settings of the panel, there are none. If something of the site does not work since its network is closed, its log most likely has "Connection refused" with an address and a port. Allow just that below.</p>
+    {{- end}}
+  </div>
+</section>
+{{if $tab.Full -}}
+<div class="form-card">{{template "alert" (args "kind" "info" "text" "There are 20 exceptions, the most there can be. Remove one to add another.")}}</div>
+{{- else -}}
+<form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/network/allow-port">
+<fieldset{{if $disabled}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Allow a port of this server</h2>
+    <p>For a service on this server, such as a mail server at port 25, a container, or the application behind another site. Such an application is also reached by the domain of its site, and that needs no exception.</p>
+    {{template "field" (args "name" "port" "label" "Port" "value" $tab.Port "maxlength" 5 "numeric" true "autocomplete" "off" "error" $tab.Errors.port)}}
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-primary">Continue</button></div>
+  </section>
+</fieldset>
+</form>
+<form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/network/allow-network">
+<fieldset{{if $disabled}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Allow a private network</h2>
+    <p>For another server or device that this one reaches in a private network or a VPN, such as a database server. That opens containers on this server too, if they have an address there.</p>
+    {{template "field" (args "name" "network" "label" "Address or network" "value" $tab.Network "autocomplete" "off" "error" $tab.Errors.network
+      "hint" "An address such as 10.0.0.5, or a network such as 10.0.0.0/24. The narrower, the better.")}}
+    {{template "field" (args "name" "network_port" "label" "Only this port (optional)" "value" $tab.NetworkPort "maxlength" 5 "numeric" true "autocomplete" "off" "optional" true "error" $tab.Errors.network_port
+      "hint" "For example 5432 for PostgreSQL. If this is empty, every port there is open to the site.")}}
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-primary">Continue</button></div>
+  </section>
+</fieldset>
+</form>
+{{- end}}
+<form class="card form-card" method="post" action="/sites/{{.ID}}/network/open">
+<fieldset{{if $disabled}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Open the network</h2>
+    <p>The site then reaches everything on this server and in its private networks, and so does whoever breaks into it. Rather allow one by one what it needs. You confirm the next step with a code.</p>
+    <div><button class="btn">Let this site reach everything</button></div>
+  </section>
+</fieldset>
+</form>
+{{- else -}}
+<form class="card form-card" method="post" action="/sites/{{.ID}}/network/close">
+<fieldset{{if or $disabled $tab.CannotClose}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Close the network</h2>
+    {{with $tab.CannotClose}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+    <p>The site then only reaches the internet, its databases and the websites on this server. Whoever breaks into it gets to nothing else on this server and in private networks but name servers.{{with .Spec.Proxy}} That is about its SSH sessions and cron jobs. <strong>The application behind the site, at {{.}}, is not closed:</strong> it is no part of the site, and nothing here restricts it.{{end}} For its visitors nothing changes, unless the site itself needs one of these:</p>
+    <ul>
+      <li>A mail server on this server, for example to send mail about lost passwords. One in the internet is reached as before.</li>
+      <li>A service that you have set up on this server yourself, such as a search engine, PostgreSQL or a Redis of your own. The Redis on the tab Redis is not concerned.</li>
+      <li>The application behind another site, if this one calls it by its port, such as <code>http://127.0.0.1:3000</code>. By the domain of its site it is reached as before.</li>
+      <li>A container on this server.</li>
+      <li>A server or device in a private network or a VPN, such as a database server at <code>10.0.0.5</code>.</li>
+    </ul>
+    <p>That stops working until you allow it here. If you are not sure, close the network at a time when you can try everything afterwards.</p>
+    <div><button class="btn btn-primary">Close the network</button></div>
+  </section>
+</fieldset>
+</form>
+{{- end}}
+{{- end}}
+{{- end}}

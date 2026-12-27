@@ -792,7 +792,7 @@ func TestPagesWithACodeOfferAPasskey(t *testing.T) {
 	p.at(panelHost)
 	p.signIn()
 	p.addPasskey(&passkeytest.Browser{Origin: panelOrigin}, "Laptop")
-	for _, path := range []string{site + "/settings", site + "/databases", site + "/tls", site + "/access", "/account"} {
+	for _, path := range []string{site + "/settings", site + "/databases", site + "/tls", site + "/access", site + "/network", "/account"} {
 		page := p.get(path)
 		for form := range page.forms("") {
 			code, button := false, false
@@ -857,3 +857,130 @@ func TestANewPasswordWithAPasskey(t *testing.T) {
 }
 
 func TestTheScriptAsksForPasskeys(t *testing.T) { runScript(t, "passkey_test.js") }
+
+// signQuestion answers a question with what the page has brought.
+func (p *panel) signQuestion(b *passkeytest.Browser, question response) (action string, form url.Values) {
+	p.t.Helper()
+	if !question.isQuestion() || !question.shows("confirm") {
+		p.t.Fatalf("no question for a passkey: %d %s", question.StatusCode, question.text())
+	}
+	for n := range question.nodes() {
+		if n.Data == "form" && attr(n, "action") != "/logout" {
+			action = attr(n, "action")
+		}
+	}
+	answer, err := b.Get(question.options(p.t))
+	form = question.form(action)
+	form.Set(confirmPasskeyField, passkeytest.Must(p.t, answer, err))
+	return action, form
+}
+
+// Some questions of the tab Network take a code and some only want to be read, and it can change which.
+func TestAPasskeyAtTheTabNetwork(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.at(panelHost)
+	p.signIn()
+	b := &passkeytest.Browser{Origin: panelOrigin}
+	p.addPasskey(b, "Laptop")
+	site := strings.TrimSuffix(p.path, "/network")
+	jobs := p.jobs()
+	unchanged := func(what string) {
+		t.Helper()
+		if n := p.jobs(); n != jobs {
+			t.Fatalf("%s: there are %d jobs, want %d", what, n, jobs)
+		}
+	}
+	does := func(what string, res response) {
+		t.Helper()
+		if jobs++; res.StatusCode != http.StatusSeeOther || p.jobs() != jobs {
+			t.Fatalf("%s: %d, %d jobs, want %d: %s", what, res.StatusCode, p.jobs(), jobs, res.text())
+		}
+		p.done()
+	}
+
+	// Without a code: the question offers no passkey, there is nothing to sign, and to ask is not to agree.
+	onlyRead := func(what string, question response, action string) {
+		t.Helper()
+		if question.StatusCode != http.StatusOK || question.shows("confirm") || strings.Contains(question.body, "data-options") || question.inputs().Has(codeField) {
+			t.Fatalf("%s: a question that takes something: %d %s", what, question.StatusCode, question.text())
+		}
+		form := question.form(action)
+		if res := p.begin(action, form); res.body != `{"ask":true}` {
+			t.Errorf("%s: there is something to sign: %d %s", what, res.StatusCode, res.body)
+		}
+		form.Set(confirmPasskeyField, askQuestion)
+		if res := p.submit(action, form); res.StatusCode != http.StatusOK || !res.inputs().Has(readField) {
+			t.Errorf("%s: asked for the question: %d %s", what, res.StatusCode, res.text())
+		}
+		unchanged(what)
+		does(what, p.agree(question))
+	}
+	onlyRead("close", p.change(p.get(p.path), p.path+"/close"), p.path+"/close")
+
+	for _, c := range []struct {
+		what, route string
+		fields      []string
+		spoil, with string // a field that must not become another one
+	}{
+		{"allow a port", "/allow-port", []string{"port", "25"}, "port", "3306"},
+		{"allow another port", "/allow-port", []string{"port", "26"}, "port", "22"},
+		{"allow a network", "/allow-network", []string{"network", "10.0.0.5", "network_port", "5432"}, "network", "10.0.0.0/8"},
+	} {
+		question := p.change(p.get(p.path), p.path+c.route, c.fields...)
+		action, form := p.signQuestion(b, question)
+		form.Set(c.spoil, c.with)
+		if res := p.submit(action, form); res.StatusCode == http.StatusSeeOther {
+			t.Errorf("%s: the signature counts for %s %s", c.what, c.spoil, c.with)
+		}
+		unchanged(c.what)
+		action, form = p.signQuestion(b, question)
+		does(c.what, p.submit(action, form))
+	}
+	if got := len(p.site().Spec.Network.Ports) + len(p.site().Spec.Network.Networks); got != 3 {
+		t.Errorf("%d exceptions: %+v", got, p.site().Spec.Network)
+	}
+
+	// The removal of an exception takes a code only if something is opened along with it. Whoever has read the
+	// question without a code has not confirmed that.
+	remove := p.path + "/remove"
+	first := p.get(p.path).form(remove)
+	read := p.submit(remove, first)
+	closed := p.site().Spec
+	closed.Network.Ports, closed.Network.Networks = nil, nil
+	p.now(func() { p.applied = &closed }) // the server refuses what the panel allows
+	if res := p.agree(read); res.StatusCode != http.StatusConflict || !res.shows("confirm") || !strings.Contains(res.body, "data-options") {
+		t.Errorf("a removal that opens something now: %d %s", res.StatusCode, res.text())
+	}
+	unchanged("a removal that opens something now")
+	action, form := p.signQuestion(b, p.submit(remove, first))
+	does("a removal that opens something", p.submit(action, form))
+
+	// Applying the settings again, which opens what the server refuses.
+	closed = p.site().Spec
+	closed.Network.Ports, closed.Network.Networks = nil, nil
+	p.now(func() { p.applied = &closed })
+	action, form = p.signQuestion(b, p.post(site+"/apply", "version", p.version()))
+	partly := p.site().Spec
+	partly.Network.Ports = nil
+	p.now(func() { p.applied = &partly }) // so less is opened than he has read
+	if res := p.submit(action, form); res.StatusCode != http.StatusConflict || !res.shows("confirm") {
+		t.Errorf("a question that was not read: %d %s", res.StatusCode, res.text())
+	}
+	unchanged("a question that was not read")
+	p.now(func() { p.applied = &closed })
+	action, form = p.signQuestion(b, p.post(site+"/apply", "version", p.version()))
+	does("apply again", p.submit(action, form))
+
+	onlyRead("remove", p.submit(remove, p.get(p.path).form(remove)), remove)
+
+	action, form = p.signQuestion(b, p.change(p.get(p.path), p.path+"/open"))
+	does("open", p.submit(action, form))
+	if p.site().Spec.Network.Closed {
+		t.Error("the network is not open")
+	}
+	p.wantAudit("admin | site.apply | " + p.site().Job.Title + " | " + clientIP + " | queued as job " + fmt.Sprint(p.site().Job.ID))
+	if lines := strings.Join(p.audited(), "\n"); !strings.Contains(lines, "admin | confirm | Let this site reach everything | "+clientIP+" | ok, with the passkey Laptop") ||
+		!strings.Contains(lines, "admin | confirm | Remove the exception | "+clientIP+" | ok, with the passkey Laptop") {
+		t.Errorf("audit log:\n%s", lines)
+	}
+}

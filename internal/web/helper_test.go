@@ -89,10 +89,15 @@ func newPanel(t *testing.T) *panel {
 		p.mu.Lock()
 		h := p.agent
 		p.mu.Unlock()
-		if h == nil {
-			return nil, nil
+		var answer any
+		var err error
+		if h != nil {
+			answer, err = h(op, req, progress)
 		}
-		return h(op, req, progress)
+		if op == api.OpSiteList && answer == nil && err == nil {
+			return p.siteList(req), nil
+		}
+		return answer, err
 	}))
 	p.server = newServer(Deps{
 		Store:        db,
@@ -124,6 +129,39 @@ func (p *panel) siteState(req json.RawMessage) api.SiteState {
 		p.t.Error(err)
 	}
 	return api.SiteState{Exists: slices.ContainsFunc(sites, func(site store.Site) bool { return site.Spec.Domain == ref.Domain })}
+}
+
+// siteList is what an agent without any trouble says about all sites: the server has those that were created, with the
+// settings of the panel. A test about anything else answers itself.
+func (p *panel) siteList(req json.RawMessage) api.SiteList {
+	var query api.SiteListQuery
+	if err := json.Unmarshal(req, &query); err != nil {
+		p.t.Error(err)
+	}
+	sites, err := p.Store.Sites(context.Background())
+	if err != nil && p.t.Context().Err() == nil { // otherwise the test is over, and nobody waits for this
+		p.t.Error(err)
+	}
+	list := api.SiteList{Sites: []api.SiteRecord{}}
+	for _, site := range sites {
+		if !site.Creating() && !site.Restored() && !slices.Contains(query.Except, site.Spec.Domain) {
+			list.Sites = append(list.Sites, api.SiteRecord{Spec: site.Spec})
+		}
+	}
+	return list
+}
+
+// hasNoSites makes the agent say that the server has none of the sites, as after a creation that has failed.
+func (p *panel) hasNoSites() {
+	p.mu.Lock()
+	answer := p.agent
+	p.mu.Unlock()
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpSiteCheck {
+			return api.SiteCheck{Sites: []api.CheckedSite{}}, nil
+		}
+		return answer(op, req, progress)
+	})
 }
 
 // isQuestion reports whether a page asks for a code and repeats what was sent.

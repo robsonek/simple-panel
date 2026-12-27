@@ -99,6 +99,8 @@ func TestNothingOfAnotherSiteIsInReach(t *testing.T) {
 	outsideNetwork(t)
 	key, public := newKey(t, "ola")
 	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	aptGet(t, "install", "nftables")
+	a.Network.Closed = true
 	marker := "canary" + strings.ToLower(rand.Text()[:10])
 	secrets := map[string]api.DBSecret{}
 	for name, spec := range map[string]api.SiteSpec{"shopa": a, "shopb": b} {
@@ -190,7 +192,7 @@ func TestNothingOfAnotherSiteIsInReach(t *testing.T) {
 	// themselves. uuidd counts numbers.
 	mayReach := regexp.MustCompile(`^/run/(mysqld/mysqld\.sock|systemd/journal/.*|systemd/notify|systemd/resolve/io\.systemd\.Resolve(\.Monitor)?|uuidd/request|sp-(reload|status)-` + user + `\.sock)$|` +
 		`^/var/lib/simple-panel/redis/` + user + `-(main|second)/redis\.sock$`)
-	mayConnect := []int{22, 80, 443, 3306}
+	mayConnect := []int{80, 443, 3306} // its network is closed
 	for _, way := range ways {
 		how := "free"
 		if way.sandbox {
