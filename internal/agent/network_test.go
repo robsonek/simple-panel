@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -137,6 +138,7 @@ func newNetKernel(t *testing.T) *netKernel {
 	n.write(portRange, "32768\t60999\n")
 	n.write(SetupPath, `{"Finished": true}`)
 	n.run = n
+	n.bridges = func() ([]netip.Prefix, error) { return nil, nil }
 	n.hearNetwork = func(ctx context.Context, changed func()) error {
 		n.mu.Lock()
 		n.changed = changed

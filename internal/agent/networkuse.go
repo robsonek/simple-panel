@@ -1,0 +1,372 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sshd"
+)
+
+const (
+	// noteLookups is how long the names of the targets of all sites together may take to be looked up for one answer.
+	noteLookups = 5 * time.Second
+	// sshPortsWait is how long sshd and systemd may take to say at which ports SSH listens.
+	sshPortsWait = 5 * time.Second
+)
+
+// serverPlace is where this server is in the network.
+type serverPlace struct {
+	own     []netip.Addr
+	bridges []netip.Prefix // of its own bridges, behind which containers are
+	unknown []string       // what could not be found out, in sentences
+}
+
+func (a *Agent) whereabouts() (p serverPlace) {
+	var err error
+	if p.own, err = a.interfaces(); err == nil {
+		p.bridges, err = a.bridges()
+	}
+	if err != nil {
+		slog.Error("cannot read the addresses of this server", "error", err)
+		p.unknown = append(p.unknown, "The addresses of this server cannot be read, so what is said about a network here could be about this server.")
+	}
+	return p
+}
+
+func (p serverPlace) isHere(address netip.Addr) bool {
+	return address.IsLoopback() || address.IsUnspecified() || slices.Contains(p.own, address)
+}
+
+// bridgeNetworks returns the networks of the bridges of this server, such as those of Docker.
+func bridgeNetworks() (networks []netip.Prefix, err error) {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range interfaces {
+		if _, err := os.Stat(filepath.Join("/sys/class/net", i.Name, "bridge")); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		addresses, err := i.Addrs()
+		if err != nil {
+			return nil, err
+		}
+		for _, address := range addresses {
+			network, err := netip.ParsePrefix(address.String())
+			if err != nil {
+				return nil, err
+			}
+			networks = append(networks, network.Masked())
+		}
+	}
+	return networks, nil
+}
+
+// networkAsked is what somebody wants to know about for a site.
+type networkAsked struct {
+	site     ident.Domain
+	ports    []ident.Port // of this server
+	networks []api.NetworkAccess
+}
+
+// portUse is what is known about a port of this server.
+type portUse struct {
+	api.NetworkUse
+	foreign bool           // a program there belongs to a site that the panel does not know, or nobody knows to whom
+	sites   []ident.Domain // whose programs listen there
+}
+
+// siteTarget is where a site forwards its requests to.
+type siteTarget struct {
+	site      ident.Domain
+	port      int
+	addresses []netip.Addr
+	known     bool // otherwise it is a name that nobody can look up now, and can be anywhere
+}
+
+// networkUses is what is known about some ports of this server and about networks.
+type networkUses struct {
+	place       serverPlace
+	first, last int // the ports that the kernel chooses
+	ports       map[ident.Port]*portUse
+	targets     []siteTarget
+	unknown     []string // what could not be found out, in sentences
+}
+
+// usesOf finds out what these are there for today.
+func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkAsked) networkUses {
+	uses := networkUses{place: place, ports: map[ident.Port]*portUse{}, unknown: slices.Clone(place.unknown)}
+	unknown := func(sentence string, err error) {
+		if ctx.Err() == nil {
+			slog.Error("not everything is known about the ports of this server", "problem", sentence, "error", err)
+		}
+		uses.unknown = append(uses.unknown, sentence)
+	}
+	var err error
+	if uses.first, uses.last, err = a.localRange(); err != nil {
+		unknown("It is not known which ports of this server the system gives to programs which ask for any.", err)
+	}
+	all := false // targets, because a network is asked about with all its ports
+	targets := map[string]bool{}
+	for _, some := range asked {
+		for _, port := range some.ports {
+			uses.ports[port] = new(portUse)
+			targets[port.String()] = true
+		}
+		for _, network := range some.networks {
+			all = all || network.Port == nil
+			targets[textOf(network.Port)] = true
+		}
+	}
+	if len(targets) == 0 {
+		return uses
+	}
+	if uses.targets, err = a.findTargets(ctx, func(port int) bool { return all || targets[strconv.Itoa(port)] }); err != nil {
+		unknown("The settings of some site cannot be read, so its application may be at one of these places.", err)
+	}
+	if len(uses.ports) == 0 {
+		return uses
+	}
+	limited, cancel := context.WithTimeout(ctx, sshPortsWait)
+	defer cancel()
+	fixed, err := a.fixedPorts(limited)
+	if err != nil && limited.Err() != nil {
+		unknown("It is not known at which ports SSH listens, because sshd or systemd does not answer.", err)
+	} else if err != nil {
+		unknown("It is not known at which ports SSH listens.", err)
+	}
+	for port, use := range uses.ports {
+		use.Panel = port.String() == PanelPort
+		use.SSH = slices.ContainsFunc(fixed, func(f api.FixedPort) bool { return f.Purpose == sshPurpose && f.Port == port.String() })
+	}
+	if err := a.findListeners(uses); err != nil {
+		for _, use := range uses.ports {
+			use.ListenersUnknown = true
+		}
+		unknown("It cannot be told which programs listen at the ports of this server.", err)
+	}
+	return uses
+}
+
+// targetsAt returns the sites whose application may be at one of these addresses and ports. Of a name that nobody can look up
+// now, the worse is said.
+func (u networkUses) targetsAt(port string, at func(netip.Addr) bool) (sites []ident.Domain) {
+	for _, target := range u.targets {
+		if (port == "" || port == strconv.Itoa(target.port)) && (!target.known || slices.ContainsFunc(target.addresses, at)) {
+			sites = append(sites, target.site)
+		}
+	}
+	slices.SortFunc(sites, func(a, b ident.Domain) int { return cmp.Compare(a.String(), b.String()) })
+	return sites
+}
+
+// cut is a list that has an end, and whether something was left out.
+func cut[T any](all []T) ([]T, bool) {
+	if len(all) > api.MaxNetworkUses {
+		return all[:api.MaxNetworkUses], true
+	}
+	return all, false
+}
+
+// port tells about a port of this server that usesOf was asked for. Offer says whether a button may allow it to a site, and
+// so whether it is no matter of anybody else.
+func (u networkUses) port(port ident.Port, site ident.Domain) api.NetworkPort {
+	known := u.ports[port]
+	targets := u.targetsAt(port.String(), u.place.isHere)
+	other := func(d ident.Domain) bool { return d != site }
+	number := portNumber(port)
+	answer := api.NetworkPort{Port: port, Use: known.NetworkUse}
+	answer.Use.OtherSite = known.foreign || slices.ContainsFunc(targets, other) || slices.ContainsFunc(known.sites, other)
+	answer.Offer = len(u.unknown) == 0 && !known.Panel && !known.SSH && !answer.Use.OtherSite &&
+		(number < u.first || number > u.last) // otherwise refuseExceptions has something against it
+	var more, moreListeners bool
+	answer.Use.TargetOf, more = cut(targets)
+	answer.Use.Listeners, moreListeners = cut(known.Listeners)
+	answer.Use.More = more || moreListeners
+	return answer
+}
+
+// network tells about a private network or an address in it. A button is only for one port of one address.
+func (u networkUses) network(access api.NetworkAccess, site ident.Domain) api.NetworkPlace {
+	answer := api.NetworkPlace{Network: access}
+	targets := u.targetsAt(textOf(access.Port), access.Network.Contains)
+	answer.Use.Bridge = slices.ContainsFunc(u.place.bridges, access.Network.Overlaps)
+	answer.Use.OtherSite = slices.ContainsFunc(targets, func(d ident.Domain) bool { return d != site })
+	answer.Never = neverOpened(access.Network)
+	answer.Offer = len(u.unknown) == 0 && access.Check() == nil && access.Port != nil && access.Network.IsSingleIP() && !answer.Use.Bridge && !answer.Use.OtherSite &&
+		!u.place.isHere(access.Network.Addr())
+	answer.Use.TargetOf, answer.Use.More = cut(targets)
+	return answer
+}
+
+// describe adds to a note who is there, and whether a button may allow it.
+func (u networkUses) describe(note *api.NetworkNote, site ident.Domain) {
+	switch {
+	case note.Address != nil:
+		place := u.network(accessOf(*note), site)
+		note.Never = place.Never
+		if note.Port == nil { // of a ping, nobody has asked what is there
+			return
+		}
+		if place.Use.Bridge || len(place.Use.TargetOf) > 0 {
+			note.Use = &place.Use
+		}
+		note.Offer = place.Offer && !note.Allowed
+	case note.Port != nil:
+		port := u.port(*note.Port, site)
+		note.Use, note.Offer = &port.Use, port.Offer && !note.Allowed
+	}
+}
+
+// neverOpened says what a network is that no exception opens, or returns "".
+func neverOpened(network netip.Prefix) string {
+	address := network.Addr()
+	within := func(networks string) bool {
+		return slices.ContainsFunc(strings.Split(networks, ", "), func(whole string) bool { return netip.MustParsePrefix(whole).Overlaps(network) })
+	}
+	var what string
+	switch {
+	case address.IsMulticast():
+		what = "an address of many receivers at once (multicast)"
+	case address == netip.AddrFrom4([4]byte{255, 255, 255, 255}):
+		what = "the address of all devices in a network at once (broadcast)"
+	case network.IsSingleIP() && slices.Contains(ident.Metadata, address), address.IsLinkLocalUnicast():
+		what = "one of the addresses at which clouds hand out the secrets of a server"
+	case within(translated):
+		what = "a private address in the form that NAT64 or 6to4 gives it"
+	case api.NetworkAccess{Network: network}.Check() != nil && within(private4+", "+private6):
+		what = "no address of another device"
+	default:
+		return ""
+	}
+	return textOf(&address) + " is " + what + ". No exception opens it."
+}
+
+// tell returns what somebody has asked for, each once: the ports in ascending order, and the networks as they were given.
+func (u networkUses) tell(asked networkAsked) ([]api.NetworkPort, []api.NetworkPlace) {
+	ports, networks := []api.NetworkPort{}, []api.NetworkPlace{}
+	numbers := slices.SortedFunc(slices.Values(asked.ports), func(a, b ident.Port) int { return cmp.Compare(portNumber(a), portNumber(b)) })
+	for _, port := range slices.Compact(numbers) {
+		ports = append(ports, u.port(port, asked.site))
+	}
+	for _, network := range asked.networks {
+		if !slices.ContainsFunc(networks, func(n api.NetworkPlace) bool { return n.Network.Text() == network.Text() }) {
+			networks = append(networks, u.network(network, asked.site))
+		}
+	}
+	return ports, networks
+}
+
+func portNumber(port ident.Port) int {
+	number, _ := strconv.Atoi(port.String()) // a port is a number, but for the zero value
+	return number
+}
+
+// findTargets returns where sites forward their requests to, at the ports that are wanted.
+func (a *Agent) findTargets(ctx context.Context, wanted func(port int) bool) (targets []siteTarget, err error) {
+	ctx, cancel := context.WithTimeout(ctx, noteLookups)
+	defer cancel()
+	var unclear error
+	err = a.eachSpec(func(spec api.SiteSpec) {
+		if spec.Proxy == nil {
+			return
+		}
+		host, port, err := hostPort(*spec.Proxy)
+		if err != nil {
+			unclear = errors.Join(unclear, err)
+			return
+		}
+		if wanted(port) {
+			target := siteTarget{site: spec.Domain, port: port}
+			target.addresses, target.known = a.targetAddresses(ctx, host)
+			targets = append(targets, target)
+		}
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil // no site was ever made here
+	}
+	return targets, errors.Join(err, unclear)
+}
+
+// findListeners adds the programs that listen at the ports.
+func (a *Agent) findListeners(uses networkUses) error {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return err
+	}
+	sites := map[int]ident.Domain{}
+	for _, acct := range accts.Users {
+		sites[acct.UID] = acct.Domain
+	}
+	for _, read := range []func(string) ([]sshd.Listener, error){sshd.Listeners, sshd.UDPListeners} {
+		sockets, err := read(a.at("/"))
+		if err != nil {
+			return err
+		}
+		for _, socket := range sockets {
+			port, err := ident.ParsePort(strconv.Itoa(socket.Port))
+			if err != nil {
+				continue // a socket that has no port yet
+			}
+			use := uses.ports[port]
+			if use == nil {
+				continue
+			}
+			listener := api.NetworkListener{}
+			if domain, ok := sites[socket.UID]; ok {
+				listener.Site = &domain
+				if !slices.Contains(use.sites, domain) {
+					use.sites = append(use.sites, domain)
+				}
+			} else if socket.UID < 0 || socket.UID >= minUID && socket.UID <= maxUID {
+				use.foreign = true // of a site that is being created or deleted, or nobody knows
+			} else {
+				listener.Program = tail(socket.Program)
+				listener.Service = a.serviceOf(socket.PID)
+				listener.Container = socket.UID == 0 && socket.Program == "docker-proxy"
+			}
+			if !slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return sameListener(l, listener) }) {
+				use.Listeners = append(use.Listeners, listener)
+			}
+		}
+	}
+	return nil
+}
+
+func sameListener(a, b api.NetworkListener) bool {
+	return textOf(a.Site) == textOf(b.Site) && a.Container == b.Container && a.Service == b.Service && a.Program == b.Program
+}
+
+var systemService = regexp.MustCompile(`(?m)^0::/system\.slice/(?:[^/\n]+\.slice/)*([A-Za-z0-9:_.\\-]+)(?:@[^/\n]*)?\.service(?:/|$)`)
+
+// serviceOf returns the service of systemd in which a process runs, without its ending and what comes after @, or "" if it is
+// in none or has ended.
+func (a *Agent) serviceOf(pid string) string {
+	if pid == "" {
+		return ""
+	}
+	data, err := os.ReadFile(a.at(filepath.Join("/proc", pid, "cgroup")))
+	if err != nil {
+		return "" // the name of the program has to do
+	}
+	if parts := systemService.FindSubmatch(data); parts != nil {
+		return string(parts[1])
+	}
+	return ""
+}
