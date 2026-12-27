@@ -398,25 +398,25 @@ func (h *health) aboutServer() {
 // aboutGuards says what sites are not kept from, with what helps against just that.
 func (h *health) aboutGuards() {
 	var kernel []string
-	add := func(title, text, command string) {
-		h.warn(warning{Key: "kernel-guard", Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
+	add := func(about, title, text, command string) {
+		h.warn(warning{Key: "kernel-guard", Names: []string{about}, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
 	for _, one := range h.Server.Unguarded {
 		what := sentenceEnd(capital(one.What))
 		switch one.About {
 		case api.UnguardedName:
-			add("A site can hear what this server starts", what+" It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.", "")
+			add(one.About, "A site can hear what this server starts", what+" It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.", "")
 		case api.UnguardedModule:
-			add("The kernel has a module that no site needs", what+" It goes when the server restarts, so nothing has to be done before the next restart.", "")
+			add(one.About, "The kernel has a module that no site needs", what+" It goes when the server restarts, so nothing has to be done before the next restart.", "")
 		case api.UnguardedStart:
-			add("Sites were not kept from everything", what+" The panel makes up for it as far as it can, but what sites have opened before that stays until they end it. A restart of the server puts it right, if the unit works again. To see how it is, run on the server:",
+			add(one.About, "Sites were not kept from everything", what+" The panel makes up for it as far as it can, but what sites have opened before that stays until they end it. A restart of the server puts it right, if the unit works again. To see how it is, run on the server:",
 				"sudo systemctl status simple-panel-guard")
 		default:
 			kernel = append(kernel, one.What)
 		}
 	}
 	if len(kernel) > 0 {
-		add("The kernel does not keep sites from all that it should", "Sites go on as before, but this is not as it should be: "+sentenceEnd(strings.Join(kernel, "; "))+
+		add(api.UnguardedKernel, "The kernel does not keep sites from all that it should", "Sites go on as before, but this is not as it should be: "+sentenceEnd(strings.Join(kernel, "; "))+
 			" The panel tries it at every start. A kernel of your own, or a server that is a container, may not have what it takes. To try it again, run on the server:",
 			"sudo systemctl restart simple-panel-agent")
 	}
