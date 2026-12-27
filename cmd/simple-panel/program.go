@@ -125,7 +125,9 @@ func (p ownProgram) isUp() (up, known bool) {
 
 func (p ownProgram) unit() string { return p.unitOf(p.name) }
 
-func (c programClient) unitOf(name string) string { return "sp-program-" + c.user + "-" + name + ".service" }
+func (c programClient) unitOf(name string) string {
+	return "sp-program-" + c.user + "-" + name + ".service"
+}
 
 // how returns a command as whoever reads it can use it, followed by the names of programs.
 func (c programClient) how(command string, names ...string) string {
