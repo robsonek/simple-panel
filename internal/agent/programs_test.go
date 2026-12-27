@@ -997,6 +997,7 @@ func TestAPauseIsWhatTheSiteSays(t *testing.T) {
 		"it is paused":                     {"1700000000\n", "paused\n", "paused 1700000000"},
 		"the pause has just ended":         {"", "paused\n", "running 1690000000"},
 		"a script from an earlier version": {"1700000000\n", "", "running 1690000000"},
+		"with more in the line":            {"1700000000 0a1b2c3d s\n", "paused \n", "paused 1700000000"},
 		"by hand":                          {"x\n", "paused\n", "paused"},
 		"in the future":                    {"99999999999\n", "paused\n", "paused"},
 		"before all times":                 {"-5\n", "paused\n", "paused"},
@@ -1149,8 +1150,14 @@ func TestWhatEndsAPause(t *testing.T) {
 		s.backUp(t)
 		s.pausedProgram(spec, "queue", "paused", 1_700_000_000)
 		s.mustDo(os.Chmod(s.at(programPause(spec.Domain, "queue")), 0o640))
+		before, err := os.Stat(s.at(programPause(spec.Domain, "queue")))
+		s.mustDo(err)
 		if tt.do(s, spec); paused(s, spec) != tt.want {
 			t.Errorf("%s: it is paused: %v", name, !tt.want)
+		}
+		// A command of the site can be writing into the file at that moment.
+		if after, err := os.Stat(s.at(programPause(spec.Domain, "queue"))); err != nil || os.SameFile(before, after) == strings.Contains(name, "deleted") {
+			t.Errorf("%s: it is the same file: %v, %v", name, os.SameFile(before, after), err)
 		}
 		if s.programsOf(spec) == "" {
 			t.Errorf("%s: its script does not run", name)

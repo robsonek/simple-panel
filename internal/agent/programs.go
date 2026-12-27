@@ -340,7 +340,7 @@ func (a *Agent) writeProgram(ctx context.Context, spec api.SiteSpec, uid int, pr
 	}
 	// Somebody has switched it on, and it is not to wait for a site that has forgotten its pause.
 	if program.Enabled && (before == nil || !before.Enabled) {
-		if err := a.remove(programPause(spec.Domain, name)); err != nil {
+		if err := a.endPause(spec.Domain, name, uid); err != nil {
 			return false, err
 		}
 	}
@@ -1085,7 +1085,7 @@ func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, pr
 			continue
 		}
 		pause := pauseOf{state: state}
-		if at, err := strconv.ParseInt(strings.TrimSpace(string(asked)), 10, 64); err == nil && at > 0 && at <= a.now().Unix() {
+		if at, err := strconv.ParseInt(strings.SplitN(strings.TrimSpace(string(asked)), " ", 2)[0], 10, 64); err == nil && at > 0 && at <= a.now().Unix() {
 			pause.since = time.Unix(at, 0).UTC()
 		}
 		pauses[program.Name] = pause
@@ -1104,11 +1104,13 @@ func oddState(texts [][]byte) bool {
 	return false
 }
 
-// endPause has a program not be paused any more, as "simple-panel program start" does. The site can have made the
-// file one that cannot be written, but the directory belongs to root.
+// endPause has a program not be paused any more, as "simple-panel program start" does. It empties the file and never
+// makes a new one: a command that begins a pause at this moment would write into the one from before, and say that
+// the program stands still. The directory belongs to root, so nothing else can be in its place. It does not wait for
+// the lock of those commands, which the site could keep.
 func (a *Agent) endPause(domain ident.Domain, name string, uid int) error {
 	path := programPause(domain, name)
-	if err := a.remove(path); err != nil {
+	if err := os.Truncate(a.at(path), 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return a.ensureSiteLog(path, uid)
