@@ -213,21 +213,27 @@ func TestWhatIsAboutTheServerIsNamed(t *testing.T) {
 	for name, tt := range map[string]struct {
 		happens func(s *sshServer)
 		want    []string // a part of each text, in this order
+		ofSite  int      // how many others there are
 	}{
-		"nothing":                 {func(*sshServer) {}, nil},
-		"a setting of the kernel": {func(s *sshServer) { s.write("/proc/sys/fs/protected_symlinks", "0\n") }, []string{"fs.protected_symlinks is 0"}},
-		"the guard of the ports":  {func(s *sshServer) { s.unguarded = errors.New("no bpf") }, []string{"sites can open ports of this server"}},
+		"nothing":                 {func(*sshServer) {}, nil, 0},
+		"a setting of the kernel": {func(s *sshServer) { s.write("/proc/sys/fs/protected_symlinks", "0\n") }, []string{"fs.protected_symlinks is 0"}, 0},
+		"the guard of the ports":  {func(s *sshServer) { s.unguarded = errors.New("no bpf") }, []string{"sites can open ports of this server"}, 0},
 		"a link for all their logs": {func(s *sshServer) {
 			moved := s.at("/var/moved")
 			if err := errors.Join(os.Rename(s.at(siteLogDir), moved), os.Symlink(moved, s.at(siteLogDir))); err != nil {
 				t.Fatal(err)
 			}
-		}, []string{siteLogDir + " is a link"}},
-		"a file of the SSH server": {func(s *sshServer) { s.write(sshSession, "#!/bin/sh\n") }, []string{sshSession + " was changed", "although a key of the site itself could let somebody in"}},
+		}, []string{siteLogDir + " is a link"}, 0},
+		"a file of the SSH server": {func(s *sshServer) { s.write(sshSession, "#!/bin/sh\n") }, []string{sshSession + " was changed", "although a key of the site itself could let somebody in"}, 0},
 		"and the site was shut out for it": {func(s *sshServer) {
 			s.write(sshSession, "#!/bin/sh\n")
 			s.watchSSH(t.Context())
-		}, []string{sshSession + " was changed", "nobody can log in to this site over SSH"}},
+		}, []string{sshSession + " was changed", "nobody can log in to this site over SSH"}, 0},
+		"the socket of its PHP": {func(s *sshServer) {
+			if err := os.Remove(s.at(fpmSocket(ident.DeriveSiteUser(domain(t, "a.test")).String()))); err != nil {
+				t.Fatal(err)
+			}
+		}, nil, 1},
 	} {
 		s := newSSHServer(t)
 		spec := phpSite(t, "a.test")
@@ -236,7 +242,7 @@ func TestWhatIsAboutTheServerIsNamed(t *testing.T) {
 		delete(s.enabled, statusUnit(spec.User.String())+".socket") // this one is about the site
 		tt.happens(s)
 		state := s.status(spec)
-		if len(state.OfServer) != len(tt.want) || len(state.Drift) != len(tt.want)+1 {
+		if len(state.OfServer) != len(tt.want) || len(state.Drift) != len(tt.want)+1+tt.ofSite {
 			t.Errorf("%s: of the server: %q, all: %q", name, state.OfServer, state.Drift)
 			continue
 		}
