@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -359,14 +360,20 @@ func TestTheTextOfAMail(t *testing.T) {
 		}
 	}
 
-	// However much there is, a mail ends.
-	n.New = nil
-	for range 1000 {
-		n.New = append(n.New, Entry{Urgent: true, Site: "shop.test", Title: strings.Repeat("ż", 1000), Text: strings.Repeat("ż", 5000)})
+	// However much there is, a mail ends, and says how much comes in the next one.
+	w := newWalk(t)
+	var all []status.Problem
+	for i := range 700 {
+		all = append(all, status.Problem{Key: "site-damaged", Level: status.Danger, Site: fmt.Sprintf("s%03d.test", i), Title: strings.Repeat("ż", 1000), Text: strings.Repeat("ż", 5000)})
 	}
-	subject, text = tells(n, strings.Repeat("long", 60), "", false)
-	if runes := len([]rune(subject)); runes > mostSubject || !strings.HasSuffix(subject, ", and 999 more") || len(text) > 100_000 || !strings.Contains(text, "* and 970 more") {
+	w.quiet(1, with(all...))
+	w.look(with(all...))
+	subject, text = tells(w.last, strings.Repeat("long", 60), "", false)
+	if runes := len([]rune(subject)); runes > mostSubject || !strings.HasSuffix(subject, ", and 199 more") || len(text) > 200_000 || !strings.Contains(text, "* and 500 more, which come in the next mail\n") {
 		t.Errorf("%d characters: %s, and a text of %d bytes", runes, subject, len(text))
+	}
+	if n := strings.Count(text, "\n* Urgent: "); n != mostLines {
+		t.Errorf("%d lines", n)
 	}
 	if data, err = (message{Subject: subject, From: "a@example.com", To: "b@example.com"}).encode(); err != nil {
 		t.Fatal(err)

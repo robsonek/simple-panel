@@ -73,6 +73,7 @@ func (w *walk) look(r status.Report) string {
 		return ""
 	}
 	w.last, w.fresh, w.over = n, nil, nil
+	w.named(n)
 	for _, t := range n.told {
 		if t.Told == "" || t.Told == status.Warning && t.Level == status.Danger {
 			w.fresh = append(w.fresh, t.id())
@@ -91,6 +92,54 @@ func (w *walk) look(r status.Report) string {
 	}
 	w.m.arrived(n, time.Time{})
 	return titles(n)
+}
+
+// named wants everything that will count as told to be in the text of the mail.
+func (w *walk) named(n news) {
+	w.t.Helper()
+	_, text := tells(n, "web1", "", false)
+	text = "\n" + text
+	for _, list := range [][]Entry{n.New, n.Gone} {
+		for _, e := range list {
+			if !strings.Contains(text, e.title()+"\n") {
+				w.t.Fatalf("the mail does not name %q", e.title())
+			}
+		}
+	}
+	check := func(things []*thing, list []Entry) {
+		w.t.Helper()
+		type title struct{ site, title string }
+		has, names := map[title]bool{}, map[[3]string]bool{}
+		for _, e := range list {
+			has[title{e.Site, e.Title}] = true
+		}
+		for _, t := range things {
+			if has[title{t.Site, t.Title}] {
+				names[t.id()] = true
+				for _, name := range t.With {
+					names[[3]string{t.Key, t.Site, name}] = true
+				}
+			}
+		}
+		for _, t := range things {
+			if !names[t.id()] {
+				w.t.Fatalf("no line of the mail is about %+v", t)
+			}
+		}
+	}
+	check(n.told, n.New)
+	check(n.gone, n.Gone)
+}
+
+// mails looks as long as a mail comes each time, and once more, and returns how much was told as new and as over.
+func (w *walk) mails(r status.Report) (fresh, over int) {
+	w.t.Helper()
+	for quiet := 0; quiet < 2; quiet++ {
+		if w.look(r) != "" {
+			fresh, over, quiet = fresh+len(w.fresh), over+len(w.over), -1
+		}
+	}
+	return fresh, over
 }
 
 func titles(n news) string {
@@ -256,7 +305,7 @@ func TestWhatNobodyKnows(t *testing.T) {
 	w.wants("new: agent-stopped; unknown: Not known: the programs of shop.test", stopped)
 	w.quiet(100, stopped)
 	w.quiet(3, with())
-	w.wants("gone: Not known: the programs of shop.test, agent-stopped", with())
+	w.wants("gone: agent-stopped, Not known: the programs of shop.test", with())
 
 	// While the agent does not run, hardly anything is known, and that is one thing and not twenty.
 	w = newWalk(t)
@@ -954,8 +1003,8 @@ func TestNothingThatWasToldIsPushedOut(t *testing.T) {
 	}
 	w := newWalk(t)
 	w.quiet(6, with(all...))
-	if w.look(with(all...)); len(w.fresh) != mostOfSites-forDangers || len(w.m.Things) != len(w.fresh) {
-		t.Fatalf("%d were told, %d things", len(w.fresh), len(w.m.Things))
+	if fresh, _ := w.mails(with(all...)); fresh != mostOfSites-forDangers || len(w.m.Things) != fresh {
+		t.Fatalf("%d were told, %d things", fresh, len(w.m.Things))
 	}
 	reboot, late := problem("reboot-needed", status.Warning, ""), problem("php-old", status.Warning, "late.test")
 	damaged := problem("site-damaged", status.Danger, "other.test")
@@ -980,10 +1029,9 @@ func TestNothingThatWasToldIsPushedOut(t *testing.T) {
 	if !told {
 		t.Error("the warning that has waited is never told")
 	}
-	w.over = nil
 	w.quiet(3, with())
-	if w.look(with()); len(w.over) != len(all)-1+4 {
-		t.Errorf("%d are told as over, want %d", len(w.over), len(all)-1+4)
+	if _, over := w.mails(with()); over != len(all)-1+4 {
+		t.Errorf("%d are told as over, want %d", over, len(all)-1+4)
 	}
 }
 
@@ -996,18 +1044,13 @@ func TestTooManySingleDangers(t *testing.T) {
 	}
 	w := newWalk(t)
 	w.quiet(1, with(all...))
-	if w.look(with(all...)); len(w.fresh) != mostOfSites {
-		t.Errorf("%d were told", len(w.fresh))
+	if fresh, _ := w.mails(with(all...)); fresh != mostOfSites {
+		t.Errorf("%d were told", fresh)
 	}
-	w.fresh = nil
 	w.quiet(20, with(all...))
 	w.quiet(3, with(all[300:]...))
-	w.look(with(all[300:]...))
-	for range 3 {
-		w.look(with(all[300:]...))
-	}
-	if len(w.fresh) != 200 {
-		t.Errorf("%d of those that have waited were told", len(w.fresh))
+	if fresh, over := w.mails(with(all[300:]...)); fresh != 200 || over != 300 {
+		t.Errorf("%d of those that have waited were told, and %d are over", fresh, over)
 	}
 }
 
@@ -1119,7 +1162,7 @@ func TestWhatIsLeftOutIsNotSolved(t *testing.T) {
 	}())
 	changing.Skipped[0].Site = "blog.test"
 	w.quiet(3, with(changing.Problems...))
-	w.wants("gone: program-broken shop.test queue, service-down mariadb", changing)
+	w.wants("gone: service-down mariadb, program-broken shop.test queue", changing)
 
 	// Nobody asks about a site that is being changed, so what was not known there is not known now either.
 	unclear := with()
@@ -1231,5 +1274,133 @@ func TestWhatIsNoProblemOfThisVersion(t *testing.T) {
 	}
 	if data, err := (&Memory{To: "<&>"}).encode(); err != nil || !strings.Contains(string(data), "<&>") {
 		t.Errorf("%s, %v", data, err)
+	}
+}
+
+// What a mail has no room for is not told, and comes in the next one: new problems and those that are over.
+func TestAMailTellsOnlyWhatItNames(t *testing.T) {
+	for _, count := range []int{31, mostLines, mostLines + 1, 3*mostLines + 50} {
+		var all []status.Problem
+		for i := range count {
+			all = append(all, problem("site-damaged", status.Danger, fmt.Sprintf("s%03d.test", i)))
+		}
+		told, over := map[string]int{}, map[string]int{}
+		w := newWalk(t)
+		look := func(r status.Report) (mails int) {
+			t.Helper()
+			for quiet := 0; quiet < 2; quiet++ {
+				if w.look(r) == "" {
+					continue
+				}
+				mails, quiet = mails+1, -1
+				_, text := tells(w.last, "web1", "", false)
+				text, _, _ = strings.Cut(text, "Still there, from an earlier mail:")
+				for line := range strings.Lines(text) {
+					if title, ok := strings.CutPrefix(line, "* Urgent: "); ok && !strings.HasPrefix(title, "and ") {
+						told[strings.TrimSpace(title)]++
+					} else if title, ok := strings.CutPrefix(line, "* "); ok && !strings.HasPrefix(title, "and ") {
+						over[strings.TrimSpace(title)]++
+					}
+				}
+				if left := w.last.moreNew + w.last.moreGone; (left > 0) != strings.Contains(text, fmt.Sprintf("* and %d more, which come in the next mail\n", left)) {
+					t.Errorf("%d: %d are left, and the mail does not say so", count, left)
+				}
+			}
+			return mails
+		}
+		want := (count + mostLines - 1) / mostLines
+		w.quiet(1, with(all...))
+		if mails := look(with(all...)); mails != want || len(told) != count {
+			t.Errorf("%d: %d mails name %d of them", count, mails, len(told))
+		}
+		w.quiet(20, with(all...))
+		w.quiet(3, with())
+		if mails := look(with()); mails != want || len(over) != count {
+			t.Errorf("%d: %d mails say that %d of them are over", count, mails, len(over))
+		}
+		for title, n := range told {
+			if n != 1 || over[title] != 1 {
+				t.Errorf("%d: %s was told %d times, and %d times as over", count, title, n, over[title])
+			}
+		}
+		if i := slices.IndexFunc(w.m.Things, func(t thing) bool { return t.Open }); i >= 0 {
+			t.Errorf("%d: it still waits for %+v", count, w.m.Things[i])
+		}
+		// For the limits of a day, a mail is only about what it has.
+		for _, mail := range w.m.Sent {
+			if len(mail.For) > mostLines {
+				t.Errorf("%d: a mail because of %d sites", count, len(mail.For))
+			}
+		}
+	}
+}
+
+// While something waits for the next mail, it can be over or get worse, and something of the server can happen.
+func TestWhatChangesWhileItWaits(t *testing.T) {
+	var all []status.Problem
+	for i := range mostLines + 3 {
+		all = append(all, problem("site-damaged", status.Danger, fmt.Sprintf("s%03d.test", i)))
+	}
+	warning := problem("php-old", status.Warning, "a.test")
+	w := newWalk(t)
+	w.quiet(5, with(warning))
+	w.quiet(1, with(append(slices.Clone(all), warning)...))
+	w.look(with(append(slices.Clone(all), warning)...)) // the warning is due, too, and has no room
+	if w.last.moreNew != 4 || slices.ContainsFunc(w.last.New, func(e Entry) bool { return !e.Urgent }) {
+		t.Fatalf("%d are left", w.last.moreNew)
+	}
+	// One of those that wait is over, the warning has become urgent, and MariaDB does not run.
+	worse := problem("php-old", status.Danger, "a.test")
+	now := with(append(slices.Clone(all[:mostLines+2]), worse, dbDown)...)
+	got := w.look(now)
+	if !strings.HasPrefix(got, "new: ") {
+		t.Fatalf("%.300q", got)
+	}
+	var names []string
+	for _, e := range w.last.New {
+		names = append(names, e.Title)
+	}
+	for _, want := range []string{"site-damaged s200.test", "site-damaged s201.test", "site-damaged s202.test", "php-old a.test"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("no %q among %q", want, names)
+		}
+	}
+	if got := w.look(now); !strings.HasPrefix(got, "new: service-down mariadb; still: ") { // at its second look
+		t.Errorf("%.300q", got)
+	}
+}
+
+// If the text is too long for all names, the mail has them on a line of their own.
+func TestAllNamesAreInTheMail(t *testing.T) {
+	var names []string
+	for i := range 40 {
+		names = append(names, fmt.Sprintf("/etc/simple-panel/a/rather/long/way/to/the/file/number-%02d.conf", i))
+	}
+	p := problem("files-changed", status.Danger, "", names...)
+	p.Title, p.Text = "Files of the panel were changed", "These are: "+strings.Join(names, ", ")+"."
+	w := newWalk(t)
+	w.quiet(1, with(p))
+	w.look(with(p))
+	_, text := tells(w.last, "web1", "", false)
+	for _, thing := range w.last.told {
+		if !strings.Contains(text, thing.Name) {
+			t.Errorf("no %q in the mail", thing.Name)
+		}
+	}
+	if len(w.last.told) != mostNames || !strings.Contains(text, " and 10 more\n") {
+		t.Errorf("%d names: %s", len(w.last.told), text)
+	}
+}
+
+// What a mail goes out for is always in it, or the same would make one mail after the other.
+func TestTheReasonForAMailIsInIt(t *testing.T) {
+	var all []item
+	for i := range 2 * mostLines {
+		all = append(all, item{Entry: Entry{Urgent: true, Title: fmt.Sprint(i)}})
+	}
+	all = append(all, item{Entry: Entry{Site: "shop.test", Title: "the reason", Now: true, OfSites: true}, goes: true})
+	now, rest := page(all)
+	if len(now) != mostLines || len(rest) != mostLines+1 || now[len(now)-1].Title != "the reason" || now[0].Title != "0" || rest[0].Title != fmt.Sprint(mostLines-1) {
+		t.Errorf("%d and %d, the last one %q", len(now), len(rest), now[len(now)-1].Title)
 	}
 }

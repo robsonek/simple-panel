@@ -16,7 +16,8 @@ import (
 
 // How much of a report goes into a mail. A site can have chosen a part of each text.
 const (
-	mostEntries = 30
+	mostEntries = 30  // with their text, or that are only a reminder
+	mostLines   = 200 // new ones and those that are over. The others wait for the next mail
 	mostTitle   = 200
 	mostText    = 1000
 	mostSubject = 120
@@ -89,6 +90,26 @@ func (e Entry) title() string {
 	return title
 }
 
+// details are what a mail says about something new below its title.
+func (e Entry) details() string {
+	var b strings.Builder
+	if text := harmless(e.Text, mostText); text != "" {
+		fmt.Fprintf(&b, "  %s\n", text)
+	}
+	if e.Names != "" {
+		fmt.Fprintf(&b, "  It is about: %s\n", harmless(e.Names, len(e.Names)+mostText))
+	}
+	if e.Command != "" {
+		fmt.Fprintf(&b, "\n      %s\n", e.Command)
+	} else if e.HasCommand {
+		b.WriteString("  The dashboard has the command.\n")
+	}
+	if e.Often {
+		fmt.Fprintf(&b, "\n  It was over and came back several times within a day. From now on, no mail comes each time, but only once it has stayed away for %d hours.\n", hoursOf(restedAfter))
+	}
+	return b.String()
+}
+
 // commands are those that can be in a mail, by the key of the problem. Whoever has taken over the panel writes the
 // report, and would have the owner run something else. So what a mail shows as a command is always one of these, and
 // never a text of the report: that only chooses among those for its key.
@@ -143,44 +164,58 @@ func bracketed(name string) string { return "[" + Cut(name, 40) + "] " }
 // tells is the mail with this news. last says that it is the last one within the limit for a day.
 func tells(n news, name, address string, last bool) (subject, text string) {
 	var b strings.Builder
-	write := func(head string, entries []Entry, whole bool) {
+	line := func(e Entry) {
+		urgent := ""
+		if e.Urgent {
+			urgent = "Urgent: "
+		}
+		fmt.Fprintf(&b, "* %s%s\n", urgent, e.title())
+	}
+	if len(n.New) > 0 {
+		fmt.Fprintf(&b, "New on %s:\n\n", name)
+		for i, e := range n.New {
+			if i == mostEntries {
+				b.WriteString("The dashboard has the details of these:\n\n")
+			}
+			if line(e); i < mostEntries {
+				b.WriteString(e.details() + "\n")
+			}
+		}
+		if n.moreNew > 0 {
+			fmt.Fprintf(&b, "* and %d more, which come in the next mail\n", n.moreNew)
+		}
+		if len(n.New) > mostEntries || n.moreNew > 0 {
+			b.WriteString("\n")
+		}
+	}
+	list := func(head string, entries []Entry, more string) {
 		if len(entries) == 0 {
 			return
 		}
 		fmt.Fprintf(&b, "%s\n\n", head)
-		for i, e := range entries {
-			if i == mostEntries {
-				fmt.Fprintf(&b, "* and %d more\n\n", len(entries)-i)
-				break
-			}
-			urgent := ""
-			if e.Urgent {
-				urgent = "Urgent: "
-			}
-			fmt.Fprintf(&b, "* %s%s\n", urgent, e.title())
-			if whole {
-				if text := harmless(e.Text, mostText); text != "" {
-					fmt.Fprintf(&b, "  %s\n", text)
-				}
-				if e.Command != "" {
-					fmt.Fprintf(&b, "\n      %s\n", e.Command)
-				} else if e.HasCommand {
-					b.WriteString("  The dashboard has the command.\n")
-				}
-				if e.Often {
-					fmt.Fprintf(&b, "\n  It was over and came back several times within a day. From now on, no mail comes each time, but only once it has stayed away for %d hours.\n", hoursOf(restedAfter))
-				}
-				b.WriteString("\n")
-			}
+		for _, e := range entries {
+			line(e)
 		}
-		if !whole {
-			b.WriteString("\n")
+		if more != "" {
+			fmt.Fprintf(&b, "* %s\n", more)
 		}
+		b.WriteString("\n")
 	}
-	write("New on "+name+":", n.New, true)
-	write("Not a problem any more on "+name+":", n.Gone, false)
-	write("Still there, from an earlier mail:", n.Still, false)
-	write("From an earlier mail, and nobody can find out at present whether it is still there:", n.Unknown, false)
+	more := ""
+	if n.moreGone > 0 {
+		more = fmt.Sprintf("and %d more, which come in the next mail", n.moreGone)
+	}
+	list("Not a problem any more on "+name+":", n.Gone, more)
+	// These are only a reminder, and nobody notes that somebody was told of them.
+	remind := func(head string, entries []Entry) {
+		more := ""
+		if left := len(entries) - mostEntries; left > 0 {
+			entries, more = entries[:mostEntries], fmt.Sprintf("and %d more", left)
+		}
+		list(head, entries, more)
+	}
+	remind("Still there, from an earlier mail:", n.Still)
+	remind("From an earlier mail, and nobody can find out at present whether it is still there:", n.Unknown)
 	where := "The dashboard of the panel says more"
 	if address != "" {
 		where += ": " + address
@@ -188,17 +223,17 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 		where += "."
 	}
 	fmt.Fprintf(&b, "%s\nThe same on the server: sudo simple-panel status\n\n", where)
-	list := func(sites []string) string {
+	some := func(sites []string) string {
 		if more := len(sites) - mostEntries; more > 0 {
 			return fmt.Sprintf("%s and %d more", strings.Join(sites[:mostEntries], ", "), more)
 		}
 		return strings.Join(sites, ", ")
 	}
 	if len(n.last) > 0 {
-		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, only what is urgent there makes another one, and at most %d times. The dashboard has the rest.\n\n", list(n.last), mostForSite, mostDangersForSite-mostForSite)
+		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, only what is urgent there makes another one, and at most %d times. The dashboard has the rest.\n\n", some(n.last), mostForSite, mostDangersForSite-mostForSite)
 	}
 	if len(n.none) > 0 {
-		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, nothing there makes another one, not even what is urgent. The dashboard has it.\n\n", list(n.none), mostDangersForSite)
+		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, nothing there makes another one, not even what is urgent. The dashboard has it.\n\n", some(n.none), mostDangersForSite)
 	}
 	if last {
 		fmt.Fprintf(&b, "This server has sent %d mails within a day, not counting urgent ones and the first one about each site. Until some of them are older than that, only such a mail goes out. The dashboard has the rest.\n\n", mostMails)

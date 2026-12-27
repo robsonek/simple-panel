@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -240,6 +241,18 @@ var turnsInto = map[string][]string{
 // Becomes reports whether a problem with the key other can take the place of one with this key about the same, so that
 // the first one is not solved although no report has it any more.
 func Becomes(key, other string) bool { return slices.Contains(turnsInto[key], other) }
+
+// namesFor returns the names of a problem if its title or its text is too long to have all of them in a mail.
+func namesFor(p status.Problem) string {
+	if len(p.Names) == 0 || !strings.HasSuffix(p.Title, "…") && len([]rune(status.Line(p.Text))) <= mostText {
+		return ""
+	}
+	names := strings.Join(namesOf(p), ", ")
+	if more := len(p.Names) - mostNames; more > 0 {
+		names += fmt.Sprintf(" and %d more", more)
+	}
+	return names
+}
 
 // problemsOf are the problems of a report that the mails are about, with what nobody could find out among them. If there
 // are too many, those that count least are left out, see inTurn.
@@ -629,30 +642,33 @@ func (m *Memory) waitsForOthers(t *thing, all map[[3]string]bool) bool {
 	})
 }
 
-// goneNow returns the things that are told as gone together. Those that were one warning wait for each other, and are
-// told with the title that had all of them.
-func (m *Memory) goneNow(r status.Report) (all []*thing, titles []Entry) {
+// goneNow returns what is told as gone. Those that were one warning wait for each other, and are told together with the
+// title that had all of them.
+func (m *Memory) goneNow(r status.Report) (all []item) {
 	present := allIn(r)
+	var gone []*thing
 	for i := range m.Things {
 		if t := &m.Things[i]; t.isOver() && !cannotTell(r, t) && !m.waitsForOthers(t, present) {
-			all = append(all, t)
+			gone = append(gone, t)
 		}
 	}
-	said := map[[3]string]bool{}
-	longest := slices.Clone(all)
-	slices.SortStableFunc(longest, func(x, y *thing) int { return len(y.With) - len(x.With) })
-	for _, t := range longest {
-		if said[t.id()] {
-			continue
+	slices.SortStableFunc(gone, func(x, y *thing) int { return len(y.With) - len(x.With) })
+	said := map[[3]string]int{} // by the ID of a thing, the one of them that names it
+	for _, t := range gone {
+		i, known := said[t.id()]
+		if !known {
+			i = len(all)
+			for _, name := range append(slices.Clone(t.With), mark(t.Name)) {
+				id := [3]string{t.Key, t.Site, name}
+				if _, already := said[id]; !already {
+					said[id] = i
+				}
+			}
+			all = append(all, item{Entry: Entry{Site: t.Site, Title: t.Title, Now: true, OfSites: t.site() != ""}})
 		}
-		for _, name := range t.With {
-			said[[3]string{t.Key, t.Site, name}] = true
-		}
-		if e := (Entry{Site: t.Site, Title: t.Title}); !slices.Contains(titles, e) {
-			titles = append(titles, e)
-		}
+		all[i].things = append(all[i].things, t)
 	}
-	return all, titles
+	return all
 }
 
 // Entry is something that a mail tells.
@@ -666,6 +682,46 @@ type Entry struct {
 	Past        bool   // it is over again
 	Now         bool   // it was due, and does not only go along
 	OfSites     bool   // only sites can have brought it about, whatever Site says
+	Names       string // what it is about, if the text is too long to have all of that in the mail
+}
+
+// item is an entry with the things that it is about. Somebody was only told of them once a mail has it.
+type item struct {
+	Entry
+	things []*thing
+	past   bool // it says that they are over as well
+	goes   bool // it is a reason for this mail
+}
+
+// add adds an item to others, or to the one that says the same.
+func add(all []item, one item) []item {
+	if i := slices.IndexFunc(all, func(other item) bool { return other.Entry == one.Entry && other.past == one.past }); i >= 0 {
+		all[i].things = append(all[i].things, one.things...)
+		return all
+	}
+	return append(all, one)
+}
+
+// page returns as many items as a mail has, in the order of the mail, and the rest. What is a reason for the mail comes
+// first, then what counts most. So each mail has less left, and nothing waits for ever.
+func page(all []item) (now, rest []item) {
+	first := func(x, y item) int {
+		if x.goes != y.goes {
+			return map[bool]int{true: -1, false: 1}[x.goes]
+		}
+		return x.order() - y.order()
+	}
+	slices.SortStableFunc(all, first)
+	now, rest = all[:min(len(all), mostLines)], all[min(len(all), mostLines):]
+	slices.SortStableFunc(now, func(x, y item) int { return x.order() - y.order() })
+	return now, rest
+}
+
+func entriesOf(items []item) (all []Entry) {
+	for _, one := range items {
+		all = append(all, one.Entry)
+	}
+	return all
 }
 
 // order is where an entry comes in a mail: what is urgent first, then what is about the server, and what only goes along
@@ -686,6 +742,7 @@ func (e Entry) order() (n int) {
 // news is what is due for a mail.
 type news struct {
 	New, Gone, Still, Unknown []Entry
+	moreNew, moreGone         int // what has no room in this mail, and comes in the next one
 
 	told []*thing
 	past []*thing // those of them that are told as over at the same time
@@ -707,8 +764,11 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 		}
 		return things
 	}
-	n.gone, n.Gone = m.goneNow(r)
-	due := slices.Clone(n.gone)
+	gone := m.goneNow(r)
+	var due []*thing
+	for _, one := range gone {
+		due = append(due, one.things...)
+	}
 	for _, p := range problems {
 		for _, t := range of(p) {
 			if t.due() {
@@ -721,20 +781,17 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 			due = append(due, t)
 		}
 	}
-	if !m.enough(&n, due) {
+	reasons := m.reasons(due)
+	if len(reasons) == 0 {
 		return news{}, false
 	}
+	goes := func(t *thing) bool { _, ok := reasons[t]; return ok }
+	var all []item
 	present := allIn(r)
 	for i := range m.Things {
 		if t := &m.Things[i]; t.missed() {
-			n.told = append(n.told, t)
 			past := t.isGone() && !cannotTell(r, t) && !m.waitsForOthers(t, present)
-			if past {
-				n.past = append(n.past, t)
-			}
-			if e := (Entry{Urgent: true, Site: t.Site, Title: t.Title, Past: past, Now: true}); !slices.Contains(n.New, e) {
-				n.New = append(n.New, e)
-			}
+			all = add(all, item{Entry: Entry{Urgent: true, Site: t.Site, Title: t.Title, Past: past, Now: true, OfSites: t.site() != ""}, things: []*thing{t}, past: past})
 		}
 	}
 	for _, p := range problems {
@@ -744,15 +801,36 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 		case slices.ContainsFunc(things, (*thing).along):
 			e.Often = slices.ContainsFunc(things, func(t *thing) bool { return t.Told == "" && t.Rounds+1 >= mostRounds })
 			e.Now = slices.ContainsFunc(things, (*thing).due)
-			n.New, n.told = append(n.New, e), append(n.told, things...)
+			e.Names = namesFor(p)
+			all = append(all, item{Entry: e, things: things})
 		case slices.ContainsFunc(things, func(t *thing) bool { return t.Open }):
 			n.Still = append(n.Still, e)
 		}
 	}
-	// What a site brings about must not hide something of the server behind it.
-	for _, list := range [][]Entry{n.New, n.Still} {
-		slices.SortStableFunc(list, func(x, y Entry) int { return x.order() - y.order() })
+	for _, items := range [][]item{all, gone} {
+		for i := range items {
+			items[i].goes = slices.ContainsFunc(items[i].things, goes)
+		}
 	}
+	all, waiting := page(all)
+	gone, later := page(gone)
+	n.New, n.Gone, n.moreNew, n.moreGone = entriesOf(all), entriesOf(gone), len(waiting), len(later)
+	for _, one := range all {
+		if n.told = append(n.told, one.things...); one.past {
+			n.past = append(n.past, one.things...)
+		}
+	}
+	for _, one := range gone {
+		n.gone = append(n.gone, one.things...)
+	}
+	for _, one := range waiting {
+		for _, t := range one.things {
+			t.Owed = t.Owed || goes(t) && t.Told == "" && t.Level == status.Danger // it can be over by the next mail
+		}
+	}
+	n.because(append(slices.Clone(n.told), n.gone...), reasons)
+	// What a site brings about must not hide something of the server behind it.
+	slices.SortStableFunc(n.Still, func(x, y Entry) int { return x.order() - y.order() })
 	for i := range m.Things { // what was told, and nobody can say now whether it is still there
 		if t := &m.Things[i]; t.Open && t.Here && !slices.ContainsFunc(problems, func(p status.Problem) bool { return p.Key == t.Key && p.Site == t.Site && p.Title == t.Title }) {
 			if e := (Entry{Urgent: t.Level == status.Danger, Site: t.Site, Title: t.Title}); !slices.Contains(n.Unknown, e) {
@@ -763,10 +841,20 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 	return n, true
 }
 
-// enough reports whether what is due is enough for a mail, and notes why it goes out.
-func (m *Memory) enough(n *news, due []*thing) bool {
+// reason is why something that is due makes a mail.
+type reason struct {
+	free bool // it would go out without all the rest, see Sent.Free
+	mine int  // how many mails its site had within a day
+}
+
+// reasons returns what of all that is due is enough for a mail.
+func (m *Memory) reasons(due []*thing) map[*thing]reason {
 	calm, bySites, ofServer, last := 0, 0, 0, time.Duration(day)
+	mails := map[string]int{} // of each site, by mark
 	for _, mail := range m.Sent {
+		for _, site := range mail.For {
+			mails[site]++
+		}
 		switch {
 		case !mail.Free:
 			calm++
@@ -779,17 +867,11 @@ func (m *Memory) enough(n *news, due []*thing) bool {
 		}
 	}
 	collects := ofServer >= mostAtOnce && last < collectedFor
-	goes := false
-	n.why.Sites = true
+	all := map[*thing]reason{}
 	for _, t := range due {
-		site, marked, mine := t.site(), "", 0
+		site, mine := t.site(), 0
 		if site != "" {
-			marked = mark(site)
-			for _, mail := range m.Sent {
-				if slices.Contains(mail.For, marked) {
-					mine++
-				}
-			}
+			mine = mails[mark(site)]
 		}
 		ok := calm < mostMails && (site == "" || mine < mostForSite && bySites < mostForSites)
 		free := site != "" && mine == 0 && len(m.Sent) < mostEver
@@ -802,24 +884,38 @@ func (m *Memory) enough(n *news, due []*thing) bool {
 		if ok = ok || free; site == "" && collects {
 			ok = false
 		}
-		n.why.Free = n.why.Free || ok && free
+		if ok {
+			all[t] = reason{free, mine}
+		}
+	}
+	return all
+}
+
+// because notes why the mail goes out, from what it really has.
+func (n *news) because(has []*thing, reasons map[*thing]reason) {
+	n.why.Sites = true
+	for _, t := range has {
+		why, ok := reasons[t]
 		if !ok {
 			continue
 		}
-		goes = true
-		if site == "" {
+		n.why.Free = n.why.Free || why.free
+		if t.site() == "" {
 			n.why.Sites = false
-		} else if !slices.Contains(n.why.For, marked) {
-			n.why.For = append(n.why.For, marked)
-			switch mine {
-			case mostForSite - 1:
-				n.last = append(n.last, site)
-			case mostDangersForSite - 1:
-				n.none = append(n.none, site)
-			}
+			continue
+		}
+		site := mark(t.site())
+		if slices.Contains(n.why.For, site) {
+			continue
+		}
+		n.why.For = append(n.why.For, site)
+		switch why.mine {
+		case mostForSite - 1:
+			n.last = append(n.last, t.site())
+		case mostDangersForSite - 1:
+			n.none = append(n.none, t.site())
 		}
 	}
-	return goes
 }
 
 // content tells one mail from another: what it says is new or gone, and to whom.
