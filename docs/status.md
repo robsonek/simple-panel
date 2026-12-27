@@ -133,6 +133,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `disk-full` | A disk is almost full |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
+| `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, or the module for one of these kinds is still loaded from before |
 | `ssh-open` | SSH accepts passwords, or logins of root |
 | `ssh-exceptions` | SSH makes exceptions for some connections |
 | `ssh-old-config` | The SSH server has not read its files since somebody has changed them |

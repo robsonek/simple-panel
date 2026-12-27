@@ -26,6 +26,12 @@ The panel is made to be reached from the internet, without a VPN. This page says
 
 A program that builds a sandbox of its own does not work as a site, for example Chrome without `--no-sandbox` or containers without root, and neither do programs of 32 bits. A site cannot choose a port to listen on.
 
+In the network, a site can use TCP, UDP and ping, which is all that websites and their tools need. Other protocols, such as SCTP, are refused, because hardly anybody uses them and mistakes in them could go unnoticed for years. A program that prefers MPTCP where it can have it, as many in Go do, goes on with TCP by itself. This holds for the users of sites, whose numbers are from 20000 to 29999, and not for other programs on the server.
+
+Programs of a site can talk to each other over a socket that is a file in its directory. A site cannot connect to a socket with an abstract name, which is written as `@name` and is no file, not even to its own. It can still listen at one, and other users of the server reach it there, so let a program listen at a file.
+
+After a restart of the server, these two begin to count when the panel has started. After an update they count at once, but a socket that is open already stays until its program ends.
+
 ### Its programs
 
 A [program that runs all the time](programs.md) can do what a cron job of the site can do, and no more: it runs as the same user in the same sandbox. Whoever has taken over the site cannot add one, because that needs the panel and a code. But he can change the files that a program runs, and then his code runs all the time. He can also pause the programs of this site with `simple-panel program`, which the panel shows, and none of another site. Disabling the site ends it within 30 seconds.

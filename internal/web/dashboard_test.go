@@ -130,6 +130,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		want   []string
 	}{
 		{"SSH", func(p *serverPanel, _ store.Site) { p.status.SSH.Passwords, p.status.SSH.Root = true, true }, "", []string{"still accepts passwords and logins of root", "sudo simple-panel ssh confirm", "may only print a hint"}},
+		{"a guard in the kernel", func(p *serverPanel, _ store.Site) {
+			p.status.Unguarded = []string{"sites can open sockets of unusual kinds: no such program"}
+		}, "/server", []string{"The kernel does not keep sites from all that it should", "unusual kinds: no such program.", "sudo systemctl restart simple-panel-agent"}},
 
 		{"no backups", func(p *serverPanel, _ store.Site) { p.backups = api.BackupList{} }, "/backups", []string{"makes no backups"}},
 		{"old backup", func(p *serverPanel, _ store.Site) { p.backups.Places[0].LastSuccess = p.time.Add(-49 * time.Hour) }, "/backups", []string{"On this server", "more than 48 hours"}},

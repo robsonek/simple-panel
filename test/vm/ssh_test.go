@@ -327,9 +327,10 @@ func TestSiteSSH(t *testing.T) {
 	checkServerThatKeepsSitesOut(t, a, public)
 	checkReloads(t, a, public)
 	checkUnreadChanges(t, b, public)
-	checkShellIsTaken(t, ola, public)
 	// The agent looks every five minutes. If that was while sshd did not know the rules, it has shut out all sites, and
 	// would let them in again only at its next look.
+	mustApply(t, a)
+	checkShellIsTaken(t, ola, public)
 	mustApply(t, a)
 	mustApply(t, b)
 	boss()

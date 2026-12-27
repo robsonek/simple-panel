@@ -134,7 +134,7 @@ type Agent struct {
 
 	changed func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 
-	guard func() error // guardPorts, which needs a kernel
+	guard func() error // guardSites, which needs a kernel
 
 	reserving sync.Mutex // for the change of the ports that the kernel has reserved
 
@@ -148,13 +148,13 @@ type Agent struct {
 	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
 	deletions map[ident.Domain]bool
 
-	unguarded error // why GuardPorts has failed
+	unguarded error // why GuardSites has failed
 }
 
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardPorts, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
+		run: r, guard: guardSites, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
