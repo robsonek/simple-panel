@@ -28,6 +28,12 @@
     {{- end}}
   </section>
   <section class="card-body">
+    <h2>Disk space</h2>
+    <div hx-get="/sites/{{.ID}}/disk" hx-trigger="load" aria-live="polite">
+      <p class="mb-0"><a href="/server/disk">Show what is on the disk</a></p>
+    </div>
+  </section>
+  <section class="card-body">
     <h2>{{if .Requested}}Requested settings{{else}}Details{{end}}</h2>
     <dl class="facts">
       <div><dt>Kind</dt><dd>{{(kindOf .Spec).Label}}</dd></div>
@@ -49,6 +55,16 @@
 {{/* The certificate in one sentence. Argument: a tlsSummary. */}}
 {{define "tls-summary" -}}
 <p class="mb-0">{{.Text}} <a href="/sites/{{.Site}}/tls">Show the certificate</a></p>
+{{- end}}
+
+{{/* What the site takes of the disk. Argument: its Space, and a Problem if that is not known. */}}
+{{define "site-disk" -}}
+{{if .Problem -}}
+<p class="mb-0">Not known. {{.Problem}}</p>
+{{- else}}{{with .Space -}}
+<p{{if not (or .Notes .Failed .Overdue)}} class="mb-0"{{end}}>{{capital .Size}}{{if .Last}} in {{number .Amount.Files}} files and directories{{if .Parts}}: {{template "site-parts" .Parts}}{{end}}. Counted {{template "time" .Last.Time}}. <a href="/server/disk">Compare it with the others</a>{{else}}. The server counts a new site within some minutes.{{end}}</p>
+{{template "site-notes" .}}
+{{- end}}{{end}}
 {{- end}}
 
 {{/* How the site looks on the server. Argument: a serverState. */}}

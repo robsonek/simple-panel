@@ -1,0 +1,206 @@
+package agent
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+const gb = 1 << 30
+
+// diskServer has a disk with 100 GB, and another one for the backups.
+type diskServer struct {
+	*usageServer
+	used uint64
+}
+
+func newDiskServer(t *testing.T, sites ...string) *diskServer {
+	d := &diskServer{newUsageServer(t, sites...), 10 * gb}
+	d.disk = func(path string) (api.Disk, uint64, error) {
+		if ok, _ := d.exists(strings.TrimPrefix(path, d.root)); !ok {
+			return api.Disk{}, 0, os.ErrNotExist
+		}
+		if strings.HasPrefix(path, d.at("/var/backups")) {
+			return api.Disk{Used: 5, Total: 100}, 2, nil
+		}
+		return api.Disk{Used: d.used, Free: 100*gb - d.used, Total: 100 * gb, Files: 10, FreeFiles: 90}, 1, nil
+	}
+	d.write(localRepository+"/data/00/0011", strings.Repeat("x", 9000))
+	d.write(mariadbDir+"/ibdata1", strings.Repeat("x", 9000))
+	d.write(mariadbDir+"/mysql/user.frm", strings.Repeat("x", 9000))
+	return d
+}
+
+// asks reports whether the next look asks for an earlier count.
+func (d *diskServer) asks() bool {
+	d.lookAtDisks()
+	select {
+	case <-d.usage.changed:
+		return true
+	default:
+		return false
+	}
+}
+
+func (d *diskServer) all(hurry bool) {
+	d.t.Helper()
+	if err := d.countAll(d.t.Context(), hurry); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+func (d *diskServer) says() api.DiskUsage {
+	d.t.Helper()
+	usage, err := d.diskUsage(d.t.Context(), api.DiskUsageQuery{}, nil)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return usage
+}
+
+func TestTheDisksAreFollowed(t *testing.T) {
+	d := newDiskServer(t)
+	if d.asks() {
+		t.Error("the first look is no change")
+	}
+	usage := d.says()
+	if len(usage.Disks) != 2 || usage.Disks[0].Path != "/" || !slices.Equal(usage.Disks[1].Holds, []string{api.UseBackups}) || !usage.Looked.Equal(d.clock) ||
+		!slices.Equal(usage.Disks[0].Holds, []string{api.UseFiles, api.UseTemporary, api.UseLogs, api.UseRedis, api.UseDatabases, api.UseMariaDB}) {
+		t.Errorf("%+v", usage)
+	}
+	// Another agent goes on with what was stored, and a full disk takes nothing away.
+	d.all(false)
+	d.usage.state, d.usage.loaded = diskState{}, false
+	d.Agent.write = func(string, []byte, fs.FileMode, int, int) error { return errors.New("no space left on device") }
+	d.changeDiskState(func(*diskState) {})
+	if again := d.says(); len(again.Disks) != 2 || !again.Looked.Equal(usage.Looked) {
+		t.Errorf("after a restart: %+v", again)
+	}
+	d.clock = d.clock.Add(usageLook)
+	d.lookAtDisks()
+	if again := d.says(); !again.Looked.Equal(d.clock) {
+		t.Errorf("on a full disk: %+v", again)
+	}
+	// A damaged record begins anew.
+	d.write(diskRecord, "damaged")
+	d.usage.loaded = false
+	d.lookAtDisks()
+	if again := d.says(); len(again.Disks) != 2 {
+		t.Errorf("after a damaged record: %+v", again)
+	}
+}
+
+// More, or less, than two percent of the disk are a reason to count the sites earlier, but not more often than each hour.
+func TestAChangeOfADiskIsCountedEarlier(t *testing.T) {
+	for name, change := range map[string]struct {
+		by   int64
+		want bool
+	}{"more": {5 * gb, true}, "room was made": {-5 * gb, true}, "a little": {2*gb - 1, false}} {
+		d := newDiskServer(t)
+		d.lookAtDisks()
+		d.all(false)
+		d.countOthers(t.Context())
+		d.used = uint64(int64(d.used) + change.by)
+		d.clock = d.clock.Add(usageLook)
+		if d.asks() {
+			t.Errorf("%s: the sites were counted ten minutes ago", name)
+		}
+		d.clock = d.clock.Add(usageSoon)
+		for range 2 { // and it goes on until they are counted
+			if d.asks() != change.want {
+				t.Errorf("%s: asked %v", name, !change.want)
+			}
+		}
+		if again := d.usage.now().Tried.IsZero(); again != change.want {
+			t.Errorf("%s: the backups are counted again: %v", name, again)
+		}
+		if !change.want {
+			continue
+		}
+		d.tried = map[ident.Domain]attempt{}
+		d.all(true)
+		d.clock = d.clock.Add(2 * usageSoon)
+		if d.counts != 2 || d.asks() {
+			t.Errorf("%s: after %d counts, it is asked for again without a change", name, d.counts)
+		}
+	}
+}
+
+// In a hurry the sites have ten percent of the time together.
+func TestAHurryHasALimit(t *testing.T) {
+	d := newDiskServer(t)
+	a := domain(t, "a.test")
+	count := func(took, ago time.Duration, hurry bool) bool {
+		d.tried = map[ident.Domain]attempt{a: {seen: d.clock, took: took, ended: time.Now().Add(-ago)}}
+		before := d.counts
+		d.all(hurry)
+		return d.counts > before
+	}
+	for _, tt := range []struct {
+		took, ago time.Duration
+		hurry     bool
+		want      bool
+	}{
+		{time.Second, usageHurry, false, false}, {time.Second, usageHurry, true, true}, {time.Second, usageHurry - time.Minute, true, false},
+		{30 * time.Minute, 4 * time.Hour, true, false}, {30 * time.Minute, 5 * time.Hour, true, true}, {30 * time.Minute, 49 * time.Hour, false, false},
+	} {
+		if got := count(tt.took, tt.ago, tt.hurry); got != tt.want {
+			t.Errorf("%+v: %v", tt, got)
+		}
+	}
+}
+
+func TestWhatElseIsOnTheDisk(t *testing.T) {
+	d := newDiskServer(t)
+	d.write(databasesPath, `{"Databases": {"shop": {"Site": "a.test", "User": "shop", "Complete": true}}}`)
+	d.write(mariadbDir+"/shop/large.ibd", strings.Repeat("x", 90_000))
+	d.countOthers(t.Context())
+	others := d.says().Others
+	if len(others) != 2 || others[0].Name != api.UseBackups || others[1].Name != api.UseMariaDB {
+		t.Fatalf("%+v", others)
+	}
+	if others[0].Bytes < 9000 || others[0].Files != 4 || !others[0].Time.Equal(d.clock) {
+		t.Errorf("the backups: %+v", others[0])
+	}
+	// Its own files and databases, and the directory of that of the site, but not what is in it.
+	if others[1].Bytes < 18000 || others[1].Bytes > 60_000 {
+		t.Errorf("MariaDB: %+v", others[1])
+	}
+	d.write(localRepository+"/data/00/0012", strings.Repeat("x", 9000))
+	d.clock = d.clock.Add(usageEvery - time.Minute)
+	if d.countOthers(t.Context()); d.says().Others[0].Files != 4 {
+		t.Error("they are counted at every look")
+	}
+	d.clock = d.clock.Add(time.Minute)
+	if d.countOthers(t.Context()); d.says().Others[0].Files != 5 {
+		t.Error("they are not counted again")
+	}
+	if os.Getuid() == 0 {
+		return
+	}
+	// What cannot be counted is not known, and is not tried all the time.
+	closed := d.at(localRepository + "/data/00")
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(closed, 0o755) })
+	d.clock = d.clock.Add(usageEvery)
+	d.countOthers(t.Context())
+	if others := d.says().Others; !others[0].Time.IsZero() || others[0].Bytes != 0 || others[1].Time.IsZero() {
+		t.Errorf("%+v", others)
+	}
+	if err := os.Chmod(closed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d.clock = d.clock.Add(usageLook)
+	if d.countOthers(t.Context()); !d.says().Others[0].Time.IsZero() {
+		t.Error("it was tried again at once")
+	}
+}

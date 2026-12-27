@@ -1,0 +1,69 @@
+{{define "content" -}}
+<h1>{{.Title}}</h1>
+{{with .Data -}}
+{{template "warnings" .Warnings}}
+{{template "unchecked" .}}
+{{$looked := .Looked -}}
+{{range $i, $disk := .Used -}}
+<section class="card form-card mb-3" aria-labelledby="disk-{{$i}}">
+  <div class="card-body">
+    <h2 id="disk-{{$i}}">Disk {{.Path}}</h2>
+    {{if .Silent -}}
+    <p class="mb-0">Not known: it does not answer as it should. {{/* as on the page Server */}}The reason is in the log of the agent.</p>
+    {{- else -}}
+    <dl class="facts mb-0">
+      <div><dt>Space</dt><dd>{{bytes .Used}} of {{bytes .Total}} used, {{bytes .Free}} left{{if not $looked.IsZero}}, at {{template "time" $looked}}{{end}}</dd></div>
+      {{if .MostFiles}}<div><dt>Number of files</dt><dd>{{number .Files}} of {{number .MostFiles}} that are possible</dd></div>{{end}}
+      {{if not .Mapped}}<div><dt>What is on it</dt><dd>Not known yet. The panel looks every ten minutes.</dd></div>{{end}}
+    </dl>
+    {{- end}}
+  </div>
+  {{if .Mapped -}}
+  <table class="table table-vcenter card-table list-table">
+    <caption class="visually-hidden">What is on the disk {{.Path}}, the sites {{if .ByFiles}}with the most files{{else}}that take the most space{{end}} first</caption>
+    <thead><tr><th scope="col">What</th><th scope="col">Space</th><th scope="col">Made of</th><th scope="col">Files</th><th scope="col">Counted</th></tr></thead>
+    <tbody>
+    {{range .Sites -}}
+    <tr>
+      <td class="list-title">{{if .ID}}<a href="/sites/{{.ID}}">{{.Domain}}</a>{{else}}{{.Domain}}{{end}}{{template "site-notes" .}}</td>
+      <td>{{if .Last}}<strong>{{capital .Size}}</strong>{{else}}{{capital .Size}}{{end}}</td>
+      {{if .Last -}}
+      <td>{{template "site-parts" .Parts}}</td>
+      <td>{{if .AtLeast}}At least {{end}}{{number .Amount.Files}}<span class="phone-only"> files</span></td>
+      <td><span class="phone-only">Counted </span>{{template "time" .Last.Time}}</td>
+      {{- else -}}
+      <td></td><td></td><td></td>
+      {{- end}}
+    </tr>
+    {{end -}}
+    {{range .Others -}}
+    <tr>
+      <td class="list-title">{{if eq .Name "backups"}}<a href="/backups">Backups on this server</a>{{else}}MariaDB itself, without the databases of the sites{{end}}</td>
+      {{if .Time.IsZero}}<td>Not known</td><td></td><td></td><td></td>
+      {{- else}}<td><strong>{{size .Bytes}}</strong></td><td></td><td>{{number .Files}}<span class="phone-only"> files</span></td><td><span class="phone-only">Counted </span>{{template "time" .Time}}</td>{{end}}
+    </tr>
+    {{end -}}
+    <tr>
+      <td class="list-title">Everything else: the system, its programs and logs{{if .RestAtMost}}, and what was not counted{{end}}</td>
+      <td><strong>{{if .RestAtMost}}At most {{end}}{{size .Rest}}</strong></td><td></td><td></td><td></td>
+    </tr>
+    </tbody>
+  </table>
+  {{- end}}
+</section>
+{{end -}}
+{{if .Used -}}
+<section class="card form-card" aria-labelledby="room-title">
+  <div class="card-body">
+    <h2 id="room-title">Making room</h2>
+    <ul class="mb-0">
+      <li><strong>Files:</strong> log in over SSH as the user of the site, and run <code>du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v</code>. Old releases, caches and logs in the directory of the site are usually the largest.</li>
+      <li><strong>Databases:</strong> delete old rows, such as those of a log or of sessions. MariaDB gives the space back only after <code>OPTIMIZE TABLE</code>, which needs room for a copy of the table while it runs.</li>
+      <li><strong>Backups:</strong> the page <a href="/backups">Backups</a> has the command that keeps them for a shorter time. That makes room at once.</li>
+      <li><strong>A site that nobody needs:</strong> delete it on its tab Settings. Its last backup stays for some time.</li>
+    </ul>
+  </div>
+</section>
+{{- end}}
+{{- end}}
+{{- end}}

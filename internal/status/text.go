@@ -211,6 +211,11 @@ func (s Site) brief() string {
 	} else {
 		words = append(words, Size(*s.MemoryBytes)+" of memory")
 	}
+	if s.Disk == nil {
+		words = append(words, "size "+notKnown)
+	} else {
+		words = append(words, s.Disk.size()+" on the disk")
+	}
 	count := func(known bool, n int, one, many string) {
 		switch {
 		case !known:
@@ -267,6 +272,7 @@ func (s Site) print(w io.Writer) {
 	row(w, "Memory", ofLimit(s.MemoryBytes, s.MemoryLimitBytes, Size))
 	number := func(n int64) string { return fmt.Sprint(n) }
 	row(w, "Processes", ofLimit(s.Tasks, s.TasksLimit, number)+", with their threads")
+	row(w, "Disk", s.Disk.lines()...)
 	lists := func(name string, known bool, lines []string) {
 		if !known {
 			lines = []string{notKnown}
@@ -307,6 +313,33 @@ func (s Site) print(w io.Writer) {
 	}
 	s.printBackups(w)
 	lists("Differences", s.Differences != nil, s.Differences)
+}
+
+func (d *SiteDisk) size() string {
+	if d.AtLeast {
+		return "at least " + Size(d.Bytes)
+	}
+	return Size(d.Bytes)
+}
+
+func (d *SiteDisk) lines() []string {
+	if d == nil {
+		return []string{notKnown}
+	}
+	var parts []string
+	for _, part := range []struct {
+		name  string
+		bytes int64
+	}{{"files", d.FileBytes}, {"databases", d.DatabaseBytes}, {"logs", d.LogBytes}, {"Redis", d.RedisBytes}, {"temporary files", d.TemporaryBytes}} {
+		if part.bytes > 0 {
+			parts = append(parts, part.name+" "+Size(part.bytes))
+		}
+	}
+	lines := []string{fmt.Sprintf("%s in %d files, counted %s", d.size(), d.Files, moment(d.Counted))}
+	if len(parts) > 0 {
+		lines = append(lines, strings.Join(parts, ", "))
+	}
+	return lines
 }
 
 func (s Site) printBackups(w io.Writer) {

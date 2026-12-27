@@ -262,6 +262,7 @@ var shown = map[string][2]string{
 	"jobs":              {"jobs.html", "Install PHP 8.4"},
 	"php":               {"php.html", "Installed PHP versions, the newest first"},
 	"server":            {"server.html", "Pending updates"},
+	"server_disk":       {"server-disk.html", "Making room"},
 	"sites_access":      {"sites-1-access.html", "These cannot open the site"},
 	"sites_backups":     {"sites-1-backups.html", "What to restore"},
 	"sites_cron":        {"sites-3-cron.html", "Add a cron job"},
@@ -333,7 +334,7 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 		}
 	}
 	for name, words := range map[string]string{
-		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "sites.html": "autumn.example.com PHP application PHP 8.4 Disabled",
+		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "sites.html": "autumn.example.com PHP application PHP 8.4 Disk: 1.1 GB Disabled",
 		"jobs-33.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
 		"sites-5-cron.html": "2 runs", "sites-5-cron-fill-laravel-scheduler.html": "The form is filled for the Laravel scheduler",
 		"sites-5-programs-fill-queue.html": "The form is filled for a queue worker", "sites-5-programs.html": "php current/artisan horizon",

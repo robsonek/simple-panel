@@ -54,7 +54,9 @@
         "path": "/",
         "used_bytes": 42949672960,
         "total_bytes": 107374182400,
-        "percent": 41
+        "percent": 41,
+        "files": 300000,
+        "total_files": 6500000
       }
     ],
     "services": [
@@ -126,6 +128,7 @@
           "failed": false
         }
       ],
+      "disk": null,
       "backup_bytes": null,
       "differences": null
     },
@@ -209,6 +212,17 @@
           "failed": true
         }
       ],
+      "disk": {
+        "counted": "2026-12-26T20:10:00Z",
+        "bytes": 17825792,
+        "files": 1234,
+        "at_least": true,
+        "file_bytes": 6291456,
+        "database_bytes": 8388608,
+        "log_bytes": 1048576,
+        "redis_bytes": 2097152,
+        "temporary_bytes": 0
+      },
       "backup_bytes": 5242880,
       "differences": [
         "php.log is missing"

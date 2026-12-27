@@ -211,10 +211,11 @@ func diskOf(path string) (d api.Disk, device uint64, err error) {
 		return d, 0, fmt.Errorf("%s: device unknown", path)
 	}
 	size := uint64(st.Bsize)
-	d.Total, d.Used = uint64(st.Blocks)*size, (uint64(st.Blocks)-uint64(st.Bfree))*size
+	d.Total, d.Used, d.Free = uint64(st.Blocks)*size, (uint64(st.Blocks)-uint64(st.Bfree))*size, uint64(st.Bavail)*size
+	d.Files, d.FreeFiles = uint64(st.Files)-uint64(st.Ffree), uint64(st.Ffree)
 	// Like df: what is reserved for root is neither used nor left. A file system without a
 	// fixed number of files says 0.
-	d.Percent = max(percent(d.Used, d.Used+uint64(st.Bavail)*size), percent(uint64(st.Files)-uint64(st.Ffree), uint64(st.Files)))
+	d.Percent = max(percent(d.Used, d.Used+d.Free), percent(d.Files, d.Files+d.FreeFiles))
 	return d, uint64(stat.Dev), nil
 }
 

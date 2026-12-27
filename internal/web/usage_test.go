@@ -1,0 +1,236 @@
+package web
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/status"
+)
+
+const gb = 1 << 30
+
+// diskUsage is what the agent says: every site has 2 GB of files and 1 GB in a database. usage changes that.
+func (p *serverPanel) diskUsage(req json.RawMessage) (api.DiskUsage, error) {
+	var query api.DiskUsageQuery
+	if err := json.Unmarshal(req, &query); err != nil {
+		return api.DiskUsage{}, err
+	}
+	all := api.DiskUsage{Looked: p.time.Add(-5 * time.Minute), Disks: []api.DiskUse{{Disk: api.Disk{Path: "/", Used: 7 * gb, Total: 100 * gb, Free: 93 * gb}, Holds: append(slices.Clone(everyPart), api.UseBackups, api.UseMariaDB)}},
+		Others: []api.OtherUse{{Name: api.UseBackups, Time: p.time, Amount: api.Amount{Bytes: 9 * gb, Files: 100}}, {Name: api.UseMariaDB, Time: p.time, Amount: api.Amount{Bytes: 1 * gb, Files: 10}}}}
+	sites, err := p.Store.Sites(p.t.Context())
+	name, _ := ident.ParseDBName("shop")
+	for _, site := range sites {
+		all.Sites = append(all.Sites, api.SiteUse{Domain: site.Spec.Domain, Last: &api.SiteCount{Time: p.time.Add(-2 * time.Hour), Files: api.Amount{Bytes: 2 * gb, Files: 1000},
+			Databases: []api.DatabaseUse{{Name: name, Amount: api.Amount{Bytes: 1 * gb, Files: 5}}}}})
+	}
+	if p.usage != nil {
+		p.usage(&all)
+	}
+	if query.Site != nil {
+		all = api.DiskUsage{Sites: slices.DeleteFunc(all.Sites, func(use api.SiteUse) bool { return use.Domain != *query.Site })}
+	}
+	return all, err
+}
+
+func (p *serverPanel) lookUp(name string) ident.Domain {
+	d, err := ident.ParseDomain(name)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return d
+}
+
+func TestAFullDiskNamesTheLargest(t *testing.T) {
+	p := newServerPanel(t)
+	for _, name := range []string{"a.example", "b.example", "c.example", "d.example"} {
+		p.activeSite(name)
+	}
+	disk := &p.status.Disks[0]
+	*disk = api.Disk{Path: "/", Used: 90 * gb, Free: 10 * gb, Total: 100 * gb, Percent: 90, Files: 10, FreeFiles: 90}
+	p.usage = func(u *api.DiskUsage) {
+		u.Sites[0].Last.Unseen, u.Sites[1].Failed, u.Sites[2].Last = 1, "closed", nil
+		u.Sites[1].Last.Time = p.time.Add(-40 * time.Hour)
+		u.Sites[1].Last.Files.Bytes++ // so the order is certain
+	}
+	text := func() string {
+		p.wantSameReport(p.get("/"))
+		return p.serverReport().Problems[0].Text
+	}
+	const want = "The largest there that the panel has counted: the backups on this server (9.0 GB), b.example (at least 3.0 GB), a.example (at least 3.0 GB). These numbers are from 21 Dec 2026, 18:01 UTC or later. Most of what is used is in nothing that was counted."
+	if got := text(); !strings.HasSuffix(got, want) {
+		t.Errorf("%s", got)
+	}
+	disk.Used = 24 * gb
+	if got := text(); strings.Contains(got, "in nothing that was counted") {
+		t.Errorf("half of it was counted: %s", got)
+	}
+	// It is full of files, so the sizes say nothing.
+	disk.Files, disk.FreeFiles = 90, 10
+	if got := text(); !strings.HasSuffix(got, "counted: d.example (1,005 files), b.example (at least 1,005 files), a.example (at least 1,005 files). These numbers are from 21 Dec 2026, 18:01 UTC or later.") && !strings.Contains(got, "a.example (at least 1,005 files), b.example (at least 1,005 files), d.example (1,005 files)") {
+		t.Errorf("%s", got)
+	}
+	p.usage = func(u *api.DiskUsage) { u.Sites, u.Others = nil, nil }
+	if got := text(); strings.Contains(got, "largest") {
+		t.Errorf("without any number: %s", got)
+	}
+}
+
+func TestWhatIsNotKnownAboutTheSites(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(p *serverPanel, u *api.DiskUsage)
+		said   bool
+		known  bool // what the site takes
+		list   string
+	}{
+		"all is well":     {func(*serverPanel, *api.DiskUsage) {}, false, true, "Disk: 3.0 GB"},
+		"a new site":      {func(_ *serverPanel, u *api.DiskUsage) { u.Sites[0].Last = nil }, false, false, "Disk: not counted yet"},
+		"never for a day": {func(_ *serverPanel, u *api.DiskUsage) { u.Sites[0].Last, u.Sites[0].Overdue = nil, true }, true, false, "Disk: not counted yet"},
+		"never worked": {func(_ *serverPanel, u *api.DiskUsage) {
+			u.Sites[0].Last, u.Sites[0].Failed, u.Sites[0].Overdue = nil, "/secret: no", true
+		}, true, false, "Disk: not known"},
+		"failed once": {func(_ *serverPanel, u *api.DiskUsage) { u.Sites[0].Failed = "/secret: no" }, false, true, "Disk: at least 3.0 GB"},
+		"overdue":     {func(_ *serverPanel, u *api.DiskUsage) { u.Sites[0].Overdue = true }, true, true, "Disk: 3.0 GB on 23 Dec 2026"},
+		"a site of nobody": {func(p *serverPanel, u *api.DiskUsage) {
+			u.Sites = append(u.Sites, api.SiteUse{Domain: p.lookUp("b.example"), Overdue: true})
+		}, false, true, "Disk: 3.0 GB"},
+		"unknown to an agent": {func(_ *serverPanel, u *api.DiskUsage) { u.Sites = nil }, false, false, "Disk: not counted yet"},
+	} {
+		p := newServerPanel(t)
+		site := p.activeSite("a.example")
+		p.usage = func(u *api.DiskUsage) { tt.change(p, u) }
+		p.wantSameReport(p.get("/"))
+		wantText(t, name, p.get("/sites"), tt.list)
+		r := p.serverReport()
+		about := func(m status.Missing) bool { return m.Site == "a.example" && m.What == "how much disk a.example takes" }
+		if got := slices.ContainsFunc(r.Unknown, about); got != tt.said || len(r.Unknown) > 1 || len(r.Problems) > 0 {
+			t.Errorf("%s: %+v, %+v", name, r.Unknown, r.Problems)
+		}
+		for _, one := range r.Unknown {
+			if strings.Contains(one.Reason, "/secret") {
+				t.Errorf("%s: %q", name, one.Reason)
+			}
+		}
+		if (r.Sites[0].Disk != nil) != tt.known {
+			t.Errorf("%s: %+v", name, r.Sites[0].Disk)
+		}
+		// What is wrong with the site itself is said in another place.
+		p.broken[site.Spec.Domain.String()] = "gone"
+		if r := p.serverReport(); slices.ContainsFunc(r.Unknown, about) {
+			t.Errorf("%s: a site that is gone was not counted: %+v", name, r.Unknown)
+		}
+	}
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	p.silent[api.OpDiskUsage] = true
+	wantText(t, "without an answer", p.get("/sites"), "Disk: not known")
+}
+
+func TestGroupedDigits(t *testing.T) {
+	for want, n := range map[string]any{"0": 0, "999": 999, "1,000": int64(1000), "1,240,518": uint64(1240518), "-100": -100, "-1,000": -1000} {
+		if got := groupedDigits(n); got != want {
+			t.Errorf("%v: %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestThePageAboutTheDisk(t *testing.T) {
+	p := newServerPanel(t)
+	small, large, fresh := p.activeSite("a.example"), p.activeSite("b.example"), p.activeSite("c.example")
+	p.status.Disks = []api.Disk{{Path: "/", Used: 60 * gb, Total: 100 * gb, Free: 35 * gb, Files: 1000, FreeFiles: 9000}, {Path: "/var/backups", Used: 5 * gb, Total: 100 * gb, Free: 95 * gb}, {Path: "/new", Used: gb, Total: 2 * gb, Free: gb}}
+	p.usage = func(u *api.DiskUsage) {
+		u.Disks[0].Used = 50 * gb // of the last look
+		u.Disks = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/var/backups"}, Holds: []string{}})
+		u.Sites[1].Last.Logs, u.Sites[1].Last.Unseen, u.Sites[1].Last.Unknown = api.Amount{Bytes: 5 * gb, Files: 3}, 4, []string{api.UseDatabases}
+		u.Sites[2].Last = nil
+	}
+	page := p.get("/server/disk")
+	wantText(t, "the page", page, "60.0 GB of 100.0 GB used, 35.0 GB left Number of files 1,000 of 10,000 that are possible", "At least 8.0 GB", "logs 5.0 GB, files 2.0 GB, databases 1.0 GB",
+		"At least 1,008 files", "too deep to look at: 4.", "Not known: databases.", "Not counted yet", "Backups on this server 9.0 GB", "MariaDB itself, without the databases of the sites 1.0 GB",
+		"and what was not counted At most 39.0 GB", "Disk /var/backups", "its programs and logs 5.0 GB", "Disk /new Space 1.0 GB of 2.0 GB used, 1.0 GB left What is on it Not known yet.", "Making room")
+	text := page.text()
+	if a, b, c := strings.Index(text, "a.example"), strings.Index(text, "b.example"), strings.Index(text, "c.example"); b > a || a > c {
+		t.Errorf("the largest is not the first: %s", text)
+	}
+	if strings.Contains(page.body, "alert-") {
+		t.Errorf("an alert although all is well: %s", text)
+	}
+	list := p.get("/sites")
+	wantText(t, "the list", list, "Disk space", "Disk: 3.0 GB", "Disk: at least 8.0 GB", "Disk: not counted yet")
+	if !strings.Contains(list.body, `href="/server/disk"`) || !strings.Contains(p.get("/").body, `href="/server/disk"`) || !strings.Contains(p.get("/server").body, `href="/server/disk"`) {
+		t.Error("nothing leads to the page")
+	}
+	wantText(t, "a site", p.get(sitePath(small)+"/disk"), "3.0 GB in 1,005 files and directories: files 2.0 GB, databases 1.0 GB. Counted")
+	wantText(t, "a site with a closed directory", p.get(sitePath(large)+"/disk"), "At least 8.0 GB", "too deep to look at: 4.")
+	wantText(t, "a new site", p.get(sitePath(fresh)+"/disk"), "Not counted yet.")
+
+	p.silent[api.OpDiskUsage] = true
+	wantText(t, "without an answer", p.get("/server/disk"), "what is on the disks. ", "60.0 GB of 100.0 GB used", "What is on it Not known yet.")
+	wantText(t, "without an answer", p.get(sitePath(small)+"/disk"), "Not known.")
+	p.silent = map[string]bool{api.OpServerStatus: true}
+	wantText(t, "without how full they are", p.get("/server/disk"), "how full the disks are right now. ", "50.0 GB of 100.0 GB used, 93.0 GB left, at 23 Dec 2026, 09:56 UTC")
+}
+
+// Whatever is not known on a disk is said on that disk, and the rest is never a number that looks exact then.
+func TestWhatIsNotKnownOnADisk(t *testing.T) {
+	const exact, vague = "its programs and logs 47.0 GB", "and what was not counted At most 47.0 GB"
+	separate := func(s *api.ServerStatus) {
+		s.Disks = append(s.Disks, api.Disk{Path: "/db", Used: 30 * gb, Total: 40 * gb, Free: 10 * gb})
+	}
+	onTheirOwn := func(u *api.DiskUsage) {
+		u.Disks[0].Holds = []string{api.UseFiles, api.UseLogs, api.UseRedis, api.UseTemporary, api.UseBackups}
+		u.Disks = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/db"}, Holds: []string{api.UseDatabases, api.UseMariaDB}})
+	}
+	for name, tt := range map[string]struct {
+		status func(s *api.ServerStatus)
+		usage  func(u *api.DiskUsage)
+		want   []string
+		not    string
+	}{
+		"all is known":          {want: []string{exact}, not: "At most"},
+		"a disk that is silent": {status: func(s *api.ServerStatus) { s.UnknownDisks = []string{"/srv"} }, want: []string{exact, "Disk /srv Not known: it does not answer as it should."}, not: "At most"},
+		"none answers":          {status: func(s *api.ServerStatus) { s.Disks = nil }, want: []string{"how full the disks are right now. ", "7.0 GB of 100.0 GB used, 93.0 GB left, at"}, not: exact},
+		"a failed count":        {usage: func(u *api.DiskUsage) { u.Sites[0].Failed, u.Sites[0].Tried = "no memory", u.Looked }, want: []string{vague, "At least 3.0 GB", "It could not be counted at", "no memory"}, not: exact},
+		"an old count":          {usage: func(u *api.DiskUsage) { u.Sites[0].Overdue = true }, want: []string{vague, "It was not counted for longer than it should be."}, not: exact},
+		"a new site":            {usage: func(u *api.DiskUsage) { u.Sites[0].Last = nil }, want: []string{"and what was not counted At most 50.0 GB"}, not: exact},
+		"the backups":           {usage: func(u *api.DiskUsage) { u.Others[0] = api.OtherUse{Name: api.UseBackups} }, want: []string{"and what was not counted At most 56.0 GB", "Backups on this server Not known"}, not: exact},
+		"deleted since":         {status: func(s *api.ServerStatus) { s.Disks[0].Used = gb }, want: []string{"its programs and logs 0 B"}, not: exact},
+		// With a disk of its own for MariaDB, what is not known about it is on that one alone, and the other way round.
+		"databases that are not known": {status: separate, usage: func(u *api.DiskUsage) {
+			onTheirOwn(u)
+			u.Sites[0].Last.Databases, u.Sites[0].Last.Unknown = nil, []string{api.UseDatabases}
+		}, want: []string{"its programs and logs 49.0 GB", "At least 0 B", "and what was not counted At most 29.0 GB"}, not: "At least 2.0 GB"},
+		"files that are not known": {status: separate, usage: func(u *api.DiskUsage) { onTheirOwn(u); u.Sites[0].Last.Unseen = 1 },
+			want: []string{"and what was not counted At most 49.0 GB", "its programs and logs 28.0 GB"}, not: "At least 1.0 GB"},
+	} {
+		p := newServerPanel(t)
+		p.activeSite("a.example")
+		p.status.Disks = []api.Disk{{Path: "/", Used: 60 * gb, Total: 100 * gb, Free: 40 * gb}}
+		if tt.status != nil {
+			tt.status(&p.status)
+		}
+		p.usage = tt.usage
+		page := p.get("/server/disk")
+		wantText(t, name, page, tt.want...)
+		if strings.Contains(page.text(), tt.not) {
+			t.Errorf("%s: %q in %s", name, tt.not, page.text())
+		}
+	}
+}
+
+// A disk without room for another file has those with the most files first.
+func TestADiskFullOfFiles(t *testing.T) {
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	p.activeSite("b.example")
+	p.status.Disks = []api.Disk{{Path: "/", Used: 60 * gb, Total: 100 * gb, Free: 40 * gb, Files: 90, FreeFiles: 10}}
+	p.usage = func(u *api.DiskUsage) { u.Sites[1].Last.Files = api.Amount{Bytes: 5, Files: 5_000_000} }
+	text := p.get("/server/disk").text()
+	if a, b := strings.Index(text, "a.example"), strings.Index(text, "b.example"); b > a || !strings.Contains(text, "5,000,005") {
+		t.Errorf("%s", text)
+	}
+}

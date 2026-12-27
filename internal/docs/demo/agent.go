@@ -68,6 +68,8 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 		return serverStatus(), nil
 	case api.OpServerSettings:
 		return settings(sites), nil
+	case api.OpDiskUsage:
+		return diskUsage(sites), nil
 	case api.OpServiceList:
 		return services(sites), nil
 	case api.OpUpdatesList:
@@ -147,6 +149,27 @@ func serverStatus() api.ServerStatus {
 		Disks: []api.Disk{{Path: "/", Used: 61 * gigabyte, Total: 157 * gigabyte, Percent: 41}},
 		Boot:  "demo", Started: at(time.November, 27, 4, 2), Panel: domain(panelDomain), Email: "hostmaster@example.com",
 	}
+}
+
+// diskUsage has more in the files than the backups have: logs and caches are not in those.
+func diskUsage(sites []store.Site) api.DiskUsage {
+	const megabyte = 1 << 20
+	disk := serverStatus().Disks[0]
+	disk.Free, disk.Files, disk.FreeFiles = 88*gigabyte, 1_240_518, 9_245_242
+	usage := api.DiskUsage{Looked: now, Disks: []api.DiskUse{{Disk: disk, Holds: []string{api.UseFiles, api.UseDatabases, api.UseLogs, api.UseRedis, api.UseTemporary, api.UseBackups, api.UseMariaDB}}},
+		Others: []api.OtherUse{{Name: api.UseBackups, Time: now.Add(-2 * time.Hour), Amount: api.Amount{Bytes: 23 * gigabyte, Files: 1650}}, {Name: api.UseMariaDB, Time: now.Add(-2 * time.Hour), Amount: api.Amount{Bytes: 310 * megabyte, Files: 214}}}}
+	for i, site := range sites {
+		count := &api.SiteCount{Time: now.Add(-2*time.Hour + time.Duration(i)*time.Minute), Took: 4 * time.Second,
+			Files: api.Amount{Bytes: (int64(i*i)*400 + 640) * megabyte, Files: int64(i)*21_730 + 1204}, Logs: api.Amount{Bytes: int64(i+1) * 38 * megabyte, Files: 16}}
+		if site.Spec.Kind != api.KindPHP {
+			count.Files = api.Amount{Bytes: 84 * megabyte, Files: 412}
+		}
+		for _, db := range databases(site.Spec).Databases {
+			count.Databases = append(count.Databases, api.DatabaseUse{Name: db.Name, Amount: api.Amount{Bytes: db.Size * 5 / 4, Files: 38}})
+		}
+		usage.Sites = append(usage.Sites, api.SiteUse{Domain: site.Spec.Domain, Last: count})
+	}
+	return usage
 }
 
 // settings are in order but for one: MariaDB has the memory that it comes with, and the sites have

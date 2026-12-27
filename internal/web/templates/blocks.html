@@ -123,3 +123,12 @@ id="{{or .id .name}}" name="{{.name}}"
 {{define "load"}}{{if lt (index .Load 0) 0.0}}Not known{{else}}{{printf "%.2f" (index .Load 0)}} now, {{printf "%.2f" (index .Load 1)}} within 5 minutes, {{printf "%.2f" (index .Load 2)}} within 15 minutes, on {{.CPUs}} {{if eq .CPUs 1}}processor{{else}}processors{{end}}{{end}}{{end}}
 {{define "memory"}}{{if .MemoryMB}}{{megabytes (minus .MemoryMB .FreeMB)}} of {{megabytes .MemoryMB}} used{{else}}Not known{{end}}{{end}}
 {{define "disk"}}{{.Percent}}% used, {{bytes .Used}} of {{bytes .Total}}{{end}}
+
+{{/* What a site takes of a disk. Argument: a siteSpace, for "site-parts" its Parts. */}}
+{{define "site-parts"}}{{range $i, $part := .}}{{if $i}}, {{end}}{{$part.Name}} {{size $part.Bytes}}{{end}}{{end}}
+{{define "site-notes" -}}
+{{range .Notes}}<p class="mb-0">{{.}}</p>
+{{end -}}
+{{if .Failed}}<p class="mb-0">It could not be counted{{if not .Tried.IsZero}} at {{template "time" .Tried}}{{end}}: {{.Failed}}</p>
+{{else if .Overdue}}<p class="mb-0">It was not counted for longer than it should be.</p>{{end}}
+{{- end}}
