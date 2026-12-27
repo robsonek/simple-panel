@@ -215,7 +215,7 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Ne
 		return ""
 	}
 	if !after.Closed {
-		return "The network of the site is " + networkInShort(*now) + " on the server now. This opens it: " + reaches
+		return "On the server, the network of the site is " + networkInShort(*now) + ". This opens it: " + reaches
 	}
 	var more []string
 	for _, port := range after.Ports {
@@ -434,7 +434,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	}
 	lines := []string{"This closes the network of " + name + ".", "- Stays: " + stays + "."}
 	if site.Spec.Proxy != nil {
-		lines = append(lines, "- Not closed:"+applicationNote(site.Spec))
+		lines = append(lines, "- Not closed: the application behind it, at "+site.Spec.Proxy.String()+". It is no part of the site: it runs as a service of its own and still reaches everything. Only the SSH sessions and cron jobs of the site are closed.")
 	}
 	if now, err := s.appliedNetwork(ctx, site); err == nil && now != nil && now.Closed && len(now.Texts()) > 0 {
 		lines = append(lines, "- Forgotten: what the server still allows, "+enumerate(now.Texts())+". Allow it again afterwards if the site needs it.")

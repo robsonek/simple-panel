@@ -528,7 +528,12 @@ func TestTheNetworkOfAProxySite(t *testing.T) {
 			if strings.Contains(page.text(), text) != own {
 				t.Errorf("%s: the %s says that it reaches its application: %t: %s", target, name, !own, page.text())
 			}
-			wantText(t, target, page, "The application behind it, at "+p.site().Spec.Proxy.String()+", is no part of the site: it runs as a service of its own and still reaches everything")
+			application := p.site().Spec.Proxy.String()
+			want := "The application behind it, at " + application + ", is no part of the site: it runs as a service of its own and still reaches everything"
+			if name == "question" {
+				want = "Not closed: the application behind it, at " + application + ". It is no part of the site: it runs as a service of its own and still reaches everything."
+			}
+			wantText(t, target, page, want)
 			if strings.Contains(page.text(), "gets no further") {
 				t.Errorf("%s: a promise that does not hold: %s", target, page.text())
 			}
@@ -618,7 +623,7 @@ func TestWhatASiteReachesWithoutAnException(t *testing.T) {
 // The settings of the panel can be looser than what the server has. Whatever sends them asks for a code then, and says what
 // it opens.
 func TestNothingOpensANetworkWithoutACode(t *testing.T) {
-	const closedNow = "The network of the site is closed, except for port 25 of this server on the server now. This opens it"
+	const closedNow = "On the server, the network of the site is closed, except for port 25 of this server. This opens it"
 	p := newNetworkPanel(t, "kind", "php")
 	site := sitePath(p.site())
 	forms := map[string][]string{"/apply": {"version", ""}, "/php": nil, "/settings": nil, "/access": nil, "/tls/mode": {"mode", api.TLSSelfSigned}}

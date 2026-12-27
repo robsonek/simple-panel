@@ -133,7 +133,7 @@ func TestNetworkInThePanel(t *testing.T) {
 	says("closed by root", tab+"/now", "Closed This site reaches", "On the server: closed, without exceptions.", "In the panel: open.")
 	question = b.post(t, site+"/apply", url.Values{"version": {versionOn(t, b.get(t, tab))}})
 	reaches("before the code", false)
-	job(t, b, b.confirm(t, site+"/apply", question, "The network of the site is closed, without exceptions on the server now. This opens it"), "Succeeded")
+	job(t, b, b.confirm(t, site+"/apply", question, "On the server, the network of the site is closed, without exceptions. This opens it"), "Succeeded")
 	reaches("opened with a code", true)
 	checkHealthy(t, spec)
 }
