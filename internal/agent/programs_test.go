@@ -295,6 +295,19 @@ func TestAProgramAtWorkIsLeftAlone(t *testing.T) {
 	}
 	s.finishes(unit)
 	busy("")
+
+	// Its site is disabled while it still finishes its work, and enabled again. It stays off, and has its own time again.
+	s.mustSetPrograms(spec, []string{"queue 10 four"})
+	s.programs.busy[unit] = true
+	s.mustSetPrograms(spec, []string{"queue off 10 four"})
+	disable()
+	spec.Enabled = true
+	s.apply(spec)
+	if hurried() {
+		t.Error("a program that is switched off by itself is still in a hurry after its site was enabled again")
+	}
+	s.finishes(unit)
+	busy("")
 }
 
 func TestAnotherPHPForPrograms(t *testing.T) {
