@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,12 @@ type nameState struct {
 // them to a site that waits.
 func (a *Agent) KeepGuards(ctx context.Context) {
 	for {
+		// First of all: keepNames can have the unit run again, which would write down that nothing was missing.
+		began, err := a.atTheStart()
+		if err != nil {
+			slog.Error("it cannot be told whether sites were kept from everything since the start of the server", "error", err)
+			began = []api.Unguarded{{About: api.UnguardedStart, What: "it is not known whether " + guardUnit + " has done its work when the server started"}}
+		}
 		names, soon, err := a.keepNames(ctx)
 		if ctx.Err() != nil {
 			return
@@ -55,11 +62,6 @@ func (a *Agent) KeepGuards(ctx context.Context) {
 		if err != nil {
 			slog.Error("it cannot be told whether a site hears what systemd starts", "error", err)
 			names = []api.Unguarded{{About: api.UnguardedStart, What: "it is not known whether a site hears what systemd starts"}}
-		}
-		began, err := a.atTheStart()
-		if err != nil {
-			slog.Error("it cannot be told whether sites were kept from everything since the start of the server", "error", err)
-			began = []api.Unguarded{{About: api.UnguardedStart, What: "it is not known whether " + guardUnit + " has done its work when the server started"}}
 		}
 		a.mu.Lock()
 		a.ofUnit = append(names, began...)
@@ -171,23 +173,29 @@ func AtBoot() (missing []string, err error) {
 	}
 	// The unit would lose the names if it failed for less than this.
 	err = handOver(fresh)
-	if notRecorded := a.recordStart(missing); notRecorded != nil {
+	if notRecorded := a.recordStart(missing, err); notRecorded != nil {
 		missing = append(missing, "this could not be written down for the agent: "+notRecorded.Error())
 	}
 	return missing, err
 }
 
-// recordStart writes guardRecord, unless there is one. If this is not the start of the server but an update that has
-// brought the unit, nothing was missing that anybody had promised.
-func (a *Agent) recordStart(missing []string) error {
+// recordStart writes guardRecord, unless there is one. notKept is why systemd does not keep the names, if so: they are
+// free then once the unit has ended. If this is not the start of the server but an update that has brought the unit,
+// nothing was missing that anybody had promised.
+func (a *Agent) recordStart(missing []string, notKept error) error {
 	if ok, err := a.exists(guardRecord); err != nil || ok {
 		return err
 	}
 	// The directory of the socket of the agent comes after sysinit.target.
-	if running, err := a.exists(filepath.Dir(api.SocketPath)); err != nil {
+	running, err := a.exists(filepath.Dir(api.SocketPath))
+	if err != nil {
 		return err
-	} else if running {
+	}
+	if running {
 		missing = nil
+	}
+	if notKept != nil && !running {
+		missing = append(slices.Clone(missing), listensToSystemd+": "+notKept.Error())
 	}
 	var lines strings.Builder
 	for _, what := range missing {
