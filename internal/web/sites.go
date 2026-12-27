@@ -384,7 +384,7 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 	switch {
 	case err != nil:
 		visitOf(r).takesOver = true
-		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
+		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form. If its network was closed, it is open then, and the site reaches everything on this server and in its private networks.", agentProblem(err), spec.Domain))
 	case state.Exists:
 		visitOf(r).takesOver = true
 		does = append(does, s.takeover(r.Context(), spec))
@@ -624,7 +624,7 @@ func (s *server) describeState(ctx context.Context, site store.Site, state api.S
 		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
 	// Somebody may have deleted the site on the server and restored an older backup of it.
 	case settled && state.Applied != "" && state.Applied != site.Spec.Fingerprint():
-		view.Label, view.Text = "Changed", "The server has other settings for this site than the panel, most likely because somebody has restored it on the server. So what the panel shows here and under Settings, PHP and Access is not in force. Apply the settings again to use those of the panel."
+		view.Label, view.Text = "Changed", "The server has other settings for this site than the panel, most likely because somebody has restored it on the server. So what the panel shows here and under Settings, PHP, Certificate, Access and Network is not in force. Apply the settings again to use those of the panel."
 	case site.Job.Status == store.JobInterrupted:
 		// The agent knows only what it applied last, not the present settings.
 		view = serverState{Label: "In order", Class: "status-green", Text: "The site is complete. It may or may not have the changes of the job that was cut off."}
@@ -815,6 +815,9 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, err
 	}
 	does := siteOpens(site.Spec, spec)
+	if opens := s.networkOpens(r.Context(), site, spec.Network); opens != "" {
+		does = append(does, opens)
+	}
 	if len(does) == 0 {
 		return "", true, nil
 	}

@@ -117,9 +117,13 @@ Choose **Close the network** and read what stops working. The site then reaches 
 - the websites on this server, also its own
 - name servers, also those in a private network
 - what its own programs open for each other at a port that the system has chosen, as a browser for PDF files does
-- for a reverse proxy, its own application, if **Forward requests to** has an address or `localhost` and no name
+- for a reverse proxy, the application behind it, if **Forward requests to** has an address or `localhost` and no name
 
-Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. Connections that the site already has there end. Visitors notice nothing, unless the site needs one of these itself.
+Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. Connections that the site already has there end.
+
+**The application behind a reverse proxy is not closed.** It is no part of the site, runs as a service of its own that you have set up as root, and still reaches everything. For such a site, only its SSH sessions and cron jobs are closed. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.
+
+Visitors notice nothing, unless the site needs one of these itself.
 
 If you are not sure what a site uses, close its network when you can try everything afterwards: have it send a mail, such as one for a lost password, and open the pages that need another service.
 
@@ -128,7 +132,7 @@ If you are not sure what a site uses, close its network when you can try everyth
 The log of the application most likely has "Connection refused" with an address and a port, for example `127.0.0.1:25` for the mail server on this server. Over UDP it is "Operation not permitted". Allow just that:
 
 - **Allow a port of this server** is for `127.0.0.1`, `localhost` and every other address of this server. Whatever waits for connections at that port is reached then, whoever it belongs to. A container is reached at `127.0.0.1` and the port that it publishes, and not at the address of the container.
-- **Allow a private network** is for another server or device. Enter its address, and its port if you know it. This server itself stays closed, also if one of its own addresses is in that network.
+- **Allow a private network** is for another server or device. Enter its address, and its port if you know it. This server itself stays closed, also if one of its own addresses is in that network. Containers on this server that have an address there are opened, also at ports that they do not publish: `172.16.0.0/12` is what Docker uses mostly.
 - The application behind another site needs no exception if you call it by the domain of its site, such as `https://api.example.com`. The password of that site counts then.
 
 A site can have 20 exceptions. The panel asks for a code before it allows something, because that also helps whoever has broken into the site. **Remove** takes an exception away again without a code. A port that the system gives to any program that asks for one, mostly those from 32768 on, cannot be allowed: let the application use a lower one.
@@ -139,10 +143,10 @@ A site can have 20 exceptions. The panel asks for a code before it allows someth
 
 - **Closed:** the settings on the server close the network, and the rules for that are in place.
 - **Open:** the site reaches everything.
-- **Not certain:** the network should be closed, but something is wrong with the rules. The [dashboard](server.md#the-dashboard) says what to do.
+- **Not certain:** the network should be closed, or was to be opened, but something is wrong with the rules. The [dashboard](server.md#the-dashboard) says what to do.
 - **Not known:** the panel could not find it out. Load the page again in a moment.
 
-If the server has other settings than the panel, for example because a change has failed, the tab shows both. What the server has counts.
+If the server has other settings than the panel, for example because a change has failed, the tab shows both. What the server has counts. If the settings of the panel would open something that the server refuses now, the panel asks for a code before it applies them, also if you change something else, such as the limits of PHP.
 
 ## If a site does not work
 

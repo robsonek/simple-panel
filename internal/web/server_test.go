@@ -680,12 +680,12 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 	want := map[string]string{
 		"POST /sites":                             sometimes, // a proxy, or a site that the server has already
 		"POST /sites/{id}/settings":               sometimes, // see siteOpens
-		"POST /sites/{id}/apply":                  never,     // only what somebody has confirmed before
+		"POST /sites/{id}/apply":                  sometimes, // if it opens what the server refuses in the network, otherwise only what somebody has confirmed before
 		"POST /sites/{id}/recreate":               always,    // an empty one, which pushes the backups of the old one out
 		"POST /sites/{id}/delete":                 always,
-		"POST /sites/{id}/php":                    never, // limits of PHP
+		"POST /sites/{id}/php":                    sometimes, // the same as apply
 		"POST /sites/{id}/tls/issue":              never,
-		"POST /sites/{id}/tls/mode":               never, // chooses among certificates that are there
+		"POST /sites/{id}/tls/mode":               sometimes, // the same as apply
 		"POST /sites/{id}/tls/upload":             always,
 		"POST /sites/{id}/access":                 sometimes, // see accessOpens
 		"POST /sites/{id}/access/password":        always,

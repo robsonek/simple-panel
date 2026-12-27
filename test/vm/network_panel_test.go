@@ -114,5 +114,13 @@ func TestNetworkInThePanel(t *testing.T) {
 	job(t, b, b.confirm(t, tab+"/open", send("/open"), "This opens the network of app.test."), "Succeeded")
 	says("open again", tab, "Open This site reaches everything")
 	reaches("open again", true)
+
+	// Root has closed it. The settings of the panel would open it again, which needs a code.
+	setClosed(t, spec, true)
+	says("closed by root", tab, "Closed This site reaches", "On the server: closed, without exceptions.", "In the panel: open.")
+	question = b.post(t, site+"/apply", url.Values{"version": {versionOn(t, b.get(t, tab))}})
+	reaches("before the code", false)
+	job(t, b, b.confirm(t, site+"/apply", question, "The network of the site is closed, without exceptions on the server now. This opens it"), "Succeeded")
+	reaches("opened with a code", true)
 	checkHealthy(t, spec)
 }
