@@ -15,6 +15,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **Programs that run all the time,** such as Laravel Horizon or a queue worker: they survive crashes and restarts, get the new code after a deployment, which can also pause them, and finish their job first.
 - **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.
 - **Backups:** encrypted, every day, on the server and at S3 or SFTP. You restore a site, only its files or only its databases, or all sites on a new server.
+- **Mails when something needs you,** through any mail provider, and one more when it is over.
 - **Firewall**, services, pending updates, a restart of the server, and an audit log of who has done what.
 
 Packages come from the projects themselves: PHP from [Sury](https://deb.sury.org), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), Redis from [packages.redis.io](https://packages.redis.io) once a site wants it, the rest from Debian. Security updates are installed automatically and do not wait for a release of the panel.
