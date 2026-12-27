@@ -494,9 +494,6 @@ func TestAPasskeyIsOnlyCreatedAfterItWasAskedFor(t *testing.T) {
 	if _, err := p.CreatePasskey(t.Context(), s, here, made, home); err != nil {
 		t.Errorf("in the same: %v", err)
 	}
-	if _, err := p.CreatePasskey(t.Context(), s, here, made, home); err != ErrPasskeyExpired {
-		t.Errorf("twice: %v", err)
-	}
 	// The challenge of a confirmation, which needs no code.
 	question, err := p.BeginPasskeyConfirmation(t.Context(), s, here, nil)
 	if err != nil {
@@ -682,6 +679,45 @@ func TestAnAttemptThatFailedLeavesNothingBehind(t *testing.T) {
 	}
 	if _, err := p.passkeyLogin(b); err != nil {
 		t.Errorf("PasskeyLogin: %v", err)
+	}
+}
+
+// A browser sends a form again by itself if the connection has ended before the answer.
+func TestAnAnswerThatComesTwiceIsASuccess(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("admin")
+	s, _ := p.login(a)
+	stranger, _ := p.login(p.account("other"))
+	asked, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := (&passkeytest.Browser{Origin: panelOrigin}).Create(asked)
+	made := passkeytest.Must(t, answer, err)
+	var wait sync.WaitGroup
+	for range 10 {
+		wait.Go(func() {
+			if name, err := p.CreatePasskey(t.Context(), s, here, made, home); err != nil || name != "Laptop" {
+				t.Errorf("CreatePasskey: %q, %v", name, err)
+			}
+		})
+	}
+	wait.Wait()
+	laptop := p.onlyPasskey(s)
+	if entries, err := p.store.ListAudit(t.Context(), 0, 10); err != nil || len(entries) != 1 {
+		t.Errorf("%d entries in the audit log, %v", len(entries), err)
+	}
+	if _, err := p.CreatePasskey(t.Context(), stranger, here, made, home); err != ErrPasskeyExpired {
+		t.Errorf("another user sends it: %v", err)
+	}
+	if _, err := p.CreatePasskey(t.Context(), s, PlaceOf("cp.example.org"), made, home); err != ErrPasskeyExpired {
+		t.Errorf("at another domain: %v", err)
+	}
+	if err := p.RemovePasskey(t.Context(), s, laptop, home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.CreatePasskey(t.Context(), s, here, made, home); err != ErrPasskeyExpired {
+		t.Errorf("after it was removed: %v", err)
 	}
 }
 

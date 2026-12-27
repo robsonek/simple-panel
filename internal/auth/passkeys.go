@@ -359,8 +359,9 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 }
 
 // CreatePasskey stores the passkey that the browser has made after BeginPasskeyCreation, and records
-// that for a request from addr. It returns the name. The errors are ErrPasskeyExpired,
-// ErrPasskeyFormat, ErrPasskeyKnown, those of CheckNewPasskey, and ErrNoSession.
+// that for a request from addr. It returns the name. A browser can send the same answer again by
+// itself if the connection ends; that is a success as well once the passkey is stored. The errors are
+// ErrPasskeyExpired, ErrPasskeyFormat, ErrPasskeyKnown, those of CheckNewPasskey, and ErrNoSession.
 func (s *Service) CreatePasskey(ctx context.Context, session *Session, at Place, answer string, addr netip.Addr) (name string, err error) {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
@@ -371,9 +372,11 @@ func (s *Service) CreatePasskey(ctx context.Context, session *Session, at Place,
 		refused(err.Error())
 		return "", ErrPasskeyFormat
 	}
+	s.creating.Lock() // so that the second one of two sees what the first one has stored
+	defer s.creating.Unlock()
 	c, ok := s.challenges.take(made.Response.CollectedClientData.Challenge, forCreation, sessionOwner(session.tokenHash), s.now())
 	if !ok {
-		return "", ErrPasskeyExpired
+		return s.createdBefore(ctx, live.User, at, made.RawID)
 	}
 	credential, err := newCredential(at, passkeyUser{handle: c.ceremony.UserID, login: live.User.Login}, c, made)
 	if err != nil {
@@ -391,6 +394,15 @@ func (s *Service) CreatePasskey(ctx context.Context, session *Session, at Place,
 		return "", ErrPasskeyExpired
 	}
 	return c.name, plain(err)
+}
+
+// createdBefore returns the name of a passkey that the user has already, or ErrPasskeyExpired.
+func (s *Service) createdBefore(ctx context.Context, u store.User, at Place, credentialID []byte) (string, error) {
+	owner, _, p, err := s.store.PasskeyByCredential(ctx, credentialID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && (owner.ID != u.ID || p.Domain != at.domain) {
+		return "", ErrPasskeyExpired
+	}
+	return p.Name, err
 }
 
 // newCredential checks a new passkey. The panel does not ask who has built the authenticator. A browser
