@@ -1102,7 +1102,10 @@ func (a *Agent) openNetwork(ctx context.Context, spec api.SiteSpec, uid int, pre
 	case present == nil:
 		sites, err := a.networkSites(nil)
 		if err == nil && len(sites.closed) == 0 {
-			return nil // nothing is refused to anybody
+			// Nothing is refused to anybody, unless the last rules are still those for a closed site.
+			if still, err := a.stillClosed(ctx, []networkSite{{spec: spec, uid: uid}}); err == nil && len(still) == 0 {
+				return nil
+			}
 		}
 	default:
 		p("Opening the network of the site")
@@ -1124,20 +1127,38 @@ func sameNetwork(a, b api.SiteSpec) bool {
 	return a.Network.Closed == b.Network.Closed && slices.Equal(a.Network.Texts(), b.Network.Texts()) && target(a) == target(b)
 }
 
-// stillClosed names the sites that are to be open and that the last rules have as closed: new ones cannot be loaded.
-func (a *Agent) stillClosed(open []networkSite) (names []string, err error) {
+// stillClosed names the sites that are to be open and that the rules refuse what a closed one is refused: new ones cannot be
+// loaded. Whoever is not known as open is closed by his number as long as the rules are for a closed site, so a new site is
+// among them.
+func (a *Agent) stillClosed(ctx context.Context, open []networkSite) (names []string, err error) {
 	a.networkLock.Lock()
 	rules := a.networkGiven
 	a.networkLock.Unlock()
-	if rules == "" { // this agent has loaded none, so they are those of the file at best
+	if rules == "" { // this agent has loaded none, so the kernel has those of the file, or none
 		data, err := os.ReadFile(a.at(networkRules))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
 		rules = string(data)
 	}
+	const refuses = " goto site\n"
+	if !strings.Contains(rules, refuses) {
+		return nil, nil
+	}
+	isOpen := func(uid int) bool {
+		return strings.Contains(rules, fmt.Sprintf("\nadd element inet %s open { %d }", networkTable, uid))
+	}
+	if table, err := a.listNetwork(ctx); err == nil { // otherwise nft may be gone, and the rules are not
+		if !strings.Contains(table, refuses) { // also without a table, as after a start of the server
+			return nil, nil
+		}
+		_, elements, _ := strings.Cut(table, "\nopen: ")
+		elements, _, _ = strings.Cut(elements, "\n")
+		users := strings.Split(elements, ", ")
+		isOpen = func(uid int) bool { return slices.Contains(users, strconv.Itoa(uid)) }
+	}
 	for _, site := range open {
-		if strings.Contains(rules, fmt.Sprintf("\nadd element inet %s own { %d . ", networkTable, site.uid)) {
+		if !isOpen(site.uid) {
 			names = append(names, site.spec.Domain.String())
 		}
 	}
@@ -1377,7 +1398,7 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 	if err != nil {
 		slog.Error("the rules for what sites reach in the network are not in place", "error", err)
 		sites, sitesErr := a.networkSites(nil)
-		still, stillErr := a.stillClosed(sites.open)
+		still, stillErr := a.stillClosed(ctx, sites.open)
 		a.sayNetwork(networkText(err), sitesErr != nil || stillErr != nil || len(sites.closed) > 0 || len(still) > 0)
 		a.mu.Lock()
 		a.networkStill = still

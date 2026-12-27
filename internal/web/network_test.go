@@ -22,8 +22,10 @@ import (
 // networkPanel is a sitesPanel whose agent has one site and says what is wrong with its rules.
 type networkPanel struct {
 	*panel
-	applied  *api.SiteSpec // nil: the server does not have the site
-	silent   bool          // the list of all sites lacks it, for example because it is being changed
+	applied  *api.SiteSpec   // nil: the server does not have the site
+	silent   bool            // the list of all sites lacks it, for example because it is being changed
+	onAsking func(op string) // is called before each answer
+	deleting bool            // so nothing about it can be changed
 	server   api.ServerStatus
 	answer   api.SiteNetwork           // without its Network, and without the Ports
 	uses     map[string]api.NetworkUse // by port
@@ -40,13 +42,18 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if p.onAsking != nil {
+			p.onAsking(op)
+		}
 		if err := p.fails[op]; err != nil {
 			return nil, err
 		}
 		name := domain("a.example")
 		switch op {
 		case api.OpSiteStatus:
-			return p.siteState(req), nil
+			state := p.siteState(req)
+			state.Deleting = p.deleting
+			return state, nil
 		case api.OpServerStatus:
 			return p.server, nil
 		case api.OpSiteCheck:
@@ -566,15 +573,25 @@ func TestAnOpeningThatHasFailedIsNotOpenYet(t *testing.T) {
 	p.set(api.NetworkSpec{Closed: true})
 	p.confirm(p.change(p.get(p.path), p.path+"/open"))
 	p.finish(store.JobFailed, "it may still be closed")
-	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{}; p.server.NetworkProblem = "nft says no" })
 	without(api.NetworkRulesUnknown, "the rules do not have the settings of this site yet")
-	wantText(t, "the rules are the old ones", p.get(p.path), "Not certain The settings on the server open the network of this site, but no job has succeeded since it was closed, and it is not certain whether the rules for that are in place. Until that is repaired, the network may still be closed. The rules do not have the settings of this site yet.")
+	wantText(t, "the rules are the old ones", p.get(p.path), "Not certain The settings on the server open the network of this site, but it is not certain whether the rules for that are in place. Until that is repaired, the network may still be closed. The rules do not have the settings of this site yet.")
 	if line := p.get(p.path + "/line"); !strings.HasPrefix(line.text(), "Not certain") {
 		t.Error(line.text())
 	}
 	p.post(site+"/apply", "version", p.version())
 	p.finish(store.JobFailed, "PHP does not start")
 	wantText(t, "another job has failed since", p.get(p.path), "Not certain")
+	p.agentHas(func() { p.server = api.ServerStatus{} })
+	p.set(api.NetworkSpec{})
+	for name, want := range map[string]string{"a.example": "Not certain", "b.example, a.example": "Not certain", "b.example, xa.example": "Open", "a.example.org": "Open"} {
+		p.agentHas(func() {
+			p.server = api.ServerStatus{NetworkClosed: true, NetworkProblem: "nft says no. These open sites may still be refused what a closed one is refused: " + name}
+		})
+		if line := p.get(p.path + "/line"); !strings.HasPrefix(line.text(), want) {
+			t.Errorf("the agent names %s: %s", name, line.text())
+		}
+	}
 	without(api.NetworkRulesLoaded, "")
 	wantText(t, "repaired", p.get(p.path), "Open This site reaches everything")
 	without(api.NetworkRulesMissing, "")
@@ -795,7 +812,16 @@ func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
 		{"http://127.0.0.1:6379", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
 		{"http://10.0.0.5:80", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
 		{"http://127.0.0.1:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
-		{"https://localhost:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
+		{"https://localhost:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, true}, // ::1 as well
+		{"https://127.0.0.1:3000", "http://localhost:3000", api.NetworkSpec{}, false},
+		{"http://127.0.0.2:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
+		{"http://[::1]:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
+		{"http://127.0.0.2:3306", "http://127.0.0.1:3000", api.NetworkSpec{}, true}, // MariaDB is at 127.0.0.1
+		{"http://127.0.0.1:3306", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
+		{"https://203.0.113.5", "http://127.0.0.1:3000", api.NetworkSpec{}, false}, // the internet
+		{"https://[2001:db8::5]:8443", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
+		{"http://100.64.0.9:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, true},
+		{"http://10.0.0.5:53", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
 		{"http://127.0.0.1:80", "http://127.0.0.1:3000", api.NetworkSpec{}, false}, // every closed site reaches that
 		{"https://app.example.net", "http://127.0.0.1:3000", api.NetworkSpec{}, false},
 		{"http://127.0.0.1:6379", "http://127.0.0.1:3000", closedExcept([]string{"6379"}), false},
@@ -860,6 +886,72 @@ func TestAFormThatWasNotAskedAboutDoesNothing(t *testing.T) {
 	}
 	if p.jobs() != jobs {
 		t.Error("it was applied")
+	}
+}
+
+// The same with each of the forms: a deletion that has begun seems to be over by the time the form is carried out.
+func TestTheFormsWithoutAQuestionDoNothingUnasked(t *testing.T) {
+	for name, fields := range map[string][]string{"/apply": nil, "/php": {}, "/tls/mode": {"mode", api.TLSSelfSigned}} {
+		p := newNetworkPanel(t, "kind", "php")
+		site := sitePath(p.site())
+		form := url.Values{}
+		if fields != nil && len(fields) == 0 {
+			form = p.get(site + name).form(site + name)
+		}
+		for i := 0; i < len(fields); i += 2 {
+			form.Set(fields[i], fields[i+1])
+		}
+		p.post(site+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
+		p.finish(store.JobFailed, "it has begun")
+		p.agentHas(func() {
+			p.applied.Network = api.NetworkSpec{Closed: true}
+			asked := 0
+			p.onAsking = func(op string) {
+				if op == api.OpSiteStatus {
+					asked++
+					p.deleting = asked == 1
+				}
+			}
+		})
+		form.Set("version", p.version())
+		jobs := p.jobs()
+		if res := p.submit(site+name, form); res.StatusCode != 409 || p.jobs() != jobs {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+}
+
+// The server gets stricter between the look and the change.
+func TestARemovalLooksOnceMore(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.set(closedExcept([]string{"25", "26"}))
+	question := p.post(p.path+"/remove", "version", p.version(), "exception", "port 26 of this server")
+	p.agentHas(func() {
+		asked := 0
+		p.onAsking = func(op string) {
+			if op == api.OpSiteList {
+				if asked++; asked == 2 {
+					p.applied.Network = api.NetworkSpec{Closed: true}
+				}
+			}
+		}
+	})
+	jobs := p.jobs()
+	if res := p.agree(question); res.StatusCode != 409 || !strings.Contains(res.text(), networkChanged) || p.jobs() != jobs {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+}
+
+// A creation that has failed can be tried again without a code if the server certainly has nothing, and only then.
+func TestACreationThatIsTriedAgain(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "a.example", "kind", "static")
+	p.finish(store.JobFailed, "nginx rejected it")
+	site := sitePath(p.site())
+	wantText(t, "not known", p.post(site+"/apply", "version", p.version()), "The agent cannot tell at present what the server has for this site.", "enter a new code")
+	p.hasNoSites()
+	if res := p.post(site+"/apply", "version", p.version()); res.StatusCode != 303 {
+		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }
 

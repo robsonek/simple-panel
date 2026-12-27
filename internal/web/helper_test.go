@@ -150,6 +150,19 @@ func (p *panel) siteList(req json.RawMessage) api.SiteList {
 	return list
 }
 
+// hasNoSites makes the agent say that the server has none of the sites, as after a creation that has failed.
+func (p *panel) hasNoSites() {
+	p.mu.Lock()
+	answer := p.agent
+	p.mu.Unlock()
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpSiteCheck {
+			return api.SiteCheck{Sites: []api.CheckedSite{}}, nil
+		}
+		return answer(op, req, progress)
+	})
+}
+
 // isQuestion reports whether a page asks for a code and repeats what was sent.
 func (r response) isQuestion() bool {
 	return r.StatusCode == http.StatusOK && r.inputs().Has(readField)

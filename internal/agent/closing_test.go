@@ -642,24 +642,42 @@ func TestAnOpenSiteThatTheRulesStillClose(t *testing.T) {
 	if _, err := n.request(spec); err == nil {
 		t.Fatal("it was opened")
 	}
-	for _, agent := range []string{"the same", "the next"} { // which has loaded nothing itself
-		if agent == "the next" {
-			n.networkGiven, n.networkContent, n.networkTable = "", "", ""
-		}
+	fresh := phpSite(t, "fresh.test") // which the rules do not know at all
+	if _, err := n.request(fresh); err == nil {
+		t.Fatal("the rules know the new site")
+	}
+	expect := func(when string, closed ...api.SiteSpec) {
+		t.Helper()
 		if err := n.renewNetwork(t.Context()); err == nil {
-			t.Fatal("the rules were made")
+			t.Fatalf("%s: the rules were made", when)
 		}
-		status := n.machine()
-		if !status.NetworkClosed || !strings.Contains(status.NetworkProblem, "refused: a.test") {
-			t.Errorf("%s agent: %t %q", agent, status.NetworkClosed, status.NetworkProblem)
+		var names []string
+		for _, site := range closed {
+			names = append(names, site.Domain.String())
 		}
-		if warnings := n.status(spec).Warnings; len(warnings) != 1 || !strings.Contains(warnings[0], "may still be refused") || !strings.Contains(warnings[0], "not supported") {
-			t.Errorf("%s agent: %q", agent, warnings)
+		status, text := n.machine(), "refused: "+strings.Join(names, ", ")
+		if status.NetworkProblem == "" || status.NetworkClosed != (len(closed) > 0) || strings.HasSuffix(status.NetworkProblem, text) != (len(closed) > 0) {
+			t.Errorf("%s: %t %q, want %q", when, status.NetworkClosed, status.NetworkProblem, text)
 		}
-		if warnings := n.status(other).Warnings; len(warnings) != 0 {
-			t.Errorf("%s agent, another site: %q", agent, warnings)
+		for _, site := range []api.SiteSpec{spec, other, fresh} {
+			warnings := n.status(site).Warnings
+			if slices.Contains(names, site.Domain.String()) {
+				if len(warnings) != 1 || !strings.Contains(warnings[0], "may still be refused") || !strings.Contains(warnings[0], "not supported") {
+					t.Errorf("%s, %s: %q", when, site.Domain, warnings)
+				}
+			} else if len(warnings) != 0 {
+				t.Errorf("%s, %s: %q", when, site.Domain, warnings)
+			}
 		}
 	}
+	expect("afterwards", spec, fresh)
+	n.silent = "nothing at all"
+	expect("the kernel does not say what it has", spec, fresh)
+	n.networkGiven, n.networkContent, n.networkTable = "", "", ""
+	expect("another agent, which has loaded nothing itself", spec, fresh)
+	n.silent = ""
+	n.flush()
+	expect("after a start of the server, which has loaded no rules")
 	n.refuse, n.broken = "", ""
 	if err := n.renewNetwork(t.Context()); err != nil {
 		t.Fatal(err)
@@ -696,7 +714,9 @@ func TestAnOpenSiteDoesNotWaitForTheUnitsOfTheRules(t *testing.T) {
 		n.write(f.path, "[Unit]\n")
 	}
 	spec.Aliases = nil
-	if _, err := n.request(spec); err == nil || !strings.Contains(err.Error(), "Transport endpoint") {
+	if _, err := n.request(spec); err == nil {
+		t.Error("it has worked")
+	} else if reported, ok := errors.AsType[*rpc.Error](err); !ok || !strings.Contains(reported.Message, "Transport endpoint") {
 		t.Errorf("nobody reads why: %v", err)
 	}
 }
