@@ -303,6 +303,19 @@ func TestTheRulesComeBack(t *testing.T) {
 		t.Errorf("%d loads although nothing has changed", now-before)
 	}
 
+	// Something else fails, for example systemd. A table that is removed comes back nevertheless.
+	n.failing.Lock()
+	n.fail["show --property=ActiveState"] = "Transport endpoint is not connected"
+	n.failing.Unlock()
+	n.networkChanged()
+	wait("systemd does not answer", func() bool { return strings.Contains(problem(), "Transport endpoint") })
+	n.flush()
+	wait("the table is back without systemd", func() bool { now, _ := n.loaded(); return now == table })
+	n.failing.Lock()
+	delete(n.fail, "show --property=ActiveState")
+	n.failing.Unlock()
+	wait("all is well again", func() bool { return problem() == "" })
+
 	// Another range of ports, and another site.
 	n.write(portRange, "1024 65535\n")
 	n.close(phpSite(t, "a.test"), true)

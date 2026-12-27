@@ -46,7 +46,7 @@ const (
 	networkLoad = 30 * time.Second
 )
 
-// How often KeepNetwork looks at the table, and how often it tries again what has failed. Replaced by tests.
+// How often KeepNetwork looks at the table, and how long it waits at most to try again what has failed. Replaced by tests.
 var networkEvery, networkAgain = 10 * time.Second, 5 * time.Minute
 
 type networkData struct {
@@ -464,17 +464,21 @@ func (a *Agent) KeepNetwork(ctx context.Context) {
 	var watching sync.WaitGroup
 	defer watching.Wait()
 	watching.Go(func() { a.watchNetwork(ctx, removed) })
-	due, next := true, a.now()
+	due, next, again := true, a.now(), networkEvery
 	for {
 		if due && !a.now().Before(next) {
-			if err := a.renewNetwork(ctx); ctx.Err() != nil {
+			err := a.renewNetwork(ctx)
+			if ctx.Err() != nil {
 				return
-			} else if errors.Is(err, errNotSetUp) {
-				next = a.now().Add(networkEvery)
-			} else if err != nil {
-				next = a.now().Add(networkAgain)
+			}
+			if due = err != nil; !due {
+				again = networkEvery
 			} else {
-				due = false
+				// Soon at first: systemd may only be starting itself again, or the setup has not come to its end.
+				next = a.now().Add(again)
+				if !errors.Is(err, errNotSetUp) {
+					again = min(2*again, networkAgain)
+				}
 			}
 		}
 		select {
@@ -486,33 +490,30 @@ func (a *Agent) KeepNetwork(ctx context.Context) {
 		case <-removed:
 		case <-time.After(networkEvery):
 		}
-		if due {
-			continue
+		// Also while something else could not be done: what closed sites are kept from must not wait for that.
+		if !a.networkStays(ctx) && !due {
+			due, next = true, a.now()
 		}
-		due = !a.networkStays(ctx)
 	}
 }
 
 // networkStays reports whether the table is as it was, or is again. Otherwise all of it has to be done anew.
 func (a *Agent) networkStays(ctx context.Context) bool {
-	if a.networkPorts() != a.networkRange {
+	a.networkLock.Lock()
+	known := a.networkTable != ""
+	a.networkLock.Unlock()
+	if !known {
 		return false
 	}
 	loaded, err := a.networkLoaded(ctx)
 	if err == nil && !loaded {
-		a.networkLock.Lock()
-		known := a.networkTable != ""
-		a.networkLock.Unlock()
-		if !known {
-			return false
-		}
 		slog.Warn("somebody has removed or changed the rules for what sites reach in the network, so they are loaded again")
 		err = a.loadNetwork(ctx)
 	}
 	if err != nil && ctx.Err() == nil {
 		slog.Error("the rules for what sites reach in the network", "error", err)
 	}
-	return err == nil
+	return err == nil && a.networkPorts() == a.networkRange
 }
 
 // networkPorts is the range of ports that the rules have, in words.
