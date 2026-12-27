@@ -3,6 +3,7 @@ package status
 // Keys are all that Problem.Key can be, by what they mean. docs/status.md lists them as well.
 var Keys = map[string]string{
 	"panel-stopped": "the web interface of the panel does not run",
+	"agent-stopped": "the agent, which manages the server, does not run or does not answer",
 
 	"nginx-config":        "nginx cannot start again with its present files",
 	"service-down":        "a service does not run, or does not come to the end of its start",

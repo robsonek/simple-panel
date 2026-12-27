@@ -19,7 +19,7 @@
       "site": "",
       "names": [],
       "title": "The clock of this server is not synchronized",
-      "text": "Once it is wrong, nobody can sign in.\nRun on the server:",
+      "text": "Once it is wrong, nobody can sign in. Run on the server:",
       "command": "sudo simple-panel server clock"
     }
   ],

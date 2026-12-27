@@ -6,6 +6,7 @@
 package status
 
 import (
+	"reflect"
 	"strings"
 	"time"
 	"unicode"
@@ -16,9 +17,9 @@ const Version = 1
 
 // Values of Report.Status, and the exit codes that belong to them.
 const (
-	OK        = "ok"        // 0: all that was looked at is well
-	Attention = "attention" // 1: there is a problem, whether all could be looked at or not
-	Unknown   = "unknown"   // 2: no problem is known, but not all could be found out
+	OK        = "ok"        // 0: all is well
+	Attention = "attention" // 1: there is a problem, or something could not be found out, as the dashboard shows both
+	Unknown   = "unknown"   // 2: there is no report at all
 )
 
 // Values of Problem.Level, as the panel shows it: red or yellow.
@@ -190,40 +191,68 @@ type Certificate struct {
 	Trusted bool       `json:"trusted"` // not signed by the server itself
 }
 
-// Finish fills in Status, and makes every text harmless: a site has chosen parts of some.
+// Finish fills in Status, and puts every text on one line without anything that a terminal would act on. A site has
+// chosen parts of some, and could otherwise write lines that look like those of the report. Whoever prints or sends a
+// report calls it first.
 func (r *Report) Finish() {
 	r.Version = Version
 	r.Problems, r.Unknown, r.Sites = append([]Problem{}, r.Problems...), append([]Missing{}, r.Unknown...), append([]Site{}, r.Sites...)
-	clean := func(problems []Problem) {
-		for i := range problems {
-			p := &problems[i]
-			p.Title, p.Text, p.Command = Plain(p.Title), Plain(p.Text), Plain(p.Command)
-			p.Names = append([]string{}, p.Names...)
-			for j := range p.Names {
-				p.Names[j] = Plain(p.Names[j])
-			}
-		}
-	}
-	clean(r.Problems)
 	if r.Server != nil {
 		r.Server.Recommendations = append([]Problem{}, r.Server.Recommendations...)
-		clean(r.Server.Recommendations)
 	}
-	for i := range r.Unknown {
-		r.Unknown[i].What, r.Unknown[i].Reason = Plain(r.Unknown[i].What), Plain(r.Unknown[i].Reason)
-	}
-	for _, site := range r.Sites {
-		for i := range site.Differences {
-			site.Differences[i] = Plain(site.Differences[i])
+	for _, problems := range [][]Problem{r.Problems, r.recommendations()} {
+		for i := range problems {
+			problems[i].Names = append([]string{}, problems[i].Names...)
 		}
 	}
+	eachText(reflect.ValueOf(r).Elem(), Line)
 	switch {
 	case len(r.Problems) > 0:
 		r.Status = Attention
-	case len(r.Unknown) > 0:
+	case r.Server == nil && len(r.Sites) == 0:
 		r.Status = Unknown
+	case len(r.Unknown) > 0:
+		r.Status = Attention
 	default:
 		r.Status = OK
+	}
+}
+
+func (r *Report) recommendations() []Problem {
+	if r.Server == nil {
+		return nil
+	}
+	return r.Server.Recommendations
+}
+
+// eachText changes every string in a value, however deep it is, so that no field can be forgotten.
+func eachText(v reflect.Value, change func(string) string) {
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString(change(v.String()))
+	case reflect.Pointer:
+		if !v.IsNil() {
+			eachText(v.Elem(), change)
+		}
+	case reflect.Struct:
+		if v.Type() == reflect.TypeFor[time.Time]() {
+			return
+		}
+		for i := range v.NumField() {
+			eachText(v.Field(i), change)
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			eachText(v.Index(i), change)
+		}
+	case reflect.Map:
+		changed := map[string]string{}
+		for key, value := range v.Seq2() {
+			changed[change(key.String())] = change(value.String())
+		}
+		if !v.IsNil() {
+			v.Set(reflect.ValueOf(changed))
+		}
 	}
 }
 
@@ -250,6 +279,9 @@ func Nothing(about, reason string, now time.Time) Report {
 
 // AboutServer is Report.About if it is about the whole server.
 const AboutServer = "server"
+
+// Line is Plain on one line.
+func Line(text string) string { return strings.Join(strings.Fields(Plain(text)), " ") }
 
 // Plain takes out what could change how a terminal shows a text, or its order.
 func Plain(text string) string {

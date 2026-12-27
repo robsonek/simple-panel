@@ -33,7 +33,7 @@ func (r Report) print(w io.Writer) {
 	if len(r.Unknown) > 0 {
 		fmt.Fprint(w, "\nThis could not be found out, so it may need you:\n")
 		for _, m := range r.Unknown {
-			fmt.Fprintf(w, "  - %s: %s\n", m.What, indented(m.Reason, "    "))
+			fmt.Fprintf(w, "  - %s: %s\n", m.What, m.Reason)
 		}
 	}
 	if r.Server != nil {
@@ -57,29 +57,26 @@ func (r Report) print(w io.Writer) {
 
 func (r Report) verdict() string {
 	switch {
-	case r.Status == Attention && len(r.Problems) == 1:
+	case len(r.Problems) == 1:
 		return "One thing needs attention:"
-	case r.Status == Attention:
+	case len(r.Problems) > 1:
 		return fmt.Sprintf("%d things need attention:", len(r.Problems))
 	case r.Status == Unknown:
+		return "Nothing could be found out."
+	case len(r.Unknown) > 0:
 		return "No problem is known, but not all could be looked at."
 	}
 	return "Everything that is looked at is in order."
 }
 
 func (p Problem) print(w io.Writer) {
-	fmt.Fprintf(w, "\n  %s: %s [%s]\n", p.Level, indented(p.Title, "    "), p.Key)
+	fmt.Fprintf(w, "\n  %s: %s [%s]\n", p.Level, p.Title, p.Key)
 	if p.Text != "" {
-		fmt.Fprintf(w, "    %s\n", indented(p.Text, "    "))
+		fmt.Fprintf(w, "    %s\n", p.Text)
 	}
 	if p.Command != "" {
-		fmt.Fprintf(w, "      %s\n", indented(p.Command, "      "))
+		fmt.Fprintf(w, "      %s\n", p.Command)
 	}
-}
-
-// indented keeps the lines of a text below its first one.
-func indented(text, by string) string {
-	return strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n"+by)
 }
 
 // row writes a name and what belongs to it, one below the other.
@@ -152,7 +149,7 @@ func (s Server) print(w io.Writer) {
 		if i == 0 {
 			fmt.Fprint(w, "\nRecommendations, which are no problems\n")
 		}
-		fmt.Fprintf(w, "  - %s\n", indented(advice.Title, "    "))
+		fmt.Fprintf(w, "  - %s\n", advice.Title)
 		if advice.Command != "" {
 			fmt.Fprintf(w, "      %s\n", advice.Command)
 		}

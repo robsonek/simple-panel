@@ -5,8 +5,7 @@ This server, 26 Dec 2026, 22:10 UTC
     Browsers warn everybody who opens it.
 
   warning: The clock of this server is not synchronized [clock]
-    Once it is wrong, nobody can sign in.
-    Run on the server:
+    Once it is wrong, nobody can sign in. Run on the server:
       sudo simple-panel server clock
 
 This could not be found out, so it may need you:

@@ -82,11 +82,18 @@ func TestExitCodes(t *testing.T) {
 		status string
 		code   int
 	}{
-		{Report{}, OK, 0},
-		{Report{Problems: problem}, Attention, 1},
-		{Report{Unknown: missing}, Unknown, 2},
+		{Report{Server: &Server{}}, OK, 0},
+		{Report{Sites: []Site{{}}}, OK, 0},
+		{Report{Server: &Server{}, Problems: problem}, Attention, 1},
+		{Report{Server: &Server{}, Unknown: missing}, Attention, 1},
+		{Report{Sites: []Site{{}}, Unknown: missing}, Attention, 1},
+		{Report{Server: &Server{}, Problems: problem, Unknown: missing}, Attention, 1},
+		{Report{Sites: []Site{{}}, Status: OK, Problems: problem}, Attention, 1}, // whoever has written it
+		// Without a report, unless a problem is known nevertheless.
+		{Report{}, Unknown, 2},
+		{Nothing(AboutServer, "x", time.Now()), Unknown, 2},
+		{Report{Status: OK, Unknown: missing}, Unknown, 2},
 		{Report{Problems: problem, Unknown: missing}, Attention, 1},
-		{Report{Status: OK, Unknown: missing}, Unknown, 2}, // whoever has written it
 	} {
 		tt.r.Finish()
 		if tt.r.Status != tt.status || tt.r.ExitCode() != tt.code || tt.r.Version != Version || tt.r.Problems == nil || tt.r.Unknown == nil || tt.r.Sites == nil {
@@ -117,12 +124,17 @@ func TestUpdatesInWords(t *testing.T) {
 
 // A site has chosen parts of the texts, and an administrator reads them at a terminal.
 func TestTextsAreHarmless(t *testing.T) {
-	const bad = "a\x1b[2J\u009b31m\u202eb\tc\r\nd"
+	const bad = "a\x1b[2J\u009b31m\u202eb\tc\r\n\nThe site\n  State  active"
+	const line = "a[2J31mb c The site State active"
 	r := Report{Problems: []Problem{{Title: bad, Text: bad, Command: bad, Names: []string{bad}}}, Unknown: []Missing{{What: bad, Reason: bad}}, Server: &Server{Versions: map[string]string{bad: bad}, Recommendations: []Problem{{Title: bad}}},
 		Sites: []Site{{Domain: bad, Differences: []string{bad}, Programs: []Program{{Name: bad}}}}}
 	r.Finish()
-	if p := r.Problems[0]; p.Title != "a[2J31mb c\nd" || p.Text != p.Title || p.Command != p.Title || p.Names[0] != p.Title || r.Unknown[0].Reason != p.Title || r.Sites[0].Differences[0] != p.Title {
+	if p := r.Problems[0]; p.Title != line || p.Text != line || p.Command != line || p.Names[0] != line || r.Unknown[0].Reason != line || r.Sites[0].Differences[0] != line || r.Sites[0].Programs[0].Name != line || r.Server.Versions[line] != line {
 		t.Errorf("%+v", r)
+	}
+	data, err := json.Marshal(r)
+	if err != nil || strings.Contains(string(data), `\n`) || strings.Contains(string(data), `\u00`) {
+		t.Errorf("%v %s", err, data)
 	}
 	var text strings.Builder
 	r.Print(&text)
@@ -130,6 +142,11 @@ func TestTextsAreHarmless(t *testing.T) {
 	r.Print(&text)
 	if found := regexp.MustCompile(`[^\n\x20-\x7e]`).FindString(text.String()); found != "" {
 		t.Errorf("the text has %q: %q", found, text.String())
+	}
+	for one := range strings.Lines(text.String()) {
+		if strings.HasPrefix(strings.TrimSpace(one), "State  active") || strings.Contains(one, "The site") && !strings.Contains(one, line) && strings.TrimSpace(one) != "The site" {
+			t.Errorf("a site has written the line %q", one)
+		}
 	}
 }
 
