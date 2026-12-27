@@ -15,7 +15,7 @@ uid=$(/usr/bin/id -u) || exit 1
 # blocks addresses for it. pam_systemd takes sessions out of that service.
 if ! /usr/bin/grep -q "^0::/user\.slice/user-$uid\.slice/" /proc/self/cgroup; then
 	if [ -e "/etc/systemd/system/user-$uid.slice.d/simple-panel-network.conf" ]; then
-		echo "The network of this site is closed, and no session begins without the rules for that. The dashboard of the panel says what is wrong with them. If it says nothing, libpam-systemd may not be installed." >&2
+		echo "The network of this site is closed, and no session begins without the rules for that. The administrator of the server finds the reason on the dashboard of the panel, or libpam-systemd is not installed." >&2
 	else
 		echo "This server does not separate SSH sessions from its SSH service. Is libpam-systemd installed?" >&2
 	fi

@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -468,7 +467,7 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 	if x, err := request("http://closed.test/index.php", nil); err != nil || x.status != 502 {
 		t.Errorf("the closed site answers %d, %v", x.status, err)
 	}
-	if out, exit := visitor.run("echo in"); exit == 0 || !strings.Contains(out, "does not separate SSH sessions") {
+	if out, exit := visitor.run("echo in"); exit == 0 || !strings.Contains(out, "no session begins without the rules") {
 		t.Errorf("an SSH session of the closed site without the rules: %d %s", exit, out)
 	}
 	checkSite(t, open)
@@ -503,7 +502,37 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 	eventually(t, "it reaches the application again", func() bool {
 		return strings.HasPrefix(php(t, closed, "python3 "+reachPath+" 'tcp 127.0.0.1 3000'"), "tcp 127.0.0.1 3000: reached")
 	})
-	if !slices.Contains([]string{"active"}, property(t, networkUnit, "ActiveState")) {
-		t.Error("the unit does not run")
+	if state := property(t, networkUnit, "ActiveState"); state != "active" {
+		t.Errorf("the unit is %s", state)
+	}
+	checkRemovalWithAClosedSite(t, closed)
+}
+
+// checkRemovalWithAClosedSite removes the package: that opens nothing, and says how to open it.
+func checkRemovalWithAClosedSite(t *testing.T, closed api.SiteSpec) {
+	t.Helper()
+	setClosed(t, closed, true)
+	said := strings.ReplaceAll(output(t, "/usr/bin/apt-get", "-y", "remove", "simple-panel"), "\r", "")
+	_, commands, found := strings.Cut(said, "run as root:\n")
+	if !found || !strings.Contains(said, "The network of these sites stays closed, also after a restart of the server: closed.test.") {
+		t.Fatalf("the removal says %s", said)
+	}
+	output(t, "/usr/bin/systemctl", "restart", "nftables.service")
+	reach := func() string { return php(t, closed, "python3 "+reachPath+" 'tcp 127.0.0.1 3000'") }
+	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: refused ECONNREFUSED\nown 127.0.0.1: y\n") {
+		t.Errorf("without the package: %s", out)
+	}
+	for line := range strings.Lines(commands) {
+		if !strings.HasPrefix(line, "  ") {
+			break
+		}
+		output(t, "/bin/bash", "-ec", line)
+	}
+	if err := os.Remove(filepath.Dir(nftDropIn)); err != nil { // empty, or somebody else has something there
+		t.Error(err)
+	}
+	checkNoNetworkRules(t)
+	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: reached\n") {
+		t.Errorf("opened by hand: %s", out)
 	}
 }
