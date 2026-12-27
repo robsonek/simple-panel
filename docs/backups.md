@@ -88,7 +88,7 @@ Only for a site that was deleted in the panel or with `simple-panel site delete`
 
 If you use the name of a deleted site again before that, for example for another customer, the backups of the earlier site count as those of the new one and stay with them. With days alone, they are gone after about as many days with a new backup. With weeks and months, some stay for as long as those say, up to a year with 12 months. If they must not, [remove them by hand](#removing-backups-by-hand) before you create the new site.
 
-Nothing expires while the clock of the server is not synchronized, or if there are backups from the future: with a wrong clock, a good backup looks old. The page **Backups** says so.
+Nothing expires while the clock of the server is not synchronized, or if there are backups from the future: with a wrong clock, a good backup looks old. The page **Backups** says so. Only what you ask for yourself with `sudo simple-panel backup retention` is deleted on the server nevertheless, because a full disk may need it, and the command says that.
 
 Backups on the server leave 5 % of its disk free (at least 1 GB and at most 10 GB). When one would need more, it stops with an error, removes what it has written so far and leaves the earlier backups alone. Remote backups go on until a fifth of that is left, because only the dumps of the databases need room on the server, and only for a moment.
 

@@ -29,6 +29,7 @@ type RetentionPlace struct {
 	Due            int // how many have expired already, and go as well
 	Growth         growth
 	Free, Room     uint64 // of the disk, and what backups may use of that; only for the place on this server
+	Doubt          bool   // it is not certain that the clock of this server is right
 	Err            error  // why nothing is known about what is there
 }
 
@@ -203,6 +204,12 @@ func (a *Agent) lookAtPlace(ctx context.Context, r *repository, state *backupSta
 			return
 		}
 	}
+	certain, err := a.clockCertain(ctx)
+	if err != nil {
+		place.Err = err
+		return
+	}
+	place.Doubt = !certain
 	due := map[string]bool{} // what goes anyway
 	if !place.Asks && !unreadable {
 		due = setOf(expired(found.good, present, now, place.Now))
@@ -304,16 +311,28 @@ func (p RetentionPlace) Going() string {
 	least, when := "", "at once"
 	if p.Name != api.BackupLocal {
 		least, when = "at least ", "with the next backup of everything that succeeds"
+		if p.Doubt {
+			when += " once the clock of this server is synchronized"
+		}
 	}
 	are := func(n int) string { return map[bool]string{true: "is", false: "are"}[n == 1] }
 	if p.Gone == 0 {
-		return capital(fmt.Sprintf("%s%s %s %s deleted %s, because of what was kept until now", least, counted(p.Due, "backup"), p.where(), are(p.Due), when))
+		return capital(fmt.Sprintf("%s%s %s %s deleted %s, because of what was kept until now", least, counted(p.Due, "backup"), p.where(), are(p.Due), when)) + p.doubt()
 	}
 	text := fmt.Sprintf("Because of that, %s%s %s, the oldest from %s, %s deleted %s, for good", least, counted(p.Gone, "backup"), p.where(), p.GoneOldest.UTC().Format("2 Jan 2006"), are(p.Gone), when)
 	if p.Due > 0 {
 		text += fmt.Sprintf(", and %s more that %s expired already", map[bool]string{true: "one", false: fmt.Sprint(p.Due)}[p.Due == 1], map[bool]string{true: "has", false: "have"}[p.Due == 1])
 	}
-	return text
+	return text + p.doubt()
+}
+
+// doubt is for the place on this server, where root can delete also while nobody knows whether the clock is right:
+// that is needed on a full disk.
+func (p RetentionPlace) doubt() string {
+	if !p.Doubt || p.Name != api.BackupLocal {
+		return ""
+	}
+	return ". It is not certain that the clock of this server is right, and they are deleted nevertheless"
 }
 
 // NeedsAnswer reports whether root has to confirm the change: fewer weeks or months, or the first answer for

@@ -308,15 +308,20 @@ func (a *Agent) needsRetention(state *backupState, r *repository, snaps []snapsh
 	return a.madeElsewhere(state, r, snaps), nil
 }
 
+// clockCertain reports whether the clock is synchronized. If nobody can tell, it is not certain. The error is only
+// that of the context.
+func (a *Agent) clockCertain(ctx context.Context) (bool, error) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: timedatectl, Args: []string{"show", "--property=NTPSynchronized", "--value"}})
+	return err == nil && strings.TrimSpace(res.Stdout) == "yes", ctx.Err()
+}
+
 // checkClock finds out whether the time of this server can be trusted. With a clock that is
 // wrong, a backup looks like the newest or the oldest one and is neither.
 func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot, misdated []string) error {
-	res, err := a.run.Run(ctx, sysrun.Cmd{Path: timedatectl, Args: []string{"show", "--property=NTPSynchronized", "--value"}})
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if answer := strings.TrimSpace(res.Stdout); err != nil || answer != "yes" {
-		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted. This solves it: sudo simple-panel server clock", backupTime(a.now()))}
+	if certain, err := a.clockCertain(ctx); err != nil {
+		return err
+	} else if !certain {
+		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted by itself. This solves it: sudo simple-panel server clock", backupTime(a.now()))}
 	}
 	keeps, err := a.retentions()
 	if err != nil {
@@ -334,7 +339,7 @@ func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot,
 	if future := fromTheFuture(snaps, a.now(), misdated); len(future) > 0 {
 		last := slices.MaxFunc(future, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
 		have := map[bool]string{true: "has", false: "have"}[len(future) == 1]
-		return &notExpiring{fmt.Sprintf("%[1]s in %[2]s %[6]s a time in the future, the last one %[3]s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %[4]s now, run: sudo simple-panel backup retention --days %[5]s", counted(len(future), "backup"), r.title(), backupTime(last.Time), backupTime(a.now()), number, have)}
+		return &notExpiring{fmt.Sprintf("%[1]s in %[2]s %[6]s a time in the future, the last one %[3]s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted by itself. If it is really %[4]s now, run: sudo simple-panel backup retention --days %[5]s", counted(len(future), "backup"), r.title(), backupTime(last.Time), backupTime(a.now()), number, have)}
 	}
 	return nil
 }
@@ -769,7 +774,11 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, p rpc.Progres
 			return err
 		} else if ok {
 			why = err.Error()
-			p("Warning: no old backup is deleted in " + r.title() + " by itself: " + why)
+			text := "Warning, about " + r.title() + ": " + why
+			if r.remote == nil {
+				text += ". What has expired by the new numbers is deleted now nevertheless, because you have asked for it"
+			}
+			p(text)
 		}
 	}
 	if err := a.changePlace(r, func(_ *backupState, place *placeState) error {
@@ -779,7 +788,7 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, p rpc.Progres
 		return err
 	}
 	if r.remote != nil {
-		if !r.appendOnly() {
+		if !r.appendOnly() && why == "" {
 			p("What is older in the remote repository goes after the next backup of everything that succeeds")
 		}
 		return nil
