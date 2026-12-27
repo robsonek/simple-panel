@@ -164,7 +164,7 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 	t.Helper()
 	w := newWalk(t)
 	open := map[[3]string]*told{}
-	works, mails, ends, most := 0, 0, 0, 0
+	works, mails, ends, most, later := 0, 0, 0, 0, 0
 	// So long that every limit has room again, for what is over at the same time as well.
 	for look := range looks + 9*24*12 {
 		if world.calm = look >= looks; world.calm {
@@ -199,6 +199,7 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 			continue
 		}
 		mails++
+		later += w.last.moreNew + w.last.moreGone
 		levels := map[[3]string]string{}
 		for _, thing := range w.last.told {
 			levels[thing.id()] = thing.Level
@@ -232,6 +233,9 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 	}
 	if i := slices.IndexFunc(w.m.Things, func(t thing) bool { return t.Open || t.Here || t.Owed }); i >= 0 {
 		t.Errorf("it still waits for %+v", w.m.Things[i])
+	}
+	if full && later == 0 {
+		t.Error("each mail had room for everything")
 	}
 	if mails == 0 || ends == 0 || full != (most >= mostOfSites-forDangers) {
 		t.Errorf("%d mails, %d ends, %d things of sites", mails, ends, most)
