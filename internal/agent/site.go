@@ -589,6 +589,11 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	if err != nil {
 		return err
 	}
+	repair, err := a.needsFPMSocket(spec, webGID)
+	if err != nil {
+		return err
+	}
+	changes.socket = changes.socket || repair
 	if !c.pending() && (php || !had.fpm) {
 		if err := startPHP(); err != nil {
 			return err
@@ -945,6 +950,48 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	return changed, nil
 }
 
+// Let systemd recreate a missing socket or one with the wrong permissions.
+// A different file or an unexpected directory needs the owner's attention.
+func (a *Agent) needsFPMSocket(spec api.SiteSpec, webGID int) (bool, error) {
+	if !runsPHP(spec) {
+		return false, nil
+	}
+	problem, repairable, err := a.checkFPMSocket(spec.User.String(), webGID)
+	if err != nil {
+		return false, err
+	}
+	if problem != "" && !repairable {
+		return false, rpc.Conflict(problem + ". Check it on the server before applying the settings again.")
+	}
+	return repairable, nil
+}
+
+// Check what nginx actually uses, starting with the directory that holds the socket.
+func (a *Agent) checkFPMSocket(user string, webGID int) (problem string, repairable bool, err error) {
+	path := fpmSocket(user)
+	dir := filepath.Dir(path)
+	if exists, err := a.exists(dir); err != nil {
+		return "", false, err
+	} else if !exists {
+		return dir + " is missing", true, nil
+	}
+	if wrong, err := a.checkOwner(dir, fs.ModeDir|0o755, 0, 0); err != nil || wrong != "" {
+		return wrong, false, err
+	}
+	info, err := os.Lstat(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return path + " is missing", true, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if info.Mode()&fs.ModeSocket == 0 {
+		return path + " is not a socket", false, nil
+	}
+	wrong, err := a.checkOwner(path, fs.ModeSocket|0o660, 0, webGID)
+	return wrong, wrong != "", err
+}
+
 // drift lists how the server differs from the spec of a site.
 func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) {
 	var drift []string
@@ -1056,6 +1103,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		// Between its end and that second only the socket is there.
 		case !socket.running() || !unit.enabled:
 			add(service+" is not running", nil)
+		default:
+			wrong, _, err := a.checkFPMSocket(user, groups[webUser])
+			if err := add(wrong, err); err != nil {
+				return nil, err
+			}
 		}
 		if err := add(a.reloadProblem(ctx, user)); err != nil {
 			return nil, err

@@ -214,31 +214,43 @@ const accountPassword = "correct horse battery"
 // createAccount uses a setup link, given as a path, and returns the TOTP secret.
 func (b *browser) createAccount(t *testing.T, link, login string) auth.TOTP {
 	t.Helper()
+	totp, _ := b.redeemAccountLink(t, link, login, accountPassword)
+	return totp
+}
+
+func (b *browser) redeemAccountLink(t *testing.T, link, login, password string) (auth.TOTP, answer) {
+	t.Helper()
 	page := b.get(t, link)
 	m := regexp.MustCompile(`id="secret">([A-Z2-7 ]+)<`).FindStringSubmatch(page.body)
 	if page.status != 200 || m == nil {
-		t.Fatalf("setup page: %d\n%s", page.status, page.body)
+		t.Fatalf("setup page missing or without a TOTP secret: %d", page.status)
 	}
 	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ReplaceAll(m[1], " ", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
 	totp := auth.TOTP{Secret: secret}
-	a := b.post(t, link, url.Values{"login": {login}, "password": {accountPassword}, "password2": {accountPassword}, "code": {totp.Code(time.Now())}})
+	a := b.post(t, link, url.Values{"login": {login}, "password": {password}, "password2": {password}, "code": {totp.Code(time.Now())}})
 	if a.status != 200 || !strings.Contains(a.body, "recovery codes") {
-		t.Fatalf("new account: %d\n%s", a.status, a.body)
+		t.Fatalf("missing recovery codes after account setup: %d", a.status)
 	}
-	return totp
+	return totp, a
 }
 
 // signIn waits for the next code, because each works once.
-func (b *browser) signIn(t *testing.T, login string, totp auth.TOTP) {
+func (b *browser) signIn(t *testing.T, login string, totp auth.TOTP) answer {
+	t.Helper()
+	return b.signInWithPassword(t, login, accountPassword, totp)
+}
+
+func (b *browser) signInWithPassword(t *testing.T, login, password string, totp auth.TOTP) answer {
 	t.Helper()
 	b.totp, b.used = totp, totp.Code(time.Now().Add(30*time.Second))
-	a := b.post(t, "/login", url.Values{"login": {login}, "password": {accountPassword}, "code": {b.used}})
+	a := b.post(t, "/login", url.Values{"login": {login}, "password": {password}, "code": {b.used}})
 	if a.status != http.StatusSeeOther {
-		t.Fatalf("login: %d\n%s", a.status, a.body)
+		t.Fatalf("login: %d", a.status)
 	}
+	return a
 }
 
 var hiddenField = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)
