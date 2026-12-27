@@ -231,6 +231,7 @@ func TestPackageInstall(t *testing.T) {
 		{"/usr/lib/systemd/system/" + agentUnit, 0, 0, 0o644},
 		{"/usr/lib/systemd/system/" + serveSock, 0, 0, 0o644},
 		{"/usr/lib/systemd/system/" + agentSock, 0, 0, 0o644},
+		{"/usr/lib/systemd/system/" + guardUnit, 0, 0, 0o644},
 		{"/usr/lib/sysusers.d/simple-panel.conf", 0, 0, 0o644},
 		{"/usr/lib/tmpfiles.d/simple-panel.conf", 0, 0, 0o644},
 		{"/usr/share/doc/simple-panel/copyright", 0, 0, 0o644},

@@ -71,6 +71,36 @@ func TestThePackageShipsTheRefresh(t *testing.T) {
 	}
 }
 
+// Nothing of a site starts before sysinit.target is reached, and that only wants the unit.
+func TestThePackageGuardsSitesAtTheStart(t *testing.T) {
+	read := func(name string) string {
+		data, err := os.ReadFile("../../packaging/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	unit := read("simple-panel-guard.service")
+	for _, line := range []string{"DefaultDependencies=no", "Before=sysinit.target", "WantedBy=sysinit.target", "ExecStart=/usr/bin/simple-panel guard", "RemainAfterExit=yes", "NotifyAccess=main", "TimeoutStartSec=10s"} {
+		if !strings.Contains(unit, "\n"+line+"\n") {
+			t.Errorf("the unit lacks %s", line)
+		}
+	}
+	if !strings.Contains(read("nfpm.yaml"), "dst: /usr/lib/systemd/system/simple-panel-guard.service\n") || !strings.Contains(read("postrm"), "simple-panel-guard.service") {
+		t.Error("the package does not bring it, or a purge leaves it")
+	}
+	if !strings.Contains(read("postinst"), `activators="simple-panel-guard.service `) {
+		t.Error("an update does not start it before the agent")
+	}
+	if strings.Contains(read("prerm"), "simple-panel-guard") {
+		t.Error("a removal stops it, and gives back what sites must not have")
+	}
+	var out, errOut strings.Builder
+	if code := run([]string{"guard", "x"}, nil, &out, &errOut); code != 2 {
+		t.Errorf("exit code %d for an argument: %s", code, errOut.String())
+	}
+}
+
 // The test of PHP runs as nobody, and root needs this to end one that hangs.
 func TestTheRefreshCanKill(t *testing.T) {
 	data, err := os.ReadFile("../../packaging/simple-panel-refresh.service")

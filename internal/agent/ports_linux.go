@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -309,6 +310,18 @@ func bindTo(family int, address unix.Sockaddr) error {
 // guardSites keeps the users of sites from opening ports and unusual sockets, wherever their processes run. It then
 // tries each of them as such a user: that the kernel has taken a program proves nothing.
 func guardSites() error {
+	guarding.Lock() // two at once would load each program twice
+	defer guarding.Unlock()
+	names := holdNames()
+	if names != nil {
+		names = &socketError{listensToSystemd, names}
+	}
+	return errors.Join(guardKernel(), names)
+}
+
+var guarding sync.Mutex
+
+func guardKernel() error {
 	const cgroups, pins = "/sys/fs/cgroup", "/sys/fs/bpf"
 	root, err := os.Open(cgroups)
 	if err != nil {

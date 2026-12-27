@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSitesCannotOpenPorts(t *testing.T) {
@@ -119,5 +121,37 @@ func TestAModuleFromBeforeIsSaid(t *testing.T) {
 	s.write(modulesConf, "# I need it\n")
 	if got := s.machine().Unguarded; len(got) > 0 {
 		t.Errorf("although somebody wants it: %q", got)
+	}
+}
+
+// If the unit has not kept sites from anything at the start of the server, the agent was the first to do it.
+func TestSitesFromBeforeTheGuardAreSaid(t *testing.T) {
+	for name, tt := range map[string]struct {
+		state, shown string
+		said         bool
+	}{
+		"it has done its work":    {"active exited", "", false},
+		"the update starts it":    {"activating start", "", false},
+		"it has failed":           {"failed failed", "", true},
+		"somebody has turned off": {"inactive dead", "LoadState=masked\n", true},
+		"there is no package":     {"inactive dead", "LoadState=not-found\n", false},
+	} {
+		s := newServer(t)
+		s.states[guardUnit], s.shown[guardUnit] = tt.state, tt.shown
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { s.KeepGuards(ctx); close(done) }()
+		for range 200 { // it says so at once and then waits
+			if len(s.machine().Unguarded) > 0 {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+		<-done
+		got := s.machine().Unguarded
+		if len(got) > 1 || tt.said != (len(got) == 1 && strings.Contains(got[0], "systemctl status "+guardUnit)) {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 }

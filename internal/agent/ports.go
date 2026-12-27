@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 )
 
 // GuardSites keeps the processes of sites from opening ports and unusual kinds of sockets, until the
@@ -30,21 +32,73 @@ import (
 // sites are in the network of the server, so each could connect to that of another one, past nginx. The
 // kernel does not say whose a name is, so a site cannot connect to its own either. What it wants to share
 // between its programs has a path. A site can still listen at such a name, for which there is no hook, and
-// other users of the server, root included, can connect there.
+// other users of the server can connect there. The names to which root itself connects are taken, see spokenNames.
 //
-// Until the agent has started after a restart of the server, none of this counts but what the units say and
-// modulesFile. Sockets that a site has at that moment stay.
+// After a start of the server, simple-panel-guard.service does all this before anything of a site runs. The agent
+// does it again when it starts, with each change of a site and every guardEvery, for a server without that unit and to
+// know what is missing. Sockets that a site has before the guard is there stay.
 //
 // The rules are about the numbers from minUID to maxUID, which belong to sites. They hold for another
 // user with such a number as well.
 func (a *Agent) GuardSites() {
 	err := a.guard()
-	if err != nil {
-		slog.Error("the kernel does not keep sites from all that it should", "error", err)
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err != nil && (a.unguarded == nil || a.unguarded.Error() != err.Error()) { // once, and not every time
+		slog.Error("the kernel does not keep sites from all that it should", "error", err)
+	}
 	a.unguarded = err
+}
+
+// guardEvery is how often KeepGuards looks.
+const guardEvery = 5 * time.Minute
+
+// guardUnit does at the start of the server what GuardSites does, see packaging.
+const guardUnit = "simple-panel-guard.service"
+
+// KeepGuards repeats GuardSites until ctx ends: a name that somebody had is free once his program has ended.
+func (a *Agent) KeepGuards(ctx context.Context) {
+	for {
+		late, err := a.guardedLate(ctx)
+		if err != nil && ctx.Err() == nil {
+			slog.Error("cannot tell whether sites were kept from everything since the start of the server", "error", err)
+			late = "it is not known whether " + guardUnit + " has run at the start of the server"
+		}
+		a.mu.Lock()
+		a.late = late
+		a.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(guardEvery):
+			a.GuardSites()
+		}
+	}
+}
+
+// guardedLate says that nothing kept sites from all this before the agent did, or returns "".
+func (a *Agent) guardedLate(ctx context.Context) (string, error) {
+	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState", []string{guardUnit})
+	if err != nil {
+		return "", err
+	}
+	// Without the package there is no such unit. "activating" is the update that starts it.
+	switch unit := shown[guardUnit]; {
+	case unit["LoadState"] == "not-found", unit["ActiveState"] == "active", unit["ActiveState"] == "activating":
+		return "", nil
+	}
+	return guardUnit + " did not do its work when the server started. So sites were not kept from any of this until the agent ran, and what they opened before that stays. To see why, run on the server: systemctl status " + guardUnit, nil
+}
+
+// AtBoot is what simple-panel-guard.service does. It returns what is missing, in words.
+func AtBoot() (missing []string, err error) {
+	a := &Agent{guard: guardSites}
+	a.GuardSites()
+	ports, sockets := a.guardProblems()
+	if ports != "" {
+		missing = append(missing, ports)
+	}
+	return append(missing, sockets...), HandOver()
 }
 
 // portsProblem says what sites can do with ports because GuardSites has failed, or returns "".
@@ -107,6 +161,8 @@ const (
 	chosenPorts    = "sites can choose which of the ports that the system gives to anybody they get, usually from 32768 on"
 	unusualSockets = "sites can open sockets of unusual kinds, such as SCTP, which none of them needs"
 	abstractNames  = "sites can reach programs of each other that listen at an abstract name"
+
+	listensToSystemd = "systemd tells somebody the name of each unit that it starts, and so which sites there are and what they run"
 )
 
 // nothingGuarded is the error if it has failed before the first program: then all of it is open.

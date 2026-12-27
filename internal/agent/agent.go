@@ -148,7 +148,8 @@ type Agent struct {
 	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
 	deletions map[ident.Domain]bool
 
-	unguarded error // why GuardSites has failed
+	unguarded error  // why GuardSites has failed
+	late      string // see guardedLate
 }
 
 // New returns an Agent that starts programs with r.

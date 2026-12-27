@@ -49,6 +49,9 @@ contents:
   - src: packaging/simple-panel-agent.socket
     dst: /usr/lib/systemd/system/simple-panel-agent.socket
     file_info: {mode: 0644}
+  - src: packaging/simple-panel-guard.service
+    dst: /usr/lib/systemd/system/simple-panel-guard.service
+    file_info: {mode: 0644}
   - src: packaging/simple-panel-refresh.service
     dst: /usr/lib/systemd/system/simple-panel-refresh.service
     file_info: {mode: 0644}

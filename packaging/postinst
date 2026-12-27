@@ -5,8 +5,9 @@
 # UpdateNginxBase.
 set -e
 
-# These are started if they do not run. A backup that runs is left alone.
-activators="simple-panel-agent.socket simple-panel.socket simple-panel-backup.timer"
+# These are started if they do not run. A backup that runs is left alone. The first one comes
+# before the agent is restarted, which would take the name that it is about.
+activators="simple-panel-guard.service simple-panel-agent.socket simple-panel.socket simple-panel-backup.timer"
 services="simple-panel-agent.service simple-panel.service"
 
 # A unit that cannot be started must not leave the package half configured,
