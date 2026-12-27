@@ -116,10 +116,8 @@ func (c *change) write() error {
 		if err := c.txn.WriteOwned(c.a.at(f.path), f.data, f.mode, uid, gid); err != nil {
 			return err
 		}
-		if !f.byHand {
-			if err := c.a.recordWritten(f.path, f.data); err != nil {
-				return err
-			}
+		if err := c.a.isThere(f.path); err != nil {
+			return err
 		}
 	}
 	return nil

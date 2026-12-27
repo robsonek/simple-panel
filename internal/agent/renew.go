@@ -303,7 +303,7 @@ func (a *Agent) renewAutomatic(ctx context.Context) error {
 	if _, err := apt.ReadAutomatic(ctx, a.run); err != nil {
 		return errors.Join(err, txn.Rollback())
 	}
-	return a.recordWritten(f.path, f.data)
+	return a.isThere(f.path)
 }
 
 // hasHook reports whether there is a hook of certbot, or was one: it comes with the first

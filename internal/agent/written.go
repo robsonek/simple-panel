@@ -84,8 +84,7 @@ func (a *Agent) hashesOf(path string) ([]string, error) {
 // recordWritten has to be called before data is written to path.
 func (a *Agent) recordWritten(path string, data []byte) error { return a.recordAs(path, data, false) }
 
-// recordAs is recordWritten. created says that this is the first time that there is such a file: then it has to be called
-// again without it once the file is there.
+// recordAs is recordWritten. created says that this is the first time that there is such a file: then isThere has to follow.
 func (a *Agent) recordAs(path string, data []byte, created bool) error {
 	if !fromTemplate(path) {
 		return nil
@@ -96,9 +95,7 @@ func (a *Agent) recordAs(path string, data []byte, created bool) error {
 	}
 	hash := hashOf(data)
 	if len(known) > 0 && known[0] == hash {
-		if raw, err := os.ReadFile(a.at(writtenPath(path))); err != nil || !strings.HasPrefix(string(raw), notYet) {
-			return err
-		}
+		return a.isThere(path)
 	}
 	known = append([]string{hash}, slices.DeleteFunc(known, func(h string) bool { return h == hash })...)
 	if len(known) > keptHashes {
@@ -121,6 +118,24 @@ func (a *Agent) recordAs(path string, data []byte, created bool) error {
 		return err
 	}
 	return a.write(a.at(writtenPath(path)), []byte(strings.Join(known, "\n")+"\n"), 0o600, uid, gid)
+}
+
+// isThere has to be called once a new file has been created, see notYet.
+func (a *Agent) isThere(path string) error {
+	record := a.at(writtenPath(path))
+	data, err := os.ReadFile(record)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	hashes, begun := strings.CutPrefix(string(data), notYet+"\n")
+	if err != nil || !begun {
+		return err
+	}
+	if there, err := a.exists(path); err != nil || !there {
+		return err
+	}
+	uid, gid := a.owner(0, 0)
+	return a.write(record, []byte(hashes), 0o600, uid, gid)
 }
 
 // handmade reports whether somebody has changed or deleted a file after the panel wrote it. Of a
@@ -170,8 +185,8 @@ func (a *Agent) derived(f file, data []byte) (file, error) {
 
 // recordFile is recordWritten for a file that is about to be written, and the last word about
 // whether it may be: it refuses to replace the work of somebody, unless mustWrite has said for
-// this very content that it goes. So a writer that has forgotten to ask fails. If the file is a new one, the writer calls
-// recordWritten once it is there; otherwise it counts as never created.
+// this very content that it goes. So a writer that has forgotten to ask fails. The writer calls isThere afterwards, or a new
+// file counts as never created.
 func (a *Agent) recordFile(f file) error {
 	if f.byHand {
 		return nil

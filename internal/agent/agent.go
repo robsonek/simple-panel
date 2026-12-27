@@ -491,7 +491,7 @@ func (a *Agent) writeFile(f file) error {
 	if err := a.write(a.at(f.path), f.data, f.mode, uid, gid); err != nil || f.byHand {
 		return err
 	}
-	return a.recordWritten(f.path, f.data) // it is there now
+	return a.isThere(f.path)
 }
 
 // remove deletes a file. It is not an error if there is none.
