@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -96,6 +97,7 @@ type portUse struct {
 type siteTarget struct {
 	site      ident.Domain
 	port      int
+	host      string
 	addresses []netip.Addr
 	known     bool // otherwise it is a name that nobody can look up now, and can be anywhere
 }
@@ -208,7 +210,9 @@ func (u networkUses) network(access api.NetworkAccess, site ident.Domain) api.Ne
 	targets := u.targetsAt(textOf(access.Port), access.Network.Contains)
 	answer.Use.Bridge = slices.ContainsFunc(u.place.bridges, access.Network.Overlaps)
 	answer.Use.OtherSite = slices.ContainsFunc(targets, func(d ident.Domain) bool { return d != site })
-	answer.Never = neverOpened(access.Network)
+	if answer.Never = neverOpened(access.Network); access.Network.IsSingleIP() && u.place.isHere(access.Network.Addr()) {
+		answer.Never = access.Network.Addr().String() + " is this server itself. No exception for a network opens it: allow a port of this server instead."
+	}
 	answer.Offer = len(u.unknown) == 0 && access.Check() == nil && access.Port != nil && access.Network.IsSingleIP() && !answer.Use.Bridge && !answer.Use.OtherSite &&
 		!u.place.isHere(access.Network.Addr())
 	answer.Use.TargetOf, answer.Use.More = cut(targets)
@@ -280,8 +284,6 @@ func portNumber(port ident.Port) int {
 
 // findTargets returns where sites forward their requests to, at the ports that are wanted.
 func (a *Agent) findTargets(ctx context.Context, wanted func(port int) bool) (targets []siteTarget, err error) {
-	ctx, cancel := context.WithTimeout(ctx, noteLookups)
-	defer cancel()
 	var unclear error
 	err = a.eachSpec(func(spec api.SiteSpec) {
 		if spec.Proxy == nil {
@@ -293,15 +295,43 @@ func (a *Agent) findTargets(ctx context.Context, wanted func(port int) bool) (ta
 			return
 		}
 		if wanted(port) {
-			target := siteTarget{site: spec.Domain, port: port}
-			target.addresses, target.known = a.targetAddresses(ctx, host)
-			targets = append(targets, target)
+			targets = append(targets, siteTarget{site: spec.Domain, port: port, host: host})
 		}
 	})
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil // no site was ever made here
 	}
+	a.lookUpTargets(ctx, targets)
 	return targets, errors.Join(err, unclear)
+}
+
+// lookUpTargets finds out where the targets are. Many sites can have the same name, which is looked up once, and a slow name
+// server must not make those that are left seem to be everywhere: so several are asked for at the same time.
+func (a *Agent) lookUpTargets(ctx context.Context, targets []siteTarget) {
+	ctx, cancel := context.WithTimeout(ctx, noteLookups)
+	defer cancel()
+	type place struct {
+		addresses []netip.Addr
+		known     bool
+	}
+	places := map[string]*place{}
+	for _, target := range targets {
+		places[target.host] = new(place)
+	}
+	var all sync.WaitGroup
+	free := make(chan struct{}, 16)
+	for host, found := range places {
+		free <- struct{}{}
+		all.Go(func() {
+			defer func() { <-free }()
+			found.addresses, found.known = a.targetAddresses(ctx, host)
+		})
+	}
+	all.Wait()
+	for i := range targets {
+		found := places[targets[i].host]
+		targets[i].addresses, targets[i].known = found.addresses, found.known
+	}
 }
 
 // findListeners adds the programs that listen at the ports.

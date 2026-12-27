@@ -211,10 +211,12 @@ func TestWhatASiteHasTried(t *testing.T) {
 		t.Errorf("ports %s, want %s", text, want)
 	}
 	// What is asked about once more, right before somebody allows it.
-	again, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: a.Domain, Networks: networks(t, "10.0.0.9 3000", "10.0.0.9 3001", "10.0.0.0/8", "10.9.0.0/16")}, quiet)
+	again, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: a.Domain, Networks: networks(t, "10.0.0.9 3000", "10.0.0.9 3001", "10.0.0.0/8", "10.9.0.0/16", "10.0.0.20", "10.0.0.0/8 9000", "fd00::7 9000")}, quiet)
 	want := `[{"Network":{"Network":"10.0.0.5/32","Port":"5432"},"Use":{},"Offer":true},{"Network":{"Network":"10.9.0.0/16"},"Use":{"TargetOf":["named.test"],"OtherSite":true}},` +
 		`{"Network":{"Network":"100.64.0.0/10"},"Use":{"TargetOf":["named.test"],"OtherSite":true}},{"Network":{"Network":"10.0.0.9/32","Port":"3000"},"Use":{"TargetOf":["far.test"],"OtherSite":true}},` +
-		`{"Network":{"Network":"10.0.0.9/32","Port":"3001"},"Use":{},"Offer":true},{"Network":{"Network":"10.0.0.0/8"},"Use":{"TargetOf":["byname.test","far.test","named.test"],"OtherSite":true}}]`
+		`{"Network":{"Network":"10.0.0.9/32","Port":"3001"},"Use":{},"Offer":true},{"Network":{"Network":"10.0.0.0/8"},"Use":{"TargetOf":["byname.test","far.test","named.test"],"OtherSite":true}},` +
+		`{"Network":{"Network":"10.0.0.20/32"},"Use":{"TargetOf":["named.test"],"OtherSite":true}},{"Network":{"Network":"10.0.0.0/8","Port":"9000"},"Use":{}},` +
+		`{"Network":{"Network":"fd00::7/128","Port":"9000"},"Use":{},"Never":"fd00::7 is this server itself. No exception for a network opens it: allow a port of this server instead."}]`
 	if text := useOf(t, again.Networks); err != nil || text != want {
 		t.Errorf("networks %s, %v, want %s", text, err, want)
 	}
@@ -652,6 +654,8 @@ func TestManyNotes(t *testing.T) {
 	}
 	_, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: spec.Domain, Ports: make([]ident.Port, api.MaxNetworkExceptions+1)}, quiet)
 	wantErr(t, err, rpc.CodeInvalid)
+	_, err = n.siteNetwork(t.Context(), api.NetworkQuery{Site: spec.Domain, Networks: []api.NetworkAccess{{Network: netip.MustParsePrefix("10.0.0.9/8")}}}, quiet)
+	wantErr(t, err, rpc.CodeInvalid)
 	_, err = n.siteNetwork(t.Context(), api.NetworkQuery{Site: domain(t, "gone.test")}, quiet)
 	wantErr(t, err, rpc.CodeConflict)
 }
@@ -680,4 +684,73 @@ func TestWhatNoExceptionOpens(t *testing.T) {
 			t.Errorf("%s: %q, want %q", network, got, want)
 		}
 	}
+}
+
+// Whoever has waited for his turn has all the time for his own answer, or he would read that nft does not answer.
+func TestWhoeverIsLateHasHisTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newNotingKernel(t)
+		spec := closedSpec(phpSite(t, "a.test"), nil, nil)
+		n.apply(spec)
+		n.mustEnsure()
+		n.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+			wait := map[string]time.Duration{nftProgram: nftWait / 20, sshd.Program: sshPortsWait * 9 / 10}[c.Path] // nft is asked for one set after the other
+			select {
+			case <-ctx.Done():
+				return sysrun.Result{}, ctx.Err()
+			case <-time.After(wait):
+			}
+			return n.Run(ctx, c)
+		})
+		for range networkAnswers {
+			n.askingNetwork <- struct{}{}
+		}
+		time.AfterFunc(networkTurn-time.Millisecond, func() { <-n.askingNetwork })
+		if got := n.ask(spec.Domain, "3000"); got.Rules != api.NetworkRulesLoaded || got.Problem != "" || len(got.Unknown) != 0 {
+			t.Errorf("%s %q %q", got.Rules, got.Problem, got.Unknown)
+		}
+		n.askingNetwork <- struct{}{}
+		began := time.Now()
+		_, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: spec.Domain}, quiet)
+		wantErr(t, err, rpc.CodeConflict)
+		if took := time.Since(began); took != networkTurn {
+			t.Errorf("refused after %s", took)
+		}
+	})
+}
+
+// A slow name server must not make sites seem to be everywhere that only have not been asked about yet.
+func TestTargetsOfManySites(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := newNotingKernel(t)
+		asked := map[string]int{}
+		var mu sync.Mutex
+		n.lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
+			mu.Lock()
+			asked[name]++
+			mu.Unlock()
+			time.Sleep(targetLookup / 2)
+			return []netip.Addr{netip.MustParseAddr("10.0.0.10")}, ctx.Err()
+		}
+		var targets []siteTarget
+		for i := range 160 {
+			site := domain(t, fmt.Sprintf("p%03d.test", i))
+			targets = append(targets, siteTarget{site: site, port: 3000, host: "one.internal"}, siteTarget{site: site, port: 3000, host: fmt.Sprintf("n%d.internal", i/2)})
+		}
+		began := time.Now()
+		n.lookUpTargets(t.Context(), targets)
+		if took := time.Since(began); took > noteLookups || len(asked) != 81 {
+			t.Errorf("%d names in %s", len(asked), took)
+		}
+		for name, times := range asked {
+			if times != 1 {
+				t.Errorf("%s was looked up %d times", name, times)
+			}
+		}
+		for _, target := range targets {
+			if !target.known || len(target.addresses) != 1 {
+				t.Errorf("%+v", target)
+			}
+		}
+	})
 }
