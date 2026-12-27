@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,11 +23,17 @@ const timedatectl = "/usr/bin/timedatectl"
 // after it is synchronized, without anybody having to care.
 const clockSkew = 10 * time.Minute
 
+// keeping says how many backups of each site stay in a place, see expired.
+type keeping struct {
+	Days          int // at least minRetention
+	Weeks, Months int // 0 for none beyond the days
+}
+
 // expired returns the IDs of the snapshots that are not kept any longer. Of each site these
 // stay:
 //
 //   - all from the last days before its newest snapshot, and
-//   - the newest of each of the last days that have one.
+//   - the newest of each of the last days, weeks and months that have one.
 //
 // Days count from the newest snapshot, as with the option --keep-within of restic: if the
 // backups of a site stop, for whatever reason, the old ones stay. Above all that is so for the
@@ -34,21 +41,39 @@ const clockSkew = 10 * time.Minute
 // moment in which they start again: the new one may have nothing but the damage, and must not
 // push out all others at once.
 //
+// As with the options --keep-daily, --keep-weekly and --keep-monthly of restic, the present day,
+// week and month count, and one without any backup does not. So each new one takes the place of at
+// most one old one. The newest of a week that is over stays its newest, whatever comes after it: the
+// next night there is only what this one has left, and it must come to the same. What has expired
+// is never needed to find out what else has, so half an expiry leaves the rest to the next one.
+//
 // Only a site that somebody has deleted gets no new ones on purpose, so there all go in the
-// end: once the backup that was made for the deletion is too old itself. Until then the same
-// rules hold as for any other site, because the deletion may have been a mistake, or that of a
-// site which somebody has created by hand on a new server, with nothing in it but the name of
-// the lost one. The panel's own snapshots count for each server by itself.
+// end, also those of weeks and months: once the backup that was made for the deletion is older
+// than the days. Until then the same rules hold as for any other site, because the deletion may
+// have been a mistake, or that of a site which somebody has created by hand on a new server, with
+// nothing in it but the name of the lost one. The panel's own snapshots count for each server by
+// itself.
 //
 // For a snapshot that has everything, only others that have everything are newer ones. So the
 // last one with a database that MariaDB has lost stays until somebody restores or deletes it.
-func expired(snaps []snapshot, present func(host string) bool, now time.Time, days int) []string {
+func expired(snaps []snapshot, present func(host string) bool, now time.Time, keep keeping) []string {
+	if keep.Days < minRetention {
+		return nil // no such number was ever said, so it is a mistake
+	}
 	type group struct {
 		host, server string
 		complete     bool // only those that have everything
 	}
+	type span struct {
+		of   group
+		unit int // of periods
+	}
+	periods := []struct {
+		count int
+		name  func(time.Time) string
+	}{{keep.Days, dayOf}, {keep.Weeks, weekOf}, {keep.Months, monthOf}}
 	newest := map[group]snapshot{}
-	daily := map[group]map[string]snapshot{} // by day
+	best := map[span]map[string]snapshot{} // by the name of the period
 	for _, snap := range snaps {
 		// One from the future was made with a wrong clock. It would make all others look
 		// old.
@@ -63,28 +88,28 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, da
 			if !snap.Time.Before(newest[of].Time) {
 				newest[of] = snap
 			}
-			if daily[of] == nil {
-				daily[of] = map[string]snapshot{}
-			}
-			day := snap.Time.UTC().Format(time.DateOnly)
-			if other, ok := daily[of][day]; !ok || preferred(snap, other) {
-				daily[of][day] = snap
+			for unit, period := range periods {
+				in := span{of, unit}
+				if best[in] == nil {
+					best[in] = map[string]snapshot{}
+				}
+				name := period.name(snap.Time)
+				if other, ok := best[in][name]; !ok || preferred(snap, other) {
+					best[in][name] = snap
+				}
 			}
 		}
 	}
+	days := min(keep.Days, mostDays)
 	oldest := now.AddDate(0, 0, -days)
 	gone := func(snap snapshot) bool { // together with all others of its site
 		last := newest[group{snap.Host, snap.Server, false}]
 		return last.deleted() && last.Time.Before(oldest) && !present(snap.Host)
 	}
 	kept := map[string]bool{}
-	for _, byDay := range daily {
-		var last []snapshot
-		for _, snap := range byDay {
-			last = append(last, snap)
-		}
-		slices.SortFunc(last, func(a, b snapshot) int { return b.Time.Compare(a.Time) })
-		for _, snap := range last[:min(len(last), days)] {
+	for in, byName := range best {
+		last := slices.SortedFunc(maps.Values(byName), func(a, b snapshot) int { return b.Time.Compare(a.Time) })
+		for _, snap := range last[:min(len(last), max(0, periods[in.unit].count))] {
 			kept[snap.ID] = true
 		}
 	}
@@ -97,6 +122,20 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, da
 	}
 	return ids
 }
+
+// mostDays is for ever, and still a time that can be computed.
+const mostDays = 100 * 366
+
+// These name the day, week or month of a backup. All are those of UTC, so that a server that moves to
+// another time zone does not count some twice. A week begins on Monday.
+func dayOf(t time.Time) string { return t.UTC().Format(time.DateOnly) }
+
+func weekOf(t time.Time) string {
+	year, week := t.UTC().ISOWeek()
+	return fmt.Sprintf("%d-W%d", year, week)
+}
+
+func monthOf(t time.Time) string { return t.UTC().Format("2006-01") }
 
 // preferred reports whether a snapshot is a better one to go back to than another. What a
 // restore has saved before it began is the state that somebody wanted to get rid of.
@@ -277,7 +316,7 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	present := func(host string) bool {
 		return slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
 	}
-	old := slices.DeleteFunc(expired(found.good, present, a.now(), days), func(id string) bool { return slices.Contains(keep, id) })
+	old := slices.DeleteFunc(expired(found.good, present, a.now(), keeping{Days: days}), func(id string) bool { return slices.Contains(keep, id) })
 	if len(old) == 0 {
 		return nil
 	}
