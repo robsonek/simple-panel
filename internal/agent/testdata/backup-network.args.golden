@@ -1,0 +1,13 @@
+/usr/bin/systemd-run
+--quiet
+--collect
+--unit=simple-panel-read-backup.service
+--service-type=exec
+--property=RuntimeMaxSec=60
+--property=OOMScoreAdjust=600
+--wait
+--pipe
+-- /usr/bin/simple-panel backup network
+--site=a.test
+--from=local
+--snapshot=ID

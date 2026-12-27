@@ -553,16 +553,7 @@ func backupUnit(what string, domain ident.Domain) string {
 // arguments are domains, IDs and constants. With wait it returns when the command has
 // ended, and passes on what that says.
 func (a *Agent) startCommand(ctx context.Context, unit string, wait bool, p rpc.Progress, properties []string, args ...string) error {
-	run := []string{"--quiet", "--collect", "--unit=" + unit, "--service-type=exec"}
-	for _, property := range properties {
-		run = append(run, "--property="+property)
-	}
-	if wait {
-		run = append(run, "--wait", "--pipe")
-	} else {
-		run = append(run, "--no-block")
-	}
-	c := sysrun.Cmd{Path: systemdRun, Args: append(append(run, "--", panelProgram), args...)}
+	c := a.commandIn(unit, wait, properties, args...)
 	if wait {
 		c.Stdout = &lineWriter{line: func(line string) {
 			if text := tail(line); text != "" {
@@ -572,6 +563,20 @@ func (a *Agent) startCommand(ctx context.Context, unit string, wait bool, p rpc.
 	}
 	_, err := a.run.Run(ctx, c)
 	return err
+}
+
+// commandIn is the call that startCommand makes.
+func (a *Agent) commandIn(unit string, wait bool, properties []string, args ...string) sysrun.Cmd {
+	run := []string{"--quiet", "--collect", "--unit=" + unit, "--service-type=exec"}
+	for _, property := range properties {
+		run = append(run, "--property="+property)
+	}
+	if wait {
+		run = append(run, "--wait", "--pipe")
+	} else {
+		run = append(run, "--no-block")
+	}
+	return sysrun.Cmd{Path: systemdRun, Args: append(append(run, "--", panelProgram), args...)}
 }
 
 // background are the properties of a service that must not get into the way of

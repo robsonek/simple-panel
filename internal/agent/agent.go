@@ -154,6 +154,9 @@ type Agent struct {
 	unguarded error           // why GuardSites has failed
 	ofUnit    []api.Unguarded // see KeepGuards
 
+	readingBackup  chan struct{}                       // has room for whoever reads a backup in networkInBackup
+	backupNetworks map[api.SiteRestore]api.NetworkSpec // what that has found, with mu
+
 	networkPoke chan struct{} // see networkChanged
 
 	networkLock    sync.Mutex // for a load of the rules, and all of these:
@@ -182,7 +185,7 @@ type Agent struct {
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
+		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, readingBackup: make(chan struct{}, 1), backupNetworks: map[api.SiteRestore]api.NetworkSpec{}, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
@@ -259,6 +262,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpBackupRun, a.runBackup)
 	rpc.Handle(s, api.OpBackupSchedule, exclusively(a, a.scheduleBackups))
 	rpc.HandleRead(s, api.OpBackupList, a.listBackups)
+	rpc.HandleRead(s, api.OpBackupNetwork, a.backupNetwork)
 }
 
 // begin notes that an operation changes a site, until end is called. There is only one

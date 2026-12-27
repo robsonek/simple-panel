@@ -59,6 +59,10 @@ func TestBackupArguments(t *testing.T) {
 		{"restore --all --from remote", true},
 		{"restore --all --files", false},
 		{"restore --all --site a.example", false},
+		{"network --site a.example --from local --snapshot " + strings.Repeat("ab", 32), true},
+		{"network --from local --snapshot " + strings.Repeat("ab", 32), false},
+		{"network --site a.example --snapshot " + strings.Repeat("ab", 32), false},
+		{"network --site a.example --from local --snapshot abab", false},
 		{"setup", true},
 		{"setup --append-only", true},
 		{"setup --append-only=false", true},
@@ -77,7 +81,7 @@ func TestBackupArguments(t *testing.T) {
 		flags.SetOutput(io.Discard)
 		flags.Usage = func() {}
 		command := map[string]func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error){
-			"run": backupRun, "list": backupList, "retention": backupRetention, "restore": backupRestore, "setup": backupSetup, "limit": backupLimit, "unlock": backupUnlock, "forget-remote": backupForgetRemote,
+			"run": backupRun, "list": backupList, "retention": backupRetention, "restore": backupRestore, "setup": backupSetup, "limit": backupLimit, "unlock": backupUnlock, "forget-remote": backupForgetRemote, "network": backupNetwork,
 		}[args[0]]
 		if _, err := command(args[1:], io.Discard, flags); (err == nil) != test.ok {
 			t.Errorf("backup %s: error %v", test.args, err)

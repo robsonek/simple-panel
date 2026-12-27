@@ -23,6 +23,7 @@ const (
 	maxPHP             = 20 // installations and removals of PHP versions, and as many installations of Redis, within an hour
 	maxEmails          = 10 // changes of the address that Let's Encrypt has, within an hour
 	maxRestores        = 20 // of sites, within an hour: each makes a backup and stops the site
+	maxBackupReads     = 60 // for the question before a site is brought back, within an hour: a remote place may cost something
 )
 
 // oncePer notes that something is done now, or refuses that if it was done most times within
