@@ -50,6 +50,13 @@ func (a *Agent) SetUpNotify(ctx context.Context, s notify.Settings) error {
 	if err != nil {
 		return err
 	}
+	if there, err := a.exists(notify.SettingsPath); err != nil {
+		return err
+	} else if !there { // what was told before the mails were ended would count as told
+		if err := a.forgetMails(); err != nil {
+			return err
+		}
+	}
 	if err := a.writeFile(file{path: notify.SettingsPath, data: data, mode: 0o600}); err != nil {
 		return err
 	}
@@ -63,7 +70,18 @@ func (a *Agent) SetUpNotify(ctx context.Context, s notify.Settings) error {
 	return nil
 }
 
+// forgetMails removes what the sender remembers.
+func (a *Agent) forgetMails() error {
+	for _, path := range notifyMemories {
+		if err := a.remove(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // EndNotify ends the mails and deletes the password, with what was told before. It returns false if there was nothing.
+// The settings go last: as long as they are there, it can be repeated after an error, and does all of it again.
 func (a *Agent) EndNotify(ctx context.Context) (bool, error) {
 	there, err := a.exists(notify.SettingsPath)
 	if err != nil || !there {
@@ -74,12 +92,10 @@ func (a *Agent) EndNotify(ctx context.Context) (bool, error) {
 			return true, err
 		}
 	}
-	for _, path := range append([]string{notify.SettingsPath}, notifyMemories...) {
-		if err := a.remove(path); err != nil {
-			return true, err
-		}
+	if err := a.forgetMails(); err != nil {
+		return true, err
 	}
-	return true, nil
+	return true, a.remove(notify.SettingsPath)
 }
 
 // notifyStatus implements api.OpNotifyStatus.

@@ -155,6 +155,70 @@ func TestTheMailsEnd(t *testing.T) {
 	}
 }
 
+// Whatever fails on the way, the same command again comes to the end, and leaves nothing.
+func TestTheEndOfTheMailsCanBeRepeated(t *testing.T) {
+	for _, step := range []string{"stop " + notify.Timer, "disable " + notify.Timer, notify.MemoryPath, notify.SpareMemoryPath} {
+		s := notifyServer(t, time.Minute)
+		s.remembers(notify.MemoryPath, notify.Memory{Seq: 1})
+		s.remembers(notify.SpareMemoryPath, notify.Memory{Seq: 1})
+		fixed := func() error { delete(s.fail, step); return nil }
+		if strings.HasPrefix(step, "/") { // a directory that is not empty cannot be removed like a file
+			if err := errors.Join(os.Remove(s.at(step)), os.MkdirAll(s.at(step+"/x"), 0o700)); err != nil {
+				t.Fatal(err)
+			}
+			fixed = func() error { return os.Remove(s.at(step + "/x")) }
+		} else {
+			s.fail[step] = "no"
+		}
+		for range 2 {
+			if was, err := s.EndNotify(t.Context()); !was || err == nil {
+				t.Errorf("%s: %v, %v", step, was, err)
+			}
+		}
+		if err := fixed(); err != nil {
+			t.Fatal(err)
+		}
+		if was, err := s.EndNotify(t.Context()); !was || err != nil {
+			t.Errorf("%s, again: %v, %v", step, was, err)
+		}
+		for _, path := range []string{notify.SettingsPath, notify.MemoryPath, notify.SpareMemoryPath} {
+			if ok, err := s.exists(path); ok || err != nil {
+				t.Errorf("%s: %s: %v, %v", step, path, ok, err)
+			}
+		}
+		if s.enabled[notify.Timer] || s.running[notify.Timer] {
+			t.Errorf("%s: the timer is on", step)
+		}
+	}
+}
+
+func TestTheSetupOfTheMailsCanBeRepeated(t *testing.T) {
+	for _, step := range []string{"enable " + notify.Timer, "restart " + notify.Timer, "start --no-block " + notify.Service} {
+		s := newServer(t)
+		s.remembers(notify.MemoryPath, notify.Memory{Seq: 1}) // left over from before
+		s.fail[step] = "no"
+		if err := s.SetUpNotify(t.Context(), mailSettings(t)); err == nil {
+			t.Fatalf("%s: no error", step)
+		}
+		if ok, err := s.exists(notify.MemoryPath); ok || err != nil {
+			t.Errorf("%s: what was told before the settings is still told, %v", step, err)
+		}
+		delete(s.fail, step)
+		if err := s.SetUpNotify(t.Context(), mailSettings(t)); err != nil || !s.enabled[notify.Timer] || !s.running[notify.Timer] {
+			t.Errorf("%s, again: %v", step, err)
+		}
+	}
+	// Another password changes nothing about what was told.
+	s := notifyServer(t, time.Minute)
+	s.remembers(notify.MemoryPath, notify.Memory{Seq: 1})
+	if err := s.SetUpNotify(t.Context(), mailSettings(t)); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.exists(notify.MemoryPath); !ok || err != nil {
+		t.Errorf("%v, %v", ok, err)
+	}
+}
+
 // Each time that settings are saved they have another ID, and nobody but the command and the sender sees the password.
 func TestTheSettingsOfTheMails(t *testing.T) {
 	s := notifyServer(t, time.Minute)
