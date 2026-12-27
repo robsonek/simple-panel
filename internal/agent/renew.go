@@ -824,10 +824,12 @@ func (a *Agent) listFiles(ctx context.Context, _ struct{}, _ rpc.Progress) (api.
 	}
 	if path, err := a.otherWay(); err != nil {
 		slog.Error("cannot tell whether the sites are open under another path", "error", err)
+		list.Unclear = true
 	} else if path != "" {
 		list.Notes = append(list.Notes, fmt.Sprintf("The directories of all sites are also at %s, where their sandboxes do not hide them from each other. Unmount them there, or have that path lead through a directory that only root can enter (chmod 700)", path))
 	}
 	if last.Broken {
+		list.Unclear = true
 		list.Notes = append(list.Notes, "The last look at the files has ended in the middle, so not all of them may be right. The reason is in the log of the agent: sudo journalctl -u simple-panel-agent")
 	}
 	return list, nil

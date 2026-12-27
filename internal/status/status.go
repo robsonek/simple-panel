@@ -6,7 +6,9 @@
 package status
 
 import (
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -37,8 +39,12 @@ type Report struct {
 	Status   string    `json:"status"`
 	Problems []Problem `json:"problems"`
 	Unknown  []Missing `json:"unknown"`
-	Server   *Server   `json:"server"` // nil if it is about a site
-	Sites    []Site    `json:"sites"`  // all, or the one that it is about
+	// Skipped is what was not looked at because the answer would say nothing right now, such as whether a program runs
+	// while its site is being changed. It is no trouble, so it does not count for Status. But its keys are as those of
+	// Unknown: what is not in Problems because of it is not gone.
+	Skipped []Missing `json:"skipped"`
+	Server  *Server   `json:"server"` // nil if it is about a site
+	Sites   []Site    `json:"sites"`  // all, or the one that it is about
 }
 
 // Problem is something that needs somebody.
@@ -52,18 +58,22 @@ type Problem struct {
 	Command string   `json:"command"` // of root that helps, or ""
 }
 
-// Missing is what could not be found out.
+// Missing is what could not be found out, or was not looked at.
 type Missing struct {
 	Site   string `json:"site"` // or "" if it is about the server
 	What   string `json:"what"`
 	Reason string `json:"reason"`
+	// Keys are the problems that there could be without anybody knowing. If one of them was there before, that it is
+	// not in Problems does not mean that it is gone.
+	Keys []string `json:"keys"`
 }
 
 // Server is how the server is.
 type Server struct {
-	Panel           string            `json:"panel"` // the version of the panel
-	Web             string            `json:"web"`   // whether the web interface runs: "running", "stopped" or "unknown"
-	Agent           string            `json:"agent"` // the same for the agent, which manages the server
+	Panel           string            `json:"panel"`   // the version of the panel
+	Address         string            `json:"address"` // of the panel, or "" if it has no domain or that is not known
+	Web             string            `json:"web"`     // whether the web interface runs: "running", "stopped" or "unknown"
+	Agent           string            `json:"agent"`   // the same for the agent, which manages the server
 	Started         *time.Time        `json:"started"`
 	CPUs            *int              `json:"cpus"`
 	Load            []float64         `json:"load"` // within the last 1, 5 and 15 minutes
@@ -203,9 +213,14 @@ type Certificate struct {
 // report calls it first.
 func (r *Report) Finish() {
 	r.Version = Version
-	r.Problems, r.Unknown, r.Sites = append([]Problem{}, r.Problems...), append([]Missing{}, r.Unknown...), append([]Site{}, r.Sites...)
+	r.Problems, r.Unknown, r.Skipped, r.Sites = append([]Problem{}, r.Problems...), append([]Missing{}, r.Unknown...), append([]Missing{}, r.Skipped...), append([]Site{}, r.Sites...)
 	if r.Server != nil {
 		r.Server.Recommendations = append([]Problem{}, r.Server.Recommendations...)
+	}
+	for _, missing := range [][]Missing{r.Unknown, r.Skipped} {
+		for i := range missing {
+			missing[i].Keys = append([]string{}, missing[i].Keys...)
+		}
 	}
 	for _, problems := range [][]Problem{r.Problems, r.recommendations()} {
 		for i := range problems {
@@ -261,6 +276,13 @@ func eachText(v reflect.Value, change func(string) string) {
 	}
 }
 
+// CanHave reports whether there can be a problem with this key about a site, or about the server if site is "", although
+// it is not among the problems.
+func (r Report) CanHave(key, site string) bool {
+	covers := func(m Missing) bool { return (m.Site == "" || m.Site == site) && slices.Contains(m.Keys, key) }
+	return slices.ContainsFunc(r.Unknown, covers) || slices.ContainsFunc(r.Skipped, covers)
+}
+
 // ExitCode is what the command ends with.
 func (r Report) ExitCode() int {
 	switch r.Status {
@@ -274,13 +296,16 @@ func (r Report) ExitCode() int {
 
 // Nothing is the report if nothing could be found out.
 func Nothing(about, reason string, now time.Time) Report {
-	r := Report{About: about, Time: now.UTC().Truncate(time.Second), Unknown: []Missing{{What: "everything", Reason: reason}}}
+	r := Report{About: about, Time: now.UTC().Truncate(time.Second), Unknown: []Missing{{What: Everything, Reason: reason, Keys: slices.Sorted(maps.Keys(Keys))}}}
 	if about != AboutServer {
 		r.Unknown[0].Site = about
 	}
 	r.Finish()
 	return r
 }
+
+// Everything is Missing.What if there is no report at all.
+const Everything = "everything"
 
 // AboutServer is Report.About if it is about the whole server.
 const AboutServer = "server"

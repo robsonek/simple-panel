@@ -854,6 +854,24 @@ func (a *Agent) freeOpenSites(ctx context.Context, open []networkSite) error {
 	return errors.Join(append(errs, a.reloadForNetwork(ctx))...)
 }
 
+// freeLeftovers is freeOpenSites for one that changes, and may have files from a change that was cut off. If it has none, which
+// is nearly always so, it does not depend on systemd: what is left to be read is no matter of this site.
+func (a *Agent) freeLeftovers(ctx context.Context, site networkSite) error {
+	for _, f := range networkDropIns(site.spec.User.String(), site.uid) {
+		there, err := a.exists(f.path)
+		if err != nil {
+			return err
+		}
+		if there {
+			return a.freeOpenSites(ctx, []networkSite{site})
+		}
+		if err := a.remove(f.path); err != nil { // what is left of one, see freeOpenSites
+			return err
+		}
+	}
+	return nil
+}
+
 func (a *Agent) removeNetworkDropIns(user string, uid int) error {
 	var errs []error
 	for _, f := range networkDropIns(user, uid) {
@@ -956,9 +974,11 @@ func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, p
 	defer cancel()
 	site := []networkSite{{spec: spec, uid: uid}}
 	if present == nil || !present.Network.Closed {
-		// It may have files from a change that was cut off.
-		if err := a.freeOpenSites(changing, site); err != nil || !spec.Network.Closed {
-			return nothing, err
+		if err := a.freeLeftovers(changing, site[0]); err != nil {
+			return nothing, rpc.Failed("the site still has files that bind it to the rules for closed sites, and they cannot be taken away: "+plain(err), err)
+		}
+		if !spec.Network.Closed {
+			return nothing, nil
 		}
 	}
 	undo = func() error {
@@ -1104,6 +1124,26 @@ func sameNetwork(a, b api.SiteSpec) bool {
 	return a.Network.Closed == b.Network.Closed && slices.Equal(a.Network.Texts(), b.Network.Texts()) && target(a) == target(b)
 }
 
+// stillClosed names the sites that are to be open and that the last rules have as closed: new ones cannot be loaded.
+func (a *Agent) stillClosed(open []networkSite) (names []string, err error) {
+	a.networkLock.Lock()
+	rules := a.networkGiven
+	a.networkLock.Unlock()
+	if rules == "" { // this agent has loaded none, so they are those of the file at best
+		data, err := os.ReadFile(a.at(networkRules))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		rules = string(data)
+	}
+	for _, site := range open {
+		if strings.Contains(rules, fmt.Sprintf("\nadd element inet %s own { %d . ", networkTable, site.uid)) {
+			names = append(names, site.spec.Domain.String())
+		}
+	}
+	return names, nil
+}
+
 // networkTrouble is what is wrong with the rules for all closed sites, or "", and the closed sites that do not start although
 // the rules are there again. unknown: nobody has looked yet.
 func (a *Agent) networkTrouble() (problem string, idle []string, unknown bool) {
@@ -1119,7 +1159,12 @@ func (a *Agent) networkTrouble() (problem string, idle []string, unknown bool) {
 // networkWarning is what the page of a closed site says if something is wrong with the rules, or "".
 func (a *Agent) networkWarning(spec api.SiteSpec) string {
 	problem, idle, unknown := a.networkTrouble()
+	a.mu.Lock()
+	still := slices.Contains(a.networkStill, spec.Domain.String())
+	a.mu.Unlock()
 	switch {
+	case !spec.Network.Closed && still:
+		return "The network of this site is open, but the site may still be refused what a closed one is refused, because " + problem + ". The panel tries it again by itself."
 	case !spec.Network.Closed:
 		return ""
 	case problem != "":
@@ -1332,7 +1377,11 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 	if err != nil {
 		slog.Error("the rules for what sites reach in the network are not in place", "error", err)
 		sites, sitesErr := a.networkSites(nil)
-		a.sayNetwork(networkText(err), sitesErr != nil || len(sites.closed) > 0)
+		still, stillErr := a.stillClosed(sites.open)
+		a.sayNetwork(networkText(err), sitesErr != nil || stillErr != nil || len(sites.closed) > 0 || len(still) > 0)
+		a.mu.Lock()
+		a.networkStill = still
+		a.mu.Unlock()
 		return err
 	}
 	a.mu.Lock()
@@ -1343,7 +1392,7 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 		idle = strings.Split(waiting, ", ")
 	}
 	a.mu.Lock()
-	a.networkIdle = idle
+	a.networkIdle, a.networkStill = idle, nil
 	a.mu.Unlock()
 	if err := a.reportNetwork(); err != nil {
 		return err

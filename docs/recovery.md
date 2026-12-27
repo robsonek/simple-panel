@@ -120,9 +120,11 @@ The present state is saved first, so you can go back. If that fails because the 
 
 4. **Keep the old recovery key.** The place that you have connected goes on with it, for good. If you came from the remote storage, you have two keys now: the old one for the remote place and the new one for the backups on the server.
 
-5. Look at each site soon.
+5. If the lost server has sent you mails about problems, [set that up](notifications.md#setting-them-up) on the new one as well: the password of the mail server is in no backup.
 
-6. Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. **Older ones are then deleted for good**, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see [Where backups are, and for how long](backups.md#where-backups-are-and-for-how-long). So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the number of the lost server is in `/mnt/etc/simple-panel/backup/retention`; there is no such file if it was 14.
+6. Look at each site soon.
+
+7. Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. **Older ones are then deleted for good**, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see [Where backups are, and for how long](backups.md#where-backups-are-and-for-how-long). So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the number of the lost server is in `/mnt/etc/simple-panel/backup/retention`; there is no such file if it was 14.
 
    ```sh
    sudo simple-panel backup retention --days 60

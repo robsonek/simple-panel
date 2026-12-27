@@ -116,10 +116,14 @@ func (a *Agent) machine() api.ServerStatus {
 	a.mu.Lock()
 	s.Unguarded = append(s.Unguarded, a.ofUnit...)
 	s.NetworkClosed, s.NetworkLoose = a.networkClosed, a.networkLoose
+	still := a.networkStill
 	a.mu.Unlock()
 	problem, idle, unknown := a.networkTrouble()
 	if problem == "" && len(idle) > 0 {
 		problem = "the rules for what sites reach in the network are there again, but these closed sites do not start: " + strings.Join(idle, ", ")
+	}
+	if problem != "" && len(still) > 0 {
+		problem += ". These open sites may still be refused what a closed one is refused: " + strings.Join(still, ", ")
 	}
 	s.NetworkProblem, s.NetworkUnknown = problem, unknown
 	if waited, known, err := a.networkWaited(); err != nil {
