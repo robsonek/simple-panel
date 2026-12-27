@@ -172,7 +172,7 @@ If you restore the databases, all tables in them are those of the backup. A data
 
 If the site has [programs](programs.md), a restore gives them 30 seconds to finish what they are doing, and then cuts it off. They start again at the end, with the files and databases of the backup. One that the site has [paused](programs.md#pausing-a-program-from-the-site) stays so. If a job must not be cut off, switch the program off before, and begin once it is "Off".
 
-If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. The same holds if you restore both. So if you have changed such a password since then because somebody else knew it, change it again after the restore, with **New password** on the tab **Databases**, and enter the new one in the configuration. Settings, cron jobs, programs, SSH keys and Redis with its data stay as they are. What somebody has changed by hand in the files that the panel writes for a site, such as its virtual host, stays as well if you restore only the files or only the databases. So does a deleted table of the cron jobs, while other files that are gone are written again. A restore of both writes all of these files again, as if you applied the site.
+If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. The same holds if you restore both. So if you have changed such a password since then because somebody else knew it, change it again after the restore, with **New password** on the tab **Databases**, and enter the new one in the configuration. Settings, cron jobs, programs, SSH keys and Redis with its data stay as they are. So does [what the site reaches in the network](sites.md#what-a-site-reaches). What somebody has changed by hand in the files that the panel writes for a site, such as its virtual host, stays as well if you restore only the files or only the databases. So does a deleted table of the cron jobs, while other files that are gone are written again. A restore of both writes all of these files again, as if you applied the site.
 
 The same on the server:
 
@@ -198,6 +198,7 @@ All of the site comes back as it was in that backup: files, databases with their
 
 - Its Redis comes back empty, if it had any.
 - Its programs and enabled cron jobs run again, for example to send mail, also a program that was paused.
+- If its network was closed, it is closed again, with the exceptions of that time. If this is another server than then, look at the tab **Network** afterwards: port 3000 or `10.0.0.5` can be something else here. If it was open then, it is open again.
 - The SSH keys of that time let people in again, also a key that you have deleted since then. Look at the tab **SSH** afterwards.
 - The databases have the passwords of that time, also if you have changed them since then because somebody else knew them. In that case choose **New password** on the tab **Databases** afterwards, and enter the new one in the configuration of the application.
 - If somebody had broken into the site, take a backup from before that.

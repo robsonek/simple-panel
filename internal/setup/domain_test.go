@@ -50,10 +50,20 @@ func TestDomainChangesEverythingThatHasIt(t *testing.T) {
 		t.Errorf("audit log %q", h.audited)
 	}
 
+	if strings.Contains(out, "passkey") {
+		t.Errorf("the panel had no domain, so there are no passkeys:\n%s", out)
+	}
+
 	// With the right DNS there is a trusted one, and the setup leaves it alone.
 	h.trust = ""
 	if err := h.setDomain("two.example.com"); err != nil {
 		t.Fatal(err)
+	}
+	if out := h.out.String(); !strings.Contains(out, "those that were made at one.example.com do not work at two.example.com") {
+		t.Errorf("nothing about the passkeys in\n%s", out)
+	}
+	if err := h.setDomain("two.example.com"); err != nil || strings.Contains(h.out.String(), "passkey") {
+		t.Errorf("the same domain again: %v\n%s", err, h.out.String())
 	}
 	if out := h.out.String(); strings.Contains(out, "Warning") || !strings.Contains(out, "covers two.example.com") || strings.Contains(out, "self-signed") {
 		t.Errorf("output:\n%s", out)

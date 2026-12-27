@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -594,6 +595,25 @@ func TestAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	}
 	p.sleep(totpPeriod)
 	code := a.totp.Code(p.time)
+	p.challenges.list = nil
+	for i := range maxChallenges {
+		p.challenges.add(challenge{owner: fmt.Sprint(i)}, p.time)
+	}
+	if err := begin(a.password, code); err != ErrPasskeysBusy {
+		t.Errorf("with too many challenges: %v", err)
+	}
+	p.challenges.list = nil // the code is still good, see below
+	// This costs no hash, and is no attempt. Six of them would be too many.
+	for range maxFailures + 1 {
+		if err := begin(strings.Repeat("a", maxPassword+1), code); err != ErrInvalidCredentials {
+			t.Errorf("a password that nobody can have: %v", err)
+		}
+	}
+	if err := begin(a.password, code); err != nil {
+		t.Errorf("the code after that: %v", err)
+	}
+	p.sleep(totpPeriod)
+	code = a.totp.Code(p.time)
 	for name, c := range map[string][2]string{
 		"nothing": {"", ""}, "no password": {"", code}, "a wrong password": {"wrong", code}, "no code": {a.password, ""},
 		"a passkey in place of the code": {a.password, p.signed(s, b, "add a passkey")},
@@ -619,6 +639,159 @@ func TestAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	if err := begin(a.password, unused); err != nil {
 		t.Errorf("the code was used up by a wrong name: %v", err)
 	}
+}
+
+// While the password is checked, others ask for passkeys. The code must not be used up for nothing.
+func TestTheLastPlaceIsKeptWhileThePasswordIsChecked(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("admin")
+	s, _ := p.login(a)
+	begin := func(ctx context.Context, password string) (asked []byte, err error) {
+		p.t.Helper()
+		release := occupyHashSlots(t)
+		done := make(chan struct{})
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			defer close(done)
+			asked, err = p.BeginPasskeyCreation(ctx, s, here, "Laptop", password, a.totp.Code(p.time))
+		}()
+		for checking := false; !checking; { // that counts from the start
+			select {
+			case <-done:
+				t.Fatalf("it has not even begun to check the password: %v", err)
+			case <-time.After(time.Millisecond):
+			}
+			p.confirms.mu.Lock()
+			checking = len(p.confirms.accounts.entries) > 0
+			p.confirms.mu.Unlock()
+		}
+		if p.challenges.add(challenge{owner: "somebody else"}, p.time) {
+			t.Error("somebody else gets the last place")
+		}
+		if password == "cancelled" {
+			cancel()
+			<-done
+		}
+		release()
+		<-done
+		p.confirms.reset(a.login)
+		return asked, err
+	}
+	fill := func() {
+		p.challenges.list = nil
+		for i := range maxChallenges - 1 {
+			p.challenges.add(challenge{owner: fmt.Sprint(i)}, p.time)
+		}
+	}
+	p.sleep(totpPeriod)
+	fill()
+	// Every way out gives the place back.
+	for password, want := range map[string]error{"wrong": ErrInvalidCredentials, "cancelled": context.Canceled} {
+		if _, err := begin(t.Context(), password); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", password, err, want)
+		}
+		if n := len(p.challenges.list); n != maxChallenges-1 {
+			t.Errorf("%s: %d places are taken, want %d", password, n, maxChallenges-1)
+		}
+	}
+	asked, err := begin(t.Context(), a.password)
+	if err != nil || len(p.challenges.list) != maxChallenges {
+		t.Fatalf("the last place: %v, %d are taken", err, len(p.challenges.list))
+	}
+	answer, err := (&passkeytest.Browser{Origin: panelOrigin}).Create(asked)
+	if name, err := p.CreatePasskey(t.Context(), s, here, passkeytest.Must(t, answer, err), home); err != nil || name != "Laptop" {
+		t.Errorf("CreatePasskey: %q, %v", name, err)
+	}
+}
+
+func TestReservedPlaces(t *testing.T) {
+	var c challenges
+	now := time.Unix(1000, 0)
+	count := func(want int, when string) {
+		t.Helper()
+		if len(c.list) != want {
+			t.Errorf("%s: %d places are taken, want %d", when, len(c.list), want)
+		}
+	}
+	question := func(id string) challenge {
+		next := challenge{purpose: forCreation, owner: "a"}
+		next.ceremony.Challenge = id
+		return next
+	}
+	place := c.reserve("a", now)
+	if _, ok := c.take("", place.purpose, "a", now); ok {
+		t.Error("a place without a challenge can be used")
+	}
+	c.settle(place, question("first"), now)
+	c.release(place) // as on every way out
+	count(1, "settled")
+	if _, ok := c.take("first", forCreation, "a", now); !ok {
+		t.Error("the challenge is gone")
+	}
+	c.release(c.reserve("a", now))
+	count(1, "released")
+
+	// However often the owner asks meanwhile, and however long it takes, the place stays his.
+	place = c.reserve("a", now)
+	now = now.Add(2 * creationLife)
+	for range 2 * maxOwnChallenges {
+		if !c.add(challenge{owner: "a"}, now) {
+			t.Fatal("he cannot ask again")
+		}
+	}
+	count(maxOwnChallenges, "asked many times")
+	for i := 0; c.add(challenge{owner: fmt.Sprint(i)}, now); i++ {
+	}
+	count(maxChallenges, "full")
+	c.settle(place, question("second"), now)
+	count(maxChallenges, "settled while it is full")
+	if _, ok := c.take("second", forCreation, "a", now); !ok {
+		t.Error("the challenge was pushed out")
+	}
+	// It is full, so one of his own goes for the next. If all of them are only reserved, there is none.
+	var places []*challenge
+	for range maxOwnChallenges {
+		places = append(places, c.reserve("a", now))
+	}
+	count(maxChallenges, "all of his are reserved")
+	if slices.Contains(places, nil) || c.reserve("a", now) != nil {
+		t.Errorf("reserved: %v", places)
+	}
+	for _, place := range places {
+		c.release(place)
+	}
+	count(maxChallenges-maxOwnChallenges, "all released")
+}
+
+// Many at once take and give back places in a table that is full.
+func TestPlacesAtTheSameTime(t *testing.T) {
+	var c challenges
+	now := time.Unix(1000, 0)
+	for i := range maxChallenges - 2 {
+		c.add(challenge{owner: fmt.Sprint(i)}, now)
+	}
+	var all sync.WaitGroup
+	for i := range 50 {
+		all.Go(func() {
+			for j := range 200 {
+				place := c.reserve(fmt.Sprint("new ", i), now)
+				if place == nil {
+					continue
+				}
+				if j%50 == i {
+					c.settle(place, challenge{owner: place.owner}, now)
+				}
+				c.release(place)
+				c.mu.Lock()
+				if n := len(c.list); n > maxChallenges {
+					t.Errorf("%d places are taken", n)
+				}
+				c.mu.Unlock()
+			}
+		})
+	}
+	all.Wait()
 }
 
 // Whoever has the session, but was not asked for a code, has no challenge. One of another session or for

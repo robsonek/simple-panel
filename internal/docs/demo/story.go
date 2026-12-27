@@ -330,6 +330,9 @@ func (s *story) past() *http.Cookie {
 		"Checking the package repository of Redis", "Installing Redis")
 	s.redis(at(time.October, 6, 12, 5), support, shopSite, api.RedisInstance{Name: ident.RedisNames()[1], MemoryMB: 128, Refuse: true}, "refuses new data when it is full")
 	s.program(at(time.October, 6, 12, 14), support, shopSite, "horizon", programHorizon)
+	s.changed(at(time.October, 7, 9, 2), admin, "Close the network of ", shopSite, func(spec *api.SiteSpec) { spec.Network.Closed = true }, "Closing the network of the site")
+	search := api.NetworkAccess{Network: must(ident.ParseNetwork("10.0.0.5")), Port: new(must(ident.ParsePort("9200")))}
+	s.changed(at(time.October, 7, 9, 20), admin, "Allow "+search.Text()+" for ", shopSite, func(spec *api.SiteSpec) { spec.Network.Networks = []api.NetworkAccess{search} }, "Changing what the site reaches in the network")
 
 	s.created(at(time.October, 8, 12, 15), admin, api.SiteSpec{Domain: domain(wikiSite), Kind: api.KindPHP, PHP: php("8.4", api.PresetGeneral), PublicDir: publicDir(""), TLS: letsEncrypt})
 	s.noted(at(time.October, 8, 12, 17), admin, api.OpDBCreate, wikiSite+" wiki_example_com", "ok")
