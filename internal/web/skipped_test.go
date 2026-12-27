@@ -186,7 +186,7 @@ func (p *serverPanel) wantNothingTakenForGone(more map[string]func() (undo func(
 				return other.Site == problem.Site && (other.Key == problem.Key || slices.Equal(other.Names, problem.Names) && notify.Becomes(problem.Key, other.Key))
 			})
 			can := after.CanHave(problem.Key, problem.Site)
-			if problem.Key == "backup-failed" { // it is about the server, and has the sites among its names
+			if problem.Key == "backup-failed" || problem.Key == "backup-lacks" { // it is about the server, and has the sites among its names
 				can = can || !slices.ContainsFunc(problem.Names, func(name string) bool { return !after.CanHave(problem.Key, name) })
 			}
 			if !still && !can {
@@ -639,7 +639,7 @@ func TestHiddenAdviceIsNotSolved(t *testing.T) {
 
 // Every warning about a site is one of aboutOneSite, or does not depend on what the server has of it.
 func TestWhatDependsOnASite(t *testing.T) {
-	others := []string{"php-old", "backup-failed"}
+	others := []string{"php-old", "backup-failed", "backup-lacks"}
 	for _, key := range append(slices.Clone(aboutOneSite), others...) {
 		if status.Keys[key] == "" {
 			t.Errorf("there is no key %q", key)

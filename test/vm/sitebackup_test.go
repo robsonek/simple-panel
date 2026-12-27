@@ -63,7 +63,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	problem := func(what string, names ...string) said.Problem {
 		t.Helper()
 		a := asksAsRoot(t)
-		if a.code != 1 || !slices.Equal(a.keys(), []string{"backup-failed"}) || !slices.Equal(a.Problems[0].Names, names) {
+		if a.code != 1 || !slices.Equal(a.keys(), []string{"backup-lacks"}) || !slices.Equal(a.Problems[0].Names, names) {
 			t.Fatalf("%s: exit code %d: %s", what, a.code, a.out)
 		}
 		if page := b.get(t, "/"); !strings.Contains(page.body, a.Problems[0].Title) {
@@ -71,12 +71,12 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 		}
 		return a.Problems[0]
 	}
-	const failed, over = "The backups of shop.test lack a database", "The last backup of shop.test did not succeed"
+	const failed, over = "The backups of shop.test lack a database", "The last backup of shop.test lacked a database"
 	p := problem("one site", "shop.test")
 	if p.Level != said.Warning || p.Title != failed || !strings.Contains(p.Text, "Everything else is saved.") || !strings.Contains(p.Text, "shop.test: shop.") {
 		t.Errorf("one site: %+v", p)
 	}
-	if a := asksAsRoot(t, "shop.test"); a.code != 1 || !slices.Contains(a.keys(), "backup-failed") || a.Problems[0].Level != said.Warning {
+	if a := asksAsRoot(t, "shop.test"); a.code != 1 || !slices.Contains(a.keys(), "backup-lacks") || a.Problems[0].Level != said.Warning {
 		t.Errorf("the site alone: %s", a.out)
 	}
 	if a := asksAsRoot(t, "blog.test"); a.code != 0 {

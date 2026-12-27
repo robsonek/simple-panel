@@ -937,7 +937,7 @@ func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *reposi
 		return missed(err, false)
 	}
 	failed, staged := a.backUpSite(ctx, domain, "", []*repository{r}, p)
-	if err := cmp.Or(staged, failed[r.place]); err != nil {
+	if err := cmp.Or(failed[r.place], staged); err != nil { // the first one also says if it could not be noted
 		return skip(err)
 	}
 	return true, nil

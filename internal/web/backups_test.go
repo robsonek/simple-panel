@@ -11,6 +11,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -730,7 +731,17 @@ func TestSitesWithoutABackup(t *testing.T) {
 			fails(0, "c.example", "x", 32)
 			lacks(0, []string{"wiki"})
 			fails(1, "c.example", "the network is slow", 32)
-		}, []string{"warning The last backup of c.example did not succeed: c.example", "warning The backups of 2 sites lack a database: a.example b.example"}, nil},
+		}, []string{"warning The last backup of c.example did not succeed: c.example", "warning The backups of 3 sites lack a database: a.example b.example c.example"}, []string{"c.example, in the remote place: the network is slow."}},
+		"many lost databases with long names, and the other place fails as well": {func() {
+			itself(well, well)
+			fails(0, "a.example", "MariaDB does not have the database x any more", 32)
+			var lost []string
+			for i := range 8 {
+				lost = append(lost, fmt.Sprintf("a_customer_database_with_a_rather_long_name_%02d", i))
+			}
+			lacks(0, lost)
+			fails(1, "a.example", "the upload took too long", 32)
+		}, []string{"warning The last backup of a.example did not succeed: a.example", "warning The backups of a.example lack a database: a.example"}, []string{"a.example, in the remote place: the upload took too long."}},
 		"a lost database, and nothing is saved any more": {func() {
 			itself(well, well)
 			fails(0, "a.example", "x", 500)
@@ -817,7 +828,14 @@ func TestSitesWithoutABackup(t *testing.T) {
 			if strings.HasPrefix(problem.Key, "site-") {
 				continue
 			}
-			if want := map[bool]string{true: "backup-old", false: "backup-failed"}[strings.Contains(problem.Text, "hours old")]; problem.Key != want || problem.Site != "" {
+			want := map[bool]string{true: "backup-old", false: "backup-failed"}[strings.Contains(problem.Text, "hours old")]
+			if strings.Contains(problem.Title, "lack a database") {
+				want = "backup-lacks"
+				if short := problem.Text[:min(len(problem.Text), 400)]; !strings.Contains(short, "Restore the databases") || !strings.Contains(short, "or delete the database") {
+					t.Errorf("%s: what to do comes too late: %s", name, problem.Text)
+				}
+			}
+			if problem.Key != want || problem.Site != "" {
 				t.Errorf("%s: %+v", name, problem)
 			}
 			if len(problem.Text) > 3000 || strings.Contains(problem.Text, "\x1b") {
@@ -867,6 +885,30 @@ func TestASiteMakesNoPlaceOlder(t *testing.T) {
 		page := p.get(path)
 		if !strings.Contains(page.body, last.Format("2006-01-02T15:04")) {
 			t.Errorf("%s does not say when the last backup was", path)
+		}
+	}
+}
+
+// A site that has lost a database is saved but for that, also in the list of the sites, and alone.
+func TestTheListSaysWhenASiteWasSaved(t *testing.T) {
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	saved := p.time.Add(-8 * time.Hour)
+	for i := range p.backups.Places {
+		at := &p.backups.Places[i]
+		one := api.BackupSite{Domain: domain("a.example"), Error: "x", LastSuccess: p.time.Add(-500 * time.Hour), LastSaved: saved, Lacks: []string{"shop"}}
+		at.Own, at.Failing, at.Sites, at.Site = &api.PlaceItself{LastSuccess: saved}, []api.BackupSite{one}, []api.BackupSite{one}, &one
+	}
+	for _, r := range []status.Report{p.serverReport(), p.siteReport(domain("a.example"), false)} {
+		for _, place := range r.Sites[0].Backups {
+			if place.LastSuccess == nil || !place.LastSuccess.Equal(saved) || !place.Failed {
+				t.Errorf("%s: %+v", r.About, place)
+			}
+		}
+		if !slices.ContainsFunc(r.Problems, func(p status.Problem) bool {
+			return p.Key == "backup-lacks" && p.Level == status.Warning && strings.Contains(p.Text, "Restore the databases")
+		}) {
+			t.Errorf("%s: %+v", r.About, r.Problems)
 		}
 	}
 }

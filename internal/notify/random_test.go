@@ -51,7 +51,7 @@ func newWorld(r *rand.Rand, sites, programs int) *world {
 		}
 		add(site, "main", is("redis-almost", status.Warning), is("redis-full", status.Danger), is("redis-down", status.Danger))
 		add(site, "", is("certificate-ends", status.Warning), is("certificate-expired", status.Danger))
-		add("", site, is("backup-failed", status.Warning), is("backup-failed", status.Danger)) // which is about the server
+		add("", site, is("backup-failed", status.Warning), is("backup-failed", status.Danger), is("backup-lacks", status.Warning)) // which is about the server
 	}
 	return w
 }
@@ -60,7 +60,7 @@ func newWorld(r *rand.Rand, sites, programs int) *world {
 func newWorldOfBackups(r *rand.Rand, sites int) *world {
 	w := newWorld(r, 0, 0)
 	for i := range sites {
-		w.aspects = append(w.aspects, &aspect{name: fmt.Sprintf("s%d.test", i), can: []status.Problem{{Key: "backup-failed", Level: status.Warning}, {Key: "backup-failed", Level: status.Danger}}})
+		w.aspects = append(w.aspects, &aspect{name: fmt.Sprintf("s%d.test", i), can: []status.Problem{{Key: "backup-failed", Level: status.Warning}, {Key: "backup-failed", Level: status.Danger}, {Key: "backup-lacks", Level: status.Warning}}})
 	}
 	return w
 }
@@ -272,7 +272,7 @@ func walkAtRandom(t *testing.T, world *world, looks int, full bool) {
 			if one := open[id]; one != nil && !one.gone && (one.level != status.Warning || levels[id] != status.Danger) {
 				t.Fatalf("look %d: %q is told as new again: %s", look, id, said)
 			}
-			if whole && id[0] == "backup-failed" && id[2] != mark("local") && !alone[id] {
+			if whole && (id[0] == "backup-failed" || id[0] == "backup-lacks") && id[2] != mark("local") && !alone[id] {
 				t.Fatalf("look %d: that no site can be saved in a place counts as told of the site %q: %s", look, id, said)
 			}
 			open[id] = &told{level: levels[id]}

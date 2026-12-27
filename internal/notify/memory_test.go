@@ -813,7 +813,7 @@ func TestAProblemWithManyNames(t *testing.T) {
 func TestAReportThatIsFarTooLarge(t *testing.T) {
 	t.Parallel()
 	keys := slices.Sorted(maps.Keys(status.Keys))
-	for _, letter := range []string{"<", "\U0001f600"} {
+	for _, letter := range []string{"\\", "\U0001f600"} {
 		w := newWalk(t)
 		largest := 0
 		for look := range 4 {
@@ -1678,5 +1678,36 @@ func TestSitesMakeNoNewsOfAPlace(t *testing.T) {
 		if mails != 1 {
 			t.Errorf("%s: %d mails", key, mails)
 		}
+	}
+}
+
+// A site that fails and then has lost a database: another attempt ends the first one, and only the owner the second.
+func TestALostDatabaseIsNews(t *testing.T) {
+	failed, lacks := backup(status.Warning, "a.test"), problem("backup-lacks", status.Warning, "", "a.test")
+	w := newWalk(t)
+	w.quiet(6, with(failed))
+	w.wants("new: backup-failed a.test", with(failed))
+	w.quiet(3, with(lacks))
+	w.wants("gone: The last backup of a.test did not succeed; new: backup-lacks a.test", with(lacks))
+	// While nothing at all can be saved, nobody knows whether the database is back.
+	w.quiet(6, with(failed))
+	w.wants("new: backup-failed a.test; unknown: backup-lacks a.test", with(failed))
+	w.quiet(3, with())
+	w.wants("gone: The last backup of a.test did not succeed, The last backup of a.test lacked a database", with())
+}
+
+// The time that a site was well does not add up over a time in which only the place is known.
+func TestShortAbsencesDoNotAddUp(t *testing.T) {
+	a, down := with(backup(status.Warning, "a.test")), with(backup(status.Danger, "local", "a.test"))
+	w := newWalk(t)
+	w.quiet(6, a)
+	w.wants("new: backup-failed a.test", a)
+	w.quiet(3, with()) // for ten minutes
+	w.look(down)
+	w.look(down)
+	w.quiet(1, with())
+	w.quiet(1, with())
+	if i := slices.IndexFunc(w.m.Things, func(t thing) bool { return t.Name == "a.test" }); i < 0 || !w.m.Things[i].Open || w.m.Things[i].isGone() {
+		t.Errorf("it is over: %+v", w.m.Things)
 	}
 }

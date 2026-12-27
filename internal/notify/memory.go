@@ -237,6 +237,7 @@ func (t *thing) along() bool {
 // turnsInto are problems that take the place of another one. That is news, but not that the first one is gone.
 var turnsInto = map[string][]string{
 	"backup-failed":        {"backup-old"},
+	"backup-lacks":         {"backup-failed", "backup-old"},
 	"certificate-ends":     {"certificate-missing", "certificate-expired", "certificate-not-real"},
 	"certificate-expired":  {"certificate-missing", "certificate-not-real"},
 	"certificate-missing":  {"certificate-expired", "certificate-not-real"},
@@ -433,6 +434,7 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 				} else if i = m.makesRoom(t.site(), p.Level, room); i >= 0 {
 					delete(at, m.Things[i].id())
 					m.forgets(i, room)
+					clear(room.full)
 				} else {
 					room.full[[2]string{t.site(), p.Level}] = true // it would take long to find that out for each name
 					continue
@@ -511,7 +513,7 @@ type room struct {
 	open    map[[3]string]int    // by ID, how many of those that somebody was told of were in one warning with it, itself included
 	also    map[[2]string]int    // by key and site, how many have no place of their own
 	stands  map[[3]string]string // by the ID of those, the name of the one that stands for it
-	full    map[[2]string]bool   // sites and levels for which this look has found no room
+	full    map[[2]string]bool   // sites and levels for which this look has found no room since something gave way last
 }
 
 func newRoom(things []thing) *room {
@@ -679,10 +681,13 @@ func (m *Memory) goneNow(r status.Report) (all []item) {
 	}
 	slices.SortStableFunc(gone, func(x, y *thing) int { return len(y.With) - len(x.With) })
 	said := map[[3]string]int{} // by the ID of a thing, the one of them that names it
-	var sites item
+	sites := map[string]*item{} // whose backups are well again, by key
 	for _, t := range gone {
 		if t.isBackupOfSite() { // its title can be about others that are not well again
-			sites.things = append(sites.things, t)
+			if sites[t.Key] == nil {
+				sites[t.Key] = new(item)
+			}
+			sites[t.Key].things = append(sites[t.Key].things, t)
 			continue
 		}
 		i, known := said[t.id()]
@@ -698,12 +703,16 @@ func (m *Memory) goneNow(r status.Report) (all []item) {
 		}
 		all[i].things = append(all[i].things, t)
 	}
-	if n := len(sites.things); n > 0 {
-		sites.Entry = Entry{Title: "The last backup of " + sites.things[0].Name + " did not succeed", Now: true, OfSites: true}
-		if n > 1 {
-			sites.Title = fmt.Sprintf("The last backups of %d sites did not succeed", n)
+	for _, key := range slices.Sorted(maps.Keys(sites)) {
+		one, what := sites[key], "did not succeed"
+		if key == "backup-lacks" {
+			what = "lacked a database"
 		}
-		all = append(all, sites)
+		one.Entry = Entry{Title: "The last backup of " + one.things[0].Name + " " + what, Now: true, OfSites: true}
+		if n := len(one.things); n > 1 {
+			one.Title = fmt.Sprintf("The last backups of %d sites %s", n, what)
+		}
+		all = append(all, *one)
 	}
 	return all
 }

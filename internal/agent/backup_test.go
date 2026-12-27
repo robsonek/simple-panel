@@ -1521,6 +1521,37 @@ func TestWhatCannotBeNotedIsSaid(t *testing.T) {
 			t.Errorf("%s: %d have failed, want %d", name, run.failed, want)
 		}
 	}
+	// The same in a run: the dump of a site fails, and at that moment the state cannot be written, or the accounts cannot be
+	// read when it comes to the site. At the end of the run all is well.
+	for name, path := range map[string]string{"the state": backupStatePath, "the accounts": accountsPath} {
+		s, _, m := backupServer(t)
+		m.failDump = "the table orders is broken"
+		aside, away := s.at(path)+".aside", false
+		breaks := func() {
+			if !away {
+				s.mustDo(errors.Join(os.Rename(s.at(path), aside), os.Mkdir(s.at(path), 0o700)))
+				away = true
+			}
+		}
+		if path == backupStatePath {
+			s.mariadbDump = func(args []string) (string, error) {
+				breaks()
+				return m.dump(args)
+			}
+		}
+		err := s.RunBackups(t.Context(), func(text string) {
+			switch {
+			case text == "a.test" && path == accountsPath:
+				breaks()
+			case text == "The panel" && away:
+				s.mustDo(errors.Join(os.Remove(s.at(path)), os.Rename(aside, s.at(path))))
+			}
+		})
+		own := s.backups(t, "").Places[0].Own
+		if err == nil || !away || own == nil || own.Whole || !strings.Contains(own.Error, "a.test: ") || !strings.Contains(own.Error, "could not be recorded") || path == backupStatePath && !strings.Contains(own.Error, "the table orders") {
+			t.Errorf("%s: %v, %+v", name, err, own)
+		}
+	}
 	// The state of the backups cannot be written.
 	s, _, _ := backupServer(t)
 	repos, err := s.repositories()

@@ -76,8 +76,9 @@ type health struct {
 	Certificates *api.TLSList
 	Files        *api.FileList
 	Check        *api.SiteCheck
-	troubles     map[int64]*siteTrouble // of the sites, see troublesOf; aboutSites fills it in
-	pending      []store.Job            // those that wait or run and explain a warning, see underWay
+	troubles     map[int64]*siteTrouble      // of the sites, see troublesOf; aboutSites fills it in
+	saved        map[string][]api.BackupSite // what the places say about each site, see savedSites
+	pending      []store.Job                 // those that wait or run and explain a warning, see underWay
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 	Settings     *api.ServerSettings
@@ -184,7 +185,7 @@ func (s *server) askAboutSites(ctx context.Context, all *sync.WaitGroup, questio
 var (
 	aboutServices     = []string{"service-down", "service-off", "service-missing", "service-replaced", "service-old-program"}
 	aboutUpdates      = []string{"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository"}
-	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
+	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-lacks", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
 	aboutCertificates = []string{"certificate-missing", "certificate-expired", "certificate-ends", "certificate-not-real"}
 	aboutFiles        = []string{"files-outdated", "files-changed", "files-attention"}
 	aboutSites        = []string{"site-missing", "site-damaged", "site-unfinished", "site-unknown", "site-failed", "program-differs", "redis-differs"}
@@ -622,27 +623,30 @@ const (
 	shownLost     = 3   // databases of one site
 )
 
-// failedSite is a site whose last backup did not succeed.
+// failedSite is a site whose last backup did not succeed in some places.
 type failedSite struct {
 	name    string
 	places  []string // where, in words
 	reasons []string // for each of them
-	lost    []string // the databases that are not in its backups, if that is all that is wrong
-	partly  bool     // there is a place where it is not all
+	lost    []string // the databases that are not in its backups although all else is
 }
 
 func (f *failedSite) add(place string, one api.BackupSite) {
-	f.places, f.reasons = append(f.places, place), append(f.reasons, one.Error)
+	if len(one.Lacks) == 0 {
+		f.places, f.reasons = append(f.places, place), append(f.reasons, one.Error)
+	}
 	for _, database := range one.Lacks {
 		if !slices.Contains(f.lost, database) {
 			f.lost = append(f.lost, database)
 		}
 	}
-	f.partly = f.partly || len(one.Lacks) == 0
 }
 
 // String has the reason for each place, or one if it is the same in all of them.
 func (f *failedSite) String() string {
+	if len(f.reasons) == 0 {
+		return f.name + ": the last one lacked a database."
+	}
 	var texts []string
 	for i, reason := range f.reasons {
 		if slices.Index(f.reasons, reason) < i {
@@ -659,8 +663,9 @@ func (f *failedSite) String() string {
 	return f.name + ", " + strings.Join(texts, " And ")
 }
 
-// aboutFailedSites warns of single sites that were not saved, in one warning for each level and one for those that have
-// lost a database. It comes after aboutSites.
+// aboutFailedSites warns of single sites that were not saved, in one warning for each level, and of those that have lost a
+// database in another one: that a site is saved but for that says something else, and only the owner can end it. It comes
+// after aboutSites.
 //
 // If a whole place has failed, its own warning is enough, and has these sites among its names unless they are here as
 // well: whoever compares two reports must neither take them for saved nor find them twice. A site of which there is
@@ -677,7 +682,7 @@ func (h *health) aboutFailedSites(now time.Time) {
 		for _, one := range p.Failing {
 			name := one.Domain.String()
 			if h.hasNothingToSave(one.Domain) {
-				h.skip(name, "the backup of "+name, "What is wrong with the site says more.", "backup-failed")
+				h.skip(name, "the backup of "+name, "What is wrong with the site says more.", "backup-failed", "backup-lacks")
 				continue
 			}
 			i := slices.IndexFunc(failed, func(f *failedSite) bool { return f.name == name })
@@ -688,21 +693,23 @@ func (h *health) aboutFailedSites(now time.Time) {
 		}
 	}
 	kinds := map[string][]*failedSite{}
-	const lacking = "lacking"
+	var lacking []*failedSite
 	for _, f := range failed {
 		kind := h.failureKind(f.name, now)
-		if kind == "warning" && !f.partly {
-			kind = lacking
+		if kind == "danger" || len(f.reasons) > 0 {
+			kinds[kind] = append(kinds[kind], f)
 		}
-		kinds[kind] = append(kinds[kind], f)
+		if kind != "danger" && len(f.lost) > 0 { // or nothing else would be saved either
+			lacking = append(lacking, f)
+		}
 	}
 	for _, kind := range []string{"danger", "warning"} {
 		if sites := kinds[kind]; len(sites) > 0 {
 			h.warn(h.failureOf(kind, sites))
 		}
 	}
-	if sites := kinds[lacking]; len(sites) > 0 {
-		h.warn(lossOf(sites))
+	if len(lacking) > 0 {
+		h.warn(lossOf(lacking))
 	}
 }
 
@@ -724,18 +731,26 @@ func (h *health) failsElsewhere(site ident.Domain) bool {
 }
 
 // savedSites returns what each place says about a site.
-func (h *health) savedSites(site string) (all []api.BackupSite) {
-	for _, p := range h.Backups.Places {
-		for _, one := range append(slices.Clone(p.Sites), p.Failing...) {
-			if one.Domain.String() == site {
-				all = append(all, one)
+func (h *health) savedSites(site string) []api.BackupSite {
+	if h.saved == nil {
+		h.saved = map[string][]api.BackupSite{}
+		add := func(one api.BackupSite) {
+			name := one.Domain.String()
+			h.saved[name] = append(h.saved[name], one)
+		}
+		for _, p := range h.Backups.Places {
+			for _, one := range p.Sites {
+				add(one)
+			}
+			for _, one := range p.Failing {
+				add(one)
+			}
+			if p.Site != nil {
+				add(*p.Site)
 			}
 		}
-		if p.Site != nil && p.Site.Domain.String() == site {
-			all = append(all, *p.Site)
-		}
 	}
-	return all
+	return h.saved[site]
 }
 
 // failureKind is danger if a site has no recent backup anywhere. Otherwise there is something to go back to, and the
@@ -811,21 +826,25 @@ func (h *health) failureOf(kind string, sites []*failedSite) warning {
 // lossOf is about sites that are saved but for a database that MariaDB has lost. No other attempt ends that, only the
 // owner. What he has to do comes before the names of the databases, of which a site can have many.
 func lossOf(sites []*failedSite) warning {
-	w := warning{Key: "backup-failed", Kind: "warning", Path: "/backups", Link: "Go to the backups", Title: "The backups of " + sites[0].name + " lack a database"}
+	w := warning{Key: "backup-lacks", Kind: "warning", Path: "/backups", Link: "Go to the backups", Title: "The backups of " + sites[0].name + " lack a database"}
 	if len(sites) > 1 {
 		w.Title = "The backups of " + counted(len(sites), "site") + " lack a database"
 	}
 	names, about := namesOfFailed(sites)
 	w.Names = names
-	w.Text = "MariaDB does not have it any more. Everything else is saved. Restore the databases from an earlier backup on the tab Backups of the site, or delete the database on its tab Databases if it can go. Until then, each new backup lacks it." + about +
-		eachFailure(sites, func(f *failedSite) string {
-			text := f.name + ": " + strings.Join(f.lost[:min(len(f.lost), shownLost)], ", ")
-			if more := len(f.lost) - shownLost; more > 0 {
-				text += " and " + counted(more, "other")
-			}
-			return text + "."
-		})
+	w.Text = whatToDoAboutLoss + about + eachFailure(sites, func(f *failedSite) string { return f.name + ": " + someLost(f.lost) + "." })
 	return w
+}
+
+const whatToDoAboutLoss = "MariaDB does not have it any more. Everything else is saved. Restore the databases from an earlier backup on the tab Backups of the site, or delete the database on its tab Databases if it can go. Until then, each new backup lacks it."
+
+// someLost names a few of the databases of a site, which can have many with long names.
+func someLost(databases []string) string {
+	text := strings.Join(databases[:min(len(databases), shownLost)], ", ")
+	if more := len(databases) - shownLost; more > 0 {
+		text += " and " + counted(more, "other")
+	}
+	return text
 }
 
 func (h *health) aboutCertificates(now time.Time) {
