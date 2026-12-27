@@ -177,6 +177,7 @@ type Agent struct {
 	networkClosed  bool     // a site is closed, or nobody can tell
 	networkLoose   string   // the closed sites that could start without the rules
 	networkIdle    []string // the closed sites that do not start although the rules are there again
+	networkStill   []string // the open sites that the rules still have as closed, because no new ones can be loaded
 	networkWaiting string   // the closed sites that were started only after the server, see startNetworkUnit
 	networkStart   string   // see startOfServer
 
