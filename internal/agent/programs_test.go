@@ -92,9 +92,14 @@ func TestTheEndOfAProgramSaysUntilWhen(t *testing.T) {
 		uptime := write("uptime", "1000.99 1.00\n")
 		happens := cmp.Or(tt.happens, ":")
 		if strings.Contains(happens, "stopping") {
-			// Nobody asks for that any more then, so there is no fifth round, and the time passes by itself.
-			happens += `; (sleep 3; echo "99999.00 1.00" >"` + uptime + `") >/dev/null 2>&1 &`
+			// Nobody asks for that any more then, so there is no fifth round, and the time passes while it sleeps.
+			happens += `; : >"` + root + `/down"`
 		}
+		sleep := write("sleep", `#!/bin/sh
+[ ! -e "`+root+`/down" ] || echo x >>"`+root+`/slept"
+[ "$(grep -c x "`+root+`/slept" 2>/dev/null)" != 3 ] || echo "99999.00 1.00" >"`+uptime+`"
+exec /bin/sleep "$1"
+`)
 		// The fifth round is after the end of any time.
 		systemctl := write("systemctl", `#!/bin/sh
 dir="`+dir+`"
@@ -110,7 +115,7 @@ is-system-running)
 kill) cat "$dir/`+unit+`.until" >>"`+root+`/said"; echo "$*" >>"`+root+`/killed" ;;
 esac
 `)
-		end := write("end", strings.NewReplacer("/usr/bin/systemctl", systemctl, "/run/simple-panel-programs", dir, "/proc/uptime", uptime, "/proc/$MAINPID", root+"/none", "date +%s", fmt.Sprintf("echo %d", clock)).Replace(string(programEndScript)))
+		end := write("end", strings.NewReplacer("/usr/bin/systemctl", systemctl, `sleep "$pause"`, sleep+` "$pause"`, "/run/simple-panel-programs", dir, "/proc/uptime", uptime, "/proc/$MAINPID", root+"/none", "date +%s", fmt.Sprintf("echo %d", clock)).Replace(string(programEndScript)))
 		program := write("program", `#!/bin/sh
 sleep 60 &
 export MAINPID=$!
@@ -606,9 +611,12 @@ func TestTheProgramsOfADeletedSiteAreGone(t *testing.T) {
 	}
 	// If it does not come to the deletion, they start again.
 	s.mustSetPrograms(spec, []string{queueWorker})
-	if err := s.DeleteSite(s.noTurnAfter("stop --no-block --job-mode=ignore-dependencies "+unitOfProgram(spec, "queue")), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err == nil {
-		t.Error("the site was deleted while something else changes the server")
-	}
+	inBubble(t, "it does not come to that", func(t *testing.T) {
+		if err := s.DeleteSite(s.noTurnAfter("stop --no-block --job-mode=ignore-dependencies "+unitOfProgram(spec, "queue")), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err == nil {
+			t.Error("the site was deleted while something else changes the server")
+		}
+		time.Sleep(time.Second) // the other one is done
+	})
 	if got := s.programsOf(spec); got != "queue: php current/artisan queue:work with php8.3" || s.programs.starts[unitOfProgram(spec, "queue")] < 2 {
 		t.Errorf("runs %q, %d starts", got, s.programs.starts[unitOfProgram(spec, "queue")])
 	}
@@ -667,9 +675,12 @@ func TestProgramsAndRestore(t *testing.T) {
 	}
 	// It does not get its turn.
 	s, _, _, spec = prepare(t)
-	if err := s.Restore(s.noTurnAfter("stop --no-block --job-mode=ignore-dependencies "+unitOfProgram(spec, "queue")), o, quiet); err == nil {
-		t.Error("the site was restored while something else changes the server")
-	}
+	inBubble(t, "no turn", func(t *testing.T) {
+		if err := s.Restore(s.noTurnAfter("stop --no-block --job-mode=ignore-dependencies "+unitOfProgram(spec, "queue")), o, quiet); err == nil {
+			t.Error("the site was restored while something else changes the server")
+		}
+		time.Sleep(time.Second) // the other one is done
+	})
 	if got := s.programsOf(spec); got != runs || s.programs.starts[unitOfProgram(spec, "queue")] != 2 {
 		t.Errorf("after a restore that did not get its turn: runs %q, %d starts", got, s.programs.starts[unitOfProgram(spec, "queue")])
 	}
@@ -1176,7 +1187,11 @@ func TestWhatEndsAPause(t *testing.T) {
 		s.backUp(t)
 		s.pausedProgram(spec, "queue", "paused", 1_700_000_000)
 		s.mustDo(os.Chmod(s.at(programPause(spec.Domain, "queue")), 0o640))
-		before, err := os.Stat(s.at(programPause(spec.Domain, "queue")))
+		// As long as it is open, a new file cannot get its number.
+		held, err := os.Open(s.at(programPause(spec.Domain, "queue")))
+		s.mustDo(err)
+		t.Cleanup(func() { _ = held.Close() })
+		before, err := held.Stat()
 		s.mustDo(err)
 		if tt.do(s, spec); paused(s, spec) != tt.want {
 			t.Errorf("%s: it is paused: %v", name, !tt.want)

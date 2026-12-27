@@ -106,6 +106,27 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
+// Of a site that is not there, nothing is said but that and what backups there are.
+func TestAMissingSiteInWords(t *testing.T) {
+	at := time.Date(2026, 12, 26, 2, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		site Site
+		want string
+	}{
+		{Site{Kind: "static", State: SiteMissing}, "static, not on the server any more, backups not known"},
+		{Site{Kind: "static", State: SiteMissing, Backups: []Place{{Name: "local"}}}, "static, not on the server any more, no backup"},
+		{Site{Kind: "php", PHP: &PHP{Version: "8.4"}, State: SiteMissing, Backups: []Place{{Name: "local", LastSuccess: &at}}}, "PHP 8.4, not on the server any more, last backup 26 Dec 2026, 02:00 UTC"},
+	} {
+		if got := tt.site.brief(); got != tt.want {
+			t.Errorf("%q, want %q", got, tt.want)
+		}
+		var text strings.Builder
+		if tt.site.print(&text); strings.Contains(text.String(), "Memory") || strings.Contains(text.String(), "Cron jobs") || !strings.Contains(text.String(), "Backups") {
+			t.Errorf("%s", text.String())
+		}
+	}
+}
+
 func TestUpdatesInWords(t *testing.T) {
 	at := time.Now()
 	for want, u := range map[string]*Updates{

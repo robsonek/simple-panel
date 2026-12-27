@@ -71,6 +71,7 @@ type health struct {
 	Certificates *api.TLSList
 	Files        *api.FileList
 	Check        *api.SiteCheck
+	troubles     map[int64]*siteTrouble // of the sites, see troublesOf; aboutSites fills it in
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 	Settings     *api.ServerSettings
@@ -497,16 +498,15 @@ func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
 }
 
 func (h *health) aboutSites(now time.Time) {
-	var troubles map[int64]*siteTrouble
 	if h.Check != nil {
 		var err error
-		if troubles, err = troublesOf(*h.Check, h.Sites); err != nil {
+		if h.troubles, err = troublesOf(*h.Check, h.Sites); err != nil {
 			h.cannotCheck("the sites", inAgentLog)
 		}
 	}
 	for _, site := range h.Sites {
 		name, path := site.Spec.Domain.String(), fmt.Sprintf("/sites/%d", site.ID)
-		trouble := troubles[site.ID]
+		trouble := h.troubles[site.ID]
 		if trouble != nil {
 			w := warning{Key: trouble.Key, Site: name, Kind: trouble.Kind, Title: trouble.Title, Text: trouble.Text, Path: path, Link: "Go to the site"}
 			if trouble.Missing && h.Backups != nil && slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return d.Domain == site.Spec.Domain }) {

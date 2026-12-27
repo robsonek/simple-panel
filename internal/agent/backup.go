@@ -829,6 +829,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 			newest[domain] = snap // they are sorted
 		}
 		for domain, snap := range newest {
+			deleted[domain].Newest = append(deleted[domain].Newest, snap.shown(name))
 			deleted[domain].Expires = deleted[domain].Expires && snap.deleted()
 		}
 	}

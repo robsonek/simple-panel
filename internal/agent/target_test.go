@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -216,51 +217,53 @@ func TestAChangeLooksUpNoTargetOfAnotherSite(t *testing.T) {
 
 // Name servers that do not answer hold up neither the others nor the lock.
 func TestTheScanLooksUpNamesSideBySide(t *testing.T) {
-	s := portServer(t)
-	old, oldAll := targetLookup, allLookups
-	targetLookup, allLookups = 200*time.Millisecond, 10*time.Second
-	defer func() { targetLookup, allLookups = old, oldAll }()
-	s.write(portRange, "61000\t62000\n")
-	for i := range 12 {
-		s.apply(proxySite(t, fmt.Sprintf("s%d.test", i), fmt.Sprintf("http://n%d.example:%d", i, 40000+i)))
-	}
-	s.apply(proxySite(t, "z.test", "http://127.0.0.1:50000"))
-	s.write(portRange, "32768\t60999\n")
-	s.lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
-		// Ports of addresses do not wait for any name.
-		s.reserving.Lock() // a file here, unlike that of the kernel, is empty for a moment
-		got := s.read(reservedPorts)
-		s.reserving.Unlock()
-		if !strings.HasPrefix(got, "50000") {
-			t.Errorf("%s is looked up before the port of an address is reserved: %q", name, got)
+	synctest.Test(t, func(t *testing.T) { // with a clock that only runs while everybody waits
+		s := portServer(t)
+		old, oldAll := targetLookup, allLookups
+		targetLookup, allLookups = 200*time.Millisecond, 10*time.Second
+		defer func() { targetLookup, allLookups = old, oldAll }()
+		s.write(portRange, "61000\t62000\n")
+		for i := range 12 {
+			s.apply(proxySite(t, fmt.Sprintf("s%d.test", i), fmt.Sprintf("http://n%d.example:%d", i, 40000+i)))
 		}
-		if name == "n3.example" {
-			if release, err := s.acquireWithin(ctx, changeLock, 100*time.Millisecond); err != nil {
-				t.Errorf("the lock is held during a lookup: %v", err)
-			} else {
-				release()
+		s.apply(proxySite(t, "z.test", "http://127.0.0.1:50000"))
+		s.write(portRange, "32768\t60999\n")
+		s.lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
+			// Ports of addresses do not wait for any name.
+			s.reserving.Lock() // a file here, unlike that of the kernel, is empty for a moment
+			got := s.read(reservedPorts)
+			s.reserving.Unlock()
+			if !strings.HasPrefix(got, "50000") {
+				t.Errorf("%s is looked up before the port of an address is reserved: %q", name, got)
 			}
-			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			if name == "n3.example" {
+				if release, err := s.acquireWithin(ctx, changeLock, 100*time.Millisecond); err != nil {
+					t.Errorf("the lock is held during a lookup: %v", err)
+				} else {
+					release()
+				}
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
 		}
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
-	began := time.Now()
-	if err := s.reserveTargets(t.Context()); err != nil {
-		t.Error(err)
-	}
-	if took := time.Since(began); took > 1500*time.Millisecond { // one after the other, 2.4 s
-		t.Errorf("it took %v", took)
-	}
-	if got := s.read(reservedPorts); got != "50000,40003\n" {
-		t.Errorf("reserved %q", got)
-	}
+		began := time.Now()
+		if err := s.reserveTargets(t.Context()); err != nil {
+			t.Error(err)
+		}
+		if took := time.Since(began); took > 1500*time.Millisecond { // one after the other, 2.4 s
+			t.Errorf("it took %v", took)
+		}
+		if got := s.read(reservedPorts); got != "50000,40003\n" {
+			t.Errorf("reserved %q", got)
+		}
 
-	// All of them together have a limit as well, and what is missing is said.
-	allLookups = 50 * time.Millisecond
-	if err := s.reserveTargets(t.Context()); err == nil || !strings.Contains(err.Error(), "not all names") {
-		t.Errorf("out of time: %v", err)
-	}
+		// All of them together have a limit as well, and what is missing is said.
+		allLookups = 50 * time.Millisecond
+		if err := s.reserveTargets(t.Context()); err == nil || !strings.Contains(err.Error(), "not all names") {
+			t.Errorf("out of time: %v", err)
+		}
+	})
 }
 
 // The scan and a change of a site can both reserve something at the same moment.

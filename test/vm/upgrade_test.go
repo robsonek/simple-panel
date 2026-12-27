@@ -378,8 +378,18 @@ pcntl_async_signals(true); $ends = false; pcntl_signal(SIGTERM, function () use 
 	checkHealthy(t, mine)
 
 	// Their scripts are those of the release. They hear of no pause, and whoever asks for one is told what to do.
-	if out := asSite(t, shop, programCommand+"list"); strings.Count(out, "not known, because it was started before an update of the panel") != 2 {
-		t.Errorf("%q", out)
+	put(t, shop, "public/shell.php", shell)
+	ola := reloadVisitor(t, shop, "ola")
+	lists := map[string]func() string{
+		"the site by itself": func() string { return asSite(t, shop, programCommand+"list") },
+		"SSH":                func() string { out, _ := ola.run("simple-panel program list"); return out },
+		"PHP":                func() string { return php(t, shop, programCommand+"list") },
+		"root":               func() string { return string(mustRun(t, "program", "list", "shop.test")) },
+	}
+	for where, list := range lists {
+		if out := strings.Join(strings.Fields(list()), " "); out != "bot running queue running" {
+			t.Errorf("%s lists programs from before the upgrade: %q", where, out)
+		}
 	}
 	if out := asSite(t, shop, programCommand+"stop queue"); !strings.Contains(out, "queue was started before the panel was updated, and cannot be paused until it has started once more. Have it do that with \"simple-panel site reload\"") {
 		t.Errorf("%q", out)
@@ -403,6 +413,14 @@ pcntl_async_signals(true); $ends = false; pcntl_signal(SIGTERM, function () use 
 	if now := mainPIDs(t, units[1])[units[1]]; now != pids[units[1]] || begun("bot") != "begins with one\n" {
 		t.Error("the one that is apart was started again")
 	}
+	// That one still is from before the upgrade. Somebody stops it on the server.
+	output(t, "/usr/bin/systemctl", "stop", "--job-mode=ignore-dependencies", programUnit(shop, "bot"))
+	for where, list := range lists {
+		if out := strings.Join(strings.Fields(list()), " "); out != "bot does not run queue running" {
+			t.Errorf("%s lists one that somebody has stopped: %q", where, out)
+		}
+	}
+	output(t, "/usr/bin/systemctl", "start", programUnit(shop, "bot"))
 
 	// A backup of the release brings its programs back, which start again for new code as they did then.
 	mustRun(t, "site", "delete", "shop.test", "--yes", "--without-backup")

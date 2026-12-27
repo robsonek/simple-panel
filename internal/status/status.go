@@ -120,7 +120,7 @@ type Place struct {
 type Site struct {
 	Domain           string       `json:"domain"`
 	Kind             string       `json:"kind"`  // "php", "static" or "proxy"
-	State            string       `json:"state"` // "active", "disabled", "working" or "attention", as in the list of sites
+	State            string       `json:"state"` // "active", "disabled", "working", "attention", one of those below, or NotSure
 	PHP              *PHP         `json:"php"`   // nil without PHP
 	MemoryBytes      *int64       `json:"memory_bytes"`
 	MemoryLimitBytes *int64       `json:"memory_limit_bytes"`
@@ -137,6 +137,13 @@ type Site struct {
 	// Differences are how the server is not as the panel has left it. They are only looked at for one site.
 	Differences []string `json:"differences"`
 }
+
+// Values of Site.State for what the panel lists, and what is not on the server as it should be. Of a site that is
+// missing, only what the panel has and its backups are known. The rest is nil, because there is nothing.
+const (
+	SiteMissing = "missing"
+	SiteDamaged = "damaged" // its files or its system user are gone
+)
 
 type PHP struct {
 	Version      string  `json:"version"`

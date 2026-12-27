@@ -29,6 +29,9 @@ var _ = sysruntest.WithoutSync()
 
 func init() { databaseTurn = 20 * time.Millisecond }
 
+// Nobody waits for that long. On a computer that is busy, the usual time can be over before a log was read.
+func init() { logTime = time.Minute }
+
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 // golden compares got with a file in testdata.

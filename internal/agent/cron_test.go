@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -646,11 +647,13 @@ func TestCronCleanUpHasOneTimeLimit(t *testing.T) {
 	}
 	s.mustApplyCron(spec, jobs...)
 	s.hang = func(line string) bool { return strings.Contains(line, "fsop remove") }
-	start := time.Now()
-	s.mustApplyCron(spec)
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("the clean-up took %v", took)
-	}
+	synctest.Test(t, func(t *testing.T) { // with a clock that only runs while everybody waits
+		start := time.Now()
+		s.mustApplyCron(spec)
+		if took := time.Since(start); took < cronCleanUpLimit || took > 2*cronCleanUpLimit {
+			t.Errorf("the clean-up took %v", took)
+		}
+	})
 	if got := s.files("/etc/simple-panel/cron/" + spec.User.String()); got != "-" {
 		t.Errorf("records %q", got)
 	}

@@ -77,6 +77,7 @@ type programClient struct {
 	commands string // the directory with a file for each program of the site
 	logs     string
 	wanted   string // the links of systemd to what starts with the server
+	running  string // the links of systemd to what runs now
 
 	poll time.Duration
 	// young is how long a script may take to write something for the first time. One from before version 0.4 never
@@ -88,7 +89,7 @@ type programClient struct {
 
 func newProgramClient(site siteAccount, root bool) programClient {
 	return programClient{siteAccount: site, root: root,
-		commands: filepath.Join(api.ProgramDir, site.user), logs: filepath.Join(api.SiteLogDir, site.domain.String()), wanted: "/etc/systemd/system/multi-user.target.wants",
+		commands: filepath.Join(api.ProgramDir, site.user), logs: filepath.Join(api.SiteLogDir, site.domain.String()), wanted: "/etc/systemd/system/multi-user.target.wants", running: "/run/systemd/units",
 		poll: 500 * time.Millisecond, young: 5 * time.Second, late: 90 * time.Second, turn: 5 * time.Second}
 }
 
@@ -107,8 +108,25 @@ func (p ownProgram) says() string {
 
 // isWanted reports whether the server is to run it. systemd has a link for that, which everybody can see.
 func (p ownProgram) isWanted() bool {
-	_, err := os.Lstat(filepath.Join(p.wanted, "sp-program-"+p.user+"-"+p.name+".service"))
+	_, err := os.Lstat(filepath.Join(p.wanted, p.unit()))
 	return err == nil
+}
+
+// isUp reports whether systemd has it running, whether or not its script says anything. The user of a site sees no
+// process of another part of his site. But systemd keeps a link for each unit from its start to its end, which everybody
+// can see. known is false if those links are not where they should be.
+func (p ownProgram) isUp() (up, known bool) {
+	if _, err := os.Lstat(filepath.Join(p.running, "invocation:"+p.unit())); err == nil {
+		return true, true
+	}
+	_, err := os.Lstat(p.running)
+	return false, err == nil
+}
+
+func (p ownProgram) unit() string { return p.unitOf(p.name) }
+
+func (c programClient) unitOf(name string) string {
+	return "sp-program-" + c.user + "-" + name + ".service"
 }
 
 // how returns a command as whoever reads it can use it, followed by the names of programs.
@@ -179,7 +197,15 @@ func (p ownProgram) describe() string {
 	case !p.isWanted():
 		return "off"
 	case !works && said == "":
-		return "not known, because it was started before an update of the panel"
+		// Its script is one from before version 0.4, which says nothing and knows no pause. After its next start it is
+		// that of this version.
+		switch up, known := p.isUp(); {
+		case up:
+			return "running"
+		case known:
+			return "does not run"
+		}
+		return "not known right now"
 	case said == "":
 		return "not known right now"
 	case !works || said == saysBegins:
@@ -555,7 +581,7 @@ func (p ownProgram) restart(ctx context.Context, stdout io.Writer) error {
 		return p.off()
 	}
 	var err error
-	for range 3 {
+	for range 10 { // each time others were faster
 		if err = p.askAgain(ctx, stdout); !errors.Is(err, errStarted) {
 			break
 		}

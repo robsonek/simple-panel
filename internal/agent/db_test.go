@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -683,17 +684,19 @@ func TestListWithoutSizesThatTakeTooLong(t *testing.T) {
 	s, _ := dbServer(t)
 	s.createDB(t, "a.test", "shop", "shop")
 	s.hang = func(line string) bool { return strings.HasPrefix(line, mariadbClient) }
-	// As long as the panel waits for a page.
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	start := time.Now()
-	list, err := s.listDatabases(ctx, api.SiteRef{Domain: domain(t, "a.test")}, quiet)
-	if err != nil || len(list.Databases) != 1 || list.Databases[0].Size != -1 {
-		t.Errorf("list %+v, %v", list, err)
-	}
-	if d := time.Since(start); d > 1500*time.Millisecond {
-		t.Errorf("took %v", d)
-	}
+	synctest.Test(t, func(t *testing.T) { // with a clock that only runs while everybody waits
+		// As long as the panel waits for a page.
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		start := time.Now()
+		list, err := s.listDatabases(ctx, api.SiteRef{Domain: domain(t, "a.test")}, quiet)
+		if err != nil || len(list.Databases) != 1 || list.Databases[0].Size != -1 {
+			t.Errorf("list %+v, %v", list, err)
+		}
+		if d := time.Since(start); d > 1500*time.Millisecond {
+			t.Errorf("took %v", d)
+		}
+	})
 }
 
 // Loading the answer again sends the same request again, and the password that was just
