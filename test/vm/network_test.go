@@ -526,7 +526,9 @@ func checkRemovalWithAClosedSite(t *testing.T, closed api.SiteSpec) {
 		if !strings.HasPrefix(line, "  ") {
 			break
 		}
-		output(t, "/bin/bash", "-ec", line)
+		if out := asUser(syscall.Credential{}, line); strings.Contains(out, "exit status") {
+			t.Errorf("%s: %s", line, out)
+		}
 	}
 	if err := os.Remove(filepath.Dir(nftDropIn)); err != nil { // empty, or somebody else has something there
 		t.Error(err)

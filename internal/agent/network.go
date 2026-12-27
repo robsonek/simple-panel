@@ -536,7 +536,10 @@ func (a *Agent) startClosedSites(ctx context.Context, closed []networkSite) erro
 			continue
 		}
 		user := site.spec.User.String()
-		if runsPHP(site.spec) {
+		// A site that is being created has none yet, and gets them from whoever creates it.
+		if there, err := a.exists(socketPath(user)); err != nil {
+			return err
+		} else if there && runsPHP(site.spec) {
 			units = append(units, fpmUnit(user)+".socket", fpmUnit(user)+".service")
 		}
 		redis, _, err := a.loadRedis(user)

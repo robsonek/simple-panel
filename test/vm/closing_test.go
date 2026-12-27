@@ -303,7 +303,7 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 	}
 
 	// Each way works, or the rest proves nothing.
-	check("root", output(t, "/bin/bash", "-c", command), nil)
+	check("root", asUser(syscall.Credential{}, command), nil)
 	for who, ask := range from {
 		check("an open site from "+who, ask(), nil)
 	}

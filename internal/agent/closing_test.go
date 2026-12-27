@@ -240,9 +240,15 @@ func TestANewClosedSiteThatFails(t *testing.T) {
 		t.Errorf("%v, %v", left, err)
 	}
 	clear(n.fail)
+	delete(n.running, networkUnit) // as on a server on which no site was closed before
+	n.reset()
+	n.run = n
 	n.mustRequest(spec)
 	if n.dropIns(spec) != 3 {
 		t.Errorf("%d drop-ins", n.dropIns(spec))
+	}
+	if all := strings.Join(n.lines(), "\n"); !strings.Contains(all, "start "+networkUnit) || strings.Contains(all, "--no-block start") {
+		t.Errorf("systemd was asked to start what the site does not have yet: %s", all)
 	}
 	if err := n.delete(spec); err != nil {
 		t.Fatal(err)
