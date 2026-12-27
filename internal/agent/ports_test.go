@@ -61,7 +61,7 @@ func TestPortsProblemNamesWhatIsOpen(t *testing.T) {
 func TestUnusualSocketsAreAMatterOfTheServer(t *testing.T) {
 	s := newServer(t)
 	ports, sockets := errors.New("bind4: no such program"), &socketError{unusualSockets, errors.New("socket: no such program")}
-	names := &socketError{abstractNames, errors.New("unixconnect: no such program")}
+	names, more := &socketError{abstractNames, errors.New("unixconnect: no such program")}, &socketError{abstractNames, errors.New("unixsend: no such program")}
 	spec := staticSite(t, "a.test")
 	for _, tt := range []struct {
 		err   error
@@ -69,7 +69,7 @@ func TestUnusualSocketsAreAMatterOfTheServer(t *testing.T) {
 		want  []string // parts of what the server says
 	}{
 		{errors.Join(sockets), 0, []string{"sites can open sockets of unusual kinds, such as SCTP, which none of them needs: socket: no such program"}},
-		{errors.Join(ports, sockets, names), 1, []string{"sites can open ports of this server", "sites can open sockets of unusual kinds", "sites can reach programs of each other that listen at an abstract name: unixconnect"}},
+		{errors.Join(ports, sockets, names, more), 1, []string{"sites can open ports of this server", "sites can open sockets of unusual kinds", "sites can reach programs of each other that listen at an abstract name: unixconnect: no such program, unixsend: no such program"}},
 		{nil, 0, nil},
 	} {
 		s.guard = func() error { return tt.err }

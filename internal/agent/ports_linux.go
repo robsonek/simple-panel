@@ -252,7 +252,9 @@ func newUnixTargets() (t unixTargets, err error) {
 	if err != nil {
 		return t, err
 	}
-	t = unixTargets{abstract: "@simple-panel-guard-" + rand.Text(), path: filepath.Join(dir, "s"), close: func() { os.RemoveAll(dir) }}
+	t = unixTargets{abstract: "@simple-panel-guard-" + rand.Text(), path: filepath.Join(dir, "s"), close: func() {
+		_ = os.RemoveAll(dir) // /run is empty after the next start of the server
+	}}
 	for _, address := range []string{t.abstract, t.path} {
 		ln, err := net.Listen("unix", address)
 		if err != nil {
@@ -266,7 +268,11 @@ func newUnixTargets() (t unixTargets, err error) {
 			return t, err
 		}
 		before := t.close
-		t.close = func() { ln.Close(); datagrams.Close(); before() }
+		t.close = func() {
+			ln.Close()
+			_ = datagrams.Close() // nobody waits for it
+			before()
+		}
 	}
 	return t, nil
 }

@@ -64,17 +64,31 @@ func (a *Agent) guardProblems() (ports string, sockets []string) {
 	if joined, ok := a.unguarded.(interface{ Unwrap() []error }); ok {
 		all = joined.Unwrap()
 	}
-	var problems []string
+	// Several programs can be about the same.
+	var order []string
+	because := map[string][]string{}
 	for _, err := range all {
+		what := openPorts
 		if socket, ok := errors.AsType[*socketError](err); ok {
-			sockets = append(sockets, socket.what+": "+err.Error())
+			what = socket.what
 		} else if _, ok := errors.AsType[*rangeError](err); ok {
-			problems = append(problems, "sites can choose which of the ports that the system gives to anybody they get, usually from 32768 on: "+err.Error())
+			what = chosenPorts
+		}
+		if because[what] == nil {
+			order = append(order, what)
+		}
+		because[what] = append(because[what], err.Error())
+	}
+	var ofPorts []string
+	for _, what := range order {
+		problem := what + ": " + strings.Join(because[what], ", ")
+		if what == openPorts || what == chosenPorts {
+			ofPorts = append(ofPorts, problem)
 		} else {
-			problems = append(problems, "sites can open ports of this server after a change of the units of systemd: "+err.Error())
+			sockets = append(sockets, problem)
 		}
 	}
-	return strings.Join(problems, "; "), sockets
+	return strings.Join(ofPorts, "; "), sockets
 }
 
 // rangeError is an error about IP_LOCAL_PORT_RANGE only.
@@ -89,6 +103,8 @@ type socketError struct {
 }
 
 const (
+	openPorts      = "sites can open ports of this server after a change of the units of systemd"
+	chosenPorts    = "sites can choose which of the ports that the system gives to anybody they get, usually from 32768 on"
 	unusualSockets = "sites can open sockets of unusual kinds, such as SCTP, which none of them needs"
 	abstractNames  = "sites can reach programs of each other that listen at an abstract name"
 )
