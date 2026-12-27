@@ -1109,6 +1109,26 @@ func TestExpiredKeepsWeeksAndMonths(t *testing.T) {
 	}
 }
 
+// One week is the present one. That matters if all of its newer backups are of states that somebody wanted
+// to get rid of.
+func TestExpiredKeepsTheOrdinaryOneOfTheWeek(t *testing.T) {
+	monday := time.Date(2026, 12, 21, 2, 10, 0, 0, time.UTC)
+	snaps := []snapshot{{ID: "ordinary", Host: "a.test", Time: monday}}
+	for days := 1; days < 7; days++ {
+		snaps = append(snaps, snapshot{ID: strconv.Itoa(days), Host: "a.test", Time: monday.AddDate(0, 0, days), Reason: api.BackupBeforeRestore})
+	}
+	now := monday.AddDate(0, 0, 6)
+	always := func(string) bool { return true }
+	for _, test := range []struct {
+		keep keeping
+		want []string
+	}{{keeping{Days: 3}, []string{"ordinary", "1", "2"}}, {keeping{Days: 3, Weeks: 1}, []string{"1", "2"}}, {keeping{Days: 3, Months: 1}, []string{"1", "2"}}} {
+		if got := expired(snaps, always, now, test.keep); !slices.Equal(got, test.want) {
+			t.Errorf("%+v: %q go, want %q", test.keep, got, test.want)
+		}
+	}
+}
+
 // Whoever wants to keep everything may give any number, also one that no date can be computed with.
 func TestExpiredWithHugeNumbers(t *testing.T) {
 	now := time.Date(2026, 12, 23, 2, 10, 0, 0, time.UTC)

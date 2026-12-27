@@ -159,7 +159,7 @@ func TestRandomExpiry(t *testing.T) {
 			}
 			here := r.IntN(2) == 0
 			if r.IntN(4) == 0 { // somebody has deleted the site, maybe so long ago that all go
-				here = false
+				here, now = false, now.Add(time.Second) // later than all others
 				snaps = append(snaps, snapshot{ID: "deletion", Host: "a.test", Time: now, Reason: api.BackupBeforeDeletion})
 				now = now.AddDate(0, 0, r.IntN(2*keep.Days))
 			}
