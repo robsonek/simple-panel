@@ -104,13 +104,20 @@ work
 	return p
 }
 
+// write keeps the file, because the script has a lock on one of them, and never empties it first: the script may look
+// at that moment, and would take a pause that is only written again for one that has ended.
 func (p *pausing) write(name, content string) {
 	p.t.Helper()
 	path := filepath.Join(p.root, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		p.t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o755)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	_, err = f.WriteString(content)
+	if err := errors.Join(err, f.Truncate(int64(len(content))), f.Close()); err != nil {
 		p.t.Fatal(err)
 	}
 }
@@ -484,11 +491,13 @@ func TestASignalLongBeforeTheCommandIsThere(t *testing.T) {
 		t.Fatal("the script starts the command in another way")
 	}
 	p.write("run", script)
+	began := time.Now()
 	p.start()
 	p.until("the start", func() bool { return p.read("logs/program-queue.state") == "runs" })
 	time.Sleep(200 * time.Millisecond)
-	if took, code := p.stop(); code != 0 || took < time.Second {
-		t.Errorf("exit code %d after %s", code, took)
+	// From the start, because nobody knows how late this one is on a computer that is busy.
+	if _, code := p.stop(); code != 0 || time.Since(began) < 2500*time.Millisecond {
+		t.Errorf("exit code %d after %s", code, time.Since(began))
 	}
 	if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {
 		t.Errorf("it did %q", did)
@@ -617,11 +626,25 @@ func TestCommandsAtTheSameMoment(t *testing.T) {
 
 	// A stop that comes while a restart is at it. It is told that the program stands still, and that stays so.
 	p := newPausing(t)
+	// The script looks for a pause again and again. As long as there is this file, it does not notice any.
+	const deaf, notices = "deaf", "! paused || kill -USR1 $$"
+	script := p.read("run")
+	if strings.Count(script, notices) != 1 {
+		t.Fatal("the script notices a pause in another way")
+	}
+	p.write("run", strings.Replace(script, notices, `[ -e "$HOME/`+deaf+`" ] || `+notices, 1))
+	queue := ownProgram{p.client, "queue"}
 	p.start()
 	p.did("begins with one")
-	restarts := slow(p).begins(t.Context(), "restart", "queue")
+	p.write(deaf, "")
+	restarts := p.begins(t.Context(), "restart", "queue")
 	p.until("the pause of the restart", func() bool { return pause(p) })
-	p.must("queue is paused.", "stop", "queue")
+	stops := p.begins(t.Context(), "stop", "queue")
+	p.until("the pause of the stop", queue.isPausedForGood)
+	p.remove(deaf)
+	if out, code := stops(); code != 0 || !strings.Contains(out, "queue is paused.") {
+		t.Errorf("the stop: exit %d, %q", code, out)
+	}
 	if out, code := restarts(); code != 1 || !strings.Contains(out, "somebody has paused queue meanwhile, so it stays paused. It starts again with: simple-panel program start queue") {
 		t.Errorf("the restart: exit %d, %q", code, out)
 	}
@@ -632,14 +655,16 @@ func TestCommandsAtTheSameMoment(t *testing.T) {
 	p.must("queue runs.", "start", "queue")
 	p.write(pausingWork, "")
 	p.until("the second start", func() bool { return strings.Count(p.read("did"), "begins") == 2 })
-	stops := p.begins(t.Context(), "stop", "queue")
+	p.write(deaf, "")
+	stops = p.begins(t.Context(), "stop", "queue")
 	p.until("the pause of the stop", func() bool { return pause(p) })
 	gone, leave := context.WithCancel(t.Context())
 	leave()
-	if _, code := p.asks(gone, "restart", "queue"); code != 130 && code != 0 || code == 130 && !pause(p) {
+	if _, code := p.asks(gone, "restart", "queue"); code != 130 || !pause(p) {
 		t.Errorf("a restart that gave up: exit %d, the pause is there: %v", code, pause(p))
 	}
 	p.write("logs/program-queue.pause", "")
+	p.remove(deaf)
 	p.remove(pausingWork)
 	if out, code := stops(); code != 1 || !strings.Contains(out, "queue is not paused any more") {
 		t.Errorf("the stop whose pause was ended: exit %d, %q", code, out)
@@ -663,6 +688,21 @@ func TestCommandsAtTheSameMoment(t *testing.T) {
 	}
 	if now := strings.Count(p.read("did"), "begins"); now == before || pause(p) {
 		t.Errorf("%d starts before and %d after, the pause is there: %v", before, now, pause(p))
+	}
+
+	// One whose pause is ended by others each time before the script has seen it.
+	p.until("it runs", func() bool { return p.read("logs/program-queue.state") == saysRuns })
+	p.write(deaf, "")
+	restarts = p.begins(t.Context(), "restart", "queue")
+	for range 5 {
+		p.until("the next attempt", func() bool { return pause(p) })
+		if err := queue.endPause(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.remove(deaf)
+	if out, code := restarts(); code != 0 || !strings.HasSuffix(out, "queue has started again.\n") {
+		t.Errorf("one that others get in the way of: exit %d, %q", code, out)
 	}
 }
 

@@ -581,7 +581,7 @@ func (p ownProgram) restart(ctx context.Context, stdout io.Writer) error {
 		return p.off()
 	}
 	var err error
-	for range 3 {
+	for range 10 { // each time others were faster
 		if err = p.askAgain(ctx, stdout); !errors.Is(err, errStarted) {
 			break
 		}
