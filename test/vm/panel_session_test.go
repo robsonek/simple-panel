@@ -81,7 +81,7 @@ func TestSetupTLSPanelSession(t *testing.T) {
 func checkPasskey(t *testing.T, b *browser) {
 	t.Helper()
 	device := &passkeytest.Browser{Origin: b.base}
-	page := b.confirm(t, "/account/passkeys", b.post(t, "/account/passkeys", url.Values{"name": {"Phone"}}), "at panel.test")
+	page := b.post(t, "/account/passkeys", url.Values{"name": {"Phone"}, "current": {accountPassword}, "code": {b.freshCode(t)}})
 	m := regexp.MustCompile(`data-options="([^"]+)"`).FindStringSubmatch(page.body)
 	if m == nil {
 		t.Fatalf("the page asks the browser for no passkey: %d", page.status)

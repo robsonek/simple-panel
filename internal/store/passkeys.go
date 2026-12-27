@@ -36,6 +36,7 @@ type Passkey struct {
 	Transports     []string
 	CreatedAt      time.Time
 	LastUsedAt     time.Time // zero if it never was
+	CopiedAt       time.Time // when there was a sign of a copy for the last time, zero if there was none
 }
 
 // PasskeyUse is a signature that was found valid, see Code.
@@ -47,21 +48,24 @@ type PasskeyUse struct {
 }
 
 const passkeyColumns = `passkeys.id, name, domain, credential_id, public_key, sign_count, backup_eligible, backed_up,
-	transports, passkeys.created_at, last_used_at`
+	transports, passkeys.created_at, last_used_at, copied_at`
 
 // scan reads the passkeyColumns after first.
 func (p *Passkey) scan(scan func(...any) error, first ...any) error {
 	var transports string
 	var created int64
-	var used sql.NullInt64
+	var used, copied sql.NullInt64
 	err := scan(append(first, &p.ID, &p.Name, &p.Domain, &p.CredentialID, &p.PublicKey, &p.SignCount, &p.BackupEligible, &p.BackedUp,
-		&transports, &created, &used)...)
+		&transports, &created, &used, &copied)...)
 	if err != nil {
 		return err
 	}
 	p.Transports, p.CreatedAt = strings.Fields(transports), fromMillis(created)
 	if used.Valid {
 		p.LastUsedAt = fromMillis(used.Int64)
+	}
+	if copied.Valid {
+		p.CopiedAt = fromMillis(copied.Int64)
 	}
 	return nil
 }
@@ -211,6 +215,15 @@ func (s *Store) RemovePasskey(ctx context.Context, userID, id int64, keep []byte
 	})
 	if err != nil {
 		return fmt.Errorf("remove passkey: %w", err)
+	}
+	return nil
+}
+
+// MarkPasskeyCopied remembers that a passkey has signed without counting up. Whoever has tried it may be
+// the one with the copy, so the owner has to see it as well. It is no error if the passkey is gone.
+func (s *Store) MarkPasskeyCopied(ctx context.Context, id int64, at time.Time) error {
+	if _, err := s.exec(ctx, "UPDATE passkeys SET copied_at = ? WHERE id = ?", millis(at), id); err != nil {
+		return fmt.Errorf("mark passkey: %w", err)
 	}
 	return nil
 }
