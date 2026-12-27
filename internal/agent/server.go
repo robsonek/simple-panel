@@ -120,6 +120,7 @@ func (a *Agent) machine() api.ServerStatus {
 	a.mu.Unlock()
 	problem, idle, unknown := a.networkTrouble()
 	if problem == "" && len(idle) > 0 {
+		s.NetworkIdle = true
 		problem = "the rules for what sites reach in the network are there again, but these closed sites do not start: " + strings.Join(idle, ", ")
 	}
 	if problem != "" && len(still) > 0 {

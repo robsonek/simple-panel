@@ -34,7 +34,7 @@ The panel can do that only once the server has run for 15 minutes, so that there
 
 ## Recommendations
 
-Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**, with what it leads to and one command that corrects it. The panel does not change these settings by itself.
+Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**, with what it leads to and one command that corrects it. The panel does not change these settings by itself. Only [the one about open sites](#sites-that-reach-everything) is followed in the panel and has no command.
 
 1. Choose **Copy the command**.
 2. Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.
@@ -47,6 +47,16 @@ A wrong clock is also a warning on the dashboard, because nobody can sign in onc
 **Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB needs twice as much by then, or if the same goes wrong again after it was right.
 
 What the panel cannot find out, for example because MariaDB does not run, is named there as well. It does not count as in order.
+
+### Sites that reach everything
+
+"3 sites reach everything on this server and in its private network" names the sites whose [network is open](sites.md#what-a-site-reaches). Whoever breaks into one of them gets to your other applications and servers from there. This is a recommendation and no warning: nothing is broken, and nobody gets a mail about it.
+
+1. Choose the first site, which leads to its tab **Network**, and then **Close the network**. The page says what stops working.
+2. Try the site. If something is refused, [allow just that](sites.md#if-something-is-refused).
+3. Go on with the next one, as soon as you know that the first one works.
+
+If you hide it, it stays hidden, also for further sites, until no site is open any more. It is not there while the rules below cannot be loaded, because no site can be closed then.
 
 ### The rules for the network
 

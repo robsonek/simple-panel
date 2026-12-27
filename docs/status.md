@@ -28,9 +28,15 @@ The user of a site has the same command, without `sudo` and without a domain, in
 simple-panel status
 ```
 
-It shows only this site: PHP and its limits, memory and processes, programs, Redis, cron jobs, the certificate, the backups and what differs. It says nothing about other sites. If the reason for a problem of your site is only for the administrator to know, it says that there is a problem, and he sees the rest in the panel. What is wrong with the server as a whole is not in it.
+It shows only this site: PHP and its limits, memory and processes, programs, Redis, cron jobs, what it reaches in the network, the certificate, the backups and what differs. It says nothing about other sites. If the reason for a problem of your site is only for the administrator to know, it says that there is a problem, and he sees the rest in the panel. What is wrong with the server as a whole is not in it.
 
 Only a few answers are given within ten seconds, one after the other. So a script that asks all the time waits longer and longer.
+
+## What a site reaches
+
+The line **Network** of a site has "open" or "closed", and the exceptions of a closed one, see [What a site reaches](sites.md#what-a-site-reaches). An open site is no problem, so it changes no exit code. In the report about the whole server, all open sites together are one recommendation.
+
+"closed by its settings" means that the server is to close the network, but that it is not certain whether the rules for that are in place. If something is wrong with them, that is among the problems. The user of a site always reads it like that: how the server is protected, only its administrator learns.
 
 ## The exit code
 
@@ -69,6 +75,8 @@ sudo simple-panel status --json
 Each text is on one line. Times are in UTC, such as `2026-12-26T22:10:00Z`, and sizes in bytes. What is not known is `null` and never missing, and so is what there is not, such as `php` for a static site. The `state` of a site is `active`, `disabled`, `working` while it is being changed, when more than usual can be `null`, or `attention`. It is `missing` if the panel lists a site that the server does not have any more: then only its settings and its backups are there, and the rest is `null`. It is `damaged` if its files or its system user are gone. `differences` is `null` in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is `null`, because the server has not looked for any yet.
 
 A program whose `state` is `unknown` is there, but it cannot be told whether it works or is paused.
+
+`network` of a site has `closed`, which is `false` for an open one, its `exceptions` as texts, and `certain`. That is `true` if the site was seen to be like that, and `false` if the rules are not in place, if nobody knows, or if the user of the site asks. The field is `null` if that is not known, such as while the site is being changed.
 
 The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel.
 

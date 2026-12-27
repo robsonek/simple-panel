@@ -827,6 +827,13 @@ func (a *Agent) checkSites(_ context.Context, _ struct{}, _ rpc.Progress) (api.S
 		for _, program := range programs {
 			site.Programs = append(site.Programs, program.Name)
 		}
+		if slices.Contains([]string{api.SiteComplete, api.SiteNoUser, api.SiteNoFiles}, site.State) {
+			if spec, err := a.loadSpec(specPath(acct.Domain)); err != nil {
+				slog.Error("cannot tell what a site reaches in the network", "site", acct.Domain.String(), "error", err)
+			} else if spec != nil {
+				site.Network = &spec.Network
+			}
+		}
 		check.Sites = append(check.Sites, site)
 	}
 	return check, nil

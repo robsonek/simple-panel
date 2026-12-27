@@ -118,6 +118,11 @@
       "programs": null,
       "redis": [],
       "cron_jobs": [],
+      "network": {
+        "closed": false,
+        "exceptions": [],
+        "certain": true
+      },
       "certificate": null,
       "backups": [
         {
@@ -193,6 +198,14 @@
           "next": null
         }
       ],
+      "network": {
+        "closed": true,
+        "exceptions": [
+          "port 25 of this server",
+          "10.0.0.5 port 5432"
+        ],
+        "certain": true
+      },
       "certificate": {
         "ends": "2026-12-26T21:10:00Z",
         "trusted": true

@@ -139,6 +139,7 @@ type Site struct {
 	Programs         []Program    `json:"programs"` // nil if not known, as the lists below
 	Redis            []Redis      `json:"redis"`
 	CronJobs         []CronJob    `json:"cron_jobs"`
+	Network          *Network     `json:"network"`
 	Certificate      *Certificate `json:"certificate"`
 	Backups          []Place      `json:"backups"`
 	// BackupBytes is how large the site is in its last backup, with its databases. To count the files themselves
@@ -163,6 +164,15 @@ type PHP struct {
 	MaxSeconds   int     `json:"max_seconds"`
 	MaxInputVars int     `json:"max_input_vars"`
 	MaxRequests  int     `json:"max_requests"` // at the same time
+}
+
+// Network is what the settings on the server say about what the site reaches. That a site is open is no problem.
+type Network struct {
+	Closed     bool     `json:"closed"`
+	Exceptions []string `json:"exceptions"` // of a closed site: "port 25 of this server", "10.0.0.5 port 5432"
+	// Certain: the site was seen to be as these settings say. If it is false, the rules for that are not in place, or that is not
+	// known. For the user of the site it is always false, because he does not learn how the server is.
+	Certain bool `json:"certain"`
 }
 
 // Program runs all the time. Its command is not here: it can have a password in it, and this goes to other programs.
@@ -214,6 +224,13 @@ type Certificate struct {
 func (r *Report) Finish() {
 	r.Version = Version
 	r.Problems, r.Unknown, r.Skipped, r.Sites = append([]Problem{}, r.Problems...), append([]Missing{}, r.Unknown...), append([]Missing{}, r.Skipped...), append([]Site{}, r.Sites...)
+	for i, site := range r.Sites {
+		if site.Network != nil {
+			network := *site.Network
+			network.Exceptions = append([]string{}, network.Exceptions...)
+			r.Sites[i].Network = &network
+		}
+	}
 	if r.Server != nil {
 		r.Server.Recommendations = append([]Problem{}, r.Server.Recommendations...)
 	}

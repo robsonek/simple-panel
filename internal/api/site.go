@@ -67,6 +67,9 @@ type CheckedSite struct {
 	Programs []ident.ProgramName `json:",omitempty"`
 	// ProgramsUnknown: what the agent has recorded about them cannot be read, so Programs is empty.
 	ProgramsUnknown bool `json:",omitempty"`
+	// Network is what counts on the server for the site. It is nil if that is not known, such as while the site is changed
+	// or after a change that was cut off.
+	Network *NetworkSpec `json:",omitempty"`
 }
 
 // Values of CheckedSite.State. The first one that is true counts.

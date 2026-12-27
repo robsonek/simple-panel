@@ -23,7 +23,22 @@ type advice struct {
 
 	Title, Why string
 
-	Command string // for the server, "" if something has to be done first
+	Command string // for the server, "" if something has to be done first, or in the panel
+
+	Sites []adviceSite // that it is about, if it is about some
+}
+
+type adviceSite struct {
+	Name string
+	Path string // of the tab on which it is followed
+}
+
+// Names are those of the sites.
+func (a advice) Names() (names []string) {
+	for _, site := range a.Sites {
+		names = append(names, site.Name)
+	}
+	return names
 }
 
 const (
@@ -32,11 +47,12 @@ const (
 	poolAdvice    = "buffer-pool"
 	redisAdvice   = "overcommit"
 	networkAdvice = "network-rules"
+	openAdvice    = "open-sites"
 	mailAdvice    = "notifications"
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", mailAdvice: "the notifications"}
+var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", openAdvice: "the network of sites", mailAdvice: "the notifications"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -117,6 +133,37 @@ func adviceAboutNetwork(s api.ServerStatus) (a advice, ok bool) {
 	}
 	return advice{Key: networkAdvice, State: "all-open", Title: networkTitle, Command: networkCommand,
 		Why: sentenceEnd(capital(s.NetworkProblem)) + " Nothing that worked before is affected, and all sites run as usual. As long as no site is closed, these rules only note what the sites reach, so you can hide this. The panel tries it again every few minutes. The command shows more."}, true
+}
+
+// adviceAboutOpenSites is about all sites that reach everything on the server, as they are there and not as the panel wants
+// them. known is false if there can be others, or if nobody can close one at present: then there is no advice that anybody
+// could follow, see adviceAboutNetwork.
+func (h *health) adviceAboutOpenSites() (a advice, ok, known bool) {
+	if h.Server == nil || h.Check == nil || h.Server.NetworkUnknown || networkBroken(*h.Server) != "" {
+		return a, false, false
+	}
+	known = true
+	for _, checked := range h.Check.Sites {
+		site := h.site(checked.Domain)
+		switch {
+		case checked.Network == nil:
+			known = false
+		case site != nil && !checked.Network.Closed:
+			a.Sites = append(a.Sites, adviceSite{checked.Domain.String(), fmt.Sprintf("/sites/%d/network", site.ID)})
+		}
+	}
+	if len(a.Sites) == 0 {
+		return a, false, known
+	}
+	slices.SortFunc(a.Sites, func(x, y adviceSite) int { return strings.Compare(x.Name, y.Name) })
+	a.Key, a.State = openAdvice, "open"
+	a.Title = counted(len(a.Sites), "site") + " reach everything on this server and in its private network"
+	if len(a.Sites) == 1 {
+		a.Title = "1 site reaches everything on this server and in its private network"
+	}
+	a.Why = "So does whoever breaks into a site like that: he gets to the applications behind other sites, past their passwords, to services such as a mail server, and to your other servers. " +
+		"Close the network of each site on its tab Network, one after the other, and try it afterwards. What it needs nevertheless, you allow there."
+	return a, true, known
 }
 
 // warns reports whether the advice is a warning as well, until somebody hides it.
@@ -237,6 +284,9 @@ func (h *health) aboutSettings(hidden map[string]string) {
 		h.NotKnown = unknownSettings(*h.Settings)
 		all = append(all, adviceOf(*h.Settings)...)
 	}
+	if a, ok, _ := h.adviceAboutOpenSites(); ok {
+		all = append(all, a)
+	}
 	if h.Notify != nil && !h.Notify.On {
 		all = append(all, adviceAboutMails)
 	}
@@ -263,6 +313,7 @@ func (h *health) aboutSettings(hidden map[string]string) {
 // the same goes wrong another time. What is not known may still be wrong.
 func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]string) {
 	known := map[string]bool{networkAdvice: h.Server != nil && !h.Server.NetworkUnknown, mailAdvice: h.Notify != nil}
+	_, _, known[openAdvice] = h.adviceAboutOpenSites()
 	if h.Settings != nil {
 		maps.Copy(known, knownTopics(*h.Settings))
 	}
@@ -275,6 +326,14 @@ func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]
 			s.Log.Error("advice stays hidden although it was followed", "about", key, "error", err)
 		}
 	}
+}
+
+// OpenSites is the advice about them for the dashboard, or nil if there is none or somebody has hidden it.
+func (h *health) OpenSites() *advice {
+	if i := slices.IndexFunc(h.Advice, func(a advice) bool { return a.Key == openAdvice }); i >= 0 {
+		return &h.Advice[i]
+	}
+	return nil
 }
 
 // advised counts the advice that is no warning, in words, or returns "" if there is none.

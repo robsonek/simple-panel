@@ -27,8 +27,9 @@ type serverPanel struct {
 	firewall api.FirewallStatus
 	nginx    api.NginxCheck
 	notify   api.NotifyStatus
-	broken   map[string]string // states of sites by domain; "gone" is not on the server
-	silent   map[string]bool   // operations that get no answer
+	broken   map[string]string           // states of sites by domain; "gone" is not on the server
+	silent   map[string]bool             // operations that get no answer
+	networks map[string]*api.NetworkSpec // of the sites by domain; not known without one
 }
 
 func newServerPanel(t *testing.T) *serverPanel {
@@ -78,7 +79,7 @@ func newServerPanel(t *testing.T) *serverPanel {
 			sites, err := p.Store.Sites(context.Background())
 			for _, site := range sites {
 				if state := p.broken[site.Spec.Domain.String()]; state != "gone" {
-					check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain, State: state, Text: map[bool]string{true: "MariaDB may not be running."}[state == api.SiteRestoring]})
+					check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain, State: state, Network: p.networks[site.Spec.Domain.String()], Text: map[bool]string{true: "MariaDB may not be running."}[state == api.SiteRestoring]})
 				}
 			}
 			return check, err

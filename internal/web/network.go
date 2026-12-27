@@ -82,15 +82,15 @@ func (s *server) networkOf(ctx context.Context, site store.Site) networkNow {
 		return unknown("The agent has not told what this site reaches right now.")
 	}
 
-	now := networkNow{Network: &spec.Network, Problem: server.NetworkProblem}
+	problem := networkBroken(server)
+	now := networkNow{Network: &spec.Network, Problem: problem}
 	now.Differs = !sameNetwork(spec.Network, site.Spec.Network) && site.Status() != store.SiteWorking
 	begin := "The settings on the server close the network of this site, but "
 	rest := " Until that is repaired, it is not certain what the site reaches."
 	if !spec.Network.Closed {
-		// Its rules change after its record. A job that has succeeded has seen them.
 		known := serverErr == nil && !server.NetworkUnknown
-		doubt := !siteSettled(site) && (!known || server.NetworkProblem != "" && s.wasClosed(ctx, site))
-		if !doubt && !(known && stillRefused(server, domain)) {
+		settled := siteSettled(site) || known && problem != "" && !s.wasClosed(ctx, site)
+		if networkCertain(*spec, server, known, settled) {
 			now.statusLabel = statusLabel{"Open", "status-secondary"}
 			now.Text = "This site reaches everything on this server and in its private network, also the application behind another site, past its password." + applicationNote(*spec)
 			return now
@@ -102,9 +102,9 @@ func (s *server) networkOf(ctx context.Context, site store.Site) networkNow {
 	case serverErr != nil:
 		now.statusLabel = statusLabel{"Not known", "status-secondary"}
 		now.Text = begin + "it is not known whether the rules for that are in place. " + agentProblem(serverErr)
-	case server.NetworkProblem != "":
+	case problem != "":
 		now.statusLabel = statusLabel{"Not certain", "status-orange"}
-		now.Text = begin + sentenceEnd(server.NetworkProblem) + rest + " The panel tries it again by itself every few minutes, and the dashboard says how to find out more."
+		now.Text = begin + sentenceEnd(problem) + rest + " The panel tries it again by itself every few minutes, and the dashboard says how to find out more."
 	case server.NetworkUnknown:
 		now.statusLabel = statusLabel{"Not known", "status-secondary"}
 		now.Text = begin + "the agent has not found out yet whether the rules for that are in place. Load this page again in a moment."
@@ -113,6 +113,28 @@ func (s *server) networkOf(ctx context.Context, site store.Site) networkNow {
 		now.Text = closedText(*spec)
 	}
 	return now
+}
+
+// networkBroken says why the rules for what sites reach are not in place, or returns "". No site can be closed then. That a
+// closed site does not start although they are, is no reason.
+func networkBroken(server api.ServerStatus) string {
+	if server.NetworkIdle {
+		return ""
+	}
+	return server.NetworkProblem
+}
+
+// networkCertain reports whether what a site reaches is what its settings on the server say. known: the agent has told about
+// the rules. The rules of a site that is opened change after its record. A job that has succeeded has seen them, see settled.
+func networkCertain(spec api.SiteSpec, server api.ServerStatus, known, settled bool) bool {
+	problem := networkBroken(server)
+	if spec.Network.Closed {
+		return known && problem == ""
+	}
+	if !known {
+		return settled
+	}
+	return (settled || problem == "") && !stillRefused(server, spec.Domain)
 }
 
 // stillRefused reports whether the agent names a site among the open ones for which the rules are still those of a closed one.
@@ -561,8 +583,8 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 		return change, "The settings of this site close its network already, so nothing was done."
 	}
 	// Without an answer the agent decides, which closes nothing without the rules.
-	if server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{}); err == nil && server.NetworkProblem != "" {
-		return change, cannotClose(server.NetworkProblem) + " Nothing was changed."
+	if server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{}); err == nil && networkBroken(server) != "" {
+		return change, cannotClose(networkBroken(server)) + " Nothing was changed."
 	}
 	stays := "the internet, its databases, the websites on this server and name servers"
 	if own, _ := ownTarget(site.Spec); own != nil {

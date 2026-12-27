@@ -269,10 +269,13 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 		want   string // what the tab says first
 		differ string
 	}{
-		"in order":                {func(*networkPanel) {}, "Closed This site reaches", ""},
-		"open on the server":      {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Open This site reaches everything", "On the server: open. In the panel: closed, except for port 25 of this server."},
-		"another exception":       {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches", "On the server: closed, except for port 26 of this server."},
-		"the rules are missing":   {func(p *networkPanel) { p.server.NetworkProblem = "the rules <b>are</b> gone" }, "Not certain The settings on the server close the network of this site, but the rules <b>are</b> gone. Until that is repaired", ""},
+		"in order":              {func(*networkPanel) {}, "Closed This site reaches", ""},
+		"open on the server":    {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Open This site reaches everything", "On the server: open. In the panel: closed, except for port 25 of this server."},
+		"another exception":     {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches", "On the server: closed, except for port 26 of this server."},
+		"the rules are missing": {func(p *networkPanel) { p.server.NetworkProblem = "the rules <b>are</b> gone" }, "Not certain The settings on the server close the network of this site, but the rules <b>are</b> gone. Until that is repaired", ""},
+		"another does not start": {func(p *networkPanel) {
+			p.server = api.ServerStatus{NetworkProblem: "these closed sites do not start: b.example", NetworkClosed: true, NetworkIdle: true}
+		}, "Closed This site reaches", ""},
 		"not looked at":           {func(p *networkPanel) { p.server.NetworkUnknown = true }, "Not known", ""},
 		"nothing about the rules": {func(p *networkPanel) { p.fails[api.OpServerStatus] = errors.New("hang up") }, "Not known", ""},
 		"no answer":               {func(p *networkPanel) { p.fails[api.OpSiteList] = errors.New("hang up") }, "Not known The panel cannot reach its agent", ""},
