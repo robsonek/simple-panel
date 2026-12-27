@@ -535,9 +535,9 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	switch {
 	case answer.Since.IsZero():
 	case list.Short:
-		text += " It has notes since " + backupTime(answer.Since) + ", so what runs more rarely is not among them."
+		text += " The panel has notes since " + backupTime(answer.Since) + ", so what runs more rarely is not among them."
 	default:
-		text += " It has notes about the last 30 days, so what runs more rarely is not among them."
+		text += " The panel has notes about the last 30 days, so what runs more rarely is not among them."
 	}
 	if list.Full || list.More > 0 || list.Unknown {
 		text += " There can be more, because the list is not complete."

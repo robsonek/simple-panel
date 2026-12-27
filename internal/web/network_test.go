@@ -642,7 +642,7 @@ func TestWhatASiteReachesWithoutAnException(t *testing.T) {
 			t.Errorf("%s: %s", tt.exception, question.text())
 		}
 		if action == "/allow-network" && question.isQuestion() {
-			wantText(t, tt.exception, question, "Containers on this server: those with an address in that network are opened as well")
+			wantText(t, tt.exception, question, "Containers on this server: ")
 		}
 		p.set(spec)
 		removal := p.change(p.get(p.path), p.path+"/remove")

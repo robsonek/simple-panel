@@ -274,7 +274,7 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 	}
 
 	// Nothing is ticked. First what can be allowed, the oldest before the others.
-	wantText(t, "nothing ticked", p.change(page, p.path+"/close"), "Reached lately and refused from then on: 10.0.0.7 port 5432, port 25 of this server, port 22 of this server, port 40000 of this server. It has notes since 13 Dec 2026, 10:01 UTC, so what runs more rarely is not among them. Ends:")
+	wantText(t, "nothing ticked", p.change(page, p.path+"/close"), "Reached lately and refused from then on: 10.0.0.7 port 5432, port 25 of this server, port 22 of this server, port 40000 of this server. The panel has notes since 13 Dec 2026, 10:01 UTC, so what runs more rarely is not among them. Ends:")
 
 	form := page.form(p.path + "/close")
 	form["keep"] = []string{"25", "10.0.0.7 5432"}
@@ -307,8 +307,8 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 		"left out":       {func() { p.answer.Reached.More = 1 }, "There can be more, because the list is not complete."},
 		"rules changed":  {func() { p.answer.Rules = api.NetworkRulesUnknown }, "There can be more, because the list is not complete."},
 		"unread":         {func() { p.answer.Rules, p.answer.Reached = api.NetworkRulesUnknown, api.NetworkNotes{} }, "Not known: what the site has reached lately, and so what may stop working. The panel cannot read its notes about that at present."},
-		"nothing at all": {func() { p.answer.Reached = api.NetworkNotes{} }, "Reached lately and refused from then on: nothing that the panel has noted. It has notes since 13 Dec 2026, 10:01 UTC"},
-		"for long":       {func() { p.answer.Since = p.time.Add(-90 * 24 * time.Hour) }, "It has notes about the last 30 days, so what runs more rarely is not among them."},
+		"nothing at all": {func() { p.answer.Reached = api.NetworkNotes{} }, "Reached lately and refused from then on: nothing that the panel has noted. The panel has notes since 13 Dec 2026, 10:01 UTC"},
+		"for long":       {func() { p.answer.Since = p.time.Add(-90 * 24 * time.Hour) }, "The panel has notes about the last 30 days, so what runs more rarely is not among them."},
 	} {
 		before := p.answer
 		p.agentHas(tt.change)

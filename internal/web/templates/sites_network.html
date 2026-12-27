@@ -149,7 +149,7 @@
   </div>
 </section>
 {{end -}}
-{{if .Loaded}}<div hx-swap-oob="innerHTML:#network-said">What the site reaches: {{.Now.Label}}</div>{{end}}
+{{if .Loaded}}<div class="visually-hidden" hx-swap-oob="innerHTML:#network-said">What the site reaches: {{.Now.Label}}</div>{{end}}
 {{- end}}
 
 {{/* What is missing in a list, which comes before everything else. Argument: a noteList. */}}

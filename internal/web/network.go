@@ -730,7 +730,11 @@ func (s *server) allowNetwork(ctx context.Context, site store.Site, tab *network
 		lines = append(lines, fmt.Sprintf("- What that opens: every server and device from %s to %s, now or later.", access.Network.Addr(), lastAddress(access.Network)))
 	}
 	lines = append(lines, s.today(ctx, site.Spec.Domain, api.NetworkSpec{Networks: []api.NetworkAccess{access}})...)
-	lines = append(lines, forWholeSite, "- Containers on this server: those with an address in that network are opened as well, also at ports that they do not publish.",
+	containers := "those with an address in that network are opened as well, also at ports that they do not publish."
+	if access.Network.IsSingleIP() {
+		containers = "if one has this address, now or later, it is opened, also at ports that it does not publish."
+	}
+	lines = append(lines, forWholeSite, "- Containers on this server: "+containers,
 		"- Stays closed: every address of this server itself, also one in that network. That takes a port of this server.")
 	var secrets []string
 	for _, address := range ident.Metadata {
