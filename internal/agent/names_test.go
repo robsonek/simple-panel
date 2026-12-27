@@ -92,7 +92,7 @@ func TestTheStartIsRemembered(t *testing.T) {
 			t.Errorf("the unit has not run: %v, %v", got, err)
 		}
 	}
-	if err := s.recordStart(nil, nil); err != nil || s.read(guardRecord) != unitMissed+"\n" {
+	if err := s.recordStart(nil, nil); err != nil || !strings.HasSuffix(s.read(guardRecord), unitMissed+"\n") {
 		t.Errorf("a later run of the unit has changed it: %v, %q", err, s.read(guardRecord))
 	}
 
@@ -104,12 +104,39 @@ func TestTheStartIsRemembered(t *testing.T) {
 	if got, err := s.atTheStart(t.Context()); err != nil || len(got) != 2 || got[0].What != "when the server started, sites can open ports: load: no" {
 		t.Errorf("%v, %v", got, err)
 	}
-	// A soft reboot keeps the file, and starts all sites again.
-	s.userspace = time.Now().Add(time.Minute).Unix()
+	// A soft reboot keeps the file, and starts all sites again. It ends the agent.
+	reboot := func(count int) { s.softReboots, s.networkStart = count, "" }
+	reboot(1)
 	if got, err := s.atTheStart(t.Context()); err != nil || len(got) > 0 {
 		t.Errorf("after a soft reboot: %v, %v", got, err)
 	}
-	s.userspace = 0
+	// What an agent writes is about the start at which it has done so.
+	os.Remove(s.at(guardRecord))
+	for _, count := range []int{1, 1, 2} {
+		reboot(count)
+		if got, err := s.atTheStart(t.Context()); err != nil || len(got) != map[int]int{1: 1}[count] {
+			t.Errorf("after soft reboot %d: %v, %v", count, got, err)
+		}
+	}
+	// Without an answer, the unit must not be the first one to write that nothing was missing.
+	os.Remove(s.at(guardRecord))
+	reboot(0)
+	s.fail[systemctl+" show --property=SoftRebootsCount"] = "no answer"
+	if got, err := s.atTheStart(t.Context()); err == nil {
+		t.Errorf("nobody knows which start this is: %v", got)
+	}
+	clear(s.fail)
+	if err := s.recordStart(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.atTheStart(t.Context()); err != nil || len(got) != 1 {
+		t.Errorf("once systemd answers: %v, %v", got, err)
+	}
+	reboot(1)
+	if got, err := s.atTheStart(t.Context()); err != nil || len(got) > 0 {
+		t.Errorf("after a soft reboot once it was known: %v, %v", got, err)
+	}
+	reboot(0)
 	// Names that systemd did not take over were free from then on, whatever else was there.
 	os.Remove(s.at(guardRecord))
 	if err := s.recordStart(nil, errors.New("systemd did not answer")); err != nil {

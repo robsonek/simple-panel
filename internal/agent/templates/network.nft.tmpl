@@ -35,10 +35,11 @@
 		meta l4proto { tcp, udp } th dport 53 accept
 		goto {{template "network-rest" .}}
 	}
-	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets.
+	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets, also if a network
+	# with one of them is an exception.
 	chain {{if .Open}}open_{{end}}away {
-		ip daddr 169.254.0.0/16 goto {{if .Open}}note{{else}}refuse{{end}}
-		ip6 daddr { fe80::/10, fd00:ec2::254 } goto {{if .Open}}note{{else}}refuse{{end}}
+		ip daddr { {{.Secret4}} } goto {{if .Open}}note{{else}}refuse{{end}}
+		ip6 daddr { {{.Secret6}} } goto {{if .Open}}note{{else}}refuse{{end}}
 		meta l4proto { tcp, udp } th dport 53 accept
 {{- if not .Open}}
 		meta skuid . ip daddr @nets4 accept
@@ -219,7 +220,8 @@ table inet simple_panel {
 {{- template "network-reach" .ForClosed}}
 	# A listener of the site answers, and writes the number of the site into the mark of the connection. Without that mark
 	# it is no answer, whatever the kernel says: of a connection from before these rules it only knows who has sent
-	# something first since then.
+	# something first since then. What a program has written before it has closed its end, the kernel sends without a user, and
+	# so these rules do not see it.
 	chain answer {
 		tcp flags & (syn | ack) == syn | ack ct mark set meta skuid accept
 		meta l4proto tcp meta skuid . ct mark @own accept
