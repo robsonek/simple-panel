@@ -883,7 +883,7 @@ while (true) {
 	checkHealthy(t, spec)
 
 	// Enabled again before the half minute is over, it has its three hours again.
-	pid := mainPIDs(t, unit)[unit]
+	this := token()
 	restartProgram(t, spec, "busy")
 	eventually(t, "it is finishing", func() bool { return programState(t, spec, "busy") == api.ProgramFinishing })
 	spec.Enabled = false
@@ -897,8 +897,8 @@ while (true) {
 	mustApply(t, spec)
 	within(t, 8*time.Second, "it has its own time again", func() bool { return time.Until(programOutput(t, spec, "busy").Until) > 2*time.Hour })
 	time.Sleep(time.Until(began.Add(45 * time.Second)))
-	if now, state := mainPIDs(t, unit)[unit], programState(t, spec, "busy"); now != pid || state != api.ProgramFinishing {
-		t.Errorf("45 seconds after the site was disabled and enabled again it is %s, with the process %s and not %s", state, now, pid)
+	if now, state := token(), programState(t, spec, "busy"); now != this || state != api.ProgramFinishing {
+		t.Errorf("45 seconds after the site was disabled and enabled again it is %s, and the start %s and not %s", state, now, this)
 	}
 }
 
