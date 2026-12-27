@@ -65,13 +65,13 @@ What has to survive a deployment, such as the settings and the uploads, is in `s
 Deployer stops if `current` is a directory. Make it a link, and take over the settings and the uploads. These lines are for Laravel, and visitors notice nothing:
 
 ```sh
-mkdir -p shared
-cp current/.env shared/.env
-cp -a current/storage shared/storage
+mkdir -p shared &&
+cp current/.env shared/.env &&
+cp -a current/storage shared/storage &&
 ln -s previous previous && mv --exchange -T previous current
 ```
 
-The last line makes a link and has it change places with the directory in one step, so `current` is there at every moment. What is uploaded between the third line and the first deployment is only in `previous/storage`. Delete `previous` once the new releases work.
+If one of them fails, the ones after it are not run, and nothing has changed for visitors. The last line makes a link and has it change places with the directory in one step, so `current` is there at every moment. What is uploaded between the third line and the first deployment is only in `previous/storage`. Delete `previous` once the new releases work.
 
 ## Preparing the project
 
@@ -236,9 +236,11 @@ This is what happens then, in this order: the queue finishes its present job and
   vendor/bin/dep site:resume
   ```
 
-Without Deployer, these are the lines for the session on the server, here for a project whose files you replace in place:
+Without Deployer, these are the lines for the session on the server, here for a project whose files you replace in place. Choose **Back up now** on the tab **Backups** of the site before. Copy all of it at once, with the brackets and `set -e`: they have everything stop at the first error, or a migration that fails would be followed by visitors and jobs.
 
 ```sh
+(
+set -e
 simple-panel program stop queue
 cd current
 php artisan down
@@ -248,7 +250,13 @@ php artisan migrate --force
 simple-panel site reload
 simple-panel program start queue
 php artisan up
+)
 ```
+
+If one of the lines fails, those after it are not run: the queue stays paused, and visitors go on seeing the page. The last message says why. Then choose one of these:
+
+- **Repair it, and run all of it again.** What is paused or closed already is no error.
+- **Go back to how it was.** [Restore the files and the databases](backups.md#restoring-a-site) from the backup, so that both fit each other. That leaves the queue paused, so start it with `simple-panel program start queue`. If visitors still see the page, run `php current/artisan up`.
 
 ### For another project
 
