@@ -304,10 +304,11 @@ func noMailAboutALongBackup(t *testing.T, s *mailtest.Server, b *browser) {
 	}
 	systemctl("daemon-reload")
 	systemctl("restart", timer)
-	within(t, time.Minute, "the timer starts a backup", func() bool { return property(t, service, "ActiveState") == "activating" })
-	timers := output(t, "/usr/bin/systemctl", "list-timers", "--all", "--output=json", timer)
-	if state := property(t, timer, "SubState"); state != "running" || !strings.Contains(timers, `"next":null`) {
-		t.Errorf("the timer is %s, and says %s", state, timers)
+	within(t, time.Minute, "the timer starts a backup", func() bool {
+		return property(t, service, "ActiveState") == "activating" && property(t, timer, "SubState") == "running"
+	})
+	if timers := output(t, "/usr/bin/systemctl", "list-timers", "--all", "--output=json", timer); !strings.Contains(timers, `"next":null`) {
+		t.Errorf("the timer has a next time: %s", timers)
 	}
 	for range 4 {
 		looks(t, 1)
