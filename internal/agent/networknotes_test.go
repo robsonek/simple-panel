@@ -123,7 +123,7 @@ func TestWhatASiteHasTried(t *testing.T) {
 	n.lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no answer") }
 	n.mustEnsure()
 	n.listeners("25 0 7 master /system.slice/system-postfix.slice/postfix@-.service", "4000 0 8 docker-proxy /system.slice/docker.service", "4300 20001 9 evil /user.slice",
-		"4400 20000 10 evil /user.slice", "4500 1000 11 node /user.slice/user-1000.slice/session-1.scope", "4600 20777 12 evil /x")
+		"4400 20000 10 evil /user.slice", "4500 1000 11 node /user.slice/user-1000.slice/session-1.scope", "4600 20777 12 evil /x", "80 1000 13 docker-proxy /user.slice")
 	for _, port := range []int{25, 3001, 4000, 4100, 4200, 4300, 4400, 4500, 4600} {
 		n.note("refused4", 20000, "127.0.0.1", "tcp", port, 10)
 	}
@@ -179,7 +179,7 @@ func TestWhatASiteHasTried(t *testing.T) {
 			t.Errorf("port %s: %s, want %s", port, uses[port], want)
 		}
 	}
-	if text, want := useOf(t, got.Ports), `[{"Port":"80","Use":{}},{"Port":"3001","Use":{}},{"Port":"4000","Use":`+uses["4000"]+`}]`; text != want {
+	if text, want := useOf(t, got.Ports), `[{"Port":"80","Use":{"Listeners":[{"Program":"docker-proxy"}]}},{"Port":"3001","Use":{}},{"Port":"4000","Use":`+uses["4000"]+`}]`; text != want {
 		t.Errorf("ports %s, want %s", text, want)
 	}
 
