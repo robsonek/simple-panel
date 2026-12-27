@@ -427,7 +427,9 @@ func TestARemovalIsHeard(t *testing.T) {
 	done := make(chan struct{})
 	go func() { n.KeepNetwork(ctx); close(done) }()
 	defer func() { cancel(); <-done }()
-	for i := range networkRepairs - 1 { // besides the one with which it begins
+	// A removal right between a load and the look after it costs one load more, and after networkRepairs of them nobody
+	// listens until the next look, see TestTheRulesAreNotLoadedWithoutEnd. So these are few enough for any order.
+	for i := range networkRepairs / 3 {
 		deadline := time.Now().Add(10 * time.Second)
 		for table := ""; table == ""; table, _ = n.loaded() {
 			if time.Now().After(deadline) {
