@@ -622,10 +622,151 @@ func TestAClosingWithAFullDisk(t *testing.T) {
 	closed := closedSpec(spec, nil, nil)
 	closed.PHP = new(*spec.PHP)
 	closed.PHP.MemoryMB++
-	if _, err := n.request(closed); err == nil || err.Error() != "failed: the disk of the server is full, so the site was not changed" {
+	const full = "failed: the disk of the server is full, so the site was not changed"
+	if _, err := n.request(closed); err == nil || err.Error() != full {
 		t.Errorf("%v", err)
 	}
 	if n.reach(20000) != "open" || n.dropIns(spec) != 0 {
 		t.Errorf("it is %s, with %d drop-ins", n.reach(20000), n.dropIns(spec))
+	}
+}
+
+// The rules cannot be made any more, and those that are loaded refuse the site what it is to reach. That is trouble, although
+// no site is to be closed.
+func TestAnOpenSiteThatTheRulesStillClose(t *testing.T) {
+	n := newNetKernel(t)
+	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
+	n.mustRequest(closedSpec(spec, nil, nil))
+	n.mustRequest(other)
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	if _, err := n.request(spec); err == nil {
+		t.Fatal("it was opened")
+	}
+	for _, agent := range []string{"the same", "the next"} { // which has loaded nothing itself
+		if agent == "the next" {
+			n.networkGiven, n.networkContent, n.networkTable = "", "", ""
+		}
+		if err := n.renewNetwork(t.Context()); err == nil {
+			t.Fatal("the rules were made")
+		}
+		status := n.machine()
+		if !status.NetworkClosed || !strings.Contains(status.NetworkProblem, "refused: a.test") {
+			t.Errorf("%s agent: %t %q", agent, status.NetworkClosed, status.NetworkProblem)
+		}
+		if warnings := n.status(spec).Warnings; len(warnings) != 1 || !strings.Contains(warnings[0], "may still be refused") || !strings.Contains(warnings[0], "not supported") {
+			t.Errorf("%s agent: %q", agent, warnings)
+		}
+		if warnings := n.status(other).Warnings; len(warnings) != 0 {
+			t.Errorf("%s agent, another site: %q", agent, warnings)
+		}
+	}
+	n.refuse, n.broken = "", ""
+	if err := n.renewNetwork(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if status := n.machine(); status.NetworkClosed || status.NetworkProblem != "" || len(n.status(spec).Warnings) != 0 {
+		t.Errorf("later: %+v, %q", status, n.status(spec).Warnings)
+	}
+}
+
+// Something of the rules waits for systemd to read it, and systemd does not. An open site has nothing to do with that.
+func TestAnOpenSiteDoesNotWaitForTheUnitsOfTheRules(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.mustRequest(spec)
+	n.mustEnsure()
+	reloads := 0
+	n.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+		if c.Path == systemctl && slices.Contains(c.Args, "daemon-reload") {
+			reloads++
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: systemctl, Code: 1, Stderr: "Transport endpoint is not connected"}
+		}
+		return n.Run(ctx, c)
+	})
+	if err := n.mark(networkMarker, markApply); err != nil {
+		t.Fatal(err)
+	}
+	spec.Aliases = []ident.Domain{domain(t, "alias.test")}
+	n.mustRequest(spec)
+	if reloads != 0 {
+		t.Errorf("%d reloads", reloads)
+	}
+	// With files from a change that was cut off, it has.
+	for _, f := range networkDropIns(spec.User.String(), 20000) {
+		n.write(f.path, "[Unit]\n")
+	}
+	spec.Aliases = nil
+	if _, err := n.request(spec); err == nil || !strings.Contains(err.Error(), "Transport endpoint") {
+		t.Errorf("nobody reads why: %v", err)
+	}
+}
+
+// If the unit of the rules is down, the site could not start as long as it depends on it.
+func TestAnOpeningWhileTheUnitIsDown(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.mustRequest(closedSpec(spec, nil, nil))
+	for state, want := range map[string]int{"active exited": 3, "failed failed": 0} {
+		n.mustRequest(closedSpec(spec, nil, nil))
+		n.states[networkUnit] = state
+		left := -1
+		n.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+			if c.Path == nginxProgram && left < 0 {
+				left = n.dropIns(spec)
+			}
+			return n.Run(ctx, c)
+		})
+		spec.Aliases = []ident.Domain{domain(t, "alias.test")}
+		n.mustRequest(spec)
+		n.run = n
+		if left != want || n.dropIns(spec) != 0 {
+			t.Errorf("%s: %d files while the site is changed, want %d, and %d afterwards", state, left, want, n.dropIns(spec))
+		}
+	}
+}
+
+// nft has taken the rules, and nobody has seen them in the kernel. So it is not said that the site is open.
+func TestAnOpeningThatNobodyHasSeen(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.mustRequest(closedSpec(spec, nil, nil))
+	n.silent = "Operation not permitted"
+	if _, err := n.request(spec); err == nil || !strings.Contains(err.Error(), "may still be closed") {
+		t.Errorf("%v", err)
+	}
+	n.silent = ""
+	n.mustEnsure()
+	if as, seen, err := n.networkAsRecorded(spec, 20000); err != nil || !as || !seen {
+		t.Errorf("%t, %t, %v", as, seen, err)
+	}
+	n.networkGiven = "rules of which nobody knows whether nft has loaded them"
+	if as, _, err := n.networkAsRecorded(spec, 20000); err != nil || as {
+		t.Errorf("%t, %v", as, err)
+	}
+}
+
+// A site that is brought back open next to a closed one is there, also if the rules cannot be made for it.
+func TestASiteThatIsBroughtBackWithoutTheRules(t *testing.T) {
+	s, _, _ := backupServer(t)
+	n := &netKernel{server: s}
+	n.run = n
+	n.write(nftProgram, "")
+	n.write(portRange, "32768\t60999\n")
+	n.mustRequest(closedSpec(phpSite(t, "other.test"), nil, nil))
+	spec := phpSite(t, "a.test")
+	s.backUp(t)
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	var said []string
+	if err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain}, func(m string) { said = append(said, m) }); err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "Warning: ") || !strings.Contains(all, "may still be closed") {
+		t.Errorf("nobody says that it may be closed: %s", all)
+	}
+	if record, err := s.loadSpec(specPath(spec.Domain)); err != nil || record == nil {
+		t.Errorf("%v, %v", record, err)
 	}
 }

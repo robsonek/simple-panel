@@ -74,6 +74,8 @@ The end of the setup shows these once. Copy all of them into your password manag
 
    See [A remote place on S3](backups.md#a-remote-place-on-s3) or [A remote place over SFTP](backups.md#a-remote-place-over-sftp).
 
+Then have the server [send you a mail](notifications.md) when something needs you, so that you learn of it without looking.
+
 ## Installing from a script
 
 Options for the setup come after `-s --`. With `--non-interactive`, it asks nothing:

@@ -60,28 +60,34 @@ func (a *Agent) localRange() (first, last int, err error) {
 // leadsHere reports whether a host is this server. A name is looked up. If nobody knows where it
 // leads, it does not count, and neither does what its owner changes later.
 func (a *Agent) leadsHere(ctx context.Context, host string) (bool, error) {
+	here, _, err := a.leads(ctx, host)
+	return here, err
+}
+
+// leads is leadsHere for whoever needs to know that a name could not be looked up.
+func (a *Agent) leads(ctx context.Context, host string) (here, known bool, err error) {
 	addresses := []netip.Addr{}
 	if ip, err := netip.ParseAddr(host); err == nil {
 		addresses = append(addresses, ip)
 	} else if host == "localhost" {
-		return true, nil
+		return true, true, nil
 	} else {
 		ctx, cancel := context.WithTimeout(ctx, targetLookup)
 		defer cancel()
 		if addresses, err = a.lookup(ctx, host); err != nil {
 			slog.Info("cannot look up the target of a proxy", "name", host, "error", err)
-			return false, nil
+			return false, false, nil
 		}
 	}
 	own, err := a.interfaces()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	return slices.ContainsFunc(addresses, func(ip netip.Addr) bool {
 		ip = ip.Unmap()
 		// Nobody has the unspecified one: it leads to the server itself.
 		return ip.IsLoopback() || ip.IsUnspecified() || slices.Contains(own, ip)
-	}), nil
+	}), true, nil
 }
 
 // hostPort returns the two parts of a target.

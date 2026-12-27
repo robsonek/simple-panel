@@ -578,7 +578,7 @@ func checkSSHOpenedByHand(t *testing.T, ola visitorOf) {
 // With a full disk nothing can be written, and a site can be neither closed nor opened. It then is as before, and that is
 // said. Once there is room again, all of it works.
 func TestAFullDiskWhileASiteIsClosed(t *testing.T) {
-	webServer(t)
+	a := webServer(t)
 	aptGet(t, "install", "nftables")
 	networkScripts(t)
 	finishedSetup(t)
@@ -622,7 +622,7 @@ func TestAFullDiskWhileASiteIsClosed(t *testing.T) {
 	reaches(true)
 	full(func() {
 		if err := change(closed); err == nil || !strings.Contains(err.Error(), "no space left") && !strings.Contains(err.Error(), "disk of the server is full") {
-			t.Errorf("it was closed: %v", err)
+			t.Errorf("it was closed: %v\n%s", err, a.logged())
 		} else {
 			t.Log(err)
 		}

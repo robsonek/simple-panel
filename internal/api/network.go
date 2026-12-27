@@ -147,10 +147,11 @@ type SiteNetwork struct {
 	// Network is what counts on the server. The settings of the panel can already be others.
 	Network NetworkSpec
 	Rules   string // one of those above
-	Problem string `json:",omitempty"` // why they are missing or it is not known, for people
+	Problem string `json:",omitempty"` // why they are missing or it is not known, or what is wrong nevertheless, for people
 
 	// Since is when the kernel began to take notes, mostly at the start of the server: it forgets all of them with a
-	// restart. What the site has done before is not in them. Zero if that is not known.
+	// restart. What the site has done before is not in them. Zero if that is not known. If the notes cannot be read, Rules is
+	// NetworkRulesUnknown and both lists are empty.
 	Since time.Time
 	// Reached is what an open site has reached and a closed one would be refused, for NetworkReachedFor. A site that was
 	// closed meanwhile still has it.

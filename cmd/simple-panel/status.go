@@ -123,38 +123,65 @@ func (r rootStatus) report(ctx context.Context, question []string, asJSON bool, 
 		report = status.Nothing(about, "The program that looks at the server has failed.", time.Now())
 	}
 	if report.About == status.AboutServer {
-		r.addWeb(ctx, &report)
+		addUnits(ctx, r.run, &report)
 	}
 	return printReport(report, asJSON, stdout, stderr)
 }
 
 const webUnit = "simple-panel.service"
 
-// addWeb says whether the web interface runs, about which it cannot warn itself.
-func (r rootStatus) addWeb(ctx context.Context, report *status.Report) {
-	state := status.NotSure
-	res, err := r.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/systemctl", Args: []string{"show", "--property=ActiveState,SubState", webUnit}})
-	if err == nil {
-		lines := strings.Fields(res.Stdout)
-		again := slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "SubState=auto-restart") })
-		switch {
-		case slices.Contains(lines, "ActiveState=active"), slices.Contains(lines, "ActiveState=reloading"), slices.Contains(lines, "ActiveState=activating") && !again:
-			state = status.Running
-		case slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "ActiveState=") }):
-			state = status.Stopped
-		}
+const agentUnit = "simple-panel-agent.service"
+
+// addUnits says what systemd knows: whether the web interface runs, about which it cannot warn itself, and whether an
+// agent that gives no answer only finishes its work, such as an installation, before an update of the panel.
+func addUnits(ctx context.Context, run sysrun.Runner, report *status.Report) {
+	addWeb(report, stateOf(ctx, run, webUnit))
+	i := slices.IndexFunc(report.Problems, func(p status.Problem) bool { return p.Key == "agent-stopped" })
+	if i >= 0 && stateOf(ctx, run, agentUnit) == changing {
+		report.Problems = slices.Delete(report.Problems, i, i+1)
+		report.Unknown = append(report.Unknown, status.Missing{What: "whether the agent of the panel works", Reason: "It finishes its work before it ends or starts again.", Keys: []string{"agent-stopped"}})
 	}
+	report.Finish()
+}
+
+// changing is what stateOf returns for a unit that ends or starts, besides status.Running, status.Stopped and
+// status.NotSure.
+const changing = "changing"
+
+func stateOf(ctx context.Context, run sysrun.Runner, unit string) string {
+	res, err := run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/systemctl", Args: []string{"show", "--property=ActiveState,SubState", unit}})
+	if err != nil {
+		return status.NotSure
+	}
+	lines := strings.Fields(res.Stdout)
+	is := func(states ...string) bool {
+		return slices.ContainsFunc(states, func(state string) bool { return slices.Contains(lines, "ActiveState="+state) })
+	}
+	again := slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "SubState=auto-restart") })
+	switch {
+	case is("active", "reloading"):
+		return status.Running
+	case is("activating", "deactivating") && !again:
+		return changing
+	case slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "ActiveState=") }):
+		return status.Stopped
+	}
+	return status.NotSure
+}
+
+func addWeb(report *status.Report, state string) {
 	switch state {
+	case changing:
+		state = status.Running
 	case status.Stopped:
 		report.Problems = slices.Insert(report.Problems, 0, status.Problem{Key: "panel-stopped", Level: status.Danger, Names: []string{webUnit}, Title: "The web interface of the panel does not run",
 			Text: "Nobody can use the panel. The sites do not need it. To start it, and to see what is wrong if it fails, run on the server:", Command: "sudo systemctl restart simple-panel.service; sudo systemctl status simple-panel.service"})
 	case status.NotSure:
-		report.Unknown = append(report.Unknown, status.Missing{What: "whether the web interface of the panel runs", Reason: "systemd does not answer."})
+		report.Unknown = append(report.Unknown, status.Missing{What: "whether the web interface of the panel runs", Reason: "systemd does not answer.", Keys: []string{"panel-stopped"}})
 	}
 	if report.Server != nil {
 		report.Server.Web = state
 	}
-	report.Finish()
 }
 
 // readReport reads what "panel-status" has printed.
@@ -194,10 +221,12 @@ func panelStatus(ctx context.Context, uid int, args []string, stdout, stderr io.
 }
 
 func panelStatusFrom(ctx context.Context, uid int, path, agentSocket string, args []string, stdout, stderr io.Writer) int {
-	about, owner := status.AboutServer, false
+	about, owner, whole := status.AboutServer, false, false
 	var domain ident.Domain
 	switch {
 	case slices.Equal(args, []string{"server"}):
+	case slices.Equal(args, []string{"server", "whole"}): // for whom nobody adds the rest
+		whole = true
 	case len(args) == 2 && (args[0] == "site" || args[0] == "own"):
 		parsed, err := ident.ParseDomain(args[1])
 		if err != nil {
@@ -206,7 +235,7 @@ func panelStatusFrom(ctx context.Context, uid int, path, agentSocket string, arg
 		}
 		domain, about, owner = parsed, parsed.String(), args[0] == "own"
 	default:
-		fmt.Fprintf(stderr, "usage: simple-panel %s server | site DOMAIN | own DOMAIN\n", api.PanelStatus)
+		fmt.Fprintf(stderr, "usage: simple-panel %s server [whole] | site DOMAIN | own DOMAIN\n", api.PanelStatus)
 		return 2
 	}
 	if uid == 0 {
@@ -231,6 +260,9 @@ func panelStatusFrom(ctx context.Context, uid int, path, agentSocket string, arg
 	if err != nil {
 		log.Error("nothing can be said about how things are", "about", about, "error", err)
 		report = status.Nothing(about, noReport(err), time.Now())
+	}
+	if whole {
+		addUnits(ctx, sysrun.Exec{}, &report)
 	}
 	if err := json.NewEncoder(stdout).Encode(report); err != nil {
 		log.Error("the answer has not arrived", "error", err)
@@ -259,18 +291,18 @@ func capitalized(text string) string { return strings.ToUpper(text[:1]) + text[1
 // statusClient asks at the socket of a site how the site is.
 type statusClient struct {
 	socket       string
-	about        ident.Domain
+	about        string // status.AboutServer or a domain
 	limit, pause time.Duration
 }
 
 func newStatusClient(site siteAccount) statusClient {
-	return statusClient{socket: api.StatusSocket(site.user), about: site.domain, limit: siteStatusLimit, pause: siteStatusPause}
+	return statusClient{socket: api.StatusSocket(site.user), about: site.domain.String(), limit: siteStatusLimit, pause: siteStatusPause}
 }
 
 func (c statusClient) report(ctx context.Context, asJSON bool, stdout, stderr io.Writer) int {
 	report, err := c.ask(ctx)
 	if err != nil {
-		report = status.Nothing(c.about.String(), capitalized(err.Error())+".", time.Now())
+		report = status.Nothing(c.about, capitalized(err.Error())+".", time.Now())
 	}
 	return printReport(report, asJSON, stdout, stderr)
 }
@@ -290,7 +322,7 @@ func (c statusClient) ask(ctx context.Context) (status.Report, error) {
 		case errors.Is(err, fs.ErrPermission):
 			return status.Report{}, fmt.Errorf("the socket %s belongs to somebody else. Apply the settings of the site again in the panel", c.socket)
 		case err == nil:
-			if report, err := readReport(data); err == nil && report.About == c.about.String() {
+			if report, err := readReport(data); err == nil && report.About == c.about {
 				return report, nil
 			}
 		}

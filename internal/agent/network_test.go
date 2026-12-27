@@ -34,6 +34,7 @@ type netKernel struct {
 
 	changed  func()              // what hearNetwork calls
 	elements map[string][]string // of the sets that a load has filled
+	noted    map[string][]string // of those that the kernel fills itself
 }
 
 var addedElement = regexp.MustCompile(`(?m)^add element inet simple_panel (\w+) \{ (.*) \}.*\n`)
@@ -86,7 +87,11 @@ func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error
 		}
 		var said strings.Builder
 		fmt.Fprintf(&said, "table inet simple_panel {\n\tset %s {\n\t\ttype uid # count 7\n", set)
-		if len(n.elements[set]) > 0 {
+		if set == "started" {
+			said.WriteString("\t\telements = { 1 expires 3649d23h }\n")
+		} else if noted := n.noted[set]; len(noted) > 0 {
+			fmt.Fprintf(&said, "\t\telements = { %s }\n", strings.Join(noted, ",\n\t\t\t     "))
+		} else if len(n.elements[set]) > 0 {
 			n.elements[set] = append(n.elements[set][1:], n.elements[set][0]) // never in the same order
 			fmt.Fprintf(&said, "\t\telements = { %s }\n", strings.Join(n.elements[set], ",\n\t\t\t     "))
 		}
@@ -405,8 +410,9 @@ func TestTheRulesComeBack(t *testing.T) {
 	wait("all is well again", func() bool { return problem() == "" })
 
 	// Another range of ports, and another site.
-	n.write(portRange, "1024 65535\n")
+	// The site first: nobody says that its record has changed, so whoever sees the new range has to see it as well.
 	n.close(phpSite(t, "a.test"), true)
+	n.write(portRange, "1024 65535\n")
 	wait("the rules have the new range", func() bool { now, _ := n.loaded(); return strings.Contains(now, "tcp dport 1024-65535") })
 	n.close(phpSite(t, "a.test"), false)
 	n.networkChanged()
@@ -1004,7 +1010,7 @@ func TestWhenTheRulesAreMade(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.mustEnsure()
-	if rules := n.read(networkRules); strings.Contains(rules, "add element") {
+	if rules := n.read(networkRules); strings.Contains(rules, "simple_panel open { ") {
 		t.Errorf("a site without a user is among them: %s", rules)
 	}
 

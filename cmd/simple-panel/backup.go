@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -78,6 +79,8 @@ func backupCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		command = backupList
 	case "restore":
 		command = backupRestore
+	case "network": // internal, started by the agent
+		command = backupNetwork
 	default:
 		fmt.Fprintln(stderr, backupUsage)
 		return 2
@@ -363,6 +366,30 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 	}, nil
 }
 
+// backupNetwork writes what a site reaches according to a backup, as JSON.
+func backupNetwork(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {
+	site, place := siteFlag(flags), placeFlag(flags)
+	var req api.SiteRestore
+	flags.StringVar(&req.Snapshot, "snapshot", "", "")
+	if err := parseFlags(flags, args); err != nil {
+		return nil, err
+	}
+	if *site == nil {
+		return nil, errors.New("say which site with --site")
+	}
+	req.Site, req.Place = **site, *place
+	if err := req.Check(); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) error {
+		network, err := operations.New(sysrun.Exec{}).NetworkInBackup(ctx, req)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stdout).Encode(network)
+	}, nil
+}
+
 // endRestore returns err once no package is worked on any more: a restore can install PHP, and give up
 // before that has ended. A script can hang for ever, so the reason of a failure comes first.
 func endRestore(stdout io.Writer, err error, wait func(rpc.Progress)) error {
@@ -443,6 +470,7 @@ type asker struct {
 	forbidden bool // --non-interactive
 	tty       *os.File
 	in        *bufio.Reader
+	hide      func(*os.File) (restore func(), err error) // hideInput if nil
 }
 
 func (q *asker) open() error {
@@ -484,7 +512,11 @@ func (q *asker) secret(question string, check func(string) error) (string, error
 	if err := q.open(); err != nil {
 		return "", err
 	}
-	restore, err := hideInput(q.tty)
+	hide := q.hide
+	if hide == nil {
+		hide = hideInput
+	}
+	restore, err := hide(q.tty)
 	if err != nil {
 		return "", err
 	}
