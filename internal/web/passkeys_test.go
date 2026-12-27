@@ -649,15 +649,55 @@ func TestAskingForAConfirmationDoesNothing(t *testing.T) {
 				t.Errorf("%s: %d %s", path, res.StatusCode, res.text())
 			}
 		}
+		// Not even with a right code, which is still good afterwards.
+		unused := p.code()
+		p.post(path, confirmPasskeyField, askQuestion, codeField, unused)
 		if done {
 			t.Fatalf("%s: a question does it", path)
+		}
+		if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+			t.Errorf("%s: a question uses the code up: %v", path, err)
 		}
 	}
 	// Not the ones that ask for a code in another way, either.
 	if res := p.begin("/account/password", url.Values{"current": {p.password}, "password": {"another password"}, "password2": {"another password"}}); res.StatusCode != http.StatusOK || p.cookie == nil {
 		t.Errorf("a new password: %d", res.StatusCode)
 	}
+	unused := p.code()
+	if res := p.post("/account/password", "current", p.password, "password", "another password", "password2", "another password",
+		"code", unused, confirmPasskeyField, askQuestion); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a new password with a code beside the question: %d", res.StatusCode)
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+		t.Errorf("the code after that: %v", err)
+	}
 	p.signIn() // with the present one
+}
+
+// A page that was loaded before a change stays, and the script says what has happened, so the answer has
+// to say it in a way that it finds.
+func TestAPageThatIsOutOfDateSaysSo(t *testing.T) {
+	p := newServerPanel(t)
+	site := sitePath(p.activeSite("a.example"))
+	p.at(panelHost)
+	p.signIn()
+	p.addPasskey(&passkeytest.Browser{Origin: panelOrigin}, "Laptop")
+	for page, action := range map[string]string{
+		"/settings": "/delete", "/databases": "/databases/delete", "/tls": "/tls/upload", "/access": "/access/password",
+	} {
+		form := url.Values{"version": {"0"}, "confirm_domain": {"a.example"}, "certificate": {"x"}, "key": {"x"}, "user": {"bob"},
+			"password": {"long enough"}, "database": {"shop 1"}, "confirm_name": {"shop"}}
+		res := p.begin(site+action, form)
+		notice := ""
+		for n := range res.nodes() {
+			if has(n, "data-notice") {
+				notice = n.FirstChild.Data
+			}
+		}
+		if res.StatusCode != http.StatusConflict || !strings.HasPrefix(notice, "This site was changed meanwhile, so nothing was ") {
+			t.Errorf("the form of %s: %d, the notice %q", page, res.StatusCode, notice)
+		}
+	}
 }
 
 // A form with a secret has no question. Its secret is in what is signed, and nowhere else.

@@ -42,7 +42,7 @@ Passkeys need three things:
 
 Whoever can unlock what keeps your passkey can sign in as you. A passkey in a password manager is on all its devices, and in the list the panel says **On several devices** for it. An account can have 20.
 
-To take one away, choose **Remove** on the page **Account** and confirm it with a code. That also signs out whoever has signed in with it somewhere else. Then delete the passkey in your password manager as well, or it goes on offering it.
+To take one away, choose **Remove** on the page **Account** and confirm it with a code or a passkey. That also signs out whoever has signed in with it somewhere else. Then delete the passkey in your password manager as well, or it goes on offering it.
 
 If the panel says that a passkey has not counted up, somebody may have a copy of it. Some security keys count what they sign, and the panel remembers the last number. This time the number was not higher, so the last signature may have come from another key. The list on the page **Account** then says **There may be a copy**. Remove the passkey, and make another one with another key.
 

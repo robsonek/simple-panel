@@ -65,7 +65,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	result := resultOK
 	var err error
 	switch {
-	case code == "" && (signed == "" || signed == askQuestion):
+	case signed == askQuestion || code == "" && signed == "":
 		// Nobody has tried to guess anything.
 		return again(http.StatusUnprocessableEntity, accountForm{Error: "Enter a new code to confirm this."})
 	case code == "":

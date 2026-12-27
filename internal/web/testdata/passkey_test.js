@@ -14,7 +14,11 @@ class Clock extends Date {
 }
 // Of a page, this test only has the reasons in it.
 class Parser {
-	parseFromString(text) { return { querySelectorAll: (selector) => (selector === "[data-reason]" && text ? [{ textContent: ` ${text}\n` }] : []) }; }
+	parseFromString(text) {
+		const [kind, content] = text.startsWith("NOTICE ") ? ["[data-notice]", text.slice(7)] : ["[data-reason]", text];
+		const element = { textContent: ` ${content}\n` };
+		return { querySelectorAll: (selector) => (selector === kind && content ? [element] : []), querySelector: (selector) => (selector === kind ? element : null) };
+	}
 }
 
 // A browser with one form. credentials is undefined in one that has no passkeys.
@@ -153,6 +157,10 @@ const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, 
 	const page = (status, text, more) => ({ ok: status < 400, status, headers: { get: () => "text/html" }, text: async () => text, ...more });
 	for (const [what, says] of [
 		[page(422, "The key does not fit."), /^The key does not fit\.$/], [page(503, "Too many."), /^Too many\.$/], [page(502, ""), /at the moment/],
+		[page(409, "NOTICE The site a.example was changed meanwhile, so nothing was done. These are its current settings."),
+			/^The site a\.example was changed meanwhile, so nothing was done\. Load this page again\./],
+		[page(409, ""), /^Something was changed meanwhile, so nothing was done\. Load this page again\./],
+		[page(409, "This needs none."), /^This needs none\.$/],
 		[page(200, "", { redirected: true, url: "https://panel.example.com:8443/login" }), /signed out.*another tab/],
 	]) {
 		answer = what;
