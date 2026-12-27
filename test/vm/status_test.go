@@ -164,6 +164,16 @@ func TestPackageStatusWithBackups(t *testing.T) {
 	if a := asksAsRoot(t, "blog.test"); a.code != 1 || !slices.Equal(a.keys(), []string{"site-missing"}) {
 		t.Errorf("a site that is gone from the server: exit code %d: %s", a.code, a.out)
 	}
+	for who, a := range map[string]statusAsked{"alone": asksAsRoot(t, "blog.test"), "in the list": asksAsRoot(t)} {
+		i := slices.IndexFunc(a.Sites, func(site said.Site) bool { return site.Domain == "blog.test" })
+		if i < 0 {
+			t.Fatalf("%s: %s", who, a.out)
+		}
+		site := a.Sites[i]
+		if site.State != said.SiteMissing || site.MemoryBytes != nil || site.Programs != nil || site.CronJobs != nil || len(site.Backups) != 2 || site.Backups[0].LastSuccess == nil || site.Backups[1].LastSuccess == nil || site.BackupBytes == nil {
+			t.Errorf("%s: a site that is not there: %s", who, a.out)
+		}
+	}
 	if left := remains(t, blog, uid); slices.ContainsFunc(left, func(s string) bool { return strings.Contains(s, "sp-status-") }) {
 		t.Errorf("a deleted site leaves %q", left)
 	}
