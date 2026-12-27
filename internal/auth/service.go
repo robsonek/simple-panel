@@ -33,7 +33,9 @@ type Service struct {
 	params argonParams
 
 	limiter  *limiter        // of logins
-	confirms *sessionLimiter // of Reauth and ChangePassword
+	confirms *sessionLimiter // of Reauth, ConfirmWithPasskey and ChangePassword
+
+	challenges challenges // for passkeys, see BeginPasskeyLogin
 
 	// dummy is checked in place of an account that does not exist, which makes
 	// the attempt take as long as any other. Nothing matches its password.
@@ -123,7 +125,7 @@ func (s *Service) logIn(ctx context.Context, u store.User, login, password, code
 // Reauth checks a code, as in Login, for one destructive operation. It uses the
 // code up, so the next operation needs another one.
 //
-// Failures of Reauth and ChangePassword count together, per account and
+// Failures of Reauth, ConfirmWithPasskey and ChangePassword count together, per account and
 // whatever the address, and separately from failed logins: neither blocks the
 // other.
 func (s *Service) Reauth(ctx context.Context, session *Session, code string) error {
