@@ -676,6 +676,10 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 			}
 		}
 		checkSite(t, spec)
+		// What the unit has done holds until the server restarts, without its file.
+		if out := asSite(t, spec, "python3 -c 'import socket; socket.socket(socket.AF_UNIX).bind(\"\\0"+plymouth+"\")'"); !strings.Contains(out, "[Errno 98]") {
+			t.Errorf("a site can listen where systemd talks: %s", out)
+		}
 	}
 	gone()
 	noStatus := func(when string) {
