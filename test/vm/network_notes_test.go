@@ -78,14 +78,16 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 	for _, s := range []api.SiteSpec{neighbour, spec, app} {
 		mustApply(t, s)
 	}
-	mustSetPrograms(t, neighbour, []string{"web 1 python3 -m http.server 3100 --bind 127.0.0.1"})
-	within(t, time.Minute, "the program of the neighbour listens", func() bool {
-		return strings.Contains(output(t, "/usr/bin/ss", "-Hltn"), "127.0.0.1:3100 ")
-	})
+	// A site can only listen where the kernel wants it to.
+	const listens = "/var/www/neighbour.test/port.txt"
+	put(t, neighbour, "listen.py", "import socket\ns = socket.create_server(('127.0.0.1', 0))\nopen('port.txt', 'w').write('%d\\n' % s.getsockname()[1])\nwhile True: s.accept()[0].close()\n")
+	mustSetPrograms(t, neighbour, []string{"web 1 python3 listen.py"})
+	within(t, time.Minute, "the program of the neighbour listens", func() bool { return strings.HasSuffix(string(readOptional(listens)), "\n") })
+	helper := strings.TrimSpace(string(readOptional(listens)))
 	ways := func(all ...string) string {
 		return "python3 " + waysPath + " <<'WAYS'\n" + strings.Join(all, "\n") + "\nWAYS\n"
 	}
-	tried := ways("tcp 127.0.0.1 25", "tcp ::1 25", "udp 127.0.0.1 25", "tcp 127.0.0.1 3000", "tcp 127.0.0.1 3001", "tcp 127.0.0.1 3100", "tcp "+serverIP+" 22", "tcp ::1 8443",
+	tried := ways("tcp 127.0.0.1 25", "tcp ::1 25", "udp 127.0.0.1 25", "tcp 127.0.0.1 3000", "tcp 127.0.0.1 3001", "tcp 127.0.0.1 "+helper, "tcp "+serverIP+" 22", "tcp ::1 8443",
 		"tcp 127.0.0.1 40123", "tcp "+otherIP+" 5432", "tcp "+otherIP+" 5433", "tcp 169.254.169.254 80")
 	check := func(what, got, want string) {
 		t.Helper()
@@ -104,10 +106,11 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 		`22 tcp {"SSH":true,"Listeners":[{"Service":"ssh","Program":"sshd"}]}`,
 		`25 tcp,udp ` + here + ` offer`,
 		`3000 tcp {"TargetOf":["app.test"],"Listeners":[{"Service":"sp-test-here","Program":"python3"}]}`,
-		`3100 tcp {"Listeners":[{"Site":"neighbour.test"}]}`,
 		`8443 tcp {"Panel":true}`,
 	}, "\n"))
-	check("refused helpers", notesText(t, got.Refused.Helpers, began), "40123 tcp "+here)
+	helpers := []string{"40123 tcp " + here, helper + ` tcp {"Listeners":[{"Site":"neighbour.test"}]}`}
+	slices.Sort(helpers)
+	check("refused helpers", notesText(t, got.Refused.Helpers, began), strings.Join(helpers, "\n"))
 	check("refused away", notesText(t, got.Refused.Away, began), otherIP+" 5433 tcp offer")
 	if len(got.Ports) != 2 || got.Ports[0].Port != port("3001") || got.Ports[1].Port != port("3306") || !slices.ContainsFunc(got.Ports[1].Use.Listeners, func(l api.NetworkListener) bool { return l.Service == "mariadb" }) {
 		t.Errorf("ports %+v", got.Ports)
