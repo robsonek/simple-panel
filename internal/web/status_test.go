@@ -113,11 +113,8 @@ func (p *serverPanel) wantKeysOfUnknown() {
 		p.mu.Unlock()
 		for _, problem := range before.Problems {
 			same := func(other status.Problem) bool { return other.Key == problem.Key && other.Site == problem.Site }
-			covers := func(m status.Missing) bool {
-				return (m.Site == "" || m.Site == problem.Site) && slices.Contains(m.Keys, problem.Key)
-			}
-			if !slices.ContainsFunc(r.Problems, same) && !slices.ContainsFunc(r.Unknown, covers) {
-				p.t.Errorf("without %s, nobody says that %s of %q may be there: %+v", op, problem.Key, problem.Site, r.Unknown)
+			if !slices.ContainsFunc(r.Problems, same) && !r.CanHave(problem.Key, problem.Site) {
+				p.t.Errorf("without %s, nobody says that %s of %q may be there: %+v, %+v", op, problem.Key, problem.Site, r.Unknown, r.Skipped)
 			}
 		}
 	}
@@ -134,6 +131,9 @@ func (p *serverPanel) wantSameReport(page response) {
 		inReport = append(inReport, problem.Level+" "+problem.Title)
 		if status.Keys[problem.Key] == "" {
 			p.t.Errorf("%q has the key %q, which nobody knows", problem.Title, problem.Key)
+		}
+		if inMail := problem.Key != notify.KeyFailed && problem.Key != notify.KeyStopped && problem.Key != "packages-stuck"; inMail && notify.CommandFor(problem.Key, problem.Command) != problem.Command {
+			p.t.Errorf("no mail about %s has the command %q, see commands in package notify", problem.Key, problem.Command)
 		}
 		if problem.Text == "" || !strings.Contains(page.text(), plain(problem.Text)) || !strings.Contains(page.text(), problem.Command) {
 			p.t.Errorf("the page does not say %q %q", problem.Text, problem.Command)
@@ -176,7 +176,7 @@ func TestEveryWarningHasAKey(t *testing.T) {
 			case *ast.ValueSpec: // these only say what an answer is needed for, as the next ones
 				return !strings.HasPrefix(n.Names[0].Name, "about") && n.Names[0].Name != "dashboardQuestions"
 			case *ast.CallExpr:
-				if called, ok := n.Fun.(*ast.SelectorExpr); ok && strings.HasPrefix(called.Sel.Name, "cannotCheck") {
+				if called, ok := n.Fun.(*ast.SelectorExpr); ok && (strings.HasPrefix(called.Sel.Name, "cannotCheck") || called.Sel.Name == "skip") {
 					return false
 				}
 			case *ast.BasicLit:
@@ -403,6 +403,7 @@ func TestTroublesOfASite(t *testing.T) {
 			t.Errorf("%s: the server: %q", name, problemsOf(all))
 		}
 		p.wantSameReport(p.get("/"))
+		p.wantNothingTakenForGone(p.coversOfSite())
 	}
 }
 
@@ -712,7 +713,7 @@ func TestReportWithoutTheAgent(t *testing.T) {
 			}
 		}
 		r, err := ServerReport(t.Context(), d)
-		if err != nil || r.Server.Agent != state || r.ExitCode() != 1 || !slices.Equal(problemsOf(r), []string{"agent-stopped danger " + r.Problems[0].Title}) || r.Problems[0].Command == "" || len(r.Sites) != 2 {
+		if err != nil || r.Server.Agent != state || r.ExitCode() != 1 || !slices.Equal(problemsOf(r), []string{"agent-stopped danger " + r.Problems[0].Title}) || r.Problems[0].Command == "" || notify.CommandFor("agent-stopped", r.Problems[0].Command) != r.Problems[0].Command || len(r.Sites) != 2 {
 			t.Fatalf("%s: %+v, %v", state, r, err)
 		}
 		if s := r.Server; s.MemoryBytes != nil || s.Load != nil || s.Services != nil || s.Updates != nil || s.Backups != nil || s.RebootNeeded != nil || s.Disks != nil || s.Versions != nil {
@@ -742,10 +743,17 @@ func TestReportWithoutTheAgent(t *testing.T) {
 
 // notInMails are the commands that a mail leaves out, with the reason.
 var notInMails = map[string]string{
-	"sudo kill ": "it has the number of a process, and whoever has taken over the panel could write that of another one",
+	"sudo kill ":                                  "it has the number of a process, and whoever has taken over the panel could write that of another one",
+	"sudo systemctl enable ":                      "only a page has it, or it is about the mails",
+	"sudo simple-panel notify setup":              "no mail is about the mails",
+	"sudo simple-panel notify test":               "no mail is about the mails",
+	"sudo simple-panel server swap":               "it is advice",
+	"sudo simple-panel server overcommit":         "it is advice",
+	"sudo simple-panel server mariadb-memory %dM": "it is advice",
 }
 
-// Each command that the panel shows is one that a mail has, too, or somebody has decided that it does not.
+// Each command that the panel shows is one that a mail has, too, or somebody has decided that it does not. That it has
+// it for the right key is for wantSameReport.
 func TestTheMailsKnowAllCommands(t *testing.T) {
 	paths, err := filepath.Glob("*.go")
 	if err != nil {
@@ -770,12 +778,8 @@ func TestTheMailsKnowAllCommands(t *testing.T) {
 				return true
 			}
 			found++
-			// What comes behind it is a unit or a number.
-			whole := strings.ReplaceAll(command, "%d", "1152")
-			if strings.HasSuffix(whole, " ") {
-				whole += "a.timer"
-			}
-			if notInMails[command] == "" && !notify.InMail(whole) {
+			known := func(key string) bool { return notify.CommandFor(key, command) != "" }
+			if notInMails[command] == "" && !slices.ContainsFunc(slices.Collect(maps.Keys(status.Keys)), known) {
 				t.Errorf("%s: no mail has the command %q, see commands in package notify", path, command)
 			}
 			return true
@@ -783,5 +787,22 @@ func TestTheMailsKnowAllCommands(t *testing.T) {
 	}
 	if found < 15 {
 		t.Errorf("only %d commands", found)
+	}
+}
+
+// Several troubles with the same key are told apart by what they are about, or the second one would be no news.
+func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.SSH.Passwords, p.status.SSH.Root = true, true
+	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedStart} {
+		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
+	}
+	var got []string
+	for _, problem := range p.serverReport().Problems {
+		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
+	}
+	slices.Sort(got)
+	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard start", "ssh-open passwords+logins of root"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }

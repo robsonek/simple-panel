@@ -14,6 +14,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/status"
@@ -111,6 +112,9 @@ func TestStatusForRoot(t *testing.T) {
 			keys = append(keys, p.Key)
 			if status.Keys[p.Key] == "" {
 				t.Errorf("%s: nobody knows the key %s", name, p.Key)
+			}
+			if notify.CommandFor(p.Key, p.Command) != p.Command {
+				t.Errorf("%s: no mail has the command %q", name, p.Command)
 			}
 		}
 		web := ""

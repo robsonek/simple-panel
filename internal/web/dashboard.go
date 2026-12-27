@@ -65,6 +65,7 @@ const (
 type health struct {
 	Warnings  []warning
 	Unchecked []unchecked
+	Skipped   []status.Missing // see skip
 
 	Sites        []store.Site
 	Server       *api.ServerStatus
@@ -109,6 +110,14 @@ func (h *health) cannotCheckAt(site, what, reason string, keys ...string) {
 		}
 	}
 	h.Unchecked = append(h.Unchecked, unchecked{[]string{what}, []string{site}, [][]string{keys}, reason})
+}
+
+// skip notes what was not looked at, because the answer would say nothing right now. That is no trouble, so no page says
+// it, and it does not change the exit code of "simple-panel status". But without it, whoever compares two reports would
+// take a warning for gone that is only left out. So each place here that leaves one out calls this, or cannotCheck.
+// site is "" for the server.
+func (h *health) skip(site, what, reason string, keys ...string) {
+	h.Skipped = append(h.Skipped, status.Missing{Site: site, What: what, Reason: reason, Keys: keys})
 }
 
 // inAgentLog is the reason if the agent has none for the page.
@@ -182,6 +191,14 @@ var (
 	aboutPrograms     = []string{"program-broken", "program-stopped", "program-paused", "program-differs"}
 )
 
+// aboutOneSite are all warnings about a site that depend on what the server has of it.
+var aboutOneSite = slices.Compact(slices.Sorted(slices.Values(slices.Concat(aboutSites, aboutServices, aboutCertificates, aboutRedis, aboutPrograms, aboutCron, []string{"site-differs", "site-attention"}))))
+
+// aboutWhatRuns are those of them that a site cannot have as long as it is turned off.
+var aboutWhatRuns = slices.DeleteFunc(slices.Clone(aboutOneSite), func(key string) bool {
+	return strings.HasPrefix(key, "site-") || strings.HasSuffix(key, "-differs")
+})
+
 // dashboardQuestions is what health asks the agent about the server, in this order.
 var dashboardQuestions = []struct {
 	what string
@@ -251,6 +268,10 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	}
 	if h.Files != nil && h.Files.Looking {
 		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.", aboutFiles...)
+	}
+
+	if h.Services != nil && h.Services.OldUnknown {
+		h.cannotCheck("which services still run the program from before an update", inAgentLog, "service-old-program")
 	}
 
 	h.aboutNginx()
@@ -366,6 +387,7 @@ func (h *health) aboutServices(now time.Time) {
 			}
 		case api.ServiceStarting:
 			if service.Since.IsZero() || now.Sub(service.Since) < longStart {
+				h.skip(w.Site, title, "It is starting.", "service-down", "service-off", "service-missing", "service-replaced")
 				continue
 			}
 			w.Key, w.Kind, w.Title, w.Text = "service-down", "danger", title+" does not come to the end of its start", fmt.Sprintf("As long as that is so, %s.", without)
@@ -400,25 +422,25 @@ func (h *health) aboutServer() {
 // aboutGuards says what sites are not kept from, with what helps against just that.
 func (h *health) aboutGuards() {
 	var kernel []string
-	add := func(title, text, command string) {
-		h.warn(warning{Key: "kernel-guard", Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
+	add := func(about, title, text, command string) {
+		h.warn(warning{Key: "kernel-guard", Names: []string{about}, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
 	for _, one := range h.Server.Unguarded {
 		what := sentenceEnd(capital(one.What))
 		switch one.About {
 		case api.UnguardedName:
-			add("A site can hear what this server starts", what+" It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.", "")
+			add(one.About, "A site can hear what this server starts", what+" It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.", "")
 		case api.UnguardedModule:
-			add("The kernel has a module that no site needs", what+" It goes when the server restarts, so nothing has to be done before the next restart.", "")
+			add(one.About, "The kernel has a module that no site needs", what+" It goes when the server restarts, so nothing has to be done before the next restart.", "")
 		case api.UnguardedStart:
-			add("Sites were not kept from everything", what+" The panel makes up for it as far as it can, but what sites have opened before that stays until they end it. A restart of the server puts it right, if the unit works again. To see how it is, run on the server:",
+			add(one.About, "Sites were not kept from everything", what+" The panel makes up for it as far as it can, but what sites have opened before that stays until they end it. A restart of the server puts it right, if the unit works again. To see how it is, run on the server:",
 				"sudo systemctl status simple-panel-guard")
 		default:
 			kernel = append(kernel, one.What)
 		}
 	}
 	if len(kernel) > 0 {
-		add("The kernel does not keep sites from all that it should", "Sites go on as before, but this is not as it should be: "+sentenceEnd(strings.Join(kernel, "; "))+
+		add(api.UnguardedKernel, "The kernel does not keep sites from all that it should", "Sites go on as before, but this is not as it should be: "+sentenceEnd(strings.Join(kernel, "; "))+
 			" The panel tries it at every start. A kernel of your own, or a server that is a container, may not have what it takes. To try it again, run on the server:",
 			"sudo systemctl restart simple-panel-agent")
 	}
@@ -438,6 +460,9 @@ func (h *health) aboutFirewall() {
 		add("firewall-off", "The firewall is off")
 	case h.Firewall.Incoming == "allow":
 		add("firewall-open", "The firewall lets in whatever no rule is about")
+	}
+	if !h.Firewall.Installed || !h.Firewall.Active {
+		h.skip("", "what the firewall lets in", "There is none, or it is off.", "firewall-open")
 	}
 }
 
@@ -459,6 +484,7 @@ func (h *health) aboutBackups(s *server) {
 	}
 	if !h.Backups.Ready {
 		add("backup-none", "danger", "This server makes no backups", "What is lost or deleted cannot be had back.")
+		h.skip("", "how the backups go", "There are none.", aboutBackups...)
 		return
 	}
 	if h.Backups.Next.IsZero() {
@@ -490,6 +516,8 @@ func (h *health) aboutBackups(s *server) {
 			add("backup-failed", "danger", title, "The last backup did not succeed: "+own.Error)
 		case p.LastRun.IsZero() && h.Server != nil && !h.Server.Started.IsZero() && s.now().Sub(h.Server.Started) > limit:
 			add("backup-old", "danger", title, fmt.Sprintf("The server has been running for more than %d hours, but no backup was ever made here.", limit/time.Hour))
+		case p.LastRun.IsZero(): // after a restart of the server, that is said again only once it has run for long enough
+			h.skip("", "whether the backups are too old", "None was made yet in a place, and the server has not been running for long.", "backup-old")
 		}
 		if p.CheckError != "" {
 			add("backup-damaged", "danger", title, "The last check has found a problem, so backups there may be damaged: "+p.CheckError)
@@ -543,6 +571,7 @@ func (h *health) aboutFailedSites(now time.Time) {
 		for _, one := range p.Failing {
 			name := one.Domain.String()
 			if site := h.site(one.Domain); site != nil && h.troubles[site.ID] != nil {
+				h.skip(name, "the backup of "+name, "What is wrong with the site says more.", "backup-failed")
 				continue
 			}
 			i := slices.IndexFunc(failed, func(f *failedSite) bool { return f.name == name })
@@ -717,6 +746,25 @@ func (h *health) aboutSites(now time.Time) {
 			h.warn(warning{Key: "php-old", Site: name, Kind: "warning", Title: name + " runs an old PHP", Text: text + " Choose a newer version.", Path: path + "/settings", Link: "Go to its settings"})
 		}
 	}
+	h.skipSites()
+}
+
+// skipSites notes the sites of which the server cannot say, or not say now, how they are.
+func (h *health) skipSites() {
+	changing := h.changingSites()
+	for _, site := range h.Sites {
+		name := site.Spec.Domain.String()
+		switch trouble := h.troubles[site.ID]; {
+		case site.Status() == store.SiteWorking || changing[site.Spec.Domain]:
+			h.skip(name, name, "It is being changed right now.", aboutOneSite...)
+		case trouble != nil:
+			h.skip(name, name, "The server does not have it as it should be, so what is missing there says nothing.", aboutOneSite...)
+		case h.lacks(site.Spec.Domain): // its creation has failed, which is said
+			h.skip(name, name, "It was never created.", aboutOneSite...)
+		case !site.Spec.Enabled:
+			h.skip(name, "what runs for "+name, "The site is turned off.", aboutWhatRuns...)
+		}
+	}
 }
 
 func (h *health) aboutUpdates(now time.Time) {
@@ -730,6 +778,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	}
 	add := func(key, kind, title, text string) { addTo(updatesSection, key, kind, title, text) }
 	automatic := func(key, kind, title, text string) { addTo(automaticSection, key, kind, title, text) }
+	h.skipUpdates(u)
 	switch {
 	case u.Unknown != "" && u.Looking: // which is no trouble: the server or the agent has just started
 		h.cannotCheck("the pending updates", sentenceEnd(u.Unknown), aboutUpdates...)
@@ -802,8 +851,10 @@ func (h *health) aboutUpdates(now time.Time) {
 	// If only some of them could not be read, that is said above.
 	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
 		add("updates-not-seen", "warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006, 15:04 UTC"), "What is pending may therefore not be all.")
-	case u.Tried.IsZero() && !u.Soon && h.Server != nil && now.Sub(h.Server.Started) > day:
+	case u.Tried.IsZero() && !u.Soon && h.Server != nil && !h.Server.Started.IsZero() && now.Sub(h.Server.Started) > day:
 		add("updates-not-seen", "warning", "Updates were never looked for", "What is pending may therefore not be all.")
+	case u.Tried.IsZero():
+		h.skip("", "whether the server looks for updates", "It has not been running for long.", "updates-not-seen")
 	}
 	if len(u.Unfinished) > 0 {
 		add("packages-broken", "danger", "Packages are only half installed", strings.Join(u.Unfinished, ", ")+". Whatever needs them may not work. The page Server can finish that.")
@@ -816,6 +867,23 @@ func (h *health) aboutUpdates(now time.Time) {
 		} else if last.Error != "" {
 			add("updates-failed", "warning", "The last installation of updates did not succeed", sentenceEnd(last.Error))
 		}
+	}
+}
+
+// skipUpdates notes which warnings aboutUpdates leaves out.
+func (h *health) skipUpdates(u *api.UpdatesList) {
+	const what = "the updates"
+	switch {
+	case u.Busy || u.Last != nil && u.Last.Running:
+		h.skip("", what, "Packages are being installed or removed right now.", aboutUpdates...)
+	case u.Unknown != "" || u.Unmet:
+		h.skip("", what, "It is not known which ones are pending.", aboutUpdates...)
+	}
+	if len(u.Off) > 0 || !u.Security {
+		h.skip("", "which updates wait for longer than they should", "They are not installed by themselves.", "updates-off", "updates-overdue")
+	}
+	if slices.ContainsFunc(u.Sources, func(source api.UpdateSource) bool { return source.Host == "" }) {
+		h.skip("", "the updates of a repository", "It was changed, and does not say where it is.", "updates-off", "updates-overdue", "updates-held")
 	}
 }
 

@@ -29,7 +29,7 @@ The port is 587 unless you give another one with `--smtp-port`. The mails are fr
 
 ## What you get
 
-A mail names what is new, in the same words as the dashboard, with the command that helps if there is one. Below that is what is over, and what is still there from an earlier mail.
+A mail names what is new, in the same words as the dashboard, with the command that helps if there is one. The program that sends the mails knows these commands itself and takes none from anybody else; if it does not know one, the mail says that the dashboard has it. Below that is what is over, and what is still there from an earlier mail.
 
 - **Urgent problems come after five to ten minutes,** such as MariaDB that does not run. These are the red ones on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.
 - **Warnings come after half an hour.** These are the yellow ones, such as an update for which the server has to be restarted.
@@ -39,7 +39,7 @@ A mail names what is new, in the same words as the dashboard, with the command t
 - **What comes at the same time is in one mail,** and there are at most 20 mails within a day, apart from urgent ones. The rest waits, and comes later if it is still there.
 - **One website cannot use up your mails.** At most four a day go out because of one site, and six if they are urgent. What is urgent for the server or for another site always comes in its usual time, whatever a site does that somebody has broken into. If more than thirty mails about urgent things of the server go out within a day, the next ones are collected for half an hour each. Only if dozens of sites are taken over at once, what is urgent for the others can have to wait; for the server it still comes.
 
-What could not be looked at counts neither as a problem nor as solved. If something cannot be found out for six hours, that is a mail of its own.
+What could not be looked at counts neither as a problem nor as solved. So while a site is being changed or is turned off, no mail says that its broken program works again: that only comes once it was looked at. If something cannot be found out for six hours, that is a mail of its own.
 
 A backup of a single site that has failed is in the mails as well. If the site has no recent backup in any place, that is urgent, see [When a backup fails](backups.md#when-a-backup-fails).
 

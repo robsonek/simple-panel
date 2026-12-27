@@ -39,8 +39,12 @@ type Report struct {
 	Status   string    `json:"status"`
 	Problems []Problem `json:"problems"`
 	Unknown  []Missing `json:"unknown"`
-	Server   *Server   `json:"server"` // nil if it is about a site
-	Sites    []Site    `json:"sites"`  // all, or the one that it is about
+	// Skipped is what was not looked at because the answer would say nothing right now, such as whether a program runs
+	// while its site is being changed. It is no trouble, so it does not count for Status. But its keys are as those of
+	// Unknown: what is not in Problems because of it is not gone.
+	Skipped []Missing `json:"skipped"`
+	Server  *Server   `json:"server"` // nil if it is about a site
+	Sites   []Site    `json:"sites"`  // all, or the one that it is about
 }
 
 // Problem is something that needs somebody.
@@ -54,7 +58,7 @@ type Problem struct {
 	Command string   `json:"command"` // of root that helps, or ""
 }
 
-// Missing is what could not be found out.
+// Missing is what could not be found out, or was not looked at.
 type Missing struct {
 	Site   string `json:"site"` // or "" if it is about the server
 	What   string `json:"what"`
@@ -209,12 +213,14 @@ type Certificate struct {
 // report calls it first.
 func (r *Report) Finish() {
 	r.Version = Version
-	r.Problems, r.Unknown, r.Sites = append([]Problem{}, r.Problems...), append([]Missing{}, r.Unknown...), append([]Site{}, r.Sites...)
+	r.Problems, r.Unknown, r.Skipped, r.Sites = append([]Problem{}, r.Problems...), append([]Missing{}, r.Unknown...), append([]Missing{}, r.Skipped...), append([]Site{}, r.Sites...)
 	if r.Server != nil {
 		r.Server.Recommendations = append([]Problem{}, r.Server.Recommendations...)
 	}
-	for i := range r.Unknown {
-		r.Unknown[i].Keys = append([]string{}, r.Unknown[i].Keys...)
+	for _, missing := range [][]Missing{r.Unknown, r.Skipped} {
+		for i := range missing {
+			missing[i].Keys = append([]string{}, missing[i].Keys...)
+		}
 	}
 	for _, problems := range [][]Problem{r.Problems, r.recommendations()} {
 		for i := range problems {
@@ -268,6 +274,13 @@ func eachText(v reflect.Value, change func(string) string) {
 			v.Set(reflect.ValueOf(changed))
 		}
 	}
+}
+
+// CanHave reports whether there can be a problem with this key about a site, or about the server if site is "", although
+// it is not among the problems.
+func (r Report) CanHave(key, site string) bool {
+	covers := func(m Missing) bool { return (m.Site == "" || m.Site == site) && slices.Contains(m.Keys, key) }
+	return slices.ContainsFunc(r.Unknown, covers) || slices.ContainsFunc(r.Skipped, covers)
 }
 
 // ExitCode is what the command ends with.

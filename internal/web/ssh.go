@@ -26,8 +26,8 @@ func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 	add := func(key, kind, title, text, command string) {
 		warnings = append(warnings, warning{Key: key, Kind: kind, Title: title, Text: text, Command: command})
 	}
+	var what []string
 	if ssh.Passwords || ssh.Root {
-		var what []string
 		text := "To turn that off, open a new SSH session with your key as the administrator of the server and run the command below:"
 		if ssh.Passwords {
 			what = append(what, "passwords")
@@ -37,6 +37,9 @@ func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 			text += "\nOn a server of a cloud provider, a login as root may only print a hint to use another name. That hint belongs to one key in the files of root: SSH itself still lets root in with a key."
 		}
 		add("ssh-open", "warning", "SSH on this server still accepts "+enumerate(what), text, "sudo simple-panel ssh confirm")
+	}
+	if ssh.Passwords || ssh.Root {
+		warnings[0].Names = what
 	}
 	if len(ssh.Exceptions) > 0 {
 		add("ssh-exceptions", "warning", "SSH on this server makes exceptions, which let some people in with a password or as root",

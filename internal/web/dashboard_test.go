@@ -267,6 +267,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"old lists", func(p *serverPanel, _ store.Site) {
 			p.updates.Refreshed, p.updates.Tried = p.time.Add(-73*time.Hour), p.time.Add(-73*time.Hour)
 		}, "/server", []string{"not been looked for since 20 Dec 2026"}},
+		{"no lists at all", func(p *serverPanel, _ store.Site) { p.updates.Refreshed, p.updates.Tried = time.Time{}, time.Time{} }, "/server", []string{"Updates were never looked for"}},
 		{"half an installation", func(p *serverPanel, _ store.Site) { p.updates.Unfinished = []string{"libc6"} }, "/server", []string{"libc6", "only half installed"}},
 		{"an installation that failed", func(p *serverPanel, _ store.Site) {
 			p.updates.Last = &api.UpdatesRun{Began: p.time, Ended: p.time, Error: "not installed: nginx"}
@@ -288,6 +289,7 @@ func TestTheDashboardWarns(t *testing.T) {
 			if strings.Contains(page.text(), "is in order") {
 				t.Errorf("all is well, too: %s", page.text())
 			}
+			defer p.wantNothingTakenForGone(nil)
 			path := tt.path
 			if strings.Contains(path, "%d") {
 				path = fmt.Sprintf(path, site.ID)
@@ -386,6 +388,7 @@ func TestTheDashboardLooksAtTheWaysIn(t *testing.T) {
 		if strings.Contains(page.text(), "is in order") {
 			t.Errorf("%s: %s", want, page.text())
 		}
+		p.wantNothingTakenForGone(nil)
 	}
 }
 

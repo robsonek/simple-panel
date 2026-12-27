@@ -213,6 +213,9 @@ func (h *health) aboutSettings(hidden map[string]string) {
 	for _, a := range all {
 		if state, ok := hidden[a.Key]; ok && a.hiddenBy(state) {
 			h.Hidden = append(h.Hidden, a)
+			if a.Key == clockAdvice {
+				h.skip("", "whether the clock is set", "Somebody has hidden that on the page Server.", "clock")
+			}
 			continue
 		}
 		h.Advice = append(h.Advice, a)

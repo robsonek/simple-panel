@@ -146,10 +146,13 @@ func (h *health) addTo(r *status.Report) {
 		if ssh.Broken {
 			title, text, _ := strings.Cut(sshBroken, ": ")
 			warnings = append([]warning{{Key: "ssh-config", Kind: "warning", Title: title, Text: capital(text)}}, warnings...)
+			h.skip("", "who can log in over SSH", "The SSH server cannot read its configuration.", aboutSSH...)
 		} else {
 			warnings = append(sshWarnings(ssh), warnings...)
 			if ssh.Unclear && len(ssh.Exceptions) == 0 {
 				h.cannotCheck("who can log in over SSH", inAgentLog, aboutSSH...)
+			} else if ssh.Unclear {
+				h.skip("", "who can log in over SSH", "Not all of it is known.", aboutSSH...)
 			}
 		}
 	}
@@ -157,6 +160,7 @@ func (h *health) addTo(r *status.Report) {
 	for _, w := range warnings {
 		r.Problems = append(r.Problems, status.Problem{Key: w.Key, Level: w.Kind, Site: w.Site, Names: w.Names, Title: w.Title, Text: w.Text, Command: w.Command})
 	}
+	r.Skipped = h.Skipped
 	for _, unknown := range h.Unchecked {
 		for i, what := range unknown.What {
 			reason := strings.ReplaceAll(unknown.Reason, "Load this page again", "Try it again")
@@ -610,6 +614,9 @@ func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *
 		h.cannotCheckAt(name, "how the server differs from the panel", noAnswer(f.stateErr), "site-differs", "site-attention")
 		return
 	}
+	if f.state.Busy {
+		h.skip(name, "how the server differs from the panel", "The site is being changed right now.", "site-differs", "site-attention")
+	}
 	said := slices.ContainsFunc(h.Warnings, func(w warning) bool { return strings.HasPrefix(w.Key, "site-") })
 	view := s.describeState(ctx, site, f.state, nil)
 	if !f.state.Busy && f.state.Attention == "" && f.state.Exists {
@@ -647,6 +654,9 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 	}
 	for _, job := range f.cronJobs() {
 		wanted, state := f.jobs.Jobs[slices.IndexFunc(f.jobs.Jobs, func(one api.CronJob) bool { return one.ID == job.ID })], f.cronJob(job.ID)
+		if state == nil || job.Result == status.CronRunning {
+			h.skip(name, "the cron job "+job.Schedule+" of "+name, "It runs right now, or is not on the server yet.", aboutCron...)
+		}
 		if state == nil || !wanted.Enabled {
 			continue
 		}
