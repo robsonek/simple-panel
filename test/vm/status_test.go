@@ -315,9 +315,7 @@ func checkStatusWithoutThePanel(t *testing.T, shop api.SiteSpec) {
 	if a := asksAsSite(t, shop); a.code != 2 || len(a.Unknown) < 5 || len(a.Problems) > 0 {
 		t.Errorf("without the agent, the site: %s", a.out)
 	}
-	if code := checkedAsDocumented(t); code != 2 {
-		t.Errorf("the script for Nagios ends with %d without the agent", code)
-	}
+	wantChecked(t, "without the agent", 2)
 	output(t, "/usr/bin/systemctl", "start", agentSock, agentUnit)
 	wantStatus(t, "both run again", 4*time.Minute, server)
 	wantStatus(t, "both run again, the site", time.Minute, func() statusAsked { return asksAsSite(t, shop) })
@@ -497,17 +495,28 @@ func checkStatusAtItsLimits(t *testing.T, blog api.SiteSpec, others func(when st
 	}
 }
 
-// checkedAsDocumented runs the script for Nagios of docs/status.md on this server itself, and returns its exit code.
-func checkedAsDocumented(t *testing.T) int {
+// wantChecked runs the script for Nagios of docs/status.md on this server itself until it ends with this exit code. For
+// a moment, something can be unknown, such as the files of nginx while something else changes the server.
+func wantChecked(t *testing.T, what string, want int) {
 	t.Helper()
 	script := docBlock(t, "status.md", "sh", "ssh watch@ADDRESS)")
-	cmd := exec.Command("/bin/sh", "-s")
-	cmd.Stdin = strings.NewReader(strings.Replace(script, "ssh watch@ADDRESS", "simple-panel status --json </dev/null", 1))
-	out, err := cmd.Output()
-	if len(out) == 0 {
-		t.Errorf("the script for Nagios says nothing: %v", err)
+	script = strings.Replace(script, "ssh watch@ADDRESS", "simple-panel status --json </dev/null", 1)
+	code := -1
+	if !becomes(time.Minute, func() bool {
+		cmd := exec.Command("/bin/sh", "-s")
+		cmd.Stdin = strings.NewReader(script)
+		out, err := cmd.Output()
+		if len(out) == 0 {
+			t.Fatalf("%s: the script for Nagios says nothing: %v", what, err)
+		}
+		if code = exitCodeOf(t, err); code != want {
+			a := asksAsRoot(t)
+			t.Logf("%s: the script for Nagios ends with %d, and right after that: %q, not known: %+v", what, code, a.keys(), a.Unknown)
+		}
+		return code == want
+	}) {
+		t.Errorf("%s: the script for Nagios ends with %d, want %d", what, code, want)
 	}
-	return exitCodeOf(t, err)
 }
 
 // checkWatchingAccount makes the account of docs/status.md with the commands as they stand there.
@@ -534,17 +543,11 @@ func checkWatchingAccount(t *testing.T) {
 	if out, code := login(""); code != 1 || !strings.Contains(out, "service-down") {
 		t.Errorf("trouble: exit code %d: %s", code, out)
 	}
-	if code := checkedAsDocumented(t); code != 2 {
-		t.Errorf("the script for Nagios ends with %d for something critical", code)
-	}
+	wantChecked(t, "something critical", 2)
 	output(t, "/usr/bin/systemctl", "start", "fail2ban")
-	if code := checkedAsDocumented(t); code != 0 {
-		t.Errorf("the script for Nagios ends with %d if all is well", code)
-	}
+	wantChecked(t, "all is well", 0)
 	write(t, "/run/reboot-required", "")
-	if code := checkedAsDocumented(t); code != 1 {
-		t.Errorf("the script for Nagios ends with %d for a warning", code)
-	}
+	wantChecked(t, "a warning", 1)
 	os.Remove("/run/reboot-required")
 	// Also with a shell of its own, it can do nothing else.
 	watch := credential(t, "watch")
