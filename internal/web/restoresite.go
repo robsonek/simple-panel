@@ -278,7 +278,7 @@ func (s *server) prepareSiteRestore(w http.ResponseWriter, r *http.Request) (des
 	if !ok {
 		return "", false, err
 	}
-	return want.question(s.whyNotClosed(r.Context())), true, nil
+	return want.question(whyNotClosed(s.serverNow(r.Context()))), true, nil
 }
 
 // question says what comes back. What is in the backup is not known here, so it says what can be.
