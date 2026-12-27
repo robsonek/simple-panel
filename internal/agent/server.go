@@ -116,6 +116,12 @@ func (a *Agent) machine() api.ServerStatus {
 	if s.Unguarded = sockets; ports != "" {
 		s.Unguarded = append([]string{ports}, sockets...)
 	}
+	if loaded, err := a.moduleProblem(); err != nil {
+		slog.Warn("cannot tell whether the module smc is loaded", "error", err)
+		s.Unguarded = append(s.Unguarded, "it is not known whether the kernel has the module smc")
+	} else if loaded != "" {
+		s.Unguarded = append(s.Unguarded, loaded)
+	}
 	return s
 }
 

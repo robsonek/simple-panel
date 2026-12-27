@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/binary"
 	"syscall"
 	"testing"
@@ -11,7 +12,7 @@ import (
 func verdictOf(t *testing.T, program []bpfInsn, uid uint32, shown []byte) uint64 {
 	t.Helper()
 	var r [11]uint64
-	stack := make([]byte, 512)
+	stack := bytes.Repeat([]byte{0xff}, 512) // what is left of others
 	const context, bottom = 1 << 40, 1 << 41 // the addresses of shown and of the stack
 	r[1], r[10] = context, bottom+uint64(len(stack))
 	at := func(address uint64, off int16) []byte {
@@ -156,6 +157,9 @@ func TestWhichNamesASiteCanConnectTo(t *testing.T) {
 			}
 			if got := verdictOf(t, abstractGuard(minUID, maxUID), uid, call); got != want {
 				t.Errorf("%s for user %d: %d, want %d", name, uid, got, want)
+			}
+			if got := verdictOf(t, abstractGuard(minUID, maxUID), uid, call[:8]); got != 1 { // not even the place can be read
+				t.Errorf("without an address, for user %d: %d", uid, got)
 			}
 		}
 	}

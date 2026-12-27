@@ -124,7 +124,8 @@ func TestSitesHaveNoUnusualSockets(t *testing.T) {
 	ask := func(what string) string { return "python3 " + probePath + " protocol " + what }
 	loaded := func(module string) bool { return exists("/sys/module/" + module)() }
 	for where, run := range ways {
-		if out := run(ask("256 1")); !strings.Contains(out, "refused: E") || loaded("smc") {
+		out := run(ask("256 1") + "; python3 " + probePath + " family 43 1")
+		if strings.Count(out, "refused: E") != 2 || loaded("smc") {
 			t.Errorf("%s: SMC: %s, loaded: %v", where, out, loaded("smc"))
 		}
 	}
@@ -158,12 +159,12 @@ func TestSitesHaveNoUnusualSockets(t *testing.T) {
 	startAgent(t)
 	mustApply(t, spec)
 	server, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{})
-	if err != nil || len(server.Unguarded) != 3 || !strings.Contains(server.Unguarded[1], "sockets of unusual kinds") || !strings.Contains(server.Unguarded[2], "at an abstract name") {
+	if err != nil || len(server.Unguarded) != 4 || !strings.Contains(server.Unguarded[1], "sockets of unusual kinds") || !strings.Contains(server.Unguarded[2], "at an abstract name") || !strings.Contains(server.Unguarded[3], "module smc") {
 		t.Errorf("%q, %v", server.Unguarded, err)
 	}
 	output(t, "/usr/bin/umount", "/sys/fs/bpf")
 	mustApply(t, spec)
-	if server, err = call[api.ServerStatus](t, api.OpServerStatus, struct{}{}); err != nil || len(server.Unguarded) > 0 {
+	if server, err = call[api.ServerStatus](t, api.OpServerStatus, struct{}{}); err != nil || len(server.Unguarded) != 1 || !strings.Contains(server.Unguarded[0], "module smc") {
 		t.Errorf("afterwards: %q, %v", server.Unguarded, err)
 	}
 }
@@ -285,7 +286,8 @@ func TestUpgradeFrom040(t *testing.T) {
 		t.Errorf("the session from before: %v", err)
 	}
 	checkHealthy(t, shop)
-	if out, err := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); strings.Contains(string(out), "The kernel does not keep") || strings.Contains(string(out), "Files of the panel") {
+	// The site has had the module loaded before, which only a restart of the server undoes.
+	if out, err := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); !strings.Contains(string(out), "not as it should be: the kernel has the module smc") || strings.Contains(string(out), "Files of the panel") {
 		t.Errorf("%v: %s", err, out)
 	}
 }

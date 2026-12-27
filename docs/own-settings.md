@@ -57,6 +57,6 @@ Then restart fail2ban on the page **Server** under **Services**.
 
 ## Programs of your own
 
-You can install other packages with `apt`, and run services of your own. Give each service a system user of its own, and let it listen at `127.0.0.1` if visitors reach it through a [reverse proxy](sites.md#a-reverse-proxy). Do not give it a user with a number from 20000 to 29999: these are for sites, and cannot open ports.
+You can install other packages with `apt`, and run services of your own. Give each service a system user of its own, and let it listen at `127.0.0.1` if visitors reach it through a [reverse proxy](sites.md#a-reverse-proxy). Do not give it a user with a number from 20000 to 29999: these are for sites, which cannot open ports and are [kept from more than that](security.md#what-a-site-cannot-do).
 
 Do not install another web server, another database or another panel. A Redis that you have installed yourself goes on, but then no site can have [one of its own](redis.md).

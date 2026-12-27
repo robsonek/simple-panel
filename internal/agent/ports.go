@@ -28,8 +28,12 @@ import (
 //
 // A unix socket can have an abstract name, which is in no directory, belongs to nobody and has no mode. All
 // sites are in the network of the server, so each could connect to that of another one, past nginx. The
-// kernel does not say whose a name is, so a site cannot use its own either. What it wants to share between
-// its programs has a path.
+// kernel does not say whose a name is, so a site cannot connect to its own either. What it wants to share
+// between its programs has a path. A site can still listen at such a name, for which there is no hook, and
+// other users of the server, root included, can connect there.
+//
+// Until the agent has started after a restart of the server, none of this counts but what the units say and
+// modulesFile. Sockets that a site has at that moment stay.
 //
 // The rules are about the numbers from minUID to maxUID, which belong to sites. They hold for another
 // user with such a number as well.
@@ -88,5 +92,10 @@ const (
 	unusualSockets = "sites can open sockets of unusual kinds, such as SCTP, which none of them needs"
 	abstractNames  = "sites can reach programs of each other that listen at an abstract name"
 )
+
+// nothingGuarded is the error if it has failed before the first program: then all of it is open.
+func nothingGuarded(err error) error {
+	return errors.Join(err, &socketError{unusualSockets, err}, &socketError{abstractNames, err})
+}
 
 func (e *socketError) Unwrap() error { return e.error }

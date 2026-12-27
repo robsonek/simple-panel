@@ -41,12 +41,13 @@ func TestPortsProblemNamesWhatIsOpen(t *testing.T) {
 		err       error
 		all, some bool
 	}{
-		"nothing":      {errors.Join(), false, false},
-		"only bind":    {errors.Join(bind), true, false},
-		"only range":   {errors.Join(nil, nil, ranged), false, true},
-		"both":         {errors.Join(bind, bind, ranged), true, true},
-		"no directory": {errors.New("no bpf"), true, false},
-		"sockets":      {errors.Join(socket), false, false},
+		"nothing":        {errors.Join(), false, false},
+		"only bind":      {errors.Join(bind), true, false},
+		"only range":     {errors.Join(nil, nil, ranged), false, true},
+		"both":           {errors.Join(bind, bind, ranged), true, true},
+		"no directory":   {errors.New("no bpf"), true, false},
+		"sockets":        {errors.Join(socket), false, false},
+		"nothing at all": {nothingGuarded(errors.New("no control groups")), true, false},
 	} {
 		s := newServer(t)
 		s.unguarded = tt.err
@@ -93,5 +94,30 @@ func TestUnusualSocketsAreAMatterOfTheServer(t *testing.T) {
 		if warned := strings.Contains(strings.Join(said, "\n"), "Warning: sites can open sockets"); warned != errors.Is(tt.err, sockets) {
 			t.Errorf("%v: the setup says %q", tt.err, said)
 		}
+	}
+}
+
+// If nothing could be loaded, the owner has to know all of it.
+func TestNothingGuardedNamesAll(t *testing.T) {
+	s := newServer(t)
+	s.unguarded = nothingGuarded(errors.New("no control groups"))
+	if got := s.machine().Unguarded; len(got) != 3 || !strings.Contains(got[0], "open ports") || !strings.Contains(got[1], "unusual kinds") || !strings.Contains(got[2], "abstract name") {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAModuleFromBeforeIsSaid(t *testing.T) {
+	s := newServer(t)
+	s.apply(staticSite(t, "a.test"))
+	if got := s.machine().Unguarded; len(got) > 0 {
+		t.Errorf("%q", got)
+	}
+	s.write("/sys/module/smc/refcnt", "0\n")
+	if got := s.machine().Unguarded; len(got) != 1 || !strings.Contains(got[0], "module smc") || !strings.Contains(got[0], "restarts") {
+		t.Errorf("%q", got)
+	}
+	s.write(modulesConf, "# I need it\n")
+	if got := s.machine().Unguarded; len(got) > 0 {
+		t.Errorf("although somebody wants it: %q", got)
 	}
 }
