@@ -132,6 +132,11 @@ func TestTheStartIsRemembered(t *testing.T) {
 	if got, err := s.atTheStart(t.Context()); err != nil || len(got) != 1 {
 		t.Errorf("once systemd answers: %v, %v", got, err)
 	}
+	reboot(1)
+	if got, err := s.atTheStart(t.Context()); err != nil || len(got) > 0 {
+		t.Errorf("after a soft reboot once it was known: %v, %v", got, err)
+	}
+	reboot(0)
 	// Names that systemd did not take over were free from then on, whatever else was there.
 	os.Remove(s.at(guardRecord))
 	if err := s.recordStart(nil, errors.New("systemd did not answer")); err != nil {
