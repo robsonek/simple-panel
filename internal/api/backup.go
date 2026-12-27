@@ -156,9 +156,19 @@ type BackupPlace struct {
 	KeepsAll    bool   // this server never deletes anything there
 	// AsksRetention: nothing expires there until root says for how long to keep backups.
 	AsksRetention bool
-	Site          *BackupSite
-	Failing       []BackupSite // whose last backup failed
-	Sites         []BackupSite // all, if no single one was asked for
+	// Own is how the place does itself, which a single site cannot change. It is nil before the first run of
+	// everything after an update from a version that did not tell the two apart.
+	Own     *PlaceItself
+	Site    *BackupSite
+	Failing []BackupSite // whose last backup failed
+	Sites   []BackupSite // all, if no single one was asked for
+}
+
+// PlaceItself is what the runs of everything say about a place without its sites, unless all of them failed.
+type PlaceItself struct {
+	LastSuccess time.Time
+	Error       string
+	Whole       bool // nothing could be saved there, of no site
 }
 
 // BackupSite is how the backups of one site go.

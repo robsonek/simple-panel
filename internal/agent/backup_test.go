@@ -1257,6 +1257,78 @@ func TestSkippedSitesAreProblems(t *testing.T) {
 	}
 }
 
+// One site that cannot be saved is no failure of the place, and does not hide one that comes later.
+func TestAPlaceApartFromItsSites(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.apply(staticSite(t, "b.test"))
+	clock := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	remote := s.remote(t)
+	run := func(what string, fails bool, local, there api.PlaceItself) {
+		t.Helper()
+		clock = clock.Add(time.Hour)
+		if err := s.RunBackups(t.Context(), quiet); (err != nil) != fails {
+			t.Errorf("%s: %v", what, err)
+		}
+		for i, want := range []api.PlaceItself{local, there} {
+			place := s.backups(t, "").Places[i]
+			got := place.Own
+			if got == nil || !got.LastSuccess.Equal(want.LastSuccess) || got.Whole != want.Whole || (got.Error == "") != (want.Error == "") || !strings.Contains(got.Error, want.Error) {
+				t.Errorf("%s: %s: %+v, want %+v; %+v", what, place.Name, got, want, place)
+			}
+		}
+	}
+	at := func(hours int) time.Time { return time.Date(2026, 12, 24, 10+hours, 0, 0, 0, time.UTC) }
+	well := func(hours int) api.PlaceItself { return api.PlaceItself{LastSuccess: at(hours)} }
+	run("all is well", false, well(1), well(1))
+	s.mustDo(s.mark("b.test", markDelete))
+	run("one site", true, well(2), well(2))
+	if place := s.backups(t, "").Places[0]; !place.LastSuccess.Equal(at(1)) || len(place.Failing) != 1 || !strings.Contains(place.Error, "b.test") {
+		t.Errorf("one site: %+v", place)
+	}
+	r.fail["cat "+remote] = "Fatal: the network is down"
+	run("one site, and nobody reaches the other place", true, well(3), api.PlaceItself{LastSuccess: at(2), Error: "the network is down", Whole: true})
+	delete(r.fail, "cat "+remote)
+	s.write(PanelDatabase, "x") // which nobody can copy without the user of the panel
+	run("one site and the panel", true, api.PlaceItself{LastSuccess: at(3), Error: "the panel: "}, api.PlaceItself{LastSuccess: at(2), Error: "the panel: "})
+	if got := s.backups(t, "").Places[0].Own.Error; strings.Contains(got, "b.test") {
+		t.Errorf("the place is told to have the problem of a site: %s", got)
+	}
+	s.mustRemove(PanelDatabase)
+	s.mustDo(s.mark("a.test", markDelete))
+	run("every site", true, api.PlaceItself{LastSuccess: at(3), Error: "a.test: ", Whole: true}, api.PlaceItself{LastSuccess: at(2), Error: "b.test: ", Whole: true})
+
+	// What a version before has written does not tell the two apart. The next run does.
+	s.mustDo(s.changeBackupState(func(state *backupState) error {
+		place := state.place(api.BackupLocal)
+		place.Own, place.LastSuccess = nil, at(1)
+		return nil
+	}))
+	if own := s.backups(t, "").Places[0].Own; own != nil {
+		t.Errorf("%+v", own)
+	}
+	run("after an update", true, api.PlaceItself{LastSuccess: at(1), Error: "a.test: ", Whole: true}, api.PlaceItself{LastSuccess: at(2), Error: "a.test: ", Whole: true})
+}
+
+// If a server has one site alone, that one fails for its own reasons, unless there was no room.
+func TestTheOnlySiteOfAPlace(t *testing.T) {
+	for name, tt := range map[string]struct {
+		err   error
+		whole bool
+	}{
+		"a table":        {errors.New("the table orders cannot be read"), false},
+		"no room":        {&noSpace{path: "/var"}, true},
+		"no room within": {fmt.Errorf("x: %w", &noSpace{path: "/var"}), true},
+	} {
+		run := &placeRun{tried: 1}
+		run.missed(tt.err)
+		now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+		if got := run.result("a.test: x", time.Time{}, now); got.Whole != tt.whole || (got.Error != "") != tt.whole || got.LastSuccess.Equal(now) == tt.whole {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 // A restore or a deletion that is running has just made a backup.
 func TestABusySiteWithAFreshBackupIsNoProblem(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

@@ -171,6 +171,7 @@ type placeState struct {
 	Repository           string `json:",omitempty"`
 	LastRun, LastSuccess time.Time
 	Error                string
+	Own                  *api.PlaceItself `json:",omitempty"`
 	Checked              time.Time
 	CheckError           string
 	Pruned               time.Time
@@ -916,7 +917,7 @@ func addNewest(place api.BackupPlace, snaps []snapshot) {
 }
 
 func describePlace(name string, s *placeState, here map[string]bool, site *ident.Domain) api.BackupPlace {
-	place := api.BackupPlace{Name: name, LastRun: s.LastRun, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError}
+	place := api.BackupPlace{Name: name, LastRun: s.LastRun, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError, Own: s.Own}
 	for _, host := range slices.Sorted(maps.Keys(s.Sites)) {
 		domain, err := ident.ParseDomain(host)
 		if err != nil || !here[host] {

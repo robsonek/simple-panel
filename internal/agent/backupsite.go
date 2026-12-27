@@ -639,14 +639,17 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	began := a.now()
 	problems := map[string][]string{} // by place
 	works := map[string]bool{}        // the panel itself could be saved
+	own := map[string]*placeRun{}     // how each place does itself
 	domains, err := a.siteDomains()
 	if err != nil {
 		return err
 	}
 	var open []*repository
 	for _, r := range repos {
+		run := new(placeRun)
+		own[r.place] = run
 		if opened, failed := a.reachable(ctx, []*repository{r}); len(opened) == 0 {
-			problems[r.place] = []string{plain(failed[r.place])}
+			problems[r.place], run.closed = []string{plain(failed[r.place])}, true
 			p("Nothing can be saved in " + r.title() + ": " + problems[r.place][0])
 			continue
 		}
@@ -658,12 +661,15 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			run.tried++
 			if err != nil {
 				problems[r.place] = append(problems[r.place], domain.String()+": "+plain(err))
+				run.missed(err)
 			}
 		}
 		p("The panel")
 		if err := a.backUpPanel(ctx, r); err != nil {
+			run.problems = append(run.problems, "the panel: "+plain(err))
 			problems[r.place] = append(problems[r.place], "the panel: "+plain(err))
 		} else {
 			works[r.place] = true
@@ -671,6 +677,7 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	}
 	for _, r := range open {
 		if err := a.tendRepository(ctx, r, works[r.place], began, p); err != nil && ctx.Err() == nil {
+			own[r.place].problems = append(own[r.place].problems, plain(err))
 			problems[r.place] = append(problems[r.place], plain(err))
 		}
 	}
@@ -690,7 +697,11 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 			if err != nil {
 				return err
 			}
-			place.LastRun, place.Error = a.now(), problem
+			before := place.LastSuccess // of a version that did not tell the two apart
+			if place.Own != nil {
+				before = place.Own.LastSuccess
+			}
+			place.LastRun, place.Error, place.Own = a.now(), problem, own[r.place].result(problem, before, a.now())
 			maps.DeleteFunc(place.Sites, func(host string, _ siteBackupState) bool {
 				return !slices.ContainsFunc(present, func(d ident.Domain) bool { return d.String() == host })
 			})
@@ -701,6 +712,35 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 		}))
 	}
 	return errors.Join(errs...)
+}
+
+// placeRun is how a place did in a run of everything, apart from single sites: one that cannot be saved must not look
+// like a place that is broken, and must not hide it if that happens as well.
+type placeRun struct {
+	closed        bool     // nobody could save anything there
+	problems      []string // that no site has to do with
+	tried, failed int      // sites
+	full          bool     // one of them had no room
+}
+
+func (r *placeRun) missed(err error) {
+	r.failed++
+	if _, full := errors.AsType[*noSpace](err); full {
+		r.full = true
+	}
+}
+
+// result is what the panel gets to know. all are the problems of the place and of the sites. If every site has failed,
+// it is the place, but one alone only if that had no room.
+func (r *placeRun) result(all string, before, now time.Time) *api.PlaceItself {
+	itself := &api.PlaceItself{LastSuccess: before, Error: summarize(r.problems)}
+	if r.closed || r.failed > 0 && r.failed == r.tried && (r.tried > 1 || r.full) {
+		itself.Error, itself.Whole = all, true
+	}
+	if itself.Error == "" {
+		itself.LastSuccess = now
+	}
+	return itself
 }
 
 // slowLast returns the sites with those at the end whose last backup in a repository was given
@@ -767,18 +807,26 @@ func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *reposi
 		p("Not saved: " + plain(err))
 		return err
 	}
+	// missed is skip for what backUpSite does not come to note: the panel has to name the site.
+	missed := func(err error) error {
+		if ctx.Err() == nil {
+			a.recordSiteBackup(r, domain, err, "", "")
+		}
+		return skip(err)
+	}
 	began := a.now()
 	release, err := a.acquireWithin(ctx, siteLock(domain), siteTurn)
 	if errors.Is(err, context.DeadlineExceeded) {
 		// A restore and a deletion begin with a backup of their own.
-		err := skip(errors.New("another backup, a restore or the deletion of this site is still running"))
+		err := errors.New("another backup, a restore or the deletion of this site is still running")
 		if state, stateErr := a.loadBackupState(); stateErr == nil && a.now().Sub(state.place(r.place).Sites[domain.String()].LastSuccess) < time.Hour {
+			_ = skip(err) // it only has to be said
 			return nil
 		}
-		return err
+		return missed(err)
 	}
 	if err != nil {
-		return skip(err)
+		return missed(err)
 	}
 	defer release()
 	accts, err := a.loadAccounts()
@@ -794,7 +842,7 @@ func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *reposi
 		return nil
 	}
 	if _, _, err := a.changingSite(ctx, domain); err != nil {
-		return skip(err)
+		return missed(err)
 	}
 	failed, staged := a.backUpSite(ctx, domain, "", []*repository{r}, p)
 	if err := cmp.Or(staged, failed[r.place]); err != nil {
