@@ -37,7 +37,7 @@ A mail names what is new, in the same words as the dashboard, with the command t
 - **A problem that stays comes once,** and once more if it gets worse. There are no reminders.
 - **What comes back is told again.** At the third time within a day, the mail says that it comes and goes. From then on, you only get one more when it has stayed away for six hours.
 - **What comes at the same time is in one mail,** and there are at most 20 mails within a day, apart from urgent ones. The rest waits, and comes later if it is still there.
-- **One website cannot use up your mails.** At most four a day go out because of one site, and six if they are urgent. What is urgent for the server or for another site always comes in its usual time, whatever a site does that somebody has broken into. Only if dozens of sites are taken over at once, what is urgent for the others can have to wait; for the server it still comes.
+- **One website cannot use up your mails.** At most four a day go out because of one site, and six if they are urgent. What is urgent for the server or for another site always comes in its usual time, whatever a site does that somebody has broken into. If more than thirty mails about urgent things of the server go out within a day, the next ones are collected for half an hour each. Only if dozens of sites are taken over at once, what is urgent for the others can have to wait; for the server it still comes.
 
 What could not be looked at counts neither as a problem nor as solved. If something cannot be found out for six hours, that is a mail of its own.
 
