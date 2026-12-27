@@ -128,6 +128,13 @@ func betterPort(first, last int) string {
 
 // checkTarget implements api.OpSiteCheckTarget.
 func (a *Agent) checkTarget(ctx context.Context, req api.SiteTarget, _ rpc.Progress) (api.TargetVerdict, error) {
+	host, _, err := hostPort(req.Target)
+	if err != nil {
+		return api.TargetVerdict{}, err
+	}
+	if address, err := netip.ParseAddr(host); err == nil && slices.Contains(ident.Metadata, address.Unmap()) {
+		return api.TargetVerdict{Refusal: fmt.Sprintf("at %s, a cloud hands out the secrets of the server, and all visitors would get them", address)}, nil
+	}
 	port, first, last, err := a.loosePort(ctx, req.Target)
 	if err != nil || port == 0 {
 		return api.TargetVerdict{}, err

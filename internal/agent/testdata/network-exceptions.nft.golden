@@ -153,10 +153,11 @@ table inet simple_panel {
 		meta l4proto { tcp, udp } th dport 53 accept
 		goto note
 	}
-	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets.
+	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets, also if a network
+	# with one of them is an exception.
 	chain open_away {
-		ip daddr 169.254.0.0/16 goto note
-		ip6 daddr { fe80::/10, fd00:ec2::254 } goto note
+		ip daddr { 169.254.0.0/16, 100.100.100.200 } goto note
+		ip6 daddr { fe80::/10, fd00:ec2::254, fd20:ce::254, fd00:c1::a9fe:a9fe, fd00:42::42, fd00:a9fe:a9fe::1 } goto note
 		meta l4proto { tcp, udp } th dport 53 accept
 		goto note
 	}
@@ -213,10 +214,11 @@ table inet simple_panel {
 		meta l4proto { tcp, udp } th dport 53 accept
 		goto rest
 	}
-	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets.
+	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets, also if a network
+	# with one of them is an exception.
 	chain away {
-		ip daddr 169.254.0.0/16 goto refuse
-		ip6 daddr { fe80::/10, fd00:ec2::254 } goto refuse
+		ip daddr { 169.254.0.0/16, 100.100.100.200 } goto refuse
+		ip6 daddr { fe80::/10, fd00:ec2::254, fd20:ce::254, fd00:c1::a9fe:a9fe, fd00:42::42, fd00:a9fe:a9fe::1 } goto refuse
 		meta l4proto { tcp, udp } th dport 53 accept
 		meta skuid . ip daddr @nets4 accept
 		meta skuid . ip6 daddr @nets6 accept
@@ -226,7 +228,8 @@ table inet simple_panel {
 	}
 	# A listener of the site answers, and writes the number of the site into the mark of the connection. Without that mark
 	# it is no answer, whatever the kernel says: of a connection from before these rules it only knows who has sent
-	# something first since then.
+	# something first since then. What a program has written before it has closed its end, the kernel sends without a user, and
+	# so these rules do not see it.
 	chain answer {
 		tcp flags & (syn | ack) == syn | ack ct mark set meta skuid accept
 		meta l4proto tcp meta skuid . ct mark @own accept

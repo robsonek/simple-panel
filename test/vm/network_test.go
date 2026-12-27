@@ -621,7 +621,8 @@ func TestPackageAStartWithoutTheRules(t *testing.T) {
 		mustApply(t, closed)
 		put(t, closed, "public/index.php", `<?php echo "site ", PHP_VERSION;`)
 		output(t, "/usr/bin/systemctl", "restart", agentUnit)
-		eventually(t, "all is well", func() bool { return tableLoaded() && networkProblem(t) == "" })
+		dropIn := "/etc/systemd/system/sp-site-" + closed.User.String() + ".slice.d/simple-panel-network.conf"
+		eventually(t, "all is well", func() bool { return exists(dropIn)() && tableLoaded() && networkProblem(t) == "" })
 		output(t, "/usr/bin/systemctl", "disable", "--now", agentSock, agentUnit, serveSock, serveUnit)
 		write(t, networkRules, "table inet simple_panel { chain output { nonsense } }\n")
 		write(t, rebootFile, "")

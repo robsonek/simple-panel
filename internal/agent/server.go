@@ -115,11 +115,13 @@ func (a *Agent) machine() api.ServerStatus {
 	s.Unguarded = a.guardProblems()
 	a.mu.Lock()
 	s.Unguarded = append(s.Unguarded, a.ofUnit...)
-	s.NetworkProblem, s.NetworkUnknown, s.NetworkClosed, s.NetworkLoose = a.networkProblem, !a.networkLooked, a.networkClosed, a.networkLoose
-	if s.NetworkProblem == "" && a.networkAway != "" {
-		s.NetworkProblem = "the rules for what sites reach in the network cannot be loaded again: " + a.networkAway
-	}
+	s.NetworkClosed, s.NetworkLoose = a.networkClosed, a.networkLoose
 	a.mu.Unlock()
+	problem, idle, unknown := a.networkTrouble()
+	if problem == "" && len(idle) > 0 {
+		problem = "the rules for what sites reach in the network are there again, but these closed sites do not start: " + strings.Join(idle, ", ")
+	}
+	s.NetworkProblem, s.NetworkUnknown = problem, unknown
 	if waited, known, err := a.networkWaited(); err != nil {
 		slog.Warn("cannot tell whether closed sites have waited at the start of the server", "error", err)
 		s.NetworkWaited = "it is not known which"
