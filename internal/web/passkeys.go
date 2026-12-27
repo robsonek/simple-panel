@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -84,6 +85,7 @@ type passkeyList struct {
 	Note    string // what has just been done
 	Name    string // that was typed for a new one
 	Error   string // about the name
+	Refused string // about the password and the code
 	Problem string // about what the browser has sent
 }
 
@@ -99,50 +101,53 @@ var passkeyNotes = map[string]string{
 	"passkey-removed": "The passkey was removed. Whoever had signed in with it somewhere else is signed out. Delete it in your password manager as well, or it goes on offering it. If you have lost the device, change your password too: that ends the sessions that were opened with a code.",
 }
 
-// prepareNewPasskey is asked before a passkey can be made, which is a way in that stays.
-func (s *server) prepareNewPasskey(w http.ResponseWriter, r *http.Request) (string, bool, error) {
+// addPasskey sends the browser the permission to add one passkey. That is a way in that stays, so the form
+// asks for the password and a code, as the one for a new password does, and there is no question that
+// something else could answer.
+func (s *server) addPasskey(w http.ResponseWriter, r *http.Request) error {
 	place, session := placeOf(r), visitOf(r).session
 	if place.Domain() == "" {
-		return "", false, &statusError{http.StatusConflict, "Passkeys do not work at an IP address. Open the panel at its domain."}
+		return &statusError{http.StatusConflict, "Passkeys do not work at an IP address. Open the panel at its domain."}
 	}
-	typed := r.PostForm.Get("name")
-	name, err := auth.PasskeyLabel(typed)
+	form := passkeyList{Name: r.PostForm.Get("name")}
+	again := func(status int) error { return s.renderAccount(w, r, status, accountForm{Passkeys: form}) }
+	name, err := auth.PasskeyLabel(form.Name)
+	var options []byte
+	ctx, cancel := context.WithTimeout(r.Context(), s.authTimeout)
+	defer cancel()
 	if err == nil {
-		err = s.Auth.CheckNewPasskey(r.Context(), session, place, name)
+		options, err = s.Auth.BeginPasskeyCreation(ctx, session, place, name, r.PostForm.Get("current"), r.PostForm.Get("code"))
 	}
 	for _, known := range []error{auth.ErrPasskeyLabel, auth.ErrPasskeyName, auth.ErrTooManyPasskeys} {
 		if errors.Is(err, known) {
-			return "", false, s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{Passkeys: passkeyList{Name: typed, Error: sentence(err)}})
+			form.Error = sentence(err)
+			return again(http.StatusUnprocessableEntity)
 		}
 	}
-	if err != nil {
-		return "", false, err
-	}
-	return fmt.Sprintf("This makes the passkey \"%s\" for the account %s at %s.\nWhoever can unlock the device or the password manager that keeps it can then sign in without your password and without a code, until you remove it.",
-		name, session.Login, place.Domain()), true, nil
-}
-
-// addPasskey comes after the code. What it sends the browser is the permission to add one passkey.
-func (s *server) addPasskey(w http.ResponseWriter, r *http.Request) error {
-	name, err := auth.PasskeyLabel(r.PostForm.Get("name"))
-	if err != nil {
-		return err
-	}
-	options, err := s.Auth.BeginPasskeyCreation(r.Context(), visitOf(r).session, placeOf(r), name)
 	if errors.Is(err, auth.ErrPasskeysBusy) {
 		return &statusError{http.StatusServiceUnavailable, sentence(err)}
 	}
 	if err != nil {
-		return err
+		status, message, result, ok := refusal(ctx, err, "Wrong password or code. Each code works once, so wait for a new one if you have just used it.")
+		if !ok {
+			return err
+		}
+		s.audit(r, session.Login, "passkey.add", session.Login, result)
+		form.Refused = message
+		return again(status)
 	}
 	return s.render(w, r, http.StatusOK, "account_passkey", "Create the passkey", newPasskey{name, string(options)})
 }
 
-// createPasskey stores what the browser has made. It asks for no code, because it only takes the answer
+// createPasskey stores what the browser has made. It asks for nothing, because it only takes the answer
 // to what addPasskey has sent to this session.
 func (s *server) createPasskey(w http.ResponseWriter, r *http.Request) error {
 	s.refusals.flush(time.Now()) // so that what came before stands before it, see audit
-	_, err := s.Auth.CreatePasskey(r.Context(), visitOf(r).session, placeOf(r), r.PostForm.Get(passkeyField), visitOf(r).addr)
+	name, err := s.Auth.CreatePasskey(r.Context(), visitOf(r).session, placeOf(r), r.PostForm.Get(passkeyField), visitOf(r).addr)
+	if errors.Is(err, auth.ErrPasskeyFormat) && name != "" {
+		// A page at another address may have got the browser to do this.
+		s.audit(r, visitOf(r).session.Login, "passkey.add", name, "refused")
+	}
 	for _, known := range []error{auth.ErrPasskeyExpired, auth.ErrPasskeyFormat, auth.ErrPasskeyKnown, auth.ErrPasskeyName, auth.ErrTooManyPasskeys} {
 		if errors.Is(err, known) {
 			return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{Passkeys: passkeyList{Problem: "No passkey was added: " + err.Error() + ". Your device may have kept one nevertheless. The next one that you add takes its place, or you delete it there."}})

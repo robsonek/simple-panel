@@ -34,10 +34,16 @@ func (r response) options(t *testing.T) []byte {
 	return nil
 }
 
+// askForPasskey fills in the form for a new one.
+func (p *panel) askForPasskey(name string) response {
+	p.t.Helper()
+	return p.post("/account/passkeys", "name", name, "current", p.password, "code", p.code())
+}
+
 // addPasskey goes through the page Account, as somebody does.
 func (p *panel) addPasskey(b *passkeytest.Browser, name string) {
 	p.t.Helper()
-	page := p.confirm(p.post("/account/passkeys", "name", name))
+	page := p.askForPasskey(name)
 	answer, err := b.Create(page.options(p.t))
 	form := page.form("/account/passkeys/new")
 	form.Set(passkeyField, passkeytest.Must(p.t, answer, err))
@@ -160,6 +166,20 @@ func TestAnOldAnswerIsNoFailure(t *testing.T) {
 	}
 }
 
+func TestTheOwnerSeesThatThereMayBeACopy(t *testing.T) {
+	p, b := withPasskey(t)
+	if strings.Contains(p.get("/account").text(), "copy") {
+		t.Error("the page speaks of a copy")
+	}
+	mine := p.cookie
+	b.Counts = true
+	copied := b.Copy()
+	p.signInWithPasskey(b)
+	p.signInWithPasskey(copied)
+	p.cookie = mine
+	wantText(t, "account", p.get("/account"), "There may be a copy", "it signed without counting up")
+}
+
 func TestAPasskeyThatWasCopied(t *testing.T) {
 	p, b := withPasskey(t)
 	b.Counts = true
@@ -211,23 +231,28 @@ func TestPasskeysAtAnotherAddress(t *testing.T) {
 	}
 }
 
-// A passkey is a way in that stays. Whoever has the session, but no code, must not get one.
-func TestAddingAPasskeyNeedsACode(t *testing.T) {
+// A passkey is a way in that stays. Whoever has the session, but not the password and a code, must not get one.
+func TestAddingAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	p := signedIn(t)
 	p.at(panelHost)
 	b := &passkeytest.Browser{Origin: panelOrigin}
-	question := p.post("/account/passkeys", "name", "  My   phone ")
-	if !question.isQuestion() || question.shows("create") {
-		t.Fatalf("no question: %d %s", question.StatusCode, question.text())
+	wantText(t, "account", p.get("/account"), "without your password and without a code, until you remove it")
+	for name, fields := range map[string][]string{
+		"nothing": {}, "no password": {"code", p.code()}, "a wrong code": {"current", p.password, "code", "000000"}, "no code": {"current", p.password},
+	} {
+		res := p.post("/account/passkeys", append(fields, "name", "My phone")...)
+		if res.StatusCode != http.StatusUnprocessableEntity || res.shows("create") || !strings.Contains(res.text(), "Wrong password or code") {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+		if got := res.form("/account/passkeys").Get("name"); got != "My phone" {
+			t.Errorf("%s: the name is %q", name, got)
+		}
 	}
-	wantText(t, "question", question, `the passkey "My phone" for the account admin at panel.example.com`, "without your password and without a code")
-	if res := p.post("/account/passkeys", "name", "My phone", codeField, "000000"); res.StatusCode != http.StatusUnprocessableEntity || res.shows("create") {
-		t.Errorf("with a wrong code: %d", res.StatusCode)
-	}
+	p.wantAudit("admin | passkey.add | admin | " + clientIP + " | invalid credentials")
 	// The question for a sign-in is one that everybody gets.
 	asked := p.post("/login/passkey/begin").body
 	challenge := strings.Split(strings.Split(asked, `"challenge":"`)[1], `"`)[0]
-	page := p.confirm(question)
+	page := p.askForPasskey("  My   phone ")
 	forger := &passkeytest.Browser{Origin: panelOrigin, ClientData: func(d map[string]any) { d["challenge"] = challenge }}
 	answer, err := forger.Create(page.options(t))
 	if res := p.post("/account/passkeys/new", passkeyField, passkeytest.Must(t, answer, err)); res.StatusCode != http.StatusUnprocessableEntity {
@@ -309,16 +334,14 @@ func TestNamesForPasskeys(t *testing.T) {
 func TestAPasskeyThatThePanelCannotUse(t *testing.T) {
 	p := signedIn(t)
 	p.at(panelHost)
-	page := p.confirm(p.post("/account/passkeys", "name", "Key"))
+	page := p.askForPasskey("Key")
 	answer, err := (&passkeytest.Browser{Origin: "https://shop.panel.example.com"}).Create(page.options(t))
 	res := p.post("/account/passkeys/new", passkeyField, passkeytest.Must(t, answer, err))
 	if res.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("%d", res.StatusCode)
 	}
 	wantText(t, "account", res, "No passkey was added: the browser has not sent a passkey that the panel can use. Your device may have kept one")
-	if lines := p.audited(); slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, "passkey.add") }) {
-		t.Errorf("audit log %q", lines)
-	}
+	p.wantAudit("admin | passkey.add | Key | " + clientIP + " | refused")
 }
 
 func TestPasskeysOfOthersAreOutOfReach(t *testing.T) {

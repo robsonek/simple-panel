@@ -94,6 +94,11 @@ func TestPasskeysThatDoNotFit(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
+	nowhere := testPasskey("Phone")
+	nowhere.Domain = ""
+	if err := s.AddPasskey(t.Context(), 1, testSession, testHandle, nowhere, AuditEntry{At: testTime}); err == nil {
+		t.Error("a passkey for no domain is stored, as an IP address would have it")
+	}
 	if handle, err := s.PasskeyHandle(t.Context(), 2); err != nil || handle != nil {
 		t.Errorf("a refused passkey leaves the handle %q, %v", handle, err)
 	}
@@ -155,6 +160,24 @@ func TestSignaturesCountUp(t *testing.T) {
 	u.ID, u.PasswordHash = 1, "of before"
 	if err := s.UseCode(t.Context(), u, Code{Passkey: &PasskeyUse{ID: 2, SignCount: 9}}); !errors.Is(err, ErrStale) {
 		t.Errorf("after the password has changed: %v", err)
+	}
+}
+
+func TestASignOfACopyStays(t *testing.T) {
+	s := withUser(t)
+	u := s.openSessions(t)
+	at := testTime.Add(time.Hour)
+	for _, id := range []int64{1, 99} {
+		if err := s.MarkPasskeyCopied(t.Context(), id, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.UseCode(t.Context(), u, Code{Passkey: &PasskeyUse{ID: 1, SignCount: 50, At: at}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Passkeys(t.Context(), 1)
+	if err != nil || len(list) != 2 || !list[0].CopiedAt.Equal(at) || !list[1].CopiedAt.IsZero() {
+		t.Errorf("Passkeys: %+v, %v", list, err)
 	}
 }
 

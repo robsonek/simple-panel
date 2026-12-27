@@ -722,7 +722,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /firewall/unlisted/delete":          never, // the same for one that is not in the list
 		"POST /firewall/{rule}/delete":            never, // closes a port, and never one of the server
 		"POST /account/password":                  never, // asks for the password and a code itself
-		"POST /account/passkeys":                  always,
+		"POST /account/passkeys":                  never, // asks for the password and a code itself, and never takes a passkey
 		"POST /account/passkeys/new":              never, // only takes the answer to what the one above has sent after the code
 		"POST /account/passkeys/{id}/remove":      always,
 		"POST /logout":                            never,

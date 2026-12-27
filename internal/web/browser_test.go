@@ -48,9 +48,11 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	// Add one.
 	c.open(panelOrigin + "/account")
 	c.fill("name", "Chrome")
-	c.click(`form[action="/account/passkeys"] button`)
-	c.wait(`document.querySelector("[name=confirm_code]") !== null`)
-	c.fill("confirm_code", p.code())
+	c.eval(fmt.Sprintf(`(() => {
+		const { current, code } = document.querySelector("form[action='/account/passkeys']").elements;
+		current.value = %q;
+		code.value = %q;
+	})()`, goodPassword, p.code()))
 	c.click(`form[action="/account/passkeys"] button`)
 	c.click(`button[data-passkey=create]`)
 	c.wait(`location.search === "?passkey-added" && document.body.innerText.includes("Chrome")`)

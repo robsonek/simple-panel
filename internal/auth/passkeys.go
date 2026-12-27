@@ -88,8 +88,12 @@ func (p Place) Domain() string { return p.domain }
 
 // relyingParty is the panel as WebAuthn sees it. A page at a name below the domain, or at another port,
 // can ask the browser for a signature for the same domain. The browser then writes the address of that
-// page into it, so the origin has to be compared as a whole.
+// page into it, so the origin has to be compared as a whole. Where no passkey works there is no origin
+// to compare with, and the error is store.ErrNotFound.
 func (p Place) relyingParty() (*webauthn.WebAuthn, error) {
+	if p.domain == "" || p.origin == "" {
+		return nil, fmt.Errorf("a place for passkeys: %w", store.ErrNotFound)
+	}
 	return webauthn.New(&webauthn.Config{
 		RPID: p.domain, RPDisplayName: "simple-panel", RPOrigins: []string{p.origin},
 		AttestationPreference: protocol.PreferNoAttestation,
@@ -172,9 +176,6 @@ func (s *Service) PasskeysWork(ctx context.Context, at Place) (here, elsewhere b
 // error is ErrPasskeysBusy if there are too many such questions, and store.ErrNotFound at a place where
 // no passkey works.
 func (s *Service) BeginPasskeyLogin(at Place, addr netip.Addr) ([]byte, error) {
-	if at.domain == "" {
-		return nil, store.ErrNotFound
-	}
 	rp, err := at.relyingParty()
 	if err != nil {
 		return nil, err
@@ -199,6 +200,10 @@ func (s *Service) ask(options any, c challenge) ([]byte, error) {
 // code: the authenticator has made sure who holds it. The limits, the account and the errors are those
 // of Login, and in addition ErrPasskeyExpired and ErrPasskeyCount.
 func (s *Service) PasskeyLogin(ctx context.Context, at Place, answer string, addr netip.Addr) (cookie *http.Cookie, account, name string, err error) {
+	rp, err := at.relyingParty()
+	if err != nil {
+		return nil, "", "", err
+	}
 	signed, c, err := s.answered(answer, forLogin, "")
 	if err != nil {
 		return nil, "", "", err
@@ -216,7 +221,7 @@ func (s *Service) PasskeyLogin(ctx context.Context, at Place, answer string, add
 		refused("no account has it for this domain")
 		return nil, u.Login, p.Name, ErrInvalidCredentials
 	}
-	use, err := s.verify(at, passkeyUser{handle, u.Login, []store.Passkey{p}}, c, signed)
+	use, err := s.verify(ctx, rp, passkeyUser{handle, u.Login, []store.Passkey{p}}, c, signed)
 	if err != nil {
 		return nil, u.Login, p.Name, err
 	}
@@ -233,8 +238,8 @@ func (s *Service) PasskeyLogin(ctx context.Context, at Place, answer string, add
 func (s *Service) answered(answer string, p purpose, owner string) (*protocol.ParsedCredentialAssertionData, challenge, error) {
 	signed, err := protocol.ParseCredentialRequestResponseBytes([]byte(answer))
 	if err != nil {
-		refused(err.Error())
-		return nil, challenge{}, ErrPasskeyExpired // without a challenge, nothing can be guessed
+		slog.Debug("a signature of a passkey cannot be read", "reason", err) // anybody can send that
+		return nil, challenge{}, ErrPasskeyExpired                           // without a challenge, nothing can be guessed
 	}
 	c, ok := s.challenges.take(signed.Response.CollectedClientData.Challenge, p, owner, s.now())
 	if !ok {
@@ -244,12 +249,9 @@ func (s *Service) answered(answer string, p purpose, owner string) (*protocol.Pa
 }
 
 // verify checks a signature of one of the passkeys of u.
-func (s *Service) verify(at Place, u passkeyUser, c challenge, signed *protocol.ParsedCredentialAssertionData) (store.PasskeyUse, error) {
-	rp, err := at.relyingParty()
-	if err != nil {
-		return store.PasskeyUse{}, err
-	}
+func (s *Service) verify(ctx context.Context, rp *webauthn.WebAuthn, u passkeyUser, c challenge, signed *protocol.ParsedCredentialAssertionData) (store.PasskeyUse, error) {
 	var credential *webauthn.Credential
+	var err error
 	if c.purpose == forLogin {
 		// This way, the answer has to name the account as well.
 		find := func(_, handle []byte) (webauthn.User, error) {
@@ -266,12 +268,15 @@ func (s *Service) verify(at Place, u passkeyUser, c challenge, signed *protocol.
 		refused(err.Error())
 		return store.PasskeyUse{}, ErrInvalidCredentials
 	}
-	if credential.Authenticator.CloneWarning {
-		return store.PasskeyUse{}, ErrPasskeyCount
-	}
 	i := slices.IndexFunc(u.passkeys, func(p store.Passkey) bool { return bytes.Equal(p.CredentialID, credential.ID) })
 	if i < 0 {
 		return store.PasskeyUse{}, ErrInvalidCredentials
+	}
+	if credential.Authenticator.CloneWarning {
+		if err := s.store.MarkPasskeyCopied(ctx, u.passkeys[i].ID, s.now()); err != nil {
+			slog.Error("it cannot be stored that there may be a copy of a passkey", "error", err)
+		}
+		return store.PasskeyUse{}, ErrPasskeyCount
 	}
 	return store.PasskeyUse{
 		ID: u.passkeys[i].ID, SignCount: credential.Authenticator.SignCount, BackedUp: credential.Flags.BackupState, At: s.now(),
@@ -316,12 +321,17 @@ func plain(err error) error {
 }
 
 // BeginPasskeyCreation returns what the browser needs to make a new passkey with this name for the user
-// of the session, as JSON. The caller has to have asked for a fresh code: a passkey is a way in that
-// stays. What the browser answers only counts for this session, so that nobody can skip that. The
-// errors are those of CheckNewPasskey, ErrPasskeysBusy, and store.ErrNotFound as in BeginPasskeyLogin.
-func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at Place, name string) ([]byte, error) {
-	if at.domain == "" {
-		return nil, store.ErrNotFound
+// of the session, as JSON. That is a way in that stays, so it takes the present password and a code, as
+// ChangePassword does, and uses the code up. There is no way to do it with another passkey: whoever sits
+// at a computer that was left open could otherwise put one of his own on his phone. What the browser
+// answers only counts for this session.
+//
+// The errors are those of CheckNewPasskey, which come first, those of Reauth, ErrPasskeysBusy, and
+// store.ErrNotFound as in BeginPasskeyLogin.
+func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at Place, name, password, code string) ([]byte, error) {
+	rp, err := at.relyingParty()
+	if err != nil {
+		return nil, err
 	}
 	if err := s.CheckNewPasskey(ctx, session, at, name); err != nil {
 		return nil, err
@@ -330,6 +340,17 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 	if err != nil {
 		return nil, err
 	}
+	if len(password) > maxPassword {
+		return nil, ErrInvalidCredentials
+	}
+	c, err := s.confirm(ctx, live.User, &password, code)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.UseCode(ctx, live.User, c); err != nil {
+		return nil, invalidIfStale(err)
+	}
+	s.confirms.reset(live.User.Login)
 	u, err := s.passkeysAt(ctx, live.User, at)
 	if err != nil {
 		return nil, err
@@ -343,10 +364,6 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 			return nil, err
 		}
 	}
-	rp, err := at.relyingParty()
-	if err != nil {
-		return nil, err
-	}
 	var present []protocol.CredentialDescriptor // of which the authenticator makes no second one
 	for _, c := range u.WebAuthnCredentials() {
 		present = append(present, c.Descriptor())
@@ -359,17 +376,21 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 }
 
 // CreatePasskey stores the passkey that the browser has made after BeginPasskeyCreation, and records
-// that for a request from addr. It returns the name. A browser can send the same answer again by
+// that for a request from addr. It returns the name, also of one that was asked for and is refused. A browser can send the same answer again by
 // itself if the connection ends; that is a success as well once the passkey is stored. The errors are
 // ErrPasskeyExpired, ErrPasskeyFormat, ErrPasskeyKnown, those of CheckNewPasskey, and ErrNoSession.
 func (s *Service) CreatePasskey(ctx context.Context, session *Session, at Place, answer string, addr netip.Addr) (name string, err error) {
+	rp, err := at.relyingParty()
+	if err != nil {
+		return "", err
+	}
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return "", err
 	}
 	made, err := protocol.ParseCredentialCreationResponseBytes([]byte(answer))
 	if err != nil {
-		refused(err.Error())
+		slog.Debug("a passkey cannot be read", "reason", err)
 		return "", ErrPasskeyFormat
 	}
 	s.creating.Lock() // so that the second one of two sees what the first one has stored
@@ -378,10 +399,10 @@ func (s *Service) CreatePasskey(ctx context.Context, session *Session, at Place,
 	if !ok {
 		return s.createdBefore(ctx, live.User, at, made.RawID)
 	}
-	credential, err := newCredential(at, passkeyUser{handle: c.ceremony.UserID, login: live.User.Login}, c, made)
+	credential, err := newCredential(rp, passkeyUser{handle: c.ceremony.UserID, login: live.User.Login}, c, made)
 	if err != nil {
 		refused(err.Error())
-		return "", ErrPasskeyFormat
+		return c.name, ErrPasskeyFormat
 	}
 	p := store.Passkey{
 		Name: c.name, Domain: at.domain, CredentialID: credential.ID, PublicKey: credential.PublicKey,
@@ -409,7 +430,7 @@ func (s *Service) createdBefore(ctx context.Context, u store.User, at Place, cre
 // may say it nevertheless if the passkey itself has signed that ("packed" without a certificate). All
 // other kinds of statements are refused before the code that reads them, which is long and different
 // for each maker.
-func newCredential(at Place, u passkeyUser, c challenge, made *protocol.ParsedCredentialCreationData) (*webauthn.Credential, error) {
+func newCredential(rp *webauthn.WebAuthn, u passkeyUser, c challenge, made *protocol.ParsedCredentialCreationData) (*webauthn.Credential, error) {
 	statement := made.Response.AttestationObject
 	switch protocol.AttestationFormat(statement.Format) {
 	case protocol.AttestationFormatNone:
@@ -419,10 +440,6 @@ func newCredential(at Place, u passkeyUser, c challenge, made *protocol.ParsedCr
 		}
 	default:
 		return nil, errors.New("it has a statement of its maker, which was not asked for")
-	}
-	rp, err := at.relyingParty()
-	if err != nil {
-		return nil, err
 	}
 	return rp.CreateCredential(u, c.ceremony, made)
 }
@@ -480,6 +497,10 @@ func (s *Service) BeginPasskeyConfirmation(ctx context.Context, session *Session
 // is what is to be done now, and has to be the same as then. The limits and errors are those of Reauth,
 // and in addition ErrPasskeyExpired and ErrPasskeyCount.
 func (s *Service) ConfirmWithPasskey(ctx context.Context, session *Session, at Place, request []string, answer string) error {
+	rp, err := at.relyingParty()
+	if err != nil {
+		return err
+	}
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return err
@@ -500,7 +521,7 @@ func (s *Service) ConfirmWithPasskey(ctx context.Context, session *Session, at P
 		s.confirms.refund(live.User.Login)
 		return err
 	}
-	use, err := s.verify(at, u, c, signed)
+	use, err := s.verify(ctx, rp, u, c, signed)
 	if err != nil {
 		return err
 	}
