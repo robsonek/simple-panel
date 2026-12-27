@@ -921,7 +921,12 @@ func TestProgramsThatCannotBePaused(t *testing.T) {
 
 	// The script that runs is from a version that knew no pauses, so it writes nothing.
 	p.client.young = 100 * time.Millisecond
-	p.shows("chat off queue not known, because it was started before an update of the panel")
+	p.client.running = filepath.Join(p.root, "units")
+	p.shows("chat off queue not known right now") // nobody can see what systemd runs
+	p.write("units/invocation:"+p.client.unitOf("other"), "")
+	p.shows("chat off queue does not run")
+	p.write("units/invocation:"+p.client.unitOf("queue"), "")
+	p.shows("chat off queue running")
 	for _, does := range []string{"stop", "start", "restart"} {
 		out, code := p.asks(t.Context(), does, "queue")
 		if code != 1 || !strings.Contains(out, "queue was started before the panel was updated, and cannot be paused until it has started once more. Have it do that with \"simple-panel site reload\" or in the panel, and then try this again") {
