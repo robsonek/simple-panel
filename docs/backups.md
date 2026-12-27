@@ -64,7 +64,7 @@ Damage can go unnoticed for longer than some weeks. So you can also keep one bac
 sudo simple-panel backup retention
 ```
 
-For each place, this says for how long backups are kept, from when the oldest is, and how much space each week and month needs at most. It changes nothing. Then say what you want, for example:
+For each place, this says for how long backups are kept, from when the oldest is, and how much space each week, month and day more needs at most, going by the last backups. On the server, it also says how much of the disk backups can still use. It changes nothing. Then say what you want, for example:
 
 ```sh
 sudo simple-panel backup retention --days 14 --weeks 8 --months 12
@@ -76,11 +76,11 @@ Next to the days, that keeps for each site the last backup of each of the last 8
 - A week or month without any backup does not count. So these also stay if the server was off for long or was lost, and each new week or month takes the place of one old one.
 - Nothing comes back that is gone already: the weeks and months fill up from now on.
 - What you leave out stays as it is. `--days 30` alone changes nothing about the weeks and months, and `--weeks 0 --months 0` ends them.
-- If you keep fewer weeks or months than before, the command says how many backups that deletes, and asks. A script has to give `--yes`.
+- The command says how many backups go in each place because of the change, and from when the oldest is. If you keep fewer weeks or months than before, it asks as well, and a script has to give `--yes`. It does not ask if you only keep fewer days, so that you can make room at once.
 
 The remote place often has more room than the server. `--only local` or `--only remote` counts for one of them, for example `sudo simple-panel backup retention --days 14 --months 24 --only remote`.
 
-If you ever go back to a version before 0.5, that one cannot read weeks, months or different times for the places. It deletes no old backup then, and says so, until you run `sudo simple-panel backup retention --days N` there. That deletes the weekly and monthly ones.
+If you ever go back to a version before 0.5, that one cannot read weeks, months or different times for the places. It deletes no old backup then, and its page **Backups** says that the state is not known, until you run `sudo simple-panel backup retention --days N` there. That deletes the weekly and monthly ones.
 
 ### When all backups of a site go
 

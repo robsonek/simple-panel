@@ -244,18 +244,16 @@ func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func
 		}, nil
 	}
 	return alone(func(ctx context.Context) error {
-		a := operations.New(sysrun.Exec{})
-		// With the days alone it begins at once: that is for a full disk, and scripts do it.
-		if change.Weeks != nil || change.Months != nil {
-			places, err := a.PlanRetention(ctx, change)
-			if err != nil {
-				return err
+		q := &asker{ctx: ctx}
+		defer q.close()
+		confirm := func(question string) error {
+			if err := q.open(); err != nil {
+				return errors.New("there is no terminal to ask questions on; nothing was changed. In a script, use --yes")
 			}
-			if err := agreed(ctx, places, *sure, stdout); err != nil {
-				return err
-			}
+			_, err := q.answer(question, yes)
+			return err
 		}
-		if err := a.SetRetention(ctx, change, printTo(stdout)); err != nil {
+		if err := changeRetention(ctx, operations.New(sysrun.Exec{}), change, *sure, confirm, stdout); err != nil {
 			return err
 		}
 		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.retention", said(change))
@@ -263,28 +261,46 @@ func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func
 	}), nil
 }
 
-// agreed says what a change means, and asks if weekly or monthly backups go because of it.
-func agreed(ctx context.Context, places []operations.RetentionPlace, sure bool, stdout io.Writer) error {
-	for _, place := range places {
-		for _, line := range place.More() {
-			fmt.Fprintln(stdout, line)
+// keeper is what decides for how long backups are kept.
+type keeper interface {
+	PlanRetention(context.Context, operations.RetentionChange) ([]operations.RetentionPlace, error)
+	SetRetention(context.Context, operations.RetentionChange, rpc.Progress) error
+}
+
+// changeRetention says what a change means in each place, has it confirmed where that is needed, and makes it.
+func changeRetention(ctx context.Context, a keeper, change operations.RetentionChange, sure bool, confirm func(question string) error, stdout io.Writer) error {
+	confirmed := ""
+	for {
+		places, err := a.PlanRetention(ctx, change)
+		if err != nil {
+			return err
 		}
+		var questions, facts []string
+		for _, place := range places {
+			facts = append(facts, place.More()...)
+			if place.NeedsAnswer() {
+				questions = append(questions, place.Question())
+			} else if going := place.Going(); going != "" {
+				facts = append(facts, going)
+			}
+		}
+		question := strings.Join(questions, "\n")
+		// It can be another one after the answer, because a backup has ended meanwhile: then more go than was
+		// confirmed.
+		if question == "" || question != confirmed {
+			for _, line := range append(facts, questions...) {
+				fmt.Fprintln(stdout, line)
+			}
+		}
+		if sure || question == confirmed || question == "" {
+			break
+		}
+		if err := confirm("Is that right? Enter yes."); err != nil {
+			return err
+		}
+		confirmed = question
 	}
-	question := operations.RetentionQuestion(places)
-	if question == "" {
-		return nil
-	}
-	if sure {
-		fmt.Fprintln(stdout, question)
-		return nil
-	}
-	q := &asker{ctx: ctx}
-	defer q.close()
-	if err := q.open(); err != nil {
-		return errors.New(question + "\nThere is no terminal to ask questions on; nothing was changed. In a script, use --yes")
-	}
-	_, err := q.answer(question+"\nIs that right? Enter yes.", yes)
-	return err
+	return a.SetRetention(ctx, change, printTo(stdout))
 }
 
 // said is a change for the log: only what root has given.

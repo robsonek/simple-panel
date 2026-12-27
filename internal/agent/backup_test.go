@@ -236,7 +236,7 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 		var list []map[string]any
 		for _, snap := range repo.snapshots {
 			list = append(list, map[string]any{"id": snap.ID, "time": snap.Time, "hostname": snap.host, "tags": snap.tags,
-				"summary": map[string]any{"total_bytes_processed": snap.size(), "data_added_packed": snap.Added}})
+				"summary": map[string]any{"total_bytes_processed": max(snap.Size, int64(snap.size())), "data_added_packed": snap.Added}})
 		}
 		data, err := json.Marshal(list)
 		return sysrun.Result{Stdout: string(data)}, err
@@ -659,6 +659,71 @@ func TestWhatIsBeingRestoredDoesNotExpire(t *testing.T) {
 	night(2, 17)
 	release()
 	night(0, 18)
+}
+
+// A restore begins while the expiry waits for the place. The look before that would not have seen it.
+func TestARestoreThatBeginsBeforeTheExpiryIsSeen(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	repo.snapshots = []fakeSnapshot{madeAt("gone.test", "", at(21)), madeAt("gone.test", api.BackupBeforeDeletion, at(20)), madeAt("other.test", "", at(21)), madeAt("other.test", api.BackupBeforeDeletion, at(20))}
+	local, err := s.localRepository()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := s.contentsOf(t.Context(), local, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reading, err := s.lockRepository(t.Context(), local, syscall.LOCK_SH, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.forgetExpired(t.Context(), local, found, nil, quiet) }()
+	for held := false; !held; {
+		if held, err = s.isHeld(expiryLock); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond) // for whoever would look too early
+	restoring, err := s.acquire(t.Context(), siteLock(domain(t, "gone.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restoring()
+	reading()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if count(repo, "gone.test") != 2 || count(repo, "other.test") != 0 {
+		t.Errorf("left: %q", hosts(repo))
+	}
+}
+
+// If nobody can tell whether a site is being restored, its backups stay.
+func TestAnUnknownLockKeepsTheBackups(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	repo.snapshots = append(daily(s, "a.test", 5, 1), madeAt("gone.test", "", at(21)), madeAt("gone.test", api.BackupBeforeDeletion, at(20)))
+	lock := s.at(siteLock(domain(t, "gone.test")))
+	if err := os.Symlink(lock, lock); err != nil {
+		t.Fatal(err)
+	}
+	s.backUp(t)
+	if n := count(repo, "gone.test"); n != 2 {
+		t.Errorf("%d of 2 are left", n)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	s.setClock(r, s.now().Add(time.Hour))
+	s.backUp(t)
+	if n := count(repo, "gone.test"); n != 0 {
+		t.Errorf("%d stay for ever", n)
+	}
 }
 
 // The answer to a clock that was wrong names a number of days. It must be the one of the place, for that

@@ -25,22 +25,22 @@ func TestGrowth(t *testing.T) {
 	if perDay := got.daily / mb; perDay < 9 || perDay > 12 {
 		t.Errorf("%.1f MB a day, want about 10", perDay)
 	}
-	if week, month := got.one(7)/mb, got.one(30)/mb; week < 63 || week > 84 || month < 270 || month > 360 {
+	if week, month := got.one(7)/mb, got.one(31)/mb; week < 63 || week > 84 || month < 270 || month > 360 {
 		t.Errorf("%.0f MB for a week, %.0f MB for a month", week, month)
 	}
 	// All of it can never need more than what is added until then.
-	if most := got.most(keeping{Weeks: 4, Months: 2}); most > got.daily*60 {
-		t.Errorf("4 weeks and 2 months need %.0f MB, more than all of 60 days", most/mb)
+	if most := got.most(keeping{Days: 14, Weeks: 4, Months: 2}, 14); most > got.daily*62 {
+		t.Errorf("4 weeks and 2 months need %.0f MB, more than all of 62 days", most/mb)
 	}
-	if most := got.most(keeping{Months: 1}); most > got.one(30) {
+	if most := got.most(keeping{Days: 14, Months: 1}, 14); most > got.one(31) {
 		t.Errorf("one month needs %.0f MB", most/mb)
 	}
 	// A site whose files are all new every day: one more backup has at most everything.
 	for i := range nights {
 		nights[i].Added = 400 * mb
 	}
-	if got := growthOf(nights, now, 14); got.one(30) != 500*mb {
-		t.Errorf("a month needs %.0f MB, more than the whole site", got.one(30)/mb)
+	if got := growthOf(nights, now, 14); got.one(31) != 500*mb {
+		t.Errorf("a month needs %.0f MB, more than the whole site", got.one(31)/mb)
 	}
 	// A site that has come yesterday has added all of itself once.
 	young := append(slices.Clone(nights[50:]), at("new.test", 1, 5000*mb), at("new.test", 0, mb))
@@ -57,10 +57,21 @@ func TestGrowth(t *testing.T) {
 		"nothing known":   {at("a.test", 9, 0), at("a.test", 5, 0), at("a.test", 0, 0)},
 		"from the future": {at("a.test", -9, 10*mb), at("a.test", -5, 10*mb)},
 	} {
-		if got := growthOf(snaps, now, 14); got != (growth{}) {
+		if got := growthOf(snaps, now, 14); got.daily != 0 || got.whole != 0 {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
+}
+
+// asked is the whole question of the command.
+func asked(places []RetentionPlace) string {
+	var all []string
+	for _, place := range places {
+		if place.NeedsAnswer() {
+			all = append(all, place.Question())
+		}
+	}
+	return strings.Join(all, "\n")
 }
 
 func TestPlanRetention(t *testing.T) {
@@ -102,18 +113,19 @@ func TestPlanRetention(t *testing.T) {
 
 	// What goes with the next backup in any case is not because of the change.
 	for _, place := range plan(RetentionChange{Days: times(14), Weeks: times(0), Months: times(0)}) {
-		if place.Gone != 0 {
-			t.Errorf("%s: %d go because of a change that changes nothing", place.Name, place.Gone)
+		if place.Gone != 0 || place.Due == 0 {
+			t.Errorf("%s: %d go because of a change that changes nothing, and %d are due", place.Name, place.Gone, place.Due)
 		}
+		has(place.Going(), "86 backups", "because of what was kept until now")
 	}
 
 	// More: no question, and what it needs.
 	more := RetentionChange{Days: times(14), Weeks: times(8), Months: times(3)}
 	places := plan(more)
-	if text := RetentionQuestion(places); text != "" {
+	if text := asked(places); text != "" {
 		t.Errorf("more is asked about: %s", text)
 	}
-	has(strings.Join(places[0].More(), "\n"), "The weekly and monthly backups on this server will need at most about", "does not come back")
+	has(strings.Join(places[0].More(), "\n"), "The backups on this server will need at most about", "does not come back")
 	if err := s.SetRetention(t.Context(), more, quiet); err != nil {
 		t.Fatal(err)
 	}
@@ -125,14 +137,14 @@ func TestPlanRetention(t *testing.T) {
 	before := []int{len(r.repos[localAddress].snapshots), len(r.repos[remote].snapshots)}
 	fewer := RetentionChange{Weeks: times(2), Months: times(0)}
 	places = plan(fewer)
-	has(RetentionQuestion(places), "Backups on this server are to be kept for 14 days, and the last one of each of the last 2 weeks. Until now it is 14 days, and the last one of each of the last 8 weeks and 3 months", "at once", "with the next backup of everything", "for good")
+	has(asked(places), "Backups on this server are to be kept for 14 days, and the last one of each of the last 2 weeks. Until now it is 14 days, and the last one of each of the last 8 weeks and 3 months", "at once", "at least", "with the next backup of everything", "for good")
 	if places[0].Gone == 0 || places[0].Gone != places[1].Gone {
 		t.Errorf("%d go here and %d there", places[0].Gone, places[1].Gone)
 	}
 	if err := s.SetRetention(t.Context(), fewer, quiet); err != nil {
 		t.Fatal(err)
 	}
-	if gone := before[0] - len(r.repos[localAddress].snapshots); gone != places[0].Gone {
+	if gone := before[0] - len(r.repos[localAddress].snapshots); gone != places[0].Gone+places[0].Due {
 		t.Errorf("%d have gone, and the question said %d", gone, places[0].Gone)
 	}
 	if len(r.repos[remote].snapshots) != before[1] {
@@ -142,13 +154,13 @@ func TestPlanRetention(t *testing.T) {
 	// A place that does not answer: that is said, and is no "none".
 	r.fail["cat "+remote] = "Fatal: network is unreachable"
 	places = plan(RetentionChange{Weeks: times(0)})
-	has(RetentionQuestion(places), "in the remote place", "How many are deleted because of that is not known: ", "network is unreachable")
+	has(asked(places), "in the remote place", "How many backups are deleted in the remote place because of that is not known: ", "network is unreachable")
 	has(strings.Join(places[1].Describe(), "\n"), "What is there is not known: ")
 	delete(r.fail, "cat "+remote)
 
 	// Only one place is asked about, and only that one is told.
 	places = plan(RetentionChange{Weeks: times(0), Only: api.BackupLocal})
-	if text := RetentionQuestion(places); len(places) != 1 || strings.Contains(text, "remote") {
+	if text := asked(places); len(places) != 1 || strings.Contains(text, "remote") {
 		t.Errorf("%d places: %s", len(places), text)
 	}
 
@@ -157,14 +169,125 @@ func TestPlanRetention(t *testing.T) {
 	if _, err := s.PlanRetention(t.Context(), RetentionChange{Weeks: times(9)}); err == nil || !strings.Contains(err.Error(), "say everything") {
 		t.Errorf("error %v", err)
 	}
-	has(RetentionQuestion(plan(more)), "Until now it is a time that is not known")
+	has(asked(plan(more)), "What was kept until now is not known")
 }
 
-// Weekly backups that need more than there is would end all backups one day, so that is said before.
+// A new server is connected to the place of a lost one, where nothing has gone until now. Whatever root says, that is
+// the moment in which most of them go, so it is asked, with the number.
+func TestTheFirstAnswerForTheBackupsOfAnotherServer(t *testing.T) {
+	for name, test := range map[string]struct {
+		change RetentionChange
+		hint   bool
+	}{
+		"days alone":             {forDays(14), true},
+		"many days":              {forDays(100), true},
+		"weeks":                  {RetentionChange{Days: times(14), Weeks: times(8)}, false},
+		"in this place":          {RetentionChange{Days: times(14), Months: times(12), Only: api.BackupRemote}, false},
+		"more than there is any": {forDays(1000), true},
+	} {
+		s, r, _ := backupServer(t)
+		r.repos[remoteAddress] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 400, 1)}
+		if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		s.backUp(t)
+		places, err := s.PlanRetention(t.Context(), test.change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		place := places[len(places)-1]
+		question := place.Question()
+		if !place.Asks || !place.NeedsAnswer() || !strings.Contains(question, "until now none of them was deleted") || strings.Contains(question, "--months N") != test.hint {
+			t.Errorf("%s: %+v, asked %v: %s", name, place, place.NeedsAnswer(), question)
+		}
+		if place.Gone > 0 != strings.Contains(question, fmt.Sprintf("at least %d backups in the remote place, the oldest from", place.Gone)) {
+			t.Errorf("%s: %d go: %s", name, place.Gone, question)
+		}
+		var said []string
+		if err := s.SetRetention(t.Context(), test.change, func(line string) { said = append(said, line) }); err != nil {
+			t.Fatal(err)
+		}
+		if text := strings.Join(said, "\n"); !strings.Contains(text, "from now on. Until now, none was deleted there") {
+			t.Errorf("%s: %s", name, text)
+		}
+		for range 2 {
+			s.setClock(r, s.now().AddDate(0, 0, 1))
+			s.backUp(t)
+		}
+		if gone := 400 - count(r.repos[remoteAddress], "shop.test"); gone < place.Gone || place.Gone == 0 && gone > 0 {
+			t.Errorf("%s: %d have gone, and the question said %d", name, gone, place.Gone)
+		}
+	}
+}
+
+// The number that is said is the one that goes, also of a deleted site and if some have expired already.
+func TestTheNumberThatIsSaidGoes(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	for _, one := range daily(s, "gone.test", 60, 8) {
+		if one.Time.Equal(s.now().AddDate(0, 0, -8)) {
+			one = madeAt("gone.test", api.BackupBeforeDeletion, one.Time)
+		}
+		repo.snapshots = append(repo.snapshots, one)
+	}
+	repo.snapshots = append(repo.snapshots, daily(s, "a.test", 60, 1)...)
+	s.write(retentionPath, "local 40 days 8 weeks\nremote not said\n")
+	change := RetentionChange{Days: times(5), Weeks: times(0), Only: api.BackupLocal}
+	places, err := s.PlanRetention(t.Context(), change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(repo.snapshots)
+	if err := s.SetRetention(t.Context(), change, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if gone := before - len(repo.snapshots); places[0].Gone == 0 || places[0].Due == 0 || gone != places[0].Gone+places[0].Due {
+		t.Errorf("%d have gone, and the question said %d and %d", gone, places[0].Gone, places[0].Due)
+	}
+}
+
+// What is said to be the most is never less than what is needed, whichever number grows. A server with 14 days
+// gets 100 MB every night.
+func TestTheEstimateIsEnough(t *testing.T) {
+	const mb = 1 << 20
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	repo.snapshots = daily(s, "a.test", 14, 0)
+	for i := range repo.snapshots {
+		repo.snapshots[i].Added = 100 * mb
+		repo.snapshots[i].Size = 40_000 * mb
+	}
+	for name, test := range map[string]struct {
+		now    keeping
+		change RetentionChange
+		need   float64 // in days
+	}{
+		"months":          {keeping{Days: 14}, RetentionChange{Months: times(12)}, 11 * 30},
+		"days and months": {keeping{Days: 14}, RetentionChange{Days: times(30), Months: times(12)}, 11 * 30},
+		"days alone":      {keeping{Days: 14}, forDays(365), 365 - 14},
+		"fewer days":      {keeping{Days: 60}, RetentionChange{Days: times(14), Weeks: times(8)}, 7 * 7},
+		"a young server":  {keeping{Days: 60}, RetentionChange{Weeks: times(1)}, 60 - 14},
+	} {
+		s.write(retentionPath, string(retentions{api.BackupLocal: test.now, api.BackupRemote: test.now}.format()))
+		places, err := s.PlanRetention(t.Context(), test.change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		most := places[0].Growth.most(places[0].Then, places[0].Now.Days) / (100 * mb)
+		if most < test.need || most > 2*test.need+20 {
+			t.Errorf("%s: what is added in %.0f days, want at least that of %.0f", name, most, test.need)
+		}
+		if up := places[0].Then.Days > test.now.Days || places[0].Then.Weeks+places[0].Then.Months > 0; up != (len(places[0].More()) > 0) {
+			t.Errorf("%s: %q", name, places[0].More())
+		}
+	}
+}
+
+// Backups that need more than there is would end all new ones one day, so that is said before.
 func TestMoreThanTheDiskHas(t *testing.T) {
 	keep := keeping{Days: 14, Weeks: 8, Months: 12}
-	place := RetentionPlace{Name: api.BackupLocal, Now: keeping{Days: 14}, Then: keep, Growth: growth{daily: 1 << 30, whole: 20 << 30}, Free: 10 << 30}
-	if text := strings.Join(place.More(), "\n"); !strings.Contains(text, "Warning: the disk has only 10.0 GB free") {
+	place := RetentionPlace{Name: api.BackupLocal, Now: keeping{Days: 14}, Then: keep, Growth: growth{daily: 1 << 30, whole: 20 << 30, days: 14}, Free: 500 << 30, Room: 100 << 30}
+	if text := strings.Join(place.More(), "\n"); !strings.Contains(text, "Backups can use 100.0 GB more of this disk") {
 		t.Errorf("a disk that is too small: %s", text)
 	}
 	place.Name = api.BackupRemote
@@ -176,7 +299,7 @@ func TestMoreThanTheDiskHas(t *testing.T) {
 		t.Errorf("a new server: %s", text)
 	}
 	place.KeepsAll = true
-	if text := strings.Join(place.More(), "\n"); text != "" || RetentionQuestion([]RetentionPlace{place}) != "" {
+	if text := strings.Join(place.More(), "\n"); text != "" || asked([]RetentionPlace{place}) != "" {
 		t.Errorf("append-only: %s", text)
 	}
 }

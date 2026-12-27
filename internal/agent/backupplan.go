@@ -26,14 +26,15 @@ type RetentionPlace struct {
 	Oldest         time.Time
 	Gone           int // how many go because of the change
 	GoneOldest     time.Time
+	Due            int // how many have expired already, and go as well
 	Growth         growth
-	Free           uint64 // of the disk, only for the place on this server
+	Free, Room     uint64 // of the disk, and what backups may use of that; only for the place on this server
 	Err            error  // why nothing is known about what is there
 }
 
-// growth is how much a repository gets in a day, and how much one backup of everything has at most.
-// Both are 0 if that is not known.
-type growth struct{ daily, whole float64 }
+// growth is how much a repository gets in a day, how much one backup of everything has at most, and how
+// many days there are already. The first two are 0 if that is not known.
+type growth struct{ daily, whole, days float64 }
 
 // leastSpan is for how long there must have been backups until something can be said about it.
 const leastSpan = 3 * 24 * time.Hour
@@ -42,52 +43,76 @@ const leastSpan = 3 * 24 * time.Hour
 // added says nothing about the next ones, and it cannot be told from the oldest one that is left.
 func growthOf(snaps []snapshot, now time.Time, days int) growth {
 	since := now.AddDate(0, 0, -min(days, 30))
-	first, last := map[string]snapshot{}, map[string]snapshot{}
-	oldest := now
+	first, whole := map[string]snapshot{}, map[string]int64{}
+	key := func(snap snapshot) string { return snap.Host + " " + snap.Server }
+	var recent []snapshot
+	var oldest time.Time
 	for _, snap := range snaps {
 		if snap.Time.After(now) {
 			continue
 		}
-		key := snap.Host + " " + snap.Server
-		if before, ok := first[key]; !ok || snap.Time.Before(before.Time) {
-			first[key] = snap
+		if before, ok := first[key(snap)]; !ok || snap.Time.Before(before.Time) {
+			first[key(snap)] = snap
 		}
-		if before, ok := last[key]; !ok || snap.Time.After(before.Time) {
-			last[key] = snap
-		}
-		if snap.Time.Before(oldest) {
+		if oldest.IsZero() || snap.Time.Before(oldest) {
 			oldest = snap.Time
 		}
+		if !snap.Time.Before(since) {
+			recent = append(recent, snap)
+			whole[key(snap)] = max(whole[key(snap)], snap.Size)
+		}
 	}
-	if oldest.Before(since) {
-		oldest = since
-	}
-	if now.Sub(oldest) < leastSpan {
+	if len(recent) == 0 {
 		return growth{}
 	}
-	var added, whole float64
-	for _, snap := range snaps {
-		if !snap.Time.Before(since) && !snap.Time.After(now) && snap.ID != first[snap.Host+" "+snap.Server].ID {
+	byTime := func(a, b snapshot) int { return a.Time.Compare(b.Time) }
+	span := slices.MaxFunc(recent, byTime).Time.Sub(slices.MinFunc(recent, byTime).Time)
+	found := growth{days: now.Sub(oldest).Hours() / 24}
+	if span < leastSpan {
+		return found
+	}
+	var added float64
+	for _, snap := range recent {
+		if snap.ID != first[key(snap)].ID {
 			added += float64(snap.Added)
 		}
 	}
-	for _, snap := range last {
-		whole += float64(snap.Size)
-	}
 	if added == 0 {
-		return growth{} // even a backup that finds nothing new adds something, so nobody has noted it
+		return found // even a backup that finds nothing new adds something, so nobody has noted it
 	}
-	return growth{daily: added / (now.Sub(oldest).Hours() / 24), whole: whole}
+	found.daily = added / (span.Hours() / 24)
+	for _, size := range whole {
+		found.whole += float64(size)
+	}
+	return found
 }
+
+// growthFor is growthOf before the days change. Of the new days there may be only a part, and of the
+// present ones too few to say something, so the one counts that needs more.
+func growthFor(snaps []snapshot, now time.Time, before, after int) growth {
+	if before == 0 {
+		return growthOf(snaps, now, after)
+	}
+	a, b := growthOf(snaps, now, before), growthOf(snaps, now, after)
+	if b.daily > a.daily {
+		return b
+	}
+	return a
+}
+
+const daysOfWeek, daysOfMonth = 7, 31
 
 // one is what keeping one more backup from so many days before the next one needs at most: what was
 // added in between, or all of it.
 func (g growth) one(days int) float64 { return min(g.daily*float64(days), g.whole) }
 
-// most is what the weeks and months of a place need at most once there are as many.
-func (g growth) most(keep keeping) float64 {
-	all := float64(keep.Weeks)*g.one(7) + float64(keep.Months)*g.one(30)
-	return min(all, g.daily*max(7*float64(keep.Weeks), 30*float64(keep.Months)))
+// most is what a place needs at most, on top of what it has, until there are as many days, weeks and
+// months. Until now it keeps so many days, and all of them are there if there were backups for as long.
+func (g growth) most(keep keeping, until int) float64 {
+	weeks, months := float64(keep.Weeks), float64(keep.Months)
+	missing := max(0, float64(keep.Days)-min(g.days, float64(until))) * g.daily
+	each := missing + weeks*g.one(daysOfWeek) + months*g.one(daysOfMonth)
+	return min(each, g.daily*max(float64(keep.Days), daysOfWeek*weeks, daysOfMonth*months))
 }
 
 // PlanRetention finds out what a change would do, and changes nothing. A change that says nothing only
@@ -148,12 +173,14 @@ func (a *Agent) lookAtPlace(ctx context.Context, r *repository, state *backupSta
 		return
 	}
 	if r.remote == nil {
-		if place.Free, _, place.Err = a.space(a.at(localRepository)); place.Err != nil {
+		var total uint64
+		if place.Free, total, place.Err = a.space(a.at(localRepository)); place.Err != nil {
 			return
 		}
+		place.Room = place.Free - min(place.Free, reserve(total))
 	}
 	now := a.now()
-	place.Count, place.Growth = len(found.good), growthOf(found.good, now, place.Then.Days)
+	place.Count, place.Growth = len(found.good), growthFor(found.good, now, place.Now.Days, place.Then.Days)
 	if len(found.good) > 0 {
 		place.Oldest = found.good[0].Time
 	}
@@ -165,18 +192,25 @@ func (a *Agent) lookAtPlace(ctx context.Context, r *repository, state *backupSta
 			return
 		}
 	}
-	var going []string // anyway, with the next backup
+	due := map[string]bool{} // what goes anyway
 	if !place.Asks && !unreadable {
-		going = expired(found.good, present, now, place.Now)
+		due = setOf(expired(found.good, present, now, place.Now))
 	}
-	for _, id := range expired(found.good, present, now, place.Then) {
-		if slices.Contains(going, id) {
-			continue
+	going := setOf(expired(found.good, present, now, place.Then))
+	if r.remote == nil { // the command itself deletes there, and keeps these
+		for _, id := range newestOfEach(found.good, now) {
+			delete(going, id)
 		}
-		place.Gone++
-		i := slices.IndexFunc(found.good, func(s snapshot) bool { return s.ID == id })
-		if at := found.good[i].Time; place.GoneOldest.IsZero() || at.Before(place.GoneOldest) {
-			place.GoneOldest = at
+	}
+	for _, snap := range found.good { // the oldest first
+		switch {
+		case !going[snap.ID]:
+		case due[snap.ID]:
+			place.Due++
+		default:
+			if place.Gone++; place.Gone == 1 {
+				place.GoneOldest = snap.Time
+			}
 		}
 	}
 }
@@ -189,6 +223,8 @@ func (a *Agent) presentSites() (func(host string) bool, error) {
 	}, err
 }
 
+func capital(text string) string { return strings.ToUpper(text[:1]) + text[1:] }
+
 func (p RetentionPlace) where() string {
 	if p.Name == api.BackupLocal {
 		return "on this server"
@@ -198,7 +234,7 @@ func (p RetentionPlace) where() string {
 
 // Describe says how it is in a place now.
 func (p RetentionPlace) Describe() []string {
-	title := strings.ToUpper(p.where()[:1]) + p.where()[1:]
+	title := capital(p.where())
 	lines := []string{title + ", backups are kept for " + p.Now.String()}
 	switch {
 	case p.KeepsAll:
@@ -220,57 +256,81 @@ func (p RetentionPlace) Describe() []string {
 	if p.Growth.daily == 0 {
 		return append(lines, "  How much space weekly and monthly ones would need can be said once there are backups of some days")
 	}
-	need := fmt.Sprintf("  Each week to keep one of needs at most about %s, and each month %s", formatSize(uint64(p.Growth.one(7))), formatSize(uint64(p.Growth.one(30))))
+	need := fmt.Sprintf("  Each week to keep one of needs at most about %s, each month %s, and each day more %s", formatSize(uint64(p.Growth.one(daysOfWeek))), formatSize(uint64(p.Growth.one(daysOfMonth))), formatSize(uint64(p.Growth.daily)))
 	if p.Name == api.BackupLocal {
-		need += fmt.Sprintf(". The disk has %s free", formatSize(p.Free))
+		need += fmt.Sprintf(". Backups can use %s more of the disk, which has %s free", formatSize(p.Room), formatSize(p.Free))
 	}
 	return append(lines, need)
 }
 
-// More says what root should know before more weeks or months are kept.
+// More says what root should know before more days, weeks or months are kept.
 func (p RetentionPlace) More() (lines []string) {
-	if p.KeepsAll || p.Then.Weeks <= p.Now.Weeks && p.Then.Months <= p.Now.Months {
+	if p.KeepsAll || p.Asks || p.Err != nil || p.Now.Days > 0 && p.Then.Days <= p.Now.Days && p.Then.Weeks <= p.Now.Weeks && p.Then.Months <= p.Now.Months {
 		return nil
 	}
 	if p.Growth.daily == 0 {
-		return []string{"How much space the weekly and monthly backups " + p.where() + " will need is not known yet. Look again in some days: sudo simple-panel backup retention"}
+		return []string{"How much more space the backups " + p.where() + " will need is not known yet. Look again in some days: sudo simple-panel backup retention"}
 	}
-	need := p.Growth.most(p.Then)
-	lines = []string{fmt.Sprintf("The weekly and monthly backups %s will need at most about %s once there are as many. What was deleted before does not come back", p.where(), formatSize(uint64(need)))}
-	if p.Name == api.BackupLocal && need > float64(p.Free) {
-		lines = append(lines, fmt.Sprintf("Warning: the disk has only %s free. Once it is full, no new backup is made on this server. Keep fewer there, with --only local", formatSize(p.Free)))
+	need := p.Growth.most(p.Then, p.Now.Days)
+	lines = []string{fmt.Sprintf("The backups %s will need at most about %s more until there are as many. What was deleted before does not come back", p.where(), formatSize(uint64(need)))}
+	if p.Name == api.BackupLocal && need > float64(p.Room) {
+		lines = append(lines, fmt.Sprintf("Warning: that may be more than there is. Backups can use %s more of this disk, and then no new one is made on this server. Keep fewer there, with --only local", formatSize(p.Room)))
 	}
 	return lines
 }
 
-// RetentionQuestion is what root has to confirm before fewer weekly or monthly backups are kept, or "" if
-// that is not so. For fewer days nobody is asked: scripts and those who need room at once say so.
-func RetentionQuestion(places []RetentionPlace) string {
-	var all []string
-	for _, p := range places {
-		if p.Now.Days > 0 && p.Then.Weeks >= p.Now.Weeks && p.Then.Months >= p.Now.Months || p.KeepsAll {
-			continue
-		}
-		when := "at once"
-		if p.Name != api.BackupLocal {
-			when = "with the next backup of everything"
-		}
-		was := p.Now.String()
-		if p.Now.Days == 0 {
-			was = "a time that is not known, because the file with it cannot be read"
-		}
-		text := fmt.Sprintf("Backups %s are to be kept for %s. Until now it is %s. ", p.where(), p.Then, was)
-		switch {
-		case p.Err != nil:
-			text += "How many are deleted because of that is not known: " + plain(p.Err)
-		case p.Gone == 0:
-			text += "None that is there now is deleted because of that."
-		default:
-			text += fmt.Sprintf("Because of that, %s, the oldest from %s, %s deleted %s, for good.", counted(p.Gone, "backup"), p.GoneOldest.UTC().Format("2 Jan 2006"), map[bool]string{true: "is", false: "are"}[p.Gone == 1], when)
-		}
-		all = append(all, text)
+// Going says what is deleted in a place because of the change, or returns "" if nothing is.
+func (p RetentionPlace) Going() string {
+	switch {
+	case p.KeepsAll:
+		return ""
+	case p.Err != nil:
+		return "How many backups are deleted " + p.where() + " because of that is not known: " + plain(p.Err)
+	case p.Gone+p.Due == 0:
+		return ""
 	}
-	return strings.Join(all, "\n")
+	// Until the next backup of everything, there can be new ones that take the place of others.
+	least, when := "", "at once"
+	if p.Name != api.BackupLocal {
+		least, when = "at least ", "with the next backup of everything that succeeds"
+	}
+	are := func(n int) string { return map[bool]string{true: "is", false: "are"}[n == 1] }
+	if p.Gone == 0 {
+		return capital(fmt.Sprintf("%s%s %s %s deleted %s, because of what was kept until now", least, counted(p.Due, "backup"), p.where(), are(p.Due), when))
+	}
+	text := fmt.Sprintf("Because of that, %s%s %s, the oldest from %s, %s deleted %s, for good", least, counted(p.Gone, "backup"), p.where(), p.GoneOldest.UTC().Format("2 Jan 2006"), are(p.Gone), when)
+	if p.Due > 0 {
+		text += fmt.Sprintf(", and %s more that %s expired already", map[bool]string{true: "one", false: fmt.Sprint(p.Due)}[p.Due == 1], map[bool]string{true: "has", false: "have"}[p.Due == 1])
+	}
+	return text
+}
+
+// NeedsAnswer reports whether root has to confirm the change: fewer weeks or months, or the first answer for
+// the backups of another server, of which nothing was deleted until now. For fewer days nobody is asked:
+// scripts and those who need room at once say so.
+func (p RetentionPlace) NeedsAnswer() bool {
+	fewer := p.Then.Weeks < p.Now.Weeks || p.Then.Months < p.Now.Months || p.Now.Days == 0
+	return !p.KeepsAll && (p.Asks || fewer)
+}
+
+// Question is what root has to confirm about this place.
+func (p RetentionPlace) Question() string {
+	text := fmt.Sprintf("Backups %s are to be kept for %s. ", p.where(), p.Then)
+	switch {
+	case p.Asks:
+		text += "There are backups of another server, and until now none of them was deleted."
+		if p.Then.Beyond() == "" {
+			text += " If that server has kept weekly or monthly backups, say so with --weeks N and --months N, or those go too."
+		}
+	case p.Now.Days == 0:
+		text += "What was kept until now is not known, because the file with it cannot be read."
+	default:
+		text += "Until now it is " + p.Now.String() + "."
+	}
+	if going := p.Going(); going != "" {
+		return text + " " + going + "."
+	}
+	return text + " None that is there now is deleted because of that."
 }
 
 // unreadableRetention says how to write the file anew. What it had is not taken for none, or all

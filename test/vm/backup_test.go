@@ -1332,7 +1332,7 @@ func recoverServer(t *testing.T) {
 	if left := resticS3(t, want.RecoveryKey, "snapshots"); !strings.Contains(left, "gone.test") {
 		t.Errorf("nobody has said for how long to keep the backups of the lost server:\n%s", left)
 	}
-	mustRun(t, "backup", "retention", "--days", "14") // which the page would do after the restore
+	mustRun(t, "backup", "retention", "--days", "14", "--yes") // which the page would do after the restore
 	output(t, "/usr/bin/systemctl", "start", backupUnit)
 	left := resticS3(t, want.RecoveryKey, "snapshots")
 	t.Logf("after the third scheduled backup of the new server:\n%s", left)

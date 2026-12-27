@@ -909,6 +909,11 @@ func (a *Agent) forget(ctx context.Context, r *repository, ids []string) error {
 		return err
 	}
 	defer release()
+	return a.forgetLocked(ctx, r, ids)
+}
+
+// forgetLocked is forget for who has the lock of the repository.
+func (a *Agent) forgetLocked(ctx context.Context, r *repository, ids []string) error {
 	for some := range slices.Chunk(ids, 200) {
 		if _, err := a.restic(ctx, r, listTimeout, append([]string{"forget"}, some...)...); err != nil {
 			return err
