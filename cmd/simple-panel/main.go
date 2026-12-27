@@ -96,6 +96,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return panelStatus(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "run-updates": // internal, started by the agent
 		return runUpdates(context.Background(), args[1:], stdout, stderr)
+	case "guard": // internal, started by simple-panel-guard.service
+		return guardCommand(args[1:], stderr)
 	case "hook": // internal, started by apt and certbot
 		return hookCommand(context.Background(), args[1:], stdout, stderr)
 	case "setup-link": // internal, started by package setup

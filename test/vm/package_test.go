@@ -231,6 +231,7 @@ func TestPackageInstall(t *testing.T) {
 		{"/usr/lib/systemd/system/" + agentUnit, 0, 0, 0o644},
 		{"/usr/lib/systemd/system/" + serveSock, 0, 0, 0o644},
 		{"/usr/lib/systemd/system/" + agentSock, 0, 0, 0o644},
+		{"/usr/lib/systemd/system/" + guardUnit, 0, 0, 0o644},
 		{"/usr/lib/sysusers.d/simple-panel.conf", 0, 0, 0o644},
 		{"/usr/lib/tmpfiles.d/simple-panel.conf", 0, 0, 0o644},
 		{"/usr/share/doc/simple-panel/copyright", 0, 0, 0o644},
@@ -675,6 +676,10 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 			}
 		}
 		checkSite(t, spec)
+		// What the unit has done holds until the server restarts, without its file.
+		if out := asSite(t, spec, "python3 -c 'import socket; socket.socket(socket.AF_UNIX).bind(\"\\0"+plymouth+"\")'"); !strings.Contains(out, "[Errno 98]") {
+			t.Errorf("a site can listen where systemd talks: %s", out)
+		}
 	}
 	gone()
 	noStatus := func(when string) {

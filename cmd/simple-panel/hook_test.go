@@ -71,6 +71,41 @@ func TestThePackageShipsTheRefresh(t *testing.T) {
 	}
 }
 
+// Nothing of a site starts before sysinit.target is reached, and that only wants the unit.
+func TestThePackageGuardsSitesAtTheStart(t *testing.T) {
+	read := func(name string) string {
+		data, err := os.ReadFile("../../packaging/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	unit := read("simple-panel-guard.service")
+	for _, line := range []string{"DefaultDependencies=no", "Before=sysinit.target", "WantedBy=sysinit.target", "ExecStart=/usr/bin/simple-panel guard", "RemainAfterExit=yes", "NotifyAccess=main", "FileDescriptorStoreMax=4", "TimeoutStartSec=10s"} {
+		if !strings.Contains(unit, "\n"+line+"\n") {
+			t.Errorf("the unit lacks %s", line)
+		}
+	}
+	if !strings.Contains(read("nfpm.yaml"), "dst: /usr/lib/systemd/system/simple-panel-guard.service\n") || !strings.Contains(read("postrm"), "simple-panel-guard.service") {
+		t.Error("the package does not bring it, or a purge leaves it")
+	}
+	if !strings.Contains(read("postinst"), `activators="simple-panel-guard.service `) {
+		t.Error("an update does not start it before the agent")
+	}
+	const inRun = "/run/systemd/system/$guard"
+	if !strings.Contains(read("prerm"), `cp "/usr/lib/systemd/system/$guard" "`+inRun+`"`) || !strings.Contains(read("postinst"), "\nrm -f /run/systemd/system/simple-panel-guard.service ") {
+		t.Error("a removal does not leave the unit until the next start, or an installation leaves it in the way of a newer one")
+	}
+	_, stopped, _ := strings.Cut(read("prerm"), "deb-systemd-invoke stop")
+	if stopped == "" || strings.Contains(stopped, "guard") {
+		t.Error("a removal stops it, and gives back what sites must not have")
+	}
+	var out, errOut strings.Builder
+	if code := run([]string{"guard", "x"}, nil, &out, &errOut); code != 2 {
+		t.Errorf("exit code %d for an argument: %s", code, errOut.String())
+	}
+}
+
 // The test of PHP runs as nobody, and root needs this to end one that hangs.
 func TestTheRefreshCanKill(t *testing.T) {
 	data, err := os.ReadFile("../../packaging/simple-panel-refresh.service")

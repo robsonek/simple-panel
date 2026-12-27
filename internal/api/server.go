@@ -82,8 +82,8 @@ type ServerStatus struct {
 	// Reboot, if not nil, says that packages wait for a restart of the server.
 	Reboot *RebootNeeded
 
-	// Unguarded is what the kernel should keep all sites from and does not, because it has refused that.
-	Unguarded []string
+	// Unguarded is what all sites should be kept from and are not, or were not when the server started.
+	Unguarded []Unguarded
 
 	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
 	// it is not known.
@@ -94,6 +94,21 @@ type ServerStatus struct {
 	Email                      string
 	EmailUnknown, EmailPending bool
 }
+
+// Unguarded is one thing that sites are not kept from.
+type Unguarded struct {
+	About string // what can be done about it depends on this
+	What  string // in words, without a full stop
+}
+
+// What an Unguarded can be about.
+const (
+	UnguardedPorts  = "ports"  // the kernel does not take a guard of the ports
+	UnguardedKernel = "kernel" // or another one
+	UnguardedModule = "module" // a module is loaded that a restart of the server would leave out
+	UnguardedName   = "name"   // a site listens where systemd talks
+	UnguardedStart  = "start"  // the unit that does all this first has not done its work
+)
 
 // ServerSettings has what the panel gives advice about: settings of the server that it does not
 // change by itself. It says how they are, and the panel whether that is good.

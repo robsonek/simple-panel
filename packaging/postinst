@@ -5,8 +5,9 @@
 # UpdateNginxBase.
 set -e
 
-# These are started if they do not run. A backup that runs is left alone.
-activators="simple-panel-agent.socket simple-panel.socket simple-panel-backup.timer"
+# These are started if they do not run. A backup that runs is left alone. The first one comes
+# before the agent is restarted, which would take the name that it is about.
+activators="simple-panel-guard.service simple-panel-agent.socket simple-panel.socket simple-panel-backup.timer"
 services="simple-panel-agent.service simple-panel.service"
 
 # A unit that cannot be started must not leave the package half configured,
@@ -46,6 +47,7 @@ for unit in $activators $services; do
 done
 
 [ -d /run/systemd/system ] || exit 0
+rm -f /run/systemd/system/simple-panel-guard.service # from a removal, see prerm
 systemctl daemon-reload || warn "systemctl daemon-reload failed"
 for unit in $activators; do
 	if systemctl --quiet is-enabled "$unit" && allowed "$unit" start; then

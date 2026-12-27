@@ -822,6 +822,8 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		// The panel.
 		"the panel does not run":       {func(h *host) { h.stop("simple-panel.service") }, runs("simple-panel.service")},
 		"its socket is disabled":       {off("simple-panel.socket", "disabled"), runs("simple-panel.socket")},
+		"the guard has not run":        {func(h *host) { h.stop("simple-panel-guard.service") }, runs("simple-panel-guard.service")},
+		"the guard is off on purpose":  {off("simple-panel-guard.service", "masked"), left("simple-panel-guard.service", "sites run for a moment", "systemctl unmask simple-panel-guard.service && systemctl enable --now simple-panel-guard.service")},
 		"the agent does not run":       {func(h *host) { h.stop("simple-panel-agent.service") }, runs("simple-panel-agent.service")},
 		"the agent is masked":          {off("simple-panel-agent.service", "masked"), runs("simple-panel-agent.service")},
 		"the panel fails all the time": {func(h *host) { h.broken = "simple-panel.service" }, named("the panel answers nginx with status 502 instead of 200")},
