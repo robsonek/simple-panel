@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -59,8 +61,9 @@ const (
 var networkEvery, networkAgain, networkSoon = 10 * time.Second, 5 * time.Minute, time.Second
 
 type networkData struct {
-	Open, Closed []int // the users
-	Names        map[int]ident.Domain
+	Open   []int // the users
+	Closed []closedSite
+	Names  map[int]ident.Domain // by user
 
 	FirstUID, LastUID  int
 	ForOpen, ForClosed networkReach
@@ -72,6 +75,7 @@ type networkReach struct {
 	Open                           bool
 	FirstPort, LastPort            int
 	Private4, Private6, Translated string // see below
+	Secret4, Secret6               string // where clouds hand out secrets: link-local addresses, and ident.Metadata
 }
 
 // The networks that are not the internet, and the IPv4 ones among them as NAT64 and 6to4 write them.
@@ -82,6 +86,101 @@ const (
 	translated = "64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, " +
 		"64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32"
 )
+
+// closedSite is a closed site with its exceptions, by the sets of the table. Each has the user again.
+type closedSite struct {
+	UID                  int
+	Ports                []allowedPort
+	Networks4, Networks6 []allowedNetwork
+	NetPorts4, NetPorts6 []allowedNetwork
+	Targets4, Targets6   []allowedTarget
+}
+
+type (
+	allowedPort struct {
+		UID  int
+		Port ident.Port
+	}
+	allowedNetwork struct {
+		UID     int
+		Network netip.Prefix
+		Port    ident.Port // only in NetPorts4 and NetPorts6
+	}
+	allowedTarget struct {
+		UID     int
+		Address netip.Addr
+		Port    ident.Port
+	}
+)
+
+// closedSiteOf leaves out what another exception of the site covers: nft refuses a file with networks that overlap.
+func closedSiteOf(site networkSite) (closedSite, error) {
+	c := closedSite{UID: site.uid}
+	for _, port := range site.spec.Network.Ports {
+		c.Ports = append(c.Ports, allowedPort{site.uid, port})
+	}
+	covers := func(whole, part api.NetworkAccess) bool {
+		if whole.Port != nil && (part.Port == nil || *whole.Port != *part.Port) || !whole.Network.Contains(part.Network.Addr()) {
+			return false
+		}
+		return whole.Network.Bits() < part.Network.Bits() || whole.Network.Bits() == part.Network.Bits() && whole.Port == nil && part.Port != nil
+	}
+	for _, access := range site.spec.Network.Networks {
+		if slices.ContainsFunc(site.spec.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) }) {
+			continue
+		}
+		allowed := allowedNetwork{UID: site.uid, Network: access.Network}
+		networks, ports := &c.Networks4, &c.NetPorts4
+		if access.Network.Addr().Is6() {
+			networks, ports = &c.Networks6, &c.NetPorts6
+		}
+		if access.Port == nil {
+			*networks = append(*networks, allowed)
+		} else {
+			allowed.Port = *access.Port
+			*ports = append(*ports, allowed)
+		}
+	}
+	addresses, port, err := reachableTarget(site.spec)
+	for _, address := range addresses {
+		targets := &c.Targets4
+		if address.Is6() {
+			targets = &c.Targets6
+		}
+		*targets = append(*targets, allowedTarget{site.uid, address, port})
+	}
+	return c, err
+}
+
+// reachableTarget is where the application of a proxy site listens, which the site itself reaches, for example to test it
+// after a deployment. It is exactly that address. A name is not looked up: its owner could lead it anywhere.
+func reachableTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port, err error) {
+	if spec.Proxy == nil {
+		return nil, port, nil
+	}
+	host, number, err := hostPort(*spec.Proxy)
+	if err == nil {
+		port, err = ident.ParsePort(strconv.Itoa(number))
+	}
+	if err != nil {
+		return nil, port, err
+	}
+	here := []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}
+	if host == "localhost" {
+		return here, port, nil
+	}
+	if address, err := netip.ParseAddr(host); err == nil {
+		switch address = address.Unmap(); {
+		case address.IsUnspecified(): // it leads to the server itself
+			return here, port, nil
+		case slices.Contains(ident.Metadata, address): // from before the panel refused it
+		case !slices.ContainsFunc(strings.Split(translated, ", "), func(network string) bool { return netip.MustParsePrefix(network).Contains(address) }):
+			return []netip.Addr{address}, port, nil
+		}
+		// It could be one at which a cloud hands out secrets.
+	}
+	return nil, port, nil
+}
 
 func networkUnitFile() file {
 	return file{path: networkPath, data: render("network.service", networkRules), mode: 0o644}
@@ -146,18 +245,31 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 	if last == 0 {
 		first, last = 32768, 60999 // what the kernel has if nobody says otherwise
 	}
-	reach := networkReach{FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated}
+	reach := networkReach{FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated, Secret4: "169.254.0.0/16", Secret6: "fe80::/10"}
+	for _, address := range ident.Metadata {
+		secrets := &reach.Secret4
+		if address.Is6() {
+			secrets = &reach.Secret6
+		}
+		*secrets += ", " + address.String()
+	}
 	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, ForOpen: reach, ForClosed: reach}
 	data.ForOpen.Open = true
-	numbers := func(sites []networkSite) (uids []int) {
-		for _, site := range sites {
-			uids = append(uids, site.uid)
-			data.Names[site.uid] = site.spec.Domain
-		}
-		slices.Sort(uids)
-		return uids
+	for _, site := range sites.open {
+		data.Open = append(data.Open, site.uid)
 	}
-	data.Open, data.Closed = numbers(sites.open), numbers(sites.closed)
+	for _, site := range sites.closed {
+		closed, err := closedSiteOf(site)
+		if err != nil {
+			return file{}, fmt.Errorf("the network of %s: %w", site.spec.Domain, err)
+		}
+		data.Closed = append(data.Closed, closed)
+	}
+	for _, site := range slices.Concat(sites.open, sites.closed) {
+		data.Names[site.uid] = site.spec.Domain
+	}
+	slices.Sort(data.Open)
+	slices.SortFunc(data.Closed, func(a, b closedSite) int { return a.UID - b.UID })
 	return file{path: networkRules, data: render("network.nft", data), mode: 0o600}, nil
 }
 

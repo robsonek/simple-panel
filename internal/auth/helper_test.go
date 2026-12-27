@@ -29,11 +29,13 @@ type panel struct {
 	t    *testing.T
 	path string
 	time time.Time
+
+	accounts map[string]*account // by login, as they are now
 }
 
 func newPanel(t *testing.T) *panel {
 	t.Helper()
-	p := &panel{t: t, path: filepath.Join(t.TempDir(), "panel.db"), time: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)}
+	p := &panel{accounts: map[string]*account{}, t: t, path: filepath.Join(t.TempDir(), "panel.db"), time: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)}
 	db, err := store.Open(p.path)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +75,8 @@ func (p *panel) redeem(token, login, password string) *account {
 		p.t.Fatal(err)
 	}
 	p.sleep(totpPeriod)
-	return &account{login, password, pending.TOTP, codes}
+	p.accounts[login] = &account{login, password, pending.TOTP, codes}
+	return p.accounts[login]
 }
 
 // login logs in with a fresh code and returns the session.
