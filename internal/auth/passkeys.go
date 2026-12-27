@@ -37,7 +37,7 @@ var (
 	ErrPasskeyCount = errors.New("this passkey was refused, because it counts its signatures and has not counted up. Somebody may have a copy of it. Remove it on the page Account, and add another one")
 
 	// ErrPasskeysBusy means that too many people sign in at the same time.
-	ErrPasskeysBusy = errors.New("too many passkeys are being used at the moment. Try again in two minutes, or use a code")
+	ErrPasskeysBusy = errors.New("too many passkeys are being used at the moment. Try again in five minutes, or use a code")
 
 	// ErrPasskeyFormat means that the browser has sent something else than a new passkey for the panel.
 	ErrPasskeyFormat = errors.New("the browser has not sent a passkey that the panel can use")

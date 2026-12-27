@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -262,6 +263,19 @@ func TestAChallengeLivesShortly(t *testing.T) {
 		}
 	}
 	answer := p.signed(s, b, "delete")
+	for _, begin := range []func() ([]byte, error){
+		func() ([]byte, error) { return p.BeginPasskeyLogin(here, home) },
+		func() ([]byte, error) { return p.BeginPasskeyConfirmation(t.Context(), s, here, nil) },
+	} {
+		asked, err := begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Timeout = 0
+		if _, err := b.Get(asked); err != nil || b.Timeout != challengeLife {
+			t.Errorf("the browser waits %v, and the panel %v, %v", b.Timeout, challengeLife, err)
+		}
+	}
 	p.sleep(challengeLife - time.Second)
 	if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"delete"}, answer); err != nil {
 		t.Errorf("shortly before: %v", err)
@@ -273,6 +287,9 @@ func TestAChallengeLivesShortly(t *testing.T) {
 			t.Fatal(err)
 		}
 		answer, err := fresh.Create(asked)
+		if fresh.Timeout != creationLife {
+			t.Errorf("the browser waits %v for a new passkey, and the panel %v", fresh.Timeout, creationLife)
+		}
 		p.sleep(late)
 		if _, err := p.CreatePasskey(t.Context(), s, here, passkeytest.Must(t, answer, err), home); err != want {
 			t.Errorf("a new passkey after %v: %v, want %v", late, err, want)
@@ -718,6 +735,34 @@ func TestAnAnswerThatComesTwiceIsASuccess(t *testing.T) {
 	}
 	if _, err := p.CreatePasskey(t.Context(), s, here, made, home); err != ErrPasskeyExpired {
 		t.Errorf("after it was removed: %v", err)
+	}
+}
+
+// What could not be looked at is no wrong passkey.
+func TestAPasskeyThatCannotBeReadIsNoFailure(t *testing.T) {
+	b := &passkeytest.Browser{}
+	p, _, s := withPasskey(t, b)
+	db, err := sql.Open("sqlite", "file:"+p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := db.Exec("ALTER TABLE " + from + " RENAME TO " + to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range maxFailures + 1 {
+		answer := p.signed(s, b)
+		rename("passkeys", "gone")
+		if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, answer); err == nil || err == ErrInvalidCredentials || err == ErrTooManyAttempts {
+			t.Fatalf("without the table: %v", err)
+		}
+		rename("gone", "passkeys")
+	}
+	if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, p.signed(s, b)); err != nil {
+		t.Errorf("afterwards: %v", err)
 	}
 }
 
