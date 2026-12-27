@@ -102,9 +102,7 @@ func (a *Agent) siteNetwork(ctx context.Context, req api.NetworkQuery, _ rpc.Pro
 
 // rulesFor says whether the kernel has the rules that the panel has made, and this site in them.
 func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules, problem string) {
-	a.mu.Lock()
-	known := a.networkProblem
-	a.mu.Unlock()
+	known, _, _ := a.networkTrouble()
 	const again = "The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard"
 	for range 3 {
 		before, ok := a.tableAfterLoad(ctx)
@@ -152,7 +150,8 @@ func (a *Agent) tableAfterLoad(ctx context.Context) (table string, ok bool) {
 	return "", false
 }
 
-// hasSite reports whether a table, as listNetwork returns it, has a site as closed or as open.
+// hasSite reports whether a table, as listNetwork returns it, has a site as closed or as open. Once no site is closed, the
+// last ones stay in the set of the closed, which no rule asks any more.
 func hasSite(table string, uid int, closed bool) bool {
 	in := func(set string) bool {
 		_, elements, _ := strings.Cut(table, "\n"+set+": ")
@@ -162,7 +161,7 @@ func hasSite(table string, uid int, closed bool) bool {
 			return user == strconv.Itoa(uid)
 		})
 	}
-	return in("open") == !closed && in("own") == closed
+	return in("open") == !closed && (!closed || in("own"))
 }
 
 // kernelNote is an element of a set of notes.
@@ -347,6 +346,9 @@ func (s noteSorting) allows(n kernelNote, here bool) bool {
 	}
 	if here {
 		return n.port != 0 && slices.ContainsFunc(s.spec.Network.Ports, func(p ident.Port) bool { return p.String() == port })
+	}
+	if n.address.IsLinkLocalUnicast() || slices.Contains(ident.Metadata, n.address) {
+		return false // the rules refuse it before they come to the exceptions
 	}
 	return slices.ContainsFunc(s.spec.Network.Networks, func(access api.NetworkAccess) bool {
 		return access.Network.Contains(n.address) && (access.Port == nil || access.Port.String() == port)

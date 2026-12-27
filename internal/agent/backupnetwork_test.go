@@ -115,25 +115,29 @@ func TestWhatIsNoAnswerAboutABackup(t *testing.T) {
 	s, _, _ := backupServer(t)
 	answer := ""
 	s.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
-		if c.Path == systemdRun {
+		if _, fails := s.fail["systemd-run"]; c.Path == systemdRun && !fails {
 			return sysrun.Result{Stdout: answer}, nil
 		}
 		return s.handle(c)
 	}
 	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
+	s.fail["systemd-run"] = "Failed to start transient service unit: Unit simple-panel-read-backup.service was already loaded or has a fragment file."
+	_, err := s.backupNetwork(t.Context(), siteRestore(t, strings.Repeat("ab", 32)), quiet)
+	wantErr(t, err, rpc.CodeConflict)
+	clear(s.fail)
 	for _, answer = range []string{"", "{", `{"Closed":false,"Ports":["80"]}`, `{"Closed":true,"Ports":["0"]}`} {
 		if got, err := s.backupNetwork(t.Context(), siteRestore(t, strings.Repeat("ab", 32)), quiet); err == nil {
 			t.Errorf("%q was taken for %+v", answer, got)
 		}
 	}
 	answer = `{"Closed":false}`
-	for i := range maxBackupReads - 4 {
+	for i := range maxBackupReads - 5 {
 		if _, err := s.backupNetwork(t.Context(), siteRestore(t, strings.Repeat("ab", 31)+string("0123456789abcdef"[i/16])+string("0123456789abcdef"[i%16])), quiet); err != nil {
 			t.Fatal(err)
 		}
 	}
-	_, err := s.backupNetwork(t.Context(), siteRestore(t, strings.Repeat("cd", 32)), quiet)
+	_, err = s.backupNetwork(t.Context(), siteRestore(t, strings.Repeat("cd", 32)), quiet)
 	wantErr(t, err, rpc.CodeConflict)
 }
 

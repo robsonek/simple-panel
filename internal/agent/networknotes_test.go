@@ -113,7 +113,7 @@ func useOf(t *testing.T, use any) string {
 
 func TestWhatASiteHasTried(t *testing.T) {
 	n := newNotingKernel(t)
-	a := closedSpec(phpSite(t, "a.test"), ports(t, "3001"), networks(t, "10.0.0.5 5432", "10.9.0.0/16"))
+	a := closedSpec(phpSite(t, "a.test"), ports(t, "3001"), networks(t, "10.0.0.5 5432", "10.9.0.0/16", "100.64.0.0/10"))
 	b := phpSite(t, "b.test")
 	n.apply(a)
 	n.apply(b)
@@ -142,6 +142,8 @@ func TestWhatASiteHasTried(t *testing.T) {
 	n.note("seen4", 20000, "10.0.0.8", "icmp", 0, 200)
 	n.note("seen4", 20000, "169.254.169.254", "tcp", 80, 201)
 	n.note("seen6", 20000, "fd00::8", "ipv6-icmp", 0, 202)
+	n.note("seen4", 20000, "100.100.100.200", "tcp", 80, 204) // no exception opens this one
+	n.note("seen4", 20000, "100.100.100.201", "icmp", 0, 205)
 	n.note("seen4", 20000, "127.0.0.1", "tcp", 41000, 203)
 
 	got := n.ask(a.Domain, "4000", "3001", "80")
@@ -154,7 +156,7 @@ func TestWhatASiteHasTried(t *testing.T) {
 	same(t, "refused away", n.brief(got.Refused.Away), []string{
 		"10.0.0.5 5432 tcp 5h Allowed", "10.0.0.5 5433 tcp 6h Offer", "10.9.1.1 1 udp 7h Allowed", "224.0.0.1 5353 udp 8h"})
 	same(t, "refused helpers", n.brief(got.Refused.Helpers), []string{"here 40123 tcp 43h"})
-	same(t, "reached away", n.brief(got.Reached.Away), []string{"10.0.0.8 - icmp 200h", "169.254.169.254 80 tcp 201h", "fd00::8 - icmp 202h"})
+	same(t, "reached away", n.brief(got.Reached.Away), []string{"10.0.0.8 - icmp 200h", "169.254.169.254 80 tcp 201h", "fd00::8 - icmp 202h", "100.100.100.200 80 tcp 204h", "100.100.100.201 - icmp 205h Allowed"})
 	same(t, "reached helpers", n.brief(got.Reached.Helpers), []string{"here 41000 tcp 203h"})
 
 	uses := map[string]string{}
@@ -277,6 +279,15 @@ func TestWhetherASiteHasItsRules(t *testing.T) {
 	defer n.networkLock.Unlock()
 	if got := n.ask(closed.Domain); got.Rules != api.NetworkRulesUnknown || !strings.Contains(got.Problem, "right now") {
 		t.Errorf("during a load: %s %q", got.Rules, got.Problem)
+	}
+}
+
+func TestWhoIsInTheRules(t *testing.T) {
+	const table = "table inet simple_panel {\n}\nopen: 20001, 20003\nown: 20002 . 0x00004e22, 20003 . 0x00004e23\nports: 20004 . 80\n"
+	for uid, want := range map[int][2]bool{20001: {true, false}, 20002: {false, true}, 20003: {true, false}, 20004: {}, 2000: {}} {
+		if got := [2]bool{hasSite(table, uid, false), hasSite(table, uid, true)}; got != want {
+			t.Errorf("%d is open, closed: %v, want %v", uid, got, want)
+		}
 	}
 }
 

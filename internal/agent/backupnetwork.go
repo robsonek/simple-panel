@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -74,6 +75,8 @@ func (a *Agent) networkInBackup(ctx context.Context, req api.SiteRestore) (netwo
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return network, ctx.Err()
+	case strings.Contains(complaint(err), "already loaded"): // somebody has gone who wanted another one, and the command goes on
+		return network, rpc.Conflict("another backup is being read right now. Try again in a minute")
 	case err != nil && complaint(err) != "":
 		return network, rpc.Failed("the backup cannot be read: "+commandComplaint(err), withStderr(err))
 	case err != nil:

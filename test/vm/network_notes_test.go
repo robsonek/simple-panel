@@ -79,7 +79,7 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 		mustApply(t, s)
 	}
 	mustSetPrograms(t, neighbour, []string{"web 1 python3 -m http.server 3100 --bind 127.0.0.1"})
-	eventually(t, "the program of the neighbour listens", func() bool {
+	within(t, time.Minute, "the program of the neighbour listens", func() bool {
 		return strings.Contains(output(t, "/usr/bin/ss", "-Hltn"), "127.0.0.1:3100 ")
 	})
 	ways := func(all ...string) string {
