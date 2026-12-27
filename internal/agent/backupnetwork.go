@@ -104,6 +104,8 @@ func (a *Agent) networkInBackup(ctx context.Context, req api.SiteRestore) (reach
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return reach, rpc.Failed("the backup could not be read in time, because its place answers too slowly", ctx.Err())
+	case strings.Contains(complaint(err), "already loaded"): // it does not end, whatever it waits for
+		return reach, rpc.Conflict("the reading of another backup has not ended yet. Try again in a minute")
 	case err != nil && complaint(err) != "":
 		return reach, rpc.Failed("the backup cannot be read: "+commandComplaint(err), withStderr(err))
 	case err != nil:
