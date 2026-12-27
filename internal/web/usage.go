@@ -21,6 +21,12 @@ const (
 
 	// mostNamed is how many of the largest a text names.
 	mostNamed = 3
+
+	// oldLook is the age from which on it is said when the agent has looked at the disks, which it does every ten minutes.
+	oldLook = time.Hour
+
+	// hurryLeft is how soon a disk has to be full for a danger.
+	hurryLeft = 6 * time.Hour
 )
 
 var partTitles = map[string]string{api.UseFiles: "files", api.UseDatabases: "databases", api.UseLogs: "logs", api.UseRedis: "Redis", api.UseTemporary: "temporary files"}
@@ -253,6 +259,106 @@ func (h *health) largestOn(d api.Disk) string {
 	return text
 }
 
+// aboutGrowth warns of a disk before it is full.
+func (h *health) aboutGrowth(now time.Time) {
+	const what, key = "whether a disk will be full soon", "disk-growing"
+	switch {
+	case h.Usage == nil:
+		return
+	case h.Usage.Looked.IsZero():
+		h.cannotCheck(what, "The agent has started and has not looked at the disks yet.", key)
+		return
+	case now.Sub(h.Usage.Looked) > oldLook:
+		h.cannotCheck(what, "The agent has not looked at the disks since "+h.Usage.Looked.UTC().Format("2 Jan 2006, 15:04 UTC")+". "+inAgentLog, key)
+		return
+	}
+	if h.Server != nil {
+		for _, disk := range h.Server.Disks { // or one that did not answer at the last look would be taken for well
+			if !slices.ContainsFunc(h.Usage.Disks, func(d api.DiskUse) bool { return d.Path == disk.Path }) {
+				h.cannotCheck("whether the disk with "+disk.Path+" will be full soon", "It did not answer when the agent last looked, or it is new. The agent looks again within ten minutes.", key)
+			}
+		}
+	}
+	for _, disk := range h.Usage.Disks {
+		g := disk.Growing
+		if g == nil {
+			continue
+		}
+		w := warning{Key: key, Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: diskLink, Title: fmt.Sprintf("The disk with %s will be full in about %s", disk.Path, inAbout(g.Left)), Text: growthText(g)}
+		if g.Files {
+			w.Title = fmt.Sprintf("The disk with %s will have no room for another file in about %s", disk.Path, inAbout(g.Left))
+		}
+		if g.Left < hurryLeft {
+			w.Kind = "danger"
+		}
+		h.warn(w)
+	}
+}
+
+// inAbout is a time to come, for people.
+func inAbout(left time.Duration) string {
+	count := func(n time.Duration, what string) string {
+		if n == 1 {
+			return "1 " + what
+		}
+		return fmt.Sprintf("%d %ss", n, what)
+	}
+	switch {
+	case left < 90*time.Minute:
+		return count(max(1, left.Round(10*time.Minute)/(10*time.Minute))*10, "minute")
+	case left < 48*time.Hour:
+		return count(left.Round(time.Hour)/time.Hour, "hour")
+	}
+	return count(left/(24*time.Hour), "day")
+}
+
+// growthText says how fast it is, and who it is as far as that is certain. A mail has only its beginning.
+func growthText(g *api.Growing) string {
+	amount := func(n int64) string {
+		if g.Files {
+			return groupedDigits(n) + " files"
+		}
+		return humanSize(n)
+	}
+	in := map[time.Duration]string{20 * time.Minute: "20 minutes", 2 * time.Hour: "2 hours", 8 * time.Hour: "8 hours", 24 * time.Hour: "day"}
+	text := fmt.Sprintf("It grows by about %s every %s. If that goes on until it is full, databases stop and uploads fail.", amount(int64(min(g.Pace, 1<<62))), cmp.Or(in[g.Span], g.Span.String()))
+	others := func(n int) string {
+		switch n {
+		case 0:
+			return ""
+		case 1:
+			return " and 1 other"
+		}
+		return fmt.Sprintf(" and %d others", n)
+	}
+	if len(g.By) == 0 {
+		text += " It cannot be said yet which site it is, or whether it is one: that takes two counts since it began. The page Disk space shows what is on the disk."
+	} else {
+		var grown []string
+		for _, one := range g.By {
+			grown = append(grown, fmt.Sprintf("%s by %s from %s to %s", cmp.Or(otherTitles[one.Name], one.Name), amount(one.More), one.From.UTC().Format("2 Jan, 15:04"), one.To.UTC().Format("15:04 UTC")))
+		}
+		text += " This has grown: " + strings.Join(grown, "; ") + others(g.MoreBy) + "."
+		if g.Open == 1 {
+			text += " 1 more site was not counted twice since it began, so it can have grown as well."
+		} else if g.Open > 1 {
+			text += fmt.Sprintf(" %d more sites were not counted twice since it began, so one of them can have grown as well.", g.Open)
+		}
+	}
+	if len(g.Unsure) > 0 {
+		var names []string
+		for _, domain := range g.Unsure {
+			names = append(names, domain.String())
+		}
+		list := enumerate(names)
+		if g.MoreUnsure > 0 {
+			list = strings.Join(names, ", ") + others(g.MoreUnsure)
+		}
+		text += " Not counted as a whole, so nobody can tell for: " + list + "."
+	}
+	return text + " If nobody knows why a site grows, disable it until somebody does: its files stay, and its programs end."
+}
+
 // aboutCounts says which sites were not counted for longer than they should.
 func (h *health) aboutCounts() {
 	if h.Usage == nil {
@@ -308,6 +414,8 @@ func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	if usageErr != nil {
 		h.cannotCheck("what is on the disks", agentProblem(usageErr))
+	} else {
+		h.aboutGrowth(s.now())
 	}
 	for i := range h.Warnings {
 		h.Warnings[i].Path = "" // it leads here

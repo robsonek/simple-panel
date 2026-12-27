@@ -8,6 +8,28 @@ If something is wrong, the **Dashboard** has it at the top, and it goes away onc
 
 Look at it once a week, for example, and have the server [send you a mail](notifications.md) when something is new there. `sudo simple-panel status` says the same on the server, and a monitoring system can run it for you, see [Status on the command line](status.md).
 
+## A disk that fills
+
+The panel looks at the disks every ten minutes and warns before one is full: "The disk with / will be full in about 5 hours". It does that if a disk has grown steadily, and at this pace would be full:
+
+| It has grown again and again | Full within |
+|---|---|
+| for an hour and a half | 2 hours |
+| for half a day | a day |
+| for two days | 4 days |
+| for five days | 2 weeks |
+
+An upload or a new version of a site is over before that, and is no warning. What a nightly backup writes and deletes again is none from the second night on. A site that fills the disk within an hour or two, or in a few large steps, can be faster than this: then only the warning about a full disk comes, from 85 % on.
+
+What to do:
+
+1. Look at the site that is named: a log that nobody empties, a cache, or files that visitors upload. The warning only names a site once it was counted twice since the disk began to grow, which can take an hour or two. Until then, the page **Disk space** shows what is large.
+2. Delete what is not needed. If there is enough room again, the warning goes away within ten minutes, and otherwise once the disk has stopped to grow for some time.
+3. If nobody knows why a site grows, [disable it](sites.md#turning-a-site-off): somebody may have broken into it.
+4. If the disk is full already, go to [The disk is full](backups.md#the-disk-is-full).
+
+A site can keep files from being counted, for example in a directory that it has closed. The warning names such sites as not counted as a whole.
+
 ## What takes space on the disk
 
 The page **Disk space** lists the sites with what each takes, the largest first, and below them the backups on this server, MariaDB itself and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
@@ -32,7 +54,7 @@ sudo du -xh --max-depth=3 / | sort -h | tail -n 20 | cat -v
 
 If even that does not show where the space is, a program writes to a file that was deleted. A restart of this program, or of the server, frees it.
 
-The sites are counted every six hours, and earlier once a disk has changed a lot. The count works slowly on purpose, and for all sites together at most one hundredth of the time, so that visitors do not notice it. A site with millions of files is therefore counted more seldom, and the page shows how old each number is. A new site is counted within some minutes. During a backup, a restore or a deletion of a site, it waits. On a disk with XFS or Btrfs, copies of a file can share their space, and each of them counts as a whole here.
+The sites are counted every six hours, and earlier once a disk fills or has changed a lot. The count works slowly on purpose, and for all sites together at most one hundredth of the time, so that visitors do not notice it. A site with millions of files is therefore counted more seldom, and the page shows how old each number is. A new site is counted within some minutes. During a backup, a restore or a deletion of a site, it waits. On a disk with XFS or Btrfs, copies of a file can share their space, and each of them counts as a whole here.
 
 ## Jobs
 

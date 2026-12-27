@@ -1,0 +1,427 @@
+package agent
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+const day = 24 * time.Hour
+
+// follow has a disk of 100 GB, of which 60 are used, looked at every ten minutes. used returns how many GB more there are
+// after a time in hours, from midnight on. It returns when a warning came and went, as "SPAN +DAY.HOUR -DAY.HOUR", and
+// stops when the disk is full.
+func follow(days float64, used func(h float64) float64) string {
+	var samples []diskSample
+	var before *growth
+	var said []string
+	begin := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	when := func(at time.Duration) string { return fmt.Sprintf("%dd%02dh", int(at.Hours())/24, int(at.Hours())%24) }
+	for i := 0; ; i++ {
+		at := time.Duration(i)*usageLook + time.Duration(i%7)*time.Second // the looks are never exactly ten minutes apart
+		if at.Hours() > days*24 {
+			break
+		}
+		of := uint64((60 + used(at.Hours())) * gb)
+		if of >= 100*gb {
+			said = append(said, "full "+when(at))
+			break
+		}
+		samples = keepSamples(samples, diskSample{Time: begin.Add(at), Used: of, Free: 100*gb - of, Files: 1000, FreeFiles: 1000})
+		now := fills(samples, before)
+		switch {
+		case now != nil && before == nil:
+			said = append(said, fmt.Sprintf("%s +%s", now.Span, when(at)))
+		case now == nil && before != nil:
+			said = append(said, "-"+when(at))
+		}
+		before = now
+	}
+	return strings.Join(said, " ")
+}
+
+// upload is one that takes some hours.
+func upload(from, hours, size float64) func(float64) float64 {
+	return func(h float64) float64 { return min(max(0, h-from)/hours, 1) * size }
+}
+
+// nightly is size GB more from hour to hour each night, and until, if it is not 0, the time at which they are deleted.
+func nightly(from, to, until, size float64) func(float64) float64 {
+	return func(h float64) float64 {
+		nights, hour := math.Floor(h/24), math.Mod(h, 24)
+		if until > 0 {
+			if hour >= until {
+				return 0
+			}
+			return upload(from, to-from, size)(hour)
+		}
+		return nights*size + upload(from, to-from, size)(hour)
+	}
+}
+
+func every(hours, size float64) func(float64) float64 {
+	return func(h float64) float64 { return math.Floor(h/hours) * size }
+}
+
+func TestWhenADiskFills(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		days float64
+		used func(float64) float64
+		want string
+	}{
+		// The examples of the design.
+		{"a nightly backup that stays", 14, nightly(4, 4.2, 0, 3), "24h0m0s +4d00h full 13d04h"},
+		{"a nightly backup that is deleted again", 14, nightly(4, 7, 8, 30), "20m0s +0d06h -0d07h"},
+		{"a smaller one", 14, nightly(4, 5, 8, 10), ""},
+		{"a slow leak", 20, upload(0, 1000, 100), "24h0m0s +4d00h full 16d16h"},
+		{"a burst every two hours", 5, every(2, 5), "2h0m0s +0d08h full 0d16h"},
+		{"one big upload", 14, upload(30, 40.0/60, 30), ""},
+		{"a leak, and 20 GB are deleted", 20, func(h float64) float64 {
+			if h > 150 {
+				return h/10 - 20
+			}
+			return h / 10
+		}, "24h0m0s +4d00h -7d06h 24h0m0s +11d00h"},
+		{"a leak, and 45 GB are deleted", 20, func(h float64) float64 {
+			if h > 150 {
+				return h/10 - 45
+			}
+			return h / 10
+		}, "24h0m0s +4d00h -6d06h"},
+		// And others.
+		{"nothing happens", 14, func(float64) float64 { return 0 }, ""},
+		{"a release every day", 30, every(24, 0.2), ""},
+		{"an import on each of three days", 14, func(h float64) float64 { return min(math.Floor(h/24), 3) * 5 }, ""},
+		{"files that come and go", 14, func(h float64) float64 { return float64(int(h) % 2 * 25) }, ""},
+		{"a log that runs away", 5, upload(30, 2, 40), "20m0s +1d07h full 1d08h"},
+		{"the same, and somebody ends it", 5, upload(30, 1.6, 32), "20m0s +1d07h -1d08h"},
+		// Five of them fill the disk, which is over before anybody can tell. The warning about a full disk comes.
+		{"a burst every six hours", 5, every(6, 8), "full 1d06h"},
+		{"a dump every 90 minutes", 5, every(1.5, 4), "2h0m0s +0d08h full 0d15h"},
+		{"a sawtooth", 10, func(h float64) float64 { return h*1.2 - math.Floor(h/4)*4 }, "8h0m0s +3d15h full 7d15h"},
+		{"2 GB an hour", 5, upload(0, 100, 200), "2h0m0s +0d08h full 0d20h"},
+		{"4 GB a day", 14, upload(0, 240, 40), "24h0m0s +4d00h full 10d00h"},
+	} {
+		if got := follow(tt.days, tt.used); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// A disk that runs out of files is told in files, and a change from one to the other mixes nothing.
+func TestADiskRunsOutOfFiles(t *testing.T) {
+	var samples []diskSample
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	add := func(used, files uint64) {
+		now = now.Add(usageLook)
+		samples = keepSamples(samples, diskSample{Time: now, Used: used, Free: 100*gb - used, Files: files, FreeFiles: 1_000_000 - files})
+	}
+	for i := range uint64(12) {
+		add(gb, 60_000*i)
+	}
+	g := fills(samples, nil)
+	if g == nil || !g.Files || g.Pace != 120_000 || g.Left.Round(time.Minute) != 57*time.Minute {
+		t.Fatalf("%+v", g)
+	}
+	from := g.From
+	for i := range uint64(12) {
+		add(gb+8*gb*i, 660_000)
+		g = fills(samples, g)
+	}
+	if g == nil || g.Files || g.Used > 10*gb || g.Used < gb || !g.From.After(from) || g.Pace != 16*gb {
+		t.Errorf("now it is the space: %+v", g)
+	}
+	// One that has no fixed number of files says 0.
+	for i := range samples {
+		samples[i].Files, samples[i].FreeFiles, samples[i].Used = 0, 0, 5
+	}
+	if g := fills(samples, nil); g != nil || fills(nil, nil) != nil || fills(samples[:1], nil) != nil {
+		t.Errorf("%+v", g)
+	}
+}
+
+// The most urgent one is said, and what is not known is no growth.
+func TestTheMostUrgentRuleWins(t *testing.T) {
+	var samples []diskSample
+	begin := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 6 * 24 * 5 { // a leak of 2.4 GB a day, and a log that runs away in the last two hours
+		used := 60 + float64(i)/60 + max(0, float64(i-(6*24*5-13)))*2
+		samples = keepSamples(samples, diskSample{Time: begin.Add(time.Duration(i) * usageLook), Used: uint64(used * gb), Free: uint64((100 - used) * gb)})
+	}
+	if g := fills(samples, nil); g == nil || g.Span != 20*time.Minute || g.Left > time.Hour {
+		t.Errorf("%+v", g)
+	}
+	// The server was off, or a clock has jumped: nobody can say what was in between.
+	gap := slices.DeleteFunc(slices.Clone(samples), func(s diskSample) bool {
+		ago := samples[len(samples)-1].Time.Sub(s.Time)
+		return ago > 15*time.Minute && ago < 3*time.Hour
+	})
+	if g := fills(gap, nil); g != nil && g.Span < 8*time.Hour {
+		t.Errorf("with a gap of three hours: %+v", g)
+	}
+}
+
+// course has a sample for each value, that far apart. The disk has 100 GB.
+func course(step time.Duration, used ...float64) (samples []diskSample) {
+	begin := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for i, u := range used {
+		samples = append(samples, diskSample{Time: begin.Add(time.Duration(i) * step), Used: uint64(u * gb), Free: uint64((100 - u) * gb), Files: 7, FreeFiles: 7})
+	}
+	return samples
+}
+
+func TestThePaceIsTheSecondSmallest(t *testing.T) {
+	for name, tt := range map[string]struct {
+		used []float64
+		want uint64
+	}{
+		"steady":                   {[]float64{50, 52, 54, 56, 58, 60}, 2 * gb},
+		"one span without growth":  {[]float64{50, 53, 53, 56, 59, 62}, 3 * gb},
+		"two spans without growth": {[]float64{50, 60, 60, 60, 70, 80}, 0},
+		"uneven":                   {[]float64{50, 51, 53, 56, 60, 65}, 2 * gb},
+		"too short":                {[]float64{54, 56, 58, 60}, 0},
+		"four spans are enough":    {[]float64{52, 54, 56, 58, 60}, 2 * gb},
+		"what is deleted again":    {[]float64{50, 52, 70, 54, 56, 58}, 2 * gb},
+		"deleted at the end":       {[]float64{50, 52, 54, 56, 58, 40}, 0},
+	} {
+		g := growthIn(course(8*time.Hour, tt.used...), 8*time.Hour, false, false)
+		if tt.want == 0 && g != nil || tt.want > 0 && (g == nil || g.Pace != tt.want) {
+			t.Errorf("%s: %+v, want %d", name, g, tt.want/gb)
+		}
+	}
+}
+
+// A disk near the limit would otherwise be told and taken back all the time.
+func TestAWarningStaysForAWhile(t *testing.T) {
+	samples := course(8*time.Hour, 0, 2, 4, 6, 8, 10) // 90 GB for 45 spans: 15 days
+	at := samples[len(samples)-1].Time
+	for i := range samples {
+		samples[i].Free = 28 * gb // 14 spans: 4.7 days
+	}
+	if g := fills(samples, nil); g != nil {
+		t.Errorf("full in 4.7 days: %+v", g)
+	}
+	before := &growth{Span: 8 * time.Hour, From: at.Add(-5 * day), Used: 7, Pace: 2 * gb, Held: at.Add(-time.Hour)}
+	if g := fills(samples, before); g == nil || g.Used != 7 || !g.From.Equal(before.From) || !g.Held.Equal(at) {
+		t.Errorf("it has gone, or begun anew: %+v", g)
+	}
+	// From another rule, or about files, it is not the same.
+	before.Files = true
+	if g := fills(samples, before); g != nil && !g.Files {
+		t.Errorf("numbers of files for space: %+v", g)
+	}
+	for i := range samples {
+		samples[i].Free = 20 * gb
+	}
+	if g := fills(samples, before); g == nil || g.Files || g.Used == 7 || g.From.Equal(before.From) {
+		t.Errorf("numbers of files for space: %+v", g)
+	}
+	// It does not grow any more, but there is not much room either: that ends it after a whole span.
+	still := course(8*time.Hour, 80, 80, 80, 80, 80, 80)
+	at = still[len(still)-1].Time
+	for ago, want := range map[time.Duration]bool{8*time.Hour - time.Minute: true, 8 * time.Hour: false} {
+		if g := fills(still, &growth{Span: 8 * time.Hour, Pace: 2 * gb, Held: at.Add(-ago)}); (g != nil) != want || g != nil && (g.Left != 80*time.Hour || !g.Held.Equal(at.Add(-ago))) {
+			t.Errorf("%s without growth: %+v", ago, g)
+		}
+	}
+	if g := fills(still, &growth{Span: 8 * time.Hour, Pace: gb / 2, Held: at}); g != nil {
+		t.Errorf("room for 13 days: %+v", g)
+	}
+}
+
+// Only the same hours of yesterday count, so an upload in the afternoon does not hide what begins in the morning.
+func TestOnlyTheSameHoursOfYesterdayCount(t *testing.T) {
+	peak := func(hour float64) func(float64) float64 {
+		return func(h float64) float64 {
+			if h >= hour && h < hour+1 {
+				return 38
+			}
+			return upload(34, 2, 40)(h)
+		}
+	}
+	// That is the price of silence about nightly backups: what goes no higher than yesterday at that time is not told.
+	if got := follow(3, peak(10)); got != "full 1d12h" {
+		t.Errorf("the same hour of yesterday: %q", got)
+	}
+	if got := follow(4, func(h float64) float64 { return max(peak(10)(min(h, 30)), upload(58, 2, 40)(h)) }); got != "20m0s +2d11h full 2d12h" {
+		t.Errorf("the same hour, two days ago: %q", got)
+	}
+	if got := follow(3, peak(20)); got != "20m0s +1d11h full 1d12h" {
+		t.Errorf("another hour of yesterday: %q", got)
+	}
+}
+
+func TestSamplesAreThinnedOut(t *testing.T) {
+	var samples []diskSample
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for range 6 * 24 * 10 {
+		now = now.Add(usageLook)
+		samples = keepSamples(samples, diskSample{Time: now})
+	}
+	if n := len(samples); n < 150 || n > 175 {
+		t.Errorf("%d samples", n)
+	}
+	for _, of := range growthSpans {
+		for i := range time.Duration(growthRow + 1) {
+			if _, ok := levelAt(samples, now.Add(-i*of.span), false); !ok {
+				t.Errorf("none from %s ago", i*of.span)
+			}
+		}
+	}
+	if got := keepSamples(samples, diskSample{Time: now.Add(-48 * time.Hour)}); got[len(got)-1].Time.After(now.Add(-48 * time.Hour)) {
+		t.Error("samples from the future stay")
+	}
+}
+
+func TestWhoHasGrown(t *testing.T) {
+	from := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	// counts are sizes in GB, by the hours since it began.
+	type counts map[int]int64
+	record := func(c counts) *usageRecord {
+		r := &usageRecord{}
+		for h := -24; h < 24; h++ {
+			if size, ok := c[h]; ok {
+				r.Counts = append(r.Counts, api.SiteCount{Time: from.Add(time.Duration(h) * time.Hour), Files: api.Amount{Bytes: size * gb, Files: size}, Databases: []api.DatabaseUse{{Amount: api.Amount{Bytes: 500 * size * gb}}}})
+			}
+		}
+		return r
+	}
+	failed := func(c counts) *usageRecord { r := record(c); r.Failed = "x"; return r }
+	partial := func(c counts, last bool) *usageRecord {
+		r := record(c)
+		if n := len(r.Counts) - 1; last {
+			r.Counts[n].Unseen = 1
+		} else {
+			r.Counts[n-1].Late = true
+		}
+		return r
+	}
+	say := func(g *api.Growing) string {
+		var text []string
+		for _, one := range g.By {
+			n := one.More / gb
+			if g.Files {
+				n = one.More
+			}
+			text = append(text, fmt.Sprintf("%s %d %s-%s", one.Name, n, one.From.Format("15"), one.To.Format("15")))
+		}
+		if g.MoreBy > 0 {
+			text = append(text, fmt.Sprintf("and %d", g.MoreBy))
+		}
+		for _, d := range g.Unsure {
+			text = append(text, "unsure "+d.String())
+		}
+		if g.MoreUnsure > 0 {
+			text = append(text, fmt.Sprintf("and %d unsure", g.MoreUnsure))
+		}
+		if g.Open > 0 {
+			text = append(text, fmt.Sprintf("open %d", g.Open))
+		}
+		return strings.Join(text, ", ")
+	}
+	files := []string{api.UseFiles, api.UseBackups}
+	others := map[string][]api.OtherUse{
+		api.UseBackups: {{Time: from.Add(-7 * time.Hour), Amount: api.Amount{Bytes: 100 * gb}}, {Time: from.Add(-time.Hour), Amount: api.Amount{Bytes: 150 * gb}}},
+		api.UseMariaDB: {{Time: from, Amount: api.Amount{Bytes: gb}}, {Time: from.Add(time.Hour), Amount: api.Amount{Bytes: 90 * gb}}},
+	}
+	later := map[string][]api.OtherUse{api.UseBackups: append(slices.Clone(others[api.UseBackups]), api.OtherUse{Time: from.Add(time.Hour), Amount: api.Amount{Bytes: 151 * gb}}, api.OtherUse{Time: from.Add(2 * time.Hour), Amount: api.Amount{Bytes: 161 * gb}})}
+	for _, tt := range []struct {
+		name    string
+		grew    uint64
+		holds   []string
+		records map[string]*usageRecord
+		others  map[string][]api.OtherUse
+		want    string
+	}{
+		{"two within the time", 20, files, map[string]*usageRecord{"a.test": record(counts{-6: 1, 1: 3, 3: 10}), "b.test": record(counts{0: 1, 2: 13}), "c.test": record(counts{0: 5, 2: 5})}, nil, "b.test 12 12-14, a.test 7 13-15"},
+		{"only one within the time", 20, files, map[string]*usageRecord{"a.test": record(counts{-1: 1, 1: 13})}, nil, "open 1"},
+		{"a new site", 20, files, map[string]*usageRecord{"a.test": record(counts{1: 13}), "b.test": record(counts{})}, nil, "open 2"},
+		{"less than a tenth", 20, files, map[string]*usageRecord{"a.test": record(counts{0: 1, 1: 2})}, nil, ""},
+		{"a tenth", 20, files, map[string]*usageRecord{"a.test": record(counts{0: 1, 1: 3})}, nil, "a.test 2 12-13"},
+		{"more than can be named", 40, files, map[string]*usageRecord{"a.test": record(counts{0: 1, 1: 6}), "b.test": record(counts{0: 1, 1: 7}), "c.test": record(counts{0: 1, 1: 8}), "d.test": record(counts{0: 1, 1: 9}), "e.test": record(counts{0: 1, 1: 10})}, nil, "e.test 9 12-13, d.test 8 12-13, c.test 7 12-13, and 2"},
+		{"a count that has seen less before", 20, files, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 13}, false)}, nil, "open 1"},
+		{"one that is not whole now", 20, files, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 13}, true)}, nil, "unsure a.test"},
+		{"one that has failed", 20, files, map[string]*usageRecord{"a.test": failed(counts{0: 1, 1: 13}), "b.test": failed(nil)}, nil, "unsure a.test, unsure b.test"},
+		{"those that failed first", 20, files, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 1}, true), "b.test": partial(counts{0: 1, 1: 1}, true), "c.test": partial(counts{0: 1, 1: 1}, true), "d.test": partial(counts{0: 1, 1: 1}, true), "z.test": failed(nil)}, nil, "unsure z.test, unsure a.test, unsure b.test, and 2 unsure"},
+		{"another disk", 20, []string{api.UseDatabases}, map[string]*usageRecord{"a.test": record(counts{0: 1, 1: 2}), "b.test": failed(nil), "c.test": failed(counts{0: 1})}, nil, "a.test 500 12-13, unsure c.test"},
+		{"backups from before", 20, files, nil, others, ""},
+		{"backups since", 20, files, nil, later, "backups 10 13-14"},
+	} {
+		records := map[ident.Domain]*usageRecord{}
+		for name, r := range tt.records {
+			records[domain(t, name)] = r
+		}
+		g := &growth{Span: time.Hour, From: from, Used: 60 * gb}
+		got := g.explain(api.DiskUse{Disk: api.Disk{Path: "/", Used: (60 + tt.grew) * gb}, Holds: tt.holds}, records, tt.others)
+		if say(got) != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, say(got), tt.want)
+		}
+	}
+	// In files, nothing is about bytes.
+	g := &growth{Files: true, From: from, Used: 100}
+	got := g.explain(api.DiskUse{Disk: api.Disk{Used: 1 << 60, Files: 120}, Holds: files}, map[ident.Domain]*usageRecord{domain(t, "a.test"): record(counts{0: 1, 1: 13})}, map[string][]api.OtherUse{api.UseBackups: {{Time: from, Amount: api.Amount{Files: 5}}, {Time: from.Add(time.Hour), Amount: api.Amount{Files: 9, Bytes: 7}}}})
+	if say(got) != "a.test 12 12-13, backups 4 12-13" || !got.Files {
+		t.Errorf("%q", say(got))
+	}
+}
+
+// As soon as a disk begins to fill, the sites are counted, and once more an hour later. Then it is said who it is.
+func TestTheAgentSaysWhoFillsTheDisk(t *testing.T) {
+	d := newDiskServer(t, "b.test")
+	d.used = 60 * gb
+	d.all(false)
+	asked := []time.Duration{}
+	begin := d.clock
+	look := func(grows uint64) {
+		if d.asks() {
+			asked = append(asked, d.clock.Sub(begin))
+			d.tried = map[ident.Domain]attempt{}
+			d.all(true)
+			d.countOthers(t.Context())
+		}
+		d.clock, d.used = d.clock.Add(usageLook), d.used+grows
+	}
+	for range 14 {
+		look(0) // so that the last count is long ago
+	}
+	size := 1
+	for range 15 {
+		d.files = fmt.Sprintf("%d 9 0", size*gb)
+		size += 2
+		look(2 * gb)
+	}
+	if len(asked) < 2 {
+		t.Fatalf("asked after %s", asked)
+	}
+	g := d.says().Disks[0].Growing
+	if g == nil || len(g.By) != 2 || g.By[0].Name != "a.test" || g.Open != 0 || g.Files || g.Left <= 0 || g.By[0].From.Before(begin) {
+		t.Fatalf("%+v, asked after %s", g, asked)
+	}
+	// A restart of the agent changes nothing about it, and room ends it at once.
+	d.usage.state, d.usage.loaded = diskState{}, false
+	d.changeDiskState(func(*diskState) {})
+	if again := d.says().Disks[0].Growing; again == nil || len(again.By) != 2 {
+		t.Errorf("after a restart: %+v", again)
+	}
+	d.used = 10 * gb
+	d.lookAtDisks()
+	if g := d.says().Disks[0].Growing; g != nil {
+		t.Errorf("after somebody has made room: %+v", g)
+	}
+	// What a disk has said that is gone for days is forgotten.
+	d.changeDiskState(func(s *diskState) {
+		s.Samples["/gone"], s.Samples["/empty"] = []diskSample{{Time: d.clock.Add(-diskKept)}}, nil
+		s.Samples["/away"] = []diskSample{{Time: d.clock.Add(-time.Hour)}}
+	})
+	d.lookAtDisks()
+	if of := d.usage.state.Samples; len(of) != 3 || of["/away"] == nil {
+		t.Errorf("%d disks", len(of))
+	}
+}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -77,14 +78,23 @@ func (u *SiteUse) AtLeast() bool { return u.Failed != "" || u.Last != nil && u.L
 
 // Total is everything together.
 func (c *SiteCount) Total() Amount {
+	return c.On([]string{UseFiles, UseTemporary, UseLogs, UseRedis, UseDatabases})
+}
+
+// On is what is on a disk that holds these parts.
+func (c *SiteCount) On(holds []string) Amount {
 	all := Amount{}
-	add := func(a Amount) { all.Bytes, all.Files = all.Bytes+a.Bytes, all.Files+a.Files }
-	add(c.Files)
-	add(c.Temporary)
-	add(c.Logs)
-	add(c.Redis)
+	add := func(part string, a Amount) {
+		if slices.Contains(holds, part) {
+			all.Bytes, all.Files = all.Bytes+a.Bytes, all.Files+a.Files
+		}
+	}
+	add(UseFiles, c.Files)
+	add(UseTemporary, c.Temporary)
+	add(UseLogs, c.Logs)
+	add(UseRedis, c.Redis)
 	for _, db := range c.Databases {
-		add(db.Amount)
+		add(UseDatabases, db.Amount)
 	}
 	return all
 }
@@ -114,5 +124,29 @@ type OtherUse struct {
 // DiskUse is a disk with what is on it.
 type DiskUse struct {
 	Disk
-	Holds []string // UseFiles and so on
+	Holds   []string // UseFiles and so on
+	Growing *Growing // nil if the disk does not fill, or if that is not known yet
+}
+
+// Growing says that a disk is full soon if it goes on like this.
+type Growing struct {
+	Files bool          // it runs out of files and not of space. All numbers are files then
+	Span  time.Duration // 20 minutes, 2 or 8 hours, or a day
+	Pace  uint64        // so much more in each of them
+	Left  time.Duration // until it is full
+
+	// By are those that have certainly grown, the largest first, and MoreBy is how many there are besides.
+	By     []Grown
+	MoreBy int
+	// Unsure are sites that could not be counted as a whole, those that failed first, and Open is how many others were
+	// not counted twice in the time in question.
+	Unsure           []ident.Domain
+	MoreUnsure, Open int
+}
+
+// Grown is a site, by its domain, or UseBackups or UseMariaDB, with its growth between two counts.
+type Grown struct {
+	Name     string
+	More     int64
+	From, To time.Time
 }

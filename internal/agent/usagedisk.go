@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,8 +17,8 @@ import (
 )
 
 // The file systems say themselves how full they are, whatever a site does. The agent asks them every few minutes, so
-// that a page has what is used beside what was counted. If one has changed much since the sites were counted, they are
-// counted earlier.
+// that a page has what is used beside what was counted, and that the panel can warn before one is full, see
+// usagegrowth.go. If one fills, or has changed much since the sites were counted, they are counted earlier.
 
 const (
 	diskRecord = stateDir + "/usage.json"
@@ -30,10 +31,13 @@ const usageTurn = 50 * time.Millisecond
 
 // diskState is what diskRecord has.
 type diskState struct {
-	Disks   []api.DiskUse     // as they were at the last look
-	Looked  time.Time         // when that was
-	Counted map[string]uint64 // what was used when the last round of the sites began
-	Round   time.Time         // when that was
+	Disks   []api.DiskUse             // as they were at the last look
+	Looked  time.Time                 // when that was
+	Counted map[string]uint64         // what was used when the last round of the sites began
+	Round   time.Time                 // when that was
+	Samples map[string][]diskSample   // what each disk has said, by its path, the newest last
+	Growing map[string]*growth        // those that fill
+	Before  map[string][]api.OtherUse // the counts of Others of the last days, the newest last
 	Others  []api.OtherUse
 	Tried   time.Time // when Others were last counted, or could not be. Zero if they are to be counted at the next look
 }
@@ -59,7 +63,8 @@ func (k *usageKeeper) now() diskState {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := k.state
-	now.Disks, now.Others = slices.Clone(now.Disks), slices.Clone(now.Others)
+	now.Disks, now.Others, now.Samples = slices.Clone(now.Disks), slices.Clone(now.Others), nil
+	now.Growing, now.Before = maps.Clone(now.Growing), maps.Clone(now.Before)
 	return now
 }
 
@@ -124,7 +129,7 @@ func (a *Agent) KeepUsage(ctx context.Context) {
 	all.Wait()
 }
 
-// lookAtDisks asks the file systems. If one has changed much, everything is counted earlier.
+// lookAtDisks asks the file systems. If one fills or has changed much, everything is counted earlier.
 func (a *Agent) lookAtDisks() {
 	var holds map[string][]string
 	disks, _ := a.disks.look(func() ([]api.Disk, []string) {
@@ -141,11 +146,23 @@ func (a *Agent) lookAtDisks() {
 		now := a.now().UTC()
 		age := now.Sub(s.Round)
 		s.Disks, s.Looked = nil, now
+		// Of a disk that does not answer now, only what it has said before stays, for some days.
+		samples, growing := map[string][]diskSample{}, map[string]*growth{}
+		for path, of := range s.Samples {
+			if len(of) > 0 && now.Sub(of[len(of)-1].Time) < diskKept {
+				samples[path] = of
+			}
+		}
 		for _, d := range disks {
 			s.Disks = append(s.Disks, api.DiskUse{Disk: d, Holds: holds[d.Path]})
 			before, ok := s.Counted[d.Path]
 			changed = changed || ok && max(d.Used, before)-min(d.Used, before) > max(1<<30, d.Total/50)
+			samples[d.Path] = keepSamples(samples[d.Path], diskSample{Time: now, Used: d.Used, Free: d.Free, Files: d.Files, FreeFiles: d.FreeFiles})
+			if g := fills(samples[d.Path], s.Growing[d.Path]); g != nil {
+				growing[d.Path], changed = g, true // two counts say who it is
+			}
 		}
+		s.Samples, s.Growing = samples, growing
 		if changed = changed && (age < 0 || age >= usageSoon); changed {
 			s.Tried = time.Time{}
 		}
@@ -224,7 +241,19 @@ func (a *Agent) countOthers(ctx context.Context) {
 		}
 		all = append(all, use)
 	}
-	a.changeDiskState(func(s *diskState) { s.Others, s.Tried = all, tried })
+	a.changeDiskState(func(s *diskState) {
+		s.Others, s.Tried = all, tried
+		before := maps.Clone(s.Before) // the other one may be read right now
+		if before == nil {
+			before = map[string][]api.OtherUse{}
+		}
+		for _, use := range all {
+			if !use.Time.IsZero() {
+				before[use.Name] = append(thinOut(before[use.Name], use.Time, func(o api.OtherUse) time.Time { return o.Time }, usageKeptAll, 12*time.Hour, usageKept), use)
+			}
+		}
+		s.Before = before
+	})
 }
 
 // countBackups counts the repository on this server, into which only root gets.

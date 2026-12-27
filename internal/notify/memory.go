@@ -210,6 +210,7 @@ var turnsInto = map[string][]string{
 	"certificate-expired":  {"certificate-missing", "certificate-not-real"},
 	"certificate-missing":  {"certificate-expired", "certificate-not-real"},
 	"certificate-not-real": {"certificate-missing", "certificate-expired"},
+	"disk-growing":         {"disk-full"},
 	"program-broken":       {"program-stopped", "program-paused"},
 	"program-paused":       {"program-broken", "program-stopped"},
 	"program-stopped":      {"program-broken", "program-paused"},
