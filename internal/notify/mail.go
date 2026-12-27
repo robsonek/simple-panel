@@ -16,8 +16,9 @@ import (
 
 // How much of a report goes into a mail. A site can have chosen a part of each text.
 const (
-	mostEntries = 30  // with their text, or that are only a reminder
-	mostLines   = 200 // new ones and those that are over. The others wait for the next mail
+	mostEntries = 30        // with their text, or that are only a reminder
+	mostLines   = 200       // new ones and those that are over. The others wait for the next mails
+	mostOfNames = 128 << 10 // bytes of all names of either, or a mail server could refuse the mail
 	mostTitle   = 200
 	mostText    = 1000
 	mostSubject = 120
@@ -96,9 +97,7 @@ func (e Entry) details() string {
 	if text := harmless(e.Text, mostText); text != "" {
 		fmt.Fprintf(&b, "  %s\n", text)
 	}
-	if e.Names != "" {
-		fmt.Fprintf(&b, "  It is about: %s\n", harmless(e.Names, len(e.Names)+mostText))
-	}
+	b.WriteString(e.names())
 	if e.Command != "" {
 		fmt.Fprintf(&b, "\n      %s\n", e.Command)
 	} else if e.HasCommand {
@@ -108,6 +107,14 @@ func (e Entry) details() string {
 		fmt.Fprintf(&b, "\n  It was over and came back several times within a day. From now on, no mail comes each time, but only once it has stayed away for %d hours.\n", hoursOf(restedAfter))
 	}
 	return b.String()
+}
+
+// names is the line with the names, if there is one.
+func (e Entry) names() string {
+	if e.Names == "" {
+		return ""
+	}
+	return "  It is about: " + harmless(e.Names, 2*len(e.Names)) + "\n"
 }
 
 // commands are those that can be in a mail, by the key of the problem. Whoever has taken over the panel writes the
@@ -143,16 +150,16 @@ func CommandFor(key, command string) string {
 
 // subjectOf says what a mail is about, the most important first.
 func subjectOf(n news, name string) string {
-	what, list := "Solved: ", n.Gone
+	what, list, left := "Solved: ", n.Gone, n.moreGone
 	if len(n.New) > 0 {
-		what, list = "Warning: ", n.New
+		what, list, left = "Warning: ", n.New, n.moreNew
 		if n.New[0].Urgent {
 			what = "Urgent: "
 		}
 	}
 	more := ""
-	if len(list) > 1 {
-		more = fmt.Sprintf(", and %d more", len(list)-1)
+	if left += len(list) - 1; left > 0 {
+		more = fmt.Sprintf(", and %d more", left)
 	}
 	head := bracketed(name) + what
 	return head + Cut(list[0].title(), mostSubject-len([]rune(head+more))) + more
@@ -179,10 +186,12 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 			}
 			if line(e); i < mostEntries {
 				b.WriteString(e.details() + "\n")
+			} else {
+				b.WriteString(e.names())
 			}
 		}
 		if n.moreNew > 0 {
-			fmt.Fprintf(&b, "* and %d more, which come in the next mail\n", n.moreNew)
+			fmt.Fprintf(&b, "* and %d more. The next mails have those that are still there\n", n.moreNew)
 		}
 		if len(n.New) > mostEntries || n.moreNew > 0 {
 			b.WriteString("\n")
@@ -195,6 +204,7 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 		fmt.Fprintf(&b, "%s\n\n", head)
 		for _, e := range entries {
 			line(e)
+			b.WriteString(e.names())
 		}
 		if more != "" {
 			fmt.Fprintf(&b, "* %s\n", more)
@@ -203,7 +213,7 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 	}
 	more := ""
 	if n.moreGone > 0 {
-		more = fmt.Sprintf("and %d more, which come in the next mail", n.moreGone)
+		more = fmt.Sprintf("and %d more. The next mails have them", n.moreGone)
 	}
 	list("Not a problem any more on "+name+":", n.Gone, more)
 	// These are only a reminder, and nobody notes that somebody was told of them.

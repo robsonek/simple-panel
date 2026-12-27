@@ -369,7 +369,7 @@ func TestTheTextOfAMail(t *testing.T) {
 	w.quiet(1, with(all...))
 	w.look(with(all...))
 	subject, text = tells(w.last, strings.Repeat("long", 60), "", false)
-	if runes := len([]rune(subject)); runes > mostSubject || !strings.HasSuffix(subject, ", and 199 more") || len(text) > 200_000 || !strings.Contains(text, "* and 500 more, which come in the next mail\n") {
+	if runes := len([]rune(subject)); runes > mostSubject || !strings.HasSuffix(subject, ", and 699 more") || len(text) > 200_000 || !strings.Contains(text, "* and 500 more. The next mails have those that are still there\n") {
 		t.Errorf("%d characters: %s, and a text of %d bytes", runes, subject, len(text))
 	}
 	if n := strings.Count(text, "\n* Urgent: "); n != mostLines {

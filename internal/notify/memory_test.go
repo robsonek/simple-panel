@@ -82,7 +82,7 @@ func (w *walk) look(r status.Report) string {
 	for _, t := range append(slices.Clone(n.gone), n.past...) {
 		w.over = append(w.over, t.id())
 		for name := range t.Also {
-			w.over = append(w.over, [3]string{t.Key, t.Site, name})
+			w.over = append(w.over, [3]string{t.Key, t.Site, mark(name)})
 		}
 	}
 	w.m.begins(n, "id")
@@ -94,41 +94,47 @@ func (w *walk) look(r status.Report) string {
 	return titles(n)
 }
 
-// named wants everything that will count as told to be in the text of the mail.
+// named wants the name of everything that counts as told or as over from now on in the text of this very mail, in the
+// entry that is about it.
 func (w *walk) named(n news) {
 	w.t.Helper()
 	_, text := tells(n, "web1", "", false)
-	text = "\n" + text
-	for _, list := range [][]Entry{n.New, n.Gone} {
-		for _, e := range list {
-			if !strings.Contains(text, e.title()+"\n") {
-				w.t.Fatalf("the mail does not name %q", e.title())
-			}
-		}
+	if len(text) > 500<<10 { // many mail servers take ten times as much, and it gets three times as large on the way
+		w.t.Fatalf("a mail with %d bytes", len(text))
 	}
-	check := func(things []*thing, list []Entry) {
+	entries := func(head string) []string {
+		_, rest, found := strings.Cut("\n"+text, "\n"+head)
+		if !found {
+			return nil
+		}
+		for _, next := range []string{"\nNot a problem any more", "\nStill there", "\nFrom an earlier mail", "\nThe dashboard of the panel says more"} {
+			rest, _, _ = strings.Cut(rest, next)
+		}
+		return strings.Split(rest, "\n* ")[1:]
+	}
+	check := func(what string, in []string, t *thing, name string) {
 		w.t.Helper()
-		type title struct{ site, title string }
-		has, names := map[title]bool{}, map[[3]string]bool{}
-		for _, e := range list {
-			has[title{e.Site, e.Title}] = true
-		}
-		for _, t := range things {
-			if has[title{t.Site, t.Title}] {
-				names[t.id()] = true
-				for _, name := range t.With {
-					names[[3]string{t.Key, t.Site, name}] = true
-				}
-			}
-		}
-		for _, t := range things {
-			if !names[t.id()] {
-				w.t.Fatalf("no line of the mail is about %+v", t)
-			}
+		if !slices.ContainsFunc(in, func(entry string) bool {
+			title, _, _ := strings.Cut(entry, "\n")
+			about := len(t.With) < 2 && len(t.Also) == 0 && strings.Contains(title, harmless(t.Title, mostTitle)) // which is only about this
+			return (t.Site == "" || strings.Contains(title, t.Site)) && (about || name == "" || hasName(entry, harmless(name, mostWord)))
+		}) {
+			w.t.Fatalf("no entry in the mail says that %q of %s %s is %s:\n%.3000s", name, t.Key, t.Site, what, text)
 		}
 	}
-	check(n.told, n.New)
-	check(n.gone, n.Gone)
+	told, over := entries("New on web1:"), entries("Not a problem any more on web1:")
+	for _, t := range n.told {
+		check("new", told, t, t.Name)
+	}
+	for _, t := range n.past {
+		check("over", told, t, t.Name)
+	}
+	for _, t := range n.gone {
+		check("over", over, t, t.Name)
+		for name := range t.Also {
+			check("over", over, t, name)
+		}
+	}
 }
 
 // mails looks as long as a mail comes each time, and once more, and returns how much was told as new and as over.
@@ -1074,14 +1080,12 @@ func TestWhatIsStoodForCanGetWorse(t *testing.T) {
 	w.look(with(all...))
 	for _, thing := range w.m.Things {
 		for name := range thing.Also {
-			// The names of a site are p0 to p9.
-			i := slices.IndexFunc(names, func(one string) bool { return mark(one) == name })
-			worse := problem(thing.Key, status.Danger, thing.Site, names[i])
+			worse := problem(thing.Key, status.Danger, thing.Site, name)
 			w.fresh = nil
 			w.quiet(1, with(append(slices.Clone(all), worse)...))
 			w.look(with(append(slices.Clone(all), worse)...))
-			if !slices.Contains(w.fresh, [3]string{thing.Key, thing.Site, name}) {
-				t.Errorf("%s of %s was told as a warning only", names[i], thing.Site)
+			if !slices.Contains(w.fresh, [3]string{thing.Key, thing.Site, mark(name)}) {
+				t.Errorf("%s of %s was told as a warning only", name, thing.Site)
 			}
 			return
 		}
@@ -1116,7 +1120,7 @@ func TestWhatFindsNoRoomDoesNotPushOthersOut(t *testing.T) {
 	var all []status.Problem
 	for i := range 60 {
 		var names []string
-		for j := range mostNames {
+		for j := range 20 {
 			names = append(names, fmt.Sprint(j))
 		}
 		all = append(all, problem("program-broken", status.Danger, fmt.Sprintf("s%02d.test", i), names...))
@@ -1135,8 +1139,8 @@ func TestWhatFindsNoRoomDoesNotPushOthersOut(t *testing.T) {
 			t.Errorf("%q was told %d times", id, n)
 		}
 	}
-	if r := newRoom(w.m.Things); len(told) != 60*mostNames || r.ofSites > mostOfSites || len(r.sites) != 60 {
-		t.Errorf("%d of %d were told, %d things of %d sites", len(told), 60*mostNames, r.ofSites, len(r.sites))
+	if r := newRoom(w.m.Things); len(told) != 60*20 || r.ofSites > mostOfSites || len(r.sites) != 60 {
+		t.Errorf("%d of %d were told, %d things of %d sites", len(told), 60*20, r.ofSites, len(r.sites))
 	}
 	// All of them end together, with one line for each site.
 	w.quiet(3, with())
@@ -1293,7 +1297,7 @@ func TestAMailTellsOnlyWhatItNames(t *testing.T) {
 					continue
 				}
 				mails, quiet = mails+1, -1
-				_, text := tells(w.last, "web1", "", false)
+				subject, text := tells(w.last, "web1", "", false)
 				text, _, _ = strings.Cut(text, "Still there, from an earlier mail:")
 				for line := range strings.Lines(text) {
 					if title, ok := strings.CutPrefix(line, "* Urgent: "); ok && !strings.HasPrefix(title, "and ") {
@@ -1302,8 +1306,12 @@ func TestAMailTellsOnlyWhatItNames(t *testing.T) {
 						over[strings.TrimSpace(title)]++
 					}
 				}
-				if left := w.last.moreNew + w.last.moreGone; (left > 0) != strings.Contains(text, fmt.Sprintf("* and %d more, which come in the next mail\n", left)) {
+				left := w.last.moreNew + w.last.moreGone
+				if (left > 0) != strings.Contains(text, fmt.Sprintf("* and %d more. The next mails have ", left)) {
 					t.Errorf("%d: %d are left, and the mail does not say so", count, left)
+				}
+				if in := len(w.last.New) + len(w.last.Gone) + left - 1; in > 0 && !strings.HasSuffix(subject, fmt.Sprintf(", and %d more", in)) {
+					t.Errorf("%d: the subject is %q, want %d more", count, subject, in)
 				}
 			}
 			return mails
@@ -1402,5 +1410,111 @@ func TestTheReasonForAMailIsInIt(t *testing.T) {
 	now, rest := page(all)
 	if len(now) != mostLines || len(rest) != mostLines+1 || now[len(now)-1].Title != "the reason" || now[0].Title != "0" || rest[0].Title != fmt.Sprint(mostLines-1) {
 		t.Errorf("%d and %d, the last one %q", len(now), len(rest), now[len(now)-1].Title)
+	}
+}
+
+// As many problems as a mail has, each about several things. Those behind the thirtieth have no text, and an urgent one
+// that is over before its turn has none either, but all of them have the names.
+func TestEveryEntryHasItsNames(t *testing.T) {
+	var all []status.Problem
+	for i := range 40 {
+		p := problem("program-broken", status.Danger, fmt.Sprintf("s%02d.test", i), "queue", "queue-2")
+		p.Title, p.Text = p.Site+": 2 programs are broken", "These are queue and queue-2."
+		all = append(all, p)
+	}
+	w := newWalk(t)
+	w.quiet(1, with(all...))
+	w.look(with(all...)) // it looks for the names in the mail, see named
+	_, text := tells(w.last, "web1", "", false)
+	if n := strings.Count(text, "  It is about: queue, queue-2\n"); len(w.fresh) != 80 || n != 10 {
+		t.Errorf("%d are told, %d lines have names:\n%s", len(w.fresh), n, text)
+	}
+	w.quiet(3, with())
+	w.look(with())
+	if _, text = tells(w.last, "web1", "", false); len(w.over) != 80 || strings.Count(text, "  It is about: queue, queue-2\n") != 40 {
+		t.Errorf("%d are over:\n%s", len(w.over), text)
+	}
+
+	// Nobody takes mails until all of them are well again. None of them is left out, with or without room.
+	for _, count := range []int{40, 300} {
+		all = nil
+		for i := range count {
+			p := problem("program-broken", status.Danger, fmt.Sprintf("s%03d.test", i), "queue", "mail")
+			p.Title, p.Text = p.Site+": 2 programs are broken", "These are queue and mail."
+			all = append(all, p)
+		}
+		w = newWalk(t)
+		w.refuses = true
+		w.quiet(1, with(all...))
+		w.wants("refused", with(all...))
+		for range 6 {
+			w.look(with())
+		}
+		w.refuses = false
+		told := map[[3]string]int{}
+		for range 40 {
+			w.fresh, w.over = nil, nil
+			w.look(with())
+			for _, id := range w.over {
+				told[id]++
+			}
+		}
+		if len(told) != 2*count {
+			t.Errorf("%d of %d were told", len(told), 2*count)
+		}
+	}
+}
+
+// Only what was in one warning with another thing stands for it: its title was about both.
+func TestOnlyTheSameWarningStandsForAnother(t *testing.T) {
+	const site = "shop.test"
+	a, b := problem("program-broken", status.Danger, site, "a"), problem("program-broken", status.Danger, site, "b")
+	open := func(p status.Problem, with ...string) thing {
+		one := thing{Key: p.Key, Site: p.Site, Name: p.Names[0], Title: p.Title, Level: p.Level, Told: p.Level, Open: true, Here: true}
+		for _, name := range with {
+			one.With = append(one.With, mark(name))
+		}
+		return one
+	}
+	apart, together := []thing{open(a, "a"), open(b, "b")}, []thing{open(a, "a", "b"), open(b, "a", "b")}
+	for i := range 2 {
+		if worth := newRoom(apart).worth(&apart[i]); worth != keeps {
+			t.Errorf("%s gives its place, and nobody names its end", apart[i].Name)
+		}
+		if worth := newRoom(together).worth(&together[i]); worth != hasOthers {
+			t.Errorf("%s keeps its place", together[i].Name)
+		}
+	}
+}
+
+func TestHasName(t *testing.T) {
+	for text, want := range map[string]bool{
+		"These are queue-2 and mail.": false, "These are queue and queue-2.": true, "queue": true, "The Queue is broken": true, "queues": false, "a.queue": false,
+		"queue.sh": false, "It is queue.": true, "/etc/queue": false, "queue, mail": true, "": false, "żqueue": false,
+	} {
+		if got := hasName(text, "queue"); got != want {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+}
+
+// However long the names are, no mail server refuses the mail because of its size, and all of them are told in the end.
+func TestLongNamesAreTold(t *testing.T) {
+	var all []status.Problem
+	for i := range mostLines {
+		var names []string
+		for j := range 5 { // as many as the memory takes
+			names = append(names, fmt.Sprintf("%d-%d-%s", i, j, strings.Repeat("n", mostWord-10)))
+		}
+		p := problem("program-broken", status.Danger, fmt.Sprintf("s%03d.test", i), names...)
+		p.Title = p.Site + ": 5 programs are broken"
+		all = append(all, p)
+	}
+	w := newWalk(t)
+	w.quiet(1, with(all...))
+	w.look(with(all...))
+	first := len(w.fresh)
+	if fresh, _ := w.mails(with(all...)); first == 0 || first == 5*mostLines || first+fresh != 5*mostLines {
+		t.Errorf("%d and %d", first, fresh)
 	}
 }
