@@ -410,8 +410,9 @@ func TestTheRulesComeBack(t *testing.T) {
 	wait("all is well again", func() bool { return problem() == "" })
 
 	// Another range of ports, and another site.
-	n.write(portRange, "1024 65535\n")
+	// The site first: nobody says that its record has changed, so whoever sees the new range has to see it as well.
 	n.close(phpSite(t, "a.test"), true)
+	n.write(portRange, "1024 65535\n")
 	wait("the rules have the new range", func() bool { now, _ := n.loaded(); return strings.Contains(now, "tcp dport 1024-65535") })
 	n.close(phpSite(t, "a.test"), false)
 	n.networkChanged()

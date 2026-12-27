@@ -40,7 +40,8 @@ var Metadata = []netip.Addr{
 // A domain may lead to such an address as well, now or once its DNS record has
 // changed, so looking it up here would prove nothing. Whatever connects to the
 // target has to refuse these destinations itself: the agent sets up nginx so that
-// the kernel drops everything it sends there.
+// the kernel drops everything it sends to link-local addresses and to
+// MetadataIPv6. For the others of Metadata, nothing does that yet.
 func ParseProxyTarget(s string) (ProxyTarget, error) {
 	fail := func(reason string) (ProxyTarget, error) {
 		return ProxyTarget{}, invalid("proxy target", s, reason)
