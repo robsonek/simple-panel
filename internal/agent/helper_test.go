@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -522,6 +523,29 @@ func (s *server) known(units []string) (all []string) {
 	return all
 }
 
+// makeTestSocket leaves the same file as systemd. The name below t.TempDir()
+// can be too long for bind, so create the socket under a short name first.
+func makeTestSocket(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "fpm")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	short := filepath.Join(dir, "s")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Net: "unix", Name: short})
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	if err := os.Chmod(short, 0o660); err != nil {
+		return err
+	}
+	return os.Rename(short, path)
+}
+
 // readPool has the PHP of a site read its pool, if that is what the unit is.
 func (s *server) readPool(unit string) {
 	name, ok := strings.CutSuffix(unit, ".service")
@@ -553,12 +577,22 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 				s.startRedisUnit(unit)
 			}
 			if name, ok := strings.CutSuffix(unit, ".service"); ok && !ofRedis(unit) {
+				if user, php := strings.CutPrefix(name, fpmUnit("")); php && !s.running[name+".socket"] {
+					if err := makeTestSocket(s.at(fpmSocket(user))); err != nil {
+						s.t.Error(err)
+					}
+				}
 				s.running[name+".socket"] = true
 			}
 			s.readPool(unit)
 		case "reload":
 			s.readPool(unit)
 		case "stop":
+			if name, ok := strings.CutSuffix(unit, ".socket"); ok && strings.HasPrefix(name, fpmUnit("")) {
+				if err := s.remove(fpmSocket(strings.TrimPrefix(name, fpmUnit("")))); err != nil {
+					s.t.Error(err)
+				}
+			}
 			// A run that is stopped before it could record that has failed, and systemd goes on
 			// listing it, as every unit that has failed.
 			if strings.HasPrefix(unit, "sp-cron-") && strings.Contains(unit, "@") {

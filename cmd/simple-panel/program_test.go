@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,7 +36,8 @@ var onlyLinux = map[string]string{
 	"flock": `#!/usr/bin/perl
 use Fcntl ":flock";
 open(my $f, ">>&=", $ARGV[2]) or exit 66;
-exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1);
+for (1 .. $ARGV[1] * 100) { exit 0 if flock($f, LOCK_EX | LOCK_NB); select(undef, undef, undef, 0.01) }
+exit 1;
 `,
 	"stat": "#!/bin/sh\nexec /usr/bin/stat -f %z \"$3\"\n",
 }
@@ -66,7 +68,10 @@ func newPausing(t *testing.T) *pausing {
 	}
 	// The last one is what has come to the first process of a namespace. Here that would be those of the system.
 	if runtime.GOOS != "linux" {
-		script = regexp.MustCompile(`read -r (\w+) <"/proc/(\S+)/comm"`).ReplaceAll(script, []byte("$1=$$(ps -o comm= -p $2)"))
+		script = regexp.MustCompile(`read -r (\w+) <"/proc/(\S+)/cmdline"`).ReplaceAll(script, []byte("$1=$$(ps -o args= -p $2)"))
+	}
+	if _, err := os.Stat("/bin/dash"); err == nil { // which is the shell of Debian, and each one deals with signals in its own way
+		script = bytes.Replace(script, []byte("#!/bin/sh\n"), []byte("#!/bin/dash\n"), 1)
 	}
 	p.write("run", strings.NewReplacer("/etc/simple-panel/programs/$user", p.client.commands, " --default-signal=INT,QUIT", "", "sleep 2", "sleep 0.1", "sleep 1 ", "sleep 0.1 ",
 		"/proc/1/task/1/children", p.root+"/none").Replace(string(script)))
@@ -197,9 +202,15 @@ func (p *pausing) ended() (code int) {
 	return code
 }
 
+// longest is how long a command may take here. One that waits for ever would only end with all tests of the package,
+// and nobody would know which one it was.
+const longest = 30 * time.Second
+
 // asks runs a command of the site to its end.
 func (p *pausing) asks(ctx context.Context, args ...string) (out string, code int) {
 	p.t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, longest)
+	defer cancel()
 	var both bytes.Buffer
 	code = p.client.run(ctx, args[0], args[1:], &both, &both)
 	return both.String(), code
@@ -227,9 +238,8 @@ func (p *pausing) begins(ctx context.Context, args ...string) (result func() (ou
 	}
 	done := make(chan ended, 1)
 	go func() {
-		var both bytes.Buffer
-		code := p.client.run(ctx, args[0], args[1:], &both, &both)
-		done <- ended{both.String(), code}
+		out, code := p.asks(ctx, args...)
+		done <- ended{out, code}
 	}()
 	return func() (string, int) { e := <-done; return e.out, e.code }
 }
@@ -280,16 +290,17 @@ func TestASitePausesItsProgram(t *testing.T) {
 	p.did("begins with one", "ends")
 	p.write("logs/program-queue.pause", "1700000000\n")
 	p.shows("queue paused since 14 Nov 2023, 22:13 UTC")
-	p.must("queue is paused.", "stop", "queue") // again
-	if p.read("logs/program-queue.pause") != "1700000000" {
-		t.Error("a second stop makes it another pause")
-	}
+	p.must("queue is paused.", "stop", "queue")          // again
+	p.shows("queue paused since 14 Nov 2023, 22:13 UTC") // it is the same pause
 
 	// A restart, as by simple-panel site reload, and one of the server.
 	if took, code := p.stop(); took > time.Second || code != 0 {
 		t.Errorf("it ends after %s with %d", took, code)
 	}
-	p.shows("queue about to start")
+	// This is also the moment right after a reload by a deployment. It will not start, whatever it said last.
+	p.shows("queue paused since 14 Nov 2023, 22:13 UTC")
+	p.write("logs/program-queue.state", "begins \n")
+	p.shows("queue paused since 14 Nov 2023, 22:13 UTC")
 	p.must("queue is paused.", "stop", "queue")
 	p.write("code", "two")
 	p.start()
@@ -362,17 +373,388 @@ func TestASignalRightBeforeTheCommandStarts(t *testing.T) {
 func TestAPauseBetweenTheLookAndTheStart(t *testing.T) {
 	p := newPausing(t)
 	const start = "\t/usr/bin/env -i"
-	p.write("run", strings.Replace(p.read("run"), start, "\tsleep 0.6\n"+start, 1))
+	p.write("run", strings.Replace(p.read("run"), start, "\t: >\"$HOME/looked\"; sleep 0.6; echo starts >>\"$HOME/starts\"\n"+start, 1))
 	p.write("logs/program-queue.pause", "1\n")
 	p.start()
 	p.until("the pause", func() bool { return p.read("logs/program-queue.state") == "paused" })
 	p.write("logs/program-queue.pause", "")
-	time.Sleep(400 * time.Millisecond) // now it has looked, and has not started the command
+	p.until("the look", func() bool { _, err := os.Stat(filepath.Join(p.root, "looked")); return err == nil })
+	p.must("queue is paused.", "stop", "queue") // it has looked, and has not started the command
+	before := p.read("starts")
+	time.Sleep(900 * time.Millisecond)
+	if now := p.read("starts"); before != "starts" || now != before {
+		t.Errorf("it is paused, and has started the command %q before and %q after that", before, now)
+	}
+}
+
+// Whoever asks reads the state while the script may be writing it. There is never a moment in which it says nothing.
+func TestTheStateIsThereAtEveryMoment(t *testing.T) {
+	p := newPausing(t)
+	say := regexp.MustCompile(`(?m)^say\(\) .*$`).FindString(p.read("run"))
+	if say == "" {
+		t.Fatal("the script writes its state in another way")
+	}
+	p.write("say", "#!/bin/dash\nplace=$HOME/logs/program-queue\n"+say+"\ni=0\nwhile [ $i -lt 20000 ]; do say paused; say runs; i=$((i + 1)); done\n")
+	p.write("logs/program-queue.state", "paused\n")
+	done := make(chan error, 1)
+	go func() {
+		_, err := (sysrun.Exec{}).Run(context.Background(), sysrun.Cmd{Path: filepath.Join(p.root, "say"), Env: p.env})
+		done <- err
+	}()
+	for reads := 0; ; reads++ {
+		select {
+		case err := <-done:
+			if err != nil || reads < 100 {
+				t.Errorf("%d reads, %v", reads, err)
+			}
+			return
+		default:
+		}
+		if said, _ := (ownProgram{p.client, "queue"}).state(); said != saysPaused && said != saysRuns {
+			t.Fatalf("after %d reads it says %q", reads, said)
+		}
+	}
+}
+
+// If the state says nothing that makes sense, it may be about to. Otherwise it is not known, and nobody says that the
+// program runs.
+func TestAStateThatIsNotThereYet(t *testing.T) {
+	p := newPausing(t)
+	path := filepath.Join(p.root, "logs/program-queue.state")
+	script, err := os.OpenFile(path, os.O_RDWR, 0) // it runs, because it has the lock
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer script.Close()
+	if err := syscall.Flock(int(script.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	for _, before := range []string{"", "pau", "\x00\x00", "something else\n"} {
+		p.write("logs/program-queue.state", before)
+		p.shows("queue not known right now")
+		timer := time.AfterFunc(200*time.Millisecond, func() { p.write("logs/program-queue.state", "paused \n") })
+		p.shows("queue paused")
+		timer.Stop()
+	}
+	p.write("logs/program-queue.state", "begins \n")
+	p.shows("queue about to start")
+	p.write("logs/program-queue.pause", newPause(time.Now(), brief)) // a restart, which ends it itself
+	p.shows("queue about to start")
+	p.write("logs/program-queue.pause", newPause(time.Unix(1700000000, 0), lasting))
+	p.shows("queue paused since 14 Nov 2023, 22:13 UTC")
+}
+
+// Two signals can come at the same moment, for a pause and for a restart. The second one then does the same in the
+// middle of the first one, and some programs take a second TERM for "at once".
+func TestTwoSignalsAtOnceAreOne(t *testing.T) {
+	p := newPausing(t)
+	script := p.read("run")
+	for _, change := range [][2]string{
+		{"\tsettle 2>/dev/null\n", "\t: >\"$HOME/asked\"; sleep 0.5\n\tsettle 2>/dev/null\n"},
+		{"\t\tkill -TERM \"$pid\"\n", "\t\tkill -TERM \"$pid\"; echo told >>\"$HOME/told\"\n"},
+	} {
+		if strings.Count(script, change[0]) != 1 {
+			t.Fatalf("the script has no %q", change[0])
+		}
+		script = strings.Replace(script, change[0], change[1], 1)
+	}
+	p.write("run", script)
+	p.start()
+	p.did("begins with one")
+	p.write("logs/program-queue.pause", "1\n")
+	p.until("the first signal", func() bool { _, err := os.Stat(filepath.Join(p.root, "asked")); return err == nil })
+	if _, code := p.stop(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	if told := p.read("told"); told != "told" {
+		t.Errorf("the program was told to end %d times", strings.Count(told, "told"))
+	}
+	p.did("begins with one", "ends")
+}
+
+// On a server without room, the copy of the script can take long to become the command. It is told after that.
+func TestASignalLongBeforeTheCommandIsThere(t *testing.T) {
+	p := newPausing(t)
+	const start = "\t/usr/bin/env -i"
+	// The copy waits, with the arguments and the traps of the script, before it becomes the command.
+	script := regexp.MustCompile(`(?s)\t/usr/bin/env -i.*?9>&- &\n`).ReplaceAllStringFunc(p.read("run"), func(starts string) string {
+		return "\t{\n\t\ttrap : TERM\n\t\tsleep 2.5\n\t\texec " + strings.TrimPrefix(strings.TrimSuffix(starts, " &\n"), "\t") + "\n\t} &\n"
+	})
+	if !strings.Contains(script, "exec "+strings.TrimPrefix(start, "\t")) {
+		t.Fatal("the script starts the command in another way")
+	}
+	p.write("run", script)
+	p.start()
+	p.until("the start", func() bool { return p.read("logs/program-queue.state") == "runs" })
+	time.Sleep(200 * time.Millisecond)
+	if took, code := p.stop(); code != 0 || took < time.Second {
+		t.Errorf("exit code %d after %s", code, took)
+	}
+	if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {
+		t.Errorf("it did %q", did)
+	}
+}
+
+// Two deployments stop the program at the same moment. From the first of them on, the script must find the pause
+// whenever it looks, or it would start the command in the middle of a migration.
+func TestAPauseIsNeverEmptiedByAnotherStop(t *testing.T) {
+	p := newPausing(t)
+	queue := ownProgram{p.client, "queue"}
+	for round := range 400 {
+		p.write("logs/program-queue.pause", "")
+		begin, done := make(chan struct{}), make(chan error, 4)
+		for range cap(done) {
+			go func() {
+				<-begin
+				_, err := queue.beginPause()
+				done <- err
+			}()
+		}
+		close(begin)
+		seen := false
+		for left := cap(done); left > 0; {
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+				left--
+			default:
+			}
+			if now := queue.isPaused(); seen && !now {
+				t.Fatalf("round %d: the pause was there, and is gone for a moment", round)
+			} else if now {
+				seen = true
+			}
+		}
+	}
+}
+
+// The agent empties the file without the lock, at any moment. What is there afterwards is a pause or none, and
+// never something that nobody has written.
+func TestAPauseThatTheAgentEndsMeanwhile(t *testing.T) {
+	p := newPausing(t)
+	queue := ownProgram{p.client, "queue"}
+	stop, ended := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				ended <- nil
+				return
+			default:
+			}
+			if err := os.Truncate(queue.pause(), 0); err != nil {
+				ended <- err
+				return
+			}
+		}
+	}()
+	for round := range 20000 {
+		if _, err := queue.beginPause(); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(queue.pause()); err != nil || bytes.ContainsRune(data, 0) {
+			t.Errorf("round %d: %q, %v", round, data, err)
+			break
+		}
+	}
+	close(stop)
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+}
+
+// The end of a deployment does not know whether anything is paused, and comes right after a reload.
+func TestAStartOnlyIfPaused(t *testing.T) {
+	const word = "start --if-paused"
+	p := newPausing(t)
+	p.program("chat", "x")
+	p.remove(p.link("chat"))
+	p.write("logs/program-chat.pause", newPause(time.Now(), lasting))
+	p.must("Nothing was started: chat is off: it is switched off in the panel", word, "chat")
+	p.must(`Nothing was started: there is no program "none". This site has: chat, queue`, word, "none")
+	p.must("Nothing was started: queue is not paused.", word, "queue")
+	p.start()
+	p.did("begins with one")
+	p.must("Nothing was started: queue is not paused.", word, "queue")
+	p.write("logs/program-queue.pause", newPause(time.Now(), brief))
+	p.must("Nothing was started: queue is not paused.", word, "queue") // a restart is at it
+	p.write("logs/program-queue.pause", "")
+
+	// The script of before has ended, and the next one has not begun.
 	p.must("queue is paused.", "stop", "queue")
-	before := p.read("did")
-	time.Sleep(700 * time.Millisecond)
-	if now := p.read("did"); now != before || strings.Count(now, "begins") != strings.Count(now, "ends") {
-		t.Errorf("it is paused, and did %q before and %q after that", before, now)
+	if _, code := p.stop(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	p.write("code", "two")
+	starts := p.begins(t.Context(), word, "queue")
+	p.until("the end of the pause", func() bool { return p.read("logs/program-queue.pause") == "" })
+	p.start()
+	if out, code := starts(); code != 0 || out != "queue runs.\n" {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	p.did("begins with one", "ends", "begins with two")
+
+	// One that was paused and does not start is an error, or a deployment would succeed without it.
+	p.must("queue is paused.", "stop", "queue")
+	if _, code := p.stop(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	p.client.late = 200 * time.Millisecond
+	p.refuses("queue does not start. Its page in the panel says more", word, "queue")
+}
+
+// What several commands do that are at it at the same moment.
+func TestCommandsAtTheSameMoment(t *testing.T) {
+	// slow looks so seldom that something can happen in between.
+	slow := func(p *pausing) *pausing {
+		other := *p
+		other.client.poll = 600 * time.Millisecond
+		return &other
+	}
+	pause := func(p *pausing) bool { return p.read("logs/program-queue.pause") != "" }
+
+	// A stop that comes while a restart is at it. It is told that the program stands still, and that stays so.
+	p := newPausing(t)
+	p.start()
+	p.did("begins with one")
+	restarts := slow(p).begins(t.Context(), "restart", "queue")
+	p.until("the pause of the restart", func() bool { return pause(p) })
+	p.must("queue is paused.", "stop", "queue")
+	if out, code := restarts(); code != 1 || !strings.Contains(out, "somebody has paused queue meanwhile, so it stays paused. It starts again with: simple-panel program start queue") {
+		t.Errorf("the restart: exit %d, %q", code, out)
+	}
+	time.Sleep(300 * time.Millisecond)
+	p.did("begins with one", "ends")
+
+	// The other way round, and one that gives up: the pause of somebody else stays.
+	p.must("queue runs.", "start", "queue")
+	p.write(pausingWork, "")
+	p.until("the second start", func() bool { return strings.Count(p.read("did"), "begins") == 2 })
+	stops := p.begins(t.Context(), "stop", "queue")
+	p.until("the pause of the stop", func() bool { return pause(p) })
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	if _, code := p.asks(gone, "restart", "queue"); code != 130 && code != 0 || code == 130 && !pause(p) {
+		t.Errorf("a restart that gave up: exit %d, the pause is there: %v", code, pause(p))
+	}
+	p.write("logs/program-queue.pause", "")
+	p.remove(pausingWork)
+	if out, code := stops(); code != 1 || !strings.Contains(out, "queue is not paused any more") {
+		t.Errorf("the stop whose pause was ended: exit %d, %q", code, out)
+	}
+
+	// Several restarts, as by deployments that end together: each is done, and none is an error.
+	p.until("it runs", func() bool { return p.read("logs/program-queue.state") == saysRuns })
+	before := strings.Count(p.read("did"), "begins")
+	var all []func() (string, int)
+	for i := range 6 {
+		who := p
+		if i%2 == 0 {
+			who = slow(p)
+		}
+		all = append(all, who.begins(t.Context(), "restart", "queue"))
+	}
+	for _, result := range all {
+		if out, code := result(); code != 0 || !strings.HasSuffix(out, "queue has started again.\n") {
+			t.Errorf("one of several restarts: exit %d, %q", code, out)
+		}
+	}
+	if now := strings.Count(p.read("did"), "begins"); now == before || pause(p) {
+		t.Errorf("%d starts before and %d after, the pause is there: %v", before, now, pause(p))
+	}
+}
+
+// The script can still say that it is paused although somebody has just ended that. A stop that believes it would say
+// that the program stands still.
+func TestAStopWhosePauseIsGone(t *testing.T) {
+	p := newPausing(t)
+	script, err := os.OpenFile(filepath.Join(p.root, "logs/program-queue.state"), os.O_RDWR, 0) // it runs, because it has the lock
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer script.Close()
+	if err := syscall.Flock(int(script.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	p.write("logs/program-queue.state", "paused \n")
+	queue := ownProgram{p.client, "queue"}
+	mine, err := queue.beginPause()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.noticed(t.Context(), mine, true, io.Discard); err != nil {
+		t.Error(err)
+	}
+	if err := queue.endPause(); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.noticed(t.Context(), mine, true, io.Discard); !errors.Is(err, errStarted) {
+		t.Errorf("the pause is gone, and the stop says %v", err)
+	}
+
+	// Each takes back only what is his own.
+	first, err := queue.beginPause()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := queue.beginPause()
+	if err != nil || first == second || len(first) != len(second) || strings.Fields(first)[0] != strings.Fields(second)[0] {
+		t.Errorf("%q and %q, %v", first, second, err)
+	}
+	if err := queue.takeBack(first); !errors.Is(err, errPausedAgain) || !queue.isPaused() {
+		t.Errorf("the first one has ended the pause of the second one: %v", err)
+	}
+	if err := queue.takeBack(second); err != nil || queue.isPaused() {
+		t.Errorf("%v, it is paused: %v", err, queue.isPaused())
+	}
+
+	// Nobody begins a pause between the look at the present one and what is written because of it: it would be gone.
+	first, err = queue.beginPause()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stops := make(chan error, 1)
+	if err := queue.changePause(func(now string) string {
+		if now != first {
+			t.Errorf("%q is there, and not %q", now, first)
+		}
+		go func() {
+			_, err := queue.beginPause()
+			stops <- err
+		}()
+		time.Sleep(200 * time.Millisecond)
+		return ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stops; err != nil || !queue.isPaused() {
+		t.Errorf("%v, the pause of the second one is there: %v", err, queue.isPaused())
+	}
+
+	// The site can have written whatever it likes. A pause that is not its own line could not be taken back.
+	p.write("logs/program-queue.pause", "1700000000 and much more than a pause has\n")
+	if mine, err = queue.beginPause(); err != nil || p.read("logs/program-queue.pause") != strings.TrimSpace(mine) || !strings.HasPrefix(mine, "1700000000 ") {
+		t.Errorf("%q instead of %q, %v", p.read("logs/program-queue.pause"), mine, err)
+	}
+	if err := queue.takeBack(mine); err != nil || queue.isPaused() {
+		t.Errorf("%v, it is paused: %v", err, queue.isPaused())
+	}
+
+	// A process of the site keeps the file. Nobody waits for ever, root least of all.
+	other, err := os.OpenFile(queue.pause(), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := syscall.Flock(int(other.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	p.client.turn = 100 * time.Millisecond
+	p.refuses("another process of the site keeps the file for the pause of queue, so nothing was changed", "stop", "queue")
+	if queue.isPaused() {
+		t.Error("something was changed")
 	}
 }
 

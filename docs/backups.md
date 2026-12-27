@@ -41,7 +41,9 @@ What changes while a backup runs is in it as it was when its turn came. The file
 | How often | every day at about 2 o'clock; the panel offers every 1, 6, 12 or 24 hours | together with the local one |
 | Kept for | 14 days | 14 days, unless you chose `--append-only` |
 
-If one place fails, the other one goes on, and the page **Backups** in the panel shows the state of both. It warns when there is no remote place, when the last complete backup is older than 48 hours and when the weekly check finds damage.
+If one place fails, the other one goes on. The **Dashboard** and **Backups** pages show which place failed, warn if there is no remote place and report damage found by the weekly check.
+
+The panel also warns when two backups in a row are missing in one of the places: after 12, 24 or 48 hours if you back up every 6, 12 or 24 hours. If you back up every hour, it warns after 6 hours, because an upload can take that long. The **Dashboard** uses the same limit for how long the server has been running without a first backup in that place.
 
 All places are used one after the other: first every site is saved on the server, then every site in the remote place. So no site waits for the upload of another one before it is saved on the server. But a new run begins only when the last one has ended: while a remote backup runs, no new local one starts. A slow upload to the remote place therefore delays the next backup of every site, also the one on the server: if your uploads take hours, there are fewer local backups than you have chosen.
 
@@ -170,7 +172,7 @@ If you restore the databases, all tables in them are those of the backup. A data
 
 If the site has [programs](programs.md), a restore gives them 30 seconds to finish what they are doing, and then cuts it off. They start again at the end, with the files and databases of the backup. One that the site has [paused](programs.md#pausing-a-program-from-the-site) stays so. If a job must not be cut off, switch the program off before, and begin once it is "Off".
 
-If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. Settings, cron jobs, programs, SSH keys and Redis with its data stay as they are. What somebody has changed by hand in the files that the panel writes for a site, such as its virtual host, stays as well if you restore only the files or only the databases. So does a deleted table of the cron jobs, while other files that are gone are written again. A restore of both writes all of these files again, as if you applied the site.
+If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. The same holds if you restore both. So if you have changed such a password since then because somebody else knew it, change it again after the restore, with **New password** on the tab **Databases**, and enter the new one in the configuration. Settings, cron jobs, programs, SSH keys and Redis with its data stay as they are. What somebody has changed by hand in the files that the panel writes for a site, such as its virtual host, stays as well if you restore only the files or only the databases. So does a deleted table of the cron jobs, while other files that are gone are written again. A restore of both writes all of these files again, as if you applied the site.
 
 The same on the server:
 
@@ -197,6 +199,7 @@ All of the site comes back as it was in that backup: files, databases with their
 - Its Redis comes back empty, if it had any.
 - Its programs and enabled cron jobs run again, for example to send mail, also a program that was paused.
 - The SSH keys of that time let people in again, also a key that you have deleted since then. Look at the tab **SSH** afterwards.
+- The databases have the passwords of that time, also if you have changed them since then because somebody else knew them. In that case choose **New password** on the tab **Databases** afterwards, and enter the new one in the configuration of the application.
 - If somebody had broken into the site, take a backup from before that.
 
 If the panel still listed the site with other settings, cron jobs, programs, SSH keys or Redis, those of the backup take their place. A site that is on the server is never replaced in this way: if it has come back in the meantime, or if another site has its name or one of its other names by now, the panel says so and changes nothing. As long as the restore waits or runs, no other site can get the name. If a restore fails or is cut off, nothing of the site stays on the server, and you can start it again. If only the panel or its agent is restarted, a restore that has begun goes on by itself, and the site shows up once it is complete.

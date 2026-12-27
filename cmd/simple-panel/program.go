@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -20,30 +22,43 @@ import (
 
 const programUsage = `usage: simple-panel program list DOMAIN
        simple-panel program stop | start | restart DOMAIN NAME
+       simple-panel program start --if-paused DOMAIN NAME
 
 Shows the programs of a site that run all the time, and how they are. "stop" has one
 finish its work, for which there is no limit of time, and pauses it. It stays so until
 "start", also over a restart of the server. "restart" has it finish its work and starts it
-with the present files. The user of the site can do the same without the domain.`
+with the present files. "start --if-paused" is for scripts: it does nothing, and is no
+error, if the program is not paused, is off or does not exist. The user of the site can do
+the same without the domain.`
+
+const startIfPaused = "start --if-paused"
 
 // programWords are the commands, with how many names of programs follow.
-var programWords = map[string]int{"list": 0, "stop": 1, "start": 1, "restart": 1}
+var programWords = map[string]int{"list": 0, "stop": 1, "start": 1, startIfPaused: 1, "restart": 1}
+
+// programWord takes the command off what follows "program".
+func programWord(args []string) (word string, rest []string) {
+	switch {
+	case len(args) == 0:
+		return "", nil
+	case len(args) > 1 && args[0]+" "+args[1] == startIfPaused:
+		return startIfPaused, args[2:]
+	}
+	return args[0], args[1:]
+}
 
 // programCommand is run for root.
 func programCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	word := ""
-	if len(args) > 0 {
-		word = args[0]
-	}
-	if names, known := programWords[word]; !known || len(args) != 2+names {
+	word, args := programWord(args)
+	if names, known := programWords[word]; !known || len(args) != 1+names {
 		fmt.Fprintln(stderr, programUsage)
 		return 2
 	}
 	code := 0
 	return max(asRootQuietly("program "+word, stderr, func() error {
-		site, err := siteNamed(args[1])
+		site, err := siteNamed(args[0])
 		if err == nil {
-			code = newProgramClient(*site, true).run(ctx, word, args[2:], stdout, stderr)
+			code = newProgramClient(*site, true).run(ctx, word, args[1:], stdout, stderr)
 		}
 		return err
 	}), code)
@@ -68,12 +83,13 @@ type programClient struct {
 	// does. late is how long a program may take to start: systemd waits for at most a minute before it starts one
 	// again that has ended with an error.
 	young, late time.Duration
+	turn        time.Duration // how long one waits for another command, which only needs a moment
 }
 
 func newProgramClient(site siteAccount, root bool) programClient {
 	return programClient{siteAccount: site, root: root,
 		commands: filepath.Join(api.ProgramDir, site.user), logs: filepath.Join(api.SiteLogDir, site.domain.String()), wanted: "/etc/systemd/system/multi-user.target.wants",
-		poll: 500 * time.Millisecond, young: 5 * time.Second, late: 90 * time.Second}
+		poll: 500 * time.Millisecond, young: 5 * time.Second, late: 90 * time.Second, turn: 5 * time.Second}
 }
 
 // ownProgram is one of the programs, by its files.
@@ -116,7 +132,7 @@ func readStart(path string) string {
 		return ""
 	}
 	line, _, _ := strings.Cut(string(data), "\n")
-	return line
+	return strings.TrimSpace(line)
 }
 
 // state is what the script has written last, "" if nothing. works reports whether it runs: then it keeps a lock.
@@ -135,21 +151,44 @@ func (p ownProgram) isPaused() bool {
 	return err == nil && info.Size() > 0
 }
 
+// isPausedForGood is isPaused without the pause of a restart, which ends it itself.
+func (p ownProgram) isPausedForGood() bool { return p.isPaused() && !isBrief(readStart(p.pause())) }
+
+// stateOnce is state, once that makes sense. It can be about to be written for the first time, and what the site has
+// put there itself is not.
+func (p ownProgram) stateOnce() (said string, works bool) {
+	for range 20 {
+		if said, works = p.state(); slices.Contains([]string{saysBegins, saysRuns, saysEnds, saysPaused}, said) {
+			return said, works
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return "", works
+}
+
 // describe says how it is, for the list.
 func (p ownProgram) describe() string {
-	said, works := p.state()
+	said, works := p.stateOnce()
+	paused := func() string {
+		if since := pausedSince(readStart(p.pause())); !since.IsZero() {
+			return "paused since " + since.Format("2 Jan 2006, 15:04 UTC")
+		}
+		return "paused"
+	}
 	switch {
 	case !p.isWanted():
 		return "off"
 	case !works && said == "":
 		return "not known, because it was started before an update of the panel"
-	case !works:
+	case said == "":
+		return "not known right now"
+	case !works || said == saysBegins:
+		if p.isPausedForGood() { // such as during a reload: the script looks for a pause before it starts anything
+			return paused()
+		}
 		return "about to start"
 	case said == saysPaused:
-		if at, err := strconv.ParseInt(readStart(p.pause()), 10, 64); err == nil && at > 0 && at <= time.Now().Unix() {
-			return "paused since " + time.Unix(at, 0).UTC().Format("2 Jan 2006, 15:04 UTC")
-		}
-		return "paused"
+		return paused()
 	case said == saysEnds && p.isPaused():
 		return "finishing its work, then paused"
 	case said == saysEnds:
@@ -160,6 +199,7 @@ func (p ownProgram) describe() string {
 
 // What program-run.sh writes. Before it looks whether there is a pause, it writes something else.
 const (
+	saysBegins = "begins"
 	saysRuns   = "runs"
 	saysEnds   = "ends"
 	saysPaused = "paused"
@@ -173,6 +213,10 @@ func (c programClient) run(ctx context.Context, word string, names []string, std
 			return c.list(stdout)
 		}
 		p, err := c.named(names[0])
+		if word == startIfPaused && errors.Is(err, errNoProgram) {
+			fmt.Fprintf(stdout, "Nothing was started: %v\n", err)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -181,6 +225,8 @@ func (c programClient) run(ctx context.Context, word string, names []string, std
 			return p.stop(ctx, stdout)
 		case "start":
 			return p.start(ctx, stdout)
+		case startIfPaused:
+			return p.startIfPaused(ctx, stdout)
 		default:
 			return p.restart(ctx, stdout)
 		}
@@ -223,6 +269,8 @@ func (c programClient) list(stdout io.Writer) error {
 	return err
 }
 
+var errNoProgram = errors.New("there is no program")
+
 func (c programClient) named(name string) (ownProgram, error) {
 	programs, err := c.all()
 	if err != nil {
@@ -236,17 +284,41 @@ func (c programClient) named(name string) (ownProgram, error) {
 		names = append(names, p.name)
 	}
 	if len(names) == 0 {
-		return ownProgram{}, fmt.Errorf("there is no program %q: this site has none", name)
+		return ownProgram{}, fmt.Errorf("%w %q: this site has none", errNoProgram, name)
 	}
-	return ownProgram{}, fmt.Errorf("there is no program %q. This site has: %s", name, strings.Join(names, ", "))
+	return ownProgram{}, fmt.Errorf("%w %q. This site has: %s", errNoProgram, name, strings.Join(names, ", "))
 }
 
 func (p ownProgram) off() error {
 	return fmt.Errorf("%s is off: it is switched off in the panel, or the site is disabled or being restored", p.name)
 }
 
-// beginPause leaves a pause from earlier as it is.
-func (p ownProgram) beginPause() error {
+// A pause is one line, always as long: when it was asked for first, a number of its own for whoever has written it
+// last, and whether it lasts. That of a restart does not: it ends as soon as the script knows of it.
+//
+// Several commands can be at it at once, also one of root next to one of the site. So each decides and writes while
+// it has a lock on the file, writes over what is there in one step, and takes back only what is still its own. The
+// file is never emptied to be written: the script would take that for the end of the pause. The agent ends a pause
+// without the lock, which the site could keep for ever, and empties the same file in one step as well.
+const lasting, brief = "s", "r"
+
+func newPause(since time.Time, kind string) string {
+	return fmt.Sprintf("%010d %s %s\n", since.Unix(), rand.Text()[:8], kind)
+}
+
+// since is when a pause was asked for first, by its line, or zero.
+func pausedSince(line string) time.Time {
+	number, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+	at, err := strconv.ParseInt(number, 10, 64)
+	if err != nil || at <= 0 || at > time.Now().Unix() {
+		return time.Time{}
+	}
+	return time.Unix(at, 0).UTC()
+}
+
+// changePause puts what next makes of the present pause in its place. "" is none. It never creates the file: only
+// root can, and it would belong to the wrong user then.
+func (p ownProgram) changePause(next func(now string) string) (err error) {
 	for _, path := range []string{p.pause(), p.says()} {
 		if info, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
 			return fmt.Errorf("the files for a pause of %s are missing. Apply the settings of the site again in the panel", p.name)
@@ -257,27 +329,76 @@ func (p ownProgram) beginPause() error {
 			return err
 		}
 	}
-	if p.isPaused() {
-		return nil
-	}
-	return p.write(strconv.FormatInt(time.Now().Unix(), 10) + "\n")
-}
-
-func (p ownProgram) endPause() error {
-	if !p.isPaused() {
-		return nil
-	}
-	return p.write("")
-}
-
-// write never creates the file: only root can, and it would belong to the wrong user then.
-func (p ownProgram) write(text string) error {
-	f, err := os.OpenFile(p.pause(), os.O_WRONLY|os.O_TRUNC, 0)
+	f, err := os.OpenFile(p.pause(), os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString(text)
-	return errors.Join(err, f.Close())
+	defer func() { err = errors.Join(err, f.Close()) }() // with the lock
+	for began := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return err
+		}
+		if time.Since(began) > p.turn {
+			return fmt.Errorf("another process of the site keeps the file for the pause of %s, so nothing was changed", p.name)
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 64))
+	if err != nil {
+		return err
+	}
+	now := string(data)
+	text := next(now)
+	switch text {
+	case now:
+		return nil
+	case "":
+		return f.Truncate(0)
+	}
+	if _, err := f.WriteAt([]byte(text), 0); err != nil || len(now) <= len(text) {
+		return err // to set the length for nothing would fill the file with zeros if the agent has just emptied it
+	}
+	return f.Truncate(int64(len(text))) // the site has made it longer
+}
+
+// beginPause begins a pause that lasts, or makes one that is there last. It returns its line.
+func (p ownProgram) beginPause() (mine string, err error) {
+	err = p.changePause(func(now string) string {
+		since := pausedSince(now)
+		if since.IsZero() {
+			since = time.Now()
+		}
+		mine = newPause(since, lasting)
+		return mine
+	})
+	return mine, err
+}
+
+func (p ownProgram) endPause() error { return p.changePause(func(string) string { return "" }) }
+
+// errPausedAgain is for a pause that somebody else has begun or made his own meanwhile.
+var errPausedAgain = errors.New("somebody has paused it meanwhile")
+
+// isBrief reports whether a pause is that of a restart, which ends it.
+func isBrief(line string) bool { return strings.HasSuffix(strings.TrimSpace(line), " "+brief) }
+
+// takeBack ends a pause if it is still the one with this line, or gone already. That of another restart is left to it.
+func (p ownProgram) takeBack(line string) error {
+	other := false
+	err := p.changePause(func(now string) string {
+		if now == line {
+			return ""
+		}
+		other = now != "" && !isBrief(now)
+		return now
+	})
+	if err == nil && other {
+		return errPausedAgain
+	}
+	return err
 }
 
 // until asks again and again whether something is so.
@@ -295,8 +416,8 @@ func (p ownProgram) until(ctx context.Context, is func() (bool, error)) error {
 }
 
 // earlier returns an error if the program was started by a script from before there was a pause. That says nothing,
-// also after some time.
-func (p ownProgram) earlier(ctx context.Context) error {
+// also after some time. mine is the pause that whoever asks has begun, or "": it is taken back.
+func (p ownProgram) earlier(ctx context.Context, mine string) error {
 	began := time.Now()
 	return p.until(ctx, func() (bool, error) {
 		if said, _ := p.state(); said != "" {
@@ -305,27 +426,37 @@ func (p ownProgram) earlier(ctx context.Context) error {
 		if time.Since(began) < p.young {
 			return false, nil
 		}
-		return false, errors.Join(fmt.Errorf("%s was started before the panel was updated, and cannot be paused until it has started once more. Have it do that with \"%s\" or in the panel, and then try this again", p.name, p.how("site reload")), p.endPause())
-	})
-}
-
-// noticed waits until the script has seen the pause, or until the command has ended as well.
-func (p ownProgram) noticed(ctx context.Context, ended bool, stdout io.Writer) error {
-	waits := false
-	return p.until(ctx, func() (bool, error) {
-		said, works := p.state()
-		switch {
-		case works && (said == saysPaused || said == saysEnds && !ended):
-			return true, nil
-		case !works && said != "":
-			return true, nil // nothing runs, and the script looks for a pause before it starts anything
-		case !works:
-			if err := p.earlier(ctx); err != nil {
+		if mine != "" {
+			if err := p.takeBack(mine); err != nil && !errors.Is(err, errPausedAgain) { // whoever has does it himself
 				return false, err
 			}
 		}
+		return false, fmt.Errorf("%s was started before the panel was updated, and cannot be paused until it has started once more. Have it do that with \"%s\" or in the panel, and then try this again", p.name, p.how("site reload"))
+	})
+}
+
+// errStarted is for a pause that somebody has ended while it was waited for.
+var errStarted = errors.New("not paused any more")
+
+// noticed waits until the script has seen the pause, or until the command has ended as well.
+func (p ownProgram) noticed(ctx context.Context, mine string, ended bool, stdout io.Writer) error {
+	waits := false
+	return p.until(ctx, func() (bool, error) {
+		said, works := p.state()
+		if !works && said == "" {
+			if err := p.earlier(ctx, mine); err != nil {
+				return false, err
+			}
+			return false, nil
+		}
+		// If the script does not run, nothing does, and it looks for a pause before it starts anything.
+		seen := !works || said == saysPaused || said == saysEnds && !ended
+		// The pause is looked at last: what the script says can be from before somebody has ended it.
 		if !p.isPaused() {
-			return false, fmt.Errorf("%s is not paused any more: somebody has started it, or it was changed in the panel", p.name)
+			return false, fmt.Errorf("%s is %w: somebody has started it, or it was changed in the panel", p.name, errStarted)
+		}
+		if seen {
+			return true, nil
 		}
 		if !waits {
 			waits = true
@@ -350,12 +481,13 @@ func (p ownProgram) begun(ctx context.Context, ended bool) (finishing bool, err 
 			}
 			since = time.Now()
 		case !works && said == "":
-			if err := p.earlier(ctx); err != nil {
+			if err := p.earlier(ctx, ""); err != nil {
 				return false, err
 			}
 		}
+		pause := readStart(p.pause()) // once, because it can end at any moment
 		switch {
-		case p.isPaused():
+		case pause != "" && !isBrief(pause):
 			return false, fmt.Errorf("somebody has paused %s again", p.name)
 		case time.Since(since) > p.late:
 			return false, fmt.Errorf("%s does not start. Its page in the panel says more", p.name)
@@ -369,10 +501,11 @@ func (p ownProgram) stop(ctx context.Context, stdout io.Writer) error {
 	if !p.isWanted() {
 		return p.off()
 	}
-	if err := p.beginPause(); err != nil {
+	mine, err := p.beginPause()
+	if err != nil {
 		return err
 	}
-	if err := p.noticed(ctx, true, stdout); err != nil {
+	if err := p.noticed(ctx, mine, true, stdout); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("nobody waits any more. %s goes on finishing its work, and is paused after that. To have it run again: %s", p.name, p.how("program start", p.name))
 		}
@@ -400,25 +533,64 @@ func (p ownProgram) start(ctx context.Context, stdout io.Writer) error {
 	return nil
 }
 
+// startIfPaused is for the end of a deployment, which may have paused the program or not, also a former one that has
+// failed. It looks at the pause itself and not at what the script says: right after a reload, that says nothing yet.
+func (p ownProgram) startIfPaused(ctx context.Context, stdout io.Writer) error {
+	switch {
+	case !p.isWanted(): // switching it on ends its pause
+		fmt.Fprintf(stdout, "Nothing was started: %v\n", p.off())
+		return nil
+	case !p.isPausedForGood():
+		fmt.Fprintf(stdout, "Nothing was started: %s is not paused.\n", p.name)
+		return nil
+	}
+	return p.start(ctx, stdout)
+}
+
 // restart pauses the program only until its script knows of it. That starts it again after its work by itself, also
-// if nobody waits here any more.
+// if nobody waits here any more. A pause that is there already ends with it. But one that somebody begins meanwhile
+// stays: he has been told, or will be, that the program stands still.
 func (p ownProgram) restart(ctx context.Context, stdout io.Writer) error {
 	if !p.isWanted() {
 		return p.off()
 	}
-	if err := p.beginPause(); err != nil {
-		return err
+	var err error
+	for range 3 {
+		if err = p.askAgain(ctx, stdout); !errors.Is(err, errStarted) {
+			break
+		}
+		// Another restart was faster, or a start: then the script may not have seen any pause.
 	}
-	err := errors.Join(p.noticed(ctx, false, stdout), p.endPause())
 	if err == nil {
 		_, err = p.begun(ctx, true)
 	}
-	if ctx.Err() != nil && err != nil {
+	switch {
+	case ctx.Err() != nil && err != nil:
 		return fmt.Errorf("nobody waits any more. If %s has begun to finish its work, it starts again after that", p.name)
-	}
-	if err != nil {
+	case errors.Is(err, errPausedAgain):
+		return fmt.Errorf("somebody has paused %s meanwhile, so it stays paused. It starts again with: %s", p.name, p.how("program start", p.name))
+	case err != nil:
 		return err
 	}
 	fmt.Fprintf(stdout, "%s has started again.\n", p.name)
 	return nil
+}
+
+// askAgain has the script of the program end the command, and start it again after that.
+func (p ownProgram) askAgain(ctx context.Context, stdout io.Writer) error {
+	var line string
+	own := false
+	if err := p.changePause(func(now string) string {
+		if line, own = now, now == ""; own {
+			line = newPause(time.Now(), brief)
+		}
+		return line
+	}); err != nil {
+		return err
+	}
+	err := p.noticed(ctx, line, false, stdout)
+	if err != nil && !own {
+		return err // it belongs to somebody else, for whom it stays
+	}
+	return errors.Join(err, p.takeBack(line))
 }

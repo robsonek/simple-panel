@@ -72,7 +72,12 @@ func checkFilesAreRenewed(t *testing.T) {
 	write(jails, regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n.*\n`).ReplaceAllString(read(jails), ""))
 	outdate(nginx, `(?s)    # Requests with a password\..*?limit_req_status 429;\n\n`, "")
 	for _, spec := range []api.SiteSpec{shop, blog} {
-		outdate(unit(spec), `# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n`, "")
+		outdate(unit(spec), `# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n# None of these processes .*\nCapabilityBoundingSet=\n`+
+			`|# Each of these services only has (?s:.*?)\nProtectKernelLogs=yes\n`+
+			`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+`+
+			`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n`+
+			`|# ProtectSystem leaves /run as it is(?s:.*?)\nInaccessiblePaths=-/var/lib/php/sessions\n`, "")
+		write(unit(spec), regexp.MustCompile(`# A restart, for example after an update of PHP, (?s:.*?)\nTimeoutStopSec=.*\n`).ReplaceAllString(read(unit(spec)), "TimeoutStopSec=5s\n"))
 	}
 	for _, path := range []string{calmFile, calmSSH} {
 		outdate(path, `(?s)# A site gets no more of the swap .*?\nMemorySwapMax=.*?\n`, "")

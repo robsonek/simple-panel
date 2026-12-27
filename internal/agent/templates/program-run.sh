@@ -17,7 +17,7 @@
 
 # First of all: the kernel does not deliver a signal to the first process of a namespace that has not
 # asked for it, and a restart can come right after the start. program-end.sh waits for this.
-child='' asked='' again='' code='' target=''
+child='' asked='' again='' code='' target='' told=0
 trap 'asked=1 again=1; finish' TERM
 # watch sends this for a pause, and any process of the site can.
 trap 'again=1; ! paused || finish' USR1
@@ -27,23 +27,31 @@ paused() { [ -s "$place.pause" ]; }
 
 # say writes down how the program is: "begins" before the look whether it is paused, "runs", "ends" once it was
 # asked to, and "paused". Whoever begins a pause writes that and then reads this. So either he sees that a command
-# begins, or this script sees the pause.
-say() { echo "$1" 2>/dev/null >"$place.state"; }
+# begins, or this script sees the pause. It is written over what is there, in one step and always as long: whoever
+# reads it must not find an empty file in between.
+say() { printf '%-7s\n' "$1" 2>/dev/null 1<>"$place.state"; }
 
-# finish asks the command to end, if it runs and was not asked yet.
+# finish asks the command to end, if it runs and was not asked yet. A second signal can come at any moment in here,
+# and does the same in the middle of the first one. So it counts before it looks: some programs take a second TERM
+# for "at once".
 finish() {
-	[ -n "$child" ] && [ -z "$target" ] || return 0
+	[ -n "$child" ] || return 0
+	told=$((told + 1))
+	[ "$told" = 1 ] || return 0
 	say ends
 	settle 2>/dev/null
 	tell "$child" 2>/dev/null
 }
 
 # settle waits until the command has taken the place of the copy of this shell that is to become it. For a moment,
-# that copy has the traps of this script, and a signal would be lost there. The command can have the same name.
-read -r mine <"/proc/$$/comm"
+# that copy has the traps of this script, and a signal would be lost there. It has the same arguments for that long.
+# There is no limit: it becomes the command or ends, and nobody would tell the command later. What is read ends with
+# no newline, so "read" always fails.
+read -r mine <"/proc/$$/cmdline"
 settle() {
-	for _ in 1 2 3 4 5 6 7 8 9 10; do
-		read -r its <"/proc/$child/comm"
+	while :; do
+		its=''
+		read -r its <"/proc/$child/cmdline"
 		[ "$its" = "$mine" ] || return 0
 		sleep 0.1
 	done
@@ -88,23 +96,23 @@ tell() {
 # rest waits for the one that was told, and then for what else is left, such as a second program in the same
 # command. What only reads the output of the first one ends by itself.
 rest() {
-	told=" $watches "
+	met=" $watches "
 	while :; do
 		while [ -n "$target" ] && kill -0 "$target"; do sleep 0.3; done
-		told="$told$target "
+		met="$met$target "
 		left && sleep 1 && left || return
-		told="$told$next "
+		met="$met$next "
 		tell "$next"
 		# One that does not catch it has ended, or never will.
 		catches "$target" || target=''
 	done
 }
 
-# left finds a process that has come to this script and was not told yet.
+# left finds a process that has come to this script and that rest has not met yet.
 left() {
 	read -r all </proc/1/task/1/children
 	for next in $all; do
-		case $told in
+		case $met in
 		*" $next "*) ;;
 		*) return 0 ;;
 		esac
@@ -122,6 +130,8 @@ cd "$HOME" || exit 1
 # written is no reason to go without the program. The same goes for the files for a pause.
 chmod 0640 "$log" "$log.1" "$place.pause" "$place.state" 2>/dev/null
 true >>"$log" 2>/dev/null || log=/dev/null
+# The site can have made this one longer, and then "say" would leave the rest there.
+[ ! -s "$place.state" ] || truncate -s 8 "$place.state" 2>/dev/null
 # "simple-panel program" looks at the lock for a moment. If another process of the site has it, there is none.
 if { command exec 9>>"$place.state"; } 2>/dev/null; then
 	flock --timeout 5 9
@@ -164,7 +174,7 @@ while :; do
 		PATH="/etc/simple-panel/bin/$user:/usr/local/bin:/usr/bin:/bin" \
 		/bin/bash -c -- "$command" >>"$log" 2>&1 9>&- &
 	child=$!
-	[ -n "$target" ] || say runs
+	[ "$told" != 0 ] || say runs
 	[ -z "$asked" ] || finish
 	# A signal ends "wait" before the command has ended. If both come at the same moment, the shell has
 	# told the result already, and says 127 the next time.
@@ -177,11 +187,11 @@ while :; do
 		[ -n "$again" ] || break
 	done
 	# However it has ended after it was asked to, that is no error.
-	if [ -z "$asked$target" ] && ! paused; then
+	if [ -z "$asked" ] && [ "$told" = 0 ] && ! paused; then
 		exit "$code"
 	fi
 	child=''
 	rest 2>/dev/null
 	[ -z "$asked" ] || exit 0
-	target='' code=''
+	target='' code='' told=0
 done

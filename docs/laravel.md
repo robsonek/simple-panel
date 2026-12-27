@@ -152,9 +152,11 @@ Laravel itself ends a job after 60 seconds, whatever the panel does. For a longe
 
 ## A new version of the project
 
-Log in over SSH. If the project comes from git, this brings the newest version. Visitors see a page that says so for as long as it takes:
+Log in over SSH. If the project comes from git, this brings the newest version. Visitors see a page that says so for as long as it takes. Copy all of it at once, with the brackets and `set -e`, which have it stop at the first error:
 
 ```sh
+(
+set -e
 cd current
 php artisan down
 git pull
@@ -162,7 +164,10 @@ php ../composer.phar install --no-dev
 php artisan migrate --force
 php artisan up
 simple-panel site reload
+)
 ```
+
+If one of the lines after `php artisan down` fails, for example a migration, visitors go on seeing the page, because the project may not fit its database then. The last message says why. Repair that and run all of it again, or [restore the files and the databases](backups.md#restoring-a-site) from a backup. If nothing was changed yet, `php current/artisan up` lets visitors in again.
 
 `simple-panel site reload` has the queue worker or Horizon start again after its present job, because it still has the old code. For updates without an interruption, see [Deployments](deployment.md#if-the-site-is-in-use-already).
 

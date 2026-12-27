@@ -862,6 +862,51 @@ func TestStatusReportsDrift(t *testing.T) {
 	}
 }
 
+func TestStatusChecksTheLivePHPSocket(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	socket := fpmSocket(spec.User.String())
+	want := func(problem string) {
+		t.Helper()
+		if got := s.status(spec).Drift; !slices.Equal(got, []string{problem}) {
+			t.Errorf("drift %q, want %q", got, problem)
+		}
+	}
+	if err := os.Chmod(s.at(socket), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want(socket + " has another owner or mode")
+	if err := os.Remove(s.at(socket)); err != nil {
+		t.Fatal(err)
+	}
+	want(socket + " is missing")
+	s.apply(spec)
+	if got := s.status(spec).Drift; len(got) != 0 {
+		t.Fatalf("after the repair: %q", got)
+	}
+	if err := os.Remove(s.at(socket)); err != nil {
+		t.Fatal(err)
+	}
+	s.write(socket, "keep")
+	if err := os.Chmod(s.at(socket), 0o660); err != nil {
+		t.Fatal(err)
+	}
+	want(socket + " is not a socket")
+	_, err := s.applyCertified(t.Context(), spec, quiet)
+	wantError(t, err, rpc.CodeConflict, "is not a socket")
+	if s.read(socket) != "keep" {
+		t.Error("the file in place of the socket was changed")
+	}
+	dir := filepath.Dir(socket)
+	if err := os.Chmod(s.at(dir), 0o770); err != nil {
+		t.Fatal(err)
+	}
+	want(dir + " has another owner or mode")
+	_, err = s.applyCertified(t.Context(), spec, quiet)
+	wantError(t, err, rpc.CodeConflict, dir+" has another owner or mode")
+}
+
 func TestSiteCannotPreventItsDeactivation(t *testing.T) {
 	s := newServer(t)
 	spec := phpSite(t, "a.test")

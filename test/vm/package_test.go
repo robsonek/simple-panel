@@ -743,7 +743,7 @@ done; true`)
 		t.Errorf("the socket for the reload is %s after the purge", state)
 	}
 	// What it says is what root does from now on at the end of a deployment.
-	_, lines, _ := strings.Cut(out, "with the user of the site for USER:\n")
+	_, lines, _ := strings.Cut(strings.ReplaceAll(out, "\r", ""), "with the user of the site for USER:\n")
 	reload, _, _ := strings.Cut(lines, "\n")
 	if reload = strings.TrimSpace(reload); reload != "systemctl reload sp-fpm-USER.service" {
 		t.Errorf("what root has to run without the panel: %q", reload)

@@ -1042,7 +1042,7 @@ func TestProgramsWithoutThePanel(t *testing.T) {
 	if out := asSite(t, spec, "/usr/bin/simple-panel program stop still"); !strings.Contains(out, "still is paused.") {
 		t.Errorf("%q", out)
 	}
-	removed := aptGet(t, "remove", "simple-panel")
+	removed := strings.ReplaceAll(aptGet(t, "remove", "simple-panel"), "\r", "") // dpkg writes to a terminal of apt
 	if exists("/usr/bin/simple-panel")() {
 		t.Fatal("the panel is still there")
 	}

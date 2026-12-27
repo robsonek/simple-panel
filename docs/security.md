@@ -36,6 +36,10 @@ Only the site itself reaches its [Redis](redis.md), and whoever runs programs in
 
 ## What remains
 
+PHP can connect to services on the server and on its private network. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.
+
+The sites share disk space. The panel sets no quota for the space or the number of files a site can use. Monitor both free space and free inodes on the filesystems that hold sites, logs and databases.
+
 Somebody who takes over the web process of the panel cannot become root, but can change and delete sites. He can also bring back a site that was deleted, as long as there is a backup of it, and then read its files and databases. If nobody may get at those any more, [remove its backups](backups.md#removing-backups-by-hand) on the server and in the remote place. He cannot delete a backup, but the backups of a site that was deleted expire after two weeks, unless you have chosen another time. Only a remote place that refuses deletions helps against somebody who is root, see [If somebody takes the server over](backups.md#if-somebody-takes-the-server-over).
 
 The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet.

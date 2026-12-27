@@ -26,6 +26,8 @@ A program reads its code once, when it starts. After you have changed the code, 
 
 An update of PHP and another PHP version for the site restart the programs too.
 
+An update of the panel leaves running programs alone. If it changes the sandbox, the new restrictions apply when a program next starts. To have them at once, choose **Restart** on the page of the program: it finishes its present job first.
+
 ### A program that deployments leave alone
 
 This is for a program that has nothing to do with the code of your project, such as one that keeps a connection to a messenger open. Take out the tick at **Restart it for new code**, in the form for a new program or on the page of one that is there. Then neither `simple-panel site reload` nor an update of PHP or another version of it restarts the program. You need no code for that, and the program goes on meanwhile.
@@ -45,14 +47,14 @@ simple-panel program restart queue
 
 - **`list`** shows the programs of the site and how they are.
 - **`stop`** has the program finish what it is doing, waits for that, and ends once the program has ended.
-- **`start`** starts it again, with the files that are there then.
+- **`start`** starts it again, with the files that are there then. In a script that does not know whether the program is paused, write `simple-panel program start --if-paused queue`: if it is not paused, is switched off or does not exist, this does nothing and is no error.
 - **`restart`** is both, for one program alone. It also works for one that deployments leave alone.
 
 [A deployment that has to stop the queue](deployment.md#a-deployment-that-has-to-stop-the-queue) is a complete example. As the administrator, you put `sudo` in front of it and the domain before the name, for example `sudo simple-panel program stop example.com queue`.
 
 What you should know about that:
 
-- **There is no time limit for the work.** `stop` and `restart` wait for as long as it takes, and say so. If you end that with Ctrl-C, the program finishes its work all the same. After `stop` it then stands still, and after `restart` it starts again.
+- **There is no time limit for the work.** `stop` and `restart` wait for as long as it takes, and say so. If you end that with Ctrl-C, the program finishes its work all the same. After `stop` it then stands still, and after `restart` it starts again. Only if you end `restart` within the first two seconds, it may not have begun, and then nothing happens.
 - **A pause lasts until somebody ends it,** also over `simple-panel site reload`, another command, a restart of the server and an update of the panel. So a script that begins one has to end it, also if something fails in between.
 - **The panel shows it:** the program is "Paused", with a warning on the dashboard and on the overview of the site. **Restart** on its page ends the pause and starts the program. That needs a code, because a deployment may still be at work.
 - **What you switch on in the panel is not paused,** even if it was before you have switched it off.

@@ -340,7 +340,7 @@ func (a *Agent) writeProgram(ctx context.Context, spec api.SiteSpec, uid int, pr
 	}
 	// Somebody has switched it on, and it is not to wait for a site that has forgotten its pause.
 	if program.Enabled && (before == nil || !before.Enabled) {
-		if err := a.remove(programPause(spec.Domain, name)); err != nil {
+		if err := a.endPause(spec.Domain, name, uid); err != nil {
 			return false, err
 		}
 	}
@@ -1065,7 +1065,12 @@ func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, pr
 	defer cancel()
 	logs, err := sysrun.NewSiteFS(a.run, siteLogs(domain), sysrun.Cred{UID: uint32(uid), GID: uint32(uid)})
 	var texts [][]byte
-	if err == nil {
+	// A state can be about to be written. If it makes no sense after a moment either, the script is one from before
+	// there were pauses, which writes none and heeds none, or the site has put something there itself.
+	for try := 0; err == nil && try < 4 && (try == 0 || oddState(texts)); try++ {
+		if try > 0 {
+			time.Sleep(programPoll / 4)
+		}
 		texts, err = logs.ReadTails(ctx, ".", names, 64)
 	}
 	if err != nil {
@@ -1080,7 +1085,7 @@ func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, pr
 			continue
 		}
 		pause := pauseOf{state: state}
-		if at, err := strconv.ParseInt(strings.TrimSpace(string(asked)), 10, 64); err == nil && at > 0 && at <= a.now().Unix() {
+		if at, err := strconv.ParseInt(strings.SplitN(strings.TrimSpace(string(asked)), " ", 2)[0], 10, 64); err == nil && at > 0 && at <= a.now().Unix() {
 			pause.since = time.Unix(at, 0).UTC()
 		}
 		pauses[program.Name] = pause
@@ -1088,11 +1093,24 @@ func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, pr
 	return pauses
 }
 
-// endPause has a program not be paused any more, as "simple-panel program start" does. The site can have made the
-// file one that cannot be written, but the directory belongs to root.
+// oddState reports whether a program is to be paused, by what readPauses has read, and the script says nothing that it
+// can say.
+func oddState(texts [][]byte) bool {
+	for i := 0; i < len(texts); i += 2 {
+		if len(texts[i]) > 0 && !slices.Contains([]string{"begins", "runs", "ends", "paused"}, strings.TrimSpace(string(texts[i+1]))) {
+			return true
+		}
+	}
+	return false
+}
+
+// endPause has a program not be paused any more, as "simple-panel program start" does. It empties the file and never
+// makes a new one: a command that begins a pause at this moment would write into the one from before, and say that
+// the program stands still. The directory belongs to root, so nothing else can be in its place. It does not wait for
+// the lock of those commands, which the site could keep.
 func (a *Agent) endPause(domain ident.Domain, name string, uid int) error {
 	path := programPause(domain, name)
-	if err := a.remove(path); err != nil {
+	if err := os.Truncate(a.at(path), 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return a.ensureSiteLog(path, uid)

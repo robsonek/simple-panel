@@ -117,7 +117,6 @@ func TestProgramsThatStayAndPause(t *testing.T) {
 	}
 	checkPauses(t, w, session)
 	checkPauseFromEverywhere(t, w)
-	checkPauseIsOfTheSite(t, w)
 
 	// The server restarts during a pause.
 	session("simple-panel program stop queue")
@@ -275,6 +274,16 @@ func checkPauses(t *testing.T, w pausedWork, session func(string) string) {
 		if text := session("simple-panel program start " + kind); text != kind+" runs.\n" {
 			t.Errorf("the start says %q", text)
 		}
+		// As at the end of a deployment: at no moment of a reload may the pause be overlooked.
+		for i := range 5 {
+			session("simple-panel program stop " + kind)
+			if text := session("simple-panel site reload >/dev/null && simple-panel program list && simple-panel program start --if-paused " + kind); !strings.Contains(text, " paused since ") || !strings.HasSuffix(text, kind+" runs.\n") {
+				t.Errorf("reload %d with a pause: %q", i, text)
+			}
+		}
+		if text := session("simple-panel program start --if-paused " + kind); text != "Nothing was started: "+kind+" is not paused.\n" {
+			t.Errorf("without a pause it says %q", text)
+		}
 		w.once(kind, "next", "3")
 
 		// A restart by the site cuts nothing off either, and the next job has the present release.
@@ -399,10 +408,19 @@ func checkPauseFromEverywhere(t *testing.T, w pausedWork) {
 	mustSetPrograms(t, spec, nil, "other")
 }
 
-// checkPauseIsOfTheSite has the site do to the files what it can, and to those of another one.
-func checkPauseIsOfTheSite(t *testing.T, w pausedWork) {
-	t.Helper()
-	spec := w.spec
+// Whoever has taken over a site does to the files of a pause what he can, and to those of another site. Nothing of
+// root follows him, and the other site does not notice.
+func TestPausesBelongToTheirSite(t *testing.T) {
+	webServer(t)
+	spec := phpSpec(t, "a.test", "8.4")
+	w := pausedWork{t, spec}
+	mustApply(t, spec)
+	put(t, spec, "public/shell.php", shell)
+	put(t, spec, "worker.php", programWorker)
+	put(t, spec, "release", "0")
+	w.asks("queue", "first", 0)
+	mustSetPrograms(t, spec, []string{"queue 1 php worker.php queue"})
+	w.once("queue", "first", "0")
 	files := func(spec api.SiteSpec) (pause, state string) {
 		log := strings.TrimSuffix(programLog(spec, "queue"), ".log")
 		return log + ".pause", log + ".state"
@@ -444,7 +462,7 @@ func checkPauseIsOfTheSite(t *testing.T, w pausedWork) {
 	restartProgram(t, spec, "queue")
 	eventually(t, "it runs again", func() bool {
 		info, err := os.Stat(pause)
-		return err == nil && info.Size() == 0 && programState(t, spec, "queue") == api.ProgramRuns && string(readOptional(state)) == "runs\n"
+		return err == nil && info.Size() == 0 && programState(t, spec, "queue") == api.ProgramRuns && strings.TrimSpace(string(readOptional(state))) == "runs"
 	})
 
 	// Another process of the site has the lock for good, and the modes are gone. It starts nevertheless, a moment
@@ -461,7 +479,7 @@ func checkPauseIsOfTheSite(t *testing.T, w pausedWork) {
 	}
 	output(t, "/usr/bin/systemctl", "stop", "sp-test-lock.service")
 	restartProgram(t, spec, "queue")
-	within(t, 20*time.Second, "it runs with the lock", func() bool { return string(readOptional(state)) == "runs\n" })
+	within(t, 20*time.Second, "it runs with the lock", func() bool { return strings.TrimSpace(string(readOptional(state))) == "runs" })
 	time.Sleep(time.Second)
 	if out := asSite(t, spec, programCommand+"list"); !strings.HasSuffix(out, "running\n") {
 		t.Errorf("the list: %q", out)

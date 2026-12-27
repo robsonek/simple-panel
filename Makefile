@@ -90,6 +90,27 @@ vm-base-web:
 vm-test:
 	RUN='$(RUN)' BASE='$(BASE)' JOBS='$(JOBS)' test/vm/run.sh test
 
+# Local release checks on disposable Debian machines. Each case gets a fresh clone.
+VM_SECURITY_TESTS := TestNothingOfAnotherSiteIsInReach TestSitesAreIsolated \
+	TestProcessesOfASiteStayInTheirSandbox TestSiteBackgroundPrivileges TestSiteSSH \
+	TestProgramsBelongToTheirSite TestPausesBelongToTheirSite TestRedisBelongsToItsSite TestSiteReloadBelongsToItsSite \
+	TestProxyTargetsThatAnotherSiteCouldTake TestProxyNeverReachesMetadataServices \
+	TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser TestSiteFSCannotEscape \
+	TestSiteUserCannotFreezeTheAgent TestASiteCannotFillTheSwap \
+	TestPHPSiteProcessIsolation TestPHPKernelProtection TestPHPSiteLimits \
+	TestPHPSessionAndTemporaryFiles TestPHPSocketPermissionsInSiteStatus TestRevokingAccessToOneSite \
+	TestDatabases TestRedisIsolationAfterACrash TestPHPCrashLeavesTheOtherSiteRunning \
+	TestSaturatedSiteDoesNotStopOthers TestRestoreLeavesTheOtherShopRunning \
+	TestRecreatedSiteStartsEmpty TestDatabaseGrantsAfterRestore
+
+.PHONY: vm-security vm-panel-security
+vm-security:
+	$(MAKE) vm-test BASE=web RUN='$(VM_SECURITY_TESTS)'
+
+vm-panel-security:
+	$(MAKE) vm-test BASE=clean RUN='TestInstallFromLocalRepo TestSetupInterrupted TestSetupFirewallRules TestSetupTLSPanelSession TestSetupAccountRecovery'
+	$(MAKE) vm-test BASE=web RUN=TestTLSForSites
+
 # The panel with nginx and PHP in a VM of its own, for a browser on this machine.
 # Run it again to replace the program and keep the data.
 vm-dev:

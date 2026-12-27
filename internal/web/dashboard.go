@@ -26,9 +26,6 @@ const (
 	// staleLists is the age of the package lists from which on the panel warns.
 	staleLists = 3 * day
 
-	// firstBackup is how long a server can run without one. The timer is a daily one.
-	firstBackup = 48 * time.Hour
-
 	// longScript is how long a script of a package can run before the panel says so. Few need more
 	// than some minutes.
 	longScript = 30 * time.Minute
@@ -394,11 +391,12 @@ func (h *health) aboutBackups(s *server) {
 	if h.Backups.Next.IsZero() {
 		add("backup-unscheduled", "danger", "No backup is scheduled", "Somebody has turned the timer off.")
 	}
+	limit := backupAgeLimit(h.Backups.Hours)
 	remote := false
 	for _, p := range h.Backups.Places {
 		remote = remote || p.Name == api.BackupRemote
 		names = []string{p.Name}
-		place := s.describePlace(p)
+		place := s.describePlace(p, limit)
 		title := "Backups: " + place.Title
 		switch {
 		case place.Stale != "":
@@ -409,8 +407,8 @@ func (h *health) aboutBackups(s *server) {
 			add("backup-old", "danger", title, text)
 		case p.Error != "":
 			add("backup-failed", "danger", title, "The last backup did not succeed: "+p.Error)
-		case p.LastRun.IsZero() && h.Server != nil && s.now().Sub(h.Server.Started) > firstBackup:
-			add("backup-old", "danger", title, "The server has been running for more than two days, but no backup was ever made here.")
+		case p.LastRun.IsZero() && h.Server != nil && !h.Server.Started.IsZero() && s.now().Sub(h.Server.Started) > limit:
+			add("backup-old", "danger", title, fmt.Sprintf("The server has been running for more than %d hours, but no backup was ever made here.", limit/time.Hour))
 		}
 		if p.CheckError != "" {
 			add("backup-damaged", "danger", title, "The last check has found a problem, so backups there may be damaged: "+p.CheckError)

@@ -17,6 +17,7 @@ func TestSetupCreatesAnAccount(t *testing.T) {
 	p := newPanel(t)
 	link := p.setupLink("")
 	page := p.get(link)
+	checkHeaders(t, "setup form", page, "no-store", "strict-origin")
 	if page.StatusCode != 200 {
 		t.Fatalf("%d %s", page.StatusCode, page.text())
 	}
@@ -41,6 +42,7 @@ func TestSetupCreatesAnAccount(t *testing.T) {
 	}
 
 	res := p.setup(link, "Admin")
+	checkHeaders(t, "recovery codes", res, "no-store", "strict-origin")
 	if res.StatusCode != 200 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
@@ -70,7 +72,9 @@ func TestSetupCreatesAnAccount(t *testing.T) {
 func TestSetupResetsAnAccount(t *testing.T) {
 	p := signedIn(t)
 	link := p.setupLink("admin")
-	if page := p.get(link); page.StatusCode != 200 || page.inputs().Get("login") != "admin" || !strings.Contains(page.text(), "Reset") {
+	page := p.get(link)
+	checkHeaders(t, "reset form", page, "no-store", "strict-origin")
+	if page.StatusCode != 200 || page.inputs().Get("login") != "admin" || !strings.Contains(page.text(), "Reset") {
 		t.Errorf("%d %s", page.StatusCode, page.text())
 	}
 	if res := p.setup(link, "admin"); res.StatusCode != 200 || len(recoveryCode.FindAllString(res.text(), -1)) != 10 {

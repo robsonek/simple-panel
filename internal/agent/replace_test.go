@@ -87,7 +87,7 @@ var mayReplace = map[string]string{
 	"main.lockSocket: writes":         "a lock",
 	"main.open: writes":               "a terminal",
 	"main.openTerminal: writes":       "a terminal",
-	"main.write: writes":              "the pause of a program, a file of the site",
+	"main.changePause: writes":        "the pause of a program, a file of the site",
 }
 
 func TestWhoMayReplaceAFile(t *testing.T) {

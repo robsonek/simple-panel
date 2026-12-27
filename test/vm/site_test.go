@@ -135,6 +135,12 @@ func checkHealthy(t *testing.T, spec api.SiteSpec) {
 func webServer(t *testing.T) *agentProcess {
 	t.Helper()
 	needWebBase(t)
+	// Without the package there is no panel. As on a server, its socket is there before the sites are.
+	if !exists(webSocket)() {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(webSocket), 0o755), os.WriteFile(webSocket, nil, 0o666)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// An upgrade of libc starts systemd again, and whatever talks to it at that moment fails.
 	stopDailyApt(t)
 	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {

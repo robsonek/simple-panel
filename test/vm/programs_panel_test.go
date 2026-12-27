@@ -196,6 +196,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	put(t, spec, "release", "three")
 	asSite(t, spec, reloadCommand)
 	says("after a reload", own("queue"), "worker of three with --tries=3 begins")
+	within(t, time.Minute, "the bot starts again as well", func() bool { now := started("bot"); return now != "" && now != bot })
 
 	// The bot has nothing to do with the project any more, for which nobody has to confirm anything.
 	bot = started("bot")

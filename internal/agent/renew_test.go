@@ -765,8 +765,8 @@ func TestTheLimitOfTheSwapIsThatOfTheFiles(t *testing.T) {
 	}
 }
 
-// Whoever changes sandbox.tmpl has to look here as well, or a unit from before there were records
-// counts as the work of somebody.
+// Check changes to sandbox.tmpl and fpm.service.tmpl here too, or a unit from
+// before there were records counts as the work of somebody.
 func TestEarlierUnitsAreFound(t *testing.T) {
 	for _, name := range []string{"site.slice", "user.slice.conf"} {
 		now, err := os.ReadFile("testdata/" + name + ".golden")
@@ -784,7 +784,10 @@ func TestEarlierUnitsAreFound(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := string(earlier(file{path: unitDir + "/sp-" + name, data: now})[0])
-		for _, added := range []string{"LimitNOFILE", "Each connection", "io.systemd.", "ssh-unix-local", "RestrictNamespaces", "SystemCall", "of the kernel begin", "ReadOnlyPaths", "leaves /run", "Nothing in these", "/etc/simple-panel/tls", "php/sessions", "SIGQUIT", "KillMode=mixed", "=12s", "A restart"} {
+		if strings.Contains(before, "read-only view") || strings.Contains(before, "ProtectControlGroups") || strings.Contains(before, "ProtectKernel") {
+			t.Errorf("%s still has the new protections", name)
+		}
+		for _, added := range []string{"LimitNOFILE", "Each connection", "CapabilityBoundingSet", "None of these", "io.systemd.", "ssh-unix-local", "RestrictNamespaces", "SystemCall", "of the kernel begin", "ReadOnlyPaths", "leaves /run", "Nothing in these", "/etc/simple-panel/tls", "php/sessions", "SIGQUIT", "KillMode=mixed", "=12s", "A restart"} {
 			if strings.Contains(before, added) {
 				t.Errorf("%s: %q is left", name, added)
 			}

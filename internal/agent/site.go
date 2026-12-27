@@ -533,17 +533,22 @@ func (a *Agent) prepareHome(ctx context.Context, spec api.SiteSpec, uid int, p r
 	return nil
 }
 
+// filesOfSite is siteFiles for a change of the site.
+func (a *Agent) filesOfSite(spec api.SiteSpec, uid, webGID int) ([]file, error) {
+	programs, err := a.programsToReload(spec)
+	if err != nil {
+		return nil, err
+	}
+	return siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs)
+}
+
 // configure writes the files of a site and has nginx and PHP-FPM use them.
 func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc.Progress) error {
 	webGID, err := a.webGID()
 	if err != nil {
 		return err
 	}
-	programs, err := a.programsToReload(spec)
-	if err != nil {
-		return err
-	}
-	files, err := siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs)
+	files, err := a.filesOfSite(spec, uid, webGID)
 	if err != nil {
 		return err
 	}
@@ -592,6 +597,11 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	if err != nil {
 		return err
 	}
+	repair, err := a.needsFPMSocket(spec, webGID)
+	if err != nil {
+		return err
+	}
+	changes.socket = changes.socket || repair
 	if !c.pending() && (php || !had.fpm) {
 		if err := startPHP(); err != nil {
 			return err
@@ -948,6 +958,48 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	return changed, nil
 }
 
+// Let systemd recreate a missing socket or one with the wrong permissions.
+// A different file or an unexpected directory needs the owner's attention.
+func (a *Agent) needsFPMSocket(spec api.SiteSpec, webGID int) (bool, error) {
+	if !runsPHP(spec) {
+		return false, nil
+	}
+	problem, repairable, err := a.checkFPMSocket(spec.User.String(), webGID)
+	if err != nil {
+		return false, err
+	}
+	if problem != "" && !repairable {
+		return false, rpc.Conflict(problem + ". Check it on the server before applying the settings again.")
+	}
+	return repairable, nil
+}
+
+// Check what nginx actually uses, starting with the directory that holds the socket.
+func (a *Agent) checkFPMSocket(user string, webGID int) (problem string, repairable bool, err error) {
+	path := fpmSocket(user)
+	dir := filepath.Dir(path)
+	if exists, err := a.exists(dir); err != nil {
+		return "", false, err
+	} else if !exists {
+		return dir + " is missing", true, nil
+	}
+	if wrong, err := a.checkOwner(dir, fs.ModeDir|0o755, 0, 0); err != nil || wrong != "" {
+		return wrong, false, err
+	}
+	info, err := os.Lstat(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return path + " is missing", true, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if info.Mode()&fs.ModeSocket == 0 {
+		return path + " is not a socket", false, nil
+	}
+	wrong, err := a.checkOwner(path, fs.ModeSocket|0o660, 0, webGID)
+	return wrong, wrong != "", err
+}
+
 // drift lists how the server differs from the spec of a site, and which of that is not about the site alone.
 func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer []string, err error) {
 	add := func(wrong string, err error) error {
@@ -1070,6 +1122,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 		// Between its end and that second only the socket is there.
 		case !socket.running() || !unit.enabled:
 			add(service+" is not running", nil)
+		default:
+			wrong, _, err := a.checkFPMSocket(user, groups[webUser])
+			if err := add(wrong, err); err != nil {
+				return nil, nil, err
+			}
 		}
 		if err := add(a.reloadProblem(ctx, user)); err != nil {
 			return nil, nil, err

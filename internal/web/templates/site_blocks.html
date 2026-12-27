@@ -305,6 +305,7 @@
   "hint" "As long as this, the program may go on with what it is doing before it is restarted or stopped. What is not done by then is cut off. From 1 to 180. When the server restarts, it has at most 10.")}}
 {{template "checkbox" (args "name" "enabled" "label" "Runs" "checked" .Enabled "optional" true
   "hint" "Without it, the program finishes its work and stays off.")}}
+<input type="hidden" name="asks_newcode" value="on">
 {{template "checkbox" (args "name" "newcode" "label" "Restart it for new code" "checked" .NewCode "optional" true
   "hint" "A program of your project has to start again after a deployment and after an update of PHP. Take the tick away only for one that has nothing to do with the project: it goes on over that, and gets nothing of what is new before somebody restarts it.")}}
 {{- end}}

@@ -997,6 +997,7 @@ func TestAPauseIsWhatTheSiteSays(t *testing.T) {
 		"it is paused":                     {"1700000000\n", "paused\n", "paused 1700000000"},
 		"the pause has just ended":         {"", "paused\n", "running 1690000000"},
 		"a script from an earlier version": {"1700000000\n", "", "running 1690000000"},
+		"with more in the line":            {"1700000000 0a1b2c3d s\n", "paused \n", "paused 1700000000"},
 		"by hand":                          {"x\n", "paused\n", "paused"},
 		"in the future":                    {"99999999999\n", "paused\n", "paused"},
 		"before all times":                 {"-5\n", "paused\n", "paused"},
@@ -1011,11 +1012,40 @@ func TestAPauseIsWhatTheSiteSays(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
+	reads := 0
 	for _, c := range s.Calls() {
-		if c.Path == panelProgram && (c.As == nil || c.As.UID < minUID) {
+		if c.Path != panelProgram {
+			continue
+		}
+		if c.As == nil || c.As.UID < minUID {
 			t.Errorf("a pause is read as %v", c.As)
 		}
+		// The number is the most that is read of each file, however large the site has made it.
+		if len(c.Args) < 5 || c.Args[1] != "read-tails" || c.Args[4] != "64" {
+			t.Errorf("a pause is read with %q", c.Args)
+		}
+		reads++
 	}
+	if reads == 0 {
+		t.Error("nobody has read a pause")
+	}
+	// It is being written at that moment. If it still makes no sense then, the script is one of before there were
+	// pauses, and the program runs.
+	for _, first := range []string{"", "pau"} {
+		s.pausedProgram(spec, "queue", first, since)
+		reads := 0
+		s.before = func(line string) {
+			if strings.Contains(line, "fsop read-tails") {
+				if reads++; reads == 2 {
+					s.pausedProgram(spec, "queue", "paused", since)
+				}
+			}
+		}
+		if got := s.programStates(spec); got != "chat running, queue paused 1700000000" {
+			t.Errorf("%q at first: %q", first, got)
+		}
+	}
+	s.before = nil
 	// What systemd knows counts more.
 	s.pausedProgram(spec, "queue", "paused", since)
 	for state, want := range map[string]string{"deactivating stop": "finishing", "activating auto-restart": "waiting", "inactive dead": "off"} {
@@ -1120,8 +1150,14 @@ func TestWhatEndsAPause(t *testing.T) {
 		s.backUp(t)
 		s.pausedProgram(spec, "queue", "paused", 1_700_000_000)
 		s.mustDo(os.Chmod(s.at(programPause(spec.Domain, "queue")), 0o640))
+		before, err := os.Stat(s.at(programPause(spec.Domain, "queue")))
+		s.mustDo(err)
 		if tt.do(s, spec); paused(s, spec) != tt.want {
 			t.Errorf("%s: it is paused: %v", name, !tt.want)
+		}
+		// A command of the site can be writing into the file at that moment.
+		if after, err := os.Stat(s.at(programPause(spec.Domain, "queue"))); err != nil || os.SameFile(before, after) == strings.Contains(name, "deleted") {
+			t.Errorf("%s: it is the same file: %v, %v", name, os.SameFile(before, after), err)
 		}
 		if s.programsOf(spec) == "" {
 			t.Errorf("%s: its script does not run", name)
