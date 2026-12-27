@@ -32,7 +32,7 @@ func TestStatusGolden(t *testing.T) {
 func TestTheServiceForTheStatusTrustsTheSiteWithNothing(t *testing.T) {
 	spec := phpSite(t, "general.test")
 	service, socket := string(statusFiles(spec)[0].data), string(statusFiles(spec)[1].data)
-	for _, line := range []string{"User=simple-panel", "Group=simple-panel", "StandardInput=null", "UnsetEnvironment=REMOTE_ADDR REMOTE_PORT", "NoNewPrivileges=yes", "CapabilityBoundingSet=",
+	for _, line := range []string{"User=simple-panel", "Group=simple-panel", "StandardInput=null", "UnsetEnvironment=REMOTE_ADDR REMOTE_PORT", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "ProtectControlGroups=strict", "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes",
 		"Slice=sp-site-" + spec.User.String() + ".slice", "ExecStart=/usr/bin/simple-panel panel-status own general.test", "TimeoutStartSec=25s"} {
 		if !strings.Contains(service, "\n"+line+"\n") {
 			t.Errorf("the service has no %q", line)

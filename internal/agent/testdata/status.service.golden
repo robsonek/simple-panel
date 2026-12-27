@@ -45,7 +45,8 @@ ProcSubset=pid
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
-ProtectControlGroups=yes
+# As for what runs for the site: it sees its own control group alone.
+ProtectControlGroups=strict
 ProtectClock=yes
 ProtectHostname=yes
 RestrictAddressFamilies=AF_UNIX
