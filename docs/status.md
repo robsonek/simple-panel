@@ -37,10 +37,10 @@ Only a few answers are given within ten seconds, one after the other. So a scrip
 | Exit code | What it means |
 |---|---|
 | 0 | All is well |
-| 1 | Something needs attention, or could not be found out. That is so for everything that the dashboard shows in red or yellow |
-| 2 | Nothing at all could be found out, for example because the panel was just updated and has not started since. Or the command was used in a wrong way |
+| 1 | Something needs attention: one of the problems [below](#keys-of-problems), whether everything else could be found out or not |
+| 2 | No problem is known, but something could not be found out. Or the command was used in a wrong way |
 
-In the first minutes after a start of the server it can be 1, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you only if it stays like that for ten minutes, for example.
+In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
 
 A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.
 
@@ -95,7 +95,7 @@ To take it back, run `sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watc
 
 ### Nagios and what works like it
 
-These systems take 1 for a warning, 2 for critical and 3 for unknown. This script gives them that: critical if one of the problems is a `danger`, such as a service or the agent of the panel that does not run, and a warning for everything else. Put it for example into the file `/usr/local/lib/check-panel` on the monitoring system:
+These systems take 1 for a warning, 2 for critical and 3 for unknown. This script gives them that: critical if one of the problems is a `danger`, such as a service or the agent of the panel that does not run, a warning for other problems, and unknown if something could not be found out. Put it for example into the file `/usr/local/lib/check-panel` on the monitoring system:
 
 ```sh
 #!/bin/sh
@@ -103,7 +103,7 @@ report=$(ssh watch@ADDRESS)
 case $? in
 0) echo "All is well"; exit 0 ;;
 1) ;;
-*) echo "The server gives no report"; exit 3 ;;
+*) echo "Something could not be found out"; exit 3 ;;
 esac
 case $report in
 *'"level": "danger"'*) echo "Something is wrong, see the dashboard"; exit 2 ;;
