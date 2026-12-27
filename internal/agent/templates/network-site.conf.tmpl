@@ -5,3 +5,12 @@
 [Unit]
 Requires=simple-panel-network.service
 After=simple-panel-network.service
+{{- if .}}
+# systemd has everything of the server wait for its sockets, such as SSH and nginx. They must not wait for this
+# one, or for the rules: so this has all that a socket gets by default, but not "Before=sockets.target".
+DefaultDependencies=no
+Requires=sysinit.target
+After=sysinit.target
+Conflicts=shutdown.target
+Before=shutdown.target
+{{- end}}

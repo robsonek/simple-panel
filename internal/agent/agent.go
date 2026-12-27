@@ -157,6 +157,7 @@ type Agent struct {
 	networkRange   string        // the ports that the rules have, only for KeepNetwork
 	networkLock    sync.Mutex    // for a load of the rules, and the next one:
 	networkTable   string        // what the kernel had after the last load, or ""
+	networkReload  bool          // units were written that systemd has not read, with changeLock
 	hearRemovals   func(ctx context.Context, gone func()) error
 }
 

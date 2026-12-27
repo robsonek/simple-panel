@@ -128,6 +128,13 @@ func TestTheRulesOfTheNetwork(t *testing.T) {
 	n.mustEnsure()
 	closed := n.read(networkRules)
 	golden(t, "network-closed.nft", []byte(closed))
+	for _, f := range networkDropIns(a.User.String(), 20001) {
+		name := "network-site.conf"
+		if strings.Contains(f.path, ".socket.d/") {
+			name = "network-site-socket.conf"
+		}
+		golden(t, name, f.data)
+	}
 
 	// While all are open, nothing is refused, and the kernel follows no connections for it.
 	withoutComments := regexp.MustCompile(`#.*`).ReplaceAllString(open, "")
@@ -240,6 +247,36 @@ func TestOnlyClosedSitesWaitForTheRules(t *testing.T) {
 	}
 	if left, err := filepath.Glob(n.at(unitDir) + "/*" + b.User.String() + "*.d"); err != nil || len(left) > 0 {
 		t.Errorf("%v, %v", left, err)
+	}
+}
+
+// Whatever systemd refuses is done with the next attempt, and a closed site depends on the rules although their unit does not
+// start.
+func TestSystemdRefusesTheRulesOfTheNetwork(t *testing.T) {
+	n := newNetKernel(t)
+	a := phpSite(t, "a.test")
+	n.apply(a)
+	n.close(a, true)
+	for _, what := range []string{"daemon-reload", "enable " + networkUnit, "daemon-reload", "start " + networkUnit} {
+		n.fail = map[string]string{what: "Transport endpoint is not connected"}
+		if err := n.ensureNetwork(gently(t.Context())); err == nil {
+			t.Fatalf("%s has failed, and nobody says so", what)
+		}
+	}
+	if n.dropIns(a) != 3 {
+		t.Errorf("%d drop-ins", n.dropIns(a))
+	}
+	n.fail = map[string]string{"daemon-reload": "Transport endpoint is not connected"}
+	n.close(a, false)
+	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 {
+		t.Errorf("%v, %d drop-ins", err, n.dropIns(a))
+	}
+	n.fail = map[string]string{}
+	n.reset()
+	n.run = n
+	n.mustEnsure()
+	if all := strings.Join(n.lines(), "\n"); !strings.Contains(all, "daemon-reload") {
+		t.Errorf("systemd still has the files of the closed site: %s", all)
 	}
 }
 

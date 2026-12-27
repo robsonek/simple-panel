@@ -78,7 +78,8 @@ func nftablesFile() file {
 // otherwise try the service without end while nobody can start it, and the slice of its SSH sessions.
 func networkDropIns(user string, uid int) (files []file) {
 	for _, unit := range []string{sliceName(user), fpmUnit(user) + ".socket", userSlice(uid)} {
-		files = append(files, file{path: filepath.Join(unitDir, unit+".d", "simple-panel-network.conf"), data: render("network-site.conf", nil), mode: 0o644})
+		data := render("network-site.conf", strings.HasSuffix(unit, ".socket"))
+		files = append(files, file{path: filepath.Join(unitDir, unit+".d", "simple-panel-network.conf"), data: data, mode: 0o644})
 	}
 	return files
 }
@@ -196,17 +197,15 @@ func (a *Agent) ensureNetwork(ctx context.Context) error {
 		}
 		return err
 	}
-	down, err := a.ensureNetworkUnits(ctx, sites.closed)
+	first, err := a.writeNetworkUnits(ctx)
 	if err != nil {
 		return err
 	}
+	// Before the start of the unit, which may fail: closed sites have to wait for the rules nevertheless.
 	if err := a.bindClosedSites(ctx, sites.closed); err != nil {
 		return err
 	}
-	if down {
-		return a.startClosedSites(ctx, sites.closed)
-	}
-	return nil
+	return a.startNetworkUnit(ctx, sites.closed, first)
 }
 
 // testNetwork asks nft and the kernel, without a change of anything. The file is not in its place yet: a server that stops
@@ -269,55 +268,71 @@ func (a *Agent) networkLoaded(ctx context.Context) (bool, error) {
 	return table == a.networkTable, err
 }
 
-// ensureNetworkUnits writes the unit and the drop-in, and makes sure that the unit counts as started. down says that it had
-// not: then what needs it did not start with the server.
-func (a *Agent) ensureNetworkUnits(ctx context.Context, closed []networkSite) (down bool, err error) {
-	known, err := a.hashesOf(networkPath)
+// writeNetworkUnits writes the unit and the drop-in, and enables the unit when it is new: later, that is a decision of the
+// owner. first says that it is. The drop-in comes last, so without it an earlier attempt has not come to its end.
+func (a *Agent) writeNetworkUnits(ctx context.Context) (first bool, err error) {
+	known, err := a.hashesOf(nftablesDropIn)
 	if err != nil {
 		return false, err
 	}
-	wrote := false
-	for _, f := range []file{networkUnitFile(), nftablesFile()} {
-		if err := a.ensureDir(filepath.Dir(f.path), 0o755, 0, 0); err != nil {
-			return false, err
-		}
-		due, err := a.mustWrite(ctx, &f)
-		if err != nil {
-			return false, err
-		}
-		if due {
-			if err := a.writeFile(f); err != nil {
-				return false, err
-			}
-			wrote = true
-		}
+	first = len(known) == 0
+	if err := a.writeNetworkUnit(ctx, networkUnitFile()); err != nil {
+		return first, err
 	}
-	if wrote {
-		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
-			return false, err
+	if first {
+		if err := a.reloadForNetwork(ctx); err != nil {
+			return first, err
 		}
-	}
-	state, err := a.unitState(ctx, networkUnit)
-	if err != nil {
-		return false, err
-	}
-	if len(known) == 0 && !state.enabled { // later, that is a decision of the owner
 		if err := a.systemctl(ctx, "enable", networkUnit); err != nil {
-			return false, err
+			return first, err
 		}
 	}
-	if state.running() {
-		return false, nil
+	if err := a.writeNetworkUnit(ctx, nftablesFile()); err != nil {
+		return first, err
 	}
-	if len(known) > 0 { // otherwise this is what brings the unit, and not a start of the server
+	return first, a.reloadForNetwork(ctx)
+}
+
+// writeNetworkUnit writes f if it has to be written. reloadForNetwork is due afterwards.
+func (a *Agent) writeNetworkUnit(ctx context.Context, f file) error {
+	due, err := a.mustWrite(ctx, &f)
+	if err != nil || !due {
+		return err
+	}
+	if err := a.ensureDir(filepath.Dir(f.path), 0o755, 0, 0); err != nil {
+		return err
+	}
+	a.networkReload = true
+	return a.writeFile(f)
+}
+
+// reloadForNetwork has systemd read what was written since it has done so last, also by an attempt that has failed.
+func (a *Agent) reloadForNetwork(ctx context.Context) error {
+	if !a.networkReload {
+		return nil
+	}
+	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	a.networkReload = false
+	return nil
+}
+
+// startNetworkUnit makes sure that the unit counts as started. If it had not, what needs it did not start with the server.
+func (a *Agent) startNetworkUnit(ctx context.Context, closed []networkSite, first bool) error {
+	state, err := a.unitState(ctx, networkUnit)
+	if err != nil || state.running() {
+		return err
+	}
+	if !first { // otherwise this is what brings the unit, and not a start of the server
 		if err := a.recordNetworkStart(closed); err != nil {
-			return false, err
+			return err
 		}
 	}
 	if err := a.systemctl(ctx, "start", networkUnit); err != nil {
-		return false, err
+		return err
 	}
-	return true, nil
+	return a.startClosedSites(ctx, closed)
 }
 
 // recordNetworkStart writes down which sites have waited, before that is repaired. An open one has missed nothing.
@@ -343,7 +358,6 @@ func (a *Agent) networkWaited() (string, error) {
 
 // freeOpenSites takes the dependency away from sites that are open.
 func (a *Agent) freeOpenSites(ctx context.Context, open []networkSite) error {
-	freed := false
 	for _, site := range open {
 		for _, f := range networkDropIns(site.spec.User.String(), site.uid) {
 			if there, err := a.exists(f.path); err != nil {
@@ -351,16 +365,13 @@ func (a *Agent) freeOpenSites(ctx context.Context, open []networkSite) error {
 			} else if !there {
 				continue
 			}
+			a.networkReload = true
 			if err := a.removeDropIn(f.path); err != nil {
 				return err
 			}
-			freed = true
 		}
 	}
-	if !freed {
-		return nil
-	}
-	return a.systemctl(ctx, "daemon-reload")
+	return a.reloadForNetwork(ctx)
 }
 
 func (a *Agent) removeNetworkDropIns(user string, uid int) error {
@@ -389,29 +400,14 @@ func (a *Agent) removeDropIn(path string) error {
 
 // bindClosedSites makes closed sites wait for the rules at the next start of the server. It restarts nothing.
 func (a *Agent) bindClosedSites(ctx context.Context, closed []networkSite) error {
-	bound := false
 	for _, site := range closed {
 		for _, f := range networkDropIns(site.spec.User.String(), site.uid) {
-			due, err := a.mustWrite(ctx, &f)
-			if err != nil {
+			if err := a.writeNetworkUnit(ctx, f); err != nil {
 				return err
 			}
-			if !due {
-				continue
-			}
-			if err := a.ensureDir(filepath.Dir(f.path), 0o755, 0, 0); err != nil {
-				return err
-			}
-			if err := a.writeFile(f); err != nil {
-				return err
-			}
-			bound = true
 		}
 	}
-	if !bound {
-		return nil
-	}
-	return a.systemctl(ctx, "daemon-reload")
+	return a.reloadForNetwork(ctx)
 }
 
 // startClosedSites starts what could not start with the server because the rules were not there. Nobody waits for it: a

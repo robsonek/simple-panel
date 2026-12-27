@@ -360,6 +360,7 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 		}
 	}
 	never("after the start of the server")
+	checkNobodyWaitsForTheRules(t)
 	if !strings.Contains(output(t, nft, "list", "tables"), "table inet mine") {
 		t.Error("the rules of the owner are gone")
 	}
@@ -428,6 +429,29 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 	within(t, time.Minute, "nothing is wrong", func() bool { return networkProblem(t) == "" })
 
 	checkRulesThatDoNotLoad(t, open, closed)
+}
+
+// checkNobodyWaitsForTheRules follows the order in which systemd starts units: a load of the rules that hangs must only hold
+// back closed sites.
+func checkNobodyWaitsForTheRules(t *testing.T) {
+	t.Helper()
+	after := map[string]string{} // a unit, and the one that it waits for
+	for next := []string{networkUnit}; len(next) > 0; next = next[1:] {
+		for unit := range strings.FieldsSeq(property(t, next[0], "Before")) {
+			if _, seen := after[unit]; !seen {
+				after[unit] = next[0]
+				next = append(next, unit)
+			}
+		}
+	}
+	if len(after) == 0 {
+		t.Error("nothing comes after the rules")
+	}
+	for _, unit := range []string{"ssh.service", "nginx.service", "mariadb.service", "cron.service", "ufw.service", agentUnit, "sockets.target", "timers.target", "basic.target", "network-pre.target", "network.target", "network-online.target"} {
+		if because := after[unit]; because != "" {
+			t.Errorf("%s waits for the rules, because of %s", unit, because)
+		}
+	}
 }
 
 // checkRulesThatDoNotLoad has the closed site start as after a start of the server at which the rules could not be loaded.

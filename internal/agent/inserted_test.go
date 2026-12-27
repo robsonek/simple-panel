@@ -33,7 +33,7 @@ var templateData = map[string]any{
 	"network.nft":         networkData{},
 	"network.service":     "",
 	"nftables.service":    "",
-	"network-site.conf":   nil,
+	"network-site.conf":   false,
 	"redis.conf":          redisTemplate{},
 	"redis.service":       redisTemplate{},
 	"nginx.conf":          map[string]any{},
