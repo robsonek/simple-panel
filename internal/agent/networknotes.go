@@ -31,6 +31,9 @@ const (
 	// networkAnswers is how many questions are answered at once. nft writes the notes of all sites each time, which can be
 	// some megabytes, and the agent and all that it starts have to live with MemoryMax of its unit.
 	networkAnswers = 2
+	// networkTurn is how long somebody waits for one of these places. The rest of api.SiteNetworkWait is for his own answer:
+	// otherwise a program would seem not to answer that has not had the time.
+	networkTurn = api.SiteNetworkWait - nftWait - noteLookups - sshPortsWait
 	// nftWait is how long nft may take for one answer altogether.
 	nftWait = 10 * time.Second
 )
@@ -43,10 +46,12 @@ func (a *Agent) siteNetwork(client context.Context, req api.NetworkQuery, _ rpc.
 	}
 	ctx, cancel := context.WithTimeout(client, api.SiteNetworkWait)
 	defer cancel()
+	turn, cancelTurn := context.WithTimeout(ctx, networkTurn)
+	defer cancelTurn()
 	select {
 	case a.askingNetwork <- struct{}{}:
 		defer func() { <-a.askingNetwork }()
-	case <-ctx.Done():
+	case <-turn.Done():
 		return answer, rpc.Conflict("others are asking the server about the network of sites right now. Try again in a minute")
 	}
 	spec, uid, err := a.createdSite(req.Site)

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -76,6 +77,15 @@ func (p *panel) signed(s *Session, b *passkeytest.Browser, request ...string) st
 	return passkeytest.Must(p.t, answer, err)
 }
 
+func (p *panel) confirmed(s *Session, request []string, answer string) error {
+	p.t.Helper()
+	name, err := p.ConfirmWithPasskey(p.t.Context(), s, PasskeyAnswer{here, request, answer})
+	if (name != "") != (err == nil) {
+		p.t.Errorf("ConfirmWithPasskey: %q, %v", name, err)
+	}
+	return err
+}
+
 // logged returns what is logged from now on until the end of the test, of any level.
 func logged(t *testing.T) *bytes.Buffer {
 	t.Helper()
@@ -123,7 +133,7 @@ func TestPasskeysSignInAndConfirm(t *testing.T) {
 			if got := p.onlyPasskey(s); !got.LastUsedAt.Equal(p.time) {
 				t.Errorf("last used at %v, want %v", got.LastUsedAt, p.time)
 			}
-			if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"delete", "a.example"}, p.signed(s, b, "delete", "a.example")); err != nil {
+			if err := p.confirmed(s, []string{"delete", "a.example"}, p.signed(s, b, "delete", "a.example")); err != nil {
 				t.Errorf("ConfirmWithPasskey: %v", err)
 			}
 		})
@@ -167,7 +177,7 @@ func TestWrongSignaturesAreRefused(t *testing.T) {
 				if cookie, err := p.passkeyLogin(b); err != ErrInvalidCredentials || cookie != nil {
 					t.Fatalf("PasskeyLogin: %v, %v", cookie, err)
 				}
-				if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"x"}, p.signed(s, b, "x")); err != ErrInvalidCredentials {
+				if err := p.confirmed(s, []string{"x"}, p.signed(s, b, "x")); err != ErrInvalidCredentials {
 					t.Fatalf("ConfirmWithPasskey: %v", err)
 				}
 			}
@@ -177,7 +187,7 @@ func TestWrongSignaturesAreRefused(t *testing.T) {
 			if _, err := p.passkeyLogin(good); err != ErrTooManyAttempts {
 				t.Errorf("PasskeyLogin after %d failures: %v", maxFailures, err)
 			}
-			if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"x"}, p.signed(s, good, "x")); err != ErrTooManyAttempts {
+			if err := p.confirmed(s, []string{"x"}, p.signed(s, good, "x")); err != ErrTooManyAttempts {
 				t.Errorf("ConfirmWithPasskey after %d failures: %v", maxFailures, err)
 			}
 			p.sleep(pause)
@@ -197,7 +207,7 @@ func TestASuccessForgetsTheFailuresBefore(t *testing.T) {
 			if _, err := p.passkeyLogin(b); (err != nil) != wrong {
 				t.Fatalf("PasskeyLogin, wrong %v: %v", wrong, err)
 			}
-			if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, p.signed(s, b)); (err != nil) != wrong {
+			if err := p.confirmed(s, nil, p.signed(s, b)); (err != nil) != wrong {
 				t.Fatalf("ConfirmWithPasskey, wrong %v: %v", wrong, err)
 			}
 		}
@@ -213,7 +223,7 @@ func TestASignInHasToNameTheAccount(t *testing.T) {
 		t.Errorf("PasskeyLogin: %v", err)
 	}
 	// With a session, the account is known. Keys that are no passkeys leave it out.
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, p.signed(s, b)); err != nil {
+	if err := p.confirmed(s, nil, p.signed(s, b)); err != nil {
 		t.Errorf("ConfirmWithPasskey: %v", err)
 	}
 }
@@ -235,7 +245,7 @@ func TestAChallengeWorksOnce(t *testing.T) {
 	for i := range many {
 		wait.Go(func() {
 			_, _, _, results[i][0] = p.PasskeyLogin(t.Context(), here, login, home)
-			results[i][1] = p.ConfirmWithPasskey(t.Context(), s, here, []string{"delete"}, confirmation)
+			results[i][1] = p.confirmed(s, []string{"delete"}, confirmation)
 		})
 	}
 	wait.Wait()
@@ -262,10 +272,10 @@ func TestAFailureUsesTheChallengeUp(t *testing.T) {
 	b := &passkeytest.Browser{}
 	p, _, s := withPasskey(t, b)
 	answer := p.signed(s, b, "delete a")
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"delete b"}, answer); err != ErrInvalidCredentials {
+	if err := p.confirmed(s, []string{"delete b"}, answer); err != ErrInvalidCredentials {
 		t.Errorf("for another request: %v", err)
 	}
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"delete a"}, answer); err != ErrPasskeyExpired {
+	if err := p.confirmed(s, []string{"delete a"}, answer); err != ErrPasskeyExpired {
 		t.Errorf("for the right one, afterwards: %v", err)
 	}
 }
@@ -276,7 +286,7 @@ func TestAChallengeLivesShortly(t *testing.T) {
 	for range maxFailures + 1 { // none of them counts as a failure
 		answer := p.signed(s, b, "delete")
 		p.sleep(challengeLife)
-		if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"delete"}, answer); err != ErrPasskeyExpired {
+		if err := p.confirmed(s, []string{"delete"}, answer); err != ErrPasskeyExpired {
 			t.Errorf("after %v: %v", challengeLife, err)
 		}
 	}
@@ -295,7 +305,7 @@ func TestAChallengeLivesShortly(t *testing.T) {
 		}
 	}
 	p.sleep(challengeLife - time.Second)
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"delete"}, answer); err != nil {
+	if err := p.confirmed(s, []string{"delete"}, answer); err != nil {
 		t.Errorf("shortly before: %v", err)
 	}
 	for late, want := range map[time.Duration]error{creationLife - time.Second: nil, creationLife: ErrPasskeyExpired} {
@@ -328,7 +338,7 @@ func TestAChallengeIsForOnePurposeAndSession(t *testing.T) {
 	}
 	answer, err := b.Get(asked)
 	login := passkeytest.Must(t, answer, err)
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, login); err != ErrPasskeyExpired {
+	if err := p.confirmed(s, nil, login); err != ErrPasskeyExpired {
 		t.Errorf("a sign-in confirms: %v", err)
 	}
 	confirmation := p.signed(s, b, "delete")
@@ -336,12 +346,12 @@ func TestAChallengeIsForOnePurposeAndSession(t *testing.T) {
 		t.Errorf("a confirmation signs in: %v", err)
 	}
 	for name, session := range map[string]*Session{"another session of the user": other, "another user": stranger} {
-		if err := p.ConfirmWithPasskey(t.Context(), session, here, []string{"delete"}, confirmation); err != ErrPasskeyExpired {
+		if err := p.confirmed(session, []string{"delete"}, confirmation); err != ErrPasskeyExpired {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// None of that has used them up.
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"delete"}, confirmation); err != nil {
+	if err := p.confirmed(s, []string{"delete"}, confirmation); err != nil {
 		t.Errorf("the session itself: %v", err)
 	}
 	if _, _, _, err := p.PasskeyLogin(t.Context(), here, login, home); err != nil {
@@ -352,7 +362,7 @@ func TestAChallengeIsForOnePurposeAndSession(t *testing.T) {
 	if err := p.Logout(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, []string{"delete"}, ended); err != ErrNoSession {
+	if err := p.confirmed(s, []string{"delete"}, ended); err != ErrNoSession {
 		t.Errorf("after the end of the session: %v", err)
 	}
 }
@@ -369,10 +379,10 @@ func TestAConfirmationIsForThisRequest(t *testing.T) {
 		"one less":            {"/sites/1/delete", "Delete the site", "a.example"},
 		"nothing":             nil,
 	} {
-		if err := p.ConfirmWithPasskey(t.Context(), s, here, other, p.signed(s, b, request...)); err != ErrInvalidCredentials {
+		if err := p.confirmed(s, other, p.signed(s, b, request...)); err != ErrInvalidCredentials {
 			t.Errorf("%s: %v", name, err)
 		}
-		if err := p.ConfirmWithPasskey(t.Context(), s, here, request, p.signed(s, b, request...)); err != nil {
+		if err := p.confirmed(s, request, p.signed(s, b, request...)); err != nil {
 			t.Errorf("%s, and then the right one: %v", name, err)
 		}
 	}
@@ -394,7 +404,7 @@ func TestThePasskeyOfAnotherUserConfirmsNothing(t *testing.T) {
 	// He signs nevertheless, with what a sign-in would have asked him for.
 	challenge := strings.Split(strings.Split(string(asked), `"challenge":"`)[1], `"`)[0]
 	answer, err := own.Get([]byte(fmt.Sprintf(`{"publicKey": {"challenge": %q, "rpId": "panel.example.com", "userVerification": "required"}}`, challenge)))
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, passkeytest.Must(t, answer, err)); err != ErrInvalidCredentials {
+	if err := p.confirmed(s, nil, passkeytest.Must(t, answer, err)); err != ErrInvalidCredentials {
 		t.Errorf("ConfirmWithPasskey: %v", err)
 	}
 }
@@ -415,7 +425,7 @@ func TestACopyOfAPasskeyThatCountsIsNoticed(t *testing.T) {
 		t.Errorf("the owner does not see it: %v", at)
 	}
 	thief.Counts = false // it says the number of the last time once more
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, p.signed(s, thief)); err != ErrPasskeyCount {
+	if err := p.confirmed(s, nil, p.signed(s, thief)); err != ErrPasskeyCount {
 		t.Errorf("ConfirmWithPasskey with the copy: %v", err)
 	}
 	if _, err := p.passkeyLogin(b); err != nil {
@@ -484,7 +494,7 @@ func TestNothingIsFinishedAtAnAddress(t *testing.T) {
 		if cookie, _, _, err := p.PasskeyLogin(t.Context(), at, passkeytest.Must(t, answer, err), home); !errors.Is(err, store.ErrNotFound) || cookie != nil {
 			t.Errorf("PasskeyLogin at %s: %v", name, err)
 		}
-		if err := p.ConfirmWithPasskey(t.Context(), s, at, nil, p.signed(s, b)); !errors.Is(err, store.ErrNotFound) {
+		if _, err := p.ConfirmWithPasskey(t.Context(), s, PasskeyAnswer{at, nil, p.signed(s, b)}); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("ConfirmWithPasskey at %s: %v", name, err)
 		}
 	}
@@ -594,6 +604,25 @@ func TestAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	}
 	p.sleep(totpPeriod)
 	code := a.totp.Code(p.time)
+	p.challenges.list = nil
+	for i := range maxChallenges {
+		p.challenges.add(challenge{owner: fmt.Sprint(i)}, p.time)
+	}
+	if err := begin(a.password, code); err != ErrPasskeysBusy {
+		t.Errorf("with too many challenges: %v", err)
+	}
+	p.challenges.list = nil // the code is still good, see below
+	// This costs no hash, and is no attempt. Six of them would be too many.
+	for range maxFailures + 1 {
+		if err := begin(strings.Repeat("a", maxPassword+1), code); err != ErrInvalidCredentials {
+			t.Errorf("a password that nobody can have: %v", err)
+		}
+	}
+	if err := begin(a.password, code); err != nil {
+		t.Errorf("the code after that: %v", err)
+	}
+	p.sleep(totpPeriod)
+	code = a.totp.Code(p.time)
 	for name, c := range map[string][2]string{
 		"nothing": {"", ""}, "no password": {"", code}, "a wrong password": {"wrong", code}, "no code": {a.password, ""},
 		"a passkey in place of the code": {a.password, p.signed(s, b, "add a passkey")},
@@ -619,6 +648,159 @@ func TestAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	if err := begin(a.password, unused); err != nil {
 		t.Errorf("the code was used up by a wrong name: %v", err)
 	}
+}
+
+// While the password is checked, others ask for passkeys. The code must not be used up for nothing.
+func TestTheLastPlaceIsKeptWhileThePasswordIsChecked(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("admin")
+	s, _ := p.login(a)
+	begin := func(ctx context.Context, password string) (asked []byte, err error) {
+		p.t.Helper()
+		release := occupyHashSlots(t)
+		done := make(chan struct{})
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			defer close(done)
+			asked, err = p.BeginPasskeyCreation(ctx, s, here, "Laptop", password, a.totp.Code(p.time))
+		}()
+		for checking := false; !checking; { // that counts from the start
+			select {
+			case <-done:
+				t.Fatalf("it has not even begun to check the password: %v", err)
+			case <-time.After(time.Millisecond):
+			}
+			p.confirms.mu.Lock()
+			checking = len(p.confirms.accounts.entries) > 0
+			p.confirms.mu.Unlock()
+		}
+		if p.challenges.add(challenge{owner: "somebody else"}, p.time) {
+			t.Error("somebody else gets the last place")
+		}
+		if password == "cancelled" {
+			cancel()
+			<-done
+		}
+		release()
+		<-done
+		p.confirms.reset(a.login)
+		return asked, err
+	}
+	fill := func() {
+		p.challenges.list = nil
+		for i := range maxChallenges - 1 {
+			p.challenges.add(challenge{owner: fmt.Sprint(i)}, p.time)
+		}
+	}
+	p.sleep(totpPeriod)
+	fill()
+	// Every way out gives the place back.
+	for password, want := range map[string]error{"wrong": ErrInvalidCredentials, "cancelled": context.Canceled} {
+		if _, err := begin(t.Context(), password); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", password, err, want)
+		}
+		if n := len(p.challenges.list); n != maxChallenges-1 {
+			t.Errorf("%s: %d places are taken, want %d", password, n, maxChallenges-1)
+		}
+	}
+	asked, err := begin(t.Context(), a.password)
+	if err != nil || len(p.challenges.list) != maxChallenges {
+		t.Fatalf("the last place: %v, %d are taken", err, len(p.challenges.list))
+	}
+	answer, err := (&passkeytest.Browser{Origin: panelOrigin}).Create(asked)
+	if name, err := p.CreatePasskey(t.Context(), s, here, passkeytest.Must(t, answer, err), home); err != nil || name != "Laptop" {
+		t.Errorf("CreatePasskey: %q, %v", name, err)
+	}
+}
+
+func TestReservedPlaces(t *testing.T) {
+	var c challenges
+	now := time.Unix(1000, 0)
+	count := func(want int, when string) {
+		t.Helper()
+		if len(c.list) != want {
+			t.Errorf("%s: %d places are taken, want %d", when, len(c.list), want)
+		}
+	}
+	question := func(id string) challenge {
+		next := challenge{purpose: forCreation, owner: "a"}
+		next.ceremony.Challenge = id
+		return next
+	}
+	place := c.reserve("a", now)
+	if _, ok := c.take("", place.purpose, "a", now); ok {
+		t.Error("a place without a challenge can be used")
+	}
+	c.settle(place, question("first"), now)
+	c.release(place) // as on every way out
+	count(1, "settled")
+	if _, ok := c.take("first", forCreation, "a", now); !ok {
+		t.Error("the challenge is gone")
+	}
+	c.release(c.reserve("a", now))
+	count(1, "released")
+
+	// However often the owner asks meanwhile, and however long it takes, the place stays his.
+	place = c.reserve("a", now)
+	now = now.Add(2 * creationLife)
+	for range 2 * maxOwnChallenges {
+		if !c.add(challenge{owner: "a"}, now) {
+			t.Fatal("he cannot ask again")
+		}
+	}
+	count(maxOwnChallenges, "asked many times")
+	for i := 0; c.add(challenge{owner: fmt.Sprint(i)}, now); i++ {
+	}
+	count(maxChallenges, "full")
+	c.settle(place, question("second"), now)
+	count(maxChallenges, "settled while it is full")
+	if _, ok := c.take("second", forCreation, "a", now); !ok {
+		t.Error("the challenge was pushed out")
+	}
+	// It is full, so one of his own goes for the next. If all of them are only reserved, there is none.
+	var places []*challenge
+	for range maxOwnChallenges {
+		places = append(places, c.reserve("a", now))
+	}
+	count(maxChallenges, "all of his are reserved")
+	if slices.Contains(places, nil) || c.reserve("a", now) != nil {
+		t.Errorf("reserved: %v", places)
+	}
+	for _, place := range places {
+		c.release(place)
+	}
+	count(maxChallenges-maxOwnChallenges, "all released")
+}
+
+// Many at once take and give back places in a table that is full.
+func TestPlacesAtTheSameTime(t *testing.T) {
+	var c challenges
+	now := time.Unix(1000, 0)
+	for i := range maxChallenges - 2 {
+		c.add(challenge{owner: fmt.Sprint(i)}, now)
+	}
+	var all sync.WaitGroup
+	for i := range 50 {
+		all.Go(func() {
+			for j := range 200 {
+				place := c.reserve(fmt.Sprint("new ", i), now)
+				if place == nil {
+					continue
+				}
+				if j%50 == i {
+					c.settle(place, challenge{owner: place.owner}, now)
+				}
+				c.release(place)
+				c.mu.Lock()
+				if n := len(c.list); n > maxChallenges {
+					t.Errorf("%d places are taken", n)
+				}
+				c.mu.Unlock()
+			}
+		})
+	}
+	all.Wait()
 }
 
 // Whoever has the session, but was not asked for a code, has no challenge. One of another session or for
@@ -718,7 +900,7 @@ func TestARemovedPasskeyIsWorthNothing(t *testing.T) {
 	if _, _, _, err := p.PasskeyLogin(t.Context(), here, login, home); err != ErrInvalidCredentials {
 		t.Errorf("PasskeyLogin: %v", err)
 	}
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, confirmation); err != ErrInvalidCredentials {
+	if err := p.confirmed(s, nil, confirmation); err != ErrInvalidCredentials {
 		t.Errorf("ConfirmWithPasskey: %v", err)
 	}
 }
@@ -885,12 +1067,12 @@ func TestAPasskeyThatCannotBeReadIsNoFailure(t *testing.T) {
 	for range maxFailures + 1 {
 		answer := p.signed(s, b)
 		rename("passkeys", "gone")
-		if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, answer); err == nil || err == ErrInvalidCredentials || err == ErrTooManyAttempts {
+		if err := p.confirmed(s, nil, answer); err == nil || err == ErrInvalidCredentials || err == ErrTooManyAttempts {
 			t.Fatalf("without the table: %v", err)
 		}
 		rename("gone", "passkeys")
 	}
-	if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, p.signed(s, b)); err != nil {
+	if err := p.confirmed(s, nil, p.signed(s, b)); err != nil {
 		t.Errorf("afterwards: %v", err)
 	}
 }
@@ -927,7 +1109,7 @@ func TestBrokenAnswers(t *testing.T) {
 		if _, _, _, err := p.PasskeyLogin(t.Context(), here, answer, home); err != ErrPasskeyExpired {
 			t.Errorf("PasskeyLogin(%.40q): %v", answer, err)
 		}
-		if err := p.ConfirmWithPasskey(t.Context(), s, here, nil, answer); err != ErrPasskeyExpired {
+		if err := p.confirmed(s, nil, answer); err != ErrPasskeyExpired {
 			t.Errorf("ConfirmWithPasskey(%.40q): %v", answer, err)
 		}
 		if _, err := p.CreatePasskey(t.Context(), s, here, answer, home); err != ErrPasskeyFormat && err != ErrPasskeyExpired {
@@ -980,5 +1162,42 @@ func TestTooManyPeopleSignIn(t *testing.T) {
 	}
 	if _, err := p.BeginPasskeyLogin(here, home); err != ErrPasskeysBusy {
 		t.Errorf("one more: %v", err)
+	}
+}
+
+func TestAPasskeyInPlaceOfTheCodeForANewPassword(t *testing.T) {
+	b := &passkeytest.Browser{}
+	p, a, s := withPasskey(t, b)
+	const next = "another good password"
+	change := func(current, next string, request ...string) error {
+		_, _, err := p.ChangePasswordWithPasskey(t.Context(), s, current, next, PasskeyAnswer{here, request, p.signed(s, b, "change")})
+		return err
+	}
+	for name, c := range map[string]struct {
+		current, next, request string
+		want                   error
+	}{
+		"a wrong password": {"wrong", next, "change", ErrInvalidCredentials},
+		"another request":  {goodPassword, next, "delete", ErrInvalidCredentials},
+		"a short one":      {goodPassword, "short", "change", ErrPasswordLength},
+	} {
+		if err := change(c.current, c.next, c.request); err != c.want {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+	if !p.onlyPasskey(s).LastUsedAt.IsZero() {
+		t.Error("the passkey counts as used")
+	}
+	cookie, name, err := p.ChangePasswordWithPasskey(t.Context(), s, goodPassword, next, PasskeyAnswer{here, []string{"change"}, p.signed(s, b, "change")})
+	if err != nil || name != "Laptop" {
+		t.Fatal(name, err)
+	}
+	if _, err := p.session(cookie); err != nil {
+		t.Errorf("the session does not go on: %v", err)
+	}
+	a.password = next
+	p.login(a)
+	if _, err := p.passkeyLogin(b); err != nil {
+		t.Errorf("the passkey after a new password: %v", err)
 	}
 }

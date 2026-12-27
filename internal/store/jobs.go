@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
@@ -298,6 +299,15 @@ func (s *Store) LastSiteJob(ctx context.Context, op string, domain ident.Domain)
 		return Job{}, ErrNotFound
 	}
 	return jobs[0], nil
+}
+
+// SiteJobs returns up to limit jobs that have applied the settings of a site, or are to, the newest first.
+func (s *Store) SiteJobs(ctx context.Context, domain ident.Domain, limit int) ([]Job, error) {
+	jobs, err := s.queryJobs(ctx, selectJob+" WHERE op = ? AND json_extract(payload, '$.Domain') = ? ORDER BY jobs.id DESC LIMIT ?", api.OpSiteApply, domain.String(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("list the jobs of %s: %w", domain, err)
+	}
+	return jobs, nil
 }
 
 // RecentJobs returns up to limit jobs, the newest first.

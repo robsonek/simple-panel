@@ -25,8 +25,10 @@ const (
 	// SiteNetworkWait is after how long OpSiteNetwork has answered or gives up. Mostly it takes a fraction of a second. It
 	// can be all of that if others ask at the same time, or if nft or sshd do not answer.
 	SiteNetworkWait = 30 * time.Second
-	// BackupNetworkWait is after how long OpBackupNetwork gives up.
-	BackupNetworkWait = time.Minute
+	// BackupNetworkWait is after how long OpBackupNetwork gives up to read a backup. Whoever asks has to wait BackupNetworkAnswer:
+	// who is at the ports is found out afterwards, and a command that has not ended is stopped.
+	BackupNetworkWait   = time.Minute
+	BackupNetworkAnswer = BackupNetworkWait + 20*time.Second
 )
 
 // MaxNetworkExceptions is how many exceptions the network of a site can have, of both kinds together.
@@ -136,6 +138,12 @@ func (q NetworkQuery) Check() error {
 	if len(q.Ports) > MaxNetworkExceptions || len(q.Networks) > MaxNetworkExceptions {
 		return fmt.Errorf("at most %d ports and as many networks can be asked about at once", MaxNetworkExceptions)
 	}
+	for _, access := range q.Networks {
+		// What cannot be allowed can be asked about: the answer says why.
+		if err := ident.CheckNetwork(access.Network); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -153,8 +161,9 @@ const (
 // can belong to somebody else a moment later. So whoever is about to allow something asks for that very port or network again,
 // and says in the question what Use has about it.
 //
-// All of this is for the administrator. If the user of a site is shown his own notes one day, then without Use, Ports,
-// Networks and Unknown, which tell about other sites and the server.
+// All of this is for the administrator. If the user of a site is shown his own notes one day, then only when, to which
+// address and port and how, and what was left out: not Use, Offer, Never, Ports, Networks, Unknown and Problem, which tell about
+// other sites and the server.
 type SiteNetwork struct {
 	// Network is what counts on the server. The settings of the panel can already be others.
 	Network NetworkSpec
@@ -236,7 +245,7 @@ type NetworkPort struct {
 	Offer bool `json:",omitempty"` // as in NetworkNote, at this moment, also if it is an exception already
 }
 
-// NetworkPlace tells about a private network, or an address in it. Its Use has only TargetOf, Bridge and More.
+// NetworkPlace tells about a private network, or an address in it. Its Use has only TargetOf, OtherSite, Bridge and More.
 type NetworkPlace struct {
 	Network NetworkAccess
 	Use     NetworkUse

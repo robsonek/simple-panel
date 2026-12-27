@@ -89,7 +89,7 @@ func TestTheTabOfAMissingSiteBringsItBack(t *testing.T) {
 	jobs := p.jobs()
 	question := p.panel.change(page, missingPath, "backup", "remote "+oldID)
 	wantText(t, "question", question, "This brings a.example back from the backup of "+p.list.Snapshots[1].Time.Format("2 Jan 2006, 15:04:05 UTC")+", remote, ID bbbbbbbb",
-		"Comes back: its files, databases", "enabled cron jobs", "SSH keys of that time", "Comes back empty: its Redis, if it had any then.", "Replaced: the settings, cron jobs, programs, SSH keys and Redis that the panel still lists", "nothing of the site stays on the server")
+		"Comes back: its files, databases", "enabled cron jobs", "SSH keys of that time", "Comes back empty: its Redis, if it had any then.", "Reaches again: what it reached in the network then.", "Replaced: the settings, cron jobs, programs, SSH keys and Redis that the panel still lists", "nothing of the site stays on the server")
 	if p.jobs() != jobs {
 		t.Fatal("restored without a code")
 	}
@@ -546,7 +546,9 @@ func TestACreationSaysWhetherItTakesOver(t *testing.T) {
 		t.Errorf("a new site: %+v", req)
 	}
 	p.finish(store.JobFailed, "nginx rejected it")
+	p.change(func() { p.check = &api.SiteCheck{Sites: []api.CheckedSite{}} })
 	p.post(sitePath(p.site())+"/apply", "version", p.version())
+	p.change(func() { p.check = nil })
 	if req := request(p); !req.New || req.Existing {
 		t.Errorf("tried again: %+v", req)
 	}

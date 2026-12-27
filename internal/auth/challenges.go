@@ -48,6 +48,7 @@ type challenge struct {
 	name     string               // of the passkey that is to be created
 	until    time.Time
 	used     bool
+	reserved bool // a place for one that is still to come, see reserve
 }
 
 // challenges are those that were given out, the oldest first.
@@ -67,25 +68,58 @@ func (p purpose) life() time.Duration {
 // add keeps a challenge, or returns false if there are too many. If the owner has too many, his
 // oldest one goes: he has clicked again, and nobody else loses anything by it.
 func (c *challenges) add(next challenge, now time.Time) bool {
+	place := c.reserve(next.owner, now)
+	if place == nil {
+		return false
+	}
+	c.settle(place, next, now)
+	return true
+}
+
+// reserve takes a place for a challenge of this owner that settle fills later, so that nobody else has
+// it meanwhile. It returns nil if there is none, see add. The place has to be released on every way out.
+func (c *challenges) reserve(owner string, now time.Time) *challenge {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.list = slices.DeleteFunc(c.list, func(old *challenge) bool { return !now.Before(old.until) })
+	c.list = slices.DeleteFunc(c.list, func(old *challenge) bool { return !old.reserved && !now.Before(old.until) })
 	own, oldest := 0, -1
 	for i, old := range c.list {
-		if old.owner == next.owner {
-			if own++; oldest < 0 {
+		if old.owner == owner {
+			if own++; oldest < 0 && !old.reserved {
 				oldest = i
 			}
 		}
 	}
-	if own >= maxOwnChallenges {
+	switch {
+	case own < maxOwnChallenges:
+		if len(c.list) >= maxChallenges {
+			return nil
+		}
+	case oldest < 0: // somebody still waits for each of them
+		return nil
+	default:
 		c.list = slices.Delete(c.list, oldest, oldest+1)
-	} else if len(c.list) >= maxChallenges {
-		return false
 	}
+	place := &challenge{owner: owner, reserved: true, used: true} // nothing can be taken here
+	c.list = append(c.list, place)
+	return place
+}
+
+// settle puts a challenge into the place that was reserved for it, so there are never more of them.
+func (c *challenges) settle(place *challenge, next challenge, now time.Time) {
 	next.until = now.Add(next.purpose.life())
-	c.list = append(c.list, &next)
-	return true
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	*place = next
+}
+
+// release gives a place back. It does nothing if there is a challenge in it.
+func (c *challenges) release(place *challenge) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if place.reserved {
+		c.list = slices.DeleteFunc(c.list, func(known *challenge) bool { return known == place })
+	}
 }
 
 // take uses a challenge up, whatever becomes of its signature: of two requests with the same one, only

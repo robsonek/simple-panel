@@ -104,8 +104,8 @@ func (s *Store) PasskeyDomains(ctx context.Context) ([]string, error) {
 	return domains, nil
 }
 
-// PasskeyHandle returns what the authenticators know an account by, or nil if it never had a
-// passkey. The error is ErrNotFound if there is no such account.
+// PasskeyHandle returns what the authenticators know an account by, or nil if nobody has asked
+// for a passkey yet. The error is ErrNotFound if there is no such account.
 func (s *Store) PasskeyHandle(ctx context.Context, userID int64) ([]byte, error) {
 	var handle []byte
 	err := s.db.QueryRowContext(ctx, "SELECT passkey_handle FROM users WHERE id = ?", userID).Scan(&handle)
