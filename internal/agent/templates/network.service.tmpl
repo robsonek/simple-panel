@@ -23,6 +23,8 @@ ExecStartPost=/usr/sbin/nft --terse list chain inet simple_panel output
 ExecReload=/usr/sbin/nft -f {{.}}
 ExecReload=/usr/sbin/nft --terse list chain inet simple_panel output
 TimeoutStartSec=30s
+# What the list says is of no use in the journal. Errors go there nevertheless.
+StandardOutput=null
 
 [Install]
 WantedBy=multi-user.target

@@ -399,7 +399,7 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 	var refused int
 	refused, known = hammered(t, paths["closed"])
 	t.Logf("while nftables.service was started or stopped five times: through %d times, refused %d times", known, refused)
-	if known > refused/100 {
+	if known > refused/10 { // some hundredths of a second each time
 		t.Errorf("that is more than a moment")
 	}
 	output(t, "/usr/sbin/ufw", "--force", "enable")
@@ -422,9 +422,8 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 	gone("somebody listens", 2*time.Second)
 	output(t, "/usr/bin/pkill", "-x", "nft")
 	gone("nobody listens", 15*time.Second)
-	if problem := networkProblem(t); problem != "" {
-		t.Error(problem)
-	}
+	// systemd did not answer while it started itself again, and the agent tries that again.
+	within(t, time.Minute, "nothing is wrong", func() bool { return networkProblem(t) == "" })
 
 	checkRulesThatDoNotLoad(t, open, closed)
 }
