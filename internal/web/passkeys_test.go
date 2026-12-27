@@ -629,7 +629,16 @@ func TestAskingForAConfirmationDoesNothing(t *testing.T) {
 	} {
 		p.handle("POST "+path, func(http.ResponseWriter, *http.Request) error { done = true; return nil }, destructive("Delete it"), option)
 		p.begin(path, url.Values{})
-		p.post(path, confirmPasskeyField, askQuestion)
+		switch res := p.post(path, confirmPasskeyField, askQuestion); path {
+		case "/test/plain":
+			if !res.isQuestion() || res.errorAt(codeField) != "" {
+				t.Errorf("%s: no question: %d %s", path, res.StatusCode, res.text())
+			}
+		case "/test/nothing":
+			if res.StatusCode != http.StatusConflict || !strings.Contains(res.text(), "needs no confirmation any more") {
+				t.Errorf("%s: %d %s", path, res.StatusCode, res.text())
+			}
+		}
 		if done {
 			t.Fatalf("%s: a question does it", path)
 		}
