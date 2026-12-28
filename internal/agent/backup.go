@@ -170,11 +170,13 @@ type placeState struct {
 	// Repository is the ID of the one that all of this is about.
 	Repository           string `json:",omitempty"`
 	LastRun, LastSuccess time.Time
-	Error                string
-	Own                  *api.PlaceItself `json:",omitempty"`
-	Checked              time.Time
-	CheckError           string
-	Pruned               time.Time
+	// LastBegan is when the run had begun that has ended at LastRun, and Began when one had that has not ended.
+	LastBegan, Began time.Time `json:",omitzero"`
+	Error            string
+	Own              *api.PlaceItself `json:",omitempty"`
+	Checked          time.Time
+	CheckError       string
+	Pruned           time.Time
 	// ExpiryError is why nothing expires there. That is no reason to call the backups bad.
 	ExpiryError string `json:",omitempty"`
 	// Misdated are snapshots with a time in the future. Root has looked at the clock since.
@@ -816,6 +818,9 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		if waitsForRetention(described.ExpiryError) {
 			described.AsksRetention = true
 		}
+		if described.CutOff, err = a.cutOffRun(name, of, remote); err != nil {
+			return list, err
+		}
 		list.Places = append(list.Places, described)
 		if name == api.BackupRemote {
 			list.Places[len(list.Places)-1].KeepsAll = remote.AppendOnly
@@ -895,6 +900,31 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	return list, nil
 }
 
+// cutOffRun returns when a run of everything has begun that has neither ended nor goes on, or zero. If nobody can tell
+// whether it goes on, it counts as cut off.
+func (a *Agent) cutOffRun(name string, of *placeState, remote *RemoteConfig) (time.Time, error) {
+	if of.Began.IsZero() {
+		return time.Time{}, nil
+	}
+	held, err := a.isHeld(runLock)
+	if err != nil {
+		slog.Warn("cannot tell whether a backup of everything goes on", "error", err)
+	}
+	if held {
+		return time.Time{}, nil
+	}
+	// It can have ended since the state was read.
+	state, err := a.loadBackupState()
+	if err != nil {
+		return time.Time{}, err
+	}
+	now, _ := a.currentPlace(state, name, remote)
+	if !now.Began.Equal(of.Began) {
+		return time.Time{}, nil
+	}
+	return of.Began, nil
+}
+
 // repositoryOf returns the ID of the repository in a place: the settings are changed first and the state after that.
 func repositoryOf(name string, of *placeState, remote *RemoteConfig) string {
 	if name == api.BackupRemote {
@@ -961,7 +991,7 @@ func addNewest(place api.BackupPlace, snaps []snapshot) {
 
 // describePlace says how a place is. uids are those of the sites that are here.
 func describePlace(name string, s *placeState, uids map[string]int, site *ident.Domain) api.BackupPlace {
-	place := api.BackupPlace{Name: name, LastRun: s.LastRun, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError, Own: s.Own}
+	place := api.BackupPlace{Name: name, LastRun: s.LastRun, LastBegan: s.LastBegan, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError, Own: s.Own}
 	for _, host := range slices.Sorted(maps.Keys(s.Sites)) {
 		domain, err := ident.ParseDomain(host)
 		uid, here := uids[host]

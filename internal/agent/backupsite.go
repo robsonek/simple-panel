@@ -715,6 +715,14 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	if err != nil {
 		return err
 	}
+	for _, r := range repos {
+		if err := a.changePlace(r, func(_ *backupState, place *placeState) error {
+			place.Began = began
+			return nil
+		}); err != nil { // nobody gets to know then if this run is cut off
+			slog.Warn("the beginning of a backup is not recorded", "repository", r.place, "error", err)
+		}
+	}
 	var open []*repository
 	for _, r := range repos {
 		run := new(placeRun)
@@ -774,6 +782,7 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 			if place.Own != nil {
 				before = place.Own.LastSuccess
 			}
+			place.LastBegan, place.Began = began, time.Time{}
 			place.LastRun, place.Error, place.Own = a.now(), problem, own[r.place].result(problem, before, a.now())
 			maps.DeleteFunc(place.Sites, func(host string, _ siteBackupState) bool {
 				return !slices.ContainsFunc(present, func(d ident.Domain) bool { return d.String() == host })

@@ -2269,6 +2269,60 @@ func TestARunThatIsStoppedNotesNothing(t *testing.T) {
 	})
 }
 
+// The panel gets to know that the last run was cut off, but not while one goes on, and which sites the last whole run left out.
+func TestWhatARunHasNotDoneIsKnown(t *testing.T) {
+	s, _, _ := backupServer(t)
+	place := func() api.BackupPlace { return s.backups(t, "").Places[0] }
+	s.backUp(t)
+	if at := place(); at.LastBegan.IsZero() || at.LastBegan.After(at.LastRun) || !at.CutOff.IsZero() || len(at.Sites) == 0 || at.Sites[0].LastSuccess.Before(at.LastBegan) {
+		t.Errorf("a whole run: %+v", at)
+	}
+	before := place()
+	ctx, stop := context.WithCancel(t.Context())
+	during := time.Time{}
+	err := s.RunBackups(ctx, func(string) {
+		if ctx.Err() == nil {
+			during = place().CutOff
+			stop()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if !during.IsZero() {
+		t.Error("it is called cut off while it goes on")
+	}
+	if at := place(); at.CutOff.IsZero() || !at.LastRun.Equal(before.LastRun) || !at.LastBegan.Equal(before.LastBegan) {
+		t.Errorf("a run that was cut off: %+v", at)
+	}
+	// Another one goes on, and the record is still that of the first.
+	release, err := s.acquire(t.Context(), runLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := place(); !at.CutOff.IsZero() {
+		t.Errorf("while one goes on: %+v", at)
+	}
+	release()
+
+	// Something else is at work with the site, which has a backup from a moment ago.
+	release, err = s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	was := siteTurn
+	siteTurn = 10 * time.Millisecond
+	defer func() { siteTurn = was }()
+	later := s.now().Add(5 * time.Minute)
+	s.now = func() time.Time { return later }
+	s.backUp(t)
+	at := place()
+	if i := slices.IndexFunc(at.Sites, func(one api.BackupSite) bool { return one.Domain.String() == "a.test" }); !at.CutOff.IsZero() || i < 0 || at.Sites[i].Error != "" || !at.Sites[i].LastSuccess.Before(at.LastBegan) {
+		t.Errorf("a site that was left out: %+v", at)
+	}
+}
+
 // Backups of a site that was lost and not deleted do not end some day.
 func TestOnlyDeletedSitesExpire(t *testing.T) {
 	s, r, _ := backupServer(t)
