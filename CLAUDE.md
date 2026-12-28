@@ -27,7 +27,7 @@ make vm-dev                                     # the panel in a VM, for a brows
 make vm-dev-stop
 ```
 
-`test/vm/run.sh` decides from the name of a test what its VM gets (`needs_packages`, `needs_released`, `needs_repos`, `needs_pebble`, `needs_s3`), so names such as `*Package*`, `*TLS*` and `*Backup*` have an effect. A clone is deleted when its test passes and kept when it fails. Tests named `*UpgradeFrom020*` and the like begin with the package of that release, which is built from its tag. Tests named `*InstallFrom*` and `scripts/build-repo.sh` also need Docker and gpg.
+`test/vm/run.sh` decides from the name of a test what its VM gets (`needs_packages`, `needs_released`, `needs_repos`, `needs_pebble`, `needs_s3`), so names such as `*Package*`, `*TLS*` and `*Backup*` have an effect. A clone is deleted when its test passes and kept when it fails. Tests named `*UpgradeFrom020*` and the like begin with the package of that release, which is built from its tag. `TestUpgradeFromTheNewestRelease` takes the highest tag before the commit. The Makefile has lists of tests for security: `scripts/release.sh` runs `vm-release-security` before it signs, and `TestTheListsOfTheMakefile` finds a name that is gone or gets the wrong things. Tests named `*InstallFrom*` and `scripts/build-repo.sh` also need Docker and gpg.
 
 `make docs` builds the documentation as a static site into `dist/docs`. `docs/releasing.md` describes releases (`scripts/release.sh`) and how this site is published. A release begins with its tag: GitHub builds the packages (`.github/workflows/release.yml`), and `release.sh` compares them with its own before it signs.
 
