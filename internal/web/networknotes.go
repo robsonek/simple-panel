@@ -380,7 +380,7 @@ func oneLine(text string) string {
 }
 
 // agentSays is agentAnswer for what stays English.
-func agentSays(err error) string { return texts.InEnglish(agentAnswer(err)) }
+func agentSays(err error) string { return inQuestion(agentAnswer(err)) }
 
 // agentAnswer explains an error of an operation whose errors are for people. What the agent says is English in every language,
 // and what the panel says about it is not.
@@ -666,7 +666,7 @@ func (s *server) today(ctx context.Context, site ident.Domain, about api.Network
 	}
 	answer, err := s.askNetwork(ctx, site, about)
 	if err != nil {
-		return []string{point(texts.Of("sites_network.today_not_known", "reason", agentSays(err)))}
+		return []string{point(texts.Of("sites_network.today_not_known", "reason", agentAnswer(err)))}
 	}
 	return todayLines(site, about, answer.Ports, answer.Networks, answer.Unknown)
 }
@@ -764,7 +764,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	unknown := texts.Of("sites_network.ask_reached_not_known")
 	answer, err := s.askNetwork(ctx, site.Spec.Domain, kept)
 	if err != nil {
-		return inQuestion(unknown, texts.Verbatim(agentSays(err)))
+		return inQuestion(unknown, agentAnswer(err))
 	}
 	now := site.Spec
 	if answer.Applied != nil {

@@ -342,40 +342,45 @@ func point(sentences ...texts.Text) string { return "- " + inQuestion(sentences.
 // have come from somebody who wanted it closed. What is not known is not taken for open. A site that the server certainly
 // does not have loses nothing.
 func (s *server) networkOpens(ctx context.Context, site store.Site, after api.SiteSpec) string {
+	return inQuestion(s.opensInNetwork(ctx, site, after)...)
+}
+
+// opensInNetwork has the sentences of networkOpens, or none.
+func (s *server) opensInNetwork(ctx context.Context, site store.Site, after api.SiteSpec) []texts.Text {
 	gives := exceptionNames(after.Network)
 	// With nothing else before, for the case that nobody can say.
 	if target := opensTarget(api.SiteSpec{}, after); after.Network.Closed && target != nil {
 		gives = append(gives, target)
 	}
 	if after.Network.Closed && len(gives) == 0 {
-		return ""
+		return nil
 	}
 	spec, err := s.recordOf(ctx, site)
 	if spec == nil {
 		if s.neverThere(ctx, site.Spec.Domain) {
 			if !after.Network.Closed { // its creation has failed, maybe before new ones were closed
-				if whyNotClosed(s.serverNow(ctx)) == "" {
-					return inQuestion(texts.Of("sites_network.opens_new"), texts.Of("sites_network.opens_new_close"))
+				if notClosable(s.serverNow(ctx)) == nil {
+					return []texts.Text{texts.Of("sites_network.opens_new"), texts.Of("sites_network.opens_new_close")}
 				}
-				return inQuestion(texts.Of("sites_network.opens_new"))
+				return []texts.Text{texts.Of("sites_network.opens_new")}
 			}
-			return ""
+			return nil
 		}
 		reason := texts.Of("sites_network.opens_not_told")
 		if err != nil {
-			reason = texts.Verbatim(agentProblem(err))
+			reason = aboutAgent(err)
 		}
 		if !after.Network.Closed {
-			return inQuestion(texts.Of("sites_network.opens_maybe", "reason", reason))
+			return []texts.Text{texts.Of("sites_network.opens_maybe", "reason", reason)}
 		}
-		return inQuestion(texts.Of("sites_network.opens_maybe_more", "reason", reason, "exceptions", gives))
+		return []texts.Text{texts.Of("sites_network.opens_maybe_more", "reason", reason, "exceptions", gives)}
 	}
 	now := spec.Network
 	if !now.Closed {
-		return ""
+		return nil
 	}
 	if !after.Network.Closed {
-		return inQuestion(texts.Of("sites_network.opens", "now", networkSettings(now)))
+		return []texts.Text{texts.Of("sites_network.opens", "now", networkSettings(now))}
 	}
 	var more []texts.Text
 	for _, port := range after.Network.Ports {
@@ -392,9 +397,9 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 		more = append(more, target)
 	}
 	if len(more) == 0 {
-		return ""
+		return nil
 	}
-	return inQuestion(texts.Of("sites_network.opens_more", "exceptions", more))
+	return []texts.Text{texts.Of("sites_network.opens_more", "exceptions", more)}
 }
 
 func applicationName(spec api.SiteSpec) string {
@@ -593,9 +598,9 @@ type networkChange struct {
 	Before *api.NetworkSpec
 
 	Question string // see networkToChange
-	// Opens is what comes along that the server refuses now, for a form that needs no code for its own sake. With it, that
-	// form needs one too. It is a part of the question.
-	Opens string
+	// Opens reports that something comes along that the server refuses now. With it, a form that needs no code for its own sake
+	// needs one too. The question says what it is.
+	Opens bool
 }
 
 // alongside says for a question what else a job changes that brings these settings of a site to the server, which has now. Of the
@@ -649,7 +654,7 @@ func (s *server) alongside(ctx context.Context, site store.Site, sent api.SiteSp
 	}
 	reason := texts.Of("sites_network.ask_also_not_told")
 	if err != nil {
-		reason = texts.Verbatim(agentSays(err))
+		reason = agentAnswer(err)
 	}
 	return []string{point(texts.Of("sites_network.ask_also_not_known", "reason", reason))}
 }
@@ -699,8 +704,9 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 	// The job brings all settings of the site, and not only this change.
 	lines := append(change.Lines, s.alongside(r.Context(), site, withNetwork(site.Spec, change.After))...)
 	if change.Before != nil {
-		if change.Opens = s.networkOpens(r.Context(), site, withNetwork(site.Spec, *change.Before)); change.Opens != "" {
-			lines = append(lines, point(texts.Of("sites_network.ask_also_opens", "what", change.Opens)))
+		if opens := s.opensInNetwork(r.Context(), site, withNetwork(site.Spec, *change.Before)); len(opens) > 0 {
+			change.Opens = true
+			lines = append(lines, point(append([]texts.Text{texts.Of("sites_network.ask_also_opens")}, opens...)...))
 		}
 	}
 	change.Question = strings.Join(lines, "\n")
@@ -713,7 +719,7 @@ var networkChanged = texts.Of("sites_network.changed_meanwhile")
 func (s *server) prepareNetwork(plan networkPlan) prepare {
 	return func(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 		_, change, ok, err := s.networkToChange(w, r, plan)
-		visitOf(r).needsCode = change.Opens != ""
+		visitOf(r).needsCode = change.Opens
 		return change.Question, ok, err
 	}
 }
@@ -726,7 +732,7 @@ func (s *server) changeNetwork(plan networkPlan) handler {
 		if !ok {
 			return err
 		}
-		if change.Opens != "" && !visitOf(r).needsCode { // since a moment ago
+		if change.Opens && !visitOf(r).needsCode { // since a moment ago
 			return s.renderNetwork(w, r, http.StatusConflict, site, networkChanged, readNetworkTab(r.PostForm))
 		}
 		changed, err := s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), func(spec *api.SiteSpec) { spec.Network = change.After },

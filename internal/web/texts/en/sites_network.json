@@ -240,7 +240,7 @@
   "ask_also_replaced": "**Replaced:** the application behind it at {target}, which gets the requests now.",
   "ask_also_not_known": "**Not known:** what else this changes. It brings all settings of the site in the panel to the server, also the application behind a reverse proxy and whether the site is enabled, and forgets exceptions that only the server has. {reason}",
   "ask_also_not_told": "The agent does not tell what the server has now.",
-  "ask_also_opens": "**At the same time:** {what}",
+  "ask_also_opens": "**At the same time:**",
 
   "opens_new": "The server does not have this site yet, and this creates it with an open network: the site, and whoever has broken into it, then reaches everything on this server and in its private networks.",
   "opens_new_close": "If it is to be closed, as new sites are, choose \"Close the network\" on its tab Network first.",
