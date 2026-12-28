@@ -317,6 +317,11 @@ func TestUpgradeFrom040(t *testing.T) {
 		return err == nil && !list.Looking && len(list.Changed)+len(list.Problems)+len(list.Notes) == 0
 	})
 	checkGuardUnit(t)
+	// The version before had sshd read the rules for sites, but it never asked whether they came while sshd was starting.
+	within(t, time.Minute, "the agent has asked that", inFile("/var/lib/simple-panel/sshd.json", `"Settled":true`))
+	if out, code := (visitorOf{t, clientIP(2), shop, key}).run("id -un"); code != 0 || out != shop.User.String()+"\n" {
+		t.Errorf("a login after the update: exit %d %s", code, out)
+	}
 	within(t, time.Minute, "the rules for the network are there", tableLoaded)
 	time.Sleep(10 * time.Second) // nothing comes later
 	if outcomes := stop(); len(outcomes) != 1 || outcomes["200 site"] < 100 {

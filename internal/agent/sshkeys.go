@@ -478,7 +478,7 @@ const sshReads = 10 * time.Second
 // nearly every start of sshd that looks like this. But whoever may reload it does so once, and rememberSSH ends the question.
 // The reload also activates another file that its owner has changed in the same moments, as the next start of sshd would.
 func (a *Agent) dropInJustBefore(conf sshd.Config) bool {
-	if seen, ok := a.sshSeen(conf.Ports()); ok && seen.Settled {
+	if _, ok := a.sshSeen(conf.Ports()); ok { // sshUnread has looked at the record
 		return false
 	}
 	changed, err := a.changed(a.at(sshDropIn))
