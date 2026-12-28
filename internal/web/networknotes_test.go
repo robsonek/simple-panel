@@ -174,6 +174,9 @@ func TestWhatTheListsSay(t *testing.T) {
 			p.answer.Since, p.answer.Reached.Here = time.Time{}, []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{})}
 		}, "a closed network refuses, since a time that is not known.", "within the last"},
 		"full, and empty since": {func(p *networkPanel) { p.answer.Reached.HereFull = true }, "The list is empty now. It has what was noted since 13 Dec 2026, 10:01 UTC .", nothing},
+		"full, but for helpers": {func(p *networkPanel) {
+			p.answer.Reached.HereFull, p.answer.Reached.Helpers = true, []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}
+		}, "Apart from ports that programs get by chance, the list is empty now.", "The list is empty now"},
 		"only old helpers": {func(p *networkPanel) {
 			p.applied.Network.Closed = true
 			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{}), noteAt(p.time, "", "40001", api.NetworkUse{})}
@@ -635,7 +638,7 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 
 	// The request that confirms it must not read the backup for another minute: the code would end.
 	question := ask(api.BackupNetwork{}, rpc.Failed("the backup could not be read within a minute", nil))
-	wantText(t, "a failure", question, "Not known: what the site reaches in the network then. The backup could not be read within a minute. If its network was closed, its exceptions count again", "If it was a reverse proxy, the application behind it is the one of that time again.")
+	wantText(t, "a failure", question, "Not known: what the site reaches in the network then. The backup could not be read within a minute. If its network was closed, its exceptions count again", "If it was open, it reaches everything on this server and in its private networks again.", "If it was a reverse proxy, the application behind it is the one of that time again.")
 	p.change(func() { p.networkFails = nil })
 	jobs := p.jobs()
 	if res := p.confirm(question); res.StatusCode != 303 || p.networksRead != 1 || p.jobs() != jobs+1 {

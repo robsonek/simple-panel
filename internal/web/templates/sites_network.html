@@ -133,7 +133,8 @@
     <h2>What the site reaches</h2>
     {{template "status-label" .Now}}
     <p class="message mb-0">{{.Now.Text}}</p>
-    {{with .Uses}}<ul class="mt-2 mb-0">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    {{with .Uses}}<p class="mb-0 mt-2">The exceptions that the server has, and who is there today:</p>
+    <ul class="mb-0">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
     {{with .Elsewhere}}<p class="mb-0 mt-2">{{.}}</p>{{end}}
     {{with .Now.Warning}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
     {{range .Unclear}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
@@ -169,7 +170,7 @@
 {{with $list -}}
 {{if .Rows}}<p>{{if .Refused}}What the site has tried and did not get,{{else}}What the site has connected to and a closed network refuses,{{end}} {{template "note-time" .}}. Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it.{{if and $view.Boxes .Boxes}} Tick only what you know that it needs.{{end}}</p>
 {{- else if .Unknown}}
-{{- else if or .Full .More}}<p>The list is empty now. It has what was noted {{template "note-time" .}}.</p>
+{{- else if or .Full .More}}<p>{{if .Helpers}}Apart from ports that programs get by chance, the{{else}}The{{end}} list is empty now. It has what was noted {{template "note-time" .}}.</p>
 {{- else}}<p>{{if .Helpers}}Apart from ports that programs get by chance, the{{else}}The{{end}} panel has noted {{if .Refused}}no refusal{{else}}nothing that a closed network would refuse{{end}} {{template "note-time" .}}. What was tried before that is not known.</p>{{end}}
 {{if .Refused}}<p>Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as <code>169.254.169.254</code>.</p>{{end}}
 {{if and .Young (not .Refused)}}<p>The panel has notes about less than a week, so a job that rarely runs may be missing.</p>{{end}}
