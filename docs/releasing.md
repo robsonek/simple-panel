@@ -13,6 +13,7 @@ The examples use `packages.example.com` for the address and `releases@example.co
 ## What you need
 
 - GnuPG, shellcheck, Go and the program of GitHub on your Mac (`brew install gnupg shellcheck go gh`), and Docker running. `gh` must be 2.102.0 or newer: older ones do not look closely enough at who has attested something. Log in once with `gh auth login`. The scripts only read at GitHub.
+- Lima (`brew install lima`) for the [security checks before signing](#security-checks-before-signing). Run `make vm-base vm-base-web` once to prepare the Debian 13 machines ahead of time.
 - The [settings at GitHub](#settings-at-github).
 - A web host for static files with HTTPS and a domain of your own. Nothing runs on it. Tell it, or the CDN in front of it, not to cache `dists/stable/InRelease`, `Release` and `Release.gpg` for long.
 - A test server: a clean Debian 13 that you can throw away.
@@ -67,6 +68,16 @@ rm -rf /tmp/sp-restore
 
 On a new Mac, restore with `gpg --import /Volumes/USB/simple-panel-signing-key.asc`.
 
+## Security checks before signing
+
+The release script runs `make vm-release-security JOBS=2` on the tagged source after `make check`. A failure stops the release before the repository is signed, including with `--without-github`. You can run that make target in your working tree to try the changes before tagging. It needs network access to download packages and a test S3 server. The tests run that server locally.
+
+Each case gets its own Lima clone. The clean machines check the defaults of new sites, SSH confirmation, firewall rules after a reboot, installation from a repository signed with temporary keys and recovery onto another clean machine. One upgrade stops after unpacking a test package and reboots before completing the configuration. The tests use packages built from the same commit with different test version numbers.
+
+The machines with web packages check the panel and agent permissions, isolation between sites, MariaDB grants, Redis after a crash and PHP resource accounting while another site serves requests. Restic reads every pack in a local test backup before one site is restored. The disk test checks how the panel recovers when space is freed. Sites still [share disk space](security.md).
+
+If a guest test fails, keep the output. The script prints the name of the VM it leaves for inspection. Delete that VM with the command it prints when you are done. The temporary source directory of the release goes away on exit.
+
 ## Publishing a release
 
 Versions are `1.2.0`, or `1.2.0-rc1` for a pre-release, which sorts before `1.2.0`. Every release needs a higher version than the one before: servers never go down to a lower one.
@@ -93,7 +104,7 @@ scripts/release.sh 1.0.0
 
 The script builds the commit that is checked out when it starts, which must have the tag, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, a missing key, and a public key in the source that is not the one in your gpg. It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository).
 
-It gets the packages that GitHub has built from the tag, and checks [who has attested them](#what-the-script-checks-at-github). It builds the same for amd64 and arm64 into `dist/release/1.0.0/` and compares every byte. Then it runs `make check`, builds the documentation and adds the packages to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
+It gets the packages that GitHub has built from the tag, and checks [who has attested them](#what-the-script-checks-at-github). It builds the same for amd64 and arm64 into `dist/release/1.0.0/` and compares every byte. Then it runs `make check` and the [VM tests](#security-checks-before-signing), builds the documentation and adds the packages to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
 
 `SP_REPO_URL` is built into `install.sh`, and every server keeps using it. Choose the domain for good. The script refuses another address than the one in `dist/repo/install.sh`, so that the address of a test repository, left in the shell, does not send new servers there. If the repository really moves, set `SP_MOVE_REPOSITORY=yes` once and keep the old address working.
 

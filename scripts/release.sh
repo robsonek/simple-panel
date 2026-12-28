@@ -135,6 +135,11 @@ if [ -n "$github" ]; then
 	echo "The packages are the same as those that GitHub has built in $repo."
 fi
 make check || die "make check failed"
+# The local test repository uses its own keys and settings, even during key rotation.
+(
+	unset SP_SIGNING_KEY SP_EXTRA_KEYS SP_KEYRING SP_REPO_URL SP_REPO_DIR SP_REPO_LOCKED SP_MOVE_REPOSITORY SP_REPLACE_LOST_KEY
+	make vm-release-security JOBS=2
+) || die "make vm-release-security failed"
 make docs "VERSION=$version" "OUT=$packages/docs"
 SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 

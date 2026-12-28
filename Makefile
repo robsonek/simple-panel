@@ -115,6 +115,20 @@ vm-panel-security:
 	$(MAKE) vm-test BASE=clean RUN='TestInstallFromLocalRepo TestSetupInterrupted TestSetupFirewallRules TestSetupTLSPanelSession TestSetupAccountRecovery TestPackageStatusWithBackups'
 	$(MAKE) vm-test BASE=web RUN=TestTLSForSites
 
+# Before signing a release, check the candidate in disposable guests. Run the
+# batches in order so JOBS bounds the number of guests even under make -j.
+VM_RELEASE_CLEAN := TestDisasterRecovery TestInstallFromLocalRepo \
+	TestPackageResumeAfterUnpack TestSetupFreshSiteDefaults TestSetupFreshAdminHandover
+VM_RELEASE_WEB := TestPackageInstall TestPHPSiteLimits TestRedisIsolationAfterACrash \
+	TestDatabaseGrantsAfterRestore TestRestoreLeavesTheOtherShopRunning TestPackageOnAFullDisk \
+	TestPHPSiteProcessIsolation TestSiteBackgroundPrivileges TestPHPWorkStaysWithOneSite \
+	TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser TestFsopRefusesToRunAsRoot TestPackageAgentSandbox
+
+.PHONY: vm-release-security
+vm-release-security:
+	$(MAKE) vm-test BASE=clean RUN='$(VM_RELEASE_CLEAN)'
+	$(MAKE) vm-test BASE=web RUN='$(VM_RELEASE_WEB)'
+
 # The panel with nginx and PHP in a VM of its own, for a browser on this machine.
 # Run it again to replace the program and keep the data.
 vm-dev:

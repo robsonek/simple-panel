@@ -109,8 +109,8 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 		t.Fatalf("%v\n%s", err, out)
 	}
 	seen, err := os.ReadFile(filepath.Join(c.bin, "seen"))
-	if want := strings.Repeat("the release\n", 4); err != nil || string(seen) != want {
-		t.Errorf("the check and the three builds saw %q, %v, want %q", seen, err, want)
+	if want := strings.Repeat("the release\n", 5); err != nil || string(seen) != want {
+		t.Errorf("the checks and the three builds saw %q, %v, want %q", seen, err, want)
 	}
 	if files := c.files("dist"); files["/dist/repo/dists/stable/InRelease"] == "" || files["/dist/release/1.2.0/simple-panel_1.2.0_arm64.deb"] == "" || files["/dist/release/1.2.0/docs/index.html"] != "1.2.0\n" {
 		t.Errorf("the repository, a package or the documentation is not where it belongs: %v", slices.Sorted(maps.Keys(files)))
@@ -136,9 +136,13 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 
 // Before anything is signed, all checks have passed.
 func TestReleaseSignsNothingAfterAFailedCheck(t *testing.T) {
-	c, _ := tagged(t)
-	c.fail("make", "check")
-	if out, err := c.run("release.sh", "--without-github", "1.2.0"); err == nil || !strings.Contains(out, "make check") || c.signed() {
-		t.Errorf("%v\n%s", err, out)
+	for name, target := range map[string]string{"host": "check", "guests": "vm-release-security"} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := tagged(t)
+			c.fail("make", target)
+			if out, err := c.run("release.sh", "--without-github", "1.2.0"); err == nil || !strings.Contains(out, "make "+target+" failed") || c.signed() {
+				t.Errorf("%v\n%s", err, out)
+			}
+		})
 	}
 }
