@@ -10,9 +10,11 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -35,7 +37,7 @@ const (
 // before its user is created and removed after everything else of the site, so
 // that the panel knows a site at every moment of its existence.
 type accounts struct {
-	NextUID int                // 0 if there is no record yet
+	NextUID int                // 0 if there is no record yet, see startOfNumbers
 	Seen    []int              `json:",omitempty"` // numbers from NextUID on that others had: what is left of them must not become that of a site
 	Users   map[string]account // by user name
 }
@@ -197,8 +199,19 @@ func (a *Agent) rememberOthers() error {
 		return err
 	}
 	accts, err := a.loadAccounts()
-	if err != nil || !accts.remember(users, groups) {
+	if err != nil {
 		return err
+	}
+	begins := false
+	if accts.NextUID == 0 {
+		// Written down now: if whoever has the highest number goes later, nothing says any more where it was.
+		if accts.NextUID, err = a.startOfNumbers(users, groups); err != nil {
+			return err
+		}
+		begins = accts.NextUID > minUID
+	}
+	if !accts.remember(users, groups) && !begins {
+		return nil
 	}
 	return a.saveAccounts(accts)
 }
@@ -219,9 +232,9 @@ func (a *Agent) othersWith(user string, uid int) (others []string, own bool, err
 }
 
 // gone reports whether the number of a site belongs to somebody else by now, and nothing of the site has it any more: a deletion
-// that was cut off had ended everything with the number before that, and says so in endedMarker. Without that, somebody has
-// deleted the user by hand, whether his files are there or not, and what the site has left running cannot be told from what the
-// other one runs. That is an error: to end it could hit him, and to leave it would make it his.
+// that was cut off had ended everything with the number before that, and says so in endedMarker, or nothing of the site has ever
+// run. Otherwise somebody has deleted the user by hand, whether his files are there or not, and what the site has left running
+// cannot be told from what the other one runs. That is an error: to end it could hit him, and to leave it would make it his.
 func (a *Agent) gone(user string, uid int) (bool, error) {
 	others, own, err := a.othersWith(user, uid)
 	if err != nil || own || len(others) == 0 {
@@ -231,15 +244,29 @@ func (a *Agent) gone(user string, uid int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if kind, err := a.unfinished(endedMarker(accts.Users[user].Domain)); err != nil || kind != "" {
+	domain := accts.Users[user].Domain
+	if number, err := a.unfinished(endedMarker(domain)); err != nil || number == strconv.Itoa(uid) {
+		return err == nil, err
+	}
+	if made, err := a.wasMade(domain); err != nil || !made {
 		return err == nil, err
 	}
 	return false, numberTaken(user, uid, others[0])
 }
 
-// endedMarker is there while a site is being deleted of which nothing runs any more. It goes before the record of the account, so
-// no later site of this name can have it.
+// endedMarker is there while a site is being deleted of which nothing runs any more, and has the number of its user. It goes only
+// after the record of the account, for which it is the proof. If one is left over, a later site of this name has another number,
+// and takes it away before it gets one.
 func endedMarker(domain ident.Domain) string { return "ended:" + domain.String() }
+
+// wasMade reports whether the creation of a site has come so far that anything could run for it: its directory comes before that
+// and its spec before PHP. A deletion takes both away only after it has ended everything.
+func (a *Agent) wasMade(domain ident.Domain) (bool, error) {
+	if home, err := a.exists(siteHome(domain)); err != nil || home {
+		return home, err
+	}
+	return a.exists(specPath(domain))
+}
 
 // numberTaken is the error if somebody else has the number of a site of which something can be left. Once he has another one,
 // the site can get its user back, and can be deleted.
@@ -332,6 +359,15 @@ func (a *Agent) numberFor(ctx context.Context, accts *accounts, name string, dom
 		if ok, err = a.keepsNumber(ctx, acct, name, users, groups); err != nil || ok {
 			return acct, err
 		}
+	}
+	if accts.NextUID == 0 {
+		if accts.NextUID, err = a.startOfNumbers(users, groups); err != nil {
+			return account{}, err
+		}
+	}
+	// What an earlier site of this name has left there proves nothing about this one.
+	if err := a.remove(markerPath(endedMarker(domain))); err != nil {
+		return account{}, err
 	}
 	accts.remember(users, groups) // in the same record as the new number, before anything can fail
 	uid, err := nextUID(accts.NextUID, users, groups, accts.Seen)
@@ -470,29 +506,99 @@ func (a *Agent) changePasswd(ctx context.Context, path string, done func() (bool
 }
 
 // nextUID returns the first number from next on that neither a user nor a group
-// has, and that is not in seen. If next is 0, the record of used numbers is missing or was lost, and
-// every number up to the highest one of a site that exists counts as used.
+// has, and that is not in seen.
 func nextUID(next int, users, groups map[string]int, seen []int) (int, error) {
 	taken := map[int]bool{}
 	for _, id := range seen {
 		taken[id] = true
 	}
-	highest := minUID - 1
 	for _, ids := range []map[string]int{users, groups} {
-		for name, id := range ids {
+		for _, id := range ids {
 			taken[id] = true
-			if id <= maxUID && sshd.Match(siteUsers, name) {
-				highest = max(highest, id)
-			}
 		}
-	}
-	if next == 0 {
-		next = highest + 1
 	}
 	for next = max(next, minUID); taken[next]; next++ {
 	}
 	if next > maxUID {
-		return 0, fmt.Errorf("all user IDs from %d to %d were used", minUID, maxUID)
+		return 0, rpc.Conflict(fmt.Sprintf("there is no number left for the user of another site: all from %d to %d were used, each for one site or by an account of this server", minUID, maxUID))
 	}
 	return next, nil
+}
+
+// startOfNumbers returns where the numbers of new sites begin without a record: either there was never a site, or the record is
+// lost. If anything speaks for an earlier site, every number up to the highest that anybody has counts as used, whoever that is:
+// useradd gives a person the one after the last site, so his says something about sites that are deleted. What they have left
+// somewhere must not become that of a new one.
+//
+// Of sites that were all deleted before the record was lost, nothing may be left that speaks for them. If nobody has a number after
+// theirs either, a new site can get one of them. Then nothing on the server says that they were there.
+func (a *Agent) startOfNumbers(users, groups map[string]int) (int, error) {
+	was, highest, who := false, minUID-1, ""
+	count := func(name string, id int) {
+		if id > highest && id <= maxUID {
+			highest, who = id, name
+		}
+	}
+	for _, ids := range []map[string]int{users, groups} {
+		for _, name := range slices.Sorted(maps.Keys(ids)) {
+			was = was || sshd.Match(siteUsers, name)
+			count(name, ids[name])
+		}
+	}
+	// The panel has a certificate too, whose directory is no domain.
+	for _, trace := range []string{specDir + "/*", siteLogDir + "/*", fpmDir + "/*", tlsDir + "/*.*", passwordDir + "/*", redisDir + "/*", api.CronDir + "/*", api.SiteBinDir + "/*", programDir + "/*",
+		sshKeyDir + "/" + siteUsers, crontabDir + "/" + siteUsers, unitDir + "/sp-*", unfinishedDir + "/*.*"} {
+		found, err := filepath.Glob(a.at(trace))
+		if err != nil {
+			return 0, err
+		}
+		was = was || len(found) > 0
+	}
+	// These still have the number of a site whose user is gone: the limits for its SSH sessions, the proof that nothing of it runs any
+	// more, which a deletion takes away last, and its directory.
+	for pattern, number := range map[string]func(path string) (string, error){
+		filepath.Join(unitDir, "user-*.slice.d"): func(path string) (string, error) {
+			return strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "user-"), ".slice.d"), nil
+		},
+		markerPath("ended:*"): func(path string) (string, error) { return a.unfinished(filepath.Base(path)) },
+	} {
+		found, err := filepath.Glob(a.at(pattern))
+		if err != nil {
+			return 0, err
+		}
+		for _, path := range found {
+			text, err := number(path)
+			if err != nil {
+				return 0, err
+			}
+			if id, err := strconv.Atoi(text); err == nil && id >= minUID && id <= maxUID {
+				was = true
+				count(path, id)
+			}
+		}
+	}
+	homes, err := os.ReadDir(a.at(webDir))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	for _, home := range homes {
+		info, err := home.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if owner, ok := info.Sys().(*syscall.Stat_t); ok && int(owner.Uid) >= minUID && int(owner.Uid) <= maxUID {
+			was = true
+			count(filepath.Join(webDir, home.Name()), int(owner.Uid))
+		}
+	}
+	switch {
+	case !was:
+		return minUID, nil
+	case highest == maxUID:
+		return 0, rpc.Conflict(fmt.Sprintf("the record of which numbers sites have had is lost (%s), so a new site gets the number after the highest one on this server. But %s has the last one there is for sites, %d. Give it another number, as the documentation says under \"Accounts for people\", or bring that file back from a backup of the server, and then try again", accountsPath, who, maxUID))
+	}
+	return highest + 1, nil
 }
