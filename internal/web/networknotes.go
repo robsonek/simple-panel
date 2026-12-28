@@ -292,6 +292,7 @@ type networkView struct {
 	Boxes        bool // the site can be closed here, and what it goes on reaching is ticked
 	Allow        bool // more can be allowed here
 	Disabled     bool
+	Off          bool // the site is disabled on the server
 	Loaded       bool // it comes on its own, to a page that waits for it
 }
 
@@ -326,10 +327,14 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 	view.Allow = site.Spec.Network.Closed && len(site.Spec.Network.Texts()) < api.MaxNetworkExceptions
 	if now.Differs {
 		view.Here, view.Wanted = networkInShort(*now.Network), networkInShort(site.Spec.Network)
+		if !sameTarget(answer.Target, site.Spec.Proxy) {
+			view.Here, view.Wanted = view.Here+"; "+targetInShort(answer.Target), view.Wanted+"; "+targetInShort(site.Spec.Proxy)
+		}
 	}
 	reached := noteList{Title: "What it has reached lately", Unknown: true, Open: true}
 	if answer != nil {
 		name := site.Spec.Domain
+		view.Off = answer.Disabled
 		for _, port := range answer.Ports {
 			if slices.Contains(answer.Network.Ports, port.Port) {
 				view.Uses = append(view.Uses, "Port "+port.Port.String()+": "+portToday(port.Use, name))

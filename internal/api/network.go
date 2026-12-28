@@ -174,7 +174,11 @@ const (
 type SiteNetwork struct {
 	// Network is what counts on the server. The settings of the panel can already be others.
 	Network NetworkSpec
-	Rules   string // one of those above
+	// Target is the application of a proxy site, and Disabled whether the site is, both as they count on the server, too. Nil
+	// for other sites.
+	Target   *ident.ProxyTarget `json:",omitempty"`
+	Disabled bool               `json:",omitempty"`
+	Rules    string             // one of those above
 	Problem string `json:",omitempty"` // why they are missing or it is not known, or what is wrong or missing in the lists nevertheless, for people
 
 	// Since is when the kernel began to take notes, mostly at the start of the server: it forgets all of them with a

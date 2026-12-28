@@ -27,7 +27,7 @@ type networkNow struct {
 	statusLabel
 	Text    string
 	Network *api.NetworkSpec // what the agent has applied last, nil if that is not known
-	Differs bool             // it is not what the panel has, and no job is about to change that
+	Differs bool             // it is not what the panel has, or the target of a proxy is not, and no job is about to change that
 	Warning string           // what is wrong nevertheless
 }
 
@@ -64,34 +64,35 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 		return networkNow{statusLabel: unknown, Text: "The agent has not told what this site reaches right now."}, nil
 	}
 	now := networkNow{Network: &answer.Network}
-	now.Differs = !sameNetwork(answer.Network, site.Spec.Network) && site.Status() != store.SiteWorking
+	now.Differs = (!sameNetwork(answer.Network, site.Spec.Network) || !sameTarget(answer.Target, site.Spec.Proxy)) && site.Status() != store.SiteWorking
 	problem := ""
 	if answer.Problem != "" {
 		problem = sentenceEnd(capital(oneLine(answer.Problem)))
 	}
-	applied := site.Spec // which has the target of a proxy
-	applied.Network = answer.Network
+	// With the target of the server: the rules are for that one, until a job has brought another.
+	applied := api.SiteSpec{Domain: domain, Network: answer.Network, Proxy: answer.Target}
+	application := applicationNote(applied)
 	begin := "The settings on the server close the network of this site, but "
 	switch {
 	case !answer.Network.Closed && (answer.Rules != api.NetworkRulesUnknown || !s.maybeClosed(ctx, site)):
 		now.statusLabel = statusLabel{"Open", "status-secondary"}
-		now.Text = "This site reaches everything on this server and in its private network, also the application behind another site, past its password." + applicationNote(applied)
+		now.Text = "This site reaches everything on this server and in its private network, also the application behind another site, past its password." + application
 	case !answer.Network.Closed:
 		now.statusLabel = statusLabel{"Not certain", "status-orange"}
-		now.Text = strings.TrimSpace("The settings on the server open the network of this site, but it is not certain whether the rules for that are in place. Until that is repaired, the network may still be closed. " + problem)
+		now.Text = strings.TrimSpace("The settings on the server open the network of this site, but it is not certain whether the rules for that are in place. Until that is repaired, the network may still be closed." + application + " " + problem)
 	case answer.Rules == api.NetworkRulesLoaded:
 		now.statusLabel = statusLabel{"Closed", "status-green"}
 		now.Text = closedText(applied)
 		now.Warning = problem
 	case answer.Rules == api.NetworkRulesMissing:
 		now.statusLabel = statusLabel{"Open for now", "status-red"}
-		now.Text = strings.TrimSpace(begin + "the rules for that are missing. Until they are there again, it reaches everything. " + problem)
+		now.Text = strings.TrimSpace(begin + "the rules for that are missing. Until they are there again, it reaches everything." + application + " " + problem)
 	case problem != "":
 		now.statusLabel = statusLabel{"Not certain", "status-orange"}
-		now.Text = begin + "it is not certain whether the rules for that are in place. " + problem
+		now.Text = begin + "it is not certain whether the rules for that are in place." + application + " " + problem
 	default:
 		now.statusLabel = unknown
-		now.Text = begin + "it is not known whether the rules for that are in place. Load this page again in a moment."
+		now.Text = begin + "it is not known whether the rules for that are in place. Load this page again in a moment." + application
 	}
 	return now, &answer
 }
@@ -409,6 +410,16 @@ func sameNetwork(a, b api.NetworkSpec) bool {
 	return a.Closed == b.Closed && slices.Equal(a.Texts(), b.Texts())
 }
 
+func sameTarget(a, b *ident.ProxyTarget) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// targetInShort says where a site passes its requests on to.
+func targetInShort(target *ident.ProxyTarget) string {
+	if target == nil {
+		return "no application behind the site"
+	}
+	return "the application behind the site is at " + target.String()
+}
+
 // networkInShort says in a few words what a site reaches.
 func networkInShort(spec api.NetworkSpec) string {
 	switch texts := spec.Texts(); {
@@ -636,8 +647,13 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	if site.Spec.Proxy != nil {
 		lines = append(lines, "- Not closed: the application behind it, at "+site.Spec.Proxy.String()+". It is no part of the site, and nothing here restricts it. Only the SSH sessions and cron jobs of the site are closed.")
 	}
-	if spec, err := s.recordOf(ctx, site); err == nil && spec != nil && spec.Network.Closed && len(spec.Network.Texts()) > 0 {
-		lines = append(lines, "- Forgotten: what the server still allows, "+enumerate(spec.Network.Texts())+". Allow it again afterwards if the site needs it.")
+	if spec, err := s.recordOf(ctx, site); err == nil && spec != nil {
+		if spec.Network.Closed && len(spec.Network.Texts()) > 0 {
+			lines = append(lines, "- Forgotten: what the server still allows, "+enumerate(spec.Network.Texts())+". Allow it again afterwards if the site needs it.")
+		}
+		if spec.Proxy != nil && !sameTarget(spec.Proxy, site.Spec.Proxy) { // the job brings all settings
+			lines = append(lines, "- Replaced: the application behind it at "+spec.Proxy.String()+", which the server still has. By the settings of the panel, "+targetInShort(site.Spec.Proxy)+".")
+		}
 	}
 	if texts := kept.Texts(); len(texts) > 0 {
 		lines = append(lines, "- Allowed as well: "+enumerate(texts)+", over TCP and UDP. That is whoever is there now or later, and for everything that runs in the site, and so also for whoever has broken into it.")

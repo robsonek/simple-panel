@@ -75,7 +75,7 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 				return nil, rpc.Failed("there is no such site", err)
 			}
 			answer := p.answer
-			answer.Network = p.applied.Network
+			answer.Network, answer.Target, answer.Disabled = p.applied.Network, p.applied.Proxy, !p.applied.Enabled
 			for _, port := range slices.Concat(answer.Network.Ports, query.Ports) {
 				answer.Ports = append(answer.Ports, api.NetworkPort{Port: port, Use: p.uses[port.String()], Offer: ofMail(port.String()) && !p.taken[port.String()]})
 			}
@@ -1106,4 +1106,52 @@ func TestThePlatformOfAzureIsNoException(t *testing.T) {
 	if addresses, _ := ownTarget(api.SiteSpec{Proxy: &target}); len(addresses) != 0 {
 		t.Errorf("%v: the rules leave this out", addresses)
 	}
+}
+
+// The rules on the server are for the application that the server has. A change of it can wait or fail.
+func TestTheApplicationIsTheOneOfTheServer(t *testing.T) {
+	const old, wanted = "http://127.0.0.1:3000", "http://127.0.0.1:4000"
+	p := newNetworkPanel(t, "kind", "proxy", "proxy", old)
+	p.set(api.NetworkSpec{Closed: true})
+	target, err := ident.ParseProxyTarget(wanted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := p.site()
+	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Proxy = &target }, "Set", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	const now = "name servers and the application behind it at " + old + "."
+	const differs = "On the server: closed, without exceptions; the application behind the site is at " + old + ". In the panel: closed, without exceptions; the application behind the site is at " + wanted + "."
+	page := p.panel.get(p.path + "/now")
+	wantText(t, "waiting", page, now, "The application behind it, at "+old+", is no part of the site")
+	if text := page.text(); strings.Contains(text, wanted) || strings.Contains(text, "On the server:") {
+		t.Errorf("waiting: %s", text)
+	}
+	p.finish(store.JobFailed, "nginx says no")
+	wantText(t, "failed", p.panel.get(p.path+"/now"), now, differs)
+	wantText(t, "the overview", p.get(p.path+"/line"), "The settings of the panel are others.")
+
+	// Whether the site is disabled is said of the server as well.
+	const off = "The site is disabled, so its PHP"
+	p.agentHas(func() { applied := *p.applied; applied.Enabled = false; p.applied = &applied })
+	wantText(t, "disabled", p.panel.get(p.path+"/now"), off)
+
+	// Open on the server and in the panel, with another application.
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
+	p.requestNetwork(api.NetworkSpec{})
+	p.finish(store.JobFailed, "nginx says no")
+	wantText(t, "open", p.panel.get(p.path+"/now"), "This site reaches everything", "The application behind it, at "+old+",")
+	wantText(t, "closing", p.change(p.get(p.path), p.path+"/close"), "and the application behind it at "+wanted+".", "Replaced: the application behind it at "+old+", which the server still has. By the settings of the panel, the application behind the site is at "+wanted+".")
+
+	for _, rules := range []string{api.NetworkRulesMissing, api.NetworkRulesUnknown} {
+		p.agentHas(func() { p.applied.Network.Closed, p.answer.Rules = true, rules })
+		wantText(t, rules, p.panel.get(p.path+"/now"), "The application behind it, at "+old+", is no part of the site")
+	}
+}
+
+func TestOpeningAProxySiteNamesItsApplication(t *testing.T) {
+	p := newNetworkPanel(t, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
+	p.set(api.NetworkSpec{Closed: true})
+	wantText(t, "the question", p.change(p.get(p.path), p.path+"/open"), "Nothing new for: the application behind it, at http://127.0.0.1:3000.")
 }

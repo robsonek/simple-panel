@@ -357,6 +357,22 @@ func TestWhetherASiteHasItsRules(t *testing.T) {
 	}
 }
 
+// The page puts these beside what counts in the network. The settings of the panel can be others.
+func TestTheApplicationThatTheServerHas(t *testing.T) {
+	n := newNotingKernel(t)
+	spec := closedSpec(proxySite(t, "app.test", "http://127.0.0.1:4000"), nil, nil)
+	spec.Enabled = false
+	n.apply(spec)
+	n.apply(phpSite(t, "a.test"))
+	n.mustEnsure()
+	if got := n.ask(spec.Domain); got.Target == nil || *got.Target != *spec.Proxy || !got.Disabled {
+		t.Errorf("a proxy: %v, disabled: %v", got.Target, got.Disabled)
+	}
+	if got := n.ask(domain(t, "a.test")); got.Target != nil || got.Disabled {
+		t.Errorf("another site: %v, disabled: %v", got.Target, got.Disabled)
+	}
+}
+
 // While a site gets other exceptions, the rules have them before its record does, and the other way round when it is opened.
 // Neither may be said to be loaded.
 func TestExceptionsThatTheRulesDoNotHave(t *testing.T) {

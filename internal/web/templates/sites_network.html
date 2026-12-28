@@ -137,7 +137,7 @@
     {{with .Elsewhere}}<p class="mb-0 mt-2">{{.}}</p>{{end}}
     {{with .Now.Warning}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
     {{range .Unclear}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
-    {{if not .Spec.Enabled}}<p class="mb-0 mt-2">The site is disabled, so its PHP, cron jobs and programs do not run. For its SSH sessions this counts nevertheless.</p>{{end}}
+    {{if .Off}}<p class="mb-0 mt-2">The site is disabled, so its PHP, cron jobs and programs do not run. For its SSH sessions this counts nevertheless.</p>{{end}}
   </div>
 </section>
 {{range .Lists -}}
