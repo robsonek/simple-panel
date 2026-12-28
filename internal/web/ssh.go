@@ -61,7 +61,7 @@ func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 			"They have another port than the one at which it listens, or nobody can tell. Do not have it read them yet: the firewall may not let you in there. Run this command first, which looks at that and says what to do next. Keep the session open until you have logged in with another one:", "sudo simple-panel setup")
 	case ssh.Stale:
 		add("ssh-old-config", "warning", stale,
-			"What it accepts can therefore be different from what the panel shows. To make it read them, run:", "sudo systemctl reload ssh")
+			"What it accepts can therefore be different from what the panel shows. To make it read them, log in to the server, run the command below and keep that session open. Then try in a second terminal whether you can still log in:", "sudo systemctl reload ssh")
 	}
 	if ssh.Down {
 		add("ssh-down", "danger", "No SSH server runs",

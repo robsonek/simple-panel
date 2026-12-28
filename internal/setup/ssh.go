@@ -210,7 +210,7 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 }
 
 // sshUnread reports whether the running sshd may not have read its files as they are now.
-// The times that sshStale looks at do not tell if somebody has copied a file with its time.
+// sshStale leaves out what was changed in the second of the reload, and a time that is still to come.
 func (s *Setup) sshUnread(ctx context.Context, conf sshd.Config) (bool, error) {
 	if reason, err := s.sshStale(ctx, conf); err != nil || reason != "" {
 		return true, err
