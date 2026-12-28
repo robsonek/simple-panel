@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,9 @@ const (
 
 // sshUnclear is for an api.SSHStatus that is Unclear and has no Exceptions.
 const sshUnclear = "The panel cannot tell whether SSH lets some people in with a password or as root: it could not read all files of the SSH server, or not find out whether the server has read them. The reason is in the log of the agent."
+
+// shutOutUnknown is for an api.SSHStatus with ShutOutUnknown.
+const shutOutUnknown = "The panel cannot tell whether the sites can be reached over SSH. The reason is in the log of the agent."
 
 // sshWarnings are on every page, and so not among those of health.
 func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
@@ -61,7 +65,8 @@ func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 	return append(warnings, aboutShutOut(ssh.ShutOut)...)
 }
 
-// namedShutOut is how many sites aboutShutOut names. It is on every page.
+// namedShutOut is how many sites the text of aboutShutOut names. It is on every page. Its Names has all: a mail tells of one that
+// comes later only by its name.
 const namedShutOut = 5
 
 // aboutShutOut says that nobody gets into sites over SSH, for as long as that is so.
@@ -76,16 +81,32 @@ func aboutShutOut(sites []ident.Domain) []warning {
 	title, about := names[0], ""
 	if len(names) > 1 {
 		title = counted(len(names), "site")
+		shown := names
 		if more := len(names) - namedShutOut; more > 0 {
-			names = append(names[:namedShutOut], counted(more, "other"))
+			shown = append(slices.Clone(names[:namedShutOut]), counted(more, "other"))
 		}
-		about = " It is about " + enumerate(names) + "."
+		about = " It is about " + enumerate(shown) + "."
 	}
-	return []warning{{Key: "ssh-sites", Kind: "warning", Title: "Nobody can log in to " + title + " over SSH",
+	return []warning{{Key: "ssh-sites", Kind: "warning", Names: names, Title: "Nobody can log in to " + title + " over SSH",
 		Text: "It is not certain that the SSH server keeps the sites apart, so the panel lets nobody in until it is. The websites go on. The tab SSH of " + sites[0].String() + " says why, and what to do." + about}}
 }
 
-// sshStatus asks the agent who can log in over SSH. unknown says why that is not known.
+// sshUnknown says what the pages do not know about SSH, each as a text of its own. unknown is what sshStatus has returned.
+func sshUnknown(ssh api.SSHStatus, unknown string) (texts []string) {
+	switch {
+	case unknown != "":
+		texts = append(texts, unknown)
+	case ssh.Unclear && len(ssh.Exceptions) == 0:
+		texts = append(texts, sshUnclear)
+	}
+	if ssh.ShutOutUnknown {
+		texts = append(texts, shutOutUnknown)
+	}
+	return texts
+}
+
+// sshStatus asks the agent who can log in over SSH. unknown says why that is not known. What is known of the sites nevertheless
+// is in status.
 func (s *server) sshStatus(ctx context.Context) (status api.SSHStatus, unknown string) {
 	s.sshMu.Lock()
 	wait := time.Now().Before(s.sshAskAfter)
@@ -103,7 +124,7 @@ func (s *server) sshStatus(ctx context.Context) (status api.SSHStatus, unknown s
 		return api.SSHStatus{}, sshNoAgent
 	}
 	if server.SSH.Broken {
-		return api.SSHStatus{Broken: true, ShutOut: server.SSH.ShutOut}, sshBroken
+		return api.SSHStatus{Broken: true, ShutOut: server.SSH.ShutOut, ShutOutUnknown: server.SSH.ShutOutUnknown}, sshBroken
 	}
 	return server.SSH, ""
 }

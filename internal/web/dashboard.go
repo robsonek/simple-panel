@@ -985,7 +985,7 @@ func (h *health) skipSites() {
 	changing := h.changingSites()
 	for _, site := range h.Sites {
 		name := site.Spec.Domain.String()
-		all := func(reason string) { h.skip(name, name, reason, slices.Concat(aboutOneSite, aboutSavedSites)...) }
+		all := func(reason string) { h.skip(name, name, reason, slices.Concat(aboutOneSite, aboutSavedSites, []string{"ssh-sites"})...) }
 		switch {
 		case site.Status() == store.SiteWorking || changing[site.Spec.Domain]:
 			all("It is being changed right now.")
