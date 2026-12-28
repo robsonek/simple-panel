@@ -28,13 +28,16 @@ import (
 	"bytes"
 	"crypto/rand"
 	"embed"
+	"errors"
 	"fmt"
 	"html/template"
+	"log/slog"
 	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -90,10 +93,23 @@ type keyed struct {
 
 type verbatim string
 
-// Of returns the text with a key. The pairs are the names of its values and the values: a string, a
-// number, a time, a Day, what has a String of its own, another Text, or a list of strings or texts,
-// which becomes "a, b and c". The key and the names are always written out, so that a test can compare
-// them with the files.
+// Of returns the text with a key. The pairs are the names of its values and the values. The key and the
+// names are always written out, so that a test can compare them with the files, and it also looks at the
+// types of the values. There are
+//
+//   - strings and whole numbers, also with a type of their own, and what has a String, such as a domain,
+//   - a time.Time, which is written with the minute, and a Day,
+//   - another Text,
+//   - a list of all of these, which becomes "a, b and c".
+//
+// Everything else is an error, because it would come out as Go writes it: a time.Duration, a fraction,
+// true, nil. So is an error: say what is wrong with a text, or show the message with Verbatim if it is
+// from the agent and meant for the owner.
+//
+// A string or a list that is empty leaves its place empty. It can come from outside, and that must not
+// cost the page: where it can be empty, choose another text for that. The address of a link is refused if
+// it leads nowhere, so it is written out or made of a number or a name that was checked, and never what
+// somebody else has chosen.
 func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
 
 // Verbatim is for what no file has, as it is the same in every language: what the agent says, the
@@ -109,15 +125,26 @@ func (v verbatim) text()          {}
 // the minute, and a browser shows it in its own time zone.
 type Day time.Time
 
-// InEnglish writes a text, or a string, for what stays English, such as the status report, and for
-// sentences of the program that have not moved into the files yet. It panics if the text gets other
-// values than it takes, which a test finds before.
-func InEnglish(shown any) string {
-	words, err := English().Plain(shown)
-	if err != nil {
+// InEnglish writes a text, or a string, for what stays English, such as the status report and the mails,
+// and for sentences of the program that have not moved into the files yet. One that cannot be written,
+// because it has other values than it takes, must not take the rest of a report with it: it says so in
+// its place, and the log says why. In a test it panics.
+func InEnglish(shown any) string { return inEnglish(English(), shown, testing.Testing()) }
+
+func inEnglish(english *Language, shown any, test bool) string {
+	words, err := english.Plain(shown)
+	if err == nil {
+		return words
+	}
+	if test {
 		panic(err)
 	}
-	return words
+	slog.Error("a text of the panel cannot be written", "error", err)
+	what := "A text"
+	if k, ok := shown.(*keyed); ok && k != nil {
+		what = "The text " + k.key
+	}
+	return "(" + what + " is missing here. That is a mistake in the panel, and its log says more.)"
 }
 
 // Language writes texts.
@@ -211,8 +238,12 @@ func (w *writer) text(t Text) error {
 			}
 		}
 		return nil
+	case item:
+		return w.value("", t.value)
 	case *keyed:
-		return w.keyed(t)
+		if t != nil {
+			return w.keyed(t)
+		}
 	}
 	return fmt.Errorf("texts: a %T is no text", t)
 }
@@ -231,7 +262,14 @@ func (w *writer) keyed(k *keyed) error {
 		_, size, _ := integer(values["n"]) // values has looked at it
 		form = e.plural.of(size)
 	}
-	if err := w.parts(e.forms[form], values); err != nil {
+	parts, ok := e.forms[form]
+	if !ok {
+		return fmt.Errorf("texts: %s has no form %s", k.key, form)
+	}
+	// What a translation lacks is English, with all that is in it.
+	defer func(l *Language) { w.language = l }(w.language)
+	w.language = e.language
+	if err := w.parts(parts, values); err != nil {
 		return fmt.Errorf("texts: %s: %w", k.key, err)
 	}
 	return nil
@@ -300,7 +338,7 @@ func linkTarget(value any) (string, error) {
 	}
 	inPanel := strings.HasPrefix(target, "/") && !strings.HasPrefix(target, "//") && !strings.ContainsAny(target, "\\\t\r\n")
 	if !inPanel && !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "https://") && !strings.HasPrefix(target, "http://") {
-		return "", fmt.Errorf("%q is no address for a link", target)
+		return "", errors.New("this is no address for a link") // which is not for the log
 	}
 	return target, nil
 }
@@ -309,17 +347,6 @@ func (w *writer) value(name string, value any) error {
 	switch v := value.(type) {
 	case Text:
 		return w.text(v)
-	case []Text:
-		return w.list(v)
-	case []string:
-		list := make([]Text, len(v))
-		for i, words := range v {
-			list[i] = Verbatim(words)
-		}
-		return w.list(list)
-	case string:
-		w.words(v)
-		return nil
 	case time.Time:
 		at, err := w.language.Time(v)
 		if w.html {
@@ -332,10 +359,24 @@ func (w *writer) value(name string, value any) error {
 		day, err := w.language.date("language.day", time.Time(v))
 		w.words(day)
 		return err
+	case error, time.Duration, time.Month, time.Weekday, *time.Time:
+		return fmt.Errorf("the value %s is a %T", name, value)
 	}
-	if v, ok := value.(fmt.Stringer); ok && name != "n" { // such as a domain
+	of := reflect.ValueOf(value)
+	if v, ok := value.(fmt.Stringer); ok && name != "n" && (of.Kind() != reflect.Pointer || !of.IsNil()) { // such as a domain
 		w.words(v.String())
 		return nil
+	}
+	switch {
+	case of.Kind() == reflect.String:
+		w.words(of.String())
+		return nil
+	case of.Kind() == reflect.Slice && of.Type().Elem().Kind() != reflect.Uint8: // which would be bytes
+		list := make([]Text, of.Len())
+		for i := range list {
+			list[i] = item{of.Index(i).Interface()}
+		}
+		return w.list(list)
 	}
 	if negative, size, ok := integer(value); ok {
 		digits := strconv.FormatUint(size, 10)
@@ -360,7 +401,7 @@ func (w *writer) value(name string, value any) error {
 func (w *writer) list(list []Text) error {
 	switch len(list) {
 	case 0:
-		return fmt.Errorf("a list has nothing in it")
+		return nil
 	case 1:
 		return w.text(list[0])
 	case 2:
@@ -374,6 +415,12 @@ type commas []Text
 
 func (commas) String() string { return unwritten("a list") }
 func (commas) text()          {}
+
+// item is one of a list.
+type item struct{ value any }
+
+func (item) String() string { return unwritten("in a list") }
+func (item) text()          {}
 
 // integer returns a whole number without its sign, because plurals do not depend on that.
 func integer(value any) (negative bool, size uint64, ok bool) {
