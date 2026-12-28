@@ -642,17 +642,13 @@ func TestTheTabHidesNoStateEither(t *testing.T) {
 		text := page.text()
 		wrong := func(what string) { t.Errorf("%s: %s: %s", state, what, text) }
 		for _, reason := range state.reasons {
-			// Of a run in which something was wrong with the place alone, the site knows nothing. If the site has a reason of
-			// its own, that one counts.
-			if state.run != "failed" && state.run != "never succeeded" && !(state.run == "nothing" && strings.HasPrefix(state.site, "failed")) || reason == "a table is broken" {
-				if !strings.Contains(text, reason) {
-					wrong("it does not say " + reason)
-				}
+			if !strings.Contains(text, reason) {
+				wrong("it does not say " + reason)
 			}
 		}
-		saved := state.site == "saved" && slices.Contains([]string{"well", "failed", "never succeeded", "none has ended", "cut off"}, state.run)
-		if state.run == "cut off" { // the site was saved before that
-			saved = false
+		saved := state.site == "saved" && slices.Contains([]string{"well", "failed", "never succeeded"}, state.run)
+		if state.run == "none has ended" { // so none has left the site out
+			saved = state.site == "saved" || state.site == "left out"
 		}
 		if strings.Contains(text, "Remote Saved") != saved || !strings.Contains(text, "On this server Saved") {
 			wrong("saved, or not")

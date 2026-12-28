@@ -302,6 +302,10 @@ func (h *health) siteInPlace(p api.BackupPlace, now time.Time) sitePlace {
 	default:
 		row.statusLabel, row.Says = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}, nil
 	}
+	// With the panel itself, or with others. If nothing could be saved, the states have it.
+	if own := itself(p); own.Error != "" && (p.Own == nil || !own.Whole) && (one.Error == "" || !strings.Contains(own.Error, one.Error)) {
+		row.Says = append(row.Says, texts.Of("sites_backups.other_problem", "reason", oneReason(own.Error)))
+	}
 	return row
 }
 
