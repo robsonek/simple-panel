@@ -37,7 +37,9 @@ type DiskUsage struct {
 	Sites  []SiteUse
 	Others []OtherUse
 	Disks  []DiskUse
-	Looked time.Time // at the disks, which the agent does every few minutes. Zero if it has not yet
+	// UnknownDisks are the paths of those that did not answer at the last look, see ServerStatus.
+	UnknownDisks []string
+	Looked       time.Time // at the disks, which the agent does every few minutes. Zero if it has not yet
 }
 
 // SiteUse is how much a site takes.

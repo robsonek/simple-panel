@@ -180,27 +180,46 @@ func (l *diskLook) look(find func() ([]api.Disk, []string)) ([]api.Disk, []strin
 }
 
 func (a *Agent) findDisks() (disks []api.Disk, unknown []string) {
-	seen := map[uint64]bool{}
-	for _, path := range diskPaths {
+	disks, unknown, _ = a.disksByDevice()
+	return disks, unknown
+}
+
+// isBelow reports whether a path is one of those that do not answer or is in one, so that each is said once.
+func isBelow(path string, unknown []string) bool {
+	return slices.ContainsFunc(unknown, func(above string) bool { return path == above || above != "/" && within(path, above) })
+}
+
+// disksByDevice is findDisks with the path of each disk by the number of its device.
+func (a *Agent) disksByDevice() (disks []api.Disk, unknown []string, devices map[uint64]string) {
+	paths := slices.Clone(diskPaths)
+	for _, place := range usagePlaces {
+		if !slices.Contains(paths, place.path) {
+			paths = append(paths, place.path)
+		}
+	}
+	devices = map[uint64]string{}
+	for _, path := range paths {
 		disk, device, err := a.disk(a.at(path))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			slog.Warn("cannot tell how full a disk is", "path", path, "error", err)
-			unknown = append(unknown, path)
+			if !isBelow(path, unknown) {
+				slog.Warn("cannot tell how full a disk is", "path", path, "error", err)
+				unknown = append(unknown, path)
+			}
 			continue
 		}
-		if disk.Path = path; !seen[device] {
-			seen[device] = true
+		if disk.Path = path; devices[device] == "" {
+			devices[device] = path
 			disks = append(disks, disk)
 		}
 	}
-	return disks, unknown
+	return disks, unknown, devices
 }
 
 // diskPaths are the directories that can have a disk of their own and that nothing works
-// without, the most important ones first.
+// without, the most important ones first. Those of usagePlaces come after them.
 var diskPaths = []string{"/", "/var", "/var/www", "/var/lib/mysql", "/var/log", "/var/backups", "/boot"}
 
 // diskOf describes the file system of path, and returns the number of its device.

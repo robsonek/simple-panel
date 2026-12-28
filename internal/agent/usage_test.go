@@ -96,7 +96,7 @@ func (u *usageServer) site(name string) api.SiteUse {
 
 func (u *usageServer) count() {
 	u.t.Helper()
-	if err := u.countSites(u.t.Context(), false); err != nil {
+	if err := u.countSites(u.t.Context()); err != nil {
 		u.t.Fatal(err)
 	}
 }
