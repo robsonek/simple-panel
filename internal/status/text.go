@@ -152,6 +152,13 @@ func (s Server) print(w io.Writer) {
 		fmt.Fprintf(w, "  - %s\n", advice.Title)
 		if advice.Command != "" {
 			fmt.Fprintf(w, "      %s\n", advice.Command)
+			continue
+		}
+		if len(advice.Names) > 0 {
+			fmt.Fprintf(w, "      %s\n", strings.Join(advice.Names, ", "))
+		}
+		if advice.Text != "" {
+			fmt.Fprintf(w, "      %s\n", advice.Text)
 		}
 	}
 }

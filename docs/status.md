@@ -36,7 +36,7 @@ Only a few answers are given within ten seconds, one after the other. So a scrip
 
 The line **Network** of a site has "open" or "closed", and the exceptions of a closed one, see [What a site reaches](sites.md#what-a-site-reaches). An open site is no problem, so it changes no exit code. In the report about the whole server, all open sites together are one recommendation.
 
-"closed by its settings" means that the server is to close the network, but that it is not certain whether the rules for that are in place. If something is wrong with them, that is among the problems. The user of a site always reads it like that: how the server is protected, only its administrator learns.
+"closed by its settings" means that the server is to close the network, but that it is not certain whether the rules for that are in place. If something is wrong with them, that is among the problems. In the same way, "open by its settings" is a site that may still be refused something, because the rules could not be changed when it was opened. The user of a site always reads "by its settings": how the server is protected, only its administrator learns.
 
 ## The exit code
 

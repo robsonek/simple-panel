@@ -1169,20 +1169,20 @@ func (a *Agent) stillClosed(ctx context.Context, open []networkSite) (names []st
 }
 
 // networkTrouble is what is wrong with the rules for all closed sites, or "", and the closed sites that do not start although
-// the rules are there again. unknown: nobody has looked yet.
-func (a *Agent) networkTrouble() (problem string, idle []string, unknown bool) {
+// the rules are there again. inPlace: there is a problem, but not with the rules. unknown: nobody has looked yet.
+func (a *Agent) networkTrouble() (problem string, inPlace bool, idle []string, unknown bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	problem = a.networkProblem
-	if problem == "" && a.networkAway != "" {
-		problem = "the rules for what sites reach in the network cannot be loaded again: " + a.networkAway
+	problem, inPlace = a.networkProblem, a.networkInPlace
+	if (problem == "" || inPlace) && a.networkAway != "" {
+		problem, inPlace = "the rules for what sites reach in the network cannot be loaded again: "+a.networkAway, false
 	}
-	return problem, a.networkIdle, !a.networkLooked
+	return problem, inPlace, a.networkIdle, !a.networkLooked
 }
 
 // networkWarning is what the page of a closed site says if something is wrong with the rules, or "".
 func (a *Agent) networkWarning(spec api.SiteSpec) string {
-	problem, idle, unknown := a.networkTrouble()
+	problem, inPlace, idle, unknown := a.networkTrouble()
 	a.mu.Lock()
 	still := slices.Contains(a.networkStill, spec.Domain.String())
 	a.mu.Unlock()
@@ -1191,6 +1191,8 @@ func (a *Agent) networkWarning(spec api.SiteSpec) string {
 		return "The network of this site is open, but the site may still be refused what a closed one is refused, because " + problem + ". The panel tries it again by itself."
 	case !spec.Network.Closed:
 		return ""
+	case inPlace:
+		return "The network of this site is closed, but " + problem + ". If that is about this site, it could start without them after a restart of the server."
 	case problem != "":
 		return "The network of this site is closed, but " + problem + ". Until that is repaired, the site may not start after a restart of the server, and it is not certain what it reaches."
 	case slices.Contains(idle, spec.Domain.String()):
@@ -1374,7 +1376,7 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 	}
 	setup, err := a.panelSetup()
 	if err == nil && !setup.Finished {
-		a.sayNetwork("", false)
+		a.sayNetwork("", false, false)
 		return errNotSetUp
 	}
 	a.mu.Lock()
@@ -1402,7 +1404,7 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 		slog.Error("the rules for what sites reach in the network are not in place", "error", err)
 		sites, sitesErr := a.networkSites(nil)
 		still, stillErr := a.stillClosed(ctx, sites.open)
-		a.sayNetwork(networkText(err), sitesErr != nil || stillErr != nil || len(sites.closed) > 0 || len(still) > 0)
+		a.sayNetwork(networkText(err), sitesErr != nil || stillErr != nil || len(sites.closed) > 0 || len(still) > 0, false)
 		a.mu.Lock()
 		a.networkStill = still
 		a.mu.Unlock()
@@ -1431,14 +1433,14 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 // reportNetwork says how closed sites are once the rules are in place.
 func (a *Agent) reportNetwork() error {
 	sites, err := a.networkSites(nil)
-	problem, loose := "", ""
+	problem, loose, inPlace := "", "", err == nil // without one of the records, no new rules can be made either
 	if err == nil {
 		loose, err = a.looseSites(sites)
 	}
 	if err != nil {
 		problem = "it cannot be told whether closed sites need the rules for what they reach in the network: " + plain(err)
 	}
-	a.sayNetwork(problem, err != nil || len(sites.closed) > 0)
+	a.sayNetwork(problem, err != nil || len(sites.closed) > 0, inPlace && err != nil)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.networkLoose = loose
@@ -1446,10 +1448,10 @@ func (a *Agent) reportNetwork() error {
 }
 
 // sayNetwork has the pages say how the rules are.
-func (a *Agent) sayNetwork(problem string, closed bool) {
+func (a *Agent) sayNetwork(problem string, closed, inPlace bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.networkProblem, a.networkLooked, a.networkClosed = problem, true, closed
+	a.networkProblem, a.networkLooked, a.networkClosed, a.networkInPlace = problem, true, closed, inPlace
 }
 
 // watchNetwork listens to the kernel until ctx ends, and says at once when somebody changes the table.

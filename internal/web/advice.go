@@ -123,16 +123,17 @@ const (
 	networkMissing = "rules"
 	networkFiles   = "files"
 	networkStart   = "start"
+	networkIdle    = "idle"
 )
 
 // adviceAboutNetwork is about rules that cannot be loaded while no site is closed. A server whose kernel has none for such
 // rules can only be left as it is, and nothing is lost there. As soon as a site is closed, this is a warning that stays.
 func adviceAboutNetwork(s api.ServerStatus) (a advice, ok bool) {
-	if s.NetworkProblem == "" || s.NetworkClosed {
+	if networkBroken(s) == "" || s.NetworkClosed {
 		return advice{}, false
 	}
 	return advice{Key: networkAdvice, State: "all-open", Title: networkTitle, Command: networkCommand,
-		Why: sentenceEnd(capital(s.NetworkProblem)) + " Nothing that worked before is affected, and all sites run as usual. As long as no site is closed, these rules only note what the sites reach, so you can hide this. The panel tries it again every few minutes. The command shows more."}, true
+		Why: sentenceEnd(capital(s.NetworkProblem)) + " Nothing that worked before is affected, and all sites run as usual. But no site can be closed, so a new one is open and reaches everything on this server and in its private networks. If the server is one that knows no such rules, there is nothing to repair, and you can hide this. The panel tries it again every few minutes. The command shows more."}, true
 }
 
 // adviceAboutOpenSites is about all sites that reach everything on the server, as they are there and not as the panel wants

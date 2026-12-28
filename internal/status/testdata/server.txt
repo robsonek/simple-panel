@@ -27,6 +27,9 @@ Server
 Recommendations, which are no problems
   - This server has no swap
       sudo simple-panel server swap
+  - 1 site reaches everything
+      blog.test
+      Close it on its tab Network.
 
 Sites
   blog.test  disabled   static, 0 B of memory, programs not known, network open, no backup yet

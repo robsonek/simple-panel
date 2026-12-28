@@ -89,8 +89,10 @@ type ServerStatus struct {
 	// agent has only just started and has not looked yet. NetworkClosed: a site is closed, or could be, so the rules matter.
 	NetworkProblem                string
 	NetworkUnknown, NetworkClosed bool
-	// NetworkIdle: the rules are in place and can be changed, and NetworkProblem is only about closed sites that do not start.
-	NetworkIdle bool
+	// NetworkInPlace: there is a NetworkProblem, but the rules are in place and can be changed. It is about closed sites that do
+	// not start nevertheless, which NetworkIdle names, or about something that cannot be found out about closed sites.
+	NetworkInPlace bool
+	NetworkIdle    string
 	// NetworkLoose names the closed sites that could start without the rules, because somebody has changed their files.
 	NetworkLoose string
 	// NetworkWaited names the closed sites that did not start with the server, because the rules were not there. That was

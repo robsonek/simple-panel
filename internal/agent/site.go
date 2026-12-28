@@ -956,15 +956,18 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	} else if warning != "" {
 		state.Warnings = append(state.Warnings, warning)
 	}
-	if warning := a.networkWarning(*spec); warning != "" {
-		state.Warnings = append(state.Warnings, warning)
+	network := a.networkWarning(*spec)
+	if network != "" {
+		state.Warnings = append(state.Warnings, network)
 	}
 	state.Applied = spec.Fingerprint()
 	if state.ByHand, err = a.byHandOf(*spec); err != nil {
 		return state, err
 	}
 	state.Empty = a.isEmpty(ctx, *spec)
-	state.Drift, state.OfServer, err = a.drift(ctx, *spec)
+	if state.Drift, state.OfServer, err = a.drift(ctx, *spec); network != "" {
+		state.OfServer = append(state.OfServer, network) // whether a protection is off is nothing for whoever is in the site
+	}
 	return state, err
 }
 

@@ -530,6 +530,11 @@ func TestOpenSitesAreARecommendation(t *testing.T) {
 		t.Errorf("the report: %+v", r)
 	}
 
+	// Closed sites that do not start are no reason against it.
+	p.status.NetworkProblem, p.status.NetworkInPlace, p.status.NetworkIdle, p.status.NetworkClosed = "they do not start", true, "c.example", true
+	p.wantAdvice("a closed site does not start", []string{"open-sites"}, nil)
+	p.status.NetworkProblem, p.status.NetworkInPlace, p.status.NetworkIdle, p.status.NetworkClosed = "", false, "", false
+
 	// Nobody can follow it, or nobody knows. Then there is something else to say.
 	for name, change := range map[string]func(){
 		"the rules cannot be loaded": func() { p.status.NetworkProblem = "no nft" },

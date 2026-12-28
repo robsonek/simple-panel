@@ -470,9 +470,17 @@ func (h *health) aboutServer() {
 		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
 	}
 	h.aboutGuards()
-	if h.Server.NetworkProblem != "" && h.Server.NetworkClosed { // otherwise see adviceAboutNetwork
+	switch problem := sentenceEnd(capital(h.Server.NetworkProblem)); {
+	case problem == "" || !h.Server.NetworkClosed && !h.Server.NetworkInPlace: // see adviceAboutNetwork
+	case h.Server.NetworkIdle != "":
+		h.warn(warning{Key: "network-rules", Names: []string{networkIdle}, Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites do not start",
+			Text: "The rules for what they reach in the network were not there when they were to start. The rules are in place again, but these sites still do not start: " + h.Server.NetworkIdle + ". The logs of each site say why. All other sites run as usual."})
+	case h.Server.NetworkInPlace:
+		h.warn(warning{Key: "network-rules", Names: []string{networkFiles}, Kind: "warning", Path: "/server", Section: stateSection, Title: "It is not known whether closed sites wait for their rules",
+			Text: problem + " The rules are in place. But a closed site whose files are damaged could start without them after a restart of the server. The panel looks again every few minutes."})
+	default:
 		h.warn(warning{Key: "network-rules", Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: stateSection, Title: networkTitle,
-			Text:    sentenceEnd(capital(h.Server.NetworkProblem)) + " All other sites run as usual. The panel tries it again every few minutes. To see more, run on the server:",
+			Text:    problem + " All other sites run as usual. The panel tries it again every few minutes. To see more, run on the server:",
 			Command: networkCommand})
 	}
 	if h.Server.NetworkLoose != "" {

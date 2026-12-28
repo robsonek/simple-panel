@@ -62,7 +62,8 @@ func TestTheFormForANewSiteSaysWhatItReaches(t *testing.T) {
 		"in order":                 {},
 		"nobody has looked":        {server: api.ServerStatus{NetworkUnknown: true}},
 		"no answer":                {err: errors.New("hang up")},
-		"another does not start":   {server: api.ServerStatus{NetworkProblem: "these do not start: a.example", NetworkIdle: true}},
+		"another does not start":   {server: api.ServerStatus{NetworkProblem: "these do not start: a.example", NetworkInPlace: true, NetworkIdle: "other.example"}},
+		"something is not known":   {server: api.ServerStatus{NetworkProblem: "it cannot be told whether closed sites need the rules", NetworkInPlace: true}},
 		"the rules cannot be made": {server: api.ServerStatus{NetworkProblem: "the kernel has no nf_tables"}, open: true},
 	} {
 		p.server, p.serverErr = tt.server, tt.err
@@ -123,7 +124,7 @@ func TestANewSiteIsOnlyOpenWithACode(t *testing.T) {
 
 // A site that the server has keeps what it reaches, and the question says so.
 func TestATakeoverKeepsTheNetwork(t *testing.T) {
-	const unknown, opens = "It is not known what it reaches in the network now. Its network is closed then", "If its network was closed, it is open then"
+	const unknown, opens = "It is not known what it reaches in the network now. Its network is closed then", "at present: no nft. To find out more, run on the server: sudo systemctl status simple-panel-network. So the network of b.example is open then, also if it was closed: the site, and whoever breaks into it, reaches everything"
 	exists, broken := api.SiteState{Exists: true}, api.ServerStatus{NetworkProblem: "no nft"}
 	record := func(network api.NetworkSpec) *api.SiteSpec {
 		return &api.SiteSpec{Domain: domain("b.example"), User: ident.DeriveSiteUser(domain("b.example")), Network: network}
@@ -136,7 +137,7 @@ func TestATakeoverKeepsTheNetwork(t *testing.T) {
 		says   string
 		want   string
 	}{
-		"open":                      {exists, nil, record(api.NetworkSpec{}), api.ServerStatus{}, "What it reaches in the network stays: its network is open.", "open"},
+		"open":                      {exists, nil, record(api.NetworkSpec{}), api.ServerStatus{}, "What it reaches in the network stays: its network is open: the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords. You can close it on its tab Network afterwards.", "open"},
 		"closed":                    {exists, nil, record(closedExcept([]string{"25"})), api.ServerStatus{}, "its network is closed, except for port 25 of this server.", "closed, except for port 25 of this server"},
 		"closed, without the rules": {exists, nil, record(closedExcept([]string{"25"})), broken, "its network is closed, except for port 25 of this server.", "closed, except for port 25 of this server"},
 		"cut off":                   {exists, nil, nil, api.ServerStatus{}, unknown, "closed, without exceptions"},
@@ -168,12 +169,18 @@ func TestQuestionsAboutSitesNameTheNetwork(t *testing.T) {
 	recreate := func() string {
 		return p.post(sitePath(p.site())+"/recreate", "version", p.version()).text()
 	}
-	if got := recreate(); !strings.Contains(got, "Its network is closed, without exceptions, as the panel has it.") || strings.Contains(got, "cannot be created") {
+	if got := recreate(); !strings.Contains(got, "It has the network that the panel has for it: its network is closed, without exceptions.") || strings.Contains(got, "cannot be created") {
 		t.Errorf("anew: %s", got)
 	}
 	p.server.NetworkProblem = "no nft"
 	if got := recreate(); !strings.Contains(got, "at present: no nft.") || !strings.Contains(got, "Until that is repaired, the site cannot be created.") {
 		t.Errorf("anew without rules: %s", got)
+	}
+	// An open one can be created nevertheless, and the question says what that is.
+	p.requestNetwork(api.NetworkSpec{})
+	p.finish(store.JobSucceeded, "")
+	if got := recreate(); strings.Contains(got, "cannot be created") || !strings.Contains(got, "its network is open: the site, and whoever breaks into it, reaches everything") || !strings.Contains(got, "You can close it on its tab Network afterwards.") {
+		t.Errorf("anew and open: %s", got)
 	}
 }
 

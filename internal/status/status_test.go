@@ -28,7 +28,7 @@ func full() Report {
 			Disks: []Disk{{"/", 40 << 30, 100 << 30, 41}}, Services: []Service{{"nginx", "running"}, {"mariadb", "running"}}, Updates: &Updates{Pending: new(3), Security: new(1), Looked: before(2)}, RebootNeeded: new(true),
 			Backups:         &Backups{Next: new(at.Add(4 * time.Hour)), Places: []Place{{"local", before(20), false}, {"remote", nil, true}}},
 			Versions:        map[string]string{"nginx": "1.28.0", "debian": "13.2", "php8.4": "8.4.15"},
-			Recommendations: []Problem{{Key: "swap", Title: "This server has no swap", Command: "sudo simple-panel server swap"}},
+			Recommendations: []Problem{{Key: "swap", Title: "This server has no swap", Command: "sudo simple-panel server swap"}, {Key: "open-sites", Names: []string{"blog.test"}, Title: "1 site reaches everything", Text: "Close it on its tab Network."}},
 		},
 		Sites: []Site{
 			{Domain: "blog.test", Kind: "static", State: "disabled", MemoryBytes: new(int64(0)), Redis: []Redis{}, CronJobs: []CronJob{}, Network: &Network{Certain: true}, Backups: []Place{{Name: "local"}}},

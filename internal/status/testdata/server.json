@@ -102,6 +102,17 @@
         "title": "This server has no swap",
         "text": "",
         "command": "sudo simple-panel server swap"
+      },
+      {
+        "key": "open-sites",
+        "level": "",
+        "site": "",
+        "names": [
+          "blog.test"
+        ],
+        "title": "1 site reaches everything",
+        "text": "Close it on its tab Network.",
+        "command": ""
       }
     ]
   },

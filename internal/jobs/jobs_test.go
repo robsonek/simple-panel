@@ -203,11 +203,14 @@ func TestAnAgentErrorBecomesTheMessage(t *testing.T) {
 
 // During an update, a newer panel can ask an agent from before for something that it has never heard of.
 func TestAnOlderAgentIsNamed(t *testing.T) {
-	q := newQueue(t, func(string, json.RawMessage, rpc.Progress) (any, error) {
-		return nil, rpc.Invalid(`unknown field "Network"`)
-	})
+	answer := rpc.Invalid(`unknown field "Network"`)
+	q := newQueue(t, func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, answer })
 	q.start()
 	if job := q.wait(q.enqueue(api.OpSiteApply, nil), store.JobFailed); !strings.Contains(job.Message, "still that of an earlier version") || strings.Contains(job.Message, "unknown field") {
+		t.Errorf("message %q", job.Message)
+	}
+	answer = rpc.Conflict("unknown field in the configuration of nginx") // which is something else
+	if job := q.wait(q.enqueue(api.OpSiteApply, nil), store.JobFailed); job.Message != answer.Message {
 		t.Errorf("message %q", job.Message)
 	}
 }

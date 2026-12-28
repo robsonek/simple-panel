@@ -366,8 +366,9 @@ func TestTheFilesOfAClosedSite(t *testing.T) {
 	} {
 		n.networkIdle, n.networkAway, n.networkLooked = nil, "", true
 		set()
-		if state := n.status(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], want) {
-			t.Errorf("%q, want %q", state.Warnings, want)
+		// The user of the site does not get to read it.
+		if state := n.status(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], want) || !slices.Contains(state.OfServer, state.Warnings[0]) {
+			t.Errorf("%q, want %q, of the server: %q", state.Warnings, want, state.OfServer)
 		}
 	}
 	n.networkProblem = "the rules are missing"
@@ -810,5 +811,54 @@ func TestANewSiteThatCannotBeClosed(t *testing.T) {
 	}
 	if err := create(spec); err != nil {
 		t.Errorf("open: %v", err)
+	}
+}
+
+// The message about a new site is only for one that the panel creates: the settings of one that is there stay as they were.
+func TestASiteThatIsThereIsNotCalledNew(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.mustRequest(spec)
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	if _, err := n.request(closedSpec(spec, nil, nil)); err == nil || strings.Contains(err.Error(), "was not created") {
+		t.Errorf("%v", err)
+	}
+	// Also with the word that it is new, if a creation of it was cut off after its record.
+	n.write(markerPath(spec.Domain.String()), markApply)
+	if _, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: closedSpec(spec, nil, nil), New: true}, func(string) {}); err == nil || strings.Contains(err.Error(), "was not created") {
+		t.Errorf("%v", err)
+	}
+}
+
+// What cannot be found out about the files of a closed site says nothing about the rules, so others can still be closed.
+func TestAFileOfAClosedSiteThatCannotBeRead(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.apply(spec)
+	n.close(spec, true)
+	if err := n.renewNetwork(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	path := n.at(networkDropIns(spec.User.String(), 20000)[0].path)
+	if err := errors.Join(os.Remove(path), os.Symlink(path, path)); err != nil { // reading it is an error, and it is not missing
+		t.Fatal(err)
+	}
+	if err := n.reportNetwork(); err == nil {
+		t.Fatal("the file can be read")
+	}
+	if s := n.machine(); s.NetworkProblem == "" || !s.NetworkInPlace || s.NetworkIdle != "" || !s.NetworkClosed {
+		t.Errorf("%+v", s)
+	}
+	n.networkAway = "nft says no" // that is worse
+	if s := n.machine(); s.NetworkInPlace || !strings.Contains(s.NetworkProblem, "nft says no") {
+		t.Errorf("%+v", s)
+	}
+	n.networkAway = ""
+	n.write(specPath(spec.Domain), "{")
+	if err := n.reportNetwork(); err == nil {
+		t.Fatal("the record can be read")
+	}
+	if s := n.machine(); s.NetworkInPlace {
+		t.Errorf("without a record, no rules can be made: %+v", s)
 	}
 }

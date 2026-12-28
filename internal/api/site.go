@@ -246,7 +246,7 @@ type SiteState struct {
 	// Drift lists what differs from the last applied SiteSpec. Applying the site
 	// again repairs it.
 	Drift []string
-	// OfServer are those of Drift that are about the server and not about this site alone. The user of the site does not
+	// OfServer are those of Drift and Warnings that are about the server and not about this site alone. The user of the site does not
 	// get to read them.
 	OfServer []string
 	// ByHand are the files of the site that somebody has changed. Applying the site, also with

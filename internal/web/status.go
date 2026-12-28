@@ -630,7 +630,7 @@ func (h *health) onlyAbout(domain ident.Domain) {
 
 // aboutState adds what the overview of a site says about it. Its Redis and its programs are among the other warnings.
 // Whoever has taken over a site must not learn here that a protection against him is off. So owner leaves out
-// differences that are only about the server.
+// differences and warnings that are only about the server.
 func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *oneSite, owner bool) {
 	name := site.Spec.Domain.String()
 	if f.stateErr != nil {
@@ -662,6 +662,9 @@ func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *
 		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: name + " needs attention", Text: view.Text})
 	}
 	for _, text := range f.state.Warnings {
+		if owner && slices.Contains(f.state.OfServer, text) {
+			continue
+		}
 		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: "Something about " + name + " needs attention", Text: text})
 	}
 }

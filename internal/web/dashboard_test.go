@@ -145,7 +145,13 @@ func TestTheDashboardWarns(t *testing.T) {
 		}, "/server", []string{"Sites were not kept from everything", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},
 		{"no rules for the network", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem = "the rules for what sites reach in the network could not be brought up to date: no"
-		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so you can hide this", "sudo systemctl status simple-panel-network"}},
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so a new one is open", "you can hide this", "sudo systemctl status simple-panel-network"}},
+		{"closed sites that do not start", func(p *serverPanel, _ store.Site) {
+			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace, p.status.NetworkIdle = "the rules are there again, but these closed sites do not start: b.example", true, true, "b.example"
+		}, "/server", []string{"Closed sites do not start", "still do not start: b.example. The logs of each site say why."}},
+		{"a closed site of which a file cannot be read", func(p *serverPanel, _ store.Site) {
+			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace = "it cannot be told whether closed sites need the rules: input/output error", true, true
+		}, "/server", []string{"It is not known whether closed sites wait for their rules", "input/output error. The rules are in place."}},
 		{"no rules for closed sites", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkClosed = "the rules for what sites reach in the network could not be brought up to date: no", true
 		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "All other sites run as usual", "sudo systemctl status simple-panel-network"}},

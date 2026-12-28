@@ -583,8 +583,14 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	only.status.NetworkProblem, only.status.NetworkClosed = "the rules could not be loaded", true
+	// The agent says it about the site as well, see TestAClosedSiteSaysWhatIsWrongWithTheRules there.
+	only.state.Warnings = []string{"The network of this site is closed, but the rules could not be loaded."}
+	only.state.OfServer = only.state.Warnings
 	if after, err := json.Marshal(only.siteReport(p.site.Spec.Domain, true)); err != nil || string(after) != string(before) {
 		t.Errorf("he learns that the rules are missing: %s, %v, before: %s", after, err, before)
+	}
+	if r := only.siteReport(p.site.Spec.Domain, false); r.ExitCode() != 1 || len(r.Problems) != 1 || r.Problems[0].Text != only.state.Warnings[0] {
+		t.Errorf("root does not read it: %q", problemsOf(r))
 	}
 	// Nor does root get the commands of programs and cron jobs, which can have passwords in them.
 	p = newFullSitePanel(t)
@@ -841,7 +847,7 @@ func TestTheNetworkInTheReport(t *testing.T) {
 		{"the rules are missing", closed, api.ServerStatus{NetworkProblem: "no nft", NetworkClosed: true}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"the rules are missing for an open one", open, api.ServerStatus{NetworkProblem: "no nft"}, false, "open", "open by its settings"},
 		{"an open one is still refused", open, api.ServerStatus{NetworkProblem: "no nft. These open sites may still be refused what a closed one is refused: " + name.String()}, false, "open by its settings", "open by its settings"},
-		{"another site does not start", closed, api.ServerStatus{NetworkProblem: "these closed sites do not start: other.example", NetworkClosed: true, NetworkIdle: true}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"another site does not start", closed, api.ServerStatus{NetworkProblem: "these closed sites do not start: other.example", NetworkClosed: true, NetworkInPlace: true, NetworkIdle: "other.example"}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"nobody has looked", closed, api.ServerStatus{NetworkUnknown: true}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"no answer about the rules", closed, api.ServerStatus{}, true, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"the site is being changed", nil, api.ServerStatus{}, false, "not known", "not known"},

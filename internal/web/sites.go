@@ -381,20 +381,18 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		return "", false, err
 	}
 	var does []string
-	network := api.NetworkSpec{Closed: form.CannotClose == ""}
+	network, kept := api.NetworkSpec{Closed: form.CannotClose == ""}, false
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
 	switch {
 	case err != nil:
 		visitOf(r).takesOver = true
-		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form. %s", agentProblem(err), spec.Domain, networkTaken(network)))
+		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
 	case state.Exists:
 		visitOf(r).takesOver = true
-		stays := networkTaken(network)
 		if present, _, err := s.recordOf(r.Context(), store.Site{Spec: spec}); err == nil && present != nil {
-			network = present.Network
-			stays = "What it reaches in the network stays: its network is " + networkInShort(network) + "."
+			network, kept = present.Network, true
 		}
-		does = append(does, s.takeover(r.Context(), spec)+" "+stays)
+		does = append(does, s.takeover(r.Context(), spec))
 	default:
 		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
 			does = append(does, text)
@@ -402,12 +400,18 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 	}
 	if spec.Proxy != nil {
 		does = append(does, proxyQuestion(spec))
-		if network.Closed {
-			does = append(does, "The network of the site is closed."+applicationNote(spec))
-		}
 	}
-	if !network.Closed && !state.Exists {
-		does = append(does, form.CannotClose+" So the network of "+spec.Domain.String()+" is open: "+opensEverything)
+	switch takesOver := visitOf(r).takesOver; {
+	case kept:
+		does = append(does, "What it reaches in the network stays: "+networkNamed(network)+applicationNote(spec))
+	case !network.Closed && takesOver:
+		does = append(does, form.CannotClose+" So the network of "+spec.Domain.String()+" is open then, also if it was closed: "+opensEverything+applicationNote(spec))
+	case !network.Closed:
+		does = append(does, form.CannotClose+" So the network of "+spec.Domain.String()+" is open: "+opensEverything+applicationNote(spec))
+	case takesOver:
+		does = append(does, networkTaken+applicationNote(spec))
+	case spec.Proxy != nil:
+		does = append(does, "The network of the site is closed."+applicationNote(spec))
 	}
 	visitOf(r).network = &network
 	if len(does) == 0 {
@@ -458,12 +462,16 @@ func (s *server) takeover(ctx context.Context, spec api.SiteSpec) string {
 		"Its settings, such as its kind, public directory, PHP version, other names, redirects, password and certificate, are replaced by those of this form, and what the form does not have is reset.", spec.Domain, has)
 }
 
-// networkTaken says what happens to the network of a site that is taken over, if it is not known what the site reaches now.
-func networkTaken(network api.NetworkSpec) string {
+// networkTaken is for a site that is taken over and gets a closed network, because it is not known what it reaches now.
+const networkTaken = "It is not known what it reaches in the network now. Its network is closed then: what it needs on this server or in a private network besides its databases and the websites, you allow on its tab Network."
+
+// networkNamed says what a site has, for a question that does not change it.
+func networkNamed(network api.NetworkSpec) string {
+	text := "its network is " + networkInShort(network)
 	if network.Closed {
-		return "It is not known what it reaches in the network now. Its network is closed then: what it needs on this server or in a private network besides its databases and the websites, you allow on its tab Network."
+		return text + "."
 	}
-	return "If its network was closed, it is open then, and the site reaches everything on this server and in its private networks."
+	return text + ": " + opensEverything + " You can close it on its tab Network afterwards."
 }
 
 // opensEverything is what an open network means, for a question.
@@ -1002,7 +1010,7 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 		listed = append(listed, "programs")
 	}
 	description = fmt.Sprintf("This creates %s anew on the server, with the settings that the panel has and without any files or databases. The %s that the panel still lists come back once you apply them on their tabs.", site.Spec.Domain, enumerate(listed))
-	description += "\nIts network is " + networkInShort(site.Spec.Network) + ", as the panel has it."
+	description += "\nIt has the network that the panel has for it: " + networkNamed(site.Spec.Network) + applicationNote(site.Spec)
 	if why := whyNotClosed(s.serverNow(r.Context())); why != "" && site.Spec.Network.Closed {
 		description += " " + why + " Until that is repaired, the site cannot be created."
 	}

@@ -116,9 +116,9 @@ func (s *server) networkOf(ctx context.Context, site store.Site) networkNow {
 }
 
 // networkBroken says why the rules for what sites reach are not in place, or returns "". No site can be closed then. That a
-// closed site does not start although they are, is no reason.
+// closed site does not start although they are, or that something about one is not known, is no reason.
 func networkBroken(server api.ServerStatus) string {
-	if server.NetworkIdle {
+	if server.NetworkInPlace {
 		return ""
 	}
 	return server.NetworkProblem
@@ -334,6 +334,9 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 	spec, _, err := s.recordOf(ctx, site)
 	if spec == nil {
 		if s.absent(ctx, site.Spec.Domain) || s.stateThere(ctx, site.Spec.Domain) == api.SiteIncomplete { // it never had settings
+			if !after.Network.Closed { // its creation has failed, maybe before new ones were closed
+				return "The server does not have this site yet, and this creates it with an open network: " + reaches + " If it is to be closed, as new sites are, choose \"Close the network\" on its tab Network first."
+			}
 			return ""
 		}
 		reason := "The agent cannot tell at present what the server has for this site."
