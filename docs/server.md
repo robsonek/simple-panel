@@ -8,6 +8,33 @@ If something is wrong, the **Dashboard** has it at the top, and it goes away onc
 
 Look at it once a week, for example, and have the server [send you a mail](notifications.md) when something is new there. `sudo simple-panel status` says the same on the server, and a monitoring system can run it for you, see [Status on the command line](status.md).
 
+## A disk that fills
+
+The panel looks at the disks every ten minutes and warns before one is full: "The disk with / will be full in about 5 hours". It does that if a disk has grown again and again, and at this pace would be full soon:
+
+| It has grown for | Full within |
+|---|---|
+| an hour and a half | 2 hours |
+| 8 to 10 hours | a day |
+| 4 to 5 days | 2 weeks |
+
+An upload or a new version of a site is over before that, and is no warning. A nightly backup that is deleted again is none from the second night on; a large one that comes only once a week can bring a warning each time. For the last line, the panel counts with the room that was left at the fullest moment of the last day, because that is when the disk will be full first. The warning then says how much that was.
+
+It cannot see everything coming. Only the warning about a full disk comes, from 85 % on, if:
+
+- a site fills the disk within an hour or two, or in a few large steps. Steps that are more than three hours apart only count after four days,
+- the disk is filled at an hour at which a backup had filled it as much the day before,
+- something grows only on one day of a week, such as a weekly backup that stays. What grows only on working days can be told late, and the warning can go away over the weekend.
+
+What to do:
+
+1. Look at the site that is named: a log that nobody empties, a cache, or files that visitors upload. The warning only names one once it is certain how much it grew, which usually takes some hours. Until then, the page **Disk space** shows what is large.
+2. Delete what is not needed, or get a larger disk. The page **Disk space** says how to make room. If there is enough again, the warning goes away within ten minutes. Otherwise it goes once the disk has not grown for a while: after 40 minutes, 4 hours or two days, for the three lines above.
+3. If nobody knows why a site grows, [disable it](sites.md#turning-a-site-off): somebody may have broken into it.
+4. If the disk is full already, go to [The disk is full](backups.md#the-disk-is-full).
+
+A site can keep files from being counted, for example in a directory that it has closed. The warning names such sites as not counted as a whole.
+
 ## What takes space on the disk
 
 The page **Disk space** lists the sites with what each takes, the largest first, and below them the backups on this server, MariaDB itself and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
@@ -32,7 +59,7 @@ sudo du -xh --max-depth=3 / | sort -h | tail -n 20 | cat -v
 
 If even that does not show where the space is, a program writes to a file that was deleted. A restart of this program, or of the server, frees it.
 
-The sites are counted every six hours, and earlier once a disk has changed a lot. The count works slowly on purpose, so that visitors do not notice it: for all sites together at most one twentieth of the time, and at most one tenth after such a change. With many sites that have hundreds of thousands of files each, a number can therefore be days or even weeks old. The page shows when each one was counted, and says so if it was more than a week ago. A new site is counted within some minutes. During a backup, a restore or a deletion of a site, it waits. On a disk with XFS or Btrfs, copies of a file can share their space, and each of them counts as a whole here.
+The sites are counted every six hours, and earlier once a disk has changed a lot, or will be full within a day. The count works slowly on purpose, so that visitors do not notice it: for all sites together at most one twentieth of the time, and at most one tenth in these two cases. Only the first count of a site comes at once. With many sites that have hundreds of thousands of files each, a number can therefore be days or even weeks old. The page shows when each one was counted, and says so if it was more than a week ago. A new site is counted within some minutes, or as soon as the count of another one is through. The backups on this server are counted beside the sites, for half an hour at most. During a backup, a restore or a deletion of a site, the count of this site waits. On a disk with XFS or Btrfs, copies of a file can share their space, and each of them counts as a whole here.
 
 ## Jobs
 

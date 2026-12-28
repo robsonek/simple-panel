@@ -828,6 +828,7 @@ func (a *Agent) diskUsage(_ context.Context, req api.DiskUsageQuery, _ rpc.Progr
 	if err != nil {
 		return usage, err
 	}
+	records := map[ident.Domain]*usageRecord{}
 	for _, domain := range domains {
 		if req.Site != nil && domain != *req.Site {
 			continue
@@ -837,17 +838,23 @@ func (a *Agent) diskUsage(_ context.Context, req api.DiskUsageQuery, _ rpc.Progr
 		if err != nil {
 			slog.Error("the record of what a site takes of the disk cannot be read", "site", domain.String(), "error", err)
 			site.Failed = "The record of the last count cannot be read. The next one replaces it"
+			record = &usageRecord{Failed: site.Failed}
 		} else {
 			site.Last, site.Failed, site.Tried = record.last(), record.Failed, record.Tried
 		}
 		if at, known := late[domain]; known {
 			site.Overdue = a.now().After(at)
 		}
-		usage.Sites = append(usage.Sites, site)
+		usage.Sites, records[domain] = append(usage.Sites, site), record
 	}
 	if req.Site == nil {
 		now := a.usage.now()
 		usage.Disks, usage.UnknownDisks, usage.Others, usage.Looked = now.Disks, now.Unknown, now.Others, now.Looked
+		for i := range usage.Disks {
+			if g := now.Growing[usage.Disks[i].Path]; g != nil {
+				usage.Disks[i].Growing = g.explain(usage.Disks[i], records, now.Others, now.Before, a.now())
+			}
+		}
 	}
 	return usage, nil
 }

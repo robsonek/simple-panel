@@ -42,7 +42,7 @@ func newWorld(r *rand.Rand, sites, programs int) *world {
 		add("", name, is("service-down", status.Danger), is("service-off", status.Warning), is("service-missing", status.Danger))
 	}
 	add("", "local", is("backup-failed", status.Danger), is("backup-old", status.Danger))
-	add("", "/", is("disk-full", status.Warning), is("disk-full", status.Danger))
+	add("", "/", is("disk-full", status.Warning), is("disk-full", status.Danger), is("disk-growing", status.Warning), is("disk-growing", status.Danger))
 	add("", "", is("reboot-needed", status.Warning))
 	for i := range sites {
 		site := fmt.Sprintf("s%d.test", i)

@@ -22,6 +22,12 @@ const (
 	// mostNamed is how many of the largest a text names.
 	mostNamed = 3
 
+	// oldLook is the age from which on it is said when the agent has looked at the disks, which it does every ten minutes.
+	oldLook = time.Hour
+
+	// hurryLeft is how soon a disk has to be full for a danger.
+	hurryLeft = 6 * time.Hour
+
 	// oldCount is the age from which on it is said with a number when it was counted. With many large sites that is
 	// nothing unusual.
 	oldCount = 7 * day
@@ -78,9 +84,8 @@ func (h *health) spaceOf(use api.SiteUse, holds []string, now time.Time) siteSpa
 		if amount.Bytes > 0 {
 			of.Parts = append(of.Parts, namedAmount{partTitles[part], amount})
 		}
-		counted := part != api.UseLogs && part != api.UseDatabases // the others are looked at one by one
-		of.AtLeast = of.AtLeast || slices.Contains(c.Unknown, part) || counted && (c.Late || c.Unseen > 0)
 	}
+	of.AtLeast = of.AtLeast || c.AtLeastOn(holds)
 	slices.SortFunc(of.Parts, func(x, y namedAmount) int { return cmp.Or(cmp.Compare(y.Bytes, x.Bytes), cmp.Compare(x.Name, y.Name)) })
 	return of
 }
@@ -223,7 +228,7 @@ func (h *health) usedDisk(d api.Disk, holds []string, mapped bool, now time.Time
 	for _, use := range h.Usage.Sites {
 		here, own := holds, use.Last != nil && use.Last.OwnDisk && slices.Contains(holds, api.UseFiles)
 		if own {
-			here = slices.DeleteFunc(slices.Clone(holds), func(part string) bool { return part == api.UseFiles })
+			here = use.Last.Here(holds)
 		}
 		of := h.spaceOf(use, here, now)
 		of.Elsewhere = own
@@ -329,6 +334,159 @@ func (h *health) largestOn(d api.Disk, now time.Time) string {
 	return text
 }
 
+// aboutGrowth warns of a disk before it is full.
+func (h *health) aboutGrowth(now time.Time) {
+	const what, key = "whether a disk will be full soon", "disk-growing"
+	switch {
+	case h.Usage == nil:
+		return
+	case h.Usage.Looked.IsZero():
+		h.cannotCheck(what, "The agent has started and has not looked at the disks yet.", key)
+		return
+	case now.Sub(h.Usage.Looked) > oldLook:
+		h.cannotCheck(what, "The agent has not looked at the disks since "+h.Usage.Looked.UTC().Format("2 Jan 2006, 15:04 UTC")+". "+inAgentLog, key)
+		return
+	}
+	if h.Server != nil {
+		for _, disk := range h.Server.Disks { // or one that did not answer at the last look would be taken for well
+			if !slices.ContainsFunc(h.Usage.Disks, func(d api.DiskUse) bool { return d.Path == disk.Path }) {
+				h.cannotCheck("whether the disk with "+disk.Path+" will be full soon", "It did not answer when the agent last looked, or it is new. The agent looks again within ten minutes.", key)
+			}
+		}
+	}
+	for _, disk := range h.Usage.Disks {
+		g := disk.Growing
+		if g == nil {
+			continue
+		}
+		w := warning{Key: key, Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: diskLink, Title: fmt.Sprintf("The disk with %s will be full in about %s", disk.Path, inAbout(g.Left)), Text: growthText(g, disk)}
+		if g.Files {
+			w.Title = fmt.Sprintf("The disk with %s will have no room for another file in about %s", disk.Path, inAbout(g.Left))
+		}
+		if g.Left < hurryLeft {
+			w.Kind = "danger"
+		}
+		h.warn(w)
+	}
+}
+
+// inAbout is a time to come, for people.
+func inAbout(left time.Duration) string {
+	count := func(n time.Duration, what string) string {
+		if n == 1 {
+			return "1 " + what
+		}
+		return fmt.Sprintf("%d %ss", n, what)
+	}
+	switch {
+	case left < 90*time.Minute:
+		return count(max(1, left.Round(10*time.Minute)/(10*time.Minute))*10, "minute")
+	case left < 48*time.Hour:
+		return count(left.Round(time.Hour)/time.Hour, "hour")
+	}
+	return count(left/(24*time.Hour), "day")
+}
+
+// growthText says what to do, how fast it is, and who it is as far as that is certain. A mail has only its beginning.
+// disk is as the agent has seen it: nothing is said about what is not on it.
+func growthText(g *api.Growing, disk api.DiskUse) string {
+	holds := func(parts ...string) bool {
+		return slices.ContainsFunc(parts, func(part string) bool { return slices.Contains(disk.Holds, part) })
+	}
+	amount := func(n int64) string {
+		if g.Files {
+			return groupedDigits(n) + " files"
+		}
+		return humanSize(n)
+	}
+	unsigned := func(n uint64) string { return amount(int64(min(n, 1<<62))) }
+	in := map[time.Duration]string{20 * time.Minute: "20 minutes", 2 * time.Hour: "2 hours", 24 * time.Hour: "day"}
+	text := "Make room before that, or get a larger disk: the page Disk space says what takes the most, and how to make room."
+	if len(disk.Holds) == 0 {
+		text = "Make room before that, or get a larger disk. The panel counts nothing that is on this one, so look on the server what takes the most."
+	}
+	text += fmt.Sprintf(" It grows by about %s every %s.", unsigned(g.Pace), cmp.Or(in[g.Span], g.Span.String()))
+	named := func(names []string) (all []string) {
+		for _, name := range names {
+			all = append(all, cmp.Or(otherTitles[name], name))
+		}
+		return all
+	}
+	others := func(n int) string {
+		switch n {
+		case 0:
+			return ""
+		case 1:
+			return " and 1 other"
+		}
+		return fmt.Sprintf(" and %d others", n)
+	}
+	site := false
+	switch {
+	case len(g.By) > 0:
+		var grown []string
+		for _, one := range g.By {
+			site = site || otherTitles[one.Name] == ""
+			grown = append(grown, fmt.Sprintf("%s by %s from %s to %s", cmp.Or(otherTitles[one.Name], one.Name), amount(one.More), one.From.UTC().Format("2 Jan, 15:04"), one.To.UTC().Format("2 Jan, 15:04 UTC")))
+		}
+		text += " This has grown: " + strings.Join(grown, "; ") + others(g.MoreBy) + "."
+	case len(disk.Holds) == 0 || g.Open > 0:
+	case g.Steady > 0 && len(g.Unsure) > 0:
+		text += " None of the sites that could be counted has grown much."
+	case g.Steady > 0 && len(g.OpenOthers) > 0:
+		text += " None of the sites has grown much."
+	case g.Steady > 0:
+		text += " None of the sites has grown much: look at Everything else on the page Disk space."
+	case len(g.Unsure)+len(g.OpenOthers) == 0:
+		text += " Nothing that the panel counts there has grown much: look at Everything else on the page Disk space."
+	}
+	free := disk.Free
+	if g.Files {
+		free = disk.FreeFiles
+	}
+	left := unsigned(g.Room) + " were left"
+	if g.Files {
+		left = "room for " + unsigned(g.Room) + " was left"
+	}
+	if g.Room < free-free/10 { // or the time would not fit to what the page says is left
+		text += " At the fullest moment of the last day, only " + left + ", and the time is counted from that."
+	}
+	open := named(g.OpenOthers)
+	if g.Open == 1 {
+		open = slices.Insert(open, 0, "1 site")
+	} else if g.Open > 1 {
+		open = slices.Insert(open, 0, fmt.Sprintf("%d sites", g.Open))
+	}
+	if len(open) > 0 {
+		text += " It is not known yet how much " + enumerate(open) + " grew: that is being counted, which usually takes some hours."
+	}
+	if len(g.Unsure) > 0 {
+		list := enumerate(named(g.Unsure))
+		if g.MoreUnsure > 0 {
+			list = strings.Join(named(g.Unsure), ", ") + others(g.MoreUnsure)
+		}
+		text += " Not counted as a whole, so nobody can tell for: " + list + "."
+	}
+	var ends []string
+	if holds(api.UseDatabases, api.UseMariaDB) {
+		ends = append(ends, "databases stop")
+	}
+	if holds(api.UseFiles, api.UseTemporary) {
+		ends = append(ends, "uploads fail")
+	}
+	if holds(api.UseBackups) {
+		ends = append(ends, "backups on this server stop")
+	}
+	if len(ends) == 0 {
+		ends = []string{"nothing can be written to it any more"}
+	}
+	text += " Once the disk is full, " + enumerate(ends) + "."
+	if site {
+		text += " If nobody knows why a site grows, disable it until somebody does: its files stay, and its programs end."
+	}
+	return text
+}
+
 // aboutCounts says which sites were not counted for longer than they should.
 func (h *health) aboutCounts() {
 	if h.Usage == nil {
@@ -384,6 +542,8 @@ func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	if usageErr != nil {
 		h.cannotCheck("what is on the disks", agentProblem(usageErr))
+	} else {
+		h.aboutGrowth(s.now())
 	}
 	for i := range h.Warnings {
 		h.Warnings[i].Path = "" // it leads here
