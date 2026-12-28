@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base32"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -76,9 +78,36 @@ type panel struct {
 	recovery        []string
 }
 
+// emptyDatabase is a database to which all migrations are applied. That takes longer than most tests, above all with the
+// race detector, so it is done once and every panel begins with a copy. The migrations are tested in internal/store.
+var emptyDatabase = sync.OnceValues(func() (content []byte, err error) {
+	dir, err := os.MkdirTemp("", "simple-panel-web")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	path := filepath.Join(dir, "panel.db")
+	db, err := store.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	// The last one that closes the database moves everything from the file next to it into this one.
+	if err := db.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
 func newPanel(t *testing.T) *panel {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "panel.db")
+	content, err := emptyDatabase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
