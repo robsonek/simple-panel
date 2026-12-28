@@ -261,6 +261,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 			return nil
 		}},
 		{"", func() error { return a.remove(repairPath(domain)) }},
+		{"", func() error { return a.remove(usagePath(domain)) }},
 		{"", func() error { return a.remove(specPath(domain)) }},
 		{"", func() error {
 			delete(accts.Users, user)

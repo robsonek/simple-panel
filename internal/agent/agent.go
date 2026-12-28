@@ -110,6 +110,9 @@ type Agent struct {
 
 	disks diskLook
 
+	tried  map[ident.Domain]attempt   // only for countSites
+	lateAt map[ident.Domain]time.Time // from when on a count is overdue; with mu
+
 	// holdPackages keeps every package manager from beginning, which tests replace. release is
 	// nil if one is at work.
 	holdPackages func() (release func(), err error)
@@ -195,7 +198,7 @@ func New(r sysrun.Runner) *Agent {
 		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, askingNetwork: make(chan struct{}, networkAnswers), bridges: bridgeNetworks, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
-		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
+		tried: map[ident.Domain]attempt{}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile,
 	}
 	a.lookup = a.lookupAddresses
@@ -215,6 +218,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpSiteCheck, a.checkSites)
 	rpc.HandleRead(s, api.OpSiteUsage, a.siteUsage)
 	rpc.HandleRead(s, api.OpSiteNetwork, a.siteNetwork)
+	rpc.HandleRead(s, api.OpDiskUsage, a.diskUsage)
 	rpc.HandleRead(s, api.OpSiteList, a.listSites)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)
