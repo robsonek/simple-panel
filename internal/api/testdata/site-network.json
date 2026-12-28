@@ -78,7 +78,12 @@
           "tcp"
         ],
         "Use": {
-          "Bridge": true
+          "Listeners": [
+            {
+              "Service": "redis-server",
+              "Program": "redis-server"
+            }
+          ]
         }
       }
     ],
@@ -86,7 +91,7 @@
     "Away": [
       {
         "First": "2026-12-26T18:00:00Z",
-        "Address": "172.18.0.2",
+        "Address": "10.0.0.9",
         "Port": "3000",
         "Protocols": [
           "tcp"
@@ -95,7 +100,6 @@
           "TargetOf": [
             "api.example.com"
           ],
-          "Bridge": true,
           "OtherSite": true
         }
       },
@@ -105,8 +109,7 @@
         "Port": "5432",
         "Protocols": [
           "tcp"
-        ],
-        "Offer": true
+        ]
       },
       {
         "First": "2026-12-25T06:00:00Z",
@@ -159,8 +162,7 @@
         "Network": "10.0.0.5/32",
         "Port": "5432"
       },
-      "Use": {},
-      "Offer": true
+      "Use": {}
     }
   ]
 }

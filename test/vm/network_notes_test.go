@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"os/exec"
 	"slices"
 	"strings"
 	"syscall"
@@ -109,19 +110,20 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 	if got.Rules != api.NetworkRulesLoaded || got.Problem != "" || len(got.Unknown) != 0 || !got.Network.Closed || got.Since.Before(began.Add(-5*time.Second)) || got.Since.After(time.Now()) {
 		t.Errorf("%+v", got)
 	}
-	const here = `{"Listeners":[{"Service":"sp-test-here","Program":"python3"}]}`
+	// Of a server with a bridge, nobody knows who is behind a port.
+	const here = `{"Listeners":[{"Service":"sp-test-here","Program":"python3"}],"Bridge":true}`
 	check("refused here", notesText(t, got.Refused.Here, began), strings.Join([]string{
-		`22 tcp {"SSH":true,"Listeners":[{"Service":"ssh","Program":"sshd"}]}`,
-		`25 tcp,udp ` + here + ` offer`,
-		`3000 tcp {"TargetOf":["app.test"],"Listeners":[{"Service":"sp-test-here","Program":"python3"}],"OtherSite":true}`,
+		`22 tcp {"SSH":true,"Listeners":[{"Service":"ssh","Program":"sshd"}],"Bridge":true}`,
+		`25 tcp,udp ` + here,
+		`3000 tcp {"TargetOf":["app.test"],"Listeners":[{"Service":"sp-test-here","Program":"python3"}],"Bridge":true,"OtherSite":true}`,
 		`8443 tcp {"Panel":true,"Bridge":true}`,
 	}, "\n"))
-	helpers := []string{"40123 tcp " + here, helper + ` tcp {"Listeners":[{"Site":"neighbour.test"}],"OtherSite":true}`}
+	helpers := []string{"40123 tcp " + here, helper + ` tcp {"Listeners":[{"Site":"neighbour.test"}],"Bridge":true,"OtherSite":true}`}
 	slices.Sort(helpers)
 	check("refused helpers", notesText(t, got.Refused.Helpers, began), strings.Join(helpers, "\n"))
 	behind := container + ` 3000 tcp {"Bridge":true}`
-	check("refused away", notesText(t, got.Refused.Away, began), otherIP+" 5433 tcp offer\n"+behind+"\n239.1.1.1 3000 udp never")
-	if len(got.Networks) != 1 || !got.Networks[0].Offer {
+	check("refused away", notesText(t, got.Refused.Away, began), otherIP+" 5433 tcp\n"+behind+"\n239.1.1.1 3000 udp never")
+	if len(got.Networks) != 1 || got.Networks[0].Use.OtherSite {
 		t.Errorf("networks %+v", got.Networks)
 	}
 	if len(got.Ports) != 2 || got.Ports[0].Port != port("3001") || got.Ports[1].Port != port("3306") || !slices.ContainsFunc(got.Ports[1].Use.Listeners, func(l api.NetworkListener) bool { return l.Service == "mariadb" }) {
@@ -152,13 +154,13 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 	if got.Rules != api.NetworkRulesLoaded || got.Network.Closed || len(got.Refused.Here) == 0 {
 		t.Errorf("%+v", got)
 	}
-	for _, line := range []string{`22 tcp {"SSH"`, "25 tcp,udp " + here + " offer", "3001 tcp " + here + " offer", `3000 tcp {"TargetOf"`} {
+	for _, line := range []string{`22 tcp {"SSH"`, "25 tcp,udp " + here, "3001 tcp " + here, `3000 tcp {"TargetOf"`} {
 		if text := notesText(t, got.Reached.Here, began); !strings.Contains(text, line) {
 			t.Errorf("reached here:\n%s\nwant %s", text, line)
 		}
 	}
 	check("reached helpers", notesText(t, slices.DeleteFunc(got.Reached.Helpers, func(n api.NetworkNote) bool { return n.Port.String() != "40123" }), began), "40123 tcp "+here)
-	check("reached away", notesText(t, got.Reached.Away, began), otherIP+" 5432 tcp offer\n"+otherIP+" 5433 tcp offer\n169.254.169.254 80 tcp never\n"+behind+"\n239.1.1.1 3000 udp never")
+	check("reached away", notesText(t, got.Reached.Away, began), otherIP+" 5432 tcp\n"+otherIP+" 5433 tcp\n169.254.169.254 80 tcp never\n"+behind+"\n239.1.1.1 3000 udp never")
 
 	// Somebody removes the rules, and with them the notes.
 	flushed := time.Now()
@@ -206,4 +208,73 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 	}
 	mustDelete(t, neighbour)
 	mustDelete(t, app)
+}
+
+// The only button there is, and what takes it away, with the packages of Debian and the rules as the kernel has them.
+func TestNetworkButtonForTheMailServer(t *testing.T) {
+	webServer(t)
+	aptGet(t, "install", "nftables", "iptables", "exim4-daemon-light", "curl")
+	aptGet(t, "install", "--download-only", "postfix")
+	spec := phpSpec(t, "mail.test", "8.4")
+	spec.Network = api.NetworkSpec{Closed: true}
+	mustApply(t, spec)
+	smtp := parse(t, ident.ParsePort, "25")
+	check := func(what string, offer, bridge bool, services ...string) {
+		t.Helper()
+		asSite(t, spec, "curl --silent --max-time 2 telnet://127.0.0.1:25 || true")
+		got := networkOf(t, spec, smtp)
+		if len(got.Unknown) != 0 || len(got.Ports) != 1 || len(got.Refused.Here) != 1 {
+			t.Fatalf("%s: %+v", what, got)
+		}
+		port, note := got.Ports[0], got.Refused.Here[0]
+		var listeners []string
+		for _, listener := range port.Use.Listeners {
+			listeners = append(listeners, listener.Service)
+		}
+		slices.Sort(listeners)
+		if port.Offer != offer || note.Offer != offer || *note.Port != smtp || port.Use.Bridge != bridge || !slices.Equal(listeners, services) {
+			t.Errorf("%s: %+v, %+v", what, port, note)
+		}
+	}
+	listens := func() bool {
+		out, err := exec.Command("/usr/bin/ss", "-Hltn", "sport = :25").Output()
+		return err == nil && len(out) > 0
+	}
+	eventually(t, "exim listens", listens)
+	// The VM sends its questions for names somewhere else in this way. Without that it finds none.
+	check("the rules of the VM", false, true, "exim4")
+	output(t, nft, "delete", "table", "ip", "nat")
+	check("exim", true, false, "exim4")
+	aptGet(t, "install", "--no-download", "postfix")
+	eventually(t, "postfix listens", listens)
+	check("postfix", true, false, "postfix")
+
+	for what, rule := range map[string][2]string{
+		"nftables": {nft + " add table ip mine; " + nft + " add chain ip mine away '{ type nat hook output priority -100; }'", nft + " delete table ip mine"},
+		"iptables": {"/usr/sbin/iptables -t nat -A OUTPUT -p tcp --dport 2525 -j REDIRECT --to-ports 3000", nft + " delete table ip nat"},
+		"the old iptables": {"/usr/sbin/iptables-legacy -t nat -A OUTPUT -p tcp --dport 2525 -j REDIRECT --to-ports 3000",
+			"/usr/sbin/iptables-legacy -t nat -F; /usr/sbin/modprobe -r iptable_nat"},
+		"a bridge": {"/usr/sbin/ip link add sp-test-bridge type bridge; /usr/sbin/ip addr add 172.30.0.1/24 dev sp-test-bridge", "/usr/sbin/ip link delete sp-test-bridge"},
+	} {
+		output(t, "/bin/sh", "-ec", rule[0])
+		check(what, false, true, "postfix")
+		output(t, "/bin/sh", "-ec", rule[1])
+		check("without "+what, true, false, "postfix")
+	}
+
+	// Another program at one more address, for each kind of address.
+	output(t, "/usr/sbin/postconf", "-e", "inet_interfaces = loopback-only")
+	output(t, "/usr/bin/systemctl", "restart", "postfix.service")
+	eventually(t, "postfix listens again", listens)
+	check("only at the addresses of the server itself", true, false, "postfix")
+	output(t, "/usr/sbin/ip", "addr", "add", "fd00:9::1/128", "dev", "lo", "nodad")
+	for _, address := range []string{"127.0.0.9", "fd00:9::1"} {
+		output(t, "/usr/bin/systemd-run", "--quiet", "--collect", "--unit=sp-test-second", "/usr/bin/python3", "-m", "http.server", "25", "--bind", address)
+		eventually(t, "the other program listens", func() bool {
+			return strings.Contains(output(t, "/usr/bin/ss", "-Hltn", "sport = :25"), address)
+		})
+		check("another program at "+address, false, false, "postfix", "sp-test-second")
+		output(t, "/usr/bin/systemctl", "stop", "sp-test-second.service")
+		check("without it", true, false, "postfix")
+	}
 }

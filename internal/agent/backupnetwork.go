@@ -40,7 +40,7 @@ func (a *Agent) backupNetwork(ctx context.Context, req api.SiteRestore, _ rpc.Pr
 	}
 	answer.Network, answer.Target = *reach.Network, reach.Target
 	// What the backup says is there already, so this has a limit of its own.
-	looking, cancelLook := context.WithTimeout(ctx, noteLookups+sshPortsWait+listenersWait)
+	looking, cancelLook := context.WithTimeout(ctx, noteLookups+sshPortsWait+chainsWait+listenersWait)
 	defer cancelLook()
 	asked := networkAsked{site: req.Site, ports: reach.Network.Ports, networks: reach.Network.Networks}
 	uses := a.usesOf(looking, a.whereabouts(), asked)
@@ -48,9 +48,6 @@ func (a *Agent) backupNetwork(ctx context.Context, req api.SiteRestore, _ rpc.Pr
 	answer.Unknown = uses.unknown
 	for i := range answer.Ports { // nobody presses a button for these
 		answer.Ports[i].Offer = false
-	}
-	for i := range answer.Networks {
-		answer.Networks[i].Offer = false
 	}
 	return answer, nil
 }
