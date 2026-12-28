@@ -163,9 +163,10 @@ const (
 // SiteNetwork is what a site reaches, and what it has tried.
 //
 // Whoever is in the site writes the notes in it, by connecting to whatever he wants to have there. So a page never
-// ticks a box because of a note, says next to each what listens there, and has a button for it only with Offer. What is offered
-// can belong to somebody else a moment later. So whoever is about to allow something asks for that very port or network again,
-// and says in the question what Use has about it.
+// ticks a box because of a note, says next to each what is there, and has a button for it only with Offer. Everything else the
+// owner types himself, so a page says what was refused in the way in which he has to type it, and what Use has against it. What
+// is offered can belong to somebody else a moment later. So whoever is about to allow something asks for that very port or
+// network again, and says in the question what Use has about it.
 //
 // All of this is for the administrator. If the user of a site is shown his own notes one day, then only when, to which
 // address and port and how, and what was left out: not Use, Offer, Never, Ports, Networks, Unknown and Problem, which tell about
@@ -193,7 +194,7 @@ type SiteNetwork struct {
 	// Networks does the same for networks, in the order in which the exceptions and the question have them.
 	Networks []NetworkPlace
 	// Unknown is what could not be found out about ports of this server and about networks, each as a sentence for people.
-	// Nothing has Offer then.
+	// Nothing has Offer then, and Use may lack something.
 	Unknown []string `json:",omitempty"`
 }
 
@@ -239,9 +240,9 @@ type NetworkNote struct {
 	Allowed bool `json:",omitempty"`
 	// Never says what the address is if no exception opens it, such as one of multicast, as a sentence for people.
 	Never string `json:",omitempty"`
-	// Offer: a button may allow it. Whatever else an owner wants to allow, he types himself: what belongs to the panel, SSH
-	// or another site, what is or may be a container, a whole address, and what cannot be allowed at all. "Nobody" is only
-	// said if it was looked for: something that is not known has no button.
+	// Offer: a button may allow it, because the panel has found out who takes connections to this port at every address of
+	// this server, and that it is no matter of anybody else. That is only so for its mail server, on a server without
+	// containers. Never for an address: nobody here knows whose it is.
 	Offer bool `json:",omitempty"`
 }
 
@@ -252,12 +253,12 @@ type NetworkPort struct {
 	Offer bool `json:",omitempty"` // as in NetworkNote, at this moment, also if it is an exception already
 }
 
-// NetworkPlace tells about a private network, or an address in it. Its Use has only TargetOf, OtherSite, Bridge and More.
+// NetworkPlace tells about a private network, or an address in it. Its Use has only TargetOf, OtherSite, Bridge and More. There
+// is no Offer for it.
 type NetworkPlace struct {
 	Network NetworkAccess
 	Use     NetworkUse
 	Never   string `json:",omitempty"` // as in NetworkNote
-	Offer   bool   `json:",omitempty"` // as in NetworkPort, and only for one port of one address
 }
 
 // NetworkUse is what a port of this server, or an address in a network, is there for today. When a note was taken, that could
@@ -274,8 +275,9 @@ type NetworkUse struct {
 	Listeners        []NetworkListener `json:",omitempty"`
 	ListenersUnknown bool              `json:",omitempty"`
 	// Bridge: the address is in the network of a bridge of this server, so mostly it is a container, and can belong to the
-	// application of another site without anybody knowing. For a port of this server: nobody listens there, but there are
-	// such bridges, so the firewall may forward it to a container.
+	// application of another site without anybody knowing. For a port of this server: it has such bridges, or rules that can
+	// send a connection somewhere else, so behind the port there can be a container or another program than the one that
+	// listens, whether anybody listens there or not. That is so for all its ports.
 	Bridge bool `json:",omitempty"`
 	// OtherSite: it belongs to another site than the one that was asked about. That is so for some in TargetOf and Listeners,
 	// and for a program of a site that is being created or deleted, which has no name there.

@@ -30,6 +30,7 @@ type netKernel struct {
 	refuse   string // what "nft -c" says about any file
 	broken   string // what "nft -f" says, although -c was fine
 	silent   string // what "nft list" says
+	chains   string // what "nft list chains" says about those of others
 	losing   int    // how many loads somebody undoes at once
 	meddling int    // how often somebody takes the open sites out right after a load
 
@@ -99,6 +100,9 @@ func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error
 		said.WriteString("\t}\n}\n")
 		defer n.mu.Unlock()
 		return sysrun.Result{Stdout: said.String()}, nil
+	case args == "list chains":
+		defer n.mu.Unlock()
+		return sysrun.Result{Stdout: "table inet simple_panel {\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}\n" + n.chains}, nil
 	case args == "--terse list table inet "+networkTable:
 		if n.table == "" {
 			return fail("Error: No such file or directory\nlist table inet simple_panel")

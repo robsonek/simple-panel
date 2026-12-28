@@ -291,7 +291,7 @@ func TestBackupOnANearlyFullDisk(t *testing.T) {
 	}
 
 	before := free()
-	out = mustDocumented(t, "sudo simple-panel backup retention --days 7")
+	out = mustDocumented(t, "sudo simple-panel backup retention --days 7 --only local")
 	if after := free(); after < before+350 || !strings.Contains(out, "That has freed") {
 		t.Errorf("%d MB were free, and now %d", before, after)
 	}
