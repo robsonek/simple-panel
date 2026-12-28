@@ -38,6 +38,7 @@
     "one": "{n} of the [ports of the server](fixed) is not plainly open.",
     "other": "{n} of the [ports of the server](fixed) are not plainly open."
   },
+  "doubt_no_fixed": "It is not known which ports the server itself needs.",
   "doubt_left": "An [old port of SSH](fixed) is still open.",
   "doubt_others": {
     "one": "{n} [rule that the panel has not made](others) lets somebody in.",
@@ -49,6 +50,7 @@
   "closed": "Closed",
   "not_certain": "Not certain",
   "open_for_now": "Open for now",
+  "not_there_yet": "Not on the server yet",
   "not_on_server": "Not on the server",
   "not_needed": "Not needed",
   "only_for": "Only for {kind}",

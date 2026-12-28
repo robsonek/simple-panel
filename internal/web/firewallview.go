@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -122,6 +123,7 @@ type ownPort struct {
 	State   statusLabel
 	Says    []texts.Text
 	Lacking bool // the server does not have the rule or only a part of it, and gets it with the next change
+	Missing bool // it has nothing of it, and State says that and nothing worse
 }
 
 // compareRule says what the server makes of a rule of the panel.
@@ -172,7 +174,7 @@ func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
 	if foreign >= 0 && !closed {
 		is.Says = append(is.Says, texts.Of("firewall.opened_by_other", "rule", entryName(state.Rules[foreign])))
 	}
-	is.Lacking = is.Lacking && !withoutIPv6
+	is.Lacking, is.Missing = is.Lacking && !withoutIPv6, own < 0 && left < 0 && foreign < 0 && !closed && state.Active && !letsInAll(state)
 	if !state.Active || letsInAll(state) && !closed && !blocked && (is.Lacking || !closedToOthers(state, rule)) {
 		if is.State, is.Says = portOpenToAll, nil; is.Lacking {
 			is.Says = []texts.Text{texts.Of("firewall.lacking")}
@@ -295,6 +297,9 @@ func reach(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, says 
 		return portUncertain, []texts.Text{texts.Of("firewall.cannot_tell")}, false
 	}
 	if e.Rule == nil { // for several ports, which other rules can close one by one
+		if letsInAll(state) && e.Match.From != nil {
+			return portUncertain, nil, false
+		}
 		return portOpenToo, nil, false
 	}
 	switch by, certain := api.ClosedBy(state.Rules, *e.Rule); {
@@ -302,7 +307,9 @@ func reach(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, says 
 		return portClosed, []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[by].Text)}, true
 	case by >= 0:
 		return portUncertain, []texts.Text{texts.Of("firewall.maybe_closed_by", "rule", state.Rules[by].Text)}, false
-	case e.Only != "" && !letsInAll(state):
+	case letsInAll(state) && (e.Only != "" || !closedToOthers(state, *e.Rule)):
+		return portOpenToAll, nil, false
+	case e.Only != "":
 		return statusLabel{texts.Of("firewall.only_for", "kind", e.Only), "status-orange"}, nil, false
 	}
 	return portOpenToo, nil, false
@@ -311,7 +318,9 @@ func reach(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, says 
 // leftRow is a port that SSH has used before and that is still open.
 func leftRow(state api.FirewallStatus, e api.FirewallEntry) portRow {
 	row := portRow{Name: texts.Verbatim(portName(*e.Rule)), Facts: []texts.Text{texts.Of("firewall.left"), whoGetsIn(*e.Rule)}}
-	row.State, row.Says, _ = reach(state, e)
+	if row.State, row.Says, _ = reach(state, e); row.State.toAll() {
+		row.Facts = row.Facts[:1] // whomever the rule is for
+	}
 	row.Says = append(row.Says, texts.Of("firewall.left_close", "command", "ufw delete "+strings.TrimPrefix(e.Text, "ufw ")))
 	return row
 }
@@ -433,6 +442,15 @@ func (v firewallView) Off() bool {
 	return v.Unknown == nil && (!v.State.Installed || letsInAll(v.State))
 }
 
+// removedBy returns the rules that a job deletes which has not ended, or nil.
+func removedBy(job *store.Job) []api.FirewallRule {
+	var change api.FirewallApply
+	if job == nil || json.Unmarshal(job.Payload, &change) != nil {
+		return nil // then they are shown as long as they are there
+	}
+	return change.Remove
+}
+
 func newFirewallView(state api.FirewallStatus, problem error, list store.FirewallRules) firewallView {
 	view := firewallView{State: state, Version: list.Version(), Full: len(list.Rules) >= api.MaxFirewallRules}
 	view.Pending, view.Failed = splitApply(list.Applied)
@@ -441,8 +459,8 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		view.State, state = api.FirewallStatus{}, api.FirewallStatus{}
 		view.Unknown = texts.Of("firewall.unknown", "problem", aboutAgent(problem))
 	}
-	// While the rules are being applied, a difference is only a matter of time.
-	compare := known && state.Installed && view.Pending == nil
+	// While the rules are being applied, a rule that is not there is only a matter of time. Whatever else is wrong is said.
+	compare := known && state.Installed
 	unusual := 0 // ports of the list
 	for _, rule := range list.Rules {
 		row := portRow{Name: texts.Verbatim(portName(rule.FirewallRule)), Note: rule.Note, Title: portTo(rule.FirewallRule), Rule: rule.ID}
@@ -450,8 +468,12 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		if compare {
 			is := compareRule(state, rule.FirewallRule)
 			row.State = is.State
-			view.Lacking = view.Lacking || is.Lacking
-			if !is.State.isUsual() || len(is.Says) > 0 {
+			view.Lacking = view.Lacking || is.Lacking && view.Pending == nil
+			waits := is.Missing && view.Pending != nil
+			if waits {
+				row.State = statusLabel{texts.Of("firewall.not_there_yet"), "status-blue"}
+			}
+			if !waits && !is.State.isUsual() || len(is.Says) > 0 {
 				unusual++
 			}
 			says = is.Says
@@ -462,6 +484,8 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 	}
 	var strange int
 	view.Fixed, strange = fixedRows(state)
+	_, view.Closing = comesAlong(state, known, list, nil)
+	goes := append(slices.Clone(list.Closing), removedBy(view.Pending)...)
 	left := 0
 	for _, e := range state.Rules {
 		inList := slices.ContainsFunc(list.Rules, func(rule store.FirewallRule) bool { return e.Is(rule.FirewallRule) })
@@ -470,9 +494,7 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		case e.Left:
 			left++
 			view.Fixed = append(view.Fixed, leftRow(state, e))
-		case !e.Own || !compare:
-		case slices.ContainsFunc(list.Closing, e.Is) && e.Opens():
-			view.Closing = append(view.Closing, portTo(*e.Rule))
+		case !e.Own || e.Opens() && slices.ContainsFunc(goes, e.Is):
 		default:
 			view.Extra = append(view.Extra, extraRow(state, e))
 		}
@@ -490,6 +512,7 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 	doubt(view.Failed != nil, texts.Of("firewall.doubt_failed"))
 	doubt(unusual > 0, texts.Of("firewall.doubt_ports", "n", unusual, "ports", "#own-title"))
 	doubt(len(view.Extra) > 0, texts.Of("firewall.doubt_extra", "n", len(view.Extra), "extra", "#extra-title"))
+	doubt(isFirewallOn(state) && len(state.Fixed) == 0, texts.Of("firewall.doubt_no_fixed"))
 	doubt(strange > 0, texts.Of("firewall.doubt_fixed", "n", strange, "fixed", "#fixed-title"))
 	doubt(left > 0, texts.Of("firewall.doubt_left", "fixed", "#fixed-title"))
 	doubt(others > 0, texts.Of("firewall.doubt_others", "n", others, "others", "#others-title"))
