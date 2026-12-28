@@ -23,6 +23,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // notingKernel is a server whose kernel has noted something, at a fixed time.
@@ -47,6 +48,7 @@ func newNotingKernel(t *testing.T) notingKernel {
 	at := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	n.now = func() time.Time { return at }
 	n.write("/proc/net/tcp", "")
+	n.write("/proc/net/udp", "")
 	return notingKernel{n, at}
 }
 
@@ -171,7 +173,7 @@ func TestWhatASiteHasTried(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	same(t, "refused here", n.brief(got.Refused.Here), []string{
-		"here 3001 tcp 10h Allowed", "here 4000 tcp 10h", "here 4100 tcp 10h", "here 4200 tcp 10h Offer", "here 4300 tcp 10h", "here 4400 tcp 10h Offer", "here 4500 tcp 10h Offer",
+		"here 3001 tcp 10h Allowed", "here 4000 tcp 10h", "here 4100 tcp 10h", "here 4200 tcp 10h", "here 4300 tcp 10h", "here 4400 tcp 10h Offer", "here 4500 tcp 10h Offer",
 		"here 4600 tcp 10h", "here 25 tcp,udp 30h Offer", "here 8443 tcp 40h", "here 22 tcp 41h", "here 2222 tcp 42h"})
 	same(t, "refused away", n.brief(got.Refused.Away), []string{
 		"10.0.0.5 5432 tcp 5h Allowed", "10.0.0.5 5433 tcp 6h Offer", "10.9.1.1 1 udp 7h Allowed", "224.0.0.1 5353 udp 8h",
@@ -185,16 +187,16 @@ func TestWhatASiteHasTried(t *testing.T) {
 		uses[note.Port.String()] = useOf(t, note.Use)
 	}
 	for port, want := range map[string]string{
-		"3001": `{}`,
+		"3001": `{"Bridge":true}`,
 		"4000": `{"TargetOf":["app.test"],"Listeners":[{"Container":true,"Service":"docker","Program":"docker-proxy"}],"OtherSite":true}`,
-		"4100": `{"TargetOf":["named.test"],"OtherSite":true}`, // nobody knows where that name leads
-		"4200": `{}`,
+		"4100": `{"TargetOf":["named.test"],"Bridge":true,"OtherSite":true}`, // nobody knows where that name leads
+		"4200": `{"Bridge":true}`,
 		"4300": `{"Listeners":[{"Site":"b.test"}],"OtherSite":true}`,
 		"4400": `{"Listeners":[{"Site":"a.test"}]}`,
 		"4500": `{"Listeners":[{"Program":"node"}]}`,
 		"4600": `{"Listeners":[{}],"OtherSite":true}`, // of a site that is being created or deleted
 		"25":   `{"Listeners":[{"Service":"postfix","Program":"master"}]}`,
-		"8443": `{"Panel":true}`, "22": `{"SSH":true}`, "2222": `{"SSH":true}`, "40123": `{}`,
+		"8443": `{"Panel":true,"Bridge":true}`, "22": `{"SSH":true,"Bridge":true}`, "2222": `{"SSH":true,"Bridge":true}`, "40123": `{"Bridge":true}`,
 	} {
 		if uses[port] != want {
 			t.Errorf("port %s: %s, want %s", port, uses[port], want)
@@ -207,7 +209,7 @@ func TestWhatASiteHasTried(t *testing.T) {
 			t.Errorf("%s: %s %q, want %s", textOf(note.Address), text, note.Never, want)
 		}
 	}
-	if text, want := useOf(t, got.Ports), `[{"Port":"80","Use":{"Listeners":[{"Program":"docker-proxy"}]},"Offer":true},{"Port":"3001","Use":{},"Offer":true},{"Port":"4000","Use":`+uses["4000"]+`}]`; text != want {
+	if text, want := useOf(t, got.Ports), `[{"Port":"80","Use":{"Listeners":[{"Program":"docker-proxy"}]},"Offer":true},{"Port":"3001","Use":{"Bridge":true}},{"Port":"4000","Use":`+uses["4000"]+`}]`; text != want {
 		t.Errorf("ports %s, want %s", text, want)
 	}
 	// What is asked about once more, right before somebody allows it.
@@ -780,6 +782,9 @@ func TestTargetsOfManySites(t *testing.T) {
 		n := newNotingKernel(t)
 		asked := map[string]int{}
 		var mu sync.Mutex
+		n.asNginx = func(context.Context, string) ([]netip.Addr, bool) {
+			return []netip.Addr{netip.MustParseAddr("10.0.0.10")}, true
+		}
 		n.lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
 			mu.Lock()
 			asked[name]++
@@ -808,4 +813,144 @@ func TestTargetsOfManySites(t *testing.T) {
 			}
 		}
 	})
+}
+
+// "Nobody" is a finding, and only what has been looked for and not found is one. Whatever is empty that cannot be, fails or
+// takes too long, costs the button: for a port of this server and for an address elsewhere.
+func TestNobodyIsOnlyWhoWasLookedFor(t *testing.T) {
+	const local, far = "127.0.0.1", "10.0.0.9"
+	addresses := func(texts ...string) (all []netip.Addr) {
+		for _, text := range texts {
+			all = append(all, netip.MustParseAddr(text))
+		}
+		return all
+	}
+	nginxGets := func(n notingKernel, complete bool, texts ...string) {
+		n.asNginx = func(context.Context, string) ([]netip.Addr, bool) { return addresses(texts...), complete }
+	}
+	remove := func(n notingKernel, path string) {
+		if err := os.Remove(n.at(path)); err != nil {
+			n.t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		do        func(n notingKernel)
+		here, far bool   // whether a button is left
+		why       string // in Unknown, or the site that is named
+	}{
+		"all is known":                {func(notingKernel) {}, true, true, ""},
+		"a name leads nowhere":        {func(n notingKernel) { nginxGets(n, true) }, false, false, "b.test"},
+		"nobody can look it up":       {func(n notingKernel) { nginxGets(n, false) }, false, false, "b.test"},
+		"not all name servers answer": {func(n notingKernel) { nginxGets(n, false, "203.0.113.9") }, false, false, "b.test"},
+		"a name that takes too long": {func(n notingKernel) {
+			n.asNginx = func(ctx context.Context, _ string) ([]netip.Addr, bool) { <-ctx.Done(); return nil, false }
+		}, false, false, "b.test"},
+		"only nginx gets this server":   {func(n notingKernel) { nginxGets(n, true, "203.0.113.9", local) }, false, true, "b.test"},
+		"only nginx gets the other one": {func(n notingKernel) { nginxGets(n, true, "::ffff:"+far) }, true, false, "b.test"},
+		"only others get it": {func(n notingKernel) {
+			n.lookup = func(context.Context, string) ([]netip.Addr, error) { return addresses(far), nil }
+		}, true, false, "b.test"},
+		"others do not answer": {func(n notingKernel) {
+			nginxGets(n, true, "203.0.113.9")
+			n.lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no") }
+		}, true, true, ""},
+		"it is in the file for names":           {func(n notingKernel) { n.write("/etc/hosts", "127.0.0.1 localhost\n"+far+"\tx APP.internal # mine\n") }, true, false, "b.test"},
+		"the file for names cannot be read":     {func(n notingKernel) { remove(n, "/etc/hosts"); os.Mkdir(n.at("/etc/hosts"), 0o755) }, false, false, "b.test"},
+		"this server has no address":            {func(n notingKernel) { n.interfaces = func() ([]netip.Addr, error) { return nil, nil } }, false, false, "addresses of this server"},
+		"its addresses are not known":           {func(n notingKernel) { n.interfaces = func() ([]netip.Addr, error) { return nil, errors.New("no") } }, false, false, "addresses of this server"},
+		"its bridges are not known":             {func(n notingKernel) { n.bridges = func() ([]netip.Prefix, error) { return nil, errors.New("no") } }, false, false, "addresses of this server"},
+		"no list of the sockets for TCP":        {func(n notingKernel) { remove(n, "/proc/net/tcp") }, false, false, "which programs listen"},
+		"no list of the sockets for UDP":        {func(n notingKernel) { remove(n, "/proc/net/udp") }, false, false, "which programs listen"},
+		"a list of sockets that makes no sense": {func(n notingKernel) { n.write("/proc/net/tcp", "0: 0100007F:XX 0 0A 0 0 0 0 0 0 1\n") }, false, false, "which programs listen"},
+		"a site without a record":               {func(n notingKernel) { remove(n, specPath(domain(n.t, "c.test"))) }, false, false, "settings of some site"},
+		"a record that cannot be read":          {func(n notingKernel) { n.write(specPath(domain(n.t, "c.test")), "{") }, false, false, "settings of some site"},
+		"a site that is being changed":          {func(n notingKernel) { n.begin(domain(n.t, "c.test")) }, false, false, "being changed right now"},
+		"a container behind the port": {func(n notingKernel) {
+			n.listeners("4000 0 8 docker-proxy /system.slice/docker.service")
+			nginxGets(n, true, "203.0.113.9")
+		}, false, true, ""},
+		"one that only the firewall knows": {func(n notingKernel) {
+			n.bridges = func() ([]netip.Prefix, error) { return []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}, nil }
+		}, false, true, "Bridge"},
+		"a program next to a bridge": {func(n notingKernel) {
+			n.listeners("4000 0 8 node /system.slice/app.service")
+			n.bridges = func() ([]netip.Prefix, error) { return []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}, nil }
+		}, true, true, ""},
+		"no port of SSH": {func(n notingKernel) {
+			n.ssh = func(sysruntest.Call) (sysrun.Result, error) {
+				return sysrun.Result{Stdout: "ActiveState=inactive\n"}, nil
+			}
+		}, false, false, "which ports SSH listens"},
+		"sshd says nothing": {func(n notingKernel) {
+			n.ssh = func(sysruntest.Call) (sysrun.Result, error) {
+				return sysrun.Result{}, &sysrun.ExitError{Cmd: sshd.Program, Code: 255}
+			}
+		}, false, false, "which ports SSH listens"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newNotingKernel(t)
+			n.t = t
+			n.write("/etc/hosts", "127.0.0.1 localhost\n")
+			n.lookup = func(context.Context, string) ([]netip.Addr, error) { return addresses("203.0.113.9"), nil }
+			a := closedSpec(phpSite(t, "a.test"), nil, nil)
+			n.apply(a)
+			n.apply(proxySite(t, "b.test", "http://app.internal:4000"))
+			n.apply(phpSite(t, "c.test"))
+			n.mustEnsure()
+			c.do(n)
+			got, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: a.Domain, Ports: ports(t, "4000"), Networks: networks(t, far+" 4000")}, quiet)
+			if err != nil || len(got.Ports) != 1 || len(got.Networks) != 1 {
+				t.Fatalf("%+v, %v", got, err)
+			}
+			if got.Ports[0].Offer != c.here || got.Networks[0].Offer != c.far {
+				t.Errorf("a button for the port: %t, for the address: %t", got.Ports[0].Offer, got.Networks[0].Offer)
+			}
+			if said := strings.Join(got.Unknown, " ") + useOf(t, got.Ports) + useOf(t, got.Networks); !strings.Contains(said, c.why) || (len(got.Unknown) > 0) != (c.why != "" && c.why != "b.test" && c.why != "Bridge") {
+				t.Errorf("nobody says why: %s", said)
+			}
+		})
+	}
+}
+
+// nginx takes one of its name servers after the other, and each may say something else.
+func TestTheNameServersOfNginx(t *testing.T) {
+	answers := map[string][]dnsmessage.Resource{}
+	dnsServer(t, func(q dnsmessage.Question) (dnsmessage.RCode, []dnsmessage.Resource) {
+		if q.Name.String() == "broken.internal." && q.Type == dnsmessage.TypeAAAA {
+			return dnsmessage.RCodeServerFailure, nil
+		}
+		return dnsmessage.RCodeSuccess, answers[q.Name.String()+q.Type.String()]
+	})
+	a := func(name string, last byte) dnsmessage.Resource {
+		full := dnsmessage.MustNewName(name)
+		return dnsmessage.Resource{Header: dnsmessage.ResourceHeader{Name: full, Class: dnsmessage.ClassINET}, Body: &dnsmessage.AResource{A: [4]byte{10, 0, 0, last}}}
+	}
+	answers["app.internal.TypeA"] = []dnsmessage.Resource{a("app.internal.", 1), a("app.internal.", 2)}
+	answers["broken.internal.TypeA"] = []dnsmessage.Resource{a("broken.internal.", 3)}
+	for i := range maxAddresses + 3 {
+		answers["many.internal.TypeA"] = append(answers["many.internal.TypeA"], a("many.internal.", byte(i)))
+	}
+	n := newNotingKernel(t)
+	for _, c := range []struct {
+		servers, name string
+		found         int
+		complete      bool
+	}{
+		{"127.0.0.1", "app.internal", 2, true},
+		{"127.0.0.1", "none.internal", 0, true},
+		{"127.0.0.1", "broken.internal", 1, false},
+		{"127.0.0.1", "many.internal", maxAddresses, false},
+		{"127.0.0.1 valid=30s", "app.internal", 2, false},
+		{"127.0.0.1:5353", "app.internal", 0, false},
+		{"", "app.internal", 0, false},
+	} {
+		n.write(nginxConf, "    resolver "+c.servers+";\n")
+		if found, complete := n.addressesForNginx(t.Context(), c.name); len(found) != c.found || complete != c.complete {
+			t.Errorf("%q, %s: %v, %t", c.servers, c.name, found, complete)
+		}
+	}
+	remove := os.Remove(n.at(nginxConf))
+	if found, complete := n.addressesForNginx(t.Context(), "app.internal"); remove != nil || len(found) != 0 || complete {
+		t.Errorf("without a configuration: %v, %t", found, complete)
+	}
 }

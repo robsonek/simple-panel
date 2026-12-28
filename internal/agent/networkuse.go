@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -20,6 +21,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sshd"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 const (
@@ -40,7 +42,10 @@ type serverPlace struct {
 
 func (a *Agent) whereabouts() (p serverPlace) {
 	var err error
-	if p.own, err = a.interfaces(); err == nil {
+	if p.own, err = a.interfaces(); err == nil && len(p.own) == 0 { // every server has 127.0.0.1
+		err = errors.New("there is none")
+	}
+	if err == nil {
 		p.bridges, err = a.bridges()
 	}
 	if err != nil {
@@ -56,12 +61,16 @@ func (p serverPlace) isHere(address netip.Addr) bool {
 
 // bridgeNetworks returns the networks of the bridges of this server, such as those of Docker.
 func bridgeNetworks() (networks []netip.Prefix, err error) {
+	const devices = "/sys/class/net"
+	if _, err := os.Stat(devices); err != nil { // otherwise there would seem to be no bridge
+		return nil, err
+	}
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
 	for _, i := range interfaces {
-		if _, err := os.Stat(filepath.Join("/sys/class/net", i.Name, "bridge")); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(devices, i.Name, "bridge")); errors.Is(err, fs.ErrNotExist) {
 			continue
 		} else if err != nil {
 			return nil, err
@@ -101,7 +110,7 @@ type siteTarget struct {
 	port      int
 	host      string
 	addresses []netip.Addr
-	known     bool // otherwise it is a name that nobody can look up now, and can be anywhere
+	known     bool // otherwise it can be anywhere else as well, see whereTargetIs
 }
 
 // networkUses is what is known about some ports of this server and about networks.
@@ -141,7 +150,11 @@ func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkA
 	if len(targets) == 0 {
 		return uses
 	}
-	if uses.targets, err = a.findTargets(ctx, func(port int) bool { return all || targets[strconv.Itoa(port)] }); err != nil {
+	_, before := a.running()
+	uses.targets, err = a.findTargets(ctx, func(port int) bool { return all || targets[strconv.Itoa(port)] })
+	if busy, after := a.running(); busy != (ident.Domain{}) || after != before { // its record says what it had
+		unknown("A site is being changed right now, so its application may be at one of these places. Load this again in a moment.", nil)
+	} else if err != nil {
 		unknown("The settings of some site cannot be read, so its application may be at one of these places.", err)
 	}
 	if len(uses.ports) == 0 {
@@ -154,6 +167,8 @@ func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkA
 		unknown("It is not known at which ports SSH listens, because sshd or systemd does not answer.", err)
 	} else if err != nil {
 		unknown("It is not known at which ports SSH listens.", err)
+	} else if !slices.ContainsFunc(fixed, func(f api.FixedPort) bool { return f.Purpose == sshPurpose }) {
+		unknown("It is not known at which ports SSH listens: neither its settings nor systemd have any.", nil)
 	}
 	for port, use := range uses.ports {
 		use.Panel = port.String() == PanelPort
@@ -168,8 +183,8 @@ func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkA
 	return uses
 }
 
-// targetsAt returns the sites whose application may be at one of these addresses and ports. Of a name that nobody can look up
-// now, the worse is said.
+// targetsAt returns the sites whose application may be at one of these addresses and ports. If it is not known where one is,
+// the worse is said.
 func (u networkUses) targetsAt(port string, at func(netip.Addr) bool) (sites []ident.Domain) {
 	for _, target := range u.targets {
 		if (port == "" || port == strconv.Itoa(target.port)) && (!target.known || slices.ContainsFunc(target.addresses, at)) {
@@ -197,7 +212,11 @@ func (u networkUses) port(port ident.Port, site ident.Domain) api.NetworkPort {
 	number := portNumber(port)
 	answer := api.NetworkPort{Port: port, Use: known.NetworkUse}
 	answer.Use.OtherSite = known.foreign || slices.ContainsFunc(targets, other) || slices.ContainsFunc(known.sites, other)
-	answer.Offer = len(u.unknown) == 0 && !known.Panel && !known.SSH && !answer.Use.OtherSite &&
+	// What Docker forwards by itself has no listener, and the container behind a port can be the application of another site
+	// that has its address there.
+	answer.Use.Bridge = len(known.Listeners) == 0 && len(u.place.bridges) > 0
+	container := answer.Use.Bridge || slices.ContainsFunc(known.Listeners, func(l api.NetworkListener) bool { return l.Container })
+	answer.Offer = len(u.unknown) == 0 && !known.Panel && !known.SSH && !answer.Use.OtherSite && !container &&
 		(number < u.first || number > u.last) // otherwise refuseExceptions has something against it
 	var more, moreListeners bool
 	answer.Use.TargetOf, more = cut(targets)
@@ -286,10 +305,16 @@ func portNumber(port ident.Port) int {
 	return number
 }
 
-// findTargets returns where sites forward their requests to, at the ports that are wanted.
+// findTargets returns where sites forward their requests to, at the ports that are wanted. A site that has a user and no
+// record is an error, and so is a record that cannot be read: nobody knows then what belongs to it.
 func (a *Agent) findTargets(ctx context.Context, wanted func(port int) bool) (targets []siteTarget, err error) {
 	var unclear error
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return nil, err
+	}
 	err = a.eachSpec(func(spec api.SiteSpec) {
+		delete(accts.Users, spec.User.String())
 		if spec.Proxy == nil {
 			return
 		}
@@ -304,6 +329,9 @@ func (a *Agent) findTargets(ctx context.Context, wanted func(port int) bool) (ta
 	})
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil // no site was ever made here
+	}
+	for _, acct := range accts.Users {
+		unclear = errors.Join(unclear, fmt.Errorf("%s has no settings", acct.Domain))
 	}
 	a.lookUpTargets(ctx, targets)
 	return targets, errors.Join(err, unclear)
@@ -328,7 +356,7 @@ func (a *Agent) lookUpTargets(ctx context.Context, targets []siteTarget) {
 		free <- struct{}{}
 		all.Go(func() {
 			defer func() { <-free }()
-			found.addresses, found.known = a.targetAddresses(ctx, host)
+			found.addresses, found.known = a.whereTargetIs(ctx, host)
 		})
 	}
 	all.Wait()
@@ -336,6 +364,90 @@ func (a *Agent) lookUpTargets(ctx context.Context, targets []siteTarget) {
 		found := places[targets[i].host]
 		targets[i].addresses, targets[i].known = found.addresses, found.known
 	}
+}
+
+// whereTargetIs returns the addresses at which nginx may reach a target now. It asks in every way that there is, because one
+// address too many costs a button, and one too few gives away the application of a site. known is only true if whatever nginx
+// asks has answered, and with an address: a name that leads nowhere at this moment can lead somewhere in the next.
+func (a *Agent) whereTargetIs(ctx context.Context, host string) (addresses []netip.Addr, known bool) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{ip.Unmap()}, true // the unspecified one leads to this server, see isHere
+	}
+	// systemd-resolved answers from this file, and nginx reads it itself for localhost.
+	listed, err := a.inHosts(host)
+	if host == "localhost" {
+		return append(listed, netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()), err == nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, targetLookup)
+	defer cancel()
+	var asNginx, public []netip.Addr
+	var complete bool
+	var both sync.WaitGroup
+	both.Go(func() { asNginx, complete = a.asNginx(ctx, host) })
+	both.Go(func() {
+		var err error
+		if public, err = a.lookup(ctx, host); err != nil {
+			slog.Info("cannot look up the target of a proxy", "name", host, "error", err)
+		}
+	})
+	both.Wait()
+	for _, ip := range slices.Concat(listed, asNginx, public) {
+		if ip = ip.Unmap(); !slices.Contains(addresses, ip) {
+			addresses = append(addresses, ip)
+		}
+	}
+	return addresses, err == nil && complete && len(asNginx) > 0
+}
+
+// addressesForNginx asks each of the name servers that the configuration of nginx has for the target of a proxy, because
+// nginx takes one after the other. complete is false if one of them has not answered, or with more than what counts.
+func (a *Agent) addressesForNginx(ctx context.Context, name string) (addresses []netip.Addr, complete bool) {
+	conf, err := os.ReadFile(a.at(nginxConf))
+	if err != nil {
+		slog.Error("cannot read which name servers nginx asks", "error", err)
+		return nil, false
+	}
+	servers := presentResolvers(conf)
+	complete = len(servers) > 0
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	for _, text := range servers {
+		server, err := netip.ParseAddr(strings.Trim(text, "[]"))
+		if err != nil { // a port or an option, which the panel does not write
+			complete = false
+			continue
+		}
+		for _, kind := range []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeAAAA} {
+			all.Go(func() {
+				found, err := queryAny(ctx, []netip.Addr{server}, name, kind)
+				mu.Lock()
+				defer mu.Unlock()
+				addresses = append(addresses, found...)
+				complete = complete && err == nil && len(found) < maxAddresses
+			})
+		}
+	}
+	all.Wait()
+	return addresses, complete
+}
+
+// inHosts returns the addresses that /etc/hosts has for a name. Without the file there are none.
+func (a *Agent) inHosts(name string) (addresses []netip.Addr, err error) {
+	data, err := os.ReadFile(a.at("/etc/hosts"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for line := range strings.Lines(string(data)) {
+		line, _, _ = strings.Cut(line, "#")
+		words := strings.Fields(line)
+		if len(words) < 2 || !slices.ContainsFunc(words[1:], func(word string) bool { return strings.EqualFold(strings.TrimSuffix(word, "."), name) }) {
+			continue
+		}
+		if ip, err := netip.ParseAddr(words[0]); err == nil {
+			addresses = append(addresses, ip.Unmap())
+		}
+	}
+	return addresses, nil
 }
 
 // findListeners adds the programs that listen at the ports.

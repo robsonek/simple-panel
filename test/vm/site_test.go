@@ -1300,7 +1300,7 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 		"/etc/simple-panel/fpm/" + u + ".conf", "/etc/simple-panel/fpm/" + u + ".conf.new", "/etc/simple-panel/tls/" + name, "/var/log/simple-panel/sites/" + name,
 		"/etc/systemd/system/" + fpmUnit(spec) + ".service", "/etc/systemd/system/" + fpmUnit(spec) + ".socket",
 		"/etc/systemd/system/multi-user.target.wants/" + fpmUnit(spec) + ".service",
-		"/run/" + fpmUnit(spec), "/var/lib/simple-panel/unfinished/" + name,
+		"/run/" + fpmUnit(spec), "/var/lib/simple-panel/unfinished/" + name, "/var/lib/simple-panel/usage/" + name + ".json",
 		"/etc/cron.d/sp-" + u, "/etc/simple-panel/cron/" + u, "/etc/simple-panel/bin/" + u,
 		"/etc/systemd/system/sp-site-" + u + ".slice",
 		"/etc/ssh/authorized_keys.d/" + u, fmt.Sprintf("/etc/systemd/system/user-%d.slice.d", uid), fmt.Sprintf("/etc/systemd/system/user@%d.service", uid),

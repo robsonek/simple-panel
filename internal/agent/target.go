@@ -60,34 +60,28 @@ func (a *Agent) localRange() (first, last int, err error) {
 // leadsHere reports whether a host is this server. A name is looked up. If nobody knows where it
 // leads, it does not count, and neither does what its owner changes later.
 func (a *Agent) leadsHere(ctx context.Context, host string) (bool, error) {
-	addresses, _ := a.targetAddresses(ctx, host)
+	addresses := []netip.Addr{}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		addresses = append(addresses, ip)
+	} else if host == "localhost" {
+		return true, nil
+	} else {
+		ctx, cancel := context.WithTimeout(ctx, targetLookup)
+		defer cancel()
+		if addresses, err = a.lookup(ctx, host); err != nil {
+			slog.Info("cannot look up the target of a proxy", "name", host, "error", err)
+			return false, nil
+		}
+	}
 	own, err := a.interfaces()
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(addresses, serverPlace{own: own}.isHere), nil
-}
-
-// targetAddresses returns where a host leads. known is false for a name that cannot be looked up now.
-func (a *Agent) targetAddresses(ctx context.Context, host string) (addresses []netip.Addr, known bool) {
-	if ip, err := netip.ParseAddr(host); err == nil {
+	return slices.ContainsFunc(addresses, func(ip netip.Addr) bool {
+		ip = ip.Unmap()
 		// Nobody has the unspecified one: it leads to the server itself.
-		return []netip.Addr{ip.Unmap()}, true
-	}
-	if host == "localhost" {
-		return []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}, true
-	}
-	ctx, cancel := context.WithTimeout(ctx, targetLookup)
-	defer cancel()
-	found, err := a.lookup(ctx, host)
-	if err != nil {
-		slog.Info("cannot look up the target of a proxy", "name", host, "error", err)
-		return nil, false
-	}
-	for _, ip := range found {
-		addresses = append(addresses, ip.Unmap())
-	}
-	return addresses, true
+		return ip.IsLoopback() || ip.IsUnspecified() || slices.Contains(own, ip)
+	}), nil
 }
 
 // hostPort returns the two parts of a target.
