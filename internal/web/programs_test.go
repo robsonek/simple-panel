@@ -1056,6 +1056,113 @@ func TestCalmWordOfPrograms(t *testing.T) {
 	}
 }
 
+// Several things can be true at once. Each is said, whatever else there is, and the worst one has the word.
+func TestCombinedStatesOfPrograms(t *testing.T) {
+	const failed, young, differs, halfway, apart, all = 1, 2, 4, 8, 16, 32
+	for state, words := range map[string][2]string{
+		api.ProgramRuns: {"Running", "green"}, "not known": {"Not known right now", "orange"}, api.ProgramWaits: {"About to start", "blue"}, api.ProgramBroken: {"Broken", "red"},
+		api.ProgramOff: {"Does not run", "red"}, api.ProgramPaused: {"Paused", "orange"}, api.ProgramFinishing: {"Finishing its work", "blue"},
+	} {
+		for flags := range all {
+			is := func(flag int) bool { return flags&flag != 0 }
+			p := newProgramsPanel(t)
+			site, path := p.open()
+			p.add(site, "queue", "php worker")
+			one, label, class := p.state[0], words[0], words[1]
+			if one.State = state; state == "not known" {
+				one.State, one.PauseUnknown = api.ProgramRuns, true
+			}
+			var says []string
+			if is(failed) {
+				one.Crashes, one.LastEnd = 3, &api.ProgramEnd{At: p.time.Add(-time.Minute), ExitCode: 9}
+				says = append(says, "It has ended with an error 3 times, the last time 23 Dec 2026,", "with exit code 9.")
+				if state == api.ProgramWaits {
+					label, class = "Starts again in a moment", "orange"
+				}
+			} else if is(young) {
+				one.LastEnd = &api.ProgramEnd{At: p.time.Add(-time.Minute)}
+				says = append(says, "Its last end was 23 Dec 2026,")
+				if state == api.ProgramWaits {
+					label = "Starts again in a moment"
+				}
+			}
+			if is(differs) {
+				one.StopMinutes = 99
+				says = append(says, "The panel has other settings for this program than the server: Time to finish its work: 10 minutes.")
+			}
+			if is(halfway) {
+				one.Unfinished = true
+				says = append(says, "The last change of this program was not finished.")
+			}
+			if one.Apart = is(apart); one.Apart {
+				says = append(says, "It is not restarted for new code.")
+				if !is(differs) {
+					says = append(says, "The panel has other settings for this program than the server: It is restarted for new code.")
+				}
+			}
+			if state == api.ProgramRuns {
+				switch {
+				case is(failed):
+					label, class = "Runs again after an error", "orange"
+				case is(halfway):
+					label, class = "Change not finished", "orange"
+				case is(differs) || is(apart):
+					label, class = "Other settings", "orange"
+				case is(young):
+					label, class = "Started again", "blue"
+				}
+			}
+			p.onServer(one)
+			own := pageOf(site, "queue")
+			for _, address := range []string{path, own, path + "/states"} {
+				page, want := p.get(address), says
+				if address == path+"/states" { // that is only how it is, and not what differs
+					want = says[:min(len(says), map[bool]int{true: 1}[is(failed) || is(young)])]
+				}
+				wantText(t, fmt.Sprintf("%s, %b", state, flags), page, want...)
+				if !strings.Contains(page.body, "status-"+class+`"><span class="status-dot" aria-hidden="true"></span>`+label+"<") {
+					t.Errorf("%s, %b: %s is not %s, %s: %s", state, flags, address, label, class, page.text())
+				}
+			}
+			if quiet := strings.Contains(p.get(path).body, `<div class="quiet">It has ended with an error`); quiet {
+				t.Errorf("%s, %b: an error of a minute ago is quiet", state, flags)
+			}
+		}
+	}
+}
+
+// "This site has no programs." needs a server that says so, and a panel that waits for the end of none.
+func TestNoProgramsIsOnlySaidIfThatIsKnown(t *testing.T) {
+	const none = "This site has no programs."
+	p := newProgramsPanel(t)
+	site, path := p.open()
+	look := func(when string, want bool) {
+		t.Helper()
+		if text := p.get(path).text(); strings.Contains(text, none) != want || strings.Contains(text, "The panel knows no programs of this site.") == want {
+			t.Errorf("%s: %s", when, text)
+		}
+	}
+	look("none", true)
+	p.tell(func() { p.silent = true })
+	look("without an answer", false)
+	p.tell(func() { p.silent = false })
+	p.onServer(p.aProgram("found", "x"))
+	look("one on the server", false)
+	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), nil, "x", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	look("one on the server, while the site changes", false)
+	p.finish(store.JobSucceeded, "")
+	p.onServer()
+	p.add(site, "queue", "x")
+	own := pageOf(site, "queue")
+	p.confirmed(p.get(own), own+"/delete")
+	look("while the last one goes", false)
+	p.finish(store.JobFailed, "x")
+	p.onServer()
+	look("one that is half deleted", false)
+}
+
 // What needs somebody is on top of the tab, with what solves it, and goes from there without the page being opened again.
 func TestProgramsThatNeedSomebodyAreOnTop(t *testing.T) {
 	p := newProgramsPanel(t)

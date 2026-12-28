@@ -20,10 +20,10 @@
       {{range $tab.Programs}}{{template "program-row" .}}
       {{end -}}
     </ul>
-    {{- else if or $tab.Unknown $tab.Unlisted -}}
-    <p class="mb-0">{{text "sites_programs.none_unknown"}}</p>
-    {{- else -}}
+    {{- else if $tab.None -}}
     <p class="mb-0">{{text "sites_programs.none"}} {{text "sites_programs.none_what"}}</p>
+    {{- else -}}
+    <p class="mb-0">{{text "sites_programs.none_unknown"}}</p>
     {{- end}}
     {{if $tab.Full}}<p class="below mb-0">{{text "sites_programs.full" "most" $tab.Full}}</p>{{end}}
     {{/* What somebody has typed stays, although no program can be added now. */ -}}

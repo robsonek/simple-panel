@@ -195,10 +195,11 @@ func (s *server) programRow(all sitePrograms, name ident.ProgramName) (row progr
 	switch {
 	case present != nil:
 		row.Facts = describeProgram(*present, all.site.Spec.Enabled, s.now())
-		if row.Facts.State.Class != runsWell {
-		} else if row.Halfway {
+		// The word is about the worst: what stops it or what it has ended with counts more than its settings.
+		switch harmless := row.Facts.State.Class == runsWell || present.State == api.ProgramRuns && row.Facts.State.Class != orange; {
+		case harmless && row.Halfway:
 			row.Facts.State = statusLabel{texts.Of("sites_programs.not_finished"), orange}
-		} else if row.Differs != nil {
+		case harmless && row.Differs != nil:
 			row.Facts.State = statusLabel{texts.Of("sites_programs.other_settings"), orange}
 		}
 	case all.silent != nil:
@@ -454,7 +455,11 @@ func withError(end *api.ProgramEnd) bool { return end != nil && (end.ExitCode !=
 // has another word, or it would look calm between two errors. TestCalmWordOfPrograms goes through all that the agent tells.
 func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) programFacts {
 	const red, orange, blue, grey = "status-red", "status-orange", "status-blue", "status-secondary"
-	facts := programFacts{Name: status.Name.String(), Since: status.Since, Apart: status.Apart, Ended: endsOfProgram(status), Usual: true}
+	facts := programFacts{Name: status.Name.String(), Since: status.Since, Apart: status.Apart, Ended: endsOfProgram(status)}
+	recently := func(limit time.Duration) bool {
+		return status.LastEnd != nil && (status.LastEnd.At.IsZero() || now.Sub(status.LastEnd.At) < limit)
+	}
+	facts.Usual = !withError(status.LastEnd) || !recently(recentError)
 	if status.MemoryBytes > 0 {
 		facts.Memory = humanSize(status.MemoryBytes)
 	}
@@ -465,14 +470,10 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) 
 	wanted := status.Enabled && siteEnabled
 	switch status.State {
 	case api.ProgramRuns:
-		recently := func(limit time.Duration) bool {
-			return status.LastEnd != nil && (status.LastEnd.At.IsZero() || now.Sub(status.LastEnd.At) < limit)
-		}
 		switch {
 		case status.PauseUnknown:
 			label(texts.Of("sites_programs.not_known_now"), orange, texts.Of("sites_programs.why_not_known"))
 		case withError(status.LastEnd) && recently(recentError):
-			facts.Usual = false
 			label(texts.Of("sites_programs.running_again"), orange)
 		case recently(youngProgram) && status.LastEnd.Signal == 0:
 			label(texts.Of("sites_programs.started_again"), blue, texts.Of("sites_programs.ended_itself"))
@@ -494,7 +495,6 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) 
 		case !withError(status.LastEnd):
 			label(texts.Of("sites_programs.starts_again"), blue, texts.Of("sites_programs.ended_itself"))
 		default:
-			facts.Usual = false
 			label(texts.Of("sites_programs.starts_again"), orange, texts.Of("sites_programs.ended_with_error"))
 		}
 	case api.ProgramBroken:
@@ -509,7 +509,6 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) 
 		case wanted && status.Restoring:
 			label(texts.Of("sites_programs.stopped_for_restore"), blue, texts.Of("sites_programs.why_restore"))
 		case wanted:
-			facts.Usual = false
 			label(texts.Of("sites_programs.does_not_run"), red, texts.Of("sites_programs.why_stopped"))
 			facts.Trouble = &programBar{Title: texts.Of("sites_programs.is_stopped", "name", status.Name), Text: texts.Of("sites_programs.is_stopped_text"), Restart: true}
 		default:
@@ -657,6 +656,7 @@ type programsTab struct {
 	Programs []programRow
 	Unlisted []programRow
 	Form     programForm
+	None     bool // the panel lists none, and the server says that it has none
 	Unfolded bool // the form, which has something in it, or there is nothing else on the page
 	Full     int  // how many programs there are if no more can be added, or 0
 	Presets  []programPreset
@@ -720,6 +720,7 @@ func (s *server) renderPrograms(w http.ResponseWriter, r *http.Request, status i
 	form.hint(all.site, "")
 	tab.Form, tab.Bars = form, s.programBars(all, tab.programsState)
 	tab.Programs, tab.Unlisted = s.programRows(all)
+	tab.None = all.silent == nil && all.count()+len(all.list.Going) == 0
 	tab.Presets = programPresetsOf(all.site, all.taken)
 	if r.Method == http.MethodGet && slices.ContainsFunc(all.server, func(one api.ProgramStatus) bool { return changing(one, s.now()) }) {
 		tab.Poll = fmt.Sprintf("/sites/%d/programs/states?%s=yes", all.site.ID, barsField)
