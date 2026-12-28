@@ -231,7 +231,11 @@ func TestUpgradeFrom013(t *testing.T) {
 	for _, spec := range []api.SiteSpec{shop, blog, static} {
 		checkHealthy(t, spec)
 	}
-	if left, err := exec.Command("/usr/bin/find", "/etc/systemd/system", "/etc/simple-panel/bin", "-path", "*"+static.User.String()+"*").Output(); err != nil || len(left) > 0 {
+	// Each site can ask how it is, and a static one has nothing else that runs.
+	if state := property(t, "sp-status-"+static.User.String()+".socket", "ActiveState"); state != "active" {
+		t.Errorf("the static site cannot ask how it is: %s", state)
+	}
+	if left, err := exec.Command("/usr/bin/find", "/etc/systemd/system", "/etc/simple-panel/bin", "-path", "*"+static.User.String()+"*", "-not", "-name", "sp-status-*").Output(); err != nil || len(left) > 0 {
 		t.Errorf("the static site has %s, %v", left, err)
 	}
 	for _, spec := range []api.SiteSpec{shop, blog} {
