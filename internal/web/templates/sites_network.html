@@ -9,13 +9,13 @@
 {{with $tab.Typed}}<div class="form-card">{{template "alert" (args "kind" "info" "text" (printf "You have %s. It was not saved, and at present this page has no form for it." .))}}</div>{{end}}
 <p class="visually-hidden" id="network-said" aria-live="polite"></p>
 {{/* What the server knows comes afterwards, into three places. The forms do not wait for it. */ -}}
-<div{{if not $view}} hx-get="/sites/{{.ID}}/network/now" hx-trigger="load" hx-target="#network-now"{{end}}>
+<div{{if not $view}} hx-get="/sites/{{.ID}}/network/now{{if not .Spec.Network.Closed}}?closes{{end}}" hx-trigger="load" hx-target="#network-now"{{end}}>
 <section class="card form-card mb-3">
   <div class="card-body">
     <h2>Network</h2>
     <div id="network-now">
       {{if $view}}{{template "network-now" $view}}{{else -}}
-      <p class="mb-0" data-loading>Asking the server. This can take half a minute.</p>
+      <p class="mb-0" data-loading data-js hidden>Asking the server. This can take half a minute.</p>
       <p class="mb-0" data-not-loaded role="alert" hidden>What the server has could not be loaded. Load this page again.</p>
       <noscript><p class="mb-0"><a href="/sites/{{.ID}}/network?now=1">Show it without JavaScript</a>, which can take half a minute.</p></noscript>
       {{with $tab.Exceptions}}<p class="mt-3">Exceptions in the panel:</p>
@@ -64,7 +64,7 @@
     <div id="network-stops">
       {{if $view}}{{template "network-stops" $view}}{{else -}}
       <p>{{template "network-keeps" $tab.Own}}
-        <span data-loading>What else it has used lately is loaded now.</span>
+        <span data-loading data-js hidden>What else it has used lately is loaded now.</span>
         <span data-not-loaded hidden>What else it has used lately could not be loaded, so it is not known here what stops.</span></p>
       {{- end}}
     </div>
@@ -109,7 +109,8 @@
 {{/* What a page gets that waits: each part for its place. Argument: a networkView, as for the parts. */}}
 {{define "network-loaded" -}}
 {{template "network-now" .}}
-{{if .Open}}<div hx-swap-oob="innerHTML:#network-stops">{{template "network-stops" .}}</div>{{end}}
+{{if .Open}}<div hx-swap-oob="innerHTML:#network-stops">{{template "network-stops" .}}</div>
+{{- else if .Closes}}<div hx-swap-oob="innerHTML:#network-stops"><p>The settings of this site were changed meanwhile. Load this page again.</p></div>{{end}}
 <div hx-swap-oob="innerHTML:#network-lists">{{template "network-lists" .}}</div>
 <div hx-swap-oob="innerHTML:#network-said">Network: {{.Now.Label}}</div>
 {{- end}}

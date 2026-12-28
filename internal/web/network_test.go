@@ -120,10 +120,12 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 func (p *networkPanel) get(path string) response {
 	p.t.Helper()
 	res := p.panel.get(path)
-	if !strings.Contains(res.body, `hx-get="`+path+`/now"`) {
+	_, address, waits := strings.Cut(res.body, `hx-get="`+path+`/now`)
+	if !waits {
 		return res
 	}
-	loaded := p.panel.get(path+"/now", "HX-Request", "true")
+	address, _, _ = strings.Cut(address, `"`)
+	loaded := p.panel.get(path+"/now"+address, "HX-Request", "true")
 	if loaded.StatusCode != 200 || strings.Contains(loaded.body, "<html") {
 		p.t.Fatalf("%d %s", loaded.StatusCode, loaded.body)
 	}
