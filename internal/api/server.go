@@ -482,8 +482,12 @@ type SSHStatus struct {
 	Unclear bool
 	// Down means that no SSH server runs.
 	Down bool
-	// Broken means that the server cannot read its configuration, so nothing else is known.
+	// Broken means that the server cannot read its configuration, so nothing else is known but ShutOut.
 	Broken bool
+	// ShutOut are the sites with SSH keys that nobody gets into, because it is not certain that the SSH server keeps their
+	// sessions apart. The answer to OpSSHKeysStatus says why and what to do. ShutOutUnknown: nobody can tell.
+	ShutOut        []ident.Domain `json:",omitempty"`
+	ShutOutUnknown bool           `json:",omitempty"`
 	// Stale means that all of this is what the files say, and that they were changed after
 	// the running server has read them.
 	Stale bool

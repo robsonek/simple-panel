@@ -46,7 +46,7 @@ type page struct {
 	Path    string
 	Session *auth.Session // nil hides the menu
 	SSH     []warning     // about who can log in to the server
-	NoSSH   string        // why that is not known, or ""
+	NoSSH   []string      // what is not known about that, and why
 	Help    string        // the place in the documentation about this page, or ""
 	Data    any
 
@@ -176,9 +176,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 	p.hasPasskey = func() (bool, error) { return s.hasPasskey(r) }
 	if p.Session != nil {
 		ssh, unknown := s.sshStatus(r.Context())
-		if p.SSH, p.NoSSH = sshWarnings(ssh), unknown; p.NoSSH == "" && ssh.Unclear && len(ssh.Exceptions) == 0 {
-			p.NoSSH = sshUnclear
-		}
+		p.SSH, p.NoSSH = sshWarnings(ssh), sshUnknown(ssh, unknown)
 		p.Help = help[name]
 	}
 	return s.execute(w, status, name, "layout", p)

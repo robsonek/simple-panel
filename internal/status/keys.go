@@ -23,6 +23,7 @@ var Keys = map[string]string{
 	"ssh-old-config": "the SSH server has not read its files since somebody has changed them",
 	"ssh-config":     "the SSH server cannot read its configuration",
 	"ssh-down":       "no SSH server runs",
+	"ssh-sites":      "nobody gets into sites over SSH, because it is not certain that the SSH server keeps them apart",
 
 	"firewall-off":  "there is no firewall, or it is off",
 	"firewall-open": "the firewall lets in whatever no rule is about",
