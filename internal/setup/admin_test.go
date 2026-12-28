@@ -501,3 +501,20 @@ func TestParseUserNameAndEmail(t *testing.T) {
 		}
 	}
 }
+
+// The setup of a new server keeps new accounts out of the numbers of sites. Later the file is only the owner's, also if he has
+// put the numbers of Debian back.
+func TestOnlyTheFirstSetupChangesTheNumbersOfNewAccounts(t *testing.T) {
+	const file = "/etc/login.defs"
+	h := newHost(t)
+	debian := h.read(file)
+	h.mustSetup(answers())
+	if now := h.read(file); !strings.Contains(now, "UID_MAX\t\t\t19999\n") || !strings.Contains(now, "GID_MAX\t\t\t19999\n") {
+		t.Errorf("after the first one: %q", now)
+	}
+	h.write(file, debian)
+	h.mustSetup(answers())
+	if now := h.read(file); now != debian || !strings.Contains(h.out.String(), "sudo simple-panel server user-numbers") {
+		t.Errorf("after the second one: %q", now)
+	}
+}

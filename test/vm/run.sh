@@ -364,7 +364,7 @@ send_files() {
 	# The units are for tests of backups that do not install the package, and the documentation
 	# has the commands that some tests try.
 	local files=("$2/vm.test" "$2/simple-panel" "$root/packaging/simple-panel-backup.service" "$root/packaging/simple-panel-backup.timer") more
-	for more in backups recovery php-without-sury laravel deployment wordpress status; do
+	for more in backups recovery php-without-sury laravel deployment wordpress status own-settings; do
 		files+=("$root/docs/$more.md")
 	done
 	while IFS= read -r more; do

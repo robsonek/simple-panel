@@ -521,6 +521,8 @@ func (h *health) aboutGuards() {
 			add(one.About, "A site can hear what this server starts", what+" It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.", "")
 		case api.UnguardedModule:
 			add(one.About, "The kernel has a module that no site needs", what+" It goes when the server restarts, so nothing has to be done before the next restart.", "")
+		case api.UnguardedPeople:
+			add(one.About, "An account can be kept from what only sites should be kept from", what+" Nothing is open that should not be. A restart of the server mostly puts it right. The page Server names the accounts.", "")
 		case api.UnguardedStart:
 			add(one.About, "Sites were not kept from everything", what+" The panel makes up for it as far as it can, but what sites have opened before that stays until they end it. A restart of the server puts it right, if the unit works again. To see how it is, run on the server:",
 				"sudo systemctl status simple-panel-guard")

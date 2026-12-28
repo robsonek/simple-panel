@@ -77,7 +77,7 @@ func (w *world) keep() moment {
 	return moment{
 		tree: copyTree(w.t, w.at("/")), table: w.table, elements: maps.Clone(w.elements), running: maps.Clone(w.running), enabled: maps.Clone(w.enabled),
 		waits: maps.Clone(w.waits), states: maps.Clone(w.states), read: maps.Clone(w.read),
-		content: w.networkContent, given: w.networkGiven, seen: w.networkSeen, now: w.networkTable, ports: w.networkRange, looked: w.networkLooked,
+		content: w.networkContent, given: w.networkGiven, seen: w.networkSeen, now: w.networkTable, ports: w.networkBasis, looked: w.networkLooked,
 	}
 }
 
@@ -97,7 +97,7 @@ func (w *world) goOn(m moment, another bool) {
 	w.root, w.owner, w.now = m.tree, owner, clock
 	w.table, w.elements, w.running, w.enabled, w.waits, w.states, w.read = m.table, m.elements, m.running, m.enabled, m.waits, m.states, m.read
 	if !another {
-		w.networkContent, w.networkGiven, w.networkSeen, w.networkTable, w.networkRange, w.networkLooked, w.networkStart = m.content, m.given, m.seen, m.now, m.ports, m.looked, start
+		w.networkContent, w.networkGiven, w.networkSeen, w.networkTable, w.networkBasis, w.networkLooked, w.networkStart = m.content, m.given, m.seen, m.now, m.ports, m.looked, start
 	}
 }
 

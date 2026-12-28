@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	guardPin    = "/sys/fs/bpf/simple_panel_unixsend" // the last one
+	guardPin    = "/sys/fs/bpf/simple_panel_unixsend2" // the last one
 	guardPins   = "/sys/fs/bpf/simple_panel_*"
 	guardUnit   = "simple-panel-guard.service"
 	plymouth    = "/org/freedesktop/plymouthd" // where systemd tells the name of each unit that it starts

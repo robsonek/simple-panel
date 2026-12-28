@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"text/template"
 	"time"
@@ -143,12 +144,14 @@ type Agent struct {
 
 	uncertain map[string]bool // the names of targets about which the log says that, see newlyUncertain; with mu
 
-	saidTelemetry string // the last warning of FollowTelemetry
+	saidTelemetry string                 // the last warning of FollowTelemetry
+	saidPeople    string                 // the last error of peopleUIDs; with mu
+	searching     atomic.Pointer[string] // where searchNumbers is, while it runs
 
 	changed func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 
-	guard    func() error              // guardSites, which needs a kernel
-	nameLook func() (nameState, error) // lookAtNames, the same
+	guard    func(people func() []int) (sparedPeople, error) // guardSites, which needs a kernel
+	nameLook func() (nameState, error)                       // lookAtNames, the same
 
 	reserving sync.Mutex // for the change of the ports that the kernel has reserved
 
@@ -164,8 +167,12 @@ type Agent struct {
 	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
 	deletions map[ident.Domain]bool
 
-	unguarded error           // why GuardSites has failed
-	ofUnit    []api.Unguarded // see KeepGuards
+	unguarded error        // why GuardSites has failed
+	spared    sparedPeople // what GuardSites has seen last
+	seenRules seenRules    // see lookAtRules
+
+	rulesGiven bool            // this process has loaded rules for the network
+	ofUnit     []api.Unguarded // see KeepGuards
 
 	askingNetwork chan struct{} // has room for whoever is answered by siteNetwork
 
@@ -182,7 +189,7 @@ type Agent struct {
 	networkSeen    string     // what the kernel had after it
 	networkGiven   string     // what nft may have loaded last, also if nobody has seen it, or "" before the first load
 	networkLoads   int        // since the agent has started
-	networkRange   string     // the ports that the rules have
+	networkBasis   string     // networkFacts of the rules
 
 	// Only for repairNetwork:
 	networkRepaired int // see networkRepairs

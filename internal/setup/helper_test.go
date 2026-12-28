@@ -164,9 +164,10 @@ func newHost(t *testing.T) *host {
 		"/etc/default/ssh":   "# Options to pass to sshd\nSSHD_OPTS=\n",
 		"/etc/ssh/sshd_config": "# comment\nInclude /etc/ssh/sshd_config.d/*.conf\n" +
 			"KbdInteractiveAuthentication no\nUsePAM yes\n",
-		"/etc/passwd": "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\nsimple-panel:x:990:990::/var/lib/simple-panel/panel:/usr/sbin/nologin\n",
-		"/etc/group":  "root:x:0:\nwww-data:x:33:\nstaff:x:50:\nsimple-panel:x:990:\n",
-		"/etc/shadow": "root:*:20000:0:99999:7:::\nwww-data:*:20000:0:99999:7:::\n",
+		"/etc/passwd":     "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\nsimple-panel:x:990:990::/var/lib/simple-panel/panel:/usr/sbin/nologin\n",
+		"/etc/group":      "root:x:0:\nwww-data:x:33:\nstaff:x:50:\nsimple-panel:x:990:\n",
+		"/etc/login.defs": "UID_MIN\t\t\t 1000\nUID_MAX\t\t\t60000\nGID_MIN\t\t\t 1000\nGID_MAX\t\t\t60000\n",
+		"/etc/shadow":     "root:*:20000:0:99999:7:::\nwww-data:*:20000:0:99999:7:::\n",
 	} {
 		h.write(path, content)
 	}
