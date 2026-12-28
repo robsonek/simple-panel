@@ -308,6 +308,56 @@ func (s *server) askNetwork(ctx context.Context, site ident.Domain, about api.Ne
 	return v.networkAnswer, v.networkError
 }
 
+// settingsInShort says how a site is, as far as the tab is about it and other has something else.
+func settingsInShort(spec, other api.SiteSpec) string {
+	text := networkInShort(spec.Network)
+	if !sameTarget(spec.Proxy, other.Proxy) {
+		if spec.Proxy == nil {
+			text += "; no application behind the site"
+		} else {
+			text += "; the application behind the site is at " + spec.Proxy.String()
+		}
+	}
+	if spec.Enabled != other.Enabled {
+		text += map[bool]string{true: "; enabled", false: "; disabled"}[spec.Enabled]
+	}
+	return text
+}
+
+// afterwards returns notes in which Allowed says what a closed site goes on reaching with the settings that are sent, and not
+// with those that the server has now. What the server knows about its own addresses counts for the same target only.
+func afterwards(notes api.NetworkNotes, now, sent api.SiteSpec) api.NetworkNotes {
+	addresses, own := ownTarget(sent)
+	stays := func(note api.NetworkNote) bool {
+		if note.Port == nil {
+			return note.Allowed && sameNetwork(now.Network, sent.Network)
+		}
+		overTCP := slices.Equal(note.Protocols, []string{"tcp"})
+		var exception bool // of the server now
+		if note.Address == nil {
+			if slices.Contains(sent.Network.Ports, *note.Port) || overTCP && own == *note.Port && slices.ContainsFunc(addresses, netip.Addr.IsLoopback) {
+				return true
+			}
+			exception = slices.Contains(now.Network.Ports, *note.Port)
+		} else {
+			access := api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
+			allowed := func(other api.NetworkAccess) bool { return covers(other, access) }
+			if slices.ContainsFunc(sent.Network.Networks, allowed) || overTCP && own == *note.Port && slices.Contains(addresses, *note.Address) {
+				return true
+			}
+			exception = slices.ContainsFunc(now.Network.Networks, allowed)
+		}
+		return note.Allowed && !exception && sameTarget(now.Proxy, sent.Proxy)
+	}
+	for _, list := range []*[]api.NetworkNote{&notes.Here, &notes.Away, &notes.Helpers} {
+		*list = slices.Clone(*list) // the answer has others who read it
+		for i, note := range *list {
+			(*list)[i].Allowed = stays(note)
+		}
+	}
+	return notes
+}
+
 func (s *server) siteNetworkNow(w http.ResponseWriter, r *http.Request) error {
 	site, err := s.siteOf(r)
 	if err != nil {
@@ -325,7 +375,7 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 	view.Boxes = !site.Spec.Network.Closed
 	view.Allow = site.Spec.Network.Closed && len(site.Spec.Network.Texts()) < api.MaxNetworkExceptions
 	if now.Differs {
-		view.Here, view.Wanted = networkInShort(*now.Network), networkInShort(site.Spec.Network)
+		view.Here, view.Wanted = settingsInShort(now.Applied, site.Spec), settingsInShort(site.Spec, now.Applied)
 	}
 	reached := noteList{Title: "What it has reached lately", Unknown: true, Open: true}
 	if answer != nil {
@@ -346,7 +396,11 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 		for _, sentence := range answer.Unknown {
 			view.Unclear = append(view.Unclear, oneLine(sentence))
 		}
-		reached = notesOf(answer.Reached, *answer, site.Spec, api.NetworkReachedFor, s.now())
+		notes := answer.Reached
+		if !answer.Network.Closed { // then the list is about what stays once it is closed
+			notes = afterwards(notes, now.Applied, withNetwork(site.Spec, api.NetworkSpec{Closed: true}))
+		}
+		reached = notesOf(notes, *answer, site.Spec, api.NetworkReachedFor, s.now())
 		reached.Title = "What it has reached lately"
 		if answer.Network.Closed {
 			refused := notesOf(answer.Refused, *answer, site.Spec, api.NetworkRefusedFor, s.now())
@@ -503,8 +557,12 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	if err != nil {
 		return unknown + agentSays(err)
 	}
-	list := notesOf(answer.Reached, answer, site.Spec, api.NetworkReachedFor, s.now())
-	if list.Unknown && len(list.Rows) == 0 {
+	now := site.Spec
+	if answer.Applied != nil {
+		now = *answer.Applied
+	}
+	list := notesOf(afterwards(answer.Reached, now, withNetwork(site.Spec, kept)), answer, site.Spec, api.NetworkReachedFor, s.now())
+	if list.Unknown && list.Entries() == 0 {
 		return unknown + "The panel cannot read its notes about that at present."
 	}
 	// First the mail server, if a box is there for it, and what was reached first: that is most likely what the site needs.
@@ -521,7 +579,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	})
 	var lost []string
 	for _, row := range rows {
-		if !row.Allowed && !slices.Contains(kept.Texts(), row.Name) {
+		if !row.Allowed {
 			lost = append(lost, row.Name)
 		}
 	}
@@ -542,6 +600,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	}
 	switch {
 	case answer.Since.IsZero():
+		text += " It is not known since when the panel has notes, so more can stop working."
 	case list.Short:
 		text += " The panel has notes since " + backupTime(answer.Since) + ", so what runs more rarely is not among them."
 	default:
@@ -564,7 +623,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 		if cannotClose != "" {
 			lines = append(lines, "- In the way, if its network was closed: "+cannotClose+" The restore fails then until that is repaired.")
 		}
-		return append(lines, "- Not known: what the site reaches in the network then. "+reason+" If its network was closed, its exceptions count again, also if port 3000 or 10.0.0.5 is something else here today. If you bring it back, look at its tab Network afterwards.")
+		return append(lines, "- Not known: what the site reaches in the network then. "+reason+" If its network was closed, its exceptions count again, also if port 3000 or 10.0.0.5 is something else here today. If it was open, it reaches everything on this server and in its private networks again. If you bring it back, look at its tab Network afterwards. If it was a reverse proxy, the application behind it is the one of that time again. That is no part of the site, and nothing here restricts it.")
 	}
 	if reason := oneLine(form.Get(unreadField)); reason != "" {
 		return unread(reason)
@@ -579,10 +638,14 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 		return unread(reason)
 	}
 	network := backup.Network
-	if !network.Closed {
-		return []string{"- Reaches in the network: everything on this server and in its private networks. It was open then."}
-	}
 	then := api.SiteSpec{Domain: want.Site, Network: network, Proxy: backup.Target}
+	var application []string // whether the site was open or not
+	if then.Proxy != nil {
+		application = append(application, notRestricted(then)+" Requests to the site go there again.")
+	}
+	if !network.Closed {
+		return append([]string{"- Reaches in the network: everything on this server and in its private networks. It was open then."}, application...)
+	}
 	reaches := []string{"the internet", "its databases", websites, "name servers"}
 	if own, _ := ownTarget(then); own != nil {
 		reaches = append(reaches, applicationName(then))
@@ -591,9 +654,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 	if cannotClose != "" {
 		lines = append(lines, "- In the way: "+cannotClose+" The restore fails until that is repaired.")
 	}
-	if then.Proxy != nil {
-		lines = append(lines, "- Not closed: "+applicationName(then)+". It is no part of the site, and nothing here restricts it.")
-	}
+	lines = append(lines, application...)
 	if texts := network.Texts(); len(texts) > 0 {
 		lines = append(lines, "- Allowed again: "+enumerate(texts)+". These exceptions count at once, also if something else is there today, for example because this is another server.")
 		lines = append(lines, todayLines(want.Site, network, backup.Ports, backup.Networks, backup.Unknown)...)

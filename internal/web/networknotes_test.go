@@ -123,7 +123,7 @@ func TestNamesFromElsewhereAreNoPartOfThePage(t *testing.T) {
 
 func TestWhatTheListsSay(t *testing.T) {
 	const nothing, some = "The panel has noted nothing that a closed network would refuse", "something may be missing, although it is empty."
-	const few = "That is less than a week, so a job that rarely runs may be missing."
+	const few = "The panel has notes about less than a week, so a job that rarely runs may be missing."
 	day := 24 * time.Hour
 	for name, tt := range map[string]struct {
 		change    func(p *networkPanel)
@@ -148,16 +148,35 @@ func TestWhatTheListsSay(t *testing.T) {
 		"left out":         {func(p *networkPanel) { p.answer.Reached.More = 3 }, "There are too many entries: 3 between the newest and the oldest", "This list was full"},
 		"helpers": {func(p *networkPanel) {
 			p.answer.Reached.Helpers, p.answer.Reached.HelpersFull = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{}), noteAt(p.time, "", "40001", listening(api.NetworkListener{Site: &p.applied.Domain}))}, true
-		}, "Ports that programs get by chance: 40000, 40001 and others. Most likely these were helpers of the site itself, which go on working.", "somebody may be looking around"},
+		}, "Apart from ports that programs get by chance, the panel has noted nothing that a closed network would refuse since 13 Dec 2026, 10:01 UTC . What was tried before that is not known. Ports that programs get by chance and the site has reached, since 13 Dec 2026, 10:01 UTC : 40000, 40001 and others. Most likely these were helpers of the site itself, which go on working.", "somebody may be looking around"},
 		"helpers of nobody knows whom": {func(p *networkPanel) {
 			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{ListenersUnknown: true})}
-		}, "Ports that programs get by chance: 40000. It is not known whose these were: helpers of the site itself go on working, and everybody else is refused.", "Most likely"},
+		}, "13 Dec 2026, 10:01 UTC : 40000. It is not known whose these were: helpers of the site itself go on working, and everybody else is refused.", "Most likely"},
 		"helpers on a server with containers": {func(p *networkPanel) {
 			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{Bridge: true})}
-		}, "Ports that programs get by chance: 40000. It is not known whose these were", "Most likely"},
+		}, "13 Dec 2026, 10:01 UTC : 40000. It is not known whose these were", "Most likely"},
 		"only helpers of somebody else": {func(p *networkPanel) {
 			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", listening(api.NetworkListener{Container: true})), noteAt(p.time, "", "40001", api.NetworkUse{OtherSite: true})}
 		}, "Port 40000 of this server First on 23 Dec 2026, 10:01 UTC , TCP. Listening there today: a container. It cannot be allowed there", "get by chance"},
+		"helpers for long": {func(p *networkPanel) {
+			p.answer.Since = p.time.Add(-60 * day)
+			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}
+		}, "Ports that programs get by chance and the site has reached, within the last 30 days: 40000.", "since"},
+		"refused helpers": {func(p *networkPanel) {
+			p.applied.Network.Closed = true
+			p.answer.Refused.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}
+		}, "Apart from ports that programs get by chance, the panel has noted no refusal within the last 7 days. What was tried before that is not known. Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as 169.254.169.254 . Refused at ports that programs get by chance, within the last 7 days: 40000.", some},
+		"helpers of a list that cannot be read": {func(p *networkPanel) {
+			p.answer.Rules, p.answer.Since = api.NetworkRulesUnknown, time.Time{}
+			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}
+		}, "something may be missing. Ports that programs get by chance and the site has reached, since a time that is not known: 40000.", "has noted nothing"},
+		"entries without a time": {func(p *networkPanel) {
+			p.answer.Since, p.answer.Reached.Here = time.Time{}, []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{})}
+		}, "a closed network refuses, since a time that is not known.", "within the last"},
+		"full, and empty since": {func(p *networkPanel) { p.answer.Reached.HereFull = true }, "The list is empty now. It has what was noted since 13 Dec 2026, 10:01 UTC .", nothing},
+		"full, but for helpers": {func(p *networkPanel) {
+			p.answer.Reached.HereFull, p.answer.Reached.Helpers = true, []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}
+		}, "Apart from ports that programs get by chance, the list is empty now.", "The list is empty now"},
 		"only old helpers": {func(p *networkPanel) {
 			p.applied.Network.Closed = true
 			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{}), noteAt(p.time, "", "40001", api.NetworkUse{})}
@@ -393,7 +412,11 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 		"helpers of nobody knows whom": {func() {
 			p.answer.Reached = api.NetworkNotes{Helpers: []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{ListenersUnknown: true})}}
 		}, "ports that programs get by chance: 40000. It is not known whose these were: helpers of the site itself go on working, and everybody else is refused."},
-		"for long": {func() { p.answer.Since = p.time.Add(-90 * 24 * time.Hour) }, "The panel has notes about the last 30 days, so what runs more rarely is not among them."},
+		"helpers of a list that cannot be read": {func() {
+			p.answer.Rules, p.answer.Reached = api.NetworkRulesUnknown, api.NetworkNotes{Helpers: []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}}
+		}, "The site also reached ports that programs get by chance: 40000."},
+		"since nobody knows when": {func() { p.answer.Since = time.Time{} }, "It is not known since when the panel has notes, so more can stop working."},
+		"for long":                {func() { p.answer.Since = p.time.Add(-90 * 24 * time.Hour) }, "The panel has notes about the last 30 days, so what runs more rarely is not among them."},
 	} {
 		before := p.answer
 		p.agentHas(tt.change)
@@ -587,7 +610,8 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantText(t, "a proxy", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}, Target: &target}, nil), "name servers and the application behind it, at http://127.0.0.1:3000. It was closed then.",
-		"Not closed: the application behind it, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
+		"Not restricted: the application behind it, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
+	wantText(t, "a proxy that was open", ask(api.BackupNetwork{Target: &target}, nil), "It was open then. Not restricted: the application behind it, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
 	wantText(t, "an address", ask(api.BackupNetwork{
 		Network: closedExcept(nil, "10.0.0.5/32 5432", "224.0.0.0/4"), Networks: []api.NetworkPlace{{Network: closedExcept(nil, "10.0.0.5/32 5432").Networks[0], Use: api.NetworkUse{Bridge: true}}},
 	}, nil), "At 10.0.0.5 port 5432: It is behind a bridge of this server", "At 224.0.0.0/4: it could not be found out.")
@@ -614,7 +638,7 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 
 	// The request that confirms it must not read the backup for another minute: the code would end.
 	question := ask(api.BackupNetwork{}, rpc.Failed("the backup could not be read within a minute", nil))
-	wantText(t, "a failure", question, "Not known: what the site reaches in the network then. The backup could not be read within a minute. If its network was closed, its exceptions count again")
+	wantText(t, "a failure", question, "Not known: what the site reaches in the network then. The backup could not be read within a minute. If its network was closed, its exceptions count again", "If it was open, it reaches everything on this server and in its private networks again.", "If it was a reverse proxy, the application behind it is the one of that time again.")
 	p.change(func() { p.networkFails = nil })
 	jobs := p.jobs()
 	if res := p.confirm(question); res.StatusCode != 303 || p.networksRead != 1 || p.jobs() != jobs+1 {

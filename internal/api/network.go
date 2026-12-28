@@ -169,13 +169,16 @@ const (
 // network again, and says in the question what Use has about it.
 //
 // All of this is for the administrator. If the user of a site is shown his own notes one day, then only when, to which
-// address and port and how, and what was left out: not Use, Offer, Never, Ports, Networks, Unknown and Problem, which tell about
+// address and port and how, and what was left out: not Applied, Use, Offer, Never, Ports, Networks, Unknown and Problem, which tell about
 // other sites and the server.
 type SiteNetwork struct {
 	// Network is what counts on the server. The settings of the panel can already be others.
 	Network NetworkSpec
-	Rules   string // one of those above
-	Problem string `json:",omitempty"` // why they are missing or it is not known, or what is wrong or missing in the lists nevertheless, for people
+	// Applied are all settings of the site as they count on the server, from the same record: a change of the network brings
+	// all those of the panel. Nil if the agent does not tell.
+	Applied *SiteSpec `json:",omitempty"`
+	Rules   string    // one of those above
+	Problem string    `json:",omitempty"` // why they are missing or it is not known, or what is wrong or missing in the lists nevertheless, for people
 
 	// Since is when the kernel began to take notes, mostly at the start of the server: it forgets all of them with a
 	// restart. What the site has done before is not in them. Zero if that is not known. If the notes cannot be read, Rules is

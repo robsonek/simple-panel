@@ -389,21 +389,25 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
 	case state.Exists:
 		visitOf(r).takesOver = true
+		does = append(does, s.takeover(r.Context(), spec))
 		if present, err := s.recordOf(r.Context(), store.Site{Spec: spec}); err == nil && present != nil {
 			network, kept = present.Network, true
+			does = append(does, differences(*present, spec)...)
 		}
-		does = append(does, s.takeover(r.Context(), spec))
 	default:
 		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
 			does = append(does, text)
 		}
 	}
-	if spec.Proxy != nil {
+	if spec.Proxy != nil && !slices.Contains(does, proxyQuestion(spec)) {
 		does = append(does, proxyQuestion(spec))
 	}
 	switch takesOver := visitOf(r).takesOver; {
 	case kept:
 		does = append(does, "What it reaches in the network stays: "+networkNamed(network)+applicationNote(spec))
+		if network.Closed && form.CannotClose != "" {
+			does = append(does, form.CannotClose+" Until that is repaired, the site cannot be taken over.")
+		}
 	case !network.Closed && takesOver:
 		does = append(does, form.CannotClose+" So the network of "+spec.Domain.String()+" is open then, also if it was closed: "+opensEverything+applicationNote(spec))
 	case !network.Closed:

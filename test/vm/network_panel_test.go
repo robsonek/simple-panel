@@ -73,6 +73,9 @@ func TestNetworkInThePanel(t *testing.T) {
 		if question.status != http.StatusOK || strings.Contains(question.body, `name="confirm_code"`) || !strings.Contains(html.UnescapeString(question.body), want) {
 			t.Fatalf("no question without a code, with %q: %d %s", want, question.status, question.body)
 		}
+		if strings.Contains(question.body, "Changed as well") || strings.Contains(question.body, "Not known") {
+			t.Errorf("the panel and the server have the same settings: %s", question.body)
+		}
 		form := url.Values{}
 		for _, field := range hiddenField.FindAllStringSubmatch(question.body, -1) {
 			form.Add(html.UnescapeString(field[1]), html.UnescapeString(field[2]))
