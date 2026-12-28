@@ -829,6 +829,9 @@ func TestEachNumberOfASiteCounts(t *testing.T) {
 				s.write(accountsPath, fmt.Sprintf(`{"NextUID": %d}`, tt.old))
 			}
 			make(s, tt.id)
+			if tt.old != 0 {
+				s.rememberPeople()() // as at each start of the agent
+			}
 			if got := s.learned(); got.NextUID != tt.next || !slices.Equal(got.Seen, tt.seen) {
 				t.Errorf("%s, %d with a record that begins at %d: %d, %v", name, tt.id, tt.old, got.NextUID, got.Seen)
 			}
@@ -1037,6 +1040,20 @@ func TestADeletionWithAnOlderRecord(t *testing.T) {
 	s.noRecord()
 	if err := s.beforeRemoval(spec.Domain); err != nil {
 		t.Errorf("only a person is new: %v", err)
+	}
+}
+
+// The same with a site that the older record lacks. Its user is there, and the rules of the network have been made since: he must not
+// count as a person for that, or the next site gets the number of one that is deleted.
+func TestACreationWithAnOlderRecord(t *testing.T) {
+	n := newNetKernel(t)
+	n.write(accountsPath, `{"NextUID": 20003}`)
+	n.person("sp_a_test_123456", 20007)
+	n.mustEnsure()
+	spec := phpSite(t, "b.test")
+	n.apply(spec)
+	if got := n.recordedUID(spec.User.String()); got != 20008 {
+		t.Errorf("the next site has the number %d", got)
 	}
 }
 

@@ -175,12 +175,13 @@ func (a *Agent) peopleUIDs() []int {
 }
 
 // remember adds the numbers of the range that others than sites have at present, as an account or a group, and those in more, and
-// reports whether that changes anything. No site gets one of them later either.
+// reports whether that changes anything. No site gets one of them later either. The user of a site that the record lacks is no
+// other: his number says that the record is an earlier one, see count.
 func (accts *accounts) remember(users, groups map[string]int, more ...int) bool {
 	seen := slices.Concat(accts.Seen, more)
 	for _, ids := range []map[string]int{users, groups} {
 		for name, id := range ids {
-			if _, site := accts.Users[name]; !site && id >= minUID && id <= maxUID {
+			if !sshd.Match(siteUsers, name) && id >= minUID && id <= maxUID {
 				seen = append(seen, id)
 			}
 		}

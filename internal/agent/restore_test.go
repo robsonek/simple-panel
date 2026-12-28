@@ -1381,6 +1381,55 @@ func TestRestoreFreesTheServerBeforeItCleansUp(t *testing.T) {
 	}
 }
 
+// If something else changes the server at the end of a restore, nobody waits for that: it has worked, and the agent deletes the
+// previous files later.
+func TestTheEndOfARestoreDoesNotWait(t *testing.T) {
+	inBubble(t, "another one has the lock", func(t *testing.T) {
+		s, _, _ := changedShop(t)
+		site := domain(t, "a.test")
+		var release func()
+		write := s.Agent.write
+		s.Agent.write = func(path string, data []byte, mode os.FileMode, uid, gid int) error {
+			if release == nil && filepath.Base(path) == journalFile && strings.Contains(string(data), `"`+phaseDone+`"`) {
+				// The restore has the lock itself at this moment. With another file in its place, it is taken as soon as that ends.
+				err := os.Remove(s.at(changeLock))
+				if err == nil {
+					release, err = s.acquire(t.Context(), changeLock)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+			}
+			return write(path, data, mode, uid, gid)
+		}
+		began := time.Now()
+		s.mustRestore(t, RestoreOptions{Site: site, WithoutBackup: true})
+		if waited := time.Since(began); release == nil || waited > time.Minute {
+			t.Fatalf("it has waited for %s", waited)
+		}
+		check := func(when string, left bool) {
+			t.Helper()
+			if there, err := s.exists(newFiles(site)); err != nil || there != left {
+				t.Errorf("%s, the previous files are there: %t, %v", when, there, err)
+			}
+			state, err := s.loadBackupState()
+			if last := state.Restores[site.String()]; err != nil || last.Ended.IsZero() || last.Error != "" {
+				t.Errorf("%s, the owner reads %+v, %v", when, last, err)
+			}
+			if got := s.read("/var/www/a.test/public/index.html"); got != "one" {
+				t.Errorf("%s, the site has %q", when, got)
+			}
+		}
+		check("at the end", true)
+		release()
+		s.mustDo(s.finishRestores(t.Context()))
+		check("later", false)
+		if j, err := s.loadJournal(site); j != nil || err != nil {
+			t.Errorf("the journal is left: %v", err)
+		}
+	})
+}
+
 // A proxy that could not start afterwards is refused at once, with the reason, instead of
 // being restored and undone.
 // What a new server refuses a new site, a site from a backup has had all the time.
