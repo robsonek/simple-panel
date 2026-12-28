@@ -40,7 +40,7 @@ type noteList struct {
 	Cut     bool     // there can be more ports that programs get by chance, whether some are in Helpers, among the rows or nowhere
 	Whose   bool     // nobody can say whose some of these are
 
-	Elsewhere bool // it is so for one of the rows, see elsewhere
+	Elsewhere bool // it is so for one of the rows, see api.NetworkUse.Bridge
 }
 
 // Entries is how many it has altogether.
@@ -86,7 +86,6 @@ func (l noteList) Any() bool { return l.Entries() > 0 || l.Full || l.Cut || l.Mo
 
 type noteRow struct {
 	Name    texts.Text
-	inText  string       // the name within a sentence of a question
 	NotTCP  string       // the protocols, if TCP is not among them
 	First   time.Time    // zero for what is only ticked
 	Who     []texts.Text // see portInShort and placeInShort
@@ -96,8 +95,9 @@ type noteRow struct {
 	Never   texts.Text   // why nothing allows it
 	Ticked  bool         // by somebody whose form has come back
 
-	Stays  string     // for a question, what of it a closed network may allow nevertheless, see partOf
+	Stays  texts.Text // for a question, what of it a closed network may allow nevertheless, see partOf
 	Part   texts.Text // the same for the tab
+	within texts.Text // the name within a sentence of a question
 	InPart bool       // it does, so this is not simply refused
 
 	Port string // of this server, the value of a box and of a button
@@ -168,7 +168,7 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, 
 }
 
 func noteRowOf(note api.NetworkNote, site api.SiteSpec) noteRow {
-	row := noteRow{Name: rowName(note), inText: texts.InEnglish(noteName(note)), First: note.First, Allowed: note.Allowed}
+	row := noteRow{Name: rowName(note), within: noteName(note), First: note.First, Allowed: note.Allowed}
 	if note.Port != nil && !slices.Contains(note.Protocols, "tcp") {
 		row.NotTCP = strings.ToUpper(strings.Join(note.Protocols, ", "))
 	}
@@ -212,51 +212,43 @@ func ofSomebodyElse(use api.NetworkUse, site ident.Domain) bool {
 	return use.Panel || use.SSH || use.OtherSite || ofAnotherSite(use, site) || slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return l.Site == nil })
 }
 
-// elsewhere is said once in a question about all ports of this server for which NetworkUse.Bridge is set.
-const elsewhere = "This server has containers, or rules that forward connections. So behind a port there can be something else than what listens there, also a part of another site."
-
-// portToday says what a port of this server is there for.
-func portToday(use api.NetworkUse, site ident.Domain) string {
-	var there []string
+// portToday says what a port of this server is there for, for a question.
+func portToday(use api.NetworkUse, site ident.Domain) (says []texts.Text) {
 	if use.Panel {
-		there = append(there, "the panel itself")
+		says = append(says, texts.Of("sites_network.today_panel"))
 	}
 	if use.SSH {
-		there = append(there, "SSH")
+		says = append(says, texts.Of("sites_network.today_ssh"))
 	}
-	there = append(there, applications(use, site)...)
-	var listeners []string
+	says = append(says, applications(use, site)...)
+	var listeners []texts.Text
 	for _, l := range use.Listeners {
-		name := "a program of which the name is not known"
+		name := texts.Of("sites_network.listener_nameless")
 		switch {
 		case l.Site != nil && *l.Site == site:
-			name = "a program of this site"
+			name = texts.Of("sites_network.listener_own")
 		case l.Site != nil:
-			name = "a program of the site " + l.Site.String()
+			name = texts.Of("sites_network.listener_site", "site", l.Site)
 		case l.Container:
-			name = "a container"
+			name = texts.Of("sites_network.listener_container")
 		case listenerName(l) != "":
-			name = listenerName(l)
+			name = texts.Verbatim(listenerName(l))
 		}
 		listeners = append(listeners, name)
 	}
 	if use.OtherSite && !ofAnotherSite(use, site) { // it has no name
-		there = append(there, "a program of another site")
+		says = append(says, texts.Of("sites_network.today_other_site"))
 	}
 	if use.More || use.ListenersUnknown && len(listeners) > 0 {
-		listeners = append(listeners, "perhaps others")
-	}
-	text := ""
-	if len(there) > 0 {
-		text = capital(strings.Join(there, "; ")) + ". "
+		listeners = append(listeners, texts.Of("sites_network.listener_others"))
 	}
 	switch {
 	case len(listeners) > 0:
-		return text + "Listening there today: " + enumerate(listeners) + "."
+		return append(says, texts.Of("sites_network.today_listening", "who", listeners))
 	case use.ListenersUnknown:
-		return text + "It is not known who listens there today."
+		return append(says, texts.Of("sites_network.today_listeners_not_known"))
 	}
-	return text + "The panel sees nobody listening there today."
+	return append(says, texts.Of("sites_network.today_nobody"))
 }
 
 // listenerName names a program by its service and its process, or returns "". It is one line, but nothing else is certain about it.
@@ -346,39 +338,35 @@ func applicationsInShort(use api.NetworkUse, site ident.Domain) (names []texts.T
 
 // applications names those that are at a place. The agent also counts one whose target is a name that cannot be looked up now,
 // and does not say which that is.
-func applications(use api.NetworkUse, site ident.Domain) (names []string) {
+func applications(use api.NetworkUse, site ident.Domain) (says []texts.Text) {
 	for _, domain := range use.TargetOf {
 		if domain == site {
-			names = append(names, "the application of this site")
+			says = append(says, texts.Of("sites_network.today_own_application"))
 		} else {
-			names = append(names, "the application of "+domain.String()+" as far as the panel can tell, which is reached here past the password of that site")
+			says = append(says, texts.Of("sites_network.today_application", "site", domain))
 		}
 	}
-	return names
+	return says
 }
 
 // placeToday says what is known about an address in a private network, or about many of them. That is never who listens there.
-func placeToday(use api.NetworkUse, site ident.Domain, many bool) string {
-	names := applications(use, site)
+func placeToday(use api.NetworkUse, site ident.Domain, many bool) []texts.Text {
+	says := applications(use, site)
 	if use.OtherSite && !ofAnotherSite(use, site) { // it has no name
-		names = append(names, "something of another site")
+		says = append(says, texts.Of("sites_network.today_other_site_place"))
 	}
 	if use.More {
-		names = append(names, "applications of more sites")
-	}
-	text := ""
-	if len(names) > 0 {
-		text = capital(strings.Join(names, "; ")) + ". "
+		says = append(says, texts.Of("sites_network.today_more_applications"))
 	}
 	switch {
 	case use.Bridge && many:
-		return text + "Some of these addresses are behind a bridge of this server, so most likely there are containers, which can also be a part of another site."
+		return append(says, texts.Of("sites_network.today_containers"))
 	case use.Bridge:
-		return text + "It is behind a bridge of this server, so it is most likely a container, which can also be a part of another site."
+		return append(says, texts.Of("sites_network.today_container"))
 	case many:
-		return text + "The panel does not know who is at all of these addresses."
+		return append(says, texts.Of("sites_network.today_addresses_not_known"))
 	}
-	return text + "The panel does not know who is at this address."
+	return append(says, texts.Of("sites_network.today_address_not_known"))
 }
 
 // oneLine keeps a text from elsewhere from being more than one line of a question, or from looking like something else.
@@ -392,7 +380,7 @@ func oneLine(text string) string {
 }
 
 // agentSays is agentAnswer for what stays English.
-func agentSays(err error) string { return texts.InEnglish(agentAnswer(err)) }
+func agentSays(err error) string { return inQuestion(agentAnswer(err)) }
 
 // agentAnswer explains an error of an operation whose errors are for people. What the agent says is English in every language,
 // and what the panel says about it is not.
@@ -456,7 +444,7 @@ type networkView struct {
 	Here, Wanted []texts.Text // on the server and in the panel, if they differ
 	Settled      bool         // the overview has the button that applies the settings
 	Exceptions   []exceptionRow
-	Elsewhere    bool // it is so for one of these, see elsewhere
+	Elsewhere    bool // it is so for one of these, see api.NetworkUse.Bridge
 	Unclear      []string
 	Open         bool     // the settings of the panel open the network, so it can be closed here
 	Own          bool     // a closed site reaches the application behind it
@@ -527,15 +515,15 @@ func (l *noteList) partOf(spec api.SiteSpec) {
 		return
 	}
 	here := addresses[0].IsLoopback()
-	part := texts.Of("sites_network.part_here", "target", spec.Proxy)
-	text := "a closed network allows only the application behind the site at " + spec.Proxy.String() + ", over TCP. What was reached at another address of this server, or over UDP, is refused, and the notes do not tell these apart."
-	if !here {
-		text = "a closed network allows nothing, unless " + addresses[0].String() + " is this server itself: then it allows the application behind the site there, over TCP."
-		part = texts.Of("sites_network.part_elsewhere", "address", addresses[0])
-	}
 	for i, row := range l.Rows {
 		if row.Port == port.String() && !row.Allowed && row.NotTCP == "" {
-			l.Rows[i].Stays, l.Rows[i].Part, l.Rows[i].InPart = text, part, here
+			if l.Rows[i].InPart = here; here {
+				l.Rows[i].Stays = texts.Of("sites_network.ask_reached_part_here", "name", row.within, "target", spec.Proxy)
+				l.Rows[i].Part = texts.Of("sites_network.part_here", "target", spec.Proxy)
+			} else {
+				l.Rows[i].Stays = texts.Of("sites_network.ask_reached_part_elsewhere", "name", row.within, "address", addresses[0])
+				l.Rows[i].Part = texts.Of("sites_network.part_elsewhere", "address", addresses[0])
+			}
 		}
 	}
 }
@@ -678,34 +666,34 @@ func (s *server) today(ctx context.Context, site ident.Domain, about api.Network
 	}
 	answer, err := s.askNetwork(ctx, site, about)
 	if err != nil {
-		return []string{"- Not known: who is there today. " + agentSays(err)}
+		return []string{point(texts.Of("sites_network.today_not_known", "reason", agentAnswer(err)))}
 	}
 	return todayLines(site, about, answer.Ports, answer.Networks, answer.Unknown)
 }
 
 func todayLines(site ident.Domain, about api.NetworkSpec, ports []api.NetworkPort, places []api.NetworkPlace, unknown []string) (lines []string) {
-	const notFound = "it could not be found out."
+	notFound := []texts.Text{texts.Of("sites_network.today_not_found")}
 	for _, port := range about.Ports {
-		text := notFound
+		says := notFound
 		if i := slices.IndexFunc(ports, func(use api.NetworkPort) bool { return use.Port == port }); i >= 0 {
-			text = portToday(ports[i].Use, site)
+			says = portToday(ports[i].Use, site)
 		}
-		lines = append(lines, "- At port "+port.String()+": "+text)
+		lines = append(lines, point(append([]texts.Text{texts.Of("sites_network.today_port", "port", port)}, says...)...))
 	}
 	if slices.ContainsFunc(ports, func(use api.NetworkPort) bool { return use.Use.Bridge && slices.Contains(about.Ports, use.Port) }) {
-		lines = append(lines, "- Not certain: "+elsewhere)
+		lines = append(lines, point(texts.Of("sites_network.today_elsewhere")))
 	}
 	for _, access := range about.Networks {
-		text := notFound
+		says := notFound
 		if i := slices.IndexFunc(places, func(place api.NetworkPlace) bool { return place.Network.Text() == access.Text() }); i >= 0 {
-			if text = placeToday(places[i].Use, site, !access.Network.IsSingleIP()); places[i].Never != "" {
-				text = sentenceEnd(oneLine(places[i].Never))
+			if says = placeToday(places[i].Use, site, !access.Network.IsSingleIP()); places[i].Never != "" {
+				says = []texts.Text{texts.Verbatim(sentenceEnd(oneLine(places[i].Never)))}
 			}
 		}
-		lines = append(lines, "- At "+access.Text()+": "+text)
+		lines = append(lines, point(append([]texts.Text{texts.Of("sites_network.today_network", "network", accessName(access))}, says...)...))
 	}
 	for _, sentence := range unknown {
-		lines = append(lines, "- Not certain: "+oneLine(sentence))
+		lines = append(lines, point(texts.Of("sites_network.today_not_certain", "reason", oneLine(sentence))))
 	}
 	return lines
 }
@@ -773,10 +761,10 @@ func (s *server) reachedLately(ctx context.Context, site store.Site, kept api.Ne
 }
 
 func (s *server) askReached(ctx context.Context, site store.Site, kept api.NetworkSpec) string {
-	const unknown = "Not known: what the site has reached lately, and so what may stop working. "
+	unknown := texts.Of("sites_network.ask_reached_not_known")
 	answer, err := s.askNetwork(ctx, site.Spec.Domain, kept)
 	if err != nil {
-		return unknown + agentSays(err)
+		return inQuestion(unknown, agentAnswer(err))
 	}
 	now := site.Spec
 	if answer.Applied != nil {
@@ -785,7 +773,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	list := notesOf(afterwards(answer.Reached, now, withNetwork(site.Spec, kept)), answer, site.Spec, api.NetworkReachedFor, s.now())
 	list.partOf(site.Spec)
 	if list.Unknown && list.Entries() == 0 {
-		return unknown + "The panel cannot read its notes about that at present."
+		return inQuestion(unknown, texts.Of("sites_network.ask_reached_unread"))
 	}
 	// First the mail server, if a box is there for it, and what was reached first: that is most likely what the site needs.
 	rows := slices.Clone(list.Rows)
@@ -799,44 +787,40 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 		}
 		return 1
 	})
-	var lost []string
-	stays, inPart := "", false
+	var lost, says []texts.Text
+	inPart := false
 	for _, row := range rows {
-		if row.Stays != "" { // of the one port of the application
-			stays, inPart = " Of "+row.inText+", "+row.Stays, row.InPart
+		if row.Stays != nil { // of the one port of the application
+			says, inPart = []texts.Text{row.Stays}, row.InPart
 		}
 		if !row.Allowed && !row.InPart {
-			lost = append(lost, row.inText)
+			lost = append(lost, row.within)
 		}
 	}
-	text := "Reached lately and refused from then on: nothing that the panel has noted."
+	begins := texts.Of("sites_network.ask_reached_nothing")
 	switch {
 	case len(lost) > 0:
-		text = "Reached lately and refused from then on: " + shortList(lost) + "."
+		begins = texts.Of("sites_network.ask_reached_lost", "names", atMost(lost))
 	case len(list.Helpers) > 0 || inPart:
-		text = "Reached lately and refused from then on: nothing of which that is certain."
+		begins = texts.Of("sites_network.ask_reached_not_certain")
 	}
-	text += stays
-	if len(list.Helpers) > 0 {
-		text += " The site also reached ports that programs get by chance: " + shortList(list.Helpers) + ". "
-		if list.Whose {
-			text += "It is not known whose these were: helpers of the site itself go on working, and everybody else is refused."
-		} else {
-			text += "Most likely these were its own helpers, which go on working."
-		}
+	if len(list.Helpers) > 0 && list.Whose {
+		says = append(says, texts.Of("sites_network.ask_reached_helpers_whose", "ports", list.HelperPorts()))
+	} else if len(list.Helpers) > 0 {
+		says = append(says, texts.Of("sites_network.ask_reached_helpers", "ports", list.HelperPorts()))
 	}
 	switch {
 	case answer.Since.IsZero():
-		text += " It is not known since when the panel has notes, so more can stop working."
+		says = append(says, texts.Of("sites_network.ask_reached_since_not_known"))
 	case list.Short:
-		text += " The panel has notes since " + backupTime(answer.Since) + ", so what runs more rarely is not among them."
+		says = append(says, texts.Of("sites_network.ask_reached_since", "time", answer.Since))
 	default:
-		text += " The panel has notes about the last 30 days, so what runs more rarely is not among them."
+		says = append(says, texts.Of("sites_network.ask_reached_days"))
 	}
 	if list.Full || list.Cut || list.More > 0 || list.Unknown {
-		text += " There can be more, because the list is not complete."
+		says = append(says, texts.Of("sites_network.ask_reached_more"))
 	}
-	return text
+	return inQuestion(append([]texts.Text{begins}, says...)...)
 }
 
 // unreadField says why the backup could not be read when the question about a restore was asked. The request that confirms

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -1312,8 +1314,8 @@ func TestAnApplicationIsOnlyCertainlyHereAtALoopbackAddress(t *testing.T) {
 		if page := p.get(p.path).text(); strings.Contains(page, "Port 3000") || strings.Contains(page, shortUnless) {
 			t.Errorf("%s, allowed: %s", tt.target, page)
 		}
-		if stays, _ := withoutPort(p.site().Spec, port("3000")); stays != tt.withPort {
-			t.Errorf("%s: without an exception stays %q, want %q", tt.target, stays, tt.withPort)
+		if stays, _ := withoutPort(p.site().Spec, port("3000")); (stays == nil) != (tt.withPort == "") || stays != nil && texts.InEnglish(stays) != tt.withPort {
+			t.Errorf("%s: without an exception stays %v, want %q", tt.target, stays, tt.withPort)
 		}
 	}
 }
@@ -1453,6 +1455,27 @@ func TestTheFormsThatAllowSomethingAreFolded(t *testing.T) {
 		}
 		if got := tt.page.form(p.path + "/allow-port").Get("port"); !found || got != tt.port {
 			t.Errorf("%s: %q, want %q", name, got, tt.port)
+		}
+	}
+}
+
+// A question that lacks what it does cannot be confirmed: nothing is asked, and nothing is done.
+func TestAQuestionThatCannotBeWrittenIsNotAsked(t *testing.T) {
+	p := newNetworkPanel(t)
+	done := false
+	p.handle("POST /test/question", func(http.ResponseWriter, *http.Request) error { done = true; return nil }, destructive("Do it"),
+		prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
+			return point(texts.Of("sites_network.ask_open_here")) + "\n" + point(texts.Of("sites_network.ask_port")), true, nil // without its values
+		}))
+	// InEnglish ends a request like this only in tests. In the program it says in place of the line that a text is missing.
+	for _, file := range []string{"network.go", "networknotes.go"} {
+		if source, err := os.ReadFile(file); err != nil || strings.Contains(string(source), "InEnglish(") {
+			t.Errorf("%s writes a part of a question with texts.InEnglish: %v", file, err)
+		}
+	}
+	for _, fields := range [][]string{nil, {codeField, p.code()}} {
+		if res := p.post("/test/question", fields...); res.StatusCode != http.StatusInternalServerError || res.shows("confirm") || strings.Contains(res.text(), "On this server:") || done {
+			t.Errorf("%d, done: %t: %s", res.StatusCode, done, res.text())
 		}
 	}
 }

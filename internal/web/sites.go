@@ -496,7 +496,7 @@ func (s *server) serverNow(ctx context.Context) *api.ServerStatus {
 // the agent refuses the site if it cannot do that.
 func whyNotClosed(server *api.ServerStatus) string {
 	if reason := notClosable(server); reason != nil {
-		return texts.InEnglish(reason)
+		return inQuestion(reason)
 	}
 	return ""
 }
