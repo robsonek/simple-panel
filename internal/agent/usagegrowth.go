@@ -15,32 +15,20 @@ import (
 // does not raise it. The pace is the second smallest of the five, so at least four of them must have grown. An upload or
 // a release is over before that, and one span that was skipped by chance ends nothing.
 //
-// What a backup writes each night and deletes again must neither bring a warning nor end one. So with the short spans,
-// only what is above the highest use of the same hours of yesterday counts as growth. With the long ones, the room that
-// is left is that of the fullest moment of the last day, see roomIn.
+// What a backup writes each night and deletes again must neither bring a warning nor end one. So with spans of less than a
+// day, only what is above the highest use of the same hours of yesterday counts as growth. With spans of a day, the room
+// that is left is that of the fullest moment of the last one, see roomIn.
 
 // growthSpan is a length, and how soon the disk has to be full for it.
-type growthSpan struct {
-	span, within time.Duration
-	long         bool
-}
+type growthSpan struct{ span, within time.Duration }
 
 var growthSpans = []growthSpan{
-	{20 * time.Minute, 2 * time.Hour, false},
-	{2 * time.Hour, 24 * time.Hour, false},
-	{4 * time.Hour, 48 * time.Hour, true},
-	{8 * time.Hour, 4 * 24 * time.Hour, true},
-	{24 * time.Hour, 14 * 24 * time.Hour, true},
+	{20 * time.Minute, 2 * time.Hour},
+	{2 * time.Hour, 24 * time.Hour},
+	{24 * time.Hour, 14 * 24 * time.Hour},
 }
 
-// pause is how long the rule must not have been true until the warning goes. A server does not do the same at each hour
-// of the day, so with the long spans that is a whole day and a little more.
-func (g growthSpan) pause() time.Duration {
-	if g.long {
-		return 26 * time.Hour
-	}
-	return g.span
-}
+func (g growthSpan) short() bool { return g.span < 24*time.Hour }
 
 const (
 	growthRow = 5 // spans
@@ -81,17 +69,18 @@ type diskGrowth struct {
 	From  time.Time // the beginning of the time that was looked at when this began
 	Used  uint64    // at that time
 	Pace  uint64    // in each span
+	Room  uint64    // that is left, see roomIn
 	Left  time.Duration
 	Held  time.Time // when the rule was last true
 }
 
-// left returns how long the free space lasts.
-func (g *diskGrowth) left(free uint64) time.Duration {
-	return time.Duration(min(float64(free)/float64(g.Pace)*float64(g.Span), float64(365*24*time.Hour)))
+// lasts sets how long the room lasts.
+func (g *diskGrowth) lasts(room uint64) {
+	g.Room, g.Left = room, time.Duration(min(float64(room)/float64(g.Pace)*float64(g.Span), float64(365*24*time.Hour)))
 }
 
 // fills returns how a disk fills, or nil. before is what it was at the last look. It goes on until there is room for
-// twice as long as it takes to begin, or until the rule was not true for a while, see pause.
+// twice as long as it takes to begin, or until the rule was not true for a whole span.
 func fills(samples []diskSample, before *diskGrowth) *diskGrowth {
 	if len(samples) == 0 {
 		return nil
@@ -124,22 +113,22 @@ func fills(samples []diskSample, before *diskGrowth) *diskGrowth {
 		if of.span != before.Span {
 			continue
 		}
-		rest.Left = before.left(roomIn(samples, of, before.Files))
+		rest.lasts(roomIn(samples, of, before.Files))
 		ago := last.Time.Sub(before.Held)
-		if rest.Left <= 2*of.within && ago >= 0 && ago < of.pause() { // below 0, a clock was ahead
+		if rest.Left <= 2*of.within && ago >= 0 && ago < of.span { // below 0, a clock was ahead
 			return &rest
 		}
 	}
 	return nil
 }
 
-// roomIn returns how much is left. With the long spans that is the least of the last day, so that it is the same before,
+// roomIn returns how much is left. With spans of a day that is the least of the last one, so that it is the same before,
 // during and after a backup that is deleted again. If somebody has made room, so that less is used than at any time of
 // that day, it is the least since then.
 func roomIn(samples []diskSample, of growthSpan, files bool) uint64 {
 	last := samples[len(samples)-1]
 	used, free := last.of(files)
-	if !of.long {
+	if of.short() {
 		return free
 	}
 	day := samples
@@ -167,7 +156,7 @@ func growthIn(samples []diskSample, of growthSpan, files bool) *diskGrowth {
 	span := of.span
 	last := samples[len(samples)-1]
 	floor := uint64(0)
-	if !of.long {
+	if of.short() {
 		for _, s := range samples {
 			if ago := last.Time.Sub(s.Time); ago >= 21*time.Hour && ago <= 27*time.Hour {
 				used, _ := s.of(files)
@@ -196,7 +185,7 @@ func growthIn(samples []diskSample, of growthSpan, files bool) *diskGrowth {
 	if used, ok := levelAt(samples, from, files); ok {
 		g.Used = used
 	}
-	g.Left = g.left(roomIn(samples, of, files))
+	g.lasts(roomIn(samples, of, files))
 	return g
 }
 
@@ -222,9 +211,10 @@ func levelAt(samples []diskSample, at time.Time, files bool) (level uint64, know
 }
 
 // explain says who has grown on a disk that fills, as far as that is certain: only two complete counts that both lie
-// within the time in question say by how much something has grown.
-func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecord, others map[string][]api.OtherUse) *api.Growing {
-	all := &api.Growing{Files: g.Files, Span: g.Span, Pace: g.Pace, Left: g.Left}
+// within the time in question say by how much something has grown. others are the last counts of the rest, and before has
+// all that are kept.
+func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecord, others []api.OtherUse, before map[string][]api.OtherUse) *api.Growing {
+	all := &api.Growing{Files: g.Files, Span: g.Span, Pace: g.Pace, Room: g.Room, Left: g.Left}
 	used, _ := diskSample{Used: d.Used, Files: d.Files}.of(g.Files)
 	// After somebody has made room, less can be used than when it began. Then a thousandth of all is what matters.
 	matters := max(1, (int64(min(used, 1<<62))-int64(min(g.Used, 1<<62)))/10, int64(min(used, 1<<62))/1000)
@@ -240,7 +230,7 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 		}
 	}
 	type unsure struct {
-		site   ident.Domain
+		name   string
 		failed bool
 	}
 	var unsures []unsure
@@ -248,7 +238,7 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 		last := record.last()
 		if record.Failed != "" || last != nil && last.AtLeastOn(d.Holds) {
 			if slices.Contains(d.Holds, api.UseFiles) || last != nil && (size(last.On(d.Holds)) > 0 || last.AtLeastOn(d.Holds)) {
-				unsures = append(unsures, unsure{domain, record.Failed != ""})
+				unsures = append(unsures, unsure{domain.String(), record.Failed != ""})
 			}
 			continue
 		}
@@ -260,12 +250,22 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 		first := counts[0]
 		add(domain.String(), size(first.On(d.Holds)), size(last.On(d.Holds)), first.Time, last.Time)
 	}
-	for name, counts := range others {
-		counts = slices.DeleteFunc(slices.Clone(counts), func(o api.OtherUse) bool { return o.Time.Before(g.From) || o.AtLeast })
-		if len(counts) >= 2 && slices.Contains(d.Holds, name) {
-			first, last := counts[0], counts[len(counts)-1]
-			add(name, size(first.Amount), size(last.Amount), first.Time, last.Time)
+	for _, name := range []string{api.UseBackups, api.UseMariaDB} {
+		if !slices.Contains(d.Holds, name) {
+			continue
 		}
+		at := slices.IndexFunc(others, func(o api.OtherUse) bool { return o.Name == name })
+		if at >= 0 && (others[at].Time.IsZero() || others[at].AtLeast) {
+			unsures = append(unsures, unsure{name, others[at].Time.IsZero()})
+			continue
+		}
+		counts := slices.DeleteFunc(slices.Clone(before[name]), func(o api.OtherUse) bool { return o.Time.Before(g.From) || o.AtLeast })
+		if len(counts) < 2 {
+			all.OpenOthers = append(all.OpenOthers, name)
+			continue
+		}
+		first, last := counts[0], counts[len(counts)-1]
+		add(name, size(first.Amount), size(last.Amount), first.Time, last.Time)
 	}
 	slices.SortFunc(all.By, func(x, y api.Grown) int { return cmp.Or(cmp.Compare(y.More, x.More), cmp.Compare(x.Name, y.Name)) })
 	if more := len(all.By) - mostGrown; more > 0 {
@@ -275,14 +275,14 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 		if x.failed != y.failed {
 			return map[bool]int{true: -1, false: 1}[x.failed]
 		}
-		return cmp.Compare(x.site.String(), y.site.String())
+		return cmp.Compare(x.name, y.name)
 	})
 	for i, one := range unsures {
 		if i == mostGrown {
 			all.MoreUnsure = len(unsures) - i
 			break
 		}
-		all.Unsure = append(all.Unsure, one.site)
+		all.Unsure = append(all.Unsure, one.name)
 	}
 	return all
 }

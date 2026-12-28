@@ -145,17 +145,21 @@ type DiskUse struct {
 // Growing says that a disk is full soon if it goes on like this.
 type Growing struct {
 	Files bool          // it runs out of files and not of space. All numbers are files then
-	Span  time.Duration // 20 minutes, 2, 4 or 8 hours, or a day
+	Span  time.Duration // 20 minutes, 2 hours or a day
 	Pace  uint64        // so much more in each of them
+	Room  uint64        // that was left at the fullest moment of the last day, or is left now if Span is shorter
 	Left  time.Duration // until it is full
 
 	// By are those that have certainly grown, the largest first, and MoreBy is how many there are besides.
 	By     []Grown
 	MoreBy int
-	// Unsure are sites that could not be counted as a whole, those that failed first, and Open is how many others were
-	// not counted twice in the time in question.
-	Unsure           []ident.Domain
-	MoreUnsure, Open int
+	// Unsure are those that could not be counted as a whole, by the same names, those that failed first.
+	Unsure     []string
+	MoreUnsure int
+	// Open is how many other sites were not counted twice in the time in question, and OpenOthers has UseBackups and
+	// UseMariaDB if that is so for them.
+	Open       int
+	OpenOthers []string
 }
 
 // Grown is a site, by its domain, or UseBackups or UseMariaDB, with its growth between two counts.

@@ -92,7 +92,7 @@ func TestWhenADiskFills(t *testing.T) {
 				return h/10 - 20
 			}
 			return h / 10
-		}, "24h0m0s +4d00h -7d07h 24h0m0s +11d00h"},
+		}, "24h0m0s +4d00h -7d06h 24h0m0s +11d00h"},
 		{"a leak, and 45 GB are deleted", 20, func(h float64) float64 {
 			if h > 150 {
 				return h/10 - 45
@@ -106,12 +106,13 @@ func TestWhenADiskFills(t *testing.T) {
 		{"files that come and go", 14, func(h float64) float64 { return float64(int(h) % 2 * 25) }, ""},
 		{"a log that runs away", 5, upload(30, 2, 40), "20m0s +1d07h full 1d08h"},
 		{"the same, and somebody ends it", 5, upload(30, 1.6, 32), "20m0s +1d07h -1d08h"},
-		{"a burst every four hours", 5, every(4, 5), "4h0m0s +0d16h full 1d08h"},
-		{"a burst every six hours", 5, every(6, 8), "4h0m0s +1d00h full 1d06h"},
-		// Four of them fill the disk, which is over before anybody can tell. The warning about a full disk comes.
+		// Such steps are too far apart for spans of two hours, and five days are longer than they need to fill the disk. The
+		// warning about a full disk comes. Smaller ones are found.
+		{"a burst every four hours", 5, every(4, 5), "full 1d08h"},
 		{"a burst every eight hours", 5, every(8, 10), "full 1d08h"},
+		{"small bursts every six hours", 14, every(6, 1), "24h0m0s +4d00h full 10d00h"},
 		{"a dump every 90 minutes", 5, every(1.5, 4), "2h0m0s +0d08h full 0d15h"},
-		{"a sawtooth", 10, func(h float64) float64 { return h*1.2 - math.Floor(h/4)*4 }, "8h0m0s +3d15h full 7d15h"},
+		{"a sawtooth", 10, func(h float64) float64 { return h*1.2 - math.Floor(h/4)*4 }, "24h0m0s +4d00h full 7d15h"},
 		{"2 GB an hour", 5, upload(0, 100, 200), "2h0m0s +0d08h full 0d20h"},
 		{"4 GB a day", 14, upload(0, 240, 40), "24h0m0s +4d00h full 10d00h"},
 	} {
@@ -201,7 +202,7 @@ func TestTheMostUrgentRuleWins(t *testing.T) {
 		ago := samples[len(samples)-1].Time.Sub(s.Time)
 		return ago > 15*time.Minute && ago < 3*time.Hour
 	})
-	if g := fills(gap, nil); g != nil && g.Span < 4*time.Hour {
+	if g := fills(gap, nil); g != nil && g.Span < day {
 		t.Errorf("with a gap of three hours: %+v", g)
 	}
 }
@@ -229,7 +230,7 @@ func TestThePaceIsTheSecondSmallest(t *testing.T) {
 		"what is deleted again":    {[]float64{50, 52, 70, 54, 56, 58}, 2 * gb},
 		"deleted at the end":       {[]float64{50, 52, 54, 56, 58, 40}, 0},
 	} {
-		g := growthIn(course(8*time.Hour, tt.used...), growthSpan{span: 8 * time.Hour, long: true}, false)
+		g := growthIn(course(24*time.Hour, tt.used...), growthSpan{span: 24 * time.Hour}, false)
 		if tt.want == 0 && g != nil || tt.want > 0 && (g == nil || g.Pace != tt.want) {
 			t.Errorf("%s: %+v, want %d", name, g, tt.want/gb)
 		}
@@ -238,16 +239,16 @@ func TestThePaceIsTheSecondSmallest(t *testing.T) {
 
 // A disk near the limit would otherwise be told and taken back all the time.
 func TestAWarningStaysForAWhile(t *testing.T) {
-	samples := course(8*time.Hour, 0, 2, 4, 6, 8, 10) // 90 GB for 45 spans: 15 days
+	samples := course(2*time.Hour, 0, 2, 4, 6, 8, 10)
 	at := samples[len(samples)-1].Time
 	for i := range samples {
-		samples[i].Free = 28 * gb // 14 spans: 4.7 days
+		samples[i].Free = 28 * gb // 14 spans: 28 hours
 	}
 	if g := fills(samples, nil); g != nil {
-		t.Errorf("full in 4.7 days: %+v", g)
+		t.Errorf("full in 28 hours: %+v", g)
 	}
-	before := &diskGrowth{Span: 8 * time.Hour, From: at.Add(-5 * day), Used: 7, Pace: 2 * gb, Held: at.Add(-time.Hour)}
-	if g := fills(samples, before); g == nil || g.Used != 7 || !g.From.Equal(before.From) || !g.Held.Equal(at) {
+	before := &diskGrowth{Span: 2 * time.Hour, From: at.Add(-5 * day), Used: 7, Pace: 2 * gb, Held: at.Add(-time.Hour)}
+	if g := fills(samples, before); g == nil || g.Used != 7 || !g.From.Equal(before.From) || !g.Held.Equal(at) || g.Room != 28*gb {
 		t.Errorf("it has gone, or begun anew: %+v", g)
 	}
 	// From another rule, or about files, it is not the same.
@@ -261,20 +262,20 @@ func TestAWarningStaysForAWhile(t *testing.T) {
 	if g := fills(samples, before); g == nil || g.Files || g.Used == 7 || g.From.Equal(before.From) {
 		t.Errorf("numbers of files for space: %+v", g)
 	}
-	// It does not grow any more, but there is not much room either: that ends it after a while, and at once if the clock was
+	// It does not grow any more, but there is not much room either: that ends it after a span, and at once if the clock was
 	// ahead when the rule was last true.
 	still := course(8*time.Hour, 80, 80, 80, 80, 80, 80)
 	at = still[len(still)-1].Time
 	for _, tt := range []struct {
 		span, ago time.Duration
 		want      bool
-	}{{8 * time.Hour, 26*time.Hour - time.Minute, true}, {8 * time.Hour, 26 * time.Hour, false}, {2 * time.Hour, 2*time.Hour - time.Minute, true}, {2 * time.Hour, 2 * time.Hour, false}, {8 * time.Hour, -time.Hour, false}} {
-		if g := fills(still, &diskGrowth{Span: tt.span, Pace: 2 * gb, Held: at.Add(-tt.ago)}); (g != nil) != tt.want || g != nil && (g.Left != 10*tt.span || !g.Held.Equal(at.Add(-tt.ago))) {
+	}{{day, day - time.Minute, true}, {day, day, false}, {2 * time.Hour, 2*time.Hour - time.Minute, true}, {2 * time.Hour, 2 * time.Hour, false}, {day, -time.Hour, false}, {8 * time.Hour, time.Hour, false}} {
+		if g := fills(still, &diskGrowth{Span: tt.span, Pace: 2 * gb, Held: at.Add(-tt.ago)}); (g != nil) != tt.want || g != nil && (g.Left != 10*tt.span || g.Room != 20*gb || !g.Held.Equal(at.Add(-tt.ago))) {
 			t.Errorf("spans of %s, %s without growth: %+v", tt.span, tt.ago, g)
 		}
 	}
-	if g := fills(still, &diskGrowth{Span: 8 * time.Hour, Pace: gb / 2, Held: at}); g != nil {
-		t.Errorf("room for 13 days: %+v", g)
+	if g := fills(still, &diskGrowth{Span: day, Pace: gb / 2, Held: at}); g != nil {
+		t.Errorf("room for 40 days: %+v", g)
 	}
 }
 
@@ -300,9 +301,9 @@ func TestOnlyTheSameHoursOfYesterdayCount(t *testing.T) {
 	}
 }
 
-// With the long spans, a backup that is deleted again takes its room all day, until somebody has really made some.
+// With spans of a day, a backup that is deleted again takes its room all day, until somebody has really made some.
 func TestTheRoomThatIsLeft(t *testing.T) {
-	long, short := growthSpan{long: true}, growthSpan{}
+	long, short := growthSpan{span: day}, growthSpan{span: 2 * time.Hour}
 	for name, tt := range map[string]struct {
 		used []float64 // of each hour
 		want uint64
@@ -384,7 +385,7 @@ func TestWhoHasGrown(t *testing.T) {
 			text = append(text, fmt.Sprintf("and %d", g.MoreBy))
 		}
 		for _, d := range g.Unsure {
-			text = append(text, "unsure "+d.String())
+			text = append(text, "unsure "+d)
 		}
 		if g.MoreUnsure > 0 {
 			text = append(text, fmt.Sprintf("and %d unsure", g.MoreUnsure))
@@ -392,9 +393,20 @@ func TestWhoHasGrown(t *testing.T) {
 		if g.Open > 0 {
 			text = append(text, fmt.Sprintf("open %d", g.Open))
 		}
+		for _, name := range g.OpenOthers {
+			text = append(text, "open "+name)
+		}
 		return strings.Join(text, ", ")
 	}
-	files := []string{api.UseFiles, api.UseBackups}
+	files, both := []string{api.UseFiles}, []string{api.UseFiles, api.UseBackups}
+	latest := func(before map[string][]api.OtherUse) (all []api.OtherUse) {
+		for name, counts := range before {
+			last := counts[len(counts)-1]
+			last.Name = name
+			all = append(all, last)
+		}
+		return all
+	}
 	others := map[string][]api.OtherUse{
 		api.UseBackups: {{Time: from.Add(-7 * time.Hour), Amount: api.Amount{Bytes: 100 * gb}}, {Time: from.Add(-time.Hour), Amount: api.Amount{Bytes: 150 * gb}}},
 		api.UseMariaDB: {{Time: from, Amount: api.Amount{Bytes: gb}}, {Time: from.Add(time.Hour), Amount: api.Amount{Bytes: 90 * gb}}},
@@ -420,15 +432,18 @@ func TestWhoHasGrown(t *testing.T) {
 		{"those that failed first", 20, files, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 1}, true), "b.test": partial(counts{0: 1, 1: 1}, true), "c.test": partial(counts{0: 1, 1: 1}, true), "d.test": partial(counts{0: 1, 1: 1}, true), "z.test": failed(nil)}, nil, "unsure z.test, unsure a.test, unsure b.test, and 2 unsure"},
 		{"another disk", 20, []string{api.UseDatabases}, map[string]*usageRecord{"a.test": record(counts{0: 1, 1: 2}), "b.test": failed(nil), "c.test": failed(counts{0: 1})}, nil, "a.test 500 12-13, unsure c.test"},
 		{"a closed directory, and only databases here", 1000, []string{api.UseDatabases}, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 2}, true)}, nil, "a.test 500 12-13"},
-		{"backups from before", 20, files, nil, others, ""},
-		{"backups since", 20, files, nil, later, "backups 10 13-14"},
+		{"backups that were never counted", 20, both, nil, nil, "open backups"},
+		{"backups from before", 20, both, nil, others, "open backups"},
+		{"backups since", 20, both, nil, later, "backups 10 13-14"},
+		{"backups that failed last", 20, both, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 1}, true)}, map[string][]api.OtherUse{api.UseBackups: {{}}}, "unsure backups, unsure a.test"},
+		{"backups that took too long last", 20, both, nil, map[string][]api.OtherUse{api.UseBackups: append(slices.Clone(later[api.UseBackups]), api.OtherUse{Time: from.Add(3 * time.Hour), AtLeast: true})}, "unsure backups"},
 	} {
 		records := map[ident.Domain]*usageRecord{}
 		for name, r := range tt.records {
 			records[domain(t, name)] = r
 		}
 		g := &diskGrowth{Span: time.Hour, From: from, Used: 60 * gb}
-		got := g.explain(api.DiskUse{Disk: api.Disk{Path: "/", Used: (60 + tt.grew) * gb}, Holds: tt.holds}, records, tt.others)
+		got := g.explain(api.DiskUse{Disk: api.Disk{Path: "/", Used: (60 + tt.grew) * gb}, Holds: tt.holds}, records, latest(tt.others), tt.others)
 		if say(got) != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, say(got), tt.want)
 		}
@@ -448,18 +463,19 @@ func TestWhoHasGrown(t *testing.T) {
 		others  map[string][]api.OtherUse
 		want    string
 	}{
-		"backups that were cut":  {80 * gb, files, nil, cut, "backups 5 13-14"},
+		"backups that were cut":  {80 * gb, both, nil, cut, "backups 5 13-14"},
 		"databases of who knows": {80 * gb, []string{api.UseDatabases}, map[ident.Domain]*usageRecord{domain(t, "a.test"): closed}, nil, "unsure a.test"},
 		"next to nothing":        {20 * gb, files, little(4096), nil, ""},
 		"after room was made":    {20 * gb, files, little(gb), nil, "a.test 1 12-13"},
 	} {
-		if got := say((&diskGrowth{From: from, Used: 60 * gb}).explain(api.DiskUse{Disk: api.Disk{Used: tt.used}, Holds: tt.holds}, tt.records, tt.others)); got != tt.want {
+		if got := say((&diskGrowth{From: from, Used: 60 * gb}).explain(api.DiskUse{Disk: api.Disk{Used: tt.used}, Holds: tt.holds}, tt.records, latest(tt.others), tt.others)); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
 	// In files, nothing is about bytes.
 	g := &diskGrowth{Files: true, From: from, Used: 100}
-	got := g.explain(api.DiskUse{Disk: api.Disk{Used: 1 << 60, Files: 120}, Holds: files}, map[ident.Domain]*usageRecord{domain(t, "a.test"): record(counts{0: 1, 1: 13})}, map[string][]api.OtherUse{api.UseBackups: {{Time: from, Amount: api.Amount{Files: 5}}, {Time: from.Add(time.Hour), Amount: api.Amount{Files: 9, Bytes: 7}}}})
+	backups := map[string][]api.OtherUse{api.UseBackups: {{Time: from, Amount: api.Amount{Files: 5}}, {Time: from.Add(time.Hour), Amount: api.Amount{Files: 9, Bytes: 7}}}}
+	got := g.explain(api.DiskUse{Disk: api.Disk{Used: 1 << 60, Files: 120}, Holds: both}, map[ident.Domain]*usageRecord{domain(t, "a.test"): record(counts{0: 1, 1: 13})}, latest(backups), backups)
 	if say(got) != "a.test 12 12-13, backups 4 12-13" || !got.Files {
 		t.Errorf("%q", say(got))
 	}
@@ -521,7 +537,7 @@ func TestTheAgentSaysWhoFillsTheDisk(t *testing.T) {
 
 // A disk that is full in some days or weeks is no reason to count everything each hour until then.
 func TestASlowDiskIsNoHurry(t *testing.T) {
-	for span, hurry := range map[time.Duration]bool{8 * time.Hour: true, 24 * time.Hour: false} {
+	for span, hurry := range map[time.Duration]bool{2 * time.Hour: true, 24 * time.Hour: false} {
 		d := newDiskServer(t)
 		d.used = 80 * gb
 		d.changeDiskState(func(s *diskState) {

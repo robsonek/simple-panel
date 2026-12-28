@@ -302,7 +302,11 @@ func (h *health) aboutGrowth(now time.Time) {
 		if g == nil {
 			continue
 		}
-		w := warning{Key: key, Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: diskLink, Title: fmt.Sprintf("The disk with %s will be full in about %s", disk.Path, inAbout(g.Left)), Text: growthText(g)}
+		free := disk.Free
+		if g.Files {
+			free = disk.FreeFiles
+		}
+		w := warning{Key: key, Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: diskLink, Title: fmt.Sprintf("The disk with %s will be full in about %s", disk.Path, inAbout(g.Left)), Text: growthText(g, free)}
 		if g.Files {
 			w.Title = fmt.Sprintf("The disk with %s will have no room for another file in about %s", disk.Path, inAbout(g.Left))
 		}
@@ -330,16 +334,24 @@ func inAbout(left time.Duration) string {
 	return count(left/(24*time.Hour), "day")
 }
 
-// growthText says how fast it is, and who it is as far as that is certain. A mail has only its beginning.
-func growthText(g *api.Growing) string {
+// growthText says what to do, how fast it is, and who it is as far as that is certain. A mail has only its beginning. free
+// is what was left when the agent looked.
+func growthText(g *api.Growing, free uint64) string {
 	amount := func(n int64) string {
 		if g.Files {
 			return groupedDigits(n) + " files"
 		}
 		return humanSize(n)
 	}
-	in := map[time.Duration]string{20 * time.Minute: "20 minutes", 2 * time.Hour: "2 hours", 4 * time.Hour: "4 hours", 8 * time.Hour: "8 hours", 24 * time.Hour: "day"}
-	text := fmt.Sprintf("It grows by about %s every %s. If that goes on until it is full, databases stop and uploads fail.", amount(int64(min(g.Pace, 1<<62))), cmp.Or(in[g.Span], g.Span.String()))
+	unsigned := func(n uint64) string { return amount(int64(min(n, 1<<62))) }
+	in := map[time.Duration]string{20 * time.Minute: "20 minutes", 2 * time.Hour: "2 hours", 24 * time.Hour: "day"}
+	text := fmt.Sprintf("Make room before that, or get a larger disk: the page Disk space says what takes the most, and how to make room. It grows by about %s every %s.", unsigned(g.Pace), cmp.Or(in[g.Span], g.Span.String()))
+	named := func(names []string) (all []string) {
+		for _, name := range names {
+			all = append(all, cmp.Or(otherTitles[name], name))
+		}
+		return all
+	}
 	others := func(n int) string {
 		switch n {
 		case 0:
@@ -349,35 +361,44 @@ func growthText(g *api.Growing) string {
 		}
 		return fmt.Sprintf(" and %d others", n)
 	}
+	site := false
 	switch {
-	case len(g.By) == 0 && g.Open > 0:
-		text += " It cannot be said yet which site it is, or whether it is one: that takes two counts since it began. The page Disk space shows what is on the disk."
-	case len(g.By) == 0:
-		text += " None of the sites that were counted twice since it began has grown much. The page Disk space shows what is on the disk, and how much of it is something else."
-	default:
+	case len(g.By) > 0:
 		var grown []string
 		for _, one := range g.By {
+			site = site || otherTitles[one.Name] == ""
 			grown = append(grown, fmt.Sprintf("%s by %s from %s to %s", cmp.Or(otherTitles[one.Name], one.Name), amount(one.More), one.From.UTC().Format("2 Jan, 15:04"), one.To.UTC().Format("2 Jan, 15:04 UTC")))
 		}
 		text += " This has grown: " + strings.Join(grown, "; ") + others(g.MoreBy) + "."
-		if g.Open == 1 {
-			text += " 1 more site was not counted twice since it began, so it can have grown as well."
-		} else if g.Open > 1 {
-			text += fmt.Sprintf(" %d more sites were not counted twice since it began, so one of them can have grown as well.", g.Open)
-		}
+	case g.Open == 0 && len(g.Unsure) == 0:
+		text += " None of the sites has grown much."
+	case g.Open == 0:
+		text += " None of the sites that could be counted has grown much."
+	}
+	if g.Room < free-free/10 { // or the time would not fit to what the page says is left
+		text += " The time is counted with the fullest moment of the last day, when there was only room for " + unsigned(g.Room) + "."
+	}
+	open := named(g.OpenOthers)
+	if g.Open == 1 {
+		open = slices.Insert(open, 0, "1 site")
+	} else if g.Open > 1 {
+		open = slices.Insert(open, 0, fmt.Sprintf("%d sites", g.Open))
+	}
+	if len(open) > 0 {
+		text += " It is not known yet how much " + enumerate(open) + " grew: that is being counted, which usually takes some hours."
 	}
 	if len(g.Unsure) > 0 {
-		var names []string
-		for _, domain := range g.Unsure {
-			names = append(names, domain.String())
-		}
-		list := enumerate(names)
+		list := enumerate(named(g.Unsure))
 		if g.MoreUnsure > 0 {
-			list = strings.Join(names, ", ") + others(g.MoreUnsure)
+			list = strings.Join(named(g.Unsure), ", ") + others(g.MoreUnsure)
 		}
 		text += " Not counted as a whole, so nobody can tell for: " + list + "."
 	}
-	return text + " If nobody knows why a site grows, disable it until somebody does: its files stay, and its programs end."
+	text += " Once the disk is full, databases stop and uploads fail."
+	if site {
+		text += " If nobody knows why a site grows, disable it until somebody does: its files stay, and its programs end."
+	}
+	return text
 }
 
 // aboutCounts says which sites were not counted for longer than they should.

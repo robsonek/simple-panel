@@ -16,22 +16,20 @@ The panel looks at the disks every ten minutes and warns before one is full: "Th
 |---|---|
 | an hour and a half | 2 hours |
 | 8 to 10 hours | a day |
-| 16 to 20 hours | 2 days |
-| a day and a half | 4 days |
 | 4 to 5 days | 2 weeks |
 
-An upload or a new version of a site is over before that, and is no warning. A nightly backup that is deleted again is none from the second night on; a large one that comes only once a week can bring a warning each time. But the panel counts with the room that is left at the fullest hour of a day, because that is when the disk will be full first.
+An upload or a new version of a site is over before that, and is no warning. A nightly backup that is deleted again is none from the second night on; a large one that comes only once a week can bring a warning each time. For the last line, the panel counts with the room that was left at the fullest moment of the last day, because that is when the disk will be full first. The warning then says how much that was.
 
 It cannot see everything coming. Only the warning about a full disk comes, from 85 % on, if:
 
-- a site fills the disk within an hour or two, or in three or four large steps,
+- a site fills the disk within an hour or two, or in a few large steps. Steps that are four hours or more apart only count after four days,
 - the disk is filled at an hour at which a backup had filled it as much the day before,
 - something grows only on one day of a week, such as a weekly backup that stays. What grows only on working days can be told late, and the warning can go away over the weekend.
 
 What to do:
 
-1. Look at the site that is named: a log that nobody empties, a cache, or files that visitors upload. The warning only names a site once it was counted twice since the disk began to grow, which can take some hours. Until then, the page **Disk space** shows what is large.
-2. Delete what is not needed. If there is enough room again, the warning goes away within ten minutes, and otherwise about a day after the disk has stopped growing.
+1. Look at the site that is named: a log that nobody empties, a cache, or files that visitors upload. The warning only names one once it is certain how much it grew, which usually takes some hours. Until then, the page **Disk space** shows what is large.
+2. Delete what is not needed, or get a larger disk. The page **Disk space** says how to make room. If there is enough again, the warning goes away within ten minutes. Otherwise it goes once the disk has not grown for a while: after 20 minutes, 2 hours or a day, for the three lines above.
 3. If nobody knows why a site grows, [disable it](sites.md#turning-a-site-off): somebody may have broken into it.
 4. If the disk is full already, go to [The disk is full](backups.md#the-disk-is-full).
 
