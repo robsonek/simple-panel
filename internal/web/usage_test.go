@@ -10,6 +10,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/status"
 )
 
@@ -82,6 +83,165 @@ func TestAFullDiskNamesTheLargest(t *testing.T) {
 	p.usage = func(u *api.DiskUsage) { u.Disks[0].Holds = []string{} }
 	if got := text(); strings.Contains(got, "largest") || strings.Contains(got, "counting") {
 		t.Errorf("nothing of that is there: %s", got)
+	}
+}
+
+func TestADiskThatFills(t *testing.T) {
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	from := p.time.Add(-3 * time.Hour)
+	for _, tt := range []struct {
+		g     api.Growing
+		level string
+		want  []string
+		not   string
+	}{
+		{api.Growing{Span: 2 * time.Hour, Pace: 2 * gb, Room: 93 * gb, Left: 9*time.Hour + 20*time.Minute, By: []api.Grown{{Name: "a.example", More: 5 * gb, From: from, To: p.time}, {Name: api.UseBackups, More: gb, From: from, To: p.time}}}, "warning",
+			[]string{"The disk with / will be full in about 9 hours. Make room before that, or get a larger disk: the page Disk space says what takes the most, and how to make room.", "It grows by about 2.0 GB every 2 hours. This has grown: a.example by 5.0 GB from 23 Dec, 07:01 to 23 Dec, 10:01 UTC; the backups on this server by 1.0 GB from", "If nobody knows why a site grows, disable it"}, "not known"},
+		{api.Growing{Span: 20 * time.Minute, Pace: 2 * gb, Room: 93 * gb, Left: 38 * time.Minute, Open: 3}, "danger",
+			[]string{"will be full in about 40 minutes", "every 20 minutes. It is not known yet how much 3 sites grew: that is being counted, which usually takes some hours."}, "disable"},
+		{api.Growing{Span: 24 * time.Hour, Pace: 2 * gb, Room: 93 * gb, Left: 9 * day, By: []api.Grown{{Name: "a.example", More: gb, From: from, To: p.time}}, MoreBy: 1, Open: 1, OpenOthers: []string{api.UseBackups, api.UseMariaDB}, Unsure: []string{"b.example", "c.example", "d.example"}, MoreUnsure: 4}, "warning",
+			[]string{"will be full in about 9 days", "every day. This", "UTC and 1 other. It is not known yet how much 1 site, the backups on this server and MariaDB itself grew:", "nobody can tell for: b.example, c.example, d.example and 4 others. Once the disk is full, databases stop, uploads fail and backups on this server stop. If nobody knows why"}, "fullest"},
+		{api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 80 * gb, Left: 13 * day, Steady: 1}, "warning",
+			[]string{"every day. None of the sites has grown much: look at Everything else on the page Disk space. At the fullest moment of the last day, only 80.0 GB were left, and the time is counted from that."}, "disable"},
+		{api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 85 * gb, Left: 13 * day, Steady: 1, OpenOthers: []string{api.UseBackups}, Unsure: []string{"b.example", api.UseMariaDB}}, "warning",
+			[]string{"every day. None of the sites that could be counted has grown much. It is not known yet how much the backups on this server grew:", "nobody can tell for: b.example and MariaDB itself."}, "fullest"},
+		{api.Growing{Span: 2 * time.Hour, Pace: gb, Room: 93 * gb, Left: 20 * time.Hour, By: []api.Grown{{Name: api.UseBackups, More: 9 * gb, From: from, To: p.time}}}, "warning", []string{"This has grown: the backups on this server by 9.0 GB"}, "disable"},
+		{api.Growing{Files: true, Span: 24 * time.Hour, Pace: 5000, Room: 79_000, Left: 15 * day}, "warning", []string{"no room for another file in about 15 days"}, "fullest"},
+		{api.Growing{Files: true, Span: 24 * time.Hour, Pace: 5000, Room: 50_000, Left: 20 * time.Hour, By: []api.Grown{{Name: "a.example", More: 15000, From: from, To: p.time}}, Unsure: []string{"a.example"}}, "warning",
+			[]string{"no room for another file in about 20 hours", "about 5,000 files every day", "a.example by 15,000 files", "only room for 50,000 files was left, and the time", "nobody can tell for: a.example."}, " GB"},
+	} {
+		p.usage = func(u *api.DiskUsage) {
+			u.Disks[0].Growing, u.Disks[0].Files, u.Disks[0].FreeFiles = &tt.g, 10, 80_000
+		}
+		p.wantSameReport(p.get("/"))
+		r := p.serverReport()
+		if len(r.Problems) != 1 || r.Problems[0].Key != "disk-growing" || r.Problems[0].Level != tt.level || !slices.Equal(r.Problems[0].Names, []string{"/"}) {
+			t.Fatalf("%+v", r.Problems)
+		}
+		text := r.Problems[0].Title + ". " + r.Problems[0].Text
+		wantText(t, "the page", p.get("/server/disk"), r.Problems[0].Title, r.Problems[0].Text)
+		for _, want := range tt.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%q is missing in %q", want, text)
+			}
+		}
+		if strings.Contains(text, tt.not) || strings.Contains(text, "in no site") {
+			t.Errorf("%q in %q", tt.not, text)
+		}
+	}
+	// The user of a site learns nothing about the server or about others from it.
+	full := newFullSitePanel(t)
+	full.usage = p.usage
+	if own := full.siteReport(full.site.Spec.Domain, true); len(own.Problems)+len(own.Unknown) != 0 {
+		t.Errorf("the user of the site reads %+v, %+v", own.Problems, own.Unknown)
+	}
+}
+
+// What a warning says about a disk that holds only a part of what is counted.
+func TestAWarningIsAboutItsDisk(t *testing.T) {
+	const (
+		page, other     = "the page Disk space says what takes the most", "look at Everything else on the page Disk space."
+		databases       = "Once the disk is full, databases stop."
+		nothing, noSite = "Nothing that the panel counts there has grown much: " + other, "None of the sites"
+	)
+	backups := []string{api.UseBackups}
+	grown := []api.Grown{{Name: api.UseBackups, More: gb}}
+	for name, tt := range map[string]struct {
+		holds     []string
+		g         api.Growing
+		want, not []string
+	}{
+		"only the backups":                 {backups, api.Growing{}, []string{page, nothing, "Once the disk is full, backups on this server stop."}, []string{noSite, "databases", "uploads"}},
+		"only the backups, which grow":     {backups, api.Growing{By: grown}, []string{"This has grown: the backups on this server by 1.0 GB"}, []string{noSite, "grown much", "disable"}},
+		"only the backups, not yet known":  {backups, api.Growing{OpenOthers: backups}, []string{"It is not known yet how much the backups on this server grew"}, []string{"site", "grown much"}},
+		"only the backups, which failed":   {backups, api.Growing{Unsure: backups}, []string{"nobody can tell for: the backups on this server."}, []string{noSite, "grown much", "not known yet"}},
+		"only MariaDB":                     {[]string{api.UseDatabases, api.UseMariaDB}, api.Growing{Steady: 2}, []string{noSite + " has grown much: " + other, databases}, []string{"uploads", "backups"}},
+		"only MariaDB, and no databases":   {[]string{api.UseDatabases, api.UseMariaDB}, api.Growing{}, []string{nothing, databases}, []string{noSite}},
+		"MariaDB is not known yet":         {[]string{api.UseDatabases, api.UseMariaDB}, api.Growing{Steady: 2, OpenOthers: []string{api.UseMariaDB}}, []string{noSite + " has grown much. It is not known yet how much MariaDB itself grew"}, []string{other}},
+		"only temporary files":             {[]string{api.UseTemporary}, api.Growing{Steady: 1}, []string{noSite, "Once the disk is full, uploads fail."}, []string{"databases", "backups"}},
+		"only the logs":                    {[]string{api.UseLogs}, api.Growing{Steady: 1}, []string{noSite, "Once the disk is full, nothing can be written to it any more."}, []string{"databases", "uploads"}},
+		"some sites are not known yet":     {everyPart, api.Growing{Steady: 1, Open: 2}, []string{"It is not known yet how much 2 sites grew"}, []string{"grown much"}},
+		"the system, and nothing to count": {[]string{}, api.Growing{}, []string{"The panel counts nothing that is on this one, so look on the server what takes the most.", "nothing can be written to it any more."}, []string{page, "Everything else", "grown much", "site", "databases"}},
+	} {
+		tt.g.Span, tt.g.Pace, tt.g.Room = 24*time.Hour, gb, 20*gb
+		text := growthText(&tt.g, api.DiskUse{Disk: api.Disk{Free: 20 * gb}, Holds: tt.holds})
+		for _, want := range tt.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: %q lacks %q", name, text, want)
+			}
+		}
+		for _, not := range tt.not {
+			if strings.Contains(text, not) {
+				t.Errorf("%s: %q in %q", name, not, text)
+			}
+		}
+	}
+	// Two disks fill at the same time, and each says its own.
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	p.usage = func(u *api.DiskUsage) {
+		u.Disks[0].Growing = &api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 93 * gb, Left: 9 * day, By: []api.Grown{{Name: "a.example", More: gb}}}
+		u.Disks = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/var/backups", Free: 5 * gb}, Holds: backups, Growing: &api.Growing{Span: 2 * time.Hour, Pace: gb, Room: 5 * gb, Left: 10 * time.Hour, By: grown}})
+	}
+	if all := p.serverReport().Problems; len(all) != 2 || !strings.Contains(all[0].Text, "a.example") || strings.Contains(all[0].Text, "the backups on this server by") || !strings.Contains(all[1].Text, "the backups on this server by") || strings.Contains(all[1].Text, "a.example") || strings.Contains(all[1].Text, "disable") {
+		t.Errorf("%+v", all)
+	}
+}
+
+// A mail has only the beginning of a text, and nothing that a site has chosen may push out who has grown.
+func TestTheMailNamesWhoHasGrown(t *testing.T) {
+	const inMail = 1000 // mostText in internal/notify
+	g := &api.Growing{Span: 24 * time.Hour, Pace: 1 << 40, Room: 1 << 40, Left: time.Hour}
+	for i := range mostNamed {
+		name := strings.Repeat("a", 60) + "." + strings.Repeat("b", api.MaxSiteDomain-63) + "." + string(rune('x'+i))
+		g.By = append(g.By, api.Grown{Name: name[:min(len(name), api.MaxSiteDomain)], More: 1 << 40, From: time.Now(), To: time.Now()})
+	}
+	text := growthText(g, api.DiskUse{Disk: api.Disk{Free: 1 << 50}, Holds: everyPart})
+	for _, one := range g.By[:2] {
+		if at := strings.Index(text, one.Name); at < 0 || at+len(one.Name) > inMail {
+			t.Errorf("%s is at %d", one.Name, at)
+		}
+	}
+	if at := strings.Index(text, g.By[2].Name); at < 0 || at+len(g.By[2].Name) > inMail {
+		t.Errorf("the third one is at %d", at)
+	}
+	if !notify.Becomes("disk-growing", "disk-full") {
+		t.Error("a disk that is full by now would be told as solved")
+	}
+}
+
+func TestWhatIsNotKnownAboutGrowth(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(p *serverPanel, u *api.DiskUsage)
+		want   string
+	}{
+		"never looked":         {func(_ *serverPanel, u *api.DiskUsage) { u.Looked = time.Time{} }, "whether a disk will be full soon"},
+		"not looked for hours": {func(p *serverPanel, u *api.DiskUsage) { u.Looked = p.time.Add(-2 * time.Hour) }, "whether a disk will be full soon"},
+		"a disk without one":   {func(_ *serverPanel, u *api.DiskUsage) { u.Disks = nil }, "whether the disk with / will be full soon"},
+		"looked just now":      {func(*serverPanel, *api.DiskUsage) {}, ""},
+	} {
+		p := newServerPanel(t)
+		p.usage = func(u *api.DiskUsage) { tt.change(p, u) }
+		p.wantSameReport(p.get("/"))
+		r := p.serverReport()
+		if r.CanHave("disk-growing", "") != (tt.want != "") || tt.want != "" && (len(r.Unknown) != 1 || r.Unknown[0].What != tt.want) || len(r.Problems) > 0 {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	p := newServerPanel(t)
+	for _, change := range []func(){func() { p.silent[api.OpDiskUsage] = true }, func() { p.silent, p.status.UnknownDisks = map[string]bool{}, []string{"/srv"} }, func() { p.status.UnknownDisks, p.status.Disks = nil, nil }} {
+		if change(); !p.serverReport().CanHave("disk-growing", "") {
+			t.Errorf("a disk that fills would be taken for solved: %+v", p.serverReport().Unknown)
+		}
+	}
+}
+
+func TestInAbout(t *testing.T) {
+	for want, left := range map[string]time.Duration{"10 minutes": 0, "40 minutes": 38 * time.Minute, "2 hours": 100 * time.Minute, "47 hours": 47 * time.Hour, "2 days": 50 * time.Hour, "13 days": 14*day - time.Minute} {
+		if got := inAbout(left); got != want {
+			t.Errorf("%s: %q, want %q", left, got, want)
+		}
 	}
 }
 
@@ -162,7 +322,7 @@ func TestThePageAboutTheDisk(t *testing.T) {
 	if a, b, c := strings.Index(text, "a.example"), strings.Index(text, "b.example"), strings.Index(text, "c.example"); b > a || a > c {
 		t.Errorf("the largest is not the first: %s", text)
 	}
-	if strings.Contains(page.body, "alert-") {
+	if strings.Contains(page.body, "alert-danger") { // /new is not looked at yet
 		t.Errorf("an alert although all is well: %s", text)
 	}
 	list := p.get("/sites")
@@ -201,6 +361,7 @@ func TestWhatIsNotKnownOnADisk(t *testing.T) {
 		"a disk that is silent":  {status: func(s *api.ServerStatus) { s.UnknownDisks = []string{"/srv"} }, want: []string{exact, "Disk /srv Not known: it does not answer as it should."}, not: "At most"},
 		"none answers":           {status: func(s *api.ServerStatus) { s.Disks = nil }, want: []string{"how full the disks are right now. ", "7.0 GB of 100.0 GB used, 93.0 GB left, at"}, not: exact},
 		"a failed count":         {usage: func(u *api.DiskUsage) { u.Sites[0].Failed, u.Sites[0].Tried = "no memory", u.Looked }, want: []string{vague, "At least 3.0 GB", "It could not be counted at", "no memory"}, not: exact},
+		"one that was ended":     {usage: func(u *api.DiskUsage) { u.Sites[0].Last.Late = true }, want: []string{vague, "At least 3.0 GB", "took too long"}, not: exact},
 		"an old count":           {usage: func(u *api.DiskUsage) { u.Sites[0].Overdue = true }, want: []string{vague, "It was not counted for longer than it should be."}, not: exact},
 		"older than a week":      {usage: func(u *api.DiskUsage) { u.Sites[0].Last.Time = u.Looked.Add(-8 * day) }, want: []string{vague, "more than a week old"}, not: exact},
 		"a new site":             {usage: func(u *api.DiskUsage) { u.Sites[0].Last = nil }, want: []string{"and what was not counted At most 50.0 GB"}, not: exact},
