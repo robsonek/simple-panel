@@ -66,7 +66,7 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 	case err != nil && s.absent(ctx, domain):
 		return networkNow{statusLabel: statusLabel{texts.Of("sites_network.not_there"), "status-secondary"}, Text: texts.Of("sites_network.now_not_there")}, nil
 	case err != nil:
-		return networkNow{statusLabel: unknown, Text: texts.Of("sites_network.now_no_answer", "reason", agentSays(err))}, nil
+		return networkNow{statusLabel: unknown, Text: texts.Of("sites_network.now_no_answer", "reason", agentAnswer(err))}, nil
 	case answer.Rules == "":
 		return networkNow{statusLabel: unknown, Text: texts.Of("sites_network.now_not_told")}, nil
 	}
@@ -532,9 +532,7 @@ func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status in
 	tab.Own = own != nil
 	tab.Full = len(tab.Exceptions) >= api.MaxNetworkExceptions
 	if !site.Spec.Network.Closed {
-		if server := s.serverNow(r.Context()); server != nil && networkBroken(*server) != "" {
-			tab.CannotClose = cannotClose(networkBroken(*server))
-		}
+		tab.CannotClose = notClosable(s.serverNow(r.Context()))
 	}
 	if typed := tab.typed(); typed != nil && (!site.Spec.Network.Closed || tab.Full) {
 		tab.CameBack = texts.Of("sites_network.came_back_entered", "what", typed)
@@ -749,7 +747,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	if site.Spec.Network.Closed {
 		return change, texts.Of("sites_network.closed_already")
 	}
-	if reason := whyNotClosed(s.serverNow(ctx)); reason != "" {
+	if reason := notClosable(s.serverNow(ctx)); reason != nil {
 		return change, texts.Of("sites_network.nothing_changed", "reason", reason)
 	}
 	kept, err := keptExceptions(form)

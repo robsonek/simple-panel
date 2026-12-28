@@ -408,6 +408,7 @@ func TestTheTabNetworkInAnotherLanguage(t *testing.T) {
 		many = append(many, fmt.Sprint(1000+i))
 	}
 	old, unread := time.Hour*24*90, func(p *networkPanel) { p.answer.Rules, p.answer.Since = api.NetworkRulesUnknown, time.Time{} }
+	refused := 0
 	for name, tt := range map[string]struct {
 		network api.NetworkSpec
 		change  func(p *networkPanel)
@@ -452,6 +453,11 @@ func TestTheTabNetworkInAnotherLanguage(t *testing.T) {
 		"needs no address":       {api.NetworkSpec{}, everything, []string{"/allow-network", "network_port", "80"}},
 		"no more":                {closedExcept(many), everything, []string{"/allow-port", "port", "3000"}},
 		"not offered":            {api.NetworkSpec{}, everything, []string{"/close", "keep", "4000"}},
+		"cannot close":           {api.NetworkSpec{}, func(p *networkPanel) { p.server.NetworkProblem = "a.example" }, nil},
+		"no answer":              {api.NetworkSpec{}, func(p *networkPanel) { p.fails[api.OpSiteNetwork] = errors.New("hang up") }, nil},
+		"closed, no answer":      {closed, func(p *networkPanel) { p.fails[api.OpSiteNetwork] = errors.New("hang up") }, nil},
+		"an older agent":         {api.NetworkSpec{}, func(p *networkPanel) { p.fails[api.OpSiteNetwork] = &rpc.Error{Code: rpc.CodeUnknownOp} }, nil},
+		"a job waits":            {closed, func(p *networkPanel) { p.requestNetwork(api.NetworkSpec{Closed: true}) }, nil},
 		"an old form":            {api.NetworkSpec{}, everything, []string{"/close", "version", "99", "keep", "465"}},
 	} {
 		p := newNetworkPanel(t, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
@@ -467,6 +473,16 @@ func TestTheTabNetworkInAnotherLanguage(t *testing.T) {
 		} else {
 			pages = append(pages, p.get(p.path), p.panel.get(p.path), p.panel.get(p.path+"?now=1"))
 		}
+		// Whatever a form says if it is refused, in each state. If it is not, it leads to a question, whose page has not moved yet.
+		for _, form := range [][]string{{"/close"}, {"/close", "keep", "25"}, {"/close", "keep", "4000"}, {"/open"}, {"/remove"}, {"/allow-port"}, {"/allow-port", "port", "3000"},
+			{"/allow-port", "port", "25"}, {"/allow-network"}, {"/allow-network", "network", "10.0.0.7", "network_port", "80"}, {"/allow-network", "network", "10.0.0.5", "network_port", "80"}} {
+			for _, version := range []string{p.version(), "99"} {
+				if page := p.post(p.path+form[0], append(slices.Clone(form[1:]), "version", version)...); !page.isQuestion() {
+					refused++
+					pages = append(pages, page)
+				}
+			}
+		}
 		for _, page := range pages {
 			// The header of a site has not moved yet, but for what it says about a form.
 			_, content, ok := strings.Cut(page.body, `id="network-said" aria-live="polite">`)
@@ -479,6 +495,9 @@ func TestTheTabNetworkInAnotherLanguage(t *testing.T) {
 				t.Errorf("%s, in English: %q", name, found)
 			}
 		}
+	}
+	if refused < 500 {
+		t.Errorf("only %d forms were refused", refused)
 	}
 }
 

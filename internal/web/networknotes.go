@@ -379,13 +379,17 @@ func oneLine(text string) string {
 	}, text)), " ")
 }
 
-// agentSays explains an error of an operation whose errors are for people.
-func agentSays(err error) string {
+// agentSays is agentAnswer for what stays English.
+func agentSays(err error) string { return texts.InEnglish(agentAnswer(err)) }
+
+// agentAnswer explains an error of an operation whose errors are for people. What the agent says is English in every language,
+// and what the panel says about it is not.
+func agentAnswer(err error) texts.Text {
 	var reported *rpc.Error
 	if errors.As(err, &reported) && reported.Code != rpc.CodeUnknownOp && reported.Message != "" {
-		return sentenceEnd(capital(oneLine(reported.Message)))
+		return texts.Verbatim(sentenceEnd(capital(oneLine(reported.Message))))
 	}
-	return agentProblem(err)
+	return aboutAgent(err)
 }
 
 // exceptionRow is an exception of the settings of the panel, or of the server.
@@ -702,7 +706,7 @@ func (s *server) notOffered(ctx context.Context, site ident.Domain, kept api.Net
 	}
 	answer, err := s.askNetwork(ctx, site, kept)
 	if err != nil {
-		return texts.Of("sites_network.ticks_not_checked", "reason", agentSays(err))
+		return texts.Of("sites_network.ticks_not_checked", "reason", agentAnswer(err))
 	}
 	var not []ident.Port
 	for _, port := range kept.Ports {
