@@ -320,7 +320,7 @@ func checkProgramsNextToRedis(t *testing.T, spec api.SiteSpec, unit, data string
 	}
 	var own []string
 	for _, dir := range []string{data, "/tmp", "/var/tmp", "/dev/shm", "/run/lock"} {
-		if err := os.WriteFile("/proc/"+property(t, unit, "MainPID")+"/root"+dir+"/id", id, 0o755); err != nil {
+		if err := sysruntest.WriteProgram("/proc/"+property(t, unit, "MainPID")+"/root"+dir+"/id", id, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		own = append(own, dir+"/id")
