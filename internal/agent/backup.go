@@ -412,11 +412,6 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		return local, err
 	}
 	// The state can be new, because it was damaged. An answer that is about one repository needs its ID.
-	if repo.id == "" {
-		if _, err := a.probe(ctx, repo); err != nil {
-			return local, err
-		}
-	}
 	if known, err := a.localRepository(); err != nil {
 		return local, err
 	} else if known.id == "" {

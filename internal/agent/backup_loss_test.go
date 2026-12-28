@@ -875,16 +875,16 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 // file is about a certain one. Whoever says the days alone must not lose the months by that.
 func TestAnAnswerWhoseRepositoryIsNotKnown(t *testing.T) {
 	const months = "local 14 days 12 months for %s\nremote not said\n"
-	start := func() (*server, *fakeRestic, string) {
+	start := func() (*server, string) {
 		t.Helper()
 		s, r, _ := backupServer(t)
 		s.backUp(t)
 		text := fmt.Sprintf(months, r.repos[localAddress].identity())
 		s.write(retentionPath, text)
 		s.write(backupStatePath, "{damaged")
-		return s, r, text
+		return s, text
 	}
-	s, _, text := start()
+	s, text := start()
 	if err := s.SetRetention(t.Context(), forDays(14), quiet); err == nil || !strings.Contains(err.Error(), "sudo simple-panel setup") || s.read(retentionPath) != text {
 		t.Errorf("error %v, the file has %q", err, s.read(retentionPath))
 	}
@@ -900,7 +900,7 @@ func TestAnAnswerWhoseRepositoryIsNotKnown(t *testing.T) {
 		t.Errorf("the file has %q", got)
 	}
 	// So is everything at once. What it means for the backups that are there needs the state, too.
-	s, _, _ = start()
+	s, _ = start()
 	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(14), Weeks: times(0), Months: times(3)}, quiet); err == nil || s.read(retentionPath) != "local 14 days 3 months\nremote 14 days 3 months\n" {
 		t.Errorf("everything at once: %v, %q", err, s.read(retentionPath))
 	}
