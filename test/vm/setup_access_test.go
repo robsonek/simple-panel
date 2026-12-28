@@ -856,7 +856,8 @@ func startOnTerminal(t *testing.T, command string) *typist {
 // wait waits for a text after what was seen before.
 func (p *typist) wait(text string) {
 	p.t.Helper()
-	eventually(p.t, fmt.Sprintf("%q on the terminal", text), func() bool {
+	// Between two texts, a command may open a place for backups and read what is in it.
+	within(p.t, time.Minute, fmt.Sprintf("%q on the terminal", text), func() bool {
 		i := strings.Index(p.screen.String()[p.seen:], text)
 		if i >= 0 {
 			p.seen += i + len(text)

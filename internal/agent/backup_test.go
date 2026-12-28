@@ -239,7 +239,7 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 		var list []map[string]any
 		for _, snap := range repo.snapshots {
 			list = append(list, map[string]any{"id": snap.ID, "time": snap.Time, "hostname": snap.host, "tags": snap.tags,
-				"summary": map[string]any{"total_bytes_processed": snap.size()}})
+				"summary": map[string]any{"total_bytes_processed": max(snap.Size, int64(snap.size())), "data_added_packed": snap.Added}})
 		}
 		data, err := json.Marshal(list)
 		return sysrun.Result{Stdout: string(data)}, err
@@ -630,6 +630,7 @@ func TestChangingTheRetention(t *testing.T) {
 	refused(RetentionChange{Weeks: times(8)}, "nobody has said yet for how many days")
 	refused(RetentionChange{Days: times(14), Weeks: times(-1)}, "less than 0")
 	refused(RetentionChange{Days: times(2), Weeks: times(8)}, "at least 3 days")
+	refused(forDays(math.MaxInt), "at most")
 	good(RetentionChange{Days: times(14), Weeks: times(8), Months: times(12)}, "local 14 days 8 weeks 12 months\nremote 14 days 8 weeks 12 months\n",
 		"From now on, backups are kept for 14 days, and the newest one of each of the last 8 weeks and 12 months that have one. It was 14 days")
 	// Several messages tell to say the days again. That ends nothing else.
@@ -642,9 +643,162 @@ func TestChangingTheRetention(t *testing.T) {
 
 	// Nobody knows what a damaged file has had, so nothing of it is taken for none.
 	s.write(retentionPath, "local 7 days\nremote 7 days 8 wee")
-	refused(forDays(7), "Correct the file by hand")
-	refused(RetentionChange{Days: times(7), Weeks: times(8), Months: times(12), Only: api.BackupRemote}, "Correct the file by hand")
+	refused(forDays(7), "say everything")
+	refused(RetentionChange{Days: times(7), Weeks: times(8), Months: times(12), Only: api.BackupRemote}, "say everything")
 	good(RetentionChange{Days: times(7), Weeks: times(8), Months: times(0)}, "local 7 days 8 weeks\nremote 7 days 8 weeks\n", "From now on, backups are kept for 7 days, and the newest one of each of the last 8 weeks that have one")
+}
+
+// Somebody restores a site from its oldest backup in the moment in which that expires. A site that was
+// deleted would even lose all of them.
+func TestWhatIsBeingRestoredDoesNotExpire(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	repo.snapshots = append(daily(s, "a.test", 40, 1), madeAt("gone.test", "", at(21)), madeAt("gone.test", api.BackupBeforeDeletion, at(20)))
+	release, err := s.acquire(t.Context(), siteLock(domain(t, "gone.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	night := func(gone, site int) {
+		t.Helper()
+		s.setClock(r, s.now().Add(time.Hour))
+		s.backUp(t)
+		if a, b := count(repo, "gone.test"), count(repo, "a.test"); a != gone || b > site {
+			t.Errorf("%d backups of the one that is restored, %d of the other one", a, b)
+		}
+	}
+	night(2, 17)
+	release()
+	night(0, 18)
+}
+
+// A restore begins while the expiry waits for the place. The look before that would not have seen it.
+func TestARestoreThatBeginsBeforeTheExpiryIsSeen(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	repo.snapshots = []fakeSnapshot{madeAt("gone.test", "", at(21)), madeAt("gone.test", api.BackupBeforeDeletion, at(20)), madeAt("other.test", "", at(21)), madeAt("other.test", api.BackupBeforeDeletion, at(20))}
+	local, err := s.localRepository()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := s.contentsOf(t.Context(), local, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reading, err := s.lockRepository(t.Context(), local, syscall.LOCK_SH, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.forgetExpired(t.Context(), local, found, nil, quiet) }()
+	for held := false; !held; {
+		if held, err = s.isHeld(expiryLock); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond) // for whoever would look too early
+	restoring, err := s.acquire(t.Context(), siteLock(domain(t, "gone.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restoring()
+	reading()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if count(repo, "gone.test") != 2 || count(repo, "other.test") != 0 {
+		t.Errorf("left: %q", hosts(repo))
+	}
+}
+
+// While backups are deleted, nobody else reads the place, until the last one has gone: those of deletions have a call
+// of their own.
+func TestThePlaceIsLockedWhileBackupsAreDeleted(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	repo.snapshots = append(daily(s, "a.test", 5, 1), madeAt("gone.test", "", at(21)), madeAt("gone.test", api.BackupBeforeDeletion, at(20)))
+	local, err := s.localRepository()
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	s.restic = func(c sysruntest.Call) (sysrun.Result, error) {
+		if slices.Contains(c.Args, "forget") {
+			calls++
+			if held, err := s.isHeld(local.lock()); err != nil || !held {
+				t.Errorf("call %d: somebody can read the place: %v, %v", calls, held, err)
+			}
+		}
+		return r.run(c)
+	}
+	s.backUp(t)
+	if calls != 2 || count(repo, "gone.test") != 0 {
+		t.Errorf("%d calls, and %d are left", calls, count(repo, "gone.test"))
+	}
+}
+
+// A site was deleted long ago, has come back, and has had no new backup yet. Its backups are those of a site that
+// is there.
+func TestTheBackupsOfASiteThatHasComeBack(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	for _, site := range []string{"a.test", "gone.test"} { // the first one is on the server
+		repo.snapshots = append(repo.snapshots, append(daily(s, site, 25, 21), madeAt(site, api.BackupBeforeDeletion, at(20)))...)
+	}
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := count(repo, "a.test"), count(repo, "gone.test"); a != 6 || b != 1 {
+		t.Errorf("%d are left of the site that is there, want all 6, and %d of the other one, want the last", a, b)
+	}
+}
+
+// If nobody can tell whether a site is being restored, its backups stay.
+func TestAnUnknownLockKeepsTheBackups(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	repo.snapshots = append(daily(s, "a.test", 5, 1), madeAt("gone.test", "", at(21)), madeAt("gone.test", api.BackupBeforeDeletion, at(20)))
+	lock := s.at(siteLock(domain(t, "gone.test")))
+	if err := os.Symlink(lock, lock); err != nil {
+		t.Fatal(err)
+	}
+	s.backUp(t)
+	if n := count(repo, "gone.test"); n != 2 {
+		t.Errorf("%d of 2 are left", n)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	s.setClock(r, s.now().Add(time.Hour))
+	s.backUp(t)
+	if n := count(repo, "gone.test"); n != 0 {
+		t.Errorf("%d stay for ever", n)
+	}
+}
+
+// The answer to a clock that was wrong names a number of days. It must be the one of the place, for that
+// place alone if the other one has another, or whoever follows it would shorten or answer for the other one.
+func TestTheAnswerToAWrongClockChangesNoNumber(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	for text, want := range map[string]string{
+		"30\n": "retention --days 30",
+		"local 14 days 8 weeks\nremote 14 days\n": "retention --days 14",
+		"local 7 days\nremote 30 days\n":          "retention --days 30 --only remote",
+		"local not said\nremote 14 days\n":        "retention --days 14 --only remote",
+	} {
+		r.repos[remote].snapshots = []fakeSnapshot{madeAt("a.test", "", s.now().AddDate(0, 0, 9))}
+		s.write(retentionPath, text)
+		s.backUp(t)
+		if said := s.backups(t, "").Places[1].ExpiryError; !strings.HasSuffix(said, want) {
+			t.Errorf("%q: %q, want %q at the end", text, said, want)
+		}
+	}
 }
 
 // The numbers of one place are never those of the other one, whatever is done with them.
@@ -718,7 +872,10 @@ func TestEachPlaceKeepsWhatWasSaidForIt(t *testing.T) {
 	}
 	s.write(retentionPath, "local 3 days\nremote 3 days 8 weeks 12 mon")
 	night("the file is damaged", 101, 101)
-	if _, err := s.listBackups(t.Context(), api.BackupQuery{}, quiet); err == nil || !strings.Contains(err.Error(), "so none is deleted") {
+	if state, err := s.loadBackupState(); err != nil || !strings.Contains(state.place(api.BackupRemote).ExpiryError, "backup retention --days N --weeks N --months N") {
+		t.Errorf("the nightly run says %q, %v", state.place(api.BackupRemote).ExpiryError, err)
+	}
+	if _, err := s.listBackups(t.Context(), api.BackupQuery{}, quiet); err == nil || !strings.Contains(err.Error(), "so none is deleted") || !strings.Contains(err.Error(), "backup retention --days N --weeks N --months N") {
 		t.Errorf("the panel says %v", err)
 	}
 	for _, line := range []string{"local", "remote"} { // the other place then has the usual 14 days

@@ -39,9 +39,14 @@ func TestBackupArguments(t *testing.T) {
 		{"list --site a.example --from remote", true},
 		{"list --from elsewhere", false},
 		{"retention --days 30", true},
-		{"retention --days 30 --only remote", true},
+		{"retention", true},
+		{"retention --only remote", true},
+		{"retention --days 14 --weeks 8 --months 12 --only local --yes", true},
 		{"retention --days many", false},
-		{"retention --days 30 --only elsewhere", false},
+		{"retention --weeks", false},
+		{"retention --months 1.5", false},
+		{"retention --days 14 --only elsewhere", false},
+		{"retention 14", false},
 		{"limit --hours 24", true},
 		{"limit --hours many", false},
 		{"forget-remote", true},
@@ -129,7 +134,7 @@ func TestRecommendedBackupCommandsExist(t *testing.T) {
 	flags := flag.NewFlagSet("test", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	_, _ = backupRetention(nil, io.Discard, flags)
-	for _, name := range []string{"backupkeep.go", "backuprecords.go", "backup.go"} {
+	for _, name := range []string{"backupkeep.go", "backupplan.go", "backuprecords.go", "backup.go"} {
 		data, err := os.ReadFile("../../internal/agent/" + name)
 		if err != nil {
 			t.Fatal(err)
