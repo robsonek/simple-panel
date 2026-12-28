@@ -266,8 +266,9 @@ func (s *server) chosenService(r *http.Request) (api.ServiceRef, error) {
 }
 
 // prepareServiceRestart says what a restart interrupts. A service that does not run is started without a question: that
-// interrupts nothing, and until then something is missing. What counts is how it is now, not what the button has said, so
-// nobody restarts one unasked that somebody else has started since. If that is not known, the panel asks.
+// interrupts nothing, and until then something is missing. What counts is how it is when somebody clicks, not what the
+// button has said. If that is not known, the panel asks. The agent only knows a restart, so one that comes back while the
+// job waits for another one is interrupted for a moment, and nobody was asked about that.
 func (s *server) prepareServiceRestart(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	ref, err := s.chosenService(r)
 	if err != nil {
