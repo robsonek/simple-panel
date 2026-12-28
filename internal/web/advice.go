@@ -176,7 +176,7 @@ func (h *health) adviceAboutOpenSites() (a advice, ok, known bool) {
 	}
 	slices.SortFunc(a.Sites, func(x, y adviceSite) int { return strings.Compare(x.Name, y.Name) })
 	a.Key, a.State = openAdvice, "open"
-	a.Title, a.Why = texts.Of("advice.open_title", "n", len(a.Sites)), texts.Of("advice.open")
+	a.Title, a.Why = texts.Of("advice.open_title", "n", len(a.Sites)), texts.Of("advice.open", "n", len(a.Sites))
 	return a, true, known
 }
 

@@ -3,11 +3,15 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/net/html"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -40,7 +44,7 @@ func TestServerPage(t *testing.T) {
 	wantText(t, "server", page, "0.42 on 2 processors", "Running for 4 days", "2.9 of 3.9 GB", "40.0 of 100.0 GB",
 		"nginx Running since", "MariaDB", "fail2ban", "cron", "PHP of 1 site, running a.example Running",
 		"Debian, security 2 packages libc6: 2.41-1 → 2.41-2 linux-image-new: 6.13, new Install", "nginx 1.31 → 1.32 Sites and this panel are away for a moment. Install",
-		"Other repositories own-tool: 1 → 2 Install", "Held back: mine and sudo", "with apt-mark hold : mine.", "linux-", "Automatic updates: on Some packages are left out.",
+		"Other repositories own-tool: 1 → 2 Install", "Held back: mine and sudo", "with apt-mark hold : mine.", "linux-", "Automatic updates: on, but not for other repositories Some packages are left out. Not for packages that are held back.",
 		"Debian, security Automatic Always on")
 	if strings.Contains(page.text(), "Restart needed") || strings.Contains(page.body, "SSH</") {
 		t.Errorf("%s", page.text())
@@ -146,6 +150,120 @@ func TestOnlyWhatRunsIsRestartedAfterAQuestion(t *testing.T) {
 	}
 }
 
+// The buttons on top do just what the bar says, and nothing on the page is there twice.
+func TestTheButtonsOnTop(t *testing.T) {
+	p := newServerPanel(t)
+	first := len(p.services.Services)
+	var sites []store.Site
+	for _, name := range []string{"a.example", "b.example"} {
+		site := p.activeSite(name)
+		sites = append(sites, site)
+		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns})
+	}
+	mariaDB, b := &p.services.Services[1], &p.services.Services[first+1]
+	// top returns what is in the only bar: its text, its links, and the page with only its forms.
+	top := func() (text, link string, forms response) {
+		t.Helper()
+		bars := 0
+		for n := range p.get("/server").nodes() {
+			if !slices.Contains(strings.Fields(attr(n, "class")), "alert-danger") {
+				continue
+			}
+			bars++
+			var out strings.Builder
+			if err := html.Render(&out, n); err != nil {
+				t.Fatal(err)
+			}
+			forms = response{body: out.String()}
+			text = forms.text()
+			for c := range n.Descendants() {
+				if c.Data == "a" {
+					link = attr(c, "href")
+				}
+			}
+		}
+		if bars != 1 {
+			t.Fatalf("%d bars: %s", bars, text)
+		}
+		return text, link, forms
+	}
+	const restart = "/server/services/restart"
+	for name, tt := range map[string]struct {
+		service *api.ServiceState
+		state   string
+		button  string
+		fields  url.Values
+	}{
+		"MariaDB":              {mariaDB, api.ServiceStopped, "Start MariaDB", url.Values{"service": {"mariadb"}}},
+		"MariaDB, that hangs":  {mariaDB, api.ServiceStarting, "Restart MariaDB", url.Values{"service": {"mariadb"}}},
+		"one of several sites": {b, api.ServiceFailed, "Start PHP of b.example", url.Values{"service": {"php"}, "site": {fmt.Sprint(sites[1].ID)}}},
+	} {
+		tt.service.State, tt.service.Since = tt.state, p.time.Add(-time.Hour)
+		text, _, bar := top()
+		if form := bar.form(restart); !strings.HasSuffix(text, tt.button) || !reflect.DeepEqual(form, tt.fields) {
+			t.Errorf("%s: %q sends %v", name, text, form)
+		}
+		tt.service.State = api.ServiceRuns
+	}
+	// The other site has a row of its own as well, and that is not the one.
+	p.services.Services[first].State, b.Disabled = api.ServiceStopped, true
+	if text, _, bar := top(); !strings.HasSuffix(text, "Start PHP of a.example") || bar.form(restart).Get("site") != fmt.Sprint(sites[0].ID) {
+		t.Errorf("the first of two sites: %q sends %v", text, bar.form(restart))
+	}
+	p.services.Services[first].State, b.Disabled = api.ServiceRuns, false
+	// Several sites lead to their rows, and each of these has its own button.
+	b.State, p.services.Services[first].State = api.ServiceFailed, api.ServiceFailed
+	if text, link, bar := top(); link != "#services-title" || !strings.Contains(text, "PHP of 2 sites does not run. These sites show only errors. Show them") || strings.Contains(bar.body, "<form") {
+		t.Errorf("two sites: %q to %q", text, link)
+	}
+	if ids := p.get("/server").form(restart)["site"]; !slices.Equal(ids, []string{fmt.Sprint(sites[0].ID), fmt.Sprint(sites[1].ID)}) {
+		t.Errorf("the rows are about the sites %q", ids)
+	}
+	b.State, p.services.Services[first].State = api.ServiceRuns, api.ServiceRuns
+	// Only the server has this site.
+	unlisted := domain("x.example")
+	p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &unlisted}, State: api.ServiceFailed})
+	if text, link, bar := top(); link != "/sites" || !strings.Contains(text, "This site is not in the list of the panel, so its PHP cannot be started here.") || strings.Contains(bar.body, "<form") {
+		t.Errorf("a site that the panel does not have: %q to %q", text, link)
+	}
+	wantText(t, "its row", p.get("/server"), "PHP of x.example Failed The site shows only errors until it runs again. This site is not in the list of the panel.")
+	p.services.Services = p.services.Services[:first+2]
+
+	// What was cut off is finished, or installed again, and said once.
+	p.updates.Last = &api.UpdatesRun{Began: p.time}
+	p.updates.Pending = []api.Update{{Name: "a", From: "1", To: "2", Source: api.SourceDebian}}
+	if text, link, _ := top(); link != "#updates-title" || !strings.Contains(text, "Install the updates again: that finishes it.") {
+		t.Errorf("cut off: %q to %q", text, link)
+	}
+	p.updates.Pending = nil
+	if text, link, _ := top(); link != "" || !strings.Contains(text, "Nothing of it is left to finish") {
+		t.Errorf("cut off and nothing left: %q to %q", text, link)
+	}
+	p.updates.Unfinished = []string{"x"}
+	if text, _, bar := top(); !strings.HasSuffix(text, "Finish the installation") || bar.form("/server/updates/install").Get("finish") != "yes" {
+		t.Errorf("half installed: %q", text)
+	}
+}
+
+// What a file of the owner limits is so in each row, also if the line above says it.
+func TestTheRowsOfAutomaticUpdates(t *testing.T) {
+	p := newServerPanel(t)
+	p.updates.Kept, p.updates.KeptSince = []string{"x"}, p.time.Add(-100*time.Hour)
+	if page := p.get("/server"); !leadsTo(page, "updates-title", "Warning:") {
+		t.Errorf("nothing marks what is held back for days: %s", page.text())
+	}
+	p.updates.Security = false
+	wantText(t, "a file leaves out Debian", p.get("/server"), "Debian, security Blocked")
+	p.updates.Security, p.updates.Off = true, []string{"x"}
+	page := p.get("/server")
+	wantText(t, "all is off", page, "Debian, security Blocked", "nginx Blocked nginx.org")
+	if strings.Contains(page.text(), "Automatic nginx.org") {
+		t.Errorf("%s", page.text())
+	}
+	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
+	wantText(t, "all is off, and one was turned off before", p.get("/server"), "nginx Turned off nginx.org")
+}
+
 // The PHP of sites is folded where it is as usual, and only there: the folded line has nothing to hide.
 func TestTheListOfServicesFoldsOnlyWhatIsAsUsual(t *testing.T) {
 	p := newServerPanel(t)
@@ -157,7 +275,7 @@ func TestTheListOfServicesFoldsOnlyWhatIsAsUsual(t *testing.T) {
 	unlisted := domain("x.example") // which the panel does not have
 	p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &unlisted}, State: api.ServiceRuns})
 	page := p.get("/server")
-	wantText(t, "all run", page, "PHP of 4 sites, all running a.example Running Restart : a.example b.example", "x.example Running Updates")
+	wantText(t, "all run", page, "PHP of 4 sites, all running a.example Running Restart : a.example b.example", "x.example Running This site is not in the list of the panel. Updates")
 	if len(warningsOn(page)) > 0 {
 		t.Errorf("all run: %q", warningsOn(page))
 	}
@@ -172,7 +290,7 @@ func TestTheListOfServicesFoldsOnlyWhatIsAsUsual(t *testing.T) {
 		"off":         {func(s *api.ServiceState) { s.State = api.ServiceOff }, "Turned off The site shows only errors until it runs again. Start", false},
 		"starting":    {func(s *api.ServiceState) { s.State = api.ServiceStarting }, "Starting Restart", false},
 		"missing":     {func(s *api.ServiceState) { s.State = api.ServiceMissing }, "Not installed", true},
-		"disabled":    {func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off Restart", false},
+		"disabled":    {func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off It does not start again with the server: after the next restart, the site shows only errors. Restart", false},
 		"old program": {func(s *api.ServiceState) { s.OldSince, s.OldReason = p.time, "it is <b>" }, "Running, but not updated It was not restarted after an update", false},
 	} {
 		was := *a
@@ -643,6 +761,9 @@ func TestTheEmailForLetsEncryptIsChangedHere(t *testing.T) {
 		t.Errorf("an address that begins like an option: %d", res.StatusCode)
 	}
 	res := p.post("/server/email", "email", "nobody")
+	if !strings.Contains(res.body, `<details class="fold-row" open>`) {
+		t.Error("the form with the mistake is folded")
+	}
 	if form := res.form("/server/email"); res.StatusCode != 422 || form.Get("email") != "nobody" || !strings.Contains(res.text(), "Invalid e-mail address") || p.jobs() != jobs {
 		t.Errorf("a mistake: %d %v", res.StatusCode, form)
 	}
@@ -720,14 +841,21 @@ func TestUpToDateIsOnlySaidIfItIsKnown(t *testing.T) {
 func TestTheServerPageNamesOnlyWhatIsUnknownAboutIt(t *testing.T) {
 	p := newServerPanel(t)
 	p.activeSite("a.example")
+	p.networks = map[string]*api.NetworkSpec{"a.example": {Closed: true}}
 	for _, op := range []string{api.OpBackupList, api.OpTLSList, api.OpFirewallStatus} {
 		p.silent[op] = true
 	}
 	if page := p.get("/server").text(); strings.Contains(page, "could not be checked:") {
 		t.Errorf("%s", page)
 	}
+	h := new(health)
+	h.cannotCheckAt("a.example", "how its programs run", "x")
+	h.cannotCheck("something new", "x")
+	if here := fmt.Sprint(h.unknownHere()); strings.Contains(here, "programs") || !strings.Contains(here, "something new") {
+		t.Errorf("%s", here)
+	}
 	for op, want := range map[string]string{
-		api.OpServerStatus: "the disks", api.OpServiceList: "the services", api.OpUpdatesList: "the updates", api.OpFileList: "the files of the panel", api.OpSiteCheck: "the sites",
+		api.OpServiceList: "the services", api.OpUpdatesList: "the updates", api.OpFileList: "the files of the panel", api.OpSiteCheck: "the sites",
 		api.OpNginxCheck: "the configuration of nginx", api.OpServerSettings: "the settings of the server", api.OpNotifyStatus: "the notifications by mail", api.OpDiskUsage: "what the sites take of the disks",
 	} {
 		p.silent[op] = true

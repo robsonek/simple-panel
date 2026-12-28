@@ -101,7 +101,6 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"megabytes":      func(n int) string { return humanSize(int64(n) << 20) },
 		"minus":          func(a, b int) int { return a - b },
 		"join":           func(parts []string) string { return strings.Join(parts, ", ") },
-		"originName":     originName,
 		"sourceTitle":    sourceTitle,
 		"updateLine":     updateLine,
 		"usedOf":         usedOf,
