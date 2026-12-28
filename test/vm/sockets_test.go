@@ -3,8 +3,10 @@
 package vm
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,6 +30,7 @@ import (
 
 const (
 	guardPin    = "/sys/fs/bpf/simple_panel_unixsend2" // the last one
+	guardPins   = "/sys/fs/bpf/simple_panel_*"
 	guardUnit   = "simple-panel-guard.service"
 	plymouth    = "/org/freedesktop/plymouthd" // where systemd tells the name of each unit that it starts
 	modulesFile = "/etc/modprobe.d/simple-panel.conf"
@@ -499,52 +503,87 @@ func TestPackageGuardAtTheStart(t *testing.T) {
 }
 
 // checkGuardUnderSignals has the programs loaded while signals come all the time, as Go sends them to itself under load.
-// The kernel loads none while one waits, and without another try 6 to 15 of these runs lack a program. This signal does
-// nothing otherwise.
+// The kernel loads none while one waits, and without another try 6 to 15 of these runs lack a program.
 func checkGuardUnderSignals(t *testing.T) {
 	t.Helper()
-	const runs = 50 // each one adds its programs to those that are there, and the kernel takes 64
-	failed, sent := 0, 0
-	for range runs {
-		pins, err := filepath.Glob("/sys/fs/bpf/simple_panel_*")
+	const runs = 50                           // each one adds its programs to those that are there, and the kernel takes 64
+	programs, err := filepath.Glob(guardPins) // of the start of the server, which has lacked nothing
+	if err != nil || len(programs) == 0 {
+		t.Fatalf("the server has %q, %v", programs, err)
+	}
+	// The check itself: it has to see a run that crashes before it loads anything, and one that lacks a program.
+	const path = "/usr/local/lib/sp-test-guard.py"
+	for script, want := range map[string]string{
+		"import os, signal; os.kill(os.getpid(), signal.SIGSEGV)":                                                                                  "segmentation fault",
+		"import os, subprocess, sys; code = subprocess.call(['/usr/bin/simple-panel', 'guard']); os.remove('" + programs[0] + "'); sys.exit(code)": "lacks " + programs[0],
+	} {
+		write(t, path, script)
+		_, err := guardUnderSignals(programs, "/usr/bin/python3", path)
+		if t.Logf("%s: %v", script, err); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: %v, which does not say %q", script, err, want)
+		}
+	}
+	all := 0
+	for i := range runs {
+		sent, err := guardUnderSignals(programs, "/usr/bin/simple-panel", "guard")
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("run %d, with %d signals: %v", i, sent, err)
 		}
-		for _, pin := range pins {
-			if err := os.Remove(pin); err != nil {
-				t.Fatal(err)
-			}
+		all += sent
+	}
+	if t.Logf("%d signals in %d runs, %d programs each time", all, runs, len(programs)); all < 5*runs {
+		t.Error("that is too few to prove anything")
+	}
+}
+
+// guardUnderSignals removes what holds the programs for the kernel and has a command load all of them again. It returns how
+// many signals the command got, and an error unless it has done everything but what only works in the unit. The signal does
+// nothing otherwise.
+func guardUnderSignals(programs []string, command ...string) (sent int, err error) {
+	pins, err := filepath.Glob(guardPins)
+	if err != nil {
+		return 0, err
+	}
+	for _, pin := range pins {
+		if err := os.Remove(pin); err != nil {
+			return 0, err
 		}
-		var out strings.Builder
-		cmd := exec.Command("/usr/bin/simple-panel", "guard") // which only does not get the name by hand
-		cmd.Stderr = &out
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		ended := make(chan struct{})
-		go func() { cmd.Wait(); close(ended) }()
-		tasks := fmt.Sprintf("/proc/%d/task", cmd.Process.Pid)
-		for running := true; running; {
-			select {
-			case <-ended:
-				running = false
-			case <-time.After(50 * time.Microsecond): // without a pause, there would be no moment for any try
-				threads, _ := os.ReadDir(tasks) // it may just have ended
-				for _, thread := range threads {
-					if id, err := strconv.Atoi(thread.Name()); err == nil && unix.Tgkill(cmd.Process.Pid, id, unix.SIGURG) == nil {
-						sent++
-					}
+	}
+	var out strings.Builder
+	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	tasks := fmt.Sprintf("/proc/%d/task", cmd.Process.Pid)
+	for running := true; running; {
+		select {
+		case err = <-ended:
+			running = false
+		case <-time.After(50 * time.Microsecond): // without a pause, there would be no moment for any try
+			threads, _ := os.ReadDir(tasks) // it may just have ended
+			for _, thread := range threads {
+				if id, err := strconv.Atoi(thread.Name()); err == nil && unix.Tgkill(cmd.Process.Pid, id, unix.SIGURG) == nil {
+					sent++
 				}
 			}
 		}
-		if strings.Contains(out.String(), "load: ") {
-			failed++
-			t.Logf("%s", out.String())
+	}
+	// By hand, the name cannot be left to systemd. That is all that it may say.
+	if cmd.ProcessState.ExitCode() != 1 || out.String() != "simple-panel: this only works in "+guardUnit+"\n" {
+		return sent, fmt.Errorf("it ended with %w and said: %s", cmp.Or(err, errors.New("no error")), out.String())
+	}
+	if pins, err = filepath.Glob(guardPins); err != nil {
+		return sent, err
+	}
+	for _, program := range programs {
+		if !slices.Contains(pins, program) {
+			return sent, fmt.Errorf("the kernel lacks %s, and nobody has said so: %s", program, out.String())
 		}
 	}
-	if t.Logf("%d signals in %d runs", sent, runs); failed > 0 || sent < 5*runs {
-		t.Errorf("%d of %d runs could not load a program, with %d signals", failed, runs, sent)
-	}
+	return sent, nil
 }
 
 // asSiteAlways runs a script of root as a site until the test ends, and returns where its output is.
@@ -633,8 +672,8 @@ func TestPackageGuardTakesTheNameBack(t *testing.T) {
 	mustApply(t, spec)
 	within(t, time.Minute, "the program waits again", func() bool { return inFile(heard, "waits")() && !either() })
 	time.Sleep(3 * time.Second)
-	if either() {
-		t.Error("the site has the name again")
+	if n := processes(t, "python3", "--euid", spec.User.String()); either() || n != 2 {
+		t.Errorf("the site has the name again, or not 2 but %d of its processes wait for it", n)
 	}
 
 	// If the unit did not run when the server started, that counts until the next start, whoever starts it since.
@@ -680,9 +719,9 @@ func TestPackageGuardWithPlymouth(t *testing.T) {
 	if !strings.Contains(output(t, "/usr/bin/journalctl", "--boot", "--output=cat"), " (plymouthd).") || !strings.Contains(journal, "Started plymouth-start.service") {
 		t.Fatal("Plymouth has not run, so this proves nothing")
 	}
-	if exec.Command("/usr/bin/pgrep", "-x", "plymouthd").Run() == nil {
+	if processes(t, "plymouthd") > 0 {
 		output(t, "/usr/bin/plymouth", "quit")
-		eventually(t, "Plymouth has ended", func() bool { return exec.Command("/usr/bin/pgrep", "-x", "plymouthd").Run() != nil })
+		eventually(t, "Plymouth has ended", func() bool { return processes(t, "plymouthd") == 0 })
 	}
 	checkGuardUnit(t)
 	eventually(t, "the site waits", inFile(site, "waits"))
@@ -695,7 +734,21 @@ except ConnectionRefusedError: pass`).Run() == nil
 	if got := unguarded(t); len(got) > 0 {
 		t.Errorf("%q", got)
 	}
-	if inFile(site, "listens")() {
-		t.Errorf("the site has the name: %s", readOptional(site))
+	if state := property(t, spy, "ActiveState"); inFile(site, "listens")() || state != "active" {
+		t.Errorf("the site has the name, or does not wait for it any more (%s): %s", state, readOptional(site))
 	}
+}
+
+// processes counts the processes with a name, of all users or of those in the options.
+func processes(t *testing.T, name string, options ...string) int {
+	t.Helper()
+	out, err := exec.Command("/usr/bin/pgrep", append(options, "--count", "--exact", name)...).Output()
+	if exit, ok := errors.AsType[*exec.ExitError](err); err != nil && (!ok || exit.ExitCode() != 1) { // 1: there is none
+		t.Fatalf("pgrep: %v", err)
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
