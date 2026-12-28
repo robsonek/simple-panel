@@ -35,6 +35,7 @@ Each job has a row: when it runs, when it starts next, and how its last run has 
 - **"Failed with exit code 127":** the command was not found. Look at how it is written.
 - **"Killed by SIGKILL":** it took too much memory, or somebody has stopped it.
 - **"Ended without a result":** the server has restarted during the run, or somebody has stopped it.
+- **"Not certain":** the last run that is recorded has succeeded, but a later one could not be run, or not recorded. The line below says what the server knows about it.
 - **"No run recorded":** the job has not run yet, or its record is gone. The site keeps the records itself, in `.sp/cron`, so a program of the site can delete or damage them.
 - **"next time not known":** the server does not answer, its time zone is not known, no day fits the schedule, or the next day that does is one on which the clocks change. In the last case the job runs that day, but the panel does not foresee when.
 

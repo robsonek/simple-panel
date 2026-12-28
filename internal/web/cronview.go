@@ -43,6 +43,7 @@ type cronNote struct {
 // cronRun is what is known about the runs of a job. The site can write the records of them.
 type cronRun struct {
 	Outcome statusLabel // its class is what the status report goes by, see cronResults
+	Words   texts.Text  // the label of Outcome
 	When    texts.Text  // the last run was, or nil if that is not known or part of Outcome
 	Notes   []cronNote  // about the outcome
 	Now     []cronNote  // about other runs, and the unit
@@ -66,7 +67,7 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 	if s.Problem != "" {
 		run.Now = append(run.Now, cronNote{texts.Verbatim(sentenceEnd(capital(oneLine(s.Problem)))), true})
 	}
-	label := func(text texts.Text, class string) { run.Outcome = statusLabel{text, class} }
+	label := func(text texts.Text, class string) { run.Words, run.Outcome = text, statusLabel{text, class} }
 	note := func(text texts.Text) { run.Notes = append(run.Notes, cronNote{Text: text}) }
 	if last != nil && !s.Running {
 		run.When = whenRan(*last, zone)
@@ -76,6 +77,10 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 		label(texts.Of("sites_cron.running_since", "time", serverTime(last.Start, zone)), "status-blue")
 	case s.Running:
 		label(texts.Of("sites_cron.starting"), "status-blue")
+		if last != nil { // of the run before, and nothing else would say how that has ended
+			s.Running = false
+			note(texts.Of("sites_cron.run_before", "outcome", describeRun(s, command, zone).Words))
+		}
 	case last == nil: // also if the record cannot be read, or the site has deleted it
 		label(texts.Of("sites_cron.no_run"), "status-secondary")
 	case last.Error == api.CronNoSense:
@@ -97,6 +102,9 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 		label(texts.Of("sites_cron.failed_127"), "status-red")
 	case last.ExitCode != 0:
 		label(texts.Of("sites_cron.failed", "code", last.ExitCode), "status-red")
+	case s.Problem != "":
+		label(texts.Of("sites_cron.not_certain"), "status-orange")
+		note(texts.Of("sites_cron.why_not_certain"))
 	default:
 		label(texts.Of("sites_cron.succeeded"), "status-green")
 	}
@@ -132,7 +140,7 @@ func (r *cronRun) inReport() (outcome, notes string) {
 	for _, note := range r.Notes {
 		says = append(says, texts.InEnglish(note.Text))
 	}
-	return texts.InEnglish(r.Outcome.Label), strings.Join(says, " ")
+	return texts.InEnglish(r.Words), strings.Join(says, " ")
 }
 
 // cronRow is a job of the list.
@@ -199,8 +207,10 @@ type cronTab struct {
 	Wait    string     // to poll while Pending
 
 	Off      bool // the site is disabled, for certain also on the server
-	MaybeOff bool // it is disabled in the panel, and the server may still start its jobs
+	MaybeOff bool // it is disabled in the panel, and the server may still run its jobs
+	None     bool // neither the panel nor the server has a job
 	settled  bool // nothing is about to change the jobs, so a difference is one
+	differs  bool // files of the jobs do, also if that is only a matter of time
 }
 
 // Reapply reports whether applying the jobs again would help.
@@ -212,11 +222,12 @@ func (t cronTab) MaxJobs() int { return api.MaxCronJobs }
 // learn takes in what the agent says. Without it, nothing about a job is said to be well.
 func (t *cronTab) learn(state api.CronStatus) {
 	t.Known, t.Zone, t.Problem = true, state.Zone, state.Problem
-	if t.settled { // otherwise this would be about a passing moment
+	if t.differs = len(state.Drift)+len(state.Shared) > 0; t.settled { // otherwise this would be about a passing moment
 		t.Drift, t.Shared = state.Drift, state.Shared
 	}
+	t.None = t.settled && !t.differs && len(state.Jobs)+len(t.Jobs) == 0
 	if t.MaybeOff { // the agent gives a time only for a site that it has as enabled
-		t.Off = !slices.ContainsFunc(state.Jobs, func(there api.CronJobStatus) bool { return !there.Next.IsZero() })
+		t.Off = !t.differs && !slices.ContainsFunc(state.Jobs, func(there api.CronJobStatus) bool { return !there.Next.IsZero() || there.Running || there.Runs > 0 })
 	}
 	zone := zoneOf(state.Zone)
 	for i := range t.Jobs {
@@ -254,9 +265,9 @@ func (t *cronTab) learn(state api.CronStatus) {
 // starts says when a job starts next. A time is only there if nothing speaks against it. there is nil if the server
 // does not have the job, or if that is not known.
 func (t *cronTab) starts(row *cronRow, there *api.CronJobStatus, zone *time.Location) {
-	row.Off = !row.Enabled && (there == nil || !there.Enabled)
+	row.Off = !row.Enabled && (there != nil && !there.Enabled || there == nil && t.Failed == nil)
 	switch {
-	case !t.Known && !row.Off:
+	case !t.Known:
 		row.Next = texts.Of("sites_cron.next_unknown")
 	case t.Off:
 		row.Next = texts.Of("sites_cron.next_site_disabled")
@@ -264,11 +275,11 @@ func (t *cronTab) starts(row *cronRow, there *api.CronJobStatus, zone *time.Loca
 		row.Next = texts.Of("sites_cron.next_not_there")
 	case t.Known && there == nil:
 		row.Next = texts.Of("sites_cron.next_not_there_yet")
-	case row.Off && len(t.Drift)+len(t.Shared) == 0:
+	case row.Off && !t.differs:
 		row.Next = texts.Of("sites_cron.next_disabled")
 	case t.Problem != "":
 		row.Next = texts.Of("sites_cron.next_never_now")
-	case !sameJob(row.CronJob, *there) || len(t.Drift)+len(t.Shared) > 0:
+	case !sameJob(row.CronJob, *there) || t.differs:
 		row.Next = texts.Of("sites_cron.next_uncertain")
 	case there.Next.IsZero():
 		row.Next = texts.Of("sites_cron.next_unknown")

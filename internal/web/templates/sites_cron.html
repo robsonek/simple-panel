@@ -82,7 +82,7 @@
       {{end -}}
     </ul>
     {{- else -}}
-    <p>{{if and $tab.Known (not $tab.Unlisted)}}{{text "sites_cron.none"}}{{else}}{{text "sites_cron.none_listed"}}{{end}}</p>
+    <p>{{if $tab.None}}{{text "sites_cron.none"}}{{else}}{{text "sites_cron.none_listed"}}{{end}}</p>
     {{- end}}
     <div class="below">
       {{if $tab.Full}}<p{{if not $tab.Form.Came}} class="mb-0"{{end}}>{{text "sites_cron.full" "n" $tab.MaxJobs}}</p>

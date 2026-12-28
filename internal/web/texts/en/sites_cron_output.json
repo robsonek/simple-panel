@@ -4,8 +4,8 @@
   "not_read": "{why} The output could not be read.",
   "output_of_last": "This is the output of the run that was started last.",
   "truncated": "The job wrote more. Only the last 64 KB are kept.",
-  "nothing": "The job wrote nothing.",
-  "nothing_yet": "The job wrote nothing yet.",
+  "nothing": "No output is recorded.",
+  "nothing_yet": "No output is recorded yet.",
   "refreshed": "This is refreshed while the job runs.",
   "reload": "Reload the page to see more."
 }

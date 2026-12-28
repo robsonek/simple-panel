@@ -629,7 +629,7 @@ func TestCronOutputPage(t *testing.T) {
 	if strings.Contains(done.body, "hx-get") {
 		t.Error("still polling")
 	}
-	wantText(t, "done", done, "Failed with exit code 2", "wrote nothing")
+	wantText(t, "done", done, "Failed with exit code 2", "No output is recorded.")
 }
 
 // The pages about jobs ask for news all the time, the output even if the agent does not
