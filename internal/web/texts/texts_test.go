@@ -1,7 +1,6 @@
 package texts
 
 import (
-	"errors"
 	"html/template"
 	"log/slog"
 	"net/netip"
@@ -135,7 +134,7 @@ func TestAWrongUseIsAnError(t *testing.T) {
 		"a month":                  Of("p.value", "site", time.May),
 		"a time that is a pointer": Of("p.value", "site", new(time.Time)),
 		"a pointer to nothing":     Of("p.value", "site", (*netip.Addr)(nil)),
-		"an error":                 Of("p.value", "site", errors.New("secret")),
+		"an error":                 Of("p.value", "site", failure("secret")),
 		"a fraction":               Of("p.value", "site", 1.5),
 		"bytes":                    Of("p.value", "site", []byte("x")),
 		"nil in a list":            Of("p.value", "site", []any{"a", nil}),
@@ -156,6 +155,19 @@ func TestAWrongUseIsAnError(t *testing.T) {
 		} else if strings.Contains(err.Error(), "elsewhere") || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s: the error has the value: %v", name, err)
 		}
+	}
+}
+
+// failure is an error that would pass for a string.
+type failure string
+
+func (f failure) Error() string { return string(f) }
+
+func TestAMissingFormIsAnError(t *testing.T) {
+	l := load(t, map[string]string{"en": `{"a": {"one": "a site", "other": "sites"}}`})["en"]
+	delete(l.entries["p.a"].forms, "other") // which Load lets nobody do
+	if got, err := l.Plain(Of("p.a", "n", 2)); err == nil {
+		t.Errorf("an empty place: %q", got)
 	}
 }
 
