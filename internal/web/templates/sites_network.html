@@ -185,7 +185,7 @@
   {{range $i, $row := . -}}
   <li>
     <strong class="entry-title">{{capital .Name}}</strong>
-    <p class="mb-0">{{if .First.IsZero}}You have ticked this. It is not in the list any more.{{else}}First on {{template "time" .First}}, {{.Protocols}}.{{end}}{{with .There}} {{.}}{{end}}</p>
+    <p class="mb-0">{{if .First.IsZero}}You have ticked this. It is not in the list any more.{{else}}First on {{template "time" .First}}, {{.Protocols}}.{{end}}{{with .There}} {{.}}{{end}}{{with .InPart}} Of this, {{.}}{{end}}</p>
     {{if and $view.Boxes (not $list.Refused) (or .Offer .Ticked) (not .Allowed) -}}
     <label class="form-check mb-0 mt-2" for="keep-{{$i}}">
       <input class="form-check-input" type="checkbox" id="keep-{{$i}}" name="keep" value="{{.Port}}" form="close-network"{{if .Ticked}} checked{{end}}>
@@ -210,6 +210,7 @@
 </ul>
 {{- end}}
 {{with .Helpers}}<p class="mb-0 mt-2">{{if $list.Refused}}Refused at ports that programs get by chance, {{template "note-time" $list}}: {{.}}. The site reaches its own helpers there, and nobody else.{{else}}Ports that programs get by chance and the site has reached, {{template "note-time" $list}}: {{.}}. {{if $list.Whose}}It is not known whose these were: helpers of the site itself go on working, and everybody else is refused.{{else}}Most likely these were helpers of the site itself, which go on working.{{end}}{{end}}</p>{{end}}
+{{if .Cut}}<p class="mb-0 mt-2">The site can have reached further ports that programs get by chance: the panel notes only a few of them within a short time.</p>{{end}}
 {{- end}}
 {{- end}}
 

@@ -1155,11 +1155,11 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	p.request(func(spec *api.SiteSpec) { spec.Network = api.NetworkSpec{} })
 	p.finish(store.JobFailed, "nginx says no")
 	page := p.get(p.path)
-	wantText(t, "open", page, "This site reaches everything", "The application behind it, at "+old+",", "Port 4000 of this server First on 23 Dec 2026, 10:01 UTC , TCP. The panel sees nobody listening there today. A closed network allows this too.")
-	if strings.Count(page.text(), "A closed network allows this too.") != 1 {
+	wantText(t, "open", page, "This site reaches everything", "The application behind it, at "+old+",", "Port 4000 of this server First on 23 Dec 2026, 10:01 UTC , TCP. The panel sees nobody listening there today. Of this, a closed network allows only the application behind the site at "+wanted+", over TCP.")
+	if strings.Contains(page.text(), "A closed network allows this too.") {
 		t.Errorf("the old application: %s", page.text())
 	}
-	wantText(t, "closing", p.change(page, p.path+"/close"), "name servers, and the application behind it at "+wanted+".", "Reached lately and refused from then on: port 3000 of this server. The panel", "Replaced: the application behind it at "+old+",")
+	wantText(t, "closing", p.change(page, p.path+"/close"), "name servers, and the application behind it at "+wanted+".", "Reached lately and refused from then on: port 3000 of this server. Of port 4000 of this server, a closed network allows only", "Replaced: the application behind it at "+old+",")
 
 	// While the network is about to be opened, nothing advises to close it first.
 	p.agentHas(func() {
@@ -1170,6 +1170,47 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	if page := p.get(p.path); strings.Contains(page.text(), "close the network first") {
 		t.Errorf("an opening waits: %s", page.text())
 	}
+}
+
+// The agent makes one note of all addresses of this server, and the rules open the application at just one of them.
+func TestThePortOfTheApplicationAtOtherAddresses(t *testing.T) {
+	const there = "http://127.0.0.1:3000"
+	const only = "a closed network allows only the application behind the site at " + there + ", over TCP. What was reached at another address of this server, or over UDP, is refused, and the notes do not tell these apart."
+	p := newNetworkPanel(t, "kind", "proxy", "proxy", there)
+	reached := func(allowed bool, protocols ...string) {
+		note := noteAt(p.time, "", "3000", api.NetworkUse{})
+		note.Allowed, note.Protocols = allowed, protocols
+		p.agentHas(func() { p.answer.Reached.Here = []api.NetworkNote{note} })
+	}
+	for name, tt := range map[string]struct {
+		allowed             bool
+		protocols           []string
+		tab, question, none string
+	}{
+		"only there":           {true, []string{"tcp"}, "A closed network allows this too.", "refused from then on: nothing that the panel has noted.", "allows only"},
+		"also elsewhere":       {false, []string{"tcp"}, "Of this, " + only, "refused from then on: nothing of which that is certain. Of port 3000 of this server, " + only, "allows this too"},
+		"also over UDP":        {false, []string{"tcp", "udp"}, "Of this, " + only, "Of port 3000 of this server, " + only, "allows this too"},
+		"only over UDP":        {false, []string{"udp"}, "Port 3000 of this server First on", "refused from then on: port 3000 of this server.", "allows only"},
+		"an address elsewhere": {false, []string{"tcp"}, "10.0.0.7 port 3000", "refused from then on: 10.0.0.7 port 3000.", "allows only"},
+	} {
+		reached(tt.allowed, tt.protocols...)
+		if name == "an address elsewhere" {
+			p.agentHas(func() {
+				p.answer.Reached.Here, p.answer.Reached.Away = nil, []api.NetworkNote{noteAt(p.time, "10.0.0.7", "3000", api.NetworkUse{})}
+			})
+		}
+		page, question := p.get(p.path), p.post(p.path+"/close", "version", p.version())
+		wantText(t, name, page, tt.tab)
+		wantText(t, name, question, tt.question)
+		if strings.Contains(page.text(), tt.none) || strings.Contains(question.text(), tt.none) {
+			t.Errorf("%s: %s\n%s", name, page.text(), question.text())
+		}
+		p.agentHas(func() { p.answer.Reached = api.NetworkNotes{} })
+	}
+	// What a closed site was refused there.
+	p.set(api.NetworkSpec{Closed: true})
+	p.agentHas(func() { p.answer.Refused.Here = []api.NetworkNote{noteAt(p.time, "", "3000", api.NetworkUse{})} })
+	wantText(t, "refused", p.get(p.path), "Of this, "+only+" To enter: port 3000")
 }
 
 // A deletion brings no settings.

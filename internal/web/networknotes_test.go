@@ -148,7 +148,7 @@ func TestWhatTheListsSay(t *testing.T) {
 		"left out":         {func(p *networkPanel) { p.answer.Reached.More = 3 }, "There are too many entries: 3 between the newest and the oldest", "This list was full"},
 		"helpers": {func(p *networkPanel) {
 			p.answer.Reached.Helpers, p.answer.Reached.HelpersFull = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{}), noteAt(p.time, "", "40001", listening(api.NetworkListener{Site: &p.applied.Domain}))}, true
-		}, "Apart from ports that programs get by chance, the panel has noted nothing that a closed network would refuse since 13 Dec 2026, 10:01 UTC . What was tried before that is not known. Ports that programs get by chance and the site has reached, since 13 Dec 2026, 10:01 UTC : 40000, 40001 and others. Most likely these were helpers of the site itself, which go on working.", "somebody may be looking around"},
+		}, "Apart from ports that programs get by chance, the panel has noted nothing that a closed network would refuse since 13 Dec 2026, 10:01 UTC . What was tried before that is not known. Ports that programs get by chance and the site has reached, since 13 Dec 2026, 10:01 UTC : 40000, 40001. Most likely these were helpers of the site itself, which go on working. The site can have reached further ports that programs get by chance: the panel notes only a few of them within a short time.", "somebody may be looking around"},
 		"helpers of nobody knows whom": {func(p *networkPanel) {
 			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{ListenersUnknown: true})}
 		}, "13 Dec 2026, 10:01 UTC : 40000. It is not known whose these were: helpers of the site itself go on working, and everybody else is refused.", "Most likely"},
@@ -177,6 +177,19 @@ func TestWhatTheListsSay(t *testing.T) {
 		"full, but for helpers": {func(p *networkPanel) {
 			p.answer.Reached.HereFull, p.answer.Reached.Helpers = true, []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}
 		}, "Apart from ports that programs get by chance, the list is empty now.", "The list is empty now"},
+		"helpers that are all of somebody else, and others": {func(p *networkPanel) {
+			p.answer.Reached.HelpersFull, p.answer.Reached.Helpers = true, []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{OtherSite: true})}
+		}, "let that program use a port below 32768 first. The site can have reached further ports that programs get by chance", some},
+		"no helpers left, and others": {func(p *networkPanel) { p.answer.Reached.HelpersFull = true }, "What was tried before that is not known. The site can have reached further ports", some},
+		"a closed site with a list that was full": {func(p *networkPanel) {
+			p.applied.Network.Closed, p.answer.Reached.HereFull, p.answer.Reached.HelpersFull = true, true, true
+		}, "What it has reached while its network was open This list was full at some time", "0 entries"},
+		"many helpers": {func(p *networkPanel) {
+			p.applied.Network.Closed = true
+			for i := range 25 {
+				p.answer.Reached.Helpers = append(p.answer.Reached.Helpers, noteAt(p.time, "", fmt.Sprint(40000+i), api.NetworkUse{}))
+			}
+		}, "What it has reached while its network was open 25 entries", "20 entries"},
 		"only old helpers": {func(p *networkPanel) {
 			p.applied.Network.Closed = true
 			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{}), noteAt(p.time, "", "40001", api.NetworkUse{})}
@@ -415,6 +428,7 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 		"helpers of a list that cannot be read": {func() {
 			p.answer.Rules, p.answer.Reached = api.NetworkRulesUnknown, api.NetworkNotes{Helpers: []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}}
 		}, "The site also reached ports that programs get by chance: 40000."},
+		"other helpers":           {func() { p.answer.Reached.HelpersFull = true }, "There can be more, because the list is not complete."},
 		"since nobody knows when": {func() { p.answer.Since = time.Time{} }, "It is not known since when the panel has notes, so more can stop working."},
 		"for long":                {func() { p.answer.Since = p.time.Add(-90 * 24 * time.Hour) }, "The panel has notes about the last 30 days, so what runs more rarely is not among them."},
 	} {
