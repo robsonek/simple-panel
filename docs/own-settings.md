@@ -80,7 +80,7 @@ To give the account `jan` with the number 20001 the number 1500 instead, log in 
 getent passwd 1500; getent group 1500
 ```
 
-Then change it. The first command ends everything that `jan` runs, and the last two find files outside of the home directory:
+Then change it. The first command ends everything that `jan` runs, and may say that nobody with this name is logged in. The last two find the files that belong to this number elsewhere:
 
 ```sh
 sudo loginctl terminate-user jan
