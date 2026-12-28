@@ -41,7 +41,9 @@ A mail names what is new, in the same words as the dashboard, with the command t
 
 What could not be looked at counts neither as a problem nor as solved. So while a site is being changed or is turned off, no mail says that its broken program works again: that only comes once it was looked at. What is only under way makes no mail either: a backup that takes half the night, an update that stops a service for some minutes, a restore, or a certificate that is being ordered. If something cannot be found out for six hours, that is a mail of its own.
 
-A cron job or the backup of a single site that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does [`simple-panel status`](status.md#the-whole-server) with its domain.
+A backup of a single site that has failed is in the mails as well. If the site has no recent backup in any place, that is urgent, see [When a backup fails](backups.md#when-a-backup-fails).
+
+A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does [`simple-panel status`](status.md#the-whole-server) with its domain.
 
 ## If the server is down
 

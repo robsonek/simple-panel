@@ -224,7 +224,7 @@ func (h *health) fillServer(to *status.Server) {
 	if b := h.Backups; b != nil {
 		to.Backups = &status.Backups{Next: known(b.Next), Places: []status.Place{}}
 		for _, p := range b.Places {
-			to.Backups.Places = append(to.Backups.Places, status.Place{Name: p.Name, LastSuccess: known(p.LastSuccess), Failed: p.Error != ""})
+			to.Backups.Places = append(to.Backups.Places, status.Place{Name: p.Name, LastSuccess: known(itself(p).LastSuccess), Failed: itself(p).Error != ""})
 		}
 	}
 	for _, a := range h.Advice {
@@ -253,7 +253,11 @@ func backupsIn(places []api.BackupPlace, domain ident.Domain) []status.Place {
 			of = &p.Sites[i]
 		}
 		if of != nil && of.Domain == domain {
-			place.LastSuccess, place.Failed = known(of.LastSuccess), of.Error != ""
+			last := of.LastSuccess
+			if of.LastSaved.After(last) { // but for a database that MariaDB has lost, which is a problem of its own
+				last = of.LastSaved
+			}
+			place.LastSuccess, place.Failed = known(last), of.Error != ""
 		}
 		all = append(all, place)
 	}
@@ -521,7 +525,7 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 	}
 	s.aboutState(ctx, h, *site, &f, owner)
 	s.aboutCronJobs(h, &f.siteFacts)
-	h.aboutSiteBackups(*site)
+	h.aboutSiteBackups(*site, s.now())
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 
 	described := f.describe(h)
@@ -567,7 +571,9 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	}
 	var all sync.WaitGroup
 	var usage *api.SiteUsages
-	problems := make([]error, 5)
+	problems := make([]error, 6)
+	// How long the server has been running decides how urgent something is. No more of it is told here.
+	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[5])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[0])
 	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{Site: &domain}, &h.Backups, &problems[1])
 	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[2])
@@ -586,7 +592,7 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	for i, about := range []struct {
 		what string
 		keys []string
-	}{{"whether PHP runs", aboutServices}, {"the backups", []string{"backup-failed"}}, {"the certificate", aboutCertificates}, {"the site", aboutSites}, {"how much memory the site uses", nil}} {
+	}{{"whether PHP runs", aboutServices}, {"the backups", []string{"backup-failed", "backup-lacks"}}, {"the certificate", aboutCertificates}, {"the site", aboutSites}, {"how much memory the site uses", nil}} {
 		if problems[i] != nil {
 			h.cannotCheckAt(name, about.what, agentProblem(problems[i]), about.keys...)
 		}
@@ -700,15 +706,26 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 	}
 }
 
-func (h *health) aboutSiteBackups(site store.Site) {
+// aboutSiteBackups says for each place what aboutFailedSites says for all sites together, and is as urgent.
+func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 	if h.Backups == nil {
 		return
 	}
 	name := site.Spec.Domain.String()
+	kind := h.failureKind(name, now)
 	for _, p := range h.Backups.Places {
-		if p.Site != nil && p.Site.Error != "" {
-			h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: "danger", Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed", Text: sentenceEnd(p.Site.Error)})
+		if p.Site == nil || p.Site.Error == "" {
+			continue
 		}
+		if h.hasNothingToSave(site.Spec.Domain) {
+			return // see skipSites
+		}
+		w := warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed", Text: sentenceEnd(p.Site.Error)}
+		if len(p.Site.Lacks) > 0 && kind != "danger" {
+			w.Key, w.Title = "backup-lacks", "Backups: "+placeNames[p.Name]+": the last one of "+name+" lacks a database"
+			w.Text = whatToDoAboutLoss + " It is about " + someLost(p.Site.Lacks) + "."
+		}
+		h.warn(w)
 	}
 }
 
@@ -719,7 +736,7 @@ const seeAdministrator = "The administrator of the server sees more about it in 
 // instead. It can name files of nginx that belong to another site, where the backups go, or commands of root.
 var withheld = map[string]string{
 	"site-attention": seeAdministrator, "site-unfinished": seeAdministrator, "site-unknown": seeAdministrator, "service-old-program": seeAdministrator,
-	"backup-failed": seeAdministrator, "cron-stopped": seeAdministrator,
+	"backup-failed": seeAdministrator, "backup-lacks": seeAdministrator, "cron-stopped": seeAdministrator,
 	"redis-down": "What the site keeps in it is missing, and its pages may show errors. " + seeAdministrator,
 	"redis-full": "Pages of the site that add a job or use a session show an error. " + seeAdministrator,
 }
