@@ -316,9 +316,6 @@
 {{/* Argument: a list from portInShort or placeInShort. */}}
 {{define "network-who"}}{{range $i, $one := .}}{{if $i}}{{template "dot"}}{{end}}<span>{{say $one}}</span>{{end}}{{end}}
 
-{{/* Between two things that are texts of their own. */}}
-{{define "dot"}}<span class="visually-hidden">, </span><span class="dot"></span> {{end}}
-
 {{/* What is said below the rows of a list, or in place of them. Argument: a noteList. */}}
 {{define "note-end" -}}
 {{if .Elsewhere}}<p class="quiet">{{text "sites_network.elsewhere"}}</p>{{end}}
