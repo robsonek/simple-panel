@@ -217,27 +217,33 @@ func cut[T any](all []T) ([]T, bool) {
 // A program that takes connections can pass them on to the application of another site, such as nginx, haproxy or socat, and a
 // database can have what is of another site in it. Nothing tells that from outside. So only the mail server counts, which has
 // mail from everybody on this server and belongs to no site.
-func (u networkUses) offers(port ident.Port) bool {
+func (u networkUses) offers(port ident.Port, site ident.Domain) bool {
 	known := u.ports[port]
 	return len(u.unknown) == 0 && // every question had its answer
+		!u.ofOtherSite(port, site) && // in whatever way that is found out
 		len(u.place.bridges) == 0 && !u.forwards && // who connects to an address gets to who listens there
 		!known.Panel && !known.SSH && // also before they listen
 		len(u.targetsAt(port.String(), u.place.isHere)) == 0 && // no site has its application there, running or not
 		known.mail && !known.others // at every address, for TCP and UDP, only the mail server listens
 }
 
+// ofOtherSite reports whether anything at a port of this server belongs, or may belong, to another site.
+func (u networkUses) ofOtherSite(port ident.Port, site ident.Domain) bool {
+	known := u.ports[port]
+	other := func(d ident.Domain) bool { return d != site }
+	return known.foreign || slices.ContainsFunc(known.sites, other) || slices.ContainsFunc(u.targetsAt(port.String(), u.place.isHere), other)
+}
+
 // port tells about a port of this server that usesOf was asked for.
 func (u networkUses) port(port ident.Port, site ident.Domain) api.NetworkPort {
 	known := u.ports[port]
-	targets := u.targetsAt(port.String(), u.place.isHere)
-	other := func(d ident.Domain) bool { return d != site }
-	answer := api.NetworkPort{Port: port, Use: known.NetworkUse, Offer: u.offers(port)}
-	answer.Use.OtherSite = known.foreign || slices.ContainsFunc(targets, other) || slices.ContainsFunc(known.sites, other)
+	answer := api.NetworkPort{Port: port, Use: known.NetworkUse, Offer: u.offers(port, site)}
+	answer.Use.OtherSite = u.ofOtherSite(port, site)
 	// What Docker forwards by itself comes before every listener, and the container behind it can be the application of another
 	// site that has its address there.
 	answer.Use.Bridge = len(u.place.bridges) > 0 || u.forwards
 	var more, moreListeners bool
-	answer.Use.TargetOf, more = cut(targets)
+	answer.Use.TargetOf, more = cut(u.targetsAt(port.String(), u.place.isHere))
 	answer.Use.Listeners, moreListeners = cut(known.Listeners)
 	answer.Use.More = more || moreListeners
 	return answer
@@ -518,9 +524,13 @@ func (a *Agent) findListeners(ctx context.Context, uses networkUses) error {
 var mailServer = regexp.MustCompile(`(?m)^0::/system\.slice/(postfix|exim4)\.service$`)
 
 // isMailServer reports whether whoever listens is the mail server of Debian. The name of a process does not tell that, nor does
-// the port: it has to be the program of the package, in its own service, at a port for mail.
+// the port: it has to be the program of the package, in its own service, at a port for mail, and the socket has to be one that
+// root has made. The last counts because Postfix runs commands of users within its service, such as those in a .forward.
+//
+// What the owner has Postfix do at such a port, only its master.cf says: with a line for spawn, it hands each connection to a
+// program of his. That is not looked at.
 func (a *Agent) isMailServer(socket sshd.Listener) bool {
-	if socket.PID == "" || !slices.Contains([]int{25, 465, 587}, socket.Port) {
+	if socket.UID != 0 || socket.PID == "" || !slices.Contains([]int{25, 465, 587}, socket.Port) {
 		return false
 	}
 	process := a.at(filepath.Join("/proc", socket.PID))
@@ -539,7 +549,8 @@ var translating = regexp.MustCompile(`type nat hook output`)
 // mayForward reports whether a connection from this server to one of its own ports can end somewhere else than at whoever
 // listens there: in a container, at another port or at another server. It only looks for the places where such rules are, as the
 // server has them if Docker, Podman, systemd-nspawn or its owner has any, and not at the rules: what they do together, only the
-// kernel can tell. It does not see what programs in the kernel do (eBPF), and TPROXY.
+// kernel can tell. So the place alone counts, also if there is no rule in it. It does not see programs in the kernel (eBPF),
+// TPROXY, and rules of nftables that write another address or port into a packet in a chain of the type filter or route.
 func (a *Agent) mayForward(ctx context.Context) (bool, error) {
 	for _, tables := range []string{"/proc/net/ip_tables_names", "/proc/net/ip6_tables_names"} { // of the old iptables
 		names, err := os.ReadFile(a.at(tables))
