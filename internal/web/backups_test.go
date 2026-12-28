@@ -579,8 +579,8 @@ func TestHowLongBackupsAreKept(t *testing.T) {
 	until := func(days int) string { return "kept until " + last.AddDate(0, 0, days).Format("2 Jan 2006") }
 
 	p.change(func() { p.list.Places[1].Keep = api.BackupKeep{Days: 14, Weeks: 8, Months: 1} })
-	wantText(t, "weeks", p.get("/backups"), "Kept for 14 days Remote", "Kept for 14 days, and the last one of each of the last 8 weeks and of the present month", until(14), "backup retention --days 14")
-	const beyond = "or longer stays the last one of each of the last 8 weeks and of the present month (remote)"
+	wantText(t, "weeks", p.get("/backups"), "Kept for 14 days Remote", "Kept for 14 days, and the newest one of each of the last 8 weeks that have one and of the latest month that has one", until(14), "backup retention --days 14")
+	const beyond = "or longer stays the newest one of each of the last 8 weeks that have one and of the latest month that has one (remote)"
 	wantText(t, "weeks", p.get(tab), "It is kept for 14 days. F"+beyond+".")
 	wantText(t, "weeks", p.get(databases), "as long as that is kept (14 days; f"+beyond+")")
 	wantText(t, "weeks", p.get(settings), "The backup is kept for 14 days. After that, all earlier backups of a.example are deleted together with it, also those of weeks and months and of a server that was lost.")

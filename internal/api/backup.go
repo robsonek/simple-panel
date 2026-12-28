@@ -166,8 +166,9 @@ type BackupPlace struct {
 	Sites         []BackupSite // all, if no single one was asked for
 }
 
-// BackupKeep says which backups of each site stay in a place: all of the last days, and the last one of
-// each of the last weeks and months that have one.
+// BackupKeep says which backups of each site stay in a place: all of the last days, and the newest one of
+// each of the last weeks and months that have one. After a time without any backup, these are not the present week
+// or month, nor those before it, so no text may say that.
 type BackupKeep struct {
 	Days          int
 	Weeks, Months int // 0 for none beyond the days
@@ -186,14 +187,14 @@ func (k BackupKeep) String() string {
 func (k BackupKeep) Beyond() string {
 	each := func(n int, name string) string {
 		if n == 1 {
-			return "the present " + name // which counts as one of them
+			return "the latest " + name + " that has one"
 		}
-		return fmt.Sprintf("each of the last %d %ss", n, name)
+		return fmt.Sprintf("each of the last %d %ss that have one", n, name)
 	}
 	var of []string
 	switch {
 	case k.Weeks > 1 && k.Months > 1:
-		of = []string{fmt.Sprintf("each of the last %d weeks and %d months", k.Weeks, k.Months)}
+		of = []string{fmt.Sprintf("each of the last %d weeks and %d months that have one", k.Weeks, k.Months)}
 	default:
 		if k.Weeks > 0 {
 			of = append(of, each(k.Weeks, "week"))
@@ -205,7 +206,7 @@ func (k BackupKeep) Beyond() string {
 	if len(of) == 0 {
 		return ""
 	}
-	return "the last one of " + strings.Join(of, " and of ")
+	return "the newest one of " + strings.Join(of, " and of ")
 }
 
 // BackupSite is how the backups of one site go.

@@ -628,20 +628,20 @@ func TestChangingTheRetention(t *testing.T) {
 	refused(RetentionChange{Days: times(14), Weeks: times(-1)}, "less than 0")
 	refused(RetentionChange{Days: times(2), Weeks: times(8)}, "at least 3 days")
 	good(RetentionChange{Days: times(14), Weeks: times(8), Months: times(12)}, "local 14 days 8 weeks 12 months\nremote 14 days 8 weeks 12 months\n",
-		"Backups are kept for 14 days, and the last one of each of the last 8 weeks and 12 months from now on. It was 14 days")
+		"From now on, backups are kept for 14 days, and the newest one of each of the last 8 weeks and 12 months that have one. It was 14 days")
 	// Several messages tell to say the days again. That ends nothing else.
 	good(forDays(10), "local 10 days 8 weeks 12 months\nremote 10 days 8 weeks 12 months\n")
 	good(RetentionChange{Weeks: times(0), Months: times(3), Only: api.BackupLocal}, "local 10 days 3 months\nremote 10 days 8 weeks 12 months\n",
-		"Backups on this server are kept for 10 days, and the last one of each of the last 3 months from now on. It was 10 days, and the last one of each of the last 8 weeks and 12 months")
-	good(forDays(7), "local 7 days 3 months\nremote 7 days 8 weeks 12 months\n", "Backups in the remote place are kept for 7 days, and the last one of each of the last 8 weeks and 12 months from now on. It was 10 days, and the last one of each of the last 8 weeks and 12 months")
+		"From now on, backups on this server are kept for 10 days, and the newest one of each of the last 3 months that have one. It was 10 days, and the newest one of each of the last 8 weeks and 12 months that have one")
+	good(forDays(7), "local 7 days 3 months\nremote 7 days 8 weeks 12 months\n", "From now on, backups in the remote place are kept for 7 days, and the newest one of each of the last 8 weeks and 12 months that have one. It was 10 days, and the newest one of each of the last 8 weeks and 12 months that have one")
 	good(RetentionChange{Weeks: times(0), Months: times(0)}, "7\n")
-	good(forDays(7), "7\n", "Backups are kept for 7 days from now on")
+	good(forDays(7), "7\n", "From now on, backups are kept for 7 days")
 
 	// Nobody knows what a damaged file has had, so nothing of it is taken for none.
 	s.write(retentionPath, "local 7 days\nremote 7 days 8 wee")
 	refused(forDays(7), "Correct the file by hand")
 	refused(RetentionChange{Days: times(7), Weeks: times(8), Months: times(12), Only: api.BackupRemote}, "Correct the file by hand")
-	good(RetentionChange{Days: times(7), Weeks: times(8), Months: times(0)}, "local 7 days 8 weeks\nremote 7 days 8 weeks\n", "Backups are kept for 7 days, and the last one of each of the last 8 weeks from now on")
+	good(RetentionChange{Days: times(7), Weeks: times(8), Months: times(0)}, "local 7 days 8 weeks\nremote 7 days 8 weeks\n", "From now on, backups are kept for 7 days, and the newest one of each of the last 8 weeks that have one")
 }
 
 // The numbers of one place are never those of the other one, whatever is done with them.
@@ -1360,7 +1360,7 @@ func TestExpiredKeepsWeeksAndMonths(t *testing.T) {
 	}
 }
 
-// One week is the present one. That matters if all of its newer backups are of states that somebody wanted
+// One week or month is the latest one that has a backup. That matters if all of its newer backups are of states that somebody wanted
 // to get rid of.
 func TestExpiredKeepsTheOrdinaryOneOfTheWeek(t *testing.T) {
 	monday := time.Date(2026, 12, 21, 2, 10, 0, 0, time.UTC)

@@ -890,7 +890,7 @@ func TestAnAnswerWhoseRepositoryIsNotKnown(t *testing.T) {
 	}
 	// The command that the message names is enough.
 	made, err := s.SetUpBackups(t.Context(), quiet)
-	if err != nil || !strings.Contains(made.Kept, "14 days, and the last one of each of the last 12 months") || s.read(retentionPath) != text {
+	if err != nil || !strings.Contains(made.Kept, "14 days, and the newest one of each of the last 12 months that have one") || s.read(retentionPath) != text {
 		t.Errorf("%+v, %v, %q", made, err, s.read(retentionPath))
 	}
 	if err := s.SetRetention(t.Context(), forDays(20), quiet); err != nil {

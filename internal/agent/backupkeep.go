@@ -453,18 +453,18 @@ func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot,
 		return err
 	}
 	// The answer changes nothing about what is kept, also if the places differ.
-	number := strconv.Itoa(keeps.of(r.place).Days)
+	command := fmt.Sprintf("sudo simple-panel backup retention --days %d", keeps.of(r.place).Days)
 	if _, said := keeps[r.place]; !said {
 		// Whoever runs this decides for all places, and one of them may have older backups of another
 		// server.
-		number = "N, where N is for how many days backups are to be kept from then on, in every place"
+		command = "sudo simple-panel backup retention --days N, where N is for how many days backups are to be kept from then on, in every place"
 	} else if len(keeps) < 2 || keeps[api.BackupLocal].Days != keeps[api.BackupRemote].Days {
-		number += " --only " + r.place
+		command = fmt.Sprintf("sudo simple-panel backup retention --days %d --only %s", keeps.of(r.place).Days, r.place)
 	}
 	if future := fromTheFuture(snaps, a.now(), misdated); len(future) > 0 {
 		last := slices.MaxFunc(future, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
 		have := map[bool]string{true: "has", false: "have"}[len(future) == 1]
-		return &notExpiring{fmt.Sprintf("%[1]s in %[2]s %[6]s a time in the future, the last one %[3]s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %[4]s now, run: sudo simple-panel backup retention --days %[5]s", counted(len(future), "backup"), r.title(), backupTime(last.Time), backupTime(a.now()), number, have)}
+		return &notExpiring{fmt.Sprintf("%[1]s in %[2]s %[6]s a time in the future, the last one %[3]s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %[4]s now, run: %[5]s", counted(len(future), "backup"), r.title(), backupTime(last.Time), backupTime(a.now()), command, have)}
 	}
 	return nil
 }
@@ -784,7 +784,7 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 // since says what is kept from now on, and what it was before.
 func (all retentions) since(before retentions, only string) []string {
 	line := func(where, place string) string {
-		text := fmt.Sprintf("Backups%s are kept for %s from now on", where, all.of(place))
+		text := fmt.Sprintf("From now on, backups%s are kept for %s", where, all.of(place))
 		if was := before.of(place); was != all.of(place) {
 			text += fmt.Sprintf(". It was %s", was)
 		}
