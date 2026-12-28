@@ -437,6 +437,128 @@ pcntl_async_signals(true); $ends = false; pcntl_signal(SIGTERM, function () use 
 	checkHealthy(t, shop)
 }
 
+// TestUpgradeFromTheNewestRelease runs before each release is signed: a server of the newest one before it, which run.sh finds by
+// its tag, gets this version while people visit its sites. Nobody may notice, and each site has to stay on its own.
+//
+// The release changes with time, so this only does what every version since 0.5.0 can. The tests with a version in their name are for
+// what one release in particular has.
+func TestUpgradeFromTheNewestRelease(t *testing.T) {
+	deb := strings.TrimSpace(output(t, "/bin/sh", "-c", "ls /tmp/simple-panel_released-*.deb | sort -V | tail -n 1"))
+	_, version, _ := strings.Cut(strings.TrimSuffix(deb, ".deb"), "_released-")
+	t.Logf("the newest release is %s", version)
+	b := setUpWith(t, deb, version)
+	shop, other, static := openSpec(t, "shop.test", setupPHP), openSpec(t, "other.test", setupPHP), openSpec(t, "static.test", setupPHP)
+	for _, form := range []url.Values{
+		{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}},
+		{"domain": {"other.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}},
+		{"domain": {"static.test"}, "kind": {"static"}, "public_dir": {"public"}},
+	} {
+		b.jobSucceeds(t, form.Get("domain"), b.post(t, "/sites", form))
+	}
+	put(t, shop, "public/index.php", "<?php echo 'ready';")
+	put(t, shop, "public/shell.php", shell)
+	put(t, shop, "public/reach.php", reachesSSH)
+	put(t, shop, "version", "as in the backup")
+	put(t, other, "public/index.php", "<?php echo file_get_contents('../secret');")
+	put(t, other, "secret", "SECRET of the other site")
+	put(t, static, "public/index.html", "static")
+	page := siteAddress(t, b, "shop.test")
+	b.addCronJob(t, page, "* * * * *", "date +%s >>ticks")
+	mustRun(t, "backup", "run")
+	backups := siteBackups(t, shop).Snapshots
+	if len(backups) != 1 {
+		t.Fatalf("the backup of the release: %+v", backups)
+	}
+	put(t, shop, "version", "after the backup")
+	users := map[string]uint32{}
+	for _, spec := range []api.SiteSpec{shop, other, static} {
+		users[spec.Domain.String()] = siteUser(t, spec).Uid
+	}
+
+	visitors := map[string]*traffic{}
+	for name := range users {
+		visitors[name] = startTraffic(name, func(int) string { return "/" })
+	}
+	within(t, 2*time.Minute, "cron runs before the upgrade", func() bool { return len(ticksOf(t, shop)) > 0 })
+	pids := mainPIDs(t, "nginx.service", "mariadb.service")
+	installDeb(t, newDeb)
+	upgraded := time.Now()
+	checkInstalled(t, newVersion)
+	within(t, 3*time.Minute, "the agent has looked at all files", func() bool {
+		list, err := call[api.FileList](t, api.OpFileList, struct{}{})
+		return err == nil && !list.Looking && len(list.Changed)+len(list.Problems) == 0
+	})
+	time.Sleep(15 * time.Second) // nothing comes later
+	for name, w := range visitors {
+		if wrong := w.ends(t, name); len(wrong) > 0 {
+			t.Errorf("%s: %d requests went wrong: %q", name, len(wrong), wrong)
+		}
+	}
+	for unit, pid := range mainPIDs(t, "nginx.service", "mariadb.service") {
+		if pid != pids[unit] {
+			t.Errorf("the upgrade has restarted %s", unit)
+		}
+	}
+
+	// Each site is still on its own, and has what it had.
+	checkUpgradeIsolation(t, shop, users["shop.test"])
+	for _, spec := range []api.SiteSpec{shop, other, static} {
+		checkHealthy(t, spec)
+		if uid := siteUser(t, spec).Uid; uid != users[spec.Domain.String()] {
+			t.Errorf("%s had the user %d, and has %d", spec.Domain, users[spec.Domain.String()], uid)
+		}
+		if !networkClosed(t, spec.Domain.String()) {
+			t.Errorf("the upgrade has opened the network of %s", spec.Domain)
+		}
+	}
+	if got := visitsBody(t, "http://shop.test/reach.php"); got != "Connection refused" {
+		t.Errorf("a closed site asks for a port of this server: %q", got)
+	}
+	if got := visitsBody(t, "http://other.test/"); got != "SECRET of the other site" {
+		t.Errorf("the other site has lost its file: %q", got)
+	}
+	if got := strings.TrimSpace(php(t, shop, "ls /var/www")); got != "shop.test" {
+		t.Errorf("the sites that PHP of a site sees: %q", got)
+	}
+	for where, run := range map[string]func(command string) string{
+		"PHP":  func(command string) string { return php(t, shop, command) },
+		"root": func(command string) string { return asSite(t, shop, command) }, // outside of the sandbox, so only the rights count
+	} {
+		for _, path := range []string{"/var/www/other.test/secret", "/etc/simple-panel/sites/other.test.json", localKey} {
+			if out := run("cat " + path + " 2>&1"); strings.Contains(out, "SECRET") || !strings.Contains(out, "Permission denied") && !strings.Contains(out, "No such file") {
+				t.Errorf("a site reads %s, started by %s: %q", path, where, out)
+			}
+		}
+	}
+
+	// The panel goes on with the session from before, and cron with its jobs.
+	for _, path := range []string{"/", "/sites", "/server", "/backups", "/jobs", page, page + "/cron", page + "/backups"} {
+		if a := b.get(t, path); a.status != 200 {
+			t.Errorf("%s: %d", path, a.status)
+		}
+	}
+	b.jobSucceeds(t, "a new site", b.post(t, "/sites", url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
+	if !networkClosed(t, "new.test") {
+		t.Error("a new site is open")
+	}
+	within(t, 3*time.Minute, "cron runs after the upgrade", func() bool {
+		ticks := ticksOf(t, shop)
+		return int64(ticks[len(ticks)-1])*60 > upgraded.Unix()
+	})
+
+	// A backup of the release brings its state back.
+	mustRun(t, "backup", "restore", "--site", "shop.test", "--snapshot", backups[0].ID, "--from", backups[0].Place)
+	afterRestoreBackup(t)
+	if got := asSite(t, shop, "cat /var/www/shop.test/version"); got != "as in the backup" {
+		t.Errorf("after the restore: %q", got)
+	}
+	checkHealthy(t, shop)
+	checkHealthy(t, other)
+	if failed := output(t, "/usr/bin/systemctl", "list-units", "--state=failed", "--plain", "--no-legend"); failed != "" {
+		t.Errorf("failed units:\n%s", failed)
+	}
+}
+
 // checkUpgradedLogs makes sure that root does not read the log of PHP any more, and that nothing of it was lost.
 func checkUpgradedLogs(t *testing.T, spec api.SiteSpec, path string) {
 	t.Helper()

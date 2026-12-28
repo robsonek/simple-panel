@@ -12,6 +12,7 @@
 # BASE  what the clones are made from: clean (default) or web
 # JOBS  how many clones to run at once: 1 (default) or 2
 # PORT  where dev makes the panel available on localhost: 18080 by default
+# SP_VM_OUT  the directory for the logs, an absolute path: dist/vm by default
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
@@ -205,9 +206,21 @@ needs_released() {
 	esac
 }
 
-# released_by TESTS prints the versions that these tests begin with: 0.1.3 for TestUpgradeFrom013.
+# released_by TESTS prints the versions that these tests begin with: 0.1.3 for TestUpgradeFrom013,
+# and for TestUpgradeFromTheNewestRelease the highest one that this commit comes after.
 released_by() {
-	grep -oE 'UpgradeFrom[0-9]{3}' <<<"$1" | sed -E 's/.*(.)(.)(.)$/\1.\2.\3/' | sort -u
+	local newest=
+	case $1 in
+	*UpgradeFromTheNewestRelease*)
+		newest=$(git -C "$root" tag --list 'v[0-9]*' --merged HEAD --no-contains HEAD --sort=-version:refname) || return
+		newest=$(awk '!/-/ && !found++ {print substr($0, 2)}' <<<"$newest")
+		[ -n "$newest" ] || die "there is no tag of an earlier release here; get them with: git fetch --tags"
+		;;
+	esac
+	{
+		grep -oE 'UpgradeFrom[0-9]{3}' <<<"$1" | sed -E 's/.*(.)(.)(.)$/\1.\2.\3/' || true
+		[ -z "$newest" ] || echo "$newest"
+	} | sort -u
 }
 
 # build_released DIR VERSION puts the package of that version into DIR. It is made from its tag, in a
@@ -546,15 +559,16 @@ run_tests() {
 
 	ensure_vm "$source"
 
-	local id build tests version
+	local id build tests version versions
 	id=$(date +%H%M%S)-$$
-	build=$root/dist/vm/$id
+	build=${SP_VM_OUT:-$root/dist/vm}/$id
 	mkdir -p "$build"
 	build_binaries "$build"
 	tests=$(selected "$@")
 	! needs_packages "$tests" || build_packages "$build"
 	if needs_released "$tests"; then
-		for version in $(released_by "$tests"); do
+		versions=$(released_by "$tests")
+		for version in $versions; do
 			build_released "$build" "$version"
 		done
 	fi

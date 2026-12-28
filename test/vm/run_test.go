@@ -64,6 +64,7 @@ echo "git $*" >>"$FAKE_DIR/calls"
 	for work in "$@"; do :; done
 	mkdir -p "$work/scripts" && cp "$FAKE_DIR/repo/scripts/build-deb.sh" "$work/scripts/"
 }
+case "$*" in *" tag --list "*) printf 'v0.10.0-rc1\nv0.9.0\nv0.8.0\n' ;; esac
 `
 )
 
@@ -172,17 +173,18 @@ func TestRunScriptBuildsPackagesForThoseWhoNeedThem(t *testing.T) {
 
 func TestRunScriptBuildsTheReleaseForThoseWhoNeedIt(t *testing.T) {
 	for pattern, want := range map[string]string{
-		"^TestUpgradeFrom.*$":      "0.1.3 0.2.0 0.3.0",
-		"TestUpgradeFrom020":       "0.2.0",
-		"TestPackageUpgrade":       "",
-		"TestSmokeIsCleanDebian13": "",
+		"^TestUpgradeFrom.*$":              "0.1.3 0.2.0 0.3.0 0.9.0",
+		"TestUpgradeFrom020":               "0.2.0",
+		"TestUpgradeFromTheNewestRelease$": "0.9.0",
+		"TestPackageUpgrade":               "",
+		"TestSmokeIsCleanDebian13":         "",
 	} {
 		out, status, calls := runScript(t, "1", pattern, false)
 		if status != 0 {
 			t.Fatalf("%s: status %d, output:\n%s", pattern, status, out)
 		}
 		var built []string
-		for _, version := range []string{"0.1.3", "0.2.0", "0.3.0"} {
+		for _, version := range []string{"0.1.3", "0.2.0", "0.3.0", "0.8.0", "0.9.0", "0.10.0-rc1"} {
 			made, sent := strings.Contains(calls, "checkout --quiet --detach v"+version+"\n"), strings.Contains(calls, "/simple-panel_released-"+version+".deb ")
 			if made != sent {
 				t.Errorf("%s: %s was built: %t, and sent: %t", pattern, version, made, sent)
