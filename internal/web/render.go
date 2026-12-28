@@ -218,6 +218,9 @@ func groupedDigits(n any) string {
 
 // capital writes the first letter of a text large.
 func capital(text string) string {
+	if text == "" {
+		return "" // DecodeRuneInString has another answer
+	}
 	first, size := utf8.DecodeRuneInString(text)
 	return string(unicode.ToUpper(first)) + text[size:]
 }

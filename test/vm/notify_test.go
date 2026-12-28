@@ -150,7 +150,7 @@ func TestUpgradeFrom040WithMails(t *testing.T) {
 		return
 	}
 	b := setUpBy(t, "0.4.0")
-	spec := phpSpec(t, "shop.test", setupPHP)
+	spec := openSpec(t, "shop.test", setupPHP)
 	b.jobSucceeds(t, "site", b.post(t, "/sites", map[string][]string{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	installDeb(t, newDeb)
 	within(t, 2*time.Minute, "the panel runs again", func() bool { return asksAsRoot(t).code != 2 })
