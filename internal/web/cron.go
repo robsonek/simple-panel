@@ -207,7 +207,7 @@ func (s *server) siteCronPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	form := cronForm{Enabled: true}
 	for _, preset := range cronJobPresetsOf(site) {
-		if preset.Key == r.URL.Query().Get(fillField) && len(list.Jobs) < api.MaxCronJobs {
+		if preset.Key == r.URL.Query().Get(fillField) {
 			form = preset.form(site)
 		}
 	}

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -455,5 +457,151 @@ func TestTheTabCronInAnotherLanguage(t *testing.T) {
 	}
 	if refused < 300 {
 		t.Errorf("only %d forms were refused", refused)
+	}
+}
+
+// Nothing on the tab and on the page of a job can be sent while the jobs cannot be changed, and both say why.
+func TestTheTabCronOfASiteThatIsBeingDeleted(t *testing.T) {
+	p, path := calmCron(t)
+	p.cronState.Jobs = append(p.cronState.Jobs, api.CronJobStatus{ID: 7, Schedule: "@daily", Command: "old", Enabled: true})
+	p.cronState.Jobs[0].Running, p.cronState.Jobs[0].Runs = true, 2
+	job := fmt.Sprintf("%s/%d", path, p.cronState.Jobs[0].ID)
+	fieldsets := func(page response) (open, disabled int) {
+		for n := range page.nodes() {
+			if n.Data == "fieldset" && has(n, "disabled") {
+				disabled++
+			} else if n.Data == "fieldset" {
+				open++
+			}
+		}
+		return open, disabled
+	}
+	pages := map[string]int{path: 5, job: 1} // stop, enable, delete, the new job and the one only on the server
+	for page, want := range pages {
+		if open, disabled := fieldsets(p.get(page)); open != want || disabled > 0 {
+			t.Errorf("%s: %d open and %d disabled", page, open, disabled)
+		}
+	}
+	p.confirmed(p.get(job), job, "command", "other")
+	p.finish(store.JobFailed, "no") // so there is also the button that applies them again
+	pages[path]++
+	site := p.site()
+	if _, err := p.Store.DeleteSite(t.Context(), site.ID, site.Version(), "Delete", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	pages[path]-- // what only the server has is not shown while something changes
+	for page, want := range pages {
+		res := p.get(page)
+		wantText(t, page, res, "The site is being deleted, so its cron jobs cannot be changed any more.")
+		if open, disabled := fieldsets(res); disabled != want || open > 0 {
+			t.Errorf("%s: %d open and %d disabled", page, open, disabled)
+		}
+	}
+}
+
+func TestWhatACronJobOffers(t *testing.T) {
+	p, path := calmCron(t)
+	job := fmt.Sprintf("%s/%d", path, p.cronState.Jobs[0].ID)
+	const goesOn = "A run that is going on is not stopped if you disable the job."
+	offers := func(what string, wants string) response {
+		t.Helper()
+		page := p.get(path)
+		var has []string
+		for _, action := range []string{"run", "stop", "enable", "delete"} {
+			for range page.forms(job + "/" + action) {
+				has = append(has, action)
+			}
+		}
+		if got := strings.Join(has, " "); got != wants {
+			t.Errorf("%s: %s, want %s", what, got, wants)
+		}
+		return page
+	}
+	page := offers("at rest", "run enable delete")
+	wantText(t, "at rest", page, "Schedule: 30 2 * * *")
+	if !strings.Contains(page.body, `<a href="`+job+`/output">`) || !strings.Contains(page.body, `href="`+job+`">Edit`) || strings.Contains(page.text(), goesOn) {
+		t.Errorf("at rest: %s", page.body)
+	}
+	for n := range page.nodes() { // app.js would show them in the time zone of the browser
+		if n.Type != html.TextNode || !strings.Contains(n.Data, " CET") {
+			continue
+		}
+		at := n
+		for at != nil && attr(at, "data-times") != "server" {
+			at = at.Parent
+		}
+		if at == nil {
+			t.Errorf("%q is not marked as a time of the server", n.Data)
+		}
+	}
+	p.cronState.Jobs[0].Running, p.cronState.Jobs[0].Runs = true, 1
+	wantText(t, "running", offers("running", "stop enable delete"), goesOn)
+	p.confirmed(p.get(job), job, "overlap", "on")
+	waiting := p.get(path)
+	if id := p.cron(p.site()).Version(); !strings.Contains(waiting.body, fmt.Sprintf(`<a class="btn" href="/jobs/%d">`, id)) {
+		t.Errorf("no way to the job that applies the change: %s", waiting.body)
+	}
+	p.finish(store.JobInterrupted, "")
+	p.cronState.Jobs[0].Overlap = true
+	page = offers("one that may overlap", "run stop enable delete")
+	wantText(t, "cut off", page, "Change the cron jobs of a.example: this job was cut off.", "Starts even if the previous run is still going.")
+
+	settings := sitePath(p.site()) + "/settings"
+	p.change(p.get(settings), settings, "enabled", "-")
+	p.finish(store.JobSucceeded, "")
+	p.cronState.Jobs[0].Running, p.cronState.Jobs[0].Runs, p.cronState.Jobs[0].Next = false, 0, time.Time{}
+	for n := range p.get(path).forms(job + "/run") {
+		for child := range n.Descendants() {
+			if child.Data == "fieldset" && !has(child, "disabled") {
+				t.Error("a job of a disabled site can be started")
+			}
+		}
+	}
+}
+
+// What somebody has typed stays, although no job can be added any more.
+func TestAFormForOneCronJobTooManyComesBack(t *testing.T) {
+	p, path := calmCron(t)
+	site, page := p.site(), p.get(path)
+	for i := len(p.cron(site).Jobs); i < api.MaxCronJobs; i++ {
+		if _, _, err := p.Store.AddCronJob(t.Context(), site.ID, p.cron(site).Version(), p.cron(site).Jobs[0], "x", 0, p.time); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := p.change(page, path, "command", "typed")
+	if res.StatusCode != http.StatusConflict || res.form(path).Get("command") != "typed" {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	wantText(t, "full", res, "This site has 50 jobs, the most it can have. Delete one to add another.")
+}
+
+func TestDetailsOfTheTabCron(t *testing.T) {
+	at := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	for took, want := range map[time.Duration]string{999 * time.Millisecond: "less than a second", time.Second: "1 s", 59 * time.Second: "59 s", time.Minute: "1 min 0 s", 3599 * time.Second: "59 min 59 s", time.Hour: "1 h 0 min", 25*time.Hour + time.Minute: "25 h 1 min"} {
+		if got := texts.InEnglish(tookWords(took)); got != want {
+			t.Errorf("%v: %q, want %q", took, got, want)
+		}
+	}
+	run := describeRun(api.CronJobStatus{Skipped: at}, "x", time.UTC)
+	if len(run.Now) != 1 || !run.Now[0].Warn || texts.InEnglish(run.Now[0].Text) != "The start at 23 Dec 2026, 09:00 UTC was left out: 10 runs were going, the most there can be." {
+		t.Errorf("a start that was left out, without any record: %+v", run.Now)
+	}
+
+	// The page Server cannot help with a site that was never created.
+	p := newCronPanel(t)
+	p.createSite("domain", "a.example", "kind", "static")
+	p.finish(store.JobFailed, "no")
+	p.cronState.Problem = "The site is not on the server yet."
+	path := sitePath(p.site()) + "/cron"
+	page := p.get(path)
+	if wantText(t, "never created", page, "The site is not on the server yet."); strings.Contains(page.text(), "says what to do") {
+		t.Error(page.text())
+	}
+
+	// To load the answer to a form again would send it again.
+	p, path = calmCron(t)
+	p.confirmed(p.get(path), path, "schedule", "@daily", "command", "x")
+	if polledEvery2s(t, p.get(path)); strings.Contains(p.post(path, cronVersionField, "99").body, "/cron/wait") {
+		t.Error("the answer to a form loads itself again")
 	}
 }
