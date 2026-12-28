@@ -333,13 +333,14 @@ func newKey(t *testing.T, name string) (path, public string) {
 	return path, strings.TrimSpace(string(data))
 }
 
-// etc returns what a second setup must not touch.
+// etc returns what a second setup must not touch. Not in it is what the agent has found out about updates: it looks for them
+// by itself, two minutes after its start.
 func etc(t *testing.T) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	for _, dir := range []string{"/etc", "/usr/share/keyrings", "/var/lib/simple-panel", "/home", "/root/.ssh"} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if errors.Is(err, fs.ErrNotExist) || path == panelDir {
+			if errors.Is(err, fs.ErrNotExist) || path == panelDir || path == "/var/lib/simple-panel/updates" {
 				return fs.SkipDir
 			}
 			if err != nil {
