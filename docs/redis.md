@@ -42,7 +42,7 @@ A cache that is full is nothing bad: the tab then says how many entries were rem
 - **"Starting":** it is reading its data, which takes longer if there is much of it.
 - **"Runs, but gives no answer":** it is there, but the panel cannot tell how it is. A long script of the site can be the reason. Load the page again in a moment.
 - **"Does not run", "Not set up" or "Not on the server":** what the site keeps in it is missing. The top of the tab says what to do.
-- **"Not removed":** you have removed it, but that has not worked, so it still runs with its data. The next change on the tab tries that again.
+- **"Not removed":** you have removed it, but that has not worked, so it is still there with its data. The next change on the tab tries that again.
 
 A Redis under **Only on the server** goes on running, but the panel does not know it, for example because it was installed again. **Take over** brings it into the list with its data.
 
