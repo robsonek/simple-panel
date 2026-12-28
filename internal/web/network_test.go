@@ -20,6 +20,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // networkPanel is a sitesPanel whose agent has one site and says what is wrong with its rules.
@@ -314,7 +315,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 	res = question("/allow-network", "network", "10.0.0.5", "network_port", "5432")
 	wantText(t, "the question", res, "This lets a.example reach 10.0.0.5 port 5432, over TCP and UDP.", "this server itself")
 	step(p.confirm(res), "Allow 10.0.0.5 port 5432 for a.example", "closed, except for port 25 of this server and 10.0.0.5 port 5432")
-	wantText(t, "with exceptions", p.get(p.path), "This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server Nobody seen there today Remove : port 25 of this server 10.0.0.5 port 5432 Not known who is there Remove : 10.0.0.5 port 5432 Allow something else")
+	wantText(t, "with exceptions", p.get(p.path), "This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server Nobody seen there today Remove : Port 25 of this server 10.0.0.5 port 5432 Not known who is there Remove : 10.0.0.5 port 5432 Allow something else")
 	wantText(t, "the overview", p.get(p.path+"/line"), "Closed with 2 exceptions. Show what it reaches")
 
 	res = question("/allow-network", "network", "10.1.2.3/16")
@@ -373,7 +374,7 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 		"in order":           {func(*networkPanel) {}, "Closed This site reaches", ""},
 		"in order, but":      {func(p *networkPanel) { p.answer.Problem = "the unit is <b>gone</b>" }, "Closed The unit is <b>gone</b>. This site reaches", ""},
 		"open on the server": {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Open This site reaches everything", "On the server: open. In the panel: closed, except for port 25 of this server."},
-		"another exception":  {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches the internet, its databases, the websites on this server and port 26 of this server. Exceptions: Port 25 of this server Nobody seen there today , not on the server yet Remove : port 25 of this server Port 26 of this server Nobody seen there today , only on the server, not in the panel Allow something", "On the server: closed, except for port 26 of this server."},
+		"another exception":  {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches the internet, its databases, the websites on this server, and also port 26 of this server. Exceptions: Port 25 of this server Nobody seen there today , not on the server yet Remove : Port 25 of this server Port 26 of this server Nobody seen there today , only on the server, not in the panel Allow something", "On the server: closed, except for port 26 of this server."},
 		"the rules are missing": {func(p *networkPanel) {
 			p.answer.Rules, p.answer.Problem = api.NetworkRulesMissing, "somebody has removed <b>them</b>"
 		}, "Open for now The network should be closed, but the rules for that are missing. Until they are back, this site reaches everything. Somebody has removed <b>them</b>.", ""},
@@ -1038,7 +1039,7 @@ func TestARemovalLooksOnceMore(t *testing.T) {
 		}
 	})
 	jobs := p.jobs()
-	if res := p.agree(question); res.StatusCode != 409 || !strings.Contains(res.text(), networkChanged) || p.jobs() != jobs {
+	if res := p.agree(question); res.StatusCode != 409 || !strings.Contains(res.text(), texts.InEnglish(networkChanged)) || p.jobs() != jobs {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }
@@ -1146,7 +1147,7 @@ func TestTwoChangesOfANetworkAtTheSameMoment(t *testing.T) {
 		}
 	})
 	res := p.confirm(question)
-	if res.StatusCode != 409 || !strings.Contains(res.text(), networkChanged) || p.network() != "closed, without exceptions" || p.site().Job.Title != "Another" {
+	if res.StatusCode != 409 || !strings.Contains(res.text(), texts.InEnglish(networkChanged)) || p.network() != "closed, without exceptions" || p.site().Job.Title != "Another" {
 		t.Errorf("%d, %s, %s: %s", res.StatusCode, p.network(), p.site().Job.Title, res.text())
 	}
 }
@@ -1169,7 +1170,7 @@ func TestOtherChangesKeepTheNetwork(t *testing.T) {
 
 // Of 168.63.129.16, a closed site only reaches the name server, although it is an address of the internet.
 func TestThePlatformOfAzureIsNoException(t *testing.T) {
-	if got := networkMistake("168.63.129.16"); !strings.HasSuffix(got, "A site only reaches the name server at this address.") {
+	if got := texts.InEnglish(networkMistake("168.63.129.16")); !strings.HasSuffix(got, "A site only reaches the name server at this address.") {
 		t.Errorf("%q", got)
 	}
 	target, err := ident.ParseProxyTarget("http://168.63.129.16:443")

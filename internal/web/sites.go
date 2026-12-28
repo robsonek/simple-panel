@@ -79,8 +79,8 @@ type siteView struct {
 
 	NotTaken string // see notTaken
 
-	Notice string // about the request, for the top of the page
-	Tab    any    // for the tab
+	Notice any // about the request, for the top of the page
+	Tab    any // for the tab
 }
 
 // Deleting reports whether the last job was to delete the site.
@@ -93,13 +93,13 @@ func (v siteView) Requested() bool { return v.Status() == store.SiteAttention &&
 // Missing reports whether the server lacks the site although it had it.
 func (v siteView) Missing() bool { return v.Trouble != nil && v.Trouble.Missing }
 
-func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, page string, site store.Site, notice string, tab any) error {
+func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, page string, site store.Site, notice, tab any) error {
 	return s.renderSitePage(w, r, status, page, page, site, notice, tab)
 }
 
 // renderSitePage is renderSite for a page below a tab, whose template is name and
 // whose tab is that of page.
-func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status int, name, page string, site store.Site, notice string, tab any) error {
+func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status int, name, page string, site store.Site, notice, tab any) error {
 	view := siteView{Site: site, Page: page, Notice: notice, Tab: tab}
 	if site.Spec.PHP != nil {
 		view.Unsupported = unsupported(site.Spec.PHP.Version, s.now())
@@ -495,8 +495,16 @@ func (s *server) serverNow(ctx context.Context) *api.ServerStatus {
 // whyNotClosed says why the network of a new site cannot be closed, or returns "". If that is not known, it is closed: then
 // the agent refuses the site if it cannot do that.
 func whyNotClosed(server *api.ServerStatus) string {
+	if reason := notClosable(server); reason != nil {
+		return texts.InEnglish(reason)
+	}
+	return ""
+}
+
+// notClosable is whyNotClosed for the pages whose texts are in the files. It returns nil if a network can be closed.
+func notClosable(server *api.ServerStatus) texts.Text {
 	if server == nil || networkBroken(*server) == "" {
-		return ""
+		return nil
 	}
 	return cannotClose(networkBroken(*server))
 }
@@ -1236,13 +1244,16 @@ func callAgentWithin[Resp any](ctx context.Context, s *server, limit time.Durati
 	return resp, err
 }
 
-// agentProblem explains an error of callAgent.
-func agentProblem(err error) string {
+// agentProblem explains an error of callAgent, for a page that has not moved into the files yet.
+func agentProblem(err error) string { return texts.InEnglish(aboutAgent(err)) }
+
+// aboutAgent is agentProblem for the pages whose texts are in the files.
+func aboutAgent(err error) texts.Text {
 	var reported *rpc.Error
 	if errors.As(err, &reported) {
-		return "The server agent could not check this. The reason is in the log of the panel."
+		return texts.Of("common.agent_could_not_check")
 	}
-	return "The panel cannot reach its agent, the service that manages this server."
+	return texts.Of("common.agent_not_reached")
 }
 
 // offerPHP fills in the PHP versions that a form offers.
