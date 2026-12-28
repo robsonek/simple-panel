@@ -89,6 +89,25 @@ type serviceRow struct {
 	Install   string     // the command that brings back one that was replaced, or ""
 	SiteID    int64      // for the PHP of a site that the panel knows
 	Can, Down bool       // it can be restarted here, and that is a start because it does not run
+	Unlisted  bool       // only the server has the site
+	OnlyUntil bool       // the PHP of a site runs, but only until the server restarts
+}
+
+// doubtsAboutPHP returns why the PHP of a site does not run as usual. "All running" is only about those without any.
+func doubtsAboutPHP(service api.ServiceState) (doubts []string) {
+	for _, one := range []struct {
+		doubt bool
+		why   string
+	}{
+		{service.State != api.ServiceRuns || service.Instead != "", "it does not run"},
+		{service.Disabled, "it does not start again with the server"},
+		{!service.OldSince.IsZero() || service.OldReason != "", "it runs the program from before an update"},
+	} {
+		if one.doubt {
+			doubts = append(doubts, one.why)
+		}
+	}
+	return doubts
 }
 
 // missesWithout is what is missing as long as a service does not run.
@@ -136,7 +155,6 @@ func (h *health) serviceRows() (rows, php []serviceRow) {
 				row.statusLabel, row.Install = statusLabel{texts.Of("server.replaced", "package", service.Instead), "status-orange"}, "sudo apt-get install cron"
 			}
 		}
-		usual := service.State == api.ServiceRuns && !service.Disabled && row.Old == ""
 		if service.Site == nil {
 			rows = append(rows, row)
 			continue
@@ -144,9 +162,10 @@ func (h *health) serviceRows() (rows, php []serviceRow) {
 		if site := h.site(*service.Site); site != nil {
 			row.SiteID = site.ID
 		} else {
-			row.Can = false
+			row.Can, row.Unlisted = false, true
 		}
-		if usual {
+		row.OnlyUntil = service.Disabled && service.State == api.ServiceRuns
+		if len(doubtsAboutPHP(service)) == 0 {
 			row.Title = texts.Verbatim(service.Site.String())
 			php = append(php, row)
 			continue
@@ -175,13 +194,15 @@ type machineView struct {
 
 	Services []serviceRow
 	PHP      []serviceRow // of the sites where it runs as usual
-	Advised  bool         // everything is known that a recommendation could be about
-	Up       texts.Text   // for how long the server has been running, or nil
-	Reboot   time.Time    // from when on it can be restarted, if that is not possible yet
-	Pending  *updatesView
-	Jobs     []store.Job
-	Wait     string     // see waitForServer
-	Notice   texts.Text // why what was sent was not done, or nil
+	// OldUnknown: nobody can tell which services still run the program from before an update.
+	OldUnknown bool
+	Advised    bool       // everything is known that a recommendation could be about
+	Up         texts.Text // for how long the server has been running, or nil
+	Reboot     time.Time  // from when on it can be restarted, if that is not possible yet
+	Pending    *updatesView
+	Jobs       []store.Job
+	Wait       string     // see waitForServer
+	Notice     texts.Text // why what was sent was not done, or nil
 
 	Email, EmailError string // of the form
 }
@@ -206,7 +227,8 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	}
 	view.health, view.Jobs = h, jobs
 	view.Services, view.PHP = h.serviceRows()
-	view.Advised = h.allAdvised()
+	view.Advised = len(h.doubtsAboutAdvice()) == 0
+	view.OldUnknown = h.Services != nil && h.Services.OldUnknown
 	view.Bars, view.Unknown, view.About, view.Pending = h.bars(view.Services), h.unknownHere(), h.waiting(), h.updatesView(s.now())
 	if h.Server != nil {
 		if view.EmailError == "" {

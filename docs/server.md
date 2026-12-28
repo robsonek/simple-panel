@@ -10,7 +10,7 @@ Look at it once a week, for example, and have the server [send you a mail](notif
 
 ## The page of the server
 
-The page **Server** is short as long as all is well. What does not work is in red at its top, with the button that solves it. What can wait has an orange dot in the section that it is about. A line with an arrow unfolds, and says itself if something in it is not as usual: "Automatic updates: on, but not for MariaDB". What the panel could not find out just now is named at the top, so nothing is well only because it is missing.
+The page **Server** is short as long as all is well. What does not work is in red at its top, with the button that solves it, or with what to do. What can wait has an orange dot in the section that it is about. A line with an arrow unfolds, and says itself if something in it is not as usual: "Automatic updates: on, but not for MariaDB". What the panel could not find out just now is named at the top, so nothing is well only because it is missing. "Up to date" and "on for everything listed here" are only there if all of that is known.
 
 ## A disk that fills
 
@@ -206,6 +206,8 @@ The server looks for updates every 6 hours, and before an installation. Under **
 A package that is held back is not installed: somebody holds it with `apt-mark hold`, or others would have to be removed for it. The page names it.
 
 If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, unfold **Automatic updates** and choose **Turn off** beside this source. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.
+
+If you have added a repository of your own, for example that of Docker, the panel does not have its packages updated by themselves. The page names it as "other repositories" once something from there is pending, and **Install** installs it.
 
 If an installation was cut off, the page offers **Finish the installation** at its top.
 

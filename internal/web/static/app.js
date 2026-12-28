@@ -59,17 +59,23 @@
 		}
 	});
 
-	// A link to something that is folded unfolds it.
-	const unfold = () => {
-		const target = document.getElementById(location.hash.slice(1));
+	// A link to something that is folded unfolds it, each time: the address does not change with the second click.
+	const unfold = (hash) => {
+		const target = document.getElementById(hash.slice(1));
 		const fold = target?.matches("details") ? target : target?.querySelector(":scope > details");
 		if (fold) {
 			fold.open = true;
 			target.scrollIntoView();
 		}
 	};
-	document.addEventListener("DOMContentLoaded", unfold);
-	window.addEventListener("hashchange", unfold);
+	document.addEventListener("DOMContentLoaded", () => unfold(location.hash));
+	window.addEventListener("hashchange", () => unfold(location.hash));
+	document.addEventListener("click", (event) => {
+		const link = event.target.closest('a[href^="#"]');
+		if (link) {
+			unfold(link.getAttribute("href"));
+		}
+	});
 
 	// The menu of a narrow window, and that of the user. Both close when somebody turns to
 	// something else.

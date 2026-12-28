@@ -1067,7 +1067,9 @@ func (h *health) aboutUpdates(now time.Time) {
 			automatic("updates-off", "warning", "Automatic updates of "+name+" are turned off, but go on", fmt.Sprintf("A file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
 		case !source.Auto:
 			automatic("updates-off", "warning", "Automatic updates of "+name+" are turned off", waitingUpdates(u, source.Name)+" Security updates wait as well, until somebody installs them on the page Server.")
-			listed()
+			if len(u.Off) == 0 && !u.Unmet { // or the page only says that all is blocked
+				listed()
+			}
 		case !source.Really && len(u.Off) == 0:
 			automatic("updates-off", "warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
 		}
