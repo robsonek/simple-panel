@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"text/template/parse"
@@ -287,8 +288,10 @@ var seenAttributes = []string{"aria-label", "aria-description", "aria-placeholde
 // seenArguments are the names under which args gives a block what it shows.
 var seenArguments = []string{"label", "hint", "text", "title", "error", "placeholder"}
 
-// unseenWords are the functions whose strings nobody sees: names, addresses, and what something is compared with.
-var unseenWords = []string{"text", "eq", "ne", "lt", "le", "gt", "ge", "index", "static", "docs", "current"}
+// unseenWords are the functions whose strings nobody sees: names, addresses, and what something is compared with. Any
+// other string in a template counts as English, but for noWords. If one is a name that nobody sees, such as "success"
+// for a class, write it into the attribute with {{if}}, or let Go code choose it.
+var unseenWords = []string{"eq", "ne", "lt", "le", "gt", "ge", "index", "static", "docs", "current"}
 
 var letters = regexp.MustCompile(`\pL{2,}`)
 
@@ -311,6 +314,9 @@ func englishIn(t *testing.T, name, content string) (found []string) {
 					if !ok || !letters.MatchString(s.Text) || slices.Contains(unseenWords, function) {
 						continue
 					}
+					if noWords(s.Text) || function == "text" && (i == 1 || i%2 == 0) { // its key, and the names of the values
+						continue
+					}
 					if function == "args" {
 						if i%2 == 1 {
 							continue // a name
@@ -328,6 +334,41 @@ func englishIn(t *testing.T, name, content string) (found []string) {
 	}
 	return found
 }
+
+var (
+	address = regexp.MustCompile(`^(/|#|https?://)\S*$`)
+	// layout is what stands for a part of a time in Go.
+	layout = regexp.MustCompile(`\b(January|Jan|Monday|Mon|MST|UTC|PM)\b`)
+	// classes are those of the style sheets.
+	classes = sync.OnceValue(func() map[string]bool {
+		all := map[string]bool{}
+		for _, path := range []string{"static/app.css", "static/vendor/tabler/tabler.min.css"} {
+			content, err := files.ReadFile(path)
+			if err != nil {
+				panic(err)
+			}
+			for _, class := range regexp.MustCompile(`\.[a-z][a-z0-9-]*`).FindAllString(string(content), -1) {
+				all[class[1:]] = true
+			}
+		}
+		return all
+	})
+)
+
+// noWords reports whether a string is plainly nothing for people: an address, the classes of an element, of which one
+// has a hyphen, or the layout of a time.
+func noWords(text string) bool {
+	if address.MatchString(text) {
+		return true
+	}
+	if strings.Contains(text, "2006") || strings.Contains(text, "15:04") {
+		return !letters.MatchString(layout.ReplaceAllString(text, ""))
+	}
+	return strings.Contains(text, "-") && !slices.ContainsFunc(strings.Fields(text), func(one string) bool { return !classes()[one] })
+}
+
+// namesInData are the attributes whose words are names that a script compares.
+var namesInData = []string{"data-kinds"}
 
 // likeWords tells words from a name such as status-red.
 func likeWords(text string) bool {
@@ -364,7 +405,7 @@ func seen(content string) (found []string) {
 		})
 		for _, a := range token.Attr {
 			shown := slices.Contains(seenAttributes, a.Key) || a.Key == "value" && isButton
-			if shown && letters.MatchString(a.Val) || strings.HasPrefix(a.Key, "data-") && likeWords(a.Val) {
+			if shown && letters.MatchString(a.Val) || strings.HasPrefix(a.Key, "data-") && !slices.Contains(namesInData, a.Key) && likeWords(a.Val) {
 				found = append(found, a.Val)
 			}
 		}
@@ -411,9 +452,19 @@ func TestEnglishInATemplateIsFound(t *testing.T) {
 		`<optgroup label="Left">`:                                               "Left",
 		`<p data-said="Left" data-copy="the-right" data-zone="left over">`:      "Left|left over",
 		`{{if .X}}<code>{{else}}<code class="b">{{end}}x</code><p>Left</p>`:     "code has not as many ends as beginnings: give each branch both",
-		`<noscript><p class="x">{{.X}}</p></noscript>`:                          "",
-		`<noscript><p class="x">Left</p></noscript>`:                            "Left",
-		`x</code><p>Left</p>`:                                                   "code ends before it begins",
+		`{{text "p.a" "what" "left" "to" "/server/disk"}}`:                      "left",
+		`{{text "p.a" "what" "Left over"}}`:                                     "Left over",
+		`{{text "p.a" "what" (or .X "left") "to" (printf "/sites/%d" .ID)}}`:    "left",
+		`{{$class := "status-red"}}{{$button := "btn btn-primary"}}{{.At.Format "2 Jan 2006, 15:04 UTC"}}{{printf "%.2f" .X}}`: "",
+		`{{$x := "read-only"}}`:                        "read-only",
+		`{{$x := "alert-red card is-left"}}`:           "alert-red card is-left",
+		`{{$x := "danger"}}`:                           "danger",
+		`{{.At.Format "left 2006"}}`:                   "left 2006",
+		`{{printf "/sites/%d is left" .ID}}`:           "/sites/%d is left",
+		`<p data-kinds="php wordpress laravel">`:       "",
+		`<noscript><p class="x">{{.X}}</p></noscript>`: "",
+		`<noscript><p class="x">Left</p></noscript>`:   "Left",
+		`x</code><p>Left</p>`:                          "code ends before it begins",
 	} {
 		if got := strings.Join(englishIn(t, "x", content), "|"); got != want {
 			t.Errorf("%s: %q, want %q", content, got, want)

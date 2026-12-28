@@ -146,7 +146,7 @@ func inEnglish(english *Language, shown any, test bool) string {
 	if k, ok := shown.(*keyed); ok && k != nil {
 		what = "The text " + k.key
 	}
-	return "(" + what + " is missing here. That is a mistake in the panel, and its log says more.)"
+	return "(" + what + " is missing here. That is a mistake in the panel.)"
 }
 
 // Language writes texts.
