@@ -367,7 +367,7 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 		return ""
 	}
 	if !after.Network.Closed {
-		return inQuestion(texts.Of("sites_network.opens", "now", inShort(now)))
+		return inQuestion(texts.Of("sites_network.opens", "now", networkSettings(now)))
 	}
 	var more []texts.Text
 	for _, port := range after.Network.Ports {
