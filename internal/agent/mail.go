@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"syscall"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -48,7 +49,7 @@ func (a *Agent) ownMailOf(spec api.SiteSpec) (own ownMail, err error) {
 		}
 		for _, path := range append(paths, filepath.Join(dir, "php.ini")) {
 			data, err := os.ReadFile(path)
-			if err != nil && !errors.Is(err, fs.ErrNotExist) { // a link of a package that is gone
+			if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.EISDIR) { // a link of a package that is gone, and what PHP does not read either
 				return own, err
 			}
 			*set = *set || mailSetting.Match(data)

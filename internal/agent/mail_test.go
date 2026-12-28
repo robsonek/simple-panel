@@ -118,6 +118,7 @@ func TestWhoSetsSendmailPath(t *testing.T) {
 	} {
 		s := newServer(t)
 		s.write(tt.path, tt.content)
+		s.write("/etc/php/8.3/cli/conf.d/directory.ini/x", "") // PHP leaves it out
 		s.apply(spec)
 		if got := strings.Contains(s.read(poolPath(user)), "\nphp_admin_value[sendmail_path] = "+siteBin(user)+ours+"\n"); got != tt.fpm {
 			t.Errorf("%s: the pool has ours: %t", name, got)
