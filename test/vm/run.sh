@@ -28,6 +28,8 @@
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
 #
+# The VMs have the architecture of this machine: arm64 on a Mac, arm64 or amd64 on Linux.
+#
 # Must work with the bash 3.2 that ships with macOS.
 set -euo pipefail
 
@@ -41,6 +43,14 @@ reboot_file=/var/lib/sp-test-reboot
 own_reboot_file=/var/lib/sp-test-own-reboot
 handover_dir=/var/lib/sp-test-handover
 handover_file=/tmp/sp-handover.tar
+
+# What the base VM is created from, and all files that this is made of.
+template=$dir/lima.yaml
+template_files=("$template")
+if [ "$(uname -sm)" = "Linux x86_64" ]; then
+	template=$dir/lima-amd64.yaml
+	template_files+=("$template")
+fi
 
 die() {
 	echo "run.sh: $*" >&2
@@ -64,7 +74,7 @@ marker() {
 # source_hash prints what the marker of a VM must contain.
 source_hash() {
 	case $1 in
-	"$base") cat "$dir/lima.yaml" ;;
+	"$base") cat "${template_files[@]}" ;;
 	"$web_base") cat "$(marker "$base")" "$dir/web-packages.txt" ;;
 	esac | shasum -a 256 | cut -d' ' -f1
 }
@@ -95,7 +105,7 @@ create_vm() {
 	hash=$(source_hash "$name")
 	if [ "$name" = "$base" ]; then
 		echo "Creating $base (first run downloads the Debian image)..."
-		lima start --name "$base" "$dir/lima.yaml"
+		lima start --name "$base" "$template"
 	else
 		echo "Creating $web_base (installs nginx, PHP and MariaDB)..."
 		provision_web
@@ -112,8 +122,11 @@ provision_web() {
 		lima clone "$base" "$web_base" &&
 		rm -f "$(marker "$web_base")" && # a clone may bring that of its source
 		lima start "$web_base" &&
-		lima copy "$build/vm.test" "$web_base:/tmp/" &&
+		lima copy "$build/vm.test" "$build/simple-panel" "$web_base:/tmp/" &&
+		# apt asks the program of the panel before it installs anything, see internal/apt/guard.go.
+		lima shell --workdir / "$web_base" sudo install -m 0755 /tmp/simple-panel /usr/bin/simple-panel &&
 		lima shell --workdir / "$web_base" sudo SP_TEST_PREPARE_WEB=1 /tmp/vm.test &&
+		lima shell --workdir / "$web_base" sudo rm /usr/bin/simple-panel &&
 		rm -rf "$build"
 }
 
