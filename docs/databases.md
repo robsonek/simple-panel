@@ -49,7 +49,7 @@ MariaDB accepts connections only from the server itself. A program on your compu
 
 ## Other databases
 
-The panel manages only MariaDB. An application can use another database nevertheless, for example PostgreSQL that you have installed on this server or a server of its own. A new site does not reach it at first and gets "Connection refused", see [What a site reaches](sites.md#what-a-site-reaches). Allow it on the tab **Network** of the site:
+The panel manages only MariaDB. An application can use another database nevertheless, for example PostgreSQL that you have installed on this server or a server of its own. A new site does not reach it at first and gets "Connection refused", see [What a site reaches](sites.md#what-a-site-reaches). PostgreSQL then asks "Is the server running on that host and accepting TCP/IP connections?", although it runs. Allow it on the tab **Network** of the site:
 
 - **On this server:** its port, for example 5432.
 - **In a container on this server:** the port that the container publishes, and `127.0.0.1` as the host in the application. The public address of the server does not work for that.

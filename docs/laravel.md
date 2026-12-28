@@ -37,7 +37,7 @@ Point the DNS of the domain to the server first. The site then gets its certific
 
    **Do step 5 right after this.** Until then, the project runs with the settings for developers, and every error shows visitors parts of its code and settings. If you cannot go on at once, set a password on the tab **Access** first.
 
-   The server has no Node.js. Build the files for the browser on your computer and copy `public/build` to the server.
+   By itself, the server has no Node.js. Build the files for the browser on your computer and copy `public/build` to the server.
 
 5. **The settings.** Change these lines in `current/.env`. Otherwise visitors see the details of every error:
 
@@ -122,7 +122,7 @@ Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION
 
    ```sh
    cd current
-   php ../composer.phar require laravel/horizon
+   php ../composer.phar require --update-no-dev laravel/horizon
    php artisan horizon:install
    cd ..
    ```
@@ -159,6 +159,42 @@ Without `auto_tls=false`, Laravel wants a certificate for `127.0.0.1`, which no 
 
 `MAIL_MAILER=sendmail` does not work in a site. After each change of `.env`, run `php current/artisan config:clear` and `simple-panel site reload`.
 
+## PDF files with a browser
+
+A package such as Browsershot has Chromium print a page. That works in a site, and nothing has to be allowed in the network for it. The server needs Chromium and Node.js, which the administrator installs once for all sites:
+
+```sh
+sudo apt-get install chromium nodejs npm
+```
+
+Then log in to the site. The first line goes into its directory and not into `current`, so that it stays with each new release. Chromium is there already and is not downloaded again. Version 24 of Puppeteer is the last one that is made for the Node.js of Debian 13:
+
+```sh
+PUPPETEER_SKIP_DOWNLOAD=1 npm install puppeteer@24
+cd current
+php ../composer.phar require --update-no-dev spatie/browsershot
+cd ..
+```
+
+If you use [Deployments](deployment.md), run only the first line there, and `composer require spatie/browsershot` on your computer.
+
+The project has to say where Chromium is, and that it starts without a sandbox of its own, because it cannot make one here:
+
+```php
+Browsershot::url('https://example.com/invoice/1')
+    ->setChromePath('/usr/bin/chromium')
+    ->noSandbox()
+    ->preventUnsuccessfulResponse()
+    ->save(storage_path('app/invoice.pdf'));
+```
+
+- **Without `noSandbox()`,** the error is "No usable sandbox!".
+- **Without `preventUnsuccessfulResponse()`,** a page that shows an error becomes a PDF of that error.
+- **The browser is not logged in.** For a page that only a customer may see, it prints the page for the login. Give it the finished page instead, with `Browsershot::html(view('invoice', ['invoice' => $invoice])->render())` in place of the first line.
+- **Make PDF files in the queue.** Each one starts a whole browser, and one of a page of the same site needs a second process of PHP while the first one waits.
+- **Print only pages of your own.** A strange page that breaks into the browser gets everything that the site has.
+- **For Chinese, Japanese or Korean,** the administrator also installs `fonts-noto-cjk`.
+
 ## Jobs that take long
 
 Laravel itself ends a job after 60 seconds, whatever the panel does. For a longer one, three numbers have to fit together, each larger than the one before:
@@ -194,7 +230,7 @@ If the migrations change something that a job at work still needs, have the queu
 
 - **500, or an empty page.** Look at `storage/logs/laravel.log` in the project, and at the tab **Logs**.
 - **404 or 403 from nginx.** The public directory of the site is empty, or the project is in another one. The tab **Overview** says which one it is.
-- **"Connection refused" with an address of this server or of a private network.** A new site does not reach other services there, see [What a site reaches](sites.md#what-a-site-reaches). For the mail server on this server, see [Mails](#mails). For PostgreSQL on this server, allow the port 5432 on the tab **Network**. MariaDB, the Redis on the tab **Redis** and everything in the internet need nothing.
+- **"Connection refused" or "Could not connect to server", with an address of this server or of a private network.** A new site does not reach other services there. The tab **Network** lists it under **Refused lately** and says what to enter to allow it, see [If something is refused](sites.md#if-something-is-refused). For the mail server on this server, see [Mails](#mails). For PostgreSQL on this server, allow the port 5432 on the tab **Network**. MariaDB, the Redis on the tab **Redis** and everything in the internet need nothing.
 - **Nobody gets a mail, and there is no error.** See [Mails](#mails).
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **A command says that a PHP extension is missing.** See [Extensions](php.md#extensions).

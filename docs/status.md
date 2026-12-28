@@ -38,6 +38,8 @@ The line **Network** of a site has "open" or "closed", and the exceptions of a c
 
 "closed by its settings" means that the server is to close the network, but that it is not certain whether the rules for that are in place. If something is wrong with them, that is among the problems. In the same way, "open by its settings" is a site that may still be refused something, because the rules could not be changed when it was opened. The user of a site always reads "by its settings": how the server is protected, only its administrator learns.
 
+If something of your site cannot connect to a service, this line says whether the network is closed and what is allowed besides. It is changed in the panel, see [If something is refused](sites.md#if-something-is-refused).
+
 ## The exit code
 
 | Exit code | What it means |
@@ -147,6 +149,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `service-old-program` | A service still runs the program from before an update |
 | `network-rules` | The rules for what sites reach in the network are missing or out of date, a closed site could start without them, or closed sites did not start with the server because of them |
 | `disk-full` | A disk is almost full |
+| `disk-growing` | A disk will be full soon if it goes on like this |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
 | `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be |

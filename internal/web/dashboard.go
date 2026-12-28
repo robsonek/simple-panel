@@ -223,7 +223,7 @@ var dashboardQuestions = []struct {
 	{"the configuration of nginx", []string{"nginx-config"}},
 	{"the settings of the server", []string{"clock"}},
 	{"the notifications by mail", []string{"notify-failed", "notify-stopped"}},
-	{"what the sites take of the disks", nil},
+	{"what the sites take of the disks", []string{"disk-growing"}},
 }
 
 // health asks for everything at once, so it takes as long as the slowest answer.
@@ -270,10 +270,10 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		}
 	}
 	if h.Server != nil && len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0 {
-		h.cannotCheck("the disks", inAgentLog, "disk-full")
+		h.cannotCheck("the disks", inAgentLog, "disk-full", "disk-growing")
 	}
 	if h.Server != nil && len(h.Server.UnknownDisks) > 0 {
-		h.cannotCheck("the disk with "+enumerate(h.Server.UnknownDisks), inAgentLog, "disk-full")
+		h.cannotCheck("the disk with "+enumerate(h.Server.UnknownDisks), inAgentLog, "disk-full", "disk-growing")
 	}
 	if h.Server != nil && h.Server.EmailUnknown {
 		h.cannotCheck("the e-mail address for Let's Encrypt", inAgentLog, "email-pending")
@@ -295,6 +295,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutNginx()
 	h.aboutServices(s.now())
 	h.aboutServer(s.now())
+	h.aboutGrowth(s.now())
 	h.aboutSettings(hidden)
 	h.aboutFirewall()
 	h.aboutBackups(s)

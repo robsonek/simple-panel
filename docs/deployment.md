@@ -35,7 +35,7 @@ What has to survive a deployment, such as the settings and the uploads, is in `s
    git ls-remote git@github.com:you/shop.git
    ```
 
-   "Connection refused" for a git server on this server or in a private network means that the site does not reach it yet: allow port 22 of this server, or the address of the git server with port 22, on the tab **Network**, see [What a site reaches](sites.md#what-a-site-reaches).
+   "Connection refused" for a git server on this server or in a private network means that the site does not reach it yet. Over HTTPS it is "Could not connect to server". Allow port 22 of this server, or the address of the git server with port 22, and for HTTPS port 443, on the tab **Network**, see [What a site reaches](sites.md#what-a-site-reaches).
 
 4. **The settings of the project.** Put them into `shared` before the first deployment. For another project than Laravel, see [below](#for-another-project). For Laravel, that is the file `.env`. Without it, Deployer takes `.env.example`, which has the debug mode on, and every error shows visitors parts of your code and settings:
 
@@ -85,7 +85,7 @@ If one of them fails, the ones after it are not run, and nothing has changed for
 
 2. Put the file `deploy.php` next to `composer.json`. Take [the example](#a-complete-example-for-laravel), and change four things in it: the address of the repository, the server, the user and the path. The server and the user are in the command on the tab **SSH**: the user is before the `@`, and the server behind it.
 
-3. The server has no Node.js, so the example builds the files for the browser on your computer, and uploads them. That needs `npm` and `rsync` there, and the file `package-lock.json` in the project, which `npm install` makes. If the project has no such files for the browser, remove the task `build` and the line with `after` below it.
+3. By itself, the server has no Node.js, so the example builds the files for the browser on your computer, and uploads them. That needs `npm` and `rsync` there, and the file `package-lock.json` in the project, which `npm install` makes. If the project has no such files for the browser, remove the task `build` and the line with `after` below it.
 
 4. Commit all of this, and push it.
 

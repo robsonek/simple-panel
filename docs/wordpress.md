@@ -90,6 +90,7 @@ WordPress recommends the extension imagick, which is not installed, but works wi
 - **WordPress asks for FTP data.** The files belong to another user than that of the site. Copy them with the login from the tab **SSH**, and not as the administrator of the server.
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **404 or 403 from nginx.** The public directory of the site is empty, or the files are in another one, for example in `public/wordpress`.
-- **No mail arrives.** The panel has no mail server. Use a plugin that sends over the SMTP server of your mail provider.
+- **No mail arrives.** See [Mails](#mails).
+- **"cURL error 7: Failed to connect to ... port ...: Could not connect to server".** A plugin needs another service on this server or in a private network, which a new site does not reach. The tab **Network** lists it under **Refused lately** and says what to enter to allow it, see [If something is refused](sites.md#if-something-is-refused). WordPress itself needs nothing there: updates, plugins and the checks under Site Health work as they are.
 - **A plugin wants to change `.htaccess`.** Such a file has no effect here. If the plugin offers directives for nginx, see [Directives for nginx](own-settings.md#directives-for-nginx).
 - Everything else is in the log, see [Logs](logs.md).
