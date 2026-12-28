@@ -32,7 +32,9 @@
   "is_here": "The server has this site, so it was not restored.",
   "running_send_again": "A restore of this site is running, so nothing was done. Send the form again once it has ended.",
   "running_load_again": "A restore of this site is running, so nothing was done. Load this page again once it has ended.",
-  "name_taken": "{why}. Nothing was restored.",
+  "name_taken": "{name} already belongs to the site {site}. Nothing was restored.",
+  "name_given_up": "{name} still belongs to the site {site}, until a change of that site without this name has succeeded. Nothing was restored.",
+  "name_being_restored": "{name} is being restored from a backup, so no other site can have this name until that has ended. Nothing was restored.",
 
   "ask": "This brings {site} back from the backup of {backup}.",
   "ask_comes_back": "Comes back: its files, databases with their passwords, settings and certificates, as they were then.",

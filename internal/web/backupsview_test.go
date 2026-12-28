@@ -607,6 +607,9 @@ func TestASiteIsNotSavedBecauseSomethingIsMissing(t *testing.T) {
 		"Lacks":       {func(at *api.BackupPlace) { at.Site.Error, at.Site.Lacks = "shop is gone", []string{"shop"} }, "Remote Lacks a database shop is gone. Its last backup there, which has everything else, is from"},
 		"Note":        {func(at *api.BackupPlace) { at.Site.Note = "2 files" }, "Remote Lacks files 2 files. Its last backup"},
 		"no record":   {func(at *api.BackupPlace) { at.Site = nil }, "Remote No backup yet"},
+		"LastBegan":   {func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(-7 * time.Hour) }, "Remote Left out The last backup of everything left it out"},
+		"nothing":     {func(at *api.BackupPlace) { at.Own = &api.PlaceItself{Error: "no route", Whole: true} }, "Remote Failed The last backup of everything could save nothing there: no route. Its last backup"},
+		"cut off":     {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-time.Hour) }, "Remote Cut off The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off before this site was saved. Its last"},
 		"a check":     {func(at *api.BackupPlace) { at.CheckError = "x" }, "Remote Maybe damaged"},
 	}
 	for name, tt := range bad {
@@ -626,6 +629,47 @@ func TestASiteIsNotSavedBecauseSomethingIsMissing(t *testing.T) {
 		p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupRemote, ID: snapID, Time: timeOfTests.Add(-time.Hour)}}
 	})
 	wantText(t, "a backup that the place knows nothing about", p.get(path), "Remote No new one yet There is an earlier backup of it there, from 23 Dec 2026, 09:01 UTC .")
+}
+
+// The tab says nothing that the page Backups does not, whatever comes together.
+func TestTheTabHidesNoStateEither(t *testing.T) {
+	path := ""
+	eachBackupState(t, func(state backupState, p *serverPanel) {
+		if path == "" {
+			path = sitePath(p.site()) + "/backups"
+		}
+		page := p.get(path)
+		text := page.text()
+		wrong := func(what string) { t.Errorf("%s: %s: %s", state, what, text) }
+		for _, reason := range state.reasons {
+			// Of a run in which something was wrong with the place alone, the site knows nothing. If the site has a reason of
+			// its own, that one counts.
+			if state.run != "failed" && state.run != "never succeeded" && !(state.run == "nothing" && strings.HasPrefix(state.site, "failed")) || reason == "a table is broken" {
+				if !strings.Contains(text, reason) {
+					wrong("it does not say " + reason)
+				}
+			}
+		}
+		saved := state.site == "saved" && slices.Contains([]string{"well", "failed", "never succeeded", "none has ended", "cut off"}, state.run)
+		if state.run == "cut off" { // the site was saved before that
+			saved = false
+		}
+		if strings.Contains(text, "Remote Saved") != saved || !strings.Contains(text, "On this server Saved") {
+			wrong("saved, or not")
+		}
+		if strings.Contains(text, "no backup of it") || strings.Contains(text, "Remote No backup yet") {
+			wrong("there is one")
+		}
+		if off := state.next == "off"; off != strings.Contains(text, "Next backup Not scheduled") {
+			wrong("the timer")
+		}
+		if timed := state.next == "tomorrow" || state.next == "soon"; timed != strings.Contains(text, "every day") {
+			wrong("the timetable")
+		}
+		if disabled := strings.Count(page.body, "<fieldset disabled>"); disabled != map[bool]int{true: 2}[state.next == "runs"] {
+			wrong(fmt.Sprintf("%d forms cannot be used", disabled))
+		}
+	})
 }
 
 // The tab of a site and the page of one that is not on the server, in a language that has only files.
@@ -706,6 +750,15 @@ func TestTheBackupsOfASiteInAnotherLanguage(t *testing.T) {
 	q.list.Newest = &q.list.Snapshots[1]
 	look("not listed", q.get(missingPath), 200)
 	look("its backup is gone", q.post(missingPath, "version", "0", "backup", "local x"), 422)
+	for _, taken := range []store.ErrDomainTaken{{}, {Given: true}, {Restoring: true}} {
+		taken.Name, taken.Owner = domain(missingName), "b.example"
+		if words, err := anotherLanguage(t).Plain(nameTaken(&taken)); err != nil || len(englishOn(response{body: words}, "a.example", "b.example")) > 0 {
+			t.Errorf("%+v: %s, %v", taken, words, err)
+		}
+		if words := texts.InEnglish(nameTaken(&taken)); words != taken.Error()+". Nothing was restored." {
+			t.Errorf("%q and %q", words, taken.Error())
+		}
+	}
 	q.confirm(q.panel.change(q.get(missingPath), missingPath))
 	title("while it runs", q.get(missingPath))
 	title("a second time", q.post(missingPath, "version", "0", "backup", "local "+snapID))

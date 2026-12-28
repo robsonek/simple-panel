@@ -263,7 +263,7 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 		// Its other names are only in the backup. The agent looks at them before it changes anything.
 		var taken *store.ErrDomainTaken
 		if err := s.Store.CheckNames(ctx, 0, api.SiteSpec{Domain: domain}); errors.As(err, &taken) {
-			return refuse(http.StatusConflict, nil, texts.Of("backups_restore.name_taken", "why", taken.Error()))
+			return refuse(http.StatusConflict, nil, nameTaken(taken))
 		} else if err != nil {
 			return want, false, err
 		}
@@ -326,7 +326,7 @@ func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want si
 	case errors.As(err, &taken) && taken.Restoring:
 		return s.renderRestorePage(w, r, http.StatusConflict, want.Site, restoreGoesOnNotice, nil)
 	case errors.As(err, &taken):
-		return s.renderRestorePage(w, r, http.StatusConflict, want.Site, nil, texts.Of("backups_restore.name_taken", "why", taken.Error()))
+		return s.renderRestorePage(w, r, http.StatusConflict, want.Site, nil, nameTaken(taken))
 	case err != nil:
 		s.audit(r, session.Login, api.OpSiteRestore, title, "not queued")
 		return err
@@ -337,6 +337,17 @@ func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want si
 }
 
 var restoreGoesOnNotice = texts.Of("backups_restore.running_load_again")
+
+// nameTaken says which site has a name, and that nothing was done because of that.
+func nameTaken(taken *store.ErrDomainTaken) texts.Text {
+	switch {
+	case taken.Restoring:
+		return texts.Of("backups_restore.name_being_restored", "name", taken.Name)
+	case taken.Given:
+		return texts.Of("backups_restore.name_given_up", "name", taken.Name, "site", taken.Owner)
+	}
+	return texts.Of("backups_restore.name_taken", "name", taken.Name, "site", taken.Owner)
+}
 
 // restoreGoesOn reports whether a site is being restored, although no job says so: the panel was
 // restarted meanwhile, or root does it. The server can seem to have the site by then, because a restore
