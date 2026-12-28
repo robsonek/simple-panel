@@ -10,7 +10,7 @@
   <div class="card-body">
     <h2 id="state-title">This server</h2>
     <dl class="facts">
-      <div><dt>Sites</dt><dd><a href="/sites">{{len .Sites}} {{if eq (len .Sites) 1}}site{{else}}sites{{end}}</a></dd></div>
+      <div><dt>Sites</dt><dd><a href="/sites">{{len .Sites}} {{if eq (len .Sites) 1}}site{{else}}sites{{end}}</a>{{with .OpenSites}}<br>{{.Title}}: <a href="/server#advice-of-{{.Key}}">Show what to do</a>{{end}}</dd></div>
       {{with .Server -}}
       <div><dt>Load</dt><dd>{{template "load" .}}</dd></div>
       <div><dt>Memory</dt><dd>{{template "memory" .}}</dd></div>

@@ -55,6 +55,12 @@ func devMain(listen string) error {
 			return err
 		}
 	}
+	// A new site is closed, and the setup of a server installs what that takes.
+	if _, err := os.Stat(nft); err != nil {
+		if out, err := exec.CommandContext(ctx, "apt-get", "-y", "-o", "DPkg::Lock::Timeout=60", "install", "nftables").CombinedOutput(); err != nil {
+			return fmt.Errorf("install nftables: %w\n%s", err, out)
+		}
+	}
 	if err := ensurePanelUser(); err != nil {
 		return err
 	}

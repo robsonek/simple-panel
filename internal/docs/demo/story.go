@@ -149,9 +149,9 @@ const selfSignedYet = "There is no certificate from Let's Encrypt yet, so the si
 
 // created adds a site.
 func (s *story) created(when time.Time, who string, spec api.SiteSpec) {
-	spec.User, spec.Enabled = ident.DeriveSiteUser(spec.Domain), true
+	spec.User, spec.Enabled, spec.Network.Closed = ident.DeriveSiteUser(spec.Domain), true, true
 	name := spec.Domain.String()
-	log := []string{"Preparing the user and the directories of the site", "Testing the configuration"}
+	log := []string{"Preparing the user and the directories of the site", "Closing the network of the site", "Testing the configuration"}
 	if spec.PHP != nil {
 		log = append(log, "Starting PHP")
 	}
@@ -330,7 +330,6 @@ func (s *story) past() *http.Cookie {
 		"Checking the package repository of Redis", "Installing Redis")
 	s.redis(at(time.October, 6, 12, 5), support, shopSite, api.RedisInstance{Name: ident.RedisNames()[1], MemoryMB: 128, Refuse: true}, "refuses new data when it is full")
 	s.program(at(time.October, 6, 12, 14), support, shopSite, "horizon", programHorizon)
-	s.changed(at(time.October, 7, 9, 2), admin, "Close the network of ", shopSite, func(spec *api.SiteSpec) { spec.Network.Closed = true }, "Closing the network of the site")
 	search := api.NetworkAccess{Network: must(ident.ParseNetwork("10.0.0.5")), Port: new(must(ident.ParsePort("9200")))}
 	s.changed(at(time.October, 7, 9, 20), admin, "Allow "+search.Text()+" for ", shopSite, func(spec *api.SiteSpec) { spec.Network.Networks = []api.NetworkAccess{search} }, "Changing what the site reaches in the network")
 

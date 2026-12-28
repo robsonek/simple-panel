@@ -175,6 +175,7 @@ type Agent struct {
 
 	// With mu:
 	networkProblem string   // see renewNetwork
+	networkInPlace bool     // networkProblem is not about the rules, which are there
 	networkAway    string   // why repairNetwork cannot bring the table back, or ""
 	networkLooked  bool     // renewNetwork has said how the rules are
 	networkClosed  bool     // a site is closed, or nobody can tell
