@@ -18,6 +18,9 @@ import (
 func TestUpgradeFrom040KeepsTheBackups(t *testing.T) {
 	b := setUpBy(t, "0.4.0")
 	waitForClock(t)
+	// The panel counts days, weeks and months in UTC, and restic in the time zone in which a backup was made. Around
+	// midnight, one of them can belong to another day for each.
+	output(t, "/usr/bin/timedatectl", "set-timezone", "UTC")
 	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	key := strings.TrimSpace(output(t, "/usr/bin/cat", localKey))
 	restic := func(args ...string) string {
@@ -54,7 +57,7 @@ func TestUpgradeFrom040KeepsTheBackups(t *testing.T) {
 	const every = 2 // days
 	for days := 150; days > 0; days -= every {
 		put(t, phpSpec(t, "shop.test", setupPHP), "version", time.Now().AddDate(0, 0, -days).String())
-		restic("backup", "--quiet", "--host", "shop.test", "--time", time.Now().AddDate(0, 0, -days).Format(time.DateTime), "/var/www/shop.test")
+		restic("backup", "--quiet", "--host", "shop.test", "--time", time.Now().UTC().AddDate(0, 0, -days).Format(time.DateTime), "/var/www/shop.test")
 	}
 	mustRun(t, "backup", "retention", "--days", "200")
 	before := backups()
