@@ -42,6 +42,7 @@ type How struct {
 	Name           string // in its certificate
 	Implicit       bool   // encrypted from the first byte, as at port 465
 	NoSTARTTLS     bool
+	Open           bool   // it takes mails without a login and without encryption, as one does from its own server
 	Auth           string // what it offers, such as "PLAIN LOGIN"
 	User, Password string
 	Refuse         map[string]string // answers to the commands with these first words, such as "RCPT"
@@ -266,7 +267,7 @@ func (s *Server) serve(conn net.Conn) {
 		case "MAIL", "RCPT":
 			address, _, _ := strings.Cut(line[strings.Index(line, "<")+1:], ">")
 			switch {
-			case !secure || !loggedIn:
+			case !how.Open && (!secure || !loggedIn):
 				say("530 5.7.0 log in first")
 				continue
 			case verb == "MAIL":

@@ -3,14 +3,18 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/status"
 )
 
 const confirmCommand = "sudo simple-panel ssh confirm"
@@ -74,6 +78,73 @@ func TestExceptionsOfSSHAreReported(t *testing.T) {
 	wantText(t, "unclear", p.get("/jobs"), unclear)
 	ssh = api.SSHStatus{Stale: true}
 	wantText(t, "stale", p.get("/jobs"), "it has not read them since", "sudo systemctl reload ssh")
+}
+
+// It is on every page for as long as it is so, also if the agent can tell nothing else about SSH.
+func TestSitesThatNobodyGetsInto(t *testing.T) {
+	p := signedIn(t)
+	var ssh api.SSHStatus
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			return api.ServerStatus{SSH: ssh}, nil
+		}
+		return nil, nil
+	})
+	const says = "Nobody can log in to"
+	if text := p.get("/jobs").text(); strings.Contains(text, says) {
+		t.Errorf("without a reason: %s", text)
+	}
+	var sites []ident.Domain
+	for i := range 30 {
+		sites = append(sites, domain(fmt.Sprintf("s%02d.example", i)))
+	}
+	for _, broken := range []bool{false, true} {
+		ssh = api.SSHStatus{Broken: broken, ShutOut: sites[:1]}
+		wantText(t, "one site", p.get("/jobs"), "Nobody can log in to s00.example over SSH", "The tab SSH of s00.example says why, and what to do.")
+		ssh.ShutOut = sites[:2]
+		wantText(t, "two", p.get("/jobs"), "Nobody can log in to 2 sites over SSH", "It is about s00.example and s01.example.")
+		ssh.ShutOut = sites
+		if w := aboutShutOut(sites)[0]; len(w.Names) != 30 || w.Names[4] != "s04.example" || w.Names[5] != "s05.example" || w.Names[29] != "s29.example" {
+			t.Errorf("a mail would not know all of them: %q", w.Names)
+		}
+		wantText(t, "many", p.get("/jobs"), "Nobody can log in to 30 sites over SSH", "It is about s00.example, s01.example, s02.example, s03.example, s04.example and 25 others.")
+	}
+}
+
+// What is not known is said on every page, next to what is known.
+func TestNobodyKnowsWhetherSitesCanBeReached(t *testing.T) {
+	p := newServerPanel(t)
+	const unknown = "The panel cannot tell whether the sites can be reached over SSH. The reason is in the log of the agent."
+	for name, c := range map[string]struct {
+		ssh  api.SSHStatus
+		also []string
+	}{
+		"alone":                {api.SSHStatus{Port: 22}, nil},
+		"with what is known":   {api.SSHStatus{Port: 22, Stale: true}, []string{"it has not read them since"}},
+		"not clear either":     {api.SSHStatus{Port: 22, Unclear: true}, []string{"cannot tell whether SSH lets some people in"}},
+		"without its settings": {api.SSHStatus{Broken: true}, []string{"SSH state unknown: the SSH server cannot read its configuration"}},
+	} {
+		p.status.SSH = c.ssh
+		for _, path := range []string{"/", "/jobs", "/sites"} {
+			if text := p.get(path).text(); strings.Contains(text, unknown) {
+				t.Errorf("%s, %s: it is known: %s", name, path, text)
+			}
+		}
+		p.status.SSH.ShutOutUnknown = true
+		for _, path := range []string{"/", "/jobs", "/sites"} {
+			page := p.get(path)
+			wantText(t, name+", "+path, page, append(c.also, unknown)...)
+			if strings.Count(page.text(), unknown) != 1 || strings.Contains(page.text(), "is in order") {
+				t.Errorf("%s, %s: %s", name, path, page.text())
+			}
+		}
+		if !c.ssh.Broken { // which the pages begin in another way
+			p.wantSameReport(p.get("/"))
+		}
+		if r := p.serverReport(); !slices.ContainsFunc(r.Unknown, func(m status.Missing) bool { return slices.Equal(m.Keys, []string{"ssh-sites"}) }) || r.ExitCode() == 0 {
+			t.Errorf("%s: the command says %+v", name, r.Unknown)
+		}
+	}
 }
 
 // The agent works and says that sshd cannot read its files.

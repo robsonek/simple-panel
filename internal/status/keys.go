@@ -13,15 +13,17 @@ var Keys = map[string]string{
 	"service-old-program": "a service still runs the program from before an update",
 	"network-rules":       "the rules for what sites reach in the network are missing or out of date, a closed site could start without them, or closed sites did not start with the server because of them",
 	"disk-full":           "a disk is almost full",
+	"disk-growing":        "a disk will be full soon if it goes on like this",
 	"reboot-needed":       "the server has to be restarted for an update",
 	"clock":               "nothing sets the clock of the server",
-	"kernel-guard":        "the kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, or sites ran without all this since the server has started",
+	"kernel-guard":        "the kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be",
 
 	"ssh-open":       "SSH accepts passwords, or logins of root",
 	"ssh-exceptions": "SSH makes exceptions for some connections",
 	"ssh-old-config": "the SSH server has not read its files since somebody has changed them",
 	"ssh-config":     "the SSH server cannot read its configuration",
 	"ssh-down":       "no SSH server runs",
+	"ssh-sites":      "nobody gets into sites over SSH, because it is not certain that the SSH server keeps them apart",
 
 	"firewall-off":  "there is no firewall, or it is off",
 	"firewall-open": "the firewall lets in whatever no rule is about",

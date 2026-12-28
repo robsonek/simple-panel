@@ -100,6 +100,10 @@ type Disk struct {
 	UsedBytes  uint64 `json:"used_bytes"`
 	TotalBytes uint64 `json:"total_bytes"`
 	Percent    int    `json:"percent"` // of space or of files, whichever is more
+	// Files are those that there are, with the directories, and TotalFiles how many there can be. Both are nil if the
+	// disk has no fixed number.
+	Files      *uint64 `json:"files"`
+	TotalFiles *uint64 `json:"total_files"`
 }
 
 // Service is one of those that all sites need. The PHP of a site is in Site.PHP.
@@ -142,11 +146,27 @@ type Site struct {
 	Network          *Network     `json:"network"`
 	Certificate      *Certificate `json:"certificate"`
 	Backups          []Place      `json:"backups"`
-	// BackupBytes is how large the site is in its last backup, with its databases. To count the files themselves
-	// takes too long.
+	Disk             *SiteDisk    `json:"disk"` // nil if it was not counted yet, or not known
+	// BackupBytes is how large the site is in its last backup, with its databases.
 	BackupBytes *int64 `json:"backup_bytes"`
 	// Differences are how the server is not as the panel has left it. They are only looked at for one site.
 	Differences []string `json:"differences"`
+}
+
+// SiteDisk is what a site takes of the disk. The server counts that every few hours.
+type SiteDisk struct {
+	Counted time.Time `json:"counted"`
+	Bytes   int64     `json:"bytes"` // the sum of those below
+	Files   int64     `json:"files"` // how many there are, with the directories
+	// AtLeast: not everything could be counted.
+	AtLeast bool `json:"at_least"`
+	// Old: it was counted more than a week ago.
+	Old            bool  `json:"old"`
+	FileBytes      int64 `json:"file_bytes"` // in the directory of the site
+	DatabaseBytes  int64 `json:"database_bytes"`
+	LogBytes       int64 `json:"log_bytes"`
+	RedisBytes     int64 `json:"redis_bytes"`
+	TemporaryBytes int64 `json:"temporary_bytes"`
 }
 
 // Values of Site.State for what the panel lists, and what is not on the server as it should be. Of a site that is

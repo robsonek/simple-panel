@@ -216,6 +216,18 @@
 			} catch {}
 		}
 	});
+	// A part of a page that is loaded afterwards says so, and must not say for ever that it is coming.
+	for (const failure of ["htmx:responseError", "htmx:sendError", "htmx:timeout"]) {
+		document.addEventListener(failure, (event) => {
+			const part = event.detail.elt;
+			for (const text of part?.querySelectorAll?.("[data-loading]") ?? []) {
+				text.hidden = true;
+			}
+			for (const text of part?.querySelectorAll?.("[data-not-loaded]") ?? []) {
+				text.hidden = false;
+			}
+		});
+	}
 	window.addEventListener("storage", () => {
 		if (refusedElsewhere()) {
 			stopAsking();

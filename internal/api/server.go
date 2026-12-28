@@ -119,6 +119,7 @@ type Unguarded struct {
 const (
 	UnguardedPorts  = "ports"  // the kernel does not take a guard of the ports
 	UnguardedKernel = "kernel" // or another one
+	UnguardedPeople = "people" // one of them also counts for people, whom it should let alone
 	UnguardedModule = "module" // a module is loaded that a restart of the server would leave out
 	UnguardedName   = "name"   // a site listens where systemd talks
 	UnguardedStart  = "start"  // the unit that does all this first has not done its work
@@ -147,6 +148,30 @@ type ServerSettings struct {
 	// of the kernel, or below 0 if one of the two is not known.
 	Redis      bool
 	Overcommit int
+
+	// People are accounts that are no sites and have a number of the range for sites.
+	People []Person
+	// PeopleDoubt is why it is not certain that nothing which keeps sites from something keeps any of them from it, or "" if that
+	// was seen. It begins small and has no full stop.
+	PeopleDoubt string
+	// Shared are accounts with the number of a site, which count as that site.
+	Shared []SharedNumber
+	// NumbersOfSites: useradd can give such a number to a new account.
+	NumbersOfSites bool
+	// PeopleUnknown: one of these could not be found out.
+	PeopleUnknown bool
+}
+
+// Person is an account of the server that is no site.
+type Person struct {
+	Name string
+	UID  int
+}
+
+// SharedNumber is an account with the number of a site.
+type SharedNumber struct {
+	Person
+	Site ident.Domain
 }
 
 // DatabaseMemory is what MariaDB keeps in the memory, and what of.
@@ -173,6 +198,9 @@ type Disk struct {
 	Path        string // of the first directory that is on it, for example "/"
 	Used, Total uint64 // in bytes. Used and what is left for programs can be less than Total
 	Percent     int    // that is used, of space or of files, whichever is more
+
+	Free             uint64 // in bytes, for programs
+	Files, FreeFiles uint64 // that there are, and that can still be made. Both are 0 if the disk has no fixed number of them
 }
 
 // FullDisk is the Percent from which on the panel warns.
@@ -479,8 +507,12 @@ type SSHStatus struct {
 	Unclear bool
 	// Down means that no SSH server runs.
 	Down bool
-	// Broken means that the server cannot read its configuration, so nothing else is known.
+	// Broken means that the server cannot read its configuration, so nothing else is known but ShutOut.
 	Broken bool
+	// ShutOut are the sites with SSH keys that nobody gets into, because it is not certain that the SSH server keeps their
+	// sessions apart. The answer to OpSSHKeysStatus says why and what to do. ShutOutUnknown: nobody can tell.
+	ShutOut        []ident.Domain `json:",omitempty"`
+	ShutOutUnknown bool           `json:",omitempty"`
 	// Stale means that all of this is what the files say, and that they were changed after
 	// the running server has read them.
 	Stale bool

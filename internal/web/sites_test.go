@@ -144,7 +144,7 @@ func TestSitesList(t *testing.T) {
 	site := p.activeSite("a.example", "kind", "wordpress", "php", "8.5")
 	p.activeSite("b.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
 	list := p.get("/sites")
-	wantText(t, "list", list, "a.example WordPress PHP 8.5 Active", "b.example Reverse proxy", "Add site")
+	wantText(t, "list", list, "a.example WordPress PHP 8.5 Disk: not known Active", "b.example Reverse proxy", "Add site")
 	if !strings.Contains(list.body, `href="`+sitePath(site)+`"`) {
 		t.Errorf("no link to the site: %s", list.body)
 	}
@@ -586,7 +586,7 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 	})
 	site, static := p.activeSite("a.example"), p.activeSite("b.example", "kind", "static")
 	page := p.get(sitePath(site) + "/server")
-	wantText(t, "PHP", page, "no files yet", "Add your SSH key", "/var/www/a.example/public", "create a database", "such as a mail server at 127.0.0.1 , PostgreSQL or a Redis of your own, allow that .")
+	wantText(t, "PHP", page, "no files yet", "Add your SSH key", "/var/www/a.example/public", "create a database", "such as a mail server at 127.0.0.1 , PostgreSQL or a Redis of your own, allow that . Until then it gets \"Connection refused\" or \"Could not connect to server\" there.")
 	if !strings.Contains(page.body, `href="`+sitePath(site)+`/network"`) {
 		t.Errorf("no way to its network: %s", page.body)
 	}
@@ -1261,7 +1261,7 @@ func TestRequestedSettingsAreNotShownAsFacts(t *testing.T) {
 	for _, status := range []store.JobStatus{store.JobFailed, store.JobInterrupted} {
 		p.finish(status, "message")
 		wantText(t, string(status), p.get(path), note, "Requested addresses", "Requested settings")
-		wantText(t, "list", p.get("/sites"), "PHP application (requested) PHP 8.5 (requested) Needs attention")
+		wantText(t, "list", p.get("/sites"), "PHP application (requested) PHP 8.5 (requested) Disk: not known Needs attention")
 		p.change(p.get(path), path+"/apply")
 	}
 	p.finish(store.JobSucceeded, "")

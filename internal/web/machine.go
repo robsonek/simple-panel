@@ -230,6 +230,10 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 			w.Path = "" // it leads here
 			view.About[w.Section] = append(view.About[w.Section], w)
 		}
+		if w.Path == diskPath {
+			w.Path = "" // each disk has a link there
+			view.About[stateSection] = append(view.About[stateSection], w)
+		}
 	}
 	for _, group := range view.Groups {
 		view.All = append(view.All, group.Source)

@@ -62,6 +62,8 @@ type server struct {
 	agentRoom    chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
 	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
+	networkTimeout  time.Duration // for what a site reaches, which no page waits for
+	backupTimeout   time.Duration // for the question before a site is brought back, which needs its backup
 	now             func() time.Time
 	static          *staticFiles
 	pages           pages
@@ -81,6 +83,8 @@ func newServer(d Deps) *server {
 		authTimeout:     10 * time.Second,
 		agentTimeout:    2 * time.Second,
 		databaseTimeout: api.DBSecretTimeout,
+		networkTimeout:  api.SiteNetworkWait + 2*time.Second,
+		backupTimeout:   api.BackupNetworkAnswer + 2*time.Second,
 		now:             time.Now,
 		static:          loadStatic(),
 		mux:             http.NewServeMux(),
@@ -114,6 +118,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/unlisted", s.unlistedSites)
 	s.handle("GET /sites/{id}", s.sitePage)
 	s.handle("GET /sites/{id}/server", s.siteOnServer)
+	s.handle("GET /sites/{id}/disk", s.siteOnDisk)
 	s.handle("GET /sites/{id}/changed-by-hand", s.changedByHand)
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
 	s.handle("POST /sites/{id}/settings", s.changeSite, destructive("Change the site"), prepared(s.prepareChange))
@@ -173,6 +178,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/ssh/unlisted/delete", s.deleteUnlistedKey, destructive("Delete the SSH key"), prepared(s.prepareUnlistedKeyDeletion))
 	s.handle("GET /sites/{id}/network", s.siteNetworkPage)
 	s.handle("GET /sites/{id}/network/line", s.siteNetworkLine)
+	s.handle("GET /sites/{id}/network/now", s.siteNetworkNow)
 	s.handle("POST /sites/{id}/network/close", s.changeNetwork(s.closeNetwork), asks("Close the network"), prepared(s.prepareNetwork(s.closeNetwork)))
 	s.handle("POST /sites/{id}/network/open", s.changeNetwork(s.openNetwork), destructive("Let this site reach everything"), prepared(s.prepareNetwork(s.openNetwork)))
 	s.handle("POST /sites/{id}/network/allow-port", s.changeNetwork(s.allowPort), destructive("Allow this port"), prepared(s.prepareNetwork(s.allowPort)))
@@ -214,6 +220,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /server/advice/hide", s.hideAdvice)
 	s.handle("POST /server/advice/show", s.showAdvice)
 	s.handle("POST /server/files/repair", s.repairFile, destructive("Write the file again"), prepared(s.prepareRepair))
+	s.handle("GET /server/disk", s.diskPage)
 	s.handle("GET /server/audit", s.auditPage)
 	s.handle("GET /jobs", s.jobs)
 	s.handle("GET /jobs/{id}", s.jobPage)

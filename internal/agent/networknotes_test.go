@@ -231,6 +231,14 @@ func TestWhatASiteHasTried(t *testing.T) {
 			t.Errorf("port %s: %s, want %s", port, uses[port], want)
 		}
 	}
+	// Unless a person has that number.
+	n.person("jan", 20777)
+	for _, note := range n.ask(a.Domain).Refused.Here {
+		if use := useOf(t, note.Use); note.Port.String() == "4600" && use != `{"Listeners":[{"Program":"evil"}],"Bridge":true}` {
+			t.Errorf("the program of a person: %s", use)
+		}
+	}
+	n.dropLine("/etc/passwd", "jan")
 	for i, want := range []string{"null", "null", "null", "null", `{"TargetOf":["container.test"],"Bridge":true,"OtherSite":true}`, `{"TargetOf":["far.test"],"OtherSite":true}`,
 		`{"TargetOf":["byname.test"],"OtherSite":true}`, `{"TargetOf":["named.test"],"OtherSite":true}`, `{"Bridge":true}`, "null"} {
 		note := got.Refused.Away[i]
@@ -354,6 +362,18 @@ func TestWhetherASiteHasItsRules(t *testing.T) {
 	defer n.networkLock.Unlock()
 	if got := n.ask(closed.Domain); got.Rules != api.NetworkRulesUnknown || !strings.Contains(got.Problem, "right now") {
 		t.Errorf("during a load: %s %q", got.Rules, got.Problem)
+	}
+}
+
+// The page puts them beside what counts in the network. The settings of the panel can be others.
+func TestTheSettingsThatTheServerHas(t *testing.T) {
+	n := newNotingKernel(t)
+	spec := closedSpec(proxySite(t, "app.test", "http://127.0.0.1:4000"), nil, nil)
+	spec.Enabled = false
+	n.apply(spec)
+	n.mustEnsure()
+	if got := n.ask(spec.Domain); got.Applied == nil || got.Applied.Fingerprint() != spec.Fingerprint() {
+		t.Errorf("%+v, want %+v", got.Applied, spec)
 	}
 }
 

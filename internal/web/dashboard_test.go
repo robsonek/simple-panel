@@ -31,6 +31,7 @@ type serverPanel struct {
 	broken   map[string]string           // states of sites by domain; "gone" is not on the server
 	silent   map[string]bool             // operations that get no answer
 	networks map[string]*api.NetworkSpec // of the sites by domain; not known without one
+	usage    func(*api.DiskUsage)
 }
 
 func newServerPanel(t *testing.T) *serverPanel {
@@ -109,6 +110,8 @@ func newServerPanel(t *testing.T) *serverPanel {
 			return api.ServerVersions{Versions: map[string]string{"debian": "13.2", "nginx": "1.28.0"}}, nil
 		case api.OpSiteUsage:
 			return usageFor(req)
+		case api.OpDiskUsage:
+			return p.diskUsage(req)
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		}
@@ -153,6 +156,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"a guard in the kernel", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedKernel, What: "sites can open sockets of unusual kinds: no such program"}, {About: api.UnguardedPorts, What: "sites can open ports"}}
 		}, "/server", []string{"The kernel does not keep sites from all that it should", "no such program; sites can open ports.", "sudo systemctl restart simple-panel-agent"}},
+		{"a guard that keeps people from something", func(p *serverPanel, _ store.Site) {
+			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedPeople, What: "accounts of people can be kept from ports: bind4: busy"}}
+		}, "/server", []string{"An account can be kept from what only sites should be kept from", "Accounts of people can be kept from ports: bind4: busy.", "Nothing is open that should not be."}},
 		{"a site at the name", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedName, What: "systemd tells somebody: a program of the user sp_x has the name (process 7)"}}
 		}, "/server", []string{"A site can hear what this server starts", "Systemd tells somebody: a program of the user sp_x has the name (process 7).", "turn that site off", "A restart of the server ends it as well"}},
@@ -218,7 +224,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"something else about files", func(p *serverPanel, _ store.Site) {
 			p.files.Notes = []string{"fail2ban does not know the port", "The kernel allows too much"}
 		}, "/server", []string{"Something about the files of the panel is not as it should be", "fail2ban does not know the port. The kernel allows too much."}},
-		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/", "backups on this server stop"}},
+		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server/disk", []string{"85%", "/", "backups on this server stop"}},
 		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has had no security fixes since 31 Dec 2028"}},
 		{"a job that failed", func(p *serverPanel, site store.Site) {
 			p.submitApply(site)
@@ -408,6 +414,7 @@ func TestTheDashboardLooksAtTheWaysIn(t *testing.T) {
 		"The firewall is off":                            func(p *serverPanel) { p.firewall.Active = false },
 		"The firewall lets in whatever no rule is about": func(p *serverPanel) { p.firewall.Incoming = "allow" },
 		"No SSH server runs":                             func(p *serverPanel) { p.status.SSH.Down = true },
+		"Nobody can log in to a.example over SSH":        func(p *serverPanel) { p.status.SSH.ShutOut = []ident.Domain{domain("a.example")} },
 	} {
 		p := newServerPanel(t)
 		if page := p.get("/"); strings.Contains(page.text(), want) || !strings.Contains(page.text(), "is in order") {

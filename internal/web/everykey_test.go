@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -15,7 +16,7 @@ import (
 
 // notOfASite are the keys of problems that no single site has.
 var notOfASite = []string{
-	"panel-stopped", "agent-stopped", "nginx-config", "service-replaced", "network-rules", "disk-full", "reboot-needed", "clock", "kernel-guard",
+	"panel-stopped", "agent-stopped", "nginx-config", "service-replaced", "network-rules", "disk-full", "disk-growing", "reboot-needed", "clock", "kernel-guard",
 	"ssh-open", "ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down", "firewall-off", "firewall-open",
 	"backup-none", "backup-unscheduled", "backup-damaged", "backup-not-expiring", "backup-no-remote",
 	"files-outdated", "files-changed", "files-attention", "email-pending", "notify-failed", "notify-stopped",
@@ -68,6 +69,7 @@ func causes() map[string]func(p *fullSitePanel) {
 		},
 		"site-differs":    func(p *fullSitePanel) { p.state.Drift = []string{"php.log is missing"} },
 		"site-attention":  func(p *fullSitePanel) { p.state.Warnings = []string{"The target is loose."} },
+		"ssh-sites":       func(p *fullSitePanel) { p.status.SSH.ShutOut = []ident.Domain{p.site.Spec.Domain} },
 		"php-old":         func(p *fullSitePanel) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC) },
 		"cron-failed":     func(p *fullSitePanel) { p.cron.Jobs[0].Last.ExitCode = 3 },
 		"cron-stopped":    func(p *fullSitePanel) { p.cron.Problem = "cron does not run" },
@@ -97,6 +99,7 @@ func (p *fullSitePanel) applies() {
 func (p *fullSitePanel) saysNothing() {
 	p.services.Services = slices.DeleteFunc(slices.Clone(p.services.Services), func(one api.ServiceState) bool { return one.Site != nil && *one.Site == p.site.Spec.Domain })
 	p.certs.Certificates = slices.DeleteFunc(slices.Clone(p.certs.Certificates), func(one api.UsedCertificate) bool { return one.Site != nil && *one.Site == p.site.Spec.Domain })
+	p.status.SSH.ShutOut = slices.DeleteFunc(slices.Clone(p.status.SSH.ShutOut), func(one ident.Domain) bool { return one == p.site.Spec.Domain })
 	p.programs, p.redis, p.state, p.cron, p.place = nil, nil, api.SiteState{}, api.CronStatus{Zone: "UTC"}, api.BackupSite{Domain: p.site.Spec.Domain}
 }
 

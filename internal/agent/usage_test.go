@@ -81,7 +81,7 @@ func (u *usageServer) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, err
 
 func (u *usageServer) site(name string) api.SiteUse {
 	u.t.Helper()
-	usage, err := u.diskUsage(u.t.Context(), struct{}{}, nil)
+	usage, err := u.diskUsage(u.t.Context(), api.DiskUsageQuery{}, nil)
 	if err != nil {
 		u.t.Fatal(err)
 	}
@@ -110,6 +110,7 @@ func TestASiteIsCounted(t *testing.T) {
 	u.write(redisDataDir+"/"+user+"-cache/dump.rdb", "x")
 	u.private("/var/tmp", "sp-fpm-"+user+".service")
 	u.private("/var/tmp", "sp-fpm-sp_b_test_012345.service")
+	u.private("/tmp", "sp-cron-"+user+"-7.service")
 	u.write(siteLogDir+"/a.test/php.log", strings.Repeat("x", 9000))
 	u.write(databasesPath, `{"Databases": {"shop": {"Site": "a.test", "User": "shop", "Complete": true}, "gone": {"Site": "a.test", "User": "gone", "Complete": true}, "other": {"Site": "b.test", "User": "other", "Complete": true}}}`)
 	u.write(mariadbDir+"/shop/a.ibd", strings.Repeat("x", 20000))
@@ -120,7 +121,7 @@ func TestASiteIsCounted(t *testing.T) {
 	if last == nil {
 		t.Fatal("nothing was counted")
 	}
-	if last.Files != (api.Amount{Bytes: 5000, Files: 7}) || last.Redis != (api.Amount{Bytes: 100, Files: 1}) || last.Temporary != (api.Amount{Bytes: 100, Files: 1}) || !last.Time.Equal(u.clock) {
+	if last.Files != (api.Amount{Bytes: 5000, Files: 7}) || last.Redis != (api.Amount{Bytes: 100, Files: 1}) || last.Temporary != (api.Amount{Bytes: 200, Files: 2}) || !last.Time.Equal(u.clock) {
 		t.Errorf("%+v", last)
 	}
 	if last.Logs.Bytes < 9000 || !slices.Equal(last.Unknown, []string{api.UseDatabases}) || !last.AtLeast() {
@@ -152,7 +153,7 @@ func TestASiteIsCounted(t *testing.T) {
 	if len(last.Databases) != 2 || last.Databases[1].Name.String() != "shop" || last.Databases[1].Bytes < 20000 || last.Databases[0].Bytes != 0 || last.AtLeast() {
 		t.Errorf("%+v", last)
 	}
-	if total := last.Total(); total.Bytes != 5200+last.Logs.Bytes+last.Databases[1].Bytes {
+	if total := last.Total(); total.Bytes != 5300+last.Logs.Bytes+last.Databases[1].Bytes {
 		t.Errorf("total %+v of %+v", total, last)
 	}
 }
@@ -262,6 +263,20 @@ func TestRootReadsNoMoreThanItsLimit(t *testing.T) {
 	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) || last.Temporary != (api.Amount{}) || last.Files.Files == 0 || last.Logs.Files == 0 {
 		t.Errorf("one more: %+v", last)
 	}
+	// Those in /tmp are temporary files as well, and it is said once.
+	for i := range names + 1 {
+		u.write(fmt.Sprintf(hostRoot+"/tmp/%d", i), "")
+	}
+	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) {
+		t.Errorf("both directories: %+v", last)
+	}
+	if err := os.Remove(u.at(hostRoot + "/var/tmp/one-more")); err != nil {
+		t.Fatal(err)
+	}
+	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) || last.Temporary.Files != 1 {
+		t.Errorf("only /tmp: %+v", last)
+	}
+	u.write(hostRoot+"/var/tmp/one-more", "")
 	seen := 0
 	if err := u.eachName(t.Context(), hostRoot+"/var/tmp", func(string) error { seen++; return nil }); err == nil || seen != names {
 		t.Errorf("%d names, %v", seen, err)
@@ -279,7 +294,7 @@ func TestRootReadsNoMoreThanItsLimit(t *testing.T) {
 	}
 
 	// Databases: too many files of one, and too many of them.
-	if err := os.RemoveAll(u.at(hostRoot + "/var/tmp")); err != nil {
+	if err := errors.Join(os.RemoveAll(u.at(hostRoot+"/var/tmp")), os.RemoveAll(u.at(hostRoot+"/tmp"))); err != nil {
 		t.Fatal(err)
 	}
 	u.private("/var/tmp", "sp-fpm-"+user+".service")
@@ -546,16 +561,16 @@ func TestAllSitesShareTheirPartOfTheTime(t *testing.T) {
 func TestPausesGrow(t *testing.T) {
 	r := &usageRecord{}
 	for row, want := range []time.Duration{usageEvery, usagePause, 2 * usagePause, 4 * usagePause, 8 * usagePause, 16 * usagePause, 32 * usagePause, usageEvery, usageEvery} {
-		if l := loadOf(r, attempt{row: row, pause: usagePause, took: time.Second}); l.every != want || l.took != time.Second {
+		if l := loadOf(r, attempt{row: row, pause: usagePause, took: time.Second}, usageEvery); l.every != want || l.took != time.Second {
 			t.Errorf("after %d: %+v, want %s", row, l, want)
 		}
 	}
-	if l := loadOf(r, attempt{row: 500, pause: usagePause}); l.every != usageEvery {
+	if l := loadOf(r, attempt{row: 500, pause: usagePause}, usageHurry); l.every != usageEvery {
 		t.Errorf("after many: %+v", l)
 	}
 	r.Counts = []api.SiteCount{{Took: time.Hour}}
 	for took, want := range map[time.Duration]time.Duration{time.Second: time.Hour, 2 * time.Hour: 2 * time.Hour} {
-		if l := loadOf(r, attempt{took: took}); l.took != want {
+		if l := loadOf(r, attempt{took: took}, usageEvery); l.took != want {
 			t.Errorf("the longer one counts: %+v, want %s", l, want)
 		}
 	}
@@ -836,6 +851,10 @@ func TestADeletedSiteLeavesNoCount(t *testing.T) {
 	files, err := filepath.Glob(u.at(usageDir + "/*"))
 	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "b.test.json" {
 		t.Errorf("%q, %v", files, err)
+	}
+	b := domain(t, "b.test")
+	if usage, err := u.diskUsage(t.Context(), api.DiskUsageQuery{Site: &b}, nil); err != nil || len(usage.Sites) != 1 || usage.Sites[0].Domain != b || usage.Disks != nil {
+		t.Errorf("about one site: %+v, %v", usage, err)
 	}
 	for path, mode := range map[string]fs.FileMode{usageDir: fs.ModeDir | 0o700, usagePath(domain(t, "b.test")): 0o600} {
 		if info, err := os.Stat(u.at(path)); err != nil || info.Mode() != mode {

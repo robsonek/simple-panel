@@ -38,6 +38,11 @@ const maxExceptions = 5
 // serverStatus implements api.OpServerStatus.
 func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (api.ServerStatus, error) {
 	server := a.machine()
+	shut, err := a.shutOutSites()
+	if err != nil {
+		slog.Warn("cannot tell whether sites can be reached over SSH", "error", err)
+	}
+	server.SSH.ShutOut, server.SSH.ShutOutUnknown = shut, err != nil
 	conf, err := sshd.Effective(ctx, a.run)
 	var exit *sysrun.ExitError
 	if errors.As(err, &exit) && exit.Code > 0 && ctx.Err() == nil { // not ended by a signal, as at the end of the agent
@@ -48,7 +53,8 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	if err != nil {
 		return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
 	}
-	status := api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root, Port: conf.Ports()[0]}
+	status := server.SSH
+	status.Passwords, status.Root, status.Port = conf.Passwords(), conf.Root, conf.Ports()[0]
 	// sshd leaves out what only holds for some connections.
 	lines, err := sshd.Lines(a.root)
 	if err != nil {
@@ -180,27 +186,46 @@ func (l *diskLook) look(find func() ([]api.Disk, []string)) ([]api.Disk, []strin
 }
 
 func (a *Agent) findDisks() (disks []api.Disk, unknown []string) {
-	seen := map[uint64]bool{}
-	for _, path := range diskPaths {
+	disks, unknown, _ = a.disksByDevice()
+	return disks, unknown
+}
+
+// isBelow reports whether a path is one of those that do not answer or is in one, so that each is said once.
+func isBelow(path string, unknown []string) bool {
+	return slices.ContainsFunc(unknown, func(above string) bool { return path == above || above != "/" && within(path, above) })
+}
+
+// disksByDevice is findDisks with the path of each disk by the number of its device.
+func (a *Agent) disksByDevice() (disks []api.Disk, unknown []string, devices map[uint64]string) {
+	paths := slices.Clone(diskPaths)
+	for _, place := range usagePlaces {
+		if !slices.Contains(paths, place.path) {
+			paths = append(paths, place.path)
+		}
+	}
+	devices = map[uint64]string{}
+	for _, path := range paths {
 		disk, device, err := a.disk(a.at(path))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			slog.Warn("cannot tell how full a disk is", "path", path, "error", err)
-			unknown = append(unknown, path)
+			if !isBelow(path, unknown) {
+				slog.Warn("cannot tell how full a disk is", "path", path, "error", err)
+				unknown = append(unknown, path)
+			}
 			continue
 		}
-		if disk.Path = path; !seen[device] {
-			seen[device] = true
+		if disk.Path = path; devices[device] == "" {
+			devices[device] = path
 			disks = append(disks, disk)
 		}
 	}
-	return disks, unknown
+	return disks, unknown, devices
 }
 
 // diskPaths are the directories that can have a disk of their own and that nothing works
-// without, the most important ones first.
+// without, the most important ones first. Those of usagePlaces come after them.
 var diskPaths = []string{"/", "/var", "/var/www", "/var/lib/mysql", "/var/log", "/var/backups", "/boot"}
 
 // diskOf describes the file system of path, and returns the number of its device.
@@ -218,10 +243,11 @@ func diskOf(path string) (d api.Disk, device uint64, err error) {
 		return d, 0, fmt.Errorf("%s: device unknown", path)
 	}
 	size := uint64(st.Bsize)
-	d.Total, d.Used = uint64(st.Blocks)*size, (uint64(st.Blocks)-uint64(st.Bfree))*size
+	d.Total, d.Used, d.Free = uint64(st.Blocks)*size, (uint64(st.Blocks)-uint64(st.Bfree))*size, uint64(st.Bavail)*size
+	d.Files, d.FreeFiles = uint64(st.Files)-uint64(st.Ffree), uint64(st.Ffree)
 	// Like df: what is reserved for root is neither used nor left. A file system without a
 	// fixed number of files says 0.
-	d.Percent = max(percent(d.Used, d.Used+uint64(st.Bavail)*size), percent(uint64(st.Files)-uint64(st.Ffree), uint64(st.Files)))
+	d.Percent = max(percent(d.Used, d.Used+d.Free), percent(d.Files, d.Files+d.FreeFiles))
 	return d, uint64(stat.Dev), nil
 }
 

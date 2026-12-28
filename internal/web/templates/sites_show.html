@@ -31,6 +31,12 @@
     {{- end}}
   </section>
   <section class="card-body">
+    <h2>Disk space</h2>
+    <div hx-get="/sites/{{.ID}}/disk" hx-trigger="load" aria-live="polite">
+      <p class="mb-0"><a href="/server/disk">Show what is on the disk</a></p>
+    </div>
+  </section>
+  <section class="card-body">
     <h2>{{if .Requested}}Requested settings{{else}}Details{{end}}</h2>
     <dl class="facts">
       <div><dt>Kind</dt><dd>{{(kindOf .Spec).Label}}</dd></div>
@@ -54,9 +60,19 @@
 <p class="mb-0">{{.Text}} <a href="/sites/{{.Site}}/tls">Show the certificate</a></p>
 {{- end}}
 
+{{/* What the site takes of the disk. Argument: its Space, and a Problem if that is not known. */}}
+{{define "site-disk" -}}
+{{if .Problem -}}
+<p class="mb-0">Not known. {{.Problem}}</p>
+{{- else}}{{with .Space -}}
+<p{{if not (or .Notes .Failed .Overdue .Old)}} class="mb-0"{{end}}>{{capital .Size}}{{if .Last}} in {{number .Amount.Files}} files and directories{{if .Parts}}: {{template "site-parts" .Parts}}{{end}}. Counted {{template "time" .Last.Time}}. <a href="/server/disk">Compare it with the others</a>{{else}}.{{if not .Failed}} The server counts a new site within some minutes.{{end}}{{end}}</p>
+{{template "site-notes" .}}
+{{- end}}{{end}}
+{{- end}}
+
 {{/* What the site reaches in the network. Argument: a networkLine. */}}
 {{define "network-line" -}}
-{{template "status-label" .}}{{with .Exceptions}} with {{.}}.{{end}} {{if .Differs}}The settings of the panel are others. {{end}}<a href="/sites/{{.Site}}/network">Show what it reaches</a>
+{{template "status-label" .}}{{with .Exceptions}} with {{.}}.{{end}} {{if .Differs}}{{if .Waits}}A job is about to change that.{{else if .Stays}}The settings of the panel are others.{{end}} {{end}}{{with .Refused}}New on the list of refusals: {{.Name}}, since {{template "time" .First}}. {{end}}<a href="/sites/{{.Site}}/network">Show what it reaches</a>
 {{- end}}
 
 {{/* How the site looks on the server. Argument: a serverState. */}}
@@ -77,7 +93,7 @@
   <li><a href="/sites/{{.ID}}/ssh">Add your SSH key</a>. That page then says how to log in.</li>
   <li>{{if .Laravel}}Put the project into <code>{{.Dir}}</code>, so that <code>artisan</code> is there{{else}}Copy the files to <code>{{.Dir}}</code>, for example over SFTP{{end}}.</li>
   {{if .Databases}}<li>If the site needs one, <a href="/sites/{{.ID}}/databases">create a database</a>.</li>{{end}}
-  {{if .Closed}}<li>If it uses something else on this server or in a private network, such as a mail server at <code>127.0.0.1</code>, PostgreSQL or a Redis of your own, <a href="/sites/{{.ID}}/network">allow that</a>. Until then it gets "Connection refused" there.</li>{{end}}
+  {{if .Closed}}<li>If it uses something else on this server or in a private network, such as a mail server at <code>127.0.0.1</code>, PostgreSQL or a Redis of your own, <a href="/sites/{{.ID}}/network">allow that</a>. Until then it gets "Connection refused" or "Could not connect to server" there.</li>{{end}}
 </ol>
 {{template "guide" .}}
 {{- end}}

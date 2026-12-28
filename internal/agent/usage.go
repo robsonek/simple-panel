@@ -28,7 +28,7 @@ import (
 // rights of the site, sees nothing but the directories of that one, in another place and read-only, and has little
 // memory: what the kernel remembers of a million files would otherwise take that of the sites. No process of the site
 // can reach it, because those have namespaces of their own for processes. A site can still close a directory or keep a
-// deleted file open. The first is said with the number. The second only shows in how full the disk is.
+// deleted file open. The first is said with the number. The second only shows in how full the disk is, see usagedisk.go.
 //
 // The logs of a site, and its databases, are in directories in which it can put nothing. Root reads the sizes of the
 // files there, and opens none. But how many files that are, others decide: a site makes tables, and every account of the
@@ -53,6 +53,10 @@ const (
 	usageEvery = 6 * time.Hour
 	usageShare = 0.05
 
+	// If a disk has changed much, they are counted this often, for more of the time.
+	usageHurry      = time.Hour
+	usageHurryShare = 0.1
+
 	// What has failed is tried again after usageSoon, and what was disturbed after usagePause. Each pause is twice as
 	// long as the last one, up to usageEvery.
 	usageSoon, usagePause = time.Hour, 10 * time.Minute
@@ -69,6 +73,7 @@ const (
 	usageLockWait = time.Second
 
 	hostRoot = "/proc/1/root" // what the server has at /. This process has a /tmp and a /var/tmp of its own
+	tmpPart  = "tmp"          // a name for the service, for a part of api.UseTemporary
 
 	// The counts of the last hours are kept, one for each day, and always the last one before the present one, however
 	// long ago that is.
@@ -138,8 +143,8 @@ type attempt struct {
 type load struct{ took, every time.Duration }
 
 // loadOf returns that for the next count. After one that came to nothing, that is one after a pause.
-func loadOf(r *usageRecord, t attempt) load {
-	l := load{t.took, usageEvery}
+func loadOf(r *usageRecord, t attempt, every time.Duration) load {
+	l := load{t.took, every}
 	if last := r.last(); last != nil {
 		l.took = max(l.took, last.Took)
 	}
@@ -215,22 +220,6 @@ func thinOut[T any](from []T, now time.Time, of func(T) time.Time, all, span, mo
 	return kept
 }
 
-// KeepUsage counts the sites until ctx ends.
-func (a *Agent) KeepUsage(ctx context.Context) {
-	// One that an agent has left behind that was killed would keep the first count from its start.
-	a.stopCount(ctx)
-	for wait := usageFirst; ; wait = usageLook {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-		if err := a.countSites(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("cannot count what the sites take of the disk", "error", err)
-		}
-	}
-}
-
 // countSites counts all sites that are due, one after the other. After each it looks anew who is, because with many
 // large sites that takes days, and a site that was added meanwhile must not wait for the end.
 func (a *Agent) countSites(ctx context.Context) error {
@@ -266,14 +255,14 @@ func (a *Agent) countSites(ctx context.Context) error {
 }
 
 // nextCount returns the site that is due and waits the longest, and says from when on each count is overdue. records
-// has what was read before, and those in busy are left out.
+// has what was read before, and those in busy are left out. What was counted before a disk has changed much is due earlier.
 func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, busy map[ident.Domain]bool) (next ident.Domain, found bool, err error) {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return next, false, err
 	}
 	var domains []ident.Domain
-	loads := map[ident.Domain]load{}
+	usual, sooner := map[ident.Domain]load{}, map[ident.Domain]load{}
 	now := a.now()
 	for _, acct := range accts.Users {
 		domain := acct.Domain
@@ -292,10 +281,11 @@ func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, busy map[ident.
 			}
 			records[domain] = record
 		}
-		loads[domain] = loadOf(records[domain], t)
+		usual[domain], sooner[domain] = loadOf(records[domain], t, usageEvery), loadOf(records[domain], t, usageHurry)
 	}
 	a.dropUsage(domains)
-	rest, late := share(loads, usageShare), map[ident.Domain]time.Time{}
+	rest, late := share(usual, usageShare), map[ident.Domain]time.Time{}
+	soon, asked := share(sooner, usageHurryShare), a.usage.now().Asked
 	slices.SortFunc(domains, func(a, b ident.Domain) int { return strings.Compare(a.String(), b.String()) })
 	var waits time.Time // since when next waits, zero if it was never counted
 	for _, domain := range domains {
@@ -305,7 +295,11 @@ func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, busy map[ident.
 			since = last.Time
 			late[domain] = since.Add(rest[domain] + usageLate)
 		}
-		if !busy[domain] && records[domain].due(t, rest[domain], now) && (!found || since.Before(waits)) {
+		wait := rest[domain]
+		if !asked.IsZero() && (last == nil || last.Time.Add(-last.Took).Before(asked)) { // it does not know what has changed
+			wait = soon[domain]
+		}
+		if !busy[domain] && records[domain].due(t, wait, now) && (!found || since.Before(waits)) {
 			next, waits, found = domain, since, true
 		}
 	}
@@ -448,11 +442,23 @@ type countedDir struct {
 func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int) (count api.SiteCount, err error) {
 	user := spec.User.String()
 	dirs := map[string]countedDir{api.UseFiles: {siteHome(spec.Domain), webDir}}
+	same, err := a.sameDisk(siteHome(spec.Domain), webDir)
+	if err != nil {
+		return count, err
+	}
+	if count.OwnDisk = !same; count.OwnDisk { // somebody has mounted one there
+		dirs[api.UseFiles] = countedDir{siteHome(spec.Domain), siteHome(spec.Domain)}
+	}
+	unknown := func(name string) {
+		if part := countedPart(name); !slices.Contains(count.Unknown, part) {
+			count.Unknown = append(count.Unknown, part)
+		}
+	}
 	// add takes what find returns. If that fails, it is not known what else there is. One that is odd is not counted.
 	add := func(part, in, on string, names []string, odd int, err error) {
 		if err != nil {
 			slog.Warn("cannot tell what a part of a site takes", "site", spec.Domain.String(), "part", part, "error", err)
-			count.Unknown = append(count.Unknown, part)
+			unknown(part)
 			return
 		}
 		if more := len(names) - maxOfPart; more > 0 {
@@ -473,22 +479,29 @@ func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int
 		return count, ctx.Err()
 	}
 	add(api.UseTemporary, "/var/tmp", hostRoot+"/var/tmp", names, odd, err)
+	if same, err := a.sameDisk(hostRoot+"/tmp", hostRoot+"/var/tmp"); err != nil {
+		add(tmpPart, "/tmp", hostRoot+"/tmp", nil, 0, err)
+	} else if same { // it is in the memory by default
+		names, odd, err = a.privateDirs(ctx, hostRoot+"/tmp", user)
+		if ctx.Err() != nil {
+			return count, ctx.Err()
+		}
+		add(tmpPart, "/tmp", hostRoot+"/tmp", names, odd, err)
+	}
 
 	found, err := a.countIn(ctx, uid, dirs)
 	if err != nil {
 		return count, err
 	}
 	for _, name := range found.unknown {
-		if part := strings.TrimRight(name, "0123456789"); !slices.Contains(count.Unknown, part) {
-			count.Unknown = append(count.Unknown, part)
-		}
+		unknown(name)
 	}
 	if !slices.Contains(count.Unknown, api.UseFiles) && found.parts[api.UseFiles].Files == 0 {
 		return count, rpc.Conflict("the site has closed its own directory, so nobody can count what is in it")
 	}
 	for name, c := range found.parts {
 		to := &count.Files
-		switch strings.TrimRight(name, "0123456789") {
+		switch countedPart(name) {
 		case api.UseRedis:
 			to = &count.Redis
 		case api.UseTemporary:
@@ -498,6 +511,29 @@ func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int
 	}
 	count.Unseen, count.Late = count.Unseen+found.unseen, found.late
 	return count, nil
+}
+
+// countedPart returns to which part of a site a directory belongs, by its name for the service.
+func countedPart(name string) string {
+	name = strings.TrimRight(name, "0123456789")
+	if name == tmpPart {
+		return api.UseTemporary
+	}
+	return name
+}
+
+// sameDisk reports whether two directories are on the same disk. If one does not exist, they are not.
+func (a *Agent) sameDisk(one, other string) (bool, error) {
+	var devices [2]uint64
+	for i, path := range []string{one, other} {
+		var err error
+		if _, devices[i], err = a.disk(a.at(path)); errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+	}
+	return devices[0] == devices[1], nil
 }
 
 // redisDirs returns the names of the directories with the data of the Redis of a site, also of one that a restore has
@@ -668,7 +704,7 @@ func readUsage(out string, names []string, most map[string]int64) (*foundUsage, 
 }
 
 // countDatabases returns what the files of the databases of a site take. MariaDB could say it as well, but opens every
-// table for that, and does not count what is free in their files.
+// table for that, and does not count what is free in their files. With an error, it is what was found until then.
 func (a *Agent) countDatabases(ctx context.Context, domain ident.Domain) ([]api.DatabaseUse, error) {
 	dbs, err := a.loadDatabases()
 	if err != nil {
@@ -678,8 +714,10 @@ func (a *Agent) countDatabases(ctx context.Context, domain ident.Domain) ([]api.
 	if len(names) == 0 {
 		return nil, nil
 	}
+	var tooMany error
 	if len(names) > maxDatabases {
-		return nil, fmt.Errorf("the site has %d databases, and at most %d are counted", len(names), maxDatabases)
+		tooMany = fmt.Errorf("the site has %d databases: %w", len(names), errTooMany)
+		names = names[:maxDatabases]
 	}
 	ctx, cancel := context.WithTimeout(ctx, flatLimit)
 	defer cancel()
@@ -693,13 +731,23 @@ func (a *Agent) countDatabases(ctx context.Context, domain ident.Domain) ([]api.
 		if err != nil {
 			return nil, err
 		}
-		size, err := a.flatSize(ctx, filepath.Join(mariadbDir, name))
+		dir := filepath.Join(mariadbDir, name)
+		same, err := a.sameDisk(dir, mariadbDir)
 		if err != nil {
-			return nil, err
+			return all, err
 		}
-		all = append(all, api.DatabaseUse{Name: parsed, Amount: size})
+		if there, err := a.exists(dir); err != nil || there && !same {
+			return all, cmp.Or(err, errors.New(dir+" is not on the disk of MariaDB"))
+		}
+		size, err := a.flatSize(ctx, dir)
+		if size.Files > 0 || err == nil {
+			all = append(all, api.DatabaseUse{Name: parsed, Amount: size})
+		}
+		if err != nil {
+			return all, err
+		}
 	}
-	return all, nil
+	return all, tooMany
 }
 
 // flatSize returns what the files in a directory take that belongs to root or MariaDB. It opens none of them and no
@@ -719,6 +767,14 @@ func (a *Agent) flatSize(ctx context.Context, dir string) (all api.Amount, err e
 		return all, nil
 	}
 	return all, err
+}
+
+// errTooMany: there are more names or databases than are looked at.
+var errTooMany = errors.New("that is too much to look at all of it")
+
+// endedByLimit reports whether a count was ended by its own limit, so that what it has found is true and not all.
+func endedByLimit(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errTooMany)
 }
 
 // eachName calls look for the names in a directory, in no order, until that returns an error. How many there are, somebody
@@ -747,7 +803,7 @@ func (a *Agent) eachName(ctx context.Context, dir string, look func(name string)
 				return ctx.Err()
 			}
 			if seen++; seen > maxNames {
-				return fmt.Errorf("%s has more than %d files, which is too many to look at", dir, maxNames)
+				return fmt.Errorf("%s has more than %d files: %w", dir, maxNames, errTooMany)
 			}
 			if err := look(name); err != nil {
 				return err
@@ -763,7 +819,7 @@ func (a *Agent) eachName(ctx context.Context, dir string, look func(name string)
 }
 
 // diskUsage implements api.OpDiskUsage.
-func (a *Agent) diskUsage(_ context.Context, _ struct{}, _ rpc.Progress) (api.DiskUsage, error) {
+func (a *Agent) diskUsage(_ context.Context, req api.DiskUsageQuery, _ rpc.Progress) (api.DiskUsage, error) {
 	usage := api.DiskUsage{Sites: []api.SiteUse{}}
 	a.mu.Lock()
 	late := a.lateAt // which is never changed
@@ -772,19 +828,33 @@ func (a *Agent) diskUsage(_ context.Context, _ struct{}, _ rpc.Progress) (api.Di
 	if err != nil {
 		return usage, err
 	}
+	records := map[ident.Domain]*usageRecord{}
 	for _, domain := range domains {
+		if req.Site != nil && domain != *req.Site {
+			continue
+		}
 		record, err := a.loadUsage(domain)
 		site := api.SiteUse{Domain: domain}
 		if err != nil {
 			slog.Error("the record of what a site takes of the disk cannot be read", "site", domain.String(), "error", err)
 			site.Failed = "The record of the last count cannot be read. The next one replaces it"
+			record = &usageRecord{Failed: site.Failed}
 		} else {
 			site.Last, site.Failed, site.Tried = record.last(), record.Failed, record.Tried
 		}
 		if at, known := late[domain]; known {
 			site.Overdue = a.now().After(at)
 		}
-		usage.Sites = append(usage.Sites, site)
+		usage.Sites, records[domain] = append(usage.Sites, site), record
+	}
+	if req.Site == nil {
+		now := a.usage.now()
+		usage.Disks, usage.UnknownDisks, usage.Others, usage.Looked = now.Disks, now.Unknown, now.Others, now.Looked
+		for i := range usage.Disks {
+			if g := now.Growing[usage.Disks[i].Path]; g != nil {
+				usage.Disks[i].Growing = g.explain(usage.Disks[i], records, now.Others, now.Before, a.now())
+			}
+		}
 	}
 	return usage, nil
 }
