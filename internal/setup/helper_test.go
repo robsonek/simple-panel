@@ -290,6 +290,13 @@ func (h *host) start(root string) {
 	}
 	h.address = func() (netip.Addr, error) { return netip.MustParseAddr("203.0.113.7"), nil }
 	h.greeting = func(context.Context, string) (string, error) { return "SSH-2.0-OpenSSH_10.0\r\n", nil }
+	h.changedAt = func(path string) (time.Time, error) { // the time that a test can set
+		info, err := os.Stat(path)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return info.ModTime(), nil
+	}
 	h.request = func(_ context.Context, password string) (int, error) {
 		if h.statuses != nil {
 			return h.statuses(password), nil

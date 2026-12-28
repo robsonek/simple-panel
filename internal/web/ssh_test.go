@@ -77,7 +77,18 @@ func TestExceptionsOfSSHAreReported(t *testing.T) {
 	ssh = api.SSHStatus{Unclear: true}
 	wantText(t, "unclear", p.get("/jobs"), unclear)
 	ssh = api.SSHStatus{Stale: true}
-	wantText(t, "stale", p.get("/jobs"), "it has not read them since", "sudo systemctl reload ssh")
+	wantText(t, "stale", p.get("/jobs"), "it has not read them since", "sudo systemctl reload ssh", "keep that session open", "in a second terminal")
+	// The firewall may not let anybody in at the new port, so nobody is told to have it read the files.
+	ssh = api.SSHStatus{Stale: true, OtherPort: true}
+	page := p.get("/jobs")
+	wantText(t, "another port", page, "it has not read them since", "Do not have it read them yet", "sudo simple-panel setup")
+	if strings.Contains(page.text(), "systemctl reload") {
+		t.Errorf("the page leads to a reload: %s", page.text())
+	}
+	ssh = api.SSHStatus{OtherPort: true}
+	if text := p.get("/jobs").text(); strings.Contains(text, "simple-panel setup") {
+		t.Errorf("nothing was changed: %s", text)
+	}
 }
 
 // It is on every page for as long as it is so, also if the agent can tell nothing else about SSH.

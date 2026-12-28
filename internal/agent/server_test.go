@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -180,6 +182,20 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 	if stale() {
 		t.Error("the server was reloaded")
 	}
+	// Somebody has prepared it elsewhere and moved it there, so its content is old.
+	touch(older, conf)
+	since = fmt.Sprintf("@%d\n", started.Unix())
+	byContent := s.changed
+	s.changed = func(path string) (time.Time, error) {
+		if path == s.at(conf) {
+			return newer, nil
+		}
+		return byContent(path)
+	}
+	if !stale() {
+		t.Error("a file with an old time was put there")
+	}
+	s.changed = byContent
 	// Not to know it is not the same as that all is well.
 	handle := s.Handle
 	s.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
@@ -190,6 +206,59 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 	}
 	if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err != nil || !got.SSH.Unclear || got.SSH.Stale {
 		t.Errorf("systemd does not answer: %+v, %v", got.SSH, err)
+	}
+}
+
+// A reload that opens another port than the present one can lock the owner out.
+func TestServerStatusTellsOfAnotherPort(t *testing.T) {
+	const more = "   1: 00000000:08AE 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 %d 1 0 100 0 0 10 0\n"
+	second := func(s *sshServer) { // that the owner has started himself, at port 2222
+		s.write("/proc/net/tcp", s.read("/proc/net/tcp")+fmt.Sprintf(more, 4712))
+		s.write("/proc/651/status", "Name:\tsshd\nUid:\t0\t0\t0\t0\n")
+		s.write("/proc/651/comm", "sshd\n")
+		for link, target := range map[string]string{"/proc/651/exe": sshd.Program, "/proc/651/fd/3": "socket:[4712]"} {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(s.at(link)), 0o755), os.Symlink(target, s.at(link))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	main := "650"
+	for name, tt := range map[string]struct {
+		runs  func(s *sshServer)
+		ports string
+		want  bool
+	}{
+		"the same":    {func(*sshServer) {}, "listenaddress 0.0.0.0:22\nlistenaddress [::]:22\n", false},
+		"another one": {func(*sshServer) {}, "listenaddress 0.0.0.0:2222\n", true},
+		"one more":    {func(*sshServer) {}, "listenaddress 0.0.0.0:22\nlistenaddress 0.0.0.0:2222\n", true},
+		"one less": {func(s *sshServer) {
+			s.write("/proc/net/tcp", s.read("/proc/net/tcp")+fmt.Sprintf(more, 4711))
+		}, "listenaddress 0.0.0.0:22\n", true},
+		"a second server":                      {second, "listenaddress 0.0.0.0:22\n", false},
+		"a second server, and another port":    {second, "listenaddress 0.0.0.0:2222\n", true},
+		"one that systemd has not started":     {func(*sshServer) { main = "0" }, "listenaddress 0.0.0.0:2222\n", true},
+		"systemd does not say which one it is": {func(*sshServer) { main = "" }, "listenaddress 0.0.0.0:2222\n", true},
+		"nobody can tell":                      {func(s *sshServer) { s.write("/proc/net/tcp", "0: 00000000:XX 0 0A 0 0 0 0 0 0 1\n") }, "listenaddress 0.0.0.0:22\n", true},
+		"none runs":                            {func(s *sshServer) { s.write("/proc/net/tcp", "") }, "listenaddress 0.0.0.0:2222\n", false},
+	} {
+		s := newSSHServer(t)
+		main = "650"
+		s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+			if c.Path == systemctl && slices.Contains(c.Args, "--property=MainPID") {
+				if main == "" {
+					return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1}
+				}
+				return sysrun.Result{Stdout: main + "\n"}, nil
+			}
+			if c.Path == systemctl {
+				return sysrun.Result{Stdout: "@1\n"}, nil
+			}
+			return sysrun.Result{Stdout: tt.ports + "passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"}, nil
+		}
+		tt.runs(s)
+		if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err != nil || got.SSH.OtherPort != tt.want {
+			t.Errorf("%s: %+v, %v", name, got.SSH, err)
+		}
 	}
 }
 
@@ -569,6 +638,9 @@ func TestRebootServer(t *testing.T) {
 				s.t.Fatal(err)
 			}
 		}, rpc.CodeConflict, "sudo systemctl reload ssh.service"},
+		"files that nobody tried, with another port": {"one", func(s *sshServer) {
+			s.write("/etc/ssh/sshd_config.d/50-provider.conf", "Port 2222\n")
+		}, rpc.CodeConflict, "Run on the server: sudo simple-panel setup."},
 		"the network is off":      {"one", func(s *sshServer) { delete(s.enabled, "systemd-networkd.service") }, rpc.CodeConflict, "sudo systemctl enable systemd-networkd.service"},
 		"no network that we know": {"one", func(s *sshServer) { s.running["systemd-networkd.service"] = false }, rpc.CodeConflict, "what brings up its network"},
 		"the network has failed": {"one", func(s *sshServer) {

@@ -1268,7 +1268,7 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 		s.write("/etc/default/ssh", "SSHD_OPTS="+options+"\n")
 		problem := s.keysStatus(spec).Problem
 		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
-		if (problem != "") != refused || (err != nil) != refused || refused && (!strings.Contains(problem, "/etc/default/ssh") || !strings.Contains(err.Error(), "/etc/default/ssh")) {
+		if (problem != "") != refused || (err != nil) != refused || refused && (!strings.Contains(problem, "/etc/default/ssh") || !strings.Contains(err.Error(), "/etc/default/ssh") || !strings.Contains(err.Error(), "simple-panel setup")) {
 			t.Errorf("%q: problem %q, error %v", options, problem, err)
 		}
 	}
