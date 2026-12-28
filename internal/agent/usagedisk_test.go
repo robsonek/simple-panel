@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"slices"
@@ -188,6 +190,39 @@ func TestAChangeDuringTheCountOfTheBackups(t *testing.T) {
 	if d.countOthers(t.Context()); files() != 5 {
 		t.Error("they are counted each hour from now on")
 	}
+}
+
+// All databases that belong to no site have the time of one directory together, however many there are.
+func TestTheDatabasesOfNobodyHaveOneLimit(t *testing.T) {
+	d := newDiskServer(t)
+	for i := range 1000 {
+		d.write(fmt.Sprintf("%s/other%d/a.ibd", mariadbDir, i), "")
+	}
+	took := func(do func() error) time.Duration {
+		t.Helper()
+		began := time.Now()
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+		return time.Since(began)
+	}
+	all := func() error { _, err := d.countMariaDB(t.Context()); return err }
+	names := func() error { _, err := d.flatSize(t.Context(), mariadbDir); return err }
+	old := flatLimit
+	defer func() { flatLimit = old }()
+	// Enough for the names and for each database alone, and far from enough for all of them. The computer can be busy with
+	// something else in between, so it has some attempts.
+	for range 10 {
+		flatLimit = old
+		_ = all() // so that the system has seen the files
+		one, whole := took(names), took(all)
+		flatLimit = one + (whole-one)/4
+		size, err := d.countMariaDB(t.Context())
+		if errors.Is(err, context.DeadlineExceeded) && size.Files > 1000 {
+			return
+		}
+	}
+	t.Error("each database has a limit of its own")
 }
 
 // In a hurry the sites have ten percent of the time together.

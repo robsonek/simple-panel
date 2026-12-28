@@ -53,7 +53,7 @@ func TestAFullDiskNamesTheLargest(t *testing.T) {
 	disk := &p.status.Disks[0]
 	*disk = api.Disk{Path: "/", Used: 90 * gb, Free: 10 * gb, Total: 100 * gb, Percent: 90, Files: 10, FreeFiles: 90}
 	p.usage = func(u *api.DiskUsage) {
-		u.Sites[0].Last.Unseen, u.Sites[1].Failed, u.Sites[2].Last = 1, "closed", nil
+		u.Sites[0].Last.Unseen, u.Sites[1].Failed, u.Sites[2].Last, u.Others[0].AtLeast = 1, "closed", nil, true
 		u.Sites[1].Last.Time = p.time.Add(-40 * time.Hour)
 		u.Sites[1].Last.Files.Bytes++ // so the order is certain
 	}
@@ -61,7 +61,7 @@ func TestAFullDiskNamesTheLargest(t *testing.T) {
 		p.wantSameReport(p.get("/"))
 		return p.serverReport().Problems[0].Text
 	}
-	const want = "The largest there that the panel has counted: the backups on this server (9.0 GB), b.example (at least 3.0 GB), a.example (at least 3.0 GB). These numbers are from 21 Dec 2026, 18:01 UTC or later. Most of what is used is in nothing that was counted."
+	const want = "The largest there that the panel has counted: the backups on this server (at least 9.0 GB), b.example (at least 3.0 GB), a.example (at least 3.0 GB). These numbers are from 21 Dec 2026, 18:01 UTC or later. Most of what is used is in nothing that was counted."
 	if got := text(); !strings.HasSuffix(got, want) {
 		t.Errorf("%s", got)
 	}
