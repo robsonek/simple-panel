@@ -43,6 +43,7 @@
 
 <p class="back"><a href="sites.html">All sites</a></p>
 <h1>Add a site</h1>
+
 <form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
   <section class="card-body">
     <h2>Names</h2>
@@ -134,7 +135,7 @@
   <label class="form-label" for="proxy">Forward requests to</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="proxy" aria-describedby="proxy-hint"/>
   
-  <p class="form-hint" id="proxy-hint">Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on, and only get a random one from the system. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.</p>
+  <p class="form-hint" id="proxy-hint">Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on, and only get a random one from the system. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here whose network is open can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.</p>
 </div>
   <div class="mb-3">
   <label class="form-check" for="any_certificate">
@@ -150,6 +151,8 @@
     <h2>What happens next</h2>
     <p>The panel creates a system user and a directory for the site in /var/www, and the web server starts to answer for its names.</p>
     <p>The site starts with a self-signed certificate, which browsers warn about. As soon as its DNS records point to this server, it gets a certificate from Let&#39;s Encrypt by itself. You can choose another certificate later.</p>
+    <p>The network of the site is closed: it reaches the internet, its databases and the websites on this server. What else it needs on this server or in a private network, such as a mail server or a PostgreSQL of your own, you allow on its tab Network. <a href="../sites.html#what-a-site-reaches" rel="noopener" target="_blank">More about that<span class="visually-hidden">, in a new tab</span></a></p>
+    <fieldset data-kinds="proxy"><p>The application behind a reverse proxy is no part of the site, so this does not restrict it.</p></fieldset>
     <div class="btn-list">
       <button class="btn btn-primary">Create site</button>
       <a class="btn" href="sites.html">Cancel</a>

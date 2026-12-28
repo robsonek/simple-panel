@@ -29,7 +29,7 @@
 <p class="jump"><a href="#pages">All pages of the documentation</a></p>
 <main id="main">
 <h1 id="status-on-the-command-line">Status on the command line</h1>
-<p><code>simple-panel status</code> says what needs attention, without a browser. It is for a look in an SSH session, for scripts, and for a system that watches your servers and tells you when something is wrong. It only looks and changes nothing.</p>
+<p><code>simple-panel status</code> says what needs attention, without a browser. It is for a look in an SSH session, for scripts, and for a system that watches your servers and tells you when something is wrong. It only looks and changes nothing. If you have no such system, the server can <a href="notifications.html">send you a mail</a> itself, but not while it is down.</p>
 <h2 id="the-whole-server">The whole server <a class="anchor" href="#the-whole-server" aria-label="Link to: The whole server">#</a></h2>
 <p>Run this on the server:</p>
 <pre><code class="language-sh">sudo simple-panel status
@@ -43,8 +43,12 @@
 <p>The user of a site has the same command, without <code>sudo</code> and without a domain, in an SSH session, a cron job, a program or PHP:</p>
 <pre><code class="language-sh">simple-panel status
 </code></pre>
-<p>It shows only this site: PHP and its limits, memory and processes, programs, Redis, cron jobs, the certificate, the backups and what differs. It says nothing about other sites. If the reason for a problem of your site is only for the administrator to know, it says that there is a problem, and he sees the rest in the panel. What is wrong with the server as a whole is not in it.</p>
+<p>It shows only this site: PHP and its limits, memory and processes, what it takes of the disk, programs, Redis, cron jobs, what it reaches in the network, the certificate, the backups and what differs. It says nothing about other sites. If the reason for a problem of your site is only for the administrator to know, it says that there is a problem, and he sees the rest in the panel. What is wrong with the server as a whole is not in it.</p>
 <p>Only a few answers are given within ten seconds, one after the other. So a script that asks all the time waits longer and longer.</p>
+<h2 id="what-a-site-reaches">What a site reaches <a class="anchor" href="#what-a-site-reaches" aria-label="Link to: What a site reaches">#</a></h2>
+<p>The line <strong>Network</strong> of a site has &quot;open&quot; or &quot;closed&quot;, and the exceptions of a closed one, see <a href="sites.html#what-a-site-reaches">What a site reaches</a>. An open site is no problem, so it changes no exit code. In the report about the whole server, all open sites together are one recommendation.</p>
+<p>&quot;closed by its settings&quot; means that the server is to close the network, but that it is not certain whether the rules for that are in place. If something is wrong with them, that is among the problems. In the same way, &quot;open by its settings&quot; is a site that may still be refused something, because the rules could not be changed when it was opened. The user of a site always reads &quot;by its settings&quot;: how the server is protected, only its administrator learns.</p>
+<p>If something of your site cannot connect to a service, this line says whether the network is closed and what is allowed besides. It is changed in the panel, see <a href="sites.html#if-something-is-refused">If something is refused</a>.</p>
 <h2 id="the-exit-code">The exit code <a class="anchor" href="#the-exit-code" aria-label="Link to: The exit code">#</a></h2>
 <div class="table-box">
 <table class="table">
@@ -70,8 +74,9 @@
 </tbody>
 </table>
 </div>
-<p>In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.</p>
-<p>A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.</p>
+<p>In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel, and for an agent that finishes its work before it restarts. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.</p>
+<p>A cron job of a site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then. A backup of a single site that has failed is one for both. For the server, <code>names</code> of <code>backup-failed</code> and <code>backup-old</code> has a place, which is <code>local</code> or <code>remote</code>, or sites. If a place is among them, the problem is about that place: the sites next to it could not be saved there, and may have a good backup in the other one. It is a <code>danger</code> for a place, and for sites that have no recent backup in any place. <code>last_success</code> and <code>failed</code> of a place do not count single sites; each site has its own, and <code>last_success</code> there also counts a backup that only lacks a database that MariaDB has lost.</p>
+<p>What is only under way is no alarm either, such as a backup that takes long, an update that stops a service for some minutes, or a site that is being changed right now: the code stays 0 if nothing else is wrong. What cannot be said during that time is only in the <a href="status.html#for-other-programs">JSON</a>, under <code>skipped</code>.</p>
 <h2 id="for-other-programs">For other programs <a class="anchor" href="#for-other-programs" aria-label="Link to: For other programs">#</a></h2>
 <p>With <code>--json</code> the same comes as JSON:</p>
 <pre><code class="language-sh">sudo simple-panel status --json
@@ -107,11 +112,15 @@
 </tr>
 <tr>
 <td><code>unknown</code></td>
-<td><code>what</code> could not be found out about which <code>site</code>, and the <code>reason</code></td>
+<td><code>what</code> could not be found out about which <code>site</code>, the <code>reason</code>, and <code>keys</code>: the problems that there could be without anybody knowing. If one of them was there before and is not among the <code>problems</code> now, that does not mean that it is gone</td>
+</tr>
+<tr>
+<td><code>skipped</code></td>
+<td>The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for <code>status</code> and the exit code. A program that remembers problems from one answer to the next has to look at these <code>keys</code> as well before it takes one for gone. If the backup of a single site was left out, the <code>site</code> is here, and in <code>problems</code> it is among the <code>names</code> of <code>backup-failed</code></td>
 </tr>
 <tr>
 <td><code>server</code></td>
-<td>Panel, load, memory, disks, services, updates, backups, versions and recommendations. It is <code>null</code> if you ask about a site</td>
+<td>The version and the address of the panel, load, memory, disks, services, updates, backups, versions and recommendations. It is <code>null</code> if you ask about a site</td>
 </tr>
 <tr>
 <td><code>sites</code></td>
@@ -120,11 +129,14 @@
 </tbody>
 </table>
 </div>
-<p>Each text is on one line. Times are in UTC, such as <code>2026-12-26T22:10:00Z</code>, and sizes in bytes. What is not known is <code>null</code> and never missing, and so is what there is not, such as <code>php</code> for a static site. While a site is being changed, its <code>state</code> is <code>working</code>, and more than usual can be <code>null</code>. <code>differences</code> is <code>null</code> in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is <code>null</code>, because the server has not looked for any yet.</p>
+<p>Each text is on one line. Times are in UTC, such as <code>2026-12-26T22:10:00Z</code>, and sizes in bytes. What is not known is <code>null</code> and never missing, and so is what there is not, such as <code>php</code> for a static site. The <code>state</code> of a site is <code>active</code>, <code>disabled</code>, <code>working</code> while it is being changed, when more than usual can be <code>null</code>, or <code>attention</code>. It is <code>missing</code> if the panel lists a site that the server does not have any more: then only its settings and its backups are there, and the rest is <code>null</code>. It is <code>damaged</code> if its files or its system user are gone. <code>differences</code> is <code>null</code> in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is <code>null</code>, because the server has not looked for any yet.</p>
 <p>A program whose <code>state</code> is <code>unknown</code> is there, but it cannot be told whether it works or is paused.</p>
+<p><code>network</code> of a site has <code>closed</code>, which is <code>false</code> for an open one, its <code>exceptions</code> as texts, and <code>certain</code>. That is <code>true</code> if the site was seen to be like that, and <code>false</code> if the rules are not in place, if nobody knows, or if the user of the site asks. The field is <code>null</code> if that is not known, such as while the site is being changed.</p>
 <p>The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel.</p>
 <h3 id="how-large-a-site-is">How large a site is <a class="anchor" href="#how-large-a-site-is" aria-label="Link to: How large a site is">#</a></h3>
-<p><code>backup_bytes</code> is the size of a site with its databases in its last backup. To count the files themselves would take minutes on a large site.</p>
+<p><code>disk</code> says what a site takes of the disk: all of it in <code>bytes</code>, which is the sum of the files, databases, logs, Redis and temporary files, and the number of <code>files</code>. The server counts that every six hours, and more seldom if there are many large sites. <code>counted</code> says when that was, and <code>old</code> that it was more than a week ago. With <code>at_least</code>, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is <code>null</code> for a site that was not counted yet.</p>
+<p><code>backup_bytes</code> is the size of a site with its databases in its last backup. It can be smaller, because a backup has no logs, no Redis and no temporary files.</p>
+<p>The disks of the server have the number of <code>files</code> as well, and how many there can be: a disk without room for another file is as full as one without space. Both are <code>null</code> if the file system has no fixed number.</p>
 <h2 id="an-account-that-may-only-look">An account that may only look <a class="anchor" href="#an-account-that-may-only-look" aria-label="Link to: An account that may only look">#</a></h2>
 <p>A monitoring system needs no account with all rights. These commands create the user <code>watch</code>, which can run the command above and nothing else as root. Run them on the server. In the third one, put the public key of the monitoring system in place of <code>ssh-ed25519 AAAA</code>:</p>
 <pre><code class="language-sh">sudo useradd --system --home-dir /var/lib/watch --shell /bin/sh watch
@@ -198,8 +210,16 @@ exit 1
 <td>A service still runs the program from before an update</td>
 </tr>
 <tr>
+<td><code>network-rules</code></td>
+<td>The rules for what sites reach in the network are missing or out of date, a closed site could start without them, or closed sites did not start with the server because of them</td>
+</tr>
+<tr>
 <td><code>disk-full</code></td>
 <td>A disk is almost full</td>
+</tr>
+<tr>
+<td><code>disk-growing</code></td>
+<td>A disk will be full soon if it goes on like this</td>
 </tr>
 <tr>
 <td><code>reboot-needed</code></td>
@@ -208,6 +228,10 @@ exit 1
 <tr>
 <td><code>clock</code></td>
 <td>Nothing sets the clock of the server</td>
+</tr>
+<tr>
+<td><code>kernel-guard</code></td>
+<td>The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be</td>
 </tr>
 <tr>
 <td><code>ssh-open</code></td>
@@ -230,6 +254,10 @@ exit 1
 <td>No SSH server runs</td>
 </tr>
 <tr>
+<td><code>ssh-sites</code></td>
+<td>Nobody gets into sites over SSH, because it is not certain that the SSH server keeps them apart</td>
+</tr>
+<tr>
 <td><code>firewall-off</code></td>
 <td>There is no firewall, or it is off</td>
 </tr>
@@ -247,11 +275,15 @@ exit 1
 </tr>
 <tr>
 <td><code>backup-old</code></td>
-<td>The last complete backup in a place is too old, or there never was one</td>
+<td>The last backup in a place is too old, or there never was one</td>
 </tr>
 <tr>
 <td><code>backup-failed</code></td>
-<td>The last backup in a place, or of a site, did not succeed</td>
+<td>The last backup in a place, or of single sites, did not succeed</td>
+</tr>
+<tr>
+<td><code>backup-lacks</code></td>
+<td>The backups of a site lack a database that MariaDB has lost, and have everything else</td>
 </tr>
 <tr>
 <td><code>backup-damaged</code></td>
@@ -370,6 +402,14 @@ exit 1
 <td>Let's Encrypt may still have the earlier e-mail address</td>
 </tr>
 <tr>
+<td><code>notify-failed</code></td>
+<td>No mails about problems go out</td>
+</tr>
+<tr>
+<td><code>notify-stopped</code></td>
+<td>Nobody looks for problems to send a mail about</td>
+</tr>
+<tr>
 <td><code>updates-unknown</code></td>
 <td>It is not known which updates are pending</td>
 </tr>
@@ -443,10 +483,12 @@ exit 1
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html" aria-current="page">Status on the command line</a>
       <ul>
         <li><a href="#the-whole-server">The whole server</a></li>
         <li><a href="#your-own-site">Your own site</a></li>
+        <li><a href="#what-a-site-reaches">What a site reaches</a></li>
         <li><a href="#the-exit-code">The exit code</a></li>
         <li><a href="#for-other-programs">For other programs</a></li>
         <li><a href="#an-account-that-may-only-look">An account that may only look</a></li>
@@ -460,7 +502,7 @@ exit 1
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

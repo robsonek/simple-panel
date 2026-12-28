@@ -372,6 +372,10 @@ fieldset + fieldset:not([hidden]) {
 	font-size: 1rem;
 }
 
+.passkey-choice:not([hidden]) {
+	margin-top: 1rem;
+}
+
 /* A command can be long and have no spaces. */
 .question {
 	overflow-wrap: anywhere;

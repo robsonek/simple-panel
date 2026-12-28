@@ -1,0 +1,132 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Disk space · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a aria-current="page" href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../server.html#what-takes-space-on-the-disk" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<h1>Disk space</h1>
+
+
+<section class="card form-card mb-3" aria-labelledby="disk-0">
+  <div class="card-body">
+    <h2 id="disk-0">Disk /</h2>
+    <dl class="facts mb-0">
+      <div><dt>Space</dt><dd>61.0 GB of 157.0 GB used, 88.0 GB left</dd></div>
+      <div><dt>Number of files</dt><dd>1,240,518 of 10,485,760 that are possible</dd></div>
+      
+    </dl>
+  </div>
+  <table class="table table-vcenter card-table list-table">
+    <caption class="visually-hidden">What is on the disk /, the sites that take the most space first</caption>
+    <thead><tr><th scope="col">What</th><th scope="col">Space</th><th scope="col">Made of</th><th scope="col">Files</th><th scope="col">Counted</th></tr></thead>
+    <tbody>
+    <tr>
+      <td class="list-title"><a href="sites-6.html">wiki.example.com</a></td>
+      <td><strong class="text-nowrap">10.7 GB</strong></td>
+      <td>files 10.4 GB, logs 228.0 MB, databases 116.0 MB</td>
+      <td>109,908<span class="phone-only"> files</span></td>
+      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:46:30Z">21 Dec 2026, 07:46 UTC</time></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-5.html">shop.example.com</a></td>
+      <td><strong class="text-nowrap">7.8 GB</strong></td>
+      <td>files 6.9 GB, databases 765.0 MB, logs 190.0 MB</td>
+      <td>88,178<span class="phone-only"> files</span></td>
+      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:45:30Z">21 Dec 2026, 07:45 UTC</time></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-3.html">blog.example.com</a></td>
+      <td><strong class="text-nowrap">2.5 GB</strong></td>
+      <td>files 2.2 GB, databases 224.6 MB, logs 114.0 MB</td>
+      <td>44,718<span class="phone-only"> files</span></td>
+      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:43:30Z">21 Dec 2026, 07:43 UTC</time></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-4.html">autumn.example.com</a></td>
+      <td><strong class="text-nowrap">1.1 GB</strong></td>
+      <td>files 1.0 GB, logs 76.0 MB, databases 3.4 MB</td>
+      <td>22,988<span class="phone-only"> files</span></td>
+      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:42:30Z">21 Dec 2026, 07:42 UTC</time></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-1.html">example.com</a></td>
+      <td><strong class="text-nowrap">236.0 MB</strong></td>
+      <td>logs 152.0 MB, files 84.0 MB</td>
+      <td>428<span class="phone-only"> files</span></td>
+      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:44:30Z">21 Dec 2026, 07:44 UTC</time></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-7.html">app.example.com</a></td>
+      <td><strong class="text-nowrap">122.0 MB</strong></td>
+      <td>files 84.0 MB, logs 38.0 MB</td>
+      <td>428<span class="phone-only"> files</span></td>
+      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:41:30Z">21 Dec 2026, 07:41 UTC</time></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="backups.html">Backups on this server</a></td>
+      <td><strong class="text-nowrap">23.0 GB</strong></td><td></td><td>1,650<span class="phone-only"> files</span></td><td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:41:30Z">21 Dec 2026, 07:41 UTC</time></td>
+    </tr>
+    <tr>
+      <td class="list-title">MariaDB itself, without the databases of the sites</td>
+      <td><strong class="text-nowrap">310.0 MB</strong></td><td></td><td>214<span class="phone-only"> files</span></td><td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:41:30Z">21 Dec 2026, 07:41 UTC</time></td>
+    </tr>
+    <tr>
+      <td class="list-title">Everything else: the system, its programs, logs and temporary files</td>
+      <td><strong class="text-nowrap">15.2 GB</strong></td><td></td><td></td><td></td>
+    </tr>
+    </tbody>
+  </table>
+</section>
+<section class="card form-card" aria-labelledby="room-title">
+  <div class="card-body">
+    <h2 id="room-title">Making room</h2>
+    <ul class="mb-0">
+      <li><strong>Files:</strong> log in over SSH as the user of the site, and run <code>du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v</code>. Old releases, caches and logs in the directory of the site are usually the largest.</li>
+      <li><strong>Databases:</strong> delete old rows, such as those of a log or of sessions. MariaDB gives the space back only after <code>OPTIMIZE TABLE</code>, which needs room for a copy of the table while it runs.</li>
+      <li><strong>Backups:</strong> the page <a href="backups.html">Backups</a> has the command that keeps them for a shorter time. That makes room at once.</li>
+      <li><strong>A site that nobody needs:</strong> delete it on its tab Settings. Its last backup stays for some time.</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

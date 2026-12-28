@@ -58,7 +58,7 @@ php artisan key:generate
 cd ..
 </code></pre>
 <p><strong>Do step 5 right after this.</strong> Until then, the project runs with the settings for developers, and every error shows visitors parts of its code and settings. If you cannot go on at once, set a password on the tab <strong>Access</strong> first.</p>
-<p>The server has no Node.js. Build the files for the browser on your computer and copy <code>public/build</code> to the server.</p>
+<p>By itself, the server has no Node.js. Build the files for the browser on your computer and copy <code>public/build</code> to the server.</p>
 </li>
 <li>
 <p><strong>The settings.</strong> Change these lines in <code>current/.env</code>. Otherwise visitors see the details of every error:</p>
@@ -131,7 +131,7 @@ php current/artisan storage:link
 <li>
 <p>Add Horizon to the project. If you use <a href="deployment.html">Deployments</a>, run <code>composer require laravel/horizon</code> and <code>php artisan horizon:install</code> on your computer, commit what has changed, and deploy it. Otherwise, this is for the server:</p>
 <pre><code class="language-sh">cd current
-php ../composer.phar require laravel/horizon
+php ../composer.phar require --update-no-dev laravel/horizon
 php artisan horizon:install
 cd ..
 </code></pre>
@@ -151,6 +151,41 @@ cd ..
 <p>The page of Horizon is <code>/horizon</code>. With <code>APP_ENV=production</code>, nobody can open it, not even you, before you have said who may: <code>app/Providers/HorizonServiceProvider.php</code> has the place for that, and expects the e-mail addresses of users who can log in to the site.</p>
 <p><code>config/horizon.php</code> says how many workers there are. Each needs the memory of a PHP process, and all of them share the memory of the site.</p>
 <p>You never need <code>horizon:terminate</code>: <code>simple-panel site reload</code> and <strong>Restart</strong> do the same, and wait for the jobs. Leave <code>fast_termination</code> in <code>config/horizon.php</code> as it is, which is off.</p>
+<h2 id="mails">Mails <a class="anchor" href="#mails" aria-label="Link to: Mails">#</a></h2>
+<p>A new project sends no mails. It has <code>MAIL_MAILER=log</code> in <code>.env</code> and writes them into <code>storage/logs/laravel.log</code>, also those about a lost password, and nobody sees an error.</p>
+<p><strong>With a mail provider,</strong> set <code>MAIL_MAILER=smtp</code>, and <code>MAIL_HOST</code>, <code>MAIL_PORT</code>, <code>MAIL_USERNAME</code> and <code>MAIL_PASSWORD</code> to what he gives you. The site reaches him in the internet, so there is nothing to allow.</p>
+<p><strong>With a mail server on this server,</strong> such as Postfix, put these lines in place of all that begin with <code>MAIL_</code>, except for <code>MAIL_FROM_ADDRESS</code> and <code>MAIL_FROM_NAME</code>:</p>
+<pre><code class="language-ini">MAIL_MAILER=smtp
+MAIL_URL=&quot;smtp://127.0.0.1:25?auto_tls=false&quot;
+</code></pre>
+<p>Without <code>auto_tls=false</code>, Laravel wants a certificate for <code>127.0.0.1</code>, which no mail server has. A new site does not reach that port at first: open the tab <strong>Network</strong> of the site, enter 25 under <strong>Allow a port of this server</strong>, and confirm it with a code. Until then, <code>storage/logs/laravel.log</code> has &quot;Unable to connect to 127.0.0.1:25 (Connection refused)&quot;. A mail that the queue was to send has failed then, and <code>php current/artisan queue:retry all</code> does all failed jobs again.</p>
+<p><code>MAIL_MAILER=sendmail</code> does not work in a site. After each change of <code>.env</code>, run <code>php current/artisan config:clear</code> and <code>simple-panel site reload</code>.</p>
+<h2 id="pdf-files-with-a-browser">PDF files with a browser <a class="anchor" href="#pdf-files-with-a-browser" aria-label="Link to: PDF files with a browser">#</a></h2>
+<p>A package such as Browsershot has Chromium print a page. That works in a site, and nothing has to be allowed in the network for it. The server needs Chromium and Node.js, which the administrator installs once for all sites:</p>
+<pre><code class="language-sh">sudo apt-get install chromium nodejs npm
+</code></pre>
+<p>Then log in to the site. The first line goes into its directory and not into <code>current</code>, so that it stays with each new release. Chromium is there already and is not downloaded again. Version 24 of Puppeteer is the last one that is made for the Node.js of Debian 13:</p>
+<pre><code class="language-sh">PUPPETEER_SKIP_DOWNLOAD=1 npm install puppeteer@24
+cd current
+php ../composer.phar require --update-no-dev spatie/browsershot
+cd ..
+</code></pre>
+<p>If you use <a href="deployment.html">Deployments</a>, run only the first line there, and <code>composer require spatie/browsershot</code> on your computer.</p>
+<p>The project has to say where Chromium is, and that it starts without a sandbox of its own, because it cannot make one here:</p>
+<pre><code class="language-php">Browsershot::url('https://example.com/invoice/1')
+    -&gt;setChromePath('/usr/bin/chromium')
+    -&gt;noSandbox()
+    -&gt;preventUnsuccessfulResponse()
+    -&gt;save(storage_path('app/invoice.pdf'));
+</code></pre>
+<ul>
+<li><strong>Without <code>noSandbox()</code>,</strong> the error is &quot;No usable sandbox!&quot;.</li>
+<li><strong>Without <code>preventUnsuccessfulResponse()</code>,</strong> a page that shows an error becomes a PDF of that error.</li>
+<li><strong>The browser is not logged in.</strong> For a page that only a customer may see, it prints the page for the login. Give it the finished page instead, with <code>Browsershot::html(view('invoice', ['invoice' =&gt; $invoice])-&gt;render())</code> in place of the first line.</li>
+<li><strong>Make PDF files in the queue.</strong> Each one starts a whole browser, and one of a page of the same site needs a second process of PHP while the first one waits.</li>
+<li><strong>Print only pages of your own.</strong> A strange page that breaks into the browser gets everything that the site has.</li>
+<li><strong>For Chinese, Japanese or Korean,</strong> the administrator also installs <code>fonts-noto-cjk</code>.</li>
+</ul>
 <h2 id="jobs-that-take-long">Jobs that take long <a class="anchor" href="#jobs-that-take-long" aria-label="Link to: Jobs that take long">#</a></h2>
 <p>Laravel itself ends a job after 60 seconds, whatever the panel does. For a longer one, three numbers have to fit together, each larger than the one before:</p>
 <ol>
@@ -178,6 +213,8 @@ simple-panel site reload
 <ul>
 <li><strong>500, or an empty page.</strong> Look at <code>storage/logs/laravel.log</code> in the project, and at the tab <strong>Logs</strong>.</li>
 <li><strong>404 or 403 from nginx.</strong> The public directory of the site is empty, or the project is in another one. The tab <strong>Overview</strong> says which one it is.</li>
+<li><strong>&quot;Connection refused&quot; or &quot;Could not connect to server&quot;, with an address of this server or of a private network.</strong> A new site does not reach other services there. The tab <strong>Network</strong> lists it under <strong>Refused lately</strong> and says what to enter to allow it, see <a href="sites.html#if-something-is-refused">If something is refused</a>. For the mail server on this server, see <a href="laravel.html#mails">Mails</a>. For PostgreSQL on this server, allow the port 5432 on the tab <strong>Network</strong>. MariaDB, the Redis on the tab <strong>Redis</strong> and everything in the internet need nothing.</li>
+<li><strong>Nobody gets a mail, and there is no error.</strong> See <a href="laravel.html#mails">Mails</a>.</li>
 <li><strong>An upload is too large.</strong> The limit is <strong>Largest upload (MB)</strong> on the tab <strong>PHP</strong>.</li>
 <li><strong>A command says that a PHP extension is missing.</strong> See <a href="php.html#extensions">Extensions</a>.</li>
 <li><strong>A setting in <code>.env</code> has no effect.</strong> Run <code>php current/artisan config:clear</code>.</li>
@@ -214,6 +251,8 @@ simple-panel site reload
         <li><a href="#from-an-empty-site-to-laravel">From an empty site to Laravel</a></li>
         <li><a href="#a-cache-a-queue-and-sessions-in-redis">A cache, a queue and sessions in Redis</a></li>
         <li><a href="#horizon">Horizon</a></li>
+        <li><a href="#mails">Mails</a></li>
+        <li><a href="#pdf-files-with-a-browser">PDF files with a browser</a></li>
         <li><a href="#jobs-that-take-long">Jobs that take long</a></li>
         <li><a href="#a-new-version-of-the-project">A new version of the project</a></li>
         <li><a href="#if-something-does-not-work">If something does not work</a></li>
@@ -228,6 +267,7 @@ simple-panel site reload
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -237,7 +277,7 @@ simple-panel site reload
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

@@ -54,12 +54,13 @@ sftp sp_example_com_0123ab@example.com
 <p>In a program with windows, such as FileZilla or WinSCP, choose the protocol SFTP and not FTP. Enter the server and the user name from the tab, and choose your private key in place of a password.</p>
 <h2 id="what-a-session-can-do">What a session can do <a class="anchor" href="#what-a-session-can-do" aria-label="Link to: What a session can do">#</a></h2>
 <ul>
-<li><code>php</code> is the version of the site. <code>git</code>, <code>curl</code> and <code>rsync</code> are there as well, but no Node.js.</li>
+<li><code>php</code> is the version of the site. <code>git</code>, <code>curl</code> and <code>rsync</code> are there as well, but by itself no Node.js.</li>
 <li><code>simple-panel site reload</code> has the PHP of the site begin anew and restarts its <a href="programs.html">programs</a>, as the last step of a <a href="deployment.html#why-the-reload-comes-last">deployment</a>.</li>
 <li><code>simple-panel program list</code> shows the programs of the site. With <code>stop</code>, <code>start</code> or <code>restart</code> and a name, you pause one, start it again or restart it, see <a href="programs.html#pausing-a-program-from-the-site">Pausing a program from the site</a>.</li>
 <li><code>simple-panel help</code> lists all that <code>simple-panel</code> can do for a site. The other commands of it are for the administrator.</li>
 <li>It sees the files of its own site and of no other one, and no processes outside of the session.</li>
 <li>Programs that you start end with the connection, also in the background. What has to run by itself belongs on the tab <strong>Cron</strong>, and what has to run all the time on the tab <strong>Programs</strong>.</li>
+<li>It reaches the same as the site, see <a href="sites.html#what-a-site-reaches">What a site reaches</a>. <code>git</code>, <code>curl</code> and <code>ssh</code> get to the internet. In a new site they get &quot;Connection refused&quot; or &quot;Could not connect to server&quot; for this server itself and for a private network, for example for a git server there, until you allow it on the tab <strong>Network</strong>.</li>
 <li>It cannot choose a port to listen on. The only tunnel is the one to MariaDB, see <a href="databases.html#using-a-database-program-on-your-computer">Using a database program on your computer</a>.</li>
 </ul>
 <h2 id="taking-access-away">Taking access away <a class="anchor" href="#taking-access-away" aria-label="Link to: Taking access away">#</a></h2>
@@ -77,7 +78,21 @@ sftp sp_example_com_0123ab@example.com
 <li><strong>&quot;Permission denied (publickey)&quot;:</strong> the key is not on the tab, or your program uses another one. <code>ssh -i ~/.ssh/id_ed25519</code> followed by the address names it. Look at the user name as well.</li>
 <li><strong>&quot;Connection refused&quot;, or no answer:</strong> after five failed logins within ten minutes, SSH lets nobody in from your address for an hour, and the panel does not answer it either. <a href="access.html#lost-access">Lost access</a> says how to end that at once.</li>
 <li><strong>The tab shows a warning:</strong> it says what is wrong. <strong>Apply the SSH keys again</strong> repairs what was changed on the server.</li>
+<li><strong>Nobody gets into any site since an update of the panel:</strong> see below.</li>
 </ul>
+<h3 id="nobody-gets-into-any-site">Nobody gets into any site <a class="anchor" href="#nobody-gets-into-any-site" aria-label="Link to: Nobody gets into any site">#</a></h3>
+<p>&quot;The SSH server may not have read its configuration for sites&quot; on the tab <strong>SSH</strong> means that the panel is not certain whether the SSH server keeps the sites apart. Until it is, it lets nobody into a site, and the open sessions of sites end. The websites go on, and so does your own access as the administrator. The dashboard says &quot;Nobody can log in to&quot; and the site for as long as that is so.</p>
+<p>This can happen with the update from version 0.4 or an earlier one, because those did not look closely enough. If the panel is not certain then, it has the SSH server read its files once more, but not if that could lock you out or does not work. The tab says what is in the way:</p>
+<ul>
+<li><strong>A file of the SSH server was changed, and it has not read it yet.</strong> Mostly it is this one. Before the update, the dashboard says &quot;Somebody has changed the files of the SSH server, and it has not read them since&quot;: if you settle that first, the sites stay open.</li>
+<li><strong>Its configuration does not work.</strong> <code>sudo sshd -t</code> names the line. Correct it.</li>
+<li><strong>It listens at another port than its configuration says.</strong> Run <code>sudo simple-panel setup</code>, which says what to do, and not the command below: the firewall may not let you in at the new port.</li>
+<li><strong>There is a user of yours whose name begins with <code>sp_</code>,</strong> as those of sites do. Give him another name when you can. The command below lets the sites in again also without that.</li>
+</ul>
+<p>Then have it read its files. Keep your session open until you have logged in with another one, because this also activates what somebody has changed:</p>
+<pre><code class="language-sh">sudo sshd -t &amp;&amp; sudo systemctl reload ssh
+</code></pre>
+<p>Within five minutes, the sites are open again.</p>
 </main>
 <nav id="pages" aria-label="Documentation">
   <h2>First steps</h2>
@@ -120,6 +135,7 @@ sftp sp_example_com_0123ab@example.com
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -129,7 +145,7 @@ sftp sp_example_com_0123ab@example.com
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

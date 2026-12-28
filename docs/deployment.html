@@ -55,6 +55,7 @@ cat ~/.ssh/id_ed25519.pub
 <p>Then see whether it works, with the address of your repository. The first time, this asks whether you trust the server of the repository:</p>
 <pre><code class="language-sh">git ls-remote git@github.com:you/shop.git
 </code></pre>
+<p>&quot;Connection refused&quot; for a git server on this server or in a private network means that the site does not reach it yet. Over HTTPS it is &quot;Could not connect to server&quot;. Allow port 22 of this server, or the address of the git server with port 22, and for HTTPS port 443, on the tab <strong>Network</strong>, see <a href="sites.html#what-a-site-reaches">What a site reaches</a>.</p>
 </li>
 <li>
 <p><strong>The settings of the project.</strong> Put them into <code>shared</code> before the first deployment. For another project than Laravel, see <a href="deployment.html#for-another-project">below</a>. For Laravel, that is the file <code>.env</code>. Without it, Deployer takes <code>.env.example</code>, which has the debug mode on, and every error shows visitors parts of your code and settings:</p>
@@ -96,7 +97,7 @@ ln -s previous previous &amp;&amp; mv --exchange -T previous current
 <p>Put the file <code>deploy.php</code> next to <code>composer.json</code>. Take <a href="deployment.html#a-complete-example-for-laravel">the example</a>, and change four things in it: the address of the repository, the server, the user and the path. The server and the user are in the command on the tab <strong>SSH</strong>: the user is before the <code>@</code>, and the server behind it.</p>
 </li>
 <li>
-<p>The server has no Node.js, so the example builds the files for the browser on your computer, and uploads them. That needs <code>npm</code> and <code>rsync</code> there, and the file <code>package-lock.json</code> in the project, which <code>npm install</code> makes. If the project has no such files for the browser, remove the task <code>build</code> and the line with <code>after</code> below it.</p>
+<p>By itself, the server has no Node.js, so the example builds the files for the browser on your computer, and uploads them. That needs <code>npm</code> and <code>rsync</code> there, and the file <code>package-lock.json</code> in the project, which <code>npm install</code> makes. If the project has no such files for the browser, remove the task <code>build</code> and the line with <code>after</code> below it.</p>
 </li>
 <li>
 <p>Commit all of this, and push it.</p>
@@ -303,6 +304,7 @@ set('shared_dirs', ['public/uploads']);
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -312,7 +314,7 @@ set('shared_dirs', ['public/uploads']);
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

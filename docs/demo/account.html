@@ -43,6 +43,8 @@
 
 <h1>Account</h1>
 <p class="lead-text">You are signed in as <strong>admin</strong>.</p>
+
+
 <div class="narrow">
 
 <form class="card card-body" method="get" action="nothing.html" data-demo="" novalidate="">
@@ -74,6 +76,7 @@
   <p class="form-hint" id="code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
 </div>
   <div><button class="btn btn-primary">Change password</button></div>
+  
 </form>
 <form class="card card-body" method="get" action="../../index.html">
   <h2>Sign out</h2>
@@ -81,6 +84,43 @@
   <div><button class="btn">Sign out</button></div>
 </form>
 </div>
+<section class="card form-card mt-3" aria-labelledby="passkeys-title">
+  <div class="card-body">
+    <h2 id="passkeys-title">Your passkeys</h2>
+    <p>With a passkey you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code, and confirm what the panel asks a code for. The browser still asks for the password in front of the panel. Your password, the codes and the recovery codes go on working.</p>
+    
+  </div>
+  
+</section>
+<section class="card form-card mt-3" aria-labelledby="new-passkey-title">
+  <div class="card-body">
+    <h2 id="new-passkey-title">Add a passkey</h2>
+    <p data-no-passkeys="">This browser cannot make passkeys. That needs JavaScript and a recent browser.</p>
+    <form method="get" action="nothing.html" data-passkeys="" hidden="" data-demo="" novalidate="">
+      
+      <p>Whoever can unlock the device or the password manager that keeps the passkey can then sign in without your password and confirm almost everything without a code, until you remove it. So the panel asks for both now, and takes no other passkey for them.</p>
+      <div class="mb-3">
+  <label class="form-label" for="name">Name</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="name" autocomplete="off" maxlength="40" required="" aria-describedby="name-hint"/>
+  
+  <p class="form-hint" id="name-hint">So that you know it again, for example the device or the password manager that will keep it.</p>
+</div>
+      <div class="mb-3">
+  <label class="form-label" for="passkey-current">Current password</label>
+  <input class="form-control" type="password" id="passkey-current" autocomplete="current-password" required=""/>
+  
+  
+</div>
+      <div class="mb-3">
+  <label class="form-label" for="passkey-code">Authentication code</label>
+  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="passkey-code" autocomplete="one-time-code" required="" aria-describedby="passkey-code-hint"/>
+  
+  <p class="form-hint" id="passkey-code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
+</div>
+      <button class="btn">Add a passkey</button>
+    </form>
+  </div>
+</section>
 <section class="card form-card mt-3" aria-labelledby="accounts-title">
   <div class="card-body">
     <h2 id="accounts-title">All accounts of this panel</h2>

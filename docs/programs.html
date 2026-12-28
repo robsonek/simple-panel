@@ -30,7 +30,7 @@
 <main id="main">
 <h1 id="programs-that-run-all-the-time">Programs that run all the time</h1>
 <p>A site with PHP can have programs that run all the time, for example a worker that does the jobs of a queue. The server starts them, starts them again when they end, and gives them the new code after a deployment. A command that only has to run now and then is a <a href="cron.html">cron job</a>.</p>
-<p>A program runs as the user of the site and can do what a cron job of the site can do. It cannot choose a port to listen on, so it cannot be a web server of its own.</p>
+<p>A program runs as the user of the site and can do what a cron job of the site can do. It cannot choose a port to listen on, so it cannot be a web server of its own. If it offers something to the PHP of the site, let it listen at a socket that is a file in the directory of the site.</p>
 <h2 id="adding-a-program">Adding a program <a class="anchor" href="#adding-a-program" aria-label="Link to: Adding a program">#</a></h2>
 <ol>
 <li>Open the site and go to <strong>Programs</strong>.</li>
@@ -206,6 +206,7 @@ simple-panel program restart queue
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -215,7 +216,7 @@ simple-panel program restart queue
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

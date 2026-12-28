@@ -42,7 +42,9 @@
 <h2 id="what-protects-the-server">What protects the server <a class="anchor" href="#what-protects-the-server" aria-label="Link to: What protects the server">#</a></h2>
 <ul>
 <li><strong>Three locks:</strong> a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.</li>
+<li><strong>Passkeys:</strong> a <a href="access.html#passkeys">passkey</a> can take the place of your password and the code, but not of the password of nginx. What it confirms is exactly what the page shows, once: the signature is worth nothing for another site, another form or another session. It is made for the domain of the panel and has to check who you are each time. The panel stores nothing with which somebody could sign in.</li>
 <li><strong>Two processes:</strong> the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as &quot;run this command&quot; or &quot;write this file&quot;.</li>
+<li><strong>Mails without rights:</strong> if you have <a href="notifications.html">notifications</a>, a program with a user of its own sends them. It has the password of the mail server, and sees neither the sites nor the backups nor the database of the panel. The panel in turn does not have that password.</li>
 <li><strong>Isolated sites:</strong> each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs, programs and SSH. The only thing that a site can have root do is to reload its own PHP and restart its own programs, and it can say nothing about how. It can also ask how it is itself, which changes nothing and tells nothing about the server or other sites.</li>
 <li><strong>Careful changes:</strong> configuration is tested before it is used, and the previous one comes back if something fails.</li>
 <li><strong>Updates:</strong> they are installed every day, and do not wait for a new version of the panel.</li>
@@ -52,13 +54,27 @@
 </ul>
 <h2 id="what-a-site-cannot-do">What a site cannot do <a class="anchor" href="#what-a-site-cannot-do" aria-label="Link to: What a site cannot do">#</a></h2>
 <p>A program that builds a sandbox of its own does not work as a site, for example Chrome without <code>--no-sandbox</code> or containers without root, and neither do programs of 32 bits. A site cannot choose a port to listen on.</p>
+<p>In the network, a site can use TCP, UDP and ping, which is all that websites and their tools need. Other protocols, such as SCTP, are refused, because hardly anybody uses them and mistakes in them could go unnoticed for years. A program that prefers MPTCP where it can have it, as many in Go do, goes on with TCP by itself. This holds for the users of sites, whose numbers are from 20000 to 29999, and not for other programs on the server.</p>
+<p>Programs of a site can talk to each other over a socket that is a file in its directory. A site cannot connect to a socket with an abstract name, which is written as <code>@name</code> and is no file, not even to its own. It can still listen at one, and other users of the server reach it there, so let a program listen at a file.</p>
+<p>This counts before the first program of a site starts. After the update that brings it, a socket that is open already stays until its program ends.</p>
 <h3 id="its-programs">Its programs <a class="anchor" href="#its-programs" aria-label="Link to: Its programs">#</a></h3>
 <p>A <a href="programs.html">program that runs all the time</a> can do what a cron job of the site can do, and no more: it runs as the same user in the same sandbox. Whoever has taken over the site cannot add one, because that needs the panel and a code. But he can change the files that a program runs, and then his code runs all the time. He can also pause the programs of this site with <code>simple-panel program</code>, which the panel shows, and none of another site. Disabling the site ends it within 30 seconds.</p>
 <h3 id="its-redis">Its Redis <a class="anchor" href="#its-redis" aria-label="Link to: Its Redis">#</a></h3>
 <p>Only the site itself reaches its <a href="redis.html">Redis</a>, and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs, programs and Redis together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.</p>
 <h2 id="what-remains">What remains <a class="anchor" href="#what-remains" aria-label="Link to: What remains">#</a></h2>
-<p>PHP can connect to services on the server and on its private network. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.</p>
-<p>The sites share disk space. The panel sets no quota for the space or the number of files a site can use. Monitor both free space and free inodes on the filesystems that hold sites, logs and databases.</p>
+<p>The network of a new site is closed. A site from before version 0.5, or one that somebody has opened, can connect to services on the server and in its private networks: <a href="sites.html#closing-the-network">close the network</a> of each that does not need that. The application behind a reverse proxy is never restricted by that. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.</p>
+<p>A site whose <a href="sites.html#what-a-site-reaches">network is closed</a> still reaches this:</p>
+<ul>
+<li><strong>Name servers:</strong> port 53 of this server and of the addresses in private networks, over UDP and TCP. If you run a name server there that takes changes or hands out whole zones without a key, give it one.</li>
+<li><strong>The whole internet.</strong> If the public address of this server is not on the server itself but at your provider, as at AWS, Google Cloud and Oracle Cloud, it is a part of the internet: the site then reaches there what everybody reaches, such as SSH and the panel, as far as the firewalls let it.</li>
+<li><strong>The name server of Azure at 168.63.129.16.</strong> At every other port of this address, where Azure tells its servers what to do, the site is refused. The addresses at which clouds hand out the secrets of a server are closed at all ports, also if you allow a network around them.</li>
+<li><strong>A private network behind a NAT64 prefix of your provider.</strong> The panel knows only the usual prefixes, <code>64:ff9b::/96</code> and <code>64:ff9b:1::/48</code>.</li>
+<li><strong>What MariaDB reaches,</strong> if you have turned on an engine such as FEDERATED, see <a href="databases.html#other-databases">Other databases</a>.</li>
+</ul>
+<p>The kernel keeps one list of the connections of all programs together. A site can fill it, and then new connections fail for everybody until there is room again. <code>sudo journalctl -k</code> has &quot;nf_conntrack: table full, dropping packet&quot; then.</p>
+<p>A site can find out which other sites are on the server, and often what they run: the list of users and the list of all open sockets are for every program of a server, and the names of sites are in both. The way in which a connection fails tells it the same about a port: whether somebody listens there. It cannot read their files, databases or requests.</p>
+<p>Do not give a site a name below the domain of the panel, such as <code>shop.panel.example.com</code>. Browsers let such a site ask for passkeys of the panel. It cannot sign in with what it gets, because the browser signs the address of the page as well. But if you agree to its question, it could replace your passkey with one that the panel does not know. Then you sign in with your password and a code, and add a new one.</p>
+<p>The sites share disk space. The panel sets no quota for the space or the number of files a site can use. It warns once a disk is almost full and <a href="server.html#a-disk-that-fills">before that, if it fills</a>, and shows what each site takes. That holds for space as well as for the number of files. A site that was taken over can fill a disk within minutes nevertheless.</p>
 <p>Somebody who takes over the web process of the panel cannot become root, but can change and delete sites. He can also bring back a site that was deleted, as long as there is a backup of it, and then read its files and databases. If nobody may get at those any more, <a href="backups.html#removing-backups-by-hand">remove its backups</a> on the server and in the remote place. He cannot delete a backup, but the backups of a site that was deleted expire after two weeks, unless you have chosen another time. Only a remote place that refuses deletions helps against somebody who is root, see <a href="backups.html#if-somebody-takes-the-server-over">If somebody takes the server over</a>.</p>
 <p>The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet.</p>
 <h2 id="if-somebody-has-broken-into-a-site">If somebody has broken into a site <a class="anchor" href="#if-somebody-has-broken-into-a-site" aria-label="Link to: If somebody has broken into a site">#</a></h2>
@@ -107,6 +123,7 @@
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -124,7 +141,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

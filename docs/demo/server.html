@@ -53,7 +53,7 @@
     <dl class="facts mb-3">
       <div><dt>Load</dt><dd>0.42 now, 0.36 within 5 minutes, 0.31 within 15 minutes, on 4 processors</dd></div>
       <div><dt>Memory</dt><dd>3.2 GB of 7.8 GB used</dd></div>
-      <div><dt>Disk /</dt><dd>41% used, 61.0 GB of 157.0 GB</dd></div>
+      <div><dt>Disk /</dt><dd>41% used, 61.0 GB of 157.0 GB (<a href="server-disk.html">what is on it<span class="visually-hidden">, the disk /</span></a>)</dd></div>
       
       
       <div><dt>Running since</dt><dd><time datetime="2026-11-27T04:02:00Z">27 Nov 2026, 04:02 UTC</time> (24 days)</dd></div>
@@ -70,11 +70,13 @@
   <div class="card-body">
     <h2 id="advice-title">Recommendations</h2>
     
-    <p>The panel changes none of these settings by itself. To follow a recommendation, log in to the server over SSH and run its command.</p>
+    
+    <p>The panel changes none of these settings by itself. To follow a recommendation with a command, log in to the server over SSH and run it.</p>
     <ul class="entries">
       <li id="advice-of-buffer-pool">
         <strong class="entry-title">MariaDB has too little memory for its data</strong>
         <p class="mb-0">It can keep 128.0 MB of its data in the memory, but has 885.0 MB. It reads the rest from the disk again and again, which makes sites slow. The command gives it 1.1 GB and restarts it: for some seconds, sites have no database.</p>
+        
         <code class="cron-command advice-command" id="command-buffer-pool">sudo simple-panel server mariadb-memory 1152M</code>
         <div class="entry-actions">
           <button type="button" class="btn" data-copy="command-buffer-pool" data-js="" hidden="">Copy the command</button>
@@ -349,6 +351,21 @@
 </div>
       <button class="btn">Change the address</button>
     </form>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="notify-title">
+  <div class="card-body">
+    <h2 id="notify-title">Notifications</h2>
+    
+    <p>When something needs you, and when that is over, this server sends a mail to <strong>you@example.com</strong>. If the whole server is down, no mail comes.</p>
+    <dl class="facts mb-3">
+      <div><dt>From</dt><dd>panel@example.com</dd></div>
+      <div><dt>Mail server</dt><dd>smtp.example.com:587</dd></div>
+      <div><dt>Last mail</dt><dd><time datetime="2026-12-19T07:41:30Z">19 Dec 2026, 07:41 UTC</time></dd></div>
+    </dl>
+    
+    
+    <p class="mb-0">Only root can change this, because the panel does not have the password of the mail server. On the server, <code>sudo simple-panel notify setup</code> changes it, <code>notify test</code> sends a test mail, and <code>notify off</code> ends the mails.</p>
   </div>
 </section>
 <section class="card form-card" aria-labelledby="audit-title">

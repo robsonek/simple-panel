@@ -86,6 +86,14 @@
 </li>
 </ol>
 <p>To look at the site before you change the DNS, add its name to the <code>hosts</code> file of your computer, with the address of the new server.</p>
+<h2 id="mails">Mails <a class="anchor" href="#mails" aria-label="Link to: Mails">#</a></h2>
+<p><strong>WordPress needs a plugin to send mails here.</strong> By itself it hands them to a program of the server, <code>sendmail</code>, which does not work in a site, whatever the site reaches in the network. Mostly somebody who has lost his password notices it first: &quot;The email could not be sent. Your site may not be correctly configured to send emails.&quot; The <a href="logs.html">log of PHP</a> then has &quot;mail() has sent nothing&quot;, also if you have installed a mail server such as Postfix, see <a href="php.html#mails">Mails</a>.</p>
+<p>Install a plugin that sends mails over SMTP, and have it send a test mail:</p>
+<ul>
+<li><strong>With a mail provider,</strong> enter the server, the port, the user and the password that he gives you. The site reaches him in the internet, so there is nothing to allow.</li>
+<li><strong>With a mail server on this server,</strong> enter <code>127.0.0.1</code> and the port 25, without encryption, and turn off what the plugin calls &quot;Auto TLS&quot; or the like. A new site does not reach that port at first, see <a href="sites.html#what-a-site-reaches">What a site reaches</a>: open the tab <strong>Network</strong> of the site, enter 25 under <strong>Allow a port of this server</strong>, and confirm it with a code.</li>
+</ul>
+<p>If the plugin says &quot;Could not connect to SMTP host. Failed to connect to server&quot;, the port is not allowed yet or no mail server listens there. If it says something about a certificate or <code>stream_socket_enable_crypto</code>, &quot;Auto TLS&quot; is still on.</p>
 <h2 id="a-faster-site-with-redis">A faster site with Redis <a class="anchor" href="#a-faster-site-with-redis" aria-label="Link to: A faster site with Redis">#</a></h2>
 <p>WordPress asks the database for the same things on every page. With <a href="redis.html">Redis</a>, it keeps the answers in the memory. That helps most where pages cannot be kept as a whole, for example in a shop or for visitors who are logged in.</p>
 <ol>
@@ -104,7 +112,8 @@
 <li><strong>WordPress asks for FTP data.</strong> The files belong to another user than that of the site. Copy them with the login from the tab <strong>SSH</strong>, and not as the administrator of the server.</li>
 <li><strong>An upload is too large.</strong> The limit is <strong>Largest upload (MB)</strong> on the tab <strong>PHP</strong>.</li>
 <li><strong>404 or 403 from nginx.</strong> The public directory of the site is empty, or the files are in another one, for example in <code>public/wordpress</code>.</li>
-<li><strong>No mail arrives.</strong> The panel has no mail server. Use a plugin that sends over the SMTP server of your mail provider.</li>
+<li><strong>No mail arrives.</strong> See <a href="wordpress.html#mails">Mails</a>.</li>
+<li><strong>&quot;cURL error 7: Failed to connect to ... port ...: Could not connect to server&quot;.</strong> A plugin needs another service on this server or in a private network, which a new site does not reach. The tab <strong>Network</strong> lists it under <strong>Refused lately</strong> and says what to enter to allow it, see <a href="sites.html#if-something-is-refused">If something is refused</a>. WordPress itself needs nothing there: updates, plugins and the checks under Site Health work as they are.</li>
 <li><strong>A plugin wants to change <code>.htaccess</code>.</strong> Such a file has no effect here. If the plugin offers directives for nginx, see <a href="own-settings.html#directives-for-nginx">Directives for nginx</a>.</li>
 <li>Everything else is in the log, see <a href="logs.html">Logs</a>.</li>
 </ul>
@@ -134,6 +143,7 @@
       <ul>
         <li><a href="#from-an-empty-site-to-wordpress">From an empty site to WordPress</a></li>
         <li><a href="#moving-a-site-that-exists">Moving a site that exists</a></li>
+        <li><a href="#mails">Mails</a></li>
         <li><a href="#a-faster-site-with-redis">A faster site with Redis</a></li>
         <li><a href="#images-and-pdf-files">Images and PDF files</a></li>
         <li><a href="#if-something-does-not-work">If something does not work</a></li>
@@ -149,6 +159,7 @@
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -158,7 +169,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

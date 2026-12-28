@@ -57,6 +57,7 @@
   <a href="sites-5-cron.html">Cron</a>
   <a href="sites-5-programs.html">Programs</a>
   <a href="sites-5-ssh.html">SSH</a>
+  <a href="sites-5-network.html">Network</a>
   <a href="sites-5-backups.html">Backups</a>
   <a href="sites-5-logs.html">Logs</a>
   </nav>
@@ -146,7 +147,7 @@
   <label class="form-label" for="proxy">Forward requests to</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="proxy" aria-describedby="proxy-hint"/>
   
-  <p class="form-hint" id="proxy-hint">Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on, and only get a random one from the system. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.</p>
+  <p class="form-hint" id="proxy-hint">Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on, and only get a random one from the system. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here whose network is open can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.</p>
 </div>
   <div class="mb-3">
   <label class="form-check" for="any_certificate">
@@ -193,6 +194,7 @@
   <p class="form-hint" id="confirm_code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
 </div>
     <div><button class="btn btn-danger">Delete site</button></div>
+    
   </section>
 </fieldset>
 </form>

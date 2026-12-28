@@ -78,6 +78,7 @@
 </ul>
 <h2 id="rules-that-the-panel-has-not-made">Rules that the panel has not made <a class="anchor" href="#rules-that-the-panel-has-not-made" aria-label="Link to: Rules that the panel has not made">#</a></h2>
 <p>If you have used <code>ufw</code> on the server, these rules are under <strong>Other rules</strong>. The panel leaves them alone. Do not use another firewall next to it, such as firewalld or a file of nftables: they remove the rules of each other.</p>
+<p>The panel has a table of its own in nftables, <code>simple_panel</code>. It is about what the sites on this server reach, and not about who reaches the server. It refuses something only to sites whose <a href="sites.html#what-a-site-reaches">network is closed</a>, and notes what the others reach. It changes nothing for other programs, and no other rule depends on it. If something removes it, the panel puts it back.</p>
 <p>If the page says that the firewall is off, this turns it on:</p>
 <pre><code class="language-sh">sudo simple-panel setup
 </code></pre>
@@ -115,6 +116,7 @@
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html" aria-current="page">Firewall</a>
       <ul>
@@ -130,7 +132,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

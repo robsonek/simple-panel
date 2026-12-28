@@ -38,6 +38,7 @@
 <li>Choose what the site is, see below, and then <strong>Create site</strong>.</li>
 <li>The tab <strong>Overview</strong> of the site says what to do next: add your SSH key, copy the files, and create a database if the site needs one.</li>
 </ol>
+<p>A new site reaches the internet, its databases and the websites on this server, and nothing else here. If its application also uses something else on this server or in a private network, such as a mail server or PostgreSQL, <a href="sites.html#an-application-that-needs-more">allow that</a> before you try it.</p>
 <p>The domain of a site is fixed, because its user and directory are named after it. For another one, add a new site and copy the files and the database there.</p>
 <h3 id="the-kinds-of-sites">The kinds of sites <a class="anchor" href="#the-kinds-of-sites" aria-label="Link to: The kinds of sites">#</a></h3>
 <ul>
@@ -52,11 +53,13 @@
 <p>The web server never hands out hidden files such as <code>.env</code>, or the source code of PHP. Files with the name <code>.htaccess</code> have no effect, because they are for another web server. What you need of them, you can write as redirects or as <a href="own-settings.html#directives-for-nginx">directives of your own</a>.</p>
 <h3 id="a-reverse-proxy">A reverse proxy <a class="anchor" href="#a-reverse-proxy" aria-label="Link to: A reverse proxy">#</a></h3>
 <p>Enter under <strong>Forward requests to</strong> where the requests go: scheme, host and port, for example <code>http://127.0.0.1:3000</code>. WebSockets work as well, and an upload can have up to 100 MB.</p>
-<p>An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on. Let the application listen at <code>127.0.0.1</code>, at a port below 32768. Every site here can connect to it directly, past the password of its site.</p>
+<p>An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on: <code>npm start</code> or <code>npm run dev</code> ends there with <code>listen EPERM</code>. Let the application listen at <code>127.0.0.1</code>, at a port below 32768. A site here whose <a href="sites.html#what-a-site-reaches">network is open</a> can connect to it directly, past the password of its site.</p>
+<p>The target cannot be an address at which a cloud hands out the secrets of the server, such as <code>169.254.169.254</code>: visitors of the site could read them there. It cannot be <code>168.63.129.16</code> either, where Azure tells its servers what to do. A name as the target is not checked for that, because its owner can change where it leads, so use only names that you trust.</p>
 <p>If the target has <code>https</code>, its certificate has to be valid. Turn on <strong>Accept any certificate</strong> only for a target that you trust and that has no valid one.</p>
 <h2 id="the-overview-of-a-site">The overview of a site <a class="anchor" href="#the-overview-of-a-site" aria-label="Link to: The overview of a site">#</a></h2>
 <p>The tab <strong>Overview</strong> shows the addresses, the certificate and the directories of the site. It also compares the site with what is really on the server. If something is different, it says what, and <strong>Apply the settings again</strong> puts it right.</p>
 <p>For PHP sites this includes the socket through which nginx sends requests to PHP. If the socket is missing or its permissions have changed, applying the settings again restarts PHP for that site and creates the socket again. If another file is in its place or the directory has unexpected permissions, the panel stops and asks you to check it on the server.</p>
+<p>Under <strong>Disk space</strong> it says how much the site takes, see <a href="server.html#what-takes-space-on-the-disk">What takes space on the disk</a>.</p>
 <p>In an SSH session of the site, <code>simple-panel status</code> shows how it is without the panel, see <a href="status.html#your-own-site">Your own site</a>.</p>
 <p>If somebody has changed files of the site's configuration by hand, the panel shows that and leaves them alone. But whatever you save for the site writes them again, and then these changes are lost. Changes that are to stay belong into <a href="own-settings.html#directives-for-nginx">directives of your own</a>.</p>
 <h2 id="changing-a-site">Changing a site <a class="anchor" href="#changing-a-site" aria-label="Link to: Changing a site">#</a></h2>
@@ -66,7 +69,7 @@
 <p>Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab <strong>SSH</strong> as well.</p>
 <h3 id="deleting-a-site">Deleting a site <a class="anchor" href="#deleting-a-site" aria-label="Link to: Deleting a site">#</a></h3>
 <p>Enter the domain and a code at the end of the tab <strong>Settings</strong>, and choose <strong>Delete site</strong>. This deletes the site with its files, logs, databases, Redis, cron jobs, programs and SSH keys.</p>
-<p>The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed it, you can <a href="backups.html#a-site-that-was-deleted">bring the site back</a> on the page <strong>Backups</strong>. This deletes a site on the server, without a last backup:</p>
+<p>The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed that number, you can <a href="backups.html#a-site-that-was-deleted">bring the site back</a> on the page <strong>Backups</strong>. This deletes a site on the server, without a last backup:</p>
 <pre><code class="language-sh">sudo simple-panel site delete example.com --without-backup
 </code></pre>
 <p>Only what is in an earlier backup can be brought back then. The panel goes on listing the site, until you delete it there as well.</p>
@@ -89,12 +92,139 @@
 <p>At Cloudflare, choose &quot;Full (strict)&quot; for SSL/TLS. With &quot;Flexible&quot;, visitors only see an error about too many redirects.</p>
 <h3 id="http3">HTTP/3 <a class="anchor" href="#http3" aria-label="Link to: HTTP/3">#</a></h3>
 <p><strong>Offer HTTP/3</strong> makes a site faster over poor connections, as long as it has a certificate that browsers trust. The firewall of the server has the port 443 open for UDP, which this needs. If your provider has a firewall as well, open it there.</p>
+<h2 id="what-a-site-reaches">What a site reaches <a class="anchor" href="#what-a-site-reaches" aria-label="Link to: What a site reaches">#</a></h2>
+<p>The programs of a site can connect to other servers and to services on this one. The network of a new site is closed: it reaches what nearly every site needs, and nothing else on this server or in its private networks. Then somebody who has broken into the site cannot go on from there to your other applications and servers. The tab <strong>Network</strong> shows what a site reaches and changes it.</p>
+<p>A site from before version 0.5 is open, and stays so until you <a href="sites.html#closing-the-network">close it</a>: it reaches everything on this server and in its private networks, also the application behind another site, past the password there. That is no fault, and no site is closed by an update. The page <strong>Server</strong> <a href="server.html#sites-that-reach-everything">recommends</a> to close those that are open.</p>
+<p>A closed site reaches only this:</p>
+<ul>
+<li>the internet</li>
+<li>its databases, at <code>127.0.0.1</code></li>
+<li>the websites on this server, also its own, over TCP: a program that insists on HTTP/3, which uses UDP, needs an exception for port 443</li>
+<li>name servers, also those in a private network</li>
+<li>what its own programs open for each other at a port that the system has chosen, as a browser for PDF files does</li>
+<li>for a reverse proxy, the application behind it, if <strong>Forward requests to</strong> has an address or <code>localhost</code> and no name</li>
+</ul>
+<p>Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>, <code>100.64.0.0/10</code>, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. A socket that is a file is no matter of the network, such as that of PostgreSQL below <code>/run/postgresql</code>: who may open it, its permissions say.</p>
+<p><strong>The application behind a reverse proxy is not closed.</strong> It is no part of the site, and nothing here restricts it: on this server it is a service of its own, which reaches what it reached before. For such a site, only its SSH sessions and cron jobs are closed. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.</p>
+<p>On a server that <a href="server.html#the-rules-for-the-network">knows no such rules</a>, no site can be closed. A new one is open there, the page says so before you begin, and it takes a code.</p>
+<h3 id="an-application-that-needs-more">An application that needs more <a class="anchor" href="#an-application-that-needs-more" aria-label="Link to: An application that needs more">#</a></h3>
+<p>An application that you move here may use a service that you run on this server yourself. In a new site it is refused there at first, see <a href="sites.html#if-something-is-refused">how that looks</a>. So allow what it needs right after you have created the site, on its tab <strong>Network</strong>:</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>What it uses</th>
+<th>What to allow</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A mail server on this server, as <code>localhost</code> or <code>127.0.0.1</code></td>
+<td>The port 25 of this server, or 587 if its settings have that. The application has to send over SMTP itself. <code>mail()</code> of PHP starts the program <code>sendmail</code>, and that of a mail server such as Postfix does not work in a site. See <a href="php.html#mails">Mails</a>, <a href="wordpress.html#mails">WordPress</a> and <a href="laravel.html#mails">Laravel</a></td>
+</tr>
+<tr>
+<td>PostgreSQL on this server</td>
+<td>The port 5432</td>
+</tr>
+<tr>
+<td>A Redis that you have set up yourself</td>
+<td>The port 6379. A <a href="redis.html">Redis of the panel</a> needs nothing</td>
+</tr>
+<tr>
+<td>A container on this server</td>
+<td>The port that it publishes</td>
+</tr>
+<tr>
+<td>A database or another server at <code>10.0.0.5</code>, for example, or in a VPN</td>
+<td>That address with its port, as a private network</td>
+</tr>
+<tr>
+<td>Another site on this server</td>
+<td>Nothing, if it calls it by its domain</td>
+</tr>
+<tr>
+<td>A mail provider, an API, or another server in the internet</td>
+<td>Nothing</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The settings of the application have these addresses, often in <code>.env</code>, <code>wp-config.php</code> or <code>config.php</code>. The first thing that is missed is mostly a mail about a lost password, so try that one. The tab lists what was refused, see <a href="sites.html#if-something-is-refused">If something is refused</a>.</p>
+<h3 id="closing-the-network">Closing the network <a class="anchor" href="#closing-the-network" aria-label="Link to: Closing the network">#</a></h3>
+<p>The tab <strong>Network</strong> of a site that is open first lists <strong>What it has reached lately</strong>: what the site has connected to within the last 30 days, or since the server was started, and what a closed network would refuse. Choose <strong>Close the network</strong> and read what stops working. The site then reaches only what every closed one does. Connections that the site has at that moment to what it does not reach any more end. Visitors notice nothing, unless the site needs one of these itself.</p>
+<p>If the site needs something from the list, allow it on the same tab as soon as the network is closed, see <a href="sites.html#if-something-is-refused">If something is refused</a>. The list stays there, below <strong>What it has reached while its network was open</strong>. Only the mail server of Debian on this server can have a box, if the panel is certain that nobody else can be at its port. If you tick that, mails go on without a break. If somebody else can be there by the time you close the network, the tab says so and keeps your tick.</p>
+<p>Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it. A job that runs once a month may be missing, above all soon after a restart of the server. If the list was full at some time, or is too long to be shown, the tab says so: then somebody may be looking around in the site.</p>
+<p>If you are not sure what a site uses, close its network when you can try everything afterwards: have it send a mail, such as one for a lost password, and open the pages that need another service.</p>
+<h3 id="if-something-is-refused">If something is refused <a class="anchor" href="#if-something-is-refused" aria-label="Link to: If something is refused">#</a></h3>
+<p>The tab lists it for seven days, or until the server is restarted, under <strong>Refused lately</strong>. Each line says what the site has tried to reach, what the panel knows about it, and what to enter to allow it:</p>
+<ol>
+<li>Read who is there. It can be the application of another site, the panel, SSH or a container, and the panel cannot always tell. That nobody listens at a port says little: something can be there tomorrow.</li>
+<li>If you know that the site needs it, enter what the line says into one of the two forms further down on the page, and confirm it with a code.</li>
+</ol>
+<p>There is no button for that, because whoever has broken into the site can bring any line into the list. Only the mail server of Debian on this server can have <strong>Allow</strong> beside it, if the panel is certain that nobody else can be at its port. A server that has containers, or rules that forward connections, has no such button at all: something else than what listens at a port can be behind it there, and the tab says so.</p>
+<p>Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as <code>169.254.169.254</code>.</p>
+<p>The log of the application says it as well, mostly in one of these ways, with an address and a port, for example <code>127.0.0.1:25</code> for the mail server on this server:</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Message</th>
+<th>From</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Connection refused</code></td>
+<td>PHP, also about a database on another server, Redis, PostgreSQL, <code>ssh</code>, and <code>git</code> over SSH</td>
+</tr>
+<tr>
+<td><code>Failed to connect to ... port ...: Could not connect to server</code>, also as <code>cURL error 7</code></td>
+<td>WordPress, Laravel and other programs that use curl, and <code>git</code> over HTTPS</td>
+</tr>
+<tr>
+<td><code>Could not connect to SMTP host. Failed to connect to server</code></td>
+<td>WordPress, about mails</td>
+</tr>
+<tr>
+<td><code>ECONNREFUSED</code></td>
+<td>Node.js</td>
+</tr>
+<tr>
+<td><code>Can't connect to server on</code></td>
+<td>The command <code>mariadb</code></td>
+</tr>
+<tr>
+<td><code>Operation not permitted</code></td>
+<td>Anything over UDP, and <code>ping</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The message is the same if the service does not run, or listens at another port. The tab does not list that. So if something still does not work after you have allowed its port, look at the service.</p>
+<p>The two forms:</p>
+<ul>
+<li><strong>Allow a port of this server</strong> is for <code>127.0.0.1</code>, <code>localhost</code> and every other address of this server. It counts for TCP and UDP, over IPv4 and IPv6. Whatever waits for connections at that port is reached then, whoever it belongs to. A container is reached at <code>127.0.0.1</code> and the port that it publishes, and not at the address of the container.</li>
+<li><strong>Allow a private network</strong> is for another server or device. Enter its address, and its port if you know it. With a port, that counts for TCP and UDP, and without one for everything there, also ping. The addresses at which clouds hand out the secrets of a server stay closed also within such a network. This server itself stays closed, also if one of its own addresses is in that network. Containers on this server that have an address there are opened, also at ports that they do not publish: <code>172.16.0.0/12</code> is what Docker uses mostly.</li>
+<li>The application behind another site needs no exception if you call it by the domain of its site, such as <code>https://api.example.com</code>. The password of that site counts then.</li>
+</ul>
+<p>A site can have 20 exceptions. The panel asks for a code before it allows something, because that also helps whoever has broken into the site. <strong>Remove</strong> takes an exception away again without a code. A port that the system gives to any program that asks for one, mostly those from 32768 on, cannot be allowed: let the application use a lower one.</p>
+<p><strong>Let this site reach everything</strong> opens the network again and forgets the exceptions.</p>
+<h3 id="what-the-tab-says">What the tab says <a class="anchor" href="#what-the-tab-says" aria-label="Link to: What the tab says">#</a></h3>
+<ul>
+<li><strong>Closed:</strong> the settings on the server close the network, and the rules for that are in place.</li>
+<li><strong>Open:</strong> the site reaches everything.</li>
+<li><strong>Open for now:</strong> the network should be closed, but the rules for that are missing. The panel brings them back by itself, mostly within seconds. If that stays, look at the <a href="server.html#the-dashboard">dashboard</a>.</li>
+<li><strong>Not certain:</strong> the network should be closed, or was to be opened, but something is wrong with the rules. The <a href="server.html#the-dashboard">dashboard</a> says what to do.</li>
+<li><strong>Not known:</strong> the panel could not find it out. Load the page again in a moment.</li>
+</ul>
+<p>If the server has other settings than the panel for the network, for the application behind a reverse proxy or for whether the site is enabled, for example because a change waits for its turn or has failed, the tab says so at the top and shows both. What the server has counts, and the forms have what the panel has. Whatever you change on this tab brings all settings of the site to the server, so the question before it also names what else that changes. If the settings of the panel would open something that the server refuses now, the panel asks for a code before it applies them, also if you change something else, such as the limits of PHP. It does the same if it cannot find out at that moment what the server has.</p>
 <h2 id="if-a-site-does-not-work">If a site does not work <a class="anchor" href="#if-a-site-does-not-work" aria-label="Link to: If a site does not work">#</a></h2>
 <ul>
 <li><strong>404 Not Found, or 403 Forbidden.</strong> The public directory is empty, or the files are in another one. The tab <strong>Overview</strong> says which one it is.</li>
 <li><strong>500, or an empty page.</strong> The tab <strong>Logs</strong> has the errors of PHP, see <a href="logs.html">Logs</a>.</li>
 <li><strong>502 Bad Gateway.</strong> PHP, or the program behind a reverse proxy, does not answer. The page <strong>Server</strong> shows whether the PHP of the site runs.</li>
 <li><strong>503.</strong> The site is disabled, or it gets too many requests at the same moment.</li>
+<li><strong>Its log has &quot;Connection refused&quot; or &quot;Could not connect to server&quot;.</strong> If its network is closed, see <a href="sites.html#if-something-is-refused">If something is refused</a>. Otherwise the service that it needs does not run.</li>
 <li><strong>The browser warns about the certificate.</strong> See <a href="certificates.html#if-no-certificate-comes">If no certificate comes</a>.</li>
 <li><strong>An upload is too large.</strong> The limit is on the tab <strong>PHP</strong>.</li>
 <li><strong>It has become slow after many deployments.</strong> Each one has to end with <code>simple-panel site reload</code>, see <a href="deployment.html#why-the-reload-comes-last">Deployments</a>.</li>
@@ -116,6 +246,7 @@
         <li><a href="#the-overview-of-a-site">The overview of a site</a></li>
         <li><a href="#changing-a-site">Changing a site</a></li>
         <li><a href="#who-can-open-a-site">Who can open a site</a></li>
+        <li><a href="#what-a-site-reaches">What a site reaches</a></li>
         <li><a href="#if-a-site-does-not-work">If a site does not work</a></li>
         </ul></li>
     <li><a href="php.html">PHP</a></li>
@@ -141,6 +272,7 @@
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -150,7 +282,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

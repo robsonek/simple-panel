@@ -59,9 +59,49 @@ sudo simple-panel nginx reload
 bantime = 1d
 </code></pre>
 <p>Then restart fail2ban on the page <strong>Server</strong> under <strong>Services</strong>.</p>
+<h2 id="rules-of-nftables">Rules of nftables <a class="anchor" href="#rules-of-nftables" aria-label="Link to: Rules of nftables">#</a></h2>
+<p>If you use rules of <code>nftables</code> besides the firewall of the panel, put them into a table of your own. The table <code>simple_panel</code> belongs to the panel, which writes it again whenever it is changed or gone. <code>flush ruleset</code> also removes the rules of the firewall and of fail2ban, and those do not come back by themselves: after that, run <code>sudo ufw reload &amp;&amp; sudo systemctl restart fail2ban</code>. It also opens the sites whose <a href="sites.html#what-a-site-reaches">network is closed</a> for a moment, and until the agent runs again if it does not.</p>
+<p>Two things of your own can keep a closed site from more than the panel does:</p>
+<ul>
+<li><strong>A program that sets the mark of connections,</strong> such as a VPN client or a routing by rules of your own, can cut a site off from its own helpers, such as the browser that makes PDF files for it.</li>
+<li><strong>A tunnel with IPsec whose other end has a private address:</strong> the site does not reach what goes through the tunnel.</li>
+</ul>
 <h2 id="programs-of-your-own">Programs of your own <a class="anchor" href="#programs-of-your-own" aria-label="Link to: Programs of your own">#</a></h2>
-<p>You can install other packages with <code>apt</code>, and run services of your own. Give each service a system user of its own, and let it listen at <code>127.0.0.1</code> if visitors reach it through a <a href="sites.html#a-reverse-proxy">reverse proxy</a>. Do not give it a user with a number from 20000 to 29999: these are for sites, and cannot open ports.</p>
+<p>You can install other packages with <code>apt</code>, and run services of your own. Give each service a system user of its own, with <code>sudo useradd --system NAME</code>, and let it listen at <code>127.0.0.1</code> if visitors reach it through a <a href="sites.html#a-reverse-proxy">reverse proxy</a>. For a person, see <a href="own-settings.html#accounts-for-people">Accounts for people</a>.</p>
+<p>A new site does not reach such a service directly. If its application needs that, such as a search engine or a mail server, <a href="sites.html#an-application-that-needs-more">allow its port</a> for this one site.</p>
 <p>Do not install another web server, another database or another panel. A Redis that you have installed yourself goes on, but then no site can have <a href="redis.html">one of its own</a>.</p>
+<h2 id="accounts-for-people">Accounts for people <a class="anchor" href="#accounts-for-people" aria-label="Link to: Accounts for people">#</a></h2>
+<p>Create an account for a person with <code>sudo adduser NAME</code>. Every account has a number, and those from 20000 to 29999 are for sites, which cannot open ports and are <a href="security.html#what-a-site-cannot-do">kept from more than that</a>. <code>adduser</code> takes a low number. <code>useradd</code> can take one of these, unless <a href="server.html#the-numbers-of-accounts">a setting of the server</a> keeps it from that.</p>
+<p>An account of a person that has such a number is no site for the panel: it can open ports and reach the network, no site gets its number, and nothing of it is ended when a site is deleted. For an account that is new, that can take five minutes. The page <strong>Server</strong> names it. Two things are different:</p>
+<ul>
+<li>An account whose name begins with <code>sp_</code>, and a process with such a number but without an account in <code>/etc/passwd</code>, for example in a container, count as a site and are kept from the same. So do the accounts of a directory such as LDAP that have such a number: give them others there. A new site takes a number that none of them has.</li>
+<li>An account with the number of a site counts as that site in everything: it is kept from the same, its SSH sessions end with those of the site, and the panel deletes and restores the site only once this has changed. That only happens if somebody has used <code>useradd -o</code>, or has deleted the user of a site by hand. The page <strong>Server</strong> names such an account too.</li>
+</ul>
+<p>You can give an account another number. Here, <code>jan</code> has the number 20001 and gets 1500. Log in with another account that may use <code>sudo</code>, and look first whether 1500 is free. This has to print nothing:</p>
+<pre><code class="language-sh">getent passwd 1500; getent group 1500
+</code></pre>
+<p>Then look who has the number 20001. The first line names the accounts, and the second one a site, if there is one:</p>
+<pre><code class="language-sh">getent passwd 20001; getent passwd | grep ':x:20001:'
+sudo grep -B 1 '&quot;UID&quot;: 20001$' /var/lib/simple-panel/accounts.json
+</code></pre>
+<ul>
+<li><strong>Only <code>jan</code> is there:</strong> go on with the commands below.</li>
+<li><strong><code>jan</code> and a site, but no account that begins with <code>sp_</code>:</strong> somebody has deleted the user of the site. Go on with the commands below as well, and then apply the settings of the site again or delete it.</li>
+<li><strong><code>jan</code> and an account that begins with <code>sp_</code>:</strong> the two share the number, and the commands below do not work. Delete the account with <code>sudo userdel --force jan</code>, also if he is logged in. His files stay, and they still belong to the site: look through them, and then create the account anew with <code>sudo adduser jan</code>.</li>
+</ul>
+<p>Most accounts have a group with their own name and number. With <code>useradd --gid</code>, <code>jan</code> can also have one of another name, or one that he shares with others. <code>id jan</code> shows it at <code>gid=</code>. That needs nothing of you: the commands below change the number of a group only if it is 20001 as well, whatever its name is, and all its members stay in it. Those who are logged in then have to log in again to use the files of the group. A group of a site they leave alone.</p>
+<p>The first of these lines ends everything that runs with this number. The others change the account, and then find the other files that belong to it. They leave out the places of sites, and each only runs if those before it have worked:</p>
+<pre><code class="language-sh">sudo pkill -KILL -U 20001; sleep 1
+places='/var/(www|log/simple-panel|lib/simple-panel|backups/simple-panel)|/etc/(simple-panel|ssh/authorized_keys\.d)|.*/systemd-private-[^/]*'
+group=$(getent group 20001 1500 | grep -v '^sp_' | cut -d: -f1)
+sudo usermod --uid 1500 jan &amp;&amp;
+  sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex &quot;${places:?}&quot; -prune -o -uid 20001 -execdir chown -h 1500 {} + &amp;&amp;
+  if [ -n &quot;$group&quot; ]; then
+    sudo groupmod --gid 1500 &quot;$group&quot; &amp;&amp;
+      sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex &quot;${places:?}&quot; -prune -o -gid 20001 -execdir chgrp -h 1500 {} +
+  fi
+</code></pre>
+<p>If it says that the user is &quot;currently used by process&quot;, something of <code>jan</code> has started again, for example a cron job or a service. Stop that first, and then run all lines again. Do that as well if one of the others fails, for example because a file has just disappeared: what is done already stays as it is. If <code>/home</code> or another directory is a disk of its own, run all lines again with that directory in place of the <code>/</code> after both <code>find</code>. If <code>jan</code> has files of his own in <code>/var/www</code>, change these yourself.</p>
 </main>
 <nav id="pages" aria-label="Documentation">
   <h2>First steps</h2>
@@ -96,6 +136,7 @@ bantime = 1d
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html" aria-current="page">Settings of your own</a>
@@ -103,7 +144,9 @@ bantime = 1d
         <li><a href="#directives-for-nginx">Directives for nginx</a></li>
         <li><a href="#files-that-the-panel-writes">Files that the panel writes</a></li>
         <li><a href="#how-long-wrong-passwords-block-an-address">How long wrong passwords block an address</a></li>
+        <li><a href="#rules-of-nftables">Rules of nftables</a></li>
         <li><a href="#programs-of-your-own">Programs of your own</a></li>
+        <li><a href="#accounts-for-people">Accounts for people</a></li>
         </ul></li>
     <li><a href="security.html">Security</a></li>
     <li><a href="php-without-sury.html">PHP without Sury</a></li>
@@ -111,7 +154,7 @@ bantime = 1d
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

@@ -136,10 +136,13 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 <p><strong>Keep the old recovery key.</strong> The place that you have connected goes on with it, for good. If you came from the remote storage, you have two keys now: the old one for the remote place and the new one for the backups on the server.</p>
 </li>
 <li>
+<p>If the lost server has sent you mails about problems, <a href="notifications.html#setting-them-up">set that up</a> on the new one as well: the password of the mail server is in no backup.</p>
+</li>
+<li>
 <p>Look at each site soon.</p>
 </li>
 <li>
-<p>Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. <strong>Older ones are then deleted for good</strong>, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see <a href="backups.html#where-backups-are-and-for-how-long">Where backups are, and for how long</a>. So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the number of the lost server is in <code>/mnt/etc/simple-panel/backup/retention</code>; there is no such file if it was 14.</p>
+<p>Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. <strong>Older ones are then deleted for good</strong>, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see <a href="backups.html#where-backups-are-and-for-how-long">Where backups are, and for how long</a>. So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the numbers of the lost server are in <code>/mnt/etc/simple-panel/backup/retention</code>; there is no such file if it was 14 days. If the lost server kept weekly or monthly backups, say that here in the same command, with <code>--weeks</code> and <code>--months</code>: otherwise they are deleted with the older ones. The command says how many backups go in each place and from when the oldest is, and asks before it changes anything. A script has to give <code>--yes</code>.</p>
 <pre><code class="language-sh">sudo simple-panel backup retention --days 60
 </code></pre>
 </li>
@@ -148,8 +151,8 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 <ul>
 <li>A restore creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs, programs and SSH keys. A site that had <a href="redis.html#backups-and-restores">Redis</a> has it again, but empty, and the first one installs it. If that is not possible, the site comes back without it, and the command says so. If no other site uses that version yet, the extensions of the page <strong>PHP</strong> that it had are added as well. Otherwise, and for extensions that were installed on the server, the command names those that are missing.</li>
 <li>Sites that you had deleted on purpose are left out, as far as their last backup is in this place. If it was only on the lost server, or if you had deleted the site with <code>--without-backup</code>, it comes back, and you can delete it again. For a single site, use <code>--site DOMAIN</code> instead of <code>--all</code>, or the page <strong>Backups</strong> in the panel.</li>
-<li>It is safe to wait: the backups of a site that is not restored yet stay. Only those that are older than the number of days before its last backup go, and those of a site that had been deleted, once you have said for how long to keep backups. But do not create a site by hand first and leave it like that: the panel then makes backups of the empty site, and after about two weeks these have taken the place of the real ones. The panel asks before it creates a site of which there are backups.</li>
-<li><strong>If you have created a site by hand already</strong>, delete it and restore the real one from an older backup, because the newest ones are those of the empty site. In the panel, the page <strong>Backups</strong> then lists it under <strong>Not on this server</strong>, and you choose the backup by its date. On the server, <code>sudo simple-panel backup list --site DOMAIN</code> shows all with their dates and sizes, and <code>sudo simple-panel backup restore --site DOMAIN --snapshot ID</code> brings one back, with its settings, cron jobs and SSH keys. Do not wait with that. If the empty site was deleted in the panel, that has made a last backup of it, and 14 days later all backups of that name go, also those of the lost server. <code>backup restore --all</code> does not bring back the real one either: it leaves out a site that was deleted, or takes the newest backup.</li>
+<li>It is safe to wait: the backups of a site that is not restored yet stay. Only those that are older than the number of days before its last backup go, unless they are kept for a week or month, and those of a site that had been deleted, once you have said for how long to keep backups. But do not create a site by hand first and leave it like that: the panel then makes backups of the empty site, and after about two weeks these have taken the place of the real ones, except for those of weeks and months if you keep some. The panel asks before it creates a site of which there are backups.</li>
+<li><strong>If you have created a site by hand already</strong>, delete it and restore the real one from an older backup, because the newest ones are those of the empty site. In the panel, the page <strong>Backups</strong> then lists it under <strong>Not on this server</strong>, and you choose the backup by its date. On the server, <code>sudo simple-panel backup list --site DOMAIN</code> shows all with their dates and sizes, and <code>sudo simple-panel backup restore --site DOMAIN --snapshot ID</code> brings one back, with its settings, cron jobs and SSH keys. Do not wait with that. If the empty site was deleted in the panel, that has made a last backup of it, and 14 days later, or whatever number of days you have said, all backups of that name go, also those of the lost server. <code>backup restore --all</code> does not bring back the real one either: it leaves out a site that was deleted, or takes the newest backup.</li>
 <li>The new server also needs an SSH server that is fit for sites, as after the setup. Otherwise the keys of a site are stored, but nobody can log in to it with them until that is solved, and the message says what to do.</li>
 <li>A site that is a proxy to a name, and not to an address, needs a name server that nginx can use on the new server. Without one, it is not restored, and the message says what to do.</li>
 <li>If the PHP version of an old backup cannot be installed any more, the site cannot be restored as it was. Create it by hand with a newer version, and take the files and databases from the backup, see below. Settings, cron jobs, programs and SSH keys have to be entered again; <code>site.json</code> in the backup has them.</li>
@@ -218,6 +221,7 @@ restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore ID --target /tmp/panel
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -227,7 +231,7 @@ restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore ID --target /tmp/panel
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

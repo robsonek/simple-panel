@@ -97,6 +97,19 @@
 <pre><code class="language-sh">sudo apt install php8.5-yaml
 </code></pre>
 <p>Then restart the PHP of the sites that need it, on the page <strong>Server</strong> under <strong>Services</strong>. Such an extension is updated together with PHP.</p>
+<h2 id="mails">Mails <a class="anchor" href="#mails" aria-label="Link to: Mails">#</a></h2>
+<p>The panel has no mail server. Have each site send its mails over SMTP, with the mail server of your mail provider: WordPress needs a plugin for that, and Laravel the settings <code>MAIL_...</code> in its file <code>.env</code>.</p>
+<p>The function <code>mail()</code> of PHP, which many applications use if nothing else is set, needs a program on the server. In a site it fails at once if there is none, or if you have installed Postfix or another mail server that takes mails only from programs with more rights than a site can have. The <a href="logs.html">log of PHP</a> then has &quot;mail() has sent nothing&quot; with the reason, also if a cron job, a <a href="programs.html">program</a> or an SSH session has called it. A program that sends over SMTP by itself, such as <code>msmtp-mta</code>, works.</p>
+<ul>
+<li><strong><code>mail()</code> has kept processes of PHP busy before the update to this version:</strong> restart the PHP of the site once, on the page <strong>Server</strong> under <strong>Services</strong>. That ends what still waits there. A program of the site that runs already needs a restart too. For a cron job that still runs, choose <strong>Stop</strong>: it would wait without end, and its next starts are left out meanwhile. An SSH session waits until somebody closes it.</li>
+<li><strong>An application starts <code>/usr/sbin/sendmail</code> itself,</strong> such as Laravel with <code>MAIL_MAILER=sendmail</code>: it can wait for Postfix without end. Use SMTP there as well.</li>
+<li><strong><code>mail()</code> still waits for Postfix, although you have set no <code>sendmail_path</code>:</strong> below a line with a backslash, a <code>$</code> or a text that goes on in the next line, the panel takes each mention of <code>sendmail_path</code> in the same file for a choice of yours, even the comment <code>;sendmail_path =</code> that <code>php.ini</code> comes with, and leaves <code>mail()</code> as it was. Move such a line of yours from <code>php.ini</code> into a file of its own in the directory <code>conf.d</code> beside it, such as <code>98-own.ini</code>, both below <code>/etc/php/VERSION/fpm</code> and <code>/etc/php/VERSION/cli</code>.</li>
+<li><strong>A static site or a reverse proxy has no PHP of its own.</strong> If one of its cron jobs or SSH sessions runs <code>php</code> nevertheless, <code>mail()</code> can wait for Postfix without end there.</li>
+</ul>
+<p>To have <code>mail()</code> start another program for all sites with this version of PHP, set <code>sendmail_path</code> yourself, for example in these two files for PHP 8.4. The first one is for websites, the second one for cron jobs, programs and SSH:</p>
+<pre><code class="language-sh">echo 'sendmail_path = &quot;/usr/bin/msmtp -t&quot;' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
+</code></pre>
+<p>The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose <strong>Apply the settings again</strong> there. A site can start other versions of PHP on the command line than its own. So as soon as one version has another program there, in <code>/etc/php/VERSION/cli</code>, or in <code>cgi</code> or <code>phpdbg</code> beside it if you have installed that, the panel leaves <code>mail()</code> on the command line alone for all versions, and with Postfix it waits without end where nothing is set. Write the file for each version then. A path to <code>/usr/sbin/sendmail</code> with other options than <code>-t</code> and <code>-i</code> counts as another program too, and with Postfix it waits without end. A <code>sendmail_path</code> in a file that you give to PHP with <code>-c</code> or <code>PHPRC</code> does not count: write <code>php -d sendmail_path=&quot;...&quot;</code> in its place. Do the same with a PHP that is not from the packages, such as one in <code>/usr/local</code>: the panel does not know its settings.</p>
 <h2 id="if-php-cannot-be-updated">If PHP cannot be updated <a class="anchor" href="#if-php-cannot-be-updated" aria-label="Link to: If PHP cannot be updated">#</a></h2>
 <p>PHP comes from <a href="https://packages.sury.org/php/">packages.sury.org</a>. If that cannot be reached, the page <strong>Server</strong> says so, and what is installed goes on working. Wait for some days first. If it ever stops for good, see <a href="php-without-sury.html">PHP without Sury</a>.</p>
 </main>
@@ -115,6 +128,7 @@
         <li><a href="#changing-the-version-of-a-site">Changing the version of a site</a></li>
         <li><a href="#limits-of-a-site">Limits of a site</a></li>
         <li><a href="#extensions">Extensions</a></li>
+        <li><a href="#mails">Mails</a></li>
         <li><a href="#if-php-cannot-be-updated">If PHP cannot be updated</a></li>
         </ul></li>
     <li><a href="databases.html">Databases</a></li>
@@ -139,6 +153,7 @@
   <h2>The server</h2>
   <ul>
     <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html">Notifications by mail</a></li>
     <li><a href="status.html">Status on the command line</a></li>
     <li><a href="firewall.html">Firewall</a></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -148,7 +163,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.4.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

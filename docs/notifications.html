@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Notifications by mail · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <nav class="menu" id="main-menu" aria-label="Main menu" popover>
+      <a href="../index.html">Home</a>
+      <a href="../docs/demo/index.html">Demo</a>
+      <a href="../docs/index.html" aria-current="true">Documentation</a>
+    </nav>
+    <div class="bar-end">
+      <a href="https://github.com/robsonek/simple-panel">Source code</a>
+      <a class="bar-button" href="../docs/installation.html">Install</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">All pages of the documentation</a></p>
+<main id="main">
+<h1 id="notifications-by-mail">Notifications by mail</h1>
+<p>The <strong>Dashboard</strong> knows what needs you, but only if you look. With one command, the server also sends you a mail when something is wrong, and another one when that is over.</p>
+<h2 id="setting-them-up">Setting them up <a class="anchor" href="#setting-them-up" aria-label="Link to: Setting them up">#</a></h2>
+<p>You need a mailbox at any mail provider, and what programs need to send mails with it: the name of its mail server (SMTP), a user and a password. The provider lists that in its help, often as &quot;SMTP&quot; or &quot;settings for mail programs&quot;. Many want a password of its own for each program, an &quot;app password&quot;, and refuse the one with which you sign in on their website.</p>
+<p>Run on the server:</p>
+<pre><code class="language-sh">sudo simple-panel notify setup
+</code></pre>
+<p>It asks for all of that and for your address, and then sends a test mail. If the mail server does not take it, the command says why, and nothing is saved. Look for the test mail among the spam as well.</p>
+<p>Let the mails go to a mailbox that does not depend on this server. If its domain is hosted here, a mail about a broken server may not reach you.</p>
+<h3 id="from-a-script">From a script <a class="anchor" href="#from-a-script" aria-label="Link to: From a script">#</a></h3>
+<p>The password comes from a file or from the standard input, never as an argument, because every user of the server can see those:</p>
+<pre><code class="language-sh">echo &quot;$PASSWORD&quot; | sudo simple-panel notify setup --non-interactive \
+  --smtp-host smtp.example.com --smtp-user panel@example.com --password-file - --to you@example.com
+</code></pre>
+<p>The port is 587 unless you give another one with <code>--smtp-port</code>. The mails are from the user of the mail server; if that is no address, or if they are to come from another one, add <code>--from</code>. If you change the settings later, the sender stays as it is until you enter another user or another sender.</p>
+<h2 id="what-you-get">What you get <a class="anchor" href="#what-you-get" aria-label="Link to: What you get">#</a></h2>
+<p>A mail names what is new, in the same words as the dashboard, with the command that helps if there is one. The program that sends the mails knows these commands itself and takes none from anybody else; if it does not know one, the mail says that the dashboard has it. Below that is what is over, and what is still there from an earlier mail.</p>
+<ul>
+<li><strong>Urgent problems come after five to ten minutes,</strong> such as MariaDB that does not run. These are the red ones on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.</li>
+<li><strong>Warnings come after half an hour.</strong> These are the yellow ones, such as an update for which the server has to be restarted.</li>
+<li><strong>What is over comes after a quarter of an hour</strong> without the problem. If something else about the same is wrong by then, such as a service that did not run and is turned off now, both are told as over together.</li>
+<li><strong>A problem that stays comes once,</strong> and once more if it gets worse. There are no reminders.</li>
+<li><strong>What comes back is told again.</strong> At the third time within a day, the mail says that it comes and goes. From then on, you only get one more when it has stayed away for six hours.</li>
+<li><strong>What comes at the same time is in one mail,</strong> and there are at most 20 mails within a day. Two kinds do not count for that: urgent ones, and the first one of the day about each site. The rest waits, and comes later if it is still there. If more than 200 things are new or over at once, a mail says how many are left, and the next ones have those.</li>
+<li><strong>One website cannot use up your mails.</strong> At most four a day go out because of one site, and six if some of them are urgent. After that nothing about this site makes a mail until the first ones are a day old; the last mail says so, and the dashboard has the rest. What is urgent for the server or for another site always comes in its usual time, whatever a site does that somebody has broken into. If more than thirty mails about urgent things of the server go out within a day, the next ones are collected for half an hour each. Only if more than fifteen sites are taken over at once, what is urgent for the others can have to wait; for the server it still comes.</li>
+</ul>
+<p>What could not be looked at counts neither as a problem nor as solved. So while a site is being changed or is turned off, no mail says that its broken program works again: that only comes once it was looked at. What is only under way makes no mail either: a backup that takes half the night, an update that stops a service for some minutes, a restore, or a certificate that is being ordered. If something cannot be found out for six hours, that is a mail of its own.</p>
+<p>A backup of a single site that has failed is in the mails as well. If the site has no recent backup in any place, that is urgent, see <a href="backups.html#when-a-backup-fails">When a backup fails</a>.</p>
+<p>A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does <a href="status.html#the-whole-server"><code>simple-panel status</code></a> with its domain.</p>
+<h2 id="if-the-server-is-down">If the server is down <a class="anchor" href="#if-the-server-is-down" aria-label="Link to: If the server is down">#</a></h2>
+<p>A server that is off, that cannot reach the network or whose disk is broken cannot send anything. No mail does not mean that all is well.</p>
+<p>If you have to know about that as well, let something outside look at it: a monitoring service that opens one of your websites every minute, or a system of your own that runs <a href="status.html#an-account-that-may-only-look"><code>simple-panel status</code></a> over SSH.</p>
+<h2 id="looking-testing-and-changing">Looking, testing and changing <a class="anchor" href="#looking-testing-and-changing" aria-label="Link to: Looking, testing and changing">#</a></h2>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sudo simple-panel notify show</code></td>
+<td>Says where the mails go, when the last one went out, and whether anything is wrong</td>
+</tr>
+<tr>
+<td><code>sudo simple-panel notify test</code></td>
+<td>Sends a test mail with the present settings</td>
+</tr>
+<tr>
+<td><code>sudo simple-panel notify setup</code></td>
+<td>Changes something. Leave an answer empty to keep what is there</td>
+</tr>
+<tr>
+<td><code>sudo simple-panel notify off</code></td>
+<td>Ends the mails and deletes the password</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The page <strong>Server</strong> shows the same under <strong>Notifications</strong>. Nobody can change it in the panel, so whoever has taken over an account of the panel cannot send the mails elsewhere or read the password.</p>
+<p>If you enter another address, the first mail to it names everything that is there at that time.</p>
+<h2 id="if-no-mail-comes">If no mail comes <a class="anchor" href="#if-no-mail-comes" aria-label="Link to: If no mail comes">#</a></h2>
+<p>Once nothing could be sent for a quarter of an hour, the dashboard warns of it and says what the mail server has answered. The server tries again by itself: at first after five minutes, then less and less often, and in the end every hour. Without any mail for a day it signs in at the mail server and leaves again, so you learn of a password that was changed before you need a mail.</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>What it says</th>
+<th>What helps</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The mail server does not accept the user with this password</td>
+<td>Many providers want an app password. Make one there, and run <code>sudo simple-panel notify setup</code> again</td>
+</tr>
+<tr>
+<td>It does not take mails from an address</td>
+<td>The sender has to be the address of the mailbox, or one that the provider knows as yours</td>
+</tr>
+<tr>
+<td>It cannot be reached, or did not answer in time</td>
+<td>Some hosting providers block the ports for mails. Try the other one of 465 and 587, or ask the hosting provider</td>
+</tr>
+<tr>
+<td>It offers no encryption at this port</td>
+<td>Use 465 or 587. Without encryption, the server sends nothing</td>
+</tr>
+<tr>
+<td>It answers with more than any mail server has to say, or the program that sends the mails has ended in the middle of an attempt</td>
+<td>Something else than a mail server is at this address, or stands in between. Check the name and the port</td>
+</tr>
+<tr>
+<td>It does not offer an encryption that can be trusted</td>
+<td>The name of the mail server has to be the one in its certificate, usually the name that the provider lists in its help</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>If the command says that the test mail was taken, but you do not find it, it is among the spam, or the provider of the recipient has refused it later. That then comes as a mail to the sender.</p>
+<h2 id="what-is-in-a-mail">What is in a mail <a class="anchor" href="#what-is-in-a-mail" aria-label="Link to: What is in a mail">#</a></h2>
+<p>The names of your sites and what is wrong with them, so the mail provider can read that. There are no passwords in it, no commands of programs and cron jobs, and no links that let anybody in. Parts of a text can come from a site, such as an error of its program: an address in there that begins with <code>http://</code> or <code>https://</code> is written so that mail programs do not make a link of it. Many make one of a bare name such as <code>example.com</code> all the same.</p>
+<p>The mails go out from a program of its own with a user of its own, <code>simple-panel-notify</code>. It has the password of the mail server and can reach the network, but sees neither the sites nor the database of the panel nor the backups. The password is in <code>/etc/simple-panel/notify.json</code>, which only root can read.</p>
+<p>That file is not in the backups of the panel. After a <a href="recovery.html#after-a-recovery">recovery</a> on another server, run <code>sudo simple-panel notify setup</code> there.</p>
+<p>Mails that your websites send have nothing to do with this.</p>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Deployments</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="notifications.html" aria-current="page">Notifications by mail</a>
+      <ul>
+        <li><a href="#setting-them-up">Setting them up</a></li>
+        <li><a href="#what-you-get">What you get</a></li>
+        <li><a href="#if-the-server-is-down">If the server is down</a></li>
+        <li><a href="#looking-testing-and-changing">Looking, testing and changing</a></li>
+        <li><a href="#if-no-mail-comes">If no mail comes</a></li>
+        <li><a href="#what-is-in-a-mail">What is in a mail</a></li>
+        </ul></li>
+    <li><a href="status.html">Status on the command line</a></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</div></footer>
+</body>
+</html>
