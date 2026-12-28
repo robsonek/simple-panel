@@ -1208,7 +1208,7 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	p.request(func(spec *api.SiteSpec) { spec.Network = api.NetworkSpec{} })
 	p.finish(store.JobFailed, "nginx says no")
 	page := p.get(p.path)
-	wantText(t, "open", page, "This site reaches everything", "The site keeps the internet, its databases, the websites on this server and the application behind it. Lately it has also used this, which stops: Port 3000 of this server Nobody seen there today Port 4000 of this server Nobody seen there today Of this, a closed network allows only the application behind the site, at "+wanted+" over TCP.", "The application behind the site, at "+wanted+", is not closed.")
+	wantText(t, "open", page, "This site reaches everything", "The site keeps the internet, its databases, the websites on this server and the application behind it. Lately it has also used this, which stops: The list also has what an intruder tries. What the site needs, you can allow later. Port 3000 of this server Nobody seen there today Port 4000 of this server Nobody seen there today Of this, a closed network allows only the application behind the site, at "+wanted+" over TCP.", "The application behind the site, at "+wanted+", is not closed.")
 	wantText(t, "closing", p.change(page, p.path+"/close"), "name servers, and the application behind it at "+wanted+".", "Reached lately and refused from then on: port 3000 of this server. Of port 4000 of this server, a closed network allows only", "Replaced: the application behind it at "+old+",")
 
 	// While the network is about to be opened, nothing advises to close it first.
@@ -1218,7 +1218,7 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	})
 	p.request(func(*api.SiteSpec) {})
 	page = p.get(p.path)
-	wantText(t, "an opening waits", page, "While its network was open, it has also used this: Port", "Refused lately", "Port 5000 of this server Nobody seen there today , first on")
+	wantText(t, "an opening waits", page, "While its network was open, it has also used this: The list also has what an intruder tries. What the site needs, you can allow later. Port", "Refused lately", "Port 5000 of this server Nobody seen there today , first on")
 	if strings.Contains(page.text(), "which stops") || strings.Contains(page.text(), "allow above") {
 		t.Errorf("an opening waits: %s", page.text())
 	}

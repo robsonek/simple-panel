@@ -27,6 +27,7 @@ import (
 // noteList is one of the lists on the tab.
 type noteList struct {
 	Refused bool // otherwise it is what the site has reached
+	Open    bool // the site is, on the server
 	Since   time.Time
 	Days    int    // how long a note stays
 	Short   bool   // the notes began later than that
@@ -120,7 +121,7 @@ func rowName(n api.NetworkNote) texts.Text {
 
 // notesOf makes a list of the notes about a site, with the newest one first.
 func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, lasting time.Duration, now time.Time) noteList {
-	list := noteList{Since: answer.Since, Full: notes.HereFull || notes.AwayFull, More: notes.More, Days: int(lasting / (24 * time.Hour))}
+	list := noteList{Since: answer.Since, Full: notes.HereFull || notes.AwayFull, More: notes.More, Open: !answer.Network.Closed, Days: int(lasting / (24 * time.Hour))}
 	list.Unknown = answer.Rules != api.NetworkRulesLoaded || answer.Since.IsZero()
 	if !answer.Network.Closed && answer.Problem != "" {
 		list.Problem = sentenceEnd(capital(oneLine(answer.Problem)))
