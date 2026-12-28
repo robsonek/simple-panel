@@ -178,6 +178,7 @@ func checkWordPressOnAClosedSite(t *testing.T, b *browser, spec api.SiteSpec, ru
 			t.Fatalf("wp-config.php has no such comment: %s", clean)
 		}
 		put(t, spec, "public/wp-config.php", strings.Replace(clean, stop, lines+"\n"+stop, 1))
+		run("simple-panel site reload") // PHP would go on with the file from before for two seconds
 	}
 	withoutCron := docBlock(t, "wordpress.md", "php", "DISABLE_WP_CRON")
 	set(withoutCron)
