@@ -28,7 +28,7 @@ const (
 	// BackupNetworkWait is after how long OpBackupNetwork gives up to read a backup. Whoever asks has to wait BackupNetworkAnswer:
 	// who is at the ports is found out afterwards, and a command that has not ended is stopped.
 	BackupNetworkWait   = time.Minute
-	BackupNetworkAnswer = BackupNetworkWait + 20*time.Second
+	BackupNetworkAnswer = BackupNetworkWait + 25*time.Second
 )
 
 // MaxNetworkExceptions is how many exceptions the network of a site can have, of both kinds together.

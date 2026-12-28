@@ -323,12 +323,57 @@ func TestWhetherASiteHasItsRules(t *testing.T) {
 	}
 }
 
-func TestWhoIsInTheRules(t *testing.T) {
-	const table = "table inet simple_panel {\n}\nopen: 20001, 20003\nown: 20002 . 0x00004e22, 20003 . 0x00004e23\nports: 20004 . 80\n"
-	for uid, want := range map[int][2]bool{20001: {true, false}, 20002: {false, true}, 20003: {true, false}, 20004: {}, 2000: {}} {
-		if got := [2]bool{hasSite(table, uid, false), hasSite(table, uid, true)}; got != want {
-			t.Errorf("%d is open, closed: %v, want %v", uid, got, want)
+// While a site gets other exceptions, the rules have them before its record does, and the other way round when it is opened.
+// Neither may be said to be loaded.
+func TestExceptionsThatTheRulesDoNotHave(t *testing.T) {
+	n := newNotingKernel(t)
+	a := closedSpec(proxySite(t, "a.test", "http://127.0.0.1:3100"), ports(t, "3000"), networks(t, "10.0.0.5 5432", "10.9.0.0/16"))
+	n.apply(a)
+	n.apply(closedSpec(phpSite(t, "other.test"), ports(t, "3001"), nil))
+	n.mustEnsure()
+	for name, change := range map[string]func(spec *api.SiteSpec){
+		"nothing":           func(*api.SiteSpec) {},
+		"another port":      func(s *api.SiteSpec) { s.Network.Ports = ports(t, "3000", "3001") },
+		"a port less":       func(s *api.SiteSpec) { s.Network.Ports = nil },
+		"another network":   func(s *api.SiteSpec) { s.Network.Networks = networks(t, "10.0.0.5 5433", "10.9.0.0/16") },
+		"the whole address": func(s *api.SiteSpec) { s.Network.Networks = networks(t, "10.0.0.5", "10.9.0.0/16") },
+		"another target":    func(s *api.SiteSpec) { s.Proxy = proxySite(t, "a.test", "http://127.0.0.1:3200").Proxy },
+		"open":              func(s *api.SiteSpec) { s.Network = api.NetworkSpec{} },
+	} {
+		spec := a
+		change(&spec)
+		if got, problem, err := n.rulesFor(t.Context(), spec, 20000); err != nil || (got == api.NetworkRulesLoaded) != (name == "nothing") || (problem == "") != (name == "nothing") {
+			t.Errorf("%s: %s %q, %v", name, got, problem, err)
 		}
+	}
+	if got, _, err := n.rulesFor(t.Context(), a, 20001); err != nil || got == api.NetworkRulesLoaded {
+		t.Errorf("another number: %s, %v", got, err)
+	}
+}
+
+// The settings change while the kernel is asked. What is said belongs together, or it is said that it does not.
+func TestSettingsThatChangeDuringALook(t *testing.T) {
+	for name, times := range map[string]int{"once": 1, "all the time": 100} {
+		t.Run(name, func(t *testing.T) {
+			n := newNotingKernel(t)
+			spec := closedSpec(phpSite(t, "a.test"), ports(t, "3000"), nil)
+			n.mustRequest(spec)
+			n.mustEnsure()
+			changed := 0
+			n.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+				res, err := n.Run(ctx, c)
+				if c.Path == nftProgram && c.Args[len(c.Args)-1] == "started" && changed < times {
+					changed++
+					spec.Network.Ports = ports(t, fmt.Sprint(3000+changed))
+					n.mustRequest(spec) // which does not ask for this set
+				}
+				return res, err
+			})
+			got := n.ask(spec.Domain)
+			if !slices.Equal(got.Network.Ports, spec.Network.Ports) || (got.Rules == api.NetworkRulesLoaded) != (times == 1) || (got.Problem == "") != (times == 1) {
+				t.Errorf("%v, and the site has %v: %s %q", got.Network.Ports, spec.Network.Ports, got.Rules, got.Problem)
+			}
+		})
 	}
 }
 
@@ -671,6 +716,13 @@ func TestWhoElseListens(t *testing.T) {
 	got := n.ask(spec.Domain, "514", "515")
 	if text, want := useOf(t, got.Ports), `[{"Port":"514","Use":{"Listeners":[{}]},"Offer":true},{"Port":"515","Use":{"Listeners":[{}],"OtherSite":true}}]`; text != want {
 		t.Errorf("%s, want %s", text, want)
+	}
+	// The look at all processes did not come to its end.
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	uses := n.usesOf(ended, n.whereabouts(), networkAsked{ports: ports(t, "514")})
+	if port := uses.port(ports(t, "514")[0], spec.Domain); !port.Use.ListenersUnknown || port.Offer || !strings.Contains(strings.Join(uses.unknown, " "), "which programs listen") {
+		t.Errorf("%+v, %q", port, uses.unknown)
 	}
 }
 

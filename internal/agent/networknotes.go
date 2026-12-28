@@ -33,7 +33,7 @@ const (
 	networkAnswers = 2
 	// networkTurn is how long somebody waits for one of these places. The rest of api.SiteNetworkWait is for his own answer:
 	// otherwise a program would seem not to answer that has not had the time.
-	networkTurn = api.SiteNetworkWait - nftWait - noteLookups - sshPortsWait
+	networkTurn = api.SiteNetworkWait - nftWait - noteLookups - sshPortsWait - listenersWait
 	// nftWait is how long nft may take for one answer altogether.
 	nftWait = 10 * time.Second
 )
@@ -54,12 +54,10 @@ func (a *Agent) siteNetwork(client context.Context, req api.NetworkQuery, _ rpc.
 	case <-turn.Done():
 		return answer, rpc.Conflict("others are asking the server about the network of sites right now. Try again in a minute")
 	}
-	spec, uid, err := a.createdSite(req.Site)
+	spec, noted, err := a.settledNetwork(ctx, req.Site, &answer)
 	if err != nil {
 		return answer, err
 	}
-	answer.Network = spec.Network
-	noted := a.askKernel(ctx, spec, uid, &answer)
 
 	place := a.whereabouts()
 	sorting, err := a.sorting(spec, place)
@@ -105,11 +103,30 @@ func accessOf(note api.NetworkNote) api.NetworkAccess {
 	return api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
 }
 
-// askKernel has nft say everything that is needed of it. What it does not say, the answer names, and everything else in the
-// answer does not depend on it.
-func (a *Agent) askKernel(ctx context.Context, spec api.SiteSpec, uid int, answer *api.SiteNetwork) siteNotes {
+// settledNetwork reads the settings of a site and what the kernel has about it, and both again if the settings have changed
+// meanwhile: otherwise the exceptions of one moment would be said to be in the rules of another.
+func (a *Agent) settledNetwork(ctx context.Context, site ident.Domain, answer *api.SiteNetwork) (spec api.SiteSpec, noted siteNotes, err error) {
 	limited, cancel := context.WithTimeout(ctx, nftWait)
 	defer cancel()
+	spec, uid, err := a.createdSite(site)
+	for range 3 {
+		if err != nil {
+			return spec, noted, err
+		}
+		*answer = api.SiteNetwork{Network: spec.Network}
+		noted = a.askKernel(ctx, limited, spec, uid, answer)
+		before := spec.Fingerprint()
+		if spec, uid, err = a.createdSite(site); err == nil && spec.Fingerprint() == before {
+			return spec, noted, nil
+		}
+	}
+	answer.Network, answer.Rules, answer.Problem = spec.Network, api.NetworkRulesUnknown, "the settings of the site are being changed right now"
+	return spec, noted, err
+}
+
+// askKernel has nft say everything that is needed of it, until limited ends. What it does not say, the answer names, and
+// everything else in the answer does not depend on it.
+func (a *Agent) askKernel(ctx, limited context.Context, spec api.SiteSpec, uid int, answer *api.SiteNetwork) siteNotes {
 	unknown := func(what string, err error) {
 		if ctx.Err() == nil { // otherwise nobody is there any more who has asked
 			slog.Error("not everything is known about what a site reaches in the network", "site", spec.Domain.String(), "problem", what, "error", err)
@@ -139,12 +156,13 @@ func (a *Agent) askKernel(ctx context.Context, spec api.SiteSpec, uid int, answe
 	return noted
 }
 
-// rulesFor says whether the kernel has the rules that the panel has made, and this site in them.
+// rulesFor says whether the kernel has the rules that the panel has made, and in them this site with just these settings. While
+// a site is changed, the rules can be ahead of its record.
 func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules, problem string, err error) {
 	known, _, _ := a.networkTrouble()
 	const again = "The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard"
 	for range 3 {
-		before, ok := a.tableAfterLoad(ctx)
+		before, content, ok := a.tableAfterLoad(ctx)
 		if !ok {
 			return api.NetworkRulesUnknown, "the rules are being loaded right now", nil
 		}
@@ -153,7 +171,7 @@ func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules
 		if err != nil {
 			return api.NetworkRulesUnknown, "", err
 		}
-		if after, ok := a.tableAfterLoad(ctx); !ok || after != before {
+		if after, now, ok := a.tableAfterLoad(ctx); !ok || after != before || now != content {
 			continue // they were loaded meanwhile
 		}
 		switch {
@@ -163,7 +181,10 @@ func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules
 			return api.NetworkRulesUnknown, cmp.Or(known, "the panel has not looked at the rules yet, because it has only just started"), nil
 		case table != before:
 			return api.NetworkRulesUnknown, cmp.Or(known, "somebody has changed the rules. "+again), nil
-		case !hasSite(table, uid, spec.Network.Closed):
+		}
+		if as, err := a.rulesHave(content, spec, uid); err != nil {
+			return api.NetworkRulesUnknown, "", err
+		} else if !as {
 			return api.NetworkRulesUnknown, cmp.Or(known, "the rules do not have the settings of this site yet. "+again), nil
 		}
 		return api.NetworkRulesLoaded, known, nil
@@ -171,35 +192,44 @@ func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules
 	return api.NetworkRulesUnknown, "the rules are being loaded right now", nil
 }
 
-// tableAfterLoad returns what the kernel had after the last load, or "". A load can take half a minute, so it is not waited
-// for.
-func (a *Agent) tableAfterLoad(ctx context.Context) (table string, ok bool) {
+// tableAfterLoad returns what the kernel had after the last load, or "", and the rules that were loaded. A load can take half a
+// minute, so it is not waited for.
+func (a *Agent) tableAfterLoad(ctx context.Context) (table, content string, ok bool) {
 	for range 40 {
 		if a.networkLock.TryLock() {
 			defer a.networkLock.Unlock()
-			return a.networkTable, true
+			return a.networkTable, a.networkContent, true
 		}
 		select {
 		case <-ctx.Done():
-			return "", false
+			return "", "", false
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	return "", false
+	return "", "", false
 }
 
-// hasSite reports whether a table, as listNetwork returns it, has a site as closed or as open. Once no site is closed, the
-// last ones stay in the set of the closed, which no rule asks any more.
-func hasSite(table string, uid int, closed bool) bool {
-	in := func(set string) bool {
-		_, elements, _ := strings.Cut(table, "\n"+set+": ")
-		elements, _, _ = strings.Cut(elements, "\n")
-		return slices.ContainsFunc(strings.Split(elements, ", "), func(element string) bool {
-			user, _, _ := strings.Cut(element, " ")
-			return user == strconv.Itoa(uid)
-		})
+// rulesHave reports whether rules have everything about a site that its settings ask for, and nothing else: whether it is open,
+// its exceptions, and the application that it forwards to.
+func (a *Agent) rulesHave(content string, spec api.SiteSpec, uid int) (bool, error) {
+	alone := networkSites{open: []networkSite{{spec: spec, uid: uid}}}
+	if spec.Network.Closed {
+		alone = networkSites{closed: alone.open}
 	}
-	return in("open") == !closed && (!closed || in("own"))
+	wanted, err := a.networkFile(alone)
+	if err != nil {
+		return false, err
+	}
+	about := func(rules string) (lines []string) {
+		for line := range strings.Lines(rules) {
+			line, _, _ = strings.Cut(line, " #")
+			if words := strings.Fields(line); len(words) > 6 && words[0] == "add" && words[1] == "element" && words[6] == strconv.Itoa(uid) {
+				lines = append(lines, strings.TrimSpace(line))
+			}
+		}
+		return lines
+	}
+	return slices.Equal(about(content), about(string(wanted.data))), nil
 }
 
 // kernelNote is an element of a set of notes.

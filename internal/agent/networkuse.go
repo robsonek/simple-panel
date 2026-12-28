@@ -27,6 +27,8 @@ const (
 	noteLookups = 5 * time.Second
 	// sshPortsWait is how long sshd and systemd may take to say at which ports SSH listens.
 	sshPortsWait = 5 * time.Second
+	// listenersWait is how long the look at the open files of all processes may take.
+	listenersWait = 5 * time.Second
 )
 
 // serverPlace is where this server is in the network.
@@ -157,7 +159,7 @@ func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkA
 		use.Panel = port.String() == PanelPort
 		use.SSH = slices.ContainsFunc(fixed, func(f api.FixedPort) bool { return f.Purpose == sshPurpose && f.Port == port.String() })
 	}
-	if err := a.findListeners(uses); err != nil {
+	if err := a.findListeners(ctx, uses); err != nil {
 		for _, use := range uses.ports {
 			use.ListenersUnknown = true
 		}
@@ -335,7 +337,7 @@ func (a *Agent) lookUpTargets(ctx context.Context, targets []siteTarget) {
 }
 
 // findListeners adds the programs that listen at the ports.
-func (a *Agent) findListeners(uses networkUses) error {
+func (a *Agent) findListeners(ctx context.Context, uses networkUses) error {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return err
@@ -344,36 +346,33 @@ func (a *Agent) findListeners(uses networkUses) error {
 	for _, acct := range accts.Users {
 		sites[acct.UID] = acct.Domain
 	}
-	for _, read := range []func(string) ([]sshd.Listener, error){sshd.Listeners, sshd.UDPListeners} {
-		sockets, err := read(a.at("/"))
-		if err != nil {
-			return err
+	numbers := map[int]*portUse{}
+	for port, use := range uses.ports {
+		numbers[portNumber(port)] = use
+	}
+	ctx, cancel := context.WithTimeout(ctx, listenersWait)
+	defer cancel()
+	sockets, err := sshd.ListenersAt(ctx, a.at("/"), func(port int) bool { return numbers[port] != nil })
+	if err != nil {
+		return err
+	}
+	for _, socket := range sockets {
+		use := numbers[socket.Port]
+		listener := api.NetworkListener{}
+		if domain, ok := sites[socket.UID]; ok {
+			listener.Site = &domain
+			if !slices.Contains(use.sites, domain) {
+				use.sites = append(use.sites, domain)
+			}
+		} else if socket.UID < 0 || socket.UID >= minUID && socket.UID <= maxUID {
+			use.foreign = true // of a site that is being created or deleted, or nobody knows
+		} else {
+			listener.Program = tail(socket.Program)
+			listener.Service = a.serviceOf(socket.PID)
+			listener.Container = socket.UID == 0 && socket.Program == "docker-proxy"
 		}
-		for _, socket := range sockets {
-			port, err := ident.ParsePort(strconv.Itoa(socket.Port))
-			if err != nil {
-				continue // a socket that has no port yet
-			}
-			use := uses.ports[port]
-			if use == nil {
-				continue
-			}
-			listener := api.NetworkListener{}
-			if domain, ok := sites[socket.UID]; ok {
-				listener.Site = &domain
-				if !slices.Contains(use.sites, domain) {
-					use.sites = append(use.sites, domain)
-				}
-			} else if socket.UID < 0 || socket.UID >= minUID && socket.UID <= maxUID {
-				use.foreign = true // of a site that is being created or deleted, or nobody knows
-			} else {
-				listener.Program = tail(socket.Program)
-				listener.Service = a.serviceOf(socket.PID)
-				listener.Container = socket.UID == 0 && socket.Program == "docker-proxy"
-			}
-			if !slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return sameListener(l, listener) }) {
-				use.Listeners = append(use.Listeners, listener)
-			}
+		if !slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return sameListener(l, listener) }) {
+			use.Listeners = append(use.Listeners, listener)
 		}
 	}
 	return nil
