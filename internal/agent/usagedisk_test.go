@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -306,6 +307,26 @@ func TestWhatIsOnADiskOfItsOwn(t *testing.T) {
 	if all := d.says().Others[1]; all.AtLeast || all.Bytes > 80_000 || all.Time.IsZero() {
 		t.Errorf("MariaDB: %+v", all)
 	}
+	// If that cannot be told, nothing is taken for right.
+	usual := d.disk
+	for path, wrong := range map[string]func() bool{
+		siteHome(domain(t, "a.test")): func() bool { return d.site("a.test").Failed == "" },
+		mariadbDir + "/here":          func() bool { return !slices.Contains(d.site("a.test").Last.Unknown, api.UseDatabases) },
+		hostRoot + "/tmp":             func() bool { return !slices.Contains(d.site("a.test").Last.Unknown, api.UseTemporary) },
+		mariadbDir + "/other":         func() bool { return !d.says().Others[1].Time.IsZero() },
+	} {
+		d.disk = func(asked string) (api.Disk, uint64, error) {
+			if asked == d.at(path) {
+				return api.Disk{}, 0, errors.New("input/output error")
+			}
+			return usual(asked)
+		}
+		d.passes(usageEvery)
+		d.countOthers(t.Context())
+		if wrong() {
+			t.Errorf("%s does not answer: %+v, %+v", path, d.site("a.test"), d.says().Others)
+		}
+	}
 }
 
 // It can also end to answer between two questions.
@@ -357,34 +378,23 @@ func TestWhatWasFoundUntilTheLimitCounts(t *testing.T) {
 // All databases that belong to no site have the time of one directory together, however many there are.
 func TestTheDatabasesOfNobodyHaveOneLimit(t *testing.T) {
 	d := newDiskServer(t)
-	for i := range 1000 {
+	for i := range 20 {
 		d.write(fmt.Sprintf("%s/other%d/a.ibd", mariadbDir, i), "")
 	}
-	took := func(do func() error) time.Duration {
-		t.Helper()
+	disk := d.disk
+	d.disk = func(path string) (api.Disk, uint64, error) {
+		if strings.HasPrefix(path, d.at(mariadbDir+"/other")) {
+			time.Sleep(flatLimit / 10)
+		}
+		return disk(path)
+	}
+	// Ten of the twenty have their turn within the limit, by a clock that only goes on while somebody sleeps.
+	synctest.Test(t, func(t *testing.T) {
 		began := time.Now()
-		if err := do(); err != nil {
-			t.Fatal(err)
+		if _, err := d.countMariaDB(t.Context()); !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > flatLimit+flatLimit/10 {
+			t.Errorf("each database has a limit of its own: %v after %s", err, time.Since(began))
 		}
-		return time.Since(began)
-	}
-	all := func() error { _, err := d.countMariaDB(t.Context()); return err }
-	names := func() error { _, err := d.flatSize(t.Context(), mariadbDir); return err }
-	old := flatLimit
-	defer func() { flatLimit = old }()
-	// Enough for the names and for each database alone, and far from enough for all of them. The computer can be busy with
-	// something else in between, so it has some attempts.
-	for range 10 {
-		flatLimit = old
-		_ = all() // so that the system has seen the files
-		one, whole := took(names), took(all)
-		flatLimit = one + (whole-one)/4
-		size, err := d.countMariaDB(t.Context())
-		if errors.Is(err, context.DeadlineExceeded) && size.Files > 1000 {
-			return
-		}
-	}
-	t.Error("each database has a limit of its own")
+	})
 }
 
 // In a hurry the sites have ten percent of the time together.
