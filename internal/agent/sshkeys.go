@@ -345,6 +345,10 @@ func (a *Agent) checkSSHServer(ctx context.Context, interrupted bool) (conf sshd
 	if path, err := a.unreadSSHFile(read, interrupted); err != nil {
 		return conf, err
 	} else if path != "" {
+		// sshRuns takes the ports of all SSH servers together, and one of the owner may have the one that is new.
+		if other, err := sshd.OtherPort(ctx, a.run, a.at("/"), conf.Ports()); err != nil || other {
+			return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet, and it may listen at another port then, which the firewall may close. Run \"sudo simple-panel setup\" on the server, which looks at that and says what to do next. Keep a session open until you have logged in with another one. Then try again", path))
+		}
 		return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet. Check that you can still log in with it: keep a session open, run \"systemctl reload ssh\" and log in with another one. Then try again", path))
 	}
 	return conf, a.checkSiteNames()
