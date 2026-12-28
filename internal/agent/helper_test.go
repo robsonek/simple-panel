@@ -237,6 +237,17 @@ func (s *server) alone() {
 	}
 }
 
+func (s *server) link(target, path string) {
+	s.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(s.at(path)), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+	os.Remove(s.at(path)) // one process can listen at several ports
+	if err := os.Symlink(target, s.at(path)); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 func (s *server) write(path, content string) {
 	s.t.Helper()
 	if err := os.MkdirAll(filepath.Dir(s.at(path)), 0o755); err != nil {

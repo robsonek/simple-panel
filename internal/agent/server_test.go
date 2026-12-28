@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -212,16 +211,17 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 // A reload that opens another port than the present one can lock the owner out.
 func TestServerStatusTellsOfAnotherPort(t *testing.T) {
 	const more = "   1: 00000000:08AE 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 %d 1 0 100 0 0 10 0\n"
-	second := func(s *sshServer) { // that the owner has started himself, at port 2222
-		s.write("/proc/net/tcp", s.read("/proc/net/tcp")+fmt.Sprintf(more, 4712))
+	child := func(s *sshServer, socket string) {
 		s.write("/proc/651/status", "Name:\tsshd\nUid:\t0\t0\t0\t0\n")
 		s.write("/proc/651/comm", "sshd\n")
-		for link, target := range map[string]string{"/proc/651/exe": sshd.Program, "/proc/651/fd/3": "socket:[4712]"} {
-			if err := errors.Join(os.MkdirAll(filepath.Dir(s.at(link)), 0o755), os.Symlink(target, s.at(link))); err != nil {
-				t.Fatal(err)
-			}
-		}
+		s.link(sshd.Program, "/proc/651/exe")
+		s.link("socket:["+socket+"]", "/proc/651/fd/3")
 	}
+	second := func(s *sshServer) { // that the owner has started himself, at port 2222
+		s.write("/proc/net/tcp", s.read("/proc/net/tcp")+fmt.Sprintf(more, 4712))
+		child(s, "4712")
+	}
+	asked := false
 	main := "650"
 	for name, tt := range map[string]struct {
 		runs  func(s *sshServer)
@@ -234,17 +234,24 @@ func TestServerStatusTellsOfAnotherPort(t *testing.T) {
 		"one less": {func(s *sshServer) {
 			s.write("/proc/net/tcp", s.read("/proc/net/tcp")+fmt.Sprintf(more, 4711))
 		}, "listenaddress 0.0.0.0:22\n", true},
-		"a second server":                      {second, "listenaddress 0.0.0.0:22\n", false},
-		"a second server, and another port":    {second, "listenaddress 0.0.0.0:2222\n", true},
-		"one that systemd has not started":     {func(*sshServer) { main = "0" }, "listenaddress 0.0.0.0:2222\n", true},
-		"systemd does not say which one it is": {func(*sshServer) { main = "" }, "listenaddress 0.0.0.0:2222\n", true},
-		"nobody can tell":                      {func(s *sshServer) { s.write("/proc/net/tcp", "0: 00000000:XX 0 0A 0 0 0 0 0 0 1\n") }, "listenaddress 0.0.0.0:22\n", true},
-		"none runs":                            {func(s *sshServer) { s.write("/proc/net/tcp", "") }, "listenaddress 0.0.0.0:2222\n", false},
+		"a second server":                                  {second, "listenaddress 0.0.0.0:22\n", false},
+		"a second server, and another port":                {second, "listenaddress 0.0.0.0:2222\n", true},
+		"a second server at the port that is new":          {second, "listenaddress 0.0.0.0:22\nlistenaddress 0.0.0.0:2222\n", true},
+		"a second server, and nobody says which one it is": {func(s *sshServer) { second(s); main = "" }, "listenaddress 0.0.0.0:22\n", true},
+		"a process of the server for a new connection": {func(s *sshServer) { // it still has its socket for a moment
+			child(s, "4711")
+		}, "listenaddress 0.0.0.0:22\n", false},
+		"a process of the server, and another port": {func(s *sshServer) { child(s, "4711") }, "listenaddress 0.0.0.0:2222\n", true},
+		"one that systemd has not started":          {func(*sshServer) { main = "0" }, "listenaddress 0.0.0.0:2222\n", true},
+		"systemd does not say which one it is":      {func(*sshServer) { main = "" }, "listenaddress 0.0.0.0:2222\n", true},
+		"nobody can tell":                           {func(s *sshServer) { s.write("/proc/net/tcp", "0: 00000000:XX 0 0A 0 0 0 0 0 0 1\n") }, "listenaddress 0.0.0.0:22\n", true},
+		"none runs":                                 {func(s *sshServer) { s.write("/proc/net/tcp", "") }, "listenaddress 0.0.0.0:2222\n", false},
 	} {
 		s := newSSHServer(t)
-		main = "650"
+		main, asked = "650", false
 		s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
 			if c.Path == systemctl && slices.Contains(c.Args, "--property=MainPID") {
+				asked = true
 				if main == "" {
 					return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1}
 				}
@@ -258,6 +265,9 @@ func TestServerStatusTellsOfAnotherPort(t *testing.T) {
 		tt.runs(s)
 		if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err != nil || got.SSH.OtherPort != tt.want {
 			t.Errorf("%s: %+v, %v", name, got.SSH, err)
+		}
+		if name == "the same" && asked { // every page asks for this
+			t.Error("systemd is asked without need")
 		}
 	}
 }

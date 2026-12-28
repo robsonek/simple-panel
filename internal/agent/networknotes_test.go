@@ -96,17 +96,6 @@ func (n notingKernel) listeners(all ...string) {
 	n.write("/proc/net/tcp", table)
 }
 
-func (n notingKernel) link(target, path string) {
-	n.t.Helper()
-	if err := os.MkdirAll(filepath.Dir(n.at(path)), 0o755); err != nil {
-		n.t.Fatal(err)
-	}
-	os.Remove(n.at(path)) // one process can listen at several ports
-	if err := os.Symlink(target, n.at(path)); err != nil {
-		n.t.Fatal(err)
-	}
-}
-
 func (n notingKernel) ask(site ident.Domain, asked ...string) api.SiteNetwork {
 	n.t.Helper()
 	answer, err := n.siteNetwork(n.t.Context(), api.NetworkQuery{Site: site, Ports: ports(n.t, asked...)}, quiet)
