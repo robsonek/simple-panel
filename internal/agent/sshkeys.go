@@ -85,7 +85,8 @@ var (
 func sshKeysPath(user string) string { return filepath.Join(sshKeyDir, user) }
 
 // sshServerFiles are the same for all sites. The one that refers to another comes
-// last.
+// last: only sshDropIn is for sshd, and something of the owner can keep that from being written for long. So the others have to work
+// with that of the version before as well.
 func sshServerFiles() []file {
 	filter, err := callFilter(runtime.GOARCH)
 	if err != nil {
@@ -211,12 +212,13 @@ func onlyVariables(entries []string, allowed string) bool {
 // The caller has changeLock.
 func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 	begun, err := a.prepareSSHServer(ctx, user)
-	a.sshRefused = err != nil && !begun
+	a.sshPending = err != nil && !begun
 	return err
 }
 
 // prepareSSHServer is ensureSSHServer. begun says that a failure is one of sshd with the drop-in, which is not to be tried again
-// by itself: each attempt has sshd reloaded, also the way back.
+// by itself: each attempt has sshd reloaded, also the way back. That is so too if a line of the owner is against a drop-in that
+// has to be written, because only a test with it shows that: once he has removed the line, he has to apply the keys again.
 func (a *Agent) prepareSSHServer(ctx context.Context, user string) (begun bool, err error) {
 	files := sshServerFiles()
 	// sshd does not read these: a session starts them. So nothing that is wrong with sshd keeps an update from writing them, or
@@ -624,7 +626,10 @@ func (a *Agent) unreadSSHFile(read fs.FileInfo, interrupted bool) (string, error
 		paths = append(paths, sshd.DropInDir) // changes when a file is added or removed
 	}
 	for _, path := range paths {
-		if info, err := os.Stat(a.at(path)); err == nil && info.ModTime().After(read.ModTime()) {
+		// Not the time of its content, which a file keeps that somebody has moved or copied there.
+		if changed, err := a.changed(a.at(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		} else if err == nil && changed.After(read.ModTime()) {
 			return path, nil
 		}
 	}
@@ -938,8 +943,12 @@ func (a *Agent) watchSSH(ctx context.Context) {
 		if err != nil {
 			return err
 		}
-		a.finishSSH(ctx, accts)
-		return a.repairAllSSH(ctx, accts)
+		// Whoever got in while sshd did not know the rules has to go before that is put right, and nobody could tell any more.
+		err = a.repairAllSSH(ctx, accts)
+		if a.finishSSH(ctx, accts) {
+			err = a.repairAllSSH(ctx, accts)
+		}
+		return err
 	}()
 	if err != nil && ctx.Err() == nil {
 		slog.Error("cannot look after the SSH access of sites", "error", err)
@@ -949,18 +958,24 @@ func (a *Agent) watchSSH(ctx context.Context) {
 // finishSSH does what ensureSSHServer was kept from by something that the owner had to do first, once that is done: nobody has to
 // wait for the next change of a site. It begins nothing by itself, also if somebody has changed the files of the panel for sshd.
 // As ever, checkSSHServer refuses if sshd would read anything that the owner has changed since it was started, so this activates
-// nothing of his. The caller has changeLock.
-func (a *Agent) finishSSH(ctx context.Context, accts accounts) {
-	if !a.sshRefused || len(accts.Users) == 0 {
-		return
+// nothing of his. It reports whether it has done anything. The caller has changeLock.
+func (a *Agent) finishSSH(ctx context.Context, accts accounts) bool {
+	if !a.sshPending || len(accts.Users) == 0 {
+		return false
 	}
 	user := slices.Min(slices.Collect(maps.Keys(accts.Users)))
 	if doubt, mends := a.sshDoubtAndRemedy(ctx, user); doubt != "" && !mends {
-		return // it still is in the way
+		return false // it still is in the way
 	}
+	said := ""
 	if err := a.ensureSSHServer(ctx, user); err != nil && ctx.Err() == nil {
-		slog.Error("the SSH server is not prepared for sites", "error", err)
+		// Once, and not every time: it can stay like this for good, for example if only systemd listens.
+		if said = err.Error(); said != a.saidSSH[""] {
+			slog.Error("the SSH server is not prepared for sites", "error", err)
+		}
 	}
+	a.saidSSH[""] = said
+	return true
 }
 
 func userSlice(uid int) string { return "user-" + strconv.Itoa(uid) + ".slice" }

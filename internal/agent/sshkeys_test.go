@@ -54,6 +54,7 @@ type sshServer struct {
 
 	wrote time.Time // the file with its PID, before that got a later time
 	back  time.Time // when the drop-in came back from a backup, with its old time
+	moved string    // a file that was put there at the time back, with an older time
 }
 
 // newSSHServer is a server with sshd and bubblewrap.
@@ -70,7 +71,7 @@ func newSSHServer(t *testing.T) *sshServer {
 		if err != nil {
 			return time.Time{}, err
 		}
-		if info.Name() == filepath.Base(sshDropIn) && s.back.After(info.ModTime()) {
+		if (info.Name() == filepath.Base(sshDropIn) || info.Name() == s.moved) && s.back.After(info.ModTime()) {
 			return s.back, nil
 		}
 		return info.ModTime(), nil
@@ -2001,6 +2002,88 @@ func TestAnUpdateWhileTheOwnerHasSomethingToDo(t *testing.T) {
 				t.Errorf("%s: the look goes on reloading sshd", where)
 			}
 		}
+	}
+}
+
+// A file that somebody has prepared elsewhere and moved there keeps its time. It is as little read as any other.
+func TestAFileWithAnOldTimeIsNotActivated(t *testing.T) {
+	const other = "/etc/ssh/sshd_config.d/50-provider.conf"
+	s := newSSHServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	content := s.read(sshDropIn)
+	s.mustRemove(sshDropIn)
+	s.readSSH()
+	s.write(sshDropIn, content) // may have come while it was starting
+	started := time.Now().Add(-time.Hour)
+	for _, path := range []string{sshDropIn, sshd.DropInDir} {
+		s.setTime(path, started.Add(-50*time.Millisecond))
+	}
+	s.setTime("/etc/ssh/sshd_config", started.Add(-48*time.Hour))
+	s.setTime("/run/sshd.pid", started)
+	s.write(other, "AllowUsers nobody\n")
+	s.UpdateSSH(t.Context()) // is refused
+	s.write(other, "AllowUsers nobody sp_*\n")
+	s.setTime(other, started.Add(-72*time.Hour))
+	s.setTime(sshd.DropInDir, started.Add(-50*time.Millisecond))
+	s.back, s.moved = time.Now(), filepath.Base(other)
+	reloads := s.reloads
+	s.watchSSH(t.Context())
+	s.UpdateSSH(t.Context())
+	if problem := s.keysStatus(spec).Problem; s.reloads != reloads || !strings.Contains(problem, other+" was changed") {
+		t.Errorf("%d reloads, and the tab says %q", s.reloads-reloads, problem)
+	}
+}
+
+// Somebody has started sshd without the rules for sites since the last look, and could have got into a site past the sandbox.
+// Whether the agent has something to finish or not: he goes before that is put right.
+func TestTheLookShutsOutBeforeItRepairs(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		s := newSSHServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		s.sshPending = pending
+		s.mustRemove(sshDropIn)
+		s.readSSH()
+		s.reset()
+		s.watchSSH(t.Context())
+		user := spec.User.String()
+		ended := slices.Index(s.lines(), systemctl+" stop user-20000.slice")
+		reloaded := slices.IndexFunc(s.lines(), func(line string) bool { return strings.Contains(line, "reload "+sshService) })
+		if ended < 0 || pending != (reloaded > ended) || s.shells[user] == sshShell != pending || s.accountIsOpen(user) != pending {
+			t.Errorf("something to finish: %t: ended at %d, reloaded at %d, shell %q", pending, ended, reloaded, s.shells[user])
+		}
+	}
+}
+
+// The first attempt of an agent can fail before it has begun. What it says about that is in the log once.
+func TestTheLookDoesWhatTheStartCouldNot(t *testing.T) {
+	s := newSSHServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	s.write(sshSession, "#!/bin/sh\n# before\n")
+	s.sshPending = New(nil).sshPending // a new agent
+	accounts := s.read(accountsPath)
+	s.write(accountsPath, "{")
+	s.UpdateSSH(t.Context())
+	s.write(accountsPath, accounts)
+	s.watchSSH(t.Context())
+	if s.shells[spec.User.String()] != sshShell || s.read(sshSession) != string(sshSessionData) {
+		t.Errorf("shell %q, and the script %q", s.shells[spec.User.String()], s.read(sshSession))
+	}
+
+	// No sshd runs by itself, for good.
+	s.write("/proc/net/tcp", "")
+	s.sshPending = true
+	log := captureLog(t)
+	for range 4 {
+		s.watchSSH(t.Context())
+	}
+	if times := strings.Count(log.String(), "not prepared for sites"); times != 1 || s.shells[spec.User.String()] != sshShell {
+		t.Errorf("said %d times: %s", times, log)
 	}
 }
 
