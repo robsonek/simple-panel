@@ -730,7 +730,9 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 
 // checkRestorable refuses to replace anything of a site that is in between two states.
 func (a *Agent) checkRestorable(ctx context.Context, domain ident.Domain) error {
-	if _, _, err := a.changingSite(ctx, domain); err != nil {
+	if spec, uid, err := a.changingSite(ctx, domain); err != nil {
+		return err
+	} else if err := a.refuseOthers(spec.User.String(), uid); err != nil {
 		return err
 	}
 	kind, err := a.unfinished(domain.String())
@@ -808,7 +810,7 @@ func (a *Agent) beginJournal(ctx context.Context, j *restoreJournal, wanted, pas
 		if left.unsettled() {
 			return errors.New("an earlier restore of the site is not undone yet")
 		}
-		if err := a.cleanUpRestore(ctx, left); err != nil {
+		if err := a.cleanUpRestore(ctx, left, operationWait); err != nil {
 			return fmt.Errorf("the leftovers of an earlier restore cannot be deleted: %w", err)
 		}
 	}
@@ -854,8 +856,8 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 		return err
 	}
 	// From here on nothing can go wrong for the site, and nobody has to wait any more.
-	// Leftovers go later if not now.
-	if err := a.cleanUpRestore(ctx, j); err != nil {
+	// Leftovers go later if not now: KeepRestores finds the journal.
+	if err := a.cleanUpRestore(ctx, j, quietWait); err != nil {
 		slog.Error("the previous state of a restored site is not deleted yet", "site", j.Site.String(), "error", err)
 	}
 	p("The site was restored")
@@ -1187,7 +1189,7 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 	if err := a.endSSHSessions(ctx, user, uid); err != nil {
 		slog.Warn("the SSH sessions of a site did not end", "user", user, "error", err)
 	}
-	return a.killAll(ctx, uid)
+	return a.killAll(ctx, user, uid)
 }
 
 // startSite is the opposite of stopSite. table is what handmadeTableOf has returned before that.
@@ -1258,7 +1260,7 @@ func (a *Agent) settle(ctx context.Context, domain ident.Domain) (missing string
 	}
 	// Before the cleanup, at whose end nobody knows any more what has happened.
 	a.recordOutcome(j)
-	if err := a.cleanUpRestore(ctx, j); err != nil {
+	if err := a.cleanUpRestore(ctx, j, operationWait); err != nil {
 		slog.Error("leftovers of a restore are not deleted yet", "site", domain.String(), "error", err)
 	}
 	return j.Missing, nil
@@ -1466,7 +1468,24 @@ func (a *Agent) exchange(one, other string) error {
 
 // cleanUpRestore deletes what a restore no longer needs: the new state if it was
 // undone, the old one if it is done. The journal goes last.
-func (a *Agent) cleanUpRestore(ctx context.Context, j *restoreJournal) error {
+//
+// The files can be the last thing that says the number of the site. The caller does not have changeLock, and
+// limit is how long this may wait for it.
+func (a *Agent) cleanUpRestore(ctx context.Context, j *restoreJournal, limit time.Duration) error {
+	release, err := a.acquireWithin(ctx, changeLock, limit)
+	if err != nil {
+		return err
+	}
+	err = a.beforeRemoval(j.Site)
+	release() // the rest can take long
+	if err != nil {
+		return err
+	}
+	return a.removeLeftovers(ctx, j)
+}
+
+// removeLeftovers is cleanUpRestore after beforeRemoval.
+func (a *Agent) removeLeftovers(ctx context.Context, j *restoreJournal) error {
 	for _, db := range j.Databases {
 		if err := a.dropRestoreDatabases(ctx, db); err != nil {
 			return err

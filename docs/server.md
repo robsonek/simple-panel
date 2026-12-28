@@ -155,6 +155,18 @@ The page recommends this only if a site has [Redis](redis.md). When Redis writes
 
 The setting is `vm.overcommit_memory = 1` in the file `/etc/sysctl.d/95-overcommit.conf`, and counts for all programs of the server. The file is yours: neither the panel nor an update changes it. To go back, delete it and restart the server. If another file has the setting already, that one stays and no new one is made. If a file with a later name has another value, the command names it and changes nothing.
 
+### The numbers of accounts
+
+```sh
+sudo simple-panel server user-numbers
+```
+
+Every account of a server has a number, and those from 20000 to 29999 are for sites. `useradd` gives a new account the highest number and one more, so after the first site a person gets one of these. The command sets `UID_MAX` and `GID_MAX` in `/etc/login.defs` to 19999, so new accounts get a number below again. The setup of a new server does the same. On a server that has the panel already, the setup changes nothing about it and names this command. Accounts that are there already keep their number, and nothing is interrupted. `adduser` counts from below and needs nothing.
+
+The file is yours. The command lowers what is higher than 19999, and leaves a lower limit that you have set. If Debian asks what to do with the file when you upgrade it to its next version, keep yours, or run the command again afterwards.
+
+If an account of a person has such a number already, the page names it. It can still do everything that it could before, and you can hide this. An account that has the very number of a site is named as well: it counts as that site. [Accounts for people](own-settings.md#accounts-for-people) says how to give it another number.
+
 ### Notifications by mail
 
 ```sh
