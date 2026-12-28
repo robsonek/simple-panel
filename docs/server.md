@@ -136,8 +136,8 @@ If an installation was cut off, the page offers **Finish the installation**.
 
 **Do not install an earlier version over a later one.** The panel does not start with a database that a later version has changed, and no command puts one from before in its place. The websites go on. From 0.5 to 0.4 that is so, and this as well:
 
-- A site whose network is closed stays closed, also after a restart of the server. But nothing allows it anything more, and nothing brings the rules back if something else removes them.
-- Backups that 0.5 has made of a closed site cannot be restored. Those of open sites can.
+- A site whose network is closed stays closed, also after a restart of the server. But nothing allows it anything more, and if something else removes the rules, nothing brings them back before the next restart, and the site is open until then.
+- Backups that 0.5 has made of a closed site cannot be restored. Those of open sites can, but as long as any site on the server is closed, a site that you bring back is closed as well, until 0.5 is there again.
 - If you have set [weeks or months](backups.md#keeping-backups-for-longer) for backups, no old backup is deleted, and the disk fills in the end.
 
 If it has happened, install the later version again. It goes on where it was:
