@@ -580,6 +580,14 @@ func TestCronStatusSaysWhichFilesAreOthers(t *testing.T) {
 	if got := status(); len(got.Drift)+len(got.Shared) > 0 {
 		t.Errorf("all is well: %+v", got)
 	}
+	// The agent was killed before it has told cron.
+	if err := os.Chtimes(s.at(table), time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); !slices.Equal(got.Drift, []string{table + " was written, and cron may not have seen that"}) || len(got.Shared) > 0 {
+		t.Errorf("cron was not told: %+v", got)
+	}
+	s.mustApplyCron(spec, jobs...)
 	for path, want := range map[string]string{table: " was changed", unit: " was changed", cronScript: " was changed", cronStarter: " was changed"} {
 		shared := path == cronScript || path == cronStarter
 		for _, gone := range []bool{false, true} {

@@ -1329,6 +1329,13 @@ func (a *Agent) cronStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 	}); err != nil {
 		return status, err
 	}
+	// Every other change of the table is among these.
+	table := cronTablePath(spec.User.String())
+	if info, err := os.Lstat(a.at(table)); err == nil && len(status.Drift) == 0 && !isCronTime(info.ModTime()) {
+		status.Drift = append(status.Drift, table+" was written, and cron may not have seen that")
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return status, err
+	}
 	problem, states, err := a.jobStates(ctx, spec, uid, jobs)
 	for _, state := range states {
 		status.Jobs = append(status.Jobs, state.CronJobStatus)
