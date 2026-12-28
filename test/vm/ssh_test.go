@@ -1463,6 +1463,7 @@ func TestSetupSiteSSH(t *testing.T) {
 	}
 	checkSSHClosed(t, true)
 	works("after another confirmation")
+	checkAccessTab(t, b)
 
 	checkForgedSSHLines(t, ola)
 	rotate(t)
