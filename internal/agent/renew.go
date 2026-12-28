@@ -638,7 +638,11 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := siteFiles(spec, acct.UID, webGID, use, programs)
+	own, err := a.ownMailOf(spec)
+	if err != nil {
+		return nil, err
+	}
+	files, err := siteFiles(spec, acct.UID, webGID, use, programs, own)
 	if err != nil {
 		return nil, err
 	}

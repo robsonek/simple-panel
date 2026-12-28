@@ -1,0 +1,169 @@
+package agent
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The program that mail() starts, with the mail server that the server has.
+func TestSendmailOfASite(t *testing.T) {
+	const sends = "#!/bin/sh\necho \"sent $*: $(cat)\"\nexit 75\n"
+	for name, tt := range map[string]struct {
+		program string // "" is none
+		mode    os.FileMode
+		postfix bool
+		refused string
+	}{
+		"no mail server":         {"", 0, false, "this server has no program for that"},
+		"one that works":         {sends, 0o755, false, ""},
+		"Postfix":                {sends, 0o755, true, "a site cannot hand a mail to the mail server on this server"},
+		"one with other rights":  {sends, 0o755 | os.ModeSetgid, false, "a site cannot hand a mail"},
+		"one with those of root": {sends, 0o755 | os.ModeSetuid, false, "a site cannot hand a mail"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			script := string(sendmailScript)
+			for _, replaced := range [][2]string{{"/usr/sbin/sendmail", dir + "/sendmail"}, {"/usr/sbin/postdrop", dir + "/postdrop"}, {"/usr/bin/date", "date"}, {"exec /usr/bin/timeout --kill-after=10 300", "exec"}} {
+				if !strings.Contains(script, replaced[0]) {
+					t.Fatalf("the program has no %s", replaced[0])
+				}
+				script = strings.ReplaceAll(script, replaced[0], replaced[1])
+			}
+			write := func(name, data string, mode os.FileMode) string {
+				path := filepath.Join(dir, name)
+				if err := os.WriteFile(path, []byte(data), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(path, mode); err != nil {
+					t.Fatal(err)
+				}
+				return path
+			}
+			if tt.program != "" {
+				write("sendmail", tt.program, tt.mode)
+			}
+			if tt.postfix {
+				write("postdrop", "", 0o755)
+			}
+			own, log := write("own", script, 0o755), write("php.log", "", 0o600)
+			run := func(stderr *os.File, args ...string) (stdout string, said string, code int) {
+				cmd := exec.Command("/bin/sh", append([]string{own}, args...)...)
+				cmd.Stdin = strings.NewReader("To: a\n\nb")
+				var out, errs bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &out, &errs
+				if stderr != nil {
+					cmd.Stderr = stderr
+				}
+				_ = cmd.Run() // the exit code says how it went
+				return out.String(), errs.String(), cmd.ProcessState.ExitCode()
+			}
+			logged := func() string {
+				data, err := os.ReadFile(log)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(data)
+			}
+			stdout, said, code := run(nil, "--log", log, "-t", "-i", "-fme@example.com")
+			if tt.refused == "" {
+				if stdout != "sent -t -i -fme@example.com: To: a\n\nb\n" || said != "" || code != 75 || logged() != "" {
+					t.Errorf("%q %q %d, log %q", stdout, said, code, logged())
+				}
+				return
+			}
+			line := regexp.MustCompile(`^\[\d\d-[A-Z][a-z]{2}-\d{4} \d\d:\d\d:\d\d UTC\] mail\(\) has sent nothing: ` + regexp.QuoteMeta(tt.refused) + `.*SMTP.*\n$`)
+			if stdout != "" || !line.MatchString(said) || code != 1 || logged() != said {
+				t.Errorf("%q %q %d, log %q", stdout, said, code, logged())
+			}
+			if _, said, code := run(nil, "-t"); code != 1 || !line.MatchString(said) || strings.Count(logged(), "\n") != 1 {
+				t.Errorf("without a log: %q %d", said, code)
+			}
+			if runtime.GOOS != "linux" {
+				return
+			}
+			// As for PHP-FPM.
+			file, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if _, _, code := run(file, "--log", log, "-t"); code != 1 || strings.Count(logged(), "\n") != 2 {
+				t.Errorf("with the log as stderr: %d, %q", code, logged())
+			}
+		})
+	}
+}
+
+// A site has the program in place of the default of PHP, and a setting of the owner counts more.
+func TestWhoSetsSendmailPath(t *testing.T) {
+	const ours = "/sendmail --log /var/log/simple-panel/sites/a.test/php.log -t -i"
+	spec := phpSite(t, "a.test")
+	user := spec.User.String()
+	for name, tt := range map[string]struct {
+		path, content string
+		fpm, cli      bool // ours counts
+	}{
+		"nobody":              {"/etc/php/8.3/fpm/php.ini", ";sendmail_path =\n; sendmail_path = x\nxsendmail_path = 1\n", true, true},
+		"php.ini of PHP-FPM":  {"/etc/php/8.3/fpm/php.ini", "[mail function]\n sendmail_path = /usr/bin/msmtp -t\n", false, true},
+		"a file for PHP-FPM":  {"/etc/php/8.3/fpm/conf.d/99-mail.ini", "sendmail_path=\"/usr/bin/msmtp -t\"", false, true},
+		"php.ini for the CLI": {"/etc/php/8.3/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
+		"another version":     {"/etc/php/8.4/fpm/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
+	} {
+		s := newServer(t)
+		s.write(tt.path, tt.content)
+		s.apply(spec)
+		if got := strings.Contains(s.read(poolPath(user)), "\nphp_admin_value[sendmail_path] = "+siteBin(user)+ours+"\n"); got != tt.fpm {
+			t.Errorf("%s: the pool has ours: %t", name, got)
+		}
+		if got := strings.Contains(s.read(mailINI(user)), "\nsendmail_path = \""+siteBin(user)+ours+"\"\n"); got != tt.cli {
+			t.Errorf("%s: %s has ours: %t", name, mailINI(user), got)
+		}
+	}
+}
+
+// An update brings it with a reload of PHP, and a site that has no PHP any more has nothing of it left.
+func TestAnUpdateBringsTheProgramForMails(t *testing.T) {
+	spec := phpSite(t, "a.test")
+	user := spec.User.String()
+	s := installed(t, spec)
+	// As the release has left it.
+	old := regexp.MustCompile(`(?m)^; mail\(\) fails(?s:.*)`).ReplaceAllString(s.read(poolPath(user)), "")
+	if err := s.writeFile(file{path: poolPath(user), data: []byte(old), mode: 0o640}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{mailProgram(user), mailINI(user)} {
+		if err := s.remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.reset()
+	if !s.RenewFiles(t.Context()) {
+		t.Fatal("the files were not renewed")
+	}
+	unit := fpmUnit(user) + ".service"
+	lines := s.lines()
+	if !slices.Contains(lines, systemctl+" reload "+unit) || slices.Contains(lines, systemctl+" restart "+unit) {
+		t.Errorf("%q", lines)
+	}
+	if !strings.Contains(s.read(poolPath(user)), mailProgram(user)) || s.read(mailProgram(user)) != string(sendmailScript) {
+		t.Error("the site has no program for mails")
+	}
+
+	spec.Kind, spec.PHP = "static", nil
+	s.apply(spec)
+	for _, path := range []string{mailProgram(user), mailINI(user)} {
+		if there, err := s.exists(path); there || err != nil {
+			t.Errorf("%s is still there, %v", path, err)
+		}
+		if known, err := s.hashesOf(path); len(known) > 0 || err != nil {
+			t.Errorf("the record of %s is still there, %v", path, err)
+		}
+	}
+}

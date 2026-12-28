@@ -154,7 +154,7 @@ func TestCronRunGivesASmallEnvironment(t *testing.T) {
 	slices.Sort(got)
 	want := []string{
 		"HOME=" + e.home, "LANG=C.UTF-8",
-		"PATH=" + e.binDir + "/" + cronUser + ":/usr/local/bin:/usr/bin:/bin", "USER=" + cronUser,
+		"PATH=" + e.binDir + "/" + cronUser + ":/usr/local/bin:/usr/bin:/bin", "PHP_INI_SCAN_DIR=" + e.binDir + "/" + cronUser + ":", "USER=" + cronUser,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("environment %q, want %q", got, want)

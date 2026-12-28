@@ -45,6 +45,22 @@ sudo apt install php8.5-yaml
 
 Then restart the PHP of the sites that need it, on the page **Server** under **Services**. Such an extension is updated together with PHP.
 
+## Mails
+
+The panel has no mail server. Have each site send its mails over SMTP, with the mail server of your mail provider: WordPress needs a plugin for that, and Laravel the settings `MAIL_...` in its file `.env`.
+
+The function `mail()` of PHP, which many applications use if nothing else is set, needs a program on the server. Without one it fails at once. It also fails at once if you have installed Postfix, Exim or another mail server that takes mails only from programs with more rights than a site can have. The [log of PHP](logs.md) then has "mail() has sent nothing" with the reason, also if a cron job, a [program](programs.md) or an SSH session has called it. A program that sends over SMTP by itself, such as `msmtp-mta`, works.
+
+A program that runs already takes this up when it is started again. An application that does not use `mail()` but starts `/usr/sbin/sendmail` itself, such as Laravel with `MAIL_MAILER=sendmail`, can wait for Postfix without end. Use SMTP there as well.
+
+To have `mail()` start another program for all sites with this version of PHP, set `sendmail_path` yourself, for example in these two files for PHP 8.4: the first one is for websites, the second one for cron jobs, programs and SSH.
+
+```sh
+echo 'sendmail_path = "/usr/bin/msmtp -t"' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
+```
+
+Then choose **Apply the settings again** on the page of each site. The panel leaves these files alone.
+
 ## If PHP cannot be updated
 
 PHP comes from [packages.sury.org](https://packages.sury.org/php/). If that cannot be reached, the page **Server** says so, and what is installed goes on working. Wait for some days first. If it ever stops for good, see [PHP without Sury](php-without-sury.md).

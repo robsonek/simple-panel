@@ -174,6 +174,7 @@ while :; do
 	# A shell has what it starts in the background ignore two signals, which would be passed on.
 	/usr/bin/env -i --default-signal=INT,QUIT HOME="$HOME" USER="$user" LANG=C.UTF-8 \
 		PATH="/etc/simple-panel/bin/$user:/usr/local/bin:/usr/bin:/bin" \
+		PHP_INI_SCAN_DIR="/etc/simple-panel/bin/$user:" \
 		/bin/bash -c -- "$command" >>"$log" 2>&1 9>&- &
 	child=$!
 	[ "$told" != 0 ] || say runs

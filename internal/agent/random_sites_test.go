@@ -1026,7 +1026,7 @@ func (w *walk) filesOf(name string) (paths []string) {
 	if site == nil {
 		return nil
 	}
-	files, err := siteFiles(site.spec, 0, 0, w.s.chooseCertificate(site.spec), nil) // only the names matter
+	files, err := siteFiles(site.spec, 0, 0, w.s.chooseCertificate(site.spec), nil, ownMail{}) // only the names matter
 	if err != nil {
 		w.t.Fatal(err)
 	}

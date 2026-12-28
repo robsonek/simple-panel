@@ -306,8 +306,10 @@ func (a *Agent) ensureSiteBin(user string, uid int) error {
 }
 
 func (a *Agent) removeSiteBin(user string) error {
-	if err := a.remove(formerCommandPath(user)); err != nil { // with its record
-		return err
+	for _, path := range []string{formerCommandPath(user), mailProgram(user), mailINI(user)} { // with their records
+		if err := a.remove(path); err != nil {
+			return err
+		}
 	}
 	return os.RemoveAll(a.at(siteBin(user)))
 }
@@ -953,7 +955,7 @@ func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	if err := a.ensureSiteDirs(spec, uid); err != nil {
 		return err
 	}
-	_, service, _ := fpmFiles(spec, uid)
+	_, service, _ := fpmFiles(spec, uid, ownMail{})
 	c, err := a.newChange(ctx, spec.Domain.String(), sliceFile(spec.Domain, user), service)
 	if err != nil {
 		return err

@@ -330,6 +330,18 @@ func TestUpgradeFrom040(t *testing.T) {
 		t.Errorf("the session from before: %v", err)
 	}
 	checkHealthy(t, shop)
+	// PHP has the program for mails without a restart, and so has whatever begins now.
+	const mails = "php -r 'var_dump(mail(\"a@example.com\", \"s\", \"b\"));'"
+	put(t, shop, "public/mail.php", "<?php var_dump(mail('a@example.com', 's', 'b'));")
+	if x, err := request("http://shop.test/mail.php", nil); err != nil || x.body != "bool(false)\n" {
+		t.Errorf("a mail after the upgrade: %v, %v", x, err)
+	}
+	if out, _ := (visitorOf{t, clientIP(2), shop, key}).run(mails); !strings.Contains(out, "bool(false)") {
+		t.Errorf("a mail over SSH after the upgrade: %s", out)
+	}
+	if log := string(readOptional("/var/log/simple-panel/sites/shop.test/php.log")); strings.Count(log, "mail() has sent nothing: this server has no program for that") != 2 {
+		t.Errorf("the log of the site: %s", log)
+	}
 	// The site has had the module loaded before, which only a restart of the server undoes.
 	if out, err := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); !strings.Contains(string(out), "The kernel has the module smc, which was loaded before") || strings.Contains(string(out), "Files of the panel") {
 		t.Errorf("%v: %s", err, out)
