@@ -26,6 +26,7 @@ func TestNextUID(t *testing.T) {
 		"used up":                 {30000, nil, nil, 0, nil},
 		"used up by someone else": {29999, map[string]int{"a": 29999}, nil, 0, nil},
 		"people had them":         {20007, nil, nil, 20009, []int{20007, 20008, 29999}},
+		"the first site":          {0, map[string]int{"a": 29999}, map[string]int{"a": 29999}, 20000, []int{29999}},
 		"a person had the last":   {29999, nil, nil, 0, []int{29999}},
 	} {
 		got, err := nextUID(tt.next, tt.users, tt.groups, tt.people)
@@ -166,13 +167,14 @@ func TestADeletionSparesPeople(t *testing.T) {
 	// He gets another number, as the error says. Then all of the site goes, also what still runs.
 	s.dropLine("/etc/passwd", "jan")
 	s.person("jan", 1500)
-	s.before = func(line string) {
+	ends700 := func(line string) {
 		if strings.HasPrefix(line, "/usr/bin/kill") {
 			if err := os.RemoveAll(s.at("/proc/700")); err != nil {
 				t.Error(err)
 			}
 		}
 	}
+	s.before = ends700
 	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
@@ -180,14 +182,44 @@ func TestADeletionSparesPeople(t *testing.T) {
 		t.Errorf("something of the site is left: %t, %v", ok, err)
 	}
 
-	// A deletion that was cut off after the files and the user were gone, and somebody has got the number.
+	// Somebody has deleted the user with all of his files. That is no deletion of the site, and one that had only begun has ended
+	// nothing either.
 	s = begin()
 	s.dropLine("/etc/passwd", user)
 	if err := os.RemoveAll(s.at(siteHome(spec.Domain))); err != nil {
 		t.Fatal(err)
 	}
 	s.person("jan", 20000)
-	s.mark("a.test", markDelete)
+	taken("a restore without the files", s.checkRestorable(t.Context(), spec.Domain))
+	for _, begun := range []bool{false, true} {
+		if begun {
+			s.mark("a.test", markDelete)
+		}
+		taken("a deletion without the files", s.removeSite(t.Context(), spec.Domain, func(string) {}))
+	}
+	s.dropLine("/etc/passwd", "jan")
+	s.person("jan", 1500)
+	s.before = ends700
+	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.exists("/proc/700/status"); ok || err != nil || s.recordedUID(user) != 0 {
+		t.Errorf("without the files, something of the site is left: %t, %v", ok, err)
+	}
+
+	// A deletion that was cut off after the user was gone, and somebody has got the number.
+	s = begin()
+	s.fail["/usr/sbin/groupdel"] = "cut off"
+	if err := os.RemoveAll(s.at("/proc/700")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err == nil {
+		t.Fatal("it was not cut off")
+	}
+	delete(s.fail, "/usr/sbin/groupdel")
+	s.write("/proc/700/status", "Name:\tx\nState:\tS\nUid:\t20000\t20000\t20000\t20000\n")
+	s.person("jan", 20000)
+	s.reset()
 	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +228,9 @@ func TestADeletionSparesPeople(t *testing.T) {
 	}
 	if ok, err := s.exists(siteHome(spec.Domain)); ok || err != nil || s.recordedUID(user) != 0 {
 		t.Errorf("the site is still there: %t, %v", ok, err)
+	}
+	if kind, err := s.unfinished(endedMarker(spec.Domain)); kind != "" || err != nil { // or a later site of this name had it
+		t.Errorf("the marker is left: %q, %v", kind, err)
 	}
 
 	// Somebody has the same number on purpose.

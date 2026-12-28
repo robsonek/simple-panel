@@ -174,6 +174,12 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	if got := credential(t, "eve").Uid; got != 1600 || owned() != before {
 		t.Errorf("eve has the number %d, and the files of the site were %q and are %q: %s", got, before, owned(), said)
 	}
+	// The files can be gone as well, as after "userdel --remove".
+	output(t, "/usr/sbin/usermod", "--non-unique", "--uid", uid, "eve")
+	output(t, "/usr/bin/rm", "-rf", "/var/www/first.test")
+	out, err = exec.Command("/usr/bin/simple-panel", deletion...).CombinedOutput()
+	taken("the site is deleted without its files", errors.Join(err, errors.New(string(out))))
+	output(t, "/usr/sbin/usermod", "--uid", "1600", "eve")
 	if out, err := exec.Command("/usr/bin/simple-panel", deletion...).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -209,6 +215,9 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	}
 	output(t, "/usr/bin/chown", "jan:jan", "/srv/of-jan", "/home/jan")
 	said = byTheGuide(t, "jan", janUID, "1500", "usermod --uid")
+	if again := byTheGuide(t, "jan", janUID, "1500", "usermod --uid"); strings.Contains(again, "exit status") { // as the guide says if one of the lines fails
+		t.Errorf("the commands once more: %s", again)
+	}
 	if out := output(t, "/usr/bin/stat", "-c", "%U %G", "/home/jan", "/home/jan/.bashrc", "/srv/of-jan"); out != strings.Repeat("jan jan\n", 3) || credential(t, "jan").Uid != 1500 {
 		t.Errorf("jan has the number %d, and his files are of %q: %s", credential(t, "jan").Uid, out, said)
 	}

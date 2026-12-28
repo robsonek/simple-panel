@@ -90,7 +90,7 @@ getent passwd 1500; getent group 1500
 Then look who has the number 20001. The first line names the accounts, and the second one a site, if there is one:
 
 ```sh
-getent passwd | grep ':x:20001:'
+getent passwd 20001; getent passwd | grep ':x:20001:'
 sudo grep -B 1 '"UID": 20001$' /var/lib/simple-panel/accounts.json
 ```
 
@@ -105,8 +105,8 @@ sudo pkill -KILL -U 20001; sleep 1
 places='/var/(www|log/simple-panel|lib/simple-panel|backups/simple-panel)|/etc/(simple-panel|ssh/authorized_keys\.d)|.*/systemd-private-[^/]*'
 sudo usermod --uid 1500 jan &&
   sudo groupmod --gid 1500 jan &&
-  sudo find / -xdev -regextype posix-extended -regex "$places" -prune -o -uid 20001 -execdir chown -h 1500 {} + &&
-  sudo find / -xdev -regextype posix-extended -regex "$places" -prune -o -gid 20001 -execdir chgrp -h 1500 {} +
+  sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex "${places:?}" -prune -o -uid 20001 -execdir chown -h 1500 {} + &&
+  sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex "${places:?}" -prune -o -gid 20001 -execdir chgrp -h 1500 {} +
 ```
 
-If it says that the user is "currently used by process", something of `jan` has started again, for example a cron job or a service. Stop that first, and then run all lines again. If `/home` or another directory is a disk of its own, run the last two again with it in place of `/`. If `jan` has files of his own in `/var/www`, change these yourself.
+If it says that the user is "currently used by process", something of `jan` has started again, for example a cron job or a service. Stop that first, and then run all lines again. Do that as well if one of the others fails, for example because a file has just disappeared: what is done already stays as it is. If `/home` or another directory is a disk of its own, run the line that begins with `places` and then the last two again, with that directory in place of `/`. If `jan` has files of his own in `/var/www`, change these yourself.

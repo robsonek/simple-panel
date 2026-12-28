@@ -250,6 +250,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 			}
 			return a.killAll(ctx, user, acct.UID)
 		}},
+		{"", func() error { return a.mark(endedMarker(domain), markDelete) }},
 		{"Deleting the databases of the site", func() error { return a.dropSiteDatabases(ctx, domain) }},
 		{"Deleting the files of the site", func() error { return a.removeTree(ctx, home) }},
 		{"Deleting the system user", func() error { return a.removeAccount(ctx, user) }},
@@ -271,6 +272,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", func() error { return a.remove(repairPath(domain)) }},
 		{"", func() error { return a.remove(usagePath(domain)) }},
 		{"", func() error { return a.remove(specPath(domain)) }},
+		{"", func() error { return a.remove(markerPath(endedMarker(domain))) }},
 		{"", func() error {
 			delete(accts.Users, user)
 			return a.saveAccounts(accts)

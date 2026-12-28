@@ -133,14 +133,17 @@ func (a *Agent) sharedNumbers() (all []api.SharedNumber, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, user := range slices.Sorted(maps.Keys(accts.Users)) {
-		acct := accts.Users[user]
-		others, _, err := a.othersWith(user, acct.UID)
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range others {
-			all = append(all, api.SharedNumber{Person: api.Person{Name: name, UID: acct.UID}, Site: acct.Domain})
+	users, err := a.ids("/etc/passwd")
+	if err != nil {
+		return nil, err
+	}
+	sites := map[int]string{} // by number
+	for user, acct := range accts.Users {
+		sites[acct.UID] = user
+	}
+	for _, name := range slices.Sorted(maps.Keys(users)) {
+		if user, ok := sites[users[name]]; ok && name != user {
+			all = append(all, api.SharedNumber{Person: api.Person{Name: name, UID: users[name]}, Site: accts.Users[user].Domain})
 		}
 	}
 	return all, nil
@@ -203,9 +206,9 @@ func (a *Agent) othersWith(user string, uid int) (others []string, own bool, err
 }
 
 // gone reports whether the number of a site belongs to somebody else by now, and nothing of the site has it any more: a deletion
-// ends everything with the number, then deletes the files and then the user, so it was cut off after that. While the files are
-// there, somebody has deleted the user by hand, and what the site has left running cannot be told from what the other one runs.
-// That is an error: to end it could hit him, and to leave it would make it his.
+// that was cut off had ended everything with the number before that, and says so in endedMarker. Without that, somebody has
+// deleted the user by hand, whether his files are there or not, and what the site has left running cannot be told from what the
+// other one runs. That is an error: to end it could hit him, and to leave it would make it his.
 func (a *Agent) gone(user string, uid int) (bool, error) {
 	others, own, err := a.othersWith(user, uid)
 	if err != nil || own || len(others) == 0 {
@@ -215,16 +218,20 @@ func (a *Agent) gone(user string, uid int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if files, err := a.exists(siteHome(accts.Users[user].Domain)); err != nil || !files {
+	if kind, err := a.unfinished(endedMarker(accts.Users[user].Domain)); err != nil || kind != "" {
 		return err == nil, err
 	}
 	return false, numberTaken(user, uid, others[0])
 }
 
-// numberTaken is the error if somebody else has the number of a site that still has files. Once he has another one, the site
-// can get its user back, and can be deleted.
+// endedMarker is there while a site is being deleted of which nothing runs any more. It goes before the record of the account, so
+// no later site of this name can have it.
+func endedMarker(domain ident.Domain) string { return "ended:" + domain.String() }
+
+// numberTaken is the error if somebody else has the number of a site of which something can be left. Once he has another one,
+// the site can get its user back, and can be deleted.
 func numberTaken(user string, uid int, other string) error {
-	return rpc.Conflict(fmt.Sprintf("the system user %s of the site is missing, and its number %d belongs to %s now, so what the two run cannot be told apart. Nothing was changed. Give %[3]s another number, as the documentation says under \"Accounts for people\", and then try again", user, uid, other))
+	return rpc.Conflict(fmt.Sprintf("the system user %s of the site is missing, and its number %d belongs to %s now, so what the two run cannot be told apart. Nothing was changed. Give %[3]s another number, as the documentation says under \"Accounts for people\", and then apply the settings of the site again or delete it", user, uid, other))
 }
 
 // refuseOthers refuses to end everything of a site if that could hit somebody else: if he has its number in the place of its
@@ -275,7 +282,7 @@ func (a *Agent) checkAccount(accts accounts, user ident.SiteUser, domain ident.D
 // and returns their number. checkAccount must have accepted them.
 //
 // Accounts of a directory such as LDAP are not in /etc/passwd. useradd knows them and refuses their numbers, so a new site gets
-// the next one then.
+// the next one then. Each number that was tried counts as used, up to most of them for one attempt.
 func (a *Agent) ensureAccount(ctx context.Context, accts accounts, user ident.SiteUser, domain ident.Domain) (int, error) {
 	const most = 200 // in a row
 	name := user.String()
@@ -313,7 +320,7 @@ func (a *Agent) numberFor(ctx context.Context, accts *accounts, name string, dom
 			return acct, err
 		}
 	}
-	uid, err := nextUID(accts.NextUID, users, groups, accts.People)
+	uid, err := nextUID(accts.NextUID, users, groups, slices.Concat(accts.People, a.peopleUIDs()))
 	if err != nil {
 		return account{}, err
 	}
@@ -448,8 +455,8 @@ func (a *Agent) changePasswd(ctx context.Context, path string, done func() (bool
 }
 
 // nextUID returns the first number from next on that neither a user nor a group
-// has, and that none of people had. If next is 0, the record of used numbers is missing or was lost, and
-// every number up to the highest existing one counts as used.
+// has, and that no person has had. If next is 0, the record of used numbers is missing or was lost, and
+// every number up to the highest existing one that is not of a person counts as used.
 func nextUID(next int, users, groups map[string]int, people []int) (int, error) {
 	taken := map[int]bool{}
 	for _, id := range people {
@@ -459,7 +466,7 @@ func nextUID(next int, users, groups map[string]int, people []int) (int, error) 
 	for _, ids := range []map[string]int{users, groups} {
 		for _, id := range ids {
 			taken[id] = true
-			if id <= maxUID {
+			if id <= maxUID && !slices.Contains(people, id) {
 				highest = max(highest, id)
 			}
 		}
