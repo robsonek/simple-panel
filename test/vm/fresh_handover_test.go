@@ -5,6 +5,7 @@ package vm
 import (
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -44,19 +45,17 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 			t.Error("missing warning for a local-only backup")
 		}
 		conf := output(t, "/usr/sbin/sshd", "-T")
-		for _, line := range strings.Split(conf, "\n") {
-			if strings.HasPrefix(line, "permitrootlogin ") || strings.HasPrefix(line, "passwordauthentication ") {
-				t.Log("before confirmation:", line)
-			}
+		// Root can get in until the new administrator has shown that he can: a setup that closed this by
+		// itself could lock the owner out.
+		if !regexp.MustCompile(`(?m)^permitrootlogin (yes|without-password|prohibit-password)$`).MatchString(conf) {
+			t.Errorf("sshd before the confirmation: %q", regexp.MustCompile(`(?m)^(permitrootlogin|passwordauthentication) .*$`).FindAllString(conf, -1))
 		}
-		if !strings.Contains(conf, "permitrootlogin no\n") || !strings.Contains(conf, "passwordauthentication no\n") {
-			if !slices.Contains(keys, "ssh-open") || !strings.Contains(b.get(t, "/sites").body, "sudo simple-panel ssh confirm") {
-				t.Error("SSH confirmation missing from the panel or status")
-			}
+		if !slices.Contains(keys, "ssh-open") || !strings.Contains(b.get(t, "/sites").body, "sudo simple-panel ssh confirm") {
+			t.Errorf("SSH confirmation missing from the panel or status: %q", keys)
 		}
 		checkLoginOverSSH(t, key)
-		if _, err := ssh(t, clientIP(3), "admin@"+serverIP, proof{key: key}, "sudo -n simple-panel ssh confirm"); err != nil {
-			t.Fatal("SSH confirmation from the new administrator's key session failed")
+		if said, err := ssh(t, clientIP(3), "admin@"+serverIP, proof{key: key}, "sudo -n simple-panel ssh confirm"); err != nil {
+			t.Fatalf("SSH confirmation from the new administrator's key session: %v\n%s", err, said)
 		}
 		within(t, time.Minute, "the SSH warning clears", func() bool {
 			page := b.get(t, "/sites")

@@ -561,8 +561,10 @@ func checkUpload(t *testing.T, spec api.SiteSpec) {
 	if strings.Contains(output(t, "/usr/bin/journalctl", "--quiet", "--no-pager"), secret) {
 		t.Error("the journal has the private key")
 	}
-	if a := asSite(t, spec, "cat /etc/simple-panel/tls/a.test/custom.pem"); strings.Contains(a, secret) || !strings.Contains(a, "Permission denied") {
-		t.Error("expected permission denied for the site's private key")
+	if a := asSite(t, spec, "cat /etc/simple-panel/tls/a.test/custom.pem"); strings.Contains(a, "PRIVATE KEY") {
+		t.Error("the user of the site can read the key")
+	} else if !strings.Contains(a, "Permission denied") {
+		t.Errorf("the user of the site reads the key: %q", a)
 	}
 }
 

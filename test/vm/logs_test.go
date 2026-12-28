@@ -42,7 +42,13 @@ func logText(t *testing.T, q api.LogQuery) string {
 // rotate runs logrotate as its service does, but whether it is time or not.
 func rotate(t *testing.T) {
 	t.Helper()
-	out, err := exec.Command("/usr/sbin/logrotate", "--force", "/etc/logrotate.d/simple-panel").CombinedOutput()
+	var out []byte
+	var err error
+	// The hourly run of the server holds the lock of the same state for a moment, and logrotate does not wait.
+	becomes(time.Minute, func() bool {
+		out, err = exec.Command("/usr/sbin/logrotate", "--force", "/etc/logrotate.d/simple-panel").CombinedOutput()
+		return !strings.Contains(string(out), "is already locked")
+	})
 	if err != nil || len(out) > 0 {
 		t.Errorf("logrotate: %v\n%s", err, out)
 	}
