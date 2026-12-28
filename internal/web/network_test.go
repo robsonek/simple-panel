@@ -1417,6 +1417,10 @@ func TestTheStateOfTheFirstException(t *testing.T) {
 			t.Errorf("%s: %s", name, page.text())
 		}
 	}
+	proxy := newNetworkPanel(t, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
+	proxy.set(api.NetworkSpec{Closed: true})
+	proxy.requestNetwork(closedExcept([]string{"25"}))
+	wantText(t, "a proxy site", proxy.get(proxy.path), "Closed This site reaches the internet, its databases, the websites on this server and the application behind it. The server does not have these exceptions yet: Port 25")
 	p.openedElsewhere(api.NetworkSpec{Closed: true})
 	wantText(t, "open in the panel", p.get(p.path), "the websites on this server. There are no exceptions. Close the network")
 }
