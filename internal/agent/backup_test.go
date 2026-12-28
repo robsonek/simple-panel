@@ -412,7 +412,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 	server := rpc.NewServer(990, slog.New(slog.DiscardHandler))
 	newServer(t).Register(server)
 	want := []string{
-		"backup.list", "backup.restore", "backup.run", "backup.schedule",
+		"backup.list", "backup.network", "backup.restore", "backup.run", "backup.schedule",
 		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
 		"db.create", "db.drop", "db.list", "db.reset_password", "disk.usage",
 		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check", "notify.status",

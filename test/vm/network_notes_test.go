@@ -64,8 +64,9 @@ func notesText(t *testing.T, notes []api.NetworkNote, since time.Time) string {
 	return strings.Join(lines, "\n")
 }
 
-// The notes come from the kernel and from nft as they are, and the names of who listens from /proc and systemd.
-func TestNetworkNotesOfASite(t *testing.T) {
+// The notes come from the kernel and from nft as they are, the names of who listens from /proc and systemd, and the exceptions
+// from a backup that a command in a service of its own reads.
+func TestNetworkNotesAndABackup(t *testing.T) {
 	a := webServer(t)
 	aptGet(t, "install", "nftables", "curl")
 	needSandbox(t)
@@ -142,6 +143,8 @@ func TestNetworkNotesOfASite(t *testing.T) {
 		t.Errorf("after a scan: %+v", got.Refused)
 	}
 
+	mustRun(t, "backup", "run", "--site", "noted.test")
+
 	// Of an open site, the same things are noted, with what the rules never let anybody have.
 	open := spec
 	open.Network = api.NetworkSpec{}
@@ -187,7 +190,22 @@ func TestNetworkNotesOfASite(t *testing.T) {
 	output(t, nft, "delete", "table", "inet", "simple_panel")
 	startAgent(t)
 
+	// The question before the site is brought back.
+	snapshots := siteBackups(t, spec).Snapshots
 	mustDelete(t, open)
+	request := api.SiteRestore{Site: spec.Domain, Place: snapshots[0].Place, Snapshot: snapshots[0].ID}
+	for _, what := range []string{"read", "remembered"} {
+		start := time.Now()
+		in, err := call[api.BackupNetwork](t, api.OpBackupNetwork, request)
+		if err != nil || !in.Network.Closed || !slices.Equal(in.Network.Texts(), spec.Network.Texts()) || len(in.Unknown) != 0 || len(in.Ports) != 1 || len(in.Ports[0].Use.Listeners) != 1 || len(in.Networks) != 1 {
+			t.Errorf("%s: %+v, %v", what, in, err)
+		}
+		t.Logf("%s in %s", what, time.Since(start))
+	}
+	request.Snapshot = strings.Repeat("ab", 32)
+	if _, err := call[api.BackupNetwork](t, api.OpBackupNetwork, request); err == nil || !strings.Contains(err.Error(), "there is no backup") {
+		t.Errorf("a backup that is not there: %v", err)
+	}
 	mustDelete(t, neighbour)
 	mustDelete(t, app)
 }
