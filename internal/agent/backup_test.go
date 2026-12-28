@@ -627,7 +627,7 @@ func TestChangingTheRetention(t *testing.T) {
 		}
 	}
 	refused(RetentionChange{}, "say how many")
-	refused(RetentionChange{Weeks: times(8)}, "nobody has said yet for how many days")
+	refused(RetentionChange{Weeks: times(8)}, "nobody has said yet for how many days backups are kept on this server")
 	refused(RetentionChange{Days: times(14), Weeks: times(-1)}, "less than 0")
 	refused(RetentionChange{Days: times(2), Weeks: times(8)}, "at least 3 days")
 	refused(forDays(math.MaxInt), "at most")
