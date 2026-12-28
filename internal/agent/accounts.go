@@ -36,7 +36,7 @@ const (
 // that the panel knows a site at every moment of its existence.
 type accounts struct {
 	NextUID int                // 0 if there is no record yet
-	People  []int              `json:",omitempty"` // numbers from NextUID on that people had: what is left of them must not become that of a site
+	Seen    []int              `json:",omitempty"` // numbers from NextUID on that others had: what is left of them must not become that of a site
 	Users   map[string]account // by user name
 }
 
@@ -170,23 +170,36 @@ func (a *Agent) peopleUIDs() []int {
 	return slices.Compact(uids)
 }
 
-// rememberPeople writes down which numbers people have that a site could get after them. The caller has changeLock.
-func (a *Agent) rememberPeople() error {
-	uids := a.peopleUIDs()
-	if len(uids) == 0 {
-		return nil
+// remember adds the numbers of the range that others than sites have at present, as an account or a group, and reports whether that
+// changes anything. No site gets one of them later either.
+func (accts *accounts) remember(users, groups map[string]int) bool {
+	seen := slices.Clone(accts.Seen)
+	for _, ids := range []map[string]int{users, groups} {
+		for name, id := range ids {
+			if _, site := accts.Users[name]; !site && id >= minUID && id <= maxUID {
+				seen = append(seen, id)
+			}
+		}
 	}
-	accts, err := a.loadAccounts()
+	slices.Sort(seen)
+	seen = slices.DeleteFunc(slices.Compact(seen), func(id int) bool { return id < accts.NextUID })
+	if slices.Equal(seen, accts.Seen) {
+		return false
+	}
+	accts.Seen = seen
+	return true
+}
+
+// rememberOthers writes that down without a new site. The caller has changeLock.
+func (a *Agent) rememberOthers() error {
+	users, groups, err := a.usersAndGroups()
 	if err != nil {
 		return err
 	}
-	all := slices.Concat(accts.People, uids)
-	slices.Sort(all)
-	all = slices.DeleteFunc(slices.Compact(all), func(uid int) bool { return uid < accts.NextUID })
-	if slices.Equal(all, accts.People) {
-		return nil
+	accts, err := a.loadAccounts()
+	if err != nil || !accts.remember(users, groups) {
+		return err
 	}
-	accts.People = all
 	return a.saveAccounts(accts)
 }
 
@@ -320,13 +333,15 @@ func (a *Agent) numberFor(ctx context.Context, accts *accounts, name string, dom
 			return acct, err
 		}
 	}
-	uid, err := nextUID(accts.NextUID, users, groups, slices.Concat(accts.People, a.peopleUIDs()))
+	accts.remember(users, groups) // in the same record as the new number, before anything can fail
+	uid, err := nextUID(accts.NextUID, users, groups, accts.Seen, a.peopleUIDs())
 	if err != nil {
 		return account{}, err
 	}
 	acct = account{domain, uid}
 	accts.NextUID = uid + 1
 	accts.Users[name] = acct
+	accts.remember(nil, nil) // without those below it
 	// Before the user exists, so that no crash can make the number free again.
 	return acct, a.saveAccounts(*accts)
 }
@@ -455,11 +470,11 @@ func (a *Agent) changePasswd(ctx context.Context, path string, done func() (bool
 }
 
 // nextUID returns the first number from next on that neither a user nor a group
-// has, and that no person has had. If next is 0, the record of used numbers is missing or was lost, and
+// has, and that is not in seen. If next is 0, the record of used numbers is missing or was lost, and
 // every number up to the highest existing one that is not of a person counts as used.
-func nextUID(next int, users, groups map[string]int, people []int) (int, error) {
+func nextUID(next int, users, groups map[string]int, seen, people []int) (int, error) {
 	taken := map[int]bool{}
-	for _, id := range people {
+	for _, id := range seen {
 		taken[id] = true
 	}
 	highest := minUID - 1

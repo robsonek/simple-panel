@@ -29,7 +29,7 @@ func TestNextUID(t *testing.T) {
 		"the first site":          {0, map[string]int{"a": 29999}, map[string]int{"a": 29999}, 20000, []int{29999}},
 		"a person had the last":   {29999, nil, nil, 0, []int{29999}},
 	} {
-		got, err := nextUID(tt.next, tt.users, tt.groups, tt.people)
+		got, err := nextUID(tt.next, tt.users, tt.groups, tt.people, tt.people)
 		if got != tt.want || (err != nil) != (tt.want == 0) {
 			t.Errorf("%s: nextUID = %d, %v, want %d", name, got, err, tt.want)
 		}
@@ -288,7 +288,7 @@ func TestNoSiteGetsTheNumberOfAFormerPerson(t *testing.T) {
 		t.Errorf("%+v, %v", accts, err)
 	}
 	n.mustEnsure()
-	if accts, err = n.loadAccounts(); err != nil || !slices.Equal(accts.People, []int{maxUID}) { // no site can get the other one any more
+	if accts, err = n.loadAccounts(); err != nil || !slices.Equal(accts.Seen, []int{maxUID}) { // no site can get the other one any more
 		t.Errorf("%+v, %v", accts, err)
 	}
 }
@@ -331,7 +331,7 @@ func TestWhoSharesTheNumberOfASite(t *testing.T) {
 	s.person("alias", 20000)
 	s.person("jan", 20001)
 	want := []api.SharedNumber{{Person: api.Person{Name: "alias", UID: 20000}, Site: spec.Domain}}
-	if got := s.settings(); !slices.Equal(got.Shared, want) || len(got.People) != 1 || got.PeopleClosed {
+	if got := s.settings(); !slices.Equal(got.Shared, want) || len(got.People) != 1 {
 		t.Errorf("%+v", got)
 	}
 	// Whoever takes away the last SSH key hears whose sessions end with it.
@@ -341,5 +341,32 @@ func TestWhoSharesTheNumberOfASite(t *testing.T) {
 	}
 	if !slices.ContainsFunc(said, func(m string) bool { return strings.Contains(m, "(alias), so its SSH sessions end as well") }) {
 		t.Errorf("%q", said)
+	}
+}
+
+// Whatever is seen when a site gets its number is in the same record, whatever fails afterwards: accounts and groups.
+func TestSeenNumbersAreRecordedWithTheNewOne(t *testing.T) {
+	s := newServer(t)
+	first, second := phpSite(t, "a.test"), phpSite(t, "b.test")
+	s.write(accountsPath, `{"NextUID": 20000}`)
+	s.person("jan", 20002)
+	s.write("/etc/group", s.read("/etc/group")+"team:x:20001:\n")
+	delay := accountDelay
+	accountDelay = 0
+	defer func() { accountDelay = delay }()
+	s.fail["useradd"] = "no space"
+	if _, err := s.applySite(t.Context(), first, func(string) {}); err == nil {
+		t.Fatal("the user was created")
+	}
+	delete(s.fail, "useradd")
+	for _, name := range []string{"jan", "team"} {
+		if name == "jan" {
+			s.dropLine("/etc/passwd", name)
+		}
+		s.dropLine("/etc/group", name)
+	}
+	s.apply(second)
+	if uid := s.recordedUID(second.User.String()); uid != 20003 {
+		t.Errorf("the next site has the number %d", uid)
 	}
 }
