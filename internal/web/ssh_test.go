@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
@@ -74,6 +76,34 @@ func TestExceptionsOfSSHAreReported(t *testing.T) {
 	wantText(t, "unclear", p.get("/jobs"), unclear)
 	ssh = api.SSHStatus{Stale: true}
 	wantText(t, "stale", p.get("/jobs"), "it has not read them since", "sudo systemctl reload ssh")
+}
+
+// It is on every page for as long as it is so, also if the agent can tell nothing else about SSH.
+func TestSitesThatNobodyGetsInto(t *testing.T) {
+	p := signedIn(t)
+	var ssh api.SSHStatus
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			return api.ServerStatus{SSH: ssh}, nil
+		}
+		return nil, nil
+	})
+	const says = "Nobody can log in to"
+	if text := p.get("/jobs").text(); strings.Contains(text, says) {
+		t.Errorf("without a reason: %s", text)
+	}
+	var sites []ident.Domain
+	for i := range 30 {
+		sites = append(sites, domain(fmt.Sprintf("s%02d.example", i)))
+	}
+	for _, broken := range []bool{false, true} {
+		ssh = api.SSHStatus{Broken: broken, ShutOut: sites[:1]}
+		wantText(t, "one site", p.get("/jobs"), "Nobody can log in to s00.example over SSH", "The tab SSH of s00.example says why, and what to do.")
+		ssh.ShutOut = sites[:2]
+		wantText(t, "two", p.get("/jobs"), "Nobody can log in to 2 sites over SSH", "It is about s00.example and s01.example.")
+		ssh.ShutOut = sites
+		wantText(t, "many", p.get("/jobs"), "Nobody can log in to 30 sites over SSH", "It is about s00.example, s01.example, s02.example, s03.example, s04.example and 25 others.")
+	}
 }
 
 // The agent works and says that sshd cannot read its files.

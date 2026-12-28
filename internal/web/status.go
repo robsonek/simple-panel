@@ -100,7 +100,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 	h.withoutAgent(r.Server.Agent)
 	if h.Server == nil { // which has more than the disks, that the dashboard names
 		h.cannotCheck("the load, the memory, and whether the server has to be restarted", notTold)
-		h.cannotCheck("who can log in over SSH", notTold, aboutSSH...)
+		h.cannotCheck("who can log in over SSH", notTold, append(slices.Clone(aboutSSH), "ssh-sites")...)
 	}
 	h.fillServer(r.Server)
 	h.addTo(&r)
@@ -146,7 +146,7 @@ func (h *health) addTo(r *status.Report) {
 		ssh := h.Server.SSH
 		if ssh.Broken {
 			title, text, _ := strings.Cut(sshBroken, ": ")
-			warnings = append([]warning{{Key: "ssh-config", Kind: "warning", Title: title, Text: capital(text)}}, warnings...)
+			warnings = slices.Concat([]warning{{Key: "ssh-config", Kind: "warning", Title: title, Text: capital(text)}}, sshWarnings(ssh), warnings)
 			h.skip("", "who can log in over SSH", "The SSH server cannot read its configuration.", aboutSSH...)
 		} else {
 			warnings = append(sshWarnings(ssh), warnings...)
@@ -155,6 +155,9 @@ func (h *health) addTo(r *status.Report) {
 			} else if ssh.Unclear {
 				h.skip("", "who can log in over SSH", "Not all of it is known.", aboutSSH...)
 			}
+		}
+		if ssh.ShutOutUnknown {
+			h.cannotCheck("whether the sites can be reached over SSH", inAgentLog, "ssh-sites")
 		}
 	}
 	slices.SortStableFunc(warnings, func(x, y warning) int { return severity(x) - severity(y) })

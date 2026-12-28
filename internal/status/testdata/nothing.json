@@ -69,6 +69,7 @@
         "ssh-exceptions",
         "ssh-old-config",
         "ssh-open",
+        "ssh-sites",
         "updates-failed",
         "updates-held",
         "updates-not-seen",

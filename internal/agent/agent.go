@@ -137,6 +137,8 @@ type Agent struct {
 	// saidSSH is the same for the SSH access, by user. It is used with changeLock.
 	saidSSH map[string]string
 
+	sshRefused bool // the last ensureSSHServer was, see finishSSH; with changeLock
+
 	uncertain map[string]bool // the names of targets about which the log says that, see newlyUncertain; with mu
 
 	saidTelemetry string // the last warning of FollowTelemetry
