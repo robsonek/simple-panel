@@ -47,7 +47,7 @@ If one place fails, the other one goes on. The **Dashboard** and **Backups** pag
 
 Under **State**, each place has a word that says how it is. **In order** means that the last backup has everything of every site, that it is recent, and that the last check has found nothing. Otherwise you find one of these:
 
-- **Failed** or **Too old**: nothing new is saved in this place. The reason is at the top of the page.
+- **Failed**, **Too old** or **No backup**: nothing new is saved in this place. The reason is at the top of the page. After the server was off for some time, **Too old** goes away by itself, because it makes up for the backup.
 - **Maybe damaged**: the weekly check has found a problem. **What to do** leads to the [steps for that](#when-something-goes-wrong).
 - **Not complete**: a site could not be saved, or something of it is missing. The list **Sites with a problem** says which site and why. **Open** leads to its tab **Backups**, where you can start a backup of it or restore an earlier one.
 - **Not all sites yet**: a new site waits for its first backup. The next backup of everything has it.
@@ -57,6 +57,8 @@ Under **State**, each place has a word that says how it is. **In order** means t
 - **Not used yet**: the place is new, and the first backup is still to come.
 
 **Recovery key**, further down, has the command that shows the key as long as the server works, in case nobody has written it down.
+
+The tab **Backups** of a site says the same for that site alone: **Saved** means that its last backup in a place has everything and is recent.
 
 ### When a backup fails
 
