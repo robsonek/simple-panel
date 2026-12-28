@@ -4,13 +4,16 @@ package vm
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -262,6 +265,11 @@ func TestUpgradeFrom040(t *testing.T) {
 	shop := openSpec(t, "shop.test", setupPHP)
 	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	put(t, shop, "public/shell.php", shell)
+	// A site that somebody could not create so far, because there was something in its place.
+	if err := os.Mkdir("/var/www/failed.test", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	job(t, b, b.post(t, "/sites", url.Values{"domain": {"failed.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}), "Failed")
 	if err := os.WriteFile(probePath, []byte(probeScript), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -333,6 +341,52 @@ func TestUpgradeFrom040(t *testing.T) {
 	// The site has had the module loaded before, which only a restart of the server undoes.
 	if out, err := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); !strings.Contains(string(out), "The kernel has the module smc, which was loaded before") || strings.Contains(string(out), "Files of the panel") {
 		t.Errorf("%v: %s", err, out)
+	}
+	checkNetworksAfterTheUpdate(t, b)
+}
+
+// checkNetworksAfterTheUpdate looks at the promise of an update from before there was a choice: shop.test stays open, and
+// the panel recommends to close it. What is created from now on is closed, or somebody has read that it is open, also
+// failed.test, whose creation has failed before.
+func checkNetworksAfterTheUpdate(t *testing.T, b *browser) {
+	t.Helper()
+	closed := func(name string) bool {
+		t.Helper()
+		var spec api.SiteSpec
+		if err := json.Unmarshal(readOptional("/etc/simple-panel/sites/"+name+".json"), &spec); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return spec.Network.Closed
+	}
+	path := func(name string) string {
+		t.Helper()
+		m := regexp.MustCompile(`<a href="(/sites/\d+)">` + regexp.QuoteMeta(name) + `</a>`).FindStringSubmatch(b.get(t, "/sites").body)
+		if m == nil {
+			t.Fatalf("the panel does not list %s", name)
+		}
+		return m[1]
+	}
+	const recommendation = "1 site reaches everything on this server and in its private network"
+	within(t, time.Minute, "the panel recommends to close the site from before", func() bool { return strings.Contains(b.get(t, "/").body, recommendation) })
+	if closed("shop.test") || !strings.Contains(b.get(t, path("shop.test")+"/network").body, ">Open</span>") {
+		t.Error("the update has closed the network of a site")
+	}
+
+	b.jobSucceeds(t, "a new site", b.post(t, "/sites", url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
+	if !closed("new.test") || !strings.Contains(b.get(t, path("new.test")+"/network").body, ">Closed</span>") {
+		t.Error("a site from after the update is open")
+	}
+
+	if err := os.Remove("/var/www/failed.test"); err != nil {
+		t.Fatal(err)
+	}
+	failed := path("failed.test")
+	again := b.post(t, failed+"/apply", url.Values{"version": {versionOn(t, b.get(t, failed))}})
+	if again.status != http.StatusOK || !strings.Contains(again.body, "this creates it with an open network") || !strings.Contains(again.body, `name="confirm_code"`) {
+		t.Errorf("a creation from before the update is tried again without a question: %d %s", again.status, again.body)
+	}
+	if home := b.get(t, "/").body; !strings.Contains(home, recommendation) {
+		t.Error("another number of sites is open")
 	}
 }
 
