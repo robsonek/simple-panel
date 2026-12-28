@@ -988,6 +988,42 @@ func TestACreationThatIsTriedAgain(t *testing.T) {
 	}
 }
 
+// What somebody has entered is never gone without a word, also if there is no form for it any more.
+func TestWhatWasEnteredIsShownWithoutAForm(t *testing.T) {
+	var many []string
+	for i := range api.MaxNetworkExceptions {
+		many = append(many, fmt.Sprint(1000+i))
+	}
+	for name, now := range map[string]api.NetworkSpec{"opened": {}, "full": closedExcept(many)} {
+		p := newNetworkPanel(t)
+		p.set(api.NetworkSpec{Closed: true})
+		old := p.get(p.path)
+		question := p.change(old, p.path+"/allow-port", "port", "3000")
+		p.set(now)
+		for what, res := range map[string]response{
+			"You have entered: port 3000 of this server. It was not saved":   p.confirm(question),
+			"You have entered: 10.0.0.5, only port 80. It was not saved":     p.change(old, p.path+"/allow-network", "network", "10.0.0.5", "network_port", "80"),
+			"You have entered: 10.0.0.5 <b>x. It was not saved":              p.post(p.path+"/allow-network", "version", p.version(), "network", "10.0.0.5\n <b>x"),
+			"You have entered: only port 80, without an address.":            p.post(p.path+"/allow-network", "version", p.version(), "network_port", "80"),
+			"You have entered: port " + strings.Repeat("9", 100) + " ... of": p.post(p.path+"/allow-port", "version", p.version(), "port", strings.Repeat("9", 5000)),
+		} {
+			wantText(t, name, res, what)
+			if res.StatusCode != 409 || strings.Contains(res.body, "<b>x") {
+				t.Errorf("%s, %s: %d", name, what, res.StatusCode)
+			}
+		}
+		if page := p.get(p.path); strings.Contains(page.text(), "You have entered") {
+			t.Errorf("%s: nobody has entered anything", name)
+		}
+	}
+	// Where there is a form, it has what was entered, and nothing is said twice.
+	p := newNetworkPanel(t)
+	p.set(api.NetworkSpec{Closed: true})
+	if res := p.post(p.path+"/allow-port", "version", "99", "port", "3000"); res.form(p.path+"/allow-port").Get("port") != "3000" || strings.Contains(res.text(), "You have entered") {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+}
+
 // Somebody else is a moment earlier, after everything was looked at.
 func TestTwoChangesOfANetworkAtTheSameMoment(t *testing.T) {
 	p := newNetworkPanel(t)

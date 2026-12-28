@@ -335,7 +335,11 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 	if spec == nil {
 		if s.absent(ctx, site.Spec.Domain) || s.stateThere(ctx, site.Spec.Domain) == api.SiteIncomplete { // it never had settings
 			if !after.Network.Closed { // its creation has failed, maybe before new ones were closed
-				return "The server does not have this site yet, and this creates it with an open network: " + reaches + " If it is to be closed, as new sites are, choose \"Close the network\" on its tab Network first."
+				text := "The server does not have this site yet, and this creates it with an open network: " + reaches
+				if whyNotClosed(s.serverNow(ctx)) == "" {
+					text += " If it is to be closed, as new sites are, choose \"Close the network\" on its tab Network first."
+				}
+				return text
 			}
 			return ""
 		}

@@ -326,7 +326,24 @@ func (a *Agent) ensureNetworkWith(ctx context.Context, with *api.SiteSpec) error
 	}
 	// The rules of all sites do not wait for the files of one.
 	freeErr := a.freeOpenSites(ctx, sites.open)
-	return errors.Join(freeErr, a.makeRules(ctx, sites))
+	return withOther(a.makeRules(ctx, sites), freeErr)
+}
+
+// notBound is the error if the rules are loaded and seen, and all that is wrong are files that bind single closed sites to
+// them. So others can still be closed.
+type notBound struct{ error }
+
+func (e notBound) Unwrap() error { return e.error }
+
+// withOther adds another error to that of makeRules. If there is one, it is not only about files any more.
+func withOther(err, other error) error {
+	if other == nil {
+		return err
+	}
+	if files, ok := errors.AsType[notBound](err); ok {
+		err = files.error
+	}
+	return errors.Join(err, other)
 }
 
 // makeRules is ensureNetworkWith for sites of which the open ones are free.
@@ -377,15 +394,15 @@ func (a *Agent) makeRules(ctx context.Context, sites networkSites) error {
 		return err
 	}
 	first, err := a.writeNetworkUnits(ctx)
+	if err != nil && first {
+		return err
+	}
 	if err == nil {
 		// Before the start of the unit, which may fail: closed sites have to wait for the rules nevertheless.
 		err = a.bindClosedSites(ctx, sites.closed)
 	}
-	if err != nil && first {
-		return err
-	}
 	// Whatever is wrong with a file, sites that wait for the rules can start: these are there.
-	return errors.Join(err, a.startNetworkUnit(ctx, sites, first))
+	return withOther(err, a.startNetworkUnit(ctx, sites, first))
 }
 
 func (a *Agent) workingRules() string {
@@ -897,16 +914,25 @@ func (a *Agent) removeDropIn(path string) error {
 	return os.Remove(dir)
 }
 
-// bindClosedSites makes closed sites wait for the rules at the next start of the server. It restarts nothing.
+// bindClosedSites makes closed sites wait for the rules at the next start of the server. It restarts nothing. The files of one
+// do not keep the others from it: the error is notBound then.
 func (a *Agent) bindClosedSites(ctx context.Context, closed []networkSite) error {
+	var errs []error
 	for _, site := range closed {
 		for _, f := range networkDropIns(site.spec.User.String(), site.uid) {
 			if err := a.writeNetworkUnit(ctx, f); err != nil {
-				return err
+				errs = append(errs, err)
+				break
 			}
 		}
 	}
-	return a.reloadForNetwork(ctx)
+	if err := a.reloadForNetwork(ctx); err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	if len(errs) > 0 {
+		return notBound{errors.Join(errs...)}
+	}
+	return nil
 }
 
 // networkFilesOf are the files of a site that has them because it is closed. Before there is a unit that they could name,
@@ -1014,7 +1040,12 @@ func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, p
 		p("Changing what the site reaches in the network")
 	}
 	// Other files are not the matter of this site.
-	if err = a.ensureNetworkWith(gently(changing), &spec); err == nil {
+	err = a.ensureNetworkWith(gently(changing), &spec)
+	if _, ok := errors.AsType[notBound](err); ok { // maybe about another site; this one comes next
+		slog.Error("files that bind closed sites to the rules for the network", "error", err)
+		err = nil
+	}
+	if err == nil {
 		err = a.bindClosedSites(changing, site)
 	}
 	switch {
@@ -1401,7 +1432,8 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 	a.networkLock.Lock()
 	a.networkRange = ports
 	a.networkLock.Unlock()
-	if err != nil {
+	_, files := errors.AsType[notBound](err)
+	if err != nil && !files {
 		slog.Error("the rules for what sites reach in the network are not in place", "error", err)
 		sites, sitesErr := a.networkSites(nil)
 		still, stillErr := a.stillClosed(ctx, sites.open)
@@ -1422,6 +1454,11 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 	a.networkIdle, a.networkStill = idle, nil
 	a.mu.Unlock()
 	if err := a.reportNetwork(); err != nil {
+		return err
+	}
+	if files {
+		slog.Error("the rules for what sites reach in the network are in place, but not the files of all closed sites", "error", err)
+		a.sayNetwork("it is not certain that each closed site waits for the rules for what it reaches in the network: "+plain(err), true, true)
 		return err
 	}
 	if waiting != "" {

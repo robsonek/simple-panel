@@ -165,6 +165,25 @@ func TestQuestionsAboutSitesNameTheNetwork(t *testing.T) {
 	proxy := p.createSite("domain", "b.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
 	wantText(t, "a proxy", proxy, "The network of the site is closed. That is about the SSH sessions and cron jobs of the site. The application behind it, at http://127.0.0.1:3000, is no part of the site")
 
+	// The same for each way of taking one over, and for a new beginning.
+	const note = "The application behind it, at http://127.0.0.1:3000, is no part of the site"
+	taken := func() string {
+		return p.createSite("domain", "c.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000").text()
+	}
+	p.state = api.SiteState{Exists: true}
+	if got := taken(); !strings.Contains(got, "It is not known what it reaches in the network now.") || !strings.Contains(got, note) {
+		t.Errorf("not known: %s", got)
+	}
+	p.record = &api.SiteSpec{Domain: domain("c.example"), User: ident.DeriveSiteUser(domain("c.example")), Network: closedExcept([]string{"25"})}
+	if got := taken(); !strings.Contains(got, "What it reaches in the network stays") || !strings.Contains(got, note) {
+		t.Errorf("it stays: %s", got)
+	}
+	p.record, p.server.NetworkProblem = nil, "no nft"
+	if got := taken(); !strings.Contains(got, "is open then, also if it was closed") || !strings.Contains(got, note) {
+		t.Errorf("open: %s", got)
+	}
+	p.state, p.server.NetworkProblem = api.SiteState{}, ""
+
 	// A site that is created anew has what the panel has for it.
 	p.createSite("domain", "b.example", "kind", "static")
 	p.finish(store.JobSucceeded, "")
@@ -218,5 +237,40 @@ func TestANewSiteIsOpenWithAPasskey(t *testing.T) {
 	action, form = p.signQuestion(b, question)
 	if res := p.submit(action, form); res.StatusCode != 303 || p.site().Spec.Network.Closed {
 		t.Errorf("%d, %+v", res.StatusCode, p.site().Spec.Network)
+	}
+}
+
+func TestAProxySiteThatIsCreatedAnew(t *testing.T) {
+	p := newSites(t)
+	p.confirm(p.createSite("domain", "b.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000"))
+	p.finish(store.JobSucceeded, "")
+	p.hasNoSites()
+	wantText(t, "anew", p.post(sitePath(p.site())+"/recreate", "version", p.version()), "its network is closed, without exceptions. That is about the SSH sessions and cron jobs of the site. The application behind it")
+}
+
+// On a server that can close nothing, nobody is sent to a form that cannot be used.
+func TestAFailedOpenCreationWithoutRules(t *testing.T) {
+	p := newSites(t)
+	p.server.NetworkProblem = "no nft"
+	p.confirm(p.createSite("domain", "b.example", "kind", "static"))
+	p.finish(store.JobFailed, "nginx rejected it")
+	p.hasNoSites()
+	again := func() string {
+		return p.post(sitePath(p.site())+"/apply", "version", p.version()).text()
+	}
+	if got := again(); !strings.Contains(got, "this creates it with an open network") || strings.Contains(got, "Close the network") {
+		t.Errorf("without rules: %s", got)
+	}
+	p.server.NetworkProblem = ""
+	if got := again(); !strings.Contains(got, `choose "Close the network" on its tab Network first`) {
+		t.Errorf("with rules: %s", got)
+	}
+}
+
+func TestNothingWithACapitalIsNothing(t *testing.T) {
+	for text, want := range map[string]string{"": "", "a b": "A b", "\u00e9t\u00e9": "\u00c9t\u00e9", "1": "1"} {
+		if got := capital(text); got != want {
+			t.Errorf("%q becomes %q, want %q", text, got, want)
+		}
 	}
 }

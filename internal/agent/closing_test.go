@@ -848,8 +848,30 @@ func TestAFileOfAClosedSiteThatCannotBeRead(t *testing.T) {
 	if err := n.reportNetwork(); err == nil {
 		t.Fatal("the file can be read")
 	}
-	if s := n.machine(); s.NetworkProblem == "" || !s.NetworkInPlace || s.NetworkIdle != "" || !s.NetworkClosed {
-		t.Errorf("%+v", s)
+	inPlace := func(when string) {
+		t.Helper()
+		if s := n.machine(); s.NetworkProblem == "" || !s.NetworkInPlace || s.NetworkIdle != "" || !s.NetworkClosed {
+			t.Errorf("%s: %+v", when, s)
+		}
+	}
+	inPlace("after a look")
+	// Another one is closed nevertheless, and so it stays after the next renewal. The one with the file is not.
+	other := phpSite(t, "b.test")
+	n.mustRequest(closedSpec(other, nil, nil))
+	if n.reach(20001) != "closed" || n.dropIns(other) != 3 {
+		t.Errorf("b.test is %s, with %d files", n.reach(20001), n.dropIns(other))
+	}
+	if err := n.renewNetwork(t.Context()); err == nil {
+		t.Error("nobody tries it again")
+	}
+	inPlace("after a renewal")
+	if state := n.status(closedSpec(other, nil, nil)); !slices.ContainsFunc(state.Warnings, func(text string) bool {
+		return strings.Contains(text, "If that is about this site, it could start without them after a restart of the server.") && slices.Contains(state.OfServer, text)
+	}) {
+		t.Errorf("%q, of the server %q", state.Warnings, state.OfServer)
+	}
+	if _, err := n.request(closedSpec(spec, ports(t, "25"), nil)); err == nil {
+		t.Error("a change of the site itself says nothing")
 	}
 	n.networkAway = "nft says no" // that is worse
 	if s := n.machine(); s.NetworkInPlace || !strings.Contains(s.NetworkProblem, "nft says no") {
