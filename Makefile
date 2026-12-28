@@ -115,6 +115,31 @@ vm-panel-security:
 	$(MAKE) vm-test BASE=clean RUN='TestInstallFromLocalRepo TestSetupInterrupted TestSetupFirewallRules TestSetupTLSPanelSession TestSetupAccountRecovery TestPackageStatusWithBackups'
 	$(MAKE) vm-test BASE=web RUN=TestTLSForSites
 
+VM_DATA_TESTS := TestPackageAgentRestartDuringARestore TestBackupUndoLeavesWhatRootHasMade \
+	TestRestoreFromASlowS3 TestRestoreAfterS3Disconnect TestPackageAStartWithoutTheRules TestNetworkInThePanel \
+	TestNewPasswordThatWasGivenUp TestNewPasswordWhileTheSiteHoldsALock TestTLSForSites TestPrivateLogsAfterRotation
+
+.PHONY: vm-data-security
+vm-data-security:
+	$(MAKE) vm-test BASE=clean RUN=TestPackageMailsAboutTheBackupOfASite
+	$(MAKE) vm-test BASE=web RUN='$(VM_DATA_TESTS)'
+
+# Before signing a release, check the candidate in disposable guests. Run the
+# batches in order so JOBS bounds the number of guests even under make -j.
+VM_RELEASE_CLEAN := TestUpgradeFromTheNewestRelease TestDisasterRecovery TestInstallFromLocalRepo \
+	TestPackageResumeAfterUnpack TestSetupFreshSiteDefaults TestSetupFreshAdminHandover TestSetupAccountRecovery
+VM_RELEASE_WEB := TestNothingOfAnotherSiteIsInReach TestSitesAreIsolated \
+	TestPackageInstall TestPHPSiteLimits TestRedisIsolationAfterACrash \
+	TestDatabaseGrantsAfterRestore TestRestoreLeavesTheOtherShopRunning TestPackageOnAFullDisk \
+	TestPHPSiteProcessIsolation TestSiteBackgroundPrivileges TestPHPWorkStaysWithOneSite \
+	TestPHPSessionAndTemporaryFiles TestPHPSocketPermissionsInSiteStatus TestRevokingAccessToOneSite \
+	TestRecreatedSiteStartsEmpty TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser TestFsopRefusesToRunAsRoot TestPackageAgentSandbox
+
+.PHONY: vm-release-security
+vm-release-security:
+	$(MAKE) vm-test BASE=clean RUN='$(VM_RELEASE_CLEAN)'
+	$(MAKE) vm-test BASE=web RUN='$(VM_RELEASE_WEB)'
+
 # The panel with nginx and PHP in a VM of its own, for a browser on this machine.
 # Run it again to replace the program and keep the data.
 vm-dev:

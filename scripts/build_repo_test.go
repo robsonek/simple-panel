@@ -44,7 +44,7 @@ func newCheckout(t *testing.T) *checkout {
 	t.Helper()
 	c := &checkout{t: t, dir: t.TempDir(), bin: t.TempDir()}
 	c.env = map[string]string{"SP_REPO_URL": "https://packages.example.com", "SP_SIGNING_KEY": testFingerprint}
-	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/build-packages.sh", "scripts/github-build.sh", "scripts/keyring.sh", "scripts/upload.sh", "scripts/upload-docs.sh", "scripts/lock.sh", "install.sh"} {
+	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/build-packages.sh", "scripts/github-build.sh", "scripts/keyring.sh", "scripts/upload.sh", "scripts/upload-docs.sh", "scripts/lock.sh", "test/vm/run.sh", "install.sh"} {
 		data, err := os.ReadFile(filepath.Join("..", name))
 		if err != nil {
 			t.Fatal(err)
@@ -65,7 +65,7 @@ esac
 done
 `
 	gpgv := stub + "echo '[GNUPG:] GOODSIG 0123 test'\n"
-	for name, content := range map[string]string{"gpg": gpg, "gpgv": gpgv, "docker": docker, "make": stub, "gh": githubStub} {
+	for name, content := range map[string]string{"gpg": gpg, "gpgv": gpgv, "docker": docker, "make": stub, "gh": githubStub, "limactl": stub} {
 		c.program(name, content)
 	}
 	return c

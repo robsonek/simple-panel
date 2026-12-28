@@ -39,6 +39,11 @@ tag=v$version
 debian=$(echo "$version" | tr - '~')
 [[ ${SP_REPO_URL:-} == https://* ]] || die "set SP_REPO_URL to the https address where the repository is served"
 
+# What the checks before the signature need as well, which come after the build.
+gpg --version >/dev/null 2>&1 || die "GnuPG is missing: brew install gnupg"
+docker info >/dev/null 2>&1 || die "Docker does not run. Start it, and try again"
+limactl --version >/dev/null 2>&1 || die "Lima is missing: brew install lima"
+
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/lock.sh
 source scripts/lock.sh
@@ -60,7 +65,8 @@ tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "a release 
   git tag -a $tag -m \"simple-panel $version\" $(git rev-parse --short "$head")
   git push origin $tag"
 [ "$tagged" = "$head" ] || die "$tag is another commit than the one that is checked out: $tagged. Tags of others arrive with git pull as well, so find out who has made it before you check it out."
-packages=$PWD/dist/release/$version
+checkout=$PWD
+packages=$checkout/dist/release/$version
 unchecked="WARNING: this release was not compared with a build of GitHub, so nobody can check where its packages come from."
 [ -n "$github" ] || echo "$unchecked" >&2
 repo=${SP_GITHUB_REPO:-robsonek/simple-panel}
@@ -82,7 +88,6 @@ gpg --batch --list-secret-keys -- "$SP_SIGNING_KEY" >/dev/null || die "gpg has n
 source_keyring=packaging/simple-panel-archive-keyring.asc
 cmp -s "$work/keyring.asc" "$source_keyring" || die "$source_keyring is not what gpg has of the keys in SP_SIGNING_KEY and SP_EXTRA_KEYS. Write it, commit it, and move the tag if it is not pushed yet, or take the next version:
   scripts/keyring.sh $source_keyring"
-docker info >/dev/null 2>&1 || die "Docker does not run"
 
 # apt installs only what is higher, by the rules of dpkg.
 published=()
@@ -116,6 +121,38 @@ expiring=$(gpg --batch --with-colons --show-keys "$work/keyring.asc" |
 [ -z "$expiring" ] ||
 	echo "WARNING: a key expires within a year: $(echo "$expiring" | tr '\n' ' ')see \"Extending the key\" in docs/releasing.md." >&2
 
+# guests TARGET... runs targets of the Makefile that start virtual machines. The tests there sign with
+# keys of their own, so no setting of this release may reach them.
+guests() (
+	# shellcheck disable=SC2086 # one argument for each variable
+	unset ${!SP_*}
+	SP_VM_OUT=$packages/vm SP_VM_NEWEST=$newest make "$@"
+)
+
+# One of the tests upgrades a server from the newest release that servers have. A version whose tag is there,
+# but which was given up, is in no repository.
+newest=
+for old in ${published[@]+"${published[@]}"}; do
+	[[ $old == *~* ]] || newest=$newest$old$'\n'
+done
+newest=$(printf %s "$newest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+if [ -n "$newest" ]; then
+	git rev-parse -q --verify "refs/tags/v$newest^{commit}" >/dev/null ||
+		die "the newest release in $out is $newest, and its tag v$newest is not here. The tests build that version from it. Get it with: git fetch --tags"
+else
+	newest=$(test/vm/run.sh newest)
+fi
+if [ -z "$newest" ]; then
+	newest=none
+	echo "WARNING: there is no earlier release here, so no upgrade is tried. If there is one, stop (Ctrl-C) and get its tag first: git fetch --tags" >&2
+fi
+
+# What earlier runs have downloaded for the tests is kept. run.sh compares its digest.
+mkdir -p "$checkout/dist/versitygw" dist
+ln -s "$checkout/dist/versitygw" dist/versitygw
+# This makes the machines that the tests clone, if they are missing.
+guests vm-base-web || die "the virtual machines for the checks before the signature are not ready. What to do is above. Nothing was built or signed."
+
 [ -z "$github" ] || scripts/github-build.sh "$tag" "$head" "$work/github" || die "nothing was built or signed"
 
 rm -rf "$packages"
@@ -135,6 +172,12 @@ if [ -n "$github" ]; then
 	echo "The packages are the same as those that GitHub has built in $repo."
 fi
 make check || die "make check failed"
+guests vm-release-security JOBS=2 || {
+	logs=
+	[ ! -d "$packages/vm" ] || logs=" The logs are in $packages/vm until this version is built again."
+	die "make vm-release-security failed. Nothing was signed.$logs See \"Security checks before signing\" in docs/releasing.md."
+}
+rmdir "$packages/vm" 2>/dev/null || true
 make docs "VERSION=$version" "OUT=$packages/docs"
 SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 

@@ -548,8 +548,8 @@ func TestUpgradeFrom020(t *testing.T) {
 				return "/?s=3"
 			}
 			return "/"
-		}),
-		"blog": startTraffic("blog.test", func(n int) string { return fmt.Sprintf("/2026/12/post-%d/", n) }),
+		}, says("done ")),
+		"blog": startTraffic("blog.test", func(n int) string { return fmt.Sprintf("/2026/12/post-%d/", n) }, says("post")),
 	}
 	time.Sleep(2 * time.Second)
 	before := activations(t)
