@@ -1213,6 +1213,48 @@ func TestThePortOfTheApplicationAtOtherAddresses(t *testing.T) {
 	wantText(t, "refused", p.get(p.path), "Of this, "+only+" To enter: port 3000")
 }
 
+// The number of the port alone says nothing about the server at which the application is.
+func TestAnApplicationIsOnlyCertainlyHereAtALoopbackAddress(t *testing.T) {
+	const part, unless = "a closed network allows only the application behind the site at ", "a closed network allows nothing, unless "
+	const port3000 = "Reached lately and refused from then on: port 3000 of this server."
+	for _, tt := range []struct {
+		target   string
+		says     string // of port 3000 of this server
+		lost     bool
+		withPort string // what an exception for this port does not add, see withoutPort
+	}{
+		{"http://127.0.0.1:3000", part + "http://127.0.0.1:3000, over TCP.", false, "the application behind it, over TCP at http://127.0.0.1:3000"},
+		{"http://[::1]:3000", part + "http://[::1]:3000, over TCP.", false, "the application behind it, over TCP at http://[::1]:3000"},
+		{"http://localhost:3000", part + "http://localhost:3000, over TCP.", false, "the application behind it, over TCP at http://localhost:3000"},
+		{"http://0.0.0.0:3000", part + "http://0.0.0.0:3000, over TCP.", false, "the application behind it, over TCP at http://0.0.0.0:3000"},
+		{"http://10.0.0.5:3000", unless + "10.0.0.5 is this server itself: then it allows the application behind the site there, over TCP.", true, ""}, // in a private network, its own or not
+		{"http://203.0.113.7:3000", unless + "203.0.113.7 is this server itself: then", true, ""},
+		{"http://app.example.net:3000", "", true, ""}, // no rule is made for a name
+		{"http://127.0.0.1:4000", "", true, ""},
+	} {
+		p := newNetworkPanel(t, "kind", "proxy", "proxy", tt.target)
+		p.agentHas(func() { p.answer.Reached.Here = []api.NetworkNote{noteAt(p.time, "", "3000", api.NetworkUse{})} })
+		page, question := p.get(p.path).text(), p.post(p.path+"/close", "version", p.version()).text()
+		if strings.Contains(question, port3000) != tt.lost {
+			t.Errorf("%s: it is lost: %t. %s", tt.target, !tt.lost, question)
+		}
+		for _, text := range []string{page, question} {
+			if !strings.Contains(text, tt.says) || tt.says == "" && (strings.Contains(text, part) || strings.Contains(text, unless)) {
+				t.Errorf("%s: it does not say %q: %s", tt.target, tt.says, text)
+			}
+		}
+
+		// The agent knows its addresses.
+		p.agentHas(func() { p.answer.Reached.Here[0].Allowed = true })
+		if page := p.get(p.path).text(); !strings.Contains(page, "A closed network allows this too.") || strings.Contains(page, unless) {
+			t.Errorf("%s, allowed: %s", tt.target, page)
+		}
+		if stays, _ := withoutPort(p.site().Spec, port("3000")); stays != tt.withPort {
+			t.Errorf("%s: without an exception stays %q, want %q", tt.target, stays, tt.withPort)
+		}
+	}
+}
+
 // A deletion brings no settings.
 func TestADeletionBringsNoSettings(t *testing.T) {
 	p := newNetworkPanel(t)
