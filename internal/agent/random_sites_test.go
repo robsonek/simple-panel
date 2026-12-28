@@ -1215,6 +1215,7 @@ func (w *walk) step() {
 	good := w.good()
 	here := maps.Clone(w.sites)
 	w.oneStep()
+	w.cronLooks() // also after steps that end without look, or the next one could repair what cron has missed
 	if keeps, err = w.s.retentions(); err != nil || !slices.ContainsFunc(w.keeps, func(k retentions) bool { return maps.Equal(k, keeps) }) {
 		w.wrong("backups are kept for %v now, error %v, want one of %v", keeps, err, w.keeps)
 	}
