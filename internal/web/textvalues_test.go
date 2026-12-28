@@ -315,11 +315,6 @@ func (k kindsOfValues) words(of types.Type) bool {
 var htmlIsMade = map[string]string{
 	"presets.go cronJobPreset": "written there, without a value, until the page Cron moves",
 	"presets.go programPreset": "written there, without a value, until the page Programs moves",
-	"redis.go laravelLines":    "the name of an instance is escaped by hand, until the page Redis moves",
-	"redis.go readyLine":       "written there, until the page Redis moves",
-	"redis.go readyLines":      "written there, until the page Redis moves",
-	"redis.go readyLinesOf":    "written there, without a value, until the page Redis moves",
-	"redis.go wordPressLines":  "written there, without a value, until the page Redis moves",
 	"setup.go renderSetup":     "a picture that the panel makes itself",
 	"setup.go setupForm":       "a picture that the panel makes itself",
 }

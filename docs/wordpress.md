@@ -70,7 +70,7 @@ If the plugin says "Could not connect to SMTP host. Failed to connect to server"
 WordPress asks the database for the same things on every page. With [Redis](redis.md), it keeps the answers in the memory. That helps most where pages cannot be kept as a whole, for example in a shop or for visitors who are logged in.
 
 1. On the tab **Redis** of the site, choose **Add**. The proposed settings are right for WordPress, and it needs only one.
-2. Copy the lines under **Use it in the site** into `public/wp-config.php`, above the comment that says to stop editing.
+2. Under **Use it in the site**, unfold **WordPress**, and copy the lines into `public/wp-config.php`, above the comment that says to stop editing.
 3. Install the plugin **Redis Object Cache** in WordPress, and choose "Enable Object Cache" in its settings.
 
 The plugin then says that it is connected. "Flush Cache" there empties the cache of this site and of no other one. Before you remove Redis from the site, turn the cache off in the plugin and take the lines out.
