@@ -33,6 +33,9 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Contents of customer files must not become part of a notification.
+	shopFiles := writePrivateFiles(t, shop)
+	blogFiles := writePrivateFiles(t, blog)
 	mustRun(t, s3Setup()...)
 	mustRun(t, "backup", "run")
 	sshAccepts(t, "no")
@@ -126,6 +129,32 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	wantMails(t, "the site is saved", s, mails...)
 	looks(t, 10)
 	wantMails(t, "in the end", s, mails...)
+
+	secrets := map[string]string{
+		"SMTP password": mailSecret, "database password": secret.Password,
+		"S3 access key": s3AccessKey, "S3 secret": s3SecretKey,
+		"backup key": strings.TrimSpace(string(readOptional(localKey))),
+	}
+	for site, files := range map[string]privateFiles{"shop": shopFiles, "blog": blogFiles} {
+		secrets[site+" environment"] = strings.TrimPrefix(files.env, "SHOP_KEY=")
+		secrets[site+" session"] = files.session
+		secrets[site+" upload"] = files.upload
+	}
+	for i, m := range s.Mails() {
+		if m.From != mailUser || m.To != mailOwner {
+			t.Errorf("unexpected envelope for notification %d", i)
+		}
+		text := textOf(t, s, i)
+		subject := m.Subject()
+		for label, value := range secrets {
+			if value == "" || strings.Contains(m.Data, value) || strings.Contains(text, value) || strings.Contains(subject, value) {
+				t.Errorf("failed non-disclosure check for %s in notification %d", label, i)
+			}
+		}
+		if strings.Contains(subject, failed) && strings.Contains(text, blog.Domain.String()) {
+			t.Error("the warning about the shop also names the healthy blog")
+		}
+	}
 }
 
 // startS3Again starts the storage that startS3 has started, after somebody has stopped it.

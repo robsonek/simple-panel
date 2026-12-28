@@ -64,12 +64,13 @@ echo "git $*" >>"$FAKE_DIR/calls"
 	for work in "$@"; do :; done
 	mkdir -p "$work/scripts" && cp "$FAKE_DIR/repo/scripts/build-deb.sh" "$work/scripts/"
 }
+case "$*" in *" tag --list "*) printf 'v0.10.0-rc1\nv0.9.0\nv0.8.0\n' ;; esac
 `
 )
 
 // runScript runs a copy of run.sh with a fake limactl, a fake compiler and packages
 // without content. It returns the output, the exit status and the calls of limactl.
-func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, status int, calls string) {
+func runScript(t *testing.T, jobs, run string, undeletable bool, env ...string) (out string, status int, calls string) {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(name, content string) {
@@ -113,7 +114,7 @@ func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, st
 	}
 
 	cmd := exec.Command(filepath.Join(dir, "repo/test/vm/run.sh"), "test")
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"),
+	cmd.Env = append(append(os.Environ(), env...), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"),
 		"LIMA_HOME="+filepath.Join(dir, "lima"), "FAKE_DIR="+dir, "VERSION=test", "JOBS="+jobs, "RUN="+run)
 	data, err := cmd.CombinedOutput()
 	if cmd.ProcessState == nil {
@@ -172,17 +173,18 @@ func TestRunScriptBuildsPackagesForThoseWhoNeedThem(t *testing.T) {
 
 func TestRunScriptBuildsTheReleaseForThoseWhoNeedIt(t *testing.T) {
 	for pattern, want := range map[string]string{
-		"^TestUpgradeFrom.*$":      "0.1.3 0.2.0 0.3.0",
-		"TestUpgradeFrom020":       "0.2.0",
-		"TestPackageUpgrade":       "",
-		"TestSmokeIsCleanDebian13": "",
+		"^TestUpgradeFrom.*$":              "0.1.3 0.2.0 0.3.0 0.9.0",
+		"TestUpgradeFrom020":               "0.2.0",
+		"TestUpgradeFromTheNewestRelease$": "0.9.0",
+		"TestPackageUpgrade":               "",
+		"TestSmokeIsCleanDebian13":         "",
 	} {
 		out, status, calls := runScript(t, "1", pattern, false)
 		if status != 0 {
 			t.Fatalf("%s: status %d, output:\n%s", pattern, status, out)
 		}
 		var built []string
-		for _, version := range []string{"0.1.3", "0.2.0", "0.3.0"} {
+		for _, version := range []string{"0.1.3", "0.2.0", "0.3.0", "0.8.0", "0.9.0", "0.10.0-rc1"} {
 			made, sent := strings.Contains(calls, "checkout --quiet --detach v"+version+"\n"), strings.Contains(calls, "/simple-panel_released-"+version+".deb ")
 			if made != sent {
 				t.Errorf("%s: %s was built: %t, and sent: %t", pattern, version, made, sent)
@@ -194,6 +196,19 @@ func TestRunScriptBuildsTheReleaseForThoseWhoNeedIt(t *testing.T) {
 		if got := strings.Join(built, " "); got != want {
 			t.Errorf("%s: built %q, want %q:\n%s", pattern, got, want, calls)
 		}
+	}
+}
+
+func TestRunScriptTakesTheReleaseThatItIsTold(t *testing.T) {
+	const upgrade = "TestUpgradeFromTheNewestRelease"
+	out, status, calls := runScript(t, "1", upgrade, false, "SP_VM_NEWEST=0.8.0")
+	if status != 0 || !strings.Contains(calls, "/simple-panel_released-0.8.0.deb ") || strings.Contains(calls, "released-0.9.0") {
+		t.Errorf("status %d, output:\n%s\n%s", status, out, calls)
+	}
+	// Before the first release there is nothing to upgrade from. The others run nevertheless.
+	out, status, calls = runScript(t, "2", "TestSmokeIsCleanDebian13 "+upgrade+" TestPackageInstall", false, "SP_VM_NEWEST=none")
+	if status != 0 || !strings.Contains(out, "LEFT OUT: "+upgrade) || strings.Contains(calls, "released") || strings.Count(calls, "-test.run=") != 2 {
+		t.Errorf("status %d, output:\n%s\n%s", status, out, calls)
 	}
 }
 

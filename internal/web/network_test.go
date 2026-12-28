@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // networkPanel is a sitesPanel whose agent has one site and says what is wrong with its rules.
@@ -314,7 +317,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 	res = question("/allow-network", "network", "10.0.0.5", "network_port", "5432")
 	wantText(t, "the question", res, "This lets a.example reach 10.0.0.5 port 5432, over TCP and UDP.", "this server itself")
 	step(p.confirm(res), "Allow 10.0.0.5 port 5432 for a.example", "closed, except for port 25 of this server and 10.0.0.5 port 5432")
-	wantText(t, "with exceptions", p.get(p.path), "This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server Nobody seen there today Remove : port 25 of this server 10.0.0.5 port 5432 Not known who is there Remove : 10.0.0.5 port 5432 Allow something else")
+	wantText(t, "with exceptions", p.get(p.path), "This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server Nobody seen there today Remove : Port 25 of this server 10.0.0.5 port 5432 Not known who is there Remove : 10.0.0.5 port 5432 Allow something else")
 	wantText(t, "the overview", p.get(p.path+"/line"), "Closed with 2 exceptions. Show what it reaches")
 
 	res = question("/allow-network", "network", "10.1.2.3/16")
@@ -373,7 +376,7 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 		"in order":           {func(*networkPanel) {}, "Closed This site reaches", ""},
 		"in order, but":      {func(p *networkPanel) { p.answer.Problem = "the unit is <b>gone</b>" }, "Closed The unit is <b>gone</b>. This site reaches", ""},
 		"open on the server": {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Open This site reaches everything", "On the server: open. In the panel: closed, except for port 25 of this server."},
-		"another exception":  {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches the internet, its databases, the websites on this server and port 26 of this server. Exceptions: Port 25 of this server Nobody seen there today , not on the server yet Remove : port 25 of this server Port 26 of this server Nobody seen there today , only on the server, not in the panel Allow something", "On the server: closed, except for port 26 of this server."},
+		"another exception":  {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches the internet, its databases, the websites on this server, and also port 26 of this server. Exceptions: Port 25 of this server Nobody seen there today , not on the server yet Remove : Port 25 of this server Port 26 of this server Nobody seen there today , only on the server, not in the panel Allow something", "On the server: closed, except for port 26 of this server."},
 		"the rules are missing": {func(p *networkPanel) {
 			p.answer.Rules, p.answer.Problem = api.NetworkRulesMissing, "somebody has removed <b>them</b>"
 		}, "Open for now The network should be closed, but the rules for that are missing. Until they are back, this site reaches everything. Somebody has removed <b>them</b>.", ""},
@@ -1038,7 +1041,7 @@ func TestARemovalLooksOnceMore(t *testing.T) {
 		}
 	})
 	jobs := p.jobs()
-	if res := p.agree(question); res.StatusCode != 409 || !strings.Contains(res.text(), networkChanged) || p.jobs() != jobs {
+	if res := p.agree(question); res.StatusCode != 409 || !strings.Contains(res.text(), texts.InEnglish(networkChanged)) || p.jobs() != jobs {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }
@@ -1146,7 +1149,7 @@ func TestTwoChangesOfANetworkAtTheSameMoment(t *testing.T) {
 		}
 	})
 	res := p.confirm(question)
-	if res.StatusCode != 409 || !strings.Contains(res.text(), networkChanged) || p.network() != "closed, without exceptions" || p.site().Job.Title != "Another" {
+	if res.StatusCode != 409 || !strings.Contains(res.text(), texts.InEnglish(networkChanged)) || p.network() != "closed, without exceptions" || p.site().Job.Title != "Another" {
 		t.Errorf("%d, %s, %s: %s", res.StatusCode, p.network(), p.site().Job.Title, res.text())
 	}
 }
@@ -1169,7 +1172,7 @@ func TestOtherChangesKeepTheNetwork(t *testing.T) {
 
 // Of 168.63.129.16, a closed site only reaches the name server, although it is an address of the internet.
 func TestThePlatformOfAzureIsNoException(t *testing.T) {
-	if got := networkMistake("168.63.129.16"); !strings.HasSuffix(got, "A site only reaches the name server at this address.") {
+	if got := texts.InEnglish(networkMistake("168.63.129.16")); !strings.HasSuffix(got, "A site only reaches the name server at this address.") {
 		t.Errorf("%q", got)
 	}
 	target, err := ident.ParseProxyTarget("http://168.63.129.16:443")
@@ -1311,8 +1314,8 @@ func TestAnApplicationIsOnlyCertainlyHereAtALoopbackAddress(t *testing.T) {
 		if page := p.get(p.path).text(); strings.Contains(page, "Port 3000") || strings.Contains(page, shortUnless) {
 			t.Errorf("%s, allowed: %s", tt.target, page)
 		}
-		if stays, _ := withoutPort(p.site().Spec, port("3000")); stays != tt.withPort {
-			t.Errorf("%s: without an exception stays %q, want %q", tt.target, stays, tt.withPort)
+		if stays, _ := withoutPort(p.site().Spec, port("3000")); (stays == nil) != (tt.withPort == "") || stays != nil && texts.InEnglish(stays) != tt.withPort {
+			t.Errorf("%s: without an exception stays %v, want %q", tt.target, stays, tt.withPort)
 		}
 	}
 }
@@ -1452,6 +1455,27 @@ func TestTheFormsThatAllowSomethingAreFolded(t *testing.T) {
 		}
 		if got := tt.page.form(p.path + "/allow-port").Get("port"); !found || got != tt.port {
 			t.Errorf("%s: %q, want %q", name, got, tt.port)
+		}
+	}
+}
+
+// A question that lacks what it does cannot be confirmed: nothing is asked, and nothing is done.
+func TestAQuestionThatCannotBeWrittenIsNotAsked(t *testing.T) {
+	p := newNetworkPanel(t)
+	done := false
+	p.handle("POST /test/question", func(http.ResponseWriter, *http.Request) error { done = true; return nil }, destructive("Do it"),
+		prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
+			return point(texts.Of("sites_network.ask_open_here")) + "\n" + point(texts.Of("sites_network.ask_port")), true, nil // without its values
+		}))
+	// InEnglish ends a request like this only in tests. In the program it says in place of the line that a text is missing.
+	for _, file := range []string{"network.go", "networknotes.go"} {
+		if source, err := os.ReadFile(file); err != nil || strings.Contains(string(source), "InEnglish(") {
+			t.Errorf("%s writes a part of a question with texts.InEnglish: %v", file, err)
+		}
+	}
+	for _, fields := range [][]string{nil, {codeField, p.code()}} {
+		if res := p.post("/test/question", fields...); res.StatusCode != http.StatusInternalServerError || res.shows("confirm") || strings.Contains(res.text(), "On this server:") || done {
+			t.Errorf("%d, done: %t: %s", res.StatusCode, done, res.text())
 		}
 	}
 }

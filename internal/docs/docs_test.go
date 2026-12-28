@@ -14,6 +14,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/yuin/goldmark"
+
 	source "github.com/robsonek/simple-panel/docs"
 )
 
@@ -76,6 +78,15 @@ func TestLinksOfTheRepositoryLeadSomewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The headings of the files that have no page.
+	anchors := map[string]map[string]bool{}
+	for _, name := range forDevelopers {
+		page, err := parse(goldmark.New(), os.DirFS("../../docs"), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		anchors[name] = page.anchors
+	}
 	link := regexp.MustCompile(`\]\(([^)\s]+)\)`)
 	for _, file := range []string{"../../README.md", "../../docs/releasing.md"} {
 		content, err := os.ReadFile(file)
@@ -85,14 +96,23 @@ func TestLinksOfTheRepositoryLeadSomewhere(t *testing.T) {
 		for _, match := range link.FindAllStringSubmatch(string(content), -1) {
 			address := match[1]
 			switch {
-			case strings.HasPrefix(address, "https://"), strings.HasPrefix(address, "#"):
+			case strings.HasPrefix(address, "https://"):
 			default:
+				if strings.HasPrefix(address, "#") {
+					address = filepath.Base(file) + address
+				}
 				path, anchor, _ := strings.Cut(address, "#")
 				path = filepath.Join(filepath.Dir(file), path)
 				if _, err := os.Stat(path); err != nil {
 					t.Errorf("%s: %v", file, err)
 				}
 				if name, ok := strings.CutPrefix(path, "../../docs/"); ok && anchor != "" {
+					if anchors[name] != nil {
+						if !anchors[name][anchor] {
+							t.Errorf("%s: %s has no heading for #%s", file, name, anchor)
+						}
+						continue
+					}
 					if _, err := d.Address(name + "#" + anchor); err != nil {
 						t.Errorf("%s: %v", file, err)
 					}

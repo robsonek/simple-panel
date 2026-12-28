@@ -7,11 +7,15 @@
 #   run.sh dev       run the panel in the clone sp-test-dev, for a browser on this
 #                    machine; if it exists, only replace the program and restart
 #   run.sh dev-stop  delete that clone with all its data
+#   run.sh newest    print the newest release before this commit, by the tags; nothing if there is none
 #
 # RUN   space-separated test names, each passed to -test.run
 # BASE  what the clones are made from: clean (default) or web
 # JOBS  how many clones to run at once: 1 (default) or 2
 # PORT  where dev makes the panel available on localhost: 18080 by default
+# SP_VM_OUT  the directory for the logs, an absolute path: dist/vm by default
+# SP_VM_NEWEST  the release that TestUpgradeFromTheNewestRelease begins with, for example 0.5.0: that of
+#               "run.sh newest" by default. With "none" that test is left out, for a first release
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
@@ -184,6 +188,10 @@ needs_packages() {
 	esac
 }
 
+# What the versions of the packages below begin with, see package_test.go. It is higher than any release,
+# so that a test of an upgrade from one goes up.
+test_version=999.0.0~test
+
 # build_packages DIR puts two versions of the package into DIR, see
 # package_test.go.
 build_packages() {
@@ -192,8 +200,8 @@ build_packages() {
 	for n in "old 1" "new 2"; do
 		# shellcheck disable=SC2086 # splitting into name and number is intended
 		set -- "$1" $n
-		ARCH=$arch VERSION=1.0.0~test$3 OUT=$1/$2 "$root/scripts/build-deb.sh" &&
-			mv "$1/$2/simple-panel_1.0.0~test$3_$arch.deb" "$1/simple-panel_$2.deb" || return
+		ARCH=$arch VERSION=$test_version$3 OUT=$1/$2 "$root/scripts/build-deb.sh" &&
+			mv "$1/$2/simple-panel_$test_version$3_$arch.deb" "$1/simple-panel_$2.deb" || return
 	done
 }
 
@@ -205,9 +213,28 @@ needs_released() {
 	esac
 }
 
-# released_by TESTS prints the versions that these tests begin with: 0.1.3 for TestUpgradeFrom013.
+# newest_release prints the highest version that has a tag before this commit, or nothing.
+newest_release() {
+	local tags
+	tags=$(git -C "$root" tag --list 'v[0-9]*' --merged HEAD --no-contains HEAD --sort=-version:refname) || return
+	awk '!/-/ && !found++ {print substr($0, 2)}' <<<"$tags"
+}
+
+# released_by TESTS prints the versions that these tests begin with: 0.1.3 for TestUpgradeFrom013,
+# and for TestUpgradeFromTheNewestRelease that one.
 released_by() {
-	grep -oE 'UpgradeFrom[0-9]{3}' <<<"$1" | sed -E 's/.*(.)(.)(.)$/\1.\2.\3/' | sort -u
+	local newest=
+	case $1 in
+	*UpgradeFromTheNewestRelease*)
+		newest=${SP_VM_NEWEST:-}
+		[ -n "$newest" ] || newest=$(newest_release) || return
+		[ -n "$newest" ] || die "there is no tag of an earlier release here; get them with: git fetch --tags. If this is the first release, leave out the upgrade with SP_VM_NEWEST=none"
+		;;
+	esac
+	{
+		grep -oE 'UpgradeFrom[0-9]{3}' <<<"$1" | sed -E 's/.*(.)(.)(.)$/\1.\2.\3/' || true
+		[ -z "$newest" ] || echo "$newest"
+	} | sort -u
 }
 
 # build_released DIR VERSION puts the package of that version into DIR. It is made from its tag, in a
@@ -311,8 +338,8 @@ build_repos() (
 		c=$(new_signing_key c@example.invalid) || exit
 	gpg --armor --export "$a" >"$work/a.asc" && gpg --armor --export "$a" "$b" >"$work/ab.asc" || exit
 	for arch in amd64 arm64; do
-		ARCH=$arch VERSION=1.0.0~test1 OUT=$work/old KEYRING=$work/a.asc "$root/scripts/build-deb.sh" &&
-			ARCH=$arch VERSION=1.0.0~test2 OUT=$work/new KEYRING=$work/ab.asc "$root/scripts/build-deb.sh" || exit
+		ARCH=$arch VERSION=${test_version}1 OUT=$work/old KEYRING=$work/a.asc "$root/scripts/build-deb.sh" &&
+			ARCH=$arch VERSION=${test_version}2 OUT=$work/new KEYRING=$work/ab.asc "$root/scripts/build-deb.sh" || exit
 	done
 	out=$work/out
 	publish() { # DIR KEY EXTRA-KEY PACKAGE...
@@ -543,18 +570,31 @@ run_tests() {
 	# shellcheck disable=SC2086 # splitting RUN into test names is intended
 	set -- ${RUN:-}
 	[ $# -gt 0 ] || die "nothing to run; use: make vm-test RUN=TestName"
+	if [ "${SP_VM_NEWEST:-}" = none ]; then
+		local test kept=
+		for test; do
+			case $test in
+			TestUpgradeFromTheNewestRelease) echo "LEFT OUT: $test, because there is no earlier release" ;;
+			*) kept="$kept $test" ;;
+			esac
+		done
+		# shellcheck disable=SC2086 # as above
+		set -- $kept
+		[ $# -gt 0 ] || return 0
+	fi
 
 	ensure_vm "$source"
 
-	local id build tests version
+	local id build tests version versions
 	id=$(date +%H%M%S)-$$
-	build=$root/dist/vm/$id
+	build=${SP_VM_OUT:-$root/dist/vm}/$id
 	mkdir -p "$build"
 	build_binaries "$build"
 	tests=$(selected "$@")
 	! needs_packages "$tests" || build_packages "$build"
 	if needs_released "$tests"; then
-		for version in $(released_by "$tests"); do
+		versions=$(released_by "$tests")
+		for version in $versions; do
 			build_released "$build" "$version"
 		done
 	fi
@@ -653,5 +693,6 @@ base-web) ensure_vm "$web_base" ;;
 test) run_tests ;;
 dev) run_dev ;;
 dev-stop) stop_dev ;;
-*) die "usage: run.sh base|base-web|test|dev|dev-stop" ;;
+newest) newest_release ;;
+*) die "usage: run.sh base|base-web|test|dev|dev-stop|newest" ;;
 esac

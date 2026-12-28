@@ -100,6 +100,9 @@ func checkRecoveryTraces(t *testing.T, secrets map[string]string) {
 	check("journal", output(t, "/usr/bin/journalctl", "--no-pager", "--all", "--output=export"))
 	for _, root := range []string{"/var/log", "/tmp", "/var/tmp"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // a directory that has gone since its parent was read
+			}
 			if err != nil || !d.Type().IsRegular() {
 				return err
 			}

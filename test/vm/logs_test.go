@@ -42,7 +42,13 @@ func logText(t *testing.T, q api.LogQuery) string {
 // rotate runs logrotate as its service does, but whether it is time or not.
 func rotate(t *testing.T) {
 	t.Helper()
-	out, err := exec.Command("/usr/sbin/logrotate", "--force", "/etc/logrotate.d/simple-panel").CombinedOutput()
+	var out []byte
+	var err error
+	// The hourly run of the server holds the lock of the same state for a moment, and logrotate does not wait.
+	becomes(time.Minute, func() bool {
+		out, err = exec.Command("/usr/sbin/logrotate", "--force", "/etc/logrotate.d/simple-panel").CombinedOutput()
+		return !strings.Contains(string(out), "is already locked")
+	})
 	if err != nil || len(out) > 0 {
 		t.Errorf("logrotate: %v\n%s", err, out)
 	}
@@ -56,6 +62,53 @@ func everything(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return output(t, "/usr/bin/zcat", append([]string{"--force"}, files...)...)
+}
+
+// Rotation changes the files that nginx and PHP write to. Check the directory
+// that controls access as well as the contents across the compression boundary.
+func TestPrivateLogsAfterRotation(t *testing.T) {
+	webServer(t)
+	sites := []api.SiteSpec{phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")}
+	for _, site := range sites {
+		mustApply(t, site)
+		put(t, site, "public/index.php", "<?php error_log($_GET['marker']); echo 'ready';")
+	}
+	dir := func(i int) string { return "/var/log/simple-panel/sites/" + sites[i].Domain.String() + "/" }
+	marker := func(i, round int) string { return fmt.Sprintf("customer-%d-round-%d", i, round) }
+	for round := range 3 {
+		if round > 0 {
+			rotate(t)
+		}
+		for i, site := range sites {
+			cred := siteUser(t, site)
+			checkOwner(t, dir(i), 0, cred.Gid, fs.ModeDir|0o750)
+			token := marker(i, round)
+			// Old workers may still have the previous file open during a reload.
+			eventually(t, "both active logs contain "+token, func() bool {
+				page, err := request("http://"+site.Domain.String()+"/?marker="+token, nil)
+				return err == nil && page.status == 200 && page.body == "ready" &&
+					inFile(dir(i)+"access.log", token)() && inFile(dir(i)+"php.log", token)()
+			})
+		}
+	}
+
+	for i, site := range sites {
+		cred := siteUser(t, site)
+		for round, suffix := range []string{".2", ".1", ""} {
+			access, php := dir(i)+"access.log"+suffix, dir(i)+"php.log"+suffix
+			if round == 0 {
+				access += ".gz"
+			}
+			checkOwner(t, access, 0, 0, 0o644)
+			checkOwner(t, php, cred.Uid, cred.Gid, 0o640)
+			for _, path := range []string{access, php} {
+				text := output(t, "/usr/bin/zcat", "--force", path)
+				if !strings.Contains(text, marker(i, round)) || strings.Contains(text, fmt.Sprintf("customer-%d-", 1-i)) {
+					t.Errorf("unexpected customer records in %s", path)
+				}
+			}
+		}
+	}
 }
 
 func TestSiteLogs(t *testing.T) {
