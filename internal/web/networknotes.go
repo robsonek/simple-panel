@@ -432,7 +432,7 @@ type networkView struct {
 	Used         *noteList // what the site has reached, if there is no form that closes it
 	Allow        bool      // more can be allowed here
 	Disabled     bool
-	Loaded       bool // it comes on its own, to a page that waits for it
+	Closes       bool // the page that waits for it has the form that closes the network
 }
 
 // Listed reports whether the exceptions stand right below what the site reaches, as a part of that sentence.
@@ -544,7 +544,7 @@ func (s *server) siteNetworkNow(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	view := s.networkViewOf(r.Context(), site, nil, s.lockReason(r.Context(), site) != "")
-	view.Loaded = true
+	view.Closes = r.Form.Has("closes")
 	return s.renderBlock(w, "sites_network", "network-loaded", view)
 }
 

@@ -71,6 +71,7 @@
   "stops_empty": "The list of what else it has used is empty now.",
   "stops_none_since": "The panel has noted nothing else that it has used since {time}.",
   "stops_none_days": {"one": "The panel has noted nothing else that it has used within the last day.", "other": "The panel has noted nothing else that it has used within the last {n} days."},
+  "stops_changed": "The settings of this site were changed meanwhile. Load this page again.",
   "keep": "Keep",
   "tick": "Tick only what you know that the site needs: the list also has what an intruder tries. The rest you can allow later.",
   "no_tick": "The list also has what an intruder tries. What the site needs, you can allow later.",

@@ -699,6 +699,19 @@ func TestTheListsWithoutAScript(t *testing.T) {
 	}
 }
 
+// The site is closed while the page of an open one waits, so there is no list for its form.
+func TestAPartForAFormThatIsGone(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.set(api.NetworkSpec{Closed: true})
+	const says = `hx-swap-oob="innerHTML:#network-stops"><p>The settings of this site were changed meanwhile. Load this page again.</p>`
+	if waits := p.panel.get(p.path + "/now?closes"); !strings.Contains(waits.body, says) {
+		t.Errorf("the page waits for ever: %s", waits.body)
+	}
+	if page := p.panel.get(p.path); strings.Contains(p.panel.get(p.path+"/now").body, "#network-stops") || strings.Contains(page.body, "?closes") {
+		t.Error("a closed site has no such form")
+	}
+}
+
 // The agent can take longer for this than a page waits otherwise.
 func TestASlowAnswerAboutTheNetwork(t *testing.T) {
 	p := newNetworkPanel(t)
