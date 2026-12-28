@@ -6,17 +6,24 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
-// OpDiskUsage takes an empty object and returns a DiskUsage. It only says what the agent has counted before, which goes
+// OpDiskUsage takes a DiskUsageQuery and returns a DiskUsage. It only says what the agent has counted before, which goes
 // on by itself.
 const OpDiskUsage = "disk.usage"
 
-// The parts of a site that take space on a disk.
+// DiskUsageQuery asks for one site alone, or for everything.
+type DiskUsageQuery struct {
+	Site *ident.Domain `json:",omitempty"`
+}
+
+// What takes space on a disk. The first five are parts of a site.
 const (
 	UseFiles     = "files"
 	UseTemporary = "temporary" // of its services, in /var/tmp
 	UseLogs      = "logs"
 	UseRedis     = "redis"
 	UseDatabases = "databases"
+	UseBackups   = "backups" // of all sites, on this server
+	UseMariaDB   = "mariadb" // what it has besides the databases of the sites
 )
 
 // Amount is what something takes of a disk.
@@ -25,8 +32,15 @@ type Amount struct {
 	Files int64 // with the directories
 }
 
-// DiskUsage says what takes space on the disks.
-type DiskUsage struct{ Sites []SiteUse }
+// DiskUsage says what the disks are used for.
+type DiskUsage struct {
+	Sites  []SiteUse
+	Others []OtherUse
+	Disks  []DiskUse
+	// UnknownDisks are the paths of those that did not answer at the last look, see ServerStatus.
+	UnknownDisks []string
+	Looked       time.Time // at the disks, which the agent does every few minutes. Zero if it has not yet
+}
 
 // SiteUse is how much a site takes.
 type SiteUse struct {
@@ -46,6 +60,9 @@ type SiteCount struct {
 
 	Files, Temporary, Logs, Redis Amount
 	Databases                     []DatabaseUse
+
+	// OwnDisk: the directory of the site is a disk of its own, so Files is not on the one with the other sites.
+	OwnDisk bool
 
 	// Unseen are directories and files that the count could not look at, because the site has closed them, for example.
 	// Late: the time was over before the end. Unknown are the parts that nothing is known about.
@@ -91,3 +108,18 @@ func (c *SiteCount) Sound() bool {
 
 // AtLeast reports whether the site takes more than was counted, or could.
 func (c *SiteCount) AtLeast() bool { return c.Unseen > 0 || c.Late || len(c.Unknown) > 0 }
+
+// OtherUse is what else the panel knows about. It is not known if Time is zero.
+type OtherUse struct {
+	Name string // UseBackups or UseMariaDB
+	Time time.Time
+	// AtLeast: the time was over before all of it was counted.
+	AtLeast bool
+	Amount
+}
+
+// DiskUse is a disk with what is on it.
+type DiskUse struct {
+	Disk
+	Holds []string // UseFiles and so on
+}

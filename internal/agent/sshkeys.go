@@ -212,6 +212,16 @@ func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 	}
 	own, broken := a.siteConfig(ctx, user)
 	unread := a.sshUnread(own, broken) != ""
+	if !unread && a.dropInJustBefore(own) {
+		// Whatever keeps it from being reloaded now, from here on it counts as one of which nobody has seen that it knows the
+		// rules, see sshRecalled.
+		unread = true
+		if read, err := a.sshRuns(own); err != nil {
+			return err
+		} else if err := a.recordSSH(own, read, false); err != nil {
+			return err
+		}
+	}
 	if !c.pending() {
 		// Somebody may have added a file since.
 		err := broken
@@ -361,6 +371,10 @@ type seenSSH struct {
 	Inode uint64    // of that file
 	Read  time.Time // when it wrote that file
 	Ports []int
+	// Settled: the drop-in did not come while this sshd was starting, or it was reloaded since. Without it, this is an sshd that
+	// was to be reloaded for that and maybe was not, or the record of an earlier version, which has never asked: see
+	// sshRecalled.
+	Settled bool `json:",omitempty"`
 }
 
 const seenSSHPath = stateDir + "/sshd.json"
@@ -372,10 +386,14 @@ func inodeOf(info fs.FileInfo) uint64 {
 	return 0
 }
 
-// rememberSSH records the running sshd, which knows the rules for sites. read is what
-// sshRuns has returned.
+// rememberSSH records the running sshd, which knows the rules for sites: it was reloaded after the drop-in was there, or
+// neither sshUnread nor dropInJustBefore has anything against it. read is what sshRuns has returned.
 func (a *Agent) rememberSSH(conf sshd.Config, read fs.FileInfo) error {
-	data, err := json.Marshal(seenSSH{File: conf.Setting("pidfile"), Inode: inodeOf(read), Read: read.ModTime(), Ports: conf.Ports()})
+	return a.recordSSH(conf, read, true)
+}
+
+func (a *Agent) recordSSH(conf sshd.Config, read fs.FileInfo, settled bool) error {
+	data, err := json.Marshal(seenSSH{File: conf.Setting("pidfile"), Inode: inodeOf(read), Read: read.ModTime(), Ports: conf.Ports(), Settled: settled})
 	if err != nil {
 		return err
 	}
@@ -386,15 +404,32 @@ func (a *Agent) rememberSSH(conf sshd.Config, read fs.FileInfo) error {
 	return a.writeFile(f)
 }
 
-// sshSeen reports whether the sshd that listens at these ports is that of rememberSSH.
-func (a *Agent) sshSeen(ports []int) bool {
-	var seen seenSSH
+// sshSeen returns the record of rememberSSH, if the sshd that listens at these ports is the one that it is about.
+func (a *Agent) sshSeen(ports []int) (seen seenSSH, ok bool) {
 	data, err := os.ReadFile(a.at(seenSSHPath))
 	if err != nil || json.Unmarshal(data, &seen) != nil || seen.File == "" {
-		return false
+		return seen, false
 	}
 	now, err := os.Stat(a.at(seen.File))
-	return err == nil && inodeOf(now) == seen.Inode && now.ModTime().Equal(seen.Read) && slices.Equal(ports, seen.Ports)
+	return seen, err == nil && inodeOf(now) == seen.Inode && now.ModTime().Equal(seen.Read) && slices.Equal(ports, seen.Ports)
+}
+
+// sshRecalled says why the record about the running sshd does not prove that it knows the rules for sites, or returns "". One
+// that is not settled can be about an sshd that was starting while the drop-in came back. It only counts if the drop-in was
+// there long before. Otherwise nobody has seen that this sshd knows the rules, and sites have no shell until it was reloaded,
+// which the agent tries when it starts and with each change of a site.
+func (a *Agent) sshRecalled(seen seenSSH) string {
+	if seen.Settled {
+		return ""
+	}
+	changed, err := a.changed(a.at(sshDropIn))
+	if err != nil {
+		return err.Error()
+	}
+	if seen.Read.Sub(changed) < sshReads {
+		return notRead
+	}
+	return ""
 }
 
 const notRead = "the SSH server may not have read its configuration for sites"
@@ -411,8 +446,10 @@ func (a *Agent) sshUnread(conf sshd.Config, broken error) string {
 		return err.Error()
 	}
 	running := sshd.RunningPorts(processes)
-	if len(running) > 0 && a.sshSeen(running) {
-		return ""
+	if len(running) > 0 {
+		if seen, ok := a.sshSeen(running); ok {
+			return a.sshRecalled(seen)
+		}
 	}
 	if broken != nil {
 		return "the configuration of the SSH server does not work: " + broken.Error()
@@ -449,6 +486,30 @@ func (a *Agent) dropInUnread(conf sshd.Config) bool {
 	return err == nil && changed.After(read.ModTime())
 }
 
+// sshReads is more than sshd needs from reading its files until it writes the one with its PID.
+const sshReads = 10 * time.Second
+
+// dropInJustBefore reports whether sshd may have read its files before the drop-in came, although it wrote the one with its PID
+// afterwards, or within the same tick of the clock for files. That is no reason to keep sites out, because all is well after
+// nearly every start of sshd that looks like this. But whoever may reload it does so once, and rememberSSH ends the question. If that
+// fails, sites are kept out from then on, because it was asked and has no answer.
+// The reload also activates another file that its owner has changed in the same moments, as the next start of sshd would.
+func (a *Agent) dropInJustBefore(conf sshd.Config) bool {
+	processes, err := sshd.Processes(a.root)
+	if err != nil {
+		return false // sshUnread has said so
+	}
+	if _, ok := a.sshSeen(sshd.RunningPorts(processes)); ok { // it has looked at the record as well
+		return false
+	}
+	changed, err := a.changed(a.at(sshDropIn))
+	if err != nil {
+		return false
+	}
+	read, err := a.sshRead(conf)
+	return err == nil && !changed.After(read.ModTime()) && read.ModTime().Sub(changed) < sshReads
+}
+
 // sshDoubt says why a session of a site could get around the sandbox, now or once sshd
 // starts again, or returns "". Only without a doubt may a site have a shell and an account that
 // is open, see shutOut.
@@ -469,7 +530,24 @@ func (a *Agent) sshDoubt(ctx context.Context, user string) string {
 			return err.Error()
 		}
 	}
-	return a.sshUnread(conf, broken)
+	unread := a.sshUnread(conf, broken)
+	if unread == notRead {
+		unread, _ = a.whyNotReloaded(ctx, conf, unread)
+	}
+	return unread
+}
+
+// whyNotReloaded adds to what sshUnread has said what keeps the agent from reloading sshd, and so what the owner has to do: mostly
+// a file that he has changed. possible says that nothing does.
+func (a *Agent) whyNotReloaded(ctx context.Context, conf sshd.Config, unread string) (why string, possible bool) {
+	_, err := a.checkSSHServer(ctx, a.dropInUnread(conf))
+	if err == nil {
+		return unread, true
+	}
+	if reported, ok := errors.AsType[*rpc.Error](err); ok && !strings.Contains(reported.Message, unread) {
+		unread += ": " + reported.Message
+	}
+	return unread, false
 }
 
 // sshFiles returns the files of the configuration of sshd, without the drop-in.
@@ -1329,14 +1407,11 @@ func (a *Agent) sshProblem(ctx context.Context, user string, uid int) (problem s
 	}
 	if unread := a.sshUnread(conf, broken); unread != "" {
 		// Applying the keys reloads sshd, unless that would do more.
-		_, err := a.checkSSHServer(ctx, a.dropInUnread(conf))
-		if err == nil {
+		why, possible := a.whyNotReloaded(ctx, conf, unread)
+		if possible {
 			return withoutShell(unread) + remedy, true, nil
 		}
-		if reported, ok := errors.AsType[*rpc.Error](err); ok && !strings.Contains(reported.Message, unread) {
-			unread += ": " + reported.Message
-		}
-		return withoutShell(unread), false, nil
+		return withoutShell(why), false, nil
 	}
 	if broken != nil {
 		return "", false, rpc.Failed("cannot read the configuration of the SSH server", broken)
@@ -1405,7 +1480,7 @@ func (a *Agent) sshDrift(ctx context.Context, user string, uid int, add, addServ
 		return err
 	}
 	if now, err := a.shellOf(user); err == nil && keys && now == noShell && doubt != "" {
-		return addServer(withoutShell(doubt), nil)
+		return addServer(withoutShell(doubt)+". The tab SSH says what to do", nil)
 	}
 	return add(a.wrongShell(user, shell))
 }

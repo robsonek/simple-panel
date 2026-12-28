@@ -57,31 +57,41 @@ func (a *Agent) localRange() (first, last int, err error) {
 	return first, last, nil
 }
 
-// leadsHere reports whether a host is this server. A name is looked up. If nobody knows where it
-// leads, it does not count, and neither does what its owner changes later.
+// leadsHere reports whether a host is this server, by any of the ways in which nginx may find it: /etc/hosts counts as well.
+// If nobody knows where a name leads, it does not count, and neither does what its owner changes later. The log says that not
+// everybody has answered.
 func (a *Agent) leadsHere(ctx context.Context, host string) (bool, error) {
-	addresses := []netip.Addr{}
-	if ip, err := netip.ParseAddr(host); err == nil {
-		addresses = append(addresses, ip)
-	} else if host == "localhost" {
-		return true, nil
-	} else {
-		ctx, cancel := context.WithTimeout(ctx, targetLookup)
-		defer cancel()
-		if addresses, err = a.lookup(ctx, host); err != nil {
-			slog.Info("cannot look up the target of a proxy", "name", host, "error", err)
-			return false, nil
-		}
-	}
+	addresses, known := a.whereTargetIs(ctx, host)
 	own, err := a.interfaces()
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(addresses, func(ip netip.Addr) bool {
-		ip = ip.Unmap()
-		// Nobody has the unspecified one: it leads to the server itself.
-		return ip.IsLoopback() || ip.IsUnspecified() || slices.Contains(own, ip)
-	}), nil
+	here := slices.ContainsFunc(addresses, serverPlace{own: own}.isHere)
+	if a.newlyUncertain(host, !known && !here) {
+		_, hosts := a.inHosts(host)
+		slog.Warn("it is not certain where the target of a proxy leads: /etc/hosts or a name server of nginx has not answered, or has no address. "+
+			"If it is this server, nothing warns about its port", "name", host, "found", addresses, "hosts", hosts)
+	}
+	return here, nil
+}
+
+// newlyUncertain remembers whether it is uncertain where a name leads, and reports whether that is so and was not before: the
+// loop asks every five minutes.
+func (a *Agent) newlyUncertain(name string, uncertain bool) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !uncertain {
+		delete(a.uncertain, name)
+		return false
+	}
+	if a.uncertain[name] {
+		return false
+	}
+	if len(a.uncertain) >= 1000 { // whoever asks can have any name
+		clear(a.uncertain)
+	}
+	a.uncertain[name] = true
+	return true
 }
 
 // hostPort returns the two parts of a target.

@@ -94,7 +94,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 			f.backups, f.size = backupsIn(h.Backups.Places, f.site.Spec.Domain), sizeIn(h.Backups.Places, f.site.Spec.Domain)
 		}
 		f.server = h.Server
-		r.Sites = append(r.Sites, f.describe(h))
+		r.Sites = append(r.Sites, f.describe(h, s.now()))
 	}
 	h.Unchecked = append(h.Unchecked, h.NotKnown...) // as on the dashboard
 	h.withoutAgent(r.Server.Agent)
@@ -198,7 +198,11 @@ func (h *health) fillServer(to *status.Server) {
 			to.MemoryBytes, to.MemoryFree = new(int64(s.MemoryMB)<<20), new(int64(s.FreeMB)<<20)
 		}
 		for _, d := range s.Disks {
-			to.Disks = append(to.Disks, status.Disk{Path: d.Path, UsedBytes: d.Used, TotalBytes: d.Total, Percent: d.Percent})
+			disk := status.Disk{Path: d.Path, UsedBytes: d.Used, TotalBytes: d.Total, Percent: d.Percent}
+			if total := d.Files + d.FreeFiles; total > 0 {
+				disk.Files, disk.TotalFiles = &d.Files, &total
+			}
+			to.Disks = append(to.Disks, disk)
 		}
 	}
 	if h.Services != nil {
@@ -340,7 +344,7 @@ func (f *siteFacts) askCron(ctx context.Context, s *server) {
 }
 
 // describe says how the site is. h has asked about it.
-func (f *siteFacts) describe(h *health) status.Site {
+func (f *siteFacts) describe(h *health, now time.Time) status.Site {
 	spec := f.site.Spec
 	site := status.Site{Domain: spec.Domain.String(), Kind: string(spec.Kind), State: string(f.site.Status()), Backups: f.backups, CronJobs: f.cronJobs()}
 	if trouble := h.troubles[f.site.ID]; trouble != nil {
@@ -363,6 +367,7 @@ func (f *siteFacts) describe(h *health) status.Site {
 		site.CronJobs = nil
 		return site
 	}
+	site.Disk = h.diskOf(spec.Domain, now)
 	if u := f.usage; u != nil {
 		site.MemoryBytes, site.MemoryLimitBytes, site.Tasks, site.TasksLimit = atLeastZero(u.MemoryBytes), atLeastZero(u.MemoryMost), atLeastZero(u.Tasks), atLeastZero(u.TasksMost)
 	}
@@ -528,7 +533,7 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 	h.aboutSiteBackups(*site, s.now())
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 
-	described := f.describe(h)
+	described := f.describe(h, s.now())
 	if described.Differences = f.differences; owner {
 		described.Differences = f.own
 	}
@@ -571,14 +576,15 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	}
 	var all sync.WaitGroup
 	var usage *api.SiteUsages
-	problems := make([]error, 6)
+	problems := make([]error, 7)
 	// How long the server has been running decides how urgent something is. No more of it is told here.
-	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[5])
+	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[6])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[0])
 	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{Site: &domain}, &h.Backups, &problems[1])
 	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[2])
 	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[3])
 	ask(ctx, s, &all, api.OpSiteUsage, api.SiteUsageQuery{Sites: []ident.Domain{domain}}, &usage, &problems[4])
+	ask(ctx, s, &all, api.OpDiskUsage, api.DiskUsageQuery{Site: &domain}, &h.Usage, &problems[5])
 	questions := []siteQuestion{
 		{ask: func(ctx context.Context) { f.askCron(ctx, s) }, late: func(err error) { f.cronErr = err }},
 		{ask: func(ctx context.Context) {
@@ -592,7 +598,7 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	for i, about := range []struct {
 		what string
 		keys []string
-	}{{"whether PHP runs", aboutServices}, {"the backups", []string{"backup-failed", "backup-lacks"}}, {"the certificate", aboutCertificates}, {"the site", aboutSites}, {"how much memory the site uses", nil}} {
+	}{{"whether PHP runs", aboutServices}, {"the backups", []string{"backup-failed", "backup-lacks"}}, {"the certificate", aboutCertificates}, {"the site", aboutSites}, {"how much memory the site uses", nil}, {"how much disk the site takes", nil}} {
 		if problems[i] != nil {
 			h.cannotCheckAt(name, about.what, agentProblem(problems[i]), about.keys...)
 		}
@@ -607,6 +613,7 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	h.aboutServices(s.now())
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
+	h.aboutCounts()
 	if h.Backups != nil {
 		if f.backups = backupsIn(h.Backups.Places, domain); f.missing(h) {
 			f.backups, _ = backupsLeft(h.Backups, domain)
@@ -631,6 +638,9 @@ func (h *health) onlyAbout(domain ident.Domain) {
 	}
 	if h.Check != nil {
 		h.Check.Sites = slices.DeleteFunc(h.Check.Sites, func(one api.CheckedSite) bool { return one.Domain != domain })
+	}
+	if h.Usage != nil {
+		h.Usage = &api.DiskUsage{Sites: slices.DeleteFunc(h.Usage.Sites, func(one api.SiteUse) bool { return one.Domain != domain })}
 	}
 }
 
