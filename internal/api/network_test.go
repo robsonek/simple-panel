@@ -33,6 +33,8 @@ func TestWhatANetworkCanBe(t *testing.T) {
 		"fe80::/10":              "secrets",
 		"fd00:ec2::254/128":      "secrets",
 		"100.100.100.200/32":     "secrets",
+		"168.63.129.16/32":       "only reaches the name server",
+		"168.63.129.0/24":        "not within a private network",
 		"fd20:ce::254/128":       "secrets",
 		"fd00:c1::a9fe:a9fe/128": "secrets",
 		"fd00:42::42/128":        "secrets",
