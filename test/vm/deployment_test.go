@@ -40,9 +40,10 @@ func docBlock(t *testing.T, page, kind, part string) string {
 	return ""
 }
 
-// failure is a request that was not answered with status 200.
+// failure is a request that was not answered as it has to be.
 type failure struct {
 	begin, end time.Time
+	other      bool // the answer has status 200, and is not that of the site
 	what       string
 }
 
@@ -59,7 +60,9 @@ type traffic struct {
 	clients sync.WaitGroup
 }
 
-func startTraffic(host string, path func(n int) string) *traffic {
+// startTraffic begins with it. right tells whether a page is one of this site: that of another one, or an error with status 200, must
+// not pass for an answer.
+func startTraffic(host string, path func(n int) string, right func(body string) bool) *traffic {
 	w := &traffic{bodies: map[string]int{}, stop: make(chan struct{})}
 	w.clients.Go(func() {
 		every := time.NewTicker(100 * time.Millisecond)
@@ -77,8 +80,9 @@ func startTraffic(host string, path func(n int) string) *traffic {
 				defer w.mu.Unlock()
 				w.n++
 				w.longest = max(w.longest, time.Since(began))
-				if err != nil || a.status != 200 {
-					w.wrong = append(w.wrong, failure{began, time.Now(), fmt.Sprintf("%s request %d, %s, from %s to %s: %d %v %.200q", host, n, path(n),
+				answered := err == nil && a.status == 200
+				if !answered || !right(a.body) {
+					w.wrong = append(w.wrong, failure{began, time.Now(), answered, fmt.Sprintf("%s request %d, %s, from %s to %s: %d %v %.200q", host, n, path(n),
 						began.Format("15:04:05.000"), time.Now().Format("15:04:05.000"), a.status, err, a.body)})
 				} else if len(a.body) < 100 {
 					w.bodies[a.body]++
@@ -89,12 +93,17 @@ func startTraffic(host string, path func(n int) string) *traffic {
 	return w
 }
 
-// ends returns what was not answered.
+// says is for a site that always answers with the same, or with one of these.
+func says(bodies ...string) func(string) bool {
+	return func(body string) bool { return slices.Contains(bodies, body) }
+}
+
+// ends returns what was not answered as it has to be.
 func (w *traffic) ends(t *testing.T, what string) []failure {
 	t.Helper()
 	close(w.stop)
 	w.clients.Wait()
-	t.Logf("%s: %d requests, %d without an answer, the longest took %s; answers: %v", what, w.n, len(w.wrong), w.longest.Round(time.Millisecond), w.bodies)
+	t.Logf("%s: %d requests, %d without the right answer, the longest took %s; answers: %v", what, w.n, len(w.wrong), w.longest.Round(time.Millisecond), w.bodies)
 	return w.wrong
 }
 
@@ -298,7 +307,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 
 	dev, server, here := atAComputer(t, spec, ola, site)
 
-	visitors := startTraffic("example.com", func(int) string { return "/" })
+	visitors := startTraffic("example.com", func(int) string { return "/" }, func(body string) bool { return strings.Contains(body, "Laravel") })
 	site(docBlock(t, "deployment.md", "sh", "mv --exchange"))
 	if out := site("diff -r previous/storage shared/storage && diff previous/.env shared/.env && readlink current"); out != "previous\n" {
 		t.Errorf("%s", out)
@@ -357,7 +366,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 			return "/release?s=3"
 		}
 		return "/release"
-	})
+	}, says("release 1", "release 2", "release 3"))
 	release(2)
 	deployed(2, dev.run(deploy), "2")
 	if state := programState(t, spec, "queue"); state != api.ProgramFinishing {

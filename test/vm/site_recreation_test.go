@@ -22,16 +22,16 @@ func TestRecreatedSiteStartsEmpty(t *testing.T) {
 	writePrivateFiles(t, a)
 	kept := writePrivateFiles(t, b)
 	access := api.LogQuery{Site: a.Domain, Kind: api.LogAccess, Lines: 100}
-	checkLog := func(marker string) {
+	checkLog := func(marker, home string) {
 		t.Helper()
-		if page := get(t, "http://a.test/?"+marker); page.status != 200 {
-			t.Fatalf("unexpected status for log entry: %d", page.status)
+		if page := get(t, "http://a.test/?"+marker); page.status != 200 || page.body != home {
+			t.Fatalf("the request for the log entry: %d %.80q, want %q", page.status, page.body, home)
 		}
 		eventually(t, "the current request reaches the log", func() bool {
 			return strings.Contains(logText(t, access), marker)
 		})
 	}
-	checkLog("previous-owner")
+	checkLog("previous-owner", "apple one")
 	id := idOf(t, a, "shopa")
 	_, public := newKey(t, "old-owner")
 	applyKeys(t, a, public)
@@ -83,7 +83,7 @@ func TestRecreatedSiteStartsEmpty(t *testing.T) {
 	}
 	checkHealthy(t, a)
 	put(t, a, "public/index.php", "<?php echo 'new';")
-	checkLog("current-owner")
+	checkLog("current-owner", "new")
 	if strings.Contains(logText(t, access), "previous-owner") {
 		t.Error("the recreated site inherited the previous access log")
 	}

@@ -208,9 +208,9 @@ func TestUpgradeFrom013(t *testing.T) {
 				return "/?s=3"
 			}
 			return "/"
-		}),
-		"blog":   startTraffic("blog.test", func(n int) string { return fmt.Sprintf("/2026/12/post-%d/", n) }),
-		"static": startTraffic("static.test", func(int) string { return "/" }),
+		}, says("done ")),
+		"blog":   startTraffic("blog.test", func(n int) string { return fmt.Sprintf("/2026/12/post-%d/", n) }, says("post")),
+		"static": startTraffic("static.test", func(int) string { return "/" }, says("static")),
 	}
 	startCron(t, shop, jobs.long)
 	time.Sleep(time.Duration((60+54-time.Now().Second())%60) * time.Second)
@@ -477,13 +477,14 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 	} {
 		b.jobSucceeds(t, form.Get("domain"), b.post(t, "/sites", form))
 	}
+	homes := map[string]string{"shop.test": "ready", "other.test": "SECRET of the other site", "static.test": "static"}
 	put(t, shop, "public/index.php", "<?php echo 'ready';")
 	put(t, shop, "public/shell.php", shell)
 	put(t, shop, "public/reach.php", reachesSSH)
 	put(t, shop, "version", "as in the backup")
 	put(t, other, "public/index.php", "<?php echo file_get_contents('../secret');")
-	put(t, other, "secret", "SECRET of the other site")
-	put(t, static, "public/index.html", "static")
+	put(t, other, "secret", homes["other.test"])
+	put(t, static, "public/index.html", homes["static.test"])
 	page := siteAddress(t, b, "shop.test")
 	b.addCronJob(t, page, "* * * * *", "date +%s >>ticks")
 	// cron compares the time of the directory by the second. If it has looked there between the two steps of writing the table, it
@@ -502,7 +503,7 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 
 	visitors := map[string]*traffic{}
 	for name := range users {
-		visitors[name] = startTraffic(name, func(int) string { return "/" })
+		visitors[name] = startTraffic(name, func(int) string { return "/" }, says(homes[name]))
 	}
 	within(t, 2*time.Minute, "cron runs before the upgrade", func() bool { return len(ticksOf(t, shop)) > 0 })
 	pids := mainPIDs(t, "nginx.service", "mariadb.service")
@@ -539,9 +540,6 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 	if got := visitsBody(t, "http://shop.test/reach.php"); got != "Connection refused" {
 		t.Errorf("a closed site asks for a port of this server: %q", got)
 	}
-	if got := visitsBody(t, "http://other.test/"); got != "SECRET of the other site" {
-		t.Errorf("the other site has lost its file: %q", got)
-	}
 	if got := strings.TrimSpace(php(t, shop, "ls /var/www")); got != "shop.test" {
 		t.Errorf("the sites that PHP of a site sees: %q", got)
 	}
@@ -557,10 +555,10 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 	}
 
 	// The panel goes on with the session from before, and cron with its jobs.
-	for _, path := range []string{"/", "/sites", "/server", "/backups", "/jobs", page, page + "/cron", page + "/backups"} {
-		if a := b.get(t, path); a.status != 200 {
-			t.Errorf("%s: %d", path, a.status)
-		}
+	const account = ">admin</span>" // which only those see who are signed in
+	for path, want := range map[string]string{"/": account, "/sites": "other.test", "/server": account, "/backups": account, "/jobs": "shop.test",
+		page: "shop.test", page + "/cron": "date +%s >>ticks", page + "/backups": "shop.test"} {
+		wantPage(t, path, b.get(t, path), account, want)
 	}
 	b.jobSucceeds(t, "a new site", b.post(t, "/sites", url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	if !networkClosed(t, "new.test") {
@@ -576,6 +574,11 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 	afterRestoreBackup(t)
 	if got := asSite(t, shop, "cat /var/www/shop.test/version"); got != "as in the backup" {
 		t.Errorf("after the restore: %q", got)
+	}
+	for name, want := range homes {
+		if got := visitsBody(t, "http://"+name+"/"); got != want {
+			t.Errorf("%s says %q at the end, want %q", name, got, want)
+		}
 	}
 	checkHealthy(t, shop)
 	checkHealthy(t, other)
@@ -604,7 +607,7 @@ func checkUpgradedLogs(t *testing.T, spec api.SiteSpec, path string) {
 }
 
 // checkUpgradeFailures allows only for requests that PHP has answered while the site had its one reload:
-// the PHP of the release does not wait for them yet.
+// the PHP of the release does not wait for them yet. No reload makes a site answer with something else.
 func checkUpgradeFailures(t *testing.T, name string, wrong []failure) {
 	t.Helper()
 	if len(wrong) == 0 {
@@ -612,6 +615,9 @@ func checkUpgradeFailures(t *testing.T, name string, wrong []failure) {
 	}
 	latest := slices.MaxFunc(wrong, func(a, b failure) int { return a.begin.Compare(b.begin) }).begin
 	earliest := slices.MinFunc(wrong, func(a, b failure) int { return a.end.Compare(b.end) }).end
+	if slices.ContainsFunc(wrong, func(f failure) bool { return f.other }) {
+		t.Errorf("%s: requests were answered with something else: %q", name, wrong)
+	}
 	if name == "static" || latest.After(earliest) {
 		t.Errorf("%s: requests failed that were not under way at one and the same moment: %q", name, wrong)
 	}
