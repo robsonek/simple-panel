@@ -95,7 +95,7 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, 
 			list.Rows = append(list.Rows, row)
 		default:
 			helpers = append(helpers, note.Port.String())
-			list.Whose = list.Whose || note.Use == nil || note.Use.ListenersUnknown
+			list.Whose = list.Whose || note.Use == nil || note.Use.ListenersUnknown || note.Use.Bridge
 		}
 	}
 	for _, note := range slices.Concat(notes.Here, notes.Away) {
@@ -172,6 +172,9 @@ func withoutOffer(note api.NetworkNote, site ident.Domain, unclear, open bool) s
 	if ofAnother(note.Use, site) {
 		return "This does not belong to the site. If it needs it nevertheless, " + byHand
 	}
+	if note.Address == nil && note.Use != nil && (note.Use.Bridge || slices.ContainsFunc(note.Use.Listeners, func(l api.NetworkListener) bool { return l.Container })) {
+		return "The panel does not know to which site such a container belongs. If this site needs it, " + byHand
+	}
 	return "The panel does not know whose it is. If the site needs it, " + byHand
 }
 
@@ -222,7 +225,11 @@ func portToday(use api.NetworkUse, site ident.Domain) string {
 	case use.ListenersUnknown:
 		return text + "It is not known who listens there today."
 	}
-	return text + "The panel sees nobody listening there today, but a container could be there nevertheless."
+	text += "The panel sees nobody listening there today."
+	if use.Bridge {
+		text += " But the server can forward the port to a container without that, which can also be a part of another site."
+	}
+	return text
 }
 
 // applications names those that are at a place. The agent also counts one whose target is a name that cannot be looked up now,

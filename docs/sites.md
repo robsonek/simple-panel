@@ -149,13 +149,13 @@ The tab **Network** of a site that is open first lists **What it has reached lat
 
 Everything that runs in the site gets into this list, also what somebody does who has broken into it. So tick only what you know. Each line says what is known about who is there today, and nothing is ticked at first. A job that runs once a month may be missing, above all soon after a restart of the server. If the list was full at some time, or is too long to be shown, the tab says so: then somebody may be looking around in the site.
 
-What belongs to another site, to the panel or to SSH has no box, and neither has a container that is behind a bridge of this server. You can enter these by hand once the network is closed. A port has none either that the system gives to any program, mostly one from 32768 on: a closed site cannot reach it there, so let that program use a lower one first. If somebody else is at a port by the time you close the network, the tab says so and keeps your ticks.
+What belongs to another site, to the panel or to SSH has no box, and neither has a container. On a server with containers, that also holds for a port at which nobody listens, because the server can forward it to one. You can enter these by hand once the network is closed. A port has none either that the system gives to any program, mostly one from 32768 on: a closed site cannot reach it there, so let that program use a lower one first. If somebody else is at a port by the time you close the network, the tab says so and keeps your ticks.
 
 If you are not sure what a site uses, close its network when you can try everything afterwards: have it send a mail, such as one for a lost password, and open the pages that need another service.
 
 ### If something is refused
 
-The tab lists it for seven days, or until the server is restarted, under **Refused lately**. If you know that the site needs an entry, choose **Allow** beside it and confirm it with a code. What belongs to another site, to the panel or to SSH has no such button, and neither has a container that is behind a bridge of this server, because nobody knows whose it is: enter it by hand if you want that. Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as `169.254.169.254`.
+The tab lists it for seven days, or until the server is restarted, under **Refused lately**. If you know that the site needs an entry, choose **Allow** beside it and confirm it with a code. What belongs to another site, to the panel or to SSH has no such button, and neither has a container, because the panel does not know whose it is. On a server with containers, that also holds for a port at which nobody listens, because the server can forward it to one. Enter it by hand if you want that. Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as `169.254.169.254`.
 
 The log of the application most likely has "Connection refused" with an address and a port, for example `127.0.0.1:25` for the mail server on this server. Over UDP it is "Operation not permitted". To enter it by hand:
 
