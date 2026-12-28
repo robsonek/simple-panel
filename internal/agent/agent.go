@@ -160,6 +160,8 @@ type Agent struct {
 	owner func(uid, gid int) (int, int)
 	// write is sysrun.WriteFile, for the files and records of writeFile.
 	write func(path string, data []byte, mode fs.FileMode, uid, gid int) error
+	// setTime is os.Chtimes, for what cron is told.
+	setTime func(path string, accessed, changed time.Time) error
 
 	mu      sync.Mutex
 	busy    ident.Domain // site of the running operation, or the zero value
@@ -217,7 +219,7 @@ func New(r sysrun.Runner) *Agent {
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		tried: map[ident.Domain]attempt{}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, sshPending: true, uncertain: map[string]bool{}, changed: sshd.Changed,
-		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile,
+		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile, setTime: os.Chtimes,
 	}
 	a.lookup = a.lookupAddresses
 	a.asNginx = a.addressesForNginx

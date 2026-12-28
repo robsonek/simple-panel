@@ -31,6 +31,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
 // cronTold is an empty file whose time is the last number. A time needs no room, so that also works on a full disk. The
@@ -65,7 +67,10 @@ func (a *Agent) tellCron(path string) error {
 
 // tellCronAll finds changes that were not finished, because the agent was killed or is from before there was
 // tellCron: then the directory or a table has a time from the clock. Somebody else may have changed something there as
-// well. That costs cron a look at all files, and nothing else. The caller has changeLock.
+// well. That costs cron a look at all files, and nothing else.
+//
+// It also puts cronTold right if that is missing or from before, as long as the highest number can still be seen: the
+// next change could take it away, and get it again. The caller has changeLock.
 func (a *Agent) tellCronAll() error {
 	dir, err := os.Stat(a.at(crontabDir))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -87,7 +92,11 @@ func (a *Agent) tellCronAll() error {
 			slog.Info("cron looks at its tables again, because one was changed", "path", path, "changed", times[path].UTC().Format(time.RFC3339))
 		}
 	}
-	if len(paths) == 0 {
+	told, err := a.lastCronTime()
+	if err != nil {
+		return err
+	}
+	if len(paths) == 0 && told >= highestCronTime(times) {
 		return nil
 	}
 	return a.giveCronTimes(paths...)
@@ -133,9 +142,15 @@ func (a *Agent) giveCronTimes(paths ...string) error {
 		return err
 	}
 	times[crontabDir] = dir.ModTime()
-	next, err := a.nextCronTime(times)
+	told, err := a.lastCronTime()
 	if err != nil {
 		return err
+	}
+	next := nextCronTime(told, highestCronTime(times))
+	for path, at := range times {
+		if isCronTime(at) && at.Unix() > next {
+			paths = append(paths, path) // from the end of the ten years, or it would stay the highest one
+		}
 	}
 	if err := a.setCronTold(next); err != nil {
 		// A job has to end nevertheless. Without this file, the next number is far above this one.
@@ -143,46 +158,67 @@ func (a *Agent) giveCronTimes(paths ...string) error {
 	}
 	for _, path := range append(paths, crontabDir) {
 		if err := a.setCronTime(path, next); err != nil {
-			return fmt.Errorf("cron may not see a change: %w", err)
+			return rpc.Failed(fmt.Sprintf("cron may not see a change of the jobs, because the time of %[1]s cannot be set. If it was made unchangeable, \"sudo chattr -i %[1]s\" undoes that", path), err)
 		}
 	}
 	return nil
 }
 
-// nextCronTime returns a time that was not given before. times are those that are there now.
-func (a *Agent) nextCronTime(times map[string]time.Time) (next int64, err error) {
+func highestCronTime(times map[string]time.Time) int64 {
 	highest := firstCronTime
 	for _, at := range times {
 		if isCronTime(at) {
 			highest = max(highest, at.Unix())
 		}
 	}
-	told := int64(0)
+	return highest
+}
+
+// lastCronTime returns the time of cronTold, or 0 if that does not say it.
+func (a *Agent) lastCronTime() (int64, error) {
 	info, err := os.Lstat(a.at(cronTold))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
 		return 0, err
 	}
-	if err == nil && isCronTime(info.ModTime()) {
-		told = info.ModTime().Unix()
+	if !info.Mode().IsRegular() || !isCronTime(info.ModTime()) {
+		return 0, nil
 	}
-	next = told + 1
+	return info.ModTime().Unix(), nil
+}
+
+// nextCronTime returns a time that was not given before. told is the last one, if that is known, and highest that of
+// the directory and the tables.
+func nextCronTime(told, highest int64) int64 {
+	next := told + 1
 	if told < highest {
 		next = highest + cronLeap + rand.Int64N(cronLeap) //nolint:gosec // no secret, it only has to differ
 	}
 	if next < lastCronTime {
-		return next, nil
+		return next
 	}
 	// Nobody gets here by counting: somebody has given one of them a time from the end of these ten years.
 	if told > 0 && told+1 < lastCronTime {
-		return told + 1, nil
+		return told + 1
 	}
-	return firstCronTime + 1 + rand.Int64N(cronLeap-1), nil //nolint:gosec // the same. The first one ever was above these
+	return firstCronTime + 1 + rand.Int64N(cronLeap-1) //nolint:gosec // the same. The first one ever was above these
 }
 
 func (a *Agent) setCronTold(at int64) error {
-	if ok, err := a.exists(cronTold); err != nil {
-		return err
-	} else if !ok {
+	info, err := os.Lstat(a.at(cronTold))
+	if err == nil && !info.Mode().IsRegular() {
+		// Nobody but the agent has anything here. A directory with files in it stays, and that is an error.
+		if err := os.Remove(a.at(cronTold)); err != nil {
+			return err
+		}
+		err = fs.ErrNotExist
+	}
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 		uid, gid := a.owner(0, 0)
 		if err := a.write(a.at(cronTold), nil, 0o600, uid, gid); err != nil {
 			return err
@@ -203,5 +239,5 @@ func (a *Agent) setCronTime(path string, at int64) error {
 	if !info.Mode().IsRegular() && path != crontabDir {
 		return nil
 	}
-	return os.Chtimes(a.at(path), time.Time{}, time.Unix(at, 0))
+	return a.setTime(a.at(path), time.Time{}, time.Unix(at, 0))
 }

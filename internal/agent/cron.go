@@ -340,7 +340,14 @@ func (a *Agent) followCron(ctx context.Context, spec api.SiteSpec, uid int) erro
 	if err != nil {
 		return err
 	}
-	return a.syncCron(ctx, ctx, spec, uid, jobs)
+	if err := a.syncCron(ctx, ctx, spec, uid, jobs); err != nil {
+		return err
+	}
+	// Whatever it finds is not from this site being applied, and must not keep it from that.
+	if err := a.tellCronAll(); err != nil {
+		slog.Warn("cron may not know every change of the jobs of the sites", "error", err)
+	}
+	return nil
 }
 
 // syncCron makes the files and units of the jobs of a site those of jobs, which
@@ -443,10 +450,8 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 		return nil
 	}
 	// A new table makes cron read all of them again, so only when it differs.
-	if due, err := a.mustWrite(own, &table); err != nil {
+	if due, err := a.mustWrite(own, &table); err != nil || !due {
 		return err
-	} else if !due {
-		return a.tellCronAll() // an attempt that was cut off or has failed may not have got there
 	}
 	return a.writeFile(table)
 }
@@ -908,6 +913,9 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 	}
 	if err == nil {
 		err = a.syncCron(ctx, overwriting(ctx, p), spec, uid, jobs) // somebody has just chosen them
+	}
+	if err == nil {
+		err = a.tellCronAll() // an earlier attempt that was cut off or has failed may not have got there
 	}
 	var reported *rpc.Error
 	if errors.As(err, &reported) {

@@ -421,6 +421,9 @@ func TestCronSeesChangesAtTheEndOfTheNumbers(t *testing.T) {
 				}
 				seen[cron.dir] = true
 			}
+			if s.timeOf("/etc/cron.d/sp-other").Equal(end) {
+				t.Error("the time from the end stays, and is the highest one for ever")
+			}
 		})
 	}
 }
@@ -463,15 +466,101 @@ func TestWhatIsSaidAboutTheTimesOfCron(t *testing.T) {
 	}
 
 	s.write(SetupPath, `{"Finished": true}`)
-	s.renewal = &renewal{Problems: []partProblem{{Part: cronPart, Text: "read-only file system"}, {Part: logPart, Text: "something"}}}
+	s.renewal = &renewal{Problems: []partProblem{{Part: cronPart, Text: "read-only file system"}, {Part: redisPart, Text: "no systemd"}, {Part: logPart, Text: "something"}}}
 	list, err := s.listFiles(t.Context(), struct{}{}, quiet)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Problems) != 1 || strings.Contains(list.Problems[0], "read-only") ||
-		!slices.ContainsFunc(list.Notes, func(note string) bool {
-			return strings.Contains(note, "a new job may not start") && strings.HasSuffix(note, "read-only file system")
-		}) {
-		t.Errorf("problems %q, notes %q", list.Problems, list.Notes)
+	if len(list.Problems) != 1 || !strings.HasPrefix(list.Problems[0], logPart) {
+		t.Errorf("problems %q", list.Problems)
+	}
+	for what, why := range map[string]string{"a new job may not start": "read-only file system", "every site could reach it": "no systemd"} {
+		if !slices.ContainsFunc(list.Notes, func(note string) bool { return strings.Contains(note, what) && strings.HasSuffix(note, why) }) {
+			t.Errorf("notes %q, want one with %q and %q", list.Notes, what, why)
+		}
+	}
+}
+
+// Somebody has put back a record from one change before, and the highest number is still there to be seen.
+func TestTheRecordOfWhatCronWasToldIsPutRight(t *testing.T) {
+	for _, record := range []string{"from before", "missing", "a link", "a directory"} {
+		t.Run(record, func(t *testing.T) {
+			s, cron := watchedCron(t)
+			one, two := phpSite(t, "a.test"), phpSite(t, "b.test")
+			s.apply(one)
+			s.apply(two)
+			s.mustApplyCron(one, cronJob(t, 1, "* * * * *", "true", true))
+			early := s.timeOf(cronTold)
+			s.mustApplyCron(two, cronJob(t, 1, "* * * * *", "true", true))
+			if wrong := cron.wrong(nil); len(wrong) > 0 {
+				t.Fatal(wrong)
+			}
+			s.write("/root/mine", "mine")
+			mine := time.Now().Add(-time.Hour).Truncate(time.Second)
+			s.setTimes(mine, "/root/mine")
+			if record == "from before" {
+				s.setTimes(early, cronTold)
+			} else if err := os.Remove(s.at(cronTold)); err != nil {
+				t.Fatal(err)
+			}
+			switch record {
+			case "a link":
+				if err := os.Symlink(s.at("/root/mine"), s.at(cronTold)); err != nil {
+					t.Fatal(err)
+				}
+			case "a directory":
+				if err := os.Mkdir(s.at(cronTold), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.tellCronAll(); err != nil {
+				t.Fatal(err)
+			}
+			if told := s.timeOf(cronTold); told.Unix() <= s.timeOf(cronTablePath(two.User.String())).Unix() || !told.Equal(s.timeOf(crontabDir)) {
+				t.Errorf("the record says %v, and the directory %v", told, s.timeOf(crontabDir))
+			}
+			if now := s.timeOf("/root/mine"); !now.Equal(mine) {
+				t.Errorf("the file that the link leads to has the time %v", now)
+			}
+			cron.look()
+			s.mustApplyCron(two, cronJob(t, 1, "@daily", "true", true))
+			if wrong := cron.wrong(nil); len(wrong) > 0 {
+				t.Error(wrong)
+			}
+			// It does so once.
+			told := s.timeOf(cronTold)
+			if err := s.tellCronAll(); err != nil {
+				t.Fatal(err)
+			}
+			if now := s.timeOf(cronTold); !now.Equal(told) {
+				t.Errorf("a look with nothing to do gives the time %v after %v", now, told)
+			}
+		})
+	}
+}
+
+// Root has made the directory unchangeable (chattr +i). Applying a site changes nothing there, so it goes on. For the jobs themselves
+// it is an error that says how to undo it.
+func TestTheTimesOfCronCannotBeSet(t *testing.T) {
+	s, cron := watchedCron(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	job := cronJob(t, 1, "* * * * *", "true", true)
+	s.mustApplyCron(spec, job)
+	s.setTimes(time.Now(), crontabDir)
+	s.setTime = func(path string, accessed, changed time.Time) error {
+		if path == s.at(crontabDir) {
+			return fs.ErrPermission
+		}
+		return os.Chtimes(path, accessed, changed)
+	}
+	s.apply(spec)
+	if err := s.applyCron(spec, job); err == nil || !strings.Contains(err.Error(), `"sudo chattr -i /etc/cron.d" undoes that`) {
+		t.Errorf("the same jobs again: %v", err)
+	}
+	s.setTime = os.Chtimes
+	s.mustApplyCron(spec, job)
+	if wrong := cron.wrong(nil); len(wrong) > 0 || !isCronTime(s.timeOf(crontabDir)) {
+		t.Errorf("%v, %v", wrong, s.timeOf(crontabDir))
 	}
 }
