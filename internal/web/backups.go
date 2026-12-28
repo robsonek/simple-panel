@@ -86,61 +86,6 @@ func keptBeyond(list api.BackupList) string {
 	return strings.Join(all, ", and ")
 }
 
-// itself returns how a place does apart from single sites. If that is not known yet, everything counts as its own.
-func itself(p api.BackupPlace) api.PlaceItself {
-	if p.Own != nil {
-		return *p.Own
-	}
-	return api.PlaceItself{LastSuccess: p.LastSuccess, Error: p.Error, Whole: p.Error != ""}
-}
-
-// placeCondition is how a place does itself. The dashboard and the page Backups both go by it.
-type placeCondition int
-
-const (
-	placeWell          placeCondition = iota
-	placeNew                          // nobody could expect a backup there yet
-	placeCatchesUp                    // what is there is old because the server was off, and it makes a new one now
-	placeOld                          // the last complete backup is
-	placeNeverComplete                // backups were made, but none with everything
-	placeNeverUsed                    // there was none, although the server has been running for long enough
-	placeFailed                       // the last one did, and the one before it is not old
-)
-
-func (h *health) conditionOf(p api.BackupPlace, now time.Time) placeCondition {
-	own, limit := itself(p), backupAgeLimit(h.Backups.Hours)
-	old := !own.LastSuccess.IsZero() && now.Sub(own.LastSuccess) > limit
-	never := own.LastSuccess.IsZero() && !p.LastRun.IsZero()
-	switch {
-	case (old || never) && h.makesUp(p, now):
-		return placeCatchesUp
-	case old:
-		return placeOld
-	case never:
-		return placeNeverComplete
-	case own.Error != "":
-		return placeFailed
-	case p.LastRun.IsZero() && h.Server != nil && !h.Server.Started.IsZero() && now.Sub(h.Server.Started) > limit:
-		return placeNeverUsed
-	case p.LastRun.IsZero():
-		return placeNew
-	}
-	return placeWell
-}
-
-// whatIsWrong says it for those that need somebody, or returns nil.
-func (c placeCondition) whatIsWrong(limit time.Duration) texts.Text {
-	switch c {
-	case placeOld:
-		return texts.Of("backups.older_than", "hours", int(limit/time.Hour))
-	case placeNeverComplete:
-		return texts.Of("backups.never_complete")
-	case placeNeverUsed:
-		return texts.Of("backups.never_made", "hours", int(limit/time.Hour))
-	}
-	return nil
-}
-
 // deletedSite is a site that is not on the server, but has backups.
 type deletedSite struct {
 	api.DeletedSite
@@ -315,7 +260,8 @@ type backupsTab struct {
 	List     api.BackupList
 	Places   []sitePlace
 	Kept     []keptIn
-	Every    texts.Text // how often everything is backed up
+	NoNext   statusLabel // see timetable
+	Next     texts.Text
 	Backups  []siteBackup
 	Choices  []option   // of backups to restore
 	What     string     // is to be restored
@@ -330,38 +276,31 @@ type backupsTab struct {
 type sitePlace struct {
 	Title texts.Text
 	statusLabel
-	Says texts.Text // or nil
+	Says []texts.Text // sentences
 }
 
-// siteInPlace says how a site is saved in a place. "Saved" is only true if its last backup has everything, is recent, and
-// nothing is known against it.
-func siteInPlace(list api.BackupList, p api.BackupPlace, now time.Time) sitePlace {
-	row, one := sitePlace{Title: placeTitle(p.Name)}, p.Site
-	i := slices.IndexFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == p.Name })
-	switch {
-	case one != nil:
-		reason, last := oneReason(one.Error+"\n"+one.Note), lastSaved(*one)
-		switch {
-		case last.IsZero():
-			row.Says = texts.Of("sites_backups.reason_none", "reason", reason)
-		case one.Error == "" && one.Note == "":
-			row.Says = texts.Of("sites_backups.last", "time", last)
-		case len(one.Lacks) > 0:
-			row.Says = texts.Of("sites_backups.reason_last_but", "reason", reason, "time", last)
-		default:
-			row.Says = texts.Of("sites_backups.reason_last", "reason", reason, "time", last)
-		}
-		row.statusLabel = statusLabel{texts.Of("sites_backups.saved"), "status-green"}
-		if troubles := siteTroubles(*one, one.Error == "" && now.Sub(last) > backupAgeLimit(list.Hours), now); len(troubles) > 0 {
-			row.statusLabel = troubles[0]
-		}
-	case i >= 0: // the place knows nothing of how the last one went, for example after the server was lost
-		row.statusLabel, row.Says = statusLabel{texts.Of("sites_backups.not_known"), "status-secondary"}, texts.Of("sites_backups.last", "time", list.Snapshots[i].Time)
-	default:
-		row.statusLabel = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}
+// siteInPlace says how a site is saved in a place, in the words of the page Backups. "Saved" is only true if nothing is
+// known against it, of the site or of the place.
+func (h *health) siteInPlace(p api.BackupPlace, now time.Time) sitePlace {
+	var one api.BackupSite // or nothing is recorded about it there
+	if p.Site != nil {
+		one = *p.Site
 	}
-	if p.CheckError != "" && (one != nil || i >= 0) {
-		row.statusLabel = statusLabel{texts.Of("backups.damaged"), "status-red"}
+	var newest *api.BackupSnapshot
+	if i := slices.IndexFunc(h.Backups.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == p.Name }); i >= 0 {
+		newest = &h.Backups.Snapshots[i]
+	}
+	states := h.siteStates(p, one, now)
+	row := sitePlace{Title: placeTitle(p.Name), Says: sayHowSaved(nil, states, one, newest).Says}
+	switch {
+	case len(states) > 0:
+		row.statusLabel = states[0].statusLabel
+	case p.Site != nil:
+		row.statusLabel = statusLabel{texts.Of("sites_backups.saved"), "status-green"}
+	case newest != nil: // for example from before it was brought back
+		row.statusLabel = statusLabel{texts.Of("backups.no_new_yet"), "status-secondary"}
+	default:
+		row.statusLabel, row.Says = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}, nil
 	}
 	return row
 }
@@ -405,9 +344,10 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	}
 	tab.List, tab.Restored, tab.Backups = list, describeRestore(list), describeBackups(list.Snapshots)
 	tab.Kept, _ = keptWhere(list.Places)
-	tab.Every = intervalName(list.Hours)
+	tab.NoNext, tab.Next = timetable(list)
+	h := &health{Backups: &list}
 	for _, p := range list.Places {
-		tab.Places = append(tab.Places, siteInPlace(list, p, s.now()))
+		tab.Places = append(tab.Places, h.siteInPlace(p, s.now()))
 	}
 	chosen := r.PostForm.Get("backup")
 	if err == nil && list.Ready && s.absent(r.Context(), site.Spec.Domain) {

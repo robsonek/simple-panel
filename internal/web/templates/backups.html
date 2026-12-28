@@ -17,7 +17,8 @@
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">
     <p class="mb-0"><strong>{{say .Title}}.</strong>{{range .Says}} {{say .}}{{end}}</p>
-    {{if .Timer}}<p class="mb-0"><code>sudo systemctl enable --now simple-panel-backup.timer</code></p>{{end}}
+    {{if .Timer}}<code class="cron-command mt-2" id="command-timer">sudo systemctl enable --now simple-panel-backup.timer</code>
+    {{template "copy" (args "id" "command-timer")}}{{end}}
   </div>
   {{if .Sites}}<a class="btn" href="#sites-title">{{text "backups.show"}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
   {{if .Help}}<a class="btn" href="{{docs "backups.md#when-something-goes-wrong"}}" target="_blank" rel="noopener">{{text "backups.what_to_do"}}<span class="visually-hidden">: {{say .Title}}, {{text "backups.new_tab"}}</span></a>{{end}}
@@ -41,7 +42,7 @@
             <div><dt>{{text "backups.last_check"}}</dt><dd>{{if .CheckError}}{{text "backups.failed"}}{{else if .Checked.IsZero}}{{text "backups.checked_with_next"}}{{else}}{{template "time" .Checked}}{{end}}</dd></div>
           </dl>
         </details>
-        {{if .CatchesUp}}<p class="mb-0 mt-1">{{text "backups.catches_up"}}</p>{{end}}
+        {{with .Says}}<p class="mb-0 mt-1">{{range $i, $says := .}}{{if $i}} {{end}}{{say $says}}{{end}}</p>{{end}}
         {{if .NotYet}}<p class="mb-0 mt-1">{{text "backups.not_saved_yet" "n" .NotYet "names" .Unsaved}}</p>{{end}}
       </li>
       {{end -}}
@@ -57,7 +58,7 @@
       {{- end}}
       <li id="next-backup">
         <details class="fold-row"{{if .Error}} open{{end}}>
-          <summary><span class="row-line"><span>{{text "backups.next"}}</span> <span class="fact">{{if .NoNext.Label}}{{template "status-label" .NoNext}}{{if .List.NextUnknown}} {{text "backups.next_in_log"}}{{end}}{{else}}{{say .Next}}{{end}}</span> <span class="btn btn-sm">{{text "backups.change"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "backups.next"}}</span> <span class="fact">{{template "next-backup" (args "label" .NoNext "says" .Next)}}</span> <span class="btn btn-sm">{{text "backups.change"}}</span></span></summary>
           <form method="post" action="/backups/schedule">
             {{template "select" (args "name" "hours" "label" (text "backups.how_often") "options" .Intervals "error" .Error)}}
             <button class="btn">{{text "backups.save"}}</button>
@@ -81,7 +82,7 @@
       {{- range .Unsaved -}}
       <li>
         <details class="fold">
-          <summary>{{text "backups.none_saved" "place" .Title "n" (len .Sites)}}</summary>
+          <summary>{{text "backups.failed_there" "place" .Title "n" (len .Sites)}}</summary>
           <ul class="rows">{{range .Sites}}{{template "troubled-site" .}}{{end}}</ul>
         </details>
       </li>
@@ -185,7 +186,7 @@
     <span>{{.Name}}</span>
     <div class="fact">
       {{template "status-label" .}}
-      {{range .Says}}<p class="mb-0 mt-1">{{say .}}</p>{{end}}
+      {{range .Places}}<p class="mb-0 mt-1">{{say .Place}}:{{range .Says}} {{say .}}{{end}}</p>{{end}}
     </div>
     {{with .Path}}<a class="btn btn-sm" href="{{.}}">{{text "backups.open"}}<span class="visually-hidden">: {{$.Name}}</span></a>{{end}}
   </div>

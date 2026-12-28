@@ -60,6 +60,9 @@
 </dl>
 {{- end}}
 
+{{/* What timetable returns. label, says */}}
+{{define "next-backup"}}{{if .label.Label}}{{template "status-label" .label}}{{end}}{{with .says}}{{if $.label.Label}} {{end}}{{say .}}{{end}}{{end}}
+
 {{/* For how long backups are kept. Argument: a list of keptIn. */}}
 {{define "kept"}}{{range $i, $kept := .}}{{if $i}}<br>{{end}}{{with .Place}}{{say .}}: {{end}}{{if .All}}{{text "backups.kept_all"}}{{else if .Asks}}{{template "status-label" (args "Label" (text "backups.nobody_said") "Class" "status-orange")}} {{text "backups.nothing_deleted_there"}}{{else}}{{say .For}}{{end}}{{end}}{{end}}
 

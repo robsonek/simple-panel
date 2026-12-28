@@ -3,6 +3,7 @@ package agent
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -1464,6 +1465,48 @@ func TestExpiredIgnoresTheFuture(t *testing.T) {
 	}
 }
 
+// restic notes the time of a backup to the nanosecond, so two of a site are only from the same moment if somebody
+// has given both that time by hand. The rule keeps the newest one of a day, a week and a month: then that is one of
+// the two, whatever their order in the list, and also when the next expiry only sees what this one has left.
+func TestOneOfTwoFromTheSameMomentStays(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	then := now.AddDate(0, 0, -25) // in the month before
+	always := func(string) bool { return true }
+	twin := func(id, reason string, lacking bool) snapshot {
+		return snapshot{ID: id, Host: "a.test", Time: then, Reason: reason, Lacking: lacking}
+	}
+	for name, keep := range map[string]keeping{"days": {Days: 5}, "weeks": {Days: 3, Weeks: 4}, "months": {Days: 3, Months: 2}} {
+		for _, tt := range []struct {
+			name  string
+			other snapshot
+			want  string // the one that has to stay, or "" for any
+		}{
+			{"alike", twin("two", "", false), ""},
+			{"before a restore", twin("two", api.BackupBeforeRestore, false), "one"},
+			{"without a database", twin("two", "", true), "one"},
+			{"before a deletion", twin("two", api.BackupBeforeDeletion, false), ""},
+		} {
+			pair := []snapshot{twin("one", "", false), tt.other}
+			for range 2 {
+				slices.Reverse(pair)
+				// Newer ones of three days in the present month, in two weeks.
+				all := slices.Clone(pair)
+				for _, days := range []int{8, 1, 0} {
+					all = append(all, snapshot{ID: strconv.Itoa(days), Host: "a.test", Time: now.AddDate(0, 0, -days)})
+				}
+				left := without(all, expired(all, always, now, keep))
+				if again := expired(left, always, now, keep); len(again) > 0 {
+					t.Errorf("%s, %s: %q go only the second time", name, tt.name, again)
+				}
+				stays := slices.DeleteFunc(idsOf(left), func(id string) bool { return id != "one" && id != "two" })
+				if len(stays) == 0 || tt.want != "" && !slices.Contains(stays, tt.want) {
+					t.Errorf("%s, %s: %q of the two stay, want %q", name, tt.name, stays, cmp.Or(tt.want, "one of them"))
+				}
+			}
+		}
+	}
+}
+
 // A server that has been backed up every night for two years.
 func TestExpiredKeepsWeeksAndMonths(t *testing.T) {
 	now := time.Date(2026, 12, 23, 2, 10, 0, 0, time.UTC) // a Wednesday
@@ -2224,6 +2267,60 @@ func TestARunThatIsStoppedNotesNothing(t *testing.T) {
 			t.Errorf("%+v", place)
 		}
 	})
+}
+
+// The panel gets to know that the last run was cut off, but not while one goes on, and which sites the last whole run left out.
+func TestWhatARunHasNotDoneIsKnown(t *testing.T) {
+	s, _, _ := backupServer(t)
+	place := func() api.BackupPlace { return s.backups(t, "").Places[0] }
+	s.backUp(t)
+	if at := place(); at.LastBegan.IsZero() || at.LastBegan.After(at.LastRun) || !at.CutOff.IsZero() || len(at.Sites) == 0 || at.Sites[0].LastSuccess.Before(at.LastBegan) {
+		t.Errorf("a whole run: %+v", at)
+	}
+	before := place()
+	ctx, stop := context.WithCancel(t.Context())
+	during := time.Time{}
+	err := s.RunBackups(ctx, func(string) {
+		if ctx.Err() == nil {
+			during = place().CutOff
+			stop()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if !during.IsZero() {
+		t.Error("it is called cut off while it goes on")
+	}
+	if at := place(); at.CutOff.IsZero() || !at.LastRun.Equal(before.LastRun) || !at.LastBegan.Equal(before.LastBegan) {
+		t.Errorf("a run that was cut off: %+v", at)
+	}
+	// Another one goes on, and the record is still that of the first.
+	release, err := s.acquire(t.Context(), runLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := place(); !at.CutOff.IsZero() {
+		t.Errorf("while one goes on: %+v", at)
+	}
+	release()
+
+	// Something else is at work with the site, which has a backup from a moment ago.
+	release, err = s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	was := siteTurn
+	siteTurn = 10 * time.Millisecond
+	defer func() { siteTurn = was }()
+	later := s.now().Add(5 * time.Minute)
+	s.now = func() time.Time { return later }
+	s.backUp(t)
+	at := place()
+	if i := slices.IndexFunc(at.Sites, func(one api.BackupSite) bool { return one.Domain.String() == "a.test" }); !at.CutOff.IsZero() || i < 0 || at.Sites[i].Error != "" || !at.Sites[i].LastSuccess.Before(at.LastBegan) {
+		t.Errorf("a site that was left out: %+v", at)
+	}
 }
 
 // Backups of a site that was lost and not deleted do not end some day.

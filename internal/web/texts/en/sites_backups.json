@@ -4,15 +4,9 @@
 
   "state": "State",
   "saved": "Saved",
-  "not_known": "Not known",
   "none_yet": "No backup yet",
-  "last": "Its last backup there is from {time}.",
-  "reason_none": "{reason} There is no backup of it there.",
-  "reason_last": "{reason} Its last backup there is from {time}.",
-  "reason_last_but": "{reason} Its last backup there, which has everything else, is from {time}.",
   "how_long": "How long they are kept",
-  "how_often": "How often",
-  "with_all": "{every}, together with all other sites, see [Backups](backups)",
+  "with_all": "With all other sites, see [Backups](backups)",
   "run_now": "Back up now",
 
   "restore": "Restore",

@@ -21,10 +21,10 @@
     <h2 id="state-title">{{text "sites_backups.state"}}</h2>
     <ul class="rows">
       {{range $tab.Places -}}
-      <li><div class="row-line"><span>{{say .Title}}</span> <span class="fact">{{template "status-label" .}}{{with .Says}} {{say .}}{{end}}</span></div></li>
+      <li><div class="row-line"><span>{{say .Title}}</span> <span class="fact">{{template "status-label" .}}{{range .Says}} {{say .}}{{end}}</span></div></li>
       {{end -}}
       <li><div class="row-line"><span>{{text "sites_backups.how_long"}}</span> <span class="fact">{{template "kept" $tab.Kept}}</span></div></li>
-      <li><div class="row-line"><span>{{text "sites_backups.how_often"}}</span> <span class="fact">{{text "sites_backups.with_all" "every" $tab.Every "backups" "/backups"}}</span></div></li>
+      <li><div class="row-line"><span>{{text "backups.next"}}</span> <span class="fact">{{template "next-backup" (args "label" $tab.NoNext "says" $tab.Next)}} <span class="quiet">{{text "sites_backups.with_all" "backups" "/backups"}}</span></span></div></li>
     </ul>
     <form class="below" method="post" action="/sites/{{.ID}}/backups/run">
       <fieldset{{if $disabled}} disabled{{end}}>
