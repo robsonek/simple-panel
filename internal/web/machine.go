@@ -82,77 +82,98 @@ func siteOf(ref api.ServiceRef) string {
 type serviceRow struct {
 	api.ServiceState
 	statusLabel
-	Title   string
-	Without string // what is missing because it does not run, or ""
-	SiteID  int64  // for the PHP of a site that the panel knows
-	Enable  string // the command that has it start again with the server, or ""
-	Old     string // why it runs an old program, or ""
-	Missing string // what to do about one that is not installed, or ""
-	Install string // the command for that, or ""
-	Button  string // "" if it cannot be restarted here
+	Title     texts.Text
+	Without   texts.Text // what is missing because it does not run, or nil
+	Old       string     // why it runs an old program, or ""
+	Enable    string     // the command that has it start again with the server, or ""
+	Install   string     // the command that brings back one that was replaced, or ""
+	SiteID    int64      // for the PHP of a site that the panel knows
+	Can, Down bool       // it can be restarted here, and that is a start because it does not run
+	Unlisted  bool       // only the server has the site
+	OnlyUntil bool       // the PHP of a site runs, but only until the server restarts
 }
 
-func (h *health) serviceRows() []serviceRow {
-	if h.Services == nil {
-		return nil
+// doubtsAboutPHP returns why the PHP of a site does not run as usual. "All running" is only about those without any.
+func doubtsAboutPHP(service api.ServiceState) (doubts []string) {
+	for _, one := range []struct {
+		doubt bool
+		why   string
+	}{
+		{service.State != api.ServiceRuns || service.Instead != "", "it does not run"},
+		{service.Disabled, "it does not start again with the server"},
+		{!service.OldSince.IsZero() || service.OldReason != "", "it runs the program from before an update"},
+	} {
+		if one.doubt {
+			doubts = append(doubts, one.why)
+		}
 	}
-	var rows []serviceRow
+	return doubts
+}
+
+// missesWithout is what is missing as long as a service does not run.
+var missesWithout = map[string]texts.Text{
+	api.ServiceNginx:    texts.Of("server.without_nginx"),
+	api.ServiceMariaDB:  texts.Of("server.without_mariadb"),
+	api.ServiceFail2ban: texts.Of("server.without_fail2ban"),
+	api.ServiceCron:     texts.Of("server.without_cron"),
+	api.ServicePHP:      texts.Of("server.without_php"),
+}
+
+// serviceRows returns the services that need a row of their own, and apart from them the PHP of all sites where it runs as
+// usual.
+func (h *health) serviceRows() (rows, php []serviceRow) {
+	if h.Services == nil {
+		return nil, nil
+	}
 	for _, service := range h.Services.Services {
-		row := serviceRow{ServiceState: service, Title: serviceTitle(service.ServiceRef), Button: "Restart", Old: oldProgram(service)}
-		_, without := serviceEffect(service.Name)
-		if isDown(service.State) {
-			row.Without = capital(without) + " until it runs again."
+		row := serviceRow{ServiceState: service, Title: texts.Verbatim(serviceTitle(service.ServiceRef)), Can: true, Down: isDown(service.State), Old: oldProgram(service)}
+		if row.Down {
+			row.Without = missesWithout[service.Name]
 		}
 		switch service.State {
 		case api.ServiceRuns:
-			row.statusLabel = statusLabel{"Running", "status-green"}
+			row.statusLabel = statusLabel{texts.Of("server.running"), "status-green"}
 			if service.Disabled {
-				row.statusLabel = statusLabel{"Running, but turned off", "status-orange"}
+				row.statusLabel = statusLabel{texts.Of("server.running_but_off"), "status-orange"}
 				if service.Site == nil {
 					row.Enable = "sudo systemctl enable " + service.Name + ".service"
 				}
 			} else if row.Old != "" {
-				row.statusLabel = statusLabel{"Running, but not updated", "status-orange"}
+				row.statusLabel = statusLabel{texts.Of("server.running_but_old"), "status-orange"}
 			}
 		case api.ServiceStarting:
-			row.statusLabel = statusLabel{"Starting", "status-blue"}
+			row.statusLabel = statusLabel{texts.Of("server.starting"), "status-blue"}
 		case api.ServiceStopped:
-			row.statusLabel, row.Button = statusLabel{"Stopped", "status-red"}, "Start"
+			row.statusLabel = statusLabel{texts.Of("server.stopped"), "status-red"}
 		case api.ServiceFailed:
-			row.statusLabel, row.Button = statusLabel{"Failed", "status-red"}, "Start"
+			row.statusLabel = statusLabel{texts.Of("server.failed"), "status-red"}
 		case api.ServiceOff:
-			row.statusLabel, row.Button = statusLabel{"Turned off", "status-orange"}, "Start"
+			row.statusLabel = statusLabel{texts.Of("server.turned_off"), "status-orange"}
 		default:
-			row.statusLabel, row.Button = statusLabel{"Not installed", "status-red"}, ""
-			switch {
-			case service.Instead != "":
-				row.statusLabel = statusLabel{"Replaced by " + service.Instead, "status-orange"}
-				row.Missing, row.Install = "The panel cannot tell whether cron jobs run with it. To have the one back that it knows, run on the server:", "sudo apt-get install cron"
-			case service.Site == nil:
-				row.Missing, row.Install = capital(without)+". The setup installs it again. Run on the server:", "sudo simple-panel setup"
-			default:
-				row.Missing = capital(without) + ". Apply the site again: that puts its files back."
+			row.statusLabel, row.Can = statusLabel{texts.Of("server.not_installed"), "status-red"}, false
+			if service.Instead != "" {
+				row.statusLabel, row.Install = statusLabel{texts.Of("server.replaced", "package", service.Instead), "status-orange"}, "sudo apt-get install cron"
 			}
 		}
-		if service.Site != nil {
-			site := h.site(*service.Site)
-			if site == nil {
-				row.Button = ""
-			} else {
-				row.SiteID = site.ID
-			}
+		if service.Site == nil {
+			rows = append(rows, row)
+			continue
 		}
+		if site := h.site(*service.Site); site != nil {
+			row.SiteID = site.ID
+		} else {
+			row.Can, row.Unlisted = false, true
+		}
+		row.OnlyUntil = service.Disabled && service.State == api.ServiceRuns
+		if len(doubtsAboutPHP(service)) == 0 {
+			row.Title = texts.Verbatim(service.Site.String())
+			php = append(php, row)
+			continue
+		}
+		row.Title = texts.Of("server.php_of", "site", *service.Site)
 		rows = append(rows, row)
 	}
-	return rows
-}
-
-// updateGroup are the pending updates of one source.
-type updateGroup struct {
-	Source, Title string
-	Updates       []api.Update
-	Interrupts    string // what their installation interrupts, or ""
-	Alone         bool   // they can be installed, and not only together with what needs them
+	return rows, php
 }
 
 // listOf stands for a list of updates, so that nobody installs another one than the page has shown.
@@ -164,55 +185,24 @@ func listOf(pending []api.Update) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func updateGroups(u *api.UpdatesList) []updateGroup {
-	if u == nil {
-		return nil
-	}
-	var groups []updateGroup
-	for _, source := range updateSources {
-		group := updateGroup{Source: source.name, Title: source.title}
-		for _, update := range u.Pending {
-			if update.Source == source.name {
-				group.Updates = append(group.Updates, update)
-				group.Alone = group.Alone || update.From != ""
-			}
-		}
-		switch source.name {
-		case api.SourceNginx:
-			group.Interrupts, _ = serviceEffect(api.ServiceNginx)
-		case api.SourceMariaDB:
-			group.Interrupts, _ = serviceEffect(api.ServiceMariaDB)
-		case api.SourceSury:
-			group.Interrupts = "The PHP of the sites is restarted afterwards. Requests that it is answering have up to 10 seconds to end, and new ones wait for that long."
-		case api.SourceRedis:
-			group.Interrupts = "Each Redis of a site is restarted afterwards, one after the other. It is gone for about a second and keeps its data."
-		case api.SourcePanel:
-			group.Interrupts = "This panel is restarted, so it does not answer for a moment. The sites go on."
-		}
-		if len(group.Updates) > 0 {
-			groups = append(groups, group)
-		}
-	}
-	return groups
-}
-
 // machineView is the data of the page.
 type machineView struct {
 	*health
-	// The warnings that this page is about, in the sections that they are about. The list of
-	// services says itself which of them does not run.
-	About map[string][]warning
+	Bars    []bar                // what is dangerous
+	Unknown []unchecked          // what could not be checked
+	About   map[string][]warning // what can wait, by section
 
 	Services []serviceRow
-	Uptime   string
-	Reboot   time.Time // from when on the server can be restarted, if that is not possible yet
-	Groups   []updateGroup
-	All      []string // the sources of all groups
-	List     string   // see listOf
-	Repair   string   // the same for what a repair needs
-	Jobs     []store.Job
-	Wait     string     // see waitForServer
-	Notice   texts.Text // why what was sent was not done, or nil
+	PHP      []serviceRow // of the sites where it runs as usual
+	// OldUnknown: nobody can tell which services still run the program from before an update.
+	OldUnknown bool
+	Advised    bool       // everything is known that a recommendation could be about
+	Up         texts.Text // for how long the server has been running, or nil
+	Reboot     time.Time  // from when on it can be restarted, if that is not possible yet
+	Pending    *updatesView
+	Jobs       []store.Job
+	Wait       string     // see waitForServer
+	Notice     texts.Text // why what was sent was not done, or nil
 
 	Email, EmailError string // of the form
 }
@@ -235,28 +225,18 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	if err != nil {
 		return err
 	}
-	view.health, view.Services, view.About, view.Groups, view.Jobs = h, h.serviceRows(), map[string][]warning{}, updateGroups(h.Updates), jobs
-	if h.Server != nil && view.EmailError == "" {
-		view.Email = h.Server.Email
-	}
-	for _, w := range h.Warnings {
-		if w.Path == "/server" {
-			w.Path = "" // it leads here
-			view.About[w.Section] = append(view.About[w.Section], w)
-		}
-		if w.Path == diskPath {
-			w.Path = "" // each disk has a link there
-			view.About[stateSection] = append(view.About[stateSection], w)
-		}
-	}
-	for _, group := range view.Groups {
-		view.All = append(view.All, group.Source)
-	}
-	if h.Updates != nil {
-		view.List, view.Repair = listOf(h.Updates.Pending), listOf(h.Updates.Repair)
-	}
+	view.health, view.Jobs = h, jobs
+	view.Services, view.PHP = h.serviceRows()
+	view.Advised = len(h.doubtsAboutAdvice()) == 0
+	view.OldUnknown = h.Services != nil && h.Services.OldUnknown
+	view.Bars, view.Unknown, view.About, view.Pending = h.bars(view.Services, s.now()), h.unknownHere(), h.waiting(), h.updatesView(s.now())
 	if h.Server != nil {
-		view.Uptime = uptime(h.Server.Started, s.now())
+		if view.EmailError == "" {
+			view.Email = h.Server.Email
+		}
+		if !h.Server.Started.IsZero() {
+			view.Up = uptime(h.Server.Started, s.now())
+		}
 		if at := h.Server.Started.Add(api.RebootAfter); s.now().Before(at) {
 			view.Reboot = at
 		}
@@ -268,7 +248,7 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	if len(ids) > 0 {
 		view.Wait = "/server/wait?" + ids.Encode()
 	}
-	return s.render(w, r, status, "server", "Server", view)
+	return s.render(w, r, status, "server", texts.Of("server.title"), view)
 }
 
 // waitForServer has the page loaded again once one of its jobs has ended.
@@ -569,13 +549,13 @@ func (s *server) rebootServer(w http.ResponseWriter, r *http.Request) error {
 }
 
 // uptime says how long something has been like that.
-func uptime(since, now time.Time) string {
+func uptime(since, now time.Time) texts.Text {
 	switch d := now.Sub(since); {
 	case d < time.Hour:
-		return "less than an hour"
+		return texts.Of("server.under_an_hour")
 	case d < 2*day:
-		return counted(int(d/time.Hour), "hour")
+		return texts.Of("server.hours", "n", int(d/time.Hour))
 	default:
-		return counted(int(d/day), "day")
+		return texts.Of("server.days", "n", int(d/day))
 	}
 }

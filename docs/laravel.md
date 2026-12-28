@@ -155,7 +155,7 @@ MAIL_MAILER=smtp
 MAIL_URL="smtp://127.0.0.1:25?auto_tls=false"
 ```
 
-Without `auto_tls=false`, Laravel wants a certificate for `127.0.0.1`, which no mail server has. A new site does not reach that port at first: open the tab **Network** of the site, enter 25 under **Allow a port of this server**, and confirm it with a code. Until then, `storage/logs/laravel.log` has "Unable to connect to 127.0.0.1:25 (Connection refused)". A mail that the queue was to send has failed then, and `php current/artisan queue:retry all` does all failed jobs again.
+Without `auto_tls=false`, Laravel wants a certificate for `127.0.0.1`, which no mail server has. A new site does not reach that port at first: open the tab **Network** of the site, unfold **Allow something else**, enter 25 as **A port of this server**, and confirm it with a code. Until then, `storage/logs/laravel.log` has "Unable to connect to 127.0.0.1:25 (Connection refused)". A mail that the queue was to send has failed then, and `php current/artisan queue:retry all` does all failed jobs again.
 
 `MAIL_MAILER=sendmail` does not work in a site. After each change of `.env`, run `php current/artisan config:clear` and `simple-panel site reload`.
 
@@ -230,7 +230,7 @@ If the migrations change something that a job at work still needs, have the queu
 
 - **500, or an empty page.** Look at `storage/logs/laravel.log` in the project, and at the tab **Logs**.
 - **404 or 403 from nginx.** The public directory of the site is empty, or the project is in another one. The tab **Overview** says which one it is.
-- **"Connection refused" or "Could not connect to server", with an address of this server or of a private network.** A new site does not reach other services there. The tab **Network** lists it under **Refused lately** and says what to enter to allow it, see [If something is refused](sites.md#if-something-is-refused). For the mail server on this server, see [Mails](#mails). For PostgreSQL on this server, allow the port 5432 on the tab **Network**. MariaDB, the Redis on the tab **Redis** and everything in the internet need nothing.
+- **"Connection refused" or "Could not connect to server", with an address of this server or of a private network.** A new site does not reach other services there. The tab **Network** lists it under **Refused lately**, and you allow it there, see [If something is refused](sites.md#if-something-is-refused). For the mail server on this server, see [Mails](#mails). For PostgreSQL on this server, allow the port 5432 on the tab **Network**. MariaDB, the Redis on the tab **Redis** and everything in the internet need nothing.
 - **Nobody gets a mail, and there is no error.** See [Mails](#mails).
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **A command says that a PHP extension is missing.** See [Extensions](php.md#extensions).

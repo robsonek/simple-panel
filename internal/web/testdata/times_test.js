@@ -38,7 +38,7 @@ const page = (zone, ...elements) => {
 			return { nextNode: () => ++i < nodes.length, get currentNode() { return nodes[i]; } };
 		},
 	};
-	vm.runInNewContext(script, {
+	vm.runInNewContext(script, { location: { hash: "" },
 		document, window: { addEventListener() {} }, localStorage: { getItem: () => null }, NodeFilter: { SHOW_TEXT: 4 },
 		matchMedia: () => ({ addEventListener() {} }), setTimeout, setInterval, console,
 	});
