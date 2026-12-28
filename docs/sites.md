@@ -34,7 +34,7 @@ Enter under **Forward requests to** where the requests go: scheme, host and port
 
 An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on. Let the application listen at `127.0.0.1`, at a port below 32768. A site here whose [network is open](#what-a-site-reaches) can connect to it directly, past the password of its site.
 
-The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. A name as the target is not checked for that, because its owner can change where it leads, so use only names that you trust.
+The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. It cannot be `168.63.129.16` either, where Azure tells its servers what to do. A name as the target is not checked for that, because its owner can change where it leads, so use only names that you trust.
 
 If the target has `https`, its certificate has to be valid. Turn on **Accept any certificate** only for a target that you trust and that has no valid one.
 

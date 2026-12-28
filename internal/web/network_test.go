@@ -430,6 +430,7 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 		{"/allow-network", "network", "10.0.0.5:5432", "network", "Enter only the address here, 10.0.0.5, and the port 5432 in the next field."},
 		{"/allow-network", "network", "[fd00::1]", "network", "Enter the address without brackets: fd00::1"},
 		{"/allow-network", "network", "100.100.100.200", "network", "clouds hand out the secrets of the server"},
+		{"/allow-network", "network", "168.63.129.16", "network", "A site only reaches the name server at this address."},
 		{"/allow-network", "network", "127.0.0.1", "network", "allow a port of this server instead."},
 		{"/allow-network", "network", "169.254.169.254", "network", "clouds hand out the secrets of the server"},
 	} {
@@ -1023,4 +1024,18 @@ func TestOtherChangesKeepTheNetwork(t *testing.T) {
 	p.change(p.get(site+"/settings"), site+"/settings", "enabled", "-")
 	p.done()
 	wantText(t, "disabled", p.get(p.path), "The site is disabled", "For its SSH sessions this counts nevertheless", "Closed This site")
+}
+
+// Of 168.63.129.16, a closed site only reaches the name server, although it is an address of the internet.
+func TestThePlatformOfAzureIsNoException(t *testing.T) {
+	if got := networkMistake("168.63.129.16"); !strings.HasSuffix(got, "A site only reaches the name server at this address.") {
+		t.Errorf("%q", got)
+	}
+	target, err := ident.ParseProxyTarget("http://168.63.129.16:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addresses, _ := ownTarget(api.SiteSpec{Proxy: &target}); len(addresses) != 0 {
+		t.Errorf("%v: the rules leave this out", addresses)
+	}
 }
