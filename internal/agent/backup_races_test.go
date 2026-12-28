@@ -352,7 +352,7 @@ func TestForgettingTheRemotePlace(t *testing.T) {
 	settings := s.read(remotePath)
 	_, moved := s.SetUpRemote(t.Context(), RemoteOptions{Config: otherPlace(), Create: true}, quiet)
 	for what, err := range map[string]error{"the setup": moved, "to give it up": s.ForgetRemote(t.Context())} {
-		if err == nil || !strings.Contains(err.Error(), retentionPath) || !strings.Contains(err.Error(), "Correct the file by hand") {
+		if err == nil || !strings.Contains(err.Error(), retentionPath) || !strings.Contains(err.Error(), "say everything") {
 			t.Errorf("%s with a damaged file: %v", what, err)
 		}
 	}
