@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // goodSettings are those of a server that needs no advice.
@@ -110,7 +111,7 @@ func TestAdviceOf(t *testing.T) {
 				text += "!"
 			}
 			got = append(got, text)
-			if a.Title == "" || !strings.HasSuffix(a.Why, ".") || strings.Count(a.Why, ". ") > 3 || strings.Contains(a.Command, "\n") {
+			if why := texts.InEnglish(a.Why); a.Title == nil || !strings.HasSuffix(why, ".") || strings.Count(why, ". ") > 3 || strings.Contains(a.Command, "\n") {
 				t.Errorf("%s: %+v", tt.name, a)
 			}
 			if adviceTopics[a.Key] == "" {
@@ -211,8 +212,8 @@ func TestAdviceSaysWhatGoesWhenTheMemoryIsFull(t *testing.T) {
 		t.Fatalf("%+v", all)
 	}
 	for _, a := range all {
-		if !strings.Contains(a.Why, "PHP of") || !strings.Contains(a.Why, "visitors see errors") || strings.Contains(a.Why, "often MariaDB") {
-			t.Errorf("%s: %s", a.Key, a.Why)
+		if !strings.Contains(texts.InEnglish(a.Why), "PHP of") || !strings.Contains(texts.InEnglish(a.Why), "visitors see errors") || strings.Contains(texts.InEnglish(a.Why), "often MariaDB") {
+			t.Errorf("%s: %s", a.Key, texts.InEnglish(a.Why))
 		}
 	}
 }
@@ -391,7 +392,7 @@ func TestSettingsThatAreNotKnown(t *testing.T) {
 	p := newServerPanel(t)
 	p.settings.Database, p.settings.DatabaseUnknown = nil, "MariaDB did not answer in time."
 	page := p.wantAdvice("MariaDB", nil, nil)
-	if wantText(t, "MariaDB", page, "the memory of MariaDB. MariaDB did not answer in time."); strings.Contains(page.text(), "in order") || strings.Count(page.text(), "did not answer in time") != 1 {
+	if wantText(t, "MariaDB", page, "the memory of MariaDB. MariaDB did not answer in time."); strings.Contains(page.text(), allInOrder) || strings.Count(page.text(), "did not answer in time") != 1 {
 		t.Errorf("%s", page.text())
 	}
 	page = p.get("/")
@@ -399,14 +400,14 @@ func TestSettingsThatAreNotKnown(t *testing.T) {
 		t.Errorf("%s", page.text())
 	}
 	p.settings = api.ServerSettings{SwapMB: -1, FreeMB: -1}
-	if page := p.wantAdvice("nothing", nil, nil); strings.Contains(page.text(), "in order") {
+	if page := p.wantAdvice("nothing", nil, nil); strings.Contains(page.text(), allInOrder) {
 		t.Errorf("%s", page.text())
 	} else {
 		wantText(t, "nothing", page, "Time zone Not known")
 	}
 	p.silent[api.OpServerSettings] = true
 	page = p.wantAdvice("no answer", nil, nil)
-	if wantText(t, "no answer", page, "could not be checked", "the settings of the server", "Time zone Not known"); strings.Contains(page.text(), "in order") {
+	if wantText(t, "no answer", page, "could not be checked", "the settings of the server", "Time zone Not known"); strings.Contains(page.text(), allInOrder) {
 		t.Errorf("%s", page.text())
 	}
 }
@@ -459,7 +460,7 @@ func TestNotificationsOnThePageOfTheServer(t *testing.T) {
 	if home := p.get("/").text(); strings.Contains(home, "it says no") {
 		t.Error("the dashboard warns of a single attempt")
 	}
-	const none = "Nobody gets a mail when something needs you"
+	const none = "You get no mail when something goes wrong"
 	p.notify = api.NotifyStatus{}
 	page = p.get("/server").text()
 	if !strings.Contains(page, none) || !strings.Contains(page, "sudo simple-panel notify setup") || strings.Contains(page, "Mail server") {
@@ -528,8 +529,8 @@ func TestAdviceAboutPeople(t *testing.T) {
 		if a.hiddenBy(before.State) || !a.hiddenBy(adviceAboutPeople(people, "").State) || len(a.State) > maxAdviceState {
 			t.Errorf("%d people: the state %q after %q", i+1, a.State, before.State)
 		}
-		if named := strings.Count(a.Why, "person"); named != min(i+1, 10) || strings.Contains(a.Why, "2 more") != (i == 11) {
-			t.Errorf("%d people: %s", i+1, a.Why)
+		if named := strings.Count(texts.InEnglish(a.Why), "person"); named != min(i+1, 10) || strings.Contains(texts.InEnglish(a.Why), "2 more") != (i == 11) {
+			t.Errorf("%d people: %s", i+1, texts.InEnglish(a.Why))
 		}
 		before = a
 	}
@@ -538,7 +539,7 @@ func TestAdviceAboutPeople(t *testing.T) {
 // "Nothing is wrong" is only said if that is so.
 func TestAdviceAboutPeopleWhileAGuardFails(t *testing.T) {
 	people := []api.Person{{Name: "jan", UID: 20001}}
-	if a := adviceAboutPeople(people, "the program x is there"); strings.Contains(a.Why, "Nothing is wrong") || !strings.Contains(a.Why, "there: the program x is there; if this is all right for you, hide it.") || a.hiddenBy(adviceAboutPeople(people, "").State) {
+	if a := adviceAboutPeople(people, "the program x is there"); strings.Contains(texts.InEnglish(a.Why), "Nothing is wrong") || !strings.Contains(texts.InEnglish(a.Why), "there: the program x is there. If this is all right for you, hide it.") || a.hiddenBy(adviceAboutPeople(people, "").State) {
 		t.Errorf("%+v", a)
 	}
 }
@@ -550,7 +551,7 @@ func TestOpenSitesAreARecommendation(t *testing.T) {
 		paths = append(paths, sitePath(p.activeSite(name, "kind", "static"))+"/network")
 	}
 	open, closed := &api.NetworkSpec{}, &api.NetworkSpec{Closed: true}
-	const some, one, dashboard = "2 sites reach everything on this server and in its private network", "1 site reaches everything on this server and in its private network", "Nothing needs you right now."
+	const some, one, dashboard = "2 sites reach everything on this server", "1 site reaches everything on this server", "Nothing needs you right now."
 	p.networks = map[string]*api.NetworkSpec{"a.example": open, "b.example": open, "c.example": closed}
 
 	page := p.wantAdvice("two are open", []string{"open-sites"}, nil)

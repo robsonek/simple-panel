@@ -162,7 +162,7 @@ func TestUpgradeFrom040WithMails(t *testing.T) {
 	if out, err := simplePanel("notify", "show"); err == nil || !strings.Contains(out, "sudo simple-panel notify setup") {
 		t.Errorf("notify show: %v, %s", err, out)
 	}
-	if page := b.get(t, "/server"); !strings.Contains(page.body, "Nobody gets a mail when something needs you") {
+	if page := b.get(t, "/server"); !strings.Contains(page.body, "You get no mail when something goes wrong") {
 		t.Error("nobody recommends mails")
 	}
 
