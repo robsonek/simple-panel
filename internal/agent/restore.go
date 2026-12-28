@@ -1212,7 +1212,7 @@ func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table handmade
 		return err
 	}
 	if table.Deleted {
-		return os.Remove(a.at(path)) // its record stays, so that the page still says that it is missing
+		return a.removeAlone(path) // the page still says that it is missing
 	}
 	return a.writeFile(file{path: path, data: table.Content, mode: 0o644, byHand: true})
 }
