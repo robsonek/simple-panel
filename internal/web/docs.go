@@ -36,7 +36,7 @@ var help = map[string]string{
 	"job":               "server.md#jobs",
 	"jobs":              "server.md#jobs",
 	"php":               "php.md",
-	"server":            "server.md",
+	"server":            "server.md#the-page-of-the-server",
 	"server_disk":       "server.md#what-takes-space-on-the-disk",
 	"sites_access":      "sites.md#who-can-open-a-site",
 	"sites_backups":     "backups.md#restoring-a-site",

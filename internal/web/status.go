@@ -13,6 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // This is what "simple-panel status" says. It is made here, from the same warnings as the dashboard and the overview
@@ -236,7 +237,7 @@ func (h *health) fillServer(to *status.Server) {
 	}
 	for _, a := range h.Advice {
 		if !a.warns() {
-			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Names: a.Names(), Title: a.Title, Text: a.Why, Command: a.Command})
+			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Names: a.Names(), Title: texts.InEnglish(a.Title), Text: texts.InEnglish(a.Why), Command: a.Command})
 		}
 	}
 }
@@ -714,7 +715,7 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 		if job.Result == status.CronFailed {
 			run := describeRun(*state, wanted.Command, time.UTC)
 			h.warn(warning{Key: "cron-failed", Site: name, Names: number, Kind: "danger", Title: title("has failed"),
-				Text: strings.TrimSpace("The last run: " + run.Outcome.Label + ". Its output is on the tab Cron of the site. " + run.Note)})
+				Text: strings.TrimSpace("The last run: " + texts.InEnglish(run.Outcome.Label) + ". Its output is on the tab Cron of the site. " + run.Note)})
 		}
 	}
 }

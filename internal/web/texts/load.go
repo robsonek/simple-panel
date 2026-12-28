@@ -1,0 +1,260 @@
+package texts
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const source = "en"
+
+// entry is one text of a language.
+type entry struct {
+	forms  map[string][]part // by category, or only one with the name ""
+	plural *plural           // nil if it does not depend on a number
+	names  []string          // of the values that it takes
+}
+
+// own are the texts that this package needs itself, and their values.
+var own = map[string][]string{
+	"language.months":    nil, // twelve words, as they stand in a date
+	"language.day":       {"day", "month", "year"},
+	"language.time":      {"clock", "day", "month", "year"},
+	"language.and":       {"last", "list"},
+	"language.thousands": nil, // the sign between them
+}
+
+// Own reports whether this package uses a text itself.
+func Own(key string) bool { return strings.HasPrefix(key, "language.") }
+
+// Load reads all languages, by their tags. Its error names everything that is wrong with them: a text
+// that cannot be read, or one of another language that has other values, links or code than the English
+// one, or that English does not have. What another language lacks is English there.
+func Load(files fs.FS) (map[string]*Language, error) {
+	english, err := loadLanguage(files, source)
+	if err != nil {
+		return nil, err
+	}
+	for key, names := range own {
+		if e := english.entries[key]; e == nil || !slices.Equal(e.names, names) {
+			return nil, fmt.Errorf("%s: %s is missing, or takes other values than %q", source, key, names)
+		}
+	}
+	languages := map[string]*Language{source: english}
+	dirs, err := fs.ReadDir(files, ".")
+	if err != nil {
+		return nil, err
+	}
+	var wrong []error
+	for _, dir := range dirs {
+		if dir.Name() == source {
+			continue
+		}
+		l, err := loadLanguage(files, dir.Name())
+		if err != nil {
+			wrong = append(wrong, err)
+			continue
+		}
+		wrong = append(wrong, l.follow(english))
+		languages[l.Tag] = l
+	}
+	for _, l := range languages {
+		if months := l.entries["language.months"].forms[""]; len(months) != 1 || len(strings.Fields(months[0].text)) != 12 {
+			wrong = append(wrong, fmt.Errorf("%s: language.months has not twelve words", l.Tag))
+		}
+	}
+	return languages, errors.Join(wrong...)
+}
+
+// follow compares a language with the English one, and takes from that what is missing.
+func (l *Language) follow(english *Language) error {
+	var wrong []error
+	for _, key := range slices.Sorted(maps.Keys(l.entries)) {
+		is, want := l.entries[key], english.entries[key]
+		if want == nil {
+			wrong = append(wrong, fmt.Errorf("%s: %s: there is no such text in English", l.Tag, key))
+			continue
+		}
+		if has, wants := is.content(), want.content(); !slices.Equal(has, wants) {
+			wrong = append(wrong, fmt.Errorf("%s: %s has %q, and the English text %q", l.Tag, key, has, wants))
+		} else if is.plural != nil && !slices.Contains(want.names, "n") {
+			wrong = append(wrong, fmt.Errorf("%s: %s has forms for a number, and the English text gets none", l.Tag, key))
+		}
+		is.names = want.names
+	}
+	for key, e := range english.entries {
+		if l.entries[key] == nil {
+			l.entries[key] = e // with the plurals of English
+		}
+	}
+	return errors.Join(wrong...)
+}
+
+var (
+	name = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	tag  = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
+	// markup is what somebody wrote who took a text for HTML. It would be shown as it stands.
+	markup = regexp.MustCompile(`<[A-Za-z/!]|&#?[A-Za-z0-9]+;`)
+)
+
+func loadLanguage(files fs.FS, dir string) (*Language, error) {
+	rule, ok := pluralOf(dir)
+	if !tag.MatchString(dir) || !ok {
+		return nil, fmt.Errorf("%s: this is no language with a rule in plurals.go", dir)
+	}
+	l := &Language{Tag: dir, entries: map[string]*entry{}}
+	list, err := fs.ReadDir(files, dir)
+	if err != nil {
+		return nil, err
+	}
+	var wrong []error
+	for _, file := range list {
+		path := dir + "/" + file.Name()
+		page, isJSON := strings.CutSuffix(file.Name(), ".json")
+		if !isJSON || !name.MatchString(page) {
+			wrong = append(wrong, fmt.Errorf("%s: a file of texts has a name such as sites_list.json", path))
+			continue
+		}
+		data, err := fs.ReadFile(files, path)
+		if err != nil {
+			return nil, err
+		}
+		texts, err := readFile(data)
+		if err != nil {
+			wrong = append(wrong, fmt.Errorf("%s: %w", path, err))
+			continue
+		}
+		for _, key := range slices.Sorted(maps.Keys(texts)) {
+			e, err := newEntry(texts[key], rule)
+			if err == nil && !name.MatchString(key) {
+				err = errors.New("a name has only a to z, 0 to 9 and _")
+			}
+			if err != nil {
+				wrong = append(wrong, fmt.Errorf("%s: %s: %w", path, key, err))
+				continue
+			}
+			l.entries[page+"."+key] = e
+		}
+	}
+	return l, errors.Join(wrong...)
+}
+
+// readFile returns the forms of each text by its name. A name that is there twice is an error, which
+// json.Unmarshal would not see.
+func readFile(data []byte) (map[string]map[string]string, error) {
+	in := json.NewDecoder(bytes.NewReader(data))
+	texts := map[string]map[string]string{}
+	err := readObject(in, func(name string, value json.Token) error {
+		if texts[name] != nil {
+			return fmt.Errorf("%s is there twice", name)
+		}
+		forms := map[string]string{}
+		texts[name] = forms
+		if words, ok := value.(string); ok {
+			forms[""] = words
+			return nil
+		}
+		if value != json.Delim('{') {
+			return fmt.Errorf("%s is no text", name)
+		}
+		return readMembers(in, func(category string, value json.Token) error {
+			words, ok := value.(string)
+			if _, twice := forms[category]; !ok || twice || category == "" {
+				return fmt.Errorf("%s: the form %q is no text, or there twice", name, category)
+			}
+			forms[category] = words
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := in.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("there is something after the texts")
+	}
+	return texts, nil
+}
+
+func readObject(in *json.Decoder, member func(name string, value json.Token) error) error {
+	if begin, err := in.Token(); err != nil {
+		return err
+	} else if begin != json.Delim('{') {
+		return errors.New("this is no object")
+	}
+	return readMembers(in, member)
+}
+
+// readMembers reads what follows after the { of an object, up to its end.
+func readMembers(in *json.Decoder, member func(name string, value json.Token) error) error {
+	for in.More() {
+		name, err := in.Token()
+		if err != nil {
+			return err
+		}
+		value, err := in.Token()
+		if err != nil {
+			return err
+		}
+		if err := member(fmt.Sprint(name), value); err != nil {
+			return err
+		}
+	}
+	_, err := in.Token()
+	return err
+}
+
+func newEntry(forms map[string]string, rule plural) (*entry, error) {
+	e := &entry{forms: map[string][]part{}}
+	for _, category := range slices.Sorted(maps.Keys(forms)) {
+		words := forms[category]
+		switch {
+		case words == "":
+			return nil, errors.New("it is empty")
+		case strings.Trim(words, " \t\r\n") != words:
+			return nil, errors.New("it begins or ends with a space, so it is a piece of a sentence")
+		case markup.MatchString(words):
+			return nil, fmt.Errorf("%q is HTML", markup.FindString(words))
+		}
+		parts, err := parse(words)
+		if err != nil {
+			return nil, err
+		}
+		e.forms[category] = parts
+	}
+	if _, single := e.forms[""]; !single {
+		if wrong := rule.lacks(e.forms); wrong != "" {
+			return nil, errors.New(wrong)
+		}
+		e.plural = &rule
+		e.names = append(e.names, "n")
+	}
+	var first []string
+	for i, category := range slices.Sorted(maps.Keys(e.forms)) {
+		has := slices.DeleteFunc(content(e.forms[category]), func(s string) bool { return s == "{n}" })
+		if i == 0 {
+			first = has
+		} else if !slices.Equal(first, has) {
+			return nil, fmt.Errorf("its forms have different values, links or code: %q and %q", first, has)
+		}
+		e.names = namesIn(e.forms[category], e.names)
+	}
+	slices.Sort(e.names)
+	return e, nil
+}
+
+// content returns what the text has that no language changes.
+func (e *entry) content() []string {
+	var all []string
+	for _, parts := range e.forms {
+		all = append(all, content(parts)...)
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
+}

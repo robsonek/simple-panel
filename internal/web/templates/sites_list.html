@@ -1,38 +1,38 @@
 {{define "content" -}}
 <div class="page-head">
-  <h1>{{.Title}}</h1>
-  {{if .Data.Sites}}<a class="btn btn-primary" href="/sites/new">Add site</a>{{end}}
+  <h1>{{say .Title}}</h1>
+  {{if .Data.Sites}}<a class="btn btn-primary" href="/sites/new">{{text "sites_list.add"}}</a>{{end}}
 </div>
 {{template "site-wait" .Data.Wait}}
 {{if .Data.Unchecked -}}
-<div class="alert alert-warning" role="status">It could not be checked whether these sites are complete on the server: the agent of the panel has not answered.</div>
+<div class="alert alert-warning" role="status">{{text "sites_list.unchecked"}}</div>
 {{- end}}
 {{if .Data.Sites -}}
 <div class="card">
   <table class="table table-vcenter card-table list-table">
-    <caption class="visually-hidden">Sites on this server, by domain</caption>
-    <thead><tr><th scope="col">Domain</th><th scope="col">Kind</th><th scope="col">PHP</th><th scope="col">Disk space</th><th scope="col">State</th></tr></thead>
+    <caption class="visually-hidden">{{text "sites_list.table"}}</caption>
+    <thead><tr><th scope="col">{{text "sites_list.domain"}}</th><th scope="col">{{text "sites_list.kind"}}</th><th scope="col">{{text "sites_list.php"}}</th><th scope="col">{{text "sites_list.size"}}</th><th scope="col">{{text "sites_list.state"}}</th></tr></thead>
     <tbody>
     {{range .Data.Sites -}}
     {{/* The server may still use earlier settings. */ -}}
-    {{$note := ""}}{{if eq .Status "attention"}}{{$note = " (requested)"}}{{end -}}
+    {{$requested := eq .Status "attention" -}}
     <tr>
       <td class="list-title"><a href="/sites/{{.ID}}">{{.Spec.Domain}}</a></td>
-      <td>{{(kindOf .Spec).Label}}{{$note}}</td>
-      <td>{{with .Spec.PHP}}<span class="phone-only">PHP </span>{{.Version}}{{$note}}{{if index $.Data.Unsupported .Version.String}} <strong class="support-warning">no security fixes</strong>{{end}}{{end}}</td>
-      <td><span class="phone-only">Disk: </span>{{index $.Data.Sizes .ID}}</td>
+      <td>{{$kind := (kindOf .Spec).Label}}{{if $requested}}{{text "sites_list.requested" "setting" $kind}}{{else}}{{say $kind}}{{end}}</td>
+      <td>{{with .Spec.PHP}}<span class="phone-only">{{text "sites_list.php"}} </span>{{if $requested}}{{text "sites_list.requested" "setting" .Version}}{{else}}{{.Version}}{{end}}{{if index $.Data.Unsupported .Version.String}} <strong class="support-warning">{{text "sites_list.no_fixes"}}</strong>{{end}}{{end}}</td>
+      <td><span class="phone-only">{{text "sites_list.size_on_phone"}} </span>{{say (index $.Data.Sizes .ID)}}</td>
       <td class="list-state">{{with index $.Data.Troubles .ID}}{{template "status-label" .}}{{else}}{{template "site-status" .Status}}{{end}}</td>
     </tr>
     {{end -}}
     </tbody>
   </table>
 </div>
-<p class="mt-3">The page <a href="/server/disk">Disk space</a> shows what each site is made of, the largest first.</p>
+<p class="mt-3">{{text "sites_list.compare" "disk" "/server/disk"}}</p>
 {{- else -}}
 <div class="card card-body empty-note">
-  <p><strong>No sites yet.</strong></p>
-  <p>A site gets its own system user and directory, and its own PHP process if it needs one.</p>
-  <div><a class="btn btn-primary" href="/sites/new">Add the first site</a></div>
+  <p>{{text "sites_list.none"}}</p>
+  <p>{{text "sites_list.what_it_gets"}}</p>
+  <div><a class="btn btn-primary" href="/sites/new">{{text "sites_list.add_first"}}</a></div>
 </div>
 {{- end}}
 <div hx-get="/sites/unlisted" hx-trigger="load" aria-live="polite"></div>
@@ -42,7 +42,7 @@
 {{define "unlisted-sites" -}}
 {{if . -}}
 <div class="alert alert-warning mt-3 mb-0">
-  <p>The server also has {{if eq (len .) 1}}a site that the panel does not know. It goes{{else}}sites that the panel does not know. They go{{end}} on as before. The panel usually takes over such a site by itself, unless a job is still running, its last change was interrupted, or another site has one of its names. Load this page again once all jobs have ended. If it is still here, add a site with the same domain: the panel says what that changes before it does it.</p>
+  <p>{{text "sites_list.unlisted" "n" (len .)}}</p>
   <ul class="drift">
     {{range .}}<li>{{.}}</li>
     {{end -}}

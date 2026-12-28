@@ -1,11 +1,11 @@
 {{define "layout" -}}
 <!doctype html>
-<html lang="en">
+<html lang="{{language}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
-<title>{{.Title}} · simple-panel</title>
+<title>{{plain .Title}} · simple-panel</title>
 <link rel="icon" href="{{static "icon.svg"}}">
 <link rel="stylesheet" href="{{static "vendor/tabler/tabler.min.css"}}">
 <link rel="stylesheet" href="{{static "app.css"}}">

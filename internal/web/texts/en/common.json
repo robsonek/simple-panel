@@ -1,0 +1,20 @@
+{
+  "kind_php": "PHP application",
+  "kind_proxy": "Reverse proxy",
+  "kind_static": "Static files",
+  "site_active": "Active",
+  "site_attention": "Needs attention",
+  "site_being_restored": "Being put back",
+  "site_disabled": "Disabled",
+  "site_missing": "Not on the server",
+  "site_no_files": "Files are gone",
+  "site_no_user": "Its user is gone",
+  "site_not_complete": "Not complete",
+  "site_not_deleted": "Not deleted completely",
+  "site_unknown": "Not known",
+  "site_working": "Working",
+  "unchecked": "This could not be checked: {names}",
+  "unchecked_item": "{names}: {why}",
+  "unchecked_why": "This could not be checked: {names}. {why}",
+  "warning": "Warning:"
+}
