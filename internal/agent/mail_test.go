@@ -1,15 +1,16 @@
 package agent
 
 import (
-	"bytes"
+	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // The program that mail() starts, with the mail server that the server has.
@@ -64,16 +65,14 @@ func TestSendmailOfASite(t *testing.T) {
 				write("postdrop", "", 0o755)
 			}
 			own, log := write("own", script, 0o755), write("php.log", "", 0o600)
-			run := func(stderr *os.File, args ...string) (stdout string, said string, code int) {
-				cmd := exec.Command("/bin/sh", append([]string{own}, args...)...)
-				cmd.Stdin = strings.NewReader("To: a\n\nb")
-				var out, errs bytes.Buffer
-				cmd.Stdout, cmd.Stderr = &out, &errs
-				if stderr != nil {
-					cmd.Stderr = stderr
+			run := func(args ...string) (stdout string, said string, code int) {
+				res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: "/bin/sh", Args: append([]string{own}, args...), Stdin: strings.NewReader("To: a\n\nb")})
+				if exit, ok := errors.AsType[*sysrun.ExitError](err); ok {
+					code = exit.Code
+				} else if err != nil {
+					t.Fatal(err)
 				}
-				_ = cmd.Run() // the exit code says how it went
-				return out.String(), errs.String(), cmd.ProcessState.ExitCode()
+				return res.Stdout, res.Stderr, code
 			}
 			logged := func() string {
 				data, err := os.ReadFile(log)
@@ -82,7 +81,7 @@ func TestSendmailOfASite(t *testing.T) {
 				}
 				return string(data)
 			}
-			stdout, said, code := run(nil, "--log", log, "-t", "-i", "-fme@example.com")
+			stdout, said, code := run("--log", log, "-t", "-i", "-fme@example.com")
 			if tt.refused == "" {
 				if stdout != "sent -t -i -fme@example.com: To: a\n\nb\n" || said != "" || code != 0 || logged() != "" {
 					t.Errorf("%q %q %d, log %q", stdout, said, code, logged())
@@ -93,20 +92,17 @@ func TestSendmailOfASite(t *testing.T) {
 			if stdout != "" || !line.MatchString(said) || code != 1 || logged() != said {
 				t.Errorf("%q %q %d, log %q", stdout, said, code, logged())
 			}
-			if _, said, code := run(nil, "-t"); code != 1 || !line.MatchString(said) || strings.Count(logged(), "\n") != 1 {
+			if _, said, code := run("-t"); code != 1 || !line.MatchString(said) || strings.Count(logged(), "\n") != 1 {
 				t.Errorf("without a log: %q %d", said, code)
 			}
 			if runtime.GOOS != "linux" {
 				return
 			}
 			// As for PHP-FPM.
-			file, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer file.Close()
-			if _, _, code := run(file, "--log", log, "-t"); code != 1 || strings.Count(logged(), "\n") != 2 {
-				t.Errorf("with the log as stderr: %d, %q", code, logged())
+			script = "#!/bin/sh\nexec 2>>'" + log + "'\n" + strings.TrimPrefix(script, "#!/bin/sh\n")
+			own = write("own", script, 0o755)
+			if _, said, code := run("--log", log, "-t"); said != "" || code != 1 || strings.Count(logged(), "\n") != 2 {
+				t.Errorf("with the log as stderr: %d, %q, %q", code, said, logged())
 			}
 		})
 	}
