@@ -21,6 +21,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sshd"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -31,6 +32,8 @@ const (
 	sshPortsWait = 5 * time.Second
 	// listenersWait is how long the look at the open files of all processes may take.
 	listenersWait = 5 * time.Second
+	// chainsWait is how long nft may take to say which chains there are.
+	chainsWait = 2 * time.Second
 )
 
 // serverPlace is where this server is in the network.
@@ -102,6 +105,8 @@ type portUse struct {
 	api.NetworkUse
 	foreign bool           // a program there belongs to a site that the panel does not know, or nobody knows to whom
 	sites   []ident.Domain // whose programs listen there
+	mail    bool           // the mail server listens there, see isMailServer
+	others  bool           // and so does anybody else
 }
 
 // siteTarget is where a site forwards its requests to.
@@ -115,11 +120,11 @@ type siteTarget struct {
 
 // networkUses is what is known about some ports of this server and about networks.
 type networkUses struct {
-	place       serverPlace
-	first, last int // the ports that the kernel chooses
-	ports       map[ident.Port]*portUse
-	targets     []siteTarget
-	unknown     []string // what could not be found out, in sentences
+	place    serverPlace
+	forwards bool // see mayForward
+	ports    map[ident.Port]*portUse
+	targets  []siteTarget
+	unknown  []string // what could not be found out, in sentences
 }
 
 // usesOf finds out what these are there for today.
@@ -130,10 +135,6 @@ func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkA
 			slog.Error("not everything is known about the ports of this server", "problem", sentence, "error", err)
 		}
 		uses.unknown = append(uses.unknown, sentence)
-	}
-	var err error
-	if uses.first, uses.last, err = a.localRange(); err != nil {
-		unknown("It is not known which ports of this server the system gives to programs which ask for any.", err)
 	}
 	all := false // targets, because a network is asked about with all its ports
 	targets := map[string]bool{}
@@ -151,6 +152,7 @@ func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkA
 		return uses
 	}
 	_, before := a.running()
+	var err error
 	uses.targets, err = a.findTargets(ctx, func(port int) bool { return all || targets[strconv.Itoa(port)] })
 	if busy, after := a.running(); busy != (ident.Domain{}) || after != before { // its record says what it had
 		unknown("A site is being changed right now, so its application may be at one of these places. Load this again in a moment.", nil)
@@ -169,6 +171,9 @@ func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkA
 		unknown("It is not known at which ports SSH listens.", err)
 	} else if !slices.ContainsFunc(fixed, func(f api.FixedPort) bool { return f.Purpose == sshPurpose }) {
 		unknown("It is not known at which ports SSH listens: neither its settings nor systemd have any.", nil)
+	}
+	if uses.forwards, err = a.mayForward(ctx); err != nil {
+		unknown("It is not known whether rules of this server send connections to its ports somewhere else.", err)
 	}
 	for port, use := range uses.ports {
 		use.Panel = port.String() == PanelPort
@@ -203,21 +208,34 @@ func cut[T any](all []T) ([]T, bool) {
 	return all, false
 }
 
-// port tells about a port of this server that usesOf was asked for. Offer says whether a button may allow it to a site, and
-// so whether it is no matter of anybody else.
+// offers is the whole list of what has to be so before a page has a button that allows a port of this server to a site. An
+// exception opens the port at every address of the server, and the button says that nobody else has anything there. So each line
+// is something that was found out, and never only that nothing speaks against it: what is not on this list, or could not be
+// found out, has no button. The owner can still allow it by hand. Who comes to the port later is not known to anybody, so the
+// page asks again right before it allows it.
+//
+// A program that takes connections can pass them on to the application of another site, such as nginx, haproxy or socat, and a
+// database can have what is of another site in it. Nothing tells that from outside. So only the mail server counts, which has
+// mail from everybody on this server and belongs to no site.
+func (u networkUses) offers(port ident.Port) bool {
+	known := u.ports[port]
+	return len(u.unknown) == 0 && // every question had its answer
+		len(u.place.bridges) == 0 && !u.forwards && // who connects to an address gets to who listens there
+		!known.Panel && !known.SSH && // also before they listen
+		len(u.targetsAt(port.String(), u.place.isHere)) == 0 && // no site has its application there, running or not
+		known.mail && !known.others // at every address, for TCP and UDP, only the mail server listens
+}
+
+// port tells about a port of this server that usesOf was asked for.
 func (u networkUses) port(port ident.Port, site ident.Domain) api.NetworkPort {
 	known := u.ports[port]
 	targets := u.targetsAt(port.String(), u.place.isHere)
 	other := func(d ident.Domain) bool { return d != site }
-	number := portNumber(port)
-	answer := api.NetworkPort{Port: port, Use: known.NetworkUse}
+	answer := api.NetworkPort{Port: port, Use: known.NetworkUse, Offer: u.offers(port)}
 	answer.Use.OtherSite = known.foreign || slices.ContainsFunc(targets, other) || slices.ContainsFunc(known.sites, other)
-	// What Docker forwards by itself has no listener, and the container behind a port can be the application of another site
-	// that has its address there.
-	answer.Use.Bridge = len(known.Listeners) == 0 && len(u.place.bridges) > 0
-	container := answer.Use.Bridge || slices.ContainsFunc(known.Listeners, func(l api.NetworkListener) bool { return l.Container })
-	answer.Offer = len(u.unknown) == 0 && !known.Panel && !known.SSH && !answer.Use.OtherSite && !container &&
-		(number < u.first || number > u.last) // otherwise refuseExceptions has something against it
+	// What Docker forwards by itself comes before every listener, and the container behind it can be the application of another
+	// site that has its address there.
+	answer.Use.Bridge = len(u.place.bridges) > 0 || u.forwards
 	var more, moreListeners bool
 	answer.Use.TargetOf, more = cut(targets)
 	answer.Use.Listeners, moreListeners = cut(known.Listeners)
@@ -225,7 +243,8 @@ func (u networkUses) port(port ident.Port, site ident.Domain) api.NetworkPort {
 	return answer
 }
 
-// network tells about a private network or an address in it. A button is only for one port of one address.
+// network tells about a private network or an address in it. There is never a button for one: who is in the site writes the
+// notes, and nobody here knows whose database is behind an address.
 func (u networkUses) network(access api.NetworkAccess, site ident.Domain) api.NetworkPlace {
 	answer := api.NetworkPlace{Network: access}
 	targets := u.targetsAt(textOf(access.Port), access.Network.Contains)
@@ -234,13 +253,11 @@ func (u networkUses) network(access api.NetworkAccess, site ident.Domain) api.Ne
 	if answer.Never = neverOpened(access.Network); access.Network.IsSingleIP() && u.place.isHere(access.Network.Addr()) {
 		answer.Never = access.Network.Addr().String() + " is this server itself. No exception for a network opens it: allow a port of this server instead."
 	}
-	answer.Offer = len(u.unknown) == 0 && access.Check() == nil && access.Port != nil && access.Network.IsSingleIP() && !answer.Use.Bridge && !answer.Use.OtherSite &&
-		!u.place.isHere(access.Network.Addr())
 	answer.Use.TargetOf, answer.Use.More = cut(targets)
 	return answer
 }
 
-// describe adds to a note who is there, and whether a button may allow it.
+// describe adds to a note who is there, and whether a button may allow a port.
 func (u networkUses) describe(note *api.NetworkNote, site ident.Domain) {
 	switch {
 	case note.Address != nil:
@@ -252,7 +269,6 @@ func (u networkUses) describe(note *api.NetworkNote, site ident.Domain) {
 		if place.Use.Bridge || len(place.Use.TargetOf) > 0 {
 			note.Use = &place.Use
 		}
-		note.Offer = place.Offer && !note.Allowed
 	case note.Port != nil:
 		port := u.port(*note.Port, site)
 		note.Use, note.Offer = &port.Use, port.Offer && !note.Allowed
@@ -473,6 +489,11 @@ func (a *Agent) findListeners(ctx context.Context, uses networkUses) error {
 	}
 	for _, socket := range sockets {
 		use := numbers[socket.Port]
+		if a.isMailServer(socket) {
+			use.mail = true
+		} else {
+			use.others = true
+		}
 		listener := api.NetworkListener{}
 		if domain, ok := sites[socket.UID]; ok {
 			listener.Site = &domain
@@ -491,6 +512,51 @@ func (a *Agent) findListeners(ctx context.Context, uses networkUses) error {
 		}
 	}
 	return nil
+}
+
+// mailServer is the service of one of the two mail servers that Debian sets up, with nothing below it, as a container would be.
+var mailServer = regexp.MustCompile(`(?m)^0::/system\.slice/(postfix|exim4)\.service$`)
+
+// isMailServer reports whether whoever listens is the mail server of Debian. The name of a process does not tell that, nor does
+// the port: it has to be the program of the package, in its own service, at a port for mail.
+func (a *Agent) isMailServer(socket sshd.Listener) bool {
+	if socket.PID == "" || !slices.Contains([]int{25, 465, 587}, socket.Port) {
+		return false
+	}
+	process := a.at(filepath.Join("/proc", socket.PID))
+	groups, err := os.ReadFile(filepath.Join(process, "cgroup"))
+	if err != nil {
+		return false
+	}
+	program, err := os.Readlink(filepath.Join(process, "exe"))
+	service := mailServer.FindSubmatch(groups)
+	return err == nil && service != nil && program == map[string]string{"postfix": "/usr/lib/postfix/sbin/master", "exim4": "/usr/sbin/exim4"}[string(service[1])]
+}
+
+// translating is a chain of nftables that can give the connections of this server another destination.
+var translating = regexp.MustCompile(`type nat hook output`)
+
+// mayForward reports whether a connection from this server to one of its own ports can end somewhere else than at whoever
+// listens there: in a container, at another port or at another server. It only looks for the places where such rules are, as the
+// server has them if Docker, Podman, systemd-nspawn or its owner has any, and not at the rules: what they do together, only the
+// kernel can tell. It does not see what programs in the kernel do (eBPF), and TPROXY.
+func (a *Agent) mayForward(ctx context.Context) (bool, error) {
+	for _, tables := range []string{"/proc/net/ip_tables_names", "/proc/net/ip6_tables_names"} { // of the old iptables
+		names, err := os.ReadFile(a.at(tables))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+		if slices.Contains(strings.Fields(string(names)), "nat") {
+			return true, nil
+		}
+	}
+	if virtual, err := a.exists("/proc/net/ip_vs"); err != nil || virtual { // addresses for several servers
+		return virtual, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, chainsWait)
+	defer cancel()
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: nftProgram, Args: []string{"list", "chains"}})
+	return translating.MatchString(res.Stdout), withStderr(err)
 }
 
 func sameListener(a, b api.NetworkListener) bool {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -58,24 +59,52 @@ func (n notingKernel) note(set string, uid int, address, proto string, port, hou
 	n.noted[set] = append(n.noted[set], fmt.Sprintf("%d . %s . %s . %d expires %dd%dh", uid, address, proto, port, left/24, left%24))
 }
 
-// listeners replaces who listens, given as "port uid pid program service".
+// postfix is the mail server for listeners.
+const postfix = "25 0 7 /usr/lib/postfix/sbin/master /system.slice/postfix.service"
+
+// listeners replaces who listens, given as "port uid pid program service". The port can have an address as in /proc/net/tcp in
+// front of it, and the program its path.
 func (n notingKernel) listeners(all ...string) {
 	n.t.Helper()
+	before, err := filepath.Glob(n.at("/proc/[0-9]*"))
+	for _, process := range before {
+		err = errors.Join(err, os.RemoveAll(process))
+	}
+	if err != nil {
+		n.t.Fatal(err)
+	}
 	table := "  sl  local_address rem_address   st\n"
 	for i, listener := range all {
 		var port, uid int
 		var pid, program, service string
-		if _, err := fmt.Sscan(listener, &port, &uid, &pid, &program, &service); err != nil {
+		address, rest, given := strings.Cut(listener, ":")
+		if !given || len(address) != 8 {
+			address, rest = "0100007F", listener
+		}
+		if _, err := fmt.Sscan(rest, &port, &uid, &pid, &program, &service); err != nil {
 			n.t.Fatal(err)
 		}
-		table += fmt.Sprintf("   %d: 0100007F:%04X 00000000:0000 0A 00000000:00000000 00:00000000 00000000  %d        0 %d 1\n", i, port, uid, 100+i)
+		if strings.HasPrefix(program, "/") {
+			n.link(program, "/proc/"+pid+"/exe")
+			program = filepath.Base(program)
+		}
+		table += fmt.Sprintf("   %d: %s:%04X 00000000:0000 0A 00000000:00000000 00:00000000 00000000  %d        0 %d 1\n", i, address, port, uid, 100+i)
 		n.write("/proc/"+pid+"/comm", program+"\n")
 		n.write("/proc/"+pid+"/cgroup", "0::"+service+"\n")
-		if err := errors.Join(os.MkdirAll(n.at("/proc/"+pid+"/fd"), 0o755), os.Symlink(fmt.Sprintf("socket:[%d]", 100+i), n.at("/proc/"+pid+"/fd/3"))); err != nil {
-			n.t.Fatal(err)
-		}
+		n.link(fmt.Sprintf("socket:[%d]", 100+i), fmt.Sprintf("/proc/%s/fd/%d", pid, 3+i))
 	}
 	n.write("/proc/net/tcp", table)
+}
+
+func (n notingKernel) link(target, path string) {
+	n.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(n.at(path)), 0o755); err != nil {
+		n.t.Fatal(err)
+	}
+	os.Remove(n.at(path)) // one process can listen at several ports
+	if err := os.Symlink(target, n.at(path)); err != nil {
+		n.t.Fatal(err)
+	}
 }
 
 func (n notingKernel) ask(site ident.Domain, asked ...string) api.SiteNetwork {
@@ -138,7 +167,7 @@ func TestWhatASiteHasTried(t *testing.T) {
 	}
 	n.bridges = func() ([]netip.Prefix, error) { return []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}, nil }
 	n.mustEnsure()
-	n.listeners("25 0 7 master /system.slice/system-postfix.slice/postfix@-.service", "4000 0 8 docker-proxy /system.slice/docker.service", "4300 20001 9 evil /user.slice",
+	n.listeners("25 0 7 master /system.slice/postfix.service", "4000 0 8 docker-proxy /system.slice/docker.service", "4300 20001 9 evil /user.slice",
 		"4400 20000 10 evil /user.slice", "4500 1000 11 node /user.slice/user-1000.slice/session-1.scope", "4600 20777 12 evil /x", "80 1000 13 docker-proxy /user.slice")
 	for _, port := range []int{25, 3001, 4000, 4100, 4200, 4300, 4400, 4500, 4600} {
 		n.note("refused4", 20000, "127.0.0.1", "tcp", port, 10)
@@ -173,11 +202,11 @@ func TestWhatASiteHasTried(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	same(t, "refused here", n.brief(got.Refused.Here), []string{
-		"here 3001 tcp 10h Allowed", "here 4000 tcp 10h", "here 4100 tcp 10h", "here 4200 tcp 10h", "here 4300 tcp 10h", "here 4400 tcp 10h Offer", "here 4500 tcp 10h Offer",
-		"here 4600 tcp 10h", "here 25 tcp,udp 30h Offer", "here 8443 tcp 40h", "here 22 tcp 41h", "here 2222 tcp 42h"})
+		"here 3001 tcp 10h Allowed", "here 4000 tcp 10h", "here 4100 tcp 10h", "here 4200 tcp 10h", "here 4300 tcp 10h", "here 4400 tcp 10h", "here 4500 tcp 10h",
+		"here 4600 tcp 10h", "here 25 tcp,udp 30h", "here 8443 tcp 40h", "here 22 tcp 41h", "here 2222 tcp 42h"})
 	same(t, "refused away", n.brief(got.Refused.Away), []string{
-		"10.0.0.5 5432 tcp 5h Allowed", "10.0.0.5 5433 tcp 6h Offer", "10.9.1.1 1 udp 7h Allowed", "224.0.0.1 5353 udp 8h",
-		"172.18.0.2 3000 tcp 11h", "10.0.0.9 3000 tcp 12h", "10.0.0.10 3300 tcp 13h", "10.0.0.11 4100 tcp 14h", "172.18.0.3 9000 tcp 15h", "10.0.0.9 3001 tcp 16h Offer"})
+		"10.0.0.5 5432 tcp 5h Allowed", "10.0.0.5 5433 tcp 6h", "10.9.1.1 1 udp 7h Allowed", "224.0.0.1 5353 udp 8h",
+		"172.18.0.2 3000 tcp 11h", "10.0.0.9 3000 tcp 12h", "10.0.0.10 3300 tcp 13h", "10.0.0.11 4100 tcp 14h", "172.18.0.3 9000 tcp 15h", "10.0.0.9 3001 tcp 16h"})
 	same(t, "refused helpers", n.brief(got.Refused.Helpers), []string{"here 40123 tcp 43h"})
 	same(t, "reached away", n.brief(got.Reached.Away), []string{"10.0.0.8 - icmp 200h", "169.254.169.254 80 tcp 201h", "fd00::8 - icmp 202h", "100.100.100.200 80 tcp 204h", "100.100.100.201 - icmp 205h Allowed"})
 	same(t, "reached helpers", n.brief(got.Reached.Helpers), []string{"here 41000 tcp 203h"})
@@ -188,14 +217,14 @@ func TestWhatASiteHasTried(t *testing.T) {
 	}
 	for port, want := range map[string]string{
 		"3001": `{"Bridge":true}`,
-		"4000": `{"TargetOf":["app.test"],"Listeners":[{"Container":true,"Service":"docker","Program":"docker-proxy"}],"OtherSite":true}`,
+		"4000": `{"TargetOf":["app.test"],"Listeners":[{"Container":true,"Service":"docker","Program":"docker-proxy"}],"Bridge":true,"OtherSite":true}`,
 		"4100": `{"TargetOf":["named.test"],"Bridge":true,"OtherSite":true}`, // nobody knows where that name leads
 		"4200": `{"Bridge":true}`,
-		"4300": `{"Listeners":[{"Site":"b.test"}],"OtherSite":true}`,
-		"4400": `{"Listeners":[{"Site":"a.test"}]}`,
-		"4500": `{"Listeners":[{"Program":"node"}]}`,
-		"4600": `{"Listeners":[{}],"OtherSite":true}`, // of a site that is being created or deleted
-		"25":   `{"Listeners":[{"Service":"postfix","Program":"master"}]}`,
+		"4300": `{"Listeners":[{"Site":"b.test"}],"Bridge":true,"OtherSite":true}`,
+		"4400": `{"Listeners":[{"Site":"a.test"}],"Bridge":true}`,
+		"4500": `{"Listeners":[{"Program":"node"}],"Bridge":true}`,
+		"4600": `{"Listeners":[{}],"Bridge":true,"OtherSite":true}`, // of a site that is being created or deleted
+		"25":   `{"Listeners":[{"Service":"postfix","Program":"master"}],"Bridge":true}`,
 		"8443": `{"Panel":true,"Bridge":true}`, "22": `{"SSH":true,"Bridge":true}`, "2222": `{"SSH":true,"Bridge":true}`, "40123": `{"Bridge":true}`,
 	} {
 		if uses[port] != want {
@@ -209,14 +238,14 @@ func TestWhatASiteHasTried(t *testing.T) {
 			t.Errorf("%s: %s %q, want %s", textOf(note.Address), text, note.Never, want)
 		}
 	}
-	if text, want := useOf(t, got.Ports), `[{"Port":"80","Use":{"Listeners":[{"Program":"docker-proxy"}]},"Offer":true},{"Port":"3001","Use":{"Bridge":true}},{"Port":"4000","Use":`+uses["4000"]+`}]`; text != want {
+	if text, want := useOf(t, got.Ports), `[{"Port":"80","Use":{"Listeners":[{"Program":"docker-proxy"}],"Bridge":true}},{"Port":"3001","Use":{"Bridge":true}},{"Port":"4000","Use":`+uses["4000"]+`}]`; text != want {
 		t.Errorf("ports %s, want %s", text, want)
 	}
 	// What is asked about once more, right before somebody allows it.
 	again, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: a.Domain, Networks: networks(t, "10.0.0.9 3000", "10.0.0.9 3001", "10.0.0.0/8", "10.9.0.0/16", "10.0.0.20", "10.0.0.0/8 9000", "fd00::7 9000")}, quiet)
-	want := `[{"Network":{"Network":"10.0.0.5/32","Port":"5432"},"Use":{},"Offer":true},{"Network":{"Network":"10.9.0.0/16"},"Use":{"TargetOf":["named.test"],"OtherSite":true}},` +
+	want := `[{"Network":{"Network":"10.0.0.5/32","Port":"5432"},"Use":{}},{"Network":{"Network":"10.9.0.0/16"},"Use":{"TargetOf":["named.test"],"OtherSite":true}},` +
 		`{"Network":{"Network":"100.64.0.0/10"},"Use":{"TargetOf":["named.test"],"OtherSite":true}},{"Network":{"Network":"10.0.0.9/32","Port":"3000"},"Use":{"TargetOf":["far.test"],"OtherSite":true}},` +
-		`{"Network":{"Network":"10.0.0.9/32","Port":"3001"},"Use":{},"Offer":true},{"Network":{"Network":"10.0.0.0/8"},"Use":{"TargetOf":["byname.test","far.test","named.test"],"OtherSite":true}},` +
+		`{"Network":{"Network":"10.0.0.9/32","Port":"3001"},"Use":{}},{"Network":{"Network":"10.0.0.0/8"},"Use":{"TargetOf":["byname.test","far.test","named.test"],"OtherSite":true}},` +
 		`{"Network":{"Network":"10.0.0.20/32"},"Use":{"TargetOf":["named.test"],"OtherSite":true}},{"Network":{"Network":"10.0.0.0/8","Port":"9000"},"Use":{}},` +
 		`{"Network":{"Network":"fd00::7/128","Port":"9000"},"Use":{},"Never":"fd00::7 is this server itself. No exception for a network opens it: allow a port of this server instead."}]`
 	if text := useOf(t, again.Networks); err != nil || text != want {
@@ -255,9 +284,10 @@ func TestWhatIsNotKnownAboutPorts(t *testing.T) {
 			n.apply(a)
 			n.apply(b)
 			n.mustEnsure()
-			n.note("refused4", 20000, "127.0.0.1", "tcp", 3000, 1)
+			n.listeners(postfix)
+			n.note("refused4", 20000, "127.0.0.1", "tcp", 25, 1)
 			n.note("refused4", 20000, "10.0.0.5", "tcp", 3000, 1)
-			if got := n.ask(a.Domain); len(got.Unknown) != 0 || !got.Refused.Here[0].Offer || !got.Refused.Away[0].Offer {
+			if got := n.ask(a.Domain); len(got.Unknown) != 0 || !got.Refused.Here[0].Offer {
 				t.Fatalf("%+v", got)
 			}
 			damage.do(n)
@@ -265,7 +295,7 @@ func TestWhatIsNotKnownAboutPorts(t *testing.T) {
 			if len(got.Unknown) != 1 || !strings.Contains(got.Unknown[0], damage.want) || !strings.HasSuffix(got.Unknown[0], ".") {
 				t.Errorf("unknown: %q", got.Unknown)
 			}
-			if len(got.Refused.Here) != 1 || got.Refused.Here[0].Offer || len(got.Refused.Away) != 1 || got.Refused.Away[0].Offer {
+			if len(got.Refused.Here) != 1 || got.Refused.Here[0].Offer || len(got.Refused.Away) != 1 {
 				t.Errorf("%+v", got.Refused)
 			}
 			if got.Refused.Here[0].Use.ListenersUnknown != (name == "programs") {
@@ -479,7 +509,7 @@ func TestProgramsThatDoNotAnswer(t *testing.T) {
 		within           time.Duration
 		problem, unknown string
 	}{
-		"nft":  {nftProgram, nftWait, "nft, which knows the rules and what they have noted, does not answer", ""},
+		"nft":  {nftProgram, nftWait + chainsWait, "nft, which knows the rules and what they have noted, does not answer", "send connections to its ports somewhere else"},
 		"sshd": {sshd.Program, sshPortsWait, "", "because sshd or systemd does not answer"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -720,7 +750,7 @@ func TestWhoElseListens(t *testing.T) {
 	n.write("/proc/net/udp", "  sl  local_address rem_address   st\n   0: 0100007F:0202 00000000:0000 07 00000000:00000000 00:00000000 00000000  107        0 900 1\n")
 	n.write("/proc/net/tcp", "  sl  local_address rem_address   st\n   0: 0100007F:0203 00000000:0000 0A 00000000:00000000 00:00000000 00000000  what        0 901 1\n")
 	got := n.ask(spec.Domain, "514", "515")
-	if text, want := useOf(t, got.Ports), `[{"Port":"514","Use":{"Listeners":[{}]},"Offer":true},{"Port":"515","Use":{"Listeners":[{}],"OtherSite":true}}]`; text != want {
+	if text, want := useOf(t, got.Ports), `[{"Port":"514","Use":{"Listeners":[{}]}},{"Port":"515","Use":{"Listeners":[{}],"OtherSite":true}}]`; text != want {
 		t.Errorf("%s, want %s", text, want)
 	}
 	// The look at all processes did not come to its end.
@@ -818,7 +848,7 @@ func TestTargetsOfManySites(t *testing.T) {
 }
 
 // "Nobody" is a finding, and only what has been looked for and not found is one. Whatever is empty that cannot be, fails or
-// takes too long, costs the button: for a port of this server and for an address elsewhere.
+// takes too long, costs the button for a port, and is said.
 func TestNobodyIsOnlyWhoWasLookedFor(t *testing.T) {
 	const local, far = "127.0.0.1", "10.0.0.9"
 	addresses := func(texts ...string) (all []netip.Addr) {
@@ -836,28 +866,29 @@ func TestNobodyIsOnlyWhoWasLookedFor(t *testing.T) {
 		}
 	}
 	for name, c := range map[string]struct {
-		do        func(n notingKernel)
-		here, far bool   // whether a button is left
-		why       string // in Unknown, or the site that is named
+		do    func(n notingKernel)
+		offer bool   // whether a button is left
+		far   bool   // whether the application of another site may be at the address
+		why   string // in Unknown, or the site that is named
 	}{
-		"all is known":                {func(notingKernel) {}, true, true, ""},
-		"a name leads nowhere":        {func(n notingKernel) { nginxGets(n, true) }, false, false, "b.test"},
-		"nobody can look it up":       {func(n notingKernel) { nginxGets(n, false) }, false, false, "b.test"},
-		"not all name servers answer": {func(n notingKernel) { nginxGets(n, false, "203.0.113.9") }, false, false, "b.test"},
+		"all is known":                {func(notingKernel) {}, true, false, ""},
+		"a name leads nowhere":        {func(n notingKernel) { nginxGets(n, true) }, false, true, "b.test"},
+		"nobody can look it up":       {func(n notingKernel) { nginxGets(n, false) }, false, true, "b.test"},
+		"not all name servers answer": {func(n notingKernel) { nginxGets(n, false, "203.0.113.9") }, false, true, "b.test"},
 		"a name that takes too long": {func(n notingKernel) {
 			n.asNginx = func(ctx context.Context, _ string) ([]netip.Addr, bool) { <-ctx.Done(); return nil, false }
-		}, false, false, "b.test"},
-		"only nginx gets this server":   {func(n notingKernel) { nginxGets(n, true, "203.0.113.9", local) }, false, true, "b.test"},
-		"only nginx gets the other one": {func(n notingKernel) { nginxGets(n, true, "::ffff:"+far) }, true, false, "b.test"},
+		}, false, true, "b.test"},
+		"only nginx gets this server":   {func(n notingKernel) { nginxGets(n, true, "203.0.113.9", local) }, false, false, "b.test"},
+		"only nginx gets the other one": {func(n notingKernel) { nginxGets(n, true, "::ffff:"+far) }, true, true, "b.test"},
 		"only others get it": {func(n notingKernel) {
 			n.lookup = func(context.Context, string) ([]netip.Addr, error) { return addresses(far), nil }
-		}, true, false, "b.test"},
+		}, true, true, "b.test"},
 		"others do not answer": {func(n notingKernel) {
 			nginxGets(n, true, "203.0.113.9")
 			n.lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no") }
-		}, true, true, ""},
-		"it is in the file for names":           {func(n notingKernel) { n.write("/etc/hosts", "127.0.0.1 localhost\n"+far+"\tx APP.internal # mine\n") }, true, false, "b.test"},
-		"the file for names cannot be read":     {func(n notingKernel) { remove(n, "/etc/hosts"); os.Mkdir(n.at("/etc/hosts"), 0o755) }, false, false, "b.test"},
+		}, true, false, ""},
+		"it is in the file for names":           {func(n notingKernel) { n.write("/etc/hosts", "127.0.0.1 localhost\n"+far+"\tx APP.internal # mine\n") }, true, true, "b.test"},
+		"the file for names cannot be read":     {func(n notingKernel) { remove(n, "/etc/hosts"); os.Mkdir(n.at("/etc/hosts"), 0o755) }, false, true, "b.test"},
 		"this server has no address":            {func(n notingKernel) { n.interfaces = func() ([]netip.Addr, error) { return nil, nil } }, false, false, "addresses of this server"},
 		"its addresses are not known":           {func(n notingKernel) { n.interfaces = func() ([]netip.Addr, error) { return nil, errors.New("no") } }, false, false, "addresses of this server"},
 		"its bridges are not known":             {func(n notingKernel) { n.bridges = func() ([]netip.Prefix, error) { return nil, errors.New("no") } }, false, false, "addresses of this server"},
@@ -866,18 +897,16 @@ func TestNobodyIsOnlyWhoWasLookedFor(t *testing.T) {
 		"a list of sockets that makes no sense": {func(n notingKernel) { n.write("/proc/net/tcp", "0: 0100007F:XX 0 0A 0 0 0 0 0 0 1\n") }, false, false, "which programs listen"},
 		"a site without a record":               {func(n notingKernel) { remove(n, specPath(domain(n.t, "c.test"))) }, false, false, "settings of some site"},
 		"a record that cannot be read":          {func(n notingKernel) { n.write(specPath(domain(n.t, "c.test")), "{") }, false, false, "settings of some site"},
-		"a site that is being changed":          {func(n notingKernel) { n.begin(domain(n.t, "c.test")) }, false, false, "being changed right now"},
-		"a container behind the port": {func(n notingKernel) {
-			n.listeners("4000 0 8 docker-proxy /system.slice/docker.service")
-			nginxGets(n, true, "203.0.113.9")
-		}, false, true, ""},
-		"one that only the firewall knows": {func(n notingKernel) {
-			n.bridges = func() ([]netip.Prefix, error) { return []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}, nil }
-		}, false, true, "Bridge"},
-		"a program next to a bridge": {func(n notingKernel) {
-			n.listeners("4000 0 8 node /system.slice/app.service")
-			n.bridges = func() ([]netip.Prefix, error) { return []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}, nil }
-		}, true, true, ""},
+		"nft does not say which chains there are": {func(n notingKernel) {
+			n.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+				if c.Path == nftProgram && c.Args[1] == "chains" {
+					return sysrun.Result{}, &sysrun.ExitError{Cmd: nftProgram, Code: 1}
+				}
+				return n.Run(ctx, c)
+			})
+		}, false, false, "send connections"},
+		"nor the old iptables":         {func(n notingKernel) { n.write("/proc/net/ip_tables_names/x", "") }, false, false, "send connections"},
+		"a site that is being changed": {func(n notingKernel) { n.begin(domain(n.t, "c.test")) }, false, false, "being changed right now"},
 		"no port of SSH": {func(n notingKernel) {
 			n.ssh = func(sysruntest.Call) (sysrun.Result, error) {
 				return sysrun.Result{Stdout: "ActiveState=inactive\n"}, nil
@@ -896,21 +925,125 @@ func TestNobodyIsOnlyWhoWasLookedFor(t *testing.T) {
 			n.lookup = func(context.Context, string) ([]netip.Addr, error) { return addresses("203.0.113.9"), nil }
 			a := closedSpec(phpSite(t, "a.test"), nil, nil)
 			n.apply(a)
-			n.apply(proxySite(t, "b.test", "http://app.internal:4000"))
+			n.apply(proxySite(t, "b.test", "http://app.internal:25"))
 			n.apply(phpSite(t, "c.test"))
 			n.mustEnsure()
+			n.listeners(postfix)
 			c.do(n)
-			got, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: a.Domain, Ports: ports(t, "4000"), Networks: networks(t, far+" 4000")}, quiet)
+			got, err := n.siteNetwork(t.Context(), api.NetworkQuery{Site: a.Domain, Ports: ports(t, "25"), Networks: networks(t, far+" 25")}, quiet)
 			if err != nil || len(got.Ports) != 1 || len(got.Networks) != 1 {
 				t.Fatalf("%+v, %v", got, err)
 			}
-			if got.Ports[0].Offer != c.here || got.Networks[0].Offer != c.far {
-				t.Errorf("a button for the port: %t, for the address: %t", got.Ports[0].Offer, got.Networks[0].Offer)
+			if got.Ports[0].Offer != c.offer || got.Networks[0].Use.OtherSite != c.far {
+				t.Errorf("a button for the port: %t, another site at the address: %t", got.Ports[0].Offer, got.Networks[0].Use.OtherSite)
 			}
-			if said := strings.Join(got.Unknown, " ") + useOf(t, got.Ports) + useOf(t, got.Networks); !strings.Contains(said, c.why) || (len(got.Unknown) > 0) != (c.why != "" && c.why != "b.test" && c.why != "Bridge") {
+			if said := strings.Join(got.Unknown, " ") + useOf(t, got.Ports) + useOf(t, got.Networks); !strings.Contains(said, c.why) || (len(got.Unknown) > 0) != (c.why != "" && c.why != "b.test") {
 				t.Errorf("nobody says why: %s", said)
 			}
 		})
+	}
+}
+
+// What has to be so for a button. Everything begins as it is on a server with a mail server and nothing else, and each line
+// changes one thing.
+func TestWhatAButtonMayAllow(t *testing.T) {
+	const nat = "table ip %s {\n\tchain %s {\n\t\ttype nat hook %s priority -100; policy accept;\n\t}\n}\n"
+	const service = "/system.slice/postfix.service"
+	const master = "/usr/lib/postfix/sbin/master"
+	at := func(listeners ...string) func(n notingKernel) {
+		return func(n notingKernel) { n.listeners(listeners...) }
+	}
+	chains := func(text string) func(n notingKernel) { return func(n notingKernel) { n.chains = text } }
+	bridge := func(n notingKernel) {
+		n.bridges = func() ([]netip.Prefix, error) { return []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}, nil }
+	}
+	for name, c := range map[string]struct {
+		do    func(n notingKernel)
+		offer bool
+		use   string // some of what the page can say
+	}{
+		"the mail server":     {func(notingKernel) {}, true, `{"Listeners":[{"Service":"postfix","Program":"master"}]}`},
+		"the other one":       {at("25 0 7 /usr/sbin/exim4 /system.slice/exim4.service"), true, `"exim4"`},
+		"at one more address": {at(postfix, "0A000005:"+postfix), true, "postfix"},
+		"at all addresses":    {at("00000000:" + postfix), true, "postfix"},
+		"addresses are translated after the way was chosen": {chains(fmt.Sprintf(nat, "nat", "POSTROUTING", "postrouting") + fmt.Sprintf(nat, "nat", "PREROUTING", "prerouting")), true, ""},
+
+		"nobody listens":                         {at(), false, `"Use":{}`},
+		"a bridge":                               {bridge, false, `"Bridge":true`},
+		"a bridge, and nobody listens":           {func(n notingKernel) { bridge(n); n.listeners() }, false, `"Bridge":true`},
+		"Docker without a bridge of its own":     {chains(fmt.Sprintf(nat, "nat", "OUTPUT", "output")), false, `"Bridge":true`},
+		"the owner sends ports elsewhere":        {chains(strings.Replace(fmt.Sprintf(nat, "mine", "away", "output"), "ip", "inet", 1)), false, `"Bridge":true`},
+		"the same with the old iptables":         {func(n notingKernel) { n.write("/proc/net/ip_tables_names", "filter\nnat\n") }, false, `"Bridge":true`},
+		"the same for IPv6":                      {func(n notingKernel) { n.write("/proc/net/ip6_tables_names", "nat\n") }, false, `"Bridge":true`},
+		"the old iptables, but only as a filter": {func(n notingKernel) { n.write("/proc/net/ip_tables_names", "filter\nmangle\n") }, true, ""},
+		"addresses for several servers":          {func(n notingKernel) { n.write("/proc/net/ip_vs", "IP Virtual Server\n") }, false, `"Bridge":true`},
+		"a site has its application there":       {func(n notingKernel) { n.apply(proxySite(n.t, "b.test", "http://127.0.0.1:25")) }, false, `"TargetOf":["b.test"]`},
+		"at another address of this server":      {func(n notingKernel) { n.apply(proxySite(n.t, "b.test", "http://203.0.113.7:25")) }, false, `"TargetOf":["b.test"]`},
+		"this site has":                          {func(n notingKernel) { n.apply(proxySite(n.t, "a.test", "http://203.0.113.7:25")) }, false, `"TargetOf":["a.test"]`},
+		"another program at another address":     {at(postfix, "0A000005:25 1000 8 node /user.slice"), false, `"node"`},
+		"another program for IPv6": {func(n notingKernel) {
+			n.write("/proc/net/tcp6", "  sl  local_address rem_address   st\n   0: 00000000000000000000000001000000:0019 0:0 0A 0:0 00:0 0  1000 0 900 1\n")
+		}, false, `{}`},
+		"another program for UDP": {func(n notingKernel) {
+			n.write("/proc/net/udp", "  sl  local_address rem_address   st\n   0: 00000000:0019 0:0 07 0:0 00:0 0  0 0 900 1\n")
+		}, false, `{}`},
+		"another site next to it":                           {at(postfix, "0A000005:25 20001 8 python3 /sp.slice"), false, `"Site":"b.test"`},
+		"the site itself":                                   {at("25 20000 8 python3 /sp.slice"), false, `"Site":"a.test"`},
+		"nginx, which can pass it on":                       {at("25 0 7 /usr/sbin/nginx /system.slice/nginx.service"), false, `"nginx"`},
+		"haproxy":                                           {at("25 0 7 /usr/sbin/haproxy /system.slice/haproxy.service"), false, `"haproxy"`},
+		"a program with the name of it":                     {at("25 0 7 master " + service), false, `"master"`},
+		"another program in its service":                    {at("25 0 7 /usr/bin/socat " + service), false, `"socat"`},
+		"its program in another service":                    {at("25 0 7 " + master + " /system.slice/relay.service"), false, `"relay"`},
+		"one in a container with the network of the server": {at("25 0 7 " + master + " /system.slice/docker-0123.scope"), false, `"master"`},
+		"one in a container that is a service":              {at("25 0 7 " + master + " /system.slice/postfix.service/libpod-payload-0123"), false, `"postfix"`},
+		"one that the owner has added to it":                {at("25 0 7 " + master + " /system.slice/system-postfix.slice/postfix@relay.service"), false, `"postfix"`},
+		"one that somebody has started himself":             {at("25 0 7 " + master + " /user.slice/user-0.slice/session-1.scope"), false, `"master"`},
+		"systemd, for a program that does not run yet": {func(n notingKernel) {
+			n.listeners(postfix)
+			if err := os.RemoveAll(n.at("/proc/7")); err != nil {
+				n.t.Fatal(err)
+			}
+		}, false, `{}`},
+		"SSH there as well": {func(n notingKernel) {
+			n.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+				if c.Path == systemctl {
+					return sysrun.Result{Stdout: "ActiveState=inactive\n"}, nil
+				}
+				return sysrun.Result{Stdout: "listenaddress 0.0.0.0:25\n"}, nil
+			}
+		}, false, `"SSH":true`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newNotingKernel(t)
+			n.t = t
+			a := closedSpec(phpSite(t, "a.test"), nil, nil)
+			n.apply(a)
+			n.apply(phpSite(t, "b.test"))
+			n.mustEnsure()
+			n.note("refused4", 20000, "127.0.0.1", "tcp", 25, 1)
+			n.listeners(postfix)
+			c.do(n)
+			got := n.ask(a.Domain, "25")
+			if len(got.Unknown) != 0 || len(got.Ports) != 1 || len(got.Refused.Here) != 1 && !strings.Contains(c.use, "a.test\"]") {
+				t.Fatalf("%+v", got)
+			}
+			if got.Ports[0].Offer != c.offer || len(got.Refused.Here) == 1 && got.Refused.Here[0].Offer != c.offer {
+				t.Errorf("a button: %t", got.Ports[0].Offer)
+			}
+			if text := useOf(t, got.Ports); !strings.Contains(text, c.use) {
+				t.Errorf("%s, want %s", text, c.use)
+			}
+		})
+	}
+	// At any other port, the mail server is somebody like everybody.
+	n := newNotingKernel(t)
+	n.apply(phpSite(t, "a.test"))
+	n.mustEnsure()
+	n.listeners("465 0 7 "+master+" "+service, "587 0 7 "+master+" "+service, "10025 0 7 "+master+" "+service)
+	for i, port := range n.ask(domain(t, "a.test"), "465", "587", "10025").Ports {
+		if port.Offer != (i < 2) {
+			t.Errorf("port %s: %t", port.Port, port.Offer)
+		}
 	}
 }
 
