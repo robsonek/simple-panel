@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -380,20 +381,20 @@ func TestTheDatabasesOfNobodyHaveOneLimit(t *testing.T) {
 	for i := range 20 {
 		d.write(fmt.Sprintf("%s/other%d/a.ibd", mariadbDir, i), "")
 	}
-	// Each of them takes 20 milliseconds and all together 400, on any computer.
 	disk := d.disk
 	d.disk = func(path string) (api.Disk, uint64, error) {
 		if strings.HasPrefix(path, d.at(mariadbDir+"/other")) {
-			time.Sleep(20 * time.Millisecond)
+			time.Sleep(flatLimit / 10)
 		}
 		return disk(path)
 	}
-	old := flatLimit
-	flatLimit = 200 * time.Millisecond
-	defer func() { flatLimit = old }()
-	if _, err := d.countMariaDB(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("each database has a limit of its own: %v", err)
-	}
+	// Ten of the twenty have their turn within the limit, by a clock that only goes on while somebody sleeps.
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		if _, err := d.countMariaDB(t.Context()); !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > flatLimit+flatLimit/10 {
+			t.Errorf("each database has a limit of its own: %v after %s", err, time.Since(began))
+		}
+	})
 }
 
 // In a hurry the sites have ten percent of the time together.
