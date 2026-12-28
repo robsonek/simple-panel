@@ -182,7 +182,7 @@ func TestRedisWithARealLaravel(t *testing.T) {
 	stopDailyApt(t)
 	needSandbox(t)
 	needCron(t)
-	b := signedInPanel(t)
+	b := panelWithRules(t)
 	outsideNetwork(t)
 	phpAsInstalled(t, "8.4")
 	spec := phpSpec(t, "shop.test", "8.4")
@@ -428,7 +428,7 @@ func TestRedisWithARealWordPress(t *testing.T) {
 	needWebBase(t)
 	stopDailyApt(t)
 	needSandbox(t)
-	b := signedInPanel(t)
+	b := panelWithRules(t)
 	outsideNetwork(t)
 	phpAsInstalled(t, "8.4")
 	type blogSite struct {

@@ -30,7 +30,7 @@ In a program with windows, such as FileZilla or WinSCP, choose the protocol SFTP
 
 ## What a session can do
 
-- `php` is the version of the site. `git`, `curl` and `rsync` are there as well, but no Node.js.
+- `php` is the version of the site. `git`, `curl` and `rsync` are there as well, but by itself no Node.js.
 - `simple-panel site reload` has the PHP of the site begin anew and restarts its [programs](programs.md), as the last step of a [deployment](deployment.md#why-the-reload-comes-last).
 - `simple-panel program list` shows the programs of the site. With `stop`, `start` or `restart` and a name, you pause one, start it again or restart it, see [Pausing a program from the site](programs.md#pausing-a-program-from-the-site).
 - `simple-panel help` lists all that `simple-panel` can do for a site. The other commands of it are for the administrator.

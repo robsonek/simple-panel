@@ -25,6 +25,20 @@ import (
 // These checks go through real applications in sites as the panel makes them, whose network is closed and has no exceptions:
 // what they need works, and what is refused looks as the documentation says and works after the button that it names.
 
+// panelWithRules is signedInPanel on a server whose setup has come to its end: only then does the agent keep the rules, and say
+// whether they are in place.
+func panelWithRules(t *testing.T) *browser {
+	t.Helper()
+	needRules(t)
+	if err := os.MkdirAll("/etc/simple-panel", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	finishedSetup(t)
+	b := signedInPanel(t)
+	eventually(t, "the rules are there", tableLoaded)
+	return b
+}
+
 const providerName = "smtp.provider.test"
 
 // mailProvider is a mail server in the internet, as far as the rules know. It is one of our own, so no mail leaves the VM.
@@ -97,10 +111,15 @@ func allowPort(t *testing.T, b *browser, name, port string) {
 }
 
 // wasRefused makes sure that a site was refused this and nothing else, such as "25" for a port of this server. So nothing that the
-// application has done by itself needs an exception that the documentation does not name.
+// application has done by itself needs an exception that the documentation does not name. Pings and the addresses at which clouds
+// hand out secrets are refused without a note, so nothing is said about them.
 func wasRefused(t *testing.T, spec api.SiteSpec, want ...string) {
 	t.Helper()
-	refused := networkOf(t, spec).Refused
+	network := networkOf(t, spec)
+	if !network.Network.Closed || network.Rules != api.NetworkRulesLoaded || network.Problem != "" || network.Since.IsZero() {
+		t.Errorf("nobody can tell what %s was refused: %+v", spec.Domain, network)
+	}
+	refused := network.Refused
 	var got []string
 	for _, note := range slices.Concat(refused.Here, refused.Away, refused.Helpers) {
 		var words []string
@@ -118,12 +137,16 @@ func wasRefused(t *testing.T, spec api.SiteSpec, want ...string) {
 	}
 }
 
-// arrives waits for the number of mails that a server has.
-func arrives(t *testing.T, what string, server *mailtest.Server, want int) {
+// arrives waits until a server has mails with these subjects, in this order and no others.
+func arrives(t *testing.T, what string, server *mailtest.Server, subjects ...string) {
 	t.Helper()
-	becomes(20*time.Second, func() bool { return len(server.Mails()) >= want })
-	if got := len(server.Mails()); got != want {
-		t.Errorf("%s: %d mails have arrived, want %d: %q", what, got, want, server.Said())
+	becomes(20*time.Second, func() bool { return len(server.Mails()) >= len(subjects) })
+	var got []string
+	for _, mail := range server.Mails() {
+		got = append(got, mail.Subject())
+	}
+	if !slices.Equal(got, subjects) {
+		t.Errorf("%s: mails about %q have arrived, want %q: %q", what, got, subjects, server.Said())
 	}
 }
 
@@ -149,6 +172,7 @@ func checkWordPressOnAClosedSite(t *testing.T, b *browser, spec api.SiteSpec, ru
 	appendTo(t, "/etc/hosts", serverIP+" "+name+"\n"+serverIPv6+" "+name+"\n") // as its DNS has it
 	page := siteOnPage(t, b, name)
 	provider := mailProvider(t)
+	const reset = "[Blog] Password Reset"
 
 	for _, option := range []string{"home", "siteurl"} { // which wp-cli guesses wrong from another directory, unlike the browser
 		run(wp + "option update " + option + " http://" + name)
@@ -244,7 +268,7 @@ func checkWordPressOnAClosedSite(t *testing.T, b *browser, spec api.SiteSpec, ru
 	if got := lostPassword(); got != "sent" {
 		t.Errorf("with a provider: %s", got)
 	}
-	arrives(t, "a provider", provider, 1)
+	arrives(t, "a provider", provider, reset)
 	const here = "define('WPMS_SMTP_HOST', '127.0.0.1'); define('WPMS_SMTP_PORT', 25); define('WPMS_SSL', ''); define('WPMS_SMTP_AUTH', false); "
 	server := ownMailServer(t)
 	mails(here + "define('WPMS_SMTP_AUTOTLS', false);")
@@ -255,12 +279,12 @@ func checkWordPressOnAClosedSite(t *testing.T, b *browser, spec api.SiteSpec, ru
 	if got := lostPassword(); got != "sent" {
 		t.Errorf("after port 25 was allowed: %s", got)
 	}
-	arrives(t, "this server", server, 1)
+	arrives(t, "this server", server, reset)
 	mails(here + "define('WPMS_SMTP_AUTOTLS', true);")
 	if got := lostPassword(); !strings.Contains(got, "stream_socket_enable_crypto") {
 		t.Errorf("with TLS as the plugin has it: %q", got)
 	}
-	arrives(t, "this server without a certificate", server, 1)
+	arrives(t, "this server without a certificate", server, reset)
 
 	wasRefused(t, spec, "25", "3000")
 	run(wp + "plugin uninstall wp-mail-smtp --deactivate")
@@ -273,10 +297,23 @@ Route::get('/closed/own', fn () => Illuminate\Support\Facades\Http::get('http://
 Route::get('/closed/port', fn () => Illuminate\Support\Facades\Http::get('http://127.0.0.1:3000')->status());
 Route::get('/closed/mail', function () { App\Jobs\Note::dispatchSync('at once'); return 'sent'; });
 Route::get('/closed/queue', function () { App\Jobs\Note::dispatch('queued'); return 'queued'; });
-Route::get('/closed/pdf', function () {
-    PDF
-    return file_get_contents(storage_path('app/invoice.pdf'), length: 5);
+Route::get('/invoice/{number}', function ($number) {
+    abort_if($number != 1, 503);
+    file_put_contents(storage_path('printed'), 'invoice '.$number);
+    return '<title>Invoice of the test</title><h1>Invoice</h1>';
 });
+function closedPDF(string $of) {
+    $file = storage_path('app/invoice.pdf');
+    if (file_exists($file)) unlink($file);
+    match ($of) {
+        'url' => (function () { URL })(),
+        'missing' => (function () { MISSING })(),
+        'html' => (function () { HTML })(),
+    };
+    $pdf = file_get_contents($file);
+    return substr($pdf, 0, 5).(str_contains($pdf, 'Invoice of the test') ? ' of the invoice' : ' of something else');
+}
+Route::get('/closed/pdf/{of}', fn ($of) => closedPDF($of));
 `
 
 // checkLaravelOnAClosedSite has what the guide for Laravel says besides the queue and Redis. uses gives the project a file .env.
@@ -288,19 +325,22 @@ func checkLaravelOnAClosedSite(t *testing.T, b *browser, spec api.SiteSpec, site
 	// The project is in the directory current again, as the page has it, and no link to a release.
 	site(`release=$(readlink -f current); [ -L current ] && rm current && cp -a "$release" current`)
 	pdf := docBlock(t, "laravel.md", "php", "Browsershot::url(")
-	for old, now := range map[string]string{"Browsershot::url(": `Spatie\Browsershot\Browsershot::url(`, "https://example.com/invoice/1": home + "/up"} {
-		if !strings.Contains(pdf, old) {
-			t.Fatalf("the page about Laravel has no %q: %s", old, pdf)
-		}
-		pdf = strings.Replace(pdf, old, now, 1)
+	const documented = `Browsershot::url('https://example.com/invoice/1')`
+	if !strings.Contains(pdf, documented) {
+		t.Fatalf("the page about Laravel has another example: %s", pdf)
 	}
+	prints := func(what string) string {
+		return strings.Replace(pdf, documented, `\Spatie\Browsershot\Browsershot::`+what, 1)
+	}
+	routes := strings.NewReplacer("URL", prints("url('"+home+"/invoice/1')"), "MISSING", prints("url('"+home+"/invoice/2')"),
+		"HTML", prints("html('<title>Invoice of the test</title><h1>Invoice</h1>')")).Replace(closedLaravel)
 	put(t, spec, "current/app/Jobs/Note.php", `<?php namespace App\Jobs;
 class Note implements \Illuminate\Contracts\Queue\ShouldQueue {
     use \Illuminate\Foundation\Queue\Queueable;
     public function __construct(public string $subject) {}
     public function handle(): void { \Illuminate\Support\Facades\Mail::raw('x', fn ($mail) => $mail->to('reader@example.com')->subject($this->subject)); }
 }`)
-	put(t, spec, "current/routes/web.php", string(readOptional(project+"routes/web.php"))+strings.Replace(closedLaravel, "PDF", pdf, 1))
+	put(t, spec, "current/routes/web.php", string(readOptional(project+"routes/web.php"))+routes)
 	put(t, spec, "current/routes/console.php", string(readOptional(project+"routes/console.php"))+"\nIlluminate\\Support\\Facades\\Schedule::call(fn () => file_put_contents(storage_path('scheduled'), 'done'))->everyMinute();\n")
 	env := string(readOptional(project + ".env"))
 	withMail := func(lines string) {
@@ -333,7 +373,7 @@ class Note implements \Illuminate\Contracts\Queue\ShouldQueue {
 	says("a provider", "/closed/mail", "sent")
 	says("a provider", "/closed/queue", "queued")
 	work()
-	arrives(t, "a provider", provider, 2)
+	arrives(t, "a provider", provider, "at once", "queued")
 	refused("/closed/port", "cURL error 7: Failed to connect to 127.0.0.1 port 3000")
 
 	// The mail server of this server: refused, allowed, and what has failed is done again.
@@ -342,19 +382,27 @@ class Note implements \Illuminate\Contracts\Queue\ShouldQueue {
 	refused("/closed/mail", "Unable to connect to 127.0.0.1:25 (Connection refused)")
 	says("this server", "/closed/queue", "queued")
 	work()
-	arrives(t, "refused", server, 0)
+	arrives(t, "refused", server)
+	if failed := site("php current/artisan queue:failed"); !strings.Contains(failed, `App\Jobs\Note`) {
+		t.Errorf("the job is not among those that have failed: %s", failed)
+	}
 	allowPort(t, b, "shop.test", "25")
 	site("php current/artisan queue:retry all")
 	work()
-	arrives(t, "after port 25 was allowed", server, 1)
+	arrives(t, "after port 25 was allowed", server, "queued")
 	says("this server", "/closed/mail", "sent")
-	arrives(t, "after port 25 was allowed", server, 2)
+	arrives(t, "after port 25 was allowed", server, "queued", "at once")
 
 	// A PDF. The browser talks to its helper at a port of the kernel's choice.
 	command := strings.Fields(strings.Replace(docBlock(t, "laravel.md", "sh", "apt-get install chromium"), "sudo apt-get", "", 1))
 	aptGet(t, command...)
 	site(docBlock(t, "laravel.md", "sh", "spatie/browsershot"))
-	says("a PDF", "/closed/pdf", "%PDF-")
+	says("a PDF", "/closed/pdf/url", "%PDF- of the invoice")
+	if printed := string(readOptional(project + "storage/printed")); printed != "invoice 1" {
+		t.Errorf("the browser has printed another page: %q", printed)
+	}
+	says("a PDF of a finished page", "/closed/pdf/html", "%PDF- of the invoice")
+	refused("/closed/pdf/missing", "503")
 	wasRefused(t, spec, "25", "3000")
 	uses(env)
 }
@@ -365,7 +413,7 @@ func TestNodeOnAClosedSite(t *testing.T) {
 	needWebBase(t)
 	stopDailyApt(t)
 	needSandbox(t)
-	b := signedInPanel(t)
+	b := panelWithRules(t)
 	outsideNetwork(t)
 	phpAsInstalled(t, "8.4")
 	aptGet(t, "install", "nodejs", "npm")
@@ -425,19 +473,27 @@ func TestNodeOnAClosedSite(t *testing.T) {
 	if out, _ := shop(status + "http://app.test/"); out != "200\n" {
 		t.Errorf("by its domain: %s", out)
 	}
-	for command, want := range map[string]string{
+	for command, want := range map[string]string{ // as the table of the page about sites has them
 		"curl -sS http://127.0.0.1:3000/":                                       "Failed to connect to 127.0.0.1 port 3000",
 		`php -r 'file_get_contents("http://127.0.0.1:3000/");'`:                 "Connection refused",
+		`php -r 'new mysqli("10.0.0.5", "me", "none");'`:                        "Connection refused",
+		`php -r '(new Redis)->connect("127.0.0.1", 6379);'`:                     "Connection refused",
 		`node -e 'fetch("http://127.0.0.1:3000/").catch(e => console.log(e))'`:  "ECONNREFUSED",
 		"mariadb -h 10.0.0.5 -u me -pnone -e 'select 1'":                        "Can't connect to server on '10.0.0.5'",
 		"ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new me@127.0.0.1": "port 22: Connection refused",
+		"git ls-remote git@10.0.0.5:you/shop.git":                               "port 22: Connection refused",
+		"git ls-remote https://10.0.0.5/you/shop.git":                           "Could not connect to server",
+		`php -r 'fwrite(fsockopen("udp://10.0.0.5", 514), "x");'`:               "Operation not permitted",
+		"ping -c 1 -W 1 10.0.0.5":                                               "Operation not permitted",
 	} {
 		if out, _ := shop(command); !strings.Contains(out, want) {
 			t.Errorf("%s says %s, and the documentation %q", command, out, want)
 		}
 	}
-	wasRefused(t, openSpec(t, "app.test", "8.4"))
-	wasRefused(t, openSpec(t, "shop.test", "8.4"), "10.0.0.5 3306", "22", "3000")
+	wasRefused(t, openSpec(t, "app.test", "8.4")) // which is worth something only if a refusal is seen there:
+	app("curl -sS http://127.0.0.1:22/")
+	wasRefused(t, openSpec(t, "app.test", "8.4"), "22")
+	wasRefused(t, openSpec(t, "shop.test", "8.4"), "10.0.0.5 22", "10.0.0.5 3306", "10.0.0.5 443", "10.0.0.5 514", "22", "3000", "6379")
 	allowPort(t, b, "shop.test", "3000")
 	if out, _ := shop(status + "http://127.0.0.1:3000/"); out != "200\n" {
 		t.Errorf("after its port was allowed: %s", out)

@@ -37,7 +37,7 @@ Point the DNS of the domain to the server first. The site then gets its certific
 
    **Do step 5 right after this.** Until then, the project runs with the settings for developers, and every error shows visitors parts of its code and settings. If you cannot go on at once, set a password on the tab **Access** first.
 
-   The server has no Node.js. Build the files for the browser on your computer and copy `public/build` to the server.
+   By itself, the server has no Node.js. Build the files for the browser on your computer and copy `public/build` to the server.
 
 5. **The settings.** Change these lines in `current/.env`. Otherwise visitors see the details of every error:
 
@@ -167,12 +167,12 @@ A package such as Browsershot has Chromium print a page. That works in a site, a
 sudo apt-get install chromium nodejs npm
 ```
 
-Then log in to the site. The first line goes into its directory and not into `current`, so that it stays with each new release. Chromium is there already and is not downloaded again:
+Then log in to the site. The first line goes into its directory and not into `current`, so that it stays with each new release. Chromium is there already and is not downloaded again. Version 24 of Puppeteer is the last one that is made for the Node.js of Debian 13:
 
 ```sh
-PUPPETEER_SKIP_DOWNLOAD=1 npm install puppeteer
+PUPPETEER_SKIP_DOWNLOAD=1 npm install puppeteer@24
 cd current
-php ../composer.phar require spatie/browsershot
+php ../composer.phar require --update-no-dev spatie/browsershot
 cd ..
 ```
 
@@ -184,10 +184,16 @@ The project has to say where Chromium is, and that it starts without a sandbox o
 Browsershot::url('https://example.com/invoice/1')
     ->setChromePath('/usr/bin/chromium')
     ->noSandbox()
+    ->preventUnsuccessfulResponse()
     ->save(storage_path('app/invoice.pdf'));
 ```
 
-Without `noSandbox()`, the error is "No usable sandbox!". Print only pages of your own like that: a strange page that breaks into the browser gets everything that the site has.
+- **Without `noSandbox()`,** the error is "No usable sandbox!".
+- **Without `preventUnsuccessfulResponse()`,** a page that shows an error becomes a PDF of that error.
+- **The browser is not logged in.** For a page that only a customer may see, it prints the page for the login. Give it the finished page instead, with `Browsershot::html(view('invoice', ['invoice' => $invoice])->render())` in place of the first line.
+- **Make PDF files in the queue.** Each one starts a whole browser, and one of a page of the same site needs a second process of PHP while the first one waits.
+- **Print only pages of your own.** A strange page that breaks into the browser gets everything that the site has.
+- **For Chinese, Japanese or Korean,** the administrator also installs `fonts-noto-cjk`.
 
 ## Jobs that take long
 

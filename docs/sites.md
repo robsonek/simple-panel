@@ -168,11 +168,12 @@ The log of the application says it as well, mostly in one of these ways, with an
 
 | Message | From |
 |---|---|
-| `Connection refused` | PHP, `ssh`, `git`, Redis, PostgreSQL, most others |
-| `Failed to connect to ... port ...: Could not connect to server`, also as `cURL error 7` | WordPress, Laravel and whatever else uses curl |
+| `Connection refused` | PHP, also about a database on another server, Redis, PostgreSQL, `ssh`, and `git` over SSH |
+| `Failed to connect to ... port ...: Could not connect to server`, also as `cURL error 7` | WordPress, Laravel and other programs that use curl, and `git` over HTTPS |
+| `Could not connect to SMTP host. Failed to connect to server` | WordPress, about mails |
 | `ECONNREFUSED` | Node.js |
-| `Can't connect to server on` | MariaDB and MySQL on another server |
-| `Operation not permitted` | Anything over UDP, and ping |
+| `Can't connect to server on` | The command `mariadb` |
+| `Operation not permitted` | Anything over UDP, and `ping` |
 
 The message is the same if the service does not run, or listens at another port. The tab does not list that. So if something still does not work after you have allowed its port, look at the service.
 
