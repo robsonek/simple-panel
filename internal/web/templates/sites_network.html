@@ -5,47 +5,47 @@
 {{$tab := .Tab -}}
 {{$view := $tab.View -}}
 {{$disabled := or (and (eq .Status "working") (not $tab.Resend)) $tab.Locked -}}
-{{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
-{{with $tab.Typed}}<div class="form-card">{{template "alert" (args "kind" "info" "text" (printf "You have %s. It was not saved, and at present this page has no form for it." .))}}</div>{{end}}
 <p class="visually-hidden" id="network-said" aria-live="polite"></p>
+{{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{with $tab.CameBack}}<div class="form-card">{{template "alert" (args "kind" "info" "text" .)}}</div>{{end}}
 {{/* What the server knows comes afterwards, into three places. The forms do not wait for it. */ -}}
 <div{{if not $view}} hx-get="/sites/{{.ID}}/network/now" hx-trigger="load" hx-target="#network-now"{{end}}>
 <section class="card form-card mb-3">
   <div class="card-body">
-    <h2>Network</h2>
+    <h2>{{text "sites_network.title"}}</h2>
     <div id="network-now">
       {{if $view}}{{template "network-now" $view}}{{else -}}
-      <p class="mb-0" data-loading>Asking the server. This can take half a minute.</p>
-      <p class="mb-0" data-not-loaded role="alert" hidden>What the server has could not be loaded. Load this page again.</p>
-      <noscript><p class="mb-0"><a href="/sites/{{.ID}}/network?now=1">Show it without JavaScript</a>, which can take half a minute.</p></noscript>
-      {{with $tab.Exceptions}}<p class="mt-3">Exceptions in the panel:</p>
+      <p class="mb-0" data-loading>{{text "sites_network.loading"}}</p>
+      <p class="mb-0" data-not-loaded role="alert" hidden>{{text "sites_network.not_loaded"}}</p>
+      <noscript><p class="mb-0">{{text "sites_network.without_script" "now" (printf "/sites/%d/network?now=1" .ID)}}</p></noscript>
+      {{with $tab.Exceptions}}<p class="mt-3">{{text "sites_network.exceptions_panel"}}</p>
       {{template "network-exceptions" (args "rows" . "site" $.Data.Site "disabled" $disabled)}}{{end}}
       {{- end}}
     </div>
     {{if $tab.Full -}}
-    <p class="below">There are 20 exceptions, the most there can be. Remove one to add another.</p>
+    <p class="below">{{text "sites_network.full"}}</p>
     {{- else if .Spec.Network.Closed -}}
     <div class="below">
       <details class="fold" id="allow"{{if $tab.Unfolded}} open{{end}}>
-        <summary>Allow something else</summary>
+        <summary>{{text "sites_network.allow_more"}}</summary>
         <div class="two">
           <form id="allow-port" method="post" action="/sites/{{.ID}}/network/allow-port">
           <fieldset{{if $disabled}} disabled{{end}}>
             {{template "site-version" .}}
-            <h3>A port of this server</h3>
-            {{template "field" (args "name" "port" "label" "Port" "value" $tab.Port "maxlength" 5 "numeric" true "autocomplete" "off" "error" $tab.Errors.port)}}
-            <button class="btn">Continue<span class="visually-hidden">: a port of this server</span></button>
+            <h3>{{text "sites_network.allow_port"}}</h3>
+            {{template "field" (args "name" "port" "label" (text "sites_network.field_port") "value" $tab.Port "maxlength" 5 "numeric" true "autocomplete" "off" "error" $tab.Errors.port)}}
+            <button class="btn">{{text "sites_network.continue"}}<span class="visually-hidden">: {{text "sites_network.allow_port"}}</span></button>
           </fieldset>
           </form>
           <form id="allow-network" method="post" action="/sites/{{.ID}}/network/allow-network">
           <fieldset{{if $disabled}} disabled{{end}}>
             {{template "site-version" .}}
-            <h3>A server in a private network</h3>
+            <h3>{{text "sites_network.allow_network"}}</h3>
             <div class="pair">
-              {{template "field" (args "name" "network" "label" "Address or network" "value" $tab.Network "placeholder" "10.0.0.5" "autocomplete" "off" "error" $tab.Errors.network)}}
-              {{template "field" (args "name" "network_port" "label" "Port (optional)" "value" $tab.NetworkPort "maxlength" 5 "numeric" true "autocomplete" "off" "optional" true "error" $tab.Errors.network_port)}}
+              {{template "field" (args "name" "network" "label" (text "sites_network.field_network") "value" $tab.Network "placeholder" "10.0.0.5" "autocomplete" "off" "error" $tab.Errors.network)}}
+              {{template "field" (args "name" "network_port" "label" (text "sites_network.field_network_port") "value" $tab.NetworkPort "maxlength" 5 "numeric" true "autocomplete" "off" "optional" true "error" $tab.Errors.network_port)}}
             </div>
-            <button class="btn">Continue<span class="visually-hidden">: a server in a private network</span></button>
+            <button class="btn">{{text "sites_network.continue"}}<span class="visually-hidden">: {{text "sites_network.allow_network"}}</span></button>
           </fieldset>
           </form>
         </div>
@@ -59,26 +59,26 @@
 <fieldset{{if or $disabled $tab.CannotClose}} disabled{{end}}>
   {{template "site-version" .}}
   <section class="card-body">
-    <h2>Close the network</h2>
+    <h2>{{text "sites_network.close"}}</h2>
     {{with $tab.CannotClose}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
     <div id="network-stops">
       {{if $view}}{{template "network-stops" $view}}{{else -}}
       <p>{{template "network-keeps" $tab.Own}}
-        <span data-loading>What else it has used lately is loaded now.</span>
-        <span data-not-loaded hidden>What else it has used lately could not be loaded, so it is not known here what stops.</span></p>
+        <span data-loading>{{text "sites_network.stops_loading"}}</span>
+        <span data-not-loaded hidden>{{text "sites_network.stops_not_loaded"}}</span></p>
       {{- end}}
     </div>
-    {{with .Spec.Proxy}}<p><strong>The application behind the site, at {{.}}, is not closed.</strong> This is only about SSH sessions and cron jobs of the site.</p>{{end}}
-    <div class="mb-3"><button class="btn btn-primary">Close the network</button></div>
+    {{with .Spec.Proxy}}<p>{{text "sites_network.application" "target" .}}</p>{{end}}
+    <div class="mb-3"><button class="btn btn-primary">{{text "sites_network.close"}}</button></div>
     <details class="fold">
-      <summary>What else can stop working?</summary>
-      <p>Nothing for visitors. Only what the site itself uses of these:</p>
+      <summary>{{text "sites_network.what_else"}}</summary>
+      <p>{{text "sites_network.what_else_only"}}</p>
       <ul class="mb-0">
-        <li>a mail server on this server, for example for mails about lost passwords</li>
-        <li>a service that you have set up on this server, such as PostgreSQL</li>
-        <li>the application of another site, if it is called by its port</li>
-        <li>a container</li>
-        <li>a server in a private network or a VPN</li>
+        <li>{{text "sites_network.what_else_mail"}}</li>
+        <li>{{text "sites_network.what_else_service"}}</li>
+        <li>{{text "sites_network.what_else_site"}}</li>
+        <li>{{text "sites_network.what_else_container"}}</li>
+        <li>{{text "sites_network.what_else_network"}}</li>
       </ul>
     </details>
   </section>
@@ -92,12 +92,12 @@
 {{if .Spec.Network.Closed -}}
 <section class="card form-card">
   <div class="card-body">
-    <h2>Open the network</h2>
+    <h2>{{text "sites_network.open_network"}}</h2>
     <form method="post" action="/sites/{{.ID}}/network/open">
       <fieldset class="spread"{{if $disabled}} disabled{{end}}>
         {{template "site-version" .}}
-        <span>The site, and whoever breaks into it, then reaches everything.</span>
-        <button class="btn">Let this site reach everything</button>
+        <span>{{text "sites_network.open_what"}}</span>
+        <button class="btn">{{text "sites_network.open_button"}}</button>
       </fieldset>
     </form>
   </div>
@@ -111,32 +111,32 @@
 {{template "network-now" .}}
 {{if .Open}}<div hx-swap-oob="innerHTML:#network-stops">{{template "network-stops" .}}</div>{{end}}
 <div hx-swap-oob="innerHTML:#network-lists">{{template "network-lists" .}}</div>
-<div hx-swap-oob="innerHTML:#network-said">Network: {{.Now.Label}}</div>
+<div hx-swap-oob="innerHTML:#network-said">{{text "sites_network.said" "state" .Now.Label}}</div>
 {{- end}}
 
 {{/* What the server has, with the exceptions. */}}
 {{define "network-now" -}}
 {{if .Now.Differs -}}
 <div class="alert alert-{{if .Now.Waits}}info{{else}}warning{{end}}" role="status">
-  <p>The server has other settings than the panel, and those of the server count:</p>
+  <p>{{text "sites_network.differs"}}</p>
   <ul>
-    <li>On the server: {{.Here}}.</li>
-    <li>In the panel: {{.Wanted}}.</li>
+    <li>{{text "sites_network.differs_server"}} {{range $i, $one := .Here}}{{if $i}}; {{end}}{{say $one}}{{end}}.</li>
+    <li>{{text "sites_network.differs_panel"}} {{range $i, $one := .Wanted}}{{if $i}}; {{end}}{{say $one}}{{end}}.</li>
   </ul>
-  <p class="mb-0">{{if .Now.Waits}}A job is about to bring the server to the settings of the panel.{{else if .Now.Stays}}The next change of the site brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}{{end}}</p>
+  <p class="mb-0">{{if .Now.Waits}}{{text "sites_network.differs_waits"}}{{else if .Now.Stays}}{{text "sites_network.differs_stays"}}{{if .Settled}} {{text "sites_network.differs_apply" "overview" (printf "/sites/%d" .ID)}}{{end}}{{end}}</p>
 </div>
 {{- end}}
 {{template "status-label" .Now}}
 {{with .Now.Warning}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
 {{range .Unclear}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
-<p class="message mb-0">{{.Now.Text}}{{with .Now.Reason}} {{.}}{{end}}</p>
+<p class="message mb-0">{{say .Now.Text}}{{with .Now.Reason}} {{.}}{{end}}</p>
 {{if .Exceptions -}}
-{{if not .Listed}}<p class="mt-3 mb-0">{{if .Now.Network}}Exceptions:{{else}}Exceptions in the panel:{{end}}</p>{{end}}
+{{if not .Listed}}<p class="mt-3 mb-0">{{if .Now.Network}}{{text "sites_network.exceptions"}}{{else}}{{text "sites_network.exceptions_panel"}}{{end}}</p>{{end}}
 <div class="mt-3">{{template "network-exceptions" (args "rows" .Exceptions "site" .Site "disabled" .Disabled)}}</div>
 {{- end}}
-{{if .Elsewhere}}<p class="quiet mt-3 mb-0">{{template "network-elsewhere"}}</p>{{end}}
-{{with .Restricted}}<p class="mt-3 mb-0"><strong>The application behind the site, at {{.}}, is not closed.</strong> This is only about SSH sessions and cron jobs of the site.</p>{{end}}
-{{if and .Now.Network (not .Now.Applied.Enabled)}}<p class="mt-3 mb-0">The site is disabled. This still counts for its SSH sessions.</p>{{end}}
+{{if .Elsewhere}}<p class="quiet mt-3 mb-0">{{text "sites_network.elsewhere"}}</p>{{end}}
+{{with .Restricted}}<p class="mt-3 mb-0">{{text "sites_network.application" "target" .}}</p>{{end}}
+{{if and .Now.Network (not .Now.Applied.Enabled)}}<p class="mt-3 mb-0">{{text "sites_network.now_disabled"}}</p>{{end}}
 {{- end}}
 
 {{/* Arguments: rows, a list of exceptionRow, site, a store.Site, and disabled. */}}
@@ -145,15 +145,15 @@
   {{range .rows -}}
   <li>
     <div class="row-line">
-      <span>{{capital .Name}}</span>
+      <span>{{say .Name}}</span>
       <div class="fact">{{template "network-who" .Who}}
-        {{- if or .Missing .Extra}}{{if .Who}}{{template "dot"}}{{end}}<span class="quiet">{{if .Missing}}not on the server yet{{else}}only on the server, not in the panel{{end}}</span>{{end}}</div>
+        {{- if or .Missing .Extra}}{{if .Who}}{{template "dot"}}{{end}}<span class="quiet">{{if .Missing}}{{text "sites_network.exception_missing"}}{{else}}{{text "sites_network.exception_extra"}}{{end}}</span>{{end}}</div>
       {{if not .Extra -}}
       <form method="post" action="/sites/{{$.site.ID}}/network/remove">
         <fieldset{{if $.disabled}} disabled{{end}}>
           {{template "site-version" $.site}}
-          <input type="hidden" name="exception" value="{{.Name}}">
-          <button class="btn btn-sm">Remove<span class="visually-hidden">: {{.Name}}</span></button>
+          <input type="hidden" name="exception" value="{{.Value}}">
+          <button class="btn btn-sm">{{text "sites_network.remove"}}<span class="visually-hidden">: {{say .Name}}</span></button>
         </fieldset>
       </form>
       {{- end}}
@@ -168,35 +168,36 @@
 {{$list := .Stops -}}
 {{template "note-warnings" $list}}
 <p>{{template "network-keeps" .Own}}
-  {{if $list.Rows}}{{if and .Now.Network .Now.Network.Closed}}While its network was open, it has also used this:{{else}}Lately it has also used this, which stops:{{end}}
-  {{- else if $list.Unknown}}What else it has used lately cannot be read at present, so it is not known here what stops.
+  {{if $list.Rows}}{{if and .Now.Network .Now.Network.Closed}}{{text "sites_network.stops_closed_already"}}{{else}}{{text "sites_network.stops"}}{{end}}
+  {{- else if $list.Unknown}}{{text "sites_network.stops_not_known"}}
   {{- else if $list.Helpers}}
-  {{- else if or $list.Full $list.More}}The list of what else it has used is empty now.
-  {{- else}}The panel has noted nothing else that it has used {{template "note-time" $list}}.{{end}}</p>
+  {{- else if or $list.Full $list.More}}{{text "sites_network.stops_empty"}}
+  {{- else if $list.Short}}{{text "sites_network.stops_none_since" "time" $list.Since}}
+  {{- else}}{{text "sites_network.stops_none_days" "n" $list.Days}}{{end}}</p>
 {{with $list.Rows -}}
 <ul class="rows mb-3">
   {{range $i, $row := . -}}
   <li>
     <div class="row-line">
-      <span>{{capital .Name}}</span>
-      <div class="fact">{{if .First.IsZero}}Not in the list any more{{else}}{{template "note-fact" (args "row" .)}}{{end}}</div>
+      <span>{{say .Name}}</span>
+      <div class="fact">{{if .First.IsZero}}{{text "sites_network.row_gone"}}{{else}}{{template "note-fact" (args "row" .)}}{{end}}</div>
       {{if or .Offer .Ticked -}}
       <label class="form-check mb-0" for="keep-{{$i}}">
         <input class="form-check-input" type="checkbox" id="keep-{{$i}}" name="keep" value="{{.Port}}"{{if .Ticked}} checked{{end}}>
-        <span class="form-check-label">Keep<span class="visually-hidden">: {{.Name}}</span></span>
+        <span class="form-check-label">{{text "sites_network.keep"}}<span class="visually-hidden">: {{say .Name}}</span></span>
       </label>
       {{- end}}
     </div>
   </li>
   {{end -}}
 </ul>
-<p class="quiet">{{if $list.Boxes}}Tick only what you know that the site needs: the list also has what an intruder tries. The rest you can allow later.{{else}}The list also has what an intruder tries. What the site needs, you can allow later.{{end}}</p>
+<p class="quiet">{{if $list.Boxes}}{{text "sites_network.tick"}}{{else}}{{text "sites_network.no_tick"}}{{end}}</p>
 {{- end}}
 {{template "note-end" $list}}
 {{- end}}
 
 {{/* What goes on with a closed network. Argument: whether that has the application behind the site. */}}
-{{define "network-keeps"}}{{if .}}The site keeps the internet, its databases, the websites on this server and the application behind it.{{else}}The site keeps the internet, its databases and the websites on this server.{{end}}{{end}}
+{{define "network-keeps"}}{{if .}}{{text "sites_network.keeps_app"}}{{else}}{{text "sites_network.keeps"}}{{end}}{{end}}
 
 {{/* The sections with what a site was refused, and with what it has reached if no form closes it. */}}
 {{define "network-lists" -}}
@@ -204,26 +205,27 @@
 {{with .Refused -}}
 <section class="card form-card mb-3">
   <div class="card-body">
-    <h2>Refused lately</h2>
+    <h2>{{text "sites_network.refused"}}</h2>
     <div>
       {{template "note-warnings" .}}
-      {{if .Rows}}<p>There is nothing to do here, unless something of the site does not work.</p>
+      {{if .Rows}}<p>{{text "sites_network.refused_nothing_to_do"}}</p>
       {{template "note-rows" (args "list" . "view" $view)}}
-      {{- else if .Unknown}}<p>This list cannot be read at present, so it is not known what was refused.</p>
+      {{- else if .Unknown}}<p>{{text "sites_network.refused_not_known"}}</p>
       {{- else if .Helpers}}
-      {{- else if or .Full .More}}<p>The list is empty now.</p>
-      {{- else}}<p>The panel has noted no refusal {{template "note-time" .}}.</p>{{end}}
+      {{- else if or .Full .More}}<p>{{text "sites_network.list_empty"}}</p>
+      {{- else if .Short}}<p>{{text "sites_network.refused_none_since" "time" .Since}}</p>
+      {{- else}}<p>{{text "sites_network.refused_none_days" "n" .Days}}</p>{{end}}
       {{template "note-end" .}}
       {{with $view.Used -}}
       <div class="below">
         {{template "note-warnings" .}}
         {{if .Entries -}}
         <details class="fold">
-          <summary>Used while the network was open: {{.Entries}} {{if eq .Entries 1}}entry{{else}}entries{{end}}</summary>
+          <summary>{{text "sites_network.used_before" "n" .Entries}}</summary>
           {{template "note-rows" (args "list" . "view" $view)}}
           {{template "note-end" .}}
         </details>
-        {{- else}}<p>The list of what the site has used while its network was open is empty now.</p>
+        {{- else}}<p>{{text "sites_network.used_before_empty"}}</p>
         {{template "note-end" .}}{{end}}
       </div>
       {{- end}}
@@ -234,15 +236,16 @@
 {{with .Used -}}
 <section class="card form-card mb-3">
   <div class="card-body">
-    <h2>Used lately</h2>
+    <h2>{{text "sites_network.used"}}</h2>
     <div>
       {{template "note-warnings" .}}
-      {{if .Rows}}<p>A closed network refuses this:</p>
+      {{if .Rows}}<p>{{text "sites_network.used_refused"}}</p>
       {{template "note-rows" (args "list" . "view" $view)}}
-      {{- else if .Unknown}}<p>This list cannot be read at present, so it is not known what a closed network would refuse.</p>
+      {{- else if .Unknown}}<p>{{text "sites_network.used_not_known"}}</p>
       {{- else if .Helpers}}
-      {{- else if or .Full .More}}<p>The list is empty now.</p>
-      {{- else}}<p>The panel has noted nothing that a closed network would refuse {{template "note-time" .}}.</p>{{end}}
+      {{- else if or .Full .More}}<p>{{text "sites_network.list_empty"}}</p>
+      {{- else if .Short}}<p>{{text "sites_network.used_none_since" "time" .Since}}</p>
+      {{- else}}<p>{{text "sites_network.used_none_days" "n" .Days}}</p>{{end}}
       {{template "note-end" .}}
     </div>
   </div>
@@ -254,10 +257,10 @@
 {{/* What is missing in a list, which comes before everything else. Argument: a noteList. */}}
 {{define "note-warnings" -}}
 {{if or .Full .More}}<div class="alert alert-warning" role="status">
-  {{- if .Full}}This list was full at some time, so something may be missing.{{end}}
-  {{if .More}}{{.More}} {{if eq .More 1}}entry{{else}}entries{{end}} between the newest and the oldest are not shown.{{end}}
-  Somebody may be looking around in the site.</div>{{end}}
-{{if and .Unknown .Entries}}<p>This list cannot all be read at present, so something may be missing.</p>{{end}}
+  {{- if .Full}}{{text "sites_network.list_was_full"}}{{end}}
+  {{if .More}}{{text "sites_network.list_left_out" "n" .More}}{{end}}
+  {{text "sites_network.list_somebody"}}</div>{{end}}
+{{if and .Unknown .Entries}}<p>{{text "sites_network.list_partly"}}</p>{{end}}
 {{with .Problem}}<p>{{.}}</p>{{end}}
 {{- end}}
 
@@ -270,20 +273,20 @@
   {{range . -}}
   <li>
     <div class="row-line">
-      <span>{{capital .Name}}</span>
+      <span>{{say .Name}}</span>
       <div class="fact">{{template "note-fact" (args "row" . "dated" true)}}</div>
       {{if and .Offer $view.Allow (not (or .Allowed .Listed $view.Disabled)) -}}
       <form method="post" action="/sites/{{$view.ID}}/network/allow-port">
         {{template "site-version" $view}}
         <input type="hidden" name="port" value="{{.Port}}">
-        <button class="btn btn-sm">Allow<span class="visually-hidden">: {{.Name}}</span></button>
+        <button class="btn btn-sm">{{text "sites_network.allow"}}<span class="visually-hidden">: {{say .Name}}</span></button>
       </form>
       {{- end}}
     </div>
   </li>
   {{end -}}
 </ul>
-<p class="quiet">{{if $view.Allow}}The list also has what an intruder tries: <a href="#allow">allow above</a> only what you know that the site needs.{{else}}The list also has what an intruder tries.{{end}}</p>
+<p class="quiet">{{if $view.Allow}}{{text "sites_network.intruder_allow" "forms" "#allow"}}{{else}}{{text "sites_network.intruder"}}{{end}}</p>
 {{- end}}
 {{- end}}
 
@@ -294,28 +297,26 @@
 {{with .row -}}
 {{$more := .Who -}}
 {{template "network-who" .Who}}
-{{- with .NotTCP}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">only over {{.}}</span>{{$more = true}}{{end}}
-{{- if or .Allowed .Listed}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{if .Allowed}}allowed now{{else}}allowed in the panel, not on the server yet{{end}}</span>{{$more = true}}{{end}}
-{{- if $dated}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">first on {{template "time" .First}}</span>{{end}}
-{{- with .Part}} <div>{{.}}</div>{{end}}
-{{- if not (or .Allowed .Listed)}}{{with .Never}} <div>{{.}}</div>{{end}}{{end}}
+{{- with .NotTCP}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{text "sites_network.row_not_tcp" "protocols" .}}</span>{{$more = true}}{{end}}
+{{- if or .Allowed .Listed}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{if .Allowed}}{{text "sites_network.row_allowed"}}{{else}}{{text "sites_network.row_listed"}}{{end}}</span>{{$more = true}}{{end}}
+{{- if $dated}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{text "sites_network.row_first" "time" .First}}</span>{{end}}
+{{- with .Part}} <div>{{say .}}</div>{{end}}
+{{- if not (or .Allowed .Listed)}}{{with .Never}} <div>{{say .}}</div>{{end}}{{end}}
 {{- end}}
 {{- end}}
 
 {{/* Argument: a list from portInShort or placeInShort. */}}
-{{define "network-who"}}{{range $i, $one := .}}{{if $i}}{{template "dot"}}{{end}}<span>{{$one}}</span>{{end}}{{end}}
+{{define "network-who"}}{{range $i, $one := .}}{{if $i}}{{template "dot"}}{{end}}<span>{{say $one}}</span>{{end}}{{end}}
 
 {{/* Between two things that are texts of their own. */}}
 {{define "dot"}}<span class="visually-hidden">, </span><span class="dot"></span> {{end}}
 
-{{define "network-elsewhere"}}This server has containers, or rules that forward connections, so something else can be behind each of these ports, also a part of another site.{{end}}
-
 {{/* What is said below the rows of a list, or in place of them. Argument: a noteList. */}}
 {{define "note-end" -}}
-{{if .Elsewhere}}<p class="quiet">{{template "network-elsewhere"}}</p>{{end}}
-{{if .Helpers}}<p class="quiet">{{if .Refused}}Also refused at ports that programs get by chance: {{.Helpers}}.{{else}}Also used at ports that programs get by chance: {{.Helpers}}.{{if .Cut}} There can be more of them.{{end}}{{end}} A closed site reaches its own helpers there, and nobody else.</p>
-{{- else if .Cut}}<p class="quiet">The site can also have used ports that programs get by chance, of which the panel notes only a few.</p>{{end}}
+{{if .Elsewhere}}<p class="quiet">{{text "sites_network.elsewhere"}}</p>{{end}}
+{{if .Helpers}}<p class="quiet">
+  {{- if .Refused}}{{text "sites_network.helpers_refused" "ports" .HelperPorts}}
+  {{- else if .Cut}}{{text "sites_network.helpers_used_more" "ports" .HelperPorts}}
+  {{- else}}{{text "sites_network.helpers_used" "ports" .HelperPorts}}{{end}}</p>
+{{- else if .Cut}}<p class="quiet">{{text "sites_network.helpers_perhaps"}}</p>{{end}}
 {{- end}}
-
-{{/* The time about which there are notes. Argument: a noteList. */}}
-{{define "note-time"}}{{if .Since.IsZero}}since a time that is not known{{else if .Short}}since {{template "time" .Since}}{{else}}within the last {{.Days}} days{{end}}{{end}}

@@ -206,7 +206,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 		t.Errorf("a button on a server that forwards: %s", page.body)
 	}
 	output(t, nft, "delete", "table", "ip", "nat")
-	says("the mail server", path[1]+"/network/now", "Port 25 of this server Mail server (exim4)", "Allow : port 25 of this server")
+	says("the mail server", path[1]+"/network/now", "Port 25 of this server Mail server (exim4)", "Allow : Port 25 of this server")
 	allow := b.post(t, path[1]+"/network/allow-port", url.Values{"version": {versionOn(t, b.get(t, path[1]+"/network"))}, "port": {"25"}})
 	job(t, b, b.confirm(t, path[1]+"/network/allow-port", allow, "At port 25:</strong> Listening there today: exim4"), "Succeeded")
 	if got := mail(); !strings.Contains(got, "tcp 127.0.0.1 25: reached") {

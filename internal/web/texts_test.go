@@ -32,7 +32,7 @@ import (
 // it off, and nothing is ever added: a new page has its texts in the files from the start.
 var notMoved = strings.Fields(`account account_passkey audit backups backups_restore blocks confirm dashboard docs error firewall job jobs
 	layout login php recovery server server_disk setup site_blocks sites_access sites_backups sites_cron sites_cron_job sites_cron_output
-	sites_databases sites_logs sites_network sites_new sites_php sites_program sites_programs sites_redis sites_settings sites_show
+	sites_databases sites_logs sites_new sites_php sites_program sites_programs sites_redis sites_settings sites_show
 	sites_ssh sites_tls`)
 
 // textUse is a place that names a text.
@@ -333,6 +333,8 @@ func seen(content string) (found []string) {
 			return found
 		case kind == html.StartTagToken && hides:
 			unseen++
+		case kind == html.StartTagToken && token.Data == "noscript":
+			in.NextIsNotRawText() // it has tags as well
 		case kind == html.EndTagToken && hides:
 			unseen--
 		case kind == html.TextToken && unseen == 0 && letters.MatchString(token.Data):
@@ -371,6 +373,8 @@ func TestEnglishInATemplateIsFound(t *testing.T) {
 		`{{template "field" (args "name" "a_b" "label" (text "p.a") "Class" "btn primary" "Label" .X)}}`: "",
 		`<p>{{if .X}}{{else}}Left{{end}}</p>`:            "Left",
 		`<pre>x</pre><p>Left</p>`:                        "Left",
+		`<noscript><p class="x">{{.X}}</p></noscript>`:   "",
+		`<noscript><p class="x">Left</p></noscript>`:     "Left",
 		`<a aria-label="Left {{.X}}">{{.X}}</a>`:         "Left ",
 		`<img alt="Left">`:                               "Left",
 		`{{template "field" (args "label" "Left")}}`:     "Left",

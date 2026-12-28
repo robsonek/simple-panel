@@ -79,8 +79,8 @@ type siteView struct {
 
 	NotTaken string // see notTaken
 
-	Notice string // about the request, for the top of the page
-	Tab    any    // for the tab
+	Notice any // about the request, for the top of the page
+	Tab    any // for the tab
 }
 
 // Deleting reports whether the last job was to delete the site.
@@ -93,13 +93,13 @@ func (v siteView) Requested() bool { return v.Status() == store.SiteAttention &&
 // Missing reports whether the server lacks the site although it had it.
 func (v siteView) Missing() bool { return v.Trouble != nil && v.Trouble.Missing }
 
-func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, page string, site store.Site, notice string, tab any) error {
+func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, page string, site store.Site, notice, tab any) error {
 	return s.renderSitePage(w, r, status, page, page, site, notice, tab)
 }
 
 // renderSitePage is renderSite for a page below a tab, whose template is name and
 // whose tab is that of page.
-func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status int, name, page string, site store.Site, notice string, tab any) error {
+func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status int, name, page string, site store.Site, notice, tab any) error {
 	view := siteView{Site: site, Page: page, Notice: notice, Tab: tab}
 	if site.Spec.PHP != nil {
 		view.Unsupported = unsupported(site.Spec.PHP.Version, s.now())
@@ -498,7 +498,7 @@ func whyNotClosed(server *api.ServerStatus) string {
 	if server == nil || networkBroken(*server) == "" {
 		return ""
 	}
-	return cannotClose(networkBroken(*server))
+	return texts.InEnglish(cannotClose(networkBroken(*server)))
 }
 
 // belongings returns how many cron jobs and SSH keys a site has on the server, which can be
