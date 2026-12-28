@@ -65,7 +65,7 @@
 {{if .Problem -}}
 <p class="mb-0">Not known. {{.Problem}}</p>
 {{- else}}{{with .Space -}}
-<p{{if not (or .Notes .Failed .Overdue .Old)}} class="mb-0"{{end}}>{{capital .Size}}{{if .Last}} in {{number .Amount.Files}} files and directories{{if .Parts}}: {{template "site-parts" .Parts}}{{end}}. Counted {{template "time" .Last.Time}}. <a href="/server/disk">Compare it with the others</a>{{else}}. The server counts a new site within some minutes.{{end}}</p>
+<p{{if not (or .Notes .Failed .Overdue .Old)}} class="mb-0"{{end}}>{{capital .Size}}{{if .Last}} in {{number .Amount.Files}} files and directories{{if .Parts}}: {{template "site-parts" .Parts}}{{end}}. Counted {{template "time" .Last.Time}}. <a href="/server/disk">Compare it with the others</a>{{else}}.{{if not .Failed}} The server counts a new site within some minutes.{{end}}{{end}}</p>
 {{template "site-notes" .}}
 {{- end}}{{end}}
 {{- end}}

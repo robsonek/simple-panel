@@ -61,6 +61,10 @@ type SiteCount struct {
 	Files, Temporary, Logs, Redis Amount
 	Databases                     []DatabaseUse
 
+	// OwnDisk: the directory of the site is a disk of its own, or it cannot be told. Then Files is not on the one with the
+	// other sites.
+	OwnDisk bool
+
 	// Unseen are directories and files that the count could not look at, because the site has closed them, for example.
 	// Late: the time was over before the end. Unknown are the parts that nothing is known about.
 	Unseen  int64

@@ -274,6 +274,40 @@ func TestEachPartHasItsDisk(t *testing.T) {
 	}
 }
 
+// Somebody can mount a disk at the directory of a site, or of a database. That takes nothing of the one with the others.
+func TestWhatIsOnADiskOfItsOwn(t *testing.T) {
+	d := newDiskServer(t, "b.test")
+	disk := d.disk
+	d.disk = func(path string) (api.Disk, uint64, error) {
+		answer, device, err := disk(path)
+		if p := strings.TrimPrefix(path, d.root); within(p, siteHome(domain(t, "a.test"))) || within(p, mariadbDir+"/away") || within(p, mariadbDir+"/other") {
+			device = 9
+		}
+		return answer, device, err
+	}
+	d.space = func(path string) (uint64, uint64, error) {
+		if strings.HasSuffix(path, webDir) {
+			return 0, 100, nil // so what is on the other one is not compared with this one
+		}
+		return 0, 1 << 40, nil
+	}
+	d.write(databasesPath, `{"Databases": {"away": {"Site": "b.test", "User": "x", "Complete": true}, "gone": {"Site": "b.test", "User": "x", "Complete": true}, "here": {"Site": "a.test", "User": "x", "Complete": true}}}`)
+	for _, name := range []string{"away", "here", "other"} {
+		d.write(mariadbDir+"/"+name+"/a.ibd", strings.Repeat("x", 90_000))
+	}
+	d.count()
+	d.countOthers(t.Context())
+	if last := d.site("a.test").Last; !last.OwnDisk || last.Files.Bytes != 5000 || last.AtLeast() || len(last.Databases) != 1 {
+		t.Errorf("a.test: %+v", last)
+	}
+	if last := d.site("b.test").Last; last.OwnDisk || !slices.Contains(last.Unknown, api.UseDatabases) {
+		t.Errorf("b.test: %+v", last)
+	}
+	if all := d.says().Others[1]; all.AtLeast || all.Bytes > 80_000 || all.Time.IsZero() {
+		t.Errorf("MariaDB: %+v", all)
+	}
+}
+
 // It can also end to answer between two questions.
 func TestADiskThatIsSilentAMomentLater(t *testing.T) {
 	d := newDiskServer(t)

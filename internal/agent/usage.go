@@ -442,6 +442,9 @@ type countedDir struct {
 func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int) (count api.SiteCount, err error) {
 	user := spec.User.String()
 	dirs := map[string]countedDir{api.UseFiles: {siteHome(spec.Domain), webDir}}
+	if count.OwnDisk = !a.sameDisk(siteHome(spec.Domain), webDir); count.OwnDisk { // somebody has mounted one there
+		dirs[api.UseFiles] = countedDir{siteHome(spec.Domain), siteHome(spec.Domain)}
+	}
 	unknown := func(name string) {
 		if part := countedPart(name); !slices.Contains(count.Unknown, part) {
 			count.Unknown = append(count.Unknown, part)
@@ -515,19 +518,9 @@ func countedPart(name string) string {
 
 // sameDisk reports whether two directories are on the same disk. If that cannot be told, they are not.
 func (a *Agent) sameDisk(one, other string) bool {
-	var devices [2]uint64
-	for i, path := range []string{one, other} {
-		info, err := os.Stat(a.at(path))
-		if err != nil {
-			return false
-		}
-		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok {
-			return false
-		}
-		devices[i] = uint64(st.Dev)
-	}
-	return devices[0] == devices[1]
+	_, first, err := a.disk(a.at(one))
+	_, second, otherErr := a.disk(a.at(other))
+	return err == nil && otherErr == nil && first == second
 }
 
 // redisDirs returns the names of the directories with the data of the Redis of a site, also of one that a restore has
@@ -725,7 +718,11 @@ func (a *Agent) countDatabases(ctx context.Context, domain ident.Domain) ([]api.
 		if err != nil {
 			return nil, err
 		}
-		size, err := a.flatSize(ctx, filepath.Join(mariadbDir, name))
+		dir := filepath.Join(mariadbDir, name)
+		if there, err := a.exists(dir); err != nil || there && !a.sameDisk(dir, mariadbDir) {
+			return all, cmp.Or(err, errors.New(dir+" is not on the disk of MariaDB"))
+		}
+		size, err := a.flatSize(ctx, dir)
 		if size.Files > 0 || err == nil {
 			all = append(all, api.DatabaseUse{Name: parsed, Amount: size})
 		}
