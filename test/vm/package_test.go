@@ -836,6 +836,7 @@ done; true`)
 
 // An administrator can forbid package scripts to start and stop services.
 func TestPackageHonoursThePolicyForServices(t *testing.T) {
+	stopDailyApt(t) // which would restart other services with an update of Debian
 	exec.Command("cloud-init", "status", "--wait").Run()
 	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
 		t.Fatal(err)
