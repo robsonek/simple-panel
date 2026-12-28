@@ -47,6 +47,21 @@ func (l noteList) Entries() int {
 	return len(l.Rows) + l.helpers
 }
 
+// Later reports whether a row without a box can still be allowed, in one of the forms.
+func (l noteList) Later() bool {
+	return slices.ContainsFunc(l.Rows, func(row noteRow) bool { return !row.Offer && !row.Ticked && row.allowable() })
+}
+
+// Allowable reports whether a row can be allowed at all.
+func (l noteList) Allowable() bool { return slices.ContainsFunc(l.Rows, noteRow.allowable) }
+
+func (r noteRow) allowable() bool { return !r.Allowed && !r.Listed && r.Never == "" }
+
+// Never reports whether nothing can allow one of the rows.
+func (l noteList) Never() bool {
+	return slices.ContainsFunc(l.Rows, func(row noteRow) bool { return row.Never != "" })
+}
+
 // Any reports whether there is something to say about the list, also if it is empty.
 func (l noteList) Any() bool { return l.Entries() > 0 || l.Full || l.Cut || l.More > 0 }
 
@@ -413,7 +428,7 @@ type networkView struct {
 
 // Listed reports whether the exceptions stand right below what the site reaches, as a part of that sentence.
 func (v networkView) Listed() bool {
-	return v.Now.Label == "Closed" && sameNetwork(*v.Now.Network, v.Spec.Network) && len(v.Exceptions) > 0
+	return v.Now.Label == "Closed" && len(v.Exceptions) > 0 && (sameNetwork(*v.Now.Network, v.Spec.Network) || len(v.Now.Network.Texts()) == 0)
 }
 
 // Restricted says of a proxy site that its application is not closed, where nothing else on the page does.

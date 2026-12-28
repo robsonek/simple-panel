@@ -89,7 +89,7 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 		now.Text, now.Reason = "The network should be open, but it may still be closed.", problem
 	case answer.Rules == api.NetworkRulesLoaded:
 		now.statusLabel = statusLabel{"Closed", "status-green"}
-		now.Text = closedText(applied, sameNetwork(applied.Network, site.Spec.Network))
+		now.Text = closedText(applied, site.Spec.Network)
 		now.Warning = problem
 	case answer.Rules == api.NetworkRulesMissing:
 		now.statusLabel = statusLabel{"Open for now", "status-red"}
@@ -172,16 +172,18 @@ func (s *server) stateThere(ctx context.Context, domain ident.Domain) string {
 	return ""
 }
 
-// closedText says what a closed site reaches. listed: the page has its exceptions right below, and no others.
-func closedText(spec api.SiteSpec, listed bool) string {
+// closedText says what a closed site reaches. panel is what the settings of the panel allow, which the page lists below.
+func closedText(spec api.SiteSpec, panel api.NetworkSpec) string {
 	reaches := []string{"the internet", "its databases", "the websites on this server"}
 	if own, _ := ownTarget(spec); own != nil {
 		reaches = append(reaches, "the application behind it")
 	}
 	switch texts := spec.Network.Texts(); {
+	case len(texts) == 0 && len(panel.Texts()) > 0:
+		return "This site reaches " + enumerate(reaches) + ". The server does not have these exceptions yet:"
 	case len(texts) == 0:
 		return "This site reaches " + enumerate(reaches) + ". There are no exceptions."
-	case listed:
+	case sameNetwork(spec.Network, panel):
 		return "This site reaches " + strings.Join(reaches, ", ") + ", and what you allow here:"
 	default:
 		return "This site reaches " + enumerate(append(reaches, texts...)) + "."

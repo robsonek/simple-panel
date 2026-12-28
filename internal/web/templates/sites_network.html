@@ -65,7 +65,8 @@
       {{if $view}}{{template "network-stops" $view}}{{else -}}
       <p>{{template "network-keeps" $tab.Own}}
         <span data-loading data-js hidden>What else it has used lately is loaded now.</span>
-        <span data-not-loaded hidden>What else it has used lately could not be loaded, so it is not known here what stops.</span></p>
+        <span data-not-loaded hidden>What else it has used lately could not be loaded, so it is not known here what stops.</span>
+        <noscript>What else it has used lately is missing here: <a href="/sites/{{.ID}}/network?now=1">show it without JavaScript</a>.</noscript></p>
       {{- end}}
     </div>
     {{with .Spec.Proxy}}<p><strong>The application behind the site, at {{.}}, is not closed.</strong> This is only about SSH sessions and cron jobs of the site.</p>{{end}}
@@ -111,7 +112,7 @@
 {{template "network-now" .}}
 {{if .Open}}<div hx-swap-oob="innerHTML:#network-stops">{{template "network-stops" .}}</div>
 {{- else if .Closes}}<div hx-swap-oob="innerHTML:#network-stops"><p>The settings of this site were changed meanwhile. Load this page again.</p></div>{{end}}
-<div hx-swap-oob="innerHTML:#network-lists">{{template "network-lists" .}}</div>
+<div hx-swap-oob="innerHTML:#network-lists">{{if and .Open (not .Closes)}}<p>The settings of this site were changed meanwhile. Load this page again.</p>{{end}}{{template "network-lists" .}}</div>
 <div hx-swap-oob="innerHTML:#network-said">Network: {{.Now.Label}}</div>
 {{- end}}
 
@@ -124,7 +125,7 @@
     <li>On the server: {{.Here}}.</li>
     <li>In the panel: {{.Wanted}}.</li>
   </ul>
-  <p class="mb-0">{{if .Now.Waits}}A job is about to bring the server to the settings of the panel.{{else if .Now.Stays}}The next change of the site brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}{{end}}</p>
+  <p class="mb-0">{{if .Now.Waits}}A job is about to bring the server to the settings of the panel.{{else if .Now.Stays}}The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}{{end}}</p>
 </div>
 {{- end}}
 {{template "status-label" .Now}}
@@ -169,13 +170,14 @@
 {{$list := .Stops -}}
 {{template "note-warnings" $list}}
 <p>{{template "network-keeps" .Own}}
-  {{if $list.Rows}}{{if and .Now.Network .Now.Network.Closed}}While its network was open, it has also used this:{{else}}Lately it has also used this, which stops:{{end}}
+  {{if $list.Rows}}{{if and .Now.Network .Now.Network.Closed}}While its network was open, it has also used this:{{else if and $list.Short (not $list.Since.IsZero)}}Since {{template "time" $list.Since}}, it has also used this, which stops:{{else}}Lately it has also used this, which stops:{{end}}
   {{- else if $list.Unknown}}What else it has used lately cannot be read at present, so it is not known here what stops.
   {{- else if $list.Helpers}}
   {{- else if or $list.Full $list.More}}The list of what else it has used is empty now.
   {{- else}}The panel has noted nothing else that it has used {{template "note-time" $list}}.{{end}}</p>
 {{with $list.Rows -}}
-<p>{{if $list.Boxes}}Tick only what you know that the site needs: the list also has what an intruder tries. The rest you can allow later.{{else}}The list also has what an intruder tries. What the site needs, you can allow later.{{end}}</p>
+<p>{{if $list.Boxes}}Tick only what you know that the site needs: the list also has what an intruder tries.{{else}}The list also has what an intruder tries.{{end}}
+  {{if not $list.Later}}{{else if $list.Never}}Where a line does not say otherwise, you can allow it later.{{else if $list.Boxes}}The rest you can allow later.{{else}}What the site needs, you can allow later.{{end}}</p>
 <ul class="rows mb-3">
   {{range $i, $row := . -}}
   <li>
@@ -208,7 +210,7 @@
     <h2>Refused lately</h2>
     <div>
       {{template "note-warnings" .}}
-      {{if .Rows}}<p>Nothing has to be allowed here, unless something of the site does not work. {{template "network-intruder" $view}}</p>
+      {{if .Rows}}<p>Nothing has to be allowed here, unless something of the site does not work. {{template "network-intruder" (args "list" . "view" $view)}}</p>
       {{template "note-rows" (args "list" . "view" $view)}}
       {{- else if .Unknown}}<p>This list cannot be read at present, so it is not known what was refused.</p>
       {{- else if .Helpers}}
@@ -221,7 +223,7 @@
         {{if .Entries -}}
         <details class="fold">
           <summary>Used while the network was open: {{.Entries}} {{if eq .Entries 1}}entry{{else}}entries{{end}}</summary>
-          {{if .Rows}}<p>{{template "network-intruder" $view}}</p>{{end}}
+          {{if .Rows}}<p>{{template "network-intruder" (args "list" . "view" $view)}}</p>{{end}}
           {{template "note-rows" (args "list" . "view" $view)}}
           {{template "note-end" .}}
         </details>
@@ -240,7 +242,7 @@
     <div>
       {{template "note-warnings" .}}
       {{if .Rows}}<p>A closed network refuses this:</p>
-      <p>{{template "network-intruder" $view}}</p>
+      <p>{{template "network-intruder" (args "list" . "view" $view)}}</p>
       {{template "note-rows" (args "list" . "view" $view)}}
       {{- else if .Unknown}}<p>This list cannot be read at present, so it is not known what a closed network would refuse.</p>
       {{- else if .Helpers}}
@@ -264,8 +266,8 @@
 {{with .Problem}}<p>{{.}}</p>{{end}}
 {{- end}}
 
-{{/* What an owner has to know before he allows something of a list. Argument: a networkView. */}}
-{{define "network-intruder"}}{{if .Allow}}The list also has what an intruder tries: <a href="#allow">allow above</a> only what you know that the site needs.{{else}}The list also has what an intruder tries.{{end}}{{end}}
+{{/* What an owner has to know before he allows something of a list. Arguments: list, a noteList, and view, the networkView. */}}
+{{define "network-intruder"}}{{if and .view.Allow .list.Allowable}}The list also has what an intruder tries: <a href="#allow">allow above</a> only what you know that the site needs.{{else}}The list also has what an intruder tries.{{end}}{{end}}
 
 {{/* The rows of a list that no form is about. Arguments: list, a noteList, and view, the networkView. */}}
 {{define "note-rows" -}}
