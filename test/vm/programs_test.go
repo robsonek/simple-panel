@@ -974,6 +974,10 @@ func programsAfterReboot(t *testing.T, spec api.SiteSpec, before string) {
 	if bootID(t) == state[0] {
 		t.Fatal("the server has not restarted")
 	}
+	// They start once MariaDB is there, which can be after this test, and put away then what they have written before.
+	within(t, time.Minute, "the programs have begun again", func() bool {
+		return exists("/var/www/a.test/before-never")() && exists("/var/www/a.test/before-finishing")()
+	})
 	events := strings.Fields(strings.ReplaceAll(string(readOptional("/var/www/a.test/events.txt")), " ", "_"))
 	_, after, _ := strings.Cut(strings.Join(events, " "), "restart ")
 	if first, _, _ := strings.Cut(after, " "); first != "clean_is_done" {
