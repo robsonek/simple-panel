@@ -3,6 +3,7 @@ package agent
 import (
 	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -21,6 +22,7 @@ func settingsServer(t *testing.T) *server {
 	if err := os.Symlink("/usr/share/zoneinfo/Europe/Warsaw", s.at("/etc/localtime")); err != nil {
 		t.Fatal(err)
 	}
+	s.write(loginDefs, "UID_MAX 19999\nGID_MAX 19999\n")
 	s.space = func(path string) (free, total uint64, err error) {
 		if path != s.at("/") {
 			t.Errorf("asked for the space of %s", path)
@@ -52,7 +54,7 @@ func TestServerSettings(t *testing.T) {
 		t.Errorf("database %+v", got.Database)
 	}
 	got.Database = nil
-	if want := (api.ServerSettings{MemoryMB: 3934, SwapMB: 2047, FreeMB: 7168, ClockSynced: true, ClockKnown: true, Zone: "Europe/Warsaw"}); got != want {
+	if want := (api.ServerSettings{MemoryMB: 3934, SwapMB: 2047, FreeMB: 7168, ClockSynced: true, ClockKnown: true, Zone: "Europe/Warsaw"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("settings %+v, want %+v", got, want)
 	}
 	s.synchronized = "no"
@@ -148,7 +150,7 @@ func TestServerSettingsThatCannotBeRead(t *testing.T) {
 			t.Errorf("%s: database %+v, want %+v", name, got.Database, want.Database)
 		}
 		got.Database, want.Database = nil, nil
-		if got != want {
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, want %+v", name, got, want)
 		}
 	}

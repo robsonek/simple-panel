@@ -110,6 +110,7 @@ type Agent struct {
 
 	disks diskLook
 
+	usage  usageKeeper
 	tried  map[ident.Domain]attempt   // only for countSites
 	lateAt map[ident.Domain]time.Time // from when on a count is overdue; with mu
 
@@ -136,12 +137,15 @@ type Agent struct {
 	// saidSSH is the same for the SSH access, by user. It is used with changeLock.
 	saidSSH map[string]string
 
+	uncertain map[string]bool // the names of targets about which the log says that, see newlyUncertain; with mu
+
 	saidTelemetry string // the last warning of FollowTelemetry
+	saidPeople    string // the last error of peopleUIDs; with mu
 
 	changed func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 
-	guard    func() error              // guardSites, which needs a kernel
-	nameLook func() (nameState, error) // lookAtNames, the same
+	guard    func(people func() []int) (sparedPeople, error) // guardSites, which needs a kernel
+	nameLook func() (nameState, error)                       // lookAtNames, the same
 
 	reserving sync.Mutex // for the change of the ports that the kernel has reserved
 
@@ -157,12 +161,19 @@ type Agent struct {
 	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
 	deletions map[ident.Domain]bool
 
-	unguarded error           // why GuardSites has failed
-	ofUnit    []api.Unguarded // see KeepGuards
+	unguarded error        // why GuardSites has failed
+	spared    sparedPeople // what GuardSites has seen last
+	seenRules seenRules    // see lookAtRules
+
+	rulesGiven bool            // this process has loaded rules for the network
+	ofUnit     []api.Unguarded // see KeepGuards
 
 	askingNetwork chan struct{} // has room for whoever is answered by siteNetwork
 
 	guardUnsaid bool // atTheStart, which only KeepGuards calls, has written a record without knowing the start
+
+	readingBackup  chan struct{}                   // has room for whoever reads a backup in networkInBackup
+	backupNetworks map[api.SiteRestore]BackupReach // what that has found, with mu
 
 	networkPoke chan struct{} // see networkChanged
 
@@ -172,7 +183,7 @@ type Agent struct {
 	networkSeen    string     // what the kernel had after it
 	networkGiven   string     // what nft may have loaded last, also if nobody has seen it, or "" before the first load
 	networkLoads   int        // since the agent has started
-	networkRange   string     // the ports that the rules have
+	networkBasis   string     // networkFacts of the rules
 
 	// Only for repairNetwork:
 	networkRepaired int // see networkRepairs
@@ -196,10 +207,10 @@ type Agent struct {
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, askingNetwork: make(chan struct{}, networkAnswers), bridges: bridgeNetworks, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
+		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, readingBackup: make(chan struct{}, 1), backupNetworks: map[api.SiteRestore]BackupReach{}, askingNetwork: make(chan struct{}, networkAnswers), bridges: bridgeNetworks, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
-		tried: map[ident.Domain]attempt{}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
+		tried: map[ident.Domain]attempt{}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, uncertain: map[string]bool{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile,
 	}
 	a.lookup = a.lookupAddresses
@@ -276,6 +287,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpBackupRun, a.runBackup)
 	rpc.Handle(s, api.OpBackupSchedule, exclusively(a, a.scheduleBackups))
 	rpc.HandleRead(s, api.OpBackupList, a.listBackups)
+	rpc.HandleRead(s, api.OpBackupNetwork, a.backupNetwork)
 }
 
 // begin notes that an operation changes a site, until end is called. There is only one

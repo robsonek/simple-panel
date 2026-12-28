@@ -333,13 +333,16 @@ func newKey(t *testing.T, name string) (path, public string) {
 	return path, strings.TrimSpace(string(data))
 }
 
-// etc returns what a second setup must not touch.
+// etc returns what a second setup must not touch. The agent looks for updates by itself, two minutes after its start, and counts
+// what the sites use a minute later. So what it writes then is not in it, and neither is the time of the directory in which it
+// makes the ones for that: whatever is new or gone there is found by its name.
 func etc(t *testing.T) map[string]string {
 	t.Helper()
+	const agentDir = "/var/lib/simple-panel"
 	files := map[string]string{}
-	for _, dir := range []string{"/etc", "/usr/share/keyrings", "/var/lib/simple-panel", "/home", "/root/.ssh"} {
+	for _, dir := range []string{"/etc", "/usr/share/keyrings", agentDir, "/home", "/root/.ssh"} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if errors.Is(err, fs.ErrNotExist) || path == panelDir {
+			if errors.Is(err, fs.ErrNotExist) || path == panelDir || path == agentDir+"/updates" || path == agentDir+"/usage" {
 				return fs.SkipDir
 			}
 			if err != nil {
@@ -350,7 +353,10 @@ func etc(t *testing.T) map[string]string {
 				return err
 			}
 			st := info.Sys().(*syscall.Stat_t)
-			files[path] = fmt.Sprintf("%v %d:%d %v", info.Mode(), st.Uid, st.Gid, info.ModTime())
+			files[path] = fmt.Sprintf("%v %d:%d", info.Mode(), st.Uid, st.Gid)
+			if path != agentDir {
+				files[path] += " " + info.ModTime().String()
+			}
 			return nil
 		})
 		if err != nil {

@@ -60,7 +60,7 @@ A site can find out which other sites are on the server, and often what they run
 
 Do not give a site a name below the domain of the panel, such as `shop.panel.example.com`. Browsers let such a site ask for passkeys of the panel. It cannot sign in with what it gets, because the browser signs the address of the page as well. But if you agree to its question, it could replace your passkey with one that the panel does not know. Then you sign in with your password and a code, and add a new one.
 
-The sites share disk space. The panel sets no quota for the space or the number of files a site can use. Monitor both free space and free inodes on the filesystems that hold sites, logs and databases.
+The sites share disk space. The panel sets no quota for the space or the number of files a site can use. It warns once a disk is almost full, of space or of files, and [shows what each site takes](server.md#what-takes-space-on-the-disk). A site that was taken over can fill a disk within minutes nevertheless.
 
 Somebody who takes over the web process of the panel cannot become root, but can change and delete sites. He can also bring back a site that was deleted, as long as there is a backup of it, and then read its files and databases. If nobody may get at those any more, [remove its backups](backups.md#removing-backups-by-hand) on the server and in the remote place. He cannot delete a backup, but the backups of a site that was deleted expire after two weeks, unless you have chosen another time. Only a remote place that refuses deletions helps against somebody who is root, see [If somebody takes the server over](backups.md#if-somebody-takes-the-server-over).
 

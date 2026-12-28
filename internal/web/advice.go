@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"net/http"
@@ -48,11 +49,15 @@ const (
 	redisAdvice   = "overcommit"
 	networkAdvice = "network-rules"
 	openAdvice    = "open-sites"
+	numbersAdvice = "user-numbers"
+	peopleAdvice  = "people"
+	sharedAdvice  = "shared-numbers"
 	mailAdvice    = "notifications"
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", openAdvice: "the network of sites", mailAdvice: "the notifications"}
+var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", openAdvice: "the network of sites",
+	numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", sharedAdvice: "accounts with the number of a site", mailAdvice: "the notifications"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -75,13 +80,22 @@ func adviceOf(s api.ServerSettings) []advice {
 	if s.Redis && s.Overcommit == 0 {
 		all = append(all, adviceAboutRedis)
 	}
+	if !s.PeopleUnknown && s.NumbersOfSites {
+		all = append(all, adviceAboutNumbers)
+	}
+	if !s.PeopleUnknown && len(s.People) > 0 {
+		all = append(all, adviceAboutPeople(s.People, s.PeopleDoubt))
+	}
+	if !s.PeopleUnknown && len(s.Shared) > 0 {
+		all = append(all, adviceAboutShared(s.Shared))
+	}
 	return all
 }
 
 // knownTopics are the keys about which adviceOf knows enough to say that nothing is to be changed.
 func knownTopics(s api.ServerSettings) map[string]bool {
 	return map[string]bool{clockAdvice: s.ClockKnown, swapAdvice: s.SwapMB >= 0, poolAdvice: s.Database != nil && s.MemoryMB > 0,
-		redisAdvice: !s.Redis || s.Overcommit >= 0}
+		redisAdvice: !s.Redis || s.Overcommit >= 0, numbersAdvice: !s.PeopleUnknown, peopleAdvice: !s.PeopleUnknown, sharedAdvice: !s.PeopleUnknown}
 }
 
 // unknownSettings names what adviceOf would have to know.
@@ -111,6 +125,9 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 	}
 	if s.Redis && s.Overcommit < 0 {
 		h.cannotCheck("whether Redis gets the memory to write its data", inAgentLog)
+	}
+	if s.PeopleUnknown {
+		h.cannotCheck("whether an account of a person has a number that is meant for sites", inAgentLog)
 	}
 	return h.Unchecked
 }
@@ -182,6 +199,55 @@ var adviceAboutRedis = advice{
 	Title:   "Redis may be unable to write its data to the disk",
 	Why:     "A second process does that. It needs hardly any memory of its own, but Linux can refuse to start it when Redis is large. Then a crash loses what came since the last time, or the files of Redis grow and grow. The command has Linux always start it, and interrupts nothing.",
 	Command: "sudo simple-panel server overcommit",
+}
+
+var adviceAboutNumbers = advice{
+	Key: numbersAdvice, State: "sites",
+	Title:   "A new account can get a number that is meant for sites",
+	Why:     "Every account of a server has a number, and those from 20000 to 29999 are for sites. useradd gives a new account the highest number and one more, so after the first site that is one of these. The command has it stay below them, with two lines in /etc/login.defs, and changes no account that is there already.",
+	Command: "sudo simple-panel server user-numbers",
+}
+
+// accountsIn names accounts, some at most, and returns a state that changes with each of them.
+func accountsIn(names []string) (list, state string) {
+	const most = 10
+	state = fmt.Sprintf("%.16x", sha256.Sum256([]byte(strings.Join(names, ", "))))
+	if len(names) > most {
+		names = append(names[:most:most], fmt.Sprintf("%d more", len(names)-most))
+	}
+	return strings.Join(names, ", "), state
+}
+
+// adviceAboutPeople has no command: whose files belong to an account, only its owner knows. doubt says why it is
+// not certain that everything lets them alone.
+func adviceAboutPeople(people []api.Person, doubt string) advice {
+	var names []string
+	for _, person := range people {
+		names = append(names, fmt.Sprintf("%s (%d)", person.Name, person.UID))
+	}
+	list, state := accountsIn(names)
+	a := advice{Key: peopleAdvice, State: state, Title: "An account has a number that is meant for sites", Why: "The account " + list + " is no site, but has a number from 20000 to 29999, which are for sites. "}
+	if len(names) > 1 {
+		a.Title, a.Why = "Some accounts have a number that is meant for sites", "These accounts are no sites, but have a number from 20000 to 29999, which are for sites: "+list+". "
+	}
+	if doubt == "" {
+		a.Why += "Nothing is wrong: the panel makes an exception for that, everything works as before, and no site gets such a number. You can hide this."
+	} else {
+		a.State += "-closed"
+		a.Why += "The panel makes an exception for that, which takes up to five minutes for a new account. It is not certain at present that this works everywhere, so ports of its own or services of this server can be closed there: " + doubt + "; if this is all right for you, hide it."
+	}
+	a.Why += " If you would rather have a number below 20000 there, the documentation says how to change it, under Settings of your own."
+	return a
+}
+
+func adviceAboutShared(shared []api.SharedNumber) advice {
+	var names []string
+	for _, s := range shared {
+		names = append(names, fmt.Sprintf("%s (%s)", s.Name, s.Site))
+	}
+	list, state := accountsIn(names)
+	return advice{Key: sharedAdvice, State: state, Title: "An account has the same number as a site",
+		Why: "For the system, whoever has the number of a site is that site, so these accounts can do what the site can and no more, and own its files: " + list + ". Its SSH sessions end with those of the site, and the site can neither be deleted nor restored as long as that is so. The documentation says how to change it, under Settings of your own."}
 }
 
 var adviceAboutMails = advice{

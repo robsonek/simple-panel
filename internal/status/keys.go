@@ -15,7 +15,7 @@ var Keys = map[string]string{
 	"disk-full":           "a disk is almost full",
 	"reboot-needed":       "the server has to be restarted for an update",
 	"clock":               "nothing sets the clock of the server",
-	"kernel-guard":        "the kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, or sites ran without all this since the server has started",
+	"kernel-guard":        "the kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be",
 
 	"ssh-open":       "SSH accepts passwords, or logins of root",
 	"ssh-exceptions": "SSH makes exceptions for some connections",

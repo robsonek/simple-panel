@@ -24,6 +24,10 @@ type backupPanel struct {
 	check   *api.SiteCheck // nil: all are there
 	// listFails: the agent answers everything but the list of the backups.
 	listFails bool
+
+	network      api.BackupNetwork // of each backup
+	networkFails error
+	networksRead int
 }
 
 func newBackupPanel(t *testing.T) *backupPanel {
@@ -71,6 +75,12 @@ func newBackupPanel(t *testing.T) *backupPanel {
 			}
 			except := func(record api.SiteRecord) bool { return slices.Contains(query.Except, record.Spec.Domain) }
 			return api.SiteList{Sites: slices.DeleteFunc(slices.Clone(p.records), except)}, nil
+		case api.OpBackupNetwork:
+			p.networksRead++
+			if p.networkFails != nil {
+				return nil, p.networkFails
+			}
+			return p.network, nil
 		case api.OpSiteCheck:
 			if p.check != nil {
 				return p.check, nil

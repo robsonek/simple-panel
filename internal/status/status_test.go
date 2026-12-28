@@ -25,7 +25,7 @@ func full() Report {
 		Unknown: []Missing{{Site: "blog.test", What: "the programs of blog.test", Reason: "The server did not answer in time.", Keys: []string{"program-broken", "program-stopped"}}},
 		Server: &Server{
 			Panel: "0.4.0", Address: "https://panel.test:8443", Web: Running, Agent: Running, Started: before(100), CPUs: new(2), Load: []float64{0.42, 0.5, 0.6}, MemoryBytes: new(int64(4 << 30)), MemoryFree: new(int64(3 << 30)),
-			Disks: []Disk{{"/", 40 << 30, 100 << 30, 41}}, Services: []Service{{"nginx", "running"}, {"mariadb", "running"}}, Updates: &Updates{Pending: new(3), Security: new(1), Looked: before(2)}, RebootNeeded: new(true),
+			Disks: []Disk{{"/", 40 << 30, 100 << 30, 41, new(uint64(300_000)), new(uint64(6_500_000))}}, Services: []Service{{"nginx", "running"}, {"mariadb", "running"}}, Updates: &Updates{Pending: new(3), Security: new(1), Looked: before(2)}, RebootNeeded: new(true),
 			Backups:         &Backups{Next: new(at.Add(4 * time.Hour)), Places: []Place{{"local", before(20), false}, {"remote", nil, true}}},
 			Versions:        map[string]string{"nginx": "1.28.0", "debian": "13.2", "php8.4": "8.4.15"},
 			Recommendations: []Problem{{Key: "swap", Title: "This server has no swap", Command: "sudo simple-panel server swap"}, {Key: "open-sites", Names: []string{"blog.test"}, Title: "1 site reaches everything", Text: "Close it on its tab Network."}},
@@ -38,7 +38,7 @@ func full() Report {
 				Redis:       []Redis{{"main", "running", new(int64(10 << 20)), new(int64(256 << 20)), true}},
 				CronJobs:    []CronJob{{ID: 7, Schedule: "*/5 * * * *", Enabled: true, Result: CronFailed, Started: before(1), Ended: before(1), ExitCode: new(3)}, {ID: 9, Schedule: "@daily", Result: CronNever}},
 				Network:     &Network{true, []string{"port 25 of this server", "10.0.0.5 port 5432"}, true},
-				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Differences: []string{"php.log is missing"},
+				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Disk: &SiteDisk{at.Add(-2 * time.Hour), 17 << 20, 1234, true, true, 6 << 20, 8 << 20, 1 << 20, 2 << 20, 0}, Differences: []string{"php.log is missing"},
 			},
 		},
 	}

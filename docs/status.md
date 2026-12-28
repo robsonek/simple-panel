@@ -28,7 +28,7 @@ The user of a site has the same command, without `sudo` and without a domain, in
 simple-panel status
 ```
 
-It shows only this site: PHP and its limits, memory and processes, programs, Redis, cron jobs, what it reaches in the network, the certificate, the backups and what differs. It says nothing about other sites. If the reason for a problem of your site is only for the administrator to know, it says that there is a problem, and he sees the rest in the panel. What is wrong with the server as a whole is not in it.
+It shows only this site: PHP and its limits, memory and processes, what it takes of the disk, programs, Redis, cron jobs, what it reaches in the network, the certificate, the backups and what differs. It says nothing about other sites. If the reason for a problem of your site is only for the administrator to know, it says that there is a problem, and he sees the rest in the panel. What is wrong with the server as a whole is not in it.
 
 Only a few answers are given within ten seconds, one after the other. So a script that asks all the time waits longer and longer.
 
@@ -82,7 +82,11 @@ The commands of programs and cron jobs are not in it, because they can have pass
 
 ### How large a site is
 
-`backup_bytes` is the size of a site with its databases in its last backup. To count the files themselves would take minutes on a large site.
+`disk` says what a site takes of the disk: all of it in `bytes`, which is the sum of the files, databases, logs, Redis and temporary files, and the number of `files`. The server counts that every six hours, and more seldom if there are many large sites. `counted` says when that was, and `old` that it was more than a week ago. With `at_least`, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is `null` for a site that was not counted yet.
+
+`backup_bytes` is the size of a site with its databases in its last backup. It can be smaller, because a backup has no logs, no Redis and no temporary files.
+
+The disks of the server have the number of `files` as well, and how many there can be: a disk without room for another file is as full as one without space. Both are `null` if the file system has no fixed number.
 
 ## An account that may only look
 
@@ -145,7 +149,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `disk-full` | A disk is almost full |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
-| `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, or sites ran without all this since the server has started |
+| `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be |
 | `ssh-open` | SSH accepts passwords, or logins of root |
 | `ssh-exceptions` | SSH makes exceptions for some connections |
 | `ssh-old-config` | The SSH server has not read its files since somebody has changed them |

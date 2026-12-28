@@ -74,7 +74,11 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 			t.Errorf("the backup of the deletion is not offered: %q", choices)
 		}
 		form := url.Values{"version": {versionOn(t, page)}, "backup": {good.Place + " " + good.ID}}
-		return b.confirm(t, restoreForm, b.post(t, restoreForm, form), "This brings shop.test back from the backup of "+good.Time.UTC().Format("2 Jan 2006, 15:04:05 UTC"))
+		question := b.post(t, restoreForm, form)
+		if !strings.Contains(question.body, "Allowed again:</strong> port 3000 of this server and 10.0.0.5 port 5432.") || !strings.Contains(question.body, "At port 3000:</strong>") {
+			t.Errorf("the question does not name the exceptions of the backup: %s", question.body)
+		}
+		return b.confirm(t, restoreForm, question, "This brings shop.test back from the backup of "+good.Time.UTC().Format("2 Jan 2006, 15:04:05 UTC"))
 	}
 	isBack := func(when string) {
 		t.Helper()

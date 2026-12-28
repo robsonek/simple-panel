@@ -144,7 +144,7 @@ func TestSitesList(t *testing.T) {
 	site := p.activeSite("a.example", "kind", "wordpress", "php", "8.5")
 	p.activeSite("b.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
 	list := p.get("/sites")
-	wantText(t, "list", list, "a.example WordPress PHP 8.5 Active", "b.example Reverse proxy", "Add site")
+	wantText(t, "list", list, "a.example WordPress PHP 8.5 Disk: not known Active", "b.example Reverse proxy", "Add site")
 	if !strings.Contains(list.body, `href="`+sitePath(site)+`"`) {
 		t.Errorf("no link to the site: %s", list.body)
 	}
@@ -1261,7 +1261,7 @@ func TestRequestedSettingsAreNotShownAsFacts(t *testing.T) {
 	for _, status := range []store.JobStatus{store.JobFailed, store.JobInterrupted} {
 		p.finish(status, "message")
 		wantText(t, string(status), p.get(path), note, "Requested addresses", "Requested settings")
-		wantText(t, "list", p.get("/sites"), "PHP application (requested) PHP 8.5 (requested) Needs attention")
+		wantText(t, "list", p.get("/sites"), "PHP application (requested) PHP 8.5 (requested) Disk: not known Needs attention")
 		p.change(p.get(path), path+"/apply")
 	}
 	p.finish(store.JobSucceeded, "")
