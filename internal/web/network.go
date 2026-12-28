@@ -101,10 +101,30 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 func (s *server) maybeClosed(ctx context.Context, site store.Site) bool {
 	server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{})
 	known := err == nil && !server.NetworkUnknown
-	if known && stillRefused(server, site.Spec.Domain) {
-		return true
+	settled := siteSettled(site) || known && networkBroken(server) != "" && !s.wasClosed(ctx, site)
+	return !networkCertain(api.SiteSpec{Domain: site.Spec.Domain}, server, known, settled)
+}
+
+// networkBroken says why the rules for what sites reach are not in place, or returns "". No site can be closed then. That a
+// closed site does not start although they are, or that something about one is not known, is no reason.
+func networkBroken(server api.ServerStatus) string {
+	if server.NetworkInPlace {
+		return ""
 	}
-	return !siteSettled(site) && (!known || server.NetworkProblem != "" && s.wasClosed(ctx, site))
+	return server.NetworkProblem
+}
+
+// networkCertain reports whether what a site reaches is what its settings on the server say. known: the agent has told about
+// the rules. The rules of a site that is opened change after its record. A job that has succeeded has seen them, see settled.
+func networkCertain(spec api.SiteSpec, server api.ServerStatus, known, settled bool) bool {
+	problem := networkBroken(server)
+	if spec.Network.Closed {
+		return known && problem == ""
+	}
+	if !known {
+		return settled
+	}
+	return (settled || problem == "") && !stillRefused(server, spec.Domain)
 }
 
 // stillRefused reports whether the agent names a site among the open ones for which the rules are still those of a closed one.
@@ -304,6 +324,13 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 	spec, err := s.recordOf(ctx, site)
 	if spec == nil {
 		if s.absent(ctx, site.Spec.Domain) || s.stateThere(ctx, site.Spec.Domain) == api.SiteIncomplete { // it never had settings
+			if !after.Network.Closed { // its creation has failed, maybe before new ones were closed
+				text := "The server does not have this site yet, and this creates it with an open network: " + reaches
+				if whyNotClosed(s.serverNow(ctx)) == "" {
+					text += " If it is to be closed, as new sites are, choose \"Close the network\" on its tab Network first."
+				}
+				return text
+			}
 			return ""
 		}
 		reason := "The agent cannot tell at present what the server has for this site."
@@ -442,7 +469,7 @@ func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status in
 	tab.Exceptions = site.Spec.Network.Texts()
 	tab.Full = len(tab.Exceptions) >= api.MaxNetworkExceptions
 	if !site.Spec.Network.Closed {
-		tab.CannotClose = s.cannotClose(r.Context())
+		tab.CannotClose = whyNotClosed(s.serverNow(r.Context()))
 	}
 	if typed := tab.typed(); typed != "" && (!site.Spec.Network.Closed || tab.Full) {
 		tab.Typed = "entered: " + typed
@@ -455,14 +482,9 @@ func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status in
 	return s.renderSite(w, r, status, "sites_network", site, notice, tab)
 }
 
-// cannotClose says why no network of a site can be closed at present. Without an answer it returns "": the agent decides then,
-// which closes nothing without the rules.
-func (s *server) cannotClose(ctx context.Context) string {
-	server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{})
-	if err != nil || server.NetworkProblem == "" {
-		return ""
-	}
-	return "This server cannot close the network of a site at present: " + sentenceEnd(server.NetworkProblem) + " To find out more, run on the server: " + networkCommand + "."
+// cannotClose says why no network of a site can be closed at present.
+func cannotClose(problem string) string {
+	return "This server cannot close the network of a site at present: " + sentenceEnd(problem) + " To find out more, run on the server: " + networkCommand + "."
 }
 
 func (s *server) siteNetworkPage(w http.ResponseWriter, r *http.Request) error {
@@ -596,7 +618,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	if site.Spec.Network.Closed {
 		return change, "The settings of this site close its network already, so nothing was done."
 	}
-	if reason := s.cannotClose(ctx); reason != "" {
+	if reason := whyNotClosed(s.serverNow(ctx)); reason != "" {
 		return change, reason + " Nothing was changed."
 	}
 	kept, err := keptExceptions(form)

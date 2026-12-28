@@ -1415,6 +1415,30 @@ func TestSitesAreCheckedAtOnce(t *testing.T) {
 		slices.Sort(all)
 		return strings.Join(all, ", ")
 	}
+	// What one reaches is only told if nothing about it is unfinished.
+	reached := func() string {
+		t.Helper()
+		got, err := s.checkSites(t.Context(), struct{}{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var all []string
+		for _, site := range got.Sites {
+			if site.Network != nil {
+				all = append(all, fmt.Sprintf("%s: %t %q", site.Domain, site.Network.Closed, site.Network.Texts()))
+			}
+		}
+		slices.Sort(all)
+		return strings.Join(all, ", ")
+	}
+	record, err := specFile(closedSpec(phpSite(t, "files.test"), ports(t, "25"), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(record.path, string(record.data))
+	if got, want := reached(), `files.test: true ["port 25 of this server"], fine.test: false [], user.test: false []`; got != want {
+		t.Errorf("they reach %s, want %s", got, want)
+	}
 	const want = "cut.test: cut off, deleted.test: deletion, files.test: no files, fine.test: , record.test: incomplete, restore.test: restoring, unread.test: unknown, user.test: no user"
 	if got := check(); got != want {
 		t.Errorf("%s, want %s", got, want)

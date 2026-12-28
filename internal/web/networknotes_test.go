@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -548,6 +549,25 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 		Network: closedExcept(nil, "10.0.0.5/32 5432", "224.0.0.0/4"), Networks: []api.NetworkPlace{{Network: closedExcept(nil, "10.0.0.5/32 5432").Networks[0], Use: api.NetworkUse{Bridge: true}}},
 	}, nil), "At 10.0.0.5 port 5432: It is behind a bridge of this server", "At 224.0.0.0/4: it could not be found out.")
 	wantText(t, "the field", p.post(missingPath, "version", p.version(), "backup", "local "+snapID, unreadField, "x\n- Safe: yes"), "x - Safe: yes If its network")
+
+	// On a server that cannot load the rules, a site comes back only if it was open.
+	before := p.agent
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			return api.ServerStatus{NetworkProblem: "no nft"}, nil
+		}
+		return before(op, req, progress)
+	})
+	const reason = "This server cannot close the network of a site at present: no nft."
+	wantText(t, "closed, without rules", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}}, nil), "In the way: "+reason, "The restore fails until that is repaired.")
+	wantText(t, "unknown, without rules", ask(api.BackupNetwork{}, errors.New("hang up")), "In the way, if its network was closed: "+reason, "The restore fails then until that is repaired.")
+	if res := ask(api.BackupNetwork{}, nil); strings.Contains(res.text(), "In the way") {
+		t.Errorf("open, without rules: %s", res.text())
+	}
+	p.setAgent(before)
+	if res := ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}}, nil); strings.Contains(res.text(), "In the way") {
+		t.Errorf("closed, with rules: %s", res.text())
+	}
 
 	// The request that confirms it must not read the backup for another minute: the code would end.
 	question := ask(api.BackupNetwork{}, rpc.Failed("the backup could not be read within a minute", nil))

@@ -304,7 +304,7 @@ func (s *server) askNetwork(ctx context.Context, site ident.Domain, about api.Ne
 	if !ok {
 		v = new(visit)
 	}
-	v.network.Do(func() {
+	v.askingNetwork.Do(func() {
 		v.networkAnswer, v.networkError = callAgentWithin[api.SiteNetwork](ctx, s, s.networkTimeout, api.OpSiteNetwork, api.NetworkQuery{Site: site, Ports: about.Ports, Networks: about.Networks})
 	})
 	return v.networkAnswer, v.networkError
@@ -594,10 +594,13 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 const unreadField = "network_unread"
 
 // restoredNetwork says for the question before a site is brought back what it reaches then. That is in the backup, which has
-// to be read for it.
-func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url.Values) []string {
-	unread := func(reason string) []string {
-		return []string{"- Not known: what the site reaches in the network then. " + reason + " If its network was closed, its exceptions count again, also if port 3000 or 10.0.0.5 is something else here today. If you bring it back, look at its tab Network afterwards."}
+// to be read for it. cannotClose says why no network can be closed at present, if so.
+func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url.Values, cannotClose string) []string {
+	unread := func(reason string) (lines []string) {
+		if cannotClose != "" {
+			lines = append(lines, "- In the way, if its network was closed: "+cannotClose+" The restore fails then until that is repaired.")
+		}
+		return append(lines, "- Not known: what the site reaches in the network then. "+reason+" If its network was closed, its exceptions count again, also if port 3000 or 10.0.0.5 is something else here today. If you bring it back, look at its tab Network afterwards.")
 	}
 	if reason := oneLine(form.Get(unreadField)); reason != "" {
 		return unread(reason)
@@ -621,6 +624,9 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 		reaches = append(reaches, applicationName(then))
 	}
 	lines := []string{"- Reaches in the network: " + enumerate(reaches) + ". It was closed then."}
+	if cannotClose != "" {
+		lines = append(lines, "- In the way: "+cannotClose+" The restore fails until that is repaired.")
+	}
 	if then.Proxy != nil {
 		lines = append(lines, "- Not closed: "+applicationName(then)+". It is no part of the site, and nothing here restricts it.")
 	}

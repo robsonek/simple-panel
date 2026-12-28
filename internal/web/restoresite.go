@@ -279,7 +279,7 @@ func (s *server) prepareSiteRestore(w http.ResponseWriter, r *http.Request) (des
 		return "", false, err
 	}
 	patient(w, s.backupTimeout+15*time.Second)
-	return want.question(s.restoredNetwork(r.Context(), want, r.PostForm)), true, nil
+	return want.question(s.restoredNetwork(r.Context(), want, r.PostForm, whyNotClosed(s.serverNow(r.Context())))), true, nil
 }
 
 // question says what comes back. Of what is in the backup, only the network is known here, which has lines of its own, so it

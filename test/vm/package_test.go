@@ -110,7 +110,7 @@ func installedSite(t *testing.T) api.SiteSpec {
 	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	spec := phpSpec(t, "package.test", "8.4")
+	spec := openSpec(t, "package.test", "8.4") // as from before new ones were closed, see TestPackageNetworkOfAClosedSite
 	// No stock PHP-FPM runs on a server that was set up. Those of the prebaked
 	// VM would be masked, and so stopped, by the hook after the next apt run.
 	output(t, "/usr/bin/systemctl", "mask", "--now", "php8.3-fpm.service", "php8.4-fpm.service", "php8.5-fpm.service")
@@ -939,7 +939,7 @@ func TestPackageReboot(t *testing.T) {
 	for _, unit := range panelUnits {
 		waitActive(t, unit)
 	}
-	spec := phpSpec(t, "package.test", "8.4")
+	spec := openSpec(t, "package.test", "8.4") // as from before new ones were closed, see TestPackageNetworkOfAClosedSite
 	waitActive(t, "nginx.service")
 	checkSite(t, spec)
 	checkPanel(t, string(link))

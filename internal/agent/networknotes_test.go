@@ -291,9 +291,11 @@ func TestWhetherASiteHasItsRules(t *testing.T) {
 	}
 	n.mustEnsure()
 	check("loaded", api.NetworkRulesLoaded, "")
-	n.sayNetwork("a problem", true)
+	n.sayNetwork("a problem", true, false)
 	check("loaded with a problem", api.NetworkRulesLoaded, "a problem")
-	n.sayNetwork("", true)
+	n.sayNetwork("a problem with a file of some closed site", true, true)
+	check("the rules are in place", api.NetworkRulesLoaded, "")
+	n.sayNetwork("", true, false)
 
 	n.mu.Lock()
 	n.elements["open"] = nil
