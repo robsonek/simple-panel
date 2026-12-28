@@ -282,7 +282,13 @@ func TestWrongUsesOfTextsAreFound(t *testing.T) {
 }
 
 // seenAttributes are those that people read or hear.
-var seenAttributes = []string{"aria-label", "aria-description", "title", "alt", "placeholder"}
+var seenAttributes = []string{"aria-label", "aria-description", "aria-placeholder", "aria-roledescription", "aria-valuetext", "title", "alt", "placeholder", "label"}
+
+// seenArguments are the names under which args gives a block what it shows.
+var seenArguments = []string{"label", "hint", "text", "title", "error", "placeholder"}
+
+// unseenWords are the functions whose strings nobody sees: names, addresses, and what something is compared with.
+var unseenWords = []string{"text", "eq", "ne", "lt", "le", "gt", "ge", "index", "static", "docs", "current"}
 
 var letters = regexp.MustCompile(`\pL{2,}`)
 
@@ -296,22 +302,25 @@ func englishIn(t *testing.T, name, content string) (found []string) {
 			case *parse.TextNode:
 				written.Write(n.Text)
 			case *parse.CommandNode:
+				function := ""
+				if f, ok := n.Args[0].(*parse.IdentifierNode); ok {
+					function = f.Ident
+				}
 				for i, arg := range n.Args {
-					// Names of fields, classes and blocks are small and have no space, or belong to a class.
 					s, ok := arg.(*parse.StringNode)
-					if !ok || !strings.Contains(s.Text, " ") && strings.ToLower(s.Text) == s.Text {
+					if !ok || !letters.MatchString(s.Text) || slices.Contains(unseenWords, function) {
 						continue
 					}
-					before := ""
-					if f, ok := n.Args[0].(*parse.IdentifierNode); ok && f.Ident == "args" {
+					if function == "args" {
 						if i%2 == 1 {
 							continue // a name
 						}
-						before = strings.ToLower(strings.Trim(n.Args[i-1].String(), `"`))
+						name := strings.ToLower(strings.Trim(n.Args[i-1].String(), `"`))
+						if name == "class" || !slices.Contains(seenArguments, name) && !likeWords(s.Text) {
+							continue
+						}
 					}
-					if before != "class" && letters.MatchString(s.Text) {
-						found = append(found, s.Text)
-					}
+					found = append(found, s.Text)
 				}
 			}
 		})
@@ -320,7 +329,13 @@ func englishIn(t *testing.T, name, content string) (found []string) {
 	return found
 }
 
-// seen returns the words in HTML, also in a part of a page, but not those of code.
+// likeWords tells words from a name such as status-red.
+func likeWords(text string) bool {
+	return letters.MatchString(text) && (strings.Contains(strings.TrimSpace(text), " ") || strings.ToLower(text) != text)
+}
+
+// seen returns the words in HTML, also in a part of a page, but not those of code. If the branches of a template begin
+// code more often than they end it, nobody can tell what is seen after it, and that is found as well.
 func seen(content string) (found []string) {
 	in := html.NewTokenizer(strings.NewReader(content))
 	unseen := 0
@@ -329,17 +344,27 @@ func seen(content string) (found []string) {
 		token := in.Token()
 		hides := slices.Contains([]string{"code", "pre", "script", "style"}, token.Data)
 		switch {
+		case kind == html.ErrorToken && unseen != 0:
+			return append(found, "code has not as many ends as beginnings: give each branch both")
 		case kind == html.ErrorToken:
 			return found
+		case kind == html.StartTagToken && token.Data == "noscript":
+			in.NextIsNotRawText() // it has tags as well
 		case kind == html.StartTagToken && hides:
 			unseen++
 		case kind == html.EndTagToken && hides:
-			unseen--
+			if unseen--; unseen < 0 {
+				return append(found, "code ends before it begins")
+			}
 		case kind == html.TextToken && unseen == 0 && letters.MatchString(token.Data):
 			found = append(found, strings.TrimSpace(token.Data))
 		}
+		isButton := token.Data == "input" && slices.ContainsFunc(token.Attr, func(a html.Attribute) bool {
+			return a.Key == "type" && slices.Contains([]string{"submit", "reset", "button"}, a.Val)
+		})
 		for _, a := range token.Attr {
-			if slices.Contains(seenAttributes, a.Key) && letters.MatchString(a.Val) {
+			shown := slices.Contains(seenAttributes, a.Key) || a.Key == "value" && isButton
+			if shown && letters.MatchString(a.Val) || strings.HasPrefix(a.Key, "data-") && likeWords(a.Val) {
 				found = append(found, a.Val)
 			}
 		}
@@ -369,15 +394,26 @@ func TestEnglishInATemplateIsFound(t *testing.T) {
 	for content, want := range map[string]string{
 		`<p class="a{{if .X}} b{{end}}">{{text "p.a"}} · <code>sudo reboot</code> {{.Name}}:</p>`:        "",
 		`{{template "field" (args "name" "a_b" "label" (text "p.a") "Class" "btn primary" "Label" .X)}}`: "",
-		`<p>{{if .X}}{{else}}Left{{end}}</p>`:            "Left",
-		`<pre>x</pre><p>Left</p>`:                        "Left",
-		`<a aria-label="Left {{.X}}">{{.X}}</a>`:         "Left ",
-		`<img alt="Left">`:                               "Left",
-		`{{template "field" (args "label" "Left")}}`:     "Left",
-		`{{template "field" (args "hint" "left over")}}`: "left over",
-		`{{with .X}}{{$x := " (left)"}}{{end}}`:          " (left)",
-		`{{printf "%d left" 1}}`:                         "%d left",
-		`{{define "other"}}Left{{end}}`:                  "Left",
+		`<p>{{if .X}}{{else}}Left{{end}}</p>`:                                   "Left",
+		`<pre>x</pre><p>Left</p>`:                                               "Left",
+		`<a aria-label="Left {{.X}}">{{.X}}</a>`:                                "Left ",
+		`<img alt="Left">`:                                                      "Left",
+		`{{template "field" (args "label" "Left")}}`:                            "Left",
+		`{{template "field" (args "hint" "left over")}}`:                        "left over",
+		`{{with .X}}{{$x := " (left)"}}{{end}}`:                                 " (left)",
+		`{{printf "%d left" 1}}`:                                                "%d left",
+		`{{define "other"}}Left{{end}}`:                                         "Left",
+		`{{template "field" (args "label" "left" "name" "right")}}`:             "left",
+		`<b>{{"left"}}</b>{{if eq .X "right"}}{{end}}`:                          "left",
+		`{{or .X "left"}}`:                                                      "left",
+		`<input type="submit" value="Left"><input type="hidden" value="right">`: "Left",
+		`<button value="right" type="button">{{.X}}</button>`:                   "",
+		`<optgroup label="Left">`:                                               "Left",
+		`<p data-said="Left" data-copy="the-right" data-zone="left over">`:      "Left|left over",
+		`{{if .X}}<code>{{else}}<code class="b">{{end}}x</code><p>Left</p>`:     "code has not as many ends as beginnings: give each branch both",
+		`<noscript><p class="x">{{.X}}</p></noscript>`:                          "",
+		`<noscript><p class="x">Left</p></noscript>`:                            "Left",
+		`x</code><p>Left</p>`:                                                   "code ends before it begins",
 	} {
 		if got := strings.Join(englishIn(t, "x", content), "|"); got != want {
 			t.Errorf("%s: %q, want %q", content, got, want)
