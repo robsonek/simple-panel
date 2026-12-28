@@ -20,6 +20,13 @@ php_admin_value[max_input_vars] = {{.MaxInputVars}}
 php_admin_value[upload_tmp_dir] = {{.RunDir}}/tmp
 php_admin_value[sys_temp_dir] = {{.RunDir}}/tmp
 php_admin_value[cgi.fix_pathinfo] = 0
+{{- if .Mail}}
+; mail() fails at once if the server has a program for mails that would never end here. To use another one,
+; set sendmail_path in the directory fpm/conf.d of this version of PHP. The panel takes that up by itself.
+php_admin_value[sendmail_path] = {{.Mail}}
+{{- end}}
+; The same for PHP that a script starts on the command line.
+env[PHP_INI_SCAN_DIR] = ":{{.Bin}}"
 
 ; A script may change these, as WordPress does during updates.
 php_value[max_execution_time] = {{.MaxExecSec}}

@@ -118,7 +118,7 @@ func TestDriftOfSiteReload(t *testing.T) {
 func (s *server) beforeSiteReload(spec api.SiteSpec) {
 	s.t.Helper()
 	user := spec.User.String()
-	pool, _, _ := fpmFiles(spec, 0)
+	pool, _, _ := fpmFiles(spec, 0, ownMail{})
 	var old []string
 	for line := range strings.Lines(string(pool.data)) {
 		if !strings.Contains(line, "process_control_timeout") {

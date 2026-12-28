@@ -276,14 +276,17 @@ func specFile(spec api.SiteSpec) (file, error) {
 // siteFiles returns the files of a site except for certificates, the vhost last.
 // Any of them only refers to files before it. gid is the group of the site, webGID
 // that of nginx, and programs are those of the site.
-func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse, programs []api.Program) ([]file, error) {
+func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse, programs []api.Program, own ownMail) ([]file, error) {
 	record, err := specFile(spec)
 	if err != nil {
 		return nil, err
 	}
 	files := []file{record}
+	if spec.PHP != nil {
+		files = append(files, mailFiles(spec, own)...) // before the pool, which names one
+	}
 	if runsPHP(spec) {
-		pool, service, socket := fpmFiles(spec, gid)
+		pool, service, socket := fpmFiles(spec, gid, own)
 		reloadSocket, reloadService := reloadFiles(spec, programs)
 		files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service, reloadService, reloadSocket)
 	}
@@ -605,7 +608,7 @@ func (a *Agent) filesOfSite(spec api.SiteSpec, uid, webGID int) ([]file, error) 
 	if err != nil {
 		return nil, err
 	}
-	return siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs)
+	return siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs, a.ownMailOf(spec))
 }
 
 // configure writes the files of a site and has nginx and PHP-FPM use them.
@@ -1001,7 +1004,7 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := siteFiles(spec, 0, 0, a.chooseCertificate(spec), programs) // only the names matter
+	files, err := siteFiles(spec, 0, 0, a.chooseCertificate(spec), programs, ownMail{}) // only the names matter
 	if err != nil {
 		return nil, err
 	}
@@ -1136,7 +1139,7 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 	} else if there {
 		drift = append(drift, formerCommandPath(user)+" is still there from an earlier version of the panel. The command is \"simple-panel site reload\" now")
 	}
-	files, err := siteFiles(spec, uid, groups[webUser], use, programs)
+	files, err := siteFiles(spec, uid, groups[webUser], use, programs, a.ownMailOf(spec))
 	if err != nil {
 		return nil, nil, err
 	}

@@ -349,6 +349,18 @@ func TestUpgradeFrom040(t *testing.T) {
 		t.Errorf("the session from before: %v", err)
 	}
 	checkHealthy(t, shop)
+	// PHP has the program for mails without a restart, and so has whatever begins now.
+	const mails = "php -r 'var_dump(mail(\"a@example.com\", \"s\", \"b\"));'"
+	put(t, shop, "public/mail.php", "<?php var_dump(mail('a@example.com', 's', 'b'));")
+	if x, err := request("http://shop.test/mail.php", nil); err != nil || x.body != "bool(false)\n" {
+		t.Errorf("a mail after the upgrade: %v, %v", x, err)
+	}
+	if out, _ := (visitorOf{t, clientIP(2), shop, key}).run(mails); !strings.Contains(out, "bool(false)") {
+		t.Errorf("a mail over SSH after the upgrade: %s", out)
+	}
+	if log := string(readOptional("/var/log/simple-panel/sites/shop.test/php.log")); strings.Count(log, "mail() has sent nothing: this server has no program for that") != 2 {
+		t.Errorf("the log of the site: %s", log)
+	}
 	// The site has had the module loaded before, which only a restart of the server undoes.
 	if out, err := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); !strings.Contains(string(out), "The kernel has the module smc, which was loaded before") || strings.Contains(string(out), "Files of the panel") {
 		t.Errorf("%v: %s", err, out)
@@ -379,12 +391,12 @@ func checkNetworksAfterTheUpdate(t *testing.T, b *browser) {
 	}
 	const recommendation = "1 site reaches everything on this server and in its private network"
 	within(t, time.Minute, "the panel recommends to close the site from before", func() bool { return strings.Contains(b.get(t, "/").body, recommendation) })
-	if closed("shop.test") || !strings.Contains(b.get(t, path("shop.test")+"/network").body, ">Open</span>") {
+	if closed("shop.test") || !strings.Contains(b.get(t, path("shop.test")+"/network/now").body, ">Open</span>") {
 		t.Error("the update has closed the network of a site")
 	}
 
 	b.jobSucceeds(t, "a new site", b.post(t, "/sites", url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	if !closed("new.test") || !strings.Contains(b.get(t, path("new.test")+"/network").body, ">Closed</span>") {
+	if !closed("new.test") || !strings.Contains(b.get(t, path("new.test")+"/network/now").body, ">Closed</span>") {
 		t.Error("a site from after the update is open")
 	}
 

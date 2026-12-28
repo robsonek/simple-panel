@@ -67,8 +67,9 @@ var inserted = []struct{ data, fields, why string }{
 	{"networkReach", "Private4 Private6 Translated Secret4 Secret6 Platform", constant},
 	{"networkData", "Names", "the domains of the sites, each an ident.Domain, in a comment"},
 
-	{"fpmData", "User Unit Socket Pool Slice", ofAccount},
+	{"fpmData", "User Unit Socket Pool Slice Bin", ofAccount},
 	{"fpmData", "Home RunDir LogDir Log", ofDomain},
+	{"fpmData", "Mail", "the account and the domain, in a fixed text"},
 
 	{"reloadData", "User Unit Socket Slice PHPUnit Pool", ofAccount},
 	{"reloadedProgram", "Pattern", "the account and the name of the program, which is an ident.ProgramName"},

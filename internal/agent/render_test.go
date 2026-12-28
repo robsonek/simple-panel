@@ -61,7 +61,7 @@ func TestProxyTargetsThatNeedNoLookup(t *testing.T) {
 }
 
 func TestFPMGolden(t *testing.T) {
-	pool, service, socket := fpmFiles(phpSite(t, "general.test"), 20001)
+	pool, service, socket := fpmFiles(phpSite(t, "general.test"), 20001, ownMail{})
 	golden(t, "fpm.conf", pool.data)
 	golden(t, "fpm.service", service.data)
 	golden(t, "fpm.socket", socket.data)

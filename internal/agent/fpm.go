@@ -62,11 +62,13 @@ type fpmData struct {
 	Slice                     string
 	Home, RunDir, LogDir, Log string
 	BodyMB                    int
+	Bin                       string // the directory for its commands
+	Mail                      string // for sendmail_path, or "" if the owner of the server has set that
 }
 
 // fpmFiles are the pool configuration and the units of a PHP site. Only the
 // pool has to be readable for the site.
-func fpmFiles(spec api.SiteSpec, gid int) (pool, service, socket file) {
+func fpmFiles(spec api.SiteSpec, gid int, own ownMail) (pool, service, socket file) {
 	user := spec.User.String()
 	data := fpmData{
 		PHPSpec: *spec.PHP,
@@ -81,6 +83,10 @@ func fpmFiles(spec api.SiteSpec, gid int) (pool, service, socket file) {
 		LogDir:  siteLogs(spec.Domain),
 		Log:     phpLog(spec.Domain),
 		BodyMB:  bodyMB(spec.PHP.UploadMB),
+		Bin:     siteBin(user),
+	}
+	if !own.fpm {
+		data.Mail = sendmailPath(user, spec.Domain)
 	}
 	return file{path: poolPath(user), data: render("fpm.conf", data), mode: 0o640, gid: gid},
 		file{path: servicePath(user), data: render("fpm.service", data), mode: 0o644},
