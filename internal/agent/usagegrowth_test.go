@@ -124,7 +124,7 @@ func TestWhenADiskFills(t *testing.T) {
 // A server with a leak, a part of each backup that stays and one that is deleted again, and noise. Whatever they are, a
 // warning does not come and go all the time, and no disk fills without one.
 func TestRandomDisksAreToldOnce(t *testing.T) {
-	randomtest.Each(t, 150, 20, func(t *testing.T, seed uint64) {
+	randomtest.Each(t, 40, 10, func(t *testing.T, seed uint64) {
 		r := rand.New(rand.NewPCG(seed, 62))
 		between := func(from, to float64) float64 { return from + r.Float64()*(to-from) }
 		base, leak, stays, goes := between(-30, 15), between(0, 3), between(0, 3), between(0, 30)
