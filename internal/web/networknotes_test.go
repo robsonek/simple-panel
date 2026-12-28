@@ -205,7 +205,7 @@ func TestWhatTheListsSay(t *testing.T) {
 			p.wants(closed)
 			p.applied.Network.Closed = false
 			p.answer.Reached.Here = []api.NetworkNote{noteAt(p.time, "", "3000", api.NetworkUse{})}
-		}, "Used lately A closed network refuses this: The list also has what an intruder tries: allow above only what you know that the site needs. Port 3000 of this server Nobody seen there today , first on", "Refused lately"},
+		}, "Used lately A closed network refuses this, unless a line says otherwise: The list also has what an intruder tries: allow above only what you know that the site needs. Port 3000 of this server Nobody seen there today , first on", "Refused lately"},
 		"to be closed, and allowed": {func(p *networkPanel) {
 			p.wants(closed)
 			p.applied.Network.Closed = false

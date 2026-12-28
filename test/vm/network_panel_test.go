@@ -86,7 +86,7 @@ func TestNetworkInThePanel(t *testing.T) {
 	says("open", tab+"/now", "Open This site reaches everything")
 	says("open", tab+"/line", "Open")
 	reaches("open", true)
-	says("what it has reached", tab+"/now", "Lately it has also used this, which stops:", "The list also has what an intruder tries. What the site needs, you can allow later.", "Port 3000 of this server "+strings.TrimSuffix(appUnit, ".service")+" (python3)")
+	says("what it has reached", tab+"/now", "it has also used this, which stops:", "The list also has what an intruder tries. What the site needs, you can allow later.", "Port 3000 of this server "+strings.TrimSuffix(appUnit, ".service")+" (python3)")
 	if page := b.get(t, tab+"/now"); strings.Contains(page.body, `name="keep"`) {
 		t.Errorf("a box for a program of which nobody knows whose it is: %s", page.body)
 	}

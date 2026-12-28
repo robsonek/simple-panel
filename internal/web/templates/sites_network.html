@@ -241,7 +241,7 @@
     <h2>Used lately</h2>
     <div>
       {{template "note-warnings" .}}
-      {{if .Rows}}<p>A closed network refuses this:</p>
+      {{if .Rows}}<p>A closed network refuses this, unless a line says otherwise:</p>
       <p>{{template "network-intruder" (args "list" . "view" $view)}}</p>
       {{template "note-rows" (args "list" . "view" $view)}}
       {{- else if .Unknown}}<p>This list cannot be read at present, so it is not known what a closed network would refuse.</p>
