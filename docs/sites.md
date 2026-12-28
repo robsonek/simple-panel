@@ -76,6 +76,8 @@ Only what is in an earlier backup can be brought back then. The panel goes on li
 
 The tab **Access** keeps visitors out or leads them elsewhere. Let's Encrypt can always check the site, whatever is set there.
 
+**Who can open it** says how that is on the server right now. "Not certain" stands there if something speaks against it, for example because somebody has changed files of the site on the server, or because a job has not ended yet. If the server has other settings than the panel, those of the server count until you choose **Save and apply**.
+
 ### Redirects
 
 Write one redirect in each line under **Single paths**: the old path, a space, and the new path or address.
@@ -94,6 +96,14 @@ The box below sends the visitors of all other names to the domain of the site, f
 
 With a password, the browser asks for it before anything but the redirects is shown. That suits a site that is not finished yet. Enter a user name and a password of at least 8 characters under **Password**, and choose **Ask for a password**. The panel cannot show it later. **Remove the password** opens the site to everybody again.
 
+These get past the password:
+
+- The redirects, also those from other names to the domain of the site.
+- What [directives of your own](own-settings.md) for nginx open, for example with `auth_basic off`.
+- For a reverse proxy, whoever reaches the application behind it directly. That can be another site on this server whose network is open, see [What a site reaches](#what-a-site-reaches).
+
+Without a trusted certificate for all names, the site also answers over http, and others can read the password on the way. The tab says so.
+
 ### Blocked addresses
 
 Whoever comes from an address under **Blocked addresses** gets an error (status 403). You can enter up to 500 addresses and ranges, such as `198.51.100.0/24`.
@@ -101,6 +111,8 @@ Whoever comes from an address under **Blocked addresses** gets an error (status 
 ### Cloudflare
 
 If all names of the site are proxied at Cloudflare, turn on **Only answer visitors who come through Cloudflare**. Nobody can then get past the protection there by going to the server directly. The panel shows which names do not lead to Cloudflare yet, because nobody could open the site with those.
+
+This does not keep out other customers of Cloudflare: they can send requests to your server through it, past the rules of your own zone. Against that, Cloudflare has Authenticated Origin Pulls with a certificate of your own, which the panel does not set up.
 
 At Cloudflare, choose "Full (strict)" for SSL/TLS. With "Flexible", visitors only see an error about too many redirects.
 
