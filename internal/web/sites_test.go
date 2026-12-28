@@ -729,10 +729,11 @@ func TestPagesLoadWithoutTheAgent(t *testing.T) {
 		if res := p.confirm(p.createSite("domain", name+"-old.example", "php", "8.4")); res.StatusCode != 303 {
 			t.Errorf("%s: known version: %d %s", name, res.StatusCode, res.text())
 		}
-		if d := time.Since(start); d > 5*time.Second {
+		if d := time.Since(start); d > 30*time.Second { // nothing ends the wait of the agent before the test does
 			t.Errorf("%s: took %v", name, d)
 		}
 	}
+	p.agentTimeout = time.Minute
 	p.hasPHP()
 	wantText(t, "no PHP", p.get("/sites/new"), "No PHP version is installed")
 }

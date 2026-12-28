@@ -63,6 +63,9 @@ func (h *health) bars(rows []serviceRow) []bar {
 					}
 					if rows[i].Can {
 						one.Service = &rows[i]
+					} else { // only the server has this site
+						one.More, one.Path, one.Link = "", "/sites", texts.Of("server.go_to_sites")
+						one.Text = texts.Of("server.down_and_not_listed")
 					}
 				}
 			}
@@ -74,6 +77,9 @@ func (h *health) bars(rows []serviceRow) []bar {
 		case "updates-failed":
 			if len(h.Updates.Unfinished) > 0 || h.Updates.Unmet {
 				continue // the bar about that is about the same installation, and finishes it
+			}
+			if one.Path, one.Link = "#"+updatesSection, texts.Of("server.show_updates"); h.Updates.Unknown == "" && len(h.Updates.Pending) == 0 {
+				one.Path, one.Text = "", texts.Of("server.cut_off_and_over", "time", h.Updates.Last.Began)
 			}
 		}
 		bars = append(bars, one)
@@ -103,10 +109,48 @@ func (h *health) waiting() map[string][]warning {
 	return about
 }
 
-// allAdvised reports whether everything is known that a recommendation could be about.
-func (h *health) allAdvised() bool {
-	_, _, sites := h.adviceAboutOpenSites()
-	return sites && h.Settings != nil && len(h.NotKnown) == 0 && h.Notify != nil
+// doubtsAboutAdvice returns everything that is not known and that a recommendation could be about. "None right now." is
+// only true without any.
+func (h *health) doubtsAboutAdvice() []unchecked {
+	doubts := new(health) // only for its list
+	for _, answer := range []struct {
+		missing bool
+		what    string // as in dashboardQuestions, or where health notes it
+	}{
+		{h.Settings == nil, "the settings of the server"},
+		{h.Notify == nil, "the notifications by mail"},
+		{h.Check == nil, "the sites"},
+		{h.Server == nil, "the disks"},
+		{h.Server != nil && h.Server.NetworkUnknown, "the rules for what sites reach in the network"},
+	} {
+		if answer.missing {
+			doubts.cannotCheck(answer.what, h.whyNot(answer.what))
+		}
+	}
+	doubts.Unchecked = append(doubts.Unchecked, h.NotKnown...)
+	// Nobody can close a site without the rules, so there is nothing to recommend about any.
+	if h.Check != nil && h.Server != nil && networkBroken(*h.Server) == "" {
+		var sites []string
+		for _, site := range h.Check.Sites {
+			if site.Network == nil && h.site(site.Domain) != nil {
+				sites = append(sites, site.Domain.String())
+			}
+		}
+		if len(sites) > 0 {
+			doubts.cannotCheck("what "+some(sites)+" can reach in the network", "The server does not say that while a site is changed, or after a change that was cut off.")
+		}
+	}
+	return doubts.Unchecked
+}
+
+// whyNot returns the reason why something could not be checked.
+func (h *health) whyNot(what string) string {
+	for _, unknown := range h.Unchecked {
+		if slices.Contains(unknown.What, what) {
+			return unknown.Reason
+		}
+	}
+	return inAgentLog
 }
 
 // ofOtherPages are the warnings that other pages are about, so this one does not say what is not known about them. Those
@@ -115,14 +159,30 @@ var ofOtherPages = slices.Concat(aboutBackups, aboutCertificates, aboutRedis, ab
 
 // unknownHere returns what could not be checked of what this page is about, that about the recommendations included.
 func (h *health) unknownHere() []unchecked {
-	here := new(health) // only for its list
-	for _, unknown := range slices.Concat(h.Unchecked, h.NotKnown) {
+	here, said := new(health), map[string]bool{} // only for its list
+	add := func(what, reason string) {
+		if !said[what] {
+			said[what] = true
+			here.cannotCheck(what, reason)
+		}
+	}
+	for _, unknown := range h.Unchecked {
 		for i, what := range unknown.What {
 			keys := unknown.Keys[i]
 			others := len(keys) > 0 && !slices.ContainsFunc(keys, func(key string) bool { return !slices.Contains(ofOtherPages, key) })
 			if unknown.Sites[i] == "" && !others {
-				here.cannotCheck(what, unknown.Reason)
+				add(what, unknown.Reason)
 			}
+		}
+	}
+	if h.Server == nil { // the same answer has all of this
+		for _, what := range []string{"the load, the memory and whether the server has to be restarted", "the e-mail address for Let's Encrypt"} {
+			add(what, h.whyNot("the disks"))
+		}
+	}
+	for _, unknown := range h.doubtsAboutAdvice() {
+		for _, what := range unknown.What {
+			add(what, unknown.Reason)
 		}
 	}
 	return here.Unchecked
@@ -183,50 +243,91 @@ func (h *health) updatesView(now time.Time) *updatesView {
 		view.State, view.Note = statusLabel{texts.Of("server.not_known_yet"), "status-secondary"}, texts.Of("server.looks_soon")
 	case u.Refreshed.IsZero():
 		view.State, view.Note = unknown, texts.Of("server.never_looked")
-	case len(u.Problems)+len(u.Kept)+len(u.Unfinished) == 0 && now.Sub(u.Tried) <= staleLists:
+	case len(doubtsAboutUpdates(u, now)) == 0:
 		view.State = statusLabel{texts.Of("server.up_to_date"), "status-green"}
 	default:
 		view.State = statusLabel{texts.Of("server.nothing_to_install"), "status-secondary"}
 	}
-	view.Automatic, view.Limits = automaticUpdates(u)
+	view.Automatic, view.Limits = automaticUpdates(u, now)
 	return view
 }
 
-// automaticUpdates says what the server installs by itself. The limits stand beside that, each for itself.
-func automaticUpdates(u *api.UpdatesList) (line texts.Text, limits []texts.Text) {
-	if len(u.Off) > 0 {
-		return texts.Of("server.auto_blocked"), nil
+// doubtsAboutUpdates returns why it is not certain that nothing is pending and nothing left over. "Up to date" is only true
+// without any. What the page says about each of them is somewhere else in the section, or on top.
+func doubtsAboutUpdates(u *api.UpdatesList, now time.Time) (doubts []string) {
+	for _, one := range []struct {
+		doubt bool
+		why   string
+	}{
+		{u.Unknown != "" || u.Looking, "nobody knows what is pending"},
+		{len(u.Pending) > 0, "something is pending"},
+		{u.Busy || u.Script != nil, "packages are at work"},
+		{u.Unmet || len(u.Repair) > 0 || u.RepairProblem != "", "versions do not go together"},
+		{len(u.Unfinished) > 0, "packages are half installed"},
+		{len(u.Kept) > 0 || len(u.Held) > 0 || !u.KeptSince.IsZero(), "packages are held back"},
+		{len(u.Overdue) > 0 || !u.OverdueSince.IsZero(), "security updates are waiting"},
+		{u.Soon || u.Refreshed.IsZero() || u.Tried.IsZero(), "nobody has looked"},
+		{now.Sub(u.Refreshed) > staleLists || now.Sub(u.Tried) > staleLists, "nobody has looked for days"},
+		{len(u.Problems) > 0, "a list could not be read"},
+		{u.Last != nil && (u.Last.Running || u.Last.Ended.IsZero() || u.Last.Error != ""), "the last installation did not succeed"},
+		{slices.ContainsFunc(u.Sources, func(s api.UpdateSource) bool { return s.Host == "" || s.Altered != "" }), "a repository was changed"},
+	} {
+		if one.doubt {
+			doubts = append(doubts, one.why)
+		}
 	}
-	var not, unknown []texts.Text
+	return doubts
+}
+
+// automaticUpdates says in one line what the server installs by itself. The limits stand beside it, each for itself.
+// "On for everything" is only said if there is none, and if nothing else keeps an update from coming by itself: that is
+// what unsure is for, about which the page says more in another place.
+func automaticUpdates(u *api.UpdatesList, now time.Time) (line texts.Text, limits []texts.Text) {
+	switch {
+	case len(u.Off) > 0:
+		return texts.Of("server.auto_blocked"), nil
+	case u.Unmet:
+		return texts.Of("server.auto_blocked_until"), nil
+	}
+	var not, unknown, ending []texts.Text
+	unsure := u.Unknown != "" || u.Looking || u.Busy || u.Script != nil || u.Soon || u.Refreshed.IsZero() || u.Tried.IsZero() || now.Sub(u.Tried) > staleLists ||
+		u.Last != nil && (u.Last.Running || u.Last.Error != "")
 	if !u.Security {
 		not = append(not, texts.Of("server.security_in_text"))
 	}
 	for _, source := range u.Sources {
-		if source.Host == "" {
-			unknown = append(unknown, sourceInText(source.Name))
-		} else if !source.Really {
-			not = append(not, sourceInText(source.Name))
+		name := sourceInText(source.Name)
+		switch {
+		case source.Host == "" || source.Altered != "":
+			unknown = append(unknown, name)
+		case !source.Really:
+			not = append(not, name)
+		case !source.KeyEnds.IsZero() || source.KeyProblem != "":
+			ending = append(ending, name)
+		}
+		unsure = unsure || !source.Auto // it goes on although somebody has turned it off
+	}
+	if slices.ContainsFunc(u.Pending, func(one api.Update) bool { return one.Source == api.SourceOther }) {
+		not = append(not, texts.Of("server.other_in_text"))
+	}
+	add := func(is bool, limit texts.Text) {
+		if is {
+			limits = append(limits, limit)
 		}
 	}
-	if len(unknown) > 0 {
-		limits = append(limits, texts.Of("server.auto_unknown", "names", unknown))
-	}
-	if len(u.Days) > 0 {
-		limits = append(limits, texts.Of("server.auto_days", "days", strings.Join(u.Days, ", ")))
-	}
-	if len(u.Only) > 0 {
-		limits = append(limits, texts.Of("server.auto_only"))
-	}
-	if len(u.Left) > 0 {
-		limits = append(limits, texts.Of("server.auto_left"))
-	}
-	if len(u.Overdue) > 0 {
-		limits = append(limits, texts.Of("server.auto_overdue"))
-	}
+	add(len(unknown) > 0, texts.Of("server.auto_unknown", "names", unknown))
+	add(len(ending) > 0, texts.Of("server.auto_ending", "names", ending))
+	add(len(u.Problems) > 0, texts.Of("server.auto_unread"))
+	add(len(u.Days) > 0, texts.Of("server.auto_days", "days", strings.Join(u.Days, ", ")))
+	add(len(u.Only) > 0, texts.Of("server.auto_only"))
+	add(len(u.Left) > 0, texts.Of("server.auto_left"))
+	add(len(u.Kept) > 0 || len(u.Held) > 0 || !u.KeptSince.IsZero(), texts.Of("server.auto_held"))
+	add(len(u.Overdue) > 0 || !u.OverdueSince.IsZero(), texts.Of("server.auto_overdue"))
+	add(len(u.Unfinished) > 0 || u.Last != nil && !u.Last.Running && u.Last.Ended.IsZero(), texts.Of("server.auto_cut_off"))
 	switch {
 	case len(not) > 0:
 		return texts.Of("server.auto_but", "names", not), limits
-	case len(limits) > 0:
+	case len(limits) > 0 || unsure:
 		return texts.Of("server.auto_on"), limits
 	}
 	return texts.Of("server.auto_all"), nil
