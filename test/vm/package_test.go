@@ -865,10 +865,13 @@ func TestPackageHonoursThePolicyForServices(t *testing.T) {
 	started := []string{guardUnit + " start", agentSock + " start", serveSock + " start", "simple-panel-backup.timer start", agentUnit + " restart", serveUnit + " restart"}
 
 	answer(101)
-	installDeb(t, oldDeb)
+	out := installDeb(t, oldDeb)
 	checkInstalled(t, oldVersion)
 	wantAsked("installation", started...)
-	for _, unit := range panelUnits {
+	if says := policy + " forbids to start " + guardUnit + ", so this was left out"; !strings.Contains(out, says) {
+		t.Errorf("the package does not say %q:\n%s", says, out)
+	}
+	for _, unit := range append([]string{guardUnit}, panelUnits...) {
 		if state := property(t, unit, "ActiveState"); state != "inactive" {
 			t.Errorf("%s is %s although the policy forbids to start it", unit, state)
 		}
@@ -878,6 +881,11 @@ func TestPackageHonoursThePolicyForServices(t *testing.T) {
 	}
 
 	output(t, "/usr/bin/systemctl", append([]string{"start"}, panelUnits...)...)
+	// Sites have run without the guard until now. The agent starts it, and the panel says that it was missing.
+	within(t, time.Minute, "the guard is there and the panel says since when", func() bool {
+		report, _ := simplePanel("status")
+		return property(t, guardUnit, "ActiveState") == "active" && strings.Contains(report, "[kernel-guard]") && strings.Contains(report, guardUnit+" did not do its work")
+	})
 	before := activations(t)
 	answer(101)
 	installDeb(t, newDeb)
