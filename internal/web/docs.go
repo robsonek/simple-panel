@@ -26,6 +26,7 @@ var documentation = sync.OnceValue(func() *docs.Docs {
 // The layout links it.
 var help = map[string]string{
 	"account":           "access.md#your-account",
+	"account_passkey":   "access.md#passkeys",
 	"audit":             "server.md#the-audit-log",
 	"backups":           "backups.md",
 	"backups_restore":   "backups.md#a-site-that-was-deleted",
@@ -46,6 +47,7 @@ var help = map[string]string{
 	"sites_list":        "sites.md",
 	"sites_logs":        "logs.md",
 	"sites_new":         "sites.md#adding-a-site",
+	"sites_network":     "sites.md#what-a-site-reaches",
 	"sites_php":         "php.md#limits-of-a-site",
 	"sites_program":     "programs.md#what-the-states-mean",
 	"sites_programs":    "programs.md",

@@ -176,7 +176,7 @@ func TestNewSiteDefaults(t *testing.T) {
 
 func TestTheProxyFormSaysWhatAnApplicationNeeds(t *testing.T) {
 	p := signedIn(t)
-	wantText(t, "the form", p.get("/sites/new"), "has to run as a service of its own", "Every site here can connect to it directly", "whoever controls its DNS")
+	wantText(t, "the form", p.get("/sites/new"), "has to run as a service of its own", "Every site here whose network is open can connect to it directly", "whoever controls its DNS")
 }
 
 func TestCreateASiteOfEachKind(t *testing.T) {
@@ -536,7 +536,7 @@ func TestStateOnTheServer(t *testing.T) {
 	}{
 		"in order": {api.SiteState{Exists: true}, nil, "matches the settings", false},
 		"the same": {api.SiteState{Exists: true, Applied: site.Spec.Fingerprint()}, nil, "matches the settings", false},
-		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "The server has other settings for this site than the panel", true},
+		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "So what the panel shows here and under Settings, PHP, Certificate, Access and Network is not in force.", true},
 		"busy":     {api.SiteState{Exists: true, Busy: true}, nil, "is being changed", false},
 		"missing":  {api.SiteState{}, nil, "does not exist on the server", false},
 		"drift":    {api.SiteState{Exists: true, Drift: []string{"/etc/<b> was changed"}}, nil, "/etc/<b> was changed", true},
@@ -632,7 +632,7 @@ func TestFormsNameWhatTheyReplace(t *testing.T) {
 	p := sitesPanel(t)
 	site := p.activeSite("a.example")
 	path := sitePath(site) + "/changed-by-hand"
-	for _, tab := range []string{"settings", "php", "tls", "access"} {
+	for _, tab := range []string{"settings", "php", "tls", "access", "network"} {
 		if page := p.get(sitePath(site) + "/" + tab); !strings.Contains(page.body, `hx-get="`+path+`"`) {
 			t.Errorf("%s does not ask", tab)
 		}
@@ -836,6 +836,7 @@ func TestAFailedJobNeedsAttention(t *testing.T) {
 	path := sitePath(site) + "/settings"
 	form := p.get(path).form(path)
 	form.Set("php", "8.5")
+	p.hasNoSites()
 	p.submit(path, form)
 	p.finish(store.JobFailed, "again")
 
@@ -850,6 +851,7 @@ func TestAFailedJobNeedsAttention(t *testing.T) {
 	}
 	p.wantAudit(fmt.Sprintf("admin | site.apply | Apply the settings of a.example | %s | queued as job %d", clientIP, retried.Job.ID))
 	p.finish(store.JobSucceeded, "")
+	p.hasPHP("8.3", "8.4", "8.5")
 	if page := p.get(sitePath(site)); strings.Contains(page.text(), "Try again") || !strings.Contains(page.text(), "Active") {
 		t.Errorf("after the success: %s", page.text())
 	}
@@ -1208,6 +1210,7 @@ func TestAnOldPageDoesNotRepeatOrDelete(t *testing.T) {
 	p := sitesPanel(t)
 	p.createSite("domain", "a.example", "php", "8.4")
 	p.finish(store.JobFailed, "message")
+	p.hasNoSites()
 	path := sitePath(p.site())
 	old, settings := p.get(path), p.get(path+"/settings")
 	p.change(settings, path+"/settings", "php", "8.5")
@@ -1281,6 +1284,9 @@ func TestSettingsAfterAFailedDeletion(t *testing.T) {
 				if op == api.OpPHPList {
 					return api.PHPList{Versions: []ident.PHPVersion{ident.DefaultPHP()}}, nil
 				}
+				if op == api.OpSiteList && tt.err == nil {
+					return nil, nil // see siteList
+				}
 				return tt.state, tt.err
 			})
 			page := p.get(path + "/settings")
@@ -1326,7 +1332,8 @@ func TestAFailedSiteCanBeRepeatedWithoutTheAgent(t *testing.T) {
 	p.finish(store.JobFailed, "message")
 	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, fmt.Errorf("hang up") })
 	path := sitePath(p.site())
-	if res := p.change(p.get(path), path+"/apply"); res.StatusCode != 303 {
+	// Nobody can say that the server has nothing of it, so it takes a code.
+	if res := p.confirm(p.change(p.get(path), path+"/apply")); res.StatusCode != 303 {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }

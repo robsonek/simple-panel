@@ -31,7 +31,8 @@ import (
 // deleted file open. The first is said with the number. The second only shows in how full the disk is, see usagedisk.go.
 //
 // The logs of a site, and its databases, are in directories in which it can put nothing. Root reads the sizes of the
-// files there, and opens none.
+// files there, and opens none. But how many files that are, others decide: a site makes tables, and every account of the
+// server makes names in /var/tmp. So all that root reads itself goes through eachName, which has a limit.
 //
 // A count takes no lock while it runs, and ends as soon as somebody holds siteLock, for a backup, a restore or a
 // deletion. Only to write what it has found it takes that lock itself, for a moment, so that nothing stays of a site
@@ -66,6 +67,9 @@ const (
 	// services, and one for each Redis.
 	maxOfPart = 50
 
+	// usageTurn is how long root counts before it rests for as long, as the count of a site does.
+	usageTurn = 50 * time.Millisecond
+
 	usageLockWait = time.Second
 
 	hostRoot = "/proc/1/root" // what the server has at /. This process has a /tmp and a /var/tmp of its own
@@ -81,7 +85,14 @@ var (
 	usageFirst = 3 * time.Minute // after the start of the agent, when the server may still be busy
 	usageLook  = 10 * time.Minute
 	usageWatch = time.Second
-	flatLimit  = time.Minute // for the logs of a site, or for one of its databases
+	flatLimit  = time.Minute // for what root reads: the names in a directory, the logs of a site, or all its databases
+
+	// maxNames is how many names root looks at in one directory. More of them would also fill its memory, with what the
+	// kernel remembers of each file.
+	maxNames = 200_000
+
+	// maxDatabases is how many of one site are counted. Each is in every count that is kept.
+	maxDatabases = 1000
 )
 
 func usagePath(domain ident.Domain) string { return filepath.Join(usageDir, domain.String()+".json") }
@@ -177,14 +188,18 @@ func (r *usageRecord) due(t attempt, rest time.Duration, now time.Time) bool {
 	return last == nil || past(last.Time, rest)
 }
 
-// keep adds a count, and leaves out some of those before.
+// keep adds a count, and leaves out some of those before, but never the last one.
 func (r *usageRecord) keep(count api.SiteCount) {
 	r.Failed, r.Tried = "", time.Time{}
-	kept := thinOut(r.Counts, count.Time, func(c api.SiteCount) time.Time { return c.Time }, usageKeptAll, 24*time.Hour, usageKept)
-	if last := r.last(); len(kept) == 0 && last != nil && last.Time.Before(count.Time) {
-		kept = append(kept, *last)
+	var earlier, last []api.SiteCount
+	if n := len(r.Counts) - 1; n >= 0 {
+		earlier = r.Counts[:n]
+		if r.Counts[n].Time.Before(count.Time) { // and not from a clock that was ahead
+			last = r.Counts[n:]
+		}
 	}
-	r.Counts = append(kept, count)
+	kept := thinOut(earlier, count.Time, func(c api.SiteCount) time.Time { return c.Time }, usageKeptAll, 24*time.Hour, usageKept)
+	r.Counts = append(append(kept, last...), count)
 }
 
 // thinOut leaves out what is older than all, except for the first of each span until most. What comes from a clock that
@@ -208,9 +223,9 @@ func thinOut[T any](from []T, now time.Time, of func(T) time.Time, all, span, mo
 // countSites counts all sites that are due, one after the other. After each it looks anew who is, because with many
 // large sites that takes days, and a site that was added meanwhile must not wait for the end.
 func (a *Agent) countSites(ctx context.Context, hurry bool) error {
-	records, had := map[ident.Domain]*usageRecord{}, map[ident.Domain]bool{} // those that had their turn
+	records, busy := map[ident.Domain]*usageRecord{}, map[ident.Domain]bool{}
 	for {
-		domain, found, err := a.nextCount(records, had, hurry)
+		domain, found, err := a.nextCount(records, busy, hurry)
 		if err != nil || !found {
 			return err
 		}
@@ -219,9 +234,9 @@ func (a *Agent) countSites(ctx context.Context, hurry bool) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		had[domain] = true
 		if errors.Is(err, errBusy) {
-			continue // nothing was done, so it is tried again at the next look
+			busy[domain] = true // nothing was done, so it is tried again at the next look
+			continue
 		}
 		t := a.tried[domain]
 		t.ended, t.took = time.Now(), time.Since(began)
@@ -240,8 +255,8 @@ func (a *Agent) countSites(ctx context.Context, hurry bool) error {
 }
 
 // nextCount returns the site that is due and waits the longest, and says from when on each count is overdue. records
-// has what was read before, and those in had are left out. hurry is for a disk that has changed much.
-func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, had map[ident.Domain]bool, hurry bool) (next ident.Domain, found bool, err error) {
+// has what was read before, and those in busy are left out. hurry is for a disk that has changed much.
+func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, busy map[ident.Domain]bool, hurry bool) (next ident.Domain, found bool, err error) {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return next, false, err
@@ -283,7 +298,7 @@ func (a *Agent) nextCount(records map[ident.Domain]*usageRecord, had map[ident.D
 			since = last.Time
 			late[domain] = since.Add(rest[domain] + usageLate)
 		}
-		if !had[domain] && records[domain].due(t, wait[domain], now) && (!found || since.Before(waits)) {
+		if !busy[domain] && records[domain].due(t, wait[domain], now) && (!found || since.Before(waits)) {
 			next, waits, found = domain, since, true
 		}
 	}
@@ -401,11 +416,15 @@ func (a *Agent) countParts(ctx context.Context, spec api.SiteSpec, uid int) (api
 	if err != nil {
 		return count, err
 	}
-	if count.Logs, err = a.flatSize(ctx, siteLogs(spec.Domain)); err != nil {
+	if count.Logs, err = a.flatSize(ctx, siteLogs(spec.Domain)); ctx.Err() != nil {
+		return count, ctx.Err() // something else needs the site
+	} else if err != nil {
 		slog.Warn("cannot tell how large the logs of a site are", "site", spec.Domain.String(), "error", err)
 		count.Unknown = append(count.Unknown, api.UseLogs)
 	}
-	if count.Databases, err = a.countDatabases(ctx, spec.Domain); err != nil {
+	if count.Databases, err = a.countDatabases(ctx, spec.Domain); ctx.Err() != nil {
+		return count, ctx.Err()
+	} else if err != nil {
 		slog.Warn("cannot tell how large the databases of a site are", "site", spec.Domain.String(), "error", err)
 		count.Unknown = append(count.Unknown, api.UseDatabases)
 	}
@@ -437,12 +456,21 @@ func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int
 			dirs[part+strconv.Itoa(i)] = countedDir{filepath.Join(in, name), on}
 		}
 	}
-	names, err := a.redisDirs(user)
+	names, err := a.redisDirs(ctx, user)
+	if ctx.Err() != nil {
+		return count, ctx.Err() // something else needs the site
+	}
 	add(api.UseRedis, redisDataDir, redisDataDir, names, 0, err)
-	names, odd, err := a.privateDirs(hostRoot+"/var/tmp", user)
+	names, odd, err := a.privateDirs(ctx, hostRoot+"/var/tmp", user)
+	if ctx.Err() != nil {
+		return count, ctx.Err()
+	}
 	add(api.UseTemporary, "/var/tmp", hostRoot+"/var/tmp", names, odd, err)
 	if a.sameDisk(hostRoot+"/tmp", hostRoot+"/var/tmp") { // it is in the memory by default
-		names, odd, err = a.privateDirs(hostRoot+"/tmp", user)
+		names, odd, err = a.privateDirs(ctx, hostRoot+"/tmp", user)
+		if ctx.Err() != nil {
+			return count, ctx.Err()
+		}
 		add(tmpPart, "/tmp", hostRoot+"/tmp", names, odd, err)
 	}
 
@@ -500,53 +528,60 @@ func (a *Agent) sameDisk(one, other string) bool {
 
 // redisDirs returns the names of the directories with the data of the Redis of a site, also of one that a restore has
 // put aside. Only root makes names there, and there is no such place until a site has had some.
-func (a *Agent) redisDirs(user string) (names []string, err error) {
-	entries, err := os.ReadDir(a.at(redisDataDir))
+func (a *Agent) redisDirs(ctx context.Context, user string) (names []string, err error) {
+	err = a.eachName(ctx, redisDataDir, func(name string) error {
+		if strings.HasPrefix(name, user+"-") {
+			names = append(names, name)
+		}
+		return nil
+	})
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), user+"-") {
-			names = append(names, e.Name())
-		}
-	}
+	slices.Sort(names)
 	return names, err
 }
 
 // privateDirs returns what systemd has made in a directory for temporary files, for the services of a site, as paths in
 // it. Every account of the server can make names there as well. So only what has exactly the name that systemd gives it
 // and belongs to root alone counts, in which nobody else can change anything. odd is how many others look alike.
-func (a *Agent) privateDirs(in, user string) (paths []string, odd int, err error) {
-	entries, err := os.ReadDir(a.at(in))
-	if err != nil {
-		return nil, 0, err
-	}
+func (a *Agent) privateDirs(ctx context.Context, in, user string) (paths []string, odd int, err error) {
 	alike := regexp.MustCompile(`^systemd-private-.*-sp-.*-` + regexp.QuoteMeta(user) + `[^A-Za-z0-9_]`)
 	exact := regexp.MustCompile(`^systemd-private-[0-9a-f]{32}-sp-(fpm|cron|program|redis)-` + regexp.QuoteMeta(user) + `[.@-][A-Za-z0-9.@-]*$`)
-	for _, e := range entries {
-		if !alike.MatchString(e.Name()) {
-			continue
+	var first, reason string // of the odd ones: whoever makes many must not fill the log
+	err = a.eachName(ctx, in, func(name string) (err error) {
+		if !alike.MatchString(name) {
+			return nil
 		}
-		dir := filepath.Join(in, e.Name())
+		dir := filepath.Join(in, name)
 		wrong := "its name is not one of systemd"
-		if exact.MatchString(e.Name()) {
+		if exact.MatchString(name) {
 			if wrong, err = a.checkOwner(dir, fs.ModeDir|0o700, 0, 0); err == nil && wrong == "" {
 				wrong, err = a.checkOwner(filepath.Join(dir, "tmp"), fs.ModeDir|fs.ModeSticky|0o777, 0, 0)
 			}
 			if err != nil {
-				return nil, 0, err
+				return err
 			}
 			if there, err := a.exists(dir); err == nil && !there {
-				continue // its service has just ended
+				return nil // its service has just ended
 			}
 		}
-		if wrong != "" {
-			slog.Warn("a directory looks like one of the services of a site and is not, so it is not counted", "directory", dir, "reason", wrong)
-			odd++
-			continue
+		if wrong == "" {
+			paths = append(paths, filepath.Join(name, "tmp"))
+			return nil
 		}
-		paths = append(paths, filepath.Join(e.Name(), "tmp"))
+		if odd++; odd == 1 {
+			first, reason = dir, wrong
+		}
+		return nil
+	})
+	if odd > 0 {
+		slog.Warn("directories look like those of the services of a site and are not, so they are not counted", "number", odd, "first", first, "reason", reason)
 	}
+	if err != nil {
+		return nil, 0, err
+	}
+	slices.Sort(paths)
 	return paths, odd, nil
 }
 
@@ -669,6 +704,11 @@ func (a *Agent) countDatabases(ctx context.Context, domain ident.Domain) ([]api.
 	if len(names) == 0 {
 		return nil, nil
 	}
+	if len(names) > maxDatabases {
+		return nil, fmt.Errorf("the site has %d databases, and at most %d are counted", len(names), maxDatabases)
+	}
+	ctx, cancel := context.WithTimeout(ctx, flatLimit)
+	defer cancel()
 	// Without its own database, this is not where MariaDB has its data. Otherwise one that is missing is gone.
 	if ok, err := a.exists(filepath.Join(mariadbDir, "mysql")); err != nil || !ok {
 		return nil, cmp.Or(err, errors.New("MariaDB does not have its data in "+mariadbDir))
@@ -691,36 +731,59 @@ func (a *Agent) countDatabases(ctx context.Context, domain ident.Domain) ([]api.
 // flatSize returns what the files in a directory take that belongs to root or MariaDB. It opens none of them and no
 // other directory. There is nothing in one that does not exist.
 func (a *Agent) flatSize(ctx context.Context, dir string) (all api.Amount, err error) {
-	ctx, cancel := context.WithTimeout(ctx, flatLimit)
-	defer cancel()
-	d, err := os.Open(a.at(dir) + "/.") // which fails for anything but a directory
+	err = a.eachName(ctx, dir, func(name string) error {
+		info, err := os.Lstat(filepath.Join(a.at(dir), name))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err == nil {
+			addFile(&all, info)
+		}
+		return err
+	})
 	if errors.Is(err, fs.ErrNotExist) {
 		return all, nil
 	}
+	return all, err
+}
+
+// eachName calls look for the names in a directory, in no order, until that returns an error. How many there are, somebody
+// else can decide. So it reads a few at once, rests as long as it works, and gives up with an error after flatLimit or
+// maxNames.
+func (a *Agent) eachName(ctx context.Context, dir string, look func(name string) error) error {
+	ctx, cancel := context.WithTimeout(ctx, flatLimit)
+	defer cancel()
+	d, err := os.Open(a.at(dir) + "/.") // which fails for anything but a directory
 	if err != nil {
-		return all, err
+		return err
 	}
 	defer d.Close()
+	began, seen := time.Now(), 0
 	for {
-		if ctx.Err() != nil {
-			return all, ctx.Err()
-		}
-		files, err := d.ReadDir(500)
-		for _, f := range files {
-			info, err := f.Info()
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
+		names, err := d.Readdirnames(500)
+		for _, name := range names {
+			if worked := time.Since(began); worked > usageTurn {
+				select {
+				case <-ctx.Done():
+				case <-time.After(worked):
+				}
+				began = time.Now()
 			}
-			if err != nil {
-				return all, err
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			addFile(&all, info)
+			if seen++; seen > maxNames {
+				return fmt.Errorf("%s has more than %d files, which is too many to look at", dir, maxNames)
+			}
+			if err := look(name); err != nil {
+				return err
+			}
 		}
 		if errors.Is(err, io.EOF) {
-			return all, nil
+			return nil
 		}
 		if err != nil {
-			return all, err
+			return err
 		}
 	}
 }

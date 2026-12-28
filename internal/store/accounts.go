@@ -17,6 +17,7 @@ type Account struct {
 	CreatedAt time.Time
 	Sessions  int
 	LastSeen  time.Time // in one of the sessions, zero if there is none
+	Passkeys  int
 }
 
 // Invitation is a link for a new account that nobody has used yet.
@@ -33,7 +34,7 @@ func (s *Store) Accounts(ctx context.Context, now, startLimit, seenLimit time.Ti
 		var a Account
 		var created int64
 		var seen sql.NullInt64
-		if err := rows.Scan(&a.Login, &created, &a.Sessions, &seen); err != nil {
+		if err := rows.Scan(&a.Login, &created, &a.Sessions, &seen, &a.Passkeys); err != nil {
 			return err
 		}
 		a.CreatedAt = fromMillis(created)
@@ -42,7 +43,8 @@ func (s *Store) Accounts(ctx context.Context, now, startLimit, seenLimit time.Ti
 		}
 		accounts = append(accounts, a)
 		return nil
-	}, `SELECT login, users.created_at, count(token_hash), max(last_seen_at)
+	}, `SELECT login, users.created_at, count(token_hash), max(last_seen_at),
+			(SELECT count(*) FROM passkeys WHERE passkeys.user_id = users.id)
 		FROM users LEFT JOIN sessions ON user_id = users.id AND sessions.created_at > ? AND last_seen_at > ?
 		GROUP BY users.id ORDER BY login`, millis(startLimit), millis(seenLimit))
 	if err != nil {

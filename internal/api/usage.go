@@ -118,6 +118,8 @@ func (c *SiteCount) AtLeast() bool { return c.Unseen > 0 || c.Late || len(c.Unkn
 type OtherUse struct {
 	Name string // UseBackups or UseMariaDB
 	Time time.Time
+	// AtLeast: the time was over before all of it was counted.
+	AtLeast bool
 	Amount
 }
 

@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -200,13 +202,13 @@ func TestOnlyTemporaryDirectoriesOfSystemdCount(t *testing.T) {
 		return errors.Join(os.RemoveAll(dir+"/tmp"), os.Symlink("/etc", dir+"/tmp"))
 	})
 	change("sp-fpm-"+user+".file", func(dir string) error { return errors.Join(os.RemoveAll(dir), os.Symlink("/etc", dir)) })
-	got, others, err := u.privateDirs(hostRoot+"/var/tmp", user)
+	got, others, err := u.privateDirs(t.Context(), hostRoot+"/var/tmp", user)
 	if err != nil || !slices.Equal(got, want) || others != odd {
 		t.Errorf("%q and %d others, want %q and %d; %v", got, others, want, odd, err)
 	}
 	// What belongs to somebody else.
 	u.owner = func(int, int) (int, int) { return os.Getuid() + 1, os.Getgid() }
-	if got, _, err := u.privateDirs(hostRoot+"/var/tmp", user); err != nil || len(got) > 0 {
+	if got, _, err := u.privateDirs(t.Context(), hostRoot+"/var/tmp", user); err != nil || len(got) > 0 {
 		t.Errorf("those of another account: %q, %v", got, err)
 	}
 	u.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
@@ -223,6 +225,93 @@ func TestOnlyTemporaryDirectoriesOfSystemdCount(t *testing.T) {
 	u.count()
 	if last := u.site("a.test").Last; last.Temporary.Files != maxOfPart || last.Unseen != int64(odd+len(want)) {
 		t.Errorf("%+v", last)
+	}
+}
+
+// Everybody can fill /var/tmp, and a site makes as many tables as it likes. Root looks at so many names and no more, and
+// what it has not seen is not known.
+func TestRootReadsNoMoreThanItsLimit(t *testing.T) {
+	u := newUsageServer(t)
+	user := phpSite(t, "a.test").User.String()
+	u.private("/var/tmp", "sp-fpm-"+user+".service")
+	u.write(siteLogDir+"/a.test/access.log", "x")
+	u.write(databasesPath, `{"Databases": {"shop": {"Site": "a.test", "User": "shop", "Complete": true}}}`)
+	for _, path := range []string{"/mysql/db.frm", "/shop/a.ibd", "/shop/b.ibd"} {
+		u.write(mariadbDir+path, "x")
+	}
+	oldNames, oldDatabases := maxNames, maxDatabases
+	t.Cleanup(func() { maxNames, maxDatabases = oldNames, oldDatabases })
+	again := func() *api.SiteCount {
+		t.Helper()
+		u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]attempt{}
+		u.count()
+		site := u.site("a.test")
+		if site.Failed != "" || site.Last == nil || !site.Last.Time.Equal(u.clock) {
+			t.Fatalf("%+v", site)
+		}
+		return site.Last
+	}
+	const names = 1200 // more than are read at once
+	maxNames = names
+	for i := range names - 1 {
+		u.write(fmt.Sprintf(hostRoot+"/var/tmp/%0200d", i), "")
+	}
+	if last := again(); last.AtLeast() || last.Temporary.Files != 1 {
+		t.Errorf("as many as there may be: %+v", last)
+	}
+	u.write(hostRoot+"/var/tmp/one-more", "")
+	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) || last.Temporary != (api.Amount{}) || last.Files.Files == 0 || last.Logs.Files == 0 {
+		t.Errorf("one more: %+v", last)
+	}
+	seen := 0
+	if err := u.eachName(t.Context(), hostRoot+"/var/tmp", func(string) error { seen++; return nil }); err == nil || seen != names {
+		t.Errorf("%d names, %v", seen, err)
+	}
+
+	// It ends at once if something else needs the site, and with the first error.
+	ctx, cancel := context.WithCancel(t.Context())
+	seen = 0
+	if err := u.eachName(ctx, hostRoot+"/var/tmp", func(string) error { seen++; cancel(); return nil }); !errors.Is(err, context.Canceled) || seen != 1 {
+		t.Errorf("%d names after the end, %v", seen, err)
+	}
+	seen = 0
+	if err := u.eachName(t.Context(), hostRoot+"/var/tmp", func(string) error { seen++; return fs.ErrPermission }); !errors.Is(err, fs.ErrPermission) || seen != 1 {
+		t.Errorf("%d names after an error, %v", seen, err)
+	}
+
+	// Databases: too many files of one, and too many of them.
+	if err := os.RemoveAll(u.at(hostRoot + "/var/tmp")); err != nil {
+		t.Fatal(err)
+	}
+	u.private("/var/tmp", "sp-fpm-"+user+".service")
+	if last := again(); last.AtLeast() || len(last.Databases) == 0 {
+		t.Fatalf("all is well again: %+v", last)
+	}
+	maxDatabases = 0
+	if last := again(); !slices.Equal(last.Unknown, []string{api.UseDatabases}) || last.Databases != nil || last.Logs.Files == 0 {
+		t.Errorf("too many databases: %+v", last)
+	}
+	maxDatabases = oldDatabases
+	maxNames = 1
+	if last := again(); !slices.Contains(last.Unknown, api.UseDatabases) {
+		t.Errorf("too many files in one: %+v", last)
+	}
+}
+
+// Whoever makes many directories that look like those of a site must not fill the log as well.
+func TestManyOddDirectoriesAreOneLine(t *testing.T) {
+	u := newUsageServer(t)
+	user := phpSite(t, "a.test").User.String()
+	for i := range 40 {
+		u.write(fmt.Sprintf(hostRoot+"/var/tmp/systemd-private-%d-sp-fpm-%s.service", i, user), "")
+	}
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	_, odd, err := u.privateDirs(t.Context(), hostRoot+"/var/tmp", user)
+	slog.SetDefault(old)
+	if err != nil || odd != 40 || strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), "number=40") {
+		t.Errorf("%d, %v, %s", odd, err, log.String())
 	}
 }
 
@@ -569,6 +658,9 @@ func TestACountOfAnEarlierSiteIsForgotten(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.during = func(context.Context) {
+		if u.counts > 1 {
+			return
+		}
 		user := phpSite(t, "a.test").User.String()
 		acct := accts.Users[user]
 		acct.UID++
@@ -578,8 +670,38 @@ func TestACountOfAnEarlierSiteIsForgotten(t *testing.T) {
 		}
 	}
 	u.count()
-	if site := u.site("a.test"); u.counts != 1 || site.Last != nil || site.Failed != "" {
-		t.Errorf("%+v", site)
+	// The new one is counted right after that, with a number of its own.
+	if tried := u.tried[domain(t, "a.test")]; u.counts != 2 || tried.uid != u.uidOf(t, phpSite(t, "a.test").User.String()) || tried.row != 0 || len(u.record("a.test").Counts) != 1 {
+		t.Errorf("%d counts, %+v, %+v", u.counts, tried, u.site("a.test"))
+	}
+}
+
+func (u *usageServer) record(name string) *usageRecord {
+	u.t.Helper()
+	r, err := u.loadUsage(domain(u.t, name))
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return r
+}
+
+// A small site is counted again in a long round, as soon as it is due.
+func TestALongRoundKeepsNoSmallSiteWaiting(t *testing.T) {
+	u := newUsageServer(t, "b.test", "c.test")
+	u.during = func(context.Context) { // each count takes long enough for the next one of a.test
+		u.clock = u.clock.Add(usageEvery / 2)
+		a := domain(t, "a.test")
+		if tried := u.tried[a]; !tried.ended.IsZero() {
+			tried.ended = tried.ended.Add(-usageEvery / 2)
+			u.tried[a] = tried
+		}
+		if u.counts == 6 {
+			u.during = func(context.Context) {}
+		}
+	}
+	u.count()
+	if n := len(u.record("a.test").Counts); n < 2 {
+		t.Errorf("a.test was counted %d times in %d counts", n, u.counts)
 	}
 }
 
@@ -597,7 +719,18 @@ func TestCountsAreKeptForAMonth(t *testing.T) {
 			t.Errorf("none from about %s ago: %v", age, r.Counts)
 		}
 	}
-	// There are always two to compare, however seldom a site is counted.
+	// The last one is always there, also with a third one on the same day, and before one that is much later.
+	r = &usageRecord{}
+	for _, ago := range []int{200, 48, 30, 29, 28} { // the hours of three days, of which each keeps its first one
+		r.keep(api.SiteCount{Time: now.Add(-time.Duration(ago) * time.Hour)})
+		if n := len(r.Counts); ago < 200 && (n < 2 || r.Counts[n-1].Time.Sub(r.Counts[n-2].Time) > 152*time.Hour) {
+			t.Errorf("%d hours ago: %v", ago, r.Counts)
+		}
+	}
+	r.keep(api.SiteCount{Time: now})
+	if n := len(r.Counts); !r.Counts[n-2].Time.Equal(now.Add(-28 * time.Hour)) {
+		t.Errorf("the one before is gone: %v", r.Counts)
+	}
 	r.keep(api.SiteCount{Time: now.Add(90 * 24 * time.Hour)})
 	if len(r.Counts) != 2 || !r.Counts[0].Time.Equal(now) {
 		t.Errorf("after 90 days: %v", r.Counts)

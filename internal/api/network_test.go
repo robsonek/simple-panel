@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 
@@ -31,6 +33,8 @@ func TestWhatANetworkCanBe(t *testing.T) {
 		"fe80::/10":              "secrets",
 		"fd00:ec2::254/128":      "secrets",
 		"100.100.100.200/32":     "secrets",
+		"168.63.129.16/32":       "only reaches the name server",
+		"168.63.129.0/24":        "not within a private network",
 		"fd20:ce::254/128":       "secrets",
 		"fd00:c1::a9fe:a9fe/128": "secrets",
 		"fd00:42::42/128":        "secrets",
@@ -87,5 +91,22 @@ func TestTheNetworkOfASite(t *testing.T) {
 		if err := json.Unmarshal([]byte(wrong), new(NetworkSpec)); err == nil {
 			t.Errorf("%s was accepted", wrong)
 		}
+	}
+}
+
+// Whoever builds a page works with this example.
+func TestTheExampleOfASiteNetworkIsRight(t *testing.T) {
+	want, err := os.ReadFile("testdata/site-network.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer SiteNetwork
+	strict := json.NewDecoder(bytes.NewReader(want))
+	strict.DisallowUnknownFields()
+	if err := strict.Decode(&answer); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := json.MarshalIndent(answer, "", "  "); err != nil || string(got) != strings.TrimSpace(string(want)) {
+		t.Errorf("the example is written as (%v)\n%s", err, got)
 	}
 }

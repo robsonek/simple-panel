@@ -31,16 +31,23 @@ var Metadata = []netip.Addr{
 	netip.MustParseAddr("fd00:a9fe:a9fe::1"),
 }
 
+// AzurePlatform is where Azure talks to each of its servers. It gives the agent of Azure there what the server is to do, on
+// ports 80 and 32526, and is the name server of most of them. It is an address of the internet, but only this server's own
+// host answers there: https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16
+var AzurePlatform = netip.MustParseAddr("168.63.129.16")
+
 // ParseProxyTarget accepts http or https URLs without credentials, path, query
 // or fragment. The host is a domain, localhost or an IP address that is neither
 // link-local nor MetadataIPv6, which keeps the usual metadata services of clouds
-// out of reach by address. The others of Metadata are refused by the agent, and
-// only for a site that does not have one yet: its record has to stay readable.
+// out of reach by address. The others of Metadata and AzurePlatform are refused by
+// the agent, and only for a site that does not have one yet: its record has to stay
+// readable.
 //
 // A domain may lead to such an address as well, now or once its DNS record has
 // changed, so looking it up here would prove nothing. Whatever connects to the
 // target has to refuse these destinations itself: the agent sets up nginx so that
-// the kernel drops everything it sends there.
+// the kernel drops everything it sends to link-local addresses and to
+// MetadataIPv6. For the others, nothing does that yet.
 func ParseProxyTarget(s string) (ProxyTarget, error) {
 	fail := func(reason string) (ProxyTarget, error) {
 		return ProxyTarget{}, invalid("proxy target", s, reason)

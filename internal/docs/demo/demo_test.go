@@ -271,6 +271,7 @@ var shown = map[string][2]string{
 	"sites_databases":   {"sites-3-databases.html", "Delete a database"},
 	"sites_list":        {"sites.html", "Sites on this server, by domain"},
 	"sites_logs":        {"sites-1-logs.html", "Only lines with this text"},
+	"sites_network":     {"sites-5-network.html", "10.0.0.5 port 9200"},
 	"sites_new":         {"sites-new.html", "What happens next"},
 	"sites_php":         {"sites-3-php.html", "Memory"},
 	"sites_program":     {"sites-5-program-horizon.html", "Horizon started successfully."},
@@ -286,7 +287,7 @@ var shown = map[string][2]string{
 var notShown = map[string]string{
 	"layout": "it is the frame of all pages", "blocks": "it has parts of pages", "site_blocks": "it has parts of pages",
 	"docs": "the documentation is on the site already", "error": "nothing goes wrong here",
-	"confirm": "it answers a form", "login": "nobody has to sign in", "setup": "it has secrets", "recovery": "it has secrets",
+	"confirm": "it answers a form", "account_passkey": "it answers a form", "login": "nobody has to sign in", "setup": "it has secrets", "recovery": "it has secrets",
 }
 
 func TestEveryPageOfThePanelIsShown(t *testing.T) {
@@ -335,7 +336,7 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 	}
 	for name, words := range map[string]string{
 		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "server-disk.html": "61.0 GB of 157.0 GB used, 88.0 GB left", "sites-3.html": "2.5 GB in 44,718 files and directories", "sites.html": "autumn.example.com PHP application PHP 8.4 Disk: 1.1 GB Disabled",
-		"jobs-33.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
+		"jobs-35.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
 		"sites-5-cron.html": "2 runs", "sites-5-cron-fill-laravel-scheduler.html": "The form is filled for the Laravel scheduler",
 		"sites-5-programs-fill-queue.html": "The form is filled for a queue worker", "sites-5-programs.html": "php current/artisan horizon",
 		"backups.html": "Last backup from 11 Dec 2026", noticePage: "This is a demo, so nothing happens.",
@@ -352,7 +353,7 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 // Nothing is about a real server or person.
 func TestOnlyNamesAndAddressesForExamples(t *testing.T) {
 	var reserved []netip.Prefix
-	for _, network := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "127.0.0.0/8"} {
+	for _, network := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "127.0.0.0/8", "10.0.0.0/24"} {
 		reserved = append(reserved, netip.MustParsePrefix(network))
 	}
 	address := regexp.MustCompile(`(?:\d{1,3}\.){3}\d{1,3}|\b2[0-9a-f]{3}:[0-9a-f:]*[0-9a-f]`)

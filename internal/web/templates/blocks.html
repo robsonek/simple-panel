@@ -60,7 +60,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 
 {{define "field-notes" -}}
-{{with .error}}<p class="field-error" id="{{or $.id $.name}}-error">{{.}}</p>{{end}}
+{{with .error}}<p class="field-error" id="{{or $.id $.name}}-error" data-reason>{{.}}</p>{{end}}
   {{with .hint}}<p class="form-hint" id="{{or $.id $.name}}-hint">{{.}}</p>{{end}}
 {{- end}}
 
@@ -71,10 +71,22 @@ id="{{or .id .name}}" name="{{.name}}"
   "hint" codeHint)}}
 {{- end}}
 
+{{/* In place of the code. The script shows it if the browser can do it. Argument: the page. */}}
+{{define "confirm-passkey" -}}
+{{if .HasPasskey -}}
+<div class="passkey-choice" data-passkeys hidden>
+  <input type="hidden" name="{{passkeyField}}">
+  <p class="mb-2">Or without a code:</p>
+  <button type="button" class="btn" data-passkey="confirm"{{with .PasskeyOptions}} data-options="{{.}}"{{end}}>Confirm with a passkey</button>
+  <p class="field-error" role="alert" data-passkey-error hidden></p>
+</div>
+{{- end}}
+{{- end}}
+
 {{/* A message about the page or form as a whole. kind: danger, warning, success
-     or info. */}}
+     or info. notice: true if it says why what was sent was not done. */}}
 {{define "alert" -}}
-<div class="alert alert-{{.kind}}" role="{{if eq .kind "danger"}}alert{{else}}status{{end}}">{{.text}}</div>
+<div class="alert alert-{{.kind}}" role="{{if eq .kind "danger"}}alert{{else}}status{{end}}"{{if eq .kind "danger"}} data-reason{{end}}{{if .notice}} data-notice{{end}}>{{.text}}</div>
 {{- end}}
 
 {{/* The status of a job. Argument: a store.JobStatus. */}}

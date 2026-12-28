@@ -38,9 +38,9 @@
     {{end -}}
     {{range .Others -}}
     <tr>
-      <td class="list-title">{{if eq .Name "backups"}}<a href="/backups">Backups on this server</a>{{else}}MariaDB itself, without the databases of the sites{{end}}</td>
+      <td class="list-title">{{if eq .Name "backups"}}<a href="/backups">Backups on this server</a>{{else}}MariaDB itself, without the databases of the sites{{end}}{{if .AtLeast}}<p class="mb-0">The count took too long and was ended.</p>{{end}}{{if .Old}}<p class="mb-0">This number is more than a week old.</p>{{end}}</td>
       {{if .Time.IsZero}}<td>Not known</td><td></td><td></td><td></td>
-      {{- else}}<td><strong>{{size .Bytes}}</strong></td><td></td><td>{{number .Files}}<span class="phone-only"> files</span></td><td><span class="phone-only">Counted </span>{{template "time" .Time}}</td>{{end}}
+      {{- else}}<td><strong>{{if .AtLeast}}At least {{end}}{{size .Bytes}}</strong></td><td></td><td>{{if .AtLeast}}At least {{end}}{{number .Files}}<span class="phone-only"> files</span></td><td><span class="phone-only">Counted </span>{{template "time" .Time}}</td>{{end}}
     </tr>
     {{end -}}
     <tr>
