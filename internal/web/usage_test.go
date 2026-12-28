@@ -54,7 +54,7 @@ func TestAFullDiskNamesTheLargest(t *testing.T) {
 	disk := &p.status.Disks[0]
 	*disk = api.Disk{Path: "/", Used: 90 * gb, Free: 10 * gb, Total: 100 * gb, Percent: 90, Files: 10, FreeFiles: 90}
 	p.usage = func(u *api.DiskUsage) {
-		u.Sites[0].Last.Unseen, u.Sites[1].Failed, u.Sites[2].Last = 1, "closed", nil
+		u.Sites[0].Last.Unseen, u.Sites[1].Failed, u.Sites[2].Last, u.Others[0].AtLeast = 1, "closed", nil, true
 		u.Sites[1].Last.Time = p.time.Add(-40 * time.Hour)
 		u.Sites[1].Last.Files.Bytes++ // so the order is certain
 	}
@@ -62,7 +62,7 @@ func TestAFullDiskNamesTheLargest(t *testing.T) {
 		p.wantSameReport(p.get("/"))
 		return p.serverReport().Problems[0].Text
 	}
-	const want = "The largest there that the panel has counted: the backups on this server (9.0 GB), b.example (at least 3.0 GB), a.example (at least 3.0 GB). These numbers are from 21 Dec 2026, 18:01 UTC or later. Most of what is used is in nothing that was counted."
+	const want = "The largest there that the panel has counted: the backups on this server (at least 9.0 GB), b.example (at least 3.0 GB), a.example (at least 3.0 GB). These numbers are from 21 Dec 2026, 18:01 UTC or later. Most of what is used is in nothing that was counted."
 	if got := text(); !strings.HasSuffix(got, want) {
 		t.Errorf("%s", got)
 	}
@@ -323,6 +323,12 @@ func TestWhatIsNotKnownOnADisk(t *testing.T) {
 			onTheirOwn(u)
 			u.Sites[0].Last.Databases, u.Sites[0].Last.Unknown = nil, []string{api.UseDatabases}
 		}, want: []string{"its programs and logs 49.0 GB", "At least 0 B", "and what was not counted At most 29.0 GB"}, not: "At least 2.0 GB"},
+		"a new site, on both disks": {status: separate, usage: func(u *api.DiskUsage) { onTheirOwn(u); u.Sites[0].Last = nil },
+			want: []string{"a.example Not counted yet Backups on this server", "and what was not counted At most 51.0 GB", "a.example Not counted yet MariaDB itself", "and what was not counted At most 29.0 GB"}, not: "its programs and logs 29.0 GB"},
+		"a new site, and only backups here": {status: separate, usage: func(u *api.DiskUsage) {
+			u.Disks[0].Holds, u.Sites[0].Last = everyPart, nil
+			u.Disks = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/db"}, Holds: []string{api.UseBackups}})
+		}, want: []string{"its programs and logs 21.0 GB"}, not: "a.example Not counted yet Backups"},
 		"files that are not known": {status: separate, usage: func(u *api.DiskUsage) { onTheirOwn(u); u.Sites[0].Last.Unseen = 1 },
 			want: []string{"and what was not counted At most 49.0 GB", "its programs and logs 28.0 GB"}, not: "At least 1.0 GB"},
 	} {

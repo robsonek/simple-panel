@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"slices"
@@ -134,7 +136,9 @@ func TestAChangeOfADiskIsCountedEarlier(t *testing.T) {
 				t.Errorf("%s: asked %v", name, !change.want)
 			}
 		}
-		if again := d.usage.now().Tried.IsZero(); again != change.want {
+		d.write(localRepository+"/data/00/new", "x")
+		d.countOthers(t.Context())
+		if again := d.says().Others[0].Files == 5; again != change.want {
 			t.Errorf("%s: the backups are counted again: %v", name, again)
 		}
 		if !change.want {
@@ -147,6 +151,78 @@ func TestAChangeOfADiskIsCountedEarlier(t *testing.T) {
 			t.Errorf("%s: after %d counts, it is asked for again without a change", name, d.counts)
 		}
 	}
+}
+
+// Somebody deletes backups while they are counted, which can take half an hour. The number is wrong then, and must not
+// stay for six hours.
+func TestAChangeDuringTheCountOfTheBackups(t *testing.T) {
+	d := newDiskServer(t)
+	d.lookAtDisks()
+	d.all(false)
+	d.clock = d.clock.Add(usageEvery)
+	asked := 0
+	d.now = func() time.Time {
+		if asked++; asked == 3 { // after whether it is due and the time of the attempt: the backups have been counted
+			d.used -= 5 * gb
+			d.lookAtDisks()
+		}
+		return d.clock
+	}
+	d.countOthers(t.Context())
+	d.now = func() time.Time { return d.clock }
+	files := func() int64 { return d.says().Others[0].Files }
+	if state := d.usage.now(); files() != 4 || state.Changes != 1 || !state.Tried.Equal(d.clock) {
+		t.Fatalf("%d files, %+v", files(), state)
+	}
+	d.write(localRepository+"/data/00/new", "x")
+	for _, tt := range []struct {
+		after time.Duration
+		files int64
+	}{{usageSoon - time.Minute, 4}, {time.Minute, 5}} {
+		d.clock = d.clock.Add(tt.after)
+		if d.countOthers(t.Context()); files() != tt.files {
+			t.Errorf("%s later: %d files, want %d", tt.after, files(), tt.files)
+		}
+	}
+	// That was the change. It is no reason a second time.
+	d.write(localRepository+"/data/00/newer", "x")
+	d.clock = d.clock.Add(usageEvery - time.Minute)
+	if d.countOthers(t.Context()); files() != 5 {
+		t.Error("they are counted each hour from now on")
+	}
+}
+
+// All databases that belong to no site have the time of one directory together, however many there are.
+func TestTheDatabasesOfNobodyHaveOneLimit(t *testing.T) {
+	d := newDiskServer(t)
+	for i := range 1000 {
+		d.write(fmt.Sprintf("%s/other%d/a.ibd", mariadbDir, i), "")
+	}
+	took := func(do func() error) time.Duration {
+		t.Helper()
+		began := time.Now()
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+		return time.Since(began)
+	}
+	all := func() error { _, err := d.countMariaDB(t.Context()); return err }
+	names := func() error { _, err := d.flatSize(t.Context(), mariadbDir); return err }
+	old := flatLimit
+	defer func() { flatLimit = old }()
+	// Enough for the names and for each database alone, and far from enough for all of them. The computer can be busy with
+	// something else in between, so it has some attempts.
+	for range 10 {
+		flatLimit = old
+		_ = all() // so that the system has seen the files
+		one, whole := took(names), took(all)
+		flatLimit = one + (whole-one)/4
+		size, err := d.countMariaDB(t.Context())
+		if errors.Is(err, context.DeadlineExceeded) && size.Files > 1000 {
+			return
+		}
+	}
+	t.Error("each database has a limit of its own")
 }
 
 // In a hurry the sites have ten percent of the time together.

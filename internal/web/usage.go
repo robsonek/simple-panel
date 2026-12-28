@@ -61,7 +61,7 @@ type siteSpace struct {
 // spaceOf describes what of a site is on a disk that holds these parts.
 func (h *health) spaceOf(use api.SiteUse, holds []string, now time.Time) siteSpace {
 	of := siteSpace{SiteUse: use}
-	of.AtLeast = use.Failed != "" && slices.ContainsFunc(everyPart, func(part string) bool { return slices.Contains(holds, part) })
+	of.AtLeast = use.Failed != "" && holdsSites(holds)
 	if site := h.site(use.Domain); site != nil {
 		of.ID = site.ID
 	}
@@ -82,6 +82,11 @@ func (h *health) spaceOf(use api.SiteUse, holds []string, now time.Time) siteSpa
 	of.AtLeast = of.AtLeast || c.AtLeastOn(holds)
 	slices.SortFunc(of.Parts, func(x, y namedAmount) int { return cmp.Or(cmp.Compare(y.Bytes, x.Bytes), cmp.Compare(x.Name, y.Name)) })
 	return of
+}
+
+// holdsSites reports whether a disk that holds these parts can have something of a site.
+func holdsSites(holds []string) bool {
+	return slices.ContainsFunc(everyPart, func(part string) bool { return slices.Contains(holds, part) })
 }
 
 func partsOf(c *api.SiteCount) map[string]api.Amount {
@@ -182,8 +187,8 @@ func (h *health) usedDisk(d api.Disk, holds []string, mapped bool, now time.Time
 	}
 	for _, use := range h.Usage.Sites {
 		of := h.spaceOf(use, holds, now)
-		if of.Amount == (api.Amount{}) && !of.AtLeast && (of.Last != nil || !slices.Contains(holds, api.UseFiles)) {
-			continue // nothing of it is here
+		if of.Amount == (api.Amount{}) && !of.AtLeast && (of.Last != nil || !holdsSites(holds)) {
+			continue // nothing of it is here, and that is known
 		}
 		disk.Sites = append(disk.Sites, of)
 		disk.Rest -= of.Amount.Bytes

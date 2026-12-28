@@ -441,11 +441,16 @@ type countedDir struct {
 func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int) (count api.SiteCount, err error) {
 	user := spec.User.String()
 	dirs := map[string]countedDir{api.UseFiles: {siteHome(spec.Domain), webDir}}
+	unknown := func(name string) {
+		if part := countedPart(name); !slices.Contains(count.Unknown, part) {
+			count.Unknown = append(count.Unknown, part)
+		}
+	}
 	// add takes what find returns. If that fails, it is not known what else there is. One that is odd is not counted.
 	add := func(part, in, on string, names []string, odd int, err error) {
 		if err != nil {
 			slog.Warn("cannot tell what a part of a site takes", "site", spec.Domain.String(), "part", part, "error", err)
-			count.Unknown = append(count.Unknown, countedPart(part))
+			unknown(part)
 			return
 		}
 		if more := len(names) - maxOfPart; more > 0 {
@@ -479,9 +484,7 @@ func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int
 		return count, err
 	}
 	for _, name := range found.unknown {
-		if part := countedPart(name); !slices.Contains(count.Unknown, part) {
-			count.Unknown = append(count.Unknown, part)
-		}
+		unknown(name)
 	}
 	if !slices.Contains(count.Unknown, api.UseFiles) && found.parts[api.UseFiles].Files == 0 {
 		return count, rpc.Conflict("the site has closed its own directory, so nobody can count what is in it")

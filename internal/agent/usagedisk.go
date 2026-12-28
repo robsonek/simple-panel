@@ -35,7 +35,10 @@ type diskState struct {
 	Growing map[string]*growth        // those that fill
 	Before  map[string][]api.OtherUse // the counts of Others of the last days, the newest last
 	Others  []api.OtherUse
-	Tried   time.Time // when Others were last counted, or could not be. Zero if they are to be counted at the next look
+	Tried   time.Time // when Others were last counted, or could not be
+
+	// Changes is how often a disk was found to have changed much, and Seen how often that was when Others were last counted.
+	Changes, Seen int
 }
 
 // usageKeeper has it in the memory: on a full disk nothing can be stored, and just then it is needed.
@@ -161,7 +164,7 @@ func (a *Agent) lookAtDisks() {
 		}
 		s.Samples, s.Growing = samples, growing
 		if changed = changed && (age < 0 || age >= usageSoon); changed {
-			s.Tried = time.Time{}
+			s.Changes++
 		}
 	})
 	if changed {
@@ -217,10 +220,14 @@ func (a *Agent) countAll(ctx context.Context, hurry bool) error {
 	return a.countSites(ctx, hurry)
 }
 
-// countOthers counts the backups on this server and what MariaDB has besides the databases of sites. What cannot be
-// counted is not known, and does not keep an old number.
+// countOthers counts the backups on this server and what MariaDB has besides the databases of sites, every six hours, or
+// after an hour if a disk has changed much. What cannot be counted is not known, and does not keep an old number.
 func (a *Agent) countOthers(ctx context.Context) {
-	if age := a.now().Sub(a.usage.now().Tried); age >= 0 && age < usageEvery {
+	before, wait := a.usage.now(), usageEvery
+	if before.Changes != before.Seen {
+		wait = usageSoon
+	}
+	if age := a.now().Sub(before.Tried); age >= 0 && age < wait {
 		return
 	}
 	tried := a.now().UTC()
@@ -245,17 +252,18 @@ func (a *Agent) countOthers(ctx context.Context) {
 		all = append(all, use)
 	}
 	a.changeDiskState(func(s *diskState) {
-		s.Others, s.Tried = all, tried
-		before := maps.Clone(s.Before) // the other one may be read right now
-		if before == nil {
-			before = map[string][]api.OtherUse{}
+		// What has changed while they were counted is not in Seen, so they are counted once more.
+		s.Others, s.Tried, s.Seen = all, tried, before.Changes
+		kept := maps.Clone(s.Before) // the other one may be read right now
+		if kept == nil {
+			kept = map[string][]api.OtherUse{}
 		}
 		for _, use := range all {
 			if !use.Time.IsZero() {
-				before[use.Name] = append(thinOut(before[use.Name], use.Time, func(o api.OtherUse) time.Time { return o.Time }, usageKeptAll, 12*time.Hour, usageKept), use)
+				kept[use.Name] = append(thinOut(kept[use.Name], use.Time, func(o api.OtherUse) time.Time { return o.Time }, usageKeptAll, 12*time.Hour, usageKept), use)
 			}
 		}
-		s.Before = before
+		s.Before = kept
 	})
 }
 
