@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"html"
 	"io/fs"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,6 +58,18 @@ func (b *browser) wantAdvised(t *testing.T, when string, want ...string) map[str
 		t.Fatalf("%s: the page recommends %q, want %q", when, keys, want)
 	}
 	return commands
+}
+
+// hideAdviceAboutMails is for the rest of a test: these servers send no mails, so it would be there all the time.
+func (b *browser) hideAdviceAboutMails(t *testing.T) {
+	t.Helper()
+	keys, commands := b.advised(t)
+	if !slices.Contains(keys, "notifications") || commands["notifications"] != "sudo simple-panel notify setup" {
+		t.Errorf("without mails: %q, %q", keys, commands)
+	}
+	if hidden := b.post(t, "/server/advice/hide", url.Values{"key": {"notifications"}, "state": {"none"}}); hidden.status != http.StatusSeeOther {
+		t.Fatalf("hide it: %d %s", hidden.status, hidden.body)
+	}
 }
 
 // asOwner runs a command, which has to succeed, and once more, which must not change anything.
@@ -127,12 +141,15 @@ func TestEveryRecommendationCanBeFollowed(t *testing.T) {
 		for _, path := range paths {
 			os.Remove(path)
 		}
-		checkFollowedAdvice(t, signedInPanel(t))
+		b := signedInPanel(t)
+		b.hideAdviceAboutMails(t)
+		checkFollowedAdvice(t, b)
 		return
 	}
 	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "--groups", "sudo", owner)
 	write(t, "/etc/sudoers.d/owner", owner+" ALL=(ALL) NOPASSWD: ALL\n")
 	b := signedInPanel(t)
+	b.hideAdviceAboutMails(t)
 	waitForClock(t)
 
 	checkSwapAdvice(t, b)
@@ -470,7 +487,7 @@ func checkFollowedAdvice(t *testing.T, b *browser) {
 	t.Helper()
 	waitForClock(t)
 	b.wantAdvised(t, "after the restart")
-	wantPage(t, "after the restart", b.get(t, "/server"), "The settings that the panel checks are in order.",
+	wantPage(t, "after the restart", b.get(t, "/server"), "The other settings that the panel checks are in order.",
 		"<dt>Time zone</dt><dd>"+strings.TrimSpace(output(t, "/usr/bin/timedatectl", "show", "--property=Timezone", "--value"))+" (")
 	if swaps := output(t, "/usr/sbin/swapon", "--show=NAME", "--noheadings"); strings.TrimSpace(swaps) != "/swapfile" {
 		t.Errorf("swap %q", swaps)
