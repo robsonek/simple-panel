@@ -361,6 +361,9 @@ type seenSSH struct {
 	Inode uint64    // of that file
 	Read  time.Time // when it wrote that file
 	Ports []int
+	// Settled: the drop-in did not come while this sshd was starting, or it was reloaded since. Version 0.4.0 and those before
+	// have never asked that, see sshRecalled.
+	Settled bool `json:",omitempty"`
 }
 
 const seenSSHPath = stateDir + "/sshd.json"
@@ -372,10 +375,10 @@ func inodeOf(info fs.FileInfo) uint64 {
 	return 0
 }
 
-// rememberSSH records the running sshd, which knows the rules for sites. read is what
-// sshRuns has returned.
+// rememberSSH records the running sshd, which knows the rules for sites: it was reloaded after the drop-in was there, or
+// neither sshUnread nor dropInJustBefore has anything against it. read is what sshRuns has returned.
 func (a *Agent) rememberSSH(conf sshd.Config, read fs.FileInfo) error {
-	data, err := json.Marshal(seenSSH{File: conf.Setting("pidfile"), Inode: inodeOf(read), Read: read.ModTime(), Ports: conf.Ports()})
+	data, err := json.Marshal(seenSSH{File: conf.Setting("pidfile"), Inode: inodeOf(read), Read: read.ModTime(), Ports: conf.Ports(), Settled: true})
 	if err != nil {
 		return err
 	}
@@ -386,15 +389,31 @@ func (a *Agent) rememberSSH(conf sshd.Config, read fs.FileInfo) error {
 	return a.writeFile(f)
 }
 
-// sshSeen reports whether the sshd that listens at these ports is that of rememberSSH.
-func (a *Agent) sshSeen(ports []int) bool {
-	var seen seenSSH
+// sshSeen returns the record of rememberSSH, if the sshd that listens at these ports is the one that it is about.
+func (a *Agent) sshSeen(ports []int) (seen seenSSH, ok bool) {
 	data, err := os.ReadFile(a.at(seenSSHPath))
 	if err != nil || json.Unmarshal(data, &seen) != nil || seen.File == "" {
-		return false
+		return seen, false
 	}
 	now, err := os.Stat(a.at(seen.File))
-	return err == nil && inodeOf(now) == seen.Inode && now.ModTime().Equal(seen.Read) && slices.Equal(ports, seen.Ports)
+	return seen, err == nil && inodeOf(now) == seen.Inode && now.ModTime().Equal(seen.Read) && slices.Equal(ports, seen.Ports)
+}
+
+// sshRecalled says why the record about the running sshd does not prove that it knows the rules for sites, or returns "". One
+// of an earlier version can be about an sshd that was starting while the drop-in came back. It only counts if the drop-in was
+// there long before. Otherwise sites have no shell until sshd was reloaded, which the agent does when it starts.
+func (a *Agent) sshRecalled(seen seenSSH) string {
+	if seen.Settled {
+		return ""
+	}
+	changed, err := a.changed(a.at(sshDropIn))
+	if err != nil {
+		return err.Error()
+	}
+	if seen.Read.Sub(changed) < sshReads {
+		return notRead
+	}
+	return ""
 }
 
 const notRead = "the SSH server may not have read its configuration for sites"
@@ -411,8 +430,10 @@ func (a *Agent) sshUnread(conf sshd.Config, broken error) string {
 		return err.Error()
 	}
 	running := sshd.RunningPorts(processes)
-	if len(running) > 0 && a.sshSeen(running) {
-		return ""
+	if len(running) > 0 {
+		if seen, ok := a.sshSeen(running); ok {
+			return a.sshRecalled(seen)
+		}
 	}
 	if broken != nil {
 		return "the configuration of the SSH server does not work: " + broken.Error()
@@ -457,7 +478,7 @@ const sshReads = 10 * time.Second
 // nearly every start of sshd that looks like this. But whoever may reload it does so once, and rememberSSH ends the question.
 // The reload also activates another file that its owner has changed in the same moments, as the next start of sshd would.
 func (a *Agent) dropInJustBefore(conf sshd.Config) bool {
-	if a.sshSeen(conf.Ports()) {
+	if seen, ok := a.sshSeen(conf.Ports()); ok && seen.Settled {
 		return false
 	}
 	changed, err := a.changed(a.at(sshDropIn))

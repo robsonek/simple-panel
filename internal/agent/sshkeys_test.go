@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -1729,6 +1730,116 @@ func TestADropInThatCameWhileSSHStarted(t *testing.T) {
 		}
 		if !strings.Contains(s.settings(s.loaded, user), "forcecommand exec "+sshSession+"\n") {
 			t.Errorf("%s: sshd knows no sandbox", name)
+		}
+	}
+}
+
+// An earlier version has written that this sshd knows the rules, also if the drop-in had come back while it was starting. Only
+// the times can tell, once: nobody has asked that before.
+func TestTheRecordOfAnEarlierVersion(t *testing.T) {
+	const other = "/etc/ssh/sshd_config.d/50-provider.conf"
+	type record struct { // of version 0.4.0
+		File  string
+		Inode uint64
+		Read  time.Time
+		Ports []int
+	}
+	for name, tt := range map[string]struct {
+		before  time.Duration // how much older than the start of sshd the drop-in is
+		knows   bool          // whether sshd has read it
+		happens func(s *sshServer)
+		looped  bool // whether the site has a shell after the loop, if that comes first
+		started bool // and after the start of the agent
+		reloads int
+	}{
+		"the server was started on another day": {24 * time.Hour, true, nil, true, true, 0},
+		"just long enough before":               {sshReads, true, nil, true, true, 0},
+		"in the same moments, and it is right":  {50 * time.Millisecond, true, nil, false, true, 1},
+		"in the same moments, and it is wrong":  {50 * time.Millisecond, false, nil, false, true, 1},
+		"in the same tick, and it is wrong":     {0, false, nil, false, true, 1},
+		"somebody has touched the drop-in":      {-time.Hour, true, nil, false, true, 1},
+		"a reload would do more": {50 * time.Millisecond, false, func(s *sshServer) {
+			s.write(other, "X11Forwarding no\n")
+		}, false, false, 0},
+		"it would do more, but all is certain": {time.Hour, true, func(s *sshServer) { s.write(other, "X11Forwarding no\n") }, true, true, 0},
+	} {
+		for _, first := range []string{"loop", "start"} {
+			s := newSSHServer(t)
+			spec, without := staticSite(t, "a.test"), staticSite(t, "b.test")
+			s.apply(spec)
+			s.apply(without)
+			s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+			if !tt.knows {
+				content := s.read(sshDropIn)
+				s.mustRemove(sshDropIn)
+				s.readSSH()
+				s.write(sshDropIn, content)
+			}
+			started := time.Now().Add(-2 * time.Hour)
+			for _, path := range []string{"/etc/ssh/sshd_config", other} {
+				s.setTime(path, started.Add(-48*time.Hour))
+			}
+			s.setTime(sshDropIn, started.Add(-tt.before))
+			s.setTime(sshd.DropInDir, started.Add(-tt.before))
+			s.setTime("/run/sshd.pid", started)
+			info, err := os.Stat(s.at("/run/sshd.pid"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			old, err := json.Marshal(record{"/run/sshd.pid", inodeOf(info), info.ModTime(), []int{22}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.write(seenSSHPath, string(old)+"\n")
+			if tt.happens != nil {
+				tt.happens(s)
+			}
+			user, reloads := spec.User.String(), s.reloads
+			check := func(when string, want bool) {
+				t.Helper()
+				if got := s.shells[user] == sshShell; got != want || s.accountIsOpen(user) != want || s.accountIsOpen(without.User.String()) != want {
+					t.Errorf("%s, %s: shell %q, open: %t, the other one: %t", name, when, s.shells[user], s.accountIsOpen(user), s.accountIsOpen(without.User.String()))
+				}
+				if want && !strings.Contains(s.settings(s.loaded, user), "forcecommand exec "+sshSession+"\n") {
+					t.Errorf("%s, %s: a shell without the sandbox", name, when)
+				}
+			}
+			if first == "loop" {
+				s.watchSSH(t.Context())
+				check("after the loop", tt.looped)
+				if s.reloads != reloads {
+					t.Errorf("%s: the loop reloads sshd", name)
+				}
+			}
+			s.reset()
+			s.UpdateSSH(t.Context())
+			check("after the start", tt.started)
+			if first == "start" && tt.started && slices.Contains(s.lines(), systemctl+" stop user-20000.slice") {
+				t.Errorf("%s: sessions ended", name)
+			}
+			for range 2 {
+				s.UpdateSSH(t.Context())
+				s.apply(spec)
+				s.watchSSH(t.Context())
+			}
+			check("later", tt.started)
+			if s.reloads != reloads+tt.reloads {
+				t.Errorf("%s: %d reloads", name, s.reloads-reloads)
+			}
+			if !tt.started { // the owner does what the page says
+				s.laterThanSSH()
+				s.readSSH()
+				s.watchSSH(t.Context())
+				check("after a reload by the owner", true)
+				continue
+			}
+			// The version before can read what this one has written.
+			var seen seenSSH
+			var before record
+			data := []byte(s.read(seenSSHPath))
+			if err := errors.Join(json.Unmarshal(data, &seen), json.Unmarshal(data, &before)); err != nil || !seen.Settled || before.File != seen.File || before.Inode != seen.Inode || !before.Read.Equal(seen.Read) || !slices.Equal(before.Ports, []int{22}) {
+				t.Errorf("%s: the record %s, %v", name, data, err)
+			}
 		}
 	}
 }
