@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
@@ -399,8 +401,8 @@ func checkGuardUnit(t *testing.T) {
 }
 
 // early is what a site starts with the server. It tries all that it must not have, without a pause, and says when it
-// began.
-const early = `import socket, sys, time
+// began. As a unit it has started once it has tried all of it, so whatever comes after the unit cannot be there before.
+const early = `import os, socket, sys, time
 begun = time.monotonic(); had = {}
 def attempt(what, do):
     try: do(); had[what] = had.get(what, 0) + 1
@@ -415,7 +417,9 @@ while time.monotonic() - begun < 15:
     attempt("a port", lambda: socket.socket().bind(("127.0.0.1", 8099)))
     attempt("an abstract name", lambda: socket.socket(socket.AF_UNIX).connect("\0sp-test-early"))
     attempt("the name of Plymouth", listen)
-open(sys.argv[1], "w").write("%f %d %s" % (begun, rounds, sorted(had)))
+    if rounds == 1 and "notify" in sys.argv: socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(b"READY=1", os.environ["NOTIFY_SOCKET"])
+open(sys.argv[1] + ".new", "w").write("%f %d %s" % (begun, rounds, sorted(had)))
+os.rename(sys.argv[1] + ".new", sys.argv[1])
 `
 
 // The server restarts with a site that tries everything as early as it can: a program, and a unit that starts right after
@@ -431,7 +435,7 @@ func TestPackageGuardAtTheStart(t *testing.T) {
 		for path, content := range map[string]string{
 			script: early, "/usr/local/lib/sp-test-abs.py": "import socket\ns = socket.socket(socket.AF_UNIX); s.bind('\\0sp-test-early'); s.listen(500)\nwhile True: s.accept(); open('/run/sp-test-came', 'a').write('x')\n",
 			"/etc/systemd/system/" + listener: "[Unit]\nDefaultDependencies=no\nBefore=sysinit.target\n[Service]\nExecStart=/usr/bin/python3 /usr/local/lib/sp-test-abs.py\n[Install]\nWantedBy=sysinit.target\n",
-			"/etc/systemd/system/" + first:    "[Unit]\nDefaultDependencies=no\nAfter=sysinit.target\nBefore=cron.service " + agentUnit + "\n[Service]\nType=exec\nUser=" + user + "\nExecStart=/usr/bin/python3 " + script + " " + results["a unit"] + "\n[Install]\nWantedBy=basic.target\n",
+			"/etc/systemd/system/" + first:    "[Unit]\nDefaultDependencies=no\nAfter=sysinit.target\nBefore=cron.service " + agentUnit + "\n[Service]\nType=notify\nUser=" + user + "\nExecStart=/usr/bin/python3 " + script + " " + results["a unit"] + " notify\n[Install]\nWantedBy=basic.target\n",
 		} {
 			write(t, path, content)
 		}
@@ -490,7 +494,57 @@ func TestPackageGuardAtTheStart(t *testing.T) {
 	// What a site learns of others, for docs/security.md. No rule of ours can keep these from it.
 	t.Logf("PHP sees: %s", php(t, spec, "ls /var/www; grep -c /run/ /proc/net/unix; grep -o 'plymouthd.*' /proc/net/unix; getent passwd | grep -c /var/www"))
 
+	checkGuardUnderSignals(t)
 	checkTheNameStays(t, spec)
+}
+
+// checkGuardUnderSignals has the programs loaded while signals come all the time, as Go sends them to itself under load.
+// The kernel loads none while one waits, and without another try 6 to 15 of these runs lack a program. This signal does
+// nothing otherwise.
+func checkGuardUnderSignals(t *testing.T) {
+	t.Helper()
+	const runs = 50 // each one adds its programs to those that are there, and the kernel takes 64
+	failed, sent := 0, 0
+	for range runs {
+		pins, err := filepath.Glob("/sys/fs/bpf/simple_panel_*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pin := range pins {
+			if err := os.Remove(pin); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out strings.Builder
+		cmd := exec.Command("/usr/bin/simple-panel", "guard") // which only does not get the name by hand
+		cmd.Stderr = &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan struct{})
+		go func() { cmd.Wait(); close(ended) }()
+		tasks := fmt.Sprintf("/proc/%d/task", cmd.Process.Pid)
+		for running := true; running; {
+			select {
+			case <-ended:
+				running = false
+			case <-time.After(50 * time.Microsecond): // without a pause, there would be no moment for any try
+				threads, _ := os.ReadDir(tasks) // it may just have ended
+				for _, thread := range threads {
+					if id, err := strconv.Atoi(thread.Name()); err == nil && unix.Tgkill(cmd.Process.Pid, id, unix.SIGURG) == nil {
+						sent++
+					}
+				}
+			}
+		}
+		if strings.Contains(out.String(), "load: ") {
+			failed++
+			t.Logf("%s", out.String())
+		}
+	}
+	if t.Logf("%d signals in %d runs", sent, runs); failed > 0 || sent < 5*runs {
+		t.Errorf("%d of %d runs could not load a program, with %d signals", failed, runs, sent)
+	}
 }
 
 // asSiteAlways runs a script of root as a site until the test ends, and returns where its output is.

@@ -3,8 +3,13 @@ package agent
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"syscall"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // The programs of the tests below ask this map, of which people is the entry.
@@ -241,5 +246,37 @@ func TestTheKernelLetsPeopleAlone(t *testing.T) {
 				t.Errorf("%s: without people, somebody else gets %d", name, got)
 			}
 		}
+	}
+}
+
+// A signal that waits makes the kernel give up, which says nothing about the program. Whatever else it says counts at once.
+func TestAProgramIsLoadedAgainAfterASignal(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answers []error // the last one stays
+		takes   time.Duration
+		calls   int
+		err     error
+	}{
+		"at once":               {[]error{nil}, 0, 1, nil},
+		"after two signals":     {[]error{unix.EAGAIN, unix.EAGAIN, nil}, 0, 3, nil},
+		"refused":               {[]error{unix.EPERM, nil}, 0, 1, unix.EPERM},
+		"refused after one":     {[]error{unix.EAGAIN, unix.EINVAL, nil}, 0, 2, unix.EINVAL},
+		"signals without end":   {[]error{unix.EAGAIN}, 0, loadTries, unix.EAGAIN},
+		"no time for all tries": {[]error{unix.EAGAIN}, loadTime / 4, 4, unix.EAGAIN},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			calls := 0
+			fd, err := loadAgain(func() (int, error) {
+				time.Sleep(tt.takes)
+				answer := tt.answers[min(calls, len(tt.answers)-1)]
+				if calls++; answer != nil {
+					return -1, answer
+				}
+				return 7, nil
+			})
+			if calls != tt.calls || !errors.Is(err, tt.err) || (err == nil) != (fd == 7) {
+				t.Errorf("%s: %d calls, %d, %v", name, calls, fd, err)
+			}
+		})
 	}
 }

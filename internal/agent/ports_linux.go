@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -62,6 +63,29 @@ func bpf(command int, attr unsafe.Pointer, size uintptr) (int, error) {
 		return -1, errno
 	}
 	return int(fd), nil
+}
+
+// loadTries and loadTime are how often and how long loadAgain tries it. The start of the server waits for all programs
+// together, see simple-panel-guard.service.
+const (
+	loadTries = 20
+	loadTime  = time.Second
+)
+
+// loadAgain calls load until the kernel has checked the program to its end. While it does so, it looks at each
+// instruction whether a signal waits for the thread, and gives up with EAGAIN then (do_check in kernel/bpf/verifier.c), so
+// that nobody has to wait for the check of a large program. That says nothing about the program. Go sends signals to its
+// own threads, to have them pause, and does so above all on a busy server. The signal has arrived once the call returns, so
+// the next one can begin at once. libbpf does the same, five times (sys_bpf_prog_load). No other command of bpf(2) that is
+// used here looks for signals.
+func loadAgain(load func() (int, error)) (fd int, err error) {
+	began := time.Now()
+	for range loadTries {
+		if fd, err = load(); !errors.Is(err, unix.EAGAIN) || time.Since(began) >= loadTime {
+			break
+		}
+	}
+	return fd, err
 }
 
 // guarded says about whom a program is.
@@ -538,7 +562,9 @@ func (g guardProgram) attach(cgroup *os.File, pin string) error {
 			logLevel: 1, logSize: uint32(len(log)), log: unsafe.Pointer(&log),
 		}
 		copy(load.name[:], strings.TrimPrefix(filepath.Base(pin), "simple_panel_")) // 15 characters at most
-		if fd, err = bpf(unix.BPF_PROG_LOAD, unsafe.Pointer(&load), unsafe.Sizeof(load)); err != nil {
+		if fd, err = loadAgain(func() (int, error) {
+			return bpf(unix.BPF_PROG_LOAD, unsafe.Pointer(&load), unsafe.Sizeof(load))
+		}); err != nil {
 			text, _, _ := bytes.Cut(log[:], []byte{0})
 			return fmt.Errorf("load: %w %s", err, bytes.TrimSpace(text))
 		}
