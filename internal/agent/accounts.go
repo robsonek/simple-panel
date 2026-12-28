@@ -203,6 +203,26 @@ func (a *Agent) rememberOthers() error {
 	return a.saveAccounts(accts)
 }
 
+// unusedNumber returns a number of the range that nobody has or has had, or 0.
+func (a *Agent) unusedNumber() int {
+	users, groups, err := a.usersAndGroups()
+	accts, loadErr := a.loadAccounts()
+	if err != nil || loadErr != nil {
+		return 0
+	}
+	accts.remember(users, groups)
+	first := max(accts.NextUID, minUID)
+	for _, acct := range accts.Users {
+		first = max(first, acct.UID+1)
+	}
+	for id := maxUID; id >= first; id-- {
+		if !slices.Contains(accts.Seen, id) {
+			return id
+		}
+	}
+	return 0
+}
+
 // othersWith returns who else has the number of the user of a site, and whether that user still has it.
 func (a *Agent) othersWith(user string, uid int) (others []string, own bool, err error) {
 	users, err := a.ids("/etc/passwd")

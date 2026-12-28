@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -291,6 +290,8 @@ func refused(err, want error) error {
 	switch {
 	case errors.Is(err, want):
 		return nil
+	case errors.Is(err, errPathRefused):
+		return err
 	case err == nil:
 		return errors.New("the kernel has it, and allows what it should refuse")
 	}
@@ -336,53 +337,67 @@ func newUnixTargets() (t unixTargets, err error) {
 	return t, nil
 }
 
-// connect and send want to be refused at the abstract name and nowhere else.
+// connect and send try the abstract name, which a guard refuses, and before that the path, which it must not.
 func (t unixTargets) connect() error {
-	to := func(name string) error {
+	return t.both(func(name string) error {
 		return withSocket(unix.AF_UNIX, unix.SOCK_STREAM, 0, func(fd int) error { return unix.Connect(fd, &unix.SockaddrUnix{Name: name}) })
-	}
-	return t.both(to(t.abstract), to(t.path))
+	})
 }
 
 func (t unixTargets) send() error {
-	to := func(name string) error {
+	return t.both(func(name string) error {
 		return withSocket(unix.AF_UNIX, unix.SOCK_DGRAM, 0, func(fd int) error {
 			return unix.Sendto(fd, []byte("x"), 0, &unix.SockaddrUnix{Name: name + "-d"})
 		})
-	}
-	return t.both(to(t.abstract), to(t.path))
+	})
 }
 
-func (unixTargets) both(abstract, path error) error {
-	if path != nil {
-		return fmt.Errorf("%w: %w", errPathRefused, path)
+func (t unixTargets) both(to func(name string) error) error {
+	if err := to(t.path); err != nil {
+		return fmt.Errorf("%w: %v", errPathRefused, err) // what it was must not be taken for the refusal of the other one
 	}
-	return refused(abstract, unix.ECONNREFUSED)
+	return to(t.abstract)
 }
 
 // bindTo asks for a port of its own choice, as a program does that wants to take the place of another one.
 func bindTo(family int, address unix.Sockaddr) error {
-	return refused(withSocket(family, unix.SOCK_STREAM, 0, func(fd int) error { return unix.Bind(fd, address) }), unix.EPERM)
+	return withSocket(family, unix.SOCK_STREAM, 0, func(fd int) error { return unix.Bind(fd, address) })
+}
+
+// letsPass returns nil if err is what somebody gets whom no guard refuses anything. The port of the trial can be in use.
+func letsPass(err, want error) error {
+	switch {
+	case err == nil, errors.Is(err, unix.EADDRINUSE):
+		return nil
+	case errors.Is(err, want):
+		return errors.New("the kernel refuses it to people as well")
+	}
+	return fmt.Errorf("it cannot be told whether people have it: %w", err)
 }
 
 // guardSites keeps the users of sites from opening ports and unusual sockets, wherever their processes run. It then
 // tries each of them as such a user: that the kernel has taken a program proves nothing.
 //
-// people are the users in the range who are no sites. That is asked in here, after whoever else is at it in this process has ended;
-// peopleLock is for other processes.
-func guardSites(people func() []int) error {
+// ask is called in here, after whoever else is at it in this process has ended; peopleLock is for other processes. spared are the
+// people of whom it was seen that no guard refuses them anything.
+func guardSites(ask func() guardedPeople) (spared []int, err error) {
 	guarding.Lock() // two at once would load each program twice
 	defer guarding.Unlock()
-	return errors.Join(guardKernel(people())...)
+	people := ask()
+	results, seen := guardKernel(people)
+	if seen {
+		spared = people.uids
+	}
+	return spared, errors.Join(results...)
 }
 
 var guarding sync.Mutex
 
-func guardKernel(people []int) []error {
+func guardKernel(people guardedPeople) (results []error, seen bool) {
 	const cgroups, pins = "/sys/fs/cgroup", "/sys/fs/bpf"
 	root, err := os.Open(cgroups)
 	if err != nil {
-		return nothingGuarded(err)
+		return nothingGuarded(err), false
 	}
 	defer root.Close()
 	// Without these, only the tests of the last two are missing, and not the guards.
@@ -404,7 +419,7 @@ func guardKernel(people []int) []error {
 	if peopleErr == nil {
 		defer unix.Close(known)
 		sites.people = known
-		peopleErr = tellPeople(known, people)
+		peopleErr = tellPeople(known, people.uids)
 	}
 	ports := func(err error) error { return err }
 	about := func(what string) func(error) error {
@@ -419,26 +434,27 @@ func guardKernel(people []int) []error {
 		guardProgram
 		says func(error) error
 		try  func() error
+		want error // that a site gets
 	}{
 		{"bind4", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(sites)}, ports,
-			func() error { return bindTo(unix.AF_INET, &unix.SockaddrInet4{Port: 1, Addr: [4]byte{127, 0, 0, 1}}) }},
+			func() error { return bindTo(unix.AF_INET, &unix.SockaddrInet4{Port: 1, Addr: [4]byte{127, 0, 0, 1}}) }, unix.EPERM},
 		{"bind6", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(sites)}, ports,
-			func() error { return bindTo(unix.AF_INET6, &unix.SockaddrInet6{Port: 1, Addr: [16]byte{15: 1}}) }},
+			func() error { return bindTo(unix.AF_INET6, &unix.SockaddrInet6{Port: 1, Addr: [16]byte{15: 1}}) }, unix.EPERM},
 		{"range", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(sites)}, func(err error) error { return &rangeError{err} },
 			func() error {
-				return refused(withSocket(unix.AF_INET, unix.SOCK_STREAM, 0, func(fd int) error {
+				return withSocket(unix.AF_INET, unix.SOCK_STREAM, 0, func(fd int) error {
 					return unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_LOCAL_PORT_RANGE, 0)
-				}), unix.EPERM)
-			}},
+				})
+			}, unix.EPERM},
 		{"socket", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK, unix.BPF_CGROUP_INET_SOCK_CREATE, socketGuard(sites)}, about(unusualSockets),
 			// A raw socket needs no module, and this thread has the right to it. The number is for experiments.
 			func() error {
-				return refused(withSocket(unix.AF_INET, unix.SOCK_RAW, 253, func(int) error { return nil }), unix.EPERM)
-			}},
-		{"unixconnect", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(sites)}, about(abstractNames), tested(targets.connect)},
-		{"unixsend", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(sites)}, about(abstractNames), tested(targets.send)},
+				return withSocket(unix.AF_INET, unix.SOCK_RAW, 253, func(int) error { return nil })
+			}, unix.EPERM},
+		{"unixconnect", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(sites)}, about(abstractNames), tested(targets.connect), unix.ECONNREFUSED},
+		{"unixsend", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(sites)}, about(abstractNames), tested(targets.send), unix.ECONNREFUSED},
 	}
-	results := make([]error, len(guards))
+	results = make([]error, len(guards))
 	const withPeople = "2"
 	suffix := withPeople
 	if sites.people < 0 {
@@ -456,13 +472,13 @@ func guardKernel(people []int) []error {
 		results[i] = g.attach(root, pin(g.name+suffix))
 	}
 	triedAs := maxUID
-	for slices.Contains(people, triedAs) && triedAs > minUID {
+	for slices.Contains(people.uids, triedAs) && triedAs > minUID {
 		triedAs--
 	}
 	if err := asSite(triedAs, func() {
 		for i, g := range guards {
 			if results[i] == nil {
-				results[i] = g.try()
+				results[i] = refused(g.try(), g.want)
 			}
 		}
 	}); err != nil {
@@ -479,12 +495,40 @@ func guardKernel(people []int) []error {
 			results[i] = g.says(fmt.Errorf("%s: %w", g.name, results[i]))
 		}
 	}
+	var kept []error // why people can be kept from something
 	for i, g := range guards {
 		// Only once the new one works, so that sites are guarded all the time. That of before knows no people, who could otherwise
 		// open no port until the server restarts.
 		if results[i] == nil && suffix == withPeople {
 			if err := g.detach(root, pin(g.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				slog.Warn("a guard that knows no people stays in the kernel until the server restarts", "name", g.name, "error", err)
+				kept = append(kept, fmt.Errorf("a guard of before stays: %s: %w", g.name, err))
+			}
+		}
+	}
+	if peopleErr == nil && len(people.uids) > 0 && people.unused != 0 {
+		// Whatever is attached, also what nobody knows of any more, has to let somebody pass who is a person. That is tried with a
+		// number that nobody has or has had, for as long as it takes: under that of somebody, he could send signals to this thread.
+		passes := make([]error, len(guards))
+		if peopleErr = tellPeople(known, append(slices.Clone(people.uids), people.unused)); peopleErr == nil {
+			err := asSite(people.unused, func() {
+				for i, g := range guards {
+					if passes[i] = letsPass(g.try(), g.want); passes[i] != nil {
+						passes[i] = fmt.Errorf("%s: %w", g.name, passes[i])
+					}
+				}
+			})
+			kept = append(append(kept, passes...), err)
+			peopleErr = tellPeople(known, people.uids)
+		}
+		if peopleErr == nil {
+			peopleErr = readPeople(known, people.uids)
+		}
+		seen = peopleErr == nil && errors.Join(kept...) == nil
+	}
+	if len(people.uids) > 0 {
+		for _, err := range kept {
+			if err != nil {
+				results = append(results, &peopleError{err})
 			}
 		}
 	}
@@ -495,7 +539,7 @@ func guardKernel(people []int) []error {
 			results = append(results, &socketError{what, fmt.Errorf("people: %w", peopleErr)})
 		}
 	}
-	return results
+	return results, seen
 }
 
 // peopleMap opens the map of people, or makes it. fresh says that it was not there.
@@ -533,6 +577,22 @@ func tellPeople(fd int, people []int) error {
 	element := bpfElement{fd: uint32(fd), key: unsafe.Pointer(&key), value: unsafe.Pointer(&value)}
 	_, err := bpf(unix.BPF_MAP_UPDATE_ELEM, unsafe.Pointer(&element), unsafe.Sizeof(element))
 	return err
+}
+
+// readPeople makes sure that the kernel has just these people.
+func readPeople(fd int, people []int) error {
+	var key uint32
+	var value [maxUID - minUID + 1]byte
+	element := bpfElement{fd: uint32(fd), key: unsafe.Pointer(&key), value: unsafe.Pointer(&value)}
+	if _, err := bpf(unix.BPF_MAP_LOOKUP_ELEM, unsafe.Pointer(&element), unsafe.Sizeof(element)); err != nil {
+		return err
+	}
+	for i, is := range value {
+		if (is != 0) != slices.Contains(people, minUID+i) {
+			return fmt.Errorf("the kernel has something else about the number %d", minUID+i)
+		}
+	}
+	return nil
 }
 
 // guardProgram is a program for one kind of system call, which kind and at say.

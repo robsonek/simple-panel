@@ -119,6 +119,7 @@ type Unguarded struct {
 const (
 	UnguardedPorts  = "ports"  // the kernel does not take a guard of the ports
 	UnguardedKernel = "kernel" // or another one
+	UnguardedPeople = "people" // one of them also counts for people, whom it should let alone
 	UnguardedModule = "module" // a module is loaded that a restart of the server would leave out
 	UnguardedName   = "name"   // a site listens where systemd talks
 	UnguardedStart  = "start"  // the unit that does all this first has not done its work
@@ -150,8 +151,8 @@ type ServerSettings struct {
 
 	// People are accounts that are no sites and have a number of the range for sites.
 	People []Person
-	// PeopleClosed: something of what lets them alone does not work.
-	PeopleClosed bool
+	// PeopleSpared: it was seen that nothing which keeps sites from something keeps any of them from it.
+	PeopleSpared bool
 	// Shared are accounts with the number of a site, which count as that site.
 	Shared []SharedNumber
 	// NumbersOfSites: useradd can give such a number to a new account.

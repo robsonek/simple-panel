@@ -280,3 +280,24 @@ func TestAProgramIsLoadedAgainAfterASignal(t *testing.T) {
 		})
 	}
 }
+
+// Only what somebody gets whom nothing refuses counts for people, and a path that is refused is never taken for an abstract name.
+func TestWhatATrialSays(t *testing.T) {
+	path := unixTargets{}.both(func(name string) error { return unix.ECONNREFUSED })
+	for name, tt := range map[string]struct {
+		err             error
+		refused, passes bool
+	}{
+		"works": {nil, false, true}, "in use": {unix.EADDRINUSE, false, true}, "refused": {unix.EPERM, true, false}, "something else": {unix.ENOBUFS, false, false}, "a path": {path, false, false},
+	} {
+		if got := refused(tt.err, unix.EPERM); (got == nil) != tt.refused {
+			t.Errorf("%s, as a site: %v", name, got)
+		}
+		if got := letsPass(tt.err, unix.EPERM); (got == nil) != tt.passes {
+			t.Errorf("%s, as a person: %v", name, got)
+		}
+	}
+	if !errors.Is(refused(path, unix.ECONNREFUSED), errPathRefused) || letsPass(path, unix.ECONNREFUSED) == nil {
+		t.Errorf("a refused path: %v", path)
+	}
+}

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -368,5 +369,57 @@ func TestSeenNumbersAreRecordedWithTheNewOne(t *testing.T) {
 	s.apply(second)
 	if uid := s.recordedUID(second.User.String()); uid != 20003 {
 		t.Errorf("the next site has the number %d", uid)
+	}
+}
+
+// The page only says that all is well if that was seen: in the kernel for this number, and in the rules that the kernel has.
+func TestWhenPeopleAreLetAlone(t *testing.T) {
+	n := newNetKernel(t)
+	spec := closedSpec(phpSite(t, "a.test"), nil, nil)
+	n.mustRequest(spec)
+	n.mustEnsure()
+	n.person("jan", 20001)
+	spared := func() bool {
+		t.Helper()
+		people, err := n.people()
+		if err != nil || len(people) != 1 {
+			t.Fatalf("%v, %v", people, err)
+		}
+		return n.peopleSpared(t.Context(), people)
+	}
+	if n.GuardSites(); spared() {
+		t.Error("the rules do not have him yet")
+	}
+	if n.unusedNumber() != maxUID {
+		t.Errorf("a trial with the number %d", n.unusedNumber())
+	}
+	n.silent = "the kernel takes no rules" // so those from before stay
+	if err := n.ensureNetwork(gently(t.Context())); err == nil || spared() {
+		t.Errorf("the rules could not be changed: %v", err)
+	}
+	n.silent = ""
+	if n.mustEnsure(); !spared() {
+		t.Error("he is let alone everywhere, and nobody says so")
+	}
+	seen := n.guard
+	n.guard = func(ask func() guardedPeople) ([]int, error) { // one of before could not be detached
+		return nil, errors.Join(&peopleError{errors.New("a guard of before stays: bind4: busy")})
+	}
+	if n.GuardSites(); spared() {
+		t.Error("a guard of before still refuses him")
+	}
+	if got := n.guardProblems(); len(got) != 1 || got[0].About != api.UnguardedPeople || !strings.Contains(got[0].What, "bind4: busy") {
+		t.Errorf("%+v", got)
+	}
+	n.guard = seen
+	n.GuardSites()
+	n.flush()
+	n.networkTable = "" // nobody has seen it since
+	if !spared() {
+		t.Error("without a table nothing is refused")
+	}
+	n.silent = "no answer"
+	if spared() {
+		t.Error("nobody knows what the kernel has")
 	}
 }

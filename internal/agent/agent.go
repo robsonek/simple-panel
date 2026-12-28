@@ -141,8 +141,8 @@ type Agent struct {
 
 	changed func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 
-	guard    func(people func() []int) error // guardSites, which needs a kernel
-	nameLook func() (nameState, error)       // lookAtNames, the same
+	guard    func(ask func() guardedPeople) (spared []int, err error) // guardSites, which needs a kernel
+	nameLook func() (nameState, error)                                // lookAtNames, the same
 
 	reserving sync.Mutex // for the change of the ports that the kernel has reserved
 
@@ -159,6 +159,7 @@ type Agent struct {
 	deletions map[ident.Domain]bool
 
 	unguarded error           // why GuardSites has failed
+	spared    []int           // the people whom no guard of the kernel refuses anything, as it was last seen
 	ofUnit    []api.Unguarded // see KeepGuards
 
 	askingNetwork chan struct{} // has room for whoever is answered by siteNetwork

@@ -221,7 +221,7 @@ func newServer(t *testing.T) *server {
 
 // alone has a server ask nothing of the machine on which the tests run: its kernel, its bridges and its name servers.
 func (s *server) alone() {
-	s.guard = func(func() []int) error { return nil }
+	s.guard = func(ask func() guardedPeople) ([]int, error) { return ask().uids, nil }
 	s.nameLook = func() (nameState, error) { return nameState{}, nil }
 	s.bridges = func() ([]netip.Prefix, error) { return nil, nil }
 	s.asNginx = func(ctx context.Context, name string) ([]netip.Addr, bool) {

@@ -837,7 +837,7 @@ func TestTheMailsKnowAllCommands(t *testing.T) {
 func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	p := newServerPanel(t)
 	p.status.SSH.Passwords, p.status.SSH.Root = true, true
-	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedStart} {
+	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedPeople, api.UnguardedStart} {
 		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
 	}
 	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkLoose, p.status.NetworkWaited = "no", true, "a.example", "a.example"
@@ -846,7 +846,7 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
 	}
 	slices.Sort(got)
-	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard start", "network-rules files", "network-rules rules", "network-rules start", "ssh-open passwords+logins of root"}; !slices.Equal(got, want) {
+	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard people", "kernel-guard start", "network-rules files", "network-rules rules", "network-rules start", "ssh-open passwords+logins of root"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

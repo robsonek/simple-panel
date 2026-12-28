@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,13 +57,57 @@ func (a *Agent) GuardSites() {
 	} else {
 		defer release()
 	}
-	err := a.guard(a.peopleUIDs)
+	spared, err := a.guard(a.guardedPeople)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil && (a.unguarded == nil || a.unguarded.Error() != err.Error()) { // once, and not every time
 		slog.Error("the kernel does not keep sites from all that it should", "error", err)
 	}
-	a.unguarded = err
+	a.unguarded, a.spared = err, spared
+}
+
+// guardedPeople is what the guards of the kernel have to know about people.
+type guardedPeople struct {
+	uids   []int
+	unused int // a number of the range that nobody has or has had, for a trial, or 0
+}
+
+func (a *Agent) guardedPeople() guardedPeople {
+	people := guardedPeople{uids: a.peopleUIDs()}
+	if len(people.uids) > 0 {
+		people.unused = a.unusedNumber()
+	}
+	return people
+}
+
+// peopleSpared reports whether it was seen that nothing of what keeps sites from something keeps any of these people from it: no
+// guard of the kernel, and no rule of the table that the kernel has. Whatever is not known, or not true, is no.
+func (a *Agent) peopleSpared(ctx context.Context, people []api.Person) bool {
+	a.mu.Lock()
+	spared, trouble := a.spared, a.networkProblem != "" || a.networkAway != "" || !a.networkLooked
+	a.mu.Unlock()
+	a.networkLock.Lock()
+	table := a.networkTable // repairNetwork compares it with that of the kernel every networkEvery
+	a.networkLock.Unlock()
+	if table == "" || trouble {
+		var err error
+		if table, err = a.listNetwork(ctx); err != nil {
+			return false
+		}
+	}
+	const refuses, except = "goto site", "!= @people goto site"
+	var inRules []string
+	if closes := strings.Count(table, refuses); closes > 0 {
+		if closes != strings.Count(table, except) {
+			return false
+		}
+		_, elements, _ := strings.Cut(table, "\npeople: ")
+		elements, _, _ = strings.Cut(elements, "\n")
+		inRules = strings.Split(elements, ", ")
+	}
+	return !slices.ContainsFunc(people, func(person api.Person) bool {
+		return !slices.Contains(spared, person.UID) || strings.Contains(table, refuses) && !slices.Contains(inRules, strconv.Itoa(person.UID))
+	})
 }
 
 // portsProblem says what sites can do with ports because GuardSites has failed, or returns "".
@@ -90,7 +136,9 @@ func (a *Agent) guardProblems() (problems []api.Unguarded) {
 	because := map[string][]string{}
 	for _, err := range all {
 		what := openPorts
-		if socket, ok := errors.AsType[*socketError](err); ok {
+		if _, ok := errors.AsType[*peopleError](err); ok {
+			what = keptPeople
+		} else if socket, ok := errors.AsType[*socketError](err); ok {
 			what = socket.what
 		} else if _, ok := errors.AsType[*rangeError](err); ok {
 			what = chosenPorts
@@ -105,6 +153,8 @@ func (a *Agent) guardProblems() (problems []api.Unguarded) {
 		problem := what + ": " + strings.Join(because[what], ", ")
 		if what == openPorts || what == chosenPorts {
 			ofPorts = append(ofPorts, problem)
+		} else if what == keptPeople {
+			problems = append(problems, api.Unguarded{About: api.UnguardedPeople, What: problem})
 		} else {
 			problems = append(problems, api.Unguarded{About: api.UnguardedKernel, What: problem})
 		}
@@ -126,7 +176,13 @@ type socketError struct {
 	error
 }
 
+// peopleError is an error about people and not about sites, who are kept from all that they should be.
+type peopleError struct{ error }
+
+func (e *peopleError) Unwrap() error { return e.error }
+
 const (
+	keptPeople     = "accounts of people with a number from 20000 to 29999 can be kept from ports, unusual sockets and abstract names, as sites are"
 	openPorts      = "sites can open ports of this server after a change of the units of systemd"
 	chosenPorts    = "sites can choose which of the ports that the system gives to anybody they get, usually from 32768 on"
 	unusualSockets = "sites can open sockets of unusual kinds, such as SCTP, which none of them needs"
