@@ -224,9 +224,27 @@ func (s *server) alone() {
 	s.guard = func(people func() []int) (sparedPeople, error) { return sparedPeople{uids: people()}, nil }
 	s.nameLook = func() (nameState, error) { return nameState{}, nil }
 	s.bridges = func() ([]netip.Prefix, error) { return nil, nil }
+	s.changed = func(path string) (time.Time, error) { // the time that a test can set
+		info, err := os.Stat(path)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return info.ModTime(), nil
+	}
 	s.asNginx = func(ctx context.Context, name string) ([]netip.Addr, bool) {
 		found, err := s.lookup(ctx, name)
 		return found, err == nil
+	}
+}
+
+func (s *server) link(target, path string) {
+	s.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(s.at(path)), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+	os.Remove(s.at(path)) // one process can listen at several ports
+	if err := os.Symlink(target, s.at(path)); err != nil {
+		s.t.Fatal(err)
 	}
 }
 

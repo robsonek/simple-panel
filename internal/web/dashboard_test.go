@@ -414,6 +414,8 @@ func TestTheDashboardLooksAtTheWaysIn(t *testing.T) {
 		"The firewall is off":                            func(p *serverPanel) { p.firewall.Active = false },
 		"The firewall lets in whatever no rule is about": func(p *serverPanel) { p.firewall.Incoming = "allow" },
 		"No SSH server runs":                             func(p *serverPanel) { p.status.SSH.Down = true },
+		"it has not read them since What it accepts":     func(p *serverPanel) { p.status.SSH.Stale = true },
+		"Do not have it read them yet":                   func(p *serverPanel) { p.status.SSH.Stale, p.status.SSH.OtherPort = true, true },
 		"Nobody can log in to a.example over SSH":        func(p *serverPanel) { p.status.SSH.ShutOut = []ident.Domain{domain("a.example")} },
 	} {
 		p := newServerPanel(t)

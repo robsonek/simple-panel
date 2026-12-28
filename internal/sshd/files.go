@@ -155,27 +155,44 @@ func load(root string) (lines []Line, paths, dirs []string, err error) {
 
 // Stale reports whether somebody has changed the files of the configuration after the
 // running server has read them. "sshd -T" starts a new program, which tells what is in the
-// files and not what the server does.
-func Stale(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
+// files and not what the server does. changedAt is Changed, but for tests, which cannot set that time.
+func Stale(ctx context.Context, r sysrun.Runner, root string, changedAt func(path string) (time.Time, error)) (bool, error) {
 	return newer(ctx, r, root, func(path string, since int64) (bool, error) {
-		info, err := os.Stat(path)
+		changed, err := changedAt(path)
 		if err != nil {
 			return false, err
 		}
 		// The clock of a server can be ahead at its first start. Such a time says nothing,
 		// and would do so until it has passed.
-		changed := info.ModTime()
 		return changed.Unix() > since && !changed.After(time.Now()), nil
 	})
 }
 
-// Touched is Stale for when a wrong no does harm. It looks at when the files were really
-// put there or changed, whatever time they have, and counts the second of the reload.
+// Touched is Stale for when a wrong no does harm. It also counts the second of the reload, and
+// a time that is still to come.
 func Touched(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
 	return newer(ctx, r, root, func(path string, since int64) (bool, error) {
 		changed, err := Changed(path)
 		return err == nil && changed.Unix() >= since, err
 	})
+}
+
+// OtherPort reports whether these ports of the configuration are others than those at which the
+// SSH server listens now. A reload then opens and closes ports, whatever the firewall lets in.
+// Without any server there is nothing to reload. Only that of ssh.service counts, which a reload
+// is about, and not another one of the owner, whose port may be the one that is new here. systemd is
+// asked which one it is, unless there is only one and all is the same, as on nearly every server.
+func OtherPort(ctx context.Context, r sysrun.Runner, root string, ports []int) (bool, error) {
+	processes, err := Processes(root)
+	if err != nil || len(processes) == 0 || len(processes) == 1 && slices.Equal(processes[0].Ports, ports) {
+		return false, err
+	}
+	res, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/systemctl", Args: []string{"show", "--property=MainPID", "--value", "ssh.service"}})
+	if err != nil {
+		return false, err
+	}
+	main := slices.IndexFunc(processes, func(p Process) bool { return p.PID == strings.TrimSpace(res.Stdout) })
+	return main < 0 || !slices.Equal(processes[main].Ports, ports), nil
 }
 
 // Changed returns when a file was put where it is or changed last. Nobody can set that

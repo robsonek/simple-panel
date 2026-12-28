@@ -138,7 +138,7 @@ var commands = map[string][]string{
 	"service-missing":     {setupCommand},
 	"service-replaced":    {"sudo apt-get install cron"},
 	"ssh-down":            {"sudo systemctl enable --now ssh.service; sudo systemctl status ssh.service"},
-	"ssh-old-config":      {"sudo systemctl reload ssh"},
+	"ssh-old-config":      {"sudo systemctl reload ssh", setupCommand},
 	"ssh-open":            {"sudo simple-panel ssh confirm"},
 }
 

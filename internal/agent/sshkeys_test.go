@@ -1268,7 +1268,7 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 		s.write("/etc/default/ssh", "SSHD_OPTS="+options+"\n")
 		problem := s.keysStatus(spec).Problem
 		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
-		if (problem != "") != refused || (err != nil) != refused || refused && (!strings.Contains(problem, "/etc/default/ssh") || !strings.Contains(err.Error(), "/etc/default/ssh")) {
+		if (problem != "") != refused || (err != nil) != refused || refused && (!strings.Contains(problem, "/etc/default/ssh") || !strings.Contains(err.Error(), "/etc/default/ssh") || !strings.Contains(err.Error(), "simple-panel setup")) {
 			t.Errorf("%q: problem %q, error %v", options, problem, err)
 		}
 	}
@@ -1289,6 +1289,26 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 		s.readSSH()
 		if problem := s.keysStatus(spec).Problem; (problem != "") != refused {
 			t.Errorf("late %q: %q", content, problem)
+		}
+	}
+}
+
+// The ports of all SSH servers together are those of the files, but that of the panel would get a new one.
+func TestAFileThatWasNotReadWithASecondServer(t *testing.T) {
+	const other = "/etc/ssh/sshd_config.d/50-provider.conf"
+	for content, want := range map[string]string{"X11Forwarding no\n": "simple-panel setup", "Port 22\nPort 2222\n": "simple-panel setup"} {
+		s := newSSHServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		s.write("/proc/net/tcp", s.read("/proc/net/tcp")+"   1: 00000000:08AE 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4712 1 0 100 0 0 10 0\n")
+		s.write("/proc/651/status", "Name:\tsshd\nUid:\t0\t0\t0\t0\n")
+		s.link(sshd.Program, "/proc/651/exe")
+		s.link("socket:[4712]", "/proc/651/fd/3")
+		s.laterThanSSH()
+		s.write(other, content)
+		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "reload ssh") {
+			t.Errorf("%q: %v", content, err)
 		}
 	}
 }

@@ -142,9 +142,18 @@ func (a *Agent) comesBack(ctx context.Context) error {
 	}
 	// It would read files that nobody has tried yet, with another port for example.
 	if running(sshService) {
-		if stale, err := sshd.Stale(ctx, a.run, a.at("/")); err != nil {
+		if stale, err := sshd.Stale(ctx, a.run, a.at("/"), a.changed); err != nil {
 			return unknown(err)
 		} else if stale {
+			conf, err := sshd.Effective(ctx, a.run)
+			if err != nil {
+				return unknown(err)
+			}
+			if other, err := sshd.OtherPort(ctx, a.run, a.at("/"), conf.Ports()); err != nil {
+				return unknown(err)
+			} else if other {
+				return refused("the files of the SSH server have another port than the one at which it listens, and the firewall may not let you in there. Run on the server: sudo simple-panel setup. It says what to do next. Keep the session open until you have logged in at the new port", ssh)
+			}
 			return refused("the files of the SSH server were changed since it has read them. Run on the server: sudo systemctl reload ssh.service. Then try in a second terminal whether you can still log in", ssh)
 		}
 	}

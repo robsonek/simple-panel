@@ -124,6 +124,7 @@ type Setup struct {
 	behindGate  func(ctx context.Context) (status int, err error)
 	addresses   func(ctx context.Context, name string) ([]netip.Addr, error)
 	greeting    func(ctx context.Context, address string) (string, error)
+	changedAt   func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 	getenv      func(string) string
 	self        int // the PID of this process
 	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (agent.LocalBackups, error)
@@ -154,9 +155,10 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
 		},
-		greeting: sshd.Greeting,
-		getenv:   os.Getenv,
-		self:     os.Getpid(),
+		greeting:  sshd.Greeting,
+		changedAt: sshd.Changed,
+		getenv:    os.Getenv,
+		self:      os.Getpid(),
 		backupsOn: func(ctx context.Context, r sysrun.Runner, p rpc.Progress) (agent.LocalBackups, error) {
 			return agent.New(r).SetUpBackups(ctx, p)
 		},

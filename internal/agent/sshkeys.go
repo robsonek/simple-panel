@@ -144,7 +144,7 @@ func (a *Agent) checkSiteSettings(conf sshd.Config) error {
 		return err
 	}
 	if i := slices.IndexFunc(options, sshd.Overrides); i >= 0 { // conf is without them
-		return fmt.Errorf("/etc/default/ssh starts sshd with the options %s, which come before the rules for sites in %s. Move them to a file in %s and run: systemctl restart ssh", options[i], sshDropIn, sshd.DropInDir)
+		return fmt.Errorf("/etc/default/ssh starts sshd with the options %s, which come before the rules for sites in %s. Move them to a file in %s, and run \"sudo simple-panel setup\", which looks at the port and the firewall. If it has nothing against it, keep that session open, run \"sudo systemctl restart ssh\", and try in a second terminal whether you can still log in", options[i], sshDropIn, sshd.DropInDir)
 	}
 	lines, err := sshd.Lines(a.root)
 	if err != nil {
@@ -345,6 +345,10 @@ func (a *Agent) checkSSHServer(ctx context.Context, interrupted bool) (conf sshd
 	if path, err := a.unreadSSHFile(read, interrupted); err != nil {
 		return conf, err
 	} else if path != "" {
+		// sshRuns takes the ports of all SSH servers together, and one of the owner may have the one that is new.
+		if other, err := sshd.OtherPort(ctx, a.run, a.at("/"), conf.Ports()); err != nil || other {
+			return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet, and it may listen at another port then, which the firewall may close. Run \"sudo simple-panel setup\" on the server, which looks at that and says what to do next. Keep a session open until you have logged in with another one. Then try again", path))
+		}
 		return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet. Check that you can still log in with it: keep a session open, run \"systemctl reload ssh\" and log in with another one. Then try again", path))
 	}
 	return conf, a.checkSiteNames()
