@@ -59,7 +59,7 @@ To have `mail()` start another program for all sites with this version of PHP, s
 echo 'sendmail_path = "/usr/bin/msmtp -t"' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
 ```
 
-Then choose **Apply the settings again** on the page of each site. The panel leaves these files alone.
+The panel leaves these files alone, and takes them up within six hours. For a site that needs it now, change something under **PHP** and save it.
 
 ## If PHP cannot be updated
 
