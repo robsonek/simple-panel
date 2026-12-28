@@ -203,6 +203,9 @@ func (a *Agent) deletable(domain ident.Domain) (bool, error) {
 	return true, err
 }
 
+// stoppedAfter is where a process can end, after each step of removeSite. Replaced by tests.
+var stoppedAfter = func(int) error { return nil }
+
 // removeSite deletes everything of a site. Every step can be repeated, and the record of
 // the account, by which the panel knows that the site is its own, goes last. An
 // interrupted deletion therefore continues when it is requested again. The caller has
@@ -215,8 +218,15 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		return err
 	}
 	if !known {
-		// Whatever has these names is not from the panel, except for the marker of
-		// a deletion that was interrupted at its very end.
+		// Whatever has these names is not from the panel, except for the markers of
+		// a deletion that was interrupted at its very end. If the record of all sites is lost, one of them
+		// can be all that still says a number, so that is written down first.
+		if err := a.rememberOthers(); err != nil {
+			slog.Warn("the numbers that others have cannot be written down", "error", err)
+		}
+		if err := a.remove(markerPath(endedMarker(domain))); err != nil {
+			return err
+		}
 		return a.remove(markerPath(domain.String()))
 	}
 	user := ident.DeriveSiteUser(domain).String()
@@ -250,7 +260,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 			}
 			return a.killAll(ctx, user, acct.UID)
 		}},
-		{"", func() error { return a.mark(endedMarker(domain), markDelete) }},
+		{"", func() error { return a.mark(endedMarker(domain), strconv.Itoa(acct.UID)) }},
 		{"Deleting the databases of the site", func() error { return a.dropSiteDatabases(ctx, domain) }},
 		{"Deleting the files of the site", func() error { return a.removeTree(ctx, home) }},
 		{"Deleting the system user", func() error { return a.removeAccount(ctx, user) }},
@@ -272,11 +282,12 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", func() error { return a.remove(repairPath(domain)) }},
 		{"", func() error { return a.remove(usagePath(domain)) }},
 		{"", func() error { return a.remove(specPath(domain)) }},
-		{"", func() error { return a.remove(markerPath(endedMarker(domain))) }},
 		{"", func() error {
 			delete(accts.Users, user)
 			return a.saveAccounts(accts)
 		}},
+		// Only now: as long as the record is there, this proves that its number may be somebody else's.
+		{"", func() error { return a.remove(markerPath(endedMarker(domain))) }},
 		// A marker without a record is harmless, while a record without a marker
 		// would look like a site that was not completely created.
 		{"", func() error { return a.remove(markerPath(domain.String())) }},
@@ -285,6 +296,9 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 			p(step.progress)
 		}
 		err := step.do()
+		if err == nil {
+			err = stoppedAfter(i)
+		}
 		var reported *rpc.Error
 		if err != nil && !errors.As(err, &reported) {
 			err = rpc.Failed("the deletion did not finish, delete the site again", fmt.Errorf("step %d: %w", i+1, err))

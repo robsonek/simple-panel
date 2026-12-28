@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -22,7 +24,6 @@ func TestNextUID(t *testing.T) {
 		"counted":                 {20007, nil, nil, 20007, nil},
 		"taken by others":         {20007, map[string]int{"a": 20007}, map[string]int{"b": 20008}, 20009, nil},
 		"others do not lift it":   {20007, map[string]int{"a": 29999}, nil, 20007, nil},
-		"record lost":             {0, map[string]int{"sp_a_test_123456": 20011}, map[string]int{"sp_b_test_123456": 20012, "team": 29999}, 20013, nil},
 		"last":                    {29999, nil, nil, 29999, nil},
 		"used up":                 {30000, nil, nil, 0, nil},
 		"used up by someone else": {29999, map[string]int{"a": 29999}, nil, 0, nil},
@@ -446,5 +447,284 @@ func TestWhenPeopleAreLetAlone(t *testing.T) {
 	never.silent = "Operation not supported"
 	if people, err := never.people(); err != nil || never.peopleSpared(t.Context(), people) != "" {
 		t.Errorf("without any rules: %q, %v", never.peopleSpared(t.Context(), people), err)
+	}
+}
+
+// A process can end after each step of a deletion. The next attempt always comes to its end, whoever has got the number of the site
+// meanwhile, and ends nothing of his. If the record of all sites is lost at that moment as well, no other site gets the number as
+// long as anything speaks for the one that was there.
+func TestADeletionThatStopsAnywhere(t *testing.T) {
+	before := stoppedAfter
+	defer func() { stoppedAfter = before }()
+	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
+	user := spec.User.String()
+	cut := errors.New("the power is gone")
+	steps, reused, last := 0, 0, 0
+	for step := 0; ; step++ {
+		begin := func() *server {
+			s := newServer(t)
+			s.apply(spec)
+			s.mark("network:units", markApply) // is no trace of a site
+			stoppedAfter = func(i int) error {
+				if i == step {
+					return cut
+				}
+				return nil
+			}
+			if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err == nil {
+				return nil
+			}
+			stoppedAfter = func(int) error { return nil }
+			s.reset()
+			return s
+		}
+		s := begin()
+		if s == nil {
+			break // there are no more
+		}
+		steps++
+		users, _, err := s.usersAndGroups()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, there := users[user]
+		if !there {
+			s.write("/proc/700/status", "Name:\tx\nState:\tS\nUid:\t20000\t20000\t20000\t20000\n")
+			s.person("jan", 20000)
+		}
+		if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
+			t.Errorf("after step %d, once more: %v", step+1, err)
+		}
+		if lines := s.lines(); !there && slices.ContainsFunc(lines, func(l string) bool {
+			return strings.Contains(l, "/usr/bin/kill") || strings.Contains(l, "stop user-20000.slice")
+		}) {
+			t.Errorf("after step %d, it ends what jan runs: %q", step+1, lines)
+		}
+		for _, name := range []string{spec.Domain.String(), endedMarker(spec.Domain)} {
+			if kind, err := s.unfinished(name); kind != "" || err != nil {
+				t.Errorf("after step %d, the marker %s is left: %q, %v", step+1, name, kind, err)
+			}
+		}
+		if s.recordedUID(user) != 0 {
+			t.Errorf("after step %d, the record is left", step+1)
+		}
+		s.apply(spec) // and a new one of this name begins anew
+		if uid := s.recordedUID(user); uid != 20001 {
+			t.Errorf("after step %d, a new site has the number %d", step+1, uid)
+		}
+
+		s = begin()
+		if err := s.remove(accountsPath); err != nil {
+			t.Fatal(err)
+		}
+		s.apply(other)
+		if s.recordedUID(other.User.String()) == 20000 {
+			reused++
+			last = step
+		}
+	}
+	if steps < 25 {
+		t.Errorf("only %d steps", steps)
+	}
+	if reused > 2 || last != steps-1 { // only once nothing is left of the site at all
+		t.Errorf("without the record, the number is given again after %d of %d steps", reused, steps)
+	}
+}
+
+// If the record cannot be written at the end, the proof for it has to stay.
+func TestAnEndedSiteWhoseRecordStays(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	write := s.Agent.write
+	full := true
+	s.Agent.write = func(path string, data []byte, mode os.FileMode, uid, gid int) error {
+		if full && strings.HasSuffix(path, accountsPath) {
+			return syscall.ENOSPC
+		}
+		return write(path, data, mode, uid, gid)
+	}
+	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err == nil {
+		t.Fatal("the record was written")
+	}
+	s.person("jan", 20000)
+	full = false
+	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil || s.recordedUID(spec.User.String()) != 0 {
+		t.Errorf("once more: %v", err)
+	}
+}
+
+// Without the record, a new site gets the number after all that anybody has, if there was a site before.
+func TestWhereNumbersBeginWithoutTheRecord(t *testing.T) {
+	spec := phpSite(t, "new.test")
+	for name, tt := range map[string]struct {
+		prepare func(s *server)
+		want    int // 0 is refused
+	}{
+		"a new server":                              {func(*server) {}, 20000},
+		"a new server with a person":                {func(s *server) { s.person("jan", 20002) }, 20000},
+		"a new server with a person at the end":     {func(s *server) { s.person("jan", maxUID) }, 20000},
+		"a site, one that is deleted, and a person": {func(s *server) { s.person("sp_a_test_123456", 20000); s.person("jan", 20002) }, 20003},
+		"only the group of a site":                  {func(s *server) { s.write("/etc/group", s.read("/etc/group")+"sp_a_test_123456:x:20004:\n") }, 20005},
+		"only the log of one, and a person":         {func(s *server) { s.write(siteLogDir+"/a.test/access.log", ""); s.person("jan", 20002) }, 20003},
+		"only a unit of one, and a group": {func(s *server) {
+			s.write(unitDir+"/sp-fpm-x.service", "")
+			s.write("/etc/group", s.read("/etc/group")+"team:x:20006:\n")
+		}, 20007},
+		"only its record":                       {func(s *server) { s.write(cronRecords("sp_a_test_123456")+"/1.json", "{}") }, 20000}, // nobody knows its number
+		"nothing is left after the last number": {func(s *server) { s.person("sp_a_test_123456", 20000); s.person("jan", maxUID) }, 0},
+		"hardly anything is left":               {func(s *server) { s.person("sp_a_test_123456", 20000); s.person("jan", 29950) }, 0},
+		"only sites had nearly all":             {func(s *server) { s.person("sp_a_test_123456", 29950) }, 29951},
+		"only the proof of a deletion":          {func(s *server) { s.mark("ended:a.test", "20007") }, 20008},
+	} {
+		s := newServer(t)
+		s.write(PanelCertificate, "") // each server has that
+		tt.prepare(s)
+		_, err := s.applySite(t.Context(), spec, func(string) {})
+		if tt.want == 0 {
+			if err == nil || !strings.Contains(err.Error(), "jan has the number") || !strings.Contains(err.Error(), accountsPath) {
+				t.Errorf("%s: %v", name, err)
+			}
+			if there, err := s.exists(accountsPath); there || err != nil { // or it would stay like that once he has another number
+				t.Errorf("%s: the record is there: %t, %v", name, there, err)
+			}
+			continue
+		}
+		if got := s.recordedUID(spec.User.String()); err != nil || got != tt.want {
+			t.Errorf("%s: %d, %v, want %d", name, got, err, tt.want)
+		}
+	}
+}
+
+// Whoever has the highest number can go before the next site is made. What he says of earlier sites is written down before.
+func TestWhereNumbersBeginIsWrittenDown(t *testing.T) {
+	s := newServer(t)
+	s.person("sp_a_test_123456", 20000)
+	s.person("jan", 20005)
+	if err := s.rememberOthers(); err != nil {
+		t.Fatal(err)
+	}
+	s.dropLine("/etc/passwd", "jan")
+	s.dropLine("/etc/group", "jan")
+	spec := phpSite(t, "new.test")
+	s.apply(spec)
+	if got := s.recordedUID(spec.User.String()); got != 20006 {
+		t.Errorf("the number %d", got)
+	}
+}
+
+// A creation can end before there is a user, and somebody can get the number then. Nothing of the site has ever run, so it can be
+// deleted as well as created, and he keeps what he has.
+func TestACreationThatStopsBeforeTheUser(t *testing.T) {
+	spec := phpSite(t, "a.test")
+	user := spec.User.String()
+	delay := accountDelay
+	accountDelay = 0
+	defer func() { accountDelay = delay }()
+	for _, program := range []string{"groupadd", "useradd"} {
+		for _, next := range []string{"delete", "apply"} {
+			s := newServer(t)
+			s.fail[program] = "the power is gone"
+			if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil || s.recordedUID(user) != 20000 {
+				t.Fatalf("%s: %v", program, err)
+			}
+			delete(s.fail, program)
+			s.write("/etc/passwd", s.read("/etc/passwd")+"jan:x:20000:1000::/home/jan:/bin/bash\n")
+			s.write("/proc/700/status", "Name:\tx\nState:\tS\nUid:\t20000\t20000\t20000\t20000\n")
+			s.reset()
+			want := 0
+			if next == "delete" {
+				if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
+					t.Errorf("%s, then %s: %v", program, next, err)
+				}
+			} else {
+				s.apply(spec)
+				want = 20001
+			}
+			if got := s.recordedUID(user); got != want {
+				t.Errorf("%s, then %s: the site has the number %d", program, next, got)
+			}
+			if lines := s.lines(); slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "/usr/bin/kill") }) {
+				t.Errorf("%s, then %s: it ends what jan runs: %q", program, next, lines)
+			}
+			if groups, err := s.ids("/etc/group"); err != nil || next == "delete" && groups[user] != 0 {
+				t.Errorf("%s, then %s: the group is left: %v, %v", program, next, groups, err)
+			}
+		}
+	}
+}
+
+// Each trace of an earlier site counts by itself, also one that does not say its number.
+func TestEachTraceOfASiteCounts(t *testing.T) {
+	made := cronServer(t)
+	spec := phpSite(t, "a.test")
+	spec.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: someHash}
+	made.apply(spec)
+	if err := made.applyCron(spec, cronJob(t, 1, "* * * * *", "true", true)); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{ // those that a site only has with more than that, as the panel calls them
+		sshKeyDir + "/" + siteUsers: sshKeysPath(spec.User.String()), redisDir + "/*": redisDir + "/x.json", programDir + "/*": programScript, unfinishedDir + "/*.*": markerPath("a.test"),
+	}
+	for _, trace := range siteTraces {
+		path := names[trace]
+		if path == "" {
+			found, err := filepath.Glob(made.at(trace))
+			if err != nil || len(found) == 0 {
+				t.Errorf("a site leaves nothing at %s: %v", trace, err)
+				continue
+			}
+			path = strings.TrimPrefix(found[0], made.root)
+		} else if ok, err := filepath.Match(trace, path); !ok || err != nil {
+			t.Errorf("%s does not match %s", trace, path)
+		}
+		s := newServer(t)
+		s.write(path+"-x", "")
+		s.person("jan", 20002)
+		users, groups, err := s.usersAndGroups()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.startOfNumbers(users, groups); err != nil || got != 20003 {
+			t.Errorf("%s: %d, %v", path, got, err)
+		}
+	}
+}
+
+// Without the record, the proof of a deletion can be all that says a number. It is only taken away once that is written down.
+func TestTheLastWordAboutANumber(t *testing.T) {
+	spec := phpSite(t, "a.test")
+	begin := func() *server {
+		s := newServer(t)
+		s.mark(endedMarker(spec.Domain), "20007")
+		return s
+	}
+	s := begin()
+	write, full := s.Agent.write, true
+	s.Agent.write = func(path string, data []byte, mode os.FileMode, uid, gid int) error {
+		if full && strings.HasSuffix(path, accountsPath) {
+			return syscall.ENOSPC
+		}
+		return write(path, data, mode, uid, gid)
+	}
+	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil {
+		t.Fatal("the record was written")
+	}
+	full = false
+	s.apply(spec)
+	if got := s.recordedUID(spec.User.String()); got != 20008 {
+		t.Errorf("after a full disk: %d", got)
+	}
+	if kind, err := s.unfinished(endedMarker(spec.Domain)); kind != "" || err != nil {
+		t.Errorf("the proof is left: %q, %v", kind, err)
+	}
+
+	s = begin()
+	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(spec)
+	if got := s.recordedUID(spec.User.String()); got != 20008 {
+		t.Errorf("after another deletion: %d", got)
 	}
 }
