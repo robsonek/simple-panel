@@ -90,6 +90,7 @@ func setUpBy(t *testing.T, version string) *browser {
 // setUpWith is setUpBy for any package.
 func setUpWith(t *testing.T, deb, version string) *browser {
 	t.Helper()
+	needCleanBase(t)
 	exec.Command("cloud-init", "status", "--wait").Run()
 	idleDailyApt(t)
 	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
