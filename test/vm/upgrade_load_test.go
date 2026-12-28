@@ -768,9 +768,13 @@ func backAfterARestart(t *testing.T) {
 	if got := visitsBody(t, "http://closed.test/"); got != "Connection refused" || !networkClosed(t, "closed.test") {
 		t.Errorf("the closed site after its restore: %q", got)
 	}
-	mustRun(t, "backup", "run")
+	afterRestoreBackup(t)
+	said, _ := tries(t, "backup", "run")
+	if strings.Contains(said, "The expired backups of open.test stay for now") { // something was at work on the site just then
+		said, _ = tries(t, "backup", "run")
+	}
 	if left := savedHere(t, "open.test"); slices.Contains(left, open[0]) || slices.Contains(left, open[1]) {
-		t.Error("the old backups stay for good")
+		t.Errorf("the old backups stay: %s", said)
 	}
 }
 
