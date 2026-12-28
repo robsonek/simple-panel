@@ -227,7 +227,10 @@ func (r *redisRow) bar(found api.RedisInstanceStatus) *bar {
 			one.Path = ""
 		}
 	case found.LimitBytes > 0 && found.UsedBytes >= found.LimitBytes:
-		one.Title, one.Text = texts.Of("sites_redis.full", "name", r.Name), texts.Of("sites_redis.full_text")
+		one.Title, one.Text = texts.Of("sites_redis.full", "name", r.Name), texts.Of("sites_redis.full_why", "reason", reason)
+		if found.Problem == "" {
+			one.Text = texts.Of("sites_redis.full_text")
+		}
 	default:
 		one.Title, one.Text, one.Path = texts.Of("sites_redis.refusing", "name", r.Name), texts.Of("sites_redis.refusing_why", "reason", reason), ""
 		if found.Problem == "" {
@@ -342,7 +345,7 @@ func redisWarning(status api.RedisInstanceStatus) *warning {
 	case !answers(status):
 		return nil // see redisUnclear
 	case status.Refusing && known && status.UsedBytes >= status.LimitBytes:
-		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: name + " is full and takes no new data", Text: "Pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more."}
+		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: name + " is full and takes no new data", Text: strings.TrimSpace("Pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more. " + status.Problem)}
 	case status.Refusing:
 		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: name + " takes no new data", Text: "Pages of the site that add a job or use a session show an error. " + status.Problem}
 	case status.Refuse && percent >= fullRedis:

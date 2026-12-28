@@ -46,7 +46,7 @@
   "server_removes": "On the server it has {memory} MB and removes data when it is full.",
   "server_refuses": "On the server it has {memory} MB and refuses new data when it is full.",
   "not_yet": "Its new settings do not count yet.",
-  "still_there": "It was to be removed, but that has not worked, so it goes on running with its data. The next change here tries that again.",
+  "still_there": "It was to be removed, but that has not worked, so it is still there with its data. The next change here tries that again.",
   "unlisted": "The panel does not know this one, for example because the panel was installed again. Take it over to change it here. It keeps its data.",
 
   "down": "Redis {name} does not run",
@@ -54,6 +54,7 @@
   "down_why": "As long as that is so, what the site keeps in it is missing, and its pages may show errors. {reason}",
   "full": "Redis {name} is full and takes no new data",
   "full_text": "Pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more.",
+  "full_why": "Pages of the site that add a job or use a session show an error. Give it more memory, or look at what in it is not needed any more. {reason}",
   "refusing": "Redis {name} takes no new data",
   "refusing_text": "Pages of the site that add a job or use a session show an error.",
   "refusing_why": "Pages of the site that add a job or use a session show an error. {reason}",
