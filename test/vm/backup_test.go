@@ -1180,6 +1180,7 @@ func TestDisasterRecovery(t *testing.T) {
 		return
 	}
 	freshInstall(t)
+	idleDailyApt(t) // setup enables the timers before the restore can stop them
 	_, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	stopAptTimers(t) // a new libc starts systemd again, and whoever asks it at that moment gets no answer
@@ -1280,6 +1281,7 @@ func recoverServer(t *testing.T) {
 
 	// From here on, these are the steps of docs/recovery.md.
 	freshInstall(t)
+	idleDailyApt(t) // setup enables the timers before the restore can stop them
 	_, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	stopAptTimers(t) // a new libc starts systemd again, and whoever asks it at that moment gets no answer
