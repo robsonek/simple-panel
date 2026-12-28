@@ -681,6 +681,61 @@ func TestWhatTheOwnerHasLimited(t *testing.T) {
 	}
 }
 
+// "Up to date" is only said if all lists were read, not long ago, and nothing is left over.
+func TestUpToDateIsOnlySaidIfItIsKnown(t *testing.T) {
+	was := newServerPanel(t).updates
+	for name, tt := range map[string]struct {
+		change func(p *serverPanel)
+		want   string
+	}{
+		"all is well":          {func(*serverPanel) {}, "Up to date looked 23 Dec 2026, 08:01 UTC Look again"},
+		"a repository is away": {func(p *serverPanel) { p.updates.Problems = []api.SourceProblem{{Source: "sury", Message: "x"}} }, "Nothing to install looked"},
+		"nobody has looked":    {func(p *serverPanel) { p.updates.Tried = p.time.Add(-staleLists - time.Hour) }, "Nothing to install looked"},
+		"a package is held":    {func(p *serverPanel) { p.updates.Kept = []string{"x"} }, "Nothing to install looked"},
+		"a package is broken":  {func(p *serverPanel) { p.updates.Unfinished = []string{"x"} }, "Nothing to install looked"},
+		"apt says nothing":     {func(p *serverPanel) { p.updates.Unknown = "x" }, "Not known looked"},
+		"versions do not fit":  {func(p *serverPanel) { p.updates.Unmet = true }, "Not known What is pending is only known once the installation above is finished."},
+		"a new server":         {func(p *serverPanel) { p.updates.Refreshed, p.updates.Soon = time.Time{}, true }, "Not known yet The server looks for updates in a few minutes."},
+		"never":                {func(p *serverPanel) { p.updates.Refreshed = time.Time{} }, "Not known The server has not looked for updates yet."},
+		"packages are at work": {func(p *serverPanel) { p.updates.Busy = true }, "Packages are being installed or removed This list is about to change."},
+		"something is pending": {func(p *serverPanel) {
+			p.updates.Pending = []api.Update{{Name: "a", From: "1", To: "2", Source: "debian"}}
+		}, "Debian a: 1 → 2 Install : Debian Look again"},
+		"pending, and at work": {func(p *serverPanel) {
+			p.updates.Busy, p.updates.Pending = true, []api.Update{{Name: "a", To: "2", Source: "debian"}}
+		}, "This list is about to change. Debian a: 2, new Comes with what needs it. Look again"},
+	} {
+		p := newServerPanel(t)
+		p.updates = was
+		tt.change(p)
+		page := p.get("/server")
+		wantText(t, name, page, tt.want)
+		if name != "all is well" && strings.Contains(page.text(), "Up to date") {
+			t.Errorf("%s: up to date", name)
+		}
+	}
+}
+
+// The line on top names what this page would say, and nothing of other pages.
+func TestTheServerPageNamesOnlyWhatIsUnknownAboutIt(t *testing.T) {
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	for _, op := range []string{api.OpBackupList, api.OpTLSList, api.OpFirewallStatus} {
+		p.silent[op] = true
+	}
+	if page := p.get("/server").text(); strings.Contains(page, "could not be checked:") {
+		t.Errorf("%s", page)
+	}
+	for op, want := range map[string]string{
+		api.OpServerStatus: "the disks", api.OpServiceList: "the services", api.OpUpdatesList: "the updates", api.OpFileList: "the files of the panel", api.OpSiteCheck: "the sites",
+		api.OpNginxCheck: "the configuration of nginx", api.OpServerSettings: "the settings of the server", api.OpNotifyStatus: "the notifications by mail", api.OpDiskUsage: "what the sites take of the disks",
+	} {
+		p.silent[op] = true
+		wantText(t, op, p.get("/server"), "This could not be checked: "+want+". The server agent could not check this.")
+		p.silent[op] = false
+	}
+}
+
 func TestTheServerPageSaysWhatItDoesNotKnow(t *testing.T) {
 	p := newServerPanel(t)
 	p.status.Email = "new@example.com"

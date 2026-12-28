@@ -164,7 +164,7 @@ func TestNetworkInThePanel(t *testing.T) {
 // checkNewSites creates sites on the page for that. app.test is there and open.
 func checkNewSites(t *testing.T, b *browser, says func(when, address string, words ...string)) {
 	t.Helper()
-	const recommendation = "1 site reaches everything on this server and in its private network"
+	const recommendation = "1 site reaches everything on this server"
 	says("an open site is a recommendation", "/", recommendation)
 	says("the form", "/sites/new", "The network of the site is closed: it reaches the internet")
 	create := func(domain string) url.Values {
