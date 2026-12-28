@@ -1177,10 +1177,12 @@ func (a *Agent) needRoom(path string, need uint64, leaves func(total uint64) uin
 }
 
 // watchSpace returns a context that ends when one of these disks gets too full.
-// context.Cause then has a noSpace. The caller must call stop.
+// context.Cause then has a noSpace. The caller must call stop, after which nobody looks at them any more.
 func (a *Agent) watchSpace(ctx context.Context, leaves func(total uint64) uint64, paths ...string) (watched context.Context, stop func()) {
 	watched, cancel := context.WithCancelCause(ctx)
+	ended := make(chan struct{})
 	go func() {
+		defer close(ended)
 		for {
 			for _, path := range paths {
 				if err := a.needRoom(path, 0, leaves); err != nil {
@@ -1195,7 +1197,10 @@ func (a *Agent) watchSpace(ctx context.Context, leaves func(total uint64) uint64
 			}
 		}
 	}()
-	return watched, func() { cancel(context.Canceled) }
+	return watched, func() {
+		cancel(context.Canceled)
+		<-ended
+	}
 }
 
 // spaceError returns why watchSpace has ended a context, or err.

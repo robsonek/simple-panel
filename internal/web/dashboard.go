@@ -197,7 +197,10 @@ var (
 // aboutOneSite are all warnings about a site that depend on what the server has of it.
 var aboutOneSite = slices.Compact(slices.Sorted(slices.Values(slices.Concat(aboutSites, aboutServices, aboutCertificates, aboutRedis, aboutPrograms, aboutCron, []string{"site-differs", "site-attention"}))))
 
-// aboutWhatRuns are those of them that a site cannot have as long as it is turned off.
+// aboutSavedSites are the warnings that have sites among their names which were not saved, or not all of them.
+var aboutSavedSites = []string{"backup-old", "backup-failed", "backup-lacks"}
+
+// aboutWhatRuns are those of aboutOneSite that a site cannot have as long as it is turned off.
 var aboutWhatRuns = slices.DeleteFunc(slices.Clone(aboutOneSite), func(key string) bool {
 	return strings.HasPrefix(key, "site-") || strings.HasSuffix(key, "-differs")
 })
@@ -581,7 +584,7 @@ func (h *health) aboutBackups(s *server) {
 		title := "Backups: " + place.Title
 		switch {
 		case place.Stale != "" && h.makesUp(p, s.now()):
-			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old", "backup-failed")
+			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", aboutSavedSites...)
 		case place.Stale != "":
 			text := place.Stale
 			if own.Error != "" {
@@ -682,8 +685,7 @@ func (h *health) aboutFailedSites(now time.Time) {
 		for _, one := range p.Failing {
 			name := one.Domain.String()
 			if h.hasNothingToSave(one.Domain) {
-				h.skip(name, "the backup of "+name, "What is wrong with the site says more.", "backup-failed", "backup-lacks")
-				continue
+				continue // see skipSites
 			}
 			i := slices.IndexFunc(failed, func(f *failedSite) bool { return f.name == name })
 			if i < 0 {
@@ -716,11 +718,11 @@ func (h *health) aboutFailedSites(now time.Time) {
 // hasNothingToSave reports whether a site is missing or damaged, or is being restored or deleted, which has a warning of
 // its own that is more important. Others that have one can be saved like any site.
 func (h *health) hasNothingToSave(domain ident.Domain) bool {
-	if site := h.site(domain); site == nil || h.troubles[site.ID] == nil {
-		return false
+	if h.site(domain) == nil {
+		return false // only the server has it
 	}
 	states := []string{api.SiteNoFiles, api.SiteNoUser, api.SiteIncomplete, api.SiteRestoring, api.SiteDeletion}
-	return h.lacks(domain) || slices.ContainsFunc(h.Check.Sites, func(one api.CheckedSite) bool { return one.Domain == domain && slices.Contains(states, one.State) })
+	return h.lacks(domain) || h.Check != nil && slices.ContainsFunc(h.Check.Sites, func(one api.CheckedSite) bool { return one.Domain == domain && slices.Contains(states, one.State) })
 }
 
 // failsElsewhere reports whether a site has failed in a place that works for others, so that aboutFailedSites names it.
@@ -767,7 +769,12 @@ func (h *health) failureKind(site string, now time.Time) string {
 		}
 		expected = expected || one.OfRun || !last.IsZero()
 	}
-	if !expected || slices.ContainsFunc(h.Backups.Places, func(p api.BackupPlace) bool { return h.makesUp(p, now) }) {
+	if !expected {
+		return "warning"
+	}
+	if slices.ContainsFunc(h.Backups.Places, func(p api.BackupPlace) bool { return h.makesUp(p, now) }) {
+		// If all that is left to say is that it lacks a database, the other warning is not over.
+		h.skip(site, "whether "+site+" has a recent backup", "The server was off for some time, and makes one now.", "backup-failed")
 		return "warning"
 	}
 	return "danger"
@@ -951,18 +958,22 @@ func (h *health) aboutSites(now time.Time) {
 	h.skipSites()
 }
 
-// skipSites notes the sites of which the server cannot say, or not say now, how they are.
+// skipSites notes the sites of which the server cannot say, or not say now, how they are. It must not depend on what the
+// server says about them otherwise: of a site that it does not have, that is nothing at all, also in the list of the backups.
 func (h *health) skipSites() {
 	changing := h.changingSites()
 	for _, site := range h.Sites {
 		name := site.Spec.Domain.String()
-		switch trouble := h.troubles[site.ID]; {
+		all := func(reason string) { h.skip(name, name, reason, slices.Concat(aboutOneSite, aboutSavedSites)...) }
+		switch {
 		case site.Status() == store.SiteWorking || changing[site.Spec.Domain]:
-			h.skip(name, name, "It is being changed right now.", aboutOneSite...)
-		case trouble != nil:
-			h.skip(name, name, "The server does not have it as it should be, so what is missing there says nothing.", aboutOneSite...)
+			all("It is being changed right now.")
+		case h.Check == nil || h.Check.Sites == nil:
+			all("The server does not say how it is.")
+		case h.troubles[site.ID] != nil:
+			all("The server does not have it as it should be, so what is missing there says nothing.")
 		case h.lacks(site.Spec.Domain): // its creation has failed, which is said
-			h.skip(name, name, "It was never created.", aboutOneSite...)
+			all("It was never created.")
 		case !site.Spec.Enabled:
 			h.skip(name, "what runs for "+name, "The site is turned off.", aboutWhatRuns...)
 		}

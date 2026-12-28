@@ -694,7 +694,7 @@ func TestHiddenAdviceIsNotSolved(t *testing.T) {
 
 // Every warning about a site is one of aboutOneSite, or does not depend on what the server has of it.
 func TestWhatDependsOnASite(t *testing.T) {
-	others := []string{"php-old", "backup-failed", "backup-lacks"}
+	others := append([]string{"php-old"}, aboutSavedSites...)
 	for _, key := range append(slices.Clone(aboutOneSite), others...) {
 		if status.Keys[key] == "" {
 			t.Errorf("there is no key %q", key)

@@ -694,8 +694,7 @@ func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 			continue
 		}
 		if h.hasNothingToSave(site.Spec.Domain) {
-			h.skip(name, "the backups of "+name, "What is wrong with the site says more.", "backup-failed", "backup-lacks")
-			return
+			return // see skipSites
 		}
 		w := warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed", Text: sentenceEnd(p.Site.Error)}
 		if len(p.Site.Lacks) > 0 && kind != "danger" {
