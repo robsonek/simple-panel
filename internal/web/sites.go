@@ -495,10 +495,18 @@ func (s *server) serverNow(ctx context.Context) *api.ServerStatus {
 // whyNotClosed says why the network of a new site cannot be closed, or returns "". If that is not known, it is closed: then
 // the agent refuses the site if it cannot do that.
 func whyNotClosed(server *api.ServerStatus) string {
-	if server == nil || networkBroken(*server) == "" {
-		return ""
+	if reason := notClosable(server); reason != nil {
+		return texts.InEnglish(reason)
 	}
-	return texts.InEnglish(cannotClose(networkBroken(*server)))
+	return ""
+}
+
+// notClosable is whyNotClosed for the pages whose texts are in the files. It returns nil if a network can be closed.
+func notClosable(server *api.ServerStatus) texts.Text {
+	if server == nil || networkBroken(*server) == "" {
+		return nil
+	}
+	return cannotClose(networkBroken(*server))
 }
 
 // belongings returns how many cron jobs and SSH keys a site has on the server, which can be
@@ -1236,13 +1244,16 @@ func callAgentWithin[Resp any](ctx context.Context, s *server, limit time.Durati
 	return resp, err
 }
 
-// agentProblem explains an error of callAgent.
-func agentProblem(err error) string {
+// agentProblem explains an error of callAgent, for a page that has not moved into the files yet.
+func agentProblem(err error) string { return texts.InEnglish(aboutAgent(err)) }
+
+// aboutAgent is agentProblem for the pages whose texts are in the files.
+func aboutAgent(err error) texts.Text {
 	var reported *rpc.Error
 	if errors.As(err, &reported) {
-		return "The server agent could not check this. The reason is in the log of the panel."
+		return texts.Of("common.agent_could_not_check")
 	}
-	return "The panel cannot reach its agent, the service that manages this server."
+	return texts.Of("common.agent_not_reached")
 }
 
 // offerPHP fills in the PHP versions that a form offers.
