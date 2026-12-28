@@ -607,7 +607,8 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantText(t, "a proxy", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}, Target: &target}, nil), "name servers and the application behind it, at http://127.0.0.1:3000. It was closed then.",
-		"Not closed: the application behind it, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
+		"Not restricted: the application behind it, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
+	wantText(t, "a proxy that was open", ask(api.BackupNetwork{Target: &target}, nil), "It was open then. Not restricted: the application behind it, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
 	wantText(t, "an address", ask(api.BackupNetwork{
 		Network: closedExcept(nil, "10.0.0.5/32 5432", "224.0.0.0/4"), Networks: []api.NetworkPlace{{Network: closedExcept(nil, "10.0.0.5/32 5432").Networks[0], Use: api.NetworkUse{Bridge: true}}},
 	}, nil), "At 10.0.0.5 port 5432: It is behind a bridge of this server", "At 224.0.0.0/4: it could not be found out.")
@@ -634,7 +635,7 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 
 	// The request that confirms it must not read the backup for another minute: the code would end.
 	question := ask(api.BackupNetwork{}, rpc.Failed("the backup could not be read within a minute", nil))
-	wantText(t, "a failure", question, "Not known: what the site reaches in the network then. The backup could not be read within a minute. If its network was closed, its exceptions count again")
+	wantText(t, "a failure", question, "Not known: what the site reaches in the network then. The backup could not be read within a minute. If its network was closed, its exceptions count again", "If it was a reverse proxy, the application behind it is the one of that time again.")
 	p.change(func() { p.networkFails = nil })
 	jobs := p.jobs()
 	if res := p.confirm(question); res.StatusCode != 303 || p.networksRead != 1 || p.jobs() != jobs+1 {

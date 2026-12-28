@@ -404,6 +404,9 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 	switch takesOver := visitOf(r).takesOver; {
 	case kept:
 		does = append(does, "What it reaches in the network stays: "+networkNamed(network)+applicationNote(spec))
+		if network.Closed && form.CannotClose != "" {
+			does = append(does, form.CannotClose+" Until that is repaired, the site cannot be taken over.")
+		}
 	case !network.Closed && takesOver:
 		does = append(does, form.CannotClose+" So the network of "+spec.Domain.String()+" is open then, also if it was closed: "+opensEverything+applicationNote(spec))
 	case !network.Closed:

@@ -665,6 +665,9 @@ func (s *server) openNetwork(_ context.Context, site store.Site, _ *networkTab, 
 		"- On this server: also the applications behind other sites, past their passwords, and mail servers, SSH, containers, the panel and everything else that waits for connections, now or later.",
 		"- In private networks: every other server and device that this one reaches.",
 	}
+	if site.Spec.Proxy != nil {
+		lines = append(lines, "- Nothing new for: "+applicationName(site.Spec)+". It is no part of the site, and nothing here restricts it.")
+	}
 	if texts := site.Spec.Network.Texts(); len(texts) > 0 {
 		lines = append(lines, "- Forgotten: what you have allowed one by one, "+enumerate(texts)+". If you close the network again, it begins without that.")
 	}

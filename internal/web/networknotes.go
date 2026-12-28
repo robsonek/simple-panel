@@ -565,7 +565,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 		if cannotClose != "" {
 			lines = append(lines, "- In the way, if its network was closed: "+cannotClose+" The restore fails then until that is repaired.")
 		}
-		return append(lines, "- Not known: what the site reaches in the network then. "+reason+" If its network was closed, its exceptions count again, also if port 3000 or 10.0.0.5 is something else here today. If you bring it back, look at its tab Network afterwards.")
+		return append(lines, "- Not known: what the site reaches in the network then. "+reason+" If its network was closed, its exceptions count again, also if port 3000 or 10.0.0.5 is something else here today. If you bring it back, look at its tab Network afterwards. If it was a reverse proxy, the application behind it is the one of that time again. That is no part of the site, and nothing here restricts it.")
 	}
 	if reason := oneLine(form.Get(unreadField)); reason != "" {
 		return unread(reason)
@@ -580,10 +580,14 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 		return unread(reason)
 	}
 	network := backup.Network
-	if !network.Closed {
-		return []string{"- Reaches in the network: everything on this server and in its private networks. It was open then."}
-	}
 	then := api.SiteSpec{Domain: want.Site, Network: network, Proxy: backup.Target}
+	var application []string // whether the site was open or not
+	if then.Proxy != nil {
+		application = append(application, "- Not restricted: "+applicationName(then)+". It is no part of the site, and nothing here restricts it. Requests to the site go there again.")
+	}
+	if !network.Closed {
+		return append([]string{"- Reaches in the network: everything on this server and in its private networks. It was open then."}, application...)
+	}
 	reaches := []string{"the internet", "its databases", websites, "name servers"}
 	if own, _ := ownTarget(then); own != nil {
 		reaches = append(reaches, applicationName(then))
@@ -592,9 +596,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 	if cannotClose != "" {
 		lines = append(lines, "- In the way: "+cannotClose+" The restore fails until that is repaired.")
 	}
-	if then.Proxy != nil {
-		lines = append(lines, "- Not closed: "+applicationName(then)+". It is no part of the site, and nothing here restricts it.")
-	}
+	lines = append(lines, application...)
 	if texts := network.Texts(); len(texts) > 0 {
 		lines = append(lines, "- Allowed again: "+enumerate(texts)+". These exceptions count at once, also if something else is there today, for example because this is another server.")
 		lines = append(lines, todayLines(want.Site, network, backup.Ports, backup.Networks, backup.Unknown)...)
