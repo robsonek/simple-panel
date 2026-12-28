@@ -270,6 +270,19 @@ func (b *browser) confirm(t *testing.T, path string, question answer, want strin
 	return b.post(t, path, form)
 }
 
+// agree answers a question that needs no code.
+func (b *browser) agree(t *testing.T, path string, question answer, want string) answer {
+	t.Helper()
+	if question.status != 200 || strings.Contains(question.body, `name="confirm_code"`) || !strings.Contains(html.UnescapeString(question.body), want) {
+		t.Fatalf("no question without a code, with %q: %d %s", want, question.status, question.body)
+	}
+	form := url.Values{}
+	for _, field := range hiddenField.FindAllStringSubmatch(question.body, -1) {
+		form.Add(html.UnescapeString(field[1]), html.UnescapeString(field[2]))
+	}
+	return b.post(t, path, form)
+}
+
 // freshCode waits for a code that was not used yet.
 func (b *browser) freshCode(t *testing.T) string {
 	t.Helper()

@@ -38,7 +38,7 @@ func TestServerPage(t *testing.T) {
 	p.updates.Left = []string{"linux-"}
 	page := p.get("/server")
 	wantText(t, "server", page, "0.42", "2 processors", "41%", "Running since",
-		"nginx", "All sites and this panel cannot be reached for a moment", "MariaDB", "fail2ban", "cron", "PHP of a.example",
+		"nginx", "MariaDB", "fail2ban", "cron", "PHP of a.example",
 		"libc6", "2.41-1", "2.41-2", "linux-image-new", "new", "own-tool", "mine, sudo", "apt-mark hold : mine", "linux-",
 		"Security updates of Debian", "always installed by themselves")
 	if strings.Contains(page.text(), "Restart needed") || strings.Contains(page.body, "SSH</") {
@@ -76,14 +76,23 @@ func TestServerPage(t *testing.T) {
 func TestRestartingAService(t *testing.T) {
 	p := newServerPanel(t)
 	site := p.activeSite("a.example")
+	const tested = "Before that, the panel tests whether it can start again"
+	php := api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns}
+	p.services.Services = append(p.services.Services, php)
 	for _, tt := range []struct {
-		fields         []string
-		title, payload string
+		fields                   []string
+		title, payload, question string
 	}{
-		{[]string{"service", "nginx"}, "Restart nginx", `{"Name":"nginx","Site":null}`},
-		{[]string{"service", "php", "site", fmt.Sprint(site.ID)}, "Restart the PHP of a.example", `{"Name":"php","Site":"a.example"}`},
+		{[]string{"service", "nginx"}, "Restart nginx", `{"Name":"nginx","Site":null}`, "This restarts nginx. All sites and this panel cannot be reached for a moment, and downloads that are running are cut off. " + tested},
+		{[]string{"service", "cron"}, "Restart cron", `{"Name":"cron","Site":null}`, "This restarts cron. Sites are not affected. Jobs that are running go on, and one that is due in this moment may be left out. Restart the service"},
+		{[]string{"service", "php", "site", fmt.Sprint(site.ID)}, "Restart the PHP of a.example", `{"Name":"php","Site":"a.example"}`, "This restarts the PHP of a.example. Requests that this site is answering have up to 10 seconds to end, and new ones wait for that long. " + tested},
 	} {
-		res := p.post("/server/services/restart", tt.fields...)
+		jobs := p.jobs()
+		question := p.post("/server/services/restart", tt.fields...)
+		if wantText(t, tt.title, question, tt.question); question.inputs().Has(codeField) || p.jobs() != jobs {
+			t.Errorf("%q: it asks for a code, or does not wait for the answer: %s", tt.fields, question.text())
+		}
+		res := p.submit("/server/services/restart", question.form("/server/services/restart"))
 		job, payload := p.lastJob()
 		if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpServiceRestart || job.Title != tt.title || payload != tt.payload {
 			t.Errorf("%q: %d, %+v %s", tt.fields, res.StatusCode, job, payload)
@@ -105,6 +114,34 @@ func TestRestartingAService(t *testing.T) {
 	}
 	if p.jobs() != jobs {
 		t.Error("something was queued")
+	}
+}
+
+// To start what does not run interrupts nothing. But the button can be from before somebody else has started it.
+func TestOnlyWhatRunsIsRestartedAfterAQuestion(t *testing.T) {
+	p := newServerPanel(t)
+	for state, asks := range map[string]bool{
+		api.ServiceRuns: true, api.ServiceStarting: true, api.ServiceMissing: true,
+		api.ServiceStopped: false, api.ServiceFailed: false, api.ServiceOff: false,
+	} {
+		p.services.Services[1].State = state
+		jobs := p.jobs()
+		res := p.post("/server/services/restart", "service", "mariadb")
+		if res.isQuestion() != asks || (p.jobs() == jobs) != asks {
+			t.Errorf("%s: %d %s", state, res.StatusCode, res.text())
+		}
+		if !asks {
+			p.finish(store.JobSucceeded, "")
+		}
+	}
+	// Another one that has stopped is no reason, and neither is one that nobody knows about.
+	p.services.Services[1].State, p.services.Services[0].State = api.ServiceRuns, api.ServiceFailed
+	if res := p.post("/server/services/restart", "service", "mariadb"); !res.isQuestion() {
+		t.Errorf("another one has failed: %d", res.StatusCode)
+	}
+	p.silent[api.OpServiceList] = true
+	if res := p.post("/server/services/restart", "service", "nginx"); !res.isQuestion() {
+		t.Errorf("without an answer: %d", res.StatusCode)
 	}
 }
 

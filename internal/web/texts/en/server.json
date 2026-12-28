@@ -1,0 +1,17 @@
+{
+  "restarting_already": "This service is being restarted already.",
+  "looking_already": "The server is looking for updates already.",
+  "installing_already": "Updates are being installed already. Try again once that has ended.",
+  "no_answer_nothing_installed": "{problem} So nothing was installed.",
+  "pending_unknown": "It is not known right now which updates are pending, so nothing was installed. Try again in a moment.",
+  "other_updates": "The list of updates has changed since you have opened this page, so nothing was installed. Look at it again.",
+  "changing_email_already": "The e-mail address is being changed already. Try again once that has ended.",
+  "no_answer_nothing_written": "{problem} So nothing was written.",
+  "file_is_right": "This file is as the panel writes it, so there is nothing to do.",
+  "other_file": "{path} was changed since you have opened this page, so nothing was written. Look at the change first.",
+  "writing_already": "A file is being written already. Try again once that has ended.",
+  "no_answer_not_restarted": "{problem} So the server was not restarted.",
+  "has_restarted": "The server has restarted since you have opened this page, so it was not restarted again.",
+  "has_just_started": "The server has only just started, so it was not restarted. The panel can do that again at {time}. Until then, run on the server: `sudo systemctl reboot`",
+  "server_restarting_already": "The server is being restarted already."
+}
