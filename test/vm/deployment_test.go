@@ -218,7 +218,7 @@ func atAComputer(t *testing.T, spec api.SiteSpec, ola visitorOf, site func(strin
 	output(t, "/usr/sbin/useradd", "--uid", "1500", "--create-home", "--shell", "/bin/bash", "dev")
 	output(t, "/usr/bin/cp", "/var/www/example.com/composer.phar", "/usr/local/bin/composer")
 	output(t, "/usr/bin/chmod", "755", "/usr/local/bin/composer")
-	if err := os.WriteFile("/usr/local/bin/npm", []byte(fakeNPM), 0o755); err != nil {
+	if err := sysruntest.WriteProgram("/usr/local/bin/npm", []byte(fakeNPM), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/cp", "-a", "/var/www/example.com/current", "/home/dev/shop")

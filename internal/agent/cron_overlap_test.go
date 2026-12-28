@@ -14,6 +14,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 func overlapping(job api.CronJob) api.CronJob {
@@ -627,7 +628,7 @@ func TestCronStarter(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		if err := sysruntest.WriteProgram(path, []byte(content), mode); err != nil {
 			t.Fatal(err)
 		}
 		return path

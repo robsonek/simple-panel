@@ -26,6 +26,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const (
@@ -99,7 +100,7 @@ func TestSitesHaveNoUnusualSockets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(mptcpProgram, program, 0o755); err != nil {
+	if err := sysruntest.WriteProgram(mptcpProgram, program, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	inProgram := 0
