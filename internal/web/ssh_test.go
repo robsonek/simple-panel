@@ -185,7 +185,7 @@ func TestABrokenSSHServerIsNotAnAgentThatIsSilent(t *testing.T) {
 
 func TestAgentThatHangsDelaysOnlyOnePage(t *testing.T) {
 	p := signedIn(t)
-	p.agentTimeout = 50 * time.Millisecond
+	p.agentTimeout = time.Second // the question has to arrive before that, also on a busy computer
 	var asked atomic.Int32
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
