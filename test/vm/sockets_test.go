@@ -512,11 +512,13 @@ func checkGuardUnderSignals(t *testing.T) {
 		t.Fatalf("the server has %q, %v", programs, err)
 	}
 	// The check itself: it has to see a run that crashes before it loads anything, and one that lacks a program.
+	const path = "/usr/local/lib/sp-test-guard.py"
 	for script, want := range map[string]string{
-		"kill -SEGV $$": "segmentation fault",
-		"/usr/bin/simple-panel guard; code=$?; rm " + programs[0] + "; exit $code": "lacks " + programs[0],
+		"import os, signal; os.kill(os.getpid(), signal.SIGSEGV)": "segmentation fault",
+		"import os, subprocess, sys; code = subprocess.call(['/usr/bin/simple-panel', 'guard']); os.remove('" + programs[0] + "'); sys.exit(code)": "lacks " + programs[0],
 	} {
-		_, err := guardUnderSignals(programs, "/bin/sh", "-c", script)
+		write(t, path, script)
+		_, err := guardUnderSignals(programs, "/usr/bin/python3", path)
 		if t.Logf("%s: %v", script, err); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v, which does not say %q", script, err, want)
 		}
