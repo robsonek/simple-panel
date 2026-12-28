@@ -464,6 +464,9 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 	put(t, static, "public/index.html", "static")
 	page := siteAddress(t, b, "shop.test")
 	b.addCronJob(t, page, "* * * * *", "date +%s >>ticks")
+	// cron compares the time of the directory by the second. If it has looked there between the two steps of writing the table, it
+	// would only see the job after another change.
+	output(t, "/usr/bin/touch", "--date=2 seconds", "/etc/cron.d")
 	mustRun(t, "backup", "run")
 	backups := siteBackups(t, shop).Snapshots
 	if len(backups) != 1 {
