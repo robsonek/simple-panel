@@ -119,13 +119,13 @@
 {{define "network-now" -}}
 {{$view := . -}}
 {{if .Now.Differs -}}
-<div class="alert alert-warning form-card" role="status">
-  <p>The server has other settings for the network of this site than the panel:</p>
+<div class="alert alert-{{if .Now.Waits}}info{{else}}warning{{end}} form-card" role="status">
+  <p>The server has other settings for this site than the panel. What it has counts, and this page says first. The forms further down have those of the panel:</p>
   <ul>
     <li>On the server: {{.Here}}.</li>
     <li>In the panel: {{.Wanted}}.</li>
   </ul>
-  <p class="mb-0">What the server has counts. The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}</p>
+  <p class="mb-0">{{if .Now.Waits}}A job is about to bring the server to the settings of the panel.{{else}}The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}{{end}}</p>
 </div>
 {{- end}}
 <section class="card form-card mb-3">
@@ -138,7 +138,7 @@
     {{with .Elsewhere}}<p class="mb-0 mt-2">{{.}}</p>{{end}}
     {{with .Now.Warning}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
     {{range .Unclear}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
-    {{if .Off}}<p class="mb-0 mt-2">The site is disabled, so its PHP, cron jobs and programs do not run. For its SSH sessions this counts nevertheless.</p>{{end}}
+    {{if and .Now.Network (not .Now.Applied.Enabled)}}<p class="mb-0 mt-2">The site is disabled, so its PHP, cron jobs and programs do not run. For its SSH sessions this counts nevertheless.</p>{{end}}
   </div>
 </section>
 {{range .Lists -}}
@@ -176,7 +176,7 @@
 {{if and .Young (not .Refused)}}<p>The panel has notes about less than a week, so a job that rarely runs may be missing.</p>{{end}}
 {{if .ByHand -}}
 {{if $view.Allow}}<p><strong>If the site really needs one of these,</strong> allow it further down on this page: a port of this server under <a href="#allow-port">Allow a port of this server</a>, and another address under <a href="#allow-network">Allow a private network</a>. Each line has what to enter there. That then opens whatever is there, now or later.</p>
-{{- else if $view.Boxes}}<p><strong>If the site really needs one of these,</strong> close the network first, and allow it on this page afterwards. The list stays here, and each line has what to enter then.</p>
+{{- else if and $view.Boxes (not $view.Now.Waits)}}<p><strong>If the site really needs one of these,</strong> close the network first, and allow it on this page afterwards. The list stays here, and each line has what to enter then.</p>
 {{- end}}
 {{- end}}
 {{with .Elsewhere}}<p>{{.}}</p>{{end}}

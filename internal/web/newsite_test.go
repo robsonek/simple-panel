@@ -197,6 +197,10 @@ func TestQuestionsAboutSitesNameTheNetwork(t *testing.T) {
 	if got := taken(); !strings.Contains(got, "What it reaches in the network stays") || !strings.Contains(got, note) {
 		t.Errorf("it stays: %s", got)
 	}
+	p.now(func() { p.record.Kind, p.record.Proxy = api.KindProxy, target(t, "http://127.0.0.1:4000") })
+	if got := taken(); !strings.Contains(got, "Replaced: the application behind it at http://127.0.0.1:4000") || strings.Count(got, "are passed on to http://127.0.0.1:3000") != 1 {
+		t.Errorf("another application: %s", got)
+	}
 	p.now(func() { p.record, p.server.NetworkProblem = nil, "no nft" })
 	if got := taken(); !strings.Contains(got, "is open then, also if it was closed") || !strings.Contains(got, note) {
 		t.Errorf("open: %s", got)

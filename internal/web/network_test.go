@@ -22,17 +22,18 @@ import (
 // networkPanel is a sitesPanel whose agent has one site and says what is wrong with its rules.
 type networkPanel struct {
 	*panel
-	applied  *api.SiteSpec   // nil: the server does not have the site
-	silent   bool            // the list of all sites lacks it, for example because it is being changed
-	onAsking func(op string) // is called before each answer
-	deleting bool            // so nothing about it can be changed
-	server   api.ServerStatus
-	answer   api.SiteNetwork           // without its Network, and without the Ports
-	uses     map[string]api.NetworkUse // by port
-	taken    map[string]bool           // the ports of a mail server at which there is somebody else as well
-	fails    map[string]error          // by operation
-	onTarget func()                    // is called when somebody asks about a port
-	path     string                    // of the tab
+	applied             *api.SiteSpec   // nil: the server does not have the site
+	silent              bool            // the list of all sites lacks it, for example because it is being changed
+	onAsking            func(op string) // is called before each answer
+	deleting            bool            // so nothing about it can be changed
+	server              api.ServerStatus
+	answer              api.SiteNetwork           // without its Network, and without the Ports
+	uses                map[string]api.NetworkUse // by port
+	silentAboutSettings bool                      // as an agent that does not know them there
+	taken               map[string]bool           // the ports of a mail server at which there is somebody else as well
+	fails               map[string]error          // by operation
+	onTarget            func()                    // is called when somebody asks about a port
+	path                string                    // of the tab
 }
 
 func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
@@ -75,7 +76,9 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 				return nil, rpc.Failed("there is no such site", err)
 			}
 			answer := p.answer
-			answer.Network, answer.Target, answer.Disabled = p.applied.Network, p.applied.Proxy, !p.applied.Enabled
+			if answer.Network = p.applied.Network; !p.silentAboutSettings {
+				answer.Applied = new(*p.applied)
+			}
 			for _, port := range slices.Concat(answer.Network.Ports, query.Ports) {
 				answer.Ports = append(answer.Ports, api.NetworkPort{Port: port, Use: p.uses[port.String()], Offer: ofMail(port.String()) && !p.taken[port.String()]})
 			}
@@ -169,6 +172,15 @@ func (p *panel) requestNetwork(network api.NetworkSpec) {
 	p.t.Helper()
 	site := p.site()
 	if _, err := p.Store.UpdateSite(p.t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Network = network }, "Set", 0, p.time); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// request gives the site other settings in the panel, with a job that waits.
+func (p *networkPanel) request(change func(*api.SiteSpec)) {
+	p.t.Helper()
+	site := p.site()
+	if _, err := p.Store.UpdateSite(p.t.Context(), site.ID, site.Version(), change, "Set", 0, p.time); err != nil {
 		p.t.Fatal(err)
 	}
 }
@@ -326,7 +338,7 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 			if line := p.get(p.path + "/line"); !strings.HasPrefix(line.text(), label) || strings.Contains(line.text(), "settings of the panel are others") != (tt.differ != "") {
 				t.Errorf("the overview says %q", line.text())
 			}
-			if strings.Contains(page.text(), "What the server has counts") != (tt.differ != "") {
+			if strings.Contains(page.text(), "The server has other settings for this site") != (tt.differ != "") {
 				t.Errorf("a difference: %s", page.text())
 			}
 			wantText(t, name, page, tt.differ)
@@ -349,8 +361,9 @@ func TestTheNetworkWhileAJobWaitsAndAfterItHasFailed(t *testing.T) {
 	p.agree(p.change(p.get(p.path), p.path+"/close"))
 	page := p.get(p.path)
 	wantText(t, "waiting", page, "this job has not ended yet", "Open This site reaches everything")
-	if strings.Contains(page.text(), "What the server has counts") || len(page.form(p.path+"/open"))+len(page.form(p.path+"/allow-port"))+len(page.form(p.path+"/allow-network")) > 0 {
-		t.Errorf("a difference that a job is about to end, or a form that can be used: %s", page.text())
+	wantText(t, "both", page, "On the server: open. In the panel: closed, without exceptions. A job is about to bring the server to the settings of the panel.")
+	if len(page.form(p.path+"/open"))+len(page.form(p.path+"/allow-port"))+len(page.form(p.path+"/allow-network")) > 0 {
+		t.Errorf("a form that can be used: %s", page.text())
 	}
 	for _, action := range []string{"/close", "/open", "/allow-port", "/allow-network", "/remove"} {
 		jobs := p.jobs()
@@ -557,7 +570,7 @@ func TestTheNetworkOfAProxySite(t *testing.T) {
 			application := p.site().Spec.Proxy.String()
 			want := "The application behind it, at " + application + ", is no part of the site: nothing here restricts it, and it reaches what it reached before."
 			if name == "question" {
-				want = "Not closed: the application behind it, at " + application + ". It is no part of the site, and nothing here restricts it."
+				want = "Not restricted: the application behind it, at " + application + ". It is no part of the site, and nothing here restricts it."
 			}
 			wantText(t, target, page, want)
 			if strings.Contains(page.text(), "gets no further") {
@@ -790,7 +803,7 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 	p.set(closedExcept([]string{"25", "26", "27"}))
 	p.agentHas(func() { p.applied.Network = closedExcept([]string{"25"}) })
 	stale := remove("port 27 of this server")
-	wantText(t, "remove", stale, "does not reach port 27", "At the same time: The server refuses the site now what the settings of the panel allow: port 26 of this server.", "So this needs a code.", "enter a new code")
+	wantText(t, "remove", stale, "does not reach port 27", "At the same time: The server refuses the site now what the settings of the panel allow: port 26 of this server.", "enter a new code")
 	before := p.jobs()
 	form := stale.form(p.path + "/remove")
 	if res := p.submit(p.path+"/remove", form); res.isQuestion() == (res.StatusCode == 303) || p.jobs() != before {
@@ -1108,50 +1121,119 @@ func TestThePlatformOfAzureIsNoException(t *testing.T) {
 	}
 }
 
-// The rules on the server are for the application that the server has. A change of it can wait or fail.
-func TestTheApplicationIsTheOneOfTheServer(t *testing.T) {
+// While the server has something else, the tab says so first, and each part says whose settings it is about.
+func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	const old, wanted = "http://127.0.0.1:3000", "http://127.0.0.1:4000"
-	p := newNetworkPanel(t, "kind", "proxy", "proxy", old)
-	p.set(api.NetworkSpec{Closed: true})
-	target, err := ident.ParseProxyTarget(wanted)
-	if err != nil {
-		t.Fatal(err)
-	}
-	site := p.site()
-	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Proxy = &target }, "Set", 0, p.time); err != nil {
-		t.Fatal(err)
-	}
 	const now = "name servers and the application behind it at " + old + "."
 	const differs = "On the server: closed, without exceptions; the application behind the site is at " + old + ". In the panel: closed, without exceptions; the application behind the site is at " + wanted + "."
-	page := p.panel.get(p.path + "/now")
-	wantText(t, "waiting", page, now, "The application behind it, at "+old+", is no part of the site")
-	if text := page.text(); strings.Contains(text, wanted) || strings.Contains(text, "On the server:") {
-		t.Errorf("waiting: %s", text)
-	}
+	p := newNetworkPanel(t, "kind", "proxy", "proxy", old)
+	p.set(api.NetworkSpec{Closed: true})
+	p.request(func(spec *api.SiteSpec) { spec.Proxy = target(t, wanted) })
+	waiting := p.get(p.path)
+	wantText(t, "waiting", waiting, now, "The application behind it, at "+old+", is no part of the site", differs+" A job is about to bring the server to the settings of the panel.")
+	wantText(t, "the overview", p.get(p.path+"/line"), "A job is about to change that.")
 	p.finish(store.JobFailed, "nginx says no")
-	wantText(t, "failed", p.panel.get(p.path+"/now"), now, differs)
+	wantText(t, "failed", p.get(p.path), now, differs+" The next change under Settings,")
 	wantText(t, "the overview", p.get(p.path+"/line"), "The settings of the panel are others.")
-
-	// Whether the site is disabled is said of the server as well.
-	const off = "The site is disabled, so its PHP"
-	p.agentHas(func() { applied := *p.applied; applied.Enabled = false; p.applied = &applied })
-	wantText(t, "disabled", p.panel.get(p.path+"/now"), off)
-
-	// Open on the server and in the panel, with another application.
-	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
-	p.requestNetwork(api.NetworkSpec{})
-	p.finish(store.JobFailed, "nginx says no")
-	wantText(t, "open", p.panel.get(p.path+"/now"), "This site reaches everything", "The application behind it, at "+old+",")
-	wantText(t, "closing", p.change(p.get(p.path), p.path+"/close"), "and the application behind it at "+wanted+".", "Replaced: the application behind it at "+old+", which the server still has. By the settings of the panel, the application behind the site is at "+wanted+".")
-
 	for _, rules := range []string{api.NetworkRulesMissing, api.NetworkRulesUnknown} {
-		p.agentHas(func() { p.applied.Network.Closed, p.answer.Rules = true, rules })
-		wantText(t, rules, p.panel.get(p.path+"/now"), "The application behind it, at "+old+", is no part of the site")
+		p.agentHas(func() { p.answer.Rules = rules })
+		wantText(t, rules, p.get(p.path), "The application behind it, at "+old+", is no part of the site")
+	}
+	p.agentHas(func() { p.answer.Rules = api.NetworkRulesLoaded })
+
+	// The header says that the site is active, because the panel has it so.
+	p.agentHas(func() { p.applied.Enabled = false })
+	wantText(t, "disabled", p.get(p.path), "The site is disabled, so its PHP", "is at "+old+"; disabled. In the panel:", "is at "+wanted+"; enabled.")
+
+	// An open network: what is allowed too is so by the settings that the closing sends.
+	p.agentHas(func() {
+		p.applied.Network, p.applied.Enabled = api.NetworkSpec{}, true
+		ours := noteAt(p.time, "", "3000", api.NetworkUse{})
+		ours.Allowed = true
+		p.answer.Reached.Here = []api.NetworkNote{ours, noteAt(p.time, "", "4000", api.NetworkUse{})}
+	})
+	p.request(func(spec *api.SiteSpec) { spec.Network = api.NetworkSpec{} })
+	p.finish(store.JobFailed, "nginx says no")
+	page := p.get(p.path)
+	wantText(t, "open", page, "This site reaches everything", "The application behind it, at "+old+",", "Port 4000 of this server First on 23 Dec 2026, 10:01 UTC , TCP. The panel sees nobody listening there today. A closed network allows this too.")
+	if strings.Count(page.text(), "A closed network allows this too.") != 1 {
+		t.Errorf("the old application: %s", page.text())
+	}
+	wantText(t, "closing", p.change(page, p.path+"/close"), "name servers, and the application behind it at "+wanted+".", "Reached lately and refused from then on: port 3000 of this server. The panel", "Replaced: the application behind it at "+old+",")
+
+	// While the network is about to be opened, nothing advises to close it first.
+	p.agentHas(func() {
+		p.applied.Network.Closed = true
+		p.answer.Refused.Here = []api.NetworkNote{noteAt(p.time, "", "5000", api.NetworkUse{})}
+	})
+	p.request(func(*api.SiteSpec) {})
+	if page := p.get(p.path); strings.Contains(page.text(), "close the network first") {
+		t.Errorf("an opening waits: %s", page.text())
 	}
 }
 
-func TestOpeningAProxySiteNamesItsApplication(t *testing.T) {
-	p := newNetworkPanel(t, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
-	p.set(api.NetworkSpec{Closed: true})
-	wantText(t, "the question", p.change(p.get(p.path), p.path+"/open"), "Nothing new for: the application behind it, at http://127.0.0.1:3000.")
+func target(t *testing.T, address string) *ident.ProxyTarget {
+	t.Helper()
+	parsed, err := ident.ParseProxyTarget(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &parsed
+}
+
+// Every question of the tab starts a job that brings all settings of the site.
+func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
+	const all, forgotten = "Changed as well: other settings of the site.", "port 26 of this server and 10.0.0.9 port 80."
+	const old, sent = "http://127.0.0.1:3000", "http://127.0.0.1:4000"
+	php := api.PHPSpec{Version: ident.PHPVersions()[0], Preset: api.PresetGeneral}
+	states := map[string]struct {
+		change func(p *networkPanel) // of what the server has
+		says   []string
+		not    string
+	}{
+		"nothing else": {func(*networkPanel) {}, nil, "Changed as well"},
+		"another application": {func(p *networkPanel) { p.applied.Proxy = target(t, old) },
+			[]string{all, "Replaced: the application behind it at " + old + ", which gets the requests now.", "are passed on to " + sent + "."}, "Forgotten: what the server"},
+		"PHP": {func(p *networkPanel) { p.applied.Kind, p.applied.Proxy, p.applied.PHP = api.KindPHP, nil, &php },
+			[]string{all, "It becomes Reverse proxy instead of PHP application.", "are passed on to " + sent + "."}, "Replaced:"},
+		"disabled":                 {func(p *networkPanel) { p.applied.Enabled = false }, []string{all, "It is enabled: visitors reach it again"}, "Replaced:"},
+		"another name":             {func(p *networkPanel) { p.applied.Aliases = []ident.Domain{domain("old.example")} }, []string{all, "Also: it does not answer for old.example any more."}, "Replaced:"},
+		"something without a text": {func(p *networkPanel) { p.applied.TLS.Mode = api.TLSSelfSigned }, []string{all}, "Replaced:"},
+		"more exceptions": {func(p *networkPanel) {
+			p.applied.Network = closedExcept([]string{"25", "26"}, "10.0.0.9/32 80")
+		}, []string{"Forgotten: what the server still allows, port 2", forgotten}, all},
+		"no answer": {func(p *networkPanel) { p.fails[api.OpSiteNetwork] = rpc.Failed("nft is busy", nil) },
+			[]string{"Not known: what else this changes. It brings all settings of the site in the panel to the server", "Nft is busy."}, all},
+		"no settings in the answer": {func(p *networkPanel) { p.silentAboutSettings = true }, []string{"Not known: what else this changes.", "The agent does not tell what the server has now."}, all},
+	}
+	forms := map[string][]string{"/close": nil, "/open": nil, "/allow-port": {"port", "27"}, "/allow-network": {"network", "10.0.0.7"}, "/remove": {"exception", "port 25 of this server"}}
+	for form, fields := range forms {
+		p := newNetworkPanel(t, "kind", "proxy", "proxy", sent)
+		if form != "/close" {
+			p.set(closedExcept([]string{"25"}))
+		}
+		was := *p.applied
+		for name, state := range states {
+			p.agentHas(func() {
+				applied := was
+				p.applied, p.silentAboutSettings = &applied, false
+				delete(p.fails, api.OpSiteNetwork)
+				state.change(p)
+			})
+			res := p.post(p.path+form, append([]string{"version", p.version()}, fields...)...)
+			if !res.isQuestion() {
+				t.Fatalf("%s, %s: %d %s", form, name, res.StatusCode, res.text())
+			}
+			wantText(t, form+", "+name, res, state.says...)
+			if strings.Contains(res.text(), state.not) {
+				t.Errorf("%s, %s: %s", form, name, res.text())
+			}
+		}
+	}
+
+	// The network itself can be open still, after a closing that has failed.
+	p := newNetworkPanel(t)
+	p.set(closedExcept([]string{"25"}))
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
+	wantText(t, "still open", p.post(p.path+"/remove", "version", p.version(), "exception", "port 25 of this server"), "Closed as well: the network of the site, which is still open on the server.")
 }

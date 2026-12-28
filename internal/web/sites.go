@@ -389,16 +389,17 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
 	case state.Exists:
 		visitOf(r).takesOver = true
+		does = append(does, s.takeover(r.Context(), spec))
 		if present, err := s.recordOf(r.Context(), store.Site{Spec: spec}); err == nil && present != nil {
 			network, kept = present.Network, true
+			does = append(does, alongside(*present, withNetwork(spec, network), withNetwork(spec, network))...)
 		}
-		does = append(does, s.takeover(r.Context(), spec))
 	default:
 		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
 			does = append(does, text)
 		}
 	}
-	if spec.Proxy != nil {
+	if spec.Proxy != nil && !slices.Contains(does, proxyQuestion(spec)) {
 		does = append(does, proxyQuestion(spec))
 	}
 	switch takesOver := visitOf(r).takesOver; {

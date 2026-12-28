@@ -113,14 +113,14 @@ func (a *Agent) settledNetwork(ctx context.Context, site ident.Domain, answer *a
 		if err != nil {
 			return spec, noted, err
 		}
-		*answer = api.SiteNetwork{Network: spec.Network, Target: spec.Proxy, Disabled: !spec.Enabled}
+		*answer = api.SiteNetwork{Network: spec.Network, Applied: new(spec)}
 		noted = a.askKernel(ctx, limited, spec, uid, answer)
 		before := spec.Fingerprint()
 		if spec, uid, err = a.createdSite(site); err == nil && spec.Fingerprint() == before {
 			return spec, noted, nil
 		}
 	}
-	answer.Network, answer.Target, answer.Disabled = spec.Network, spec.Proxy, !spec.Enabled
+	answer.Network, answer.Applied = spec.Network, &spec
 	answer.Rules, answer.Problem = api.NetworkRulesUnknown, "the settings of the site are being changed right now"
 	return spec, noted, err
 }

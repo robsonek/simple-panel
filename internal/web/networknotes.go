@@ -292,7 +292,6 @@ type networkView struct {
 	Boxes        bool // the site can be closed here, and what it goes on reaching is ticked
 	Allow        bool // more can be allowed here
 	Disabled     bool
-	Off          bool // the site is disabled on the server
 	Loaded       bool // it comes on its own, to a page that waits for it
 }
 
@@ -307,6 +306,56 @@ func (s *server) askNetwork(ctx context.Context, site ident.Domain, about api.Ne
 		v.networkAnswer, v.networkError = callAgentWithin[api.SiteNetwork](ctx, s, s.networkTimeout, api.OpSiteNetwork, api.NetworkQuery{Site: site, Ports: about.Ports, Networks: about.Networks})
 	})
 	return v.networkAnswer, v.networkError
+}
+
+// settingsInShort says how a site is, as far as the tab is about it and other has something else.
+func settingsInShort(spec, other api.SiteSpec) string {
+	text := networkInShort(spec.Network)
+	if !sameTarget(spec.Proxy, other.Proxy) {
+		if spec.Proxy == nil {
+			text += "; no application behind the site"
+		} else {
+			text += "; the application behind the site is at " + spec.Proxy.String()
+		}
+	}
+	if spec.Enabled != other.Enabled {
+		text += map[bool]string{true: "; enabled", false: "; disabled"}[spec.Enabled]
+	}
+	return text
+}
+
+// afterwards returns notes in which Allowed says what a closed site goes on reaching with the settings that are sent, and not
+// with those that the server has now. What the server knows about its own addresses counts for the same target only.
+func afterwards(notes api.NetworkNotes, now, sent api.SiteSpec) api.NetworkNotes {
+	addresses, own := ownTarget(sent)
+	stays := func(note api.NetworkNote) bool {
+		if note.Port == nil {
+			return note.Allowed && sameNetwork(now.Network, sent.Network)
+		}
+		overTCP := slices.Equal(note.Protocols, []string{"tcp"})
+		var exception bool // of the server now
+		if note.Address == nil {
+			if slices.Contains(sent.Network.Ports, *note.Port) || overTCP && own == *note.Port && slices.ContainsFunc(addresses, netip.Addr.IsLoopback) {
+				return true
+			}
+			exception = slices.Contains(now.Network.Ports, *note.Port)
+		} else {
+			access := api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
+			allowed := func(other api.NetworkAccess) bool { return covers(other, access) }
+			if slices.ContainsFunc(sent.Network.Networks, allowed) || overTCP && own == *note.Port && slices.Contains(addresses, *note.Address) {
+				return true
+			}
+			exception = slices.ContainsFunc(now.Network.Networks, allowed)
+		}
+		return note.Allowed && !exception && sameTarget(now.Proxy, sent.Proxy)
+	}
+	for _, list := range []*[]api.NetworkNote{&notes.Here, &notes.Away, &notes.Helpers} {
+		*list = slices.Clone(*list) // the answer has others who read it
+		for i, note := range *list {
+			(*list)[i].Allowed = stays(note)
+		}
+	}
+	return notes
 }
 
 func (s *server) siteNetworkNow(w http.ResponseWriter, r *http.Request) error {
@@ -326,15 +375,11 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 	view.Boxes = !site.Spec.Network.Closed
 	view.Allow = site.Spec.Network.Closed && len(site.Spec.Network.Texts()) < api.MaxNetworkExceptions
 	if now.Differs {
-		view.Here, view.Wanted = networkInShort(*now.Network), networkInShort(site.Spec.Network)
-		if !sameTarget(answer.Target, site.Spec.Proxy) {
-			view.Here, view.Wanted = view.Here+"; "+targetInShort(answer.Target), view.Wanted+"; "+targetInShort(site.Spec.Proxy)
-		}
+		view.Here, view.Wanted = settingsInShort(now.Applied, site.Spec), settingsInShort(site.Spec, now.Applied)
 	}
 	reached := noteList{Title: "What it has reached lately", Unknown: true, Open: true}
 	if answer != nil {
 		name := site.Spec.Domain
-		view.Off = answer.Disabled
 		for _, port := range answer.Ports {
 			if slices.Contains(answer.Network.Ports, port.Port) {
 				view.Uses = append(view.Uses, "Port "+port.Port.String()+": "+portToday(port.Use, name))
@@ -351,7 +396,11 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 		for _, sentence := range answer.Unknown {
 			view.Unclear = append(view.Unclear, oneLine(sentence))
 		}
-		reached = notesOf(answer.Reached, *answer, site.Spec, api.NetworkReachedFor, s.now())
+		notes := answer.Reached
+		if !answer.Network.Closed { // then the list is about what stays once it is closed
+			notes = afterwards(notes, now.Applied, withNetwork(site.Spec, api.NetworkSpec{Closed: true}))
+		}
+		reached = notesOf(notes, *answer, site.Spec, api.NetworkReachedFor, s.now())
 		reached.Title = "What it has reached lately"
 		if answer.Network.Closed {
 			refused := notesOf(answer.Refused, *answer, site.Spec, api.NetworkRefusedFor, s.now())
@@ -508,7 +557,11 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	if err != nil {
 		return unknown + agentSays(err)
 	}
-	list := notesOf(answer.Reached, answer, site.Spec, api.NetworkReachedFor, s.now())
+	now := site.Spec
+	if answer.Applied != nil {
+		now = *answer.Applied
+	}
+	list := notesOf(afterwards(answer.Reached, now, withNetwork(site.Spec, kept)), answer, site.Spec, api.NetworkReachedFor, s.now())
 	if list.Unknown && list.Entries() == 0 {
 		return unknown + "The panel cannot read its notes about that at present."
 	}
@@ -526,7 +579,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	})
 	var lost []string
 	for _, row := range rows {
-		if !row.Allowed && !slices.Contains(kept.Texts(), row.Name) {
+		if !row.Allowed {
 			lost = append(lost, row.Name)
 		}
 	}
@@ -588,7 +641,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 	then := api.SiteSpec{Domain: want.Site, Network: network, Proxy: backup.Target}
 	var application []string // whether the site was open or not
 	if then.Proxy != nil {
-		application = append(application, "- Not restricted: "+applicationName(then)+". It is no part of the site, and nothing here restricts it. Requests to the site go there again.")
+		application = append(application, notRestricted(then)+" Requests to the site go there again.")
 	}
 	if !network.Closed {
 		return append([]string{"- Reaches in the network: everything on this server and in its private networks. It was open then."}, application...)
