@@ -56,13 +56,12 @@ func TestTheListOfRefusals(t *testing.T) {
 	p.agentHas(func() { p.answer.Ports, p.answer.Networks = nil, nil }) // the fake agent adds them
 	page := p.get(p.path)
 	wantText(t, "the tab", page,
-		"Refused lately This list was full at some time, so something may be missing. 12 entries between the newest and the oldest are not shown. Somebody may be looking around in the site. There is nothing to do here, unless something of the site does not work.",
-		"Port 25 of this server Mail server (postfix) , first on 26 Dec 2026, 18:02 UTC Allow : port 25 of this server 10.0.0.9 port 3000 The application of api.example.com, as far as the panel can tell , Not known who is there , first on 26 Dec 2026, 18:00 UTC Port 8443 of this server The panel itself , first on 26 Dec 2026, 17:59 UTC Port 6379 of this server redis-server , first on 26 Dec 2026, 17:59 UTC",
-		"Port 40123 of this server A program of the site shop.example.com , first on 26 Dec 2026, 17:58 UTC Cannot be allowed: the system gives this port to any program. Let that one use a port below 32768.",
+		"Refused lately This list was full at some time, so something may be missing. 12 entries between the newest and the oldest are not shown. Somebody may be looking around in the site. Nothing has to be allowed here, unless something of the site does not work. The list also has what an intruder tries: allow above only what you know that the site needs. Port 25 of this server",
+		"Port 25 of this server Mail server (postfix) , first on 26 Dec 2026, 18:02 UTC Allow : port 25 of this server 10.0.0.9 port 3000 The application of api.example.com, as far as the panel can tell, past the password of that site , Not known who is there , first on 26 Dec 2026, 18:00 UTC Port 8443 of this server The panel itself , first on 26 Dec 2026, 17:59 UTC Port 6379 of this server redis-server , first on 26 Dec 2026, 17:59 UTC",
+		"Port 40123 of this server A program of the site shop.example.com , first on 26 Dec 2026, 17:58 UTC Cannot be allowed: the system gives this port to any program. If the site needs it, let that program use a port below 32768.",
 		"10.0.0.7 port 5432 Not known who is there , first on 25 Dec 2026, 07:00 UTC",
 		"224.0.0.251 port 5353 only over UDP , first on 25 Dec 2026, 06:00 UTC 224.0.0.251 is an address of many receivers at once (multicast). No exception opens it.",
-		"The list also has what an intruder tries: allow above only what you know that the site needs.",
-		"Used while the network was open: 1 entry", "The application of api.example.com, as far as the panel can tell , A program of the site api.example.com , allowed now , first on",
+		"Used while the network was open: 1 entry", "The application of api.example.com, as far as the panel can tell, past the password of that site , A program of the site api.example.com , allowed now , first on",
 		"what you allow here: Port 3000 of this server Nobody seen there today Remove", "10.0.0.5 port 5432 Not known who is there Remove")
 	if strings.Contains(page.text(), "What is in the internet") {
 		t.Error("something that was refused is said to be reached")
@@ -134,7 +133,7 @@ func TestWhatTheListsSay(t *testing.T) {
 	}{
 		"nothing for long": {func(p *networkPanel) { p.answer.Since = p.time.Add(-60 * day) }, keeps + nothing + " within the last 30 days.", "since"},
 		"nothing yet":      {func(p *networkPanel) { p.answer.Since = p.time.Add(-10 * day) }, nothing + " since 13 Dec 2026, 10:01 UTC .", "within the last"},
-		"no refusal":       {func(p *networkPanel) { p.applied.Network.Closed = true; p.answer.Since = p.time.Add(-10 * day) }, "The panel has noted no refusal within the last 7 days.", "nothing to do"},
+		"no refusal":       {func(p *networkPanel) { p.applied.Network.Closed = true; p.answer.Since = p.time.Add(-10 * day) }, "The panel has noted no refusal within the last 7 days.", "has to be allowed"},
 		"no refusal yet":   {func(p *networkPanel) { p.applied.Network.Closed = true; p.answer.Since = p.time.Add(-time.Hour) }, "The panel has noted no refusal since 23 Dec 2026, 09:01 UTC .", "last 7 days"},
 		"not known":        {func(p *networkPanel) { p.answer.Rules = api.NetworkRulesUnknown }, some, nothing},
 		"no answer":        {func(p *networkPanel) { p.fails[api.OpSiteNetwork] = errors.New("hang up") }, some, nothing},
@@ -164,7 +163,7 @@ func TestWhatTheListsSay(t *testing.T) {
 		}, "This list cannot all be read at present, so something may be missing. " + keeps, nothing},
 		"entries that cannot all be read": {func(p *networkPanel) {
 			p.answer.Since, p.answer.Reached.Here = time.Time{}, []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{})}
-		}, "This list cannot all be read at present, so something may be missing. " + keeps + "Lately it has also used this, which stops: Port 25", nothing},
+		}, "This list cannot all be read at present, so something may be missing. " + keeps + "Lately it has also used this, which stops: Tick only what you know that the site needs: the list also has what an intruder tries. The rest you can allow later. Port 25", nothing},
 		"full, and empty since":       {func(p *networkPanel) { p.answer.Reached.HereFull = true }, "The list of what else it has used is empty now.", nothing},
 		"no helpers left, and others": {func(p *networkPanel) { p.answer.Reached.HelpersFull = true }, "The site can also have used ports that programs get by chance, of which the panel notes only a few.", some},
 		"helpers that work": {func(p *networkPanel) {
@@ -181,7 +180,7 @@ func TestWhatTheListsSay(t *testing.T) {
 		"closed": {func(p *networkPanel) {
 			p.wants(closed)
 			p.answer.Reached.HereFull, p.answer.Reached.Here = true, []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{})}
-		}, "The panel has noted no refusal within the last 7 days. " + full + " Used while the network was open: 1 entry Port 25", "The site keeps"},
+		}, "The panel has noted no refusal within the last 7 days. " + full + " Used while the network was open: 1 entry The list also has what an intruder tries: allow above only what you know that the site needs. Port 25", "The site keeps"},
 		"closed, many helpers": {func(p *networkPanel) {
 			p.wants(closed)
 			for i := range 25 {
@@ -195,7 +194,14 @@ func TestWhatTheListsSay(t *testing.T) {
 			p.wants(closed)
 			p.applied.Network.Closed = false
 			p.answer.Reached.Here = []api.NetworkNote{noteAt(p.time, "", "3000", api.NetworkUse{})}
-		}, "Used lately A closed network refuses this: Port 3000 of this server Nobody seen there today , first on", "Refused lately"},
+		}, "Used lately A closed network refuses this: The list also has what an intruder tries: allow above only what you know that the site needs. Port 3000 of this server Nobody seen there today , first on", "Refused lately"},
+		"to be closed, and allowed": {func(p *networkPanel) {
+			p.wants(closed)
+			p.applied.Network.Closed = false
+			note := noteAt(p.time, "", "3000", api.NetworkUse{})
+			note.Allowed = true
+			p.answer.Reached.Here = []api.NetworkNote{note}
+		}, "Port 3000 of this server Nobody seen there today , a closed network allows this too , first on", "allowed now"},
 		"to be closed, nothing": {func(p *networkPanel) { p.wants(closed); p.applied.Network.Closed = false }, "Used lately The panel has noted nothing that a closed network would refuse since", "Refused lately"},
 		"to be closed, unread": {func(p *networkPanel) {
 			p.wants(closed)
@@ -241,7 +247,7 @@ func TestPortsThatMayLeadElsewhere(t *testing.T) {
 	})
 	page := p.get(p.path)
 	const said = "This server has containers, or rules that forward connections, so something else can be behind each of these ports, also a part of another site."
-	wantText(t, "the tab", page, "Port 8081 of this server Program node Remove : port 8081 of this server "+said, "Port 8080 of this server Nobody seen there today , first on", "Port 3000 of this server Program node , first on", "only what you know that the site needs. "+said)
+	wantText(t, "the tab", page, "Port 8081 of this server Program node Remove : port 8081 of this server "+said, "Port 8080 of this server Nobody seen there today , first on", "Port 3000 of this server Program node , first on", "first on 23 Dec 2026, 10:01 UTC "+said)
 	if n := strings.Count(page.text(), said); n != 2 {
 		t.Errorf("it is said %d times: %s", n, page.text())
 	}
@@ -263,7 +269,7 @@ func TestPortsThatMayLeadElsewhere(t *testing.T) {
 	p.set(api.NetworkSpec{})
 	p.agentHas(func() { p.answer.Reached = p.answer.Refused })
 	page = p.get(p.path)
-	wantText(t, "an open site", page, "The list also has what an intruder tries. What the site needs, you can allow later. "+said)
+	wantText(t, "an open site", page, "The list also has what an intruder tries. What the site needs, you can allow later. Port", said)
 	if all, _ := boxesOn(t, page); all != nil || strings.Contains(page.text(), "Tick only") {
 		t.Errorf("boxes %q: %s", all, page.text())
 	}
@@ -341,8 +347,8 @@ func TestWhoIsThereInShort(t *testing.T) {
 		{api.NetworkUse{More: true, Listeners: []api.NetworkListener{{Site: &site}, {Container: true}, {}}}, false, "A program of this site|A container|A program without a known name|Perhaps others", ""},
 		{api.NetworkUse{OtherSite: true}, false, "A program of another site|Nobody seen there today", "Something of another site|Not known who is there"},
 		{api.NetworkUse{OtherSite: true, Listeners: []api.NetworkListener{{Site: &other}}}, false, "A program of the site b.example", ""},
-		{api.NetworkUse{TargetOf: []ident.Domain{site, other}, OtherSite: true, Bridge: true}, false, "The application of this site|The application of b.example, as far as the panel can tell|Nobody seen there today",
-			"The application of this site|The application of b.example, as far as the panel can tell|Most likely a container, maybe of another site"},
+		{api.NetworkUse{TargetOf: []ident.Domain{site, other}, OtherSite: true, Bridge: true}, false, "The application of this site|The application of b.example, as far as the panel can tell, past the password of that site|Nobody seen there today",
+			"The application of this site|The application of b.example, as far as the panel can tell, past the password of that site|Most likely a container, maybe of another site"},
 	} {
 		if got := strings.Join(portInShort(tt.use, site, tt.mail), "|"); got != tt.port {
 			t.Errorf("a port with %+v: %q, want %q", tt.use, got, tt.port)

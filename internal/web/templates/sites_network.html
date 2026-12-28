@@ -175,6 +175,7 @@
   {{- else if or $list.Full $list.More}}The list of what else it has used is empty now.
   {{- else}}The panel has noted nothing else that it has used {{template "note-time" $list}}.{{end}}</p>
 {{with $list.Rows -}}
+<p>{{if $list.Boxes}}Tick only what you know that the site needs: the list also has what an intruder tries. The rest you can allow later.{{else}}The list also has what an intruder tries. What the site needs, you can allow later.{{end}}</p>
 <ul class="rows mb-3">
   {{range $i, $row := . -}}
   <li>
@@ -191,7 +192,6 @@
   </li>
   {{end -}}
 </ul>
-<p class="quiet">{{if $list.Boxes}}Tick only what you know that the site needs: the list also has what an intruder tries. The rest you can allow later.{{else}}The list also has what an intruder tries. What the site needs, you can allow later.{{end}}</p>
 {{- end}}
 {{template "note-end" $list}}
 {{- end}}
@@ -208,7 +208,7 @@
     <h2>Refused lately</h2>
     <div>
       {{template "note-warnings" .}}
-      {{if .Rows}}<p>There is nothing to do here, unless something of the site does not work.</p>
+      {{if .Rows}}<p>Nothing has to be allowed here, unless something of the site does not work. {{template "network-intruder" $view}}</p>
       {{template "note-rows" (args "list" . "view" $view)}}
       {{- else if .Unknown}}<p>This list cannot be read at present, so it is not known what was refused.</p>
       {{- else if .Helpers}}
@@ -221,6 +221,7 @@
         {{if .Entries -}}
         <details class="fold">
           <summary>Used while the network was open: {{.Entries}} {{if eq .Entries 1}}entry{{else}}entries{{end}}</summary>
+          {{if .Rows}}<p>{{template "network-intruder" $view}}</p>{{end}}
           {{template "note-rows" (args "list" . "view" $view)}}
           {{template "note-end" .}}
         </details>
@@ -239,6 +240,7 @@
     <div>
       {{template "note-warnings" .}}
       {{if .Rows}}<p>A closed network refuses this:</p>
+      <p>{{template "network-intruder" $view}}</p>
       {{template "note-rows" (args "list" . "view" $view)}}
       {{- else if .Unknown}}<p>This list cannot be read at present, so it is not known what a closed network would refuse.</p>
       {{- else if .Helpers}}
@@ -262,6 +264,9 @@
 {{with .Problem}}<p>{{.}}</p>{{end}}
 {{- end}}
 
+{{/* What an owner has to know before he allows something of a list. Argument: a networkView. */}}
+{{define "network-intruder"}}{{if .Allow}}The list also has what an intruder tries: <a href="#allow">allow above</a> only what you know that the site needs.{{else}}The list also has what an intruder tries.{{end}}{{end}}
+
 {{/* The rows of a list that no form is about. Arguments: list, a noteList, and view, the networkView. */}}
 {{define "note-rows" -}}
 {{$list := .list -}}
@@ -272,7 +277,7 @@
   <li>
     <div class="row-line">
       <span>{{capital .Name}}</span>
-      <div class="fact">{{template "note-fact" (args "row" . "dated" true)}}</div>
+      <div class="fact">{{template "note-fact" (args "row" . "dated" true "open" $list.Open)}}</div>
       {{if and .Offer $view.Allow (not (or .Allowed .Listed $view.Disabled)) -}}
       <form method="post" action="/sites/{{$view.ID}}/network/allow-port">
         {{template "site-version" $view}}
@@ -284,19 +289,19 @@
   </li>
   {{end -}}
 </ul>
-<p class="quiet">{{if $view.Allow}}The list also has what an intruder tries: <a href="#allow">allow above</a> only what you know that the site needs.{{else}}The list also has what an intruder tries.{{end}}</p>
 {{- end}}
 {{- end}}
 
 {{/* Who is there today and what else counts about a row, with the date at the end. Why nothing allows it, or only a part of it, has
-     a line of its own. Arguments: row, a noteRow, and dated, whether it has the date. */}}
+     a line of its own. Arguments: row, a noteRow, dated, whether it has the date, and open, whether the server has the site open. */}}
 {{define "note-fact" -}}
 {{$dated := .dated -}}
+{{$open := .open -}}
 {{with .row -}}
 {{$more := .Who -}}
 {{template "network-who" .Who}}
 {{- with .NotTCP}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">only over {{.}}</span>{{$more = true}}{{end}}
-{{- if or .Allowed .Listed}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{if .Allowed}}allowed now{{else}}allowed in the panel, not on the server yet{{end}}</span>{{$more = true}}{{end}}
+{{- if or .Allowed .Listed}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{if and .Allowed $open}}a closed network allows this too{{else if .Allowed}}allowed now{{else}}allowed in the panel, not on the server yet{{end}}</span>{{$more = true}}{{end}}
 {{- if $dated}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">first on {{template "time" .First}}</span>{{end}}
 {{- with .Part}} <div>{{.}}</div>{{end}}
 {{- if not (or .Allowed .Listed)}}{{with .Never}} <div>{{.}}</div>{{end}}{{end}}

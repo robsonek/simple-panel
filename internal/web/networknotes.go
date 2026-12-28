@@ -25,6 +25,7 @@ import (
 // noteList is one of the lists on the tab.
 type noteList struct {
 	Refused bool // otherwise it is what the site has reached
+	Open    bool // the site is, on the server
 	Since   time.Time
 	Days    int    // how long a note stays
 	Short   bool   // the notes began later than that
@@ -87,7 +88,7 @@ func noteName(n api.NetworkNote) string {
 
 // notesOf makes a list of the notes about a site, with the newest one first.
 func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, lasting time.Duration, now time.Time) noteList {
-	list := noteList{Since: answer.Since, Full: notes.HereFull || notes.AwayFull, More: notes.More, Days: int(lasting / (24 * time.Hour))}
+	list := noteList{Since: answer.Since, Full: notes.HereFull || notes.AwayFull, More: notes.More, Open: !answer.Network.Closed, Days: int(lasting / (24 * time.Hour))}
 	list.Unknown = answer.Rules != api.NetworkRulesLoaded || answer.Since.IsZero()
 	if !answer.Network.Closed && answer.Problem != "" {
 		list.Problem = sentenceEnd(capital(oneLine(answer.Problem)))
@@ -99,7 +100,7 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, 
 		case note.Port == nil || note.Allowed:
 		case note.Use != nil && ofSomebodyElse(*note.Use, site.Domain):
 			row := noteRowOf(note, site)
-			row.Offer, row.Never = false, "Cannot be allowed: the system gives this port to any program. Let that one use a port below 32768."
+			row.Offer, row.Never = false, "Cannot be allowed: the system gives this port to any program. If the site needs it, let that program use a port below 32768."
 			list.Rows = append(list.Rows, row)
 		default:
 			helpers = append(helpers, note.Port.String())
@@ -290,7 +291,7 @@ func applicationsInShort(use api.NetworkUse, site ident.Domain) (names []string)
 		if domain == site {
 			names = append(names, "The application of this site")
 		} else {
-			names = append(names, "The application of "+domain.String()+", as far as the panel can tell")
+			names = append(names, "The application of "+domain.String()+", as far as the panel can tell, past the password of that site")
 		}
 	}
 	return names
