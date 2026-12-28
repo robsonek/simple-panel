@@ -391,12 +391,12 @@ func checkNetworksAfterTheUpdate(t *testing.T, b *browser) {
 	}
 	const recommendation = "1 site reaches everything on this server and in its private network"
 	within(t, time.Minute, "the panel recommends to close the site from before", func() bool { return strings.Contains(b.get(t, "/").body, recommendation) })
-	if closed("shop.test") || !strings.Contains(b.get(t, path("shop.test")+"/network").body, ">Open</span>") {
+	if closed("shop.test") || !strings.Contains(b.get(t, path("shop.test")+"/network/now").body, ">Open</span>") {
 		t.Error("the update has closed the network of a site")
 	}
 
 	b.jobSucceeds(t, "a new site", b.post(t, "/sites", url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	if !closed("new.test") || !strings.Contains(b.get(t, path("new.test")+"/network").body, ">Closed</span>") {
+	if !closed("new.test") || !strings.Contains(b.get(t, path("new.test")+"/network/now").body, ">Closed</span>") {
 		t.Error("a site from after the update is open")
 	}
 
