@@ -126,8 +126,26 @@ expiring=$(gpg --batch --with-colons --show-keys "$work/keyring.asc" |
 guests() (
 	# shellcheck disable=SC2086 # one argument for each variable
 	unset ${!SP_*}
-	SP_VM_OUT=$packages/vm make "$@"
+	SP_VM_OUT=$packages/vm SP_VM_NEWEST=$newest make "$@"
 )
+
+# One of the tests upgrades a server from the newest release that servers have. A version whose tag is there,
+# but which was given up, is in no repository.
+newest=
+for old in ${published[@]+"${published[@]}"}; do
+	[[ $old == *~* ]] || newest=$newest$old$'\n'
+done
+newest=$(printf %s "$newest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+if [ -n "$newest" ]; then
+	git rev-parse -q --verify "refs/tags/v$newest^{commit}" >/dev/null ||
+		die "the newest release in $out is $newest, and its tag v$newest is not here. The tests build that version from it. Get it with: git fetch --tags"
+else
+	newest=$(test/vm/run.sh newest)
+fi
+if [ -z "$newest" ]; then
+	newest=none
+	echo "WARNING: there is no earlier release here, so no upgrade is tried. If there is one, stop (Ctrl-C) and get its tag first: git fetch --tags" >&2
+fi
 
 # What earlier runs have downloaded for the tests is kept. run.sh compares its digest.
 mkdir -p "$checkout/dist/versitygw" dist
