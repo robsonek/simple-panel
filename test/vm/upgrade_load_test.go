@@ -535,8 +535,9 @@ func TestUpgradeFrom040WithAnUnreadSSHFile(t *testing.T) {
 	}
 }
 
-// TestUpgradeFrom040WithKnownSSHRules: sshd was started after the panel had written the rules for sites, so it is certain that it
-// knows them, whatever file it has not read since. The site stays open over the update, and so does a session.
+// TestUpgradeFrom040WithKnownSSHRules: sshd and the agent were started after the panel had written the rules for sites, as with each
+// restart of the server. So 0.4.0 has recorded that this sshd knows them, whatever file it has not read since. The site stays open
+// over the update, and so does a session.
 func TestUpgradeFrom040WithKnownSSHRules(t *testing.T) {
 	_, shop := shopOf040(t)
 	key, public := newKey(t, "ola")
@@ -544,6 +545,11 @@ func TestUpgradeFrom040WithKnownSSHRules(t *testing.T) {
 	ola := visitorOf{t, clientIP(2), shop, key}
 	time.Sleep(12 * time.Second) // with less between the rules and the start, nobody can tell which came first
 	output(t, "/usr/bin/systemctl", "restart", "ssh")
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	within(t, time.Minute, "0.4.0 has recorded the sshd that runs", func() bool {
+		pid, err := os.Stat("/run/sshd.pid")
+		return err == nil && strings.Contains(string(readOptional("/var/lib/simple-panel/sshd.json")), pid.ModTime().Format(time.RFC3339Nano))
+	})
 	site := func() string {
 		if out, code := ola.run("echo in"); code != 0 || out != "in\n" {
 			return fmt.Sprintf("exit %d %q", code, out)
