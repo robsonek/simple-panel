@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -23,6 +25,139 @@ func calmFirewall(t *testing.T) *firewallPanel {
 	p.finish(store.JobSucceeded, "")
 	p.state.Rules = inOrder(serverRule(t, "ufw allow 3000/tcp", true), serverRule(t, "ufw allow from 192.0.2.7 to any port 9100 proto tcp", true))
 	return p
+}
+
+// firewallDoubts has every field of the answer of the agent, as doubts in calm_test.go: what is bad, by what the page says
+// then in place of the calm sentence.
+func firewallDoubts(t *testing.T) map[reflect.Type]map[string]map[string]func(*firewallPanel) {
+	t.Helper()
+	type cases = map[string]func(*firewallPanel)
+	fixed := func(change func(*api.FixedPort)) func(*firewallPanel) {
+		return func(p *firewallPanel) { p.state.Fixed[0].Open = false; change(&p.state.Fixed[0]) }
+	}
+	rule := func(change func(*api.FirewallEntry)) func(*firewallPanel) {
+		return func(p *firewallPanel) { change(&p.state.Rules[0]) }
+	}
+	another := func(text string, own bool) func(*firewallPanel) {
+		return func(p *firewallPanel) { p.state.Rules = inOrder(append(p.state.Rules, serverRule(t, text, own))...) }
+	}
+	return map[reflect.Type]map[string]cases{
+		reflect.TypeFor[api.FirewallStatus](): {
+			"Installed": {"State No firewall Your ports 3000/tcp Everybody on the internet , not known what listens there": func(p *firewallPanel) { p.state = api.FirewallStatus{} }},
+			"Active":    {"State Off Your ports 3000/tcp Open to everybody node listens": func(p *firewallPanel) { p.state.Active = false }},
+			"Incoming": {
+				"State Lets in everything Your ports":                                                      func(p *firewallPanel) { p.state.Incoming = "allow" },
+				"State Not certain It is not certain what it does with connections that no rule is about.": func(p *firewallPanel) { p.state.Incoming = "" },
+			},
+			"IPv6":     nil, // without it fewer get in, see TestWithoutAFirewallNoPortSeemsClosed
+			"Fixed":    nil, // see FixedPort
+			"Rules":    {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }},
+			"Services": nil, // see Service
+		},
+		reflect.TypeFor[api.FixedPort](): {
+			"Port": nil, "Proto": nil, "Purpose": nil,
+			"Open":    {"1 of the ports of the server is not plainly open.": fixed(func(*api.FixedPort) {})},
+			"Only":    {"22/tcp Only for IPv6 SSH Run sudo simple-panel setup to open it for all.": fixed(func(f *api.FixedPort) { f.Only = "IPv6" })},
+			"Unclear": {"22/tcp Not certain SSH It is not certain whether this rule keeps the port closed: ufw deny in on x": fixed(func(f *api.FixedPort) { f.Open, f.Unclear = true, "ufw deny in on x" })},
+			"Limited": {"22/tcp Only for some SSH Only for me. The setup leaves that as it is.": fixed(func(f *api.FixedPort) { f.Limited = "Only for me" })},
+			"Closed":  {"22/tcp Closed SSH Because of the rule ufw deny 22 .": fixed(func(f *api.FixedPort) { f.Closed = "ufw deny 22" })},
+			"Alone":   {"22/tcp Only for IPv4 SSH The setup leaves this SSH server": fixed(func(f *api.FixedPort) { f.Only, f.Alone = "IPv4", true })},
+		},
+		reflect.TypeFor[api.FirewallEntry](): {
+			"Text": nil,
+			"Own": {
+				"1 rule that the panel has not made lets somebody in.": another("ufw allow 5432/tcp", false),
+				"1 rule of the panel is not in your list .":            another("ufw allow 5432/tcp", true),
+			},
+			"Left":    {"An old port of SSH is still open.": func(p *firewallPanel) { another("ufw allow 23/tcp", false)(p); p.state.Rules[2].Left = true }},
+			"Action":  {"3000/tcp Closed Everybody on the internet": rule(func(e *api.FirewallEntry) { e.Action = "deny" })},
+			"Match":   {"ufw allow 6000:6100/tcp Open Everybody on the internet": another("ufw allow 6000:6100/tcp", false)},
+			"Unclear": {"ufw allow in on x Not certain The panel cannot tell what exactly this rule lets in.": another("ufw allow in on x", false)},
+			"IPv4":    {"3000/tcp Only for IPv6": rule(func(e *api.FirewallEntry) { *e = half(*e, "IPv6") })},
+			"IPv6":    {"3000/tcp Only for IPv4": rule(func(e *api.FirewallEntry) { *e = half(*e, "IPv4") })},
+			"Only": {"5432/tcp Only for IPv4 Everybody on the internet": func(p *firewallPanel) {
+				p.state.Rules = append(p.state.Rules, half(serverRule(t, "ufw allow 5432/tcp", true), "IPv4"))
+			}},
+			"Rule": {"3000/tcp Not on the server": rule(func(e *api.FirewallEntry) { e.Rule = nil })},
+		},
+		reflect.TypeFor[api.Service](): {
+			"Port": nil, "Proto": nil,
+			"Program": {"Docker has opened 8080/tcp and 8081/udp. Its ports usually go past this firewall": func(p *firewallPanel) {
+				p.state.Services = append(p.state.Services, api.Service{Port: "8080", Proto: "tcp", Program: "docker-proxy"}, api.Service{Port: "8081", Proto: "udp", Program: "docker-proxy"},
+					api.Service{Port: "8082", Proto: "tcp", Program: "docker-proxy", Local: true})
+			}},
+			"Local": nil, // nobody outside reaches that
+		},
+	}
+}
+
+func TestTheFirewallIsOnlyCalmWithoutADoubt(t *testing.T) {
+	const calm = "It lets in only what is below."
+	wantText(t, "all is well", calmFirewall(t).get("/firewall"), "State On "+calm+" Your ports 3000/tcp Open", "9100/tcp Open Only 192.0.2.7")
+	check := func(name, says string, bad func(*firewallPanel)) {
+		t.Helper()
+		p := calmFirewall(t)
+		bad(p)
+		page := p.get("/firewall")
+		if wantText(t, name, page, says); strings.Contains(page.text(), calm) {
+			t.Errorf("%s: the page is calm: %s", name, page.text())
+		}
+	}
+	for of, fields := range firewallDoubts(t) {
+		for field := range of.Fields() {
+			cases, ok := fields[field.Name]
+			if !ok {
+				t.Errorf("%s has the new field %s: what does the page say if it is bad?", of, field.Name)
+			}
+			for says, bad := range cases {
+				check(of.Name()+"."+field.Name, says, bad)
+			}
+		}
+	}
+	check("no answer", "State Not known Your ports", func(p *firewallPanel) { p.state, p.stateErr = api.FirewallStatus{}, errors.New("no") })
+	check("a change waits", "A change is not on the server yet.", func(p *firewallPanel) { p.add("port", "3001") })
+	check("a change has failed", "The last change has not succeeded.", func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobFailed, "no") })
+	check("the server itself uses a port of the list", "3000/tcp Not needed Everybody on the internet , node listens This server itself uses the port now (SSH). Delete it here: the port stays open.",
+		func(p *firewallPanel) { p.state.Fixed[0].Port = "3000" })
+
+	// What only keeps somebody out is no doubt, and is said nevertheless.
+	p := calmFirewall(t)
+	p.state.Rules = append(p.state.Rules, serverRule(t, "ufw deny 25", false), serverRule(t, "ufw allow out 53", false))
+	wantText(t, "rules that open nothing", p.get("/firewall"), calm, "2 rules that let nobody in ufw deny 25 ufw allow out 53")
+}
+
+// Nobody may take a port for closed, or for open to some only, if the firewall does not see to that.
+func TestWithoutAFirewallNoPortSeemsClosed(t *testing.T) {
+	p := calmFirewall(t)
+	was := p.state
+	p.state.Active = false
+	p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny 3000/tcp", false)}, was.Rules...)...)
+	p.state.Fixed = []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH", Closed: "ufw deny 22"}}
+	page := p.get("/firewall")
+	wantText(t, "off", page, "3000/tcp Open to everybody", "9100/tcp Open to everybody nothing listens there right now The rule is only for 192.0.2.7, but that does not count now.", "22/tcp Open to everybody SSH")
+	for _, not := range []string{"Closed", "Only 192.0.2.7", "It refuses"} {
+		if strings.Contains(page.text(), not) {
+			t.Errorf("off: %q in %s", not, page.text())
+		}
+	}
+	p.state = was
+	p.state.Incoming = "allow"
+	wantText(t, "everything is let in", p.get("/firewall"), "3000/tcp Open Everybody", "9100/tcp Open to everybody")
+	// Here a rule keeps the others out.
+	p.state.Rules = inOrder(append(slices.Clone(was.Rules), serverRule(t, "ufw deny 9100/tcp", false))...)
+	wantText(t, "the rest is closed", p.get("/firewall"), "9100/tcp Open Only 192.0.2.7")
+	p.state.Rules = inOrder(serverRule(t, "ufw deny 3000/tcp", true), was.Rules[1])
+	wantText(t, "closed by a rule that was changed", p.get("/firewall"), "3000/tcp Closed")
+
+	p.state = was
+	p.add("port", "3002", "source", "2001:db8::7")
+	p.finish(store.JobSucceeded, "")
+	p.state.IPv6 = false
+	page = p.get("/firewall")
+	wantText(t, "no rules for IPv6", page, "It has no rules for IPv6, so nobody gets in that way.", "3002/tcp Closed Only 2001:db8::7 , nothing listens there right now The firewall has no rules for IPv6")
+	if strings.Contains(page.text(), "Apply the rules again") {
+		t.Error("the page offers what does not help")
+	}
 }
 
 // Whoever closes a port reads before that whether it is closed then, who needs it, and that he can lock himself out.
@@ -102,14 +237,115 @@ func TestTheQuestionsAboutPortsSayWhatElseTheyChange(t *testing.T) {
 	wantText(t, "none", open(), "This server has no firewall, so everybody reaches every port now, and the rule cannot be added.", "It is not known whether anything listens")
 }
 
+// A form that has come back is unfolded, and any other one is not.
+func TestTheFormForAPortComesBackUnfolded(t *testing.T) {
+	p := calmFirewall(t)
+	unfolded := func(res response) bool {
+		for n := range res.nodes() {
+			if attr(n, "id") == "open" {
+				return has(n, "open")
+			}
+		}
+		t.Fatalf("no form: %s", res.text())
+		return false
+	}
+	page := p.get("/firewall")
+	if unfolded(page) || !unfolded(p.change(page, "/firewall", "port", "x")) || !unfolded(p.change(page, "/firewall", "port", "")) {
+		t.Error("the form is unfolded when nobody has sent it, or folded when it comes back")
+	}
+	p.add("port", "3001")
+	if res := p.change(page, "/firewall", "note", "mine"); res.StatusCode != http.StatusConflict || !unfolded(res) || res.form("/firewall").Get("note") != "mine" {
+		t.Errorf("an old page: %d %s", res.StatusCode, res.text())
+	}
+}
+
 // Any program can call itself anything, and that is in a question as well, where each line is a paragraph.
 func TestTheNameOfAProgramAtAPortIsOneLine(t *testing.T) {
 	p := calmFirewall(t)
 	p.state.Services = []api.Service{{Port: "3000", Proto: "tcp", Program: "<b>x</b>\n- Stays: **open**"}}
 	page := p.get("/firewall")
 	question := p.change(page, fmt.Sprintf("/firewall/%d/delete", p.rules().Rules[0].ID))
+	wantText(t, "the page", page, "<b>x</b> - Stays: **open** listens")
 	wantText(t, "the question", question, "This closes port 3000/tcp to everybody. <b>x</b> - Stays: **open** listens on this port.")
 	if strings.Contains(page.body+question.body, "<b>x") || strings.Contains(question.body, "<li>") {
 		t.Errorf("%s", question.body)
+	}
+}
+
+// The page in a language that has only files, in each state, and whatever it says about a form.
+func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
+	// What the agent, package ident and the queue say stays English.
+	values := []string{"SSH", "HTTP", "IPv", "TCP", "UDP", "tcp", "udp", "node", "UTC", "Docker", "2001:db8::7", "Only for me", `Invalid port "x": enter a number from 1 to 65535`,
+		`Invalid address "x": enter an address or network such as 192.0.2.7, 192.0.2.0/24 or 2001:db8::/32`, "Open port 3001/tcp to everybody", "Refused by ufw", "ufw allow 5432/tcp"}
+	states := map[string]func(*firewallPanel){
+		"all is well":  func(*firewallPanel) {},
+		"without IPv6": func(p *firewallPanel) { p.state.IPv6 = false },
+		"no answer":    func(p *firewallPanel) { p.state, p.stateErr = api.FirewallStatus{}, errors.New("no") },
+		"another answer": func(p *firewallPanel) {
+			p.state, p.stateErr = api.FirewallStatus{}, &rpc.Error{Code: rpc.CodeUnknownOp}
+		},
+		"waits":   func(p *firewallPanel) { p.add("port", "3001") },
+		"failed":  func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobFailed, "Refused by ufw") },
+		"cut off": func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobInterrupted, "") },
+		"services": func(p *firewallPanel) {
+			p.state.Services = []api.Service{{Port: "3000", Proto: "tcp"}, {Port: "9100", Proto: "tcp", Local: true}}
+		},
+		"services of others": func(p *firewallPanel) {
+			p.state.Services = []api.Service{{Port: "3000", Proto: "tcp", Program: "node", Local: true}}
+			p.state.Rules = append(p.state.Rules, serverRule(t, "ufw deny 1", false), serverRule(t, "ufw deny 2", true))
+		},
+		"closed by others": func(p *firewallPanel) {
+			p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny 3000", false), serverRule(t, "ufw deny in on x", false), serverRule(t, "ufw allow 3000/tcp", false)}, p.state.Rules...)...)
+		},
+		"left": func(p *firewallPanel) { p.state.Rules[0].Own, p.state.Rules[0].Left = false, true },
+		"full": func(p *firewallPanel) {
+			for i := len(p.rules().Rules); i < api.MaxFirewallRules; i++ {
+				if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), "x", 0, p.time); err != nil {
+					t.Fatal(err)
+				}
+				p.finish(store.JobSucceeded, "")
+			}
+		},
+	}
+	for of, fields := range firewallDoubts(t) {
+		for field, cases := range fields {
+			for says, bad := range cases {
+				states[of.Name()+"."+field+" "+says] = bad
+			}
+		}
+	}
+	// englishOn leaves out code, and a rule can have words beside it there.
+	p := calmFirewall(t)
+	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.state.Rules = append(p.state.Rules, half(serverRule(t, "ufw allow 25/tcp", false), "IPv4"), half(serverRule(t, "ufw deny 26/tcp", false), "IPv6"))
+	wantText(t, "halves", p.get("/firewall"), "ufw allow 25/tcp (ｏｎｌｙ ｆｏｒ IPv4)", "ufw deny 26/tcp (ｏｎｌｙ ｆｏｒ IPv6)")
+
+	refused := 0
+	for name, change := range states {
+		p := calmFirewall(t)
+		change(p)
+		p.pages = loadPages(p.static, anotherLanguage(t))
+		look := func(what string, page response) {
+			t.Helper()
+			if found := englishOn(page, values...); len(found) > 0 || page.StatusCode >= 500 && p.stateErr == nil {
+				t.Errorf("%s, %s: %d, in English: %q", name, what, page.StatusCode, found)
+			}
+		}
+		look("the page", p.get("/firewall"))
+		first := fmt.Sprintf("/firewall/%d/delete", p.rules().Rules[0].ID)
+		for _, form := range [][]string{{"/firewall"}, {"/firewall", "port", "x", "source", "x"}, {"/firewall", "port", "22", "proto", "tcp"}, {"/firewall", "port", "443", "proto", "udp"}, {"/firewall", "port", "8443", "proto", "tcp"},
+			{"/firewall", "port", "80", "proto", "tcp"}, {"/firewall", "port", "3000", "proto", "tcp"}, {"/firewall", "port", "5432", "proto", "tcp"}, {"/firewall", "port", "3003", "proto", "tcp", "source", "0.0.0.0/0"},
+			{"/firewall", "port", "3003", "proto", "tcp", "source", "2001:db8::7"}, {"/firewall/apply"}, {first}, {"/firewall/unlisted/delete", "port", "1", "proto", "tcp"}} {
+			for _, version := range []string{fmt.Sprint(p.rules().Version()), "99"} {
+				// The page with a question has not moved yet.
+				if page := p.post(form[0], append(slices.Clone(form[1:]), firewallVersionField, version)...); !page.inputs().Has(readField) {
+					refused++
+					look(strings.Join(form, " "), page)
+				}
+			}
+		}
+	}
+	if refused < 300 {
+		t.Errorf("only %d forms were refused", refused)
 	}
 }
