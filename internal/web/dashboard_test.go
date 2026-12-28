@@ -195,10 +195,10 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.backups.Hours = 6
 			p.status.Started = p.time.Add(-13 * time.Hour)
 			p.backups.Places[0].LastSuccess, p.backups.Places[0].LastRun = time.Time{}, time.Time{}
-		}, "/backups", []string{"more than 12 hours", "no backup was ever made"}},
+		}, "/backups", []string{"more than 12 hours", "no backup of everything has ended here"}},
 		{"never a backup", func(p *serverPanel, _ store.Site) {
 			p.backups.Places[0].LastSuccess, p.backups.Places[0].LastRun = time.Time{}, time.Time{}
-		}, "/backups", []string{"no backup was ever made"}},
+		}, "/backups", []string{"no backup of everything has ended here"}},
 		{"failed backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].Error = "the bucket is gone" }, "/backups", []string{"Remote", "the bucket is gone"}},
 		{"damaged backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].CheckError = "pack 12 is damaged" }, "/backups", []string{"pack 12 is damaged"}},
 		{"nothing expires", func(p *serverPanel, _ store.Site) { p.backups.Places[1].ExpiryError = "the clock is wrong" }, "/backups", []string{"Remote", "no old one is deleted", "the clock is wrong."}},

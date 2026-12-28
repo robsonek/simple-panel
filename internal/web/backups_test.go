@@ -144,7 +144,7 @@ func TestBackupsPage(t *testing.T) {
 		{"never", func(l *api.BackupList) {
 			l.Places[0].LastSuccess = time.Time{}
 			l.Places[0].Error = "the disk with /var/backups/simple-panel has only 1.0 GB free"
-		}, []string{"On this server: no complete backup. A complete backup was never made here. The last attempt did not succeed: the disk", "only 1.0 GB free"}},
+		}, []string{"On this server: no complete backup. No backup of everything has succeeded here yet. The last attempt did not succeed: the disk", "only 1.0 GB free"}},
 		{"check", func(l *api.BackupList) { l.Places[0].CheckError = "pack 1234 is damaged" }, []string{"On this server: backups may be damaged. The last check has found a problem: pack 1234 is damaged.", "Maybe damaged"}},
 		{"days not set", func(l *api.BackupList) {
 			l.Places[1].AsksRetention, l.Places[1].ExpiryError = true, "nothing is deleted until you say so"
@@ -802,9 +802,19 @@ func TestSitesWithoutABackup(t *testing.T) {
 		}, []string{"danger a.example has no recent backup: a.example"}, nil},
 		"the server was off for days, and makes a backup now": {func() {
 			itself(well, well)
-			p.status.Started, p.backups.Running = hours(1), true
+			p.status.Started, p.backups.Running, p.backups.Places[0].LastRun = hours(1), true, hours(80)
 			fails(0, "a.example", "x", 90)
 		}, []string{"warning The last backup of a.example did not succeed: a.example"}, nil},
+		"it has failed for days, and the server was restarted": {func() {
+			itself(well, well)
+			p.status.Started, p.backups.Running = hours(1), true
+			fails(0, "a.example", "x", 90)
+		}, []string{"danger a.example has no recent backup: a.example"}, nil},
+		"the place has failed for days, and the server was restarted": {func() {
+			itself(well, api.PlaceItself{LastSuccess: hours(240), Error: "access denied", Whole: true})
+			p.status.Started, p.backups.Running = hours(1), true
+			saved(0, "a.example", 8)
+		}, []string{"danger Backups: Remote: remote"}, []string{"more than 48 hours old", "access denied"}},
 		"a backup every hour": {func() {
 			p.backups.Hours = 1
 			itself(api.PlaceItself{LastSuccess: hours(1)}, api.PlaceItself{LastSuccess: hours(1)})

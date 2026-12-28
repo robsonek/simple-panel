@@ -89,61 +89,6 @@ func keptBeyond(list api.BackupList) string {
 	return strings.Join(all, ", and ")
 }
 
-// itself returns how a place does apart from single sites. If that is not known yet, everything counts as its own.
-func itself(p api.BackupPlace) api.PlaceItself {
-	if p.Own != nil {
-		return *p.Own
-	}
-	return api.PlaceItself{LastSuccess: p.LastSuccess, Error: p.Error, Whole: p.Error != ""}
-}
-
-// placeCondition is how a place does itself. The dashboard and the page Backups both go by it.
-type placeCondition int
-
-const (
-	placeWell          placeCondition = iota
-	placeNew                          // nobody could expect a backup there yet
-	placeCatchesUp                    // what is there is old because the server was off, and it makes a new one now
-	placeOld                          // the last complete backup is
-	placeNeverComplete                // backups were made, but none with everything
-	placeNeverUsed                    // there was none, although the server has been running for long enough
-	placeFailed                       // the last one did, and the one before it is not old
-)
-
-func (h *health) conditionOf(p api.BackupPlace, now time.Time) placeCondition {
-	own, limit := itself(p), backupAgeLimit(h.Backups.Hours)
-	old := !own.LastSuccess.IsZero() && now.Sub(own.LastSuccess) > limit
-	never := own.LastSuccess.IsZero() && !p.LastRun.IsZero()
-	switch {
-	case (old || never) && h.makesUp(p, now):
-		return placeCatchesUp
-	case old:
-		return placeOld
-	case never:
-		return placeNeverComplete
-	case own.Error != "":
-		return placeFailed
-	case p.LastRun.IsZero() && h.Server != nil && !h.Server.Started.IsZero() && now.Sub(h.Server.Started) > limit:
-		return placeNeverUsed
-	case p.LastRun.IsZero():
-		return placeNew
-	}
-	return placeWell
-}
-
-// whatIsWrong says it for those that need somebody, or returns nil.
-func (c placeCondition) whatIsWrong(limit time.Duration) texts.Text {
-	switch c {
-	case placeOld:
-		return texts.Of("backups.older_than", "hours", int(limit/time.Hour))
-	case placeNeverComplete:
-		return texts.Of("backups.never_complete")
-	case placeNeverUsed:
-		return texts.Of("backups.never_made", "hours", int(limit/time.Hour))
-	}
-	return nil
-}
-
 // deletedSite is a site that is not on the server, but has backups.
 type deletedSite struct {
 	api.DeletedSite

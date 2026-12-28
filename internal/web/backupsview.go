@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -11,19 +12,11 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
-	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // What the page Backups shows of the answer of the agent, and where. What is dangerous is on top. What can wait stands
 // at its place or its site, with a line that is always visible.
-
-// checksAreOld is the age of the last check of a place from which on nobody can say that it is in order. The agent
-// checks each one every week.
-const checksAreOld = 3 * 7 * 24 * time.Hour
-
-// clockSkew is how far a time may be ahead of the clock here without a doubt about either.
-const clockSkew = 10 * time.Minute
 
 // firstDeleted is how many sites that are not on the server have a row at once. The others unfold.
 const firstDeleted = 10
@@ -35,8 +28,8 @@ type backupsView struct {
 	Bars       []backupBar
 	Places     []backupPlace
 	NoRemote   bool
-	NoNext     statusLabel // in place of the time of the next one, or without a Label
-	Next       texts.Text  // when it is, and how often everything is backed up
+	NoNext     statusLabel // see timetable
+	Next       texts.Text
 	Troubled   []troubledSite
 	Unsaved    []unsavedPlace // places that have failed for every site
 	Deleted    []deletedSite
@@ -61,11 +54,11 @@ type backupPlace struct {
 	api.BackupPlace
 	Title texts.Text
 	statusLabel
-	Last      texts.Text // when the last backup was, or nil. The single sites are said below the places
-	CatchesUp bool
-	Notes     []placeNote
-	NotYet    int          // how many sites were never saved there
-	Unsaved   []texts.Text // their names
+	Last    texts.Text   // when the last backup was, or nil. The single sites are said below the places
+	Says    []texts.Text // sentences below that
+	Notes   []placeNote
+	NotYet  int          // how many sites were never saved there
+	Unsaved []texts.Text // their names
 }
 
 // placeNote is a warning about a place that can wait, for the block "folded-warnings".
@@ -87,11 +80,18 @@ type troubledSite struct {
 	Name string
 	Path string // of its tab Backups, or "" if the panel does not list it
 	statusLabel
+	rank   int  // of its worst state
 	Danger bool // there is no recent backup of it anywhere
-	Says   []texts.Text
+	Places []howSaved
 }
 
-// unsavedPlace has the sites of a place in which none could be saved. Why is on top of the page.
+// howSaved says how a site is saved in a place.
+type howSaved struct {
+	Place texts.Text
+	Says  []texts.Text // sentences
+}
+
+// unsavedPlace has the sites that have failed in a place in which nothing could be saved. Why is on top of the page.
 type unsavedPlace struct {
 	Title texts.Text
 	Sites []troubledSite
@@ -108,11 +108,12 @@ func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status in
 		return err
 	}
 	var all sync.WaitGroup
-	problems := make([]error, 2)
+	problems := make([]error, 3)
 	ask(r.Context(), s, &all, api.OpBackupList, api.BackupQuery{}, &h.Backups, &problems[0])
-	// Since when the server runs decides whether something is overdue. Without an answer the page warns too much and
-	// not too little.
+	// Since when the server runs decides whether something is overdue. Without an answer the page says that it does not
+	// know that, see conditionOf.
 	ask(r.Context(), s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[1])
+	ask(r.Context(), s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[2]) // which sites it has
 	all.Wait()
 	view := backupsView{Error: problem}
 	if h.Backups == nil {
@@ -135,16 +136,7 @@ func (h *health) describeBackups(view *backupsView, now time.Time) {
 		view.Places = append(view.Places, h.describePlace(p, now))
 	}
 	view.NoRemote = !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.Name == api.BackupRemote })
-	switch {
-	case list.NextUnknown:
-		view.NoNext = statusLabel{texts.Of("backups.next_not_known"), "status-orange"}
-	case list.NextLater:
-		view.Next = texts.Of("backups.next_later")
-	case list.Next.IsZero():
-		view.NoNext = statusLabel{texts.Of("backups.not_scheduled"), "status-red"}
-	default:
-		view.Next = texts.Of("backups.next_at", "time", list.Next, "every", intervalName(list.Hours))
-	}
+	view.NoNext, view.Next = timetable(list)
 	for _, d := range list.Deleted {
 		site := describeDeleted(list, d)
 		site.Over = !site.Until.IsZero() && site.Until.Before(now)
@@ -155,35 +147,17 @@ func (h *health) describeBackups(view *backupsView, now time.Time) {
 	view.Kept, view.KeepNumber = keptWhere(list.Places)
 }
 
-// backupBars returns what is dangerous. The dashboard has the same, but not which command helps.
+// backupBars returns what is dangerous. The dashboard has the same about the places, but not what helps.
 func (h *health) backupBars(troubled []troubledSite, now time.Time) []backupBar {
 	var bars []backupBar
-	if list := h.Backups; !list.NextUnknown && !list.NextLater && list.Next.IsZero() {
+	if label, _ := timetable(*h.Backups); label.Class == "status-red" {
 		bars = append(bars, backupBar{Title: texts.Of("backups.bar_not_scheduled"), Says: []texts.Text{texts.Of("backups.timer_off")}, Timer: true})
 	}
 	for _, p := range h.Backups.Places {
-		title, own, condition := placeTitle(p.Name), itself(p), h.conditionOf(p, now)
-		wrong := backupBar{Help: true}
-		switch condition {
-		case placeOld:
-			wrong.Title = texts.Of("backups.bar_old", "place", title)
-		case placeNeverComplete, placeNeverUsed:
-			wrong.Title = texts.Of("backups.bar_none", "place", title)
-		case placeFailed:
-			wrong.Title, wrong.Says = texts.Of("backups.bar_failed", "place", title), []texts.Text{oneReason(own.Error)}
-		case placeWell, placeNew, placeCatchesUp:
-		}
-		if says := condition.whatIsWrong(backupAgeLimit(h.Backups.Hours)); says != nil {
-			wrong.Says = append(wrong.Says, says)
-			if own.Error != "" {
-				wrong.Says = append(wrong.Says, texts.Of("backups.last_attempt_failed", "reason", oneReason(own.Error)))
+		for _, state := range h.placeStates(p, now) {
+			if state.Bar != nil {
+				bars = append(bars, backupBar{Title: state.Bar, Says: state.Says, Help: true})
 			}
-		}
-		if wrong.Title != nil {
-			bars = append(bars, wrong)
-		}
-		if p.CheckError != "" {
-			bars = append(bars, backupBar{Title: texts.Of("backups.bar_damaged", "place", title), Says: []texts.Text{texts.Of("backups.check_failed", "reason", oneReason(p.CheckError))}, Help: true})
 		}
 	}
 	var names []string
@@ -198,35 +172,28 @@ func (h *health) backupBars(troubled []troubledSite, now time.Time) []backupBar 
 	return bars
 }
 
-// oneReason is what the agent says, on one line and as sentences. A site can have chosen a part of it, such as the name
-// of a file.
-func oneReason(text string) texts.Text {
-	var sentences []string
-	for line := range strings.SplitSeq(text, "\n") {
-		if line = sentenceEnd(status.Line(line)); line != "" {
-			sentences = append(sentences, line)
+func (h *health) describePlace(p api.BackupPlace, now time.Time) backupPlace {
+	place := backupPlace{BackupPlace: p, Title: placeTitle(p.Name), statusLabel: statusLabel{texts.Of("backups.in_order"), "status-green"}}
+	states, unsaved, own := h.placeStates(p, now), h.neverSaved(p), itself(p)
+	if len(states) > 0 {
+		place.statusLabel = states[0].statusLabel
+	}
+	for _, state := range states {
+		if state.Bar == nil { // or it is on top
+			place.Says = append(place.Says, state.Says...)
 		}
 	}
-	return texts.Verbatim(strings.Join(sentences, " "))
-}
-
-func (h *health) describePlace(p api.BackupPlace, now time.Time) backupPlace {
-	place := backupPlace{BackupPlace: p, Title: placeTitle(p.Name), CatchesUp: h.conditionOf(p, now) == placeCatchesUp}
-	unsaved := h.neverSaved(p)
 	place.NotYet, place.Unsaved = len(unsaved), atMost(unsaved)
-	place.statusLabel = statusLabel{texts.Of("backups.in_order"), "status-green"}
-	if doubts := h.doubtsAboutPlace(p, now); len(doubts) > 0 {
-		place.statusLabel = doubts[0]
-	}
-	own := itself(p).LastSuccess
 	switch {
-	case own.IsZero() && !p.LastRun.IsZero():
-		place.Last = texts.Of("backups.none_complete")
-	case own.IsZero():
-	case place.NotYet > 0 || h.someTroubled(p, now):
-		place.Last = texts.Of("backups.last_of_place", "time", own)
+	case own.LastSuccess.IsZero() && !p.LastRun.IsZero():
+		place.Last = texts.Of("backups.none_succeeded")
+	case own.LastSuccess.IsZero():
+	case own.Error != "" || own.Whole:
+		place.Last = texts.Of("backups.last_good", "time", own.LastSuccess)
+	case len(unsaved) > 0 || h.someTroubled(p, now) || !p.LastSuccess.Equal(own.LastSuccess): // a site can have been missing then
+		place.Last = texts.Of("backups.last_of_place", "time", own.LastSuccess)
 	default:
-		place.Last = texts.Of("backups.last_complete", "time", own)
+		place.Last = texts.Of("backups.last_complete", "time", own.LastSuccess)
 	}
 	if p.ExpiryError != "" || p.AsksRetention {
 		note := placeNote{Title: texts.Of("backups.nothing_expires"), Text: texts.Of("backups.needs_more_space")}
@@ -235,149 +202,46 @@ func (h *health) describePlace(p api.BackupPlace, now time.Time) backupPlace {
 		}
 		place.Notes = append(place.Notes, note)
 	}
-	if fromTheFuture(now, p.LastRun, own, p.Checked) {
+	if fromTheFuture(now, p.LastRun, own.LastSuccess, p.Checked) {
 		place.Notes = append(place.Notes, placeNote{Title: texts.Of("backups.time_ahead"), Text: texts.Of("backups.clock_wrong"), Command: "sudo simple-panel server clock"})
 	}
 	return place
 }
 
-func fromTheFuture(now time.Time, times ...time.Time) bool {
-	return slices.ContainsFunc(times, func(t time.Time) bool { return t.After(now.Add(clockSkew)) })
-}
-
-// doubtsAboutPlace returns why it is not certain that all is saved in a place and can be had back, what is worst first.
-// "In order" is only true without any. What the page says about each of them is on top of it, beside the place, or in the
-// list of the sites.
-func (h *health) doubtsAboutPlace(p api.BackupPlace, now time.Time) (doubts []statusLabel) {
-	condition, own := h.conditionOf(p, now), itself(p)
-	for _, one := range []struct {
-		doubt bool
-		label statusLabel
-	}{
-		{condition == placeCatchesUp, statusLabel{texts.Of("backups.too_old"), "status-orange"}},
-		{own.Error != "" || own.Whole || condition == placeNeverComplete, statusLabel{texts.Of("backups.failed"), "status-red"}},
-		{p.CheckError != "", statusLabel{texts.Of("backups.damaged"), "status-red"}},
-		{condition == placeNeverUsed, statusLabel{texts.Of("backups.no_backup"), "status-red"}},
-		{condition == placeOld, statusLabel{texts.Of("backups.too_old"), "status-red"}},
-		{condition == placeNew, statusLabel{texts.Of("backups.not_used_yet"), "status-secondary"}},
-		// p.Error can still name a site that was saved by itself since the last run, so only the sites count.
-		{h.someTroubled(p, now), statusLabel{texts.Of("backups.not_complete"), "status-orange"}},
-		{fromTheFuture(now, p.LastRun, own.LastSuccess, p.Checked), statusLabel{texts.Of("backups.not_certain"), "status-orange"}},
-		{p.Address == "", statusLabel{texts.Of("backups.address_not_known"), "status-orange"}},
-		{p.ExpiryError != "" || p.AsksRetention, statusLabel{texts.Of("backups.old_ones_stay"), "status-orange"}},
-		{now.Sub(p.Checked) > checksAreOld, statusLabel{texts.Of("backups.not_checked"), "status-orange"}},
-		{len(h.neverSaved(p)) > 0, statusLabel{texts.Of("backups.not_all_yet"), "status-secondary"}},
-	} {
-		if one.doubt {
-			doubts = append(doubts, one.label)
-		}
-	}
-	return doubts
-}
-
-// knownSites returns all sites about which a place says something, by their names.
-func knownSites(p api.BackupPlace) []api.BackupSite {
-	sites := slices.Clone(p.Sites)
-	for _, one := range p.Failing {
-		if !slices.ContainsFunc(sites, func(other api.BackupSite) bool { return other.Domain == one.Domain }) {
-			sites = append(sites, one)
-		}
-	}
-	slices.SortFunc(sites, func(a, b api.BackupSite) int { return strings.Compare(a.Domain.String(), b.Domain.String()) })
-	return sites
-}
-
-// neverSaved returns the sites that the panel lists and of which a place has nothing, although others are saved there. One
-// that is not on the server has a list of its own if there is a backup of it, and one whose creation has failed is none.
-func (h *health) neverSaved(p api.BackupPlace) (names []texts.Text) {
-	if p.LastRun.IsZero() || itself(p).Whole {
-		return nil
-	}
-	known := knownSites(p)
-	for _, site := range h.Sites {
-		domain := site.Spec.Domain
-		if !site.New() && !slices.ContainsFunc(known, func(one api.BackupSite) bool { return one.Domain == domain }) &&
-			!slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return d.Domain == domain }) {
-			names = append(names, texts.Verbatim(domain.String()))
-		}
-	}
-	return names
-}
-
-// lastSaved returns when a site was last saved, but for databases that MariaDB has lost.
-func lastSaved(one api.BackupSite) time.Time {
-	if one.LastSaved.After(one.LastSuccess) {
-		return one.LastSaved
-	}
-	return one.LastSuccess
-}
-
-// oldSite reports whether the last backup of a site is too old although nothing has failed. If that is so for the whole
-// place, the page says it once.
-func (h *health) oldSite(p api.BackupPlace, one api.BackupSite, now time.Time) bool {
-	condition := h.conditionOf(p, now)
-	return one.Error == "" && now.Sub(lastSaved(one)) > backupAgeLimit(h.Backups.Hours) && condition != placeOld && condition != placeNeverComplete && condition != placeCatchesUp
-}
-
-// siteTroubles returns why it is not certain that all of a site is saved in a place, what is worst first.
-func siteTroubles(one api.BackupSite, old bool, now time.Time) (troubles []statusLabel) {
-	for _, about := range []struct {
-		trouble bool
-		label   statusLabel
-	}{
-		{one.Error != "" && len(one.Lacks) == 0, statusLabel{texts.Of("backups.failed"), "status-orange"}},
-		{len(one.Lacks) > 0, statusLabel{texts.Of("backups.lacks_database"), "status-orange"}},
-		{old, statusLabel{texts.Of("backups.too_old"), "status-orange"}},
-		{fromTheFuture(now, one.LastSuccess, one.LastSaved), statusLabel{texts.Of("backups.not_certain"), "status-orange"}},
-		{one.Note != "", statusLabel{texts.Of("backups.lacks_files"), "status-orange"}},
-	} {
-		if about.trouble {
-			troubles = append(troubles, about.label)
-		}
-	}
-	return troubles
-}
-
-// someTroubled reports whether not everything of some site is saved in a place.
-func (h *health) someTroubled(p api.BackupPlace, now time.Time) bool {
-	return slices.ContainsFunc(knownSites(p), func(one api.BackupSite) bool { return len(siteTroubles(one, h.oldSite(p, one, now), now)) > 0 })
-}
-
-// troubledSites returns a row for each site of which not everything is saved, and the places in which that is so for all.
+// troubledSites returns a row for each site of which not everything is saved, and the places in which nothing could be
+// saved with the sites that have failed there.
 func (h *health) troubledSites(now time.Time) (rows []troubledSite, unsaved []unsavedPlace) {
-	at := func(rows []troubledSite, domain ident.Domain) ([]troubledSite, int) {
+	at := func(rows *[]troubledSite, domain ident.Domain) *troubledSite {
 		name := domain.String()
-		if i := slices.IndexFunc(rows, func(row troubledSite) bool { return row.Name == name }); i >= 0 {
-			return rows, i
+		i := slices.IndexFunc(*rows, func(row troubledSite) bool { return row.Name == name })
+		if i < 0 {
+			row := troubledSite{Name: name, rank: math.MaxInt}
+			if site := h.site(domain); site != nil {
+				row.Path = fmt.Sprintf("/sites/%d/backups", site.ID)
+			}
+			i, *rows = len(*rows), append(*rows, row)
 		}
-		row := troubledSite{Name: name}
-		if site := h.site(domain); site != nil {
-			row.Path = fmt.Sprintf("/sites/%d/backups", site.ID)
-		}
-		return append(rows, row), len(rows)
+		return &(*rows)[i]
 	}
 	for _, p := range h.Backups.Places {
-		whole, title := p.Own != nil && p.Own.Whole, placeTitle(p.Name)
-		var here []troubledSite
+		var failed []troubledSite
 		for _, one := range knownSites(p) {
-			troubles := siteTroubles(one, h.oldSite(p, one, now), now)
-			if len(troubles) == 0 {
+			states := h.ownStates(p, one, now)
+			if len(states) == 0 {
 				continue
 			}
 			into := &rows
-			if whole {
-				into = &here
+			if p.Own != nil && p.Own.Whole && one.Error != "" {
+				into = &failed
 			}
-			filled, i := at(*into, one.Domain)
-			*into = filled
-			row := &filled[i]
-			if row.Label == nil {
-				row.statusLabel = troubles[0]
+			row := at(into, one.Domain)
+			if states[0].Rank < row.rank {
+				row.rank, row.statusLabel = states[0].Rank, states[0].statusLabel
 			}
-			row.Says = append(row.Says, howSaved(title, one))
+			row.Places = append(row.Places, sayHowSaved(placeTitle(p.Name), states, one, one.Newest))
 		}
-		if len(here) > 0 {
-			unsaved = append(unsaved, unsavedPlace{title, here})
+		if len(failed) > 0 {
+			unsaved = append(unsaved, unsavedPlace{placeTitle(p.Name), failed})
 		}
 	}
 	for i := range rows {
@@ -394,18 +258,16 @@ func (h *health) troubledSites(now time.Time) (rows []troubledSite, unsaved []un
 	return rows, unsaved
 }
 
-// howSaved says how a site is saved in a place.
-func howSaved(place texts.Text, one api.BackupSite) texts.Text {
-	reason, last := oneReason(one.Error+"\n"+one.Note), lastSaved(one)
-	switch {
-	case last.IsZero():
-		return texts.Of("backups.site_none", "place", place, "reason", reason)
-	case one.Error == "" && one.Note == "":
-		return texts.Of("backups.site_old", "place", place, "time", last)
-	case len(one.Lacks) > 0:
-		return texts.Of("backups.site_last_but", "place", place, "reason", reason, "time", last)
+// sayHowSaved has the reasons, and then when the last backup was.
+func sayHowSaved(place texts.Text, states []siteState, one api.BackupSite, newest *api.BackupSnapshot) howSaved {
+	saved := howSaved{Place: place}
+	for _, state := range states {
+		if state.Says != nil {
+			saved.Says = append(saved.Says, state.Says)
+		}
 	}
-	return texts.Of("backups.site_last", "place", place, "reason", reason, "time", last)
+	saved.Says = append(saved.Says, lastOfSite(one, newest))
+	return saved
 }
 
 // keptWhere says for how long backups are kept, once if that is the same everywhere, and which number of days the command

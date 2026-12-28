@@ -45,16 +45,20 @@ If one place fails, the other one goes on. The **Dashboard** and **Backups** pag
 
 ### What the page Backups says
 
-Under **State**, each place has a word that says how it is. **In order** means that the last backup has everything of every site, that it is recent, and that the last check has found nothing. Otherwise you find one of these:
+Under **State**, each place has a word that says how it is. If several are true, it is the worst one, and the reasons of the others are there as well. **In order** means that the last backup of everything has succeeded and is recent, that every site is saved with all that belongs to it, that the last check has found nothing, and that old backups are deleted. Otherwise you find one of these:
 
-- **Failed** or **Too old**: nothing new is saved in this place. The reason is at the top of the page.
+- **Failed**: the last backup of everything did not succeed, or not for everything. The reason is at the top of the page.
+- **Too old** or **Overdue**: the last one that succeeded is too long ago, or none has ended yet. If the server was off for some time, a new one begins by itself, and the page says that.
+- **Cut off**: a backup of everything did not come to its end, for example because the server was restarted. What it had not come to has only its earlier backups. **Back up everything now** makes up for it.
 - **Maybe damaged**: the weekly check has found a problem. **What to do** leads to the [steps for that](#when-something-goes-wrong).
-- **Not complete**: a site could not be saved, or something of it is missing. The list **Sites with a problem** says which site and why. **Open** leads to its tab **Backups**, where you can start a backup of it or restore an earlier one.
-- **Not all sites yet**: a new site waits for its first backup. The next backup of everything has it.
-- **Old ones stay**: new backups are made, but no old one is deleted, so they need more and more space. The reason is above the name of the place.
+- **Not complete**: a site could not be saved, something of it is missing, or something else was at work with it, so the last backup of everything left it out. The list **Sites with a problem** says which site and why. **Open** leads to its tab **Backups**, where you can start a backup of it or restore an earlier one.
+- **Not all sites yet**: a site was created or brought back since the last backup of everything.
+- **Old ones stay**: no old backup is deleted, so they need more and more space. The reason is above the name of the place.
 - **Not checked**: the last check is more than three weeks ago, or there was none yet.
 - **Time not certain**: something there has a time in the future, so the clock of the server is wrong now or was wrong then. Until that is clear, nobody can say how old the backups are.
-- **Not used yet**: the place is new, and the first backup is still to come.
+- **Address not known**: the settings of the remote place cannot be read. `sudo simple-panel backup setup` makes new ones.
+- **Not used yet** or **No new one yet**: the first backup of everything is still to come.
+- **Not known**: the same, but the server does not tell since when it runs, so nobody can say whether one is overdue.
 
 **Recovery key**, further down, has the command that shows the key as long as the server works, in case nobody has written it down.
 
