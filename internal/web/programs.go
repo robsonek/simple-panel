@@ -290,60 +290,63 @@ func starts(program api.Program, found *api.ProgramStatus, site store.Site) bool
 // changes says what it does to apply all programs again. The server has answered. Whatever starts is named with
 // its command, because this is what a code confirms. It is nothing if the server has all, and only has to finish what was
 // cut off.
-func (all sitePrograms) changes() (changes []string) {
+func (all sitePrograms) changes() (changes []texts.Text) {
 	for _, wanted := range all.list.Programs {
-		if text := changeOf(wanted, all.onServer(wanted.Name), all.site); text != "" {
-			changes = append(changes, "The program "+wanted.Name.String()+" "+text)
-		}
+		changes = append(changes, changeOf(wanted, all.onServer(wanted.Name), all.site)...)
 	}
 	for _, name := range all.list.Going {
 		if all.onServer(name) != nil {
-			changes = append(changes, fmt.Sprintf("The program %s is deleted with its log. What it does not finish within %d seconds is cut off.", name, int(api.ProgramGrace.Seconds())))
+			changes = append(changes, texts.Of("sites_programs.ask_all_deleted", "name", name, "seconds", int(api.ProgramGrace.Seconds())))
 		}
 	}
 	return changes
 }
 
-// changeOf says what becomes of a program that is applied again, or returns "". found is what the server has, or
-// nil.
-func changeOf(wanted api.Program, found *api.ProgramStatus, site store.Site) string {
-	begins, command := starts(wanted, found, site), "\nCommand: "+visible([]byte(wanted.Command))
-	then := " and started." // with begins
-	if !site.Spec.Enabled {
-		then = ". It starts once the site is enabled."
-	} else if isPaused(found) {
-		then = ". It starts once its pause has ended, or somebody restarts it."
-	}
+// changeOf says what becomes of a program that is applied again, line by line, or returns nothing. found is what the server
+// has, or nil.
+func changeOf(wanted api.Program, found *api.ProgramStatus, site store.Site) []texts.Text {
+	begins, name, command := starts(wanted, found, site), wanted.Name, commandOf(wanted)
 	switch {
+	case found == nil && begins && site.Spec.Enabled:
+		return []texts.Text{texts.Of("sites_programs.ask_all_set_up", "name", name), command}
 	case found == nil && begins:
-		return "is set up" + then + command
+		return []texts.Text{texts.Of("sites_programs.ask_all_set_up_enabled", "name", name), command}
 	case found == nil:
-		return "is set up, and stays off." + command
+		return []texts.Text{texts.Of("sites_programs.ask_all_set_up_off", "name", name), command}
 	case found.Program != wanted:
-		text, before := "is changed.", inLines(settingsBesides(found.Program, wanted))
-		if begins {
-			text = "is changed" + then
+		lines := []texts.Text{texts.Of("sites_programs.ask_all_changed", "name", name)}
+		switch {
+		case !begins:
+		case !site.Spec.Enabled:
+			lines[0] = texts.Of("sites_programs.ask_all_changed_enabled", "name", name)
+		case isPaused(found):
+			lines[0] = texts.Of("sites_programs.ask_all_changed_paused", "name", name)
+		default:
+			lines[0] = texts.Of("sites_programs.ask_all_changed_started", "name", name)
 		}
 		if begins && found.Command == wanted.Command { // or it is among the settings
-			text += command
+			lines = append(lines, command)
 		}
+		lines = append(lines, settingsBesides(wanted, found.Program)...)
+		lines = append(lines, texts.Of("sites_programs.ask_until_now"))
+		lines = append(lines, settingsBesides(found.Program, wanted)...)
 		if notRunning(*found, site) {
-			before += "\nIt does not run."
+			lines = append(lines, texts.Of("sites_programs.ask_not_running"))
 		}
 		if found.Unfinished {
-			before += "\n" + inQuestion(unfinishedProgram)
+			lines = append(lines, unfinishedProgram)
 		}
-		return text + "\n" + inLines(settingsBesides(wanted, found.Program)) + "\nUntil now:\n" + before
+		return lines
 	case found.Unfinished && begins && site.Spec.Enabled:
-		return "is started again, which finishes its last change." + command
+		return []texts.Text{texts.Of("sites_programs.ask_all_again", "name", name), command}
 	case found.Unfinished && begins:
-		return "is stopped, which finishes its last change. It starts once the site is enabled." + command
+		return []texts.Text{texts.Of("sites_programs.ask_all_stopped_enabled", "name", name), command}
 	case found.Unfinished:
-		return "is stopped, which finishes its last change."
+		return []texts.Text{texts.Of("sites_programs.ask_all_stopped", "name", name)}
 	case begins:
-		return "is started. It does not run now." + command
+		return []texts.Text{texts.Of("sites_programs.ask_all_started", "name", name), command}
 	}
-	return ""
+	return nil
 }
 
 // unfinishedProgram is for a program whose record on the server is ahead of what systemd does.
@@ -635,18 +638,32 @@ func programWords(program api.Program) string {
 	return inQuestion(commandOf(program)) + "\n" + inQuestion(settings...)
 }
 
-// runsAs begins a question about a program with who it is.
-func runsAs(program api.Program, site store.Site) string {
-	begins := "It"
-	switch {
+// runsAs says in a question who a program is.
+func runsAs(program api.Program, site store.Site) texts.Text {
+	switch user := site.Spec.User; {
 	case !program.Enabled && !site.Spec.Enabled:
-		begins = "Once it is switched on and the site is enabled, it"
+		return texts.Of("sites_programs.ask_runs_both", "user", user)
 	case !program.Enabled:
-		begins = "Once it is switched on, it"
+		return texts.Of("sites_programs.ask_runs_off", "user", user)
 	case !site.Spec.Enabled:
-		begins = "The site is disabled. Once it is enabled, the program"
+		return texts.Of("sites_programs.ask_runs_disabled", "user", user)
+	default:
+		return texts.Of("sites_programs.ask_runs", "user", user)
 	}
-	return fmt.Sprintf("%s runs all the time as the user %s", begins, site.Spec.User)
+}
+
+// runsAndReads is runsAs for a new program, with what that user can do.
+func runsAndReads(program api.Program, site store.Site) texts.Text {
+	switch user := site.Spec.User; {
+	case !program.Enabled && !site.Spec.Enabled:
+		return texts.Of("sites_programs.ask_runs_reads_both", "user", user)
+	case !program.Enabled:
+		return texts.Of("sites_programs.ask_runs_reads_off", "user", user)
+	case !site.Spec.Enabled:
+		return texts.Of("sites_programs.ask_runs_reads_disabled", "user", user)
+	default:
+		return texts.Of("sites_programs.ask_runs_reads", "user", user)
+	}
 }
 
 // programsTab is the data of the Programs tab.
@@ -957,8 +974,7 @@ func (s *server) prepareNewProgram(w http.ResponseWriter, r *http.Request) (desc
 	if !ok {
 		return "", false, err
 	}
-	return fmt.Sprintf("This adds the program %s to %s. %s, who can change all files of the site and read the passwords in them.\n%s",
-		program.Name, all.site.Spec.Domain, runsAs(program, all.site), programWords(program)), true, nil
+	return inQuestion(texts.Of("sites_programs.ask_add", "name", program.Name, "site", all.site.Spec.Domain), runsAndReads(program, all.site)) + "\n" + programWords(program), true, nil
 }
 
 // createProgram runs after prepareNewProgram and with a valid code.
@@ -1037,7 +1053,7 @@ func (s *server) prepareApplication(w http.ResponseWriter, r *http.Request) (des
 		return "", true, nil
 	}
 	visitOf(r).needsCode = s.starting(all)
-	return fmt.Sprintf("This applies all programs of %s again, which run as the user %s.\n%s", all.site.Spec.Domain, all.site.Spec.User, strings.Join(changes, "\n")), true, nil
+	return inQuestion(texts.Of("sites_programs.ask_apply", "site", all.site.Spec.Domain, "user", all.site.Spec.User)) + "\n" + inLines(changes), true, nil
 }
 
 // applyPrograms runs after prepareApplication. It has the agent set up all programs as the panel lists them.
@@ -1101,31 +1117,32 @@ func (s *server) prepareProgramChange(w http.ResponseWriter, r *http.Request) (d
 	if !ok || !row.needsCode(program, all.site) {
 		return "", ok, err
 	}
-	does := "changes the program %s of %s"
+	name, domain := program.Name, all.site.Spec.Domain
+	does := texts.Of("sites_programs.ask_change", "name", name, "site", domain)
 	switch {
 	case row.Unlisted:
-		does = "takes over the program %s of %s, which only the server has, and changes it"
+		does = texts.Of("sites_programs.ask_take_over", "name", name, "site", domain)
 	case row.present == nil:
-		does = "sets up the program %s of %s, which the server does not have"
+		does = texts.Of("sites_programs.ask_set_up", "name", name, "site", domain)
 	case program.Command == row.Command && !row.Enabled:
-		does = "switches the program %s of %s on"
+		does = texts.Of("sites_programs.ask_switch_on", "name", name, "site", domain)
 	case program.Command == row.Command && !all.site.Spec.Enabled:
-		does = "finishes the last change of the program %s of %s"
+		does = texts.Of("sites_programs.ask_finish", "name", name, "site", domain)
 	case program.Command == row.Command:
-		does = "starts the program %s of %s again"
+		does = texts.Of("sites_programs.ask_start_again", "name", name, "site", domain)
 	}
-	description = fmt.Sprintf("This "+does+". %s. From then on:\n%s", program.Name, all.site.Spec.Domain, runsAs(program, all.site), programWords(program))
+	description = inQuestion(does, runsAs(program, all.site), texts.Of("sites_programs.ask_from_then_on")) + "\n" + programWords(program)
 	if row.present != nil {
-		description += "\nUntil now:\n" + programWords(row.Program)
+		description += "\n" + inQuestion(texts.Of("sites_programs.ask_until_now")) + "\n" + programWords(row.Program)
 	}
 	if row.present != nil && row.present.Unfinished {
 		description += "\n" + inQuestion(unfinishedProgram)
 	}
 	if row.present != nil && row.present.State != api.ProgramOff && row.present.State != api.ProgramPaused {
-		description += "\nThe present one may first finish what it is doing."
+		description += "\n" + inQuestion(texts.Of("sites_programs.ask_present"))
 	}
 	if isPaused(row.present) {
-		description += "\nIt is paused with the command \"simple-panel program stop\". So it starts only once the site ends that, or once somebody restarts it here."
+		description += "\n" + inQuestion(texts.Of("sites_programs.ask_paused"))
 	}
 	return description, true, nil
 }
@@ -1170,12 +1187,11 @@ func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (
 	case !begins && row.state() != api.ProgramRuns:
 		return "", true, nil
 	case !begins:
-		return fmt.Sprintf("This restarts the program %s of %s. It may first finish what it is doing, for which it has %s. What is not done by then is cut off.",
-			row.Name, all.site.Spec.Domain, counted(row.StopMinutes, "minute")), true, nil
+		return inQuestion(texts.Of("sites_programs.ask_restart", "name", row.Name, "site", all.site.Spec.Domain, "n", row.StopMinutes)), true, nil
 	}
-	description = fmt.Sprintf("This starts the program %s of %s again. %s.\n%s", row.Name, all.site.Spec.Domain, runsAs(row.Program, all.site), programWords(row.Program))
+	description = inQuestion(texts.Of("sites_programs.ask_start_again", "name", row.Name, "site", all.site.Spec.Domain), runsAs(row.Program, all.site)) + "\n" + programWords(row.Program)
 	if isPaused(row.present) {
-		description += "\nIt is paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pause."
+		description += "\n" + inQuestion(texts.Of("sites_programs.ask_ends_pause"))
 	}
 	return description, true, nil
 }
@@ -1203,30 +1219,30 @@ func (s *server) prepareProgramDeletion(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return "", false, err
 	}
-	what := fmt.Sprintf("This deletes the program %s of %s", row.Name, all.site.Spec.Domain)
+	name, domain, grace := row.Name, all.site.Spec.Domain, int(api.ProgramGrace.Seconds())
+	goes := []texts.Text{texts.Of("sites_programs.ask_delete", "name", name, "site", domain)}
 	if row.Unlisted && !row.Going {
-		what += " that only the server has. The panel cannot bring it back"
+		goes[0] = texts.Of("sites_programs.ask_delete_unlisted", "name", name, "site", domain)
 	}
-	what += ". Its log goes as well."
-	grace := int(api.ProgramGrace.Seconds())
 	// What it does now counts, and not whether it is switched on: it can still be at work long after that.
 	switch {
 	case row.present == nil || row.present.State == api.ProgramOff || row.present.State == api.ProgramPaused:
 	case row.present.State == api.ProgramFinishing && !all.site.Spec.Enabled:
-		what += " It still finishes its work, and is cut off in a moment in any case, because the site is disabled."
+		goes = append(goes, texts.Of("sites_programs.ask_cut_off_soon"))
 	case row.present.State == api.ProgramFinishing:
-		what += " It still finishes its work"
+		cuts := texts.Of("sites_programs.ask_finishing", "seconds", grace)
 		if !row.present.Until.IsZero() {
-			what += ", for which it has time until " + cronTime(row.present.Until, time.UTC)
+			cuts = texts.Of("sites_programs.ask_finishing_until", "until", row.present.Until, "seconds", grace)
 		}
-		what += fmt.Sprintf(". A deletion cuts that off after %d seconds. If that must not happen, ", grace)
+		instead := texts.Of("sites_programs.ask_wait")
 		if row.present.Enabled { // then it starts again after that, and is never off
-			what += "switch it off first, and "
+			instead = texts.Of("sites_programs.ask_switch_off_first")
 		}
-		what += "delete it once it is off."
+		goes = append(goes, cuts, instead)
 	default:
-		what += fmt.Sprintf(" It has %d seconds to finish what it is doing. What takes longer is cut off. If that must not happen, switch it off first, and delete it once it is off.", grace)
+		goes = append(goes, texts.Of("sites_programs.ask_seconds", "seconds", grace), texts.Of("sites_programs.ask_switch_off_first"))
 	}
+	what := inQuestion(goes...)
 	what += "\n" + programWords(row.Program)
 	if row.present != nil && row.present.Unfinished {
 		what += "\n" + inQuestion(unfinishedProgram)
