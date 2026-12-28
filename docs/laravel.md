@@ -122,7 +122,7 @@ Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION
 
    ```sh
    cd current
-   php ../composer.phar require laravel/horizon
+   php ../composer.phar require --update-no-dev laravel/horizon
    php artisan horizon:install
    cd ..
    ```
