@@ -263,6 +263,20 @@ func TestRootReadsNoMoreThanItsLimit(t *testing.T) {
 	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) || last.Temporary != (api.Amount{}) || last.Files.Files == 0 || last.Logs.Files == 0 {
 		t.Errorf("one more: %+v", last)
 	}
+	// Those in /tmp are temporary files as well, and it is said once.
+	for i := range names + 1 {
+		u.write(fmt.Sprintf(hostRoot+"/tmp/%d", i), "")
+	}
+	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) {
+		t.Errorf("both directories: %+v", last)
+	}
+	if err := os.Remove(u.at(hostRoot + "/var/tmp/one-more")); err != nil {
+		t.Fatal(err)
+	}
+	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) || last.Temporary.Files != 1 {
+		t.Errorf("only /tmp: %+v", last)
+	}
+	u.write(hostRoot+"/var/tmp/one-more", "")
 	seen := 0
 	if err := u.eachName(t.Context(), hostRoot+"/var/tmp", func(string) error { seen++; return nil }); err == nil || seen != names {
 		t.Errorf("%d names, %v", seen, err)
@@ -280,7 +294,7 @@ func TestRootReadsNoMoreThanItsLimit(t *testing.T) {
 	}
 
 	// Databases: too many files of one, and too many of them.
-	if err := os.RemoveAll(u.at(hostRoot + "/var/tmp")); err != nil {
+	if err := errors.Join(os.RemoveAll(u.at(hostRoot+"/var/tmp")), os.RemoveAll(u.at(hostRoot+"/tmp"))); err != nil {
 		t.Fatal(err)
 	}
 	u.private("/var/tmp", "sp-fpm-"+user+".service")
