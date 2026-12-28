@@ -214,6 +214,8 @@ sudo apt-mark unhold simple-panel
 sudo apt-get update && sudo apt-get install simple-panel
 ```
 
+This does not work if you have built the package yourself, because then no repository has the panel: build the later version, and install that file with `sudo apt install ./simple-panel_VERSION_amd64.deb`.
+
 If the new version has a fault, leave it installed: the sites do not need the panel. [Report the fault](https://github.com/robsonek/simple-panel/issues), so that the next version repairs it.
 
 ### Where packages come from
