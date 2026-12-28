@@ -126,11 +126,19 @@ func TestACronJobIsNotCalmWhileTheServerHasSomethingElse(t *testing.T) {
 			settings := sitePath(p.site()) + "/settings"
 			p.change(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
+			p.cronState.Jobs[0].Next = time.Time{}
 		},
 		"Every day at 02:30 , not while the site is disabled": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
 			p.change(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
+			p.cronState.Jobs[0].Next = time.Time{}
+		},
+		"The site is disabled in the panel, but the server may still start its jobs. The panel cannot reach": func(p *cronPanel, _ string) {
+			settings := sitePath(p.site()) + "/settings"
+			p.change(p.get(settings), settings, "enabled", "-")
+			p.finish(store.JobFailed, "no")
+			p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, errors.New("no") })
 		},
 		"Disabled Every day at 02:30 , does not start by itself": func(p *cronPanel, path string) {
 			action := fmt.Sprintf("%s/%d/enable", path, p.cronState.Jobs[0].ID)
@@ -159,6 +167,12 @@ func TestACronJobIsNotCalmWhileTheServerHasSomethingElse(t *testing.T) {
 			t.Errorf("%s: the page is calm: %s", says, page.text())
 		}
 	}
+	// The server has the site still enabled, whatever the panel says.
+	still, tab := calmCron(t)
+	settings := sitePath(still.site()) + "/settings"
+	still.change(still.get(settings), settings, "enabled", "-")
+	still.finish(store.JobFailed, "no")
+	wantText(t, "still enabled there", still.get(tab), "but the server may still start its jobs.", calmCronNext)
 	// While something is being applied, files that differ are only a matter of time.
 	p, path := calmCron(t)
 	p.confirmed(p.get(path), path, "schedule", "@daily", "command", "new")
@@ -225,6 +239,7 @@ func TestTheTabCronInAnotherLanguage(t *testing.T) {
 			settings := sitePath(p.site()) + "/settings"
 			p.change(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
+			p.cronState.Jobs[0].Next = time.Time{}
 		},
 		"waits": func(p *cronPanel, path string) {
 			p.confirmed(p.get(path), path, "schedule", "@hourly", "command", "`date`")

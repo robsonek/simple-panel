@@ -5,7 +5,8 @@
 {{$tab := .Tab -}}
 {{template "site-wait" $tab.Wait}}
 {{with $tab.Locked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-{{if not .Spec.Enabled}}{{template "alert" (args "kind" "warning" "text" (text "sites_cron.site_disabled"))}}{{end}}
+{{if $tab.Off}}{{template "alert" (args "kind" "warning" "text" (text "sites_cron.site_disabled"))}}
+{{- else if $tab.MaybeOff}}{{template "alert" (args "kind" "danger" "text" (text "sites_cron.site_maybe_disabled"))}}{{end}}
 {{with $tab.Problem -}}
 <div class="alert alert-danger" role="alert">{{.}}{{if $tab.There}} {{text "sites_cron.about_cron" "server" "/server"}}{{end}}</div>
 {{- end}}

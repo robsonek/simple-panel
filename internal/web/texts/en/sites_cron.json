@@ -5,6 +5,7 @@
   "none": "This site has no cron jobs.",
   "none_listed": "The panel knows no cron jobs of this site.",
   "site_disabled": "The site is disabled, so its jobs do not run.",
+  "site_maybe_disabled": "The site is disabled in the panel, but the server may still start its jobs.",
   "runs_unknown": "{why} So it is not known how the jobs run.",
   "about_cron": "The page [Server](server) says what to do.",
   "job_failed": "**{title}: this job failed.** The server may still have earlier cron jobs than the ones below.",

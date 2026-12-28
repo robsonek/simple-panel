@@ -198,8 +198,9 @@ type cronTab struct {
 	Failed  *store.Job // the one that applied them last, if it did not succeed
 	Wait    string     // to poll while Pending
 
-	siteDisabled bool
-	settled      bool // nothing is about to change the jobs, so a difference is one
+	Off      bool // the site is disabled, for certain also on the server
+	MaybeOff bool // it is disabled in the panel, and the server may still start its jobs
+	settled  bool // nothing is about to change the jobs, so a difference is one
 }
 
 // Reapply reports whether applying the jobs again would help.
@@ -213,6 +214,9 @@ func (t *cronTab) learn(state api.CronStatus) {
 	t.Known, t.Zone, t.Problem = true, state.Zone, state.Problem
 	if t.settled { // otherwise this would be about a passing moment
 		t.Drift, t.Shared = state.Drift, state.Shared
+	}
+	if t.MaybeOff { // the agent gives a time only for a site that it has as enabled
+		t.Off = !slices.ContainsFunc(state.Jobs, func(there api.CronJobStatus) bool { return !there.Next.IsZero() })
 	}
 	zone := zoneOf(state.Zone)
 	for i := range t.Jobs {
@@ -254,7 +258,7 @@ func (t *cronTab) starts(row *cronRow, there *api.CronJobStatus, zone *time.Loca
 	switch {
 	case !t.Known && !row.Off:
 		row.Next = texts.Of("sites_cron.next_unknown")
-	case t.siteDisabled:
+	case t.Off:
 		row.Next = texts.Of("sites_cron.next_site_disabled")
 	case t.Known && there == nil && t.settled:
 		row.Next = texts.Of("sites_cron.next_not_there")
@@ -278,7 +282,7 @@ func (t *cronTab) starts(row *cronRow, there *api.CronJobStatus, zone *time.Loca
 // newCronTab is what the tab and the page of a job have without the agent.
 func newCronTab(site store.Site, list store.CronList, form cronForm) cronTab {
 	form.Hint = commandHint(site.Spec)
-	tab := cronTab{Version: list.Version(), Form: form, Full: len(list.Jobs) >= api.MaxCronJobs, siteDisabled: !site.Spec.Enabled, There: siteSettled(site)}
+	tab := cronTab{Version: list.Version(), Form: form, Full: len(list.Jobs) >= api.MaxCronJobs, MaybeOff: !site.Spec.Enabled, Off: site.Status() == store.SiteDisabled, There: siteSettled(site)}
 	tab.Pending, tab.Failed = splitApply(list.Applied)
 	tab.settled = cronSettled(site, list)
 	for _, job := range list.Jobs {
