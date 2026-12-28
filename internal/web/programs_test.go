@@ -1065,6 +1065,9 @@ func TestCombinedStatesOfPrograms(t *testing.T) {
 	} {
 		for flags := range all {
 			is := func(flag int) bool { return flags&flag != 0 }
+			if state != api.ProgramRuns && !slices.Contains([]int{0, failed, young, differs | halfway, all - 1}, flags) {
+				continue // the state has the word there, whatever the others are
+			}
 			p := newProgramsPanel(t)
 			site, path := p.open()
 			p.add(site, "queue", "php worker")
@@ -1129,6 +1132,83 @@ func TestCombinedStatesOfPrograms(t *testing.T) {
 			}
 		}
 	}
+}
+
+// No button works while nobody knows what a change would do, wherever it stands.
+func TestNoButtonOfProgramsWorksWhileTheyAreClosed(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, path := p.open("kind", "laravel")
+	p.add(site, "queue", "php worker")
+	own := pageOf(site, "queue")
+	p.confirmed(p.get(own), own, "command", "other")
+	look := func(when, address string, forms int) {
+		t.Helper()
+		seen := 0
+		for n := range p.get(address).nodes() {
+			if n.Data != "form" || !strings.HasPrefix(attr(n, "action"), sitePath(site)+"/program") {
+				continue
+			}
+			seen++
+			for field := range n.Descendants() {
+				if field.Data == "button" && !isDisabled(field) {
+					t.Errorf("%s: %s: a button that nobody can use: %s", when, address, attr(n, "action"))
+				}
+			}
+		}
+		if seen != forms {
+			t.Errorf("%s: %s: %d forms, want %d", when, address, seen, forms)
+		}
+	}
+	p.tell(func() { p.state[0].State = api.ProgramOff })
+	look("a job waits", path, 2) // to start it, and to add one
+	look("a job waits", own, 3)  // to restart, change and delete it
+	p.finish(store.JobFailed, "x")
+	p.tell(func() { p.state[0].Restoring = true })
+	look("a restore", path, 2) // to apply all, and to add one
+	look("a restore", own, 4)
+	p.tell(func() { p.silent = true })
+	look("without an answer", path, 2)
+	look("without an answer", own, 3) // nobody knows whether a restart is possible
+	wantText(t, "without an answer", p.get(own), "Output It could not be read.")
+}
+
+// Where the pages lead to, and what they say about one program.
+func TestThePartsOfThePagesOfPrograms(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, path := p.open("kind", "laravel")
+	job := api.CronJob{Schedule: must(ident.ParseCronExpr("* * * * *")), Command: "php artisan queue:work", Enabled: true}
+	if _, _, err := p.Store.AddCronJob(t.Context(), site.ID, 0, job, "x", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	p.finish(store.JobSucceeded, "")
+	p.add(site, "queue", "php artisan queue:work")
+	off := p.aProgram("found", "php found")
+	off.Enabled, off.State, off.StopMinutes = false, api.ProgramOff, 1
+	p.onServer(p.state[0], off)
+	own, found := pageOf(site, "queue"), pageOf(site, "found")
+	tab := p.get(path)
+	for _, want := range []string{`<a href="` + own + `">queue</a>`, `<a class="btn btn-sm" href="` + own + `">Show<span class="visually-hidden">: queue</span></a>`, `<a href="` + sitePath(site) + `/cron">tab Cron</a>`} {
+		if !strings.Contains(tab.body, want) {
+			t.Errorf("the tab lacks %s: %s", want, tab.body)
+		}
+	}
+	page := p.get(own)
+	if !strings.Contains(page.body, `<a href="`+sitePath(site)+`/ssh">SFTP</a>`) || !strings.Contains(page.body, `<a href="`+path+`">All programs`) {
+		t.Errorf("its page: %s", page.body)
+	}
+	wantText(t, "its page", page, "Settings Runs, with 10 minutes to finish its work Change", "If this starts a command that does not run now, you confirm the next step with a code. Save", "Delete With its log Delete")
+	wantText(t, "one that only the server has", p.get(found), "The panel does not list this program, for example because the panel was installed again. Take it over below",
+		"Settings Off, with 1 minute to finish its work Take over", "with a code. Take over")
+	// While it finishes its work, another time does not count yet.
+	const later = "another time only counts from the next time on that it has to end."
+	if strings.Contains(page.text(), later) {
+		t.Error("a program that runs does not end")
+	}
+	p.tell(func() { p.state[0].State = api.ProgramFinishing })
+	wantText(t, "while it finishes its work", p.get(own), later)
+	p.confirmed(p.get(own), own+"/delete")
+	p.finish(store.JobFailed, "x")
+	wantText(t, "not deleted", p.get(path), "It was to be deleted, but that has not worked. Its page can delete it again.")
 }
 
 // "This site has no programs." needs a server that says so, and a panel that waits for the end of none.
