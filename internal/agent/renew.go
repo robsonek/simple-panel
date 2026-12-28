@@ -803,7 +803,18 @@ func (a *Agent) listFiles(ctx context.Context, _ struct{}, _ rpc.Progress) (api.
 		_, stale := now.stale[p.Part]
 		return p.InFiles && !stale || p.Part == setupPart // that could be read just now
 	})
-	list.Problems = texts(failed)
+	// These two are not about files of an earlier version.
+	other := map[string]string{
+		cronPart:  "The cron daemon may not know every change of the jobs of the sites, so a new job may not start, and one that was deleted may go on",
+		redisPart: "The service that comes with the package of Redis may run, and every site could reach it",
+	}
+	for _, p := range failed {
+		if what := other[p.Part]; what != "" {
+			list.Notes = append(list.Notes, what+". The agent tries again by itself. What was in the way: "+p.Text)
+		} else {
+			list.Problems = append(list.Problems, p.String())
+		}
+	}
 	named := func(part string) bool {
 		return slices.ContainsFunc(failed, func(p partProblem) bool { return p.Part == part })
 	}

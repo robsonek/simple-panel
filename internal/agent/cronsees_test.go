@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -124,6 +126,24 @@ func (s *server) inOneSecond(at time.Time, between func()) {
 	}
 }
 
+func (s *server) setTimes(at time.Time, paths ...string) {
+	s.t.Helper()
+	for _, path := range paths {
+		if err := os.Chtimes(s.at(path), at, at); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+}
+
+func (s *server) timeOf(path string) time.Time {
+	s.t.Helper()
+	info, err := os.Stat(s.at(path))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return info.ModTime()
+}
+
 func TestCronSeesEveryChangeWithinOneSecond(t *testing.T) {
 	s, cron := watchedCron(t)
 	spec := phpSite(t, "a.test")
@@ -183,9 +203,9 @@ func TestCronSeesChangesWhateverTheClockSays(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "an old record":
-				s.write(cronTold, "1\n")
+				s.setTimes(time.Unix(firstCronTime+1, 0), cronTold)
 			case "a damaged record":
-				s.write(cronTold, "x")
+				s.setTimes(now, cronTold)
 			}
 			n++
 			s.mustApplyCron(spec, cronJob(t, n, "* * * * *", "true", true))
@@ -207,29 +227,24 @@ func TestCronSeesWhatWasLeftUnfinished(t *testing.T) {
 	cron.look()
 	at := time.Now().Truncate(time.Second)
 	path := cronTablePath(spec.User.String())
-	for _, left := range []string{"new", "changed"} {
+	for _, left := range []string{"new", "changed", "new, and its time is right"} {
 		content := s.read(path)
-		if left == "new" {
+		if left != "changed" {
 			if err := os.Remove(s.at(path)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		set := func(paths ...string) {
-			t.Helper()
-			for _, p := range paths {
-				if err := os.Chtimes(s.at(p), at, at); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		set(crontabDir)
+		s.setTimes(at, crontabDir)
 		if left == "changed" {
 			s.write(path, content+"# before\n")
-			set(path, crontabDir)
+			s.setTimes(at, path, crontabDir)
 		}
 		cron.look()
 		s.write(path, content)
-		set(path, crontabDir)
+		s.setTimes(at, path, crontabDir)
+		if left == "new, and its time is right" {
+			s.setTimes(time.Unix(firstCronTime+5*cronLeap, 0), path)
+		}
 		if len(cron.wrong(nil)) == 0 {
 			t.Fatalf("%s: cron sees it by itself, so this proves nothing", left)
 		}
@@ -242,11 +257,11 @@ func TestCronSeesWhatWasLeftUnfinished(t *testing.T) {
 	}
 
 	// Once all is said, a look changes nothing: cron would read all tables again each time.
-	before, told := cron.dir, s.read(cronTold)
+	before, told := cron.dir, s.timeOf(cronTold)
 	if err := s.tellCronAll(); err != nil {
 		t.Fatal(err)
 	}
-	if cron.look(); cron.dir != before || s.read(cronTold) != told {
+	if cron.look(); cron.dir != before || !s.timeOf(cronTold).Equal(told) {
 		t.Error("cron is told again although nothing has changed")
 	}
 	// Without cron there is nothing to do, and nothing is made.
@@ -268,19 +283,14 @@ func TestTheRenewalTellsCron(t *testing.T) {
 	s.apply(spec)
 	s.mustApplyCron(spec, cronJob(t, 1, "* * * * *", "true", true))
 	at := time.Now().Truncate(time.Second)
-	for _, path := range []string{cronTablePath(spec.User.String()), crontabDir} {
-		if err := os.Chtimes(s.at(path), at, at); err != nil {
-			t.Fatal(err)
-		}
-	}
+	s.setTimes(at, cronTablePath(spec.User.String()), crontabDir)
 	r := &renewal{}
 	s.renewServer(gently(context.Background()), r, nil)
 	if i := slices.IndexFunc(r.Problems, func(p partProblem) bool { return p.Part == cronPart }); i >= 0 {
 		t.Error(r.Problems[i])
 	}
-	info, err := os.Stat(s.at(crontabDir))
-	if err != nil || !isCronTime(info.ModTime()) {
-		t.Errorf("%v, %v", info.ModTime(), err)
+	if at := s.timeOf(crontabDir); !isCronTime(at) {
+		t.Errorf("the directory has the time %v", at)
 	}
 	if wrong := cron.wrong(nil); len(wrong) > 0 {
 		t.Error(wrong)
@@ -295,7 +305,7 @@ func TestCronSeesTheEndOfAJobOnAFullDisk(t *testing.T) {
 	s.mustApplyCron(spec, cronJob(t, 1, "* * * * *", "true", true))
 	cron.look()
 	s.Agent.write = func(string, []byte, fs.FileMode, int, int) error { return errors.New("no space left on device") }
-	for range 2 { // the number must grow without the record
+	for range 2 { // the number grows, although nothing can be written
 		before := cron.dir
 		if err := s.tellCron(cronTablePath(spec.User.String())); err != nil {
 			t.Fatal(err)
@@ -309,5 +319,148 @@ func TestCronSeesTheEndOfAJobOnAFullDisk(t *testing.T) {
 	}
 	if wrong := cron.wrong(nil); len(wrong) > 0 || len(cron.tables) > 0 {
 		t.Errorf("%s, %v", wrong, cron.tables)
+	}
+}
+
+// Within one minute, the last table goes, somebody else changes the directory, and a new table comes. No time is left there that
+// tells the last number. The disk was full for the first of these, and the record can have been lost.
+func TestCronNeverGetsANumberTwice(t *testing.T) {
+	for _, record := range []string{"there", "missing", "from before", "missing, and cannot be made"} {
+		t.Run(record, func(t *testing.T) {
+			s, cron := watchedCron(t)
+			one, two := phpSite(t, "a.test"), phpSite(t, "b.test")
+			s.apply(one)
+			s.apply(two)
+			job := cronJob(t, 1, "* * * * *", "true", true)
+			s.mustApplyCron(one, job)
+			early := s.timeOf(cronTold)
+			s.mustApplyCron(two, job)
+			s.mustApplyCron(two)
+			s.mustApplyCron(two, job)
+			full := func(string, []byte, fs.FileMode, int, int) error { return errors.New("no space left on device") }
+			if strings.HasPrefix(record, "missing") {
+				if err := os.Remove(s.at(cronTold)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.Agent.write = full
+			if err := s.remove(cronTablePath(two.User.String())); err != nil {
+				t.Fatal(err)
+			}
+			if record != "missing, and cannot be made" {
+				s.Agent.write = sysrun.WriteFile
+			}
+			if record == "from before" {
+				s.setTimes(early, cronTold)
+			}
+			cron.look() // notes the number
+			s.write(crontabDir+"/other", "* * * * * root true\n")
+			s.write(cronTablePath(two.User.String()), "* * * * * root again\n")
+			if err := s.tellCron(cronTablePath(two.User.String())); err != nil {
+				t.Fatal(err)
+			}
+			if wrong := cron.wrong(nil); len(wrong) > 0 {
+				t.Error(wrong)
+			}
+		})
+	}
+}
+
+// A job is asked for again after an attempt that has failed, or was cut off, when the table was in place already.
+func TestCronSeesAJobThatIsAskedForAgain(t *testing.T) {
+	s, cron := watchedCron(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	at := time.Now().Truncate(time.Second)
+	s.setTimes(at, crontabDir)
+	cron.look()
+	job := cronJob(t, 1, "* * * * *", "true", true)
+	s.mustApplyCron(spec, job)
+	s.setTimes(at, cronTablePath(spec.User.String()), crontabDir)
+	if len(cron.wrong(nil)) == 0 {
+		t.Fatal("cron sees it by itself, so this proves nothing")
+	}
+	s.mustApplyCron(spec, job)
+	if wrong := cron.wrong(nil); len(wrong) > 0 {
+		t.Error(wrong)
+	}
+}
+
+// Only a hand can bring a number to the end of the ten years. The numbers must not stop there.
+func TestCronSeesChangesAtTheEndOfTheNumbers(t *testing.T) {
+	end := time.Unix(lastCronTime-1, 0)
+	for name, paths := range map[string][]string{"a table": {"/etc/cron.d/sp-other"}, "the directory": {crontabDir}, "the record": {cronTold},
+		"all": {"/etc/cron.d/sp-other", crontabDir, cronTold}} {
+		t.Run(name, func(t *testing.T) {
+			s, cron := watchedCron(t)
+			spec := phpSite(t, "a.test")
+			s.apply(spec)
+			s.mustApplyCron(spec, cronJob(t, 1, "* * * * *", "true", true))
+			s.write("/etc/cron.d/sp-other", "* * * * * root true\n")
+			s.setTimes(end, paths...)
+			cron.look()
+			seen := map[int64]bool{cron.dir: true}
+			for n := range int64(4) {
+				s.mustApplyCron(spec, cronJob(t, n+2, "* * * * *", "true", true))
+				if wrong := cron.wrong(nil); len(wrong) > 0 {
+					t.Errorf("change %d: %v", n, wrong)
+				}
+				if seen[cron.dir] {
+					t.Errorf("change %d gets the time %d again", n, cron.dir)
+				}
+				seen[cron.dir] = true
+			}
+		})
+	}
+}
+
+// The time must not go to the file that a link leads to.
+func TestTellingCronFollowsNoLink(t *testing.T) {
+	s, _ := watchedCron(t)
+	path, target := cronTablePath("sp_a"), "/root/mine"
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	s.write(target, "mine")
+	s.setTimes(at, target)
+	if err := os.Symlink(s.at(target), s.at(path)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(s.tellCron(path), s.tellCronAll()); err != nil {
+		t.Fatal(err)
+	}
+	if now := s.timeOf(target); !now.Equal(at) {
+		t.Errorf("the file has the time %v and not %v", now, at)
+	}
+}
+
+// Whoever looks for a change of somebody else finds the time in the log. What fails is no file of an earlier version.
+func TestWhatIsSaidAboutTheTimesOfCron(t *testing.T) {
+	s, _ := watchedCron(t)
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
+	at := time.Date(2026, 12, 24, 3, 4, 5, 0, time.UTC)
+	s.write(cronTablePath("sp_a"), "* * * * * root true\n")
+	s.setTimes(at, cronTablePath("sp_a"), crontabDir)
+	if err := s.tellCronAll(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{crontabDir, cronTablePath("sp_a")} {
+		if want := "path=" + path + " changed=2026-12-24T03:04:05Z\n"; !strings.Contains(log.String(), want) {
+			t.Errorf("no %q in\n%s", want, log.String())
+		}
+	}
+
+	s.write(SetupPath, `{"Finished": true}`)
+	s.renewal = &renewal{Problems: []partProblem{{Part: cronPart, Text: "read-only file system"}, {Part: logPart, Text: "something"}}}
+	list, err := s.listFiles(t.Context(), struct{}{}, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Problems) != 1 || strings.Contains(list.Problems[0], "read-only") ||
+		!slices.ContainsFunc(list.Notes, func(note string) bool {
+			return strings.Contains(note, "a new job may not start") && strings.HasSuffix(note, "read-only file system")
+		}) {
+		t.Errorf("problems %q, notes %q", list.Problems, list.Notes)
 	}
 }

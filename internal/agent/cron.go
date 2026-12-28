@@ -443,8 +443,10 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 		return nil
 	}
 	// A new table makes cron read all of them again, so only when it differs.
-	if due, err := a.mustWrite(own, &table); err != nil || !due {
+	if due, err := a.mustWrite(own, &table); err != nil {
 		return err
+	} else if !due {
+		return a.tellCronAll() // an attempt that was cut off or has failed may not have got there
 	}
 	return a.writeFile(table)
 }
