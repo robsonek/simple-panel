@@ -514,7 +514,7 @@ func checkGuardUnderSignals(t *testing.T) {
 	// The check itself: it has to see a run that crashes before it loads anything, and one that lacks a program.
 	const path = "/usr/local/lib/sp-test-guard.py"
 	for script, want := range map[string]string{
-		"import os, signal; os.kill(os.getpid(), signal.SIGSEGV)": "segmentation fault",
+		"import os, signal; os.kill(os.getpid(), signal.SIGSEGV)":                                                                                  "segmentation fault",
 		"import os, subprocess, sys; code = subprocess.call(['/usr/bin/simple-panel', 'guard']); os.remove('" + programs[0] + "'); sys.exit(code)": "lacks " + programs[0],
 	} {
 		write(t, path, script)
