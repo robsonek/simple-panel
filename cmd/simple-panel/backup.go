@@ -27,9 +27,15 @@ import (
 const backupUsage = `usage: simple-panel backup setup [FLAGS]            add or change the remote repository
        simple-panel backup forget-remote [--yes]   give up the remote repository; nothing in
                                                    it is deleted
-       simple-panel backup retention --days N [--only local|remote]
-                                                   keep backups for N days, at least 3, and
-                                                   remove older ones from this server now
+       simple-panel backup retention               show for how long backups are kept, and
+                                                   how much space more of them may need
+       simple-panel backup retention [--days N] [--weeks N] [--months N]
+                                     [--only local|remote] [--yes]
+                                                   keep all of the last N days, at least 3,
+                                                   and one of each of the last N weeks and
+                                                   months that have one; what you leave out
+                                                   stays as it is. Older ones go from this
+                                                   server now
        simple-panel backup limit --hours N         give the backup of each site N hours in
                                                    each place, 6 unless you change it
        simple-panel backup unlock [--from local|remote] [--force]
@@ -200,25 +206,116 @@ func forgotten(place operations.ForgottenRemote) string {
 }
 
 func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {
-	days := flags.Int("days", 0, "")
-	only := ""
+	var change operations.RetentionChange
+	number := func(into **int) func(string) error {
+		return func(s string) error {
+			n, err := strconv.Atoi(s)
+			if err != nil {
+				return errors.New("must be a number")
+			}
+			*into = &n
+			return nil
+		}
+	}
+	flags.Func("days", "", number(&change.Days))
+	flags.Func("weeks", "", number(&change.Weeks))
+	flags.Func("months", "", number(&change.Months))
 	flags.Func("only", "", func(s string) error {
 		if s != api.BackupLocal && s != api.BackupRemote {
 			return errors.New("must be local or remote")
 		}
-		only = s
+		change.Only = s
 		return nil
 	})
+	sure := flags.Bool("yes", false, "")
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err
 	}
+	if change.Days == nil && change.Weeks == nil && change.Months == nil {
+		return func(ctx context.Context) error {
+			places, err := operations.New(sysrun.Exec{}).PlanRetention(ctx, change)
+			for _, place := range places {
+				fmt.Fprintln(stdout, strings.Join(place.Describe(), "\n"))
+			}
+			return err
+		}, nil
+	}
 	return alone(func(ctx context.Context) error {
-		if err := operations.New(sysrun.Exec{}).SetRetention(ctx, operations.RetentionChange{Days: days, Only: only}, printTo(stdout)); err != nil {
+		q := &asker{ctx: ctx}
+		defer q.close()
+		confirm := func(question string) error {
+			if err := q.open(); err != nil {
+				return errors.New("there is no terminal to ask questions on; nothing was changed. In a script, use --yes")
+			}
+			_, err := q.answer(question, yes)
 			return err
 		}
-		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.retention", strings.TrimSpace(fmt.Sprintf("%d days %s", *days, only)))
+		if err := changeRetention(ctx, operations.New(sysrun.Exec{}), change, *sure, confirm, stdout); err != nil {
+			return err
+		}
+		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.retention", said(change))
 		return nil
 	}), nil
+}
+
+// keeper is what decides for how long backups are kept.
+type keeper interface {
+	PlanRetention(context.Context, operations.RetentionChange) ([]operations.RetentionPlace, error)
+	SetRetention(context.Context, operations.RetentionChange, rpc.Progress) error
+}
+
+// changeRetention says what a change means in each place, has it confirmed where that is needed, and makes it.
+func changeRetention(ctx context.Context, a keeper, change operations.RetentionChange, sure bool, confirm func(question string) error, stdout io.Writer) error {
+	confirmed := ""
+	for {
+		places, err := a.PlanRetention(ctx, change)
+		if err != nil {
+			return err
+		}
+		var questions, facts []string
+		for _, place := range places {
+			facts = append(facts, place.More()...)
+			if place.NeedsAnswer() {
+				questions = append(questions, place.Question())
+			} else if going := place.Going(); going != "" {
+				facts = append(facts, going)
+			}
+		}
+		question := strings.Join(questions, "\n")
+		// It can be another one after the answer, because a backup has ended meanwhile: then more go than was
+		// confirmed.
+		if question == "" || question != confirmed {
+			for _, line := range append(facts, questions...) {
+				fmt.Fprintln(stdout, line)
+			}
+		}
+		if sure || question == confirmed || question == "" {
+			break
+		}
+		if err := confirm("Is that right? Enter yes."); err != nil {
+			return err
+		}
+		confirmed = question
+	}
+	return a.SetRetention(ctx, change, printTo(stdout))
+}
+
+// said is a change for the log: only what root has given.
+func said(change operations.RetentionChange) string {
+	var all []string
+	for _, unit := range []struct {
+		n    *int
+		name string
+	}{{change.Days, "days"}, {change.Weeks, "weeks"}, {change.Months, "months"}} {
+		if unit.n != nil {
+			all = append(all, fmt.Sprintf("%d %s", *unit.n, unit.name))
+		}
+	}
+	text := strings.Join(all, ", ")
+	if change.Only != "" {
+		text += ", only " + change.Only
+	}
+	return text
 }
 
 func backupLimit(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {
