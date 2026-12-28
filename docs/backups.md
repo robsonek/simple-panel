@@ -93,7 +93,7 @@ Next to the days, that keeps for each site the newest backup of each of the last
 
 The remote place often has more room than the server. `--only local` or `--only remote` counts for one of them, for example `sudo simple-panel backup retention --days 14 --months 24 --only remote`.
 
-A version before 0.5, to which you [should not go back](server.md#going-back-to-an-earlier-version), cannot read weeks, months or different times for the places. It deletes no old backup then, and its page **Backups** says that the state is not known, until you run `sudo simple-panel backup retention --days N` there. That deletes the weekly and monthly ones.
+A version before 0.5, to which you [should not go back](server.md#going-back-to-an-earlier-version), cannot read weeks, months or different times for the places. It deletes no old backup then. Do not run `sudo simple-panel backup retention --days N` there: that deletes the weekly and monthly ones.
 
 ### When all backups of a site go
 
