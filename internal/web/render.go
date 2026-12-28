@@ -213,8 +213,8 @@ func (s *server) execute(w http.ResponseWriter, status int, name, block string, 
 	if err := t.ExecuteTemplate(&b, block, data); err != nil {
 		return err
 	}
-	if _, after, found := bytes.Cut(b.Bytes(), []byte(texts.Unwritten)); found {
-		return fmt.Errorf("the page %s shows a text without {{say}}: %.60s", name, after)
+	if key := texts.FindUnwritten(b.Bytes()); key != "" {
+		return fmt.Errorf("the page %s shows a text without {{say}}: %s", name, key)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

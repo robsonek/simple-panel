@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -439,6 +440,9 @@ type networkView struct {
 func (v networkView) Listed() bool {
 	return v.Now.Closed && sameNetwork(*v.Now.Network, v.Spec.Network) && len(v.Exceptions) > 0
 }
+
+// Overview is the address of the overview of the site.
+func (v networkView) Overview() string { return fmt.Sprintf("/sites/%d", v.ID) }
 
 // Restricted says of a proxy site that its application is not closed, where nothing else on the page does.
 func (v networkView) Restricted() string {
