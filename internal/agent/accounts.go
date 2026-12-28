@@ -31,6 +31,8 @@ const (
 	// somewhere never belong to another one. A person can have one as well, see people.
 	minUID = 20000
 	maxUID = 29999
+	// fewUIDs that are left for new sites are no reason to go on without somebody who can make room.
+	fewUIDs = 100
 )
 
 // accounts records which system users belong to the panel. An entry is written
@@ -172,10 +174,10 @@ func (a *Agent) peopleUIDs() []int {
 	return slices.Compact(uids)
 }
 
-// remember adds the numbers of the range that others than sites have at present, as an account or a group, and reports whether that
-// changes anything. No site gets one of them later either.
-func (accts *accounts) remember(users, groups map[string]int) bool {
-	seen := slices.Clone(accts.Seen)
+// remember adds the numbers of the range that others than sites have at present, as an account or a group, and those in more, and
+// reports whether that changes anything. No site gets one of them later either.
+func (accts *accounts) remember(users, groups map[string]int, more ...int) bool {
+	seen := slices.Concat(accts.Seen, more)
 	for _, ids := range []map[string]int{users, groups} {
 		for name, id := range ids {
 			if _, site := accts.Users[name]; !site && id >= minUID && id <= maxUID {
@@ -192,8 +194,49 @@ func (accts *accounts) remember(users, groups map[string]int) bool {
 	return true
 }
 
-// rememberOthers writes that down without a new site. The caller has changeLock.
-func (a *Agent) rememberOthers() error {
+// learn makes every number count as used that anything on the server says a site has or had, and that others have. The record
+// says it by itself, unless it is lost or somebody has put back an earlier one. It reports whether that adds a number of a site,
+// and whether it changes anything.
+func (a *Agent) learn(accts *accounts, users, groups map[string]int) (ofSite, changed bool, err error) {
+	traces, was, err := a.numbersOfSites(users, groups)
+	if err != nil {
+		return false, false, err
+	}
+	for _, acct := range accts.Users {
+		traces, was = append(traces, acct.UID), true
+	}
+	if accts.NextUID == 0 {
+		// Written down also without a new site: if whoever has the highest number goes later, nothing says any more where it was.
+		if accts.NextUID, err = startOfNumbers(users, groups, traces, was); err != nil {
+			return false, false, err
+		}
+		ofSite = accts.NextUID > minUID
+	}
+	person := map[int]bool{}
+	for _, ids := range []map[string]int{users, groups} {
+		for name, id := range ids {
+			person[id] = person[id] || !sshd.Match(siteUsers, name)
+		}
+	}
+	var single []int
+	slices.Sort(traces)
+	for _, id := range traces {
+		switch {
+		case id < accts.NextUID:
+		case person[id] || maxUID-id < fewUIDs: // the numbers below it stay for sites
+			single = append(single, id)
+			ofSite = ofSite || !slices.Contains(accts.Seen, id)
+		default: // sites that are gone can have had those before it
+			accts.NextUID, ofSite = id+1, true
+		}
+	}
+	others := accts.remember(users, groups, single...)
+	return ofSite, ofSite || others, nil
+}
+
+// rememberNumbers does that without a new site. Whatever removes the last thing that says a number of a site calls it before, and
+// goes on only if there is no error: then the record has the number. The caller has changeLock.
+func (a *Agent) rememberNumbers() error {
 	users, groups, err := a.usersAndGroups()
 	if err != nil {
 		return err
@@ -202,18 +245,30 @@ func (a *Agent) rememberOthers() error {
 	if err != nil {
 		return err
 	}
-	begins := false
-	if accts.NextUID == 0 {
-		// Written down now: if whoever has the highest number goes later, nothing says any more where it was.
-		if accts.NextUID, err = a.startOfNumbers(users, groups); err != nil {
+	ofSite, changed, err := a.learn(&accts, users, groups)
+	if err != nil || !changed {
+		return err
+	}
+	if err := a.saveAccounts(accts); err != nil {
+		if ofSite {
 			return err
 		}
-		begins = accts.NextUID > minUID
+		slog.Error("the numbers of people cannot be written down, so a later site could get one of them", "error", err) // tried again each time
 	}
-	if !accts.remember(users, groups) && !begins {
-		return nil
+	return nil
+}
+
+// beforeRemoval is rememberNumbers for an operation that removes something of a site.
+func (a *Agent) beforeRemoval() error {
+	err := a.rememberNumbers()
+	if err == nil || isReported(err) {
+		return err
 	}
-	return a.saveAccounts(accts)
+	why := "that the file can be read and written, and that the disk is not full"
+	if errors.Is(err, syscall.ENOSPC) {
+		why = "for space on the disk of the server, which is full"
+	}
+	return rpc.Failed(fmt.Sprintf("the number that the user of the site had could not be written down in %s, so nothing was removed: a new site could get it, with files that this one has left. Nothing is lost. Look %s, and then try again", accountsPath, why), err)
 }
 
 // othersWith returns who else has the number of the user of a site, and whether that user still has it.
@@ -361,12 +416,9 @@ func (a *Agent) numberFor(ctx context.Context, accts *accounts, name string, dom
 			return acct, err
 		}
 	}
-	if accts.NextUID == 0 {
-		if accts.NextUID, err = a.startOfNumbers(users, groups); err != nil {
-			return account{}, err
-		}
+	if _, _, err := a.learn(accts, users, groups); err != nil { // in the same record as the new number, before anything can fail
+		return account{}, err
 	}
-	accts.remember(users, groups) // in the same record as the new number, before anything can fail
 	uid, err := nextUID(accts.NextUID, users, groups, accts.Seen)
 	if err != nil {
 		return account{}, err
@@ -535,6 +587,81 @@ func nextUID(next int, users, groups map[string]int, seen []int) (int, error) {
 var siteTraces = []string{specDir + "/*", siteLogDir + "/*", fpmDir + "/*", tlsDir + "/*.*", passwordDir + "/*", redisDir + "/*", api.CronDir + "/*", api.SiteBinDir + "/*", programDir + "/*",
 	sshKeyDir + "/" + siteUsers, crontabDir + "/sp-" + siteUsers, unitDir + "/sp-*", unfinishedDir + "/*.*"}
 
+// ownedBySites is what has the number of a site as its owner or group, besides the traces.
+var ownedBySites = []string{webDir + "/*", filesParent + "/*/files", redisDataDir + "/*"}
+
+// numbersIn returns the numbers of the owner and the group of a file. Replaced by tests.
+var numbersIn = func(info fs.FileInfo) []int {
+	if owner, ok := info.Sys().(*syscall.Stat_t); ok {
+		return []int{int(owner.Uid), int(owner.Gid)}
+	}
+	return nil
+}
+
+// numbersOfSites returns the numbers that anything on the server but the record says a site has or had, and whether anything
+// speaks for a site at all, also without its number. If something cannot be read, there is no answer.
+func (a *Agent) numbersOfSites(users, groups map[string]int) (numbers []int, was bool, err error) {
+	count := func(id int) {
+		if id >= minUID && id <= maxUID {
+			numbers, was = append(numbers, id), true
+		}
+	}
+	for _, ids := range []map[string]int{users, groups} {
+		for name, id := range ids {
+			if sshd.Match(siteUsers, name) {
+				was = true
+				count(id)
+			}
+		}
+	}
+	each := func(patterns []string, do func(path string) error) error {
+		for _, pattern := range patterns {
+			found, err := filepath.Glob(a.at(pattern))
+			if err != nil {
+				return err
+			}
+			for _, path := range found {
+				if err := do(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	owners := func(path string) error {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		for _, id := range numbersIn(info) {
+			count(id)
+		}
+		return nil
+	}
+	named := func(path string) error { // user-N.slice.d, user@N.service and the marker user-N
+		text := strings.TrimLeft(strings.TrimPrefix(filepath.Base(path), "user"), "-@")
+		text, _, _ = strings.Cut(text, ".")
+		if id, err := strconv.Atoi(text); err == nil {
+			count(id)
+		}
+		return nil
+	}
+	err = errors.Join(
+		each(siteTraces, func(path string) error { was = true; return owners(path) }),
+		each(ownedBySites, owners),
+		each([]string{unitDir + "/user-*.slice.d", unitDir + "/user@*.service", markerPath("user-*")}, named),
+		// The proof that nothing of a site runs any more, which a deletion takes away last.
+		each([]string{markerPath("ended:*")}, func(path string) error {
+			text, err := a.unfinished(filepath.Base(path))
+			if id, wrong := strconv.Atoi(text); wrong == nil {
+				count(id)
+			}
+			return err
+		}),
+	)
+	return numbers, was, err
+}
+
 // startOfNumbers returns where the numbers of new sites begin without a record: either there was never a site, or the record is
 // lost. If anything speaks for an earlier site, every number up to the highest that anybody has counts as used, whoever that is:
 // useradd gives a person the one after the last site, so his says something about sites that are deleted. What they have left
@@ -542,75 +669,24 @@ var siteTraces = []string{specDir + "/*", siteLogDir + "/*", fpmDir + "/*", tlsD
 //
 // Of sites that were all deleted before the record was lost, nothing may be left that speaks for them. If nobody has a number after
 // theirs either, a new site can get one of them. Then nothing on the server says that they were there.
-func (a *Agent) startOfNumbers(users, groups map[string]int) (int, error) {
-	const few = 100                            // are left for new sites: that is refused as well, if somebody can make room
-	was, highest, other := false, minUID-1, "" // other is who has the highest number, if that is no site
-	count := func(name string, id int) {
-		if id > highest && id <= maxUID {
-			highest, other = id, name
-		}
+func startOfNumbers(users, groups map[string]int, traces []int, was bool) (int, error) {
+	if !was {
+		return minUID, nil
 	}
+	highest, other := minUID-1, "" // other is who has the highest number, if that is no site
 	for _, ids := range []map[string]int{users, groups} {
 		for _, name := range slices.Sorted(maps.Keys(ids)) {
-			if sshd.Match(siteUsers, name) {
-				was = true
-				count("", ids[name])
-			} else {
-				count(name, ids[name])
+			if id := ids[name]; id > highest && id <= maxUID && !sshd.Match(siteUsers, name) {
+				highest, other = id, name
 			}
 		}
 	}
-	for _, trace := range siteTraces {
-		found, err := filepath.Glob(a.at(trace))
-		if err != nil {
-			return 0, err
-		}
-		was = was || len(found) > 0
-	}
-	// These still have the number of a site whose user is gone: the limits for its SSH sessions, the proof that nothing of it runs any
-	// more, which a deletion takes away last, and its directory.
-	for pattern, number := range map[string]func(path string) (string, error){
-		filepath.Join(unitDir, "user-*.slice.d"): func(path string) (string, error) {
-			return strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "user-"), ".slice.d"), nil
-		},
-		markerPath("ended:*"): func(path string) (string, error) { return a.unfinished(filepath.Base(path)) },
-	} {
-		found, err := filepath.Glob(a.at(pattern))
-		if err != nil {
-			return 0, err
-		}
-		for _, path := range found {
-			text, err := number(path)
-			if err != nil {
-				return 0, err
-			}
-			if id, err := strconv.Atoi(text); err == nil && id >= minUID && id <= maxUID {
-				was = true
-				count("", id)
-			}
+	for _, id := range traces {
+		if id > highest && id <= maxUID {
+			highest, other = id, ""
 		}
 	}
-	homes, err := os.ReadDir(a.at(webDir))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return 0, err
-	}
-	for _, home := range homes {
-		info, err := home.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return 0, err
-		}
-		if owner, ok := info.Sys().(*syscall.Stat_t); ok && int(owner.Uid) >= minUID && int(owner.Uid) <= maxUID {
-			was = true
-			count("", int(owner.Uid))
-		}
-	}
-	switch {
-	case !was:
-		return minUID, nil
-	case highest == maxUID || other != "" && maxUID-highest < few:
+	if highest == maxUID || other != "" && maxUID-highest < fewUIDs {
 		way := "Bring that file back from a backup of the server"
 		if other != "" {
 			way = fmt.Sprintf("But %s has the number %d, after which there are too few. Give it another one, as the documentation says under \"Accounts for people\", or bring that file back from a backup of the server", other, highest)

@@ -1288,6 +1288,10 @@ func (a *Agent) undo(ctx context.Context, j *restoreJournal) error {
 	defer release()
 	switch {
 	case j.Created:
+		// Without the record, the new files can be all that says the number, and removeSite knows no site then.
+		if err := a.beforeRemoval(); err != nil {
+			return err
+		}
 		// Its databases are the new ones, which go with it, unless it is not certain that they
 		// are.
 		for _, db := range j.Databases {

@@ -320,8 +320,10 @@ func (a *Agent) ensureNetwork(ctx context.Context) error { return a.ensureNetwor
 func (a *Agent) ensureNetworkWith(ctx context.Context, with *api.SiteSpec) error {
 	ctx, cancel := context.WithTimeout(ctx, networkRenewal) // the caller has changeLock
 	defer cancel()
-	if err := a.rememberOthers(); err != nil { // here, because the rules are made anew for each new one of them
-		slog.Error("the numbers of people cannot be written down, so a later site could get one of them", "error", err)
+	// Here, because the rules are made anew for each new account of a person. An error is no reason to go without rules: nothing
+	// that says a number goes here, except of sites in the record, and whatever removes or creates a site stops at the same error.
+	if err := a.rememberNumbers(); err != nil {
+		slog.Error("the numbers of sites and people cannot be written down, and until then a site may not be created or deleted", "error", err)
 	}
 	sites, err := a.networkSites(with)
 	if err != nil {

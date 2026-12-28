@@ -18,7 +18,7 @@ import (
 // Before you add one: root may only work with the directory itself, whose parent belongs to root, or with
 // what is in it once no process of the site is left.
 var maySeeSites = map[string]string{
-	"agent.a variable: names": "the constants, the directory of all sites itself, which belongs to root, and the disk that it is on",
+	"agent.a variable: names": "the constants, the directory of all sites itself, which belongs to root, the disk that it is on, and what is in it, to ask for the owner of each without following a link",
 	"agent.siteHome: names":   "this is the path",
 	"agent.newFiles: names":   "this is the path for the files of a backup until they take the place of the others",
 
@@ -27,19 +27,18 @@ var maySeeSites = map[string]string{
 	"agent.prepareHome: names": "a SiteFS",
 
 	// The directory itself, whose parent belongs to root.
-	"agent.ensureSiteDirs: names, ensureDir":  "creates it, or corrects its owner and mode; the others are not of the site",
-	"agent.checkState: names":                 "whether it is there, before a site is created",
-	"agent.keepsNumber: names":                "whether it is there: then its files have the number of the site",
-	"agent.wasMade: names":                    "whether it is there: then something of the site may have run",
-	"agent.startOfNumbers: names, os.ReadDir": "reads the names in the directory of all sites, which belongs to root, and the owner of each, without following a link",
-	"agent.filesGone: names":                  "whether it is there",
-	"agent.settledState: names":               "whether it is there",
-	"agent.drift: names":                      "its owner and mode, and whether the directory of all sites is a link",
-	"agent.deletable: names":                  "asks the kernel for what is mounted in it, and opens nothing",
-	"agent.checkRestorable: names":            "the same",
-	"agent.fetchFiles: names, ensureDir":      "creates the new one, and a SiteFS fills it",
-	"agent.exchangeFiles: names, exchange":    "the new one and the present one change their names",
-	"agent.putBackFiles: names, os.Rename":    "gives the new one its name",
+	"agent.ensureSiteDirs: names, ensureDir": "creates it, or corrects its owner and mode; the others are not of the site",
+	"agent.checkState: names":                "whether it is there, before a site is created",
+	"agent.keepsNumber: names":               "whether it is there: then its files have the number of the site",
+	"agent.wasMade: names":                   "whether it is there: then something of the site may have run",
+	"agent.filesGone: names":                 "whether it is there",
+	"agent.settledState: names":              "whether it is there",
+	"agent.drift: names":                     "its owner and mode, and whether the directory of all sites is a link",
+	"agent.deletable: names":                 "asks the kernel for what is mounted in it, and opens nothing",
+	"agent.checkRestorable: names":           "the same",
+	"agent.fetchFiles: names, ensureDir":     "creates the new one, and a SiteFS fills it",
+	"agent.exchangeFiles: names, exchange":   "the new one and the present one change their names",
+	"agent.putBackFiles: names, os.Rename":   "gives the new one its name",
 
 	// All that is in it, with rm, which follows no link.
 	"agent.removeSite: names, os.RemoveAll, remove, removeTree": "removeTree, after the last process of the site has ended; the others are for logs, certificates and records, which belong to root",
