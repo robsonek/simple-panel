@@ -2,7 +2,6 @@ package agent
 
 import (
 	"os"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -20,13 +19,15 @@ func TestNewAccountsGetNoNumberOfASite(t *testing.T) {
 		"Debian":            {debianLogin, limited, true, 8, false},
 		"no lines":          {"UMASK 022", "UMASK 022\n\n" + numbersNote + "\nUID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n", true, 8, false},
 		"done":              {limited, "", false, 0, false},
-		"another limit":     {"UID_MAX 30000\nGID_MAX 60000\n", "UID_MAX 19999\nGID_MAX 19999\n\n" + numbersNote + "\n", false, 8, false},
-		"only groups":       {"UID_MAX 9999\nGID_MAX 60000\n", "UID_MAX 19999\nGID_MAX 19999\n\n" + numbersNote + "\n", false, 4, false},
+		"another limit":     {"UID_MAX 30000\nGID_MAX 60000\n", "UID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n\n" + numbersNote + "\n", false, 8, false},
+		"only groups":       {"UID_MAX 9999\nGID_MAX 60000\n", "UID_MAX 9999\nGID_MAX\t\t\t19999\n\n" + numbersNote + "\n", false, 4, false},
+		"only users":        {"UID_MAX 60000\nGID_MAX 9999\n", "UID_MAX\t\t\t19999\nGID_MAX 9999\n\n" + numbersNote + "\n", false, 4, false},
 		"above the sites":   {"UID_MIN 30000\nGID_MIN 30000\n", "", false, 0, false},
 		"among the sites":   {"UID_MIN 25000\nGID_MIN 25000\n", "", false, 8, true},
-		"the last counts":   {"UID_MAX 19999\nGID_MAX 19999\nUID_MAX 60000\n", "UID_MAX 19999\nGID_MAX 19999\nUID_MAX 19999\n\n" + numbersNote + "\n", false, 4, false},
+		"the last counts":   {"UID_MAX 19999\nGID_MAX 19999\nUID_MAX 60000\n", "UID_MAX 19999\nGID_MAX 19999\nUID_MAX\t\t\t19999\n\n" + numbersNote + "\n", false, 4, false},
 		"hexadecimal":       {"UID_MAX 0x4e1f\nGID_MAX 047037\n", "", false, 0, false},
-		"nonsense":          {"UID_MAX many\n", "", false, -1, true},
+		"in quotes":         {"UID_MAX \"60000\"\nGID_MAX\t\"19999\"\n", "UID_MAX\t\t\t19999\nGID_MAX\t\"19999\"\n\n" + numbersNote + "\n", false, 4, false},
+		"no number":         {"UID_MAX many\nGID_MAX\n", "UID_MAX\t\t\t19999\nGID_MAX\n\n" + numbersNote + "\nGID_MAX\t\t\t19999\n", true, 8, false},
 		"without that file": {"", "\n" + numbersNote + "\nUID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n", true, 8, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -45,7 +46,7 @@ func TestNewAccountsGetNoNumberOfASite(t *testing.T) {
 				return s
 			}
 			s := begin()
-			if args, err := NumbersForPeople(s.root); len(args) != max(tt.args, 0) || (err != nil) != (tt.args < 0) {
+			if args, err := NumbersForPeople(s.root); len(args) != tt.args || err != nil {
 				t.Errorf("useradd %q, %v", args, err)
 			}
 			want := tt.after
@@ -59,16 +60,25 @@ func TestNewAccountsGetNoNumberOfASite(t *testing.T) {
 			if changed, err := s.SetUserNumbers(t.Context(), func(string) {}); changed || (err != nil) != tt.refused || now(s) != want {
 				t.Errorf("once more: %t, %v, %q", changed, err, now(s))
 			}
-			s, want = begin(), tt.before
-			if tt.setup {
-				want = tt.after
+			setUp := func(what string, finished, changes bool, before func(*server)) {
+				t.Helper()
+				s := begin()
+				before(s)
+				want := tt.before
+				if changes {
+					want = tt.after
+				}
+				var said []string
+				SetUpUserNumbers(t.Context(), s.root, s.owner, finished, func(m string) { said = append(said, m) })
+				quiet := tt.after == "" && !tt.refused
+				if now(s) != want || (len(said) == 0) != quiet || !quiet && strings.Contains(said[0], "server user-numbers") == changes {
+					t.Errorf("%s: the setup says %q and leaves %q", what, said, now(s))
+				}
 			}
-			var said []string
-			SetUpUserNumbers(t.Context(), s.root, s.owner, func(m string) { said = append(said, m) })
-			quiet := !tt.setup && tt.after == "" && !tt.refused
-			if now(s) != want || (len(said) == 0) != quiet || slices.ContainsFunc(said, func(m string) bool { return strings.HasPrefix(m, "Warning") }) != (!tt.setup && !quiet) {
-				t.Errorf("the setup says %q and leaves %q", said, now(s))
-			}
+			setUp("a new server", false, tt.setup, func(*server) {})
+			setUp("one that has the panel", true, false, func(*server) {})
+			setUp("one that has lost the record of its setup", false, false, func(s *server) { s.write(PanelVhost, "") })
+			setUp("one with a site", false, false, func(s *server) { s.write("/etc/passwd", s.read("/etc/passwd")+"sp_a_test_123456:x:20000:20000::/:/\n") })
 		})
 	}
 }

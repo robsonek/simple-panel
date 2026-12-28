@@ -287,7 +287,7 @@ func (s *Setup) groupsOf(user account) ([]string, error) {
 // the setup has finished, the account is his: a key that he has replaced must not
 // come back.
 func (s *Setup) admin(ctx context.Context) error {
-	agent.SetUpUserNumbers(ctx, s.root, s.owner, s.note)
+	agent.SetUpUserNumbers(ctx, s.root, s.owner, s.finished(), s.note)
 	name := s.record.AdminUser
 	user, err := s.lookup(name)
 	if err != nil {
