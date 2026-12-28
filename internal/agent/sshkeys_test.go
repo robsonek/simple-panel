@@ -1852,6 +1852,55 @@ func TestTheRecordOfAnEarlierVersion(t *testing.T) {
 	}
 }
 
+// The same without any record, if the reload is refused for a reason that says nothing about the rules: somebody has started
+// sshd again since the last look, and it is asked and not answered whether it knows them.
+func TestAReloadThatIsRefused(t *testing.T) {
+	s := newSSHServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	content := s.read(sshDropIn)
+	s.mustRemove(sshDropIn)
+	s.readSSH()
+	s.write(sshDropIn, content)
+	started := time.Now().Add(-time.Hour)
+	for _, path := range []string{sshd.DropInDir, sshDropIn} {
+		s.setTime(path, started.Add(-50*time.Millisecond))
+	}
+	for _, path := range []string{"/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d/50-provider.conf"} {
+		s.setTime(path, started.Add(-48*time.Hour))
+	}
+	s.setTime("/run/sshd.pid", started)
+	people := s.read("/etc/passwd")
+	s.write("/etc/passwd", people+"sp_mine:x:1001:1001::/home/sp_mine:/bin/bash\n")
+	user, reloads := spec.User.String(), s.reloads
+	for _, when := range []string{"at the start", "with the loop", "at the next start"} {
+		log := captureLog(t)
+		if when == "with the loop" {
+			s.watchSSH(t.Context())
+		} else {
+			s.UpdateSSH(t.Context())
+		}
+		if s.shells[user] != noShell || s.accountIsOpen(user) || s.reloads != reloads {
+			t.Errorf("%s: shell %q, open: %t, %d reloads", when, s.shells[user], s.accountIsOpen(user), s.reloads-reloads)
+		}
+		if when == "at the start" && !strings.Contains(log.String(), "sp_mine") {
+			t.Errorf("the log does not say why: %s", log)
+		}
+	}
+	if problem := s.keysStatus(spec).Problem; !strings.Contains(problem, "sp_mine") || !strings.Contains(problem, "nobody can log in to this site") {
+		t.Errorf("the tab says %q", problem)
+	}
+	if drift := strings.Join(s.status(spec).Drift, "\n"); !strings.Contains(drift, "sp_mine") || !strings.Contains(drift, "The tab SSH says what to do") {
+		t.Errorf("the site says %q", drift)
+	}
+	s.write("/etc/passwd", strings.ReplaceAll(s.read("/etc/passwd"), "sp_mine:x:1001:1001::/home/sp_mine:/bin/bash\n", ""))
+	s.apply(spec)
+	if s.shells[user] != sshShell || !s.accountIsOpen(user) || s.reloads != reloads+1 || !strings.Contains(s.settings(s.loaded, user), "forcecommand exec "+sshSession+"\n") {
+		t.Errorf("once it is possible: shell %q, open: %t, %d reloads", s.shells[user], s.accountIsOpen(user), s.reloads-reloads)
+	}
+}
+
 // Sessions that an sshd has started without the sandbox end, also if it knows the sites by
 // now. The programs of the others are in namespaces of their own.
 func TestSessionsWithoutTheSandboxEnd(t *testing.T) {

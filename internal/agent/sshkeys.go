@@ -211,7 +211,17 @@ func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 		return err
 	}
 	own, broken := a.siteConfig(ctx, user)
-	unread := a.sshUnread(own, broken) != "" || a.dropInJustBefore(own)
+	unread := a.sshUnread(own, broken) != ""
+	if !unread && a.dropInJustBefore(own) {
+		// Whatever keeps it from being reloaded now, from here on it counts as one of which nobody has seen that it knows the
+		// rules, see sshRecalled.
+		unread = true
+		if read, err := a.sshRuns(own); err != nil {
+			return err
+		} else if err := a.recordSSH(own, read, false); err != nil {
+			return err
+		}
+	}
 	if !c.pending() {
 		// Somebody may have added a file since.
 		err := broken
@@ -361,8 +371,9 @@ type seenSSH struct {
 	Inode uint64    // of that file
 	Read  time.Time // when it wrote that file
 	Ports []int
-	// Settled: the drop-in did not come while this sshd was starting, or it was reloaded since. Version 0.4.0 and those before
-	// have never asked that, see sshRecalled.
+	// Settled: the drop-in did not come while this sshd was starting, or it was reloaded since. Without it, this is an sshd that
+	// was to be reloaded for that and maybe was not, or the record of an earlier version, which has never asked: see
+	// sshRecalled.
 	Settled bool `json:",omitempty"`
 }
 
@@ -378,7 +389,11 @@ func inodeOf(info fs.FileInfo) uint64 {
 // rememberSSH records the running sshd, which knows the rules for sites: it was reloaded after the drop-in was there, or
 // neither sshUnread nor dropInJustBefore has anything against it. read is what sshRuns has returned.
 func (a *Agent) rememberSSH(conf sshd.Config, read fs.FileInfo) error {
-	data, err := json.Marshal(seenSSH{File: conf.Setting("pidfile"), Inode: inodeOf(read), Read: read.ModTime(), Ports: conf.Ports(), Settled: true})
+	return a.recordSSH(conf, read, true)
+}
+
+func (a *Agent) recordSSH(conf sshd.Config, read fs.FileInfo, settled bool) error {
+	data, err := json.Marshal(seenSSH{File: conf.Setting("pidfile"), Inode: inodeOf(read), Read: read.ModTime(), Ports: conf.Ports(), Settled: settled})
 	if err != nil {
 		return err
 	}
@@ -400,8 +415,9 @@ func (a *Agent) sshSeen(ports []int) (seen seenSSH, ok bool) {
 }
 
 // sshRecalled says why the record about the running sshd does not prove that it knows the rules for sites, or returns "". One
-// of an earlier version can be about an sshd that was starting while the drop-in came back. It only counts if the drop-in was
-// there long before. Otherwise sites have no shell until sshd was reloaded, which the agent does when it starts.
+// that is not settled can be about an sshd that was starting while the drop-in came back. It only counts if the drop-in was
+// there long before. Otherwise nobody has seen that this sshd knows the rules, and sites have no shell until it was reloaded,
+// which the agent tries when it starts and with each change of a site.
 func (a *Agent) sshRecalled(seen seenSSH) string {
 	if seen.Settled {
 		return ""
@@ -475,10 +491,15 @@ const sshReads = 10 * time.Second
 
 // dropInJustBefore reports whether sshd may have read its files before the drop-in came, although it wrote the one with its PID
 // afterwards, or within the same tick of the clock for files. That is no reason to keep sites out, because all is well after
-// nearly every start of sshd that looks like this. But whoever may reload it does so once, and rememberSSH ends the question.
+// nearly every start of sshd that looks like this. But whoever may reload it does so once, and rememberSSH ends the question. If that
+// fails, sites are kept out from then on, because it was asked and has no answer.
 // The reload also activates another file that its owner has changed in the same moments, as the next start of sshd would.
 func (a *Agent) dropInJustBefore(conf sshd.Config) bool {
-	if _, ok := a.sshSeen(conf.Ports()); ok { // sshUnread has looked at the record
+	processes, err := sshd.Processes(a.root)
+	if err != nil {
+		return false // sshUnread has said so
+	}
+	if _, ok := a.sshSeen(sshd.RunningPorts(processes)); ok { // it has looked at the record as well
 		return false
 	}
 	changed, err := a.changed(a.at(sshDropIn))
@@ -1445,7 +1466,7 @@ func (a *Agent) sshDrift(ctx context.Context, user string, uid int, add, addServ
 		return err
 	}
 	if now, err := a.shellOf(user); err == nil && keys && now == noShell && doubt != "" {
-		return addServer(withoutShell(doubt), nil)
+		return addServer(withoutShell(doubt)+". The tab SSH says what to do", nil)
 	}
 	return add(a.wrongShell(user, shell))
 }
