@@ -850,6 +850,28 @@ func TestEachNumberOfASiteCounts(t *testing.T) {
 	}
 }
 
+// A directory that cannot be read is not taken for an empty one, wherever it is, and one that is not there is.
+func TestNumbersInADirectoryThatCannotBeRead(t *testing.T) {
+	dirs := map[string]bool{unfinishedDir: true, unitDir: true, filesParent + "/sp_a_test_123456": true}
+	for _, pattern := range slices.Concat(siteTraces, ownedBySites) {
+		if dir := filepath.Dir(pattern); !strings.Contains(dir, "*") {
+			dirs[dir] = true
+		}
+	}
+	for dir := range dirs {
+		s := newServer(t)
+		s.write(accountsPath, `{"NextUID": 20003}`)
+		s.mustDo(errors.Join(os.RemoveAll(s.at(dir)), os.MkdirAll(filepath.Dir(s.at(dir)), 0o755)))
+		if err := s.rememberNumbers(); err != nil {
+			t.Errorf("without %s: %v", dir, err)
+		}
+		s.mustDo(os.Symlink(filepath.Base(dir), s.at(dir))) // leads to itself, so nobody can read it, not even root
+		if err := s.rememberNumbers(); !errors.Is(err, syscall.ELOOP) {
+			t.Errorf("%s cannot be read: %v", dir, err)
+		}
+	}
+}
+
 // Somebody has put back a record from before the site had its number. Its deletion takes everything away that says it, so that is
 // written down first, or nothing goes.
 func TestADeletionWithAnOlderRecord(t *testing.T) {

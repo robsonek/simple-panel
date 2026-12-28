@@ -599,7 +599,8 @@ var numbersIn = func(info fs.FileInfo) []int {
 }
 
 // numbersOfSites returns the numbers that anything on the server but the record says a site has or had, and whether anything
-// speaks for a site at all, also without its number. If something cannot be read, there is no answer.
+// speaks for a site at all, also without its number. If something cannot be read, there is no answer. Only a disk that is not
+// mounted looks as if nothing was there.
 func (a *Agent) numbersOfSites(users, groups map[string]int) (numbers []int, was bool, err error) {
 	count := func(id int) {
 		if id >= minUID && id <= maxUID {
@@ -616,7 +617,7 @@ func (a *Agent) numbersOfSites(users, groups map[string]int) (numbers []int, was
 	}
 	each := func(patterns []string, do func(path string) error) error {
 		for _, pattern := range patterns {
-			found, err := filepath.Glob(a.at(pattern))
+			found, err := a.matching(pattern)
 			if err != nil {
 				return err
 			}
@@ -629,7 +630,7 @@ func (a *Agent) numbersOfSites(users, groups map[string]int) (numbers []int, was
 		return nil
 	}
 	owners := func(path string) error {
-		info, err := os.Lstat(path)
+		info, err := os.Lstat(a.at(path))
 		if err != nil {
 			return err
 		}
@@ -660,6 +661,33 @@ func (a *Agent) numbersOfSites(users, groups map[string]int) (numbers []int, was
 		}),
 	)
 	return numbers, was, err
+}
+
+// matching is filepath.Glob for whoever must know if a directory cannot be read, which that one takes for empty.
+func (a *Agent) matching(pattern string) (paths []string, err error) {
+	dirs, name := []string{filepath.Dir(pattern)}, filepath.Base(pattern)
+	if strings.Contains(dirs[0], "*") {
+		if dirs, err = a.matching(dirs[0]); err != nil {
+			return nil, err
+		}
+	}
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(a.at(dir))
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			if ok, err := filepath.Match(name, entry.Name()); err != nil {
+				return nil, err
+			} else if ok {
+				paths = append(paths, filepath.Join(dir, entry.Name()))
+			}
+		}
+	}
+	return paths, nil
 }
 
 // startOfNumbers returns where the numbers of new sites begin without a record: either there was never a site, or the record is
