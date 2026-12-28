@@ -428,9 +428,9 @@ func sameNetwork(a, b api.NetworkSpec) bool {
 func sameTarget(a, b *ident.ProxyTarget) bool { return a == b || a != nil && b != nil && *a == *b }
 
 // networkInShort says in a few words what a site reaches.
-func networkInShort(spec api.NetworkSpec) string { return texts.InEnglish(inShort(spec)) }
+func networkInShort(spec api.NetworkSpec) string { return texts.InEnglish(networkSettings(spec)) }
 
-func inShort(spec api.NetworkSpec) texts.Text {
+func networkSettings(spec api.NetworkSpec) texts.Text {
 	switch exceptions := exceptionNames(spec); {
 	case !spec.Closed:
 		return texts.Of("sites_network.in_short_open")
