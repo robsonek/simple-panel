@@ -144,7 +144,7 @@ func (p *serverPanel) wantSameReport(page response) {
 	if !slices.Equal(onPage, inReport) {
 		p.t.Errorf("the dashboard says\n%q, and the command\n%q", onPage, inReport)
 	}
-	unknown := strings.Contains(page.text(), "could not be checked") || strings.Contains(page.text(), "SSH state unknown")
+	unknown := strings.Contains(page.text(), "could not be checked") || strings.Contains(page.text(), "SSH state unknown") || strings.Contains(page.text(), "The panel cannot tell whether")
 	if unknown != (len(r.Unknown) > 0) {
 		p.t.Errorf("the dashboard cannot check something: %v, and the command: %+v", unknown, r.Unknown)
 	}

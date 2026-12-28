@@ -7,6 +7,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	_ "embed" // for the constant files
@@ -15,6 +16,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -83,7 +85,8 @@ var (
 func sshKeysPath(user string) string { return filepath.Join(sshKeyDir, user) }
 
 // sshServerFiles are the same for all sites. The one that refers to another comes
-// last.
+// last: only sshDropIn is for sshd, and something of the owner can keep that from being written for long. So the others have to work
+// with that of the version before as well.
 func sshServerFiles() []file {
 	filter, err := callFilter(runtime.GOARCH)
 	if err != nil {
@@ -203,12 +206,38 @@ func onlyVariables(entries []string, allowed string) bool {
 }
 
 // ensureSSHServer makes sshd treat the users of sites as sshDropIn says. user is
-// one of them. If anything is not as expected afterwards, the previous files come
+// one of them. If anything is not as expected afterwards, the previous drop-in comes
 // back. Open sessions go on, and so does the access of everybody else.
+//
+// The caller has changeLock.
 func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
-	c, err := a.newChange(ctx, sshMarker, sshServerFiles()...)
+	begun, err := a.prepareSSHServer(ctx, user)
+	a.sshPending = err != nil && !begun
+	return err
+}
+
+// prepareSSHServer is ensureSSHServer. begun says that a failure is one of sshd with the drop-in, which is not to be tried again
+// by itself: each attempt has sshd reloaded, also the way back. That is so too if a line of the owner is against a drop-in that
+// has to be written, because only a test with it shows that: once he has removed the line, he has to apply the keys again.
+func (a *Agent) prepareSSHServer(ctx context.Context, user string) (begun bool, err error) {
+	files := sshServerFiles()
+	// sshd does not read these: a session starts them. So nothing that is wrong with sshd keeps an update from writing them, or
+	// sites would stay without a shell because of them after that was put right.
+	if err := a.ensureDir(filepath.Dir(sshSession), 0o755, 0, 0); err != nil {
+		return false, err
+	}
+	for _, f := range files[:len(files)-1] {
+		if due, err := a.mustWrite(ctx, &f); err != nil {
+			return false, err
+		} else if due {
+			if err := a.writeFile(f); err != nil {
+				return false, err
+			}
+		}
+	}
+	c, err := a.newChange(ctx, sshMarker, files[len(files)-1])
 	if err != nil {
-		return err
+		return false, err
 	}
 	own, broken := a.siteConfig(ctx, user)
 	unread := a.sshUnread(own, broken) != ""
@@ -217,9 +246,9 @@ func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 		// rules, see sshRecalled.
 		unread = true
 		if read, err := a.sshRuns(own); err != nil {
-			return err
+			return false, err
 		} else if err := a.recordSSH(own, read, false); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if !c.pending() {
@@ -229,22 +258,19 @@ func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 			err = a.checkSiteSettings(own)
 		}
 		if err != nil {
-			return rpc.Conflict("the SSH server cannot be used for sites: " + err.Error())
+			return false, rpc.Conflict("the SSH server cannot be used for sites: " + err.Error())
 		}
 		if !unread {
 			read, err := a.sshRuns(own)
 			if err != nil {
-				return err
+				return false, err
 			}
-			return a.rememberSSH(own, read)
+			return false, a.rememberSSH(own, read)
 		}
 	}
 	conf, err := a.checkSSHServer(ctx, c.interrupted || a.dropInUnread(own))
 	if err != nil {
-		return err
-	}
-	if err := a.ensureDir(filepath.Dir(sshSession), 0o755, 0, 0); err != nil {
-		return err
+		return false, err
 	}
 	var undone error // what went wrong with putting the files back
 	// All of what the checks say is about files. The server that runs may not have read them.
@@ -288,9 +314,9 @@ func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 		return undone
 	})
 	if undone != nil {
-		return rpc.Failed("the SSH server could not be put back as it was. Keep open sessions open and look at \"systemctl status ssh\" on the server", err)
+		return true, rpc.Failed("the SSH server could not be put back as it was. Keep open sessions open and look at \"systemctl status ssh\" on the server", err)
 	}
-	return err
+	return true, err
 }
 
 // checkSSHServer refuses to change the configuration of sshd if a reload would do
@@ -514,31 +540,48 @@ func (a *Agent) dropInJustBefore(conf sshd.Config) bool {
 // starts again, or returns "". Only without a doubt may a site have a shell and an account that
 // is open, see shutOut.
 func (a *Agent) sshDoubt(ctx context.Context, user string) string {
-	for _, f := range sshServerFiles() {
-		if wrong, err := a.check(f); err != nil {
-			return err.Error()
-		} else if wrong != "" {
-			return wrong
-		}
-	}
-	if ok, err := a.exists(sshd.Program); err == nil && !ok {
-		return "" // it would read the files when it is installed
-	}
-	conf, broken := a.siteConfig(ctx, user)
-	if broken == nil {
-		if err := a.checkSiteSettings(conf); err != nil {
-			return err.Error()
-		}
-	}
-	unread := a.sshUnread(conf, broken)
-	if unread == notRead {
-		unread, _ = a.whyNotReloaded(ctx, conf, unread)
-	}
-	return unread
+	doubt, _ := a.sshDoubtAndRemedy(ctx, user)
+	return doubt
 }
 
-// whyNotReloaded adds to what sshUnread has said what keeps the agent from reloading sshd, and so what the owner has to do: mostly
-// a file that he has changed. possible says that nothing does.
+// sshDoubtAndRemedy is sshDoubt. mends says that ensureSSHServer ends the doubt as far as anybody can tell, so that nothing is
+// for the owner to do first. What is for him comes before what is not.
+func (a *Agent) sshDoubtAndRemedy(ctx context.Context, user string) (doubt string, mends bool) {
+	files := sshServerFiles()
+	var scripts, dropIn string
+	for _, f := range files {
+		wrong, err := a.check(f)
+		if err != nil {
+			return err.Error(), false
+		}
+		if f.path == sshDropIn {
+			dropIn = wrong
+		} else if scripts == "" {
+			scripts = wrong
+		}
+	}
+	if ok, err := a.exists(sshd.Program); err == nil && !ok { // it would read the drop-in when it is installed
+		return cmp.Or(dropIn, scripts), false
+	}
+	conf, broken := a.siteConfig(ctx, user)
+	if dropIn != "" {
+		return a.whyNotReloaded(ctx, conf, dropIn)
+	}
+	if broken == nil {
+		if err := a.checkSiteSettings(conf); err != nil {
+			return err.Error(), false
+		}
+	}
+	if unread := a.sshUnread(conf, broken); unread == notRead {
+		return a.whyNotReloaded(ctx, conf, unread)
+	} else if unread != "" {
+		return unread, false
+	}
+	return scripts, scripts != ""
+}
+
+// whyNotReloaded adds to a doubt that a reload of sshd would end what keeps the agent from that, and so what the owner has to do:
+// mostly a file that he has changed. possible says that nothing does.
 func (a *Agent) whyNotReloaded(ctx context.Context, conf sshd.Config, unread string) (why string, possible bool) {
 	_, err := a.checkSSHServer(ctx, a.dropInUnread(conf))
 	if err == nil {
@@ -583,7 +626,10 @@ func (a *Agent) unreadSSHFile(read fs.FileInfo, interrupted bool) (string, error
 		paths = append(paths, sshd.DropInDir) // changes when a file is added or removed
 	}
 	for _, path := range paths {
-		if info, err := os.Stat(a.at(path)); err == nil && info.ModTime().After(read.ModTime()) {
+		// Not the time of its content, which a file keeps that somebody has moved or copied there.
+		if changed, err := a.changed(a.at(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		} else if err == nil && changed.After(read.ModTime()) {
 			return path, nil
 		}
 	}
@@ -884,7 +930,7 @@ const checkSSHEvery = 5 * time.Minute
 
 // WatchSSH keeps everybody out of the sites while it is not certain that their SSH sessions are
 // in the sandbox, and lets them in again afterwards, until ctx ends. It changes nothing about
-// sshd.
+// sshd, but for what finishSSH does.
 func (a *Agent) WatchSSH(ctx context.Context) {
 	for {
 		select {
@@ -907,11 +953,39 @@ func (a *Agent) watchSSH(ctx context.Context) {
 		if err != nil {
 			return err
 		}
-		return a.repairAllSSH(ctx, accts)
+		// Whoever got in while sshd did not know the rules has to go before that is put right, and nobody could tell any more.
+		err = a.repairAllSSH(ctx, accts)
+		if a.finishSSH(ctx, accts) {
+			err = a.repairAllSSH(ctx, accts)
+		}
+		return err
 	}()
 	if err != nil && ctx.Err() == nil {
 		slog.Error("cannot look after the SSH access of sites", "error", err)
 	}
+}
+
+// finishSSH does what ensureSSHServer was kept from by something that the owner had to do first, once that is done: nobody has to
+// wait for the next change of a site. It begins nothing by itself, also if somebody has changed the files of the panel for sshd.
+// As ever, checkSSHServer refuses if sshd would read anything that the owner has changed since it was started, so this activates
+// nothing of his. It reports whether it has done anything. The caller has changeLock.
+func (a *Agent) finishSSH(ctx context.Context, accts accounts) bool {
+	if !a.sshPending || len(accts.Users) == 0 {
+		return false
+	}
+	user := slices.Min(slices.Collect(maps.Keys(accts.Users)))
+	if doubt, mends := a.sshDoubtAndRemedy(ctx, user); doubt != "" && !mends {
+		return false // it still is in the way
+	}
+	said := ""
+	if err := a.ensureSSHServer(ctx, user); err != nil && ctx.Err() == nil {
+		// Once, and not every time: it can stay like this for good, for example if only systemd listens.
+		if said = err.Error(); said != a.saidSSH[""] {
+			slog.Error("the SSH server is not prepared for sites", "error", err)
+		}
+	}
+	a.saidSSH[""] = said
+	return true
 }
 
 func userSlice(uid int) string { return "user-" + strconv.Itoa(uid) + ".slice" }
@@ -1387,12 +1461,10 @@ func (a *Agent) sshProblem(ctx context.Context, user string, uid int) (problem s
 		}
 	}
 	const remedy = ". Apply the keys again."
-	for _, f := range sshServerFiles() {
-		if wrong, err := a.check(f); err != nil {
-			return "", false, err
-		} else if wrong != "" {
-			return withoutShell(wrong) + remedy, true, nil
-		}
+	if doubt, mends := a.sshDoubtAndRemedy(ctx, user); mends {
+		return withoutShell(doubt) + remedy, true, nil
+	} else if doubt != "" {
+		return withoutShell(doubt), false, nil
 	}
 	if wrong, err := a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid); err != nil {
 		return "", false, err
@@ -1400,19 +1472,6 @@ func (a *Agent) sshProblem(ctx context.Context, user string, uid int) (problem s
 		return wrong + remedy, true, nil
 	}
 	conf, broken := a.siteConfig(ctx, user)
-	if broken == nil {
-		if err := a.checkSiteSettings(conf); err != nil {
-			return withoutShell(err.Error()), false, nil
-		}
-	}
-	if unread := a.sshUnread(conf, broken); unread != "" {
-		// Applying the keys reloads sshd, unless that would do more.
-		why, possible := a.whyNotReloaded(ctx, conf, unread)
-		if possible {
-			return withoutShell(unread) + remedy, true, nil
-		}
-		return withoutShell(why), false, nil
-	}
 	if broken != nil {
 		return "", false, rpc.Failed("cannot read the configuration of the SSH server", broken)
 	}
