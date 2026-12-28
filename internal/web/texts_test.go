@@ -1,0 +1,551 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"text/template/parse"
+	"time"
+
+	"golang.org/x/net/html"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
+)
+
+// notMoved are the templates that still have English in them. Whoever moves the texts of a page into the files takes
+// it off, and nothing is ever added: a new page has its texts in the files from the start.
+var notMoved = strings.Fields(`account account_passkey audit backups backups_restore blocks confirm dashboard docs error firewall job jobs
+	layout login php recovery server server_disk setup site_blocks sites_access sites_backups sites_cron sites_cron_job sites_cron_output
+	sites_databases sites_logs sites_network sites_new sites_php sites_program sites_programs sites_redis sites_settings sites_show
+	sites_ssh sites_tls`)
+
+// textUse is a place that names a text.
+type textUse struct {
+	where, key string
+	names      []string // of the values
+	wrong      string   // why a test cannot read it
+}
+
+func newUse(where string, args []string, literal []bool) textUse {
+	use := textUse{where: where}
+	if len(args) == 0 || !literal[0] {
+		use.wrong = "the key is not written out"
+		return use
+	}
+	use.key = args[0]
+	for i := 1; i < len(args); i += 2 {
+		if !literal[i] || i+1 == len(args) {
+			use.wrong = "the values are not pairs of a written name and a value"
+		}
+		use.names = append(use.names, args[i])
+	}
+	slices.Sort(use.names)
+	return use
+}
+
+// eachNode calls look for a node of a template and all below it.
+func eachNode(n parse.Node, look func(parse.Node)) {
+	var below []parse.Node
+	branch := func(b *parse.BranchNode) {
+		below = append(below, b.Pipe, b.List)
+		if b.ElseList != nil {
+			below = append(below, b.ElseList)
+		}
+	}
+	switch n := n.(type) {
+	case *parse.ListNode:
+		below = n.Nodes
+	case *parse.IfNode:
+		branch(&n.BranchNode)
+	case *parse.RangeNode:
+		branch(&n.BranchNode)
+	case *parse.WithNode:
+		branch(&n.BranchNode)
+	case *parse.ActionNode:
+		below = []parse.Node{n.Pipe}
+	case *parse.TemplateNode:
+		if n.Pipe != nil {
+			below = []parse.Node{n.Pipe}
+		}
+	case *parse.PipeNode:
+		for _, c := range n.Cmds {
+			below = append(below, c)
+		}
+	case *parse.CommandNode:
+		below = n.Args
+	case *parse.ChainNode:
+		below = []parse.Node{n.Node}
+	}
+	look(n)
+	for _, one := range below {
+		eachNode(one, look)
+	}
+}
+
+func parseTemplate(t *testing.T, name, content string) (trees []*parse.Tree) {
+	t.Helper()
+	tree := parse.New(name + ".html") // no block has this name
+	tree.Mode = parse.SkipFuncCheck
+	set := map[string]*parse.Tree{}
+	if _, err := tree.Parse(content, "", "", set); err != nil {
+		t.Fatal(err)
+	}
+	for _, block := range slices.Sorted(maps.Keys(set)) {
+		trees = append(trees, set[block])
+	}
+	return trees
+}
+
+func usesInTemplate(t *testing.T, name, content string) (uses []textUse) {
+	for _, tree := range parseTemplate(t, name, content) {
+		eachNode(tree.Root, func(n parse.Node) {
+			c, ok := n.(*parse.CommandNode)
+			if !ok {
+				return
+			}
+			if f, ok := c.Args[0].(*parse.IdentifierNode); !ok || f.Ident != "text" {
+				return
+			}
+			var args []string
+			var literal []bool
+			for _, arg := range c.Args[1:] {
+				s, ok := arg.(*parse.StringNode)
+				if ok {
+					args = append(args, s.Text)
+				} else {
+					args = append(args, "")
+				}
+				literal = append(literal, ok)
+			}
+			uses = append(uses, newUse(name+": "+c.String(), args, literal))
+		})
+	}
+	return uses
+}
+
+func usesInGo(t *testing.T, path string, content []byte) (uses []textUse) {
+	t.Helper()
+	files := token.NewFileSet()
+	file, err := parser.ParseFile(files, path, content, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isOf := func(n ast.Node) bool {
+		s, ok := n.(*ast.SelectorExpr)
+		if !ok || s.Sel.Name != "Of" {
+			return false
+		}
+		from, ok := s.X.(*ast.Ident)
+		return ok && from.Name == "texts"
+	}
+	called := map[ast.Node]bool{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || !isOf(call.Fun) {
+			if n != nil && isOf(n) && !called[n] {
+				uses = append(uses, textUse{where: files.Position(n.Pos()).String(), wrong: "it is not called here"})
+			}
+			return true
+		}
+		called[call.Fun] = true
+		var args []string
+		var literal []bool
+		for _, arg := range call.Args {
+			s, ok := arg.(*ast.BasicLit)
+			ok = ok && s.Kind == token.STRING
+			value := ""
+			if ok {
+				value, _ = strconv.Unquote(s.Value)
+			}
+			args, literal = append(args, value), append(literal, ok)
+		}
+		use := newUse(files.Position(call.Pos()).String(), args, literal)
+		if call.Ellipsis != token.NoPos {
+			use.wrong = "the values are not written out"
+		}
+		uses = append(uses, use)
+		return true
+	})
+	return uses
+}
+
+// wrongUses compares the texts of the files with the places that name them.
+func wrongUses(names map[string][]string, uses []textUse) (wrong []string) {
+	used := map[string]bool{}
+	for _, use := range uses {
+		has, there := names[use.key]
+		used[use.key] = true
+		switch {
+		case use.wrong != "":
+			wrong = append(wrong, use.where+": "+use.wrong)
+		case !there:
+			wrong = append(wrong, use.where+": no file has the text "+use.key)
+		case !slices.Equal(has, use.names):
+			wrong = append(wrong, fmt.Sprintf("%s: %s takes the values %q and gets %q", use.where, use.key, has, use.names))
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(names)) {
+		if !used[key] && !texts.Own(key) {
+			wrong = append(wrong, "nothing shows the text "+key)
+		}
+	}
+	return wrong
+}
+
+func templateFiles(t *testing.T) map[string]string {
+	t.Helper()
+	all := map[string]string{}
+	paths, err := filepath.Glob("templates/*.html")
+	if err != nil || len(paths) < 30 {
+		t.Fatal(paths, err)
+	}
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all[strings.TrimSuffix(filepath.Base(path), ".html")] = string(content)
+	}
+	return all
+}
+
+func TestEveryTextIsThereAndShown(t *testing.T) {
+	var uses []textUse
+	for name, content := range templateFiles(t) {
+		uses = append(uses, usesInTemplate(t, name, content)...)
+	}
+	inGo := 0
+	for _, dir := range []string{"../../internal", "../../cmd"} {
+		err := filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+			if err != nil || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			content, err := os.ReadFile(path)
+			if err == nil && strings.Contains(string(content), `internal/web/texts"`) {
+				found := usesInGo(t, path, content)
+				uses, inGo = append(uses, found...), inGo+len(found)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, wrong := range wrongUses(texts.English().Names(), uses) {
+		t.Error(wrong)
+	}
+	if inGo < 10 || len(uses) < inGo+10 {
+		t.Errorf("only %d texts were found in the templates and %d in Go", len(uses)-inGo, inGo)
+	}
+}
+
+func TestWrongUsesOfTextsAreFound(t *testing.T) {
+	names := map[string][]string{"p.a": nil, "p.b": {"n", "site"}, "language.day": {"day"}}
+	const good = `{{define "x"}}{{text "p.a"}}{{if .X}}{{template "y" (args "label" (text "p.b" "site" .Site "n" (len .All)))}}{{end}}{{end}}`
+	const goodGo = `var x = map[string]any{"x": texts.Of("p.a"), "y": texts.Of("p.b", "n", 1, "site", texts.Of("p.a"))}`
+	for want, tt := range map[string]struct{ template, code string }{
+		"":                           {good, goodGo},
+		"nothing shows the text p.b": {`{{text "p.a"}}`, ""},
+		"no file has the text p.c":   {good + `{{range .X}}{{else}}{{text "p.c"}}{{end}}`, ""},
+		"no file has the text p.d":   {good, `var x = f(texts.Of("p.d"))`},
+		`p.b takes the values ["n" "site"] and gets ["n"]`:         {good + `{{text "p.b" "n" 1}}`, ""},
+		`p.b takes the values ["n" "site"] and gets ["n" "sites"]`: {good, `var x = texts.Of("p.b", "n", 1, "sites", 2)`},
+		`p.a takes the values [] and gets ["n"]`:                   {good + `{{with .X}}{{text "p.a" "n" 1}}{{end}}`, ""},
+		"text: the key is not written out":                         {good + `{{.X | text}}`, ""},
+		"text .Key: the key is not written out":                    {good + `{{$x := text .Key}}`, ""},
+		"the values are not pairs of a written name and a value":   {good + `{{text "p.b" "n" 1 "site"}}`, ""},
+		"x.go:2:9: the key is not written out":                     {good, `var x = texts.Of(key)`},
+		"x.go:2:9: the values are not written out":                 {good, `var x = texts.Of("p.a", all...)`},
+		"x.go:2:9: it is not called here":                          {good, `var x = texts.Of`},
+	} {
+		wrong := wrongUses(names, append(usesInTemplate(t, "x", tt.template), usesInGo(t, "x.go", []byte("package x\n"+tt.code))...))
+		if want == "" && len(wrong) > 0 || want != "" && !slices.ContainsFunc(wrong, func(s string) bool { return strings.Contains(s, want) }) {
+			t.Errorf("%q, want %q", wrong, want)
+		}
+	}
+}
+
+// seenAttributes are those that people read or hear.
+var seenAttributes = []string{"aria-label", "aria-description", "title", "alt", "placeholder"}
+
+var letters = regexp.MustCompile(`\pL{2,}`)
+
+// englishIn returns what somebody can read that a template has itself. Code is the same in every language.
+func englishIn(t *testing.T, name, content string) (found []string) {
+	t.Helper()
+	for _, tree := range parseTemplate(t, name, content) {
+		var written strings.Builder
+		eachNode(tree.Root, func(n parse.Node) {
+			switch n := n.(type) {
+			case *parse.TextNode:
+				written.Write(n.Text)
+			case *parse.CommandNode:
+				for i, arg := range n.Args {
+					// Names of fields, classes and blocks are small and have no space, or belong to a class.
+					s, ok := arg.(*parse.StringNode)
+					if !ok || !strings.Contains(s.Text, " ") && strings.ToLower(s.Text) == s.Text {
+						continue
+					}
+					before := ""
+					if f, ok := n.Args[0].(*parse.IdentifierNode); ok && f.Ident == "args" {
+						if i%2 == 1 {
+							continue // a name
+						}
+						before = strings.ToLower(strings.Trim(n.Args[i-1].String(), `"`))
+					}
+					if before != "class" && letters.MatchString(s.Text) {
+						found = append(found, s.Text)
+					}
+				}
+			}
+		})
+		found = append(found, seen(written.String())...)
+	}
+	return found
+}
+
+// seen returns the words in HTML, also in a part of a page, but not those of code.
+func seen(content string) (found []string) {
+	in := html.NewTokenizer(strings.NewReader(content))
+	unseen := 0
+	for {
+		kind := in.Next()
+		token := in.Token()
+		hides := slices.Contains([]string{"code", "pre", "script", "style"}, token.Data)
+		switch {
+		case kind == html.ErrorToken:
+			return found
+		case kind == html.StartTagToken && hides:
+			unseen++
+		case kind == html.EndTagToken && hides:
+			unseen--
+		case kind == html.TextToken && unseen == 0 && letters.MatchString(token.Data):
+			found = append(found, strings.TrimSpace(token.Data))
+		}
+		for _, a := range token.Attr {
+			if slices.Contains(seenAttributes, a.Key) && letters.MatchString(a.Val) {
+				found = append(found, a.Val)
+			}
+		}
+	}
+}
+
+func TestMovedPagesHaveNoEnglish(t *testing.T) {
+	all := templateFiles(t)
+	for name, content := range all {
+		found := englishIn(t, name, content)
+		waits := slices.Contains(notMoved, name)
+		if !waits && len(found) > 0 {
+			t.Errorf("%s.html has texts of its own, which belong into texts/en/%s.json: %q", name, name, found)
+		}
+		if waits && len(found) == 0 {
+			t.Errorf("%s.html has no text of its own any more: take it off notMoved", name)
+		}
+	}
+	for _, name := range notMoved {
+		if _, ok := all[name]; !ok {
+			t.Errorf("there is no template %s any more: take it off notMoved", name)
+		}
+	}
+}
+
+func TestEnglishInATemplateIsFound(t *testing.T) {
+	for content, want := range map[string]string{
+		`<p class="a{{if .X}} b{{end}}">{{text "p.a"}} · <code>sudo reboot</code> {{.Name}}:</p>`:        "",
+		`{{template "field" (args "name" "a_b" "label" (text "p.a") "Class" "btn primary" "Label" .X)}}`: "",
+		`<p>{{if .X}}{{else}}Left{{end}}</p>`:            "Left",
+		`<pre>x</pre><p>Left</p>`:                        "Left",
+		`<a aria-label="Left {{.X}}">{{.X}}</a>`:         "Left ",
+		`<img alt="Left">`:                               "Left",
+		`{{template "field" (args "label" "Left")}}`:     "Left",
+		`{{template "field" (args "hint" "left over")}}`: "left over",
+		`{{with .X}}{{$x := " (left)"}}{{end}}`:          " (left)",
+		`{{printf "%d left" 1}}`:                         "%d left",
+		`{{define "other"}}Left{{end}}`:                  "Left",
+	} {
+		if got := strings.Join(englishIn(t, "x", content), "|"); got != want {
+			t.Errorf("%s: %q, want %q", content, got, want)
+		}
+	}
+}
+
+// anotherLanguage makes a language that is not in the program, of files alone: every English letter of the texts is a
+// wide one, and there are the four forms of Polish. So whatever stays in usual letters on a page is not from the files.
+func anotherLanguage(t *testing.T) *texts.Language {
+	t.Helper()
+	outside := regexp.MustCompile("\\{[^}]*\\}|`[^`]*`|\\]\\([^)]*\\)|[A-Za-z]+")
+	wide := func(text string) string {
+		return outside.ReplaceAllStringFunc(text, func(found string) string {
+			if strings.ContainsAny(found[:1], "{`]") {
+				return found
+			}
+			return strings.Map(func(r rune) rune { return r + 'Ａ' - 'A' }, found)
+		})
+	}
+	files := fstest.MapFS{}
+	paths, err := filepath.Glob("texts/en/*.json")
+	if err != nil || len(paths) == 0 {
+		t.Fatal(paths, err)
+	}
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["en/"+filepath.Base(path)] = &fstest.MapFile{Data: content}
+		page := map[string]any{}
+		if err := json.Unmarshal(content, &page); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range page {
+			if forms, ok := text.(map[string]any); ok {
+				other := wide(forms["other"].(string))
+				page[name] = map[string]string{"one": wide(forms["one"].(string)), "few": other + " (2–4)", "many": other + " (5…)", "other": other + " (½)"}
+			} else {
+				page[name] = wide(text.(string))
+			}
+		}
+		made, err := json.Marshal(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["pl-test/"+filepath.Base(path)] = &fstest.MapFile{Data: made}
+	}
+	languages, err := texts.Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return languages["pl-test"]
+}
+
+// properNames are the same in every language.
+var properNames = []string{"simple-panel", "WordPress", "Laravel", "GB", "MB"}
+
+// englishOn returns the words of a page in anotherLanguage that are not from the files. values are what else may be
+// there, such as the name of a site. The frame of the page is not looked at, and code never.
+func englishOn(res response, values ...string) (found []string) {
+	content := res.body
+	if _, main, ok := strings.Cut(content, "<main"); ok {
+		content, _, _ = strings.Cut("<main"+main, "</main>")
+	}
+	allowed := slices.Concat(values, properNames)
+	slices.SortFunc(allowed, func(x, y string) int { return len(y) - len(x) })
+	for _, text := range seen(content) {
+		for _, one := range allowed {
+			text = strings.ReplaceAll(text, one, "")
+		}
+		if regexp.MustCompile(`[A-Za-z]{2,}`).MatchString(text) {
+			found = append(found, text)
+		}
+	}
+	return found
+}
+
+// The list of sites in a language that has only files.
+func TestAPageInAnotherLanguage(t *testing.T) {
+	p := sitesPanel(t)
+	p.pages = loadPages(p.static, anotherLanguage(t))
+	look := func(path string, wants ...string) {
+		t.Helper()
+		page := p.get(path)
+		if found := englishOn(page, "a.example", "b.example", "c.example", "d.example", "e.example", "f.example", "g.example"); len(found) > 0 || page.StatusCode != 200 {
+			t.Errorf("%s: %d, in English: %q", path, page.StatusCode, found)
+		}
+		wantText(t, path, page, wants...)
+	}
+	look("/sites", "Ｎｏ ｓｉｔｅｓ ｙｅｔ.", "Ａｄｄ ｔｈｅ ｆｉｒｓｔ ｓｉｔｅ")
+	for i, kind := range []string{"php", "wordpress", "laravel", "static"} {
+		p.activeSite(string(rune('a'+i))+".example", "kind", kind, "php", "8.5")
+	}
+	p.activeSite("e.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
+	p.createSite("domain", "f.example", "kind", "php", "php", "8.5")
+	look("/sites", "Ｗｏｒｋｉｎｇ", "Ａｃｔｉｖｅ", "Ｉｔ ｃｏｕｌｄ ｎｏｔ ｂｅ ｃｈｅｃｋｅｄ")
+	p.finish(store.JobFailed, "no")
+
+	state, unlisted := "", 0
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		sites, err := p.Store.Sites(t.Context())
+		switch op {
+		case api.OpSiteList:
+			list := api.SiteList{}
+			for i := range unlisted {
+				list.Unsettled = append(list.Unsettled, domain(string(rune('b'+i))+"b.example"))
+			}
+			return list, err
+		case api.OpSiteCheck:
+			check := api.SiteCheck{Sites: []api.CheckedSite{}}
+			for _, site := range sites[1:] { // the server has lost the first one
+				check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain, State: state})
+			}
+			return check, err
+		case api.OpDiskUsage:
+			long := &api.SiteCount{Time: p.time.Add(-300 * time.Hour), Files: api.Amount{Bytes: 5 * gb}}
+			now := &api.SiteCount{Time: p.time, Files: api.Amount{Bytes: 5 * gb}}
+			usage := api.DiskUsage{Sites: []api.SiteUse{{Last: now}, {Last: long}, {Last: now, Failed: "x"}, {Last: long, Failed: "x"}, {Failed: "x"}, {}}}
+			for i := range usage.Sites {
+				usage.Sites[i].Domain = sites[i].Spec.Domain
+			}
+			return usage, err
+		}
+		return nil, nil
+	})
+	look("/sites", "5.0 GB", "5.0 GB ｏｎ 10 Ｄｅｃ 2026", "ａｔ ｌｅａｓｔ 5.0 GB", "ａｔ ｌｅａｓｔ 5.0 GB ｏｎ 10 Ｄｅｃ 2026", "ｎｏｔ ｋｎｏｗｎ", "ｎｏｔ ｃｏｕｎｔｅｄ ｙｅｔ",
+		"Ｎｏｔ ｏｎ ｔｈｅ ｓｅｒｖｅｒ", "8.5 (ｒｅｑｕｅｓｔｅｄ)", "Ｎｅｅｄｓ ａｔｔｅｎｔｉｏｎ")
+	for state = range map[string]bool{api.SiteNoFiles: true, api.SiteNoUser: true, api.SiteIncomplete: true, api.SiteCutOff: true, api.SiteDeletion: true, api.SiteRestoring: true, api.SiteUnknown: true} {
+		look("/sites")
+	}
+	for n, want := range map[int]string{1: "ａ ｓｉｔｅ ｔｈａｔ ｔｈｅ ｐａｎｅｌ", 2: "ｄｏｅｓ ｉｔ. (2–4)", 5: "ｄｏｅｓ ｉｔ. (5…)"} {
+		unlisted = n
+		look("/sites/unlisted", want)
+	}
+	if page := p.get("/sites").body; !strings.Contains(page, `<html lang="pl-test">`) || !strings.Contains(page, "<title>Ｓｉｔｅｓ · simple-panel</title>") {
+		t.Errorf("the head of the page: %.600s", page)
+	}
+}
+
+// A name that somebody else has chosen comes through every way into a page and is never HTML there.
+func TestValuesInTextsAreEscaped(t *testing.T) {
+	p := signedIn(t)
+	const evil = `"><img src=x onerror=alert(1)>`
+	for name, data := range map[string]any{
+		"status-label": statusLabel{texts.Verbatim(evil), "x"},
+		"field":        map[string]any{"name": "x", "label": texts.Verbatim(evil), "title": evil, "hint": evil, "error": texts.Verbatim(evil)},
+		"alert":        map[string]any{"kind": "info", "text": texts.Of("sites_list.requested", "setting", evil)},
+	} {
+		var b strings.Builder
+		if err := p.pages["sites_list"].ExecuteTemplate(&b, name, data); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if strings.Contains(b.String(), "<img") || !strings.Contains(b.String(), "&lt;img") {
+			t.Errorf("%s: %s", name, b.String())
+		}
+	}
+}
+
+// A text that nobody has written in a language is no page.
+func TestATextWithoutItsLanguageIsNotSent(t *testing.T) {
+	p := signedIn(t)
+	view := struct{ Kind, Title, Text, Command, Path string }{Kind: "info", Title: texts.Of("sites_list.title").String()}
+	p.handle("GET /test/text", func(w http.ResponseWriter, _ *http.Request) error {
+		return p.renderBlock(w, "sites_list", "warnings", []any{view})
+	})
+	if res := p.get("/test/text"); res.StatusCode != http.StatusInternalServerError {
+		t.Errorf("%d %s", res.StatusCode, res.body)
+	}
+}

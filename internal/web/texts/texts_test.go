@@ -1,6 +1,7 @@
 package texts
 
 import (
+	"html/template"
 	"net/netip"
 	"strings"
 	"testing"
@@ -86,6 +87,20 @@ func TestMarksAndValues(t *testing.T) {
 		if plain, err := l.Plain(tt.text); plain != tt.plain || err != nil {
 			t.Errorf("%s: %s, %v", name, plain, err)
 		}
+	}
+}
+
+// In an attribute no tag can be, and html/template takes them out.
+func TestTextsInAnAttribute(t *testing.T) {
+	l := load(t, map[string]string{"en": `{"a": "[**{what}**](to) & ` + "`x`" + `"}`})["en"]
+	page := template.Must(template.New("").Funcs(template.FuncMap{"text": l.Text, "plain": l.Plain}).Parse(
+		`<title>{{plain .}}</title><p title="{{text "p.a" "what" "\"><script>" "to" "/"}}">`))
+	var b strings.Builder
+	if err := page.Execute(&b, Of("p.a", "what", "</title>", "to", "/")); err != nil {
+		t.Fatal(err)
+	}
+	if want := `<title>&lt;/title&gt; &amp; x</title><p title="&#34;&gt;&lt;script&gt; &amp; x">`; b.String() != want {
+		t.Errorf("%s\nwant\n%s", b.String(), want)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // siteTabs are the pages of a site, in the order of their tabs. A new tab with the
@@ -217,9 +218,9 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 		old[v.String()] = unsupported(v, s.now()) != ""
 	}
 	troubles, err := s.siteTroubles(r.Context(), sites...)
-	return s.render(w, r, http.StatusOK, "sites_list", "Sites", struct {
+	return s.render(w, r, http.StatusOK, "sites_list", texts.Of("sites_list.title"), struct {
 		Sites       []store.Site
-		Sizes       map[int64]string
+		Sizes       map[int64]texts.Text
 		Wait        string
 		Unsupported map[string]bool
 		Troubles    map[int64]*siteTrouble
@@ -276,27 +277,27 @@ func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble
 			continue
 		}
 		name := site.Spec.Domain.String()
-		trouble := func(key, kind, label, title, text string) {
+		trouble := func(key, kind string, label texts.Text, title, text string) {
 			class := map[string]string{"danger": "status-red", "warning": "status-orange"}[kind]
 			troubles[site.ID] = &siteTrouble{statusLabel{label, class}, key, kind, title, text, !there}
 		}
 		switch {
 		case !there:
-			trouble("site-missing", "danger", "Not on the server", name+" is not on this server any more", "Nobody reaches it here. Somebody may have deleted it on the server. Its page says how to have it back, and can delete it here as well.")
+			trouble("site-missing", "danger", texts.Of("common.site_missing"), name+" is not on this server any more", "Nobody reaches it here. Somebody may have deleted it on the server. Its page says how to have it back, and can delete it here as well.")
 		case state.State == api.SiteNoFiles:
-			trouble("site-damaged", "danger", "Files are gone", "The files of "+name+" are gone", "The directory "+path.Join(api.WebDir, name)+" is not there any more, so visitors get an error. The page of the site says how to bring it back.")
+			trouble("site-damaged", "danger", texts.Of("common.site_no_files"), "The files of "+name+" are gone", "The directory "+path.Join(api.WebDir, name)+" is not there any more, so visitors get an error. The page of the site says how to bring it back.")
 		case state.State == api.SiteNoUser:
-			trouble("site-damaged", "danger", "Its user is gone", "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs and programs can run without it. Apply the site again: that creates the user again.")
+			trouble("site-damaged", "danger", texts.Of("common.site_no_user"), "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs and programs can run without it. Apply the site again: that creates the user again.")
 		case state.State == api.SiteIncomplete:
-			trouble("site-unfinished", "danger", "Not complete", name+" was not completely created", "Apply its settings again on its page, or delete it.")
+			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), name+" was not completely created", "Apply its settings again on its page, or delete it.")
 		case state.State == api.SiteCutOff:
-			trouble("site-unfinished", "danger", "Not complete", "The last change of "+name+" is not finished", "Its page says why. To apply its settings again there finishes it.")
+			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), "The last change of "+name+" is not finished", "Its page says why. To apply its settings again there finishes it.")
 		case state.State == api.SiteDeletion:
-			trouble("site-unfinished", "danger", "Not deleted completely", "The deletion of "+name+" was cut off", "Delete it again on its page to finish that.")
+			trouble("site-unfinished", "danger", texts.Of("common.site_not_deleted"), "The deletion of "+name+" was cut off", "Delete it again on its page to finish that.")
 		case state.State == api.SiteRestoring:
-			trouble("site-unfinished", "danger", "Being put back", "A restore of "+name+" was cut off", state.Text)
+			trouble("site-unfinished", "danger", texts.Of("common.site_being_restored"), "A restore of "+name+" was cut off", state.Text)
 		case state.State == api.SiteUnknown:
-			trouble("site-unknown", "warning", "Not known", "It is not known how "+name+" is", "A record of it on the server cannot be read. "+inAgentLog)
+			trouble("site-unknown", "warning", texts.Of("common.site_unknown"), "It is not known how "+name+" is", "A record of it on the server cannot be read. "+inAgentLog)
 		}
 	}
 	return troubles, nil
@@ -890,7 +891,7 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 func siteOpens(before, after api.SiteSpec) []string {
 	var does []string
 	if was, is := kindOf(before), kindOf(after); was != is {
-		does = append(does, fmt.Sprintf("It becomes %s instead of %s. Other files than before can be shown to visitors or run as programs.", is.Label, was.Label))
+		does = append(does, fmt.Sprintf("It becomes %s instead of %s. Other files than before can be shown to visitors or run as programs.", texts.InEnglish(is.Label), texts.InEnglish(was.Label)))
 	}
 	public := func(spec api.SiteSpec) string {
 		return path.Join(api.WebDir, spec.Domain.String(), spec.PublicDir.String())
