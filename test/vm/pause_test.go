@@ -195,6 +195,8 @@ func checkApartStays(t *testing.T, w pausedWork, chats func() []string) {
 	if out := asSite(t, spec, programCommand+"restart chat"); !strings.HasSuffix(out, "chat has started again.\n") {
 		t.Errorf("%q", out)
 	}
+	// The command says so once PHP was started, which writes its line a moment later.
+	eventually(t, "the one that is apart runs again", func() bool { return len(chats()) >= 2 })
 	if got := chats(); len(got) != 2 || !strings.HasPrefix(got[1], "8.5.") {
 		t.Errorf("it runs PHP %q", got)
 	}

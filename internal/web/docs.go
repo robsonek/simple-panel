@@ -46,6 +46,7 @@ var help = map[string]string{
 	"sites_list":        "sites.md",
 	"sites_logs":        "logs.md",
 	"sites_new":         "sites.md#adding-a-site",
+	"sites_network":     "sites.md#what-a-site-reaches",
 	"sites_php":         "php.md#limits-of-a-site",
 	"sites_program":     "programs.md#what-the-states-mean",
 	"sites_programs":    "programs.md",

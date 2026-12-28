@@ -278,6 +278,29 @@ func TestAnUploadNeedsACode(t *testing.T) {
 	}
 }
 
+// The script shows why, and does not send the form as well. So one click is one entry.
+func TestARefusedCertificateIsRecordedOnce(t *testing.T) {
+	p := newTLSPanel(t)
+	action := sitePath(p.staticSite("a.example")) + "/tls/upload"
+	form := p.get(strings.TrimSuffix(action, "/upload")).form(action)
+	form.Set("certificate", "CERTIFICATE")
+	form.Set("key", secretKey)
+	p.answer = api.TLSUploaded{Field: "key", Refusal: "This key does not belong to the certificate."}
+	res := p.begin(action, form)
+	reasons := 0
+	for n := range res.nodes() {
+		if has(n, "data-reason") && n.FirstChild.Data == p.answer.Refusal {
+			reasons++
+		}
+	}
+	if res.StatusCode != 422 || reasons != 1 {
+		t.Errorf("%d, the reason is there %d times: %s", res.StatusCode, reasons, res.text())
+	}
+	if n := strings.Count(strings.Join(p.audited(), "\n"), "| tls.upload | a.example | "+clientIP+" | refused"); n != 1 {
+		t.Errorf("%d entries: %q", n, p.audited())
+	}
+}
+
 func TestUploadCertificate(t *testing.T) {
 	p := newTLSPanel(t)
 	site := p.staticSite("a.example")
