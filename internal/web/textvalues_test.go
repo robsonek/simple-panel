@@ -12,11 +12,12 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 const textsPath = "github.com/robsonek/simple-panel/internal/web/texts"
@@ -31,13 +32,18 @@ type goPackage struct {
 // pointer to a time, an error. So this looks at the types of all values in Go code. In a template they are not known
 // before the page is made.
 func TestTheValuesOfTextsAreWords(t *testing.T) {
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-export", "-deps", "-json=ImportPath,Export,Dir,GoFiles,Imports", "../../internal/...", "../../cmd/...").Output()
+	root, err := filepath.Abs("../..")
 	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if _, err := (sysrun.Exec{}).Run(t.Context(), sysrun.Cmd{Path: programInPath("go"), Dir: root, Env: os.Environ(), Stdout: &out,
+		Args: []string{"list", "-buildvcs=false", "-export", "-deps", "-json=ImportPath,Export,Dir,GoFiles,Imports", "./internal/...", "./cmd/..."}}); err != nil {
 		t.Fatal(err)
 	}
 	exports := map[string]string{}
 	var users []goPackage
-	for in := json.NewDecoder(bytes.NewReader(out)); in.More(); {
+	for in := json.NewDecoder(&out); in.More(); {
 		var one goPackage
 		if err := in.Decode(&one); err != nil {
 			t.Fatal(err)
