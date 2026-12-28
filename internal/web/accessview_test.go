@@ -65,7 +65,7 @@ func newAccessServer(t *testing.T, access api.AccessSpec, fields ...string) *acc
 	p.path = sitePath(p.activeSite("a.example", fields...)) + "/access"
 	p.store(func(spec *api.SiteSpec) { spec.Access = access })
 	spec := p.site().Spec
-	p.applied = &spec
+	p.agentHas(func() { p.applied = &spec })
 	return p
 }
 
@@ -79,7 +79,16 @@ func (p *accessServer) store(change func(spec *api.SiteSpec)) {
 	p.finish(store.JobSucceeded, "")
 }
 
-func (p *accessServer) onServer(change func(access *api.AccessSpec)) { change(&p.applied.Access) }
+// agentHas changes what the agent says. An answer that nobody waits for any more can still be under way.
+func (p *accessServer) agentHas(change func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change()
+}
+
+func (p *accessServer) onServer(change func(access *api.AccessSpec)) {
+	p.agentHas(func() { change(&p.applied.Access) })
+}
 
 func withPassword(user string) api.AccessSpec {
 	return api.AccessSpec{BasicAuth: &api.BasicAuth{User: user, Hash: siteHash}}
@@ -119,7 +128,7 @@ func TestWhoCanOpenASite(t *testing.T) {
 	} {
 		p := newAccessServer(t, tt.access, tt.fields...)
 		if tt.change != nil {
-			tt.change(p)
+			p.agentHas(func() { tt.change(p) })
 		}
 		now := p.get(p.path + "/now")
 		wantText(t, name, now, tt.wants...)
@@ -175,7 +184,7 @@ func TestThePasswordOfASiteIsNotCertainWithADoubt(t *testing.T) {
 			if now := p.get(p.path + "/now").text(); !strings.HasPrefix(now, calm) {
 				t.Fatalf("%s: %s", calm, now)
 			}
-			one.happens(p)
+			p.agentHas(func() { one.happens(p) })
 			now := p.get(p.path + "/now")
 			wantText(t, name, now, one.label, one.says)
 			if strings.Contains(now.text(), calm) {
@@ -251,18 +260,18 @@ func TestAFormOpensNothingThatTheServerKeepsClosed(t *testing.T) {
 		access.CloudflareOnly, access.BasicAuth = false, &api.BasicAuth{User: "eve", Hash: siteHash}
 	})
 	wantText(t, "another password", p.save(p.get(p.path), "http3", "on"), "Another password than now lets visitors in, with the user name bob.")
-	p.fails[api.OpSiteList] = errors.New("hang up")
+	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
 	wantText(t, "not known", p.save(p.get(p.path), "http3", "on"), "So it is not known who can open the site now. If the server is stricter than the settings of the panel, this opens what they allow.")
-	delete(p.fails, api.OpSiteList)
-	if p.applied = nil; !p.save(p.get(p.path), "http3", "on").isQuestion() {
+	p.agentHas(func() { delete(p.fails, api.OpSiteList); p.applied = nil })
+	if !p.save(p.get(p.path), "http3", "on").isQuestion() {
 		t.Error("the agent does not tell, and nobody is asked")
 	}
 	disabled := p.site().Spec
 	disabled.Enabled = false
-	p.applied = &disabled
+	p.agentHas(func() { p.applied = &disabled })
 	wantText(t, "disabled there", p.save(p.get(p.path), "http3", "on"), there+" It is enabled: visitors reach it again, and its programs and enabled cron jobs run again.")
-	p.applied = nil
-	if p.gone = true; p.save(p.get(p.path), "http3", "on").isQuestion() {
+	p.agentHas(func() { p.applied, p.gone = nil, true })
+	if p.save(p.get(p.path), "http3", "on").isQuestion() {
 		t.Error("the server never had the site, and somebody is asked")
 	}
 }
@@ -337,7 +346,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 		}},
 	} {
 		p := newAccessServer(t, tt.access, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
-		tt.change(p)
+		p.agentHas(func() { tt.change(p) })
 		p.pages = loadPages(p.static, anotherLanguage(t))
 		pages := []response{p.get(p.path), p.get(p.path + "?now=1"), p.get(p.path + "/now"), p.get(p.path + "/cloudflare")}
 		for i, page := range pages {
@@ -390,7 +399,7 @@ func TestLongListsInQuestionsAboutAccess(t *testing.T) {
 	}
 	opens := accessOpens(ident.Domain{}, before, api.AccessSpec{})
 	if len(opens) != 1 || !strings.Contains(opens[0], "198.51.100.19 and 10 more.") || strings.Contains(opens[0], "198.51.100.20") {
-		t.Error(fmt.Sprintf("%q", opens))
+		t.Errorf("%q", opens)
 	}
 }
 
@@ -425,19 +434,21 @@ func TestWhoCanOpenASiteWithSeveralTroubles(t *testing.T) {
 	for name, record := range records {
 		for which := range 1 << len(bad) {
 			for _, redirect := range []bool{true, false} {
-				p.state, p.fails, p.tls.Redirect = api.SiteState{Exists: true}, map[string]error{}, redirect
-				if spec := whole; record.change == nil {
-					p.fails[api.OpSiteList] = errors.New("hang up")
-				} else {
-					p.applied = record.change(&spec)
-				}
 				wants := []string{record.says}
-				for i, one := range bad {
-					if which>>i&1 == 1 {
-						one.happens()
-						wants = append(wants, one.says)
+				p.agentHas(func() {
+					p.state, p.fails, p.tls.Redirect = api.SiteState{Exists: true}, map[string]error{}, redirect
+					if spec := whole; record.change == nil {
+						p.fails[api.OpSiteList] = errors.New("hang up")
+					} else {
+						p.applied = record.change(&spec)
 					}
-				}
+					for i, one := range bad {
+						if which>>i&1 == 1 {
+							one.happens()
+							wants = append(wants, one.says)
+						}
+					}
+				})
 				if !redirect && name == "the same" {
 					wants = append(wants, "can be read by others on the way")
 				}
@@ -451,7 +462,7 @@ func TestWhoCanOpenASiteWithSeveralTroubles(t *testing.T) {
 		}
 	}
 	// It may be gone, and something of it left.
-	p.state, p.fails = api.SiteState{Deleting: true, Attention: "robot"}, map[string]error{}
+	p.agentHas(func() { p.state, p.fails = api.SiteState{Deleting: true, Attention: "robot"}, map[string]error{} })
 	wantText(t, "half deleted", p.get(p.path+"/now"), "Not on the server", "The deletion of this site was begun", "Robot.")
 }
 
@@ -480,7 +491,7 @@ func TestTheFormsOfTheTabAccess(t *testing.T) {
 		if strings.Contains(p.get(p.path).body, " disabled>") {
 			t.Error("nothing can be sent")
 		}
-		p.gone, p.applied = true, nil // so whatever is saved would create an empty site
+		p.agentHas(func() { p.gone, p.applied = true, nil }) // so whatever is saved would create an empty site
 		locked := p.get(p.path)
 		disabled("the server lost the site", locked)
 		if reason := p.lockReason(t.Context(), p.site()); reason == "" || !strings.Contains(locked.text(), reason) {
