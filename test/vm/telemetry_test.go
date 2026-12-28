@@ -92,6 +92,7 @@ func (w *dnsWatch) reports() (kept, left []string) {
 }
 
 func TestPHPReportsNothing(t *testing.T) {
+	needCleanBase(t)
 	stopDailyApt(t)
 	freshInstall(t)
 	aptGet(t, "update")

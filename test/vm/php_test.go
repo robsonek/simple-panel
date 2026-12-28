@@ -235,6 +235,7 @@ func TestPHPRemovalThatHangs(t *testing.T) {
 	panelWithWeb(t)
 	const script, hold = "/var/lib/dpkg/info/php8.2-fpm.prerm", "/run/sp-test-hold"
 	ref := api.PHPRef{Version: parse(t, ident.ParsePHPVersion, "8.2")}
+	old, other := phpSpec(t, "old.test", "8.2"), phpSpec(t, "other.test", "8.4") // which installs something, so before dpkg hangs
 	if _, err := call[struct{}](t, api.OpPHPInstall, ref); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +256,6 @@ func TestPHPRemovalThatHangs(t *testing.T) {
 		t.Fatalf("after %s: %v", time.Since(began), err)
 	}
 	t.Logf("given up after %s", time.Since(began).Round(time.Second))
-	old, other := phpSpec(t, "old.test", "8.2"), phpSpec(t, "other.test", "8.4")
 	if _, err := call[struct{}](t, api.OpSiteApply, old); err == nil || !strings.Contains(err.Error(), "PHP 8.2 is being removed") {
 		t.Errorf("a site with the version that goes away: %v", err)
 	}
