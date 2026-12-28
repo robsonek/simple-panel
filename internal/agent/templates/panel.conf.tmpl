@@ -80,7 +80,8 @@ server {
         proxy_set_header X-Forwarded-For "";
         # The panel has no use for the password of the gate.
         proxy_set_header Authorization "";
-        proxy_read_timeout 75s;
+        # Longer than the longest page takes: the question before a deleted site is brought back reads its backup.
+        proxy_read_timeout 110s;
     }
 }
 {{- with .Domain}}

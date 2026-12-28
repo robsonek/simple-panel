@@ -72,7 +72,7 @@
 
 {{/* What the site reaches in the network. Argument: a networkLine. */}}
 {{define "network-line" -}}
-{{template "status-label" .}}{{with .Exceptions}} with {{.}}.{{end}} {{if .Differs}}The settings of the panel are others. {{end}}<a href="/sites/{{.Site}}/network">Show what it reaches</a>
+{{template "status-label" .}}{{with .Exceptions}} with {{.}}.{{end}} {{if .Differs}}{{if .Waits}}A job is about to change that.{{else if .Stays}}The settings of the panel are others.{{end}} {{end}}{{with .Refused}}New on the list of refusals: {{.Name}}, since {{template "time" .First}}. {{end}}<a href="/sites/{{.Site}}/network">Show what it reaches</a>
 {{- end}}
 
 {{/* How the site looks on the server. Argument: a serverState. */}}

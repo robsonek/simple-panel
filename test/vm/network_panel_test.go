@@ -73,6 +73,9 @@ func TestNetworkInThePanel(t *testing.T) {
 		if question.status != http.StatusOK || strings.Contains(question.body, `name="confirm_code"`) || !strings.Contains(html.UnescapeString(question.body), want) {
 			t.Fatalf("no question without a code, with %q: %d %s", want, question.status, question.body)
 		}
+		if strings.Contains(question.body, "Changed as well") || strings.Contains(question.body, "Not known") {
+			t.Errorf("the panel and the server have the same settings: %s", question.body)
+		}
 		form := url.Values{}
 		for _, field := range hiddenField.FindAllStringSubmatch(question.body, -1) {
 			form.Add(html.UnescapeString(field[1]), html.UnescapeString(field[2]))
@@ -80,28 +83,41 @@ func TestNetworkInThePanel(t *testing.T) {
 		job(t, b, b.post(t, tab+action, form), "Succeeded")
 	}
 
-	says("open", tab, "Open This site reaches everything")
+	says("open", tab+"/now", "Open This site reaches everything")
 	says("open", tab+"/line", "Open")
 	reaches("open", true)
+	says("what it has reached", tab+"/now", "What it has reached lately", "Port 3000 of this server", "Listening there today: "+strings.TrimSuffix(appUnit, ".service")+" (python3).", "close the network first, and allow it on this page afterwards")
+	if page := b.get(t, tab+"/now"); strings.Contains(page.body, `name="keep"`) {
+		t.Errorf("a box for a program of which nobody knows whose it is: %s", page.body)
+	}
+	if ticked := send("/close", "keep", "3000"); ticked.status != http.StatusConflict || !strings.Contains(html.UnescapeString(ticked.body), "This cannot stay allowed with a tick") {
+		t.Errorf("a tick that no box has: %d %s", ticked.status, ticked.body)
+	}
 
-	agree("/close", send("/close"), "This closes the network of app.test.")
-	says("closed", tab, "Closed This site reaches the internet", "By the settings of the panel, there are none.")
+	agree("/close", send("/close"), "Reached lately and refused from then on:</strong> port 3000 of this server.")
+	says("closed", tab+"/now", "Closed This site reaches the internet")
+	says("closed", tab, "By the settings of the panel, there are none.")
 	says("closed", tab+"/line", "Closed")
 	reaches("closed", false)
+	says("what it was refused", tab+"/now", "Refused lately", "Port 3000 of this server", "To enter: port 3000")
+	if page := b.get(t, tab+"/now"); strings.Contains(page.body, "/network/allow-") {
+		t.Errorf("a button for it: %s", page.body)
+	}
+	says("what it was refused", tab+"/line", "New on the list of refusals: port 3000 of this server, since")
 
 	if refused := send("/allow-port", "port", "40000"); refused.status != http.StatusUnprocessableEntity || !strings.Contains(refused.body, "is one of those that the system also gives to programs") {
 		t.Errorf("a port of the kernel's choice: %d %s", refused.status, refused.body)
 	}
 	question := send("/allow-port", "port", "3000")
 	reaches("before the code", false)
-	job(t, b, b.confirm(t, tab+"/allow-port", question, "This lets app.test reach port 3000 of this server"), "Succeeded")
-	says("an exception", tab, "Closed This site reaches", "except for port 3000 of this server.")
+	job(t, b, b.confirm(t, tab+"/allow-port", question, "At port 3000:</strong> Listening there today: "+strings.TrimSuffix(appUnit, ".service")+" (python3)."), "Succeeded")
+	says("an exception", tab+"/now", "Closed This site reaches", "except for port 3000 of this server.")
 	says("an exception", tab+"/line", "Closed with 1 exception.")
 	reaches("an exception", true)
 	job(t, b, b.confirm(t, tab+"/allow-network", send("/allow-network", "network", "10.1.2.3/24", "network_port", "5432"), "10.1.2.0/24 port 5432"), "Succeeded")
 
 	agree("/remove", send("/remove", "exception", "port 3000 of this server"), "does not reach port 3000 of this server any more")
-	says("taken back", tab, "Closed This site reaches", "except for 10.1.2.0/24 port 5432.")
+	says("taken back", tab+"/now", "Closed This site reaches", "except for 10.1.2.0/24 port 5432.")
 	reaches("taken back", false)
 
 	// Every closed site reaches the websites over TCP. An exception for their port adds UDP. At 443 that is
@@ -123,19 +139,19 @@ func TestNetworkInThePanel(t *testing.T) {
 
 	// Root has opened the site on the server.
 	setClosed(t, spec, false)
-	says("opened by root", tab, "Open This site reaches everything", "On the server: open.", "In the panel: closed, except for 10.1.2.0/24 port 5432.")
+	says("opened by root", tab+"/now", "Open This site reaches everything", "On the server: open.", "In the panel: closed, except for 10.1.2.0/24 port 5432.")
 	reaches("opened by root", true)
 	job(t, b, b.post(t, site+"/apply", url.Values{"version": {versionOn(t, b.get(t, tab))}}), "Succeeded")
-	says("applied again", tab, "Closed This site reaches")
+	says("applied again", tab+"/now", "Closed This site reaches")
 	reaches("applied again", false)
 
 	job(t, b, b.confirm(t, tab+"/open", send("/open"), "This opens the network of app.test."), "Succeeded")
-	says("open again", tab, "Open This site reaches everything")
+	says("open again", tab+"/now", "Open This site reaches everything")
 	reaches("open again", true)
 
 	// Root has closed it. The settings of the panel would open it again, which needs a code.
 	setClosed(t, spec, true)
-	says("closed by root", tab, "Closed This site reaches", "On the server: closed, without exceptions.", "In the panel: open.")
+	says("closed by root", tab+"/now", "Closed This site reaches", "On the server: closed, without exceptions.", "In the panel: open.")
 	question = b.post(t, site+"/apply", url.Values{"version": {versionOn(t, b.get(t, tab))}})
 	reaches("before the code", false)
 	job(t, b, b.confirm(t, site+"/apply", question, "On the server, the network of the site is closed, without exceptions. This opens it"), "Succeeded")
@@ -161,7 +177,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 		t.Fatal("the panel does not list the new site")
 	}
 	says("a new site without files", path[1]+"/server", "In order", "such as a mail server at 127.0.0.1", "allow that")
-	says("a new site", path[1]+"/network", "Closed This site reaches the internet")
+	says("a new site", path[1]+"/network/now", "Closed This site reaches the internet", "The panel has noted no refusal")
 	put(t, spec, "public/shell.php", shell)
 	// Its database, but not the application at port 3000. A socket that is a file is no matter of the network.
 	file, err := net.Listen("unix", "/run/of-root.sock")
@@ -175,6 +191,23 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	got := php(t, spec, "python3 "+reachPath+" 'tcp 127.0.0.1 3000' 'tcp 127.0.0.1 3306'; python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"/run/of-root.sock\"); print(\"the file: reached\")'")
 	if strings.Contains(got, "tcp 127.0.0.1 3000: reached") || !strings.Contains(got, "tcp 127.0.0.1 3306: reached") || !strings.Contains(got, "the file: reached") {
 		t.Errorf("a new site: %s", got)
+	}
+	says("its first refusal", path[1]+"/network/now", "Refused lately", "Port 3000 of this server", "To enter: port 3000")
+	says("its overview", path[1]+"/network/line", "Closed", "port 3000 of this server")
+
+	// The only button there is. The VM sends its questions for names somewhere else, so at first there is none.
+	aptGet(t, "install", "exim4-daemon-light")
+	mail := func() string { return php(t, spec, "python3 "+reachPath+" 'tcp 127.0.0.1 25'") }
+	if got := mail(); strings.Contains(got, "tcp 127.0.0.1 25: reached") {
+		t.Errorf("the mail server: %s", got)
+	}
+	says("a server that forwards", path[1]+"/network/now", "This server has containers, or rules that forward connections.", "exim4", "To enter: port 25")
+	output(t, nft, "delete", "table", "ip", "nat")
+	says("the mail server", path[1]+"/network/now", "exim4", "Allow : port 25 of this server")
+	allow := b.post(t, path[1]+"/network/allow-port", url.Values{"version": {versionOn(t, b.get(t, path[1]+"/network"))}, "port": {"25"}})
+	job(t, b, b.confirm(t, path[1]+"/network/allow-port", allow, "At port 25:</strong> Listening there today: exim4"), "Succeeded")
+	if got := mail(); !strings.Contains(got, "tcp 127.0.0.1 25: reached") {
+		t.Errorf("the mail server with an exception: %s", got)
 	}
 	checkHealthy(t, spec)
 	says("the new site is not in the recommendation", "/", recommendation)

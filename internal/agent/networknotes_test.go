@@ -365,6 +365,18 @@ func TestWhetherASiteHasItsRules(t *testing.T) {
 	}
 }
 
+// The page puts them beside what counts in the network. The settings of the panel can be others.
+func TestTheSettingsThatTheServerHas(t *testing.T) {
+	n := newNotingKernel(t)
+	spec := closedSpec(proxySite(t, "app.test", "http://127.0.0.1:4000"), nil, nil)
+	spec.Enabled = false
+	n.apply(spec)
+	n.mustEnsure()
+	if got := n.ask(spec.Domain); got.Applied == nil || got.Applied.Fingerprint() != spec.Fingerprint() {
+		t.Errorf("%+v, want %+v", got.Applied, spec)
+	}
+}
+
 // While a site gets other exceptions, the rules have them before its record does, and the other way round when it is opened.
 // Neither may be said to be loaded.
 func TestExceptionsThatTheRulesDoNotHave(t *testing.T) {

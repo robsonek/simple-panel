@@ -149,6 +149,7 @@ func (v *visitor) convertElement(ctx context.Context, n *html.Node) error {
 	case atom.Input, atom.Select, atom.Textarea, atom.Button:
 		if attr(n, "type") != "radio" { // these know each other by their name
 			unset(n, "name")
+			unset(n, "form") // which it is a part of from elsewhere on the page
 		}
 	case atom.Link, atom.Script, atom.Img:
 		for _, key := range []string{"src", "href"} {
