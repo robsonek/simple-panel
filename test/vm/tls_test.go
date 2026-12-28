@@ -539,6 +539,9 @@ func checkUpload(t *testing.T, spec api.SiteSpec) {
 		t.Fatal(err)
 	}
 	i := bytes.Index(mine, []byte("-----BEGIN PRIVATE KEY-----"))
+	if i < 0 {
+		t.Fatal("test certificate lacks its private key")
+	}
 	secret := strings.Split(string(mine[i:]), "\n")[1]
 	res, err := call[api.TLSUploaded](t, api.OpTLSUpload, api.TLSUpload{Domain: spec.Domain, Certificate: string(mine[:i]), Key: string(mine[i:])})
 	if err != nil || res.Refusal != "" {
@@ -550,6 +553,7 @@ func checkUpload(t *testing.T, spec api.SiteSpec) {
 	checkHealthy(t, spec)
 	checkRedirect(t, "a.test", false) // it is self-signed
 
+	checkOwner(t, "/etc/simple-panel/tls/a.test/custom.pem", 0, 0, 0o600)
 	files, _ := exec.Command("/usr/bin/grep", "-rlF", "--", secret, "/etc", "/var/lib/simple-panel", "/var/log", "/var/cache", "/run").Output()
 	if got := strings.TrimSpace(string(files)); got != "/etc/simple-panel/tls/a.test/custom.pem" {
 		t.Errorf("files with the private key: %q", got)
@@ -558,7 +562,7 @@ func checkUpload(t *testing.T, spec api.SiteSpec) {
 		t.Error("the journal has the private key")
 	}
 	if a := asSite(t, spec, "cat /etc/simple-panel/tls/a.test/custom.pem"); strings.Contains(a, secret) || !strings.Contains(a, "Permission denied") {
-		t.Errorf("the user of the site can read the key: %s", a)
+		t.Error("expected permission denied for the site's private key")
 	}
 }
 
