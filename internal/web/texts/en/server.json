@@ -25,7 +25,6 @@
   "recommendations": "Recommendations",
   "none_right_now": "None right now.",
   "not_all_checked": "None so far, but not all could be checked.",
-  "copy_command": "Copy the command",
   "hide": "Hide",
   "show_again": "Show again",
   "hidden_advice": {"one": "{n} hidden recommendation", "other": "{n} hidden recommendations"},
