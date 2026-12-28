@@ -63,7 +63,7 @@ Copy files into a site with the login of the site. If the administrator has copi
 
 ### Nobody gets into any site
 
-"The SSH server may not have read its configuration for sites" on the tab **SSH** means that the panel is not certain whether the SSH server keeps the sites apart. Until it is, it lets nobody into a site. The websites go on, and so does your own access as the administrator.
+"The SSH server may not have read its configuration for sites" on the tab **SSH** means that the panel is not certain whether the SSH server keeps the sites apart. Until it is, it lets nobody into a site, and the open sessions of sites end. The websites go on, and so does your own access as the administrator. The dashboard says "Nobody can log in to" and the site for as long as that is so.
 
 This can happen with the update from version 0.4 or an earlier one, if the SSH server has not been restarted since the panel has set it up. The panel then has it read its files once more, but not if that could lock you out or does not work. The tab says what is in the way:
 
