@@ -575,7 +575,7 @@ func (h *health) aboutBackups(s *server) {
 		own := itself(p)
 		if own.Whole { // see aboutFailedSites
 			for _, site := range p.Failing {
-				if !h.failsElsewhere(site.Domain) {
+				if !h.saidElsewhere(site) {
 					names = append(names, site.Domain.String())
 				}
 			}
@@ -725,11 +725,14 @@ func (h *health) hasNothingToSave(domain ident.Domain) bool {
 	return h.lacks(domain) || h.Check != nil && slices.ContainsFunc(h.Check.Sites, func(one api.CheckedSite) bool { return one.Domain == domain && slices.Contains(states, one.State) })
 }
 
-// failsElsewhere reports whether a site has failed in a place that works for others, so that aboutFailedSites names it. That
-// it lacks a database there is another warning, and says nothing about the place in which nothing can be saved.
-func (h *health) failsElsewhere(site ident.Domain) bool {
+// saidElsewhere reports whether aboutFailedSites says as much about a site as its failure in a place in which nothing can be
+// saved: it has failed in a place that works for others as well. If it only lacks a database there, that is another warning,
+// and enough only if it was the same in the first place.
+func (h *health) saidElsewhere(there api.BackupSite) bool {
 	return slices.ContainsFunc(h.Backups.Places, func(p api.BackupPlace) bool {
-		return !itself(p).Whole && slices.ContainsFunc(p.Failing, func(one api.BackupSite) bool { return one.Domain == site && len(one.Lacks) == 0 })
+		return !itself(p).Whole && slices.ContainsFunc(p.Failing, func(one api.BackupSite) bool {
+			return one.Domain == there.Domain && (len(one.Lacks) == 0 || len(there.Lacks) > 0)
+		})
 	})
 }
 

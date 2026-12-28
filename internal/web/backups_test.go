@@ -811,6 +811,19 @@ func TestSitesWithoutABackup(t *testing.T) {
 			lacks(0, []string{"shop"})
 			fails(1, "a.example", "too slow", 32)
 		}, []string{"danger Backups: Remote: remote a.example", "warning The backups of a.example lack a database: a.example"}, []string{"the network is down"}},
+		"nobody reaches a place, and the site lacks a database in both": {func() {
+			itself(well, down)
+			for place := range 2 {
+				fails(place, "a.example", "x", 32)
+				lacks(place, []string{"shop"})
+			}
+		}, []string{"danger Backups: Remote: remote", "warning The backups of a.example lack a database: a.example"}, []string{"the network is down"}},
+		"nobody reaches a place, and the site lacked a database only there": {func() {
+			itself(well, down)
+			fails(1, "a.example", "x", 32)
+			lacks(1, []string{"shop"})
+			saved(0, "a.example", 8)
+		}, []string{"danger Backups: Remote: remote a.example"}, []string{"the network is down"}},
 		"a place and a site": {func() {
 			itself(api.PlaceItself{LastSuccess: hours(32), Error: "the panel: no"}, well)
 			fails(0, "a.example", "x", 32)
