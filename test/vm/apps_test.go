@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +90,28 @@ func allowPort(t *testing.T, b *browser, name, port string) {
 	}
 	question := b.post(t, tab+"/allow-port", url.Values{"version": {versionOn(t, page)}, "port": {port}})
 	job(t, b, b.confirm(t, tab+"/allow-port", question, "This lets "+name+" reach port "+port+" of this server"), "Succeeded")
+}
+
+// wasRefused makes sure that a site was refused this and nothing else, such as "25" for a port of this server. So nothing that the
+// application has done by itself needs an exception that the documentation does not name.
+func wasRefused(t *testing.T, spec api.SiteSpec, want ...string) {
+	t.Helper()
+	refused := networkOf(t, spec).Refused
+	var got []string
+	for _, note := range slices.Concat(refused.Here, refused.Away, refused.Helpers) {
+		var words []string
+		if note.Address != nil {
+			words = append(words, note.Address.String())
+		}
+		if note.Port != nil {
+			words = append(words, note.Port.String())
+		}
+		got = append(got, strings.Join(words, " "))
+	}
+	slices.Sort(got)
+	if got = slices.Compact(got); !slices.Equal(got, want) || refused.HereFull || refused.AwayFull || refused.HelpersFull || refused.More > 0 {
+		t.Errorf("%s was refused %q, want %q: %+v", spec.Domain, got, want, refused)
+	}
 }
 
 // arrives waits for the number of mails that a server has.
@@ -235,6 +258,7 @@ func checkWordPressOnAClosedSite(t *testing.T, b *browser, spec api.SiteSpec, ru
 	}
 	arrives(t, "this server without a certificate", server, 1)
 
+	wasRefused(t, spec, "25", "3000")
 	run(wp + "plugin uninstall wp-mail-smtp --deactivate")
 	put(t, spec, "public/wp-config.php", clean)
 	run("rm public/failed.php public/health.php public/wp-content/mu-plugins/due.php")
@@ -327,6 +351,7 @@ class Note implements \Illuminate\Contracts\Queue\ShouldQueue {
 	aptGet(t, command...)
 	site(docBlock(t, "laravel.md", "sh", "spatie/browsershot"))
 	says("a PDF", "/closed/pdf", "%PDF-")
+	wasRefused(t, spec, "25", "3000")
 	uses(env)
 }
 
@@ -407,6 +432,8 @@ func TestNodeOnAClosedSite(t *testing.T) {
 			t.Errorf("%s says %s, and the documentation %q", command, out, want)
 		}
 	}
+	wasRefused(t, openSpec(t, "app.test", "8.4"))
+	wasRefused(t, openSpec(t, "shop.test", "8.4"), "10.0.0.5 3306", "22", "3000")
 	allowPort(t, b, "shop.test", "3000")
 	if out, _ := shop(status + "http://127.0.0.1:3000/"); out != "200\n" {
 		t.Errorf("after its port was allowed: %s", out)
