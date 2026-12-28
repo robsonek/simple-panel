@@ -36,7 +36,7 @@ Open ports are found within minutes. If everybody can connect, the program behin
 
 If you have used `ufw` on the server, these rules are under **Other rules**. The panel leaves them alone. Do not use another firewall next to it, such as firewalld or a file of nftables: they remove the rules of each other.
 
-The panel has a table of its own in nftables, `simple_panel`. It is about what the sites on this server reach, and not about who reaches the server. At present it only notes that, and refuses nothing. It changes nothing for other programs, and no other rule depends on it. If something removes it, the panel puts it back.
+The panel has a table of its own in nftables, `simple_panel`. It is about what the sites on this server reach, and not about who reaches the server. It refuses something only to sites whose [network is closed](sites.md#what-a-site-reaches), and notes what the others reach. It changes nothing for other programs, and no other rule depends on it. If something removes it, the panel puts it back.
 
 If the page says that the firewall is off, this turns it on:
 

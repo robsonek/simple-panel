@@ -132,6 +132,23 @@ If you want to choose the moment, for example because an update of MariaDB stops
 
 If an installation was cut off, the page offers **Finish the installation**.
 
+### Going back to an earlier version
+
+**Do not install an earlier version over a later one.** The panel does not start with a database that a later version has changed, and no command puts one from before in its place. The websites go on. From 0.5 to 0.4 that is so, and this as well:
+
+- A site whose network is closed stays closed, also after a restart of the server. But nothing allows it anything more, and nothing brings the rules back if something else removes them.
+- Backups that 0.5 has made of a closed site cannot be restored. Those of open sites can.
+- If you have set [weeks or months](backups.md#keeping-backups-for-longer) for backups, no old backup is deleted, and the disk fills in the end.
+
+If it has happened, install the later version again. It goes on where it was:
+
+```sh
+sudo apt-mark unhold simple-panel
+sudo apt-get update && sudo apt-get install simple-panel
+```
+
+If the new version has a fault, leave it installed: the sites do not need the panel. [Report the fault](https://github.com/robsonek/simple-panel/issues), so that the next version repairs it.
+
 ### Where packages come from
 
 | What | From |

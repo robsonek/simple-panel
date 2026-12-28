@@ -59,3 +59,23 @@ Copy files into a site with the login of the site. If the administrator has copi
 - **"Permission denied (publickey)":** the key is not on the tab, or your program uses another one. `ssh -i ~/.ssh/id_ed25519` followed by the address names it. Look at the user name as well.
 - **"Connection refused", or no answer:** after five failed logins within ten minutes, SSH lets nobody in from your address for an hour, and the panel does not answer it either. [Lost access](access.md#lost-access) says how to end that at once.
 - **The tab shows a warning:** it says what is wrong. **Apply the SSH keys again** repairs what was changed on the server.
+- **Nobody gets into any site since an update of the panel:** see below.
+
+### Nobody gets into any site
+
+"The SSH server may not have read its configuration for sites" on the tab **SSH** means that the panel is not certain whether the SSH server keeps the sites apart. Until it is, it lets nobody into a site. The websites go on, and so does your own access as the administrator.
+
+This can happen with the update from version 0.4 or an earlier one, if the SSH server has not been restarted since the panel has set it up. The panel then has it read its files once more, but not if that could lock you out or does not work. The tab says what is in the way:
+
+- **A file of the SSH server was changed, and it has not read it yet.** Mostly it is this one. Before the update, the dashboard says "Somebody has changed the files of the SSH server, and it has not read them since": if you settle that first, the sites stay open.
+- **Its configuration does not work.** `sudo sshd -t` names the line. Correct it.
+- **It listens at another port than its configuration says.** Run `sudo simple-panel setup`, which says what to do, and not the command below: the firewall may not let you in at the new port.
+- **There is a user of yours whose name begins with `sp_`,** as those of sites do. Give him another name when you can. The command below lets the sites in again also without that.
+
+Then have it read its files. Keep your session open until you have logged in with another one, because this also activates what somebody has changed:
+
+```sh
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+Within five minutes, the sites are open again.
