@@ -329,6 +329,7 @@ func (a *agent) keys(site store.Site) (status api.SSHKeysStatus, err error) {
 	for _, key := range list.Keys {
 		status.Keys = append(status.Keys, api.PresentKey{ID: key.Key.Fingerprint(), Name: key.Name})
 	}
+	status.Closed = len(status.Keys) == 0
 	return status, err
 }
 

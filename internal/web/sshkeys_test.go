@@ -27,12 +27,14 @@ const (
 type sshPanel struct {
 	*panel
 	keysState api.SSHKeysStatus
+	keysErr   error
 	port      int
+	ssh       api.SSHStatus // but for its port
 }
 
 func newSSHPanel(t *testing.T) *sshPanel {
 	t.Helper()
-	p := &sshPanel{panel: sitesPanel(t), port: 22}
+	p := &sshPanel{panel: sitesPanel(t), port: 22, keysState: api.SSHKeysStatus{Closed: true}}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -42,9 +44,11 @@ func newSSHPanel(t *testing.T) *sshPanel {
 		case api.OpSiteStatus:
 			return p.siteState(req), nil
 		case api.OpServerStatus:
-			return api.ServerStatus{SSH: api.SSHStatus{Port: p.port}}, nil
+			status := p.ssh
+			status.Port = p.port
+			return api.ServerStatus{SSH: status}, nil
 		case api.OpSSHKeysStatus:
-			return p.keysState, nil
+			return p.keysState, p.keysErr
 		case api.OpDBList:
 			return api.DBList{}, nil
 		}
@@ -96,6 +100,7 @@ func (p *sshPanel) add(path, name, key string) {
 		p.t.Fatal(err)
 	}
 	p.onServer(func() {
+		p.keysState.Closed = false
 		p.keysState.Keys = append(p.keysState.Keys, api.PresentKey{ID: parsed.Fingerprint(), Name: name})
 	})
 }
@@ -117,7 +122,7 @@ func TestSSHTabOfEveryKindOfSite(t *testing.T) {
 		}
 		user := site.Spec.User.String()
 		wantText(t, "commands", page, "This site has no SSH key, so nobody can log in",
-			"ssh "+user+"@example.com", "sftp "+user+"@example.com", "ssh -N -L 3307:127.0.0.1:3306 "+user+"@example.com", "end with the connection")
+			"ssh "+user+"@example.com", "sftp "+user+"@example.com", "ssh -N -L 3307:127.0.0.1:3306 "+user+"@example.com", "127.0.0.1 , port 3307")
 	}
 }
 
@@ -224,7 +229,7 @@ func TestAddAnSSHKey(t *testing.T) {
 	}
 	p.wantAudit(fmt.Sprintf("admin | sshkeys.apply | a.example SSH key added: ola@laptop (%s) | %s | queued as job %d", printOla, clientIP, job.ID))
 	waiting := p.get(path)
-	wantText(t, "waiting", waiting, "being applied", "ola@laptop", printOla, "ED25519")
+	wantText(t, "waiting", waiting, "being changed on the server", "ola@laptop", printOla, "ED25519")
 	if !strings.Contains(waiting.body, fmt.Sprintf(`hx-get="%s/wait?job=%d"`, path, job.ID)) {
 		t.Error("the page does not wait for the job")
 	}
@@ -249,7 +254,9 @@ func TestAddAnSSHKey(t *testing.T) {
 	if done := p.get(fmt.Sprintf("/jobs/%d", job.ID)); !strings.Contains(done.body, `href="`+path+`"`) {
 		t.Error("the job page does not lead back")
 	}
-	if res := p.submit(path+"/apply", failed.form(path+"/apply")); res.StatusCode != 303 {
+	res = p.submit(path+"/apply", failed.form(path+"/apply"))
+	wantText(t, "the question", res, "Let in as well: what the panel has and the server lacks at present, ola@laptop ("+printOla+").")
+	if res = p.agree(res); res.StatusCode != 303 {
 		t.Fatalf("apply again: %d %s", res.StatusCode, res.text())
 	}
 	if job, again := p.lastJob(); job.Op != api.OpSSHKeysApply || again != payload {
@@ -293,7 +300,7 @@ func TestSSHTabComparesWithTheServer(t *testing.T) {
 	_, path := p.open("a.example")
 	p.add(path, "Ola", keyOfOla)
 	page := p.get(path)
-	if strings.Contains(page.body, `action="`+path+`/apply"`) || strings.Contains(page.text(), "not on the server") {
+	if strings.Contains(page.body, `action="`+path+`/apply"`) || strings.Contains(page.text(), "ot on the server") {
 		t.Errorf("all is well, but: %s", page.text())
 	}
 	p.onServer(func() {
@@ -308,11 +315,11 @@ func TestSSHTabComparesWithTheServer(t *testing.T) {
 		p.keysState.Problem, p.keysState.Repairable = "/etc/simple-panel/ssh/session is missing. Apply the keys again.", true
 	})
 	broken := p.get(path)
-	wantText(t, "a problem that the panel can mend", broken, "session is missing", "Applying the keys puts it right")
-	if strings.Contains(broken.text(), "not on the server") {
+	wantText(t, "a problem that the panel can mend", broken, "session is missing. Apply the keys again.")
+	if strings.Contains(broken.text(), "ot on the server") {
 		t.Errorf("the keys are there: %s", broken.text())
 	}
-	if res := p.submit(path+"/apply", broken.form(path+"/apply")); res.StatusCode != 303 {
+	if res := p.agree(p.submit(path+"/apply", broken.form(path+"/apply"))); res.StatusCode != 303 {
 		t.Errorf("apply: %d %s", res.StatusCode, res.text())
 	}
 	if waiting := p.get(path); strings.Contains(waiting.body, `action="`+path+`/apply"`) {
@@ -324,14 +331,14 @@ func TestSSHTabComparesWithTheServer(t *testing.T) {
 
 	p.onServer(func() { p.keysState = api.SSHKeysStatus{} })
 	missing := p.get(path)
-	wantText(t, "missing", missing, "not on the server")
+	wantText(t, "missing", missing, "The server does not have all of these keys", "Not on the server")
 	missing.form(path + "/apply")
 
 	p.onServer(func() {
 		p.keysState.Keys = []api.PresentKey{{ID: printOla, Name: "Ola"}, {ID: "SHA256:other", Name: "robot"}}
 	})
 	more := p.get(path)
-	wantText(t, "more", more, "also lets in a key that the panel does not know", "robot", "SHA256:other")
+	wantText(t, "more", more, "The panel does not know one of these keys", "Only on the server", "robot", "SHA256:other")
 	if strings.Contains(more.body, `action="`+path+`/apply"`) {
 		t.Error("applying the keys again would not change that")
 	}
@@ -352,7 +359,7 @@ func TestSSHTabComparesWithTheServer(t *testing.T) {
 	}
 
 	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("x", nil) })
-	wantText(t, "no agent", p.get(path), "Ola", "could not check")
+	wantText(t, "no agent", p.get(path), "Ola", "could not check", "So it is not known who can log in to this site", "Whoever gets in with one of these keys")
 }
 
 func TestDeleteAnSSHKey(t *testing.T) {
