@@ -171,6 +171,7 @@ func (e cronEnv) run(ctx context.Context, id int64, slot int) error {
 			"USER=" + e.user,
 			"LANG=C.UTF-8",
 			"PATH=" + filepath.Join(e.binDir, e.user) + ":/usr/local/bin:/usr/bin:/bin",
+			"PHP_INI_SCAN_DIR=:" + filepath.Join(e.binDir, e.user), // for mail(), after the directory of Debian
 		},
 		Stdout: w, MergeStderr: true,
 	})

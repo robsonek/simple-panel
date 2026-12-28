@@ -18,4 +18,5 @@ command=$(cat "/etc/simple-panel/cron/$user/$1.command") || exit 1
 cd "$HOME" || exit 1
 /usr/bin/env -i HOME="$HOME" USER="$user" LANG=C.UTF-8 \
 	PATH="/etc/simple-panel/bin/$user:/usr/local/bin:/usr/bin:/bin" \
+	PHP_INI_SCAN_DIR=":/etc/simple-panel/bin/$user" \
 	/bin/bash -c -- "$command" >/dev/null 2>&1

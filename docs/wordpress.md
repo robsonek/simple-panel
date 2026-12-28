@@ -56,7 +56,7 @@ To look at the site before you change the DNS, add its name to the `hosts` file 
 
 ## Mails
 
-**WordPress needs a plugin to send mails here.** By itself it hands them to a program of the server, `sendmail`, which does not work in a site, whatever the site reaches in the network. Mostly somebody who has lost his password notices it first: "The email could not be sent. Your site may not be correctly configured to send emails." If you have installed a mail server such as Postfix, the page loads for a minute instead and ends with "504 Gateway Time-out".
+**WordPress needs a plugin to send mails here.** By itself it hands them to a program of the server, `sendmail`, which does not work in a site, whatever the site reaches in the network. Mostly somebody who has lost his password notices it first: "The email could not be sent. Your site may not be correctly configured to send emails." The [log of PHP](logs.md) then has "mail() has sent nothing", also if you have installed a mail server such as Postfix, see [Mails](php.md#mails).
 
 Install a plugin that sends mails over SMTP, and have it send a test mail:
 

@@ -45,6 +45,24 @@ sudo apt install php8.5-yaml
 
 Then restart the PHP of the sites that need it, on the page **Server** under **Services**. Such an extension is updated together with PHP.
 
+## Mails
+
+The panel has no mail server. Have each site send its mails over SMTP, with the mail server of your mail provider: WordPress needs a plugin for that, and Laravel the settings `MAIL_...` in its file `.env`.
+
+The function `mail()` of PHP, which many applications use if nothing else is set, needs a program on the server. In a site it fails at once if there is none, or if you have installed Postfix or another mail server that takes mails only from programs with more rights than a site can have. The [log of PHP](logs.md) then has "mail() has sent nothing" with the reason, also if a cron job, a [program](programs.md) or an SSH session has called it. A program that sends over SMTP by itself, such as `msmtp-mta`, works.
+
+- **`mail()` has kept processes of PHP busy before the update to this version:** restart the PHP of the site once, on the page **Server** under **Services**. That ends what still waits there. A program of the site that runs already needs a restart too. For a cron job that still runs, choose **Stop**: it would wait without end, and its next starts are left out meanwhile. An SSH session waits until somebody closes it.
+- **An application starts `/usr/sbin/sendmail` itself,** such as Laravel with `MAIL_MAILER=sendmail`: it can wait for Postfix without end. Use SMTP there as well.
+- **A static site or a reverse proxy has no PHP of its own.** If one of its cron jobs or SSH sessions runs `php` nevertheless, `mail()` can wait for Postfix without end there.
+
+To have `mail()` start another program for all sites with this version of PHP, set `sendmail_path` yourself, for example in these two files for PHP 8.4. The first one is for websites, the second one for cron jobs, programs and SSH:
+
+```sh
+echo 'sendmail_path = "/usr/bin/msmtp -t"' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
+```
+
+The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose **Apply the settings again** there. A site can start other versions of PHP on the command line than its own. So as soon as one version has another program there, in `/etc/php/VERSION/cli`, or in `cgi` or `phpdbg` beside it if you have installed that, the panel leaves `mail()` on the command line alone for all versions, and with Postfix it waits without end where nothing is set. Write the file for each version then. A path to `/usr/sbin/sendmail` with other options than `-t` and `-i` counts as another program too, and with Postfix it waits without end. A `sendmail_path` in a file that you give to PHP with `-c` or `PHPRC` does not count: write `php -d sendmail_path="..."` in its place. Do the same with a PHP that is not from the packages, such as one in `/usr/local`: the panel does not know its settings.
+
 ## If PHP cannot be updated
 
 PHP comes from [packages.sury.org](https://packages.sury.org/php/). If that cannot be reached, the page **Server** says so, and what is installed goes on working. Wait for some days first. If it ever stops for good, see [PHP without Sury](php-without-sury.md).
