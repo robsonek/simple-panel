@@ -91,7 +91,7 @@ func interruptDpkg(t *testing.T) {
 		"control":  "Package: sp-half\nVersion: 1\nArchitecture: all\nMaintainer: test <test@localhost>\nDescription: test\n",
 		"postinst": "#!/bin/sh\nif [ ! -e /run/sp-half ]; then touch /run/sp-half; kill -9 $PPID; fi\n",
 	} {
-		if err := os.WriteFile(filepath.Join(debian, name), []byte(content), 0o755); err != nil {
+		if err := sysruntest.WriteProgram(filepath.Join(debian, name), []byte(content), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const (
@@ -55,7 +56,7 @@ func (tr *tree) write(name, content string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		tr.t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(path, []byte(content), 0o755); err != nil {
 		tr.t.Fatal(err)
 	}
 }
@@ -88,7 +89,7 @@ while [ $# -gt 0 ]; do
 done
 : "$out" "${data:-}" "${url:-}"
 ` + body + "\n"
-	if err := os.WriteFile(filepath.Join(tr.bin, "curl"), []byte(script), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(filepath.Join(tr.bin, "curl"), []byte(script), 0o755); err != nil {
 		tr.t.Fatal(err)
 	}
 }

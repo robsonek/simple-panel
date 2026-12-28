@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const testFingerprint = "0123456789ABCDEF0123456789ABCDEF01234567"
@@ -77,14 +78,14 @@ func (c *checkout) write(name, content string, mode fs.FileMode) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		c.t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+	if err := sysruntest.WriteProgram(path, []byte(content), mode); err != nil {
 		c.t.Fatal(err)
 	}
 }
 
 func (c *checkout) program(name, content string) {
 	c.t.Helper()
-	if err := os.WriteFile(filepath.Join(c.bin, name), []byte(content), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(filepath.Join(c.bin, name), []byte(content), 0o755); err != nil {
 		c.t.Fatal(err)
 	}
 }

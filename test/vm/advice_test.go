@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const (
@@ -298,7 +299,7 @@ func checkSwapFailures(t *testing.T, command string, free func() uint64) {
 	if err := os.Rename(program, program+".real"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(program, fmt.Appendf(nil, "#!/bin/sh\nfallocate --length %d /root/more\nexec %s.real \"$@\"\n", free()-1<<30, program), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(program, fmt.Appendf(nil, "#!/bin/sh\nfallocate --length %d /root/more\nexec %s.real \"$@\"\n", free()-1<<30, program), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	fails("the disk is full suddenly", "No space left on device")
@@ -423,7 +424,7 @@ func checkPoolFailures(t *testing.T, command string) {
 			t.Fatal(err)
 		}
 		const script = "/usr/local/bin/sp-test-refuse"
-		if err := os.WriteFile(script, []byte("#!/bin/sh\n! grep -q 384M "+poolFile+"\n"), 0o755); err != nil {
+		if err := sysruntest.WriteProgram(script, []byte("#!/bin/sh\n! grep -q 384M "+poolFile+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		write(t, refuse, "[Service]\nExecStartPre="+script+"\n")

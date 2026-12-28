@@ -421,7 +421,7 @@ func TestSetupRefusesAnotherFirewall(t *testing.T) {
 	}
 	const rules = "#!/usr/sbin/nft -f\nflush ruleset\ntable inet mine {\n\tchain input {\n\t\ttype filter hook input priority 0; policy accept;\n\t\ttcp dport 9999 drop\n\t}\n}\n"
 	aptGet(t, "install", "nftables")
-	if err := os.WriteFile("/etc/nftables.conf", []byte(rules), 0o755); err != nil {
+	if err := sysruntest.WriteProgram("/etc/nftables.conf", []byte(rules), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/systemctl", "enable", "--now", "nftables.service")
