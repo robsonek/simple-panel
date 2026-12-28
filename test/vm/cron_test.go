@@ -167,6 +167,9 @@ echo done
 
 	table := "/etc/cron.d/sp-" + a.User.String()
 	checkOwner(t, table, 0, 0, 0o644)
+	if status, err := call[api.CronStatus](t, api.OpCronStatus, api.SiteRef{Domain: a.Domain}); err != nil || len(status.Drift)+len(status.Shared) > 0 {
+		t.Errorf("the files of the jobs right after they were written: %+v, %v", status, err)
+	}
 	data, err := os.ReadFile(table)
 	if err != nil || strings.Contains(string(data), "printf") || !strings.Contains(string(data), "* * * * * root /usr/bin/systemctl start --no-block "+cronUnit(a, 9)+"\n") {
 		t.Errorf("%s: %s, %v", table, data, err)

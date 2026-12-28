@@ -131,9 +131,12 @@ type CronRun struct {
 	ExitCode  int       // if it ended by itself
 	Signal    int       // that ended it, or 0
 	Truncated bool      // the output was longer than CronOutputLimit
-	Error     string    // why the command could not be run
+	Error     string    // why the command could not be run, or CronNoSense
 	Of        string    // CronCommandID of the command, "" if an earlier version ran it
 }
+
+// CronNoSense is the CronRun.Error of a record in which nothing can be right.
+const CronNoSense = "the recorded result makes no sense"
 
 // CronStatus describes the jobs of a site as they are on the server.
 type CronStatus struct {
@@ -142,6 +145,10 @@ type CronStatus struct {
 	// Zone is the name of the time zone of the server, in which schedules are.
 	Zone string
 	Jobs []CronJobStatus // sorted by ID
+	// Drift lists how the files of the jobs differ from what they should be, so that a job may start at another time than
+	// Next, or not at all. Applying the jobs again repairs it. Shared is the same for what other things need as well, and
+	// that is only repaired by applying the site.
+	Drift, Shared []string
 }
 
 // CronJobStatus describes one job.
