@@ -279,7 +279,7 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 		switch op {
 		case api.OpSiteStatus:
 			if !mine {
-				t.Errorf("%s about %s", op, ref.Domain)
+				return api.SiteState{Exists: true, Applied: p.other.Spec.Fingerprint()}, nil
 			}
 			return p.state, nil
 		case api.OpProgramsStatus:
@@ -288,9 +288,15 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 			}
 			return api.ProgramsStatus{}, nil
 		case api.OpRedisStatus:
-			return api.RedisStatus{Instances: p.redis}, nil
+			if mine {
+				return api.RedisStatus{Instances: p.redis}, nil
+			}
+			return api.RedisStatus{}, nil
 		case api.OpCronStatus:
-			return p.cron, nil
+			if mine {
+				return p.cron, nil
+			}
+			return api.CronStatus{Zone: "UTC"}, nil
 		case api.OpBackupList:
 			var query api.BackupQuery
 			if err := json.Unmarshal(req, &query); err != nil {
@@ -300,12 +306,15 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 			list := answer.(api.BackupList)
 			list.Places = slices.Clone(list.Places)
 			for i := range list.Places {
-				if query.Site != nil {
+				if query.Site != nil && *query.Site == d {
 					list.Places[i].Site = &p.place
-				} else {
+				} else if query.Site == nil {
 					mine := p.place // the last place has the newest one
 					mine.Newest = &api.BackupSnapshot{Time: hour(-9 + i), Size: int64(4+i) << 20}
 					list.Places[i].Sites = []api.BackupSite{{Domain: p.other.Spec.Domain}, mine}
+					if mine.Error != "" {
+						list.Places[i].Failing = []api.BackupSite{mine}
+					}
 				}
 			}
 			if query.Site != nil {
@@ -374,7 +383,7 @@ func TestTroublesOfASite(t *testing.T) {
 		"a killed cron job":    {func(p *fullSitePanel) { p.cron.Jobs[0].Last.Signal = 9 }, "cron-failed danger", true},
 		"no cron job starts":   {func(p *fullSitePanel) { p.cron.Problem = "cron does not run" }, "cron-stopped danger", true},
 		"a problem with a job": {func(p *fullSitePanel) { p.cron.Jobs[0].Problem = "bad unit" }, "cron-stopped danger", true},
-		"a failed backup":      {func(p *fullSitePanel) { p.place.Error = "no room" }, "backup-failed danger", true},
+		"a failed backup":      {func(p *fullSitePanel) { p.place.Error = "no room" }, "backup-failed warning", true}, // see TestSitesWithoutABackup
 		"a difference":         {func(p *fullSitePanel) { p.state.Drift = []string{"php.log is missing"} }, "site-differs warning", true},
 		"other settings":       {func(p *fullSitePanel) { p.state.Applied = "x" }, "site-differs warning", true},
 		"a warning":            {func(p *fullSitePanel) { p.state.Warnings = []string{"The target is loose."} }, "site-attention warning", true},
@@ -396,7 +405,11 @@ func TestTroublesOfASite(t *testing.T) {
 				}
 			}
 			all := p.serverReport()
-			if !tt.only && !slices.Equal(problemsOf(all), problemsOf(p.siteReport(p.site.Spec.Domain, false))) || tt.only && all.ExitCode() != 0 {
+			if name == "a failed backup" {
+				if got := problemsOf(all); !slices.Equal(got, []string{"backup-failed warning The last backup of shop.example did not succeed"}) {
+					t.Errorf("the server: %q", got)
+				}
+			} else if !tt.only && !slices.Equal(problemsOf(all), problemsOf(p.siteReport(p.site.Spec.Domain, false))) || tt.only && all.ExitCode() != 0 {
 				t.Errorf("the server: %q", problemsOf(all))
 			}
 			p.wantSameReport(p.get("/"))
@@ -527,7 +540,6 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	p.place.Error, p.place.Note = leak, leak
 	p.cron.Problem, p.cron.Jobs[0].Problem = leak, leak
 	p.cron.Jobs[0].Last.ExitCode, p.cron.Jobs[0].Last.Error = 1, "fork: no"
-	p.broken["shop.example"] = api.SiteRestoring
 	for i := range p.backups.Places {
 		p.backups.Places[i].Address, p.backups.Places[i].Error, p.backups.Places[i].CheckError = leak, leak, leak
 		p.backups.Places[i].Failing = []api.BackupSite{{Domain: p.other.Spec.Domain, Error: leak}}
@@ -537,8 +549,13 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	p.services.Services[4].OldSince, p.services.Services[4].OldReason = p.time, leak
 	p.certs.Certificates[0].NotAfter, p.certs.Certificates[2].NotAfter = time.Time{}, time.Time{}
 	p.status.SSH.Passwords, p.status.Unguarded = true, []api.Unguarded{{About: api.UnguardedKernel, What: "sites can open sockets of unusual kinds"}, {About: api.UnguardedName, What: "an unusual name"}}
+	// While a restore is cut off, that is said and not that there is no backup.
 	for _, attention := range []string{"", leak} {
 		p.state.Attention = attention
+		other := "backup-failed"
+		if delete(p.broken, "shop.example"); attention == "" {
+			p.broken["shop.example"], other = api.SiteRestoring, "site-unfinished"
+		}
 		r := p.siteReport(p.site.Spec.Domain, true)
 		data, err := json.Marshal(r)
 		if err != nil {
@@ -560,7 +577,7 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 		if attention == "" && !slices.Equal(r.Sites[0].Differences, mine) {
 			t.Errorf("his differences: %q", r.Sites[0].Differences)
 		}
-		for _, key := range []string{"cron-failed", "cron-stopped", "backup-failed", "service-old-program", "site-unfinished", "redis-down", "program-broken"} {
+		for _, key := range []string{"cron-failed", "cron-stopped", other, "service-old-program", "redis-down", "program-broken"} {
 			if !slices.ContainsFunc(r.Problems, func(p status.Problem) bool { return p.Key == key }) {
 				t.Errorf("attention %q: he does not learn of %s: %q", attention, key, problemsOf(r))
 			}
