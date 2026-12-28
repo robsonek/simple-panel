@@ -302,7 +302,7 @@ Route::get('/invoice/{number}', function ($number) {
     file_put_contents(storage_path('printed'), 'invoice '.$number);
     return '<title>Invoice of the test</title><h1>Invoice</h1>';
 });
-function closedPDF(string $of) {
+Route::get('/closed/pdf/{of}', function (string $of) {
     $file = storage_path('app/invoice.pdf');
     if (file_exists($file)) unlink($file);
     match ($of) {
@@ -312,8 +312,7 @@ function closedPDF(string $of) {
     };
     $pdf = file_get_contents($file);
     return substr($pdf, 0, 5).(str_contains($pdf, 'Invoice of the test') ? ' of the invoice' : ' of something else');
-}
-Route::get('/closed/pdf/{of}', fn ($of) => closedPDF($of));
+});
 `
 
 // checkLaravelOnAClosedSite has what the guide for Laravel says besides the queue and Redis. uses gives the project a file .env.
