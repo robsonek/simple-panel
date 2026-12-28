@@ -534,7 +534,22 @@ func checkFollowedAdvice(t *testing.T, b *browser) {
 	t.Helper()
 	waitForClock(t)
 	b.wantAdvised(t, "after the restart")
-	wantPage(t, "after the restart", b.get(t, "/server"), "None right now.",
+	// Right after a start not everything is known yet, on a slow machine for longer. The log says what that was.
+	var page answer
+	said := ""
+	known := becomes(3*time.Minute, func() bool {
+		page = b.get(t, "/server")
+		unknown := strings.Join(regexp.MustCompile(`This could not be checked: [^<]*`).FindAllString(page.body, -1), "; ")
+		if unknown != said {
+			t.Logf("after the restart: %s", unknown)
+			said = unknown
+		}
+		return strings.Contains(page.body, "None right now.")
+	})
+	if !known {
+		t.Errorf("after the restart, the page does not know enough: status %d, %s", page.status, said)
+	}
+	wantPage(t, "after the restart", page,
 		"<dt>Time zone</dt><dd>"+strings.TrimSpace(output(t, "/usr/bin/timedatectl", "show", "--property=Timezone", "--value"))+" (")
 	if swaps := output(t, "/usr/sbin/swapon", "--show=NAME", "--noheadings"); strings.TrimSpace(swaps) != "/swapfile" {
 		t.Errorf("swap %q", swaps)
