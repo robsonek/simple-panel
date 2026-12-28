@@ -240,31 +240,28 @@ type kernelNote struct {
 	first   time.Time
 }
 
-// noteElement is one of them as nft writes it.
-var (
-	noteElement   = regexp.MustCompile(`^\d+ \. ([0-9a-f.:]+) \. ([a-z0-9-]+) \. (\d+) (?:timeout \S+ )?expires (\S+)$`)
-	markerElement = regexp.MustCompile(`^1 (?:timeout \S+ )?expires (\S+)$`)
-	nftTime       = regexp.MustCompile(`^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?(?:(\d+)ms)?$`)
-)
+// markerElement is the element of the set started as nft writes it.
+var markerElement = regexp.MustCompile(`^1 (?:timeout \S+ )?expires (\S+)$`)
 
 // parseNFTTime reads a duration such as 6d23h59m56s980ms.
-func parseNFTTime(text string) (time.Duration, error) {
-	parts := nftTime.FindStringSubmatch(text)
-	if text == "" || parts == nil {
-		return 0, fmt.Errorf("nft writes a time as %q", text)
-	}
-	var sum time.Duration
-	for i, unit := range []time.Duration{24 * time.Hour, time.Hour, time.Minute, time.Second, time.Millisecond} {
-		if parts[i+1] == "" {
-			continue
+func parseNFTTime(text string) (sum time.Duration, err error) {
+	wrong := fmt.Errorf("nft writes a time as %q", text)
+	rest := text
+	if days, hours, found := strings.Cut(text, "d"); found {
+		n, err := strconv.ParseUint(days, 10, 16)
+		if err != nil {
+			return 0, wrong
 		}
-		n, err := strconv.Atoi(parts[i+1])
-		if err != nil || n > 1e6 {
-			return 0, fmt.Errorf("nft writes a time as %q", text)
+		sum, rest = time.Duration(n)*24*time.Hour, hours
+		if rest == "" {
+			return sum, nil
 		}
-		sum += time.Duration(n) * unit
 	}
-	return sum, nil
+	left, err := time.ParseDuration(rest)
+	if err != nil || left < 0 {
+		return 0, wrong
+	}
+	return sum + left, nil
 }
 
 // noteSet has nft write a set and returns its elements. A set that is not there has none: the rules have those for closed
@@ -360,16 +357,20 @@ func (a *Agent) notesOf(ctx context.Context, kind string, uid int, lasting time.
 	return nil
 }
 
-// parseNote reads an element of a set of notes, which stays for lasting after it was added.
+// parseNote reads an element of a set of notes, which stays for lasting after it was added. nft writes it as
+// "20001 . 127.0.0.1 . tcp . 3000 expires 6d23h", and sometimes with "timeout 7d" before the word expires.
 func parseNote(element string, lasting time.Duration, now time.Time) (note kernelNote, err error) {
-	parts := noteElement.FindStringSubmatch(element)
-	if parts == nil {
+	words := strings.Fields(element)
+	if len(words) == 11 && words[7] == "timeout" {
+		words = slices.Delete(words, 7, 9)
+	}
+	if len(words) != 9 || words[1] != "." || words[3] != "." || words[5] != "." || words[7] != "expires" {
 		return note, fmt.Errorf("the element %q", tail(element))
 	}
-	address, addressErr := netip.ParseAddr(parts[1])
-	port, portErr := strconv.ParseUint(parts[3], 10, 16)
-	left, leftErr := parseNFTTime(parts[4])
-	note = kernelNote{address: address, proto: parts[2], port: int(port), first: addedAt(now, lasting, left)}
+	address, addressErr := netip.ParseAddr(words[2])
+	port, portErr := strconv.ParseUint(words[6], 10, 16)
+	left, leftErr := parseNFTTime(words[8])
+	note = kernelNote{address: address, proto: words[4], port: int(port), first: addedAt(now, lasting, left)}
 	if note.proto == "ipv6-icmp" {
 		note.proto = "icmp"
 	}

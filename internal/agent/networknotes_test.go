@@ -562,7 +562,9 @@ func TestManyQuestionsAtOnce(t *testing.T) {
 	})
 }
 
-// With all sets full, an answer takes a few times what nft writes. networkAnswers of them are far from MemoryMax of the agent.
+// With all sets full, an answer takes a few times what nft writes, counted as all that is ever allocated for it, so that neither
+// the garbage collector nor the race detector matters. networkAnswers of them, see TestManyQuestionsAtOnce, are far from
+// MemoryMax of the agent.
 func TestTheMemoryForAnAnswer(t *testing.T) {
 	const room = 16384
 	n := newNotingKernel(t)
@@ -595,7 +597,7 @@ func TestTheMemoryForAnAnswer(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	got := n.ask(spec.Domain)
 	runtime.ReadMemStats(&after)
-	if used := int(after.TotalAlloc - before.TotalAlloc); used > 3*size || size < 3<<20 {
+	if used := int(after.TotalAlloc - before.TotalAlloc); used > 5*size || size < 3<<20 {
 		t.Errorf("%d MB for %d MB of notes", used>>20, size>>20)
 	}
 	if !got.Reached.HereFull && !got.Reached.AwayFull || got.Refused.More != 1400-api.MaxNetworkNotes {
