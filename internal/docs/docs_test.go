@@ -1,7 +1,9 @@
 package docs
 
 import (
+	"encoding/json"
 	"flag"
+	"fmt"
 	"html"
 	"io/fs"
 	"os"
@@ -190,7 +192,8 @@ var emphasis = []string{"right after the first start", "Older ones are then dele
 // after it, what the panel says, which is in quotes, and a few sentences.
 func TestBoldNamesAreThoseOfThePanel(t *testing.T) {
 	var panel strings.Builder
-	for _, pattern := range []string{"../web/templates/*.html", "../web/*.go"} {
+	marks := strings.NewReplacer("**", "", "`", "")
+	for _, pattern := range []string{"../web/templates/*.html", "../web/*.go", "../web/texts/en/*.json"} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) == 0 {
 			t.Fatal(pattern, err)
@@ -200,7 +203,15 @@ func TestBoldNamesAreThoseOfThePanel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.HasSuffix(file, "_test.go") {
+			if strings.HasSuffix(file, ".json") {
+				var texts map[string]any // a string, or its forms by category
+				if err := json.Unmarshal(content, &texts); err != nil {
+					t.Fatalf("%s: %v", file, err)
+				}
+				for _, text := range texts {
+					fmt.Fprintln(&panel, marks.Replace(fmt.Sprint(text)))
+				}
+			} else if !strings.HasSuffix(file, "_test.go") {
 				panel.WriteString(html.UnescapeString(string(content)))
 			}
 		}

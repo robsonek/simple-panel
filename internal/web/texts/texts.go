@@ -113,6 +113,11 @@ func (l *Language) HTML(shown any) (template.HTML, error) {
 	return template.HTML(words), err
 }
 
+// Text is HTML(Of(key, pairs...)), for the templates.
+func (l *Language) Text(key string, pairs ...any) (template.HTML, error) {
+	return l.HTML(Of(key, pairs...))
+}
+
 // Plain is HTML without marks and without escaping, for the title of a page and for a mail.
 func (l *Language) Plain(shown any) (string, error) { return l.write(shown, false) }
 

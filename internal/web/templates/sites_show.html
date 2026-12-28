@@ -39,7 +39,7 @@
   <section class="card-body">
     <h2>{{if .Requested}}Requested settings{{else}}Details{{end}}</h2>
     <dl class="facts">
-      <div><dt>Kind</dt><dd>{{(kindOf .Spec).Label}}</dd></div>
+      <div><dt>Kind</dt><dd>{{say (kindOf .Spec).Label}}</dd></div>
       {{with .Spec.PHP}}<div><dt>PHP version</dt><dd>{{.Version}}</dd></div>{{end}}
       {{with .Spec.Proxy -}}
       <div><dt>Forwards to</dt><dd><code>{{.}}</code>{{if $.Data.Spec.AnyCertificate}}, with any certificate{{end}}</dd></div>

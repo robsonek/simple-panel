@@ -75,9 +75,7 @@ type pages map[string]*template.Template
 // loadPages makes the pages in one language.
 func loadPages(static *staticFiles, language *texts.Language) pages {
 	shared := template.Must(template.New("").Funcs(template.FuncMap{
-		"text": func(key string, pairs ...any) (template.HTML, error) {
-			return language.HTML(texts.Of(key, pairs...))
-		},
+		"text":           language.Text,
 		"say":            language.HTML,  // what comes from Go, or from a page to a block
 		"plain":          language.Plain, // the same where no tag can be
 		"language":       func() string { return language.Tag },
@@ -172,13 +170,13 @@ func statusOf(s store.JobStatus) statusLabel {
 func siteStatusOf(s store.SiteStatus) statusLabel {
 	switch s {
 	case store.SiteWorking:
-		return statusLabel{"Working", "status-blue"}
+		return statusLabel{texts.Of("common.site_working"), "status-blue"}
 	case store.SiteAttention:
-		return statusLabel{"Needs attention", "status-red"}
+		return statusLabel{texts.Of("common.site_attention"), "status-red"}
 	case store.SiteActive:
-		return statusLabel{"Active", "status-green"}
+		return statusLabel{texts.Of("common.site_active"), "status-green"}
 	case store.SiteDisabled:
-		return statusLabel{"Disabled", "status-secondary"}
+		return statusLabel{texts.Of("common.site_disabled"), "status-secondary"}
 	}
 	return statusLabel{string(s), "status-secondary"}
 }

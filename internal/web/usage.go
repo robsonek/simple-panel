@@ -14,6 +14,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -588,20 +589,36 @@ func (s *server) diskUse(ctx context.Context, site *ident.Domain) (api.DiskUsage
 }
 
 // sizesOf returns what the list says about the size of each site.
-func (s *server) sizesOf(ctx context.Context, sites []store.Site) map[int64]string {
-	sizes := map[int64]string{}
+func (s *server) sizesOf(ctx context.Context, sites []store.Site) map[int64]texts.Text {
+	sizes := map[int64]texts.Text{}
 	usage, err := s.diskUse(ctx, nil)
 	for _, site := range sites {
 		i := slices.IndexFunc(usage.Sites, func(use api.SiteUse) bool { return use.Domain == site.Spec.Domain })
 		switch {
 		case err != nil, i < 0: // or the server does not have it
-			sizes[site.ID] = "not known"
+			sizes[site.ID] = texts.Of("sites_list.size_unknown")
 		default:
-			of := (&health{}).spaceOf(usage.Sites[i], everyPart, s.now())
-			if sizes[site.ID] = of.Size(); of.Last != nil && (of.Overdue || of.Old) {
-				sizes[site.ID] += " on " + of.Last.Time.UTC().Format("2 Jan 2006")
-			}
+			sizes[site.ID] = sizeInList((&health{}).spaceOf(usage.Sites[i], everyPart, s.now()))
 		}
 	}
 	return sizes
+}
+
+// sizeInList is Size for the list of sites, with the day of the count if that is long ago.
+func sizeInList(of siteSpace) texts.Text {
+	if of.Last == nil && of.Failed != "" {
+		return texts.Of("sites_list.size_unknown")
+	} else if of.Last == nil {
+		return texts.Of("sites_list.size_uncounted")
+	}
+	size, day, late := humanSize(of.Amount.Bytes), texts.Day(of.Last.Time), of.Overdue || of.Old
+	switch {
+	case of.AtLeast && late:
+		return texts.Of("sites_list.size_at_least_on", "size", size, "day", day)
+	case of.AtLeast:
+		return texts.Of("sites_list.size_at_least", "size", size)
+	case late:
+		return texts.Of("sites_list.size_on", "size", size, "day", day)
+	}
+	return texts.Verbatim(size)
 }
