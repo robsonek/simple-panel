@@ -105,6 +105,8 @@
       <input type="hidden" name="boot" value="{{.Boot}}">
       <button class="btn">{{text "server.restart_server"}}</button>
     </form>
+    {{- else -}}
+    <p>{{text "server.no_restart"}}</p>
     {{- end}}
   </div>
 </section>
@@ -161,7 +163,7 @@
       <li id="email-title">
         {{with index .About "email-title"}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
         <details class="fold-row"{{if .EmailError}} open{{end}}>
-          <summary><span class="row-line"><span>{{text "server.email"}}</span> <span class="fact">{{or .Server.Email (text "server.not_known")}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "server.email"}}</span> <span class="fact">{{if .Server.EmailUnknown}}{{text "server.not_known"}}{{else}}{{or .Server.Email (text "server.none_yet")}}{{end}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
           <form method="post" action="/server/email">
             {{template "field" (args "name" "email" "label" (text "server.email_address") "value" .Email "maxlength" 254 "autocomplete" "email" "error" .EmailError "hint" (text "server.email_hint"))}}
             <button class="btn">{{text "server.change_address"}}</button>
@@ -309,7 +311,7 @@
           <div class="row-line">
             <span>{{text "server.source_security"}}</span>
             <span class="fact">
-              {{if or .Off (not .Security)}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}
+              {{if or .Off (not .Security)}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else if .Unmet}}{{template "status-label" (args "Label" (text "server.waits_for_installation") "Class" "status-orange")}}{{else}}
               {{if .Overdue}}{{template "status-label" (args "Label" (text "server.waiting") "Class" "status-orange")}}{{else}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{end}}
               <span class="quiet">{{if .Only}}{{text "server.only_yours"}}{{else}}{{text "server.always_on"}}{{end}}</span>{{end}}
             </span>
@@ -320,7 +322,7 @@
           <div class="row-line">
             <span>{{say (sourceTitle .Name)}}</span>
             <span class="fact">
-              {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.turned_off") "Class" "status-orange")}}{{end}}
+              {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really $updates.Unmet (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.waits_for_installation") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.turned_off") "Class" "status-orange")}}{{end}}
               <span class="quiet">{{.Host}}</span>
             </span>
             {{if .Host -}}
