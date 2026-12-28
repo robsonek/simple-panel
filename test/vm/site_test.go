@@ -683,9 +683,9 @@ func TestNginxServesOnlyWhatItShould(t *testing.T) {
 func TestProxyNeverReachesMetadataServices(t *testing.T) {
 	webServer(t)
 	const metadata, metadata6 = "169.254.169.254", "fd00:ec2::254"
-	for _, address := range []string{metadata + "/32", metadata6 + "/128"} {
-		output(t, "/usr/sbin/ip", "address", "add", address, "dev", "lo")
-		t.Cleanup(func() { exec.Command("/usr/sbin/ip", "address", "del", address, "dev", "lo").Run() })
+	for _, address := range [][]string{{metadata + "/32"}, {metadata6 + "/128", "nodad"}} { // or nobody can listen at it for a moment
+		output(t, "/usr/sbin/ip", append([]string{"address", "add", "dev", "lo"}, address...)...)
+		t.Cleanup(func() { exec.Command("/usr/sbin/ip", "address", "del", address[0], "dev", "lo").Run() })
 	}
 	var stolen atomic.Int32
 	steal := func(http.ResponseWriter, *http.Request) { stolen.Add(1) }
