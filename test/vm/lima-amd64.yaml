@@ -1,0 +1,12 @@
+# lima.yaml for Linux on amd64, where Lima runs the VMs with QEMU and KVM. Only the image and the
+# architecture are others.
+
+base: lima.yaml
+
+# The same release as in lima.yaml, see there for how to update it.
+images:
+- location: "https://cloud.debian.org/images/cloud/trixie/20261130-2678/debian-13-genericcloud-amd64-20261130-2678.qcow2"
+  arch: "x86_64"
+  digest: "sha512:f5bb8e84eb2b99de53f38b2cfaad68364bdcebace3007235c367678f03b628d18b09fc20ee214c25c85a6f3e6eb4cdb68fce9978337e8939ca1f35d76ecf8407"
+
+arch: x86_64

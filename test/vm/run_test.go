@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -85,16 +86,18 @@ func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range append(files, "run.sh", "lima.yaml") {
+	var template []byte // what the base VM was created from, see template_files in run.sh
+	for _, name := range append(files, "run.sh", "lima.yaml", "lima-amd64.yaml") {
 		data, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		write("repo/test/vm/"+name, string(data))
-		if name == "lima.yaml" { // the base VM exists and is complete
-			write("lima/sp-base/sp-ready", fmt.Sprintf("%x\n", sha256.Sum256(data)))
+		if name == "lima.yaml" || name == "lima-amd64.yaml" && runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+			template = append(template, data...)
 		}
 	}
+	write("lima/sp-base/sp-ready", fmt.Sprintf("%x\n", sha256.Sum256(template))) // the base VM exists and is complete
 	write("bin/limactl", fakeLima)
 	write("bin/go", "#!/bin/sh\n")
 	write("bin/shasum", fakeShasum)

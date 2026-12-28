@@ -75,7 +75,7 @@ func runUntilListening(t *testing.T, args ...string) (log *syncBuffer, stop func
 	}
 	return log, func() {
 		t.Helper()
-		syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		terminate(t)
 		select {
 		case code := <-exit:
 			if code != 0 {
