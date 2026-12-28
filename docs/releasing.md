@@ -79,7 +79,7 @@ make vm-release-security JOBS=2
 The release script runs it again on the tagged source after `make check`, and signs nothing if a test fails, including with `--without-github`. By then the tag is pushed and stays, so a mistake that is only found there costs you a version number.
 
 - **What it needs:** Lima, Docker, GnuPG and network access, for packages and once for a test S3 server that then runs locally. The release script looks for the programs and the two base machines before it builds anything. If a base machine is out of date, it says which command replaces it.
-- **How long it takes:** the 26 tests run two at a time. Run alone on a Mac with Apple silicon, most of them took less than a minute, and the longest up to five and a half. The whole command has not been measured. gpg asks for the passphrase only after them, so stay near. If nobody answers, run the script again.
+- **How long it takes:** the 26 tests run two at a time. Of those that were timed alone on a Mac with Apple silicon, most took less than a minute, and the longest five and a half. The whole command has not been measured. gpg asks for the passphrase only after them, so stay near. If nobody answers, run the script again.
 - **What it does not cover:** the virtual machines have the processor of your computer. On a Mac that is arm64, so the package for amd64 is built, compared with that of GitHub and signed, but not started. Look at it on an amd64 [test server](#checking-on-a-test-server).
 - **There are more tests.** `make vm-security`, `make vm-panel-security` and `make vm-data-security`, each with `JOBS=2`, look at the same subjects in more depth. Nothing runs them for you. They are worth it after changes of the sandbox, the setup, the network rules or the backups.
 
