@@ -98,15 +98,20 @@ sudo grep -B 1 '"UID": 20001$' /var/lib/simple-panel/accounts.json
 - **`jan` and a site, but no account that begins with `sp_`:** somebody has deleted the user of the site. Go on with the commands below as well, and then apply the settings of the site again or delete it.
 - **`jan` and an account that begins with `sp_`:** the two share the number, and the commands below do not work. Delete the account with `sudo userdel --force jan`, also if he is logged in. His files stay, and they still belong to the site: look through them, and then create the account anew with `sudo adduser jan`.
 
+Most accounts have a group with their own name and number. With `useradd --gid`, `jan` can also have one of another name, or one that he shares with others. `id jan` shows it at `gid=`. That needs nothing of you: the commands below change the number of a group only if it is 20001 as well, whatever its name is, and all its members stay in it. A group of a site they leave alone.
+
 The first of these lines ends everything that runs with this number. The others change the account, and then find the other files that belong to it. They leave out the places of sites, and each only runs if those before it have worked:
 
 ```sh
 sudo pkill -KILL -U 20001; sleep 1
 places='/var/(www|log/simple-panel|lib/simple-panel|backups/simple-panel)|/etc/(simple-panel|ssh/authorized_keys\.d)|.*/systemd-private-[^/]*'
+group=$(getent group 20001 1500 | grep -v '^sp_' | cut -d: -f1)
 sudo usermod --uid 1500 jan &&
-  sudo groupmod --gid 1500 jan &&
   sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex "${places:?}" -prune -o -uid 20001 -execdir chown -h 1500 {} + &&
-  sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex "${places:?}" -prune -o -gid 20001 -execdir chgrp -h 1500 {} +
+  if [ -n "$group" ]; then
+    sudo groupmod --gid 1500 "$group" &&
+      sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex "${places:?}" -prune -o -gid 20001 -execdir chgrp -h 1500 {} +
+  fi
 ```
 
-If it says that the user is "currently used by process", something of `jan` has started again, for example a cron job or a service. Stop that first, and then run all lines again. Do that as well if one of the others fails, for example because a file has just disappeared: what is done already stays as it is. If `/home` or another directory is a disk of its own, run the line that begins with `places` and then the last two again, with that directory in place of `/`. If `jan` has files of his own in `/var/www`, change these yourself.
+If it says that the user is "currently used by process", something of `jan` has started again, for example a cron job or a service. Stop that first, and then run all lines again. Do that as well if one of the others fails, for example because a file has just disappeared: what is done already stays as it is. If `/home` or another directory is a disk of its own, run all lines again with that directory in place of the `/` after both `find`. If `jan` has files of his own in `/var/www`, change these yourself.

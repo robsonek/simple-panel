@@ -57,9 +57,11 @@ func numbered(uid int) syscall.Credential {
 }
 
 // newPerson creates an account as somebody does who does not know about the numbers of sites, and wants it to get this one.
+//
+// The machine of a test has few numbers for user namespaces, which nobody here needs, so all accounts go without.
 func newPerson(t *testing.T, name string, want func(uid uint32) bool) syscall.Credential {
 	t.Helper()
-	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", name)
+	output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--create-home", "--shell", "/bin/bash", name)
 	as := credential(t, name)
 	if !want(as.Uid) || as.Gid != as.Uid {
 		t.Fatalf("%s has the number %d and the group %d", name, as.Uid, as.Gid)
@@ -86,7 +88,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	if uid := credential(t, "ola").Uid; ofSites(uid) {
 		t.Errorf("adduser gives the number %d", uid)
 	}
-	output(t, "/usr/sbin/useradd", "--no-create-home", "sp_lost_123456")
+	output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--no-create-home", "sp_lost_123456")
 
 	second.Network.Closed = true
 	mustApply(t, second) // the agent looks at the accounts now
@@ -120,13 +122,13 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 		}
 	}
 	settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
-	if err != nil || len(settings.People) != 1 || settings.People[0] != (api.Person{Name: "jan", UID: int(jan.Uid)}) || !settings.NumbersOfSites || settings.PeopleUnknown {
+	if err != nil || len(settings.People) != 1 || settings.People[0] != (api.Person{Name: "jan", UID: int(jan.Uid)}) || !settings.NumbersOfSites || settings.PeopleUnknown || !settings.PeopleSpared {
 		t.Errorf("%+v, %v", settings, err)
 	}
 
 	// Whoever shares the number of a site on purpose would lose what he runs.
 	uid := strconv.Itoa(int(siteUser(t, first).Uid))
-	output(t, "/usr/sbin/useradd", "--non-unique", "--uid", uid, "--no-create-home", "alias")
+	output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--non-unique", "--uid", uid, "--no-create-home", "alias")
 	if _, err := call[struct{}](t, api.OpSiteDelete, api.SiteRef{Domain: first.Domain}); err == nil || !strings.Contains(err.Error(), "together with another account (alias)") {
 		t.Errorf("a deletion with somebody else who has the number: %v", err)
 	}
@@ -147,7 +149,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	}
 	go left.Wait()
 	output(t, "/usr/sbin/userdel", "--force", first.User.String())
-	output(t, "/usr/sbin/useradd", "--uid", uid, "--create-home", "--shell", "/bin/bash", "eve")
+	output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--uid", uid, "--create-home", "--shell", "/bin/bash", "eve")
 	eve := credential(t, "eve")
 	if got := can(eve); got != "app end\n" {
 		t.Errorf("as long as the open site is recorded, its number can: %q", got)
@@ -224,6 +226,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	mustApply(t, second)
 	within(t, 30*time.Second, "his old number is one of nobody", func() bool { return can(jan) == "end\n" })
 
+	checkOtherGroups(t)
 	if out, err := exec.Command("/usr/bin/simple-panel", "server", "user-numbers").CombinedOutput(); err != nil {
 		t.Errorf("%v: %s", err, out)
 	}
@@ -236,6 +239,74 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	checkHealthy(t, fourth)
 	if settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{}); err != nil || settings.NumbersOfSites || len(settings.People)+len(settings.Shared) > 0 {
 		t.Errorf("%+v, %v", settings, err)
+	}
+	checkAGuardFromBefore(t, second)
+}
+
+// checkOtherGroups gives another number to accounts whose group is none of their own name: one that others are in as well, one that
+// has their number under another name, and one that has it and is shared.
+func checkOtherGroups(t *testing.T) {
+	t.Helper()
+	output(t, "/usr/sbin/groupadd", "--gid", "20701", "team")
+	output(t, "/usr/sbin/groupadd", "--gid", "20702", "everybody")
+	output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--no-create-home", "--uid", "1710", "--gid", "everybody", "zoe")
+	for i, tt := range []struct{ name, group, after string }{{"max", "users", "users"}, {"mia", "team", "team"}, {"tom", "everybody", "everybody"}} {
+		from, to := strconv.Itoa(20700+i), strconv.Itoa(1700+i)
+		output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--create-home", "--uid", from, "--gid", tt.group, tt.name)
+		file := "/srv/of-" + tt.name
+		write(t, file, "")
+		output(t, "/usr/bin/chown", tt.name+":"+tt.group, file)
+		before := credential(t, tt.name).Gid
+		said := byTheGuide(t, tt.name, from, to, "usermod --uid")
+		now := credential(t, tt.name)
+		wantGID := before // a group with a number of its own keeps that
+		if strconv.Itoa(int(before)) == from {
+			wantGID = now.Uid
+		}
+		if got := output(t, "/usr/bin/stat", "-c", "%U %G", file, "/home/"+tt.name); strconv.Itoa(int(now.Uid)) != to || now.Gid != wantGID || got != strings.Repeat(tt.name+" "+tt.after+"\n", 2) {
+			t.Errorf("%s in %s: %+v, %q: %s", tt.name, tt.group, now, got, said)
+		}
+		if again := byTheGuide(t, tt.name, from, to, "usermod --uid"); strings.Contains(again, "exit status") || credential(t, tt.name).Uid != now.Uid || credential(t, tt.name).Gid != now.Gid {
+			t.Errorf("%s once more: %s", tt.name, again)
+		}
+	}
+	if zoe := credential(t, "zoe"); zoe.Gid != credential(t, "tom").Gid || zoe.Uid != 1710 {
+		t.Errorf("who shares the group is %+v", zoe)
+	}
+}
+
+// checkAGuardFromBefore has a guard refuse pat of which nobody knows any more. The agent has to notice that by a trial.
+func checkAGuardFromBefore(t *testing.T, site api.SiteSpec) {
+	t.Helper()
+	output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--no-create-home", "--uid", "20800", "pat")
+	mustApply(t, site)
+	pat := credential(t, "pat")
+	within(t, 30*time.Second, "pat can do everything", func() bool { return can(pat) == allOfIt })
+	const people, aside = "/sys/fs/bpf/simple_panel_people", "/sys/fs/bpf/sp_test_people"
+	spared := func() bool {
+		t.Helper()
+		settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return settings.PeopleSpared
+	}
+	if !spared() {
+		t.Error("the page does not say that all is well")
+	}
+	// With the map gone, new guards come next to those that ask it, and it still has pat. So nothing changes for him.
+	if err := os.Rename(people, aside); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, site)
+	if got := can(pat); got != allOfIt {
+		t.Errorf("with another map pat can: %q", got)
+	}
+	if spared() { // but the trial has shown that the guards of before do not follow any more
+		t.Error("the page says that all is well while guards are there that know nobody new")
+	}
+	if got := unguarded(t); len(got) != 1 || !strings.HasPrefix(got[0], api.UnguardedPeople+": ") {
+		t.Errorf("the guards: %q", got)
 	}
 }
 
