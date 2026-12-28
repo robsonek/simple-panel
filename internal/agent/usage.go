@@ -442,7 +442,11 @@ type countedDir struct {
 func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int) (count api.SiteCount, err error) {
 	user := spec.User.String()
 	dirs := map[string]countedDir{api.UseFiles: {siteHome(spec.Domain), webDir}}
-	if count.OwnDisk = !a.sameDisk(siteHome(spec.Domain), webDir); count.OwnDisk { // somebody has mounted one there
+	same, err := a.sameDisk(siteHome(spec.Domain), webDir)
+	if err != nil {
+		return count, err
+	}
+	if count.OwnDisk = !same; count.OwnDisk { // somebody has mounted one there
 		dirs[api.UseFiles] = countedDir{siteHome(spec.Domain), siteHome(spec.Domain)}
 	}
 	unknown := func(name string) {
@@ -475,7 +479,9 @@ func (a *Agent) countDirectories(ctx context.Context, spec api.SiteSpec, uid int
 		return count, ctx.Err()
 	}
 	add(api.UseTemporary, "/var/tmp", hostRoot+"/var/tmp", names, odd, err)
-	if a.sameDisk(hostRoot+"/tmp", hostRoot+"/var/tmp") { // it is in the memory by default
+	if same, err := a.sameDisk(hostRoot+"/tmp", hostRoot+"/var/tmp"); err != nil {
+		add(tmpPart, "/tmp", hostRoot+"/tmp", nil, 0, err)
+	} else if same { // it is in the memory by default
 		names, odd, err = a.privateDirs(ctx, hostRoot+"/tmp", user)
 		if ctx.Err() != nil {
 			return count, ctx.Err()
@@ -516,11 +522,18 @@ func countedPart(name string) string {
 	return name
 }
 
-// sameDisk reports whether two directories are on the same disk. If that cannot be told, they are not.
-func (a *Agent) sameDisk(one, other string) bool {
-	_, first, err := a.disk(a.at(one))
-	_, second, otherErr := a.disk(a.at(other))
-	return err == nil && otherErr == nil && first == second
+// sameDisk reports whether two directories are on the same disk. If one does not exist, they are not.
+func (a *Agent) sameDisk(one, other string) (bool, error) {
+	var devices [2]uint64
+	for i, path := range []string{one, other} {
+		var err error
+		if _, devices[i], err = a.disk(a.at(path)); errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+	}
+	return devices[0] == devices[1], nil
 }
 
 // redisDirs returns the names of the directories with the data of the Redis of a site, also of one that a restore has
@@ -719,7 +732,11 @@ func (a *Agent) countDatabases(ctx context.Context, domain ident.Domain) ([]api.
 			return nil, err
 		}
 		dir := filepath.Join(mariadbDir, name)
-		if there, err := a.exists(dir); err != nil || there && !a.sameDisk(dir, mariadbDir) {
+		same, err := a.sameDisk(dir, mariadbDir)
+		if err != nil {
+			return all, err
+		}
+		if there, err := a.exists(dir); err != nil || there && !same {
 			return all, cmp.Or(err, errors.New(dir+" is not on the disk of MariaDB"))
 		}
 		size, err := a.flatSize(ctx, dir)

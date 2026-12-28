@@ -260,8 +260,7 @@ func (a *Agent) countMariaDB(ctx context.Context) (all api.Amount, err error) {
 			return err
 		}
 		addFile(&all, info)
-		// What is on another disk takes nothing of this one.
-		if _, ofSite := dbs.Databases[name]; !ofSite && info.IsDir() && a.sameDisk(filepath.Join(mariadbDir, name), mariadbDir) {
+		if _, ofSite := dbs.Databases[name]; !ofSite && info.IsDir() {
 			others = append(others, name)
 		}
 		return nil
@@ -270,7 +269,13 @@ func (a *Agent) countMariaDB(ctx context.Context) (all api.Amount, err error) {
 		return all, err
 	}
 	for _, name := range others {
-		size, err := a.flatSize(ctx, filepath.Join(mariadbDir, name))
+		dir := filepath.Join(mariadbDir, name)
+		if same, err := a.sameDisk(dir, mariadbDir); err != nil {
+			return all, err
+		} else if !same {
+			continue // it is gone, or on another one and takes nothing of this one
+		}
+		size, err := a.flatSize(ctx, dir)
 		all.Bytes, all.Files = all.Bytes+size.Bytes, all.Files+size.Files
 		if err != nil {
 			return all, err
