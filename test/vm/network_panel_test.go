@@ -83,23 +83,23 @@ func TestNetworkInThePanel(t *testing.T) {
 	says("open", tab+"/now", "Open This site reaches everything")
 	says("open", tab+"/line", "Open")
 	reaches("open", true)
-	says("what it has reached", tab+"/now", "What it has reached lately", "Port 3000 of this server", "Listening there today: "+strings.TrimSuffix(appUnit, ".service")+" (python3).", "Go on allowing this")
-	if page := b.get(t, tab+"/now"); !strings.Contains(page.body, `name="keep" value="3000"`) || strings.Contains(page.body, " checked") {
-		t.Errorf("no empty box: %s", page.body)
+	says("what it has reached", tab+"/now", "What it has reached lately", "Port 3000 of this server", "Listening there today: "+strings.TrimSuffix(appUnit, ".service")+" (python3).", "close the network first, and allow it on this page afterwards")
+	if page := b.get(t, tab+"/now"); strings.Contains(page.body, `name="keep"`) {
+		t.Errorf("a box for a program of which nobody knows whose it is: %s", page.body)
 	}
-
-	// With the tick, it goes on.
-	agree("/close", send("/close", "keep", "3000"), "Allowed as well:</strong> port 3000 of this server")
-	says("closed with a tick", tab+"/now", "Closed This site reaches", "except for port 3000 of this server.")
-	reaches("closed with a tick", true)
-	job(t, b, b.confirm(t, tab+"/open", send("/open"), "This opens the network of app.test."), "Succeeded")
+	if ticked := send("/close", "keep", "3000"); ticked.status != http.StatusConflict || !strings.Contains(html.UnescapeString(ticked.body), "This cannot stay allowed with a tick") {
+		t.Errorf("a tick that no box has: %d %s", ticked.status, ticked.body)
+	}
 
 	agree("/close", send("/close"), "Reached lately and refused from then on:</strong> port 3000 of this server.")
 	says("closed", tab+"/now", "Closed This site reaches the internet")
 	says("closed", tab, "By the settings of the panel, there are none.")
 	says("closed", tab+"/line", "Closed")
 	reaches("closed", false)
-	says("what it was refused", tab+"/now", "Refused lately", "Port 3000 of this server", "Allow : port 3000 of this server")
+	says("what it was refused", tab+"/now", "Refused lately", "Port 3000 of this server", "To enter: port 3000")
+	if page := b.get(t, tab+"/now"); strings.Contains(page.body, "/network/allow-") {
+		t.Errorf("a button for it: %s", page.body)
+	}
 	says("what it was refused", tab+"/line", "New on the list of refusals: port 3000 of this server, since")
 
 	if refused := send("/allow-port", "port", "40000"); refused.status != http.StatusUnprocessableEntity || !strings.Contains(refused.body, "is one of those that the system also gives to programs") {
@@ -189,7 +189,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	if strings.Contains(got, "tcp 127.0.0.1 3000: reached") || !strings.Contains(got, "tcp 127.0.0.1 3306: reached") || !strings.Contains(got, "the file: reached") {
 		t.Errorf("a new site: %s", got)
 	}
-	says("its first refusal", path[1]+"/network/now", "Refused lately", "Port 3000 of this server", "Allow : port 3000 of this server")
+	says("its first refusal", path[1]+"/network/now", "Refused lately", "Port 3000 of this server", "To enter: port 3000")
 	says("its overview", path[1]+"/network/line", "Closed", "port 3000 of this server")
 	checkHealthy(t, spec)
 	says("the new site is not in the recommendation", "/", recommendation)
