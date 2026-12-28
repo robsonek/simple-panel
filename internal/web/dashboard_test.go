@@ -288,6 +288,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"an installation that was cut off", func(p *serverPanel, _ store.Site) { p.updates.Last = &api.UpdatesRun{Began: p.time} }, "/server", []string{"was cut off"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel() // each case looks at a server of its own in many states
 			p := newServerPanel(t)
 			site := p.activeSite("a.example")
 			tt.change(p, site)
