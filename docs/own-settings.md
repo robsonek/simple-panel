@@ -61,6 +61,33 @@ If you use rules of `nftables` besides the firewall of the panel, put them into 
 
 ## Programs of your own
 
-You can install other packages with `apt`, and run services of your own. Give each service a system user of its own, and let it listen at `127.0.0.1` if visitors reach it through a [reverse proxy](sites.md#a-reverse-proxy). Do not give it a user with a number from 20000 to 29999: these are for sites, which cannot open ports and are [kept from more than that](security.md#what-a-site-cannot-do).
+You can install other packages with `apt`, and run services of your own. Give each service a system user of its own, and let it listen at `127.0.0.1` if visitors reach it through a [reverse proxy](sites.md#a-reverse-proxy). For a system user, use `sudo useradd --system NAME`: it gets a number below 1000.
 
 Do not install another web server, another database or another panel. A Redis that you have installed yourself goes on, but then no site can have [one of its own](redis.md).
+
+## Accounts for people
+
+Create an account for a person with `sudo adduser NAME`. Every account has a number, and those from 20000 to 29999 are for sites, which cannot open ports and are [kept from more than that](security.md#what-a-site-cannot-do). `adduser` takes a low number. `useradd` can take one of these, unless [a setting of the server](server.md#the-numbers-of-accounts) keeps it from that.
+
+An account of a person that has such a number is no site for the panel: it can open ports and reach the network, no site gets its number, and nothing of it is ended when a site is deleted. For an account that is new, that can take five minutes. The page **Server** names it. Two things are different:
+
+- An account whose name begins with `sp_`, and a process with such a number but without any account, for example in a container, count as a site and are kept from the same.
+- If the account has the same number as a site, which only `useradd -o` does, the panel deletes and restores that site only once this has changed. Otherwise it would end what the person runs.
+
+To give the account `jan` with the number 20001 the number 1500 instead, log in with another account that may use `sudo`, and look first whether 1500 is free. This has to print nothing:
+
+```sh
+getent passwd 1500; getent group 1500
+```
+
+Then change it. The first command ends everything that `jan` runs, and the last two find files outside of the home directory:
+
+```sh
+sudo loginctl terminate-user jan
+sudo usermod --uid 1500 jan
+sudo groupmod --gid 1500 jan
+sudo find / -xdev -uid 20001 -exec chown -h 1500 {} +
+sudo find / -xdev -gid 20001 -exec chgrp -h 1500 {} +
+```
+
+If `/home` or another directory is a disk of its own, run the last two again with it in place of `/`.

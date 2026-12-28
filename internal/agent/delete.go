@@ -193,6 +193,9 @@ func (a *Agent) deletable(domain ident.Domain) (bool, error) {
 	if !ok || acct.Domain != domain {
 		return false, nil
 	}
+	if err := a.refuseShared(ident.DeriveSiteUser(domain).String(), acct.UID); err != nil {
+		return true, err
+	}
 	mounts, err := a.mountsIn(siteHome(domain))
 	if err == nil && len(mounts) > 0 {
 		err = rpc.Conflict(fmt.Sprintf("%s is a mount point, unmount it first", mounts[0]))
@@ -241,7 +244,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", func() error { return a.removeRedis(ctx, user, ident.RedisNames()) }},
 		{"Removing the cron jobs", func() error { return a.removeCron(ctx, domain) }},
 		{"Ending the SSH access of the site", func() error { return a.removeSSH(ctx, user, acct.UID) }},
-		{"Ending the processes of the site", func() error { return a.killAll(ctx, acct.UID) }},
+		{"Ending the processes of the site", func() error { return a.killAll(ctx, user, acct.UID) }},
 		{"Deleting the databases of the site", func() error { return a.dropSiteDatabases(ctx, domain) }},
 		{"Deleting the files of the site", func() error { return a.removeTree(ctx, home) }},
 		{"Deleting the system user", func() error { return a.removeAccount(ctx, user) }},
@@ -302,8 +305,11 @@ func (a *Agent) removeVhost(ctx context.Context, domain ident.Domain) error {
 	return a.forgetNginx(ctx)
 }
 
-// killAll kills every process of a user, so that none can still change files.
-func (a *Agent) killAll(ctx context.Context, uid int) error {
+// killAll kills every process of the user of a site, so that none can still change files.
+func (a *Agent) killAll(ctx context.Context, user string, uid int) error {
+	if gone, err := a.gone(user, uid); err != nil || gone {
+		return err
+	}
 	for range 50 {
 		pids, err := a.processes(uid)
 		if err != nil || len(pids) == 0 {

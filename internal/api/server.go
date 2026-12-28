@@ -143,6 +143,19 @@ type ServerSettings struct {
 	// of the kernel, or below 0 if one of the two is not known.
 	Redis      bool
 	Overcommit int
+
+	// People are accounts that are no sites and have a number of the range for sites.
+	People []Person
+	// NumbersOfSites: useradd can give such a number to a new account.
+	NumbersOfSites bool
+	// PeopleUnknown: one of these could not be found out.
+	PeopleUnknown bool
+}
+
+// Person is an account of the server that is no site.
+type Person struct {
+	Name string
+	UID  int
 }
 
 // DatabaseMemory is what MariaDB keeps in the memory, and what of.

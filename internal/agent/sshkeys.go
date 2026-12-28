@@ -885,6 +885,9 @@ func (a *Agent) removeSSHLimits(ctx context.Context, uid int) error {
 // use a removed key. They must not count, because anybody can keep opening some that
 // only name the user.
 func (a *Agent) endSSHSessions(ctx context.Context, user string, uid int) error {
+	if gone, err := a.gone(user, uid); err != nil || gone {
+		return err // these would be the sessions of somebody else
+	}
 	changed, err := a.uptime()
 	if err != nil {
 		return err

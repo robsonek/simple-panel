@@ -134,11 +134,12 @@ type Agent struct {
 	saidSSH map[string]string
 
 	saidTelemetry string // the last warning of FollowTelemetry
+	saidPeople    string // the last error of peopleUIDs; with mu
 
 	changed func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 
-	guard    func() error              // guardSites, which needs a kernel
-	nameLook func() (nameState, error) // lookAtNames, the same
+	guard    func(people func() []int) error // guardSites, which needs a kernel
+	nameLook func() (nameState, error)       // lookAtNames, the same
 
 	reserving sync.Mutex // for the change of the ports that the kernel has reserved
 
@@ -167,7 +168,7 @@ type Agent struct {
 	networkSeen    string     // what the kernel had after it
 	networkGiven   string     // what nft may have loaded last, also if nobody has seen it, or "" before the first load
 	networkLoads   int        // since the agent has started
-	networkRange   string     // the ports that the rules have
+	networkBasis   string     // networkFacts of the rules
 
 	// Only for repairNetwork:
 	networkRepaired int // see networkRepairs

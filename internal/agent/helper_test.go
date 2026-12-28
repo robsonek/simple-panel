@@ -180,7 +180,7 @@ func newServer(t *testing.T) *server {
 	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, loaded: map[string]string{}, held: map[string]bool{}, shells: map[string]string{}, redis: redisFake{}.clone(), programs: newProgramFake()}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
-	s.guard = func() error { return nil }
+	s.guard = func(func() []int) error { return nil }
 	s.nameLook = func() (nameState, error) { return nameState{}, nil }
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }

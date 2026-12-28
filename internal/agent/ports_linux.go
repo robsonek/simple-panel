@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"unsafe"
@@ -42,6 +44,16 @@ type (
 	bpfAttach struct {
 		target, prog, kind, flags uint32
 	}
+	bpfMap struct {
+		kind, keySize, valueSize, entries, flags, inner, node uint32
+		name                                                  [16]byte
+	}
+	bpfElement struct {
+		fd         uint32
+		_          uint32
+		key, value unsafe.Pointer
+		flags      uint64
+	}
 )
 
 func bpf(command int, attr unsafe.Pointer, size uintptr) (int, error) {
@@ -52,28 +64,72 @@ func bpf(command int, attr unsafe.Pointer, size uintptr) (int, error) {
 	return int(fd), nil
 }
 
-// portGuard refuses bind(2) with a port other than 0 to the users from first to last.
-func portGuard(first, last int32) []bpfInsn {
-	const (
-		uidGid = 15 // bpf_get_current_uid_gid
-		port   = 24 // user_port in struct bpf_sock_addr
-	)
-	return []bpfInsn{
-		{code: 0xbf, regs: 0x16},                     // r6 = r1, what bind was called with
-		{code: 0x85, imm: uidGid},                    // r0 = the numbers of the user and the group
-		{code: 0xbc, regs: 0x00},                     // w0 = w0, that of the user
-		{code: 0xa5, regs: 0x00, off: 5, imm: first}, // if r0 < first: allow
-		{code: 0x25, regs: 0x00, off: 4, imm: last},  // if r0 > last: allow
-		{code: 0x61, regs: 0x61, off: port},          // r1 = the port
-		{code: 0x15, regs: 0x01, off: 2},             // if r1 == 0: allow
-		{code: 0xb7, regs: 0x00},                     // r0 = 0, which refuses
-		{code: 0x95},                                 // return
-		{code: 0xb7, regs: 0x00, imm: 1},             // allow: r0 = 1
-		{code: 0x95},                                 // return
-	}
+// guarded says about whom a program is.
+type guarded struct {
+	first, last int32 // the users of sites
+	people      int   // a map with those among them who are no sites, or below 0: then there are none
 }
 
-// rangeGuard refuses setsockopt(2) with IP_LOCAL_PORT_RANGE to the users from first to last. With
+// refuse makes a program that goes through body for a site, with what the call is about in r6, and that lets everybody else
+// pass. body refuses, or jumps behind its own end. There, passes comes for all.
+//
+// Whom people names is asked in a map with a single entry, which has a byte for each user. So it is never full, and all of it
+// changes with one call. Without an answer the user is a site.
+func (g guarded) refuse(body, passes []bpfInsn) []bpfInsn {
+	const (
+		lookup, uidGid = 1, 15 // bpf_map_lookup_elem and bpf_get_current_uid_gid
+		key            = -4    // its place on the stack
+		allow          = -1    // is replaced below
+	)
+	program := []bpfInsn{
+		{code: 0xbf, regs: 0x16},                           // r6 = r1, what the call is about
+		{code: 0x85, imm: uidGid},                          // r0 = the numbers of the user and the group
+		{code: 0xbc, regs: 0x00},                           // w0 = w0, that of the user
+		{code: 0xa5, regs: 0x00, off: allow, imm: g.first}, // if r0 < first: allow
+		{code: 0x25, regs: 0x00, off: allow, imm: g.last},  // if r0 > last: allow
+	}
+	if g.people >= 0 {
+		program = append(program, []bpfInsn{
+			{code: 0xbf, regs: 0x07},                       // r7 = r0
+			{code: 0x07, regs: 0x07, imm: -g.first},        // r7 -= first, the place of the user
+			{code: 0x62, regs: 0x0a, off: key},             // *key = 0
+			{code: 0xbf, regs: 0xa2},                       // r2 = the stack
+			{code: 0x07, regs: 0x02, imm: key},             // r2 += key
+			{code: 0x18, regs: 0x11, imm: int32(g.people)}, // r1 = the map, which takes two instructions
+			{},
+			{code: 0x85, imm: lookup},            // r0 = the entry
+			{code: 0x15, regs: 0x00, off: 3},     // if there is none: it is a site
+			{code: 0x0f, regs: 0x70},             // r0 += r7
+			{code: 0x71, regs: 0x01},             // r1 = *r0
+			{code: 0x55, regs: 0x01, off: allow}, // if r1 != 0: allow
+		}...)
+	}
+	for i := range program {
+		if program[i].off == allow {
+			program[i].off = int16(len(program) - i - 1 + len(body))
+		}
+	}
+	return slices.Concat(program, body, passes)
+}
+
+// allowed is the end of a program that only has to let the call pass.
+var allowed = []bpfInsn{
+	{code: 0xb7, regs: 0x00, imm: 1}, // r0 = 1
+	{code: 0x95},                     // return
+}
+
+// portGuard refuses bind(2) with a port other than 0.
+func portGuard(g guarded) []bpfInsn {
+	const port = 24 // user_port in struct bpf_sock_addr
+	return g.refuse([]bpfInsn{
+		{code: 0x61, regs: 0x61, off: port}, // r1 = the port
+		{code: 0x15, regs: 0x01, off: 2},    // if r1 == 0: allow
+		{code: 0xb7, regs: 0x00},            // r0 = 0, which refuses
+		{code: 0x95},                        // return
+	}, allowed)
+}
+
+// rangeGuard refuses setsockopt(2) with IP_LOCAL_PORT_RANGE. With
 // a range of one port, a program that asks for port 0 gets just that one, so the kernel would no
 // longer choose. The option has this level for sockets of IPv6 as well, and io_uring gets here too.
 // Only a program of 32 bits does not, on a kernel of 64: the sandboxes let none run.
@@ -82,60 +138,45 @@ func portGuard(first, last int32) []bpfInsn {
 // of 0 means: "optlen == 0 from BPF indicates that we should use original userspace data", says
 // __cgroup_bpf_run_filter_setsockopt in kernel/bpf/cgroup.c. Without it, a value that is longer than a
 // page could be refused, because the kernel shows the program only its beginning.
-func rangeGuard(first, last int32) []bpfInsn {
+func rangeGuard(g guarded) []bpfInsn {
 	const (
-		uidGid = 15 // bpf_get_current_uid_gid
 		// Fields of struct bpf_sockopt, and what they must not be together.
 		level, optname, optlen = 24, 28, 32
 		ip, localPortRange     = 0, 51
 	)
-	return []bpfInsn{
-		{code: 0xbf, regs: 0x16},                              // r6 = r1, what setsockopt was called with
-		{code: 0x85, imm: uidGid},                             // r0 = the numbers of the user and the group
-		{code: 0xbc, regs: 0x00},                              // w0 = w0, that of the user
-		{code: 0xa5, regs: 0x00, off: 7, imm: first},          // if r0 < first: allow
-		{code: 0x25, regs: 0x00, off: 6, imm: last},           // if r0 > last: allow
+	return g.refuse([]bpfInsn{
 		{code: 0x61, regs: 0x61, off: level},                  // r1 = the level
 		{code: 0x55, regs: 0x01, off: 4, imm: ip},             // if r1 != IPPROTO_IP: allow
 		{code: 0x61, regs: 0x61, off: optname},                // r1 = the option
 		{code: 0x55, regs: 0x01, off: 2, imm: localPortRange}, // if it is another one: allow
 		{code: 0xb7, regs: 0x00},                              // r0 = 0, which refuses
 		{code: 0x95},                                          // return
-		{code: 0xb7, regs: 0x01},                              // allow: r1 = 0
-		{code: 0x63, regs: 0x16, off: optlen},                 // optlen = 0: the value of the caller as it is, of any length
-		{code: 0xb7, regs: 0x00, imm: 1},                      // r0 = 1
-		{code: 0x95},                                          // return
-	}
+	}, append([]bpfInsn{
+		{code: 0xb7, regs: 0x01},              // allow: r1 = 0
+		{code: 0x63, regs: 0x16, off: optlen}, // optlen = 0: the value of the caller as it is, of any length
+	}, allowed...))
 }
 
-// socketGuard refuses socket(2) for IPv4 and IPv6 to the users from first to last, unless it is for TCP,
+// socketGuard refuses socket(2) for IPv4 and IPv6, unless it is for TCP,
 // UDP or ping. The kernel has put the usual protocol in the place of a 0 by then. Sockets that it makes for
 // itself do not get here, so what refuses SMC is that the site cannot have the one above them.
 //
 // The kernel loads the module of a protocol before it asks this program. So the module can be there
 // afterwards, but the site has no socket of it.
-func socketGuard(first, last int32) []bpfInsn {
+func socketGuard(g guarded) []bpfInsn {
 	const (
-		uidGid                = 15 // bpf_get_current_uid_gid
 		protocol              = 12 // in struct bpf_sock
 		icmp, tcp, udp, icmp6 = 1, 6, 17, 58
 	)
-	return []bpfInsn{
-		{code: 0xbf, regs: 0x16},                     // r6 = r1, the new socket
-		{code: 0x85, imm: uidGid},                    // r0 = the numbers of the user and the group
-		{code: 0xbc, regs: 0x00},                     // w0 = w0, that of the user
-		{code: 0xa5, regs: 0x00, off: 8, imm: first}, // if r0 < first: allow
-		{code: 0x25, regs: 0x00, off: 7, imm: last},  // if r0 > last: allow
-		{code: 0x61, regs: 0x61, off: protocol},      // r1 = the protocol
-		{code: 0x15, regs: 0x01, off: 5, imm: tcp},   // if r1 is one of these: allow
+	return g.refuse([]bpfInsn{
+		{code: 0x61, regs: 0x61, off: protocol},    // r1 = the protocol
+		{code: 0x15, regs: 0x01, off: 5, imm: tcp}, // if r1 is one of these: allow
 		{code: 0x15, regs: 0x01, off: 4, imm: udp},
 		{code: 0x15, regs: 0x01, off: 3, imm: icmp},
 		{code: 0x15, regs: 0x01, off: 2, imm: icmp6},
-		{code: 0xb7, regs: 0x00},         // r0 = 0, which refuses
-		{code: 0x95},                     // return
-		{code: 0xb7, regs: 0x00, imm: 1}, // allow: r0 = 1
-		{code: 0x95},                     // return
-	}
+		{code: 0xb7, regs: 0x00}, // r0 = 0, which refuses
+		{code: 0x95},             // return
+	}, allowed)
 }
 
 // What the kernel asks before a unix socket connects, and before one sends to an address, since Linux 6.7. The package
@@ -145,27 +186,22 @@ const (
 	bpfCgroupUnixSendmsg = 50
 )
 
-// abstractGuard refuses abstract names of unix sockets to the users from first to last, as if nobody listened there:
+// abstractGuard refuses abstract names of unix sockets, as if nobody listened there:
 // programs that try such a name first, such as those of X11, then take the path.
 //
 // The kernel shows the address to no program without type information, so this one reads it out of the memory of the
 // kernel, where the second field of struct bpf_sock_addr_kern leads to it. If that is ever another one, what it reads is
 // no address of a unix socket, and everything goes on as without this program: no site may lose its database over it.
 // guardSites finds that out.
-func abstractGuard(first, last int32) []bpfInsn {
+func abstractGuard(g guarded) []bpfInsn {
 	const (
-		uidGid, readKernel, setRetval = 15, 113, 187 // helpers
-		address                       = 8            // uaddr in struct bpf_sock_addr_kern
-		noListener                    = -int32(unix.ECONNREFUSED)
-		abstract                      = unix.AF_UNIX // the family in two bytes, and a 0 as the first byte of the name
+		readKernel, setRetval = 113, 187 // helpers
+		address               = 8        // uaddr in struct bpf_sock_addr_kern
+		noListener            = -int32(unix.ECONNREFUSED)
+		abstract              = unix.AF_UNIX // the family in two bytes, and a 0 as the first byte of the name
 	)
 	pointer, start := int32(-8), int32(-16) // places on the stack
-	return []bpfInsn{
-		{code: 0xbf, regs: 0x16},                        // r6 = r1, what connect or sendmsg was called with
-		{code: 0x85, imm: uidGid},                       // r0 = the numbers of the user and the group
-		{code: 0xbc, regs: 0x00},                        // w0 = w0, that of the user
-		{code: 0xa5, regs: 0x00, off: 22, imm: first},   // if r0 < first: allow
-		{code: 0x25, regs: 0x00, off: 21, imm: last},    // if r0 > last: allow
+	return g.refuse([]bpfInsn{
 		{code: 0xb7, regs: 0x01},                        // r1 = 0
 		{code: 0x7b, regs: 0x1a, off: int16(start)},     // *start = r1
 		{code: 0xbf, regs: 0xa1},                        // r1 = the stack
@@ -187,14 +223,12 @@ func abstractGuard(first, last int32) []bpfInsn {
 		{code: 0x85, imm: setRetval},                    // which the site gets
 		{code: 0xb7, regs: 0x00},                        // r0 = 0, which refuses
 		{code: 0x95},                                    // return
-		{code: 0xb7, regs: 0x00, imm: 1},                // allow: r0 = 1
-		{code: 0x95},                                    // return
-	}
+	}, allowed)
 }
 
 // asSite runs what do has as the user with this number would, as far as the guards can tell: they ask for the real user,
 // which is one for each thread. The effective one stays, and with it all rights, so what is refused was refused by them.
-// For that moment, processes of that user may send signals to this thread. It is the last number that a site can get.
+// For that moment, processes of that user may send signals to this thread. So it is the last number that a site can get and that is not a person's.
 func asSite(uid int, do func()) error {
 	become := func(uid int) error {
 		if _, _, errno := unix.RawSyscall(unix.SYS_SETRESUID, uintptr(uid), ^uintptr(0), ^uintptr(0)); errno != 0 {
@@ -309,15 +343,18 @@ func bindTo(family int, address unix.Sockaddr) error {
 
 // guardSites keeps the users of sites from opening ports and unusual sockets, wherever their processes run. It then
 // tries each of them as such a user: that the kernel has taken a program proves nothing.
-func guardSites() error {
+//
+// people are the users in the range who are no sites. That is asked in here, or an answer from before could replace a newer one,
+// after which a site has the number of somebody who is gone.
+func guardSites(people func() []int) error {
 	guarding.Lock() // two at once would load each program twice
 	defer guarding.Unlock()
-	return errors.Join(guardKernel()...)
+	return errors.Join(guardKernel(people())...)
 }
 
 var guarding sync.Mutex
 
-func guardKernel() []error {
+func guardKernel(people []int) []error {
 	const cgroups, pins = "/sys/fs/cgroup", "/sys/fs/bpf"
 	root, err := os.Open(cgroups)
 	if err != nil {
@@ -337,44 +374,62 @@ func guardKernel() []error {
 			return try()
 		}
 	}
-	const first, last = minUID, maxUID
+	pin := func(name string) string { return filepath.Join(pins, "simple_panel_"+name) }
+	sites := guarded{first: minUID, last: maxUID, people: -1}
+	known, fresh, peopleErr := peopleMap(pin("people"))
+	if peopleErr == nil {
+		defer unix.Close(known)
+		sites.people = known
+		peopleErr = tellPeople(known, people)
+	}
 	ports := func(err error) error { return err }
 	about := func(what string) func(error) error {
 		return func(err error) error { return &socketError{what, err} }
 	}
 	// If one cannot be loaded, the others count nevertheless, the most important ones first. A
 	// program that a later version changes needs another name, or that of before is found and stays
-	// until the next start of the server.
+	// until the next start of the server. formerGuards has the names from before.
 	guards := []struct {
 		name string
 		guardProgram
 		says func(error) error
 		try  func() error
 	}{
-		{"bind4", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(first, last)}, ports,
+		{"bind42", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(sites)}, ports,
 			func() error { return bindTo(unix.AF_INET, &unix.SockaddrInet4{Port: 1, Addr: [4]byte{127, 0, 0, 1}}) }},
-		{"bind6", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(first, last)}, ports,
+		{"bind62", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(sites)}, ports,
 			func() error { return bindTo(unix.AF_INET6, &unix.SockaddrInet6{Port: 1, Addr: [16]byte{15: 1}}) }},
-		{"range", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(first, last)}, func(err error) error { return &rangeError{err} },
+		{"range2", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(sites)}, func(err error) error { return &rangeError{err} },
 			func() error {
 				return refused(withSocket(unix.AF_INET, unix.SOCK_STREAM, 0, func(fd int) error {
 					return unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_LOCAL_PORT_RANGE, 0)
 				}), unix.EPERM)
 			}},
-		{"socket", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK, unix.BPF_CGROUP_INET_SOCK_CREATE, socketGuard(first, last)}, about(unusualSockets),
+		{"socket2", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK, unix.BPF_CGROUP_INET_SOCK_CREATE, socketGuard(sites)}, about(unusualSockets),
 			// A raw socket needs no module, and this thread has the right to it. The number is for experiments.
 			func() error {
 				return refused(withSocket(unix.AF_INET, unix.SOCK_RAW, 253, func(int) error { return nil }), unix.EPERM)
 			}},
-		{"unixconnect", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(first, last)}, about(abstractNames), tested(targets.connect)},
-		{"unixsend", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(first, last)}, about(abstractNames), tested(targets.send)},
+		{"unixconnect2", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(sites)}, about(abstractNames), tested(targets.connect)},
+		{"unixsend2", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(sites)}, about(abstractNames), tested(targets.send)},
 	}
 	results := make([]error, len(guards))
-	pin := func(name string) string { return filepath.Join(pins, "simple_panel_"+name) }
 	for i, g := range guards {
+		if fresh {
+			// Those that are there ask a map that nobody can change any more, because its file is gone. They stay as well, so what
+			// one of the two refuses is refused.
+			if err := os.Remove(pin(g.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				results[i] = err
+				continue
+			}
+		}
 		results[i] = g.attach(root, pin(g.name))
 	}
-	if err := asSite(last, func() {
+	triedAs := maxUID
+	for slices.Contains(people, triedAs) && triedAs > minUID {
+		triedAs--
+	}
+	if err := asSite(triedAs, func() {
 		for i, g := range guards {
 			if results[i] == nil {
 				results[i] = g.try()
@@ -394,7 +449,66 @@ func guardKernel() []error {
 			results[i] = g.says(fmt.Errorf("%s: %w", g.name, results[i]))
 		}
 	}
+	if errors.Join(results...) == nil {
+		// Only now, so that sites are guarded all the time. They know no people, who can otherwise open no port until the server
+		// restarts.
+		for _, former := range formerGuards {
+			if err := former.detach(root, pin(former.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				slog.Warn("a guard of an earlier version stays in the kernel until the server restarts", "name", former.name, "error", err)
+			}
+		}
+	}
+	if peopleErr != nil {
+		slog.Error("accounts of people with a number of the range for sites are kept from the same as sites", "error", peopleErr)
+	}
 	return results
+}
+
+// formerGuards are the names of the programs from before there was a map of people, in versions up to 0.4.
+var formerGuards = []struct {
+	name string
+	guardProgram
+}{
+	{"bind4", guardProgram{at: unix.BPF_CGROUP_INET4_BIND}},
+	{"bind6", guardProgram{at: unix.BPF_CGROUP_INET6_BIND}},
+	{"range", guardProgram{at: unix.BPF_CGROUP_SETSOCKOPT}},
+}
+
+// peopleMap opens the map of people, or makes it. fresh says that it was not there.
+func peopleMap(pin string) (fd int, fresh bool, err error) {
+	path, err := unix.BytePtrFromString(pin)
+	if err != nil {
+		return -1, false, err
+	}
+	file := bpfPath{path: unsafe.Pointer(path)}
+	if fd, err = bpf(unix.BPF_OBJ_GET, unsafe.Pointer(&file), unsafe.Sizeof(file)); err == nil {
+		return fd, false, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return -1, false, fmt.Errorf("%s: %w", pin, err)
+	}
+	create := bpfMap{kind: unix.BPF_MAP_TYPE_ARRAY, keySize: 4, valueSize: maxUID - minUID + 1, entries: 1}
+	copy(create.name[:], "people")
+	if fd, err = bpf(unix.BPF_MAP_CREATE, unsafe.Pointer(&create), unsafe.Sizeof(create)); err != nil {
+		return -1, false, fmt.Errorf("the map of people: %w", err)
+	}
+	file.fd = uint32(fd)
+	if _, err := bpf(unix.BPF_OBJ_PIN, unsafe.Pointer(&file), unsafe.Sizeof(file)); err != nil {
+		unix.Close(fd)
+		return -1, false, fmt.Errorf("%s: %w", pin, err)
+	}
+	return fd, true, nil
+}
+
+// tellPeople writes the map: who is not in it is a site.
+func tellPeople(fd int, people []int) error {
+	var key uint32
+	var value [maxUID - minUID + 1]byte
+	for _, uid := range people {
+		value[uid-minUID] = 1
+	}
+	element := bpfElement{fd: uint32(fd), key: unsafe.Pointer(&key), value: unsafe.Pointer(&value)}
+	_, err := bpf(unix.BPF_MAP_UPDATE_ELEM, unsafe.Pointer(&element), unsafe.Sizeof(element))
+	return err
 }
 
 // guardProgram is a program for one kind of system call, which kind and at say.

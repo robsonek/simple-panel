@@ -742,6 +742,7 @@ var notInMails = map[string]string{
 	"sudo simple-panel notify test":               "no mail is about the mails",
 	"sudo simple-panel server swap":               "it is advice",
 	"sudo simple-panel server overcommit":         "it is advice",
+	"sudo simple-panel server user-numbers":       "it is advice",
 	"sudo simple-panel server mariadb-memory %dM": "it is advice",
 }
 

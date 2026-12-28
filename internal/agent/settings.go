@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,13 @@ func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	}
 	s.Redis, s.Overcommit = a.redisOvercommit()
 	s.Zone, _ = a.zone()
+	people, err := a.people()
+	_, users, _, numbersErr := a.userNumbers()
+	s.People, s.NumbersOfSites = people, users.ofSites()
+	if err := errors.Join(err, numbersErr); err != nil {
+		slog.Warn("cannot tell which numbers accounts have and get", "error", err)
+		s.PeopleUnknown = true
+	}
 	all.Wait()
 	return s, nil
 }

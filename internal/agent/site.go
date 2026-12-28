@@ -367,17 +367,20 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.hardenKernel(gently(ctx)); err != nil {
 		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
-	a.GuardSites()
 	if own := a.ownDirectives(spec.Domain); present == nil && own != "" {
 		p("nginx also uses the directives of your own in " + own + " for this site")
 	}
 
 	p("Preparing the user and the directories of the site")
 	uid, err := a.ensureAccount(ctx, accts, spec.User, spec.Domain)
+	if isReported(err) {
+		return struct{}{}, err
+	}
 	if err != nil {
 		return struct{}{}, rpc.Failed("cannot create the system user of the site", err)
 	}
-	// Before anything of the site starts.
+	// Before anything of the site starts, and with its number known: somebody who is gone may have had it.
+	a.GuardSites()
 	undoNetwork, err := a.changeNetwork(ctx, spec, uid, present, p)
 	if err != nil {
 		return struct{}{}, err

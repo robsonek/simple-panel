@@ -1,19 +1,24 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -21,7 +26,7 @@ const (
 	accountsPath = stateDir + "/accounts.json"
 
 	// IDs of site users. Each is used once, so that files a deleted site left
-	// somewhere never belong to another one.
+	// somewhere never belong to another one. A person can have one as well, see people.
 	minUID = 20000
 	maxUID = 29999
 )
@@ -87,6 +92,92 @@ func (a *Agent) ids(path string) (map[string]int, error) {
 	return ids, nil
 }
 
+// people returns the accounts with a number of the range for sites that are no sites, by number: useradd gives the highest
+// number and one more. What keeps sites from something by the range lets them alone.
+//
+// Everything else there counts as a site, because a mistake must never open one: a number without an account, such as what is
+// left of a site, one that a site has or had when its deletion was cut off, whoever has it now, and an account whose name is
+// that of a site. No site can make an account, so none can become one of these.
+func (a *Agent) people() ([]api.Person, error) {
+	users, err := a.ids("/etc/passwd")
+	if err != nil {
+		return nil, err
+	}
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return nil, err
+	}
+	ofSite := map[int]bool{}
+	for _, acct := range accts.Users {
+		ofSite[acct.UID] = true
+	}
+	for name, id := range users {
+		if sshd.Match(siteUsers, name) {
+			ofSite[id] = true
+		}
+	}
+	var people []api.Person
+	for name, id := range users {
+		if id >= minUID && id <= maxUID && !ofSite[id] {
+			people = append(people, api.Person{Name: name, UID: id})
+		}
+	}
+	slices.SortFunc(people, func(a, b api.Person) int { return cmp.Or(a.UID-b.UID, strings.Compare(a.Name, b.Name)) })
+	return people, nil
+}
+
+// peopleUIDs are the numbers of people. If nobody can tell who they are, all of the range is for sites.
+func (a *Agent) peopleUIDs() []int {
+	people, err := a.people()
+	said := ""
+	if err != nil {
+		said = err.Error()
+	}
+	a.mu.Lock()
+	before := a.saidPeople
+	a.saidPeople = said
+	a.mu.Unlock()
+	if err != nil && said != before { // it is asked every few seconds
+		slog.Error("it cannot be told which accounts with a number of the range for sites are people, so they are kept from the same as sites", "error", err)
+	}
+	var uids []int
+	for _, person := range people {
+		uids = append(uids, person.UID)
+	}
+	return slices.Compact(uids)
+}
+
+// othersWith returns who else has the number of the user of a site, and whether that user still has it.
+func (a *Agent) othersWith(user string, uid int) (others []string, own bool, err error) {
+	users, err := a.ids("/etc/passwd")
+	if err != nil {
+		return nil, false, err
+	}
+	for name, id := range users {
+		if id == uid && name != user {
+			others = append(others, name)
+		}
+	}
+	slices.Sort(others)
+	return others, users[user] == uid, nil
+}
+
+// gone reports whether the number of a site belongs to somebody else by now: its user is deleted, by a deletion that was cut
+// off or by hand, and another account has got the number. Whatever runs with it is no longer of the site.
+func (a *Agent) gone(user string, uid int) (bool, error) {
+	others, own, err := a.othersWith(user, uid)
+	return !own && len(others) > 0, err
+}
+
+// refuseShared refuses to end everything of a site if somebody else has its number as well, which only "useradd -o" does.
+func (a *Agent) refuseShared(user string, uid int) error {
+	others, own, err := a.othersWith(user, uid)
+	if err != nil || !own || len(others) == 0 {
+		return err
+	}
+	return rpc.Conflict(fmt.Sprintf("the account %s of this server has the same number as the site (%d), so whatever it runs would be ended as well. Nothing was changed. Give it another number or delete it first, for example: sudo userdel %s", others[0], uid, others[0]))
+}
+
 func (a *Agent) usersAndGroups() (users, groups map[string]int, err error) {
 	if users, err = a.ids("/etc/passwd"); err != nil {
 		return nil, nil, err
@@ -127,6 +218,11 @@ func (a *Agent) ensureAccount(ctx context.Context, accts accounts, user ident.Si
 		return 0, err
 	}
 	acct, ok := accts.Users[name]
+	if ok {
+		if ok, err = a.keepsNumber(ctx, acct, name, users, groups); err != nil {
+			return 0, err
+		}
+	}
 	if !ok {
 		uid, err := nextUID(accts.NextUID, users, groups)
 		if err != nil {
@@ -164,20 +260,54 @@ func (a *Agent) ensureAccount(ctx context.Context, accts accounts, user ident.Si
 		name)
 }
 
+// keepsNumber reports whether a site that is recorded can have its number. Somebody else may have got it before the user of the
+// site was created, or after somebody has deleted that user. Then the site needs another one, which is only possible as long as
+// it has no files: they would belong to him.
+func (a *Agent) keepsNumber(ctx context.Context, acct account, name string, users, groups map[string]int) (bool, error) {
+	if _, there := users[name]; there {
+		return true, nil
+	}
+	other := ""
+	for _, ids := range []map[string]int{users, groups} {
+		for _, candidate := range slices.Sorted(maps.Keys(ids)) {
+			if other == "" && candidate != name && ids[candidate] == acct.UID {
+				other = candidate
+			}
+		}
+	}
+	if other == "" {
+		return true, nil
+	}
+	if files, err := a.exists(siteHome(acct.Domain)); err != nil {
+		return false, err
+	} else if files {
+		return false, rpc.Conflict(fmt.Sprintf("the system user %s of the site is missing, and its number %d belongs to %s now. Give %[3]s another number, as the documentation says under \"Accounts for people\", and then try again", name, acct.UID, other))
+	}
+	// Its group may be there already, with the number that the site cannot keep.
+	return false, a.removeGroup(ctx, name)
+}
+
 // removeAccount deletes the system user and group of a site.
 func (a *Agent) removeAccount(ctx context.Context, name string) error {
-	gone := func(ids map[string]int) (bool, error) {
-		_, ok := ids[name]
-		return !ok, nil
-	}
-	if err := a.changeIDs(ctx, "/etc/passwd", gone, "/usr/sbin/userdel", name); err != nil {
+	if err := a.changeIDs(ctx, "/etc/passwd", isGone(name), "/usr/sbin/userdel", name); err != nil {
 		return err
 	}
 	if err := a.keepExpiry(name, ""); err != nil {
 		return err
 	}
-	// userdel usually removes the group as well.
-	return a.changeIDs(ctx, "/etc/group", gone, "/usr/sbin/groupdel", name)
+	return a.removeGroup(ctx, name)
+}
+
+// removeGroup is for the group that userdel has left, which it usually removes as well.
+func (a *Agent) removeGroup(ctx context.Context, name string) error {
+	return a.changeIDs(ctx, "/etc/group", isGone(name), "/usr/sbin/groupdel", name)
+}
+
+func isGone(name string) func(map[string]int) (bool, error) {
+	return func(ids map[string]int) (bool, error) {
+		_, there := ids[name]
+		return !there, nil
+	}
 }
 
 // Replaced by tests.

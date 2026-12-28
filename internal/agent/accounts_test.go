@@ -1,8 +1,12 @@
 package agent
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
 )
 
 func TestNextUID(t *testing.T) {
@@ -47,5 +51,150 @@ func TestAccountProgramsAreRepeated(t *testing.T) {
 	s.apply(spec)
 	if attempts != 2 {
 		t.Errorf("%d attempts, want 2", attempts)
+	}
+}
+
+// person adds an account that somebody has made.
+func (s *server) person(name string, uid int) {
+	s.t.Helper()
+	s.write("/etc/passwd", s.read("/etc/passwd")+fmt.Sprintf("%s:x:%d:%d::/home/%s:/bin/bash\n", name, uid, uid, name))
+	s.write("/etc/group", s.read("/etc/group")+fmt.Sprintf("%s:x:%d:\n", name, uid))
+}
+
+func (s *server) recordedUID(user string) int {
+	s.t.Helper()
+	accts, err := s.loadAccounts()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return accts.Users[user].UID
+}
+
+func TestWhoIsAPerson(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.person("below", minUID-1)
+	s.person("jan", minUID+1)
+	s.person("ola", maxUID)
+	s.person("above", maxUID+1)
+	s.person("alias", minUID)             // of the site
+	s.person("sp_lost_123456", minUID+2)  // a site whose record is gone
+	s.person("sp_other_123456", minUID+3) // and one more, with somebody who has the same number
+	s.person("both", minUID+3)
+	want := []api.Person{{Name: "jan", UID: minUID + 1}, {Name: "ola", UID: maxUID}}
+	if people, err := s.people(); err != nil || !slices.Equal(people, want) {
+		t.Errorf("%v, %v", people, err)
+	}
+	if uids := s.peopleUIDs(); !slices.Equal(uids, []int{minUID + 1, maxUID}) {
+		t.Errorf("%v", uids)
+	}
+	// A site whose user is gone keeps its number as long as it is recorded: something of it may still run.
+	s.dropLine("/etc/passwd", spec.User.String())
+	if people, err := s.people(); err != nil || !slices.Equal(people, want) {
+		t.Errorf("without the user of the site: %v, %v", people, err)
+	}
+	// If it is not known who the sites are, nobody is let alone.
+	s.write(accountsPath, "{")
+	if uids := s.peopleUIDs(); len(uids) > 0 {
+		t.Errorf("without the record: %v", uids)
+	}
+}
+
+// Somebody can get the number of a site between its record and its user.
+func TestASiteTakesNoNumberOfAPerson(t *testing.T) {
+	spec := phpSite(t, "a.test")
+	user := spec.User.String()
+	cut := func(t *testing.T, group bool) *server {
+		s := newServer(t)
+		s.write(accountsPath, fmt.Sprintf(`{"NextUID": 20001, "Users": {%q: {"Domain": "a.test", "UID": 20000}}}`, user))
+		if group {
+			s.write("/etc/group", s.read("/etc/group")+user+":x:20000:\n")
+		}
+		s.write("/etc/passwd", s.read("/etc/passwd")+"jan:x:20000:1000::/home/jan:/bin/bash\n")
+		return s
+	}
+	for _, group := range []bool{false, true} {
+		s := cut(t, group)
+		s.apply(spec)
+		users, groups, err := s.usersAndGroups()
+		if err != nil || s.recordedUID(user) != 20001 || users[user] != 20001 || groups[user] != 20001 || users["jan"] != 20000 {
+			t.Errorf("with a group: %t: %v %v, %v", group, users, groups, err)
+		}
+	}
+	// With files, they would be his.
+	s := cut(t, false)
+	s.write("/var/www/a.test/public/index.html", "x")
+	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil || !strings.Contains(err.Error(), "belongs to jan now") || s.recordedUID(user) != 20000 {
+		t.Errorf("with files: %v, number %d", err, s.recordedUID(user))
+	}
+}
+
+func TestADeletionSparesPeople(t *testing.T) {
+	spec := phpSite(t, "a.test")
+	user := spec.User.String()
+	ends := func(line string) bool {
+		return strings.Contains(line, "/usr/bin/kill") || strings.Contains(line, "stop user-20000.slice")
+	}
+	begin := func() *server {
+		s := newServer(t)
+		s.apply(spec)
+		s.write("/proc/700/status", "Name:\tx\nState:\tS\nUid:\t20000\t20000\t20000\t20000\n")
+		s.write("/proc/700/cgroup", "0::/user.slice/user-20000.slice/session-3.scope\n")
+		s.write("/proc/700/stat", "700 (x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 100 0\n")
+		s.reset()
+		return s
+	}
+
+	// A deletion that was cut off after the user was gone, and somebody has got the number.
+	s := begin()
+	s.dropLine("/etc/passwd", user)
+	s.person("jan", 20000)
+	s.mark("a.test", markDelete)
+	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if lines := s.lines(); slices.ContainsFunc(lines, ends) {
+		t.Errorf("it ends what he runs: %q", lines)
+	}
+	if ok, err := s.exists(siteHome(spec.Domain)); ok || err != nil || s.recordedUID(user) != 0 {
+		t.Errorf("the site is still there: %t, %v", ok, err)
+	}
+
+	// Somebody has the same number on purpose.
+	s = begin()
+	s.person("alias", 20000)
+	err := s.removeSite(t.Context(), spec.Domain, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "the account alias of this server has the same number") || len(s.lines()) > 0 {
+		t.Errorf("%v, %q", err, s.lines())
+	}
+	if err := s.checkRestorable(t.Context(), spec.Domain); err == nil || !strings.Contains(err.Error(), "alias") {
+		t.Errorf("a restore: %v", err)
+	}
+	s.dropLine("/etc/passwd", "alias")
+	if err := s.checkRestorable(t.Context(), spec.Domain); err != nil {
+		t.Errorf("a restore without him: %v", err)
+	}
+}
+
+// While a person has a number of the range, the rules for closed sites are not about him, and they follow the accounts.
+func TestTheRulesSparePeople(t *testing.T) {
+	n := newNetKernel(t)
+	spec := closedSpec(phpSite(t, "a.test"), nil, nil)
+	n.mustRequest(spec)
+	n.mustEnsure()
+	n.person("jan", 20001)
+	basis := n.networkFacts()
+	n.mustEnsure()
+	if table, _ := n.loaded(); !slices.Contains(n.elements["people"], "20001") || !strings.Contains(table, "meta skuid 20000-29999 meta skuid != @people goto site") {
+		t.Errorf("%v, %s", n.elements["people"], table)
+	}
+	n.dropLine("/etc/passwd", "jan")
+	if n.networkFacts() == basis {
+		t.Error("nobody notices that somebody is gone")
+	}
+	n.mustEnsure()
+	if len(n.elements["people"]) > 0 {
+		t.Errorf("he is gone: %v", n.elements["people"])
 	}
 }

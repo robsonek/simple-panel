@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"net/http"
@@ -32,11 +33,14 @@ const (
 	poolAdvice    = "buffer-pool"
 	redisAdvice   = "overcommit"
 	networkAdvice = "network-rules"
+	numbersAdvice = "user-numbers"
+	peopleAdvice  = "people"
 	mailAdvice    = "notifications"
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", mailAdvice: "the notifications"}
+var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network",
+	numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", mailAdvice: "the notifications"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -59,13 +63,19 @@ func adviceOf(s api.ServerSettings) []advice {
 	if s.Redis && s.Overcommit == 0 {
 		all = append(all, adviceAboutRedis)
 	}
+	if !s.PeopleUnknown && s.NumbersOfSites {
+		all = append(all, adviceAboutNumbers)
+	}
+	if !s.PeopleUnknown && len(s.People) > 0 {
+		all = append(all, adviceAboutPeople(s.People))
+	}
 	return all
 }
 
 // knownTopics are the keys about which adviceOf knows enough to say that nothing is to be changed.
 func knownTopics(s api.ServerSettings) map[string]bool {
 	return map[string]bool{clockAdvice: s.ClockKnown, swapAdvice: s.SwapMB >= 0, poolAdvice: s.Database != nil && s.MemoryMB > 0,
-		redisAdvice: !s.Redis || s.Overcommit >= 0}
+		redisAdvice: !s.Redis || s.Overcommit >= 0, numbersAdvice: !s.PeopleUnknown, peopleAdvice: !s.PeopleUnknown}
 }
 
 // unknownSettings names what adviceOf would have to know.
@@ -95,6 +105,9 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 	}
 	if s.Redis && s.Overcommit < 0 {
 		h.cannotCheck("whether Redis gets the memory to write its data", inAgentLog)
+	}
+	if s.PeopleUnknown {
+		h.cannotCheck("whether an account of a person has a number that is meant for sites", inAgentLog)
 	}
 	return h.Unchecked
 }
@@ -134,6 +147,34 @@ var adviceAboutRedis = advice{
 	Title:   "Redis may be unable to write its data to the disk",
 	Why:     "A second process does that. It needs hardly any memory of its own, but Linux can refuse to start it when Redis is large. Then a crash loses what came since the last time, or the files of Redis grow and grow. The command has Linux always start it, and interrupts nothing.",
 	Command: "sudo simple-panel server overcommit",
+}
+
+var adviceAboutNumbers = advice{
+	Key: numbersAdvice, State: "sites",
+	Title:   "A new account can get a number that is meant for sites",
+	Why:     "Every account of a server has a number, and those from 20000 to 29999 are for sites. useradd gives a new account the highest number and one more, so after the first site that is one of these. The command has it stay below them, with two lines in /etc/login.defs, and changes no account that is there already.",
+	Command: "sudo simple-panel server user-numbers",
+}
+
+// adviceAboutPeople has no command: whose files belong to an account, only its owner knows.
+func adviceAboutPeople(people []api.Person) advice {
+	var names []string
+	for _, person := range people {
+		names = append(names, fmt.Sprintf("%s (%d)", person.Name, person.UID))
+	}
+	a := advice{Key: peopleAdvice, State: fmt.Sprintf("%.16x", sha256.Sum256([]byte(strings.Join(names, ", "))))}
+	const more = 10
+	if len(names) > more {
+		names = append(names[:more], fmt.Sprintf("%d more", len(names)-more))
+	}
+	a.Title, a.Why = "An account has a number that is meant for sites", "The account "+names[0]+" is no site, but has a number from 20000 to 29999, which are for sites. "+
+		"Nothing is wrong: the panel makes an exception for it, so it can do what it could before, and no site gets its number. You can hide this."
+	if len(names) > 1 {
+		a.Title, a.Why = "Some accounts have a number that is meant for sites", "These accounts are no sites, but have a number from 20000 to 29999, which are for sites: "+strings.Join(names, ", ")+". "+
+			"Nothing is wrong: the panel makes an exception for them, so they can do what they could before, and no site gets their numbers. You can hide this."
+	}
+	a.Why += " If you would rather have a number below 20000 there, the documentation says how to change it, under Settings of your own."
+	return a
 }
 
 var adviceAboutMails = advice{

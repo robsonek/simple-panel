@@ -18,6 +18,7 @@ const serverUsage = `usage: simple-panel server clock
        simple-panel server swap
        simple-panel server mariadb-memory SIZE
        simple-panel server overcommit
+       simple-panel server user-numbers
 
 These change settings of the server that the page Server recommends:
 
@@ -26,6 +27,7 @@ These change settings of the server that the page Server recommends:
   mariadb-memory  gives MariaDB so much memory for its data, for example 1152M or
                   2G, and restarts it: for some seconds, sites have no database
   overcommit      lets Redis write its data to the disk, however much memory it uses
+  user-numbers    has useradd give new accounts no number that is meant for sites
 
 You can run each of them again at any time. If one fails or you press Ctrl-C, it
 takes back what it has done. Only a program for the clock stays on.`
@@ -59,6 +61,11 @@ func serverCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		name = "overcommit"
 		change = func(ctx context.Context, a *operations.Agent, p rpc.Progress) (bool, error) {
 			return a.SetOvercommit(ctx, p)
+		}
+	case len(args) == 1 && args[0] == "user-numbers":
+		name = "user-numbers"
+		change = func(ctx context.Context, a *operations.Agent, p rpc.Progress) (bool, error) {
+			return a.SetUserNumbers(ctx, p)
 		}
 	default:
 		fmt.Fprintln(stderr, serverUsage)

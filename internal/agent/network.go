@@ -67,6 +67,7 @@ type networkData struct {
 	Names  map[int]ident.Domain // by user
 
 	FirstUID, LastUID  int
+	People             []int // the users among them who are no sites
 	ForOpen, ForClosed networkReach
 }
 
@@ -271,7 +272,7 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 		}
 		*secrets += ", " + address.String()
 	}
-	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, ForOpen: reach, ForClosed: reach}
+	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, People: a.peopleUIDs(), ForOpen: reach, ForClosed: reach}
 	data.ForOpen.Open = true
 	for _, site := range sites.open {
 		data.Open = append(data.Open, site.uid)
@@ -1304,7 +1305,7 @@ func (a *Agent) repairNetwork(ctx context.Context, changed <-chan struct{}, anew
 // networkStays reports whether the table is as it was, or is again. Otherwise all of it has to be done anew.
 func (a *Agent) networkStays(ctx context.Context) (stays bool, err error) {
 	a.networkLock.Lock()
-	known, ports, content, loads := a.networkTable != "", a.networkRange, a.networkContent, a.networkLoads
+	known, basis, content, loads := a.networkTable != "", a.networkBasis, a.networkContent, a.networkLoads
 	a.networkLock.Unlock()
 	loaded, whole := false, true
 	if known {
@@ -1348,16 +1349,17 @@ func (a *Agent) networkStays(ctx context.Context) (stays bool, err error) {
 	if err != nil && said != before {
 		slog.Error("the rules for what sites reach in the network", "error", err)
 	}
-	return known && whole && err == nil && a.networkPorts() == ports, err
+	return known && whole && err == nil && a.networkFacts() == basis, err
 }
 
-// networkPorts is the range of ports that the rules have, in words.
-func (a *Agent) networkPorts() string {
+// networkFacts is what the rules have from the server and not from the sites, in words: the range of ports and the numbers of
+// people.
+func (a *Agent) networkFacts() string {
 	data, err := os.ReadFile(a.at(portRange))
 	if err != nil {
-		return ""
+		data = nil
 	}
-	return strings.Join(strings.Fields(string(data)), "-")
+	return strings.Join(strings.Fields(string(data)), "-") + fmt.Sprint(a.peopleUIDs())
 }
 
 // errSitesWait: closed sites were only just started that could not start with the server. The next attempt sees whether
@@ -1379,7 +1381,7 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 	waited := a.networkWaiting
 	a.networkWaiting = ""
 	a.mu.Unlock()
-	ports := a.networkPorts()
+	facts := a.networkFacts()
 	if err == nil {
 		err = func() error {
 			release, err := a.acquire(ctx, changeLock)
@@ -1394,7 +1396,7 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 		return ctx.Err()
 	}
 	a.networkLock.Lock()
-	a.networkRange = ports
+	a.networkBasis = facts
 	a.networkLock.Unlock()
 	if err != nil {
 		slog.Error("the rules for what sites reach in the network are not in place", "error", err)

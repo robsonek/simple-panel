@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -286,6 +287,7 @@ func (s *Setup) groupsOf(user account) ([]string, error) {
 // the setup has finished, the account is his: a key that he has replaced must not
 // come back.
 func (s *Setup) admin(ctx context.Context) error {
+	agent.SetUpUserNumbers(ctx, s.root, s.owner, s.note)
 	name := s.record.AdminUser
 	user, err := s.lookup(name)
 	if err != nil {
@@ -324,8 +326,12 @@ func (s *Setup) admin(ctx context.Context) error {
 		}
 		s.note("Creating the user " + name)
 		// useradd locks the password.
-		if _, err := s.command(ctx, "/usr/sbin/useradd", "--create-home", "--user-group", "--shell", "/bin/bash",
-			"--comment", "Administrator", name); err != nil {
+		args, err := agent.NumbersForPeople(s.root)
+		if err != nil {
+			return err
+		}
+		args = append(args, "--create-home", "--user-group", "--shell", "/bin/bash", "--comment", "Administrator", name)
+		if _, err := s.command(ctx, "/usr/sbin/useradd", args...); err != nil {
 			return err
 		}
 		if user, err = s.lookup(name); err != nil {

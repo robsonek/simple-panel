@@ -37,10 +37,9 @@ import (
 // After a start of the server, simple-panel-guard.service does all this before anything of a site runs. The agent
 // does it again when it starts, with each change of a site and every guardEvery, to know what is missing. Sockets that a site has before the guard is there stay.
 //
-// The rules are about the numbers from minUID to maxUID, which belong to sites. They hold for another
-// user with such a number as well.
+// The rules are about the numbers from minUID to maxUID, which belong to sites, without those of people.
 func (a *Agent) GuardSites() {
-	err := a.guard()
+	err := a.guard(a.peopleUIDs)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil && (a.unguarded == nil || a.unguarded.Error() != err.Error()) { // once, and not every time
