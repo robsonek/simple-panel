@@ -58,7 +58,8 @@ type noteRow struct {
 	Offer           bool      // a button or a box may allow it
 	Never           string    // why nothing allows it
 	Ticked          bool      // by somebody whose form has come back
-	InPart          string    // what of it a closed network allows nevertheless, see partOf
+	Stays           string    // what of it a closed network may allow nevertheless, see partOf
+	InPart          bool      // it does, so this is not simply refused
 
 	Port, Network, NetworkPort string // what to enter in the forms that allow something. Port is the value of a box, too
 }
@@ -322,17 +323,23 @@ func settingsInShort(spec, other api.SiteSpec) string {
 	return text
 }
 
-// partOf says at each row about the port of the application behind a site that only this one is reached without an exception. A
-// note does not say at which addresses of this server the site has been, and the rules open just that of the application, over
-// TCP. So a row that is not allowed as a whole can have it in it.
+// partOf says at a row about the port of the application behind a site what of it is reached without an exception. A note does
+// not say at which addresses of this server the site has been, and the rules open just that of the application, over TCP. So a
+// row that is not allowed as a whole can have it in it. Only a loopback address is certainly one of this server: any other can
+// be on another one, and then this port has nothing to do with it.
 func (l *noteList) partOf(spec api.SiteSpec) {
 	addresses, port := ownTarget(spec)
 	if len(addresses) == 0 {
 		return
 	}
+	here := addresses[0].IsLoopback()
+	text := "a closed network allows only the application behind the site at " + spec.Proxy.String() + ", over TCP. What was reached at another address of this server, or over UDP, is refused, and the notes do not tell these apart."
+	if !here {
+		text = "a closed network allows nothing, unless " + addresses[0].String() + " is this server itself: then it allows the application behind the site there, over TCP."
+	}
 	for i, row := range l.Rows {
 		if row.Port == port.String() && !row.Allowed && strings.Contains(row.Protocols, "TCP") {
-			l.Rows[i].InPart = "a closed network allows only the application behind the site at " + spec.Proxy.String() + ", over TCP. What was reached at another address of this server, or over UDP, is refused, and the notes do not tell these apart."
+			l.Rows[i].Stays, l.Rows[i].InPart = text, here
 		}
 	}
 }
@@ -598,12 +605,12 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 		return 1
 	})
 	var lost []string
-	inPart := ""
+	stays, inPart := "", false
 	for _, row := range rows {
-		switch {
-		case row.InPart != "":
-			inPart = " Of " + row.Name + ", " + row.InPart
-		case !row.Allowed:
+		if row.Stays != "" { // of the one port of the application
+			stays, inPart = " Of "+row.Name+", "+row.Stays, row.InPart
+		}
+		if !row.Allowed && !row.InPart {
 			lost = append(lost, row.Name)
 		}
 	}
@@ -611,10 +618,10 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	switch {
 	case len(lost) > 0:
 		text = "Reached lately and refused from then on: " + shortList(lost) + "."
-	case list.Helpers != "" || inPart != "":
+	case list.Helpers != "" || inPart:
 		text = "Reached lately and refused from then on: nothing of which that is certain."
 	}
-	text += inPart
+	text += stays
 	if list.Helpers != "" {
 		text += " The site also reached ports that programs get by chance: " + list.Helpers + ". "
 		if list.Whose {
