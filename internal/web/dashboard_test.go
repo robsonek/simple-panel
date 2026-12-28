@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -281,6 +283,12 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"security updates that do not come", func(p *serverPanel, _ store.Site) {
 			p.updates.Overdue, p.updates.OverdueSince = []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7"}, p.time.Add(-73*time.Hour)
 		}, "/server", []string{"have been waiting since 20 Dec 2026", "a5 and 2 more", "unattended-upgrades.log"}},
+		{"manual mode while all is off", func(p *serverPanel, _ store.Site) {
+			*p.source("nginx"), p.updates.Off = api.UpdateSource{Name: "nginx", Host: "nginx.org"}, []string{"apt-daily-upgrade.timer does not run"}
+		}, "/server", []string{"Automatic updates of nginx are turned off"}},
+		{"manual mode while versions do not go together", func(p *serverPanel, _ store.Site) {
+			*p.source("nginx"), p.updates.Unmet = api.UpdateSource{Name: "nginx", Host: "nginx.org"}, true
+		}, "/server", []string{"Automatic updates of nginx are turned off"}},
 		{"a script that hangs", func(p *serverPanel, _ store.Site) {
 			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "mariadb-server", Command: "sh mariadb-server.postinst", Waits: "systemctl start mariadb", PID: "4711", Since: p.time.Add(-2 * time.Hour)}
 		}, "/server", []string{"script of the package mariadb-server has been running", "sh mariadb-server.postinst", "systemctl start mariadb", "sudo kill 4711"}},
@@ -313,6 +321,7 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.notify.Failing, p.notify.Since, p.notify.Long = "the mail server says no", p.time.Add(-time.Hour), true
 		}, "/server", []string{"No mails about problems go out", "Since 23 Dec 2026", "the mail server says no.", "sudo simple-panel notify test"}},
 		{"settings of the mails that nobody can read", func(p *serverPanel, _ store.Site) { p.notify = api.NotifyStatus{On: true, Broken: true} }, "/server", []string{"No mails about problems go out", "sudo simple-panel notify setup"}},
+		{"the address has not got there", func(p *serverPanel, _ store.Site) { p.status.Email, p.status.EmailPending = "new@example.com", true }, "/server", []string{"Let's Encrypt may still have the earlier e-mail address"}},
 		{"nobody looks", func(p *serverPanel, _ store.Site) { p.notify.Stopped = true }, "/server", []string{"Nobody looks for problems to send a mail about", "sudo systemctl enable simple-panel-notify.timer"}},
 		{"an installation that was cut off", func(p *serverPanel, _ store.Site) { p.updates.Last = &api.UpdatesRun{Began: p.time} }, "/server", []string{"was cut off"}},
 	} {
@@ -343,7 +352,83 @@ func TestTheDashboardWarns(t *testing.T) {
 			if !found {
 				t.Errorf("no button to "+link, path)
 			}
+			if path == "/server" || path == diskPath {
+				p.wantOnTheServerPage()
+			}
 		})
+	}
+}
+
+// inTheLists is how the page Server says by itself what it does not repeat as a warning.
+var inTheLists = map[string]string{
+	"service-off": "turned off", "service-replaced": "Replaced by", "service-old-program": "Running, but not updated",
+	"updates-off": "Automatic updates: on, but not for", "updates-held": "Held back:", "files-changed": "Write again",
+}
+
+// leadsTo reports whether a text is where a link to an ID leads: in the element that has it, or in the section of which it
+// is the heading.
+func leadsTo(page response, id, text string) bool {
+	for n := range page.nodes() {
+		if attr(n, "id") != id {
+			continue
+		}
+		if n.Data == "h2" {
+			n = n.Parent
+		}
+		for c := range n.Descendants() {
+			if c.Type == html.TextNode && strings.Contains(c.Data, text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// buttonOf returns where the button of a warning on the dashboard leads, or "".
+func buttonOf(home response, title string) string {
+	for n := range home.nodes() {
+		if n.Data == "a" && slices.Contains(strings.Fields(attr(n, "class")), "btn") && n.LastChild != nil && n.LastChild.FirstChild != nil && n.LastChild.FirstChild.Data == ": "+title {
+			return attr(n, "href")
+		}
+	}
+	return ""
+}
+
+// wantOnTheServerPage makes sure that the page has everything for which the dashboard leads there: what is dangerous on
+// top, and the rest in the section to which the link goes, never within something folded whose line does not say it.
+func (p *serverPanel) wantOnTheServerPage() {
+	p.t.Helper()
+	h, err := p.pageHealth(p.t.Context())
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	page := p.get("/server")
+	_, text, _ := strings.Cut(page.text(), " Server ")
+	if len(h.Advice) == 0 && len(h.Warnings) == 0 {
+		p.t.Error("there is nothing that the page could show")
+	}
+	for _, w := range h.Warnings {
+		if w.Path != "/server" && w.Path != diskPath {
+			continue
+		}
+		bar := strings.Contains(page.body, "<strong>"+html.EscapeString(w.Title)+".</strong>")
+		row := strings.Contains(page.body, "</span></span> "+html.EscapeString(w.Title)+"</summary>")
+		switch {
+		case w.Kind == "danger" && (!bar || row):
+			p.t.Errorf("%s: not on top, or below as well: %s", w.Title, text)
+		case w.Kind != "danger" && bar:
+			p.t.Errorf("%s: it is on top, and can wait", w.Title)
+		case w.Listed && (row || !strings.Contains(strings.ToLower(text), strings.ToLower(inTheLists[w.Key]))):
+			p.t.Errorf("%s: no list says it, or it is there twice: %s", w.Title, text)
+		case w.Kind != "danger" && !w.Listed && w.Section != adviceSection && !row:
+			p.t.Errorf("%s: not in its section: %s", w.Title, text)
+		}
+		if w.Section != "" && !leadsTo(page, w.Section, w.Title) && !w.Listed && w.Section != adviceSection {
+			p.t.Errorf("%s: the link of the dashboard leads past it, to %s", w.Title, w.Section)
+		}
+		if w.Command != "" && !strings.Contains(page.body, html.EscapeString(w.Command)) {
+			p.t.Errorf("%s: the command is missing: %s", w.Title, w.Command)
+		}
 	}
 }
 
@@ -533,15 +618,15 @@ func TestTheDashboardDoesNotMixReasons(t *testing.T) {
 // Nobody notices a mistake until nginx starts again, and then the panel is gone as well.
 func TestAMistakeForNginxIsOnTheServerPage(t *testing.T) {
 	p := newServerPanel(t)
-	if page := p.get("/server"); strings.Contains(page.body, "nginx-title") {
+	if page := p.get("/server"); strings.Contains(page.body, "alert-") {
 		t.Error("a section about nginx although all is well")
 	}
 	p.nginx.Problem = "nginx: [emerg] unexpected end of file in /etc/nginx/simple-panel.d/a.example/own.conf:3"
 	page := p.get("/server")
-	if wantText(t, "server", page, "nginx cannot start again", "own.conf:3", "nginx reload"); !strings.Contains(page.body, `id="nginx-title"`) || !strings.Contains(page.body, "alert-danger") {
+	if wantText(t, "server", page, "nginx cannot start again", "own.conf:3", "nginx reload"); !strings.Contains(page.body, "alert-danger") {
 		t.Errorf("%s", page.body)
 	}
-	if !strings.Contains(p.get("/").body, `href="/server#nginx-title"`) {
+	if buttonOf(p.get("/"), "nginx cannot start again with its present files") != "/server" {
 		t.Error("the dashboard does not lead there")
 	}
 	p.nginx = api.NginxCheck{Unknown: "It is still being tested."}

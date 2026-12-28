@@ -261,7 +261,7 @@ var shown = map[string][2]string{
 	"job":               {"jobs-1.html", "Times are in UTC."},
 	"jobs":              {"jobs.html", "Install PHP 8.4"},
 	"php":               {"php.html", "Installed PHP versions, the newest first"},
-	"server":            {"server.html", "Pending updates"},
+	"server":            {"server.html", "Automatic updates: on for everything"},
 	"server_disk":       {"server-disk.html", "Making room"},
 	"sites_access":      {"sites-1-access.html", "These cannot open the site"},
 	"sites_backups":     {"sites-1-backups.html", "What to restore"},
