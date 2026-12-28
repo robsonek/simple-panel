@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -22,7 +23,8 @@ const fsopUsage = `usage: simple-panel fsop mkdir-all  DIR PATH MODE
        simple-panel fsop read-tails DIR PATH LIMIT NAME...  (files in PATH; each as its size or "-", a newline and the content)
        simple-panel fsop remove     DIR PATH
        simple-panel fsop is-empty   DIR PATH            ("yes" or "no" on stdout)
-       simple-panel fsop extract    DIR .               (tar archive on stdin)`
+       simple-panel fsop extract    DIR .               (tar archive on stdin)
+       simple-panel fsop usage      DIR . SECONDS NAME...   (what the directories NAME need, see countUsage)`
 
 // fsop is the child process behind sysrun.SiteFS. It performs one operation on
 // PATH inside the site directory DIR and never leaves DIR, whatever symbolic
@@ -58,7 +60,7 @@ func fsop(uid int, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 type fsopArgs struct {
 	name, dir, path string
 	mode            fs.FileMode
-	size            int64    // SIZE or LIMIT
+	size            int64    // SIZE, LIMIT or SECONDS
 	names           []string // NAME...
 }
 
@@ -76,6 +78,8 @@ func parseFsop(args []string) (op fsopArgs, ok bool) {
 	case op.name == "read-tail" && len(rest) == 1:
 		mode, size = "0", rest[0]
 	case op.name == "read-tails" && len(rest) > 1 && !slices.ContainsFunc(rest[1:], func(name string) bool { return name != filepath.Base(name) || !filepath.IsLocal(name) }):
+		mode, size, op.names = "0", rest[0], rest[1:]
+	case op.name == "usage" && op.path == "." && len(rest) > 1 && !slices.ContainsFunc(rest[1:], func(name string) bool { return name != filepath.Base(name) || !filepath.IsLocal(name) }):
 		mode, size, op.names = "0", rest[0], rest[1:]
 	case (op.name == "remove" || op.name == "is-empty") && len(rest) == 0, op.name == "extract" && len(rest) == 0 && op.path == ".":
 		mode, size = "0", "0"
@@ -100,6 +104,9 @@ func (op fsopArgs) run(root *os.Root, stdin io.Reader, stdout io.Writer) error {
 	}
 	if op.name == "is-empty" {
 		return isEmpty(root, op.path, stdout)
+	}
+	if op.name == "usage" {
+		return countUsage(root, op.names, time.Duration(min(op.size, maxUsageSeconds))*time.Second, stdout)
 	}
 	if op.name == "read-tails" {
 		return readTails(root, op.path, op.names, op.size, stdout)
