@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -209,6 +211,18 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 
 // A reload that opens another port than the present one can lock the owner out.
 func TestServerStatusTellsOfAnotherPort(t *testing.T) {
+	const more = "   1: 00000000:08AE 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 %d 1 0 100 0 0 10 0\n"
+	second := func(s *sshServer) { // that the owner has started himself, at port 2222
+		s.write("/proc/net/tcp", s.read("/proc/net/tcp")+fmt.Sprintf(more, 4712))
+		s.write("/proc/651/status", "Name:\tsshd\nUid:\t0\t0\t0\t0\n")
+		s.write("/proc/651/comm", "sshd\n")
+		for link, target := range map[string]string{"/proc/651/exe": sshd.Program, "/proc/651/fd/3": "socket:[4712]"} {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(s.at(link)), 0o755), os.Symlink(target, s.at(link))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	main := "650"
 	for name, tt := range map[string]struct {
 		runs  func(s *sshServer)
 		ports string
@@ -218,13 +232,24 @@ func TestServerStatusTellsOfAnotherPort(t *testing.T) {
 		"another one": {func(*sshServer) {}, "listenaddress 0.0.0.0:2222\n", true},
 		"one more":    {func(*sshServer) {}, "listenaddress 0.0.0.0:22\nlistenaddress 0.0.0.0:2222\n", true},
 		"one less": {func(s *sshServer) {
-			s.write("/proc/net/tcp", s.read("/proc/net/tcp")+"   1: 00000000:08AE 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4711 1 0 100 0 0 10 0\n")
+			s.write("/proc/net/tcp", s.read("/proc/net/tcp")+fmt.Sprintf(more, 4711))
 		}, "listenaddress 0.0.0.0:22\n", true},
-		"nobody can tell": {func(s *sshServer) { s.write("/proc/net/tcp", "0: 00000000:XX 0 0A 0 0 0 0 0 0 1\n") }, "listenaddress 0.0.0.0:22\n", true},
-		"none runs":       {func(s *sshServer) { s.write("/proc/net/tcp", "") }, "listenaddress 0.0.0.0:2222\n", false},
+		"a second server":                      {second, "listenaddress 0.0.0.0:22\n", false},
+		"a second server, and another port":    {second, "listenaddress 0.0.0.0:2222\n", true},
+		"one that systemd has not started":     {func(*sshServer) { main = "0" }, "listenaddress 0.0.0.0:2222\n", true},
+		"systemd does not say which one it is": {func(*sshServer) { main = "" }, "listenaddress 0.0.0.0:2222\n", true},
+		"nobody can tell":                      {func(s *sshServer) { s.write("/proc/net/tcp", "0: 00000000:XX 0 0A 0 0 0 0 0 0 1\n") }, "listenaddress 0.0.0.0:22\n", true},
+		"none runs":                            {func(s *sshServer) { s.write("/proc/net/tcp", "") }, "listenaddress 0.0.0.0:2222\n", false},
 	} {
 		s := newSSHServer(t)
+		main = "650"
 		s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+			if c.Path == systemctl && slices.Contains(c.Args, "--property=MainPID") {
+				if main == "" {
+					return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1}
+				}
+				return sysrun.Result{Stdout: main + "\n"}, nil
+			}
 			if c.Path == systemctl {
 				return sysrun.Result{Stdout: "@1\n"}, nil
 			}

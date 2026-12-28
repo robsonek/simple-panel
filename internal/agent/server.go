@@ -72,7 +72,7 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		slog.Warn("cannot tell whether the SSH server has read its files", "error", err)
 		status.Unclear = true
 	}
-	if status.OtherPort, err = sshd.OtherPort(a.at("/"), conf.Ports()); err != nil {
+	if status.OtherPort, err = sshd.OtherPort(ctx, a.run, a.at("/"), conf.Ports()); err != nil {
 		slog.Warn("cannot tell at which ports the SSH server listens", "error", err)
 		status.OtherPort = true
 	}

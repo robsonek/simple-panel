@@ -179,11 +179,19 @@ func Touched(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
 
 // OtherPort reports whether these ports of the configuration are others than those at which the
 // SSH server listens now. A reload then opens and closes ports, whatever the firewall lets in.
-// Without any server there is nothing to reload.
-func OtherPort(root string, ports []int) (bool, error) {
+// Without any server there is nothing to reload. Another SSH server of the owner does not count:
+// systemd is asked for that of ssh.service, but only if there is a difference, which is rare.
+func OtherPort(ctx context.Context, r sysrun.Runner, root string, ports []int) (bool, error) {
 	processes, err := Processes(root)
-	running := RunningPorts(processes)
-	return len(running) > 0 && !slices.Equal(running, ports), err
+	if running := RunningPorts(processes); err != nil || len(running) == 0 || slices.Equal(running, ports) {
+		return false, err
+	}
+	res, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/systemctl", Args: []string{"show", "--property=MainPID", "--value", "ssh.service"}})
+	if err != nil {
+		return false, err
+	}
+	main := slices.IndexFunc(processes, func(p Process) bool { return p.PID == strings.TrimSpace(res.Stdout) })
+	return main < 0 || !slices.Equal(processes[main].Ports, ports), nil
 }
 
 // Changed returns when a file was put where it is or changed last. Nobody can set that

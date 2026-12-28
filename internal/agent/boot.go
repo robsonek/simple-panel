@@ -149,7 +149,7 @@ func (a *Agent) comesBack(ctx context.Context) error {
 			if err != nil {
 				return unknown(err)
 			}
-			if other, err := sshd.OtherPort(a.at("/"), conf.Ports()); err != nil {
+			if other, err := sshd.OtherPort(ctx, a.run, a.at("/"), conf.Ports()); err != nil {
 				return unknown(err)
 			} else if other {
 				return refused("the files of the SSH server have another port than the one at which it listens, and the firewall may not let you in there. Run on the server: sudo simple-panel setup. It says what to do next. Keep the session open until you have logged in at the new port", ssh)
