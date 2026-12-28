@@ -327,3 +327,27 @@ func TestGuardsWithoutPeopleAreThoseOfBefore(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// Only what is for certain one of before may be taken away: never one that asks the present map, which another process may just have
+// attached, and none that is only called the same.
+func TestWhichProgramsAreGuardsOfBefore(t *testing.T) {
+	present, old, other := [8]byte{1}, [8]byte{2}, [8]byte{3}
+	is := programInfo{1, present, "bind42", []uint32{7}}
+	for name, tt := range map[string]struct {
+		other programInfo
+		known bool
+		want  int
+	}{
+		"attached by another process": {programInfo{2, present, "bind42", []uint32{7}}, true, isPresent},
+		"with a map that is gone":     {programInfo{2, present, "bind42", []uint32{6}}, true, isBefore},
+		"of version 0.4":              {programInfo{2, old, "bind4", nil}, true, isBefore},
+		"maybe of version 0.4":        {programInfo{2, old, "bind4", nil}, false, isUnknown},
+		"only called the same":        {programInfo{2, other, "bind4", nil}, true, isForeign},
+		"with the same tag":           {programInfo{2, present, "stranger", []uint32{6}}, true, isForeign},
+		"something else":              {programInfo{2, other, "", nil}, false, isForeign},
+	} {
+		if got := is.compare(tt.other, "bind4", old, tt.known); got != tt.want {
+			t.Errorf("%s: %d, want %d", name, got, tt.want)
+		}
+	}
+}

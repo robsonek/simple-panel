@@ -698,15 +698,13 @@ func (g guardProgram) onlyOurs(cgroup *os.File, pin string, people int, name str
 	is, isErr := aboutProgram(present)
 	ofPeople, mapErr := numberOfMap(people)
 	ids, idsErr := g.attached(cgroup)
-	if isErr != nil || mapErr != nil || idsErr != nil || !slices.Contains(ids, is.id) {
+	// Another process may just have replaced this one, whose file was opened here before that. Then nothing can be said of the others.
+	if isErr != nil || mapErr != nil || idsErr != nil || !slices.Contains(ids, is.id) || !slices.Equal(is.maps, []uint32{ofPeople}) {
 		return unknown, false, nil
 	}
 	oldTag, oldErr := plain.tag(name)
 	for _, id := range ids {
 		if id == is.id {
-			if !slices.Equal(is.maps, []uint32{ofPeople}) {
-				foreign = unknown
-			}
 			continue
 		}
 		get := bpfID{id: id}
@@ -716,10 +714,15 @@ func (g guardProgram) onlyOurs(cgroup *os.File, pin string, people int, name str
 			continue
 		}
 		other, err := aboutProgram(fd)
-		switch {
-		case err != nil:
+		what := isUnknown
+		if err == nil {
+			what = is.compare(other, name, oldTag, oldErr == nil)
+		}
+		switch what {
+		case isPresent:
+		case isUnknown:
 			foreign = unknown
-		case strings.TrimSuffix(other.name, withPeople) == name && (other.tag == is.tag || oldErr == nil && other.tag == oldTag):
+		case isBefore:
 			slog.Info("a guard of before is taken out of the kernel", "name", other.name, "id", id)
 			detach := bpfAttach{target: uint32(cgroup.Fd()), prog: uint32(fd), kind: g.at}
 			if _, err := bpf(unix.BPF_PROG_DETACH, unsafe.Pointer(&detach), unsafe.Sizeof(detach)); err != nil {
@@ -727,9 +730,7 @@ func (g guardProgram) onlyOurs(cgroup *os.File, pin string, people int, name str
 			} else {
 				removed = true
 			}
-		case oldErr != nil && other.name == name:
-			foreign = unknown // it may be one of before
-		default:
+		case isForeign:
 			called := "it has no name"
 			if other.name != "" {
 				called = fmt.Sprintf("the kernel calls it %q", tail(other.name))
@@ -798,6 +799,30 @@ type programInfo struct {
 	tag  [unix.BPF_TAG_SIZE]byte
 	name string
 	maps []uint32
+}
+
+// What a program at the place of a guard is.
+const (
+	isPresent = iota // as good as the guard: another process has attached it for the same map
+	isBefore
+	isForeign
+	isUnknown
+)
+
+// compare says what another program is, for the present guard is, which asks the map of people. name is what guards are called
+// there, and old the tag of one without a map, if that is known.
+func (is programInfo) compare(other programInfo, name string, old [unix.BPF_TAG_SIZE]byte, known bool) int {
+	switch {
+	case strings.TrimSuffix(other.name, withPeople) != name:
+		return isForeign
+	case other.tag == is.tag && slices.Equal(other.maps, is.maps):
+		return isPresent
+	case other.tag == is.tag, known && other.tag == old:
+		return isBefore
+	case !known && other.name == name:
+		return isUnknown // it may be one of before
+	}
+	return isForeign
 }
 
 func aboutProgram(fd int) (programInfo, error) {
