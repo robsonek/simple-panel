@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -169,6 +171,15 @@ type walk struct {
 	lost     map[string]int
 	cron     *debianCron
 	keeps    []retentions // what could be said about the backups at some moment of this step
+}
+
+// setClock gives the server and restic the time of the walk. It goes on by a nanosecond whenever somebody looks at it,
+// so no two backups are from the same moment, as on a real server.
+func (w *walk) setClock() {
+	var looks atomic.Int64
+	began := w.now
+	w.s.now = func() time.Time { return began.Add(time.Duration(looks.Add(1))) }
+	w.r.now = w.s.now
 }
 
 func (w *walk) say(format string, args ...any) { w.log = append(w.log, fmt.Sprintf(format, args...)) }
@@ -1217,6 +1228,20 @@ func (w *walk) step() {
 			all = append(all, snap)
 		}
 	}
+	// Of two with the same time the rule keeps one, and stays would want both. The clock never makes such.
+	type moment struct {
+		host, server string
+		nano         int64
+	}
+	twins := map[moment]bool{}
+	for _, snap := range all {
+		at := moment{snap.Host, snap.Server, snap.Time.UnixNano()}
+		if twins[at] {
+			w.wrong("two backups of %s are from the same moment, %s: the clock of this test stands still", snap.Host, backupTime(snap.Time))
+		}
+		twins[at] = true
+	}
+	now := w.s.now() // and not w.now, for which those of this step would be from the future
 	for _, snap := range good {
 		if left[snap.ID] {
 			continue
@@ -1224,8 +1249,8 @@ func (w *walk) step() {
 		w.lost["backups that have expired"]++
 		like := slices.DeleteFunc(slices.Clone(all), func(s snapshot) bool { return s.Host != snap.Host || s.Server != snap.Server })
 		present := snap.Host == panelHost || here[snap.Host] != nil && w.sites[snap.Host] != nil
-		if !slices.ContainsFunc(w.keeps, func(k retentions) bool { return !stays(snap, like, present, w.now, k.of(api.BackupLocal)) }) {
-			w.wrong("a backup of %s from %s has gone, which is to be kept by each of %v at %s", snap.Host, backupTime(snap.Time), w.keeps, backupTime(w.now))
+		if !slices.ContainsFunc(w.keeps, func(k retentions) bool { return !stays(snap, like, present, now, k.of(api.BackupLocal)) }) {
+			w.wrong("a backup of %s from %s has gone, which is to be kept by each of %v at %s", snap.Host, backupTime(snap.Time), w.keeps, backupTime(now))
 		}
 	}
 }
@@ -1278,7 +1303,7 @@ func (w *walk) oneStep() {
 	} else {
 		w.now = w.now.Add(time.Duration(2+w.rnd.IntN(30)) * time.Minute)
 	}
-	w.s.setClock(w.r, w.now)
+	w.setClock()
 	w.work()
 	st := w.pick()
 	before := cloneAll(w.sites)
@@ -1324,7 +1349,7 @@ func (w *walk) oneStep() {
 		w.s.bootPrograms()
 	}
 	w.now = w.now.Add(time.Minute)
-	w.s.setClock(w.r, w.now)
+	w.setClock()
 	if err := w.s.finishRestores(w.t.Context()); err != nil {
 		w.wrong("the restores cannot be finished: %v", err)
 	}
@@ -1530,40 +1555,50 @@ func (w *walk) failing(st step, before map[string]*siteModel) {
 // certificate that another test has made is not valid yet.
 var withWalk made
 
+// walkCounts is what the walks of a test have done, by "refused", "failed", "at the same time" and "lost".
+type walkCounts map[string]map[string]int
+
+func newWalkCounts() walkCounts {
+	return walkCounts{"refused": {}, "failed": {}, "at the same time": {}, "lost": {}}
+}
+
+// randomWalk goes through the life of a server, another one for each seed. See walk.
+func randomWalk(t *testing.T, seed uint64, counts walkCounts, steps *int) {
+	synctest.Test(t, func(t *testing.T) {
+		s, r, m := withWalk.start(t, makeBackupServer)
+		s.write(crontabDir+"/.placeholder", "")
+		s.running["cron.service"] = true
+		if err := os.Symlink("/usr/share/zoneinfo/UTC", s.at("/etc/localtime")); err != nil {
+			t.Fatal(err)
+		}
+		w := &walk{t: t, s: s, r: r, m: m, now: s.now(), sites: map[string]*siteModel{}, snaps: map[string]*siteModel{}, apart: map[string]int{}, rnd: rand.New(rand.NewPCG(seed, 7)),
+			refused: counts["refused"], failed: counts["failed"], mixed: counts["at the same time"], lost: counts["lost"]}
+		all := seed%4 == 1
+		w.byHand, w.fails, w.mixes = all || seed%4 == 2, all || seed%4 == 3, all || seed%4 == 0
+		w.sites["a.test"] = &siteModel{spec: phpSite(t, "a.test"), index: "one", dbs: map[string]dbModel{"shop": {orders: "one", hash: m.users["shop"], proc: true}}}
+		w.setUpReports()
+		w.s.installsRedis()
+		w.say("the beginning")
+		if w.byHand {
+			w.install()
+		}
+		w.look()
+		w.past()
+		for range 40 {
+			w.step()
+			if *steps++; w.odd > 0 {
+				return
+			}
+		}
+		w.lose()
+	})
+}
+
 // TestRandomSites also does different things for different seeds, see walk.
 func TestRandomSites(t *testing.T) {
-	counts := map[string]map[string]int{"refused": {}, "failed": {}, "at the same time": {}, "lost": {}}
+	counts := newWalkCounts()
 	steps := 0
-	randomtest.Each(t, 8, 2, func(t *testing.T, seed uint64) {
-		synctest.Test(t, func(t *testing.T) {
-			s, r, m := withWalk.start(t, makeBackupServer)
-			s.write(crontabDir+"/.placeholder", "")
-			s.running["cron.service"] = true
-			if err := os.Symlink("/usr/share/zoneinfo/UTC", s.at("/etc/localtime")); err != nil {
-				t.Fatal(err)
-			}
-			w := &walk{t: t, s: s, r: r, m: m, now: s.now(), sites: map[string]*siteModel{}, snaps: map[string]*siteModel{}, apart: map[string]int{}, rnd: rand.New(rand.NewPCG(seed, 7)),
-				refused: counts["refused"], failed: counts["failed"], mixed: counts["at the same time"], lost: counts["lost"]}
-			all := seed%4 == 1
-			w.byHand, w.fails, w.mixes = all || seed%4 == 2, all || seed%4 == 3, all || seed%4 == 0
-			w.sites["a.test"] = &siteModel{spec: phpSite(t, "a.test"), index: "one", dbs: map[string]dbModel{"shop": {orders: "one", hash: m.users["shop"], proc: true}}}
-			w.setUpReports()
-			w.s.installsRedis()
-			w.say("the beginning")
-			if w.byHand {
-				w.install()
-			}
-			w.look()
-			w.past()
-			for range 40 {
-				w.step()
-				if steps++; w.odd > 0 {
-					return
-				}
-			}
-			w.lose()
-		})
-	})
+	randomtest.Each(t, 8, 2, func(t *testing.T, seed uint64) { randomWalk(t, seed, counts, &steps) })
 	// A walk in which nearly everything is refused proves nothing, so this is worth a look.
 	t.Logf("%d steps", steps)
 	for what, of := range counts {
@@ -1573,6 +1608,18 @@ func TestRandomSites(t *testing.T) {
 		}
 		slices.Sort(lines)
 		t.Logf("%s:\n%s", what, strings.Join(lines, "\n"))
+	}
+}
+
+// In these walks a step makes two backups of a site, because it was cut off and done again or something else has
+// made one at the same time. As long as the clock stood still during a step, both were from the same moment, one of
+// them expired, and that looked like the loss of a backup that is to be kept.
+func TestWalksWithTwoBackupsInAStep(t *testing.T) {
+	for _, seed := range []uint64{5028, 5031, 5037, 5131} {
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			steps := 0
+			randomWalk(t, seed, newWalkCounts(), &steps)
+		})
 	}
 }
 
@@ -1634,7 +1681,7 @@ func (w *walk) lose() {
 	w.equip()
 	w.r.n = number + 1000
 	w.now = w.now.Add(30 * time.Hour)
-	w.s.setClock(w.r, w.now)
+	w.setClock()
 	w.setUpReports()
 	repos := cloneRepos(map[string]*fakeRepo{remoteAddress: old})
 	w.r.repos[remoteAddress] = repos[remoteAddress]
@@ -1678,7 +1725,7 @@ func (w *walk) lose() {
 	// And the first night there, which must not take the backups of before.
 	before := len(w.r.repos[remoteAddress].snapshots)
 	w.now = w.now.Add(20 * time.Hour)
-	w.s.setClock(w.r, w.now)
+	w.setClock()
 	if err := w.s.SetRetention(w.t.Context(), forDays(200), quiet); err != nil {
 		w.wrong("%v", err)
 	}
