@@ -461,15 +461,12 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 			if err := a.addSnapshot(r, snap); err != nil {
 				slog.Error("the panel does not show a backup yet", "site", domain.String(), "error", err)
 			}
-			// Before a deletion or a restore it is as good as it can be. Otherwise somebody has
-			// to know.
-			if lacks != nil && reason == "" {
-				err = lacks
-			}
+			err = lacks
 		}
+		saves := err == nil || err == lacks //nolint:errorlint // it is this very one
 		err = a.recordSiteBackup(r, domain, siteOutcome{err: err, note: note, reason: reason, read: read}, p)
-		if lost, ok := errors.AsType[*unrecorded](err); ok && lost.err == nil && reason != "" {
-			err = nil // the backup is there, and what comes next only needs that
+		if saves && reason != "" {
+			err = nil // before a deletion or a restore it is as good as it can be, and what comes next only needs that
 		}
 		if err != nil {
 			failed[r.place] = err
@@ -539,12 +536,12 @@ func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome sit
 				of.Error = plain(err)
 			} else {
 				of.LastSuccess = a.now()
-				if outcome.reason == api.BackupBeforeDeletion {
-					of.LastDeletion = of.LastSuccess
-				}
 			}
 			if err == nil || lacks {
 				of.LastSaved, of.Read = a.now(), outcome.read
+				if outcome.reason == api.BackupBeforeDeletion {
+					of.LastDeletion = of.LastSaved
+				}
 			}
 			place.Sites[domain.String()] = of
 			return nil
@@ -619,7 +616,8 @@ func (a *Agent) RunBackup(ctx context.Context, domain ident.Domain, reason strin
 		// Nobody may be there who reads this.
 		for _, r := range repos {
 			if reason == "" && ctx.Err() == nil {
-				_ = a.recordSiteBackup(r, domain, siteOutcome{err: err, busy: true}, p) // it is said already
+				_, busy := errors.AsType[*rpc.Error](err)
+				_ = a.recordSiteBackup(r, domain, siteOutcome{err: err, busy: busy}, p) // it is said already
 			}
 		}
 		return err
@@ -802,7 +800,7 @@ type placeRun struct {
 	problems []string // that no site has to do with
 	sites    []string // to which it has come
 	failed   int      // of these
-	full     bool     // one of them had no room
+	full     string   // the first of them that had no room, and why; the others can be smaller
 }
 
 func (r *placeRun) missed(domain ident.Domain, err error) {
@@ -816,16 +814,22 @@ func (r *placeRun) missed(domain ident.Domain, err error) {
 		return // there is a backup
 	}
 	r.failed++
-	if _, full := errors.AsType[*noSpace](err); full {
-		r.full = true
+	_, here := errors.AsType[*noSpace](err)
+	if _, there := errors.AsType[*fullStorage](err); (here || there) && r.full == "" {
+		r.full = domain.String() + ": " + plain(err)
 	}
 }
 
 // result is what the panel gets to know. all are the problems of the place and of the sites. If every site has failed,
-// it is the place, but one alone only if that had no room.
+// it is the place, but one alone only if that had no room. No room is a problem of the place in any case: that a small
+// site still had some does not make it well.
 func (r *placeRun) result(all string, before, now time.Time) *api.PlaceItself {
-	itself := &api.PlaceItself{LastSuccess: before, Error: summarize(r.problems)}
-	if r.closed || r.failed > 0 && r.failed == len(r.sites) && (len(r.sites) > 1 || r.full) {
+	problems := r.problems
+	if r.full != "" {
+		problems = append([]string{"there is not enough room for every site: " + r.full}, problems...)
+	}
+	itself := &api.PlaceItself{LastSuccess: before, Error: summarize(problems)}
+	if r.closed || r.failed > 0 && r.failed == len(r.sites) && (len(r.sites) > 1 || r.full != "") {
 		itself.Error, itself.Whole = all, true
 	}
 	if itself.Error == "" {

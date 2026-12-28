@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,22 @@ func newServerPanel(t *testing.T) *serverPanel {
 		case api.OpUpdatesList:
 			return p.updates, nil
 		case api.OpBackupList:
-			return p.backups, nil
+			var query api.BackupQuery
+			if err := json.Unmarshal(req, &query); err != nil || query.Site == nil {
+				return p.backups, err
+			}
+			list := p.backups
+			list.Places = slices.Clone(list.Places)
+			for i := range list.Places {
+				at := &list.Places[i]
+				for _, one := range append(slices.Clone(at.Sites), at.Failing...) {
+					if one.Domain == *query.Site {
+						at.Site = &one
+					}
+				}
+				at.Sites = nil
+			}
+			return list, nil
 		case api.OpTLSList:
 			return p.certs, nil
 		case api.OpFileList:

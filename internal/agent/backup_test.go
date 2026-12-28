@@ -127,6 +127,9 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	}
 	if stderr, ok := f.fail[command+" "+address]; ok {
+		if command == "backup" { // which is the only one that is started with MergeStderr
+			return sysrun.Result{Stdout: stderr + "\n"}, &sysrun.ExitError{Cmd: bubblewrap, Code: 1}
+		}
 		return resticExit(1, stderr)
 	}
 	key := address
@@ -1482,6 +1485,113 @@ func TestTheOnlySiteOfAPlace(t *testing.T) {
 		if got := run.result("a.test: x", time.Time{}, now); got.Whole != tt.whole || (got.Error != "") != tt.whole || got.LastSuccess.Equal(now) == tt.whole {
 			t.Errorf("%s: %+v", name, got)
 		}
+	}
+}
+
+// A disk or a storage can be too full for a large site and have room for a small one. The place is not well then, and no
+// fresh backup of another site hides it.
+func TestAPlaceWithoutRoomForOneSite(t *testing.T) {
+	s, r, _ := backupServer(t)
+	clock := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	s.apply(staticSite(t, "b.test"))
+	remote := s.remote(t)
+	s.backUp(t)
+	good := clock
+	run := func(what string, begins, ends func()) []api.BackupPlace {
+		t.Helper()
+		clock = clock.Add(time.Hour)
+		err := s.RunBackups(t.Context(), func(text string) {
+			switch text {
+			case "a.test":
+				begins()
+			case "b.test":
+				ends()
+			}
+		})
+		if err == nil {
+			t.Errorf("%s: no error", what)
+		}
+		return s.backups(t, "").Places
+	}
+	full := func(what string, place api.BackupPlace, why string) {
+		t.Helper()
+		if own := place.Own; own == nil || own.Whole || !own.LastSuccess.Equal(good) || !strings.Contains(own.Error, "not enough room for every site: a.test: ") || !strings.Contains(own.Error, why) {
+			t.Errorf("%s: %+v", what, own)
+		}
+		if len(place.Failing) != 1 || place.Failing[0].Domain.String() != "a.test" {
+			t.Errorf("%s: %+v", what, place.Failing)
+		}
+	}
+	space := s.space
+	places := run("the disk", func() {
+		s.space = func(string) (uint64, uint64, error) { return gigabyte / 2, 100 * gigabyte, nil }
+	}, func() { s.space = space })
+	full("the disk", places[0], "has only 512.0 MB free")
+
+	for line, isFull := range map[string]bool{
+		"Fatal: unable to save snapshot: client.PutObject: Storage quota exceeded":             true,
+		"Save(<data/be0860b494>) failed: client.PutObject: QuotaExceeded":                      true,
+		"Save(<data/be0860b494>) failed: write /srv/x: no space left on device":                true,
+		"Fatal: unable to save snapshot: the network is down":                                  false,
+		"error: open /files/public/no space left on device: input/output error\nFatal: broken": false, // the name of a file
+	} {
+		s.backUp(t)
+		good = clock
+		places := run(line, func() { r.fail["backup "+remote] = line }, func() { delete(r.fail, "backup "+remote) })
+		if own := places[0].Own; own == nil || own.Error != "" {
+			t.Errorf("%s: this server: %+v", line, own)
+		}
+		if isFull {
+			full(line, places[1], "a.test: ")
+		} else if own := places[1].Own; own == nil || own.Error != "" || !own.LastSuccess.Equal(clock) || len(places[1].Failing) != 1 {
+			t.Errorf("%s: %+v", line, places[1])
+		}
+	}
+}
+
+// That a site lacks a database is still true after the backup before a restore, which lacks it as well. What comes next
+// goes on all the same.
+func TestASafetyBackupDoesNotHideALostDatabase(t *testing.T) {
+	for _, reason := range []string{api.BackupBeforeRestore, api.BackupBeforeDeletion} {
+		s, _, m := backupServer(t)
+		clock := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+		s.now = func() time.Time { return clock }
+		s.backUp(t)
+		good := clock
+		delete(m.tables, "shop")
+		clock = clock.Add(time.Hour)
+		if err := s.RunBackups(t.Context(), quiet); err == nil {
+			t.Error("nobody has to know")
+		}
+		clock = clock.Add(time.Hour)
+		if err := s.RunBackup(t.Context(), domain(t, "a.test"), reason, quiet); err != nil {
+			t.Errorf("%s: %v", reason, err)
+		}
+		place := s.backups(t, "").Places[0]
+		if len(place.Failing) != 1 {
+			t.Fatalf("%s: the warning is gone: %+v", reason, place)
+		}
+		if of := place.Failing[0]; !slices.Equal(of.Lacks, []string{"shop"}) || of.Error == "" || !of.LastSuccess.Equal(good) || !of.LastSaved.Equal(clock) {
+			t.Errorf("%s: %+v", reason, of)
+		}
+		if got := s.aboutToBeDeleted(domain(t, "a.test"), clock); got != (reason == api.BackupBeforeDeletion) {
+			t.Errorf("%s: about to be deleted: %v", reason, got)
+		}
+	}
+}
+
+// A recent backup only excuses that something else is at work with the site.
+func TestALockThatFailsIsNoBusySite(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	lock := s.at(siteLock(domain(t, "a.test")))
+	s.mustDo(errors.Join(os.RemoveAll(lock), os.MkdirAll(lock, 0o700)))
+	if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err == nil || strings.Contains(err.Error(), "still running") {
+		t.Fatalf("error = %v", err)
+	}
+	if place := s.backups(t, "").Places[0]; len(place.Failing) != 1 {
+		t.Errorf("nobody learns of it: %+v", place)
 	}
 }
 

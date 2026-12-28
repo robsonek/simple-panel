@@ -551,7 +551,9 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	}
 	var all sync.WaitGroup
 	var usage *api.SiteUsages
-	problems := make([]error, 5)
+	problems := make([]error, 6)
+	// How long the server has been running decides how urgent something is. No more of it is told here.
+	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[5])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[0])
 	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{Site: &domain}, &h.Backups, &problems[1])
 	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[2])
@@ -680,17 +682,27 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 	}
 }
 
+// aboutSiteBackups says for each place what aboutFailedSites says for all sites together, and is as urgent.
 func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 	if h.Backups == nil {
 		return
 	}
 	name := site.Spec.Domain.String()
+	kind := h.failureKind(name, now)
 	for _, p := range h.Backups.Places {
-		if p.Site != nil && len(p.Site.Lacks) > 0 {
-			h.warn(warning{Key: "backup-lacks", Site: name, Names: []string{p.Name}, Kind: h.failureKind(name, now), Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " lacks a database", Text: whatToDoAboutLoss + " It is about " + someLost(p.Site.Lacks) + "."})
-		} else if p.Site != nil && p.Site.Error != "" {
-			h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: h.failureKind(name, now), Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed", Text: sentenceEnd(p.Site.Error)})
+		if p.Site == nil || p.Site.Error == "" {
+			continue
 		}
+		if h.hasNothingToSave(site.Spec.Domain) {
+			h.skip(name, "the backups of "+name, "What is wrong with the site says more.", "backup-failed", "backup-lacks")
+			return
+		}
+		w := warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed", Text: sentenceEnd(p.Site.Error)}
+		if len(p.Site.Lacks) > 0 && kind != "danger" {
+			w.Key, w.Title = "backup-lacks", "Backups: "+placeNames[p.Name]+": the last one of "+name+" lacks a database"
+			w.Text = whatToDoAboutLoss + " It is about " + someLost(p.Site.Lacks) + "."
+		}
+		h.warn(w)
 	}
 }
 

@@ -657,6 +657,12 @@ func TestSitesWithoutABackup(t *testing.T) {
 	}
 	hours := func(n int) time.Time { return p.time.Add(-time.Duration(n) * time.Hour) }
 	well := api.PlaceItself{LastSuccess: hours(8)}
+	// The states come in any order, so none may leave anything behind.
+	reset := func() {
+		p.backups.Places = []api.BackupPlace{{Name: api.BackupLocal, LastRun: hours(8), LastSuccess: hours(8)}, {Name: api.BackupRemote, LastRun: hours(8), LastSuccess: hours(8)}}
+		clear(p.broken)
+		p.backups.Hours, p.backups.Running, p.status.Started = 24, false, hours(100)
+	}
 	// fails has a site fail in a place, where its last good backup is so many hours old.
 	fails := func(place int, name, reason string, old int) {
 		one := api.BackupSite{Domain: domain(name), Error: reason, LastSuccess: hours(old)}
@@ -703,7 +709,8 @@ func TestSitesWithoutABackup(t *testing.T) {
 		"never one": {func() {
 			itself(well, well)
 			fails(0, "a.example", "x", 0)
-			p.backups.Places[0].Sites[0].LastSuccess, p.backups.Places[0].Sites[0].OfRun, p.backups.Places[0].Failing[0].LastSuccess = time.Time{}, true, time.Time{}
+			p.backups.Places[0].Sites[0].LastSuccess, p.backups.Places[0].Sites[0].OfRun = time.Time{}, true
+			p.backups.Places[0].Failing[0] = p.backups.Places[0].Sites[0]
 		}, []string{"danger a.example has no recent backup: a.example"}, nil},
 		"a new one, before the first run": {func() {
 			itself(well, well)
@@ -817,11 +824,10 @@ func TestSitesWithoutABackup(t *testing.T) {
 			fails(0, "foreign.example", "x", 32)
 		}, []string{"warning The last backup of foreign.example did not succeed: foreign.example"}, nil},
 	} {
-		p.backups.Places = []api.BackupPlace{{Name: api.BackupLocal, LastRun: hours(8), LastSuccess: hours(8)}, {Name: api.BackupRemote, LastRun: hours(8), LastSuccess: hours(8)}}
-		clear(p.broken)
-		p.backups.Hours, p.backups.Running, p.status.Started = 24, false, hours(100)
+		reset()
 		tt.change()
 		r := p.serverReport()
+		p.wantTheSameAboutEachSite(name, r)
 		var got []string
 		for _, problem := range r.Problems {
 			got = append(got, fmt.Sprintf("%s %s: %s", problem.Level, problem.Title, strings.Join(problem.Names, " ")))
@@ -857,7 +863,8 @@ func TestSitesWithoutABackup(t *testing.T) {
 		p.wantSameReport(p.get("/"))
 	}
 	// The page Backups does not call a place broken because of a site.
-	p.backups.Places = []api.BackupPlace{{Name: api.BackupLocal, LastRun: hours(8), LastSuccess: hours(500)}, {Name: api.BackupRemote, LastRun: hours(8), LastSuccess: hours(8)}}
+	reset()
+	p.backups.Places[0].LastSuccess = hours(500)
 	itself(well, well)
 	fails(0, "a.example", "the table orders cannot be read", 500)
 	page := p.get("/backups").text()

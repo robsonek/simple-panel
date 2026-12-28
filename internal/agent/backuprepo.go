@@ -871,10 +871,23 @@ func (a *Agent) save(ctx context.Context, spent time.Duration, r *repository, ho
 	}
 	saved, err := out.result(err)
 	if err != nil {
-		return savedBackup{}, r.explain(errors.Join(err, discard()), strings.Join(out.said, "\n"))
+		err = r.explain(errors.Join(err, discard()), strings.Join(out.said, "\n"))
+		if r.remote != nil && slices.ContainsFunc(out.said, storageIsFull.MatchString) {
+			err = &fullStorage{err}
+		}
+		return savedBackup{}, err
 	}
 	return saved, nil
 }
+
+// fullStorage is a remote place without room, as noSpace is a disk of this server.
+type fullStorage struct{ error }
+
+func (e *fullStorage) Unwrap() error { return e.error }
+
+// storageIsFull matches what restic says if it cannot write to a storage that is full. Other lines can have the name of a
+// file of a site in them.
+var storageIsFull = regexp.MustCompile(`(?i)^(Fatal: |Save\().*(no space left on device|disk quota exceeded|quota ?exceeded|storage ?full|insufficient storage)`)
 
 // dropUnfinished removes what a backup has written that was stopped because the disk
 // got too full. Otherwise the disk would stay that full. Snapshots are not touched.

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -172,15 +173,69 @@ func (p *serverPanel) coversOf() map[string]func() {
 	return covers
 }
 
+// wantTheSameAboutEachSite compares what is said about a site alone with what is said about it among all others. Nobody
+// must be told by one of them that something is urgent, or is there at all, and by the other one that it is not.
+func (p *serverPanel) wantTheSameAboutEachSite(state string, all status.Report) {
+	p.t.Helper()
+	sites, err := p.Store.Sites(p.t.Context())
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	isPlace := func(name string) bool { return name == api.BackupLocal || name == api.BackupRemote }
+	for _, site := range sites {
+		name := site.Spec.Domain.String()
+		worst := func(levels map[string]string, key, level string) {
+			if levels[key] != status.Danger {
+				levels[key] = level
+			}
+		}
+		among, alone, withPlace := map[string]string{}, map[string]string{}, false
+		for _, problem := range all.Problems {
+			switch ofSite := slices.Contains(problem.Names, name) && strings.HasPrefix(problem.Key, "backup-"); {
+			case ofSite && slices.ContainsFunc(problem.Names, isPlace):
+				withPlace = true // which has a problem of its own that the site alone does not have
+			case ofSite, problem.Site == name:
+				worst(among, problem.Key, problem.Level)
+			}
+		}
+		r := p.siteReport(site.Spec.Domain, false)
+		for _, problem := range r.Problems {
+			if problem.Site == name {
+				worst(alone, problem.Key, problem.Level)
+			}
+		}
+		for key, level := range among {
+			if alone[key] != level {
+				p.t.Errorf("%s: %s of %s is %q among all sites, and alone %q", state, key, name, level, alone[key])
+			}
+		}
+		for key, level := range alone {
+			// These are only looked at for one site, see aboutState and aboutCronJobs.
+			if among[key] == "" && key != "site-differs" && key != "site-attention" && !strings.HasPrefix(key, "cron-") && !(withPlace && strings.HasPrefix(key, "backup-")) {
+				p.t.Errorf("%s: %s of %s is %q alone, and nothing among all sites: %q", state, key, name, level, problemsOf(all))
+			}
+		}
+		for _, m := range append(slices.Clone(r.Unknown), r.Skipped...) {
+			for _, key := range m.Keys {
+				if alone[key] == "" && among[key] != "" {
+					p.t.Errorf("%s: %s of %s is there among all sites, and not known alone: %+v", state, key, name, m)
+				}
+			}
+		}
+	}
+}
+
 // wantNothingTakenForGone brings the server into each state in which a report says less, and wants every problem from
 // before to be in it still, or among what can be there without anybody knowing. Whoever compares two reports, as the
 // mails do, would take it for solved otherwise. more are other such states, which put everything back themselves.
 func (p *serverPanel) wantNothingTakenForGone(more map[string]func() (undo func())) {
 	p.t.Helper()
 	before, was := p.serverReport(), p.lookedAt()
+	p.wantTheSameAboutEachSite("at first", before)
 	compare := func(state string) {
 		p.t.Helper()
 		after := p.serverReport()
+		p.wantTheSameAboutEachSite(state, after)
 		for _, problem := range before.Problems {
 			still := slices.ContainsFunc(after.Problems, func(other status.Problem) bool {
 				return other.Site == problem.Site && (other.Key == problem.Key || slices.Equal(other.Names, problem.Names) && notify.Becomes(problem.Key, other.Key))

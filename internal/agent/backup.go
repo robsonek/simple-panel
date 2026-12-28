@@ -130,7 +130,7 @@ func (a *Agent) lockSiteWithin(ctx context.Context, domain ident.Domain, limit t
 	}
 	p(what)
 	release, err = a.acquireWithin(ctx, siteLock(domain), limit)
-	if err != nil && ctx.Err() == nil {
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return nil, rpc.Conflict(fmt.Sprintf("a backup, restore or deletion of %s is still running, try again once it has ended", domain))
 	}
 	return release, err
@@ -193,7 +193,7 @@ type suspect struct {
 
 type siteBackupState struct {
 	LastSuccess time.Time
-	// LastDeletion is LastSuccess of the last backup that was made for the deletion of the site.
+	// LastDeletion is LastSaved of the last backup that was made for the deletion of the site.
 	LastDeletion time.Time `json:",omitzero"`
 	Error, Note  string
 	// UID is that of the site when this was recorded. Another site of the same name has another one, and none of this is
