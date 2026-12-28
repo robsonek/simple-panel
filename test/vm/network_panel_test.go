@@ -174,7 +174,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 		t.Fatal("the panel does not list the new site")
 	}
 	says("a new site without files", path[1]+"/server", "In order", "such as a mail server at 127.0.0.1", "allow that")
-	says("a new site", path[1]+"/network", "Closed This site reaches the internet")
+	says("a new site", path[1]+"/network/now", "Closed This site reaches the internet", "The panel has noted no refusal")
 	put(t, spec, "public/shell.php", shell)
 	// Its database, but not the application at port 3000. A socket that is a file is no matter of the network.
 	file, err := net.Listen("unix", "/run/of-root.sock")
@@ -189,6 +189,8 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	if strings.Contains(got, "tcp 127.0.0.1 3000: reached") || !strings.Contains(got, "tcp 127.0.0.1 3306: reached") || !strings.Contains(got, "the file: reached") {
 		t.Errorf("a new site: %s", got)
 	}
+	says("its first refusal", path[1]+"/network/now", "Refused lately", "Port 3000 of this server", "Allow : port 3000 of this server")
+	says("its overview", path[1]+"/network/line", "Closed", "port 3000 of this server")
 	checkHealthy(t, spec)
 	says("the new site is not in the recommendation", "/", recommendation)
 
