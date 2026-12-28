@@ -132,14 +132,10 @@ func (a *Agent) giveCronTimes(paths ...string) error {
 	if err != nil {
 		return err
 	}
-	tables := slices.Collect(maps.Keys(times))
 	times[crontabDir] = dir.ModTime()
-	next, all, err := a.nextCronTime(times)
+	next, err := a.nextCronTime(times)
 	if err != nil {
 		return err
-	}
-	if all {
-		paths = append(paths, tables...)
 	}
 	if err := a.setCronTold(next); err != nil {
 		// A job has to end nevertheless. Without this file, the next number is far above this one.
@@ -153,9 +149,8 @@ func (a *Agent) giveCronTimes(paths ...string) error {
 	return nil
 }
 
-// nextCronTime returns a time that was not given before. times are those that are there now. all says that every table
-// has to get it.
-func (a *Agent) nextCronTime(times map[string]time.Time) (next int64, all bool, err error) {
+// nextCronTime returns a time that was not given before. times are those that are there now.
+func (a *Agent) nextCronTime(times map[string]time.Time) (next int64, err error) {
 	highest := firstCronTime
 	for _, at := range times {
 		if isCronTime(at) {
@@ -165,7 +160,7 @@ func (a *Agent) nextCronTime(times map[string]time.Time) (next int64, all bool, 
 	told := int64(0)
 	info, err := os.Lstat(a.at(cronTold))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return 0, false, err
+		return 0, err
 	}
 	if err == nil && isCronTime(info.ModTime()) {
 		told = info.ModTime().Unix()
@@ -175,14 +170,13 @@ func (a *Agent) nextCronTime(times map[string]time.Time) (next int64, all bool, 
 		next = highest + cronLeap + rand.Int64N(cronLeap) //nolint:gosec // no secret, it only has to differ
 	}
 	if next < lastCronTime {
-		return next, false, nil
+		return next, nil
 	}
-	// Nobody gets here by counting. Somebody has given one of them a time from the end of these ten years. That must
-	// not stay, or it would be the highest one for ever.
+	// Nobody gets here by counting: somebody has given one of them a time from the end of these ten years.
 	if told > 0 && told+1 < lastCronTime {
-		return told + 1, true, nil
+		return told + 1, nil
 	}
-	return firstCronTime + 1, true, nil // the first one ever was above cronLeap
+	return firstCronTime + 1 + rand.Int64N(cronLeap-1), nil //nolint:gosec // the same. The first one ever was above these
 }
 
 func (a *Agent) setCronTold(at int64) error {

@@ -390,7 +390,7 @@ func TestCronSeesAJobThatIsAskedForAgain(t *testing.T) {
 func TestCronSeesChangesAtTheEndOfTheNumbers(t *testing.T) {
 	end := time.Unix(lastCronTime-1, 0)
 	for name, paths := range map[string][]string{"a table": {"/etc/cron.d/sp-other"}, "the directory": {crontabDir}, "the record": {cronTold},
-		"all": {"/etc/cron.d/sp-other", crontabDir, cronTold}} {
+		"all": {"/etc/cron.d/sp-other", crontabDir, cronTold}, "a table, and there is no record": {"/etc/cron.d/sp-other"}} {
 		t.Run(name, func(t *testing.T) {
 			s, cron := watchedCron(t)
 			spec := phpSite(t, "a.test")
@@ -398,6 +398,17 @@ func TestCronSeesChangesAtTheEndOfTheNumbers(t *testing.T) {
 			s.mustApplyCron(spec, cronJob(t, 1, "* * * * *", "true", true))
 			s.write("/etc/cron.d/sp-other", "* * * * * root true\n")
 			s.setTimes(end, paths...)
+			if strings.HasSuffix(name, "no record") {
+				if err := os.Remove(s.at(cronTold)); err != nil {
+					t.Fatal(err)
+				}
+				s.Agent.write = func(path string, data []byte, mode fs.FileMode, uid, gid int) error {
+					if path == s.at(cronTold) {
+						return errors.New("no space left on device")
+					}
+					return sysrun.WriteFile(path, data, mode, uid, gid)
+				}
+			}
 			cron.look()
 			seen := map[int64]bool{cron.dir: true}
 			for n := range int64(4) {
@@ -405,8 +416,8 @@ func TestCronSeesChangesAtTheEndOfTheNumbers(t *testing.T) {
 				if wrong := cron.wrong(nil); len(wrong) > 0 {
 					t.Errorf("change %d: %v", n, wrong)
 				}
-				if seen[cron.dir] {
-					t.Errorf("change %d gets the time %d again", n, cron.dir)
+				if seen[cron.dir] || !isCronTime(time.Unix(cron.dir, 0)) {
+					t.Errorf("change %d gets the time %d, which was there before or is no number", n, cron.dir)
 				}
 				seen[cron.dir] = true
 			}
