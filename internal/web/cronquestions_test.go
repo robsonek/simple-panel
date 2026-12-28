@@ -87,6 +87,18 @@ func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
 	}
 }
 
+// While a change is on its way, nobody can say that the server has all jobs.
+func TestApplyingTheCronJobsAgainWhileAChangeWaits(t *testing.T) {
+	p, path := calmCron(t)
+	if res := p.confirmed(p.get(path), path, "schedule", "@daily", "command", "other"); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	question := p.post(path+"/apply", cronVersionField, fmt.Sprint(p.cron(p.site()).Version()))
+	if wantText(t, "waiting", question, "This brings the server to the cron jobs of this list again."); strings.Contains(question.text(), "all of them already") {
+		t.Error(question.text())
+	}
+}
+
 // What happens to the runs of a job depends on how the server has it, and not on the list.
 func TestTheQuestionSaysWhichRunsStop(t *testing.T) {
 	p, path := calmCron(t)

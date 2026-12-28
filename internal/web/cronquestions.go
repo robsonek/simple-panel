@@ -120,10 +120,10 @@ func jobInQuestion(job api.CronJob) string {
 // cronBrings says for a question what a change of the jobs brings along from before, a line for each: every change sends all
 // jobs, and has the agent write their files. about is the ID of the job that the question is about, or 0, and there how the
 // server has that one, or nil if it does not or nobody can tell. known is false if the agent does not answer, and then the
-// lines say so.
+// lines say so, and while another change of the jobs is on its way.
 func (s *server) cronBrings(ctx context.Context, site store.Site, list store.CronList, about int64) (lines []string, there *api.CronJobStatus, known bool) {
 	if !cronSettled(site, list) {
-		return nil, nil, true // what differs now is about to come
+		return nil, nil, false // what differs now is about to come
 	}
 	state, err := callAgent[api.CronStatus](ctx, s, api.OpCronStatus, api.SiteRef{Domain: site.Spec.Domain})
 	if err != nil {
