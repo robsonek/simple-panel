@@ -31,7 +31,6 @@ type accessNow struct {
 	Doubts      []texts.Text // why this may not be so
 	Warnings    []texts.Text // what is wrong although it is so
 	Files       changedFiles // that somebody has changed on the server, which is a doubt as well
-	Overview    string
 }
 
 // accessOf asks the agent who can open a site.
@@ -47,7 +46,10 @@ func (s *server) accessOf(r *http.Request, site store.Site) accessNow {
 	all.Go(func() { tls, tlsErr = callAgent[api.TLSState](ctx, s, api.OpTLSStatus, ref) })
 	all.Wait()
 
-	now := accessNow{Overview: sitePathOf(site)}
+	var now accessNow
+	if stateErr == nil { // also if nothing else is known, or the reason for that would be missing
+		now.Files, now.Doubts = changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}, accessDoubts(site, state)
+	}
 	unknown := statusLabel{texts.Of("sites_access.not_known"), "status-secondary"}
 	switch {
 	case stateErr != nil:
@@ -64,8 +66,6 @@ func (s *server) accessOf(r *http.Request, site store.Site) accessNow {
 		now.statusLabel, now.Text = unknown, texts.Of("sites_access.now_not_told")
 		return now
 	}
-	now.Files = changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}
-	now.Doubts = accessDoubts(site, state)
 	if record.Enabled && record.Access.BasicAuth != nil {
 		if tlsErr != nil {
 			now.Warnings = append(now.Warnings, texts.Of("sites_access.http_not_known"))
@@ -88,7 +88,6 @@ func (n *accessNow) describe(spec api.SiteSpec, address netip.Addr) {
 	if slices.ContainsFunc(access.BlockedIPs, func(network netip.Prefix) bool { return network.Contains(address) }) {
 		n.You = address.String()
 	}
-	keepsOut := true
 	switch {
 	case !spec.Enabled:
 		n.statusLabel, n.Text = statusLabel{texts.Of("sites_access.disabled"), "status-secondary"}, texts.Of("sites_access.now_disabled")
@@ -104,9 +103,8 @@ func (n *accessNow) describe(spec api.SiteSpec, address netip.Addr) {
 		n.statusLabel, n.Text = statusLabel{texts.Of("sites_access.only_cloudflare"), "status-green"}, texts.Of("sites_access.now_cloudflare")
 	default:
 		n.statusLabel, n.Text = statusLabel{texts.Of("sites_access.public"), "status-blue"}, texts.Of("sites_access.now_public")
-		keepsOut = n.Blocked > 0
 	}
-	if !certain && keepsOut {
+	if !certain {
 		n.statusLabel = statusLabel{texts.Of("sites_access.not_certain"), "status-orange"}
 	}
 }

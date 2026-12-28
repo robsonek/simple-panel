@@ -393,3 +393,64 @@ func TestLongListsInQuestionsAboutAccess(t *testing.T) {
 		t.Error(fmt.Sprintf("%q", opens))
 	}
 }
+
+// Often more than one thing is wrong. Each is said whatever else is true, and no label is calm then.
+func TestWhoCanOpenASiteWithSeveralTroubles(t *testing.T) {
+	p := newAccessServer(t, withPassword("bob"))
+	whole := *p.applied
+	calm := []string{"Asks for a password", "Open to everybody", "Only through Cloudflare", "Disabled The site"}
+	bad := []struct {
+		happens func()
+		says    string
+	}{
+		{func() { p.state.Attention = "robot" }, "something of the site is not complete. Robot."},
+		{func() { p.state.Deleting = true }, "The deletion of this site was begun"},
+		{func() { p.state.ByHand = []string{"/etc/x.conf"}; p.state.Drift = []string{"/etc/x.conf was changed"} }, "Somebody has changed files of this site on the server by hand"},
+		{func() { p.state.Busy = true }, "A job of this site has not ended yet"},
+	}
+	records := map[string]struct {
+		change func(spec *api.SiteSpec) *api.SiteSpec
+		says   string
+	}{
+		"the same": {func(spec *api.SiteSpec) *api.SiteSpec { return spec }, "Visitors have to enter the user name bob"},
+		"public":   {func(spec *api.SiteSpec) *api.SiteSpec { spec.Access = api.AccessSpec{}; return spec }, "Different: the password."},
+		"disabled": {func(spec *api.SiteSpec) *api.SiteSpec { spec.Enabled = false; return spec }, "Different: whether the site is enabled."},
+		"Cloudflare": {func(spec *api.SiteSpec) *api.SiteSpec {
+			spec.Access = api.AccessSpec{CloudflareOnly: true}
+			return spec
+		}, "Different: the password and Cloudflare."},
+		"not known":    {func(*api.SiteSpec) *api.SiteSpec { return nil }, "The agent does not tell at present"},
+		"not reported": {nil, "So it is not known who can open this site right now."},
+	}
+	for name, record := range records {
+		for which := range 1 << len(bad) {
+			for _, redirect := range []bool{true, false} {
+				p.state, p.fails, p.tls.Redirect = api.SiteState{Exists: true}, map[string]error{}, redirect
+				if spec := whole; record.change == nil {
+					p.fails[api.OpSiteList] = errors.New("hang up")
+				} else {
+					p.applied = record.change(&spec)
+				}
+				wants := []string{record.says}
+				for i, one := range bad {
+					if which>>i&1 == 1 {
+						one.happens()
+						wants = append(wants, one.says)
+					}
+				}
+				if !redirect && name == "the same" {
+					wants = append(wants, "can be read by others on the way")
+				}
+				now := p.get(p.path + "/now")
+				wantText(t, fmt.Sprint(name, which), now, wants...)
+				is := slices.ContainsFunc(calm, func(word string) bool { return strings.Contains(now.text(), word) })
+				if want := which == 0 && p.applied != nil && len(p.fails) == 0; is != want {
+					t.Errorf("%s %d: calm: %t: %s", name, which, is, now.text())
+				}
+			}
+		}
+	}
+	// It may be gone, and something of it left.
+	p.state, p.fails = api.SiteState{Deleting: true, Attention: "robot"}, map[string]error{}
+	wantText(t, "half deleted", p.get(p.path+"/now"), "Not on the server", "The deletion of this site was begun", "Robot.")
+}

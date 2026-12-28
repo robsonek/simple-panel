@@ -550,10 +550,10 @@ func checkAccessTab(t *testing.T, b *browser) {
 		if now := b.get(t, tab+"/now"); now.status != 200 || !strings.Contains(now.body, want) {
 			t.Errorf("%s: no %q: %d %s", when, want, now.status, now.body)
 		}
-		status := output(t, "/usr/bin/curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}", "--resolve", "shop.test:80:127.0.0.1", "http://shop.test/")
-		if (status == "401") != asks {
-			t.Errorf("%s: nginx answers %s", when, status)
-		}
+		eventually(t, fmt.Sprintf("%s: nginx asks for a password: %t", when, asks), func() bool { // after a reload, the old workers can take one more
+			status := output(t, "/usr/bin/curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}", "--resolve", "shop.test:80:127.0.0.1", "http://shop.test/")
+			return (status == "401") == asks
+		})
 	}
 	says("a new site", "Open to everybody", false)
 	password := url.Values{"version": {b.fieldOf(t, tab, "version")}, "user": {"bob"}, "password": {"correct horse"}, "confirm_code": {b.freshCode(t)}}

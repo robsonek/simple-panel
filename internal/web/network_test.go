@@ -124,7 +124,7 @@ func (p *networkPanel) get(path string) response {
 	p.t.Helper()
 	res := p.panel.get(path)
 	_, address, waits := strings.Cut(res.body, `hx-get="`+path+`/now`)
-	if !waits {
+	if !waits || !strings.HasSuffix(path, "/network") {
 		return res
 	}
 	address, _, _ = strings.Cut(address, `"`)
@@ -802,6 +802,9 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 			"closed, and no answer":  {api.NetworkSpec{Closed: true}, errors.New("hang up"), ""},
 			"closed, and in no list": {api.NetworkSpec{Closed: true}, nil, ""},
 		} {
+			if action == "/access" && tt.want == "" { // the server can also be stricter about who opens the site
+				tt.want = "So it is not known who can open the site now. If the server is stricter than the settings of the panel, this opens what they allow."
+			}
 			p.set(tt.network)
 			jobs := p.jobs()
 			p.agentHas(func() { p.silent, p.fails[api.OpSiteList] = true, tt.fails })
@@ -829,7 +832,7 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 	jobs := p.jobs()
 	for action, fields := range map[string][]string{"/access/password": {"user", "bob", "password", "long enough"}, "/tls/upload": {"certificate", "x", "key", "x"}} {
 		res := p.post(site+action, append([]string{"version", p.version(), codeField, p.code()}, fields...)...)
-		if res.StatusCode != 409 || !strings.Contains(res.text(), "Nothing was done, because this would also open what the server refuses the site") || p.jobs() != jobs {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "Nothing was done, because this would also open ") || p.jobs() != jobs {
 			t.Errorf("%s: %d %s", action, res.StatusCode, res.text())
 		}
 	}
