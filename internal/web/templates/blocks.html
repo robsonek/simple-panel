@@ -11,7 +11,7 @@
      password, readonly, optional, autofocus, code, numeric: true or absent */}}
 {{define "field" -}}
 <div class="mb-3">
-  <label class="form-label" for="{{or .id .name}}">{{.label}}</label>
+  <label class="form-label" for="{{or .id .name}}">{{say .label}}</label>
   {{if .rows -}}
   <textarea class="form-control{{if .error}} is-invalid{{end}}" rows="{{.rows}}" autocapitalize="none" autocorrect="off" spellcheck="false" {{template "field-attributes" .}}>{{.value}}</textarea>
   {{- else -}}
@@ -20,7 +20,7 @@
     {{- if .numeric}} inputmode="numeric"{{end}}
     {{- with .placeholder}} placeholder="{{.}}"{{end}}
     {{- with .pattern}} pattern="{{.}}"{{end}}
-    {{- with .title}} title="{{.}}"{{end}} {{template "field-attributes" .}}>
+    {{- with .title}} title="{{say .}}"{{end}} {{template "field-attributes" .}}>
   {{- end}}
   {{template "field-notes" .}}
 </div>
@@ -29,9 +29,9 @@
 {{/* A list to choose from. As "field", with options: a list of option. */}}
 {{define "select" -}}
 <div class="mb-3">
-  <label class="form-label" for="{{.name}}">{{.label}}</label>
+  <label class="form-label" for="{{.name}}">{{say .label}}</label>
   <select class="form-select{{if .error}} is-invalid{{end}}" {{template "field-attributes" .}}>
-    {{range .options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+    {{range .options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{say .Label}}</option>
     {{end -}}
   </select>
   {{template "field-notes" .}}
@@ -43,7 +43,7 @@
 <div class="mb-3">
   <label class="form-check" for="{{.name}}">
     <input class="form-check-input" type="checkbox" value="on"{{if .checked}} checked{{end}} {{template "field-attributes" .}}>
-    <span class="form-check-label">{{.label}}</span>
+    <span class="form-check-label">{{say .label}}</span>
   </label>
   {{template "field-notes" .}}
 </div>
@@ -62,8 +62,8 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 
 {{define "field-notes" -}}
-{{with .error}}<p class="field-error" id="{{or $.id $.name}}-error" data-reason>{{.}}</p>{{end}}
-  {{with .hint}}<p class="form-hint" id="{{or $.id $.name}}-hint">{{.}}</p>{{end}}
+{{with .error}}<p class="field-error" id="{{or $.id $.name}}-error" data-reason>{{say .}}</p>{{end}}
+  {{with .hint}}<p class="form-hint" id="{{or $.id $.name}}-hint">{{say .}}</p>{{end}}
 {{- end}}
 
 {{/* The field for the code that confirms a destructive operation. Argument: the
@@ -88,7 +88,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{/* A message about the page or form as a whole. kind: danger, warning, success
      or info. notice: true if it says why what was sent was not done. */}}
 {{define "alert" -}}
-<div class="alert alert-{{.kind}}" role="{{if eq .kind "danger"}}alert{{else}}status{{end}}"{{if eq .kind "danger"}} data-reason{{end}}{{if .notice}} data-notice{{end}}>{{.text}}</div>
+<div class="alert alert-{{.kind}}" role="{{if eq .kind "danger"}}alert{{else}}status{{end}}"{{if eq .kind "danger"}} data-reason{{end}}{{if .notice}} data-notice{{end}}>{{say .text}}</div>
 {{- end}}
 
 {{/* The status of a job. Argument: a store.JobStatus. */}}
@@ -96,7 +96,7 @@ id="{{or .id .name}}" name="{{.name}}"
 
 {{/* A status in words, with a coloured dot. Argument: Label and Class. */}}
 {{define "status-label" -}}
-<span class="status {{.Class}}"><span class="status-dot" aria-hidden="true"></span>{{.Label}}</span>
+<span class="status {{.Class}}"><span class="status-dot" aria-hidden="true"></span>{{say .Label}}</span>
 {{- end}}
 
 {{/* A point in time. Argument: a time.Time. */}}

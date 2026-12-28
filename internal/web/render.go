@@ -20,6 +20,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 //go:embed templates static
@@ -42,7 +43,7 @@ var menu = []menuEntry{
 
 // page is what the layout gets. Data is for the "content" block of the page.
 type page struct {
-	Title   string
+	Title   any // a text, or a string of a page that has not moved into the files yet
 	Path    string
 	Session *auth.Session // nil hides the menu
 	SSH     []warning     // about who can log in to the server
@@ -71,8 +72,13 @@ var sharedTemplates = []string{"templates/layout.html", "templates/blocks.html",
 // pages has a template set per file in templates/, except the shared ones.
 type pages map[string]*template.Template
 
-func loadPages(static *staticFiles) pages {
+// loadPages makes the pages in one language.
+func loadPages(static *staticFiles, language *texts.Language) pages {
 	shared := template.Must(template.New("").Funcs(template.FuncMap{
+		"text":           language.Text,
+		"say":            language.HTML,  // what comes from Go, or from a page to a block
+		"plain":          language.Plain, // the same where no tag can be
+		"language":       func() string { return language.Tag },
 		"static":         static.url,
 		"docs":           documentation().Address,
 		"menu":           func() any { return menu },
@@ -85,7 +91,7 @@ func loadPages(static *staticFiles) pages {
 		"siteTabs":       func() any { return siteTabs },
 		"kindOf":         kindOf,
 		"guideOf":        guideOf,
-		"datetime":       func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") },
+		"datetime":       language.Time,
 		"clock":          func(t time.Time) string { return t.UTC().Format("15:04:05") },
 		"machine":        func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"minPassword":    func() int { return auth.MinPassword },
@@ -138,7 +144,12 @@ func args(pairs ...any) (map[string]any, error) {
 	return m, nil
 }
 
-type statusLabel struct{ Label, Class string }
+// statusLabel is a status in words. Label is a text, or a string as long as the page has not moved into
+// the files.
+type statusLabel struct {
+	Label any
+	Class string
+}
 
 func statusOf(s store.JobStatus) statusLabel {
 	switch s {
@@ -159,19 +170,20 @@ func statusOf(s store.JobStatus) statusLabel {
 func siteStatusOf(s store.SiteStatus) statusLabel {
 	switch s {
 	case store.SiteWorking:
-		return statusLabel{"Working", "status-blue"}
+		return statusLabel{texts.Of("common.site_working"), "status-blue"}
 	case store.SiteAttention:
-		return statusLabel{"Needs attention", "status-red"}
+		return statusLabel{texts.Of("common.site_attention"), "status-red"}
 	case store.SiteActive:
-		return statusLabel{"Active", "status-green"}
+		return statusLabel{texts.Of("common.site_active"), "status-green"}
 	case store.SiteDisabled:
-		return statusLabel{"Disabled", "status-secondary"}
+		return statusLabel{texts.Of("common.site_disabled"), "status-secondary"}
 	}
 	return statusLabel{string(s), "status-secondary"}
 }
 
 // render sends a page. If it returns an error, it has sent nothing.
-func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, title string, data any) error {
+// The title is a text, or a string as long as the page has not moved into the files.
+func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name string, title, data any) error {
 	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
 	p.hasPasskey = func() (bool, error) { return s.hasPasskey(r) }
 	if p.Session != nil {
@@ -195,6 +207,9 @@ func (s *server) execute(w http.ResponseWriter, status int, name, block string, 
 	var b bytes.Buffer
 	if err := t.ExecuteTemplate(&b, block, data); err != nil {
 		return err
+	}
+	if _, after, found := bytes.Cut(b.Bytes(), []byte(texts.Unwritten)); found {
+		return fmt.Errorf("the page %s shows a text without {{say}}: %.60s", name, after)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

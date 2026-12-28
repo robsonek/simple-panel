@@ -19,6 +19,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // Deps is what the pages work with.
@@ -93,7 +94,7 @@ func newServer(d Deps) *server {
 		s.now = d.Now
 	}
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
-	s.pages = loadPages(s.static)
+	s.pages = loadPages(s.static, texts.English())
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
