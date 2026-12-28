@@ -67,6 +67,9 @@ type CheckedSite struct {
 	Programs []ident.ProgramName `json:",omitempty"`
 	// ProgramsUnknown: what the agent has recorded about them cannot be read, so Programs is empty.
 	ProgramsUnknown bool `json:",omitempty"`
+	// Network is what counts on the server for the site. It is nil if that is not known, such as while the site is changed
+	// or after a change that was cut off.
+	Network *NetworkSpec `json:",omitempty"`
 }
 
 // Values of CheckedSite.State. The first one that is true counts.
@@ -243,7 +246,7 @@ type SiteState struct {
 	// Drift lists what differs from the last applied SiteSpec. Applying the site
 	// again repairs it.
 	Drift []string
-	// OfServer are those of Drift that are about the server and not about this site alone. The user of the site does not
+	// OfServer are those of Drift and Warnings that are about the server and not about this site alone. The user of the site does not
 	// get to read them.
 	OfServer []string
 	// ByHand are the files of the site that somebody has changed. Applying the site, also with

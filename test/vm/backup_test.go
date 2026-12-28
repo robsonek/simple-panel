@@ -860,7 +860,7 @@ func checkHostileSite(t *testing.T, spec api.SiteSpec) {
 func TestBackupSFTP(t *testing.T) {
 	webServer(t)
 	needBackups(t)
-	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/sh", "storage")
+	output(t, "/usr/sbin/useradd", "--uid", "1500", "--create-home", "--shell", "/bin/sh", "storage")
 	fingerprint := strings.Fields(output(t, "/usr/bin/ssh-keygen", "-l", "-f", "/etc/ssh/ssh_host_ed25519_key.pub"))[1]
 	args := []string{"backup", "setup", "--non-interactive", "--sftp", "storage@127.0.0.1:panel/server1", "--sftp-fingerprint"}
 	if out, err := simplePanel(append(args, "SHA256:wrong")...); err == nil || !strings.Contains(out, fingerprint) {

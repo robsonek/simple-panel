@@ -40,6 +40,8 @@ type visit struct {
 
 	// takesOver: the question about a new site says that it takes over one that the server may have.
 	takesOver bool
+	// network is what a new site gets, as prepareCreation has decided: open only if the question says so.
+	network *api.NetworkSpec
 
 	unasked   bool // see updateSettings
 	needsCode bool // although the route only asks, see networkChange.Opens

@@ -730,7 +730,7 @@ func TestSitesThatHaveWaitedStartInTheEnd(t *testing.T) {
 		t.Errorf("%v, runs %t, %q", err, n.running[socket], other.machine().NetworkProblem)
 	}
 	n.neverStarted(a)
-	if err := other.renewNetwork(t.Context()); !errors.Is(err, errSitesWait) || !strings.Contains(other.machine().NetworkProblem, "do not start: a.test") {
+	if err := other.renewNetwork(t.Context()); !errors.Is(err, errSitesWait) || !strings.Contains(other.machine().NetworkProblem, "do not start: a.test") || !other.machine().NetworkInPlace || other.machine().NetworkIdle != "a.test" {
 		t.Errorf("%v, %q", err, other.machine().NetworkProblem)
 	}
 	if err := other.renewNetwork(t.Context()); err != nil || other.machine().NetworkProblem != "" {
@@ -1281,7 +1281,7 @@ func TestWithoutTheNumbersOfTheUsers(t *testing.T) {
 		if err := n.renewNetwork(t.Context()); err == nil || n.read(networkRules) != rules {
 			t.Errorf("%s: %v, the closed site is open", name, err)
 		}
-		if status := n.machine(); status.NetworkProblem == "" || !status.NetworkClosed {
+		if status := n.machine(); status.NetworkProblem == "" || !status.NetworkClosed || status.NetworkInPlace {
 			t.Errorf("%s: %+v", name, status)
 		}
 		if _, err := n.forgetNetwork(t.Context()); err == nil || n.read(networkRules) != rules || !strings.Contains(err.Error(), "nft delete table") {
