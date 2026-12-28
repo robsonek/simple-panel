@@ -106,7 +106,7 @@
       <li>A container on this server.</li>
       <li>A server or device in a private network or a VPN, such as a database server at <code>10.0.0.5</code>.</li>
     </ul>
-    <p>Above is what the site has reached lately. All of it stops working, but for what has a box there that you tick. What the site needs besides, you allow afterwards on this page, where the list stays. If you are not sure, close the network at a time when you can try everything afterwards.</p>
+    <p>Above is what the site has reached lately, as far as the panel can read it. All of it stops working, but for what has a box there that you tick. What the site needs besides, you allow afterwards on this page, where the list stays. If you are not sure, close the network at a time when you can try everything afterwards.</p>
     <div><button class="btn btn-primary">Close the network</button></div>
   </section>
 </fieldset>
@@ -168,9 +168,11 @@
 {{$view := .view -}}
 {{with $list -}}
 {{if .Rows}}<p>{{if .Refused}}What the site has tried and did not get,{{else}}What the site has connected to and a closed network refuses,{{end}} {{template "note-time" .}}. Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it.{{if and $view.Boxes .Boxes}} Tick only what you know that it needs.{{end}}</p>
-{{- else if and (not .Entries) (not .Unknown)}}<p>The panel has noted {{if .Refused}}no refusal{{else}}nothing that a closed network would refuse{{end}} {{template "note-time" .}}. What was tried before that is not known.</p>{{end}}
+{{- else if .Unknown}}
+{{- else if or .Full .More}}<p>The list is empty now. It has what was noted {{template "note-time" .}}.</p>
+{{- else}}<p>{{if .Helpers}}Apart from ports that programs get by chance, the{{else}}The{{end}} panel has noted {{if .Refused}}no refusal{{else}}nothing that a closed network would refuse{{end}} {{template "note-time" .}}. What was tried before that is not known.</p>{{end}}
 {{if .Refused}}<p>Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as <code>169.254.169.254</code>.</p>{{end}}
-{{if and .Young (not .Refused)}}<p>That is less than a week, so a job that rarely runs may be missing.</p>{{end}}
+{{if and .Young (not .Refused)}}<p>The panel has notes about less than a week, so a job that rarely runs may be missing.</p>{{end}}
 {{if .ByHand -}}
 {{if $view.Allow}}<p><strong>If the site really needs one of these,</strong> allow it further down on this page: a port of this server under <a href="#allow-port">Allow a port of this server</a>, and another address under <a href="#allow-network">Allow a private network</a>. Each line has what to enter there. That then opens whatever is there, now or later.</p>
 {{- else if $view.Boxes}}<p><strong>If the site really needs one of these,</strong> close the network first, and allow it on this page afterwards. The list stays here, and each line has what to enter then.</p>
@@ -206,9 +208,9 @@
   {{end -}}
 </ul>
 {{- end}}
-{{with .Helpers}}<p class="mb-0 mt-2">{{if $list.Refused}}Refused at ports that programs get by chance: {{.}}. The site reaches its own helpers there, and nobody else.{{else}}Ports that programs get by chance: {{.}}. {{if $list.Whose}}It is not known whose these were: helpers of the site itself go on working, and everybody else is refused.{{else}}Most likely these were helpers of the site itself, which go on working.{{end}}{{end}}</p>{{end}}
+{{with .Helpers}}<p class="mb-0 mt-2">{{if $list.Refused}}Refused at ports that programs get by chance, {{template "note-time" $list}}: {{.}}. The site reaches its own helpers there, and nobody else.{{else}}Ports that programs get by chance and the site has reached, {{template "note-time" $list}}: {{.}}. {{if $list.Whose}}It is not known whose these were: helpers of the site itself go on working, and everybody else is refused.{{else}}Most likely these were helpers of the site itself, which go on working.{{end}}{{end}}</p>{{end}}
 {{- end}}
 {{- end}}
 
 {{/* The time about which there are notes. Argument: a noteList. */}}
-{{define "note-time"}}{{if .Short}}since {{template "time" .Since}}{{else}}within the last {{.Days}} days{{end}}{{end}}
+{{define "note-time"}}{{if .Since.IsZero}}since a time that is not known{{else if .Short}}since {{template "time" .Since}}{{else}}within the last {{.Days}} days{{end}}{{end}}

@@ -504,7 +504,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 		return unknown + agentSays(err)
 	}
 	list := notesOf(answer.Reached, answer, site.Spec, api.NetworkReachedFor, s.now())
-	if list.Unknown && len(list.Rows) == 0 {
+	if list.Unknown && list.Entries() == 0 {
 		return unknown + "The panel cannot read its notes about that at present."
 	}
 	// First the mail server, if a box is there for it, and what was reached first: that is most likely what the site needs.
@@ -542,6 +542,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	}
 	switch {
 	case answer.Since.IsZero():
+		text += " It is not known since when the panel has notes, so more can stop working."
 	case list.Short:
 		text += " The panel has notes since " + backupTime(answer.Since) + ", so what runs more rarely is not among them."
 	default:
