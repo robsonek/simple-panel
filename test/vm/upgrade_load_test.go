@@ -170,6 +170,28 @@ func seen(t *testing.T, spec api.SiteSpec) map[string]int {
 	}
 }
 
+// reloadTimes says when the PHP of a site was reloaded, to the second, as its log has it.
+func reloadTimes(t *testing.T, spec api.SiteSpec) (times []time.Time) {
+	t.Helper()
+	log := string(readOptional("/var/log/simple-panel/sites/" + spec.Domain.String() + "/php.log"))
+	for _, m := range regexp.MustCompile(`(?m)^\[([^]]+)\] NOTICE: Reloading in progress`).FindAllStringSubmatch(log, -1) {
+		at, err := time.ParseInLocation("02-Jan-2006 15:04:05", m[1], time.Local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		times = append(times, at)
+	}
+	return times
+}
+
+// cutOff reports whether a reload of PHP has ended this request: it ran when the reload began, and was given ten seconds more. One
+// that went wrong at another time, sooner or much later has another reason.
+func (a asked) cutOff(reloads []time.Time) bool {
+	return slices.ContainsFunc(reloads, func(at time.Time) bool {
+		return a.begin.Before(at.Add(time.Second)) && a.end.After(at.Add(9*time.Second)) && a.end.Before(at.Add(15*time.Second))
+	})
+}
+
 func networkClosed(t *testing.T, name string) bool {
 	t.Helper()
 	var spec api.SiteSpec
@@ -314,6 +336,11 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 	// Somebody deploys right after it.
 	asSite(t, deployed, "cd /var/www/deployed.test && ln -s releases/2 next && mv -T next current")
 	within(t, time.Minute, "the site can reload its PHP", func() bool { return strings.HasPrefix(asSite(t, deployed, reloadCommand), reloaded) })
+	if times := reloadTimes(t, deployed); len(times) > deployedBefore { // nobody else has the time of a reload to compare
+		if last := times[len(times)-1]; last.Before(began.Add(-time.Second)) || last.After(time.Now()) {
+			t.Errorf("the log of PHP has a reload at %s, and the update began at %s", last, began)
+		}
+	}
 	within(t, 30*time.Second, "visitors get the new release", func() bool { return visitsBody(t, "http://deployed.test/") == "release 2" })
 	within(t, 3*time.Minute, "the agent has looked at all files", func() bool {
 		list, err := call[api.FileList](t, api.OpFileList, struct{}{})
@@ -342,11 +369,11 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 			t.Errorf("%s: %d", what, n)
 		}
 	}
+	reloads := reloadTimes(t, shop)
 	for _, name := range slices.Sorted(maps.Keys(watches)) {
 		n, wrong := watches[name].ends(t)
-		// A reload of PHP lets a request go on for ten seconds, and only that of 20 needs longer.
-		if name == "20 s" && len(wrong) <= 2 && counts["reloads of PHP"] > countsBefore["reloads of PHP"] {
-			wrong = nil
+		if name == "20 s" { // all others end within the ten seconds that a reload of PHP lets them have
+			wrong = slices.DeleteFunc(wrong, func(one asked) bool { return one.cutOff(reloads) })
 		}
 		if len(wrong) > 0 || n < 3 {
 			t.Errorf("%s: %d of %d went wrong", name, len(wrong), n)
