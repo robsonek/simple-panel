@@ -524,6 +524,122 @@ fieldset + fieldset:not([hidden]) {
 	}
 }
 
+/* One thing in each row: its name, how it is, and its button at the right. */
+
+.rows {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.rows > li {
+	padding: 0.625rem 0;
+	border-top: 1px solid var(--tblr-border-color);
+}
+
+.rows > li:first-child {
+	padding-top: 0;
+	border-top: 0;
+}
+
+.rows > li:last-child {
+	padding-bottom: 0;
+}
+
+/* Its children: the name, .fact, and what has the button, which can be missing. */
+.row-line {
+	display: grid;
+	grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) auto;
+	gap: 0.25rem 1rem;
+	align-items: baseline;
+}
+
+.row-line > :first-child {
+	font-weight: var(--tblr-font-weight-semibold);
+	overflow-wrap: anywhere;
+}
+
+.row-line > .fact {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.row-line form {
+	margin: 0;
+}
+
+/* On a phone, how it is stands below its name and the button. */
+@media (max-width: 575.98px) {
+	.row-line {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.row-line > .fact {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+}
+
+/* What is good to know and asks for nothing. */
+.quiet {
+	color: var(--tblr-secondary);
+}
+
+/* What is seldom needed. The line that unfolds it says how it is inside, above all if
+   something there is not as usual. */
+.fold > summary {
+	width: fit-content;
+	overflow-wrap: anywhere;
+}
+
+.fold > summary:hover {
+	text-decoration: underline;
+}
+
+.fold[open] > summary {
+	margin-bottom: 0.75rem;
+}
+
+.fold-title > summary {
+	font-weight: var(--tblr-font-weight-semibold);
+}
+
+/* A second part of a section, below a line. */
+.below {
+	margin-top: 1rem;
+	padding-top: 1rem;
+	border-top: 1px solid var(--tblr-border-color);
+}
+
+/* Text at the left and its button at the right. */
+.spread {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem 1rem;
+
+	> * {
+		min-width: 0;
+	}
+
+	> form {
+		margin: 0;
+	}
+}
+
+/* .facts in as many columns as there is room for. */
+.facts-wide {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+	column-gap: 2rem;
+
+	> div {
+		display: grid;
+		grid-template-columns: 7.5rem minmax(0, 1fr);
+	}
+}
+
 /* Lists of cron jobs and SSH keys */
 
 .entries {
@@ -631,6 +747,7 @@ fieldset + fieldset:not([hidden]) {
 
 /* Outcomes in words can take two lines. */
 .entries .status,
+.row-line .status,
 .cron-result .status {
 	height: auto;
 	padding-top: 0.125rem;

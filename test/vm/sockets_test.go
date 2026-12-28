@@ -389,7 +389,7 @@ func checkNetworksAfterTheUpdate(t *testing.T, b *browser) {
 		}
 		return m[1]
 	}
-	const recommendation = "1 site reaches everything on this server and in its private network"
+	const recommendation = "1 site reaches everything on this server"
 	within(t, time.Minute, "the panel recommends to close the site from before", func() bool { return strings.Contains(b.get(t, "/").body, recommendation) })
 	if closed("shop.test") || !strings.Contains(b.get(t, path("shop.test")+"/network/now").body, ">Open</span>") {
 		t.Error("the update has closed the network of a site")

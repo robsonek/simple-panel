@@ -181,7 +181,9 @@ func checkServices(t *testing.T, b *browser) {
 	}
 	for _, name := range []string{"nginx", "mariadb", "fail2ban"} {
 		before := property(t, name+".service", "MainPID")
-		b.does(t, "restart "+name, "/server/services/restart", url.Values{"service": {name}})
+		if status, _ := b.jobEnds(t, "restart "+name, b.restarts(t, name)); status != "Succeeded" {
+			t.Errorf("restart %s: %s", name, status)
+		}
 		if after := property(t, name+".service", "MainPID"); after == before || after == "0" {
 			t.Errorf("%s: PID %s, then %s", name, before, after)
 		}
@@ -211,7 +213,7 @@ func checkServices(t *testing.T, b *browser) {
 		t.Fatal(err)
 	}
 	before := property(t, "nginx.service", "MainPID")
-	status, _ := b.jobEnds(t, "restart nginx with a broken file", started(t, "restart nginx", b.post(t, "/server/services/restart", url.Values{"service": {"nginx"}})))
+	status, _ := b.jobEnds(t, "restart nginx with a broken file", b.restarts(t, "nginx"))
 	if after := property(t, "nginx.service", "MainPID"); status != "Failed" || after != before {
 		t.Errorf("a broken file: %s, PID %s, then %s", status, before, after)
 	}
@@ -223,6 +225,13 @@ func checkServices(t *testing.T, b *browser) {
 			t.Errorf("%q was restarted", name)
 		}
 	}
+}
+
+// restarts asks for the restart of a service that runs, and returns the page of the job.
+func (b *browser) restarts(t *testing.T, name string) string {
+	t.Helper()
+	const path = "/server/services/restart"
+	return started(t, "restart "+name, b.agree(t, path, b.post(t, path, url.Values{"service": {name}}), "This restarts "))
 }
 
 func bootID(t *testing.T) string {
@@ -305,7 +314,7 @@ func checkManualMode(t *testing.T, b *browser, older string) {
 func (b *browser) installs(t *testing.T, sources ...string) url.Values {
 	t.Helper()
 	updates(t) // the page has the answer then
-	m := regexp.MustCompile(`name="list" value="([0-9a-f]+)"`).FindStringSubmatch(b.get(t, "/server").body)
+	m := regexp.MustCompile(`name="source" value="[a-z]+">\s*<input type="hidden" name="list" value="([0-9a-f]+)"`).FindStringSubmatch(b.get(t, "/server").body)
 	if m == nil {
 		t.Fatal("the page has nothing to install")
 	}

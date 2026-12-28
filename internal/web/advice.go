@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // Some settings of the server are not those of the panel, but decide how well everything runs. The
@@ -22,7 +23,7 @@ type advice struct {
 	Key   string // one of adviceTopics
 	State string // what it advises, see hiddenBy
 
-	Title, Why string
+	Title, Why texts.Text
 
 	Command string // for the server, "" if something has to be done first, or in the panel
 
@@ -149,8 +150,8 @@ func adviceAboutNetwork(s api.ServerStatus) (a advice, ok bool) {
 	if networkBroken(s) == "" || s.NetworkClosed {
 		return advice{}, false
 	}
-	return advice{Key: networkAdvice, State: "all-open", Title: networkTitle, Command: networkCommand,
-		Why: sentenceEnd(capital(s.NetworkProblem)) + " Nothing that worked before is affected, and all sites run as usual. But no site can be closed, so a new one is open and reaches everything on this server and in its private networks. If the server is one that knows no such rules, there is nothing to repair, and you can hide this. The panel tries it again every few minutes. The command shows more."}, true
+	return advice{Key: networkAdvice, State: "all-open", Title: texts.Verbatim(networkTitle), Command: networkCommand,
+		Why: texts.Of("advice.network", "problem", sentenceEnd(capital(s.NetworkProblem)))}, true
 }
 
 // adviceAboutOpenSites is about all sites that reach everything on the server, as they are there and not as the panel wants
@@ -175,47 +176,28 @@ func (h *health) adviceAboutOpenSites() (a advice, ok, known bool) {
 	}
 	slices.SortFunc(a.Sites, func(x, y adviceSite) int { return strings.Compare(x.Name, y.Name) })
 	a.Key, a.State = openAdvice, "open"
-	a.Title = counted(len(a.Sites), "site") + " reach everything on this server and in its private network"
-	if len(a.Sites) == 1 {
-		a.Title = "1 site reaches everything on this server and in its private network"
-	}
-	a.Why = "So does whoever breaks into a site like that: he gets to the applications behind other sites, past their passwords, to services such as a mail server, and to your other servers. " +
-		"Close the network of each site on its tab Network, one after the other, and try it afterwards. What it needs nevertheless, you allow there."
+	a.Title, a.Why = texts.Of("advice.open_title", "n", len(a.Sites)), texts.Of("advice.open", "n", len(a.Sites))
 	return a, true, known
 }
 
 // warns reports whether the advice is a warning as well, until somebody hides it.
 func (a advice) warns() bool { return a.Key == clockAdvice || a.Key == networkAdvice }
 
-var adviceAboutClock = advice{
-	Key: clockAdvice, State: "unsynchronized",
-	Title:   "The clock of this server is not synchronized",
-	Why:     "Nothing sets it by the time of the internet, so it goes wrong little by little. Once it is wrong, nobody can sign in to this panel, and certificates seem to have expired. The command has a program set it. Nothing is interrupted.",
-	Command: "sudo simple-panel server clock",
-}
-
-var adviceAboutRedis = advice{
-	Key: redisAdvice, State: "guess",
-	Title:   "Redis may be unable to write its data to the disk",
-	Why:     "A second process does that. It needs hardly any memory of its own, but Linux can refuse to start it when Redis is large. Then a crash loses what came since the last time, or the files of Redis grow and grow. The command has Linux always start it, and interrupts nothing.",
-	Command: "sudo simple-panel server overcommit",
-}
-
-var adviceAboutNumbers = advice{
-	Key: numbersAdvice, State: "sites",
-	Title:   "A new account can get a number that is meant for sites",
-	Why:     "Every account of a server has a number, and those from 20000 to 29999 are for sites. useradd gives a new account the highest number and one more, so after the first site that is one of these. The command has it stay below them, with two lines in /etc/login.defs, and changes no account that is there already.",
-	Command: "sudo simple-panel server user-numbers",
-}
+var (
+	adviceAboutClock   = advice{Key: clockAdvice, State: "unsynchronized", Title: texts.Of("advice.clock_title"), Why: texts.Of("advice.clock"), Command: "sudo simple-panel server clock"}
+	adviceAboutRedis   = advice{Key: redisAdvice, State: "guess", Title: texts.Of("advice.redis_title"), Why: texts.Of("advice.redis"), Command: "sudo simple-panel server overcommit"}
+	adviceAboutNumbers = advice{Key: numbersAdvice, State: "sites", Title: texts.Of("advice.numbers_title"), Why: texts.Of("advice.numbers"), Command: "sudo simple-panel server user-numbers"}
+	adviceAboutMails   = advice{Key: mailAdvice, State: "none", Title: texts.Of("advice.mails_title"), Why: texts.Of("advice.mails"), Command: "sudo simple-panel notify setup"}
+)
 
 // accountsIn names accounts, some at most, and returns a state that changes with each of them.
-func accountsIn(names []string) (list, state string) {
+func accountsIn(names []string) (list texts.Text, state string) {
 	const most = 10
 	state = fmt.Sprintf("%.16x", sha256.Sum256([]byte(strings.Join(names, ", "))))
-	if len(names) > most {
-		names = append(names[:most:most], fmt.Sprintf("%d more", len(names)-most))
+	if more := len(names) - most; more > 0 {
+		return texts.Of("advice.and_more", "names", strings.Join(names[:most], ", "), "n", more), state
 	}
-	return strings.Join(names, ", "), state
+	return texts.Verbatim(strings.Join(names, ", ")), state
 }
 
 // adviceAboutPeople has no command: whose files belong to an account, only its owner knows. doubt says why it is
@@ -226,17 +208,10 @@ func adviceAboutPeople(people []api.Person, doubt string) advice {
 		names = append(names, fmt.Sprintf("%s (%d)", person.Name, person.UID))
 	}
 	list, state := accountsIn(names)
-	a := advice{Key: peopleAdvice, State: state, Title: "An account has a number that is meant for sites", Why: "The account " + list + " is no site, but has a number from 20000 to 29999, which are for sites. "}
-	if len(names) > 1 {
-		a.Title, a.Why = "Some accounts have a number that is meant for sites", "These accounts are no sites, but have a number from 20000 to 29999, which are for sites: "+list+". "
+	a := advice{Key: peopleAdvice, State: state, Title: texts.Of("advice.people_title", "n", len(names)), Why: texts.Of("advice.people", "n", len(names), "names", list)}
+	if doubt != "" {
+		a.State, a.Why = a.State+"-closed", texts.Of("advice.people_doubt", "n", len(names), "names", list, "doubt", doubt)
 	}
-	if doubt == "" {
-		a.Why += "Nothing is wrong: the panel makes an exception for that, everything works as before, and no site gets such a number. You can hide this."
-	} else {
-		a.State += "-closed"
-		a.Why += "The panel makes an exception for that, which takes up to five minutes for a new account. It is not certain at present that this works everywhere, so ports of its own or services of this server can be closed there: " + doubt + "; if this is all right for you, hide it."
-	}
-	a.Why += " If you would rather have a number below 20000 there, the documentation says how to change it, under Settings of your own."
 	return a
 }
 
@@ -246,35 +221,21 @@ func adviceAboutShared(shared []api.SharedNumber) advice {
 		names = append(names, fmt.Sprintf("%s (%s)", s.Name, s.Site))
 	}
 	list, state := accountsIn(names)
-	return advice{Key: sharedAdvice, State: state, Title: "An account has the same number as a site",
-		Why: "For the system, whoever has the number of a site is that site, so these accounts can do what the site can and no more, and own its files: " + list + ". Its SSH sessions end with those of the site, and the site can neither be deleted nor restored as long as that is so. The documentation says how to change it, under Settings of your own."}
-}
-
-var adviceAboutMails = advice{
-	Key: mailAdvice, State: "none",
-	Title:   "Nobody gets a mail when something needs you",
-	Why:     "What is wrong is only on the dashboard, so whoever does not look there learns of missing backups or a full disk too late. The command asks for a mailbox at any mail provider and for your address, and sends a test mail.",
-	Command: "sudo simple-panel notify setup",
+	return advice{Key: sharedAdvice, State: state, Title: texts.Of("advice.shared_title"), Why: texts.Of("advice.shared", "names", list)}
 }
 
 // swapRoom is what has to be free on the disk, in MB, so that enough is left after the 2 GB.
 const swapRoom = 3 * 2048
 
 func adviceAboutSwap(freeMB int, file bool) advice {
-	a := advice{
-		Key: swapAdvice, Title: "This server has no swap",
-		Why: "When its memory is full, the system ends a program, usually the PHP of a site, and visitors see errors. Swap is a part of the disk that helps out then. ",
-	}
+	a := advice{Key: swapAdvice, Title: texts.Of("advice.swap_title")}
 	switch {
 	case freeMB >= swapRoom || file:
-		a.State, a.Command = "make", "sudo simple-panel server swap"
-		a.Why += "The command makes a file with 2 GB for it. Nothing is interrupted."
+		a.State, a.Command, a.Why = "make", "sudo simple-panel server swap", texts.Of("advice.swap")
 	case freeMB < 0:
-		a.State = "unknown-room"
-		a.Why += "It takes 2 GB of the disk with /, but it is not known how much of that is free. The command is here once it is."
+		a.State, a.Why = "unknown-room", texts.Of("advice.swap_unknown_room")
 	default:
-		a.State = "no-room"
-		a.Why += fmt.Sprintf("It takes 2 GB of the disk with /, but that has only %s left. The command is here once 6 GB are free.", humanSize(int64(freeMB)<<20))
+		a.State, a.Why = "no-room", texts.Of("advice.swap_no_room", "free", humanSize(int64(freeMB)<<20))
 	}
 	return a
 }
@@ -308,13 +269,11 @@ func adviceAboutPool(memoryMB int, db api.DatabaseMemory) (a advice, ok bool) {
 	a.Key = poolAdvice
 	switch {
 	case db.DataMB*2 > db.PoolMB*3 && size*4 >= db.PoolMB*5:
-		a.State, a.Title = fmt.Sprintf("%s%d", poolRaise, size), "MariaDB has too little memory for its data"
-		a.Why = fmt.Sprintf("It can keep %s of its data in the memory, but has %s. It reads the rest from the disk again and again, which makes sites slow. The command gives it %s and restarts it: for some seconds, sites have no database.",
-			megabytes(db.PoolMB), megabytes(db.DataMB), megabytes(size))
+		a.State, a.Title = fmt.Sprintf("%s%d", poolRaise, size), texts.Of("advice.pool_small_title")
+		a.Why = texts.Of("advice.pool_small", "now", megabytes(db.PoolMB), "data", megabytes(db.DataMB), "size", megabytes(size))
 	case db.PoolMB*100 > memoryMB*poolLarge && memoryMB-db.PoolMB < poolRest && db.PoolMB > size:
-		a.State, a.Title = fmt.Sprintf("%s%d", poolLower, size), "MariaDB may take too much of the memory"
-		a.Why = fmt.Sprintf("It may take %s of the %s that this server has. Then too little is left for the PHP of the sites, the system ends some of it, and visitors see errors. The command leaves it %s and restarts it: for some seconds, sites have no database.",
-			megabytes(db.PoolMB), megabytes(memoryMB), megabytes(size))
+		a.State, a.Title = fmt.Sprintf("%s%d", poolLower, size), texts.Of("advice.pool_large_title")
+		a.Why = texts.Of("advice.pool_large", "now", megabytes(db.PoolMB), "memory", megabytes(memoryMB), "size", megabytes(size))
 	default:
 		return advice{}, false
 	}
@@ -368,9 +327,9 @@ func (h *health) aboutSettings(hidden map[string]string) {
 		h.Advice = append(h.Advice, a)
 		switch a.Key { // the others can wait
 		case networkAdvice:
-			h.warn(warning{Key: networkAdvice, Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: a.Why})
+			h.warn(warning{Key: networkAdvice, Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: adviceSection, Title: texts.InEnglish(a.Title), Command: a.Command, Text: texts.InEnglish(a.Why)})
 		case clockAdvice:
-			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command,
+			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: adviceSection, Title: texts.InEnglish(a.Title), Command: a.Command,
 				Text: "Once it is wrong, nobody can sign in to this panel any more. To have a program set it, run on the server:"})
 		}
 	}

@@ -49,8 +49,8 @@
     <ul class="entries">
       {{range $advice := .Advice -}}
       <li id="advice-of-{{.Key}}">
-        <strong class="entry-title">{{.Title}}</strong>
-        <p class="mb-0">{{.Why}}</p>
+        <strong class="entry-title">{{say .Title}}</strong>
+        <p class="mb-0">{{say .Why}}</p>
         {{with .Sites}}<p class="mb-0">{{range $i, $site := .}}{{if $i}}, {{end}}<a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>{{end}}
         {{with .Command}}<code class="cron-command advice-command" id="command-{{$advice.Key}}">{{.}}</code>{{end}}
         <div class="entry-actions">
@@ -58,7 +58,7 @@
           <form method="post" action="/server/advice/hide">
             <input type="hidden" name="key" value="{{.Key}}">
             <input type="hidden" name="state" value="{{.State}}">
-            <button class="btn">Hide<span class="visually-hidden">: {{.Title}}</span></button>
+            <button class="btn">Hide<span class="visually-hidden">: {{say .Title}}</span></button>
           </form>
         </div>
       </li>
@@ -73,12 +73,12 @@
       <ul class="entries">
         {{range . -}}
         <li id="hidden-advice-of-{{.Key}}">
-          <strong class="entry-title">{{.Title}}</strong>
+          <strong class="entry-title">{{say .Title}}</strong>
           <p class="mb-0">It comes back by itself once the panel would recommend something else.</p>
           <div class="entry-actions">
             <form method="post" action="/server/advice/show">
               <input type="hidden" name="key" value="{{.Key}}">
-              <button class="btn">Show again<span class="visually-hidden">: {{.Title}}</span></button>
+              <button class="btn">Show again<span class="visually-hidden">: {{say .Title}}</span></button>
             </form>
           </div>
         </li>
@@ -111,7 +111,7 @@
         {{with .Missing}}<p class="mb-0">{{.}}</p>{{end}}{{with .Install}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
         {{with .Enable}}<p class="mb-0">It does not start again with the server. To change that, run on the server: <code>{{.}}</code></p>{{end}}
         {{if .Button -}}
-        {{with .Without}}<p class="mb-0">{{.}}</p>{{end}}{{with .Effect}}<p class="mb-0">{{.}}</p>{{end}}
+        {{with .Without}}<p class="mb-0">{{.}}</p>{{end}}
         <div class="entry-actions">
           <form method="post" action="/server/services/restart">
             <input type="hidden" name="service" value="{{.Name}}">
