@@ -985,7 +985,9 @@ func (h *health) skipSites() {
 	changing := h.changingSites()
 	for _, site := range h.Sites {
 		name := site.Spec.Domain.String()
-		all := func(reason string) { h.skip(name, name, reason, slices.Concat(aboutOneSite, aboutSavedSites)...) }
+		all := func(reason string) {
+			h.skip(name, name, reason, slices.Concat(aboutOneSite, aboutSavedSites, []string{"ssh-sites"})...)
+		}
 		switch {
 		case site.Status() == store.SiteWorking || changing[site.Spec.Domain]:
 			all("It is being changed right now.")
@@ -1285,5 +1287,5 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 
 // sshNeedsAttention reports whether the layout shows a warning about SSH.
 func sshNeedsAttention(ssh api.SSHStatus) bool {
-	return ssh.Passwords || ssh.Root || len(ssh.Exceptions) > 0 || ssh.Unclear || ssh.Stale || ssh.Broken || ssh.Down
+	return ssh.Passwords || ssh.Root || len(ssh.Exceptions) > 0 || ssh.Unclear || ssh.Stale || ssh.Broken || ssh.Down || len(ssh.ShutOut) > 0 || ssh.ShutOutUnknown
 }

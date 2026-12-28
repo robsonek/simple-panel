@@ -38,6 +38,11 @@ const maxExceptions = 5
 // serverStatus implements api.OpServerStatus.
 func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (api.ServerStatus, error) {
 	server := a.machine()
+	shut, err := a.shutOutSites()
+	if err != nil {
+		slog.Warn("cannot tell whether sites can be reached over SSH", "error", err)
+	}
+	server.SSH.ShutOut, server.SSH.ShutOutUnknown = shut, err != nil
 	conf, err := sshd.Effective(ctx, a.run)
 	var exit *sysrun.ExitError
 	if errors.As(err, &exit) && exit.Code > 0 && ctx.Err() == nil { // not ended by a signal, as at the end of the agent
@@ -48,7 +53,8 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	if err != nil {
 		return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
 	}
-	status := api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root, Port: conf.Ports()[0]}
+	status := server.SSH
+	status.Passwords, status.Root, status.Port = conf.Passwords(), conf.Root, conf.Ports()[0]
 	// sshd leaves out what only holds for some connections.
 	lines, err := sshd.Lines(a.root)
 	if err != nil {

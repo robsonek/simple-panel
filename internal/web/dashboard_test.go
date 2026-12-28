@@ -411,6 +411,7 @@ func TestTheDashboardLooksAtTheWaysIn(t *testing.T) {
 		"The firewall is off":                            func(p *serverPanel) { p.firewall.Active = false },
 		"The firewall lets in whatever no rule is about": func(p *serverPanel) { p.firewall.Incoming = "allow" },
 		"No SSH server runs":                             func(p *serverPanel) { p.status.SSH.Down = true },
+		"Nobody can log in to a.example over SSH":        func(p *serverPanel) { p.status.SSH.ShutOut = []ident.Domain{domain("a.example")} },
 	} {
 		p := newServerPanel(t)
 		if page := p.get("/"); strings.Contains(page.text(), want) || !strings.Contains(page.text(), "is in order") {

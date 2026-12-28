@@ -93,7 +93,7 @@
   <li><a href="/sites/{{.ID}}/ssh">Add your SSH key</a>. That page then says how to log in.</li>
   <li>{{if .Laravel}}Put the project into <code>{{.Dir}}</code>, so that <code>artisan</code> is there{{else}}Copy the files to <code>{{.Dir}}</code>, for example over SFTP{{end}}.</li>
   {{if .Databases}}<li>If the site needs one, <a href="/sites/{{.ID}}/databases">create a database</a>.</li>{{end}}
-  {{if .Closed}}<li>If it uses something else on this server or in a private network, such as a mail server at <code>127.0.0.1</code>, PostgreSQL or a Redis of your own, <a href="/sites/{{.ID}}/network">allow that</a>. Until then it gets "Connection refused" there.</li>{{end}}
+  {{if .Closed}}<li>If it uses something else on this server or in a private network, such as a mail server at <code>127.0.0.1</code>, PostgreSQL or a Redis of your own, <a href="/sites/{{.ID}}/network">allow that</a>. Until then it gets "Connection refused" or "Could not connect to server" there.</li>{{end}}
 </ol>
 {{template "guide" .}}
 {{- end}}

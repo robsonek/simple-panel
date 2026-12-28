@@ -1651,6 +1651,48 @@ func TestLongNamesAreTold(t *testing.T) {
 	}
 }
 
+// Each site that nobody gets into is told of, also if it comes later, and those that were told of are no news again. The title
+// is about one site or has only their number, as the panel writes it.
+func TestSitesThatNobodyGetsInto(t *testing.T) {
+	shut := func(names ...string) status.Report {
+		title := "Nobody can log in to " + names[0] + " over SSH"
+		if len(names) > 1 {
+			title = fmt.Sprintf("Nobody can log in to %d sites over SSH", len(names))
+		}
+		return with(status.Problem{Key: "ssh-sites", Level: status.Warning, Names: names, Title: title, Text: "The tab SSH of " + names[0] + " says why."})
+	}
+	w := newWalk(t)
+	w.quiet(6, shut("a.test"))
+	w.wants("new: Nobody can log in to a.test over SSH", shut("a.test"))
+	w.quiet(10, shut("a.test"))
+	w.quiet(6, shut("a.test", "b.test"))
+	w.wants("new: Nobody can log in to 2 sites over SSH", shut("a.test", "b.test"))
+	if _, text := tells(w.last, "web1", "", false); !strings.Contains(text, "b.test") {
+		t.Errorf("the mail does not say which: %s", text)
+	}
+	// One of them is well again: nobody has to know, because the other one is not, and that one is no news.
+	w.quiet(20, shut("b.test"))
+	w.quiet(3, with())
+	w.wants("gone: Nobody can log in to 2 sites over SSH", with())
+	if _, text := tells(w.last, "web1", "", false); !strings.Contains(text, "a.test") || !strings.Contains(text, "b.test") {
+		t.Errorf("the mail does not say which are well again: %s", text)
+	}
+	w.quiet(20, with())
+
+	// Of hundreds, the first ones are told apart, and the mail has the number of the rest.
+	var many []string
+	for i := range 300 {
+		many = append(many, fmt.Sprintf("s%03d.test", i))
+	}
+	w = newWalk(t)
+	w.quiet(6, shut(many...))
+	w.wants("new: Nobody can log in to 300 sites over SSH", shut(many...))
+	if _, text := tells(w.last, "web1", "", false); !strings.Contains(text, "s029.test") || !strings.Contains(text, "and 270 more") || strings.Contains(text, "s030.test") {
+		t.Errorf("the mail about many: %s", text)
+	}
+	w.quiet(20, shut(many...))
+}
+
 // A single file behind many urgent problems has no text in the mail, and its title does not say which one it is.
 func TestASingleFileIsNamed(t *testing.T) {
 	var all []status.Problem

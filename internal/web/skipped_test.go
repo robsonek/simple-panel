@@ -105,12 +105,13 @@ func (p *serverPanel) coversOf() map[string]func() {
 			p.status.Started = p.time.Add(-time.Minute)
 			p.updates.Soon = p.updates.Tried.IsZero()
 		},
-		"SSH cannot read its files": func() { p.status.SSH = api.SSHStatus{Broken: true} },
+		"SSH cannot read its files":            func() { p.status.SSH = api.SSHStatus{Broken: true, ShutOut: p.status.SSH.ShutOut} },
+		"nobody knows who gets into the sites": func() { p.status.SSH.ShutOut, p.status.SSH.ShutOutUnknown = nil, true },
 		"SSH is not clear": func() {
-			p.status.SSH = api.SSHStatus{Unclear: true}
+			p.status.SSH = api.SSHStatus{Unclear: true, ShutOut: p.status.SSH.ShutOut}
 		},
 		"SSH is not clear, with exceptions": func() {
-			p.status.SSH = api.SSHStatus{Unclear: true, Exceptions: []string{"Match User x"}}
+			p.status.SSH = api.SSHStatus{Unclear: true, Exceptions: []string{"Match User x"}, ShutOut: p.status.SSH.ShutOut}
 		},
 		"the rules for the network were not looked at": func() {
 			p.status.NetworkProblem, p.status.NetworkLoose, p.status.NetworkWaited, p.status.NetworkUnknown = "", "", "", true

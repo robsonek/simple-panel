@@ -38,6 +38,8 @@ The line **Network** of a site has "open" or "closed", and the exceptions of a c
 
 "closed by its settings" means that the server is to close the network, but that it is not certain whether the rules for that are in place. If something is wrong with them, that is among the problems. In the same way, "open by its settings" is a site that may still be refused something, because the rules could not be changed when it was opened. The user of a site always reads "by its settings": how the server is protected, only its administrator learns.
 
+If something of your site cannot connect to a service, this line says whether the network is closed and what is allowed besides. It is changed in the panel, see [If something is refused](sites.md#if-something-is-refused).
+
 ## The exit code
 
 | Exit code | What it means |
@@ -156,6 +158,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `ssh-old-config` | The SSH server has not read its files since somebody has changed them |
 | `ssh-config` | The SSH server cannot read its configuration |
 | `ssh-down` | No SSH server runs |
+| `ssh-sites` | Nobody gets into sites over SSH, because it is not certain that the SSH server keeps them apart |
 | `firewall-off` | There is no firewall, or it is off |
 | `firewall-open` | The firewall lets in whatever no rule is about |
 | `backup-none` | The server makes no backups |

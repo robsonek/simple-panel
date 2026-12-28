@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
@@ -104,6 +106,35 @@ func (a *Agent) keepExpiry(user, day string) error {
 		return a.remove(expiryPath)
 	}
 	return a.writeJSON(expiryPath, kept)
+}
+
+// shutOutSites returns the sites with keys of the panel that shutOut keeps everybody out of at present.
+func (a *Agent) shutOutSites() (sites []ident.Domain, err error) {
+	accts, err := a.loadAccounts()
+	if err != nil || len(accts.Users) == 0 {
+		return nil, err
+	}
+	data, err := os.ReadFile(a.at("/etc/shadow"))
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Split(strings.TrimSpace(line), ":")
+		if len(fields) != 9 || fields[7] != closedDay {
+			continue
+		}
+		acct, ours := accts.Users[fields[0]]
+		if !ours {
+			continue
+		}
+		if keys, err := a.exists(sshKeysPath(fields[0])); err != nil {
+			return nil, err
+		} else if keys {
+			sites = append(sites, acct.Domain)
+		}
+	}
+	slices.SortFunc(sites, func(a, b ident.Domain) int { return strings.Compare(a.String(), b.String()) })
+	return sites, nil
 }
 
 // closedByOwner says that somebody else than the panel has closed an account, or returns "".

@@ -725,7 +725,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 		s.reachedLately(ctx, site, kept, form),
 		"- Ends: each connection to one of these that the site has at that moment.",
 		"- Try it afterwards: have the site send a mail, such as one for a lost password, and use what needs another server or service.",
-		"- If something does not work any more: the tab Network lists what was refused and what the site has reached before, and its log most likely has \"Connection refused\", or for UDP \"Operation not permitted\". Allow just that there, or let the site reach everything again.")
+		"- If something does not work any more: the tab Network lists what was refused and what the site has reached before, and its log most likely has \"Connection refused\" or \"Could not connect to server\", or for UDP \"Operation not permitted\". Allow just that there, or let the site reach everything again.")
 	return networkChange{Title: "Close the network of " + name, Lines: lines, After: kept, Before: &kept}, ""
 }
 
@@ -970,7 +970,7 @@ func (s *server) removeException(_ context.Context, site store.Site, _ *networkT
 		lines = append(lines, "- Goes on without an exception: "+stays+".")
 	}
 	if !all {
-		lines = append(lines, "- Ends: each other connection there that the site has at that moment. What needs it gets \"Connection refused\", or over UDP \"Operation not permitted\".")
+		lines = append(lines, "- Ends: each other connection there that the site has at that moment. What needs it gets \"Connection refused\" or \"Could not connect to server\", or over UDP \"Operation not permitted\".")
 	}
 	lines = append(lines, "- Still allowed one by one: "+left+".")
 	return networkChange{Title: "No longer allow " + texts[i] + " for " + name, Lines: lines, After: after, Before: &after}, ""
