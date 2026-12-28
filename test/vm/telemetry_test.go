@@ -142,17 +142,26 @@ func TestPHPReportsNothing(t *testing.T) {
 	answersPHP(t, spec, "8.4")
 	unit := fpmUnit(spec) + ".service"
 	reload := func() { t.Helper(); output(t, "/usr/bin/systemctl", "reload", unit) }
-	before, _ := w.reports()
-	reload()
-	output(t, "/usr/bin/systemctl", "restart", unit)
-	output(t, "/usr/sbin/php-fpm8.4", "--test")
+	kept, _ := w.reports()
+	if len(kept) == 0 {
+		t.Error("no report has stayed here so far")
+	}
+	// One after the other: a reload is over for systemd before PHP has begun anew, and a restart would come before its report.
+	for _, step := range []struct {
+		what string
+		do   func()
+	}{
+		{"a reload", reload},
+		{"a restart", func() { output(t, "/usr/bin/systemctl", "restart", unit) }},
+		{"a test of the configuration", func() { output(t, "/usr/sbin/php-fpm8.4", "--test") }},
+	} {
+		before := len(kept)
+		step.do()
+		within(t, 20*time.Second, "a report of "+step.what+" has stayed here", func() bool { kept, _ = w.reports(); return len(kept) > before })
+	}
 	answersPHP(t, spec, "8.4")
 	silent("a site")
-	if kept, _ := w.reports(); len(before) == 0 || len(kept) < len(before)+3 {
-		t.Errorf("reports that stayed here: %d, then %d after a reload, a restart and a test\n%s", len(before), len(kept), kept)
-	} else {
-		t.Logf("%d reports stayed here, the last one: %s", len(kept), kept[len(kept)-1])
-	}
+	t.Logf("%d reports stayed here, the last one: %s", len(kept), kept[len(kept)-1])
 	if got := mustRun(t, "telemetry"); !strings.Contains(string(got), "stay on this server") {
 		t.Errorf("simple-panel telemetry: %s", got)
 	}

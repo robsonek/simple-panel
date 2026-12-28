@@ -694,6 +694,13 @@ func TestStateOnTheServerAfterAFailure(t *testing.T) {
 	wantText(t, "a deletion that failed", p.get(sitePath(site)+"/server"), "before the job that failed")
 }
 
+// All other tests give the agent another time.
+func TestHowLongAPageWaits(t *testing.T) {
+	if wait := newServer(newPanel(t).Deps).agentTimeout; wait < time.Second || wait > 5*time.Second {
+		t.Errorf("a page waits for %s: the agent needs a moment, and nobody waits for long", wait)
+	}
+}
+
 func TestPagesLoadWithoutTheAgent(t *testing.T) {
 	p := sitesPanel(t)
 	site := p.activeSite("a.example", "php", "8.5")
@@ -729,10 +736,11 @@ func TestPagesLoadWithoutTheAgent(t *testing.T) {
 		if res := p.confirm(p.createSite("domain", name+"-old.example", "php", "8.4")); res.StatusCode != 303 {
 			t.Errorf("%s: known version: %d %s", name, res.StatusCode, res.text())
 		}
-		if d := time.Since(start); d > 5*time.Second {
+		if d := time.Since(start); d > 30*time.Second { // nothing ends the wait of the agent before the test does
 			t.Errorf("%s: took %v", name, d)
 		}
 	}
+	p.agentTimeout = time.Minute
 	p.hasPHP()
 	wantText(t, "no PHP", p.get("/sites/new"), "No PHP version is installed")
 }

@@ -1,0 +1,439 @@
+// Package texts has what the pages of the panel say, in files: one for each page and language, such as
+// en/sites_list.json. English is the source, and stands in for whatever another language lacks. A
+// language is a directory, and needs nothing in the program but its rule for plurals (plurals.go).
+//
+// A file has names and texts, and the key of a text is the name of the file, a point and its name:
+//
+//	{
+//	  "title": "Sites",
+//	  "older": {"one": "{n} older backup", "other": "{n} older backups"},
+//	  "hint": "The page [Disk space](disk) shows what **{site}** takes. Run `du -h` there."
+//	}
+//
+// {site} is a value that whoever shows the text gives. ** is around bold text, ` around code, and
+// [words](disk) is a link, to where the value disk says. There is no other mark and no HTML, and no
+// text begins or ends with a space, because no sentence is put together from pieces. A sign that
+// would be a mark, or begin HTML as in "mysql <file", comes in as a value.
+//
+// A text whose words depend on a number has a form for each category of CLDR that the language has.
+// The number is always the value n, and written with a sign for the thousands. A form can do without
+// {n} only if all do, or if it is for a single number, as "one" is in English. All other values, links
+// and code are the same in each form and in each language. Two numbers in one sentence are two texts with
+// a form each, as values of a third one.
+//
+// Templates show a text with {{text "sites_list.hint" "site" .Domain "disk" "/server/disk"}}. Go code
+// hands on Of("sites_list.hint", "site", domain, "disk", "/server/disk"), which has no language, and
+// the template writes it with {{say .Hint}}.
+package texts
+
+import (
+	"bytes"
+	"crypto/rand"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+//go:embed */*.json
+var files embed.FS
+
+// all has the languages of the program. The tests load them as well, so none that is broken is released.
+var all = sync.OnceValue(func() map[string]*Language {
+	languages, err := Load(files)
+	if err != nil {
+		panic(err)
+	}
+	return languages
+})
+
+// English is the language of the panel, as long as nobody can choose one.
+func English() *Language { return all()[source] }
+
+// Text is a text that is not written in any language yet. nil is none, which is false in a template.
+type Text interface {
+	// String never is the text, but something that no page is sent with: see FindUnwritten.
+	String() string
+	text()
+}
+
+// mark tells a Text that was printed without a language from everything else that a page shows. A visitor
+// of a site can write into a log that the panel shows, so nobody may know it: it is another one each time
+// that the program starts, and no page with it is ever sent.
+var mark = rand.Text()
+
+func unwritten(what string) string { return "[a text without its language " + mark + " " + what + "]" }
+
+// FindUnwritten returns the key of a Text that somebody has printed on a page without a language, or "" if there is
+// none. No escaping changes the mark, so it is also found in an address.
+func FindUnwritten(page []byte) string {
+	_, after, found := bytes.Cut(page, []byte(mark))
+	if !found {
+		return ""
+	}
+	if key := key.Find(after[:min(len(after), 100)]); key != nil {
+		return string(key)
+	}
+	return "without a key"
+}
+
+// key is that of a text, after a space as it is or in an address.
+var key = regexp.MustCompile(`[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*`)
+
+type keyed struct {
+	key   string
+	pairs []any
+}
+
+type verbatim string
+
+// Of returns the text with a key. The pairs are the names of its values and the values. The key and the
+// names are always written out, so that a test can compare them with the files, and it also looks at the
+// types of the values. There are
+//
+//   - strings and whole numbers, also with a type of their own, and what has a String, such as a domain,
+//   - a time.Time, which is written with the minute, and a Day,
+//   - another Text,
+//   - a list of all of these, which becomes "a, b and c".
+//
+// Everything else is an error, because it would come out as Go writes it: a time.Duration, a fraction,
+// true, nil. So is an error: say what is wrong with a text, or show the message with Verbatim if it is
+// from the agent and meant for the owner.
+//
+// A string or a list that is empty leaves its place empty. It can come from outside, and that must not
+// cost the page: where it can be empty, choose another text for that. The address of a link is refused if
+// it leads nowhere, so it is written out or made of a number or a name that was checked, and never what
+// somebody else has chosen.
+func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
+
+// Verbatim is for what no file has, as it is the same in every language: what the agent says, the
+// title of a job, a name.
+func Verbatim(words string) Text { return verbatim(words) }
+
+func (k *keyed) String() string   { return unwritten(k.key) }
+func (v verbatim) String() string { return unwritten("words as they are") }
+func (k *keyed) text()            {}
+func (v verbatim) text()          {}
+
+// Day is a value for a text that shows only the date of a time, in UTC. A time.Time is written with
+// the minute, and a browser shows it in its own time zone.
+type Day time.Time
+
+// InEnglish writes a text, or a string, for what stays English, such as the status report and the mails,
+// and for sentences of the program that have not moved into the files yet. One that cannot be written,
+// because it has other values than it takes, must not take the rest of a report with it: it says so in
+// its place, and the log says why. In a test it panics.
+func InEnglish(shown any) string { return inEnglish(English(), shown, testing.Testing()) }
+
+func inEnglish(english *Language, shown any, test bool) string {
+	words, err := english.Plain(shown)
+	if err == nil {
+		return words
+	}
+	if test {
+		panic(err)
+	}
+	slog.Error("a text of the panel cannot be written", "error", err)
+	what := "A text"
+	if k, ok := shown.(*keyed); ok && k != nil {
+		what = "The text " + k.key
+	}
+	return "(" + what + " is missing here. That is a mistake in the panel.)"
+}
+
+// Language writes texts.
+type Language struct {
+	Tag     string // for the attribute lang
+	entries map[string]*entry
+}
+
+// HTML writes a Text, or a string that has not moved into the files yet. Whatever the values are, they
+// are escaped and their marks count as nothing. HTML that a template has made passes.
+func (l *Language) HTML(shown any) (template.HTML, error) {
+	if made, ok := shown.(template.HTML); ok {
+		return made, nil
+	}
+	words, err := l.write(shown, true)
+	return template.HTML(words), err
+}
+
+// Text is HTML(Of(key, pairs...)), for the templates.
+func (l *Language) Text(key string, pairs ...any) (template.HTML, error) {
+	return l.HTML(Of(key, pairs...))
+}
+
+// Plain is HTML without marks and without escaping, for the title of a page and for a mail.
+func (l *Language) Plain(shown any) (string, error) { return l.write(shown, false) }
+
+// Time writes a time as the pages do.
+func (l *Language) Time(t time.Time) (string, error) { return l.date("language.time", t) }
+
+// Names returns the names of the values that each text takes, by its key.
+func (l *Language) Names() map[string][]string {
+	names := map[string][]string{}
+	for key, e := range l.entries {
+		names[key] = e.names
+	}
+	return names
+}
+
+func (l *Language) write(shown any, html bool) (string, error) {
+	w := &writer{language: l, html: html}
+	switch shown := shown.(type) {
+	case Text:
+		err := w.text(shown)
+		return w.String(), err
+	case string:
+		w.words(shown)
+		return w.String(), nil
+	}
+	return "", fmt.Errorf("texts: a %T is no text", shown)
+}
+
+func (l *Language) date(key string, t time.Time) (string, error) {
+	t = t.UTC()
+	months, err := l.Plain(Of("language.months"))
+	if err != nil {
+		return "", err
+	}
+	pairs := []any{"day", t.Day(), "month", strings.Fields(months)[t.Month()-1], "year", t.Year()}
+	if key == "language.time" {
+		pairs = append(pairs, "clock", t.Format("15:04"))
+	}
+	return l.Plain(Of(key, pairs...))
+}
+
+// writer makes one text.
+type writer struct {
+	strings.Builder
+	language *Language
+	html     bool
+}
+
+func (w *writer) words(words string) {
+	if w.html {
+		words = template.HTMLEscapeString(words)
+	}
+	w.WriteString(words)
+}
+
+func (w *writer) text(t Text) error {
+	switch t := t.(type) {
+	case verbatim:
+		w.words(string(t))
+		return nil
+	case commas:
+		for i, one := range t {
+			if i > 0 {
+				w.words(", ")
+			}
+			if err := w.text(one); err != nil {
+				return err
+			}
+		}
+		return nil
+	case item:
+		return w.value("", t.value)
+	case *keyed:
+		if t != nil {
+			return w.keyed(t)
+		}
+	}
+	return fmt.Errorf("texts: a %T is no text", t)
+}
+
+func (w *writer) keyed(k *keyed) error {
+	e := w.language.entries[k.key]
+	if e == nil {
+		return fmt.Errorf("texts: there is no text %q", k.key)
+	}
+	values, err := e.values(k.pairs)
+	if err != nil {
+		return fmt.Errorf("texts: %s: %w", k.key, err)
+	}
+	form := ""
+	if e.plural != nil {
+		_, size, _ := integer(values["n"]) // values has looked at it
+		form = e.plural.of(size)
+	}
+	parts, ok := e.forms[form]
+	if !ok {
+		return fmt.Errorf("texts: %s has no form %s", k.key, form)
+	}
+	// What a translation lacks is English, with all that is in it.
+	defer func(l *Language) { w.language = l }(w.language)
+	w.language = e.language
+	if err := w.parts(parts, values); err != nil {
+		return fmt.Errorf("texts: %s: %w", k.key, err)
+	}
+	return nil
+}
+
+// values returns the values by their names. There have to be exactly those that the text takes.
+func (e *entry) values(pairs []any) (map[string]any, error) {
+	values := map[string]any{}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		name, _ := pairs[i].(string)
+		values[name] = pairs[i+1]
+	}
+	for _, name := range e.names {
+		if _, ok := values[name]; !ok {
+			return nil, fmt.Errorf("it lacks the value %s", name)
+		}
+	}
+	if len(pairs) != 2*len(e.names) {
+		return nil, fmt.Errorf("it takes the values %q and got %d", e.names, len(pairs)/2)
+	}
+	if n, ok := values["n"]; ok {
+		if _, _, whole := integer(n); !whole {
+			return nil, fmt.Errorf("its value n is a %T and no whole number", n)
+		}
+	}
+	return values, nil
+}
+
+func (w *writer) parts(parts []part, values map[string]any) error {
+	for _, p := range parts {
+		switch p.kind {
+		case words:
+			w.words(p.text)
+			continue
+		case value:
+			if err := w.value(p.text, values[p.text]); err != nil {
+				return err
+			}
+			continue
+		}
+		begin, end := p.kind.tags()
+		if p.kind == link {
+			target, err := linkTarget(values[p.text])
+			if err != nil {
+				return fmt.Errorf("the link %s: %w", p.text, err)
+			}
+			begin = `<a href="` + template.HTMLEscapeString(target) + `">`
+		}
+		if !w.html {
+			begin, end = "", ""
+		}
+		w.WriteString(begin)
+		if err := w.parts(p.in, values); err != nil {
+			return err
+		}
+		w.WriteString(end)
+	}
+	return nil
+}
+
+// linkTarget lets no address through that a browser would run, or that only looks like one of the panel.
+func linkTarget(value any) (string, error) {
+	target, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("a %T is no address", value)
+	}
+	inPanel := strings.HasPrefix(target, "/") && !strings.HasPrefix(target, "//") && !strings.ContainsAny(target, "\\\t\r\n")
+	if !inPanel && !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "https://") && !strings.HasPrefix(target, "http://") {
+		return "", errors.New("this is no address for a link") // which is not for the log
+	}
+	return target, nil
+}
+
+func (w *writer) value(name string, value any) error {
+	switch v := value.(type) {
+	case Text:
+		return w.text(v)
+	case time.Time:
+		at, err := w.language.Time(v)
+		if w.html {
+			w.WriteString(`<time datetime="` + v.UTC().Format(time.RFC3339) + `">` + template.HTMLEscapeString(at) + `</time>`)
+		} else {
+			w.words(at)
+		}
+		return err
+	case Day:
+		day, err := w.language.date("language.day", time.Time(v))
+		w.words(day)
+		return err
+	case error, time.Duration, time.Month, time.Weekday, *time.Time:
+		return fmt.Errorf("the value %s is a %T", name, value)
+	}
+	of := reflect.ValueOf(value)
+	if v, ok := value.(fmt.Stringer); ok && name != "n" && (of.Kind() != reflect.Pointer || !of.IsNil()) { // such as a domain
+		w.words(v.String())
+		return nil
+	}
+	switch {
+	case of.Kind() == reflect.String:
+		w.words(of.String())
+		return nil
+	case of.Kind() == reflect.Slice && of.Type().Elem().Kind() != reflect.Uint8: // which would be bytes
+		list := make([]Text, of.Len())
+		for i := range list {
+			list[i] = item{of.Index(i).Interface()}
+		}
+		return w.list(list)
+	}
+	if negative, size, ok := integer(value); ok {
+		digits := strconv.FormatUint(size, 10)
+		if name == "n" { // others can be ports, years or the numbers of jobs
+			sign, err := w.language.Plain(Of("language.thousands"))
+			if err != nil {
+				return err
+			}
+			for at := len(digits) - 3; at > 0; at -= 3 {
+				digits = digits[:at] + sign + digits[at:]
+			}
+		}
+		if negative {
+			digits = "-" + digits
+		}
+		w.words(digits)
+		return nil
+	}
+	return fmt.Errorf("the value %s is a %T", name, value)
+}
+
+func (w *writer) list(list []Text) error {
+	switch len(list) {
+	case 0:
+		return nil
+	case 1:
+		return w.text(list[0])
+	case 2:
+		return w.text(Of("language.and", "list", list[0], "last", list[1]))
+	}
+	return w.text(Of("language.and", "list", commas(list[:len(list)-1]), "last", list[len(list)-1]))
+}
+
+// commas is a list without its last element.
+type commas []Text
+
+func (commas) String() string { return unwritten("a list") }
+func (commas) text()          {}
+
+// item is one of a list.
+type item struct{ value any }
+
+func (item) String() string { return unwritten("in a list") }
+func (item) text()          {}
+
+// integer returns a whole number without its sign, because plurals do not depend on that.
+func integer(value any) (negative bool, size uint64, ok bool) {
+	switch v := reflect.ValueOf(value); v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if n := v.Int(); n < 0 {
+			return true, -uint64(n), true
+		}
+		return false, uint64(v.Int()), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return false, v.Uint(), true
+	}
+	return false, 0, false
+}

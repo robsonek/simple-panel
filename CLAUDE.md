@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites behind nginx, MariaDB, Let's Encrypt, cron jobs, SSH/SFTP, a firewall and backups. One Go binary, no npm, no frontend build. Everything in the program (UI, messages, comments, commits) is English only, and there are no translations.
+simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites behind nginx, MariaDB, Let's Encrypt, cron jobs, SSH/SFTP, a firewall and backups. One Go binary, no npm, no frontend build. Everything in the program (UI, messages, comments, commits) is in English. The texts of the pages move page by page into files, so that a translation will only add files, and the rule for its plurals if that is not there; there is none yet, and no choice of a language.
 
 ## Commands
 
@@ -98,6 +98,16 @@ A site with PHP can also have programs that run all the time, such as a worker o
 - The names of tabs, buttons and fields are bold in the pages and written as in the panel. `TestBoldNamesAreThoseOfThePanel` finds one that has changed. Bold text that is no name ends with a punctuation mark.
 - The VM tests run commands from `backups.md`, `recovery.md`, `php-without-sury.md`, `laravel.md`, `wordpress.md` and `deployment.md` as they stand there, also the `deploy.php` of the last one, with a real Laravel, WordPress and Deployer. The lines for Redis they take from the page of the panel.
 - Write for the owner of a server who is no administrator: first what to do, then why, and only what the present version can do.
+
+## Texts of the pages
+
+- What a page says is in `internal/web/texts/en/PAGE.json`, named like its template, and in `common.json` if several pages say it. The comment at the top of `internal/web/texts/texts.go` describes the format: `{name}` is a value, `**bold**`, `` `code` ``, `[words](name)` a link to the address in a value, and a text that depends on the number `n` has a form for each category of CLDR.
+- A template writes `{{text "sites_list.unlisted" "n" (len .)}}`. Go code hands on `texts.Of("sites_list.size_on", "size", size, "day", day)`, which has no language, and the template writes it with `{{say .}}`, which also takes strings of pages that have not moved. What is the same in every language, such as a message of the agent or the title of a job, is `texts.Verbatim`. What stays English, such as the status report, mails and the audit log, takes `texts.InEnglish`.
+- A value is a string or a whole number of any type, what has a `String()`, a `time.Time`, a `texts.Day`, another text, or a list of these. Anything else is an error, because it would come out as Go writes it; `TestTheValuesOfTextsAreWords` finds that in Go code. An empty string or list only leaves its place empty, because it can come from outside: where that can be, choose another text for it.
+- A text is a whole sentence or label. Do not put one together from pieces, and do not choose a word by a number in the template: that is what the forms are for. Between two sentences choose with two calls, because the key and the names of the values are always written out: `TestEveryTextIsThereAndShown` compares them with the files.
+- Values are always escaped, whoever they are from. Never make `template.HTML` from a text and a value yourself: `TestWhoMakesHTML` lists who still does.
+- Another language is a directory beside `en`. It needs `language.json` as a whole and a rule in `plurals.go` (English and Polish have one); whatever else it lacks is English.
+- `notMoved` in `internal/web/texts_test.go` lists the templates that still have English in them and only gets shorter. English that comes from Go is found by a test as `TestAPageInAnotherLanguage`, which shows the page in a made-up language: a page that moves gets one.
 
 ## Conventions
 

@@ -28,14 +28,7 @@ func TestButtonsCopyWhatTheyAreFor(t *testing.T) { runScript(t, "copy_test.js") 
 // runScript runs a test of app.js in testdata. The computers of the CI have node.
 func runScript(t *testing.T, name string) {
 	t.Helper()
-	var node string
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		path := filepath.Join(dir, "node")
-		if info, err := os.Stat(path); err == nil && !info.IsDir() && filepath.IsAbs(path) {
-			node = path
-			break
-		}
-	}
+	node := programInPath("node")
 	if node == "" {
 		t.Skip("node is not installed")
 	}
@@ -51,4 +44,15 @@ func runScript(t *testing.T, name string) {
 	} else if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// programInPath returns where a program of the developer is, or "".
+func programInPath(name string) string {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		path := filepath.Join(dir, name)
+		if info, err := os.Stat(path); err == nil && !info.IsDir() && filepath.IsAbs(path) {
+			return path
+		}
+	}
+	return ""
 }

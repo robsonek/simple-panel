@@ -14,11 +14,14 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // siteKind is a choice of the user: a kind of site, and for PHP also a preset.
 type siteKind struct {
-	Value, Label, Hint string
+	Value string
+	Label texts.Text
+	Hint  string
 
 	kind   api.SiteKind
 	preset string
@@ -26,11 +29,11 @@ type siteKind struct {
 
 // The values are also in the attributes data-kinds of the form.
 var siteKinds = []siteKind{
-	{"php", "PHP application", "Suits most PHP code.", api.KindPHP, api.PresetGeneral},
-	{"wordpress", "WordPress", "Settings that suit WordPress. You upload it yourself: the panel does not install it.", api.KindPHP, api.PresetWordPress},
-	{"laravel", "Laravel", "PHP that runs only through index.php.", api.KindPHP, api.PresetLaravel},
-	{"static", "Static files", "HTML, images and other files. Nothing is executed.", api.KindStatic, ""},
-	{"proxy", "Reverse proxy", "Passes requests on to a program or another server.", api.KindProxy, ""},
+	{"php", texts.Of("common.kind_php"), "Suits most PHP code.", api.KindPHP, api.PresetGeneral},
+	{"wordpress", texts.Verbatim("WordPress"), "Settings that suit WordPress. You upload it yourself: the panel does not install it.", api.KindPHP, api.PresetWordPress},
+	{"laravel", texts.Verbatim("Laravel"), "PHP that runs only through index.php.", api.KindPHP, api.PresetLaravel},
+	{"static", texts.Of("common.kind_static"), "HTML, images and other files. Nothing is executed.", api.KindStatic, ""},
+	{"proxy", texts.Of("common.kind_proxy"), "Passes requests on to a program or another server.", api.KindProxy, ""},
 }
 
 // kindFields are the fields that the form shows only for some kinds, by the Value of
@@ -58,7 +61,7 @@ func kindOf(spec api.SiteSpec) siteKind {
 			return k
 		}
 	}
-	return siteKind{Label: string(spec.Kind)}
+	return siteKind{Label: texts.Verbatim(string(spec.Kind))}
 }
 
 // siteForm is what the user entered about a site, or is to edit. The fields that
@@ -219,7 +222,7 @@ func (f *siteForm) noteDifferences(typed siteForm) {
 	}
 	kind := siteKinds[i]
 	if typed.Kind != f.Kind {
-		f.Errors["kind"] = "Your form had: " + kind.Label
+		f.Errors["kind"] = "Your form had: " + texts.InEnglish(kind.Label)
 	}
 	// A field that both kinds have is visible.
 	shown := kindFields[f.Kind]

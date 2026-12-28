@@ -30,6 +30,7 @@ const (
 	swapLine = "/swapfile none swap nofail 0 0"
 
 	overcommitFile = "/etc/sysctl.d/95-overcommit.conf"
+	accountsFile   = "/etc/login.defs"
 )
 
 // advised returns what the page of the server recommends, and the command of each.
@@ -107,7 +108,7 @@ func pasted(t *testing.T, command string) (string, error) {
 func adviceFiles(t *testing.T) string {
 	t.Helper()
 	var all strings.Builder
-	for _, path := range []string{"/etc/fstab", poolFile, overcommitFile} {
+	for _, path := range []string{"/etc/fstab", poolFile, overcommitFile, accountsFile} {
 		data, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			t.Fatal(err)
@@ -152,11 +153,45 @@ func TestEveryRecommendationCanBeFollowed(t *testing.T) {
 	b.hideAdviceAboutMails(t)
 	waitForClock(t)
 
+	checkNumbersAdvice(t, b)
 	checkSwapAdvice(t, b)
 	checkPoolAdvice(t, b)
 	checkClockAdvice(t, b)
 	checkUnknownSettings(t, b)
 	write(t, rebootFile, "")
+}
+
+// checkNumbersAdvice has new accounts stay below the numbers of sites. The one about the swap is there as well by then.
+func checkNumbersAdvice(t *testing.T, b *browser) {
+	t.Helper()
+	command := b.wantAdvised(t, "the numbers of Debian", "swap", "user-numbers")["user-numbers"]
+	wantPage(t, "dashboard", b.get(t, "/"), "2 recommendations")
+	before := adviceFiles(t)
+	output(t, "/usr/bin/chattr", "+i", accountsFile)
+	failsAsOwner(t, accountsFile+" cannot be written", command, "not permitted")
+	output(t, "/usr/bin/chattr", "-i", accountsFile)
+	if after := adviceFiles(t); after != before {
+		t.Errorf("after a failure: %s", after)
+	}
+	asOwner(t, command)
+	checkNumbersOfAccounts(t)
+	b.wantAdvised(t, "new accounts stay below those of sites", "swap")
+	wantPage(t, "audit log", b.get(t, "/server/audit"), "server.user-numbers")
+}
+
+// checkNumbersOfAccounts looks at what useradd and groupadd read.
+func checkNumbersOfAccounts(t *testing.T) {
+	t.Helper()
+	info, err := os.Stat(accountsFile)
+	if err != nil || info.Mode() != 0o644 || info.Sys().(*syscall.Stat_t).Uid != 0 {
+		t.Errorf("%v, %v", info, err)
+	}
+	for _, name := range []string{"UID_MAX", "GID_MAX"} {
+		lines := regexp.MustCompile(`(?m)^`+name+`\s.*$`).FindAllString(string(readOptional(accountsFile)), -1)
+		if len(lines) != 1 || strings.Fields(lines[0])[1] != "19999" {
+			t.Errorf("%s: %q", accountsFile, lines)
+		}
+	}
 }
 
 func checkSwapAdvice(t *testing.T, b *browser) {
@@ -495,6 +530,7 @@ func checkFollowedAdvice(t *testing.T, b *browser) {
 	if got := poolMB(t); got != "384" {
 		t.Errorf("the pool has %s MB", got)
 	}
+	checkNumbersOfAccounts(t)
 	for _, unit := range []string{"mariadb.service", "chrony.service", "nginx.service", "swapfile.swap"} {
 		if state := property(t, unit, "ActiveState"); state != "active" {
 			t.Errorf("%s is %s", unit, state)

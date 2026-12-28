@@ -1,0 +1,389 @@
+package texts
+
+import (
+	"encoding/json"
+	"html/template"
+	"log/slog"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+const ownTexts = `{"months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "and": "{list} and {last}", "thousands": ","}`
+
+const polishTexts = `{"months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "and": "{list} i {last}", "thousands": "\u00a0"}`
+
+// with makes the files of languages, each with the page p.
+func with(pages map[string]string) fstest.MapFS {
+	files := fstest.MapFS{"en/language.json": {Data: []byte(ownTexts)}}
+	if pages["pl"] != "" {
+		files["pl/language.json"] = &fstest.MapFile{Data: []byte(polishTexts)}
+	}
+	for tag, page := range pages {
+		files[tag+"/p.json"] = &fstest.MapFile{Data: []byte(page)}
+	}
+	return files
+}
+
+func load(t *testing.T, pages map[string]string) map[string]*Language {
+	t.Helper()
+	languages, err := Load(with(pages))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return languages
+}
+
+func TestTheFilesOfTheProgram(t *testing.T) {
+	if _, err := Load(files); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPlurals(t *testing.T) {
+	languages := load(t, map[string]string{
+		"en": `{"backups": {"one": "{n} backup", "other": "{n} backups"}}`,
+		"pl": `{"backups": {"one": "{n} kopia", "few": "{n} kopie", "many": "{n} kopii", "other": "{n} kopii (ułamek)"}}`,
+	})
+	for tag, wants := range map[string]map[any]string{
+		"en": {0: "0 backups", 1: "1 backup", 2: "2 backups", 5: "5 backups", 12: "12 backups", 21: "21 backups", 22: "22 backups", 25: "25 backups", -1: "-1 backup", uint8(1): "1 backup", int64(1240518): "1,240,518 backups"},
+		"pl": {0: "0 kopii", 1: "1 kopia", 2: "2 kopie", 4: "4 kopie", 5: "5 kopii", 12: "12 kopii", 14: "14 kopii", 21: "21 kopii", 22: "22 kopie", 25: "25 kopii", 101: "101 kopii", 102: "102 kopie", 112: "112 kopii", uint64(1000): "1\u00a0000 kopii"},
+	} {
+		for n, want := range wants {
+			if got, err := languages[tag].Plain(Of("p.backups", "n", n)); got != want || err != nil {
+				t.Errorf("%s, %v: %q %v, want %q", tag, n, got, err, want)
+			}
+		}
+	}
+	if got, err := languages["en"].Plain(Of("p.backups", "n", "1")); err == nil {
+		t.Errorf("a number that is no number: %q", got)
+	}
+}
+
+// siteKind is a string with a type of its own, as api.SiteKind.
+type siteKind string
+
+func TestMarksAndValues(t *testing.T) {
+	l := load(t, map[string]string{"en": `{
+		"marks": "The page [Disk **{what}**](page) of **{site}** says: run ` + "`du -h {dir} | grep '[*]' **`" + `, 2 * 3 & more.",
+		"words": "{what}",
+		"at": "Since {at}, first on {day}."
+	}`})["en"]
+	at := time.Date(2026, 12, 3, 1, 5, 0, 0, time.FixedZone("", 7200))
+	addr := netip.MustParseAddr("::1")
+	evil := `<b>"x"</b> **y** [z](page) {site}`
+	for name, tt := range map[string]struct {
+		text        any
+		html, plain string
+	}{
+		"marks": {Of("p.marks", "site", "a.example", "page", "/a?b=1&c", "dir", "/var", "what", "space"),
+			`The page <a href="/a?b=1&amp;c">Disk <strong>space</strong></a> of <strong>a.example</strong> says: run <code>du -h /var | grep &#39;[*]&#39; **</code>, 2 * 3 &amp; more.`,
+			`The page Disk space of a.example says: run du -h /var | grep '[*]' **, 2 * 3 & more.`},
+		"a value is never a mark or HTML": {Of("p.words", "what", evil), `&lt;b&gt;&#34;x&#34;&lt;/b&gt; **y** [z](page) {site}`, evil},
+		"nor in a text of its own":        {Verbatim(evil), `&lt;b&gt;&#34;x&#34;&lt;/b&gt; **y** [z](page) {site}`, evil},
+		"nor is a string":                 {"<i>", "&lt;i&gt;", "<i>"},
+		"nor one in a list":               {Of("p.words", "what", []string{"<a>", "b", "c"}), "&lt;a&gt;, b and c", "<a>, b and c"},
+		"two":                             {Of("p.words", "what", []Text{Of("p.words", "what", 8443), Verbatim("b")}), "8443 and b", "8443 and b"},
+		"one":                             {Of("p.words", "what", []string{"a"}), "a", "a"},
+		"other types":                     {Of("p.words", "what", []any{siteKind("proxy"), uint16(8443), Day(at), netip.MustParseAddr("::1"), Verbatim("x")}), "proxy, 8443, 2 Dec 2026, ::1 and x", "proxy, 8443, 2 Dec 2026, ::1 and x"},
+		"a list of a type":                {Of("p.words", "what", []netip.Addr{netip.MustParseAddr("::1"), netip.MustParseAddr("::2")}), "::1 and ::2", "::1 and ::2"},
+		"a pointer":                       {Of("p.words", "what", &addr), "::1", "::1"},
+		"an empty string from outside":    {Of("p.marks", "site", "", "page", "/", "dir", "", "what", ""), "The page <a href=\"/\">Disk <strong></strong></a> of <strong></strong> says: run <code>du -h  | grep &#39;[*]&#39; **</code>, 2 * 3 &amp; more.", "The page Disk  of  says: run du -h  | grep '[*]' **, 2 * 3 & more."},
+		"a list with nothing in it":       {Of("p.words", "what", []string{}), "", ""},
+		"what has a String":               {Of("p.words", "what", netip.MustParseAddr("::1")), "::1", "::1"},
+		"a time": {Of("p.at", "at", at, "day", Day(at)),
+			`Since <time datetime="2026-12-02T23:05:00Z">2 Dec 2026, 23:05 UTC</time>, first on 2 Dec 2026.`, "Since 2 Dec 2026, 23:05 UTC, first on 2 Dec 2026."},
+	} {
+		html, err := l.HTML(tt.text)
+		if string(html) != tt.html || err != nil {
+			t.Errorf("%s: %s, %v", name, html, err)
+		}
+		if plain, err := l.Plain(tt.text); plain != tt.plain || err != nil {
+			t.Errorf("%s: %s, %v", name, plain, err)
+		}
+	}
+}
+
+// In an attribute no tag can be, and html/template takes them out.
+func TestTextsInAnAttribute(t *testing.T) {
+	l := load(t, map[string]string{"en": `{"a": "[**{what}**](to) & ` + "`x`" + `"}`})["en"]
+	page := template.Must(template.New("").Funcs(template.FuncMap{"text": l.Text, "plain": l.Plain}).Parse(
+		`<title>{{plain .}}</title><p title="{{text "p.a" "what" "\"><script>" "to" "/"}}">`))
+	var b strings.Builder
+	if err := page.Execute(&b, Of("p.a", "what", "</title>", "to", "/")); err != nil {
+		t.Fatal(err)
+	}
+	if want := `<title>&lt;/title&gt; &amp; x</title><p title="&#34;&gt;&lt;script&gt; &amp; x">`; b.String() != want {
+		t.Errorf("%s\nwant\n%s", b.String(), want)
+	}
+}
+
+func TestAWrongUseIsAnError(t *testing.T) {
+	l := load(t, map[string]string{"en": `{"link": "[Page](to)", "value": "Of {site}", "none": "None"}`})["en"]
+	for name, shown := range map[string]any{
+		"no such text":             Of("p.nothing"),
+		"a value lacks":            Of("p.value"),
+		"another value":            Of("p.value", "sites", "a"),
+		"one too many":             Of("p.none", "site", "a"),
+		"half a pair":              Of("p.value", "site"),
+		"one of them twice":        Of("p.value", "site", "a", "site", "b"),
+		"a value is nil":           Of("p.value", "site", nil),
+		"a value of a kind":        Of("p.value", "site", struct{}{}),
+		"a duration":               Of("p.value", "site", time.Hour),
+		"a month":                  Of("p.value", "site", time.May),
+		"a day of the week":        Of("p.value", "site", time.Monday),
+		"a time that is a pointer": Of("p.value", "site", new(time.Time)),
+		"a pointer to nothing":     Of("p.value", "site", (*netip.Addr)(nil)),
+		"an error":                 Of("p.value", "site", failure("secret")),
+		"a fraction":               Of("p.value", "site", 1.5),
+		"bytes":                    Of("p.value", "site", []byte("x")),
+		"nil in a list":            Of("p.value", "site", []any{"a", nil}),
+		"a text that is nil":       (*keyed)(nil),
+		"the same as a value":      Of("p.value", "site", (*keyed)(nil)),
+		"in a value":               Of("p.value", "site", Of("p.nothing")),
+		"a script":                 Of("p.link", "to", "javascript:alert(1)"),
+		"another server":           Of("p.link", "to", "//elsewhere.example"),
+		"and in disguise":          Of("p.link", "to", `/\elsewhere.example`),
+		"with a tab":               Of("p.link", "to", "/\t/elsewhere.example"),
+		"no address":               Of("p.link", "to", 1),
+		"nothing":                  nil,
+		"a number":                 1,
+	} {
+		got, err := l.HTML(shown)
+		if err == nil {
+			t.Errorf("%s: %q", name, got)
+		} else if strings.Contains(err.Error(), "elsewhere") || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s: the error has the value: %v", name, err)
+		}
+	}
+}
+
+// failure is an error that would pass for a string.
+type failure string
+
+func (f failure) Error() string { return string(f) }
+
+func TestAMissingFormIsAnError(t *testing.T) {
+	l := load(t, map[string]string{"en": `{"a": {"one": "a site", "other": "sites"}}`})["en"]
+	delete(l.entries["p.a"].forms, "other") // which Load lets nobody do
+	if got, err := l.Plain(Of("p.a", "n", 2)); err == nil {
+		t.Errorf("an empty place: %q", got)
+	}
+}
+
+func TestAnUnwrittenTextIsFound(t *testing.T) {
+	page := template.Must(template.New("").Parse(`<p title={{.}}>{{.}}</p><a href="/x?q={{.}}">{{.}}</a><script>x = {{.}}</script>`))
+	for want, shown := range map[string]Text{"p.none": Of("p.none"), "without a key": Verbatim("secret")} {
+		var all strings.Builder
+		if err := page.Execute(&all, shown); err != nil {
+			t.Fatal(err)
+		}
+		for part := range strings.SplitSeq(all.String(), "<") {
+			if strings.Contains(part, "language") && FindUnwritten([]byte(part)) != want {
+				t.Errorf("not found, want %q: %s", want, part)
+			}
+		}
+		if got := FindUnwritten([]byte(all.String())); got != want || strings.Contains(all.String(), "secret") {
+			t.Errorf("found %q, want %q: %s", got, want, all.String())
+		}
+		// What somebody can know who has the source.
+		if known := strings.ReplaceAll(shown.String(), mark, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"); FindUnwritten([]byte(known)) != "" {
+			t.Errorf("anybody can write %s", known)
+		}
+	}
+	if len(mark) < 20 {
+		t.Errorf("the mark %s can be guessed", mark)
+	}
+}
+
+// The status report and the mails have a hundred other things to say.
+func TestInEnglishTakesNothingElseAway(t *testing.T) {
+	l := load(t, map[string]string{"en": `{"value": "Of {site}"}`})["en"]
+	var log strings.Builder
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	for want, shown := range map[string]any{
+		"The text p.value is missing": Of("p.value", "sites", "secret"),
+		"The text p.x is missing":     Of("p.x"),
+		"A text is missing":           (*keyed)(nil),
+		"A text is missing here":      nil,
+	} {
+		log.Reset()
+		if got := inEnglish(l, shown, false); !strings.Contains(got, want) || !strings.Contains(log.String(), "cannot be written") || strings.Contains(got+log.String(), "secret") {
+			t.Errorf("%q, want %q, and in the log: %s", got, want, log.String())
+		}
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: a test does not find it", want)
+				}
+			}()
+			InEnglish(shown)
+		}()
+	}
+	if got := InEnglish("as it is"); got != "as it is" {
+		t.Error(got)
+	}
+}
+
+func TestBrokenFiles(t *testing.T) {
+	for want, page := range map[string]string{
+		"is empty":                  `{"a": ""}`,
+		"ends with a space":         `{"a": "piece "}`,
+		`"<b" is HTML`:              `{"a": "a <b>piece</b>"}`,
+		`"&nbsp;" is HTML`:          `{"a": "a&nbsp;piece"}`,
+		"a is there twice":          `{"a": "1", "a": "2"}`,
+		"a is no text":              `{"a": 1}`,
+		"a name has only":           `{"A b": "x"}`,
+		"after the texts":           `{} {}`,
+		"unexpected end":            `{"a": "1"`,
+		"no object":                 `["a"]`,
+		"a ** is missing":           `{"a": "x **y"}`,
+		"a ] is missing":            `{"a": "x [y"}`,
+		"a ` is missing":            "{\"a\": \"x `y\"}",
+		"nothing before **":         `{"a": "x ****"}`,
+		`"}" has no beginning`:      `{"a": "x}"}`,
+		`"]" has no beginning`:      `{"a": "x]"}`,
+		`after "" there is no`:      `{"a": "[x]"}`,
+		`after "(" there is no`:     `{"a": "[x](/address)"}`,
+		`after "{" there is no`:     `{"a": "{ x }"}`,
+		"a link in a link":          `{"a": "[x [y](z)](z)"}`,
+		"which is always a number":  `{"a": "[x](n)"}`,
+		"which is always a number ": `{"a": {"one": "[{n} x](n)", "other": "[{n} x](n)"}}`,
+		"lacks the form other":      `{"a": {"one": "x"}}`,
+		"has no form few":           `{"a": {"one": "x", "few": "x", "other": "x"}}`,
+		"does not show {n}":         `{"a": {"one": "{n} x", "other": "x"}}`,
+		"a form for each category":  `{"a": "{n} files"}`,
+		"nobody sees":               "{\"a\": \"x\u200by\"}",
+		"turns the direction":       `{"a": "x\u202ey"}`,
+		"a sign that":               `{"a": "x\ny"}`,
+		"have different values":     `{"a": {"one": "{x}", "other": "{y}"}}`,
+		`the form "one" is no`:      `{"a": {"one": 1}}`,
+		`or there twice`:            `{"a": {"one": "1", "one": "2", "other": "3"}}`,
+	} {
+		if _, err := Load(with(map[string]string{"en": page})); err == nil || !strings.Contains(err.Error(), strings.TrimSpace(want)) {
+			t.Errorf("%s: %v, want %q", page, err, want)
+		}
+	}
+	files := with(nil)
+	files["en/notes.txt"] = &fstest.MapFile{}
+	if _, err := Load(files); err == nil {
+		t.Error("a file with another name was passed over")
+	}
+}
+
+func TestTheTextsForDatesAndNumbers(t *testing.T) {
+	for want, change := range map[string][2]string{
+		"":                                   {"Jan", "Jan"},
+		"twelve different words":             {" Dec", ""},
+		"twelve different words ":            {"Dec", "Jan"},
+		"words without digits":               {"Dec", "12"},
+		`thousands is "0"`:                   {`","}`, `"0"}`},
+		"nothing uses language.weeks":        {`","}`, `",", "weeks": "x"}`},
+		"language.thousands is missing":      {`, "thousands": ","`, ""},
+		"language.day needs each":            {`"day": "{day} `, `"day": "{day} {day} `},
+		"language.and cannot have bold text": {`{list} and {last}`, `{list} and **{last}**`},
+		"language.and needs each":            {`{list} and {last}`, `{list} and {list}`},
+		"language.day cannot have bold text, code or a link":  {`"day": "{day} `, `"day": "[day](day) `},
+		"language.day cannot have bold text, code or a link ": {`"day": "{day} `, "\"day\": \"`{day}` "},
+		"language.time cannot have bold text, code or a link": {`{year}, {clock} UTC`, `[{year}](clock) UTC`},
+		"language.time cannot have bold text":                 {`{clock} UTC`, `{clock} **UTC**`},
+		"language.and cannot have bold text, code or a link":  {`{list} and {last}`, `[{list} and {last}](last)`},
+		"language.thousands cannot have bold text":            {`"thousands": ","`, `"thousands": "**,**"`},
+		"language.months cannot have bold text":               {`Dec"`, `**Dec**"`},
+	} {
+		changed := strings.Replace(ownTexts, change[0], change[1], 1)
+		for _, tag := range []string{"en", "pl"} {
+			files := with(nil)
+			files[tag+"/language.json"] = &fstest.MapFile{Data: []byte(changed)}
+			_, err := Load(files)
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), tag+": ") || !strings.Contains(err.Error(), strings.TrimSpace(want))) {
+				t.Errorf("%s: %s: %v", tag, changed, err)
+			}
+		}
+	}
+}
+
+func TestTheOwnTextsHaveNoForms(t *testing.T) {
+	for key := range own {
+		for tag, content := range map[string]string{"en": ownTexts, "pl": polishTexts} {
+			page := map[string]any{}
+			if err := json.Unmarshal([]byte(content), &page); err != nil {
+				t.Fatal(err)
+			}
+			forms, name := map[string]any{}, strings.TrimPrefix(key, "language.")
+			for _, category := range plurals[tag].categories {
+				forms[category] = page[name]
+			}
+			page[name] = forms
+			changed, err := json.Marshal(page)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := with(map[string]string{"en": `{}`})
+			files[tag+"/language.json"] = &fstest.MapFile{Data: changed}
+			if _, err := Load(files); err == nil || !strings.Contains(err.Error(), tag+": "+key+" cannot have forms") {
+				t.Errorf("%s: %s: %v", tag, key, err)
+			}
+		}
+	}
+}
+
+// The rules are for what is known to go wrong. What else cannot be written is found by writing it.
+func TestTheOwnTextsAreWrittenOnce(t *testing.T) {
+	for key := range own {
+		l := load(t, map[string]string{"en": `{}`})["en"]
+		l.entries[key].names = append(slices.Clone(l.entries[key].names), "x") // which nobody gives it
+		if err := l.checkOwn(); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
+}
+
+func TestTranslations(t *testing.T) {
+	const english = `{"a": "Run ` + "`ls {dir}`" + ` on [the page](page).", "b": "Only here", "c": {"one": "a site", "other": "sites"}, "d": {"one": "{n} file", "other": "{n} files"}, "e": {"one": "{n} site has {what} since {at}", "other": "{n} sites have {what} since {at}"}, "f": "Of {what}", "g": "[here](to) {what}", "h": {"one": "{n} of {what}", "other": "{n} of {what}"}}`
+	at := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	languages := load(t, map[string]string{"en": english, "pl": `{"a": "[Strona](page): ` + "`ls {dir}`" + `", "c": "witryny", "d": {"one": "{n} plik", "few": "{n} pliki", "many": "{n} plików", "other": "{n} pliku"}}`})
+	for text, want := range map[Text]string{
+		Of("p.a", "dir", "/", "page", "/x"): "Strona: ls /",
+		Of("p.b"):                           "Only here",
+		Of("p.c", "n", 1):                   "witryny",
+		Of("p.d", "n", 3):                   "3 pliki",
+		// Nothing in a sentence that is still English is Polish.
+		Of("p.e", "n", 3, "what", Of("p.c", "n", 1), "at", at):              "3 sites have a site since 3 Dec 2026, 00:00 UTC",
+		Of("p.e", "n", 1, "what", []string{"a", "b"}, "at", Day(at)):        "1 site has a and b since 3 Dec 2026",
+		Of("p.e", "n", 1240, "what", []Text{Of("p.b"), Of("p.b")}, "at", 1): "1,240 sites have Only here and Only here since 1",
+		// And what is English in a Polish one is English.
+		Of("p.a", "dir", Of("p.f", "what", at), "page", "/"):   "Strona: ls Of 3 Dec 2026, 00:00 UTC",
+		Of("p.a", "dir", []any{1, Of("p.b"), at}, "page", "/"): "Strona: ls 1, Only here i 3 gru 2026, 00:00 UTC",
+	} {
+		if got, err := languages["pl"].Plain(text); got != want || err != nil {
+			t.Errorf("%q %v, want %q", got, err, want)
+		}
+	}
+	for page, want := range map[string]string{
+		`{"x": "Nowy"}`: "no such text in English",
+		`{"b": "{x}"}`:  "p.b has",
+		`{"a": "Run ` + "`dir {dir}`" + ` on [x](page)."}`:                                                           "p.a has",
+		`{"a": "Run ` + "`ls {dir}`" + ` on the page."}`:                                                             "p.a has",
+		`{"b": {"one": "x", "few": "x", "many": "x", "other": "x"}}`:                                                 "the English text gets none",
+		`{"d": {"one": "plik", "few": "pliki", "many": "plików", "other": "pliku"}}`:                                 "p.d has",
+		`{"d": {"one": "{n} plik", "other": "{n} pliku"}}`:                                                           "lacks the form few",
+		`{"g": "[tutaj](what) {to}"}`:                                                                                "p.g has",
+		`{"g": "{what} {to}"}`:                                                                                       "p.g has",
+		`{"f": "[tutaj](what)"}`:                                                                                     "p.f has",
+		`{"h": {"one": "[{n} x](what)", "few": "{n} x", "many": "{n} x", "other": "{n} x"}}`:                         "different values, links or code",
+		`{"h": {"one": "{n} [x](what)", "few": "{n} [x](what)", "many": "{n} [x](what)", "other": "{n} [x](what)"}}`: "p.h has",
+		`{"b": "<i>Tylko</i>"}`:                                                                                      "is HTML",
+	} {
+		if _, err := Load(with(map[string]string{"en": english, "pl": page})); err == nil || !strings.Contains(err.Error(), "pl") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", page, err, want)
+		}
+	}
+	if _, err := Load(with(map[string]string{"en": english, "xx": `{}`})); err == nil || !strings.Contains(err.Error(), "plurals.go") {
+		t.Errorf("a language without a rule: %v", err)
+	}
+}
