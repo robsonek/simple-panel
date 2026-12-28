@@ -110,6 +110,7 @@ A site with PHP can also have programs that run all the time, such as a worker o
 ## Conventions
 
 - Pages use `.form-card .card-body` with an `h2` as direct child: the heading stands on the left and the content fills the rest of the width. Cards get no `max-width`.
+- Pages are short: on top only what is dangerous, with the button that solves it; one row for each thing (`.rows`, `.row-line`); what is seldom needed in a `.fold`, whose line says if something in it is not as usual; what an action interrupts in the question before it (`asks`), not beside the button. On the page Server, `wantOnTheServerPage` finds a warning of the dashboard that is not in its place, and `warning.Listed` is for one that a list there says by itself.
 - Times are written in UTC as `2 Jan 2006, 15:04 UTC` or with the block `time`; `app.js` shows them in the time zone of the browser. What is about the schedules of cron jobs keeps the zone of the server, within `data-times="server"`.
 - Do not write prose in Markdown with hard line breaks at a fixed column; one paragraph or list item is one line.
 - Commits and pull requests carry no `Co-Authored-By` and no "Generated with" lines.

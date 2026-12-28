@@ -46,12 +46,12 @@ type warning struct {
 	Title, Text string
 	Command     string // for the server, "" if there is none
 	Path, Link  string // where it can be solved, "" if only on the server
-	Section     string // of the page Server that is about it, or ""
+	Section     string // of the page Server that is about it, or "" if it is on top there, like all that is dangerous
+	Listed      bool   // that section has it in a list, so it does not say it once more
 }
 
 // The sections of the page Server, by the IDs of their headings.
 const (
-	nginxSection     = "nginx-title"
 	stateSection     = "state-title"
 	adviceSection    = "advice-title"
 	servicesSection  = "services-title"
@@ -338,6 +338,9 @@ func (h *health) warn(w warning) {
 	if w.Path == "/server" {
 		w.Link = "Go to the server"
 	}
+	if w.Kind == "danger" {
+		w.Section = ""
+	}
 	h.Warnings = append(h.Warnings, w)
 }
 
@@ -373,7 +376,7 @@ func (h *health) aboutNginx() {
 	case h.Nginx.Unknown != "":
 		h.cannotCheck("the configuration of nginx", h.Nginx.Unknown, "nginx-config")
 	case h.Nginx.Problem != "":
-		h.warn(warning{Key: "nginx-config", Kind: "danger", Path: "/server", Section: nginxSection, Title: "nginx cannot start again with its present files",
+		h.warn(warning{Key: "nginx-config", Kind: "danger", Path: "/server", Title: "nginx cannot start again with its present files",
 			Text:    "nginx says: " + sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] ")) + "\nThe nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says:",
 			Command: "sudo simple-panel nginx reload"})
 	}
@@ -384,7 +387,7 @@ func (h *health) aboutServices(now time.Time) {
 		return
 	}
 	for _, service := range h.Services.Services {
-		w := warning{Names: []string{service.Name}, Path: "/server", Section: servicesSection}
+		w := warning{Names: []string{service.Name}, Path: "/server", Section: servicesSection, Listed: true}
 		if service.Site != nil {
 			w.Site = service.Site.String()
 		}
@@ -1016,6 +1019,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	}
 	add := func(key, kind, title, text string) { addTo(updatesSection, key, kind, title, text) }
 	automatic := func(key, kind, title, text string) { addTo(automaticSection, key, kind, title, text) }
+	listed := func() { h.Warnings[len(h.Warnings)-1].Listed = true }
 	h.skipUpdates(u)
 	switch {
 	case u.Unknown != "" && u.Looking: // which is no trouble: the server or the agent has just started
@@ -1052,6 +1056,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	if !u.KeptSince.IsZero() {
 		back := slices.DeleteFunc(slices.Clone(u.Kept), func(name string) bool { return slices.Contains(u.Held, name) })
 		add("updates-held", "warning", "Updates of "+some(back)+" are held back", "The first one has been waiting since "+u.KeptSince.UTC().Format("2 Jan 2006")+". Nobody installs them, not even if they are security updates, because they do not go together with what is installed, or others would have to be removed for them. The page Server says how to look at that.")
+		listed()
 	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)
@@ -1062,6 +1067,7 @@ func (h *health) aboutUpdates(now time.Time) {
 			automatic("updates-off", "warning", "Automatic updates of "+name+" are turned off, but go on", fmt.Sprintf("A file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
 		case !source.Auto:
 			automatic("updates-off", "warning", "Automatic updates of "+name+" are turned off", waitingUpdates(u, source.Name)+" Security updates wait as well, until somebody installs them on the page Server.")
+			listed()
 		case !source.Really && len(u.Off) == 0:
 			automatic("updates-off", "warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
 		}
@@ -1177,7 +1183,7 @@ func (h *health) aboutFiles() {
 		for _, f := range h.Files.Changed {
 			paths = append(paths, f.Path)
 		}
-		h.warn(warning{Key: "files-changed", Names: paths, Kind: "warning", Path: "/server", Section: filesSection, Title: "Files of the panel were changed or deleted by hand",
+		h.warn(warning{Key: "files-changed", Names: paths, Kind: "warning", Path: "/server", Section: filesSection, Listed: true, Title: "Files of the panel were changed or deleted by hand",
 			Text: "The panel leaves them like that, so new versions of it do not improve them: " + strings.Join(paths, ", ") + "."})
 	}
 }

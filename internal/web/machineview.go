@@ -1,0 +1,323 @@
+package web
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/web/texts"
+)
+
+// What the page Server shows of a health, and where. What is dangerous is on top of it, with the button that
+// solves it. What can wait is in its section, and what is as usual takes one line.
+
+// bar is something dangerous, on top of the page.
+type bar struct {
+	Title, Text any    // one line together
+	More        string // what is folded below it, or ""
+	Command     string // for the server, or "". It is folded with More.
+	Path        string // where it is solved, or ""
+	Link        any    // what the way there is called
+
+	Service *serviceRow // that can be started right here, or nil
+	Finish  bool        // the installation that was cut off
+}
+
+// inShort is what a bar says in place of a text that is too long for one line.
+var inShort = map[string]texts.Text{
+	"nginx-config": texts.Of("server.nginx_goes_on"),
+	"disk-full":    texts.Of("server.disk_is_full"),
+	"disk-growing": texts.Of("server.disk_is_full"),
+}
+
+// bars returns them. rows are those of h.serviceRows.
+func (h *health) bars(rows []serviceRow) []bar {
+	var bars []bar
+	sites := 0 // whose PHP does not run
+	for _, w := range h.Warnings {
+		if w.Key == "service-down" && w.Site != "" {
+			sites++
+		}
+	}
+	for _, w := range h.Warnings {
+		if w.Kind != "danger" || w.Path != "/server" && w.Path != diskPath && w.Key != "service-missing" {
+			continue
+		}
+		one := bar{Title: w.Title, Text: w.Text, Command: w.Command}
+		if w.Path != "/server" {
+			one.Path, one.Link = w.Path, w.Link
+		}
+		if short := inShort[w.Key]; short != nil {
+			one.Text, one.More = short, w.Text
+		}
+		switch w.Key {
+		case "service-down":
+			if w.Site != "" && sites > 1 {
+				continue // all of them are one bar, see below
+			}
+			for i := range rows {
+				if rows[i].Name == w.Names[0] && siteOf(rows[i].ServiceRef) == w.Site {
+					if rows[i].Without != nil {
+						one.Text = rows[i].Without
+					}
+					if rows[i].Can {
+						one.Service = &rows[i]
+					}
+				}
+			}
+		case "packages-broken":
+			one.Finish, one.Text = true, texts.Of("server.versions_differ")
+			if len(h.Updates.Unfinished) > 0 {
+				one.Text = texts.Of("server.half_installed", "names", h.Updates.Unfinished)
+			}
+		case "updates-failed":
+			if len(h.Updates.Unfinished) > 0 || h.Updates.Unmet {
+				continue // the bar about that is about the same installation, and finishes it
+			}
+		}
+		bars = append(bars, one)
+	}
+	if sites > 1 {
+		bars = append(bars, bar{Title: texts.Of("server.php_is_down", "n", sites), Text: texts.Of("server.php_shows_errors"), Path: "#" + servicesSection, Link: texts.Of("server.show_them")})
+	}
+	return bars
+}
+
+// waiting returns the warnings of the page that are no bars, by the section that shows them.
+func (h *health) waiting() map[string][]warning {
+	about := map[string][]warning{}
+	for _, w := range h.Warnings {
+		if w.Kind == "danger" || w.Listed {
+			continue
+		}
+		switch w.Path {
+		case "/server":
+			w.Path = "" // it leads here
+			about[w.Section] = append(about[w.Section], w)
+		case diskPath:
+			w.Path = "" // each disk has a link there
+			about[stateSection] = append(about[stateSection], w)
+		}
+	}
+	return about
+}
+
+// allAdvised reports whether everything is known that a recommendation could be about.
+func (h *health) allAdvised() bool {
+	_, _, sites := h.adviceAboutOpenSites()
+	return sites && h.Settings != nil && len(h.NotKnown) == 0 && h.Notify != nil
+}
+
+// ofOtherPages are the warnings that other pages are about, so this one does not say what is not known about them. Those
+// about sites are not here: a recommendation is about their network.
+var ofOtherPages = slices.Concat(aboutBackups, aboutCertificates, aboutRedis, aboutPrograms, aboutCron, []string{"firewall-off", "firewall-open"})
+
+// unknownHere returns what could not be checked of what this page is about, that about the recommendations included.
+func (h *health) unknownHere() []unchecked {
+	here := new(health) // only for its list
+	for _, unknown := range slices.Concat(h.Unchecked, h.NotKnown) {
+		for i, what := range unknown.What {
+			keys := unknown.Keys[i]
+			others := len(keys) > 0 && !slices.ContainsFunc(keys, func(key string) bool { return !slices.Contains(ofOtherPages, key) })
+			if unknown.Sites[i] == "" && !others {
+				here.cannotCheck(what, unknown.Reason)
+			}
+		}
+	}
+	return here.Unchecked
+}
+
+// updatesView is the section about updates.
+type updatesView struct {
+	*api.UpdatesList
+	State      statusLabel // Label is nil if the list says it all
+	Note       texts.Text  // beside it, or nil
+	Groups     []updateGroup
+	All        []string // the sources of all groups
+	List       string   // see listOf
+	RepairList string   // the same for what a repair needs
+	HeldBack   texts.Text
+
+	Automatic texts.Text   // what is installed by itself, in one line
+	Limits    []texts.Text // what is not as usual about that, each for itself
+}
+
+// updateGroup are the pending updates of one source.
+type updateGroup struct {
+	Source     string
+	Title      texts.Text
+	Updates    []api.Update
+	What       texts.Text // in one line
+	Folded     bool       // that line is not all, so it unfolds the list
+	Interrupts texts.Text // what their installation interrupts, or nil
+	Alone      bool       // they can be installed, and not only together with what needs them
+}
+
+const shownHeld = 5 // packages that are held back, by their names
+
+func (h *health) updatesView(now time.Time) *updatesView {
+	u := h.Updates
+	if u == nil {
+		return nil
+	}
+	view := &updatesView{UpdatesList: u, Groups: updateGroups(u), List: listOf(u.Pending), RepairList: listOf(u.Repair)}
+	for _, group := range view.Groups {
+		view.All = append(view.All, group.Source)
+	}
+	if more := len(u.Kept) - shownHeld; more > 0 {
+		view.HeldBack = texts.Of("server.held_back_and_more", "names", strings.Join(u.Kept[:shownHeld], ", "), "n", more)
+	} else if len(u.Kept) > 0 {
+		view.HeldBack = texts.Of("server.held_back", "names", u.Kept)
+	}
+	unknown := statusLabel{texts.Of("server.not_known"), "status-orange"}
+	switch {
+	case u.Busy:
+		view.State, view.Note = statusLabel{texts.Of("server.installing"), "status-blue"}, texts.Of("server.list_changes")
+	case u.Unmet:
+		view.State, view.Note = unknown, texts.Of("server.known_when_finished")
+	case u.Unknown != "": // why is in the section already, or on top
+		view.State = unknown
+	case len(u.Pending) > 0:
+	case u.Soon:
+		view.State, view.Note = statusLabel{texts.Of("server.not_known_yet"), "status-secondary"}, texts.Of("server.looks_soon")
+	case u.Refreshed.IsZero():
+		view.State, view.Note = unknown, texts.Of("server.never_looked")
+	case len(u.Problems)+len(u.Kept)+len(u.Unfinished) == 0 && now.Sub(u.Tried) <= staleLists:
+		view.State = statusLabel{texts.Of("server.up_to_date"), "status-green"}
+	default:
+		view.State = statusLabel{texts.Of("server.nothing_to_install"), "status-secondary"}
+	}
+	view.Automatic, view.Limits = automaticUpdates(u)
+	return view
+}
+
+// automaticUpdates says what the server installs by itself. The limits stand beside that, each for itself.
+func automaticUpdates(u *api.UpdatesList) (line texts.Text, limits []texts.Text) {
+	if len(u.Off) > 0 {
+		return texts.Of("server.auto_blocked"), nil
+	}
+	var not, unknown []texts.Text
+	if !u.Security {
+		not = append(not, texts.Of("server.security_in_text"))
+	}
+	for _, source := range u.Sources {
+		if source.Host == "" {
+			unknown = append(unknown, sourceInText(source.Name))
+		} else if !source.Really {
+			not = append(not, sourceInText(source.Name))
+		}
+	}
+	if len(unknown) > 0 {
+		limits = append(limits, texts.Of("server.auto_unknown", "names", unknown))
+	}
+	if len(u.Days) > 0 {
+		limits = append(limits, texts.Of("server.auto_days", "days", strings.Join(u.Days, ", ")))
+	}
+	if len(u.Only) > 0 {
+		limits = append(limits, texts.Of("server.auto_only"))
+	}
+	if len(u.Left) > 0 {
+		limits = append(limits, texts.Of("server.auto_left"))
+	}
+	if len(u.Overdue) > 0 {
+		limits = append(limits, texts.Of("server.auto_overdue"))
+	}
+	switch {
+	case len(not) > 0:
+		return texts.Of("server.auto_but", "names", not), limits
+	case len(limits) > 0:
+		return texts.Of("server.auto_on"), limits
+	}
+	return texts.Of("server.auto_all"), nil
+}
+
+// sourceTitle is what the page calls a source of updates, and sourceInText the same within a sentence.
+func sourceTitle(name string) texts.Text {
+	switch name {
+	case api.SourceSecurity:
+		return texts.Of("server.source_security")
+	case api.SourcePanel:
+		return texts.Of("server.source_panel")
+	case api.SourceOther:
+		return texts.Of("server.source_other")
+	}
+	return texts.Verbatim(originName(name)) // a name in any language
+}
+
+func sourceInText(name string) texts.Text {
+	if name == api.SourcePanel {
+		return texts.Of("server.panel_in_text")
+	}
+	return sourceTitle(name)
+}
+
+func updateGroups(u *api.UpdatesList) []updateGroup {
+	var groups []updateGroup
+	for _, source := range updateSources {
+		group := updateGroup{Source: source.name, Title: sourceTitle(source.name)}
+		for _, update := range u.Pending {
+			if update.Source == source.name {
+				group.Updates = append(group.Updates, update)
+				group.Alone = group.Alone || update.From != ""
+			}
+		}
+		if len(group.Updates) == 0 {
+			continue
+		}
+		program := true // that all of its packages belong to
+		switch source.name {
+		case api.SourceNginx:
+			group.Interrupts = texts.Of("server.update_nginx")
+		case api.SourceMariaDB:
+			group.Interrupts = texts.Of("server.update_mariadb")
+		case api.SourceSury:
+			group.Interrupts = texts.Of("server.update_php")
+		case api.SourceRedis:
+			group.Interrupts = texts.Of("server.update_redis")
+		case api.SourcePanel:
+			group.Interrupts = texts.Of("server.update_panel")
+		default:
+			program = false
+		}
+		first, one := group.Updates[0], len(group.Updates) == 1
+		same := first.From != "" && !slices.ContainsFunc(group.Updates, func(u api.Update) bool { return u.From != first.From || u.To != first.To })
+		switch {
+		case program && same:
+			group.What, group.Folded = texts.Of("server.versions", "from", first.From, "to", first.To), !one
+		case one:
+			group.What = updateLine(first)
+		default:
+			group.What, group.Folded = texts.Of("server.packages", "n", len(group.Updates)), true
+		}
+		groups = append(groups, group)
+	}
+	return groups
+}
+
+// updateLine is one update of a list.
+func updateLine(u api.Update) texts.Text {
+	if u.From == "" {
+		return texts.Of("server.package_new", "name", u.Name, "to", u.To)
+	}
+	return texts.Of("server.package", "name", u.Name, "from", u.From, "to", u.To)
+}
+
+// usedOf writes "3.0 of 7.8 GB".
+func usedOf(used, total uint64) texts.Text {
+	size := func(n uint64) string { return humanSize(int64(min(n, 1<<62))) }
+	some, all := size(used), size(total)
+	number, unit, _ := strings.Cut(some, " ")
+	if strings.HasSuffix(all, " "+unit) {
+		some = number
+	}
+	return texts.Of("server.used_of", "used", some, "total", all)
+}
+
+// allUnchecked names everything in a list, without the reasons.
+func allUnchecked(list []unchecked) (what []string) {
+	for _, unknown := range list {
+		what = append(what, unknown.What...)
+	}
+	return what
+}

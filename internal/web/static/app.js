@@ -59,14 +59,17 @@
 		}
 	});
 
-	// Not every browser unfolds what a link on the same page leads to.
-	document.addEventListener("click", (event) => {
-		const link = event.target.closest('a[href^="#"]');
-		const target = link && document.getElementById(link.getAttribute("href").slice(1));
-		if (target?.tagName === "DETAILS") {
-			target.open = true;
+	// A link to something that is folded unfolds it.
+	const unfold = () => {
+		const target = document.getElementById(location.hash.slice(1));
+		const fold = target?.matches("details") ? target : target?.querySelector(":scope > details");
+		if (fold) {
+			fold.open = true;
+			target.scrollIntoView();
 		}
-	});
+	};
+	document.addEventListener("DOMContentLoaded", unfold);
+	window.addEventListener("hashchange", unfold);
 
 	// The menu of a narrow window, and that of the user. Both close when somebody turns to
 	// something else.

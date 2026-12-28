@@ -123,6 +123,35 @@ id="{{or .id .name}}" name="{{.name}}"
 {{end -}}
 {{- end}}
 
+{{/* The same as rows, for what can wait: the title is always there, and the rest unfolds. Argument: a list of warning. */}}
+{{define "folded-warnings" -}}
+{{range . -}}
+<li>
+  <details class="fold fold-title">
+    <summary>{{template "warning-dot"}} {{say .Title}}</summary>
+    <p class="mb-0 multiline">{{say .Text}}</p>
+    {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
+  </details>
+</li>
+{{end -}}
+{{- end}}
+
+{{define "warning-dot"}}<span class="status-orange"><span class="status-dot" aria-hidden="true"></span><span class="visually-hidden">{{text "common.warning"}}</span></span>{{end}}
+
+{{/* What nobody could look at, in one line. Argument: a list of unchecked. */}}
+{{define "unknown" -}}
+{{if eq (len .) 1 -}}
+<p role="status">{{template "warning-dot"}} {{with index . 0}}{{text "common.unchecked_why" "names" .What "why" .Reason}}{{end}}</p>
+{{- else if . -}}
+<div class="mb-3" role="status">
+  <details class="fold">
+    <summary>{{template "warning-dot"}} {{text "common.unchecked" "names" (allUnchecked .)}}</summary>
+    <ul class="mb-0">{{range .}}<li>{{text "common.unchecked_item" "names" .What "why" .Reason}}</li>{{end}}</ul>
+  </details>
+</div>
+{{- end}}
+{{- end}}
+
 {{/* What nobody could look at. Argument: a health. */}}
 {{define "unchecked" -}}
 {{if .Unchecked -}}
