@@ -3,13 +3,17 @@
 package vm
 
 import (
+	"encoding/hex"
 	"fmt"
+	"math/rand/v2"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
@@ -117,6 +121,8 @@ func TestMailWithPostfix(t *testing.T) {
 	}
 	output(t, "/usr/bin/rm", "/etc/php/8.5/cli/conf.d/99-mail.ini")
 	checkLinesAsPHPReadsThem(t, open)
+	checkDeliveredSettings(t)
+	checkRandomSettings(t, "/usr/bin/php8.4", 3000)
 	// The default of PHP written down is no other program.
 	for _, name := range []string{"fpm", "cli"} {
 		write(t, "/etc/php/8.4/"+name+"/conf.d/99-mail.ini", "sendmail_path = /usr/sbin/sendmail -t -i\n")
@@ -179,4 +185,92 @@ func checkLinesAsPHPReadsThem(t *testing.T, spec api.SiteSpec) {
 		}
 	}
 	output(t, "/usr/bin/rm", path)
+}
+
+// checkDeliveredSettings has each file that the packages of PHP bring end with a comment that counts if a line before is not plain.
+func checkDeliveredSettings(t *testing.T) {
+	t.Helper()
+	files := 0
+	for _, pattern := range []string{"/usr/lib/php/*/php.ini-*", "/usr/share/php/*/*/*.ini", "/usr/share/php/*/*.ini", "/etc/php/*/*/php.ini", "/etc/php/*/mods-available/*.ini"} {
+		paths, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range paths {
+			files++
+			if agent.NamesMailProgram(string(readOptional(path)) + "\n;sendmail_path =\n") {
+				t.Errorf("%s has a line that is not plain", path)
+			}
+		}
+	}
+	if files < 20 {
+		t.Errorf("only %d files of PHP", files)
+	}
+}
+
+// checkRandomSettings puts files together from pieces and asks PHP itself what it reads. Wherever that is another program than the
+// default, the panel must see that there is one.
+func checkRandomSettings(t *testing.T, php string, n int) {
+	t.Helper()
+	const def = "/usr/sbin/sendmail -t -i"
+	r := rand.New(rand.NewPCG(1, 1))
+	dir := t.TempDir()
+	contents := make([]string, n)
+	for i := range contents {
+		contents[i] = randomSettings(r, def)
+		write(t, fmt.Sprintf("%s/%05d.ini", dir, i), contents[i])
+	}
+	cmd := exec.Command("/bin/sh", "-c", `for f in "$1"/*.ini; do "$2" -c "$f" -r 'echo "\n=", bin2hex(ini_get("sendmail_path")), "\n";' 2>/dev/null; done | grep ^=`, "sh", dir, php)
+	cmd.Env = []string{"PHP_INI_SCAN_DIR="}
+	out, err := cmd.Output()
+	said := strings.Fields(string(out))
+	if err != nil || len(said) != n {
+		t.Fatalf("PHP has read %d of %d files: %v", len(said), n, err)
+	}
+	others, careful := 0, 0
+	for i, content := range contents {
+		value, err := hex.DecodeString(strings.TrimPrefix(said[i], "="))
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := strings.TrimRight(string(value), " \t") != def
+		switch names := agent.NamesMailProgram(content); {
+		case other && !names:
+			t.Errorf("%q: PHP has %q, and the panel sees no other program", content, value)
+		case other:
+			others++
+		case names:
+			careful++
+		}
+	}
+	t.Logf("%d random files: PHP has another program in %d, and the panel only believes so in %d more", n, others, careful)
+	if others < n/10 || others+careful > n*9/10 {
+		t.Error("these files prove little")
+	}
+}
+
+// randomSettings is a file from pieces that a parser can stumble over. Half of them are whole lines alone, that open and close texts and
+// sections, because PHP stops reading at most of the others.
+func randomSettings(r *rand.Rand, def string) string {
+	lines := []string{
+		`a = "x`, `a = 'x`, `a = "x\"y`, `a = "x\\"`, `a = 'x\'`, `a = "it's`, `"`, `'`, `\"`, `b"`, `;"`, `; it's`, `a = x`, `a = "x;y"`, `a = "x" 'y'`, ``,
+		`[c]`, `[HOST=b.test]`, `[HOST=b.test]`, `[PATH=/b]`, `[host=b.test]`, "sendmail_path = " + def, `sendmail_path = "` + def + `"`, `sendmail_path = '` + def + `'`, `sendmail_path = /x`,
+	}
+	pieces := append([]string{
+		`"`, `'`, `\`, `\"`, `\'`, `\\`, `;`, `[`, `]`, `=`, ` `, "\t", `$`, `${`, `{`, `}`, `(`, `)`, `|`, `&`, `~`, `!`, `^`, `#`, `%`, `,`, `a`, `HOST`, "\ufeff", "\x00",
+		`a = `, `a = "x" "`, `a[] = x`, `a = E_ALL & ~E_STRICT`, `[HOST=b.test`, `[HOST="b.test"]`, `[HOST=`, `[ PATH=/b]`, `[PATH]`,
+		"sendmail_path=" + def, `sendmail_path = "` + def, def, `sendmail_path = "/x"`, `sendmail_path = '/x'`, `sendmail_path = "/x`, `sendmail_path`, `sendmail_path = `, `/x`,
+	}, lines...)
+	ends := []string{"\n", "\n", "\n", "\r\n", "\r", "", "", " "}
+	if r.IntN(2) == 0 {
+		pieces, ends = lines, []string{"\n", "\n", "\n", "\r\n", "\r"}
+	}
+	var b strings.Builder
+	for range 1 + r.IntN(8) {
+		b.WriteString(pieces[r.IntN(len(pieces))] + ends[r.IntN(len(ends))])
+	}
+	if r.IntN(2) == 0 { // or most files would not come to it
+		b.WriteString([]string{"\n", "\"\n", "'\n"}[r.IntN(3)] + "sendmail_path = /x\n")
+	}
+	return b.String()
 }
