@@ -102,6 +102,7 @@ func TestADiskThatFills(t *testing.T) {
 		{api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 85 * gb, Left: 13 * day, OpenOthers: []string{api.UseBackups}, Unsure: []string{"b.example", api.UseMariaDB}}, "warning",
 			[]string{"every day. None of the sites that could be counted has grown much. It is not known yet how much the backups on this server grew:", "nobody can tell for: b.example and MariaDB itself."}, "fullest"},
 		{api.Growing{Span: 2 * time.Hour, Pace: gb, Room: 93 * gb, Left: 20 * time.Hour, By: []api.Grown{{Name: api.UseBackups, More: 9 * gb, From: from, To: p.time}}}, "warning", []string{"This has grown: the backups on this server by 9.0 GB"}, "disable"},
+		{api.Growing{Files: true, Span: 24 * time.Hour, Pace: 5000, Room: 79_000, Left: 15 * day}, "warning", []string{"no room for another file in about 15 days"}, "fullest"},
 		{api.Growing{Files: true, Span: 24 * time.Hour, Pace: 5000, Room: 50_000, Left: 20 * time.Hour, By: []api.Grown{{Name: "a.example", More: 15000, From: from, To: p.time}}, Unsure: []string{"a.example"}}, "warning",
 			[]string{"no room for another file in about 20 hours", "about 5,000 files every day", "a.example by 15,000 files", "only room for 50,000 files.", "nobody can tell for: a.example."}, " GB"},
 	} {

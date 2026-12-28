@@ -510,7 +510,7 @@ func TestTheAgentSaysWhoFillsTheDisk(t *testing.T) {
 		t.Fatalf("asked after %s", asked)
 	}
 	g := d.says().Disks[0].Growing
-	if g == nil || len(g.By) != 2 || g.By[0].Name != "a.test" || g.Open != 0 || g.Files || g.Left <= 0 || g.By[0].From.Before(begin) {
+	if g == nil || len(g.By) != 2 || g.By[0].Name != "a.test" || g.Open != 0 || g.Files || g.Left <= 0 || g.Room != d.says().Disks[0].Free || g.By[0].From.Before(begin) {
 		t.Fatalf("%+v, asked after %s", g, asked)
 	}
 	// A restart of the agent changes nothing about it, and room ends it at once.
