@@ -114,6 +114,13 @@ func (s *sshServer) listenSSH(port int) {
 	}
 }
 
+func (s *sshServer) setTime(path string, to time.Time) {
+	s.t.Helper()
+	if err := os.Chtimes(s.at(path), to, to); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 func (s *sshServer) configured() []sshd.Line {
 	s.t.Helper()
 	lines, err := sshd.Lines(s.root)
@@ -1293,6 +1300,7 @@ func TestSSHSettingsAreCheckedWhenOnlyTheScriptChanges(t *testing.T) {
 		spec := phpSite(t, "a.test")
 		s.apply(spec)
 		s.mustApplyKeys(spec) // sshd knows the drop-in, and nobody has access yet
+		s.setTime(sshDropIn, time.Now().Add(-time.Hour))
 		s.write("/etc/ssh/sshd_config.d/00-office.conf", "Match User sp_*\n ForceCommand none\n")
 		s.readSSH()
 		s.write(path, "# of an earlier version\n")
@@ -1672,6 +1680,55 @@ func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
 			if drift := strings.Join(s.status(spec).Drift, "\n"); !tt.looped && drift == "" {
 				t.Errorf("%s: the site looks right", name)
 			}
+		}
+	}
+}
+
+// sshd reads its files some moments before it writes the one with its PID, by whose time everybody knows when that was. So a
+// drop-in that is only a little older, or as old, may not have been read. That costs one reload and nobody his shell.
+func TestADropInThatCameWhileSSHStarted(t *testing.T) {
+	for name, tt := range map[string]struct {
+		before  time.Duration // how much older than the file with the PID
+		reloads int
+	}{
+		"in the same tick":        {0, 1},
+		"while it was starting":   {200 * time.Millisecond, 1},
+		"a while before":          {sshReads, 0},
+		"on another day":          {24 * time.Hour, 0},
+		"after it, as any change": {-time.Millisecond, 1},
+	} {
+		s := newSSHServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		content := s.read(sshDropIn)
+		s.mustRemove(sshDropIn)
+		s.readSSH() // without it
+		s.write(sshDropIn, content)
+		started := time.Now().Add(-time.Minute)
+		s.setTime(sshd.DropInDir, started.Add(-tt.before))
+		s.setTime(sshDropIn, started.Add(-tt.before))
+		s.setTime("/run/sshd.pid", started)
+		for _, path := range []string{"/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d/50-provider.conf"} {
+			s.setTime(path, started.Add(-time.Hour))
+		}
+		if tt.before >= sshReads { // then it has read it
+			s.loaded = s.configured()
+		}
+		user, reloads := spec.User.String(), s.reloads
+		s.watchSSH(t.Context())
+		if shell := s.shells[user]; (shell == sshShell) != (tt.before >= 0) || s.reloads != reloads {
+			t.Errorf("%s: shell %q after the loop, %d reloads", name, shell, s.reloads-reloads)
+		}
+		for range 3 {
+			s.apply(spec)
+		}
+		s.UpdateSSH(t.Context())
+		if s.shells[user] != sshShell || s.reloads != reloads+tt.reloads {
+			t.Errorf("%s: shell %q, %d reloads", name, s.shells[user], s.reloads-reloads)
+		}
+		if !strings.Contains(s.settings(s.loaded, user), "forcecommand exec "+sshSession+"\n") {
+			t.Errorf("%s: sshd knows no sandbox", name)
 		}
 	}
 }

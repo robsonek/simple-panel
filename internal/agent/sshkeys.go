@@ -211,7 +211,7 @@ func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 		return err
 	}
 	own, broken := a.siteConfig(ctx, user)
-	unread := a.sshUnread(own, broken) != ""
+	unread := a.sshUnread(own, broken) != "" || a.dropInJustBefore(own)
 	if !c.pending() {
 		// Somebody may have added a file since.
 		err := broken
@@ -447,6 +447,24 @@ func (a *Agent) dropInUnread(conf sshd.Config) bool {
 	}
 	read, err := a.sshRead(conf)
 	return err == nil && changed.After(read.ModTime())
+}
+
+// sshReads is more than sshd needs from reading its files until it writes the one with its PID.
+const sshReads = 10 * time.Second
+
+// dropInJustBefore reports whether sshd may have read its files before the drop-in came, although it wrote the one with its PID
+// afterwards, or within the same tick of the clock for files. That is no reason to keep sites out, because all is well after
+// nearly every start of sshd that looks like this. But whoever may reload it does so once, and rememberSSH ends the question.
+func (a *Agent) dropInJustBefore(conf sshd.Config) bool {
+	if a.sshSeen(conf.Ports()) {
+		return false
+	}
+	changed, err := a.changed(a.at(sshDropIn))
+	if err != nil {
+		return false
+	}
+	read, err := a.sshRead(conf)
+	return err == nil && !changed.After(read.ModTime()) && read.ModTime().Sub(changed) < sshReads
 }
 
 // sshDoubt says why a session of a site could get around the sandbox, now or once sshd
