@@ -138,6 +138,9 @@ id="{{or .id .name}}" name="{{.name}}"
 
 {{define "warning-dot"}}<span class="status-orange"><span class="status-dot" aria-hidden="true"></span><span class="visually-hidden">{{text "common.warning"}}</span></span>{{end}}
 
+{{/* Between two things that are texts of their own. */}}
+{{define "dot"}}<span class="visually-hidden">, </span><span class="dot"></span> {{end}}
+
 {{/* What nobody could look at, in one line. Argument: a list of unchecked. */}}
 {{define "unknown" -}}
 {{if eq (len .) 1 -}}

@@ -3,145 +3,165 @@
 {{template "site-header" .}}
 {{$site := . -}}
 {{$tab := .Tab -}}
-{{with $tab.Wait}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}
+{{template "site-wait" $tab.Wait}}
 {{with $tab.Locked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-{{if not .Spec.Enabled}}{{template "alert" (args "kind" "warning" "text" "The site is disabled, so its jobs do not run.")}}{{end}}
-{{with $tab.Problem}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
-{{with $tab.Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-{{with $tab.Pending -}}
-<div class="alert alert-info" role="status">The last change of the cron jobs is being applied. <a href="/jobs/{{.ID}}">Show progress</a></div>
+{{if not .Spec.Enabled}}{{template "alert" (args "kind" "warning" "text" (text "sites_cron.site_disabled"))}}{{end}}
+{{with $tab.Problem -}}
+<div class="alert alert-danger" role="alert">{{.}}{{if $tab.There}} {{text "sites_cron.about_cron" "server" "/server"}}{{end}}</div>
 {{- end}}
+{{with $tab.Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{if $tab.Reapply -}}
-<div class="alert alert-danger" role="alert">
-  {{with $tab.Failed -}}
-  <p><strong>{{.Title}}: this job {{if eq .Status "interrupted"}}was cut off{{else}}failed{{end}}.</strong> The server may still have earlier cron jobs than the ones below.</p>
-  {{with .Message}}<p class="message">{{.}}</p>{{end}}
-  {{- else -}}
-  <p>Some of these jobs are not on the server.</p>
-  {{- end}}
+<div class="alert alert-danger notice" role="alert">
+  <div class="notice-text">
+    {{with $tab.Failed -}}
+    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "sites_cron.job_cut_off" "title" .Title}}{{else}}{{text "sites_cron.job_failed" "title" .Title}}{{end}}</p>
+    {{with .Message}}<p class="mb-0 multiline">{{.}}</p>{{end}}
+    {{- else}}{{if $tab.Lacking}}<p class="mb-0">{{text "sites_cron.lacking"}}</p>{{end}}{{end}}
+    {{with $tab.Drift -}}
+    <p class="mb-0">{{text "sites_cron.drift"}}</p>
+    <ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>
+    {{- end}}
+  </div>
   <form method="post" action="/sites/{{.ID}}/cron/apply">
-    <input type="hidden" name="cron_version" value="{{$tab.Version}}">
-    <button class="btn">Apply the cron jobs again</button>
+    <fieldset{{if $tab.Locked}} disabled{{end}}>
+      <input type="hidden" name="cron_version" value="{{$tab.Version}}">
+      <button class="btn">{{text "sites_cron.apply"}}</button>
+    </fieldset>
   </form>
+</div>
+{{- end}}
+{{with $tab.Shared -}}
+<div class="alert alert-warning" role="status">
+  <p class="mb-0">{{text "sites_cron.drift_shared" "overview" (printf "/sites/%d" $site.ID)}}</p>
+  <ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>
+</div>
+{{- end}}
+{{with $tab.Pending -}}
+<div class="alert alert-info notice" role="status">
+  <p class="notice-text mb-0">{{text "sites_cron.waits"}}</p>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "sites_cron.show_progress"}}</a>
 </div>
 {{- end}}
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
-    <h2 id="list-title">Cron jobs</h2>
-    <p>Jobs run as <code>{{.Spec.User}}</code> in <code>{{$tab.Dir}}</code> with bash.{{with $tab.PHP}} <code>php</code> is PHP {{.}}, the version of this site.{{end}} A job that is still running is not started again, unless you allow that for the job. Disabling or changing a job does not stop a run that is going on, except if you change whether runs may overlap; a running job has a Stop button.</p>
-    <p>Schedules and the times of the runs are in the time zone of the server{{if $tab.Zone}}, <strong>{{$tab.Zone}}</strong>{{else if not $tab.Unknown}}, which could not be determined{{end}}.</p>
-    <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
-    {{if not $tab.Jobs}}<p class="mt-3 mb-0">{{if $tab.Unlisted}}The panel knows no cron jobs of this site, but the server has some, see below.{{else if $tab.Unknown}}The panel knows no cron jobs of this site.{{else}}This site has no cron jobs.{{end}}</p>{{end}}
+    <h2 id="list-title">{{text "sites_cron.title"}}</h2>
+    {{if $tab.Known}}<p class="quiet">{{if $tab.Zone}}{{text "sites_cron.times_in" "zone" $tab.Zone}}{{else}}{{text "sites_cron.times_unknown"}}{{end}}</p>{{end}}
+    {{if $tab.Jobs -}}
+    <ul class="rows cron-rows" data-times="server">
+      {{range $tab.Jobs -}}
+      <li id="job-{{.ID}}">
+        <div class="row-line">
+          <span><code>{{.Shown}}</code></span>
+          {{template "cron-fact" .}}
+          {{if .Stops}}{{template "cron-stop" (args "row" . "site" $site.ID "tab" $tab)}}{{else}}{{template "cron-run" (args "row" . "site" $site "tab" $tab)}}{{end}}
+        </div>
+        <details class="fold mt-1">
+          <summary>{{text "sites_cron.more"}}<span class="visually-hidden">: {{.Shown}}</span></summary>
+          {{if .Words}}<p class="mb-1">{{text "sites_cron.schedule_is" "schedule" .Schedule}}</p>{{end}}
+          {{if .Overlap}}<p class="mb-1">{{text "sites_cron.may_overlap"}}</p>{{end}}
+          {{/* The link is for whoever has no JavaScript. Otherwise the output takes its place, each time that this unfolds. */ -}}
+          <div hx-get="/sites/{{$site.ID}}/cron/{{.ID}}/output/view" hx-trigger="toggle from:closest details" hx-swap="innerHTML">
+            <a href="/sites/{{$site.ID}}/cron/{{.ID}}/output">{{text "sites_cron.output_link"}}<span class="visually-hidden">: {{.Shown}}</span></a>
+          </div>
+          <div class="entry-actions">
+            {{if and .Stops .Overlap}}{{template "cron-run" (args "row" . "site" $site "tab" $tab)}}{{end}}
+            <a class="btn btn-sm" href="/sites/{{$site.ID}}/cron/{{.ID}}">{{text "sites_cron.edit"}}<span class="visually-hidden">: {{.Shown}}</span></a>
+            <form method="post" action="/sites/{{$site.ID}}/cron/{{.ID}}/enable">
+              <fieldset{{if $tab.Locked}} disabled{{end}}>
+                <input type="hidden" name="cron_version" value="{{$tab.Version}}">
+                <input type="hidden" name="enable" value="{{if .Enabled}}off{{else}}on{{end}}">
+                <button class="btn btn-sm">{{if .Enabled}}{{text "sites_cron.disable"}}{{else}}{{text "sites_cron.enable"}}{{end}}<span class="visually-hidden">: {{.Shown}}</span></button>
+              </fieldset>
+            </form>
+            {{template "cron-delete" (args "row" . "site" $site.ID "tab" $tab)}}
+          </div>
+          {{if and .Stops .Enabled}}<p class="quiet mt-2 mb-0">{{text "sites_cron.goes_on"}}</p>{{end}}
+        </details>
+      </li>
+      {{end -}}
+    </ul>
+    {{- else -}}
+    <p>{{if and $tab.Known (not $tab.Unlisted)}}{{text "sites_cron.none"}}{{else}}{{text "sites_cron.none_listed"}}{{end}}</p>
+    {{- end}}
+    <div class="below">
+      {{if $tab.Full}}<p{{if not $tab.Form.Came}} class="mb-0"{{end}}>{{text "sites_cron.full" "n" $tab.MaxJobs}}</p>
+      {{- else if not $tab.Form.Filled}}{{range $tab.Presets}}<p><a href="/sites/{{$site.ID}}/cron?fill={{.Key}}#add-job">{{say .Button}}</a></p>{{end}}{{end}}
+      {{/* What somebody has typed stays, although no job can be added now. */ -}}
+      {{if or (not $tab.Full) $tab.Form.Came -}}
+      <details class="fold" id="add-job"{{if $tab.Form.Unfolded}} open{{end}}>
+        <summary>{{text "sites_cron.add"}}</summary>
+        <form method="post" action="/sites/{{.ID}}/cron">
+          <fieldset{{if $tab.Locked}} disabled{{end}}>
+            <input type="hidden" name="cron_version" value="{{$tab.Version}}">
+            {{with $tab.Form.Filled}}<p role="status">{{say .Filled}}</p>
+            <p>{{say .About}}</p>{{end}}
+            {{template "cron-fields" $tab.Form}}
+            <button class="btn btn-primary">{{text "sites_cron.continue"}}</button>
+          </fieldset>
+        </form>
+      </details>
+      {{- end}}
+    </div>
   </div>
-  {{if $tab.Jobs -}}
-  <ul class="entries" data-times="server">
-    {{range $tab.Jobs -}}
-    <li>
-      <code class="cron-command">{{.Shown}}</code>
-      <dl class="facts">
-        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{say .}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
-        {{with .Run -}}
-        <div><dt>Last run</dt><dd>{{template "status-label" .Outcome}}{{with .Started}}<br>Started {{.}}{{end}}{{with .Note}}<br>{{.}}{{end}}</dd></div>
-        {{template "cron-others" .}}
-        {{with .Next}}<div><dt>Next run</dt><dd>{{.}}</dd></div>{{end}}
-        {{with .Problem}}<div><dt>Problem</dt><dd>{{.}}</dd></div>{{end}}
-        {{if .NotOnServer}}<div><dt>Problem</dt><dd>This job is not on the server.</dd></div>{{end}}
-        {{- end}}
-      </dl>
-      <div class="entry-actions">
-        <form method="post" action="/sites/{{$site.ID}}/cron/{{.ID}}/run">
-          <fieldset{{if or $tab.Locked (not $site.Spec.Enabled)}} disabled{{end}}>
-            <input type="hidden" name="cron_version" value="{{$tab.Version}}">
-            <button class="btn btn-sm">Run now<span class="visually-hidden">: {{.Shown}}</span></button>
-          </fieldset>
-        </form>
-        {{$job := . -}}
-        {{with .Run}}{{with .Stop -}}
-        <form method="post" action="/sites/{{$site.ID}}/cron/{{$job.ID}}/stop">
-          <fieldset{{if $tab.Locked}} disabled{{end}}>
-            <input type="hidden" name="cron_version" value="{{$tab.Version}}">
-            <button class="btn btn-sm">{{.}}<span class="visually-hidden">: {{$job.Shown}}</span></button>
-          </fieldset>
-        </form>
-        {{- end}}{{end}}
-        <a class="btn btn-sm" href="/sites/{{$site.ID}}/cron/{{.ID}}/output">Output<span class="visually-hidden">: {{.Shown}}</span></a>
-        <a class="btn btn-sm" href="/sites/{{$site.ID}}/cron/{{.ID}}">Edit<span class="visually-hidden">: {{.Shown}}</span></a>
-        <form method="post" action="/sites/{{$site.ID}}/cron/{{.ID}}/enable">
-          <fieldset{{if $tab.Locked}} disabled{{end}}>
-            <input type="hidden" name="cron_version" value="{{$tab.Version}}">
-            <input type="hidden" name="enable" value="{{if .Enabled}}off{{else}}on{{end}}">
-            <button class="btn btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}<span class="visually-hidden">: {{.Shown}}</span></button>
-          </fieldset>
-        </form>
-        <form method="post" action="/sites/{{$site.ID}}/cron/{{.ID}}/delete">
-          <fieldset{{if $tab.Locked}} disabled{{end}}>
-            <input type="hidden" name="cron_version" value="{{$tab.Version}}">
-            <button class="btn btn-sm">Delete<span class="visually-hidden">: {{.Shown}}</span></button>
-          </fieldset>
-        </form>
-      </div>
-    </li>
-    {{end -}}
-  </ul>
-  {{- end}}
 </section>
 {{if $tab.Unlisted -}}
 <section class="card form-card mb-3" aria-labelledby="unlisted-title">
   <div class="card-body">
-    <h2 id="unlisted-title">Only on the server</h2>
-    <p class="mb-0">The server has {{if eq (len $tab.Unlisted) 1}}a cron job of this site that the panel does not know, and it goes{{else}}cron jobs of this site that the panel does not know, and they go{{end}} on running. This happens if the panel was installed again, or if a deletion did not finish. To change such a job, add it below and delete the one here.</p>
+    <h2 id="unlisted-title">{{text "sites_cron.only_on_server"}}</h2>
+    <p>{{text "sites_cron.unlisted_what"}}</p>
+    <ul class="rows cron-rows" data-times="server">
+      {{range $tab.Unlisted -}}
+      <li>
+        <div class="row-line">
+          <span><code>{{.Shown}}</code></span>
+          {{template "cron-fact" .}}
+          {{template "cron-delete" (args "row" . "site" $site.ID "tab" $tab)}}
+        </div>
+        {{if .Overlap}}<p class="quiet mb-0">{{text "sites_cron.may_overlap"}}</p>{{end}}
+      </li>
+      {{end -}}
+    </ul>
   </div>
-  <ul class="entries" data-times="server">
-    {{range $tab.Unlisted -}}
-    <li>
-      <code class="cron-command">{{.Shown}}</code>
-      <dl class="facts">
-        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{say .}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
-        {{with .Run -}}
-        <div><dt>Last run</dt><dd>{{template "status-label" .Outcome}}{{with .Started}}<br>Started {{.}}{{end}}</dd></div>
-        {{template "cron-others" .}}
-        {{with .Next}}<div><dt>Next run</dt><dd>{{.}}</dd></div>{{end}}
-        {{- end}}
-      </dl>
-      <div class="entry-actions">
-        <form method="post" action="/sites/{{$site.ID}}/cron/{{.ID}}/delete">
-          <fieldset{{if $tab.Locked}} disabled{{end}}>
-            <input type="hidden" name="cron_version" value="{{$tab.Version}}">
-            <button class="btn btn-sm">Delete<span class="visually-hidden">: {{.Shown}}</span></button>
-          </fieldset>
-        </form>
-      </div>
-    </li>
-    {{end -}}
-  </ul>
 </section>
-{{- end}}
-{{if $tab.Full -}}
-<div class="form-card">{{template "alert" (args "kind" "info" "text" "This site has 50 jobs, the most it can have. Delete one to add another.")}}</div>
-{{- end}}
-{{/* What somebody has typed stays, although no job can be added now. */ -}}
-{{if or (not $tab.Full) $tab.Form.Command -}}
-<form class="card form-card" id="add-job" method="post" action="/sites/{{.ID}}/cron">
-<fieldset{{if $tab.Locked}} disabled{{end}}>
-  <input type="hidden" name="cron_version" value="{{$tab.Version}}">
-  <section class="card-body">
-    <h2>Add a cron job</h2>
-    {{range $tab.Presets -}}
-    <p>{{.About}} <a href="/sites/{{$site.ID}}/cron?fill={{.Key}}#add-job">Fill the form for the {{.Name}}</a></p>
-    {{end -}}
-    {{with $tab.Form.Filled}}<p role="status">The form is filled for the {{.}}. Nothing is added before you confirm it.</p>{{end}}
-    {{template "cron-fields" $tab.Form}}
-    <p>You confirm the next step with a code.</p>
-    <div><button class="btn btn-primary">Continue</button></div>
-  </section>
-</fieldset>
-</form>
 {{- end}}
 {{- end}}
 {{- end}}
 
-{{/* What the last run does not tell about a job that may overlap. Argument: a cronRun. */}}
-{{define "cron-others" -}}
-{{with .Others}}<div><dt>Still running</dt><dd>{{.}}</dd></div>{{end}}
-{{- with .Skipped}}<div><dt>Skipped start</dt><dd>{{.}}<br>There were as many runs as there can be.</dd></div>{{end}}
+{{/* When a job runs, how it ran and what is wrong with it. Argument: a cronRow. */}}
+{{define "cron-fact" -}}
+<div class="fact">
+  <div>{{if .Off}}{{template "status-label" (args "Label" (text "sites_cron.disabled") "Class" "status-secondary")}} {{end}}<span>{{with .Words}}{{say .}}{{else}}<code>{{.Schedule}}</code>{{end}}</span>{{with .Next}}{{template "dot"}}<span>{{say .}}</span>{{end}}</div>
+  {{with .Run -}}
+  <div>{{template "status-label" .Outcome}}{{with .When}} <span class="quiet">{{say .}}</span>{{end}}</div>
+  {{range .Notes}}<div>{{say .Text}}</div>{{end}}
+  {{range .Now}}<div>{{if .Warn}}{{template "warning-dot"}} {{end}}{{say .Text}}</div>{{end}}
+  {{- end}}
+  {{range .Notes}}<div>{{if .Warn}}{{template "warning-dot"}} {{end}}{{say .Text}}</div>{{end}}
+</div>
+{{- end}}
+
+{{/* The buttons of a row. row: a cronRow, tab: the cronTab, site: its number, or for "cron-run" the store.Site. */}}
+{{define "cron-run" -}}
+<form method="post" action="/sites/{{.site.ID}}/cron/{{.row.ID}}/run">
+  <fieldset{{if or .tab.Locked (not .site.Spec.Enabled)}} disabled{{end}}>
+    <input type="hidden" name="cron_version" value="{{.tab.Version}}">
+    <button class="btn btn-sm">{{text "sites_cron.run_now"}}<span class="visually-hidden">: {{.row.Shown}}</span></button>
+  </fieldset>
+</form>
+{{- end}}
+{{define "cron-stop" -}}
+<form method="post" action="/sites/{{.site}}/cron/{{.row.ID}}/stop">
+  <fieldset{{if .tab.Locked}} disabled{{end}}>
+    <input type="hidden" name="cron_version" value="{{.tab.Version}}">
+    <button class="btn btn-sm">{{if .row.StopsAll}}{{text "sites_cron.stop_all"}}{{else}}{{text "sites_cron.stop"}}{{end}}<span class="visually-hidden">: {{.row.Shown}}</span></button>
+  </fieldset>
+</form>
+{{- end}}
+{{define "cron-delete" -}}
+<form method="post" action="/sites/{{.site}}/cron/{{.row.ID}}/delete">
+  <fieldset{{if .tab.Locked}} disabled{{end}}>
+    <input type="hidden" name="cron_version" value="{{.tab.Version}}">
+    <button class="btn btn-sm">{{text "sites_cron.delete"}}<span class="visually-hidden">: {{.row.Shown}}</span></button>
+  </fieldset>
+</form>
 {{- end}}

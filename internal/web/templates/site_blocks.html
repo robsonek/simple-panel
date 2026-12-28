@@ -193,13 +193,13 @@
 
 {{/* The fields of a cron job. Argument: a cronForm. */}}
 {{define "cron-fields" -}}
-{{template "select" (args "name" "preset" "label" "Common schedules" "options" .Presets "optional" true)}}
-{{template "field" (args "name" "schedule" "label" "Schedule" "value" .Schedule "maxlength" 256 "autocomplete" "off" "optional" true "error" .Errors.schedule
-  "hint" "Five fields: minute, hour, day of month, month, day of week. For example 30 2 * * * is every day at 02:30.")}}
-{{template "field" (args "name" "command" "label" "Command" "value" .Command "maxlength" 4096 "autocomplete" "off" "error" .Errors.command
-  "hint" "One line, run by bash.")}}
-{{template "checkbox" (args "name" "enabled" "label" "Runs at the times of the schedule" "checked" .Enabled "optional" true)}}
-{{template "checkbox" (args "name" "overlap" "label" "Start it even if the previous run is still going" "checked" .Overlap "optional" true "hint" .OverlapHint)}}
+<div class="two mb-3">
+  {{template "select" (args "name" "preset" "label" (text "sites_cron.field_preset") "options" .Presets "optional" true)}}
+  {{template "field" (args "name" "schedule" "label" (text "sites_cron.field_schedule") "value" .Schedule "maxlength" 256 "autocomplete" "off" "optional" true "error" .Errors.schedule "hint" (text "sites_cron.schedule_hint"))}}
+</div>
+{{template "field" (args "name" "command" "label" (text "sites_cron.field_command") "value" .Command "maxlength" 4096 "autocomplete" "off" "error" .Errors.command "hint" .Hint)}}
+{{template "checkbox" (args "name" "enabled" "label" (text "sites_cron.field_enabled") "checked" .Enabled "optional" true)}}
+{{template "checkbox" (args "name" "overlap" "label" (text "sites_cron.field_overlap") "checked" .Overlap "optional" true "hint" .OverlapHint)}}
 {{- end}}
 
 {{/* A log that app.js loads again and again, one on a page. It sends the event. The box stays, and with it

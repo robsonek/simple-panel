@@ -5,11 +5,11 @@ A cron job is a command that the server runs for a site by itself, for example e
 ## Adding a cron job
 
 1. Open the site and go to **Cron**.
-2. Choose one of the **Common schedules**, or write your own, see [Writing a schedule](#writing-a-schedule).
+2. Open **Add a cron job**. Choose one of the **Common schedules**, or write your own, see [Writing a schedule](#writing-a-schedule).
 3. Enter the command, choose **Continue**, and confirm it with a code.
-4. Choose **Run now** beside the job, and then **Output**, to see whether it works.
+4. Choose **Run now** beside the job, and then open **Output and more** below it, to see whether it works.
 
-The command is one line, which `bash` runs as the user of the site, in the directory of the site. `php` is the version of the site. For a site with WordPress or Laravel, the tab has a link that fills the form with the job that they need. It changes nothing by itself: you look at the job and confirm it like any other.
+The command is one line, which `bash` runs as the user of the site, in the directory of the site. `php` is the version of the site. For a site with WordPress or Laravel, the tab has a link that fills the form with the job that they need, as long as this job is not in the list. It changes nothing by itself: you look at the job and confirm it like any other.
 
 Do not write passwords into a command. All administrators see it, and it is kept in the logs of the panel. They belong into a file of the site, outside of the public directory.
 
@@ -29,27 +29,42 @@ The times are in the time zone of the server, which the tab names.
 
 ## What happened
 
-The list shows how the last run has ended and when the next one is. **Output** has what the last run has written, up to the last 64 KB.
+Each job has a row: when it runs, when it starts next, and how its last run has ended. **Output and more** below it has what the last run has written, up to the last 64 KB, and the buttons for changes.
 
 - **A job that is still running is not started again**, unless you allow it, see below. If one for every minute needs three minutes, the starts in between are left out.
 - **"Failed with exit code 127":** the command was not found. Look at how it is written.
 - **"Killed by SIGKILL":** it took too much memory, or somebody has stopped it.
+- **"Ended without a result":** the server has restarted during the run, or somebody has stopped it.
+- **"No run recorded":** the job has not run yet, or its record is gone. The site keeps the records itself, in `.sp/cron`, so a program of the site can delete or damage them.
+- **"next time not known":** the server does not answer, its time zone is not known, no day fits the schedule, or the next day that does is one on which the clocks change. In the last case the job runs that day, but the panel does not foresee when.
+
+There is no limit for how long a run may take. **Stop** ends one that hangs.
+
+## If a job does not start
+
+The tab says it if nobody can rely on the times that it shows:
+
+- **"The cron daemon is not running":** no job of any site starts by itself. Start it on the page **Server**, under **Services**.
+- **"This is not as the panel has left it":** somebody has changed or deleted files of the jobs on the server, for example the table in `/etc/cron.d`. Then jobs can start at other times, or not at all. **Apply the cron jobs again** writes these files again, and so does each change of a job on the tab. What was changed there by hand is lost then: put it into the jobs on the tab instead.
+- **"Some of these jobs are not on the server as they are here":** a change has not got there. The row of the job says what the server has. **Apply the cron jobs again** brings the list to the server.
 
 ## Runs that overlap
 
 With **Start it even if the previous run is still going**, a job starts at each of its times, whatever the runs before it do. That is right for a job that only looks for what is due, such as the scheduler of Laravel. It is wrong for one that would do the same work twice, such as an import.
 
-There can be at most 10 runs at the same time. If all of them are still going, the next start is left out, and the list says when that was under **Skipped start**. Usually this means that the job hangs. All runs share the memory of the site with its PHP.
+There can be at most 10 runs at the same time. If all of them are still going, the next start is left out, and the row of the job says when that was. Usually this means that the job hangs. All runs share the memory of the site with its PHP.
 
-The list and **Output** show the run that was started last, and how many others are still running.
+The row and the output are about the run that was started last. The row also says how many are going.
 
 ## Changing and stopping jobs
 
-- **Stop** ends a run that is going on, and **Stop all** each of them. It is only there while the job runs.
-- **Disable** keeps the job, but its schedule does not start it any more.
+**Stop** is beside the job, in place of **Run now** and only while it runs. The others are below **Output and more**.
+
+- **Stop** ends a run that is going on, and **Stop all** each of them.
+- **Disable** keeps the job, but its schedule does not start it any more. A run that is going on is not stopped.
 - **Edit** does not stop a run that is going on, except if you change whether runs may overlap.
 - **Delete** stops it, and removes the job.
 
 If the site is disabled, its jobs do not run. A site can have 50 jobs.
 
-Jobs under **Only on the server** go on running, but the panel does not know them. This happens if the panel was installed again. To change such a job, add it anew and delete the one there.
+Jobs under **Only on the server** stay as they are, but the panel does not know them. This happens if the panel was installed again. To change such a job, add it anew and delete the one there.

@@ -643,7 +643,13 @@ func checkUpgradedPanel(t *testing.T, b *browser, shop api.SiteSpec, jobs upgrad
 	}
 	wantPage(t, "the recommendations", b.get(t, "/server"), `id="advice-title"`)
 	wantPage(t, "the cron jobs", b.get(t, "/sites/1/cron"), "date +%s >>ticks", "sleep 75")
-	wantPage(t, "the cron job of a blog", b.get(t, "/sites/2/cron"), "Fill the form for the WordPress cron", "php public/wp-cron.php")
+	wantPage(t, "the cron job of a blog", b.get(t, "/sites/2/cron"), "php public/wp-cron.php")
+	wantPage(t, "the form for a cron job", b.get(t, "/sites/2/cron?fill=wordpress-cron"), "The form is filled for the WordPress cron.")
+	for _, site := range []string{"/sites/1/cron", "/sites/2/cron"} {
+		if page := b.get(t, site); strings.Contains(page.body, "Apply the cron jobs again") {
+			t.Errorf("%s: the page finds a difference: %s", site, page.body)
+		}
+	}
 
 	// A job from before gets a setting that is new.
 	page := fmt.Sprintf("/sites/1/cron/%d", jobs.ticks)

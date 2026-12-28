@@ -88,7 +88,7 @@ The page about [programs](programs.md) says what happens to a job when the code 
 Before version 0.3, a cron job had to do that: `php current/artisan queue:work --stop-when-empty`. It goes on working. With the program, a new job begins at once and not within a minute. To change from one to the other:
 
 1. Add the program as in step 8, and see that it is "Running".
-2. On the tab **Cron**, choose **Disable** for the job. It starts no more, but a run that is going on may finish its work.
+2. On the tab **Cron**, open **Output and more** below the job, and choose **Disable**. It starts no more, but a run that is going on may finish its work.
 3. Once that has ended, and the tab has no button **Stop** for it any more, choose **Delete**. Do not do that earlier: a deletion cuts off what the job is doing.
 
 Meanwhile, both can work at the same time. Each of them takes other jobs from the queue, so none is done twice.
