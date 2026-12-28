@@ -13,11 +13,13 @@
 // {site} is a value that whoever shows the text gives. ** is around bold text, ` around code, and
 // [words](disk) is a link, to where the value disk says. There is no other mark and no HTML, and no
 // text begins or ends with a space, because no sentence is put together from pieces. A sign that
-// would be a mark comes in as a value.
+// would be a mark, or begin HTML as in "mysql <file", comes in as a value.
 //
 // A text whose words depend on a number has a form for each category of CLDR that the language has.
 // The number is always the value n, and written with a sign for the thousands. A form can do without
-// {n} only if all do, or if it is for a single number, as "one" is in English.
+// {n} only if all do, or if it is for a single number, as "one" is in English. All other values, links
+// and code are the same in each form and in each language. Two numbers in one sentence are two texts with
+// a form each, as values of a third one.
 //
 // Templates show a text with {{text "sites_list.hint" "site" .Domain "disk" "/server/disk"}}. Go code
 // hands on Of("sites_list.hint", "site", domain, "disk", "/server/disk"), which has no language, and
