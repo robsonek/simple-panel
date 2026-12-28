@@ -17,7 +17,7 @@
       {{if $view}}{{template "network-now" $view}}{{else -}}
       <p class="mb-0" data-loading data-js hidden>{{text "sites_network.loading"}}</p>
       <p class="mb-0" data-not-loaded role="alert" hidden>{{text "sites_network.not_loaded"}}</p>
-      <noscript><p class="mb-0">{{text "sites_network.without_script" "now" (printf "/sites/%d/network?now=1" .ID)}}</p></noscript>
+      <noscript><p class="mb-0">{{text "sites_network.without_script" "now" $tab.AtOnce}}</p></noscript>
       {{with $tab.Exceptions}}<p class="mt-3">{{text "sites_network.exceptions_panel"}}</p>
       {{template "network-exceptions" (args "rows" . "site" $.Data.Site "disabled" $disabled)}}{{end}}
       {{- end}}
@@ -124,7 +124,7 @@
     <li>{{text "sites_network.differs_server"}} {{range $i, $one := .Here}}{{if $i}}; {{end}}{{say $one}}{{end}}.</li>
     <li>{{text "sites_network.differs_panel"}} {{range $i, $one := .Wanted}}{{if $i}}; {{end}}{{say $one}}{{end}}.</li>
   </ul>
-  <p class="mb-0">{{if .Now.Waits}}{{text "sites_network.differs_waits"}}{{else if .Now.Stays}}{{text "sites_network.differs_stays"}}{{if .Settled}} {{text "sites_network.differs_apply" "overview" (printf "/sites/%d" .ID)}}{{end}}{{end}}</p>
+  <p class="mb-0">{{if .Now.Waits}}{{text "sites_network.differs_waits"}}{{else if .Now.Stays}}{{text "sites_network.differs_stays"}}{{if .Settled}} {{text "sites_network.differs_apply" "overview" .Overview}}{{end}}{{end}}</p>
 </div>
 {{- end}}
 {{template "status-label" .Now}}

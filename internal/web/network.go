@@ -476,6 +476,7 @@ type networkTab struct {
 
 	Ticked []string     // the boxes of a form that comes back, see networkViewOf
 	View   *networkView // what the page asks for afterwards otherwise
+	AtOnce string       // the address of the tab with it, for a browser without a script
 }
 
 func readNetworkTab(form url.Values) networkTab {
@@ -508,7 +509,7 @@ func (tab networkTab) typed() texts.Text {
 }
 
 func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, tab networkTab) error {
-	tab.Locked = s.lockReason(r.Context(), site)
+	tab.Locked, tab.AtOnce = s.lockReason(r.Context(), site), fmt.Sprintf("/sites/%d/network?now=1", site.ID)
 	tab.Exceptions = exceptionRows(site.Spec, networkNow{}, nil)
 	own, _ := ownTarget(site.Spec)
 	tab.Own = own != nil
