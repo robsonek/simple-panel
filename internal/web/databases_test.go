@@ -723,6 +723,11 @@ func TestWhatIsUnfoldedOnTheDatabasesTab(t *testing.T) {
 	res := p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop")
 	wantText(t, "nothing to delete", res, "The site has no such database.")
 	want("nothing to delete", res, "add")
+	p.has("a.example", "blog", "shop", "wiki")
+	res = p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "blog")
+	if form := res.form(path + "/delete"); form.Get("database") != "shop id-shop" {
+		t.Errorf("another one is chosen after a mistake: %v", form)
+	}
 	p.Agent = rpc.NewClient("/nonexistent")
 	want("not known", p.get(path))
 }
@@ -887,6 +892,22 @@ func TestStatesOfDatabasesTogether(t *testing.T) {
 	}
 }
 
+// belowHeader is a page of a site from its first card on, and what stands above that about a form. The header itself has not
+// moved into the files yet.
+func belowHeader(t *testing.T, page response) response {
+	t.Helper()
+	_, content, ok := strings.Cut(page.body, `<section class="card`)
+	if !ok {
+		t.Errorf("no page of a site: %d %s", page.StatusCode, page.text())
+	}
+	for n := range page.nodes() {
+		if has(n, "data-notice") || attr(n, "class") == "alert alert-success" {
+			content += "<p>" + n.FirstChild.Data + "</p>"
+		}
+	}
+	return response{body: `<section class="card` + content}
+}
+
 // copied returns what each button of a page copies.
 func copied(t *testing.T, page response) (texts []string) {
 	t.Helper()
@@ -923,7 +944,7 @@ func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
 		t.Errorf("copied: %q", got)
 	}
 	wantText(t, "a dump", page, "Log in with ssh "+login+" and run one of these there.", "-u USER -p DATABASE > dump.sql mariadb -u USER -p DATABASE < dump.sql")
-	if !page.hasLink(sitePath(site) + "/ssh") {
+	if !belowHeader(t, page).hasLink(sitePath(site) + "/ssh") {
 		t.Error("no way to the tab SSH")
 	}
 	made := p.submit(path, page.form(path))
@@ -933,7 +954,7 @@ func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
 	p.has("a.example", "shop")
 	p.change(func(db *api.Database) { db.Missing = true })
 	p.agentHas(func() { p.silent = true })
-	if page = p.get(path); !page.hasLink(sitePath(site)+"/backups") || !page.hasLink("/server#services-title") {
+	if page = p.get(path); !belowHeader(t, page).hasLink(sitePath(site)+"/backups") || !page.hasLink("/server#services-title") {
 		t.Error("no way to the backups or to the services")
 	}
 
