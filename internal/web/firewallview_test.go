@@ -10,6 +10,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // calmFirewall is one about which nothing is to be said: two ports of the list, for everybody and for some.
@@ -41,7 +42,7 @@ func TestTheQuestionBeforeAPortIsClosed(t *testing.T) {
 		"none": {func(p *firewallPanel) { p.state = api.FirewallStatus{} },
 			[]string{deletes + " This server has no firewall, so everybody reaches the port", "It is not known whether anything listens"}},
 		"no policy":    {func(p *firewallPanel) { p.state.Incoming = "allow" }, []string{deletes + " The port stays open, because the firewall lets in every connection that no rule is about."}},
-		"used by SSH":  {func(p *firewallPanel) { p.state.Fixed[0].Port = "3000" }, []string{deletes + " The port stays open, because this server itself uses it (SSH)."}},
+		"used by SSH":  {func(p *firewallPanel) { p.state.Fixed[0].Port = "3000" }, []string{deletes + " The port stays as it is, because this server itself uses it (SSH)."}},
 		"another rule": {func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, range3000) }, []string{deletes + " The port stays open, at least to some, because of another rule: ufw allow 2990:3010/tcp."}},
 		"a rule closes it": {func(p *firewallPanel) {
 			p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny 3000", false)}, append(p.state.Rules, range3000)...)...)
@@ -111,5 +112,68 @@ func TestTheNameOfAProgramAtAPortIsOneLine(t *testing.T) {
 	wantText(t, "the question", question, "This closes port 3000/tcp to everybody. <b>x</b> - Stays: **open** listens on this port.")
 	if strings.Contains(page.body+question.body, "<b>x") || strings.Contains(question.body, "<li>") {
 		t.Errorf("%s", question.body)
+	}
+}
+
+// Two things are often true at once. The worst one is the state, and what else keeps the port closed or open is said too.
+func TestARuleIsComparedWithTheWorstFirst(t *testing.T) {
+	rule := func(text string, own bool) api.FirewallEntry { return serverRule(t, text, own) }
+	mine, some := rule("ufw allow 3000/tcp", true), rule("ufw allow from 192.0.2.7 to any port 3000 proto tcp", true)
+	doubt, deny := rule("ufw deny in on x", false), rule("ufw deny 3000", false)
+	left := rule("ufw allow 3000/tcp", false)
+	left.Left = true
+	const maybe = "It is not certain whether this rule keeps the port closed: ufw deny in on x"
+	const lacking = "The server does not have this rule as it should be."
+	for name, tt := range map[string]struct {
+		change  func(state *api.FirewallStatus)
+		rules   []api.FirewallEntry
+		from    string
+		want    string
+		lacking bool
+	}{
+		"there":                          {nil, inOrder(mine), "", "Open", false},
+		"for some":                       {nil, inOrder(some), "192.0.2.7/32", "Open", false},
+		"missing":                        {nil, nil, "", "Not on the server", true},
+		"missing, and perhaps closed":    {nil, inOrder(doubt), "", "Not on the server|" + maybe, true},
+		"half, and perhaps closed":       {nil, inOrder(doubt, half(mine, "IPv4")), "", "Only for IPv4|" + maybe, true},
+		"left, and perhaps closed":       {nil, inOrder(doubt, left), "", "Open for now|SSH has used this port before. Only the rule from that time keeps it open, and the next setup will close it.|" + maybe, true},
+		"perhaps closed":                 {nil, inOrder(doubt, mine), "", "Not certain|" + maybe, false},
+		"closed by another, and missing": {nil, inOrder(deny), "", "Closed|Kept closed by a rule that the panel has not made: ufw deny 3000", false},
+		"changed":                        {nil, inOrder(rule("ufw deny 3000/tcp", true)), "", "Closed", true},
+		"opened by another":              {nil, inOrder(rule("ufw allow 3000/tcp", false)), "", "Open|Opened by a rule that the panel has not made: ufw allow 3000/tcp", false},
+		"off":                            {func(s *api.FirewallStatus) { s.Active = false }, inOrder(deny, some), "192.0.2.7/32", "Open to everybody", false},
+		"off, and missing":               {func(s *api.FirewallStatus) { s.Active = false }, nil, "", "Open to everybody|" + lacking, true},
+		"off, and used by the server": {func(s *api.FirewallStatus) {
+			s.Active, s.Fixed = false, []api.FixedPort{{Port: "3000", Proto: "tcp", Purpose: "SSH"}}
+		}, inOrder(mine), "", "Open to everybody|This server itself uses the port now (SSH), so it needs no rule here. Delete it: the port stays as it is.", false},
+		"used by the server, and closed": {func(s *api.FirewallStatus) {
+			s.Fixed = []api.FixedPort{{Port: "3000", Proto: "tcp", Purpose: "SSH", Closed: "ufw deny 3000"}}
+		}, inOrder(deny), "", "Not needed|This server itself uses the port now (SSH), so it needs no rule here. Delete it: the port stays as it is.", false},
+		"no policy, for some":             {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(some), "192.0.2.7/32", "Open to everybody", false},
+		"no policy, others closed":        {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(some, deny), "192.0.2.7/32", "Open", false},
+		"no policy, and missing":          {func(s *api.FirewallStatus) { s.Incoming = "allow" }, nil, "", "Open to everybody|" + lacking, true},
+		"no policy, but closed":           {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(deny, mine), "", "Closed|Kept closed by a rule that the panel has not made: ufw deny 3000", false},
+		"policy not known":                {func(s *api.FirewallStatus) { s.Incoming = "" }, inOrder(mine), "", "Open", false},
+		"policy not known, for some":      {func(s *api.FirewallStatus) { s.Incoming = "" }, inOrder(some), "192.0.2.7/32", "Not certain", false},
+		"without IPv6":                    {func(s *api.FirewallStatus) { s.IPv6 = false }, nil, "2001:db8::7/128", "Closed|The firewall has no rules for IPv6, so nobody gets in from this address.", false},
+		"without IPv6, off":               {func(s *api.FirewallStatus) { s.IPv6, s.Active = false, false }, nil, "2001:db8::7/128", "Open to everybody", false},
+		"without IPv6 and without policy": {func(s *api.FirewallStatus) { s.IPv6, s.Incoming = false, "allow" }, nil, "2001:db8::7/128", "Open to everybody", false},
+		"no firewall":                     {func(s *api.FirewallStatus) { *s = api.FirewallStatus{} }, nil, "", "", false},
+	} {
+		state := api.FirewallStatus{Installed: true, Active: true, Incoming: "deny", IPv6: true, Rules: tt.rules}
+		if tt.change != nil {
+			tt.change(&state)
+		}
+		is := compareRule(state, *portRule("3000", "tcp", tt.from))
+		var got []string
+		if label, ok := is.State.Label.(texts.Text); ok {
+			got = append(got, inQuestion(label))
+		}
+		for _, says := range is.Says {
+			got = append(got, inQuestion(says))
+		}
+		if strings.Join(got, "|") != tt.want || is.Lacking != tt.lacking {
+			t.Errorf("%s: %q, lacking: %t", name, got, is.Lacking)
+		}
 	}
 }

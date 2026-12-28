@@ -18,6 +18,11 @@ var (
 	portUncertain = statusLabel{texts.Of("firewall.not_certain"), "status-orange"}
 )
 
+// isFirewallOn reports whether the firewall refuses what no rule is about. Without that the rules close nothing.
+func isFirewallOn(state api.FirewallStatus) bool {
+	return state.Installed && state.Active && (state.Incoming == "deny" || state.Incoming == "reject")
+}
+
 // letsInAll reports whether everybody reaches every port that no rule closes, or every port at all.
 func letsInAll(state api.FirewallStatus) bool {
 	return state.Installed && (!state.Active || state.Incoming == "allow")
@@ -59,10 +64,19 @@ type ownPort struct {
 
 // compareRule says what the server makes of a rule of the panel.
 func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
-	if fixed, ok := fixedPortOf(state, rule); ok {
-		return ownPort{State: statusLabel{texts.Of("firewall.not_needed"), "status-orange"}, Says: []texts.Text{texts.Of("firewall.used_by_server", "purpose", purposeOf(fixed))}}
+	if !state.Installed { // the page says it on top
+		return ownPort{}
 	}
-	if rule.From != nil && rule.From.Addr().Is6() && !state.IPv6 && !letsInAll(state) {
+	if fixed, ok := fixedPortOf(state, rule); ok {
+		is := ownPort{State: statusLabel{texts.Of("firewall.not_needed"), "status-orange"}, Says: []texts.Text{texts.Of("firewall.used_by_server", "purpose", purposeOf(fixed))}}
+		if !state.Active {
+			is.State = portOpenToAll
+		}
+		return is
+	}
+	// The agent refuses such a rule, so no change brings it to the server.
+	withoutIPv6 := rule.From != nil && rule.From.Addr().Is6() && !state.IPv6
+	if withoutIPv6 && !letsInAll(state) {
 		return ownPort{State: portClosed, Says: []texts.Text{texts.Of("firewall.closed_without_ipv6")}}
 	}
 	own := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && !e.Left && e.Is(rule) })
@@ -85,19 +99,19 @@ func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
 		is.State, is.Lacking, closed = portClosed, true, true
 	case onlyFor(state, rule) != "": // somebody has deleted the other half
 		is.State, is.Lacking = statusLabel{texts.Of("firewall.only_for", "kind", onlyFor(state, rule)), "status-orange"}, true
-	case blocked:
+	case blocked, !isFirewallOn(state) && !closedToOthers(state, rule): // nobody knows about the others
 		is.State = portUncertain
-		is.Says = append(is.Says, texts.Of("firewall.maybe_closed_by", "rule", state.Rules[by].Text))
 	default:
 		is.State = portOpen
+	}
+	if blocked && !certain { // whatever else is wrong
+		is.Says = append(is.Says, texts.Of("firewall.maybe_closed_by", "rule", state.Rules[by].Text))
 	}
 	if foreign >= 0 && !closed {
 		is.Says = append(is.Says, texts.Of("firewall.opened_by_other", "rule", entryName(state.Rules[foreign])))
 	}
-	switch {
-	case !state.Installed: // the page says it on top
-		return ownPort{}
-	case !state.Active || letsInAll(state) && !closed && !blocked && (is.Lacking || !closedToOthers(state, rule)):
+	is.Lacking = is.Lacking && !withoutIPv6
+	if !state.Active || letsInAll(state) && !closed && !blocked && (is.Lacking || !closedToOthers(state, rule)) {
 		if is.State, is.Says = portOpenToAll, nil; is.Lacking {
 			is.Says = []texts.Text{texts.Of("firewall.lacking")}
 		}
