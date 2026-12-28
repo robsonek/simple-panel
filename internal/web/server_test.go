@@ -704,7 +704,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/redis/{name}":           never, // nothing that must stay is lost
 		"POST /sites/{id}/redis/{name}/remove":    always,
 		"POST /sites/{id}/cron":                   always,
-		"POST /sites/{id}/cron/apply":             never, // only what somebody has confirmed before
+		"POST /sites/{id}/cron/apply":             asked, // only what somebody has confirmed before
 		"POST /sites/{id}/cron/{job}":             always,
 		"POST /sites/{id}/cron/{job}/enable":      sometimes, // not to disable it
 		"POST /sites/{id}/cron/{job}/run":         always,

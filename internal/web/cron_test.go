@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // cronPanel is a sitesPanel whose agent knows about cron jobs.
@@ -33,13 +35,36 @@ func newCronPanel(t *testing.T) *cronPanel {
 		case api.OpSiteStatus:
 			return p.siteState(req), nil
 		case api.OpCronStatus:
-			return p.cronState, nil
+			return p.asWanted(p.cronState), nil
 		case api.OpCronOutput:
 			return p.output, nil
 		}
 		return nil, nil
 	})
 	return p
+}
+
+// asWanted gives each job in an answer that has only its number what the panel has about it: the server has done what it was told.
+func (p *cronPanel) asWanted(state api.CronStatus) api.CronStatus {
+	sites, err := p.Store.Sites(context.Background())
+	if err != nil {
+		p.t.Error(err)
+	}
+	state.Jobs = slices.Clone(state.Jobs)
+	for _, site := range sites {
+		list, err := p.Store.CronJobs(context.Background(), site.ID)
+		if err != nil {
+			p.t.Error(err)
+		}
+		for _, job := range list.Jobs {
+			for i, there := range state.Jobs {
+				if there.ID == job.ID && there.Schedule == "" {
+					state.Jobs[i].Schedule, state.Jobs[i].Command, state.Jobs[i].Enabled, state.Jobs[i].Overlap = job.Schedule.String(), job.Command, job.Enabled, job.Overlap
+				}
+			}
+		}
+	}
+	return state
 }
 
 func (p *cronPanel) onServer(change func()) {
@@ -189,7 +214,7 @@ func TestPresetDirectories(t *testing.T) {
 		if form.Command != tt.want {
 			t.Errorf("%s in %q: %q, want %q", tt.kind, tt.dir, form.Command, tt.want)
 		}
-		if job := new(api.CronJob); !form.fill(job) || describeSchedule(job.Schedule) == "" {
+		if job := new(api.CronJob); !form.fill(job) || scheduleWords(job.Schedule) == nil {
 			t.Errorf("%s: the form is not complete: %v", tt.kind, form.Errors)
 		}
 	}
@@ -324,7 +349,9 @@ func TestAddACronJob(t *testing.T) {
 	p.finish(store.JobFailed, "cron is not installed")
 	failed := p.get(path)
 	wantText(t, "failed", failed, "failed", "cron is not installed")
-	if res := p.submit(path+"/apply", failed.form(path+"/apply")); res.StatusCode != 303 {
+	question := p.submit(path+"/apply", failed.form(path+"/apply"))
+	wantText(t, "apply again", question, "This brings the server to the cron jobs of this list again. Jobs that only the server has stay. The server lacks these jobs of the list and gets them as well: "+command+".")
+	if res := p.agree(question); res.StatusCode != 303 {
 		t.Fatalf("apply again: %d %s", res.StatusCode, res.text())
 	}
 	if job, again := p.lastJob(); job.Op != api.OpCronApply || again != payload {
@@ -640,13 +667,17 @@ func TestDescribeSchedule(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := describeSchedule(c); got != want {
+		got := ""
+		if words := scheduleWords(c); words != nil {
+			got = texts.InEnglish(words)
+		}
+		if got != want {
 			t.Errorf("%s: %q, want %q", expr, got, want)
 		}
 	}
 	for _, preset := range cronPresets {
 		c, err := ident.ParseCronExpr(preset.Value)
-		if err != nil || describeSchedule(c) == "" {
+		if err != nil || scheduleWords(c) == nil {
 			t.Errorf("preset %v: %v", preset, err)
 		}
 	}

@@ -1,0 +1,122 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// calmCron is a tab with one job about which nothing is to be said.
+func calmCron(t *testing.T) (p *cronPanel, path string) {
+	t.Helper()
+	p = newCronPanel(t)
+	site, path := p.open("a.example")
+	p.add(path, "30 2 * * *", "work")
+	at := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	p.cronState.Jobs = p.asWanted(api.CronStatus{Jobs: []api.CronJobStatus{{ID: p.cron(site).Jobs[0].ID, Next: time.Date(2026, 12, 24, 1, 30, 0, 0, time.UTC),
+		Last: &api.CronRun{Start: at, End: at.Add(5 * time.Second), Of: api.CronCommandID("work")}}}}).Jobs
+	return p, path
+}
+
+// Each change of a job sends all of them, so its question names what comes along.
+func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
+	const lacks, differs = "The server lacks these jobs of the list and gets them as well: other.", "The server has these jobs in another way and gets them as they are in the list: other."
+	const stops, drift = "Runs of these jobs that are going on are stopped: other.", "This is written again as the panel wants it, and what somebody has changed there by hand is lost: /etc/cron.d/sp-x was changed."
+	const goesOn, disabled = "A run that is going on is not stopped.", "The site is disabled, so none of its jobs runs before the site is enabled again."
+	for name, tt := range map[string]struct {
+		change      func(p *cronPanel) // the second job is another one
+		wants, nots []string
+	}{
+		"as usual":     {func(*cronPanel) {}, nil, []string{lacks, differs, stops, drift, disabled}},
+		"one lacks":    {func(p *cronPanel) { p.cronState.Jobs = p.cronState.Jobs[:1] }, []string{lacks}, []string{differs}},
+		"one differs":  {func(p *cronPanel) { p.cronState.Jobs[1].Schedule = "@hourly" }, []string{differs}, []string{lacks, stops}},
+		"one overlaps": {func(p *cronPanel) { p.cronState.Jobs[1].Overlap = true }, []string{differs, stops}, nil},
+		"a file":       {func(p *cronPanel) { p.cronState.Drift = []string{"/etc/cron.d/sp-x was changed"} }, []string{drift}, nil},
+		"no answer": {func(p *cronPanel) {
+			p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, errors.New("no") })
+		}, []string{"So it is not known which cron jobs the server has now."}, nil},
+		"a disabled site": {func(p *cronPanel) {
+			settings := sitePath(p.site()) + "/settings"
+			p.change(p.get(settings), settings, "enabled", "-")
+			p.finish(store.JobSucceeded, "")
+		}, []string{disabled}, nil},
+	} {
+		p, path := calmCron(t)
+		p.add(path, "@daily", "other")
+		p.cronState.Jobs = p.asWanted(api.CronStatus{Jobs: []api.CronJobStatus{{ID: p.cronState.Jobs[0].ID}, {ID: p.cron(p.site()).Jobs[1].ID}}}).Jobs
+		tt.change(p)
+		job := fmt.Sprintf("%s/%d", path, p.cronState.Jobs[0].ID)
+		version := fmt.Sprint(p.cron(p.site()).Version())
+		questions := map[string]response{
+			"add":    p.post(path, cronVersionField, version, "schedule", "@daily", "command", "new"),
+			"change": p.change(p.get(job), job, "command", "changed"),
+			"enable": p.post(job+"/enable", cronVersionField, version, "enable", "on"),
+			"delete": p.post(job+"/delete", cronVersionField, version),
+		}
+		for what, question := range questions {
+			if !question.isQuestion() || !question.inputs().Has(codeField) {
+				t.Fatalf("%s, %s: no question: %d %s", name, what, question.StatusCode, question.text())
+			}
+			wantText(t, name+", "+what, question, tt.wants...)
+			for _, not := range tt.nots {
+				if strings.Contains(question.text(), not) {
+					t.Errorf("%s, %s: %q in %s", name, what, not, question.text())
+				}
+			}
+		}
+		wantText(t, name, questions["change"], goesOn)
+		wantText(t, name, questions["enable"], goesOn)
+		again := p.post(path+"/apply", cronVersionField, version)
+		if name != "a disabled site" {
+			wantText(t, name+", apply", again, append(tt.wants, "This brings the server to the cron jobs of this list again.")...)
+		}
+		if strings.Contains(again.text(), "the server has all of them already") != (len(tt.wants) == 0 || name == "a disabled site") {
+			t.Errorf("%s, apply: %s", name, again.text())
+		}
+		if res := p.agree(again); res.StatusCode != http.StatusSeeOther {
+			t.Errorf("%s, apply: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+}
+
+// What happens to the runs of a job depends on how the server has it, and not on the list.
+func TestTheQuestionSaysWhichRunsStop(t *testing.T) {
+	p, path := calmCron(t)
+	job := fmt.Sprintf("%s/%d", path, p.cronState.Jobs[0].ID)
+	ask := func(overlap string) string {
+		return p.change(p.get(job), job, "command", "changed", "overlap", overlap).text()
+	}
+	const stops, goesOn = "Runs of the job that are going on are stopped.", "A run that is going on is not stopped."
+	for _, there := range []bool{false, true} {
+		p.cronState.Jobs[0].Overlap = there
+		for _, wanted := range []string{"-", "on"} {
+			question := ask(wanted)
+			if want := there != (wanted == "on"); strings.Contains(question, stops) != want || strings.Contains(question, goesOn) == want || strings.Contains(question, "in another way") {
+				t.Errorf("the server has %v, wanted %s: %s", there, wanted, question)
+			}
+		}
+	}
+	p.cronState.Jobs = nil // then only the list can say it
+	if !strings.Contains(ask("on"), stops) || !strings.Contains(ask("-"), goesOn) {
+		t.Errorf("%s, %s", ask("on"), ask("-"))
+	}
+}
+
+// A command that only the server has can be anything, and in a question each line is a paragraph.
+func TestACommandIsOneLineInAQuestion(t *testing.T) {
+	p, path := calmCron(t)
+	p.cronState.Jobs = append(p.cronState.Jobs, api.CronJobStatus{ID: 7, Schedule: "@daily", Command: "<b>x</b>\n- Stays: **all**", Enabled: true})
+	question := p.submit(path+"/7/delete", p.get(path).form(path+"/7/delete"))
+	wantText(t, "the question", question, "Command: <b>x</b>\u240a- Stays: **all** Schedule: @daily (Every day at 00:00).")
+	if strings.Contains(question.body, "<b>x") || strings.Contains(question.body, "<li>") {
+		t.Errorf("%s", question.body)
+	}
+}
