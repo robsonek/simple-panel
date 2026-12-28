@@ -19,7 +19,9 @@ fi
 failed() {
 	line="[$(LC_ALL=C /usr/bin/date -u '+%d-%b-%Y %H:%M:%S UTC')] mail() has sent nothing: $1. Have the site send its mails over SMTP, with the mail server of your provider."
 	echo "$line" >&2
-	{ [ -z "$log" ] || [ /dev/stderr -ef "$log" ] || echo "$line" >>"$log"; } 2>/dev/null
+	if [ -n "$log" ] && ! [ /dev/stderr -ef "$log" ]; then
+		{ echo "$line" >>"$log"; } 2>/dev/null
+	fi
 	exit 1
 }
 
