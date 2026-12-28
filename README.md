@@ -63,7 +63,7 @@ sudo simple-panel setup
 
 Such an installation gets updates of everything except the panel itself: for a new version, build and install the package again.
 
-Tests that change a whole server run in disposable virtual machines with [Lima](https://lima-vm.io) (`make vm-base vm-base-web`, then `make vm-test RUN=TestName`).
+Tests that change a whole server run in disposable virtual machines with [Lima](https://lima-vm.io) (`make vm-base vm-base-web`, then `make vm-test RUN=TestName`). The machines have the processor of your computer: arm64 on a Mac, amd64 or arm64 (not tried) on Linux. On Linux, Lima needs QEMU and KVM: on Debian the packages `qemu-system-x86` (`qemu-system-arm` on arm64), `qemu-utils` and `ovmf` (`qemu-efi-aarch64`), and your user in the group `kvm`.
 
 Before a release, run `make vm-security JOBS=2` to check the agent's socket, site isolation, resource limits and the effects of a crash or restore on another site. This also checks reusing a domain after deletion and MariaDB grants after a restore. It uses the same Lima bases as `make vm-test`.
 

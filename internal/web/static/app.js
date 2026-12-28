@@ -405,7 +405,14 @@
 	const reasonOf = async (answer) => {
 		const page = new DOMParser().parseFromString(await answer.text(), "text/html");
 		const reasons = [...page.querySelectorAll("[data-reason]")].map((element) => element.textContent.trim());
-		return reasons.join(" ") || "The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code.";
+		const notice = page.querySelector("[data-notice]")?.textContent.trim() ?? ""; // why nothing was done
+		if (answer.status === 409 && (notice || reasons.length === 0)) {
+			// Something is not as it was when this page was loaded. The rest of the notice is about the page
+			// that the panel has sent, which nobody sees.
+			const why = /^.*?\.(?=\s|$)/s.exec(notice)?.[0] ?? "Something was changed meanwhile, so nothing was done.";
+			return why + " Load this page again. What you have entered here is gone then, so copy it first.";
+		}
+		return [notice, ...reasons].filter(Boolean).join(" ") || "The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code.";
 	};
 	const isQuestion = (answer) => answer.ok && answer.headers.get("Content-Type")?.startsWith("application/json");
 	const passkeyQuestions = {
@@ -419,6 +426,45 @@
 			}
 			question.publicKey.timeout = left;
 			return question;
+		},
+		// The panel looks at the whole form, and what is signed counts for this form alone. If it has
+		// nothing to sign, the page stays with all that was typed, and says why. A form without a question
+		// that somebody has read is sent for the page with the question, which confirms nothing.
+		confirm: async (button) => {
+			const form = button.form;
+			if (button.dataset.options) { // it came with the question
+				const question = JSON.parse(button.dataset.options);
+				const left = loaded + question.publicKey.timeout - Date.now();
+				if (left > 30000) {
+					question.publicKey.timeout = left;
+					return question;
+				}
+			}
+			const code = form.elements.confirm_code ?? form.elements.code;
+			code.disabled = true; // it is required, and must not be sent
+			try {
+				if (!form.reportValidity()) {
+					return null;
+				}
+				const body = new URLSearchParams(new FormData(form));
+				body.set("confirm_passkey", "begin");
+				const answer = await fetch(form.getAttribute("action"), { method: "POST", body, signal: AbortSignal.timeout(20000) });
+				if (answer.redirected && new URL(answer.url).pathname === "/login") {
+					throw forPeople("You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays.");
+				}
+				if (!isQuestion(answer)) {
+					throw forPeople(await reasonOf(answer));
+				}
+				const question = await answer.json();
+				if (!question.ask) {
+					return question;
+				}
+				form.elements.confirm_passkey.value = "ask";
+				form.submit();
+				return null;
+			} finally {
+				code.disabled = false;
+			}
 		},
 		login: async () => {
 			const answer = await fetch("/login/passkey/begin", { method: "POST", signal: AbortSignal.timeout(20000) });
@@ -442,11 +488,24 @@
 		problem.hidden = true;
 		button.disabled = true;
 		try {
-			const answer = made.get(form) ?? await askAuthenticator(await passkeyQuestions[button.dataset.passkey](button));
+			let answer = made.get(form);
+			if (!answer) {
+				const question = await passkeyQuestions[button.dataset.passkey](button);
+				if (!question) {
+					button.disabled = false;
+					return;
+				}
+				answer = await askAuthenticator(question);
+			}
 			if (creates) {
 				made.set(form, answer);
 			}
-			form.elements.passkey.value = answer;
+			delete button.dataset.options; // it counts once
+			(form.elements.confirm_passkey ?? form.elements.passkey).value = answer;
+			const code = form.elements.confirm_code ?? form.elements.code;
+			if (code) {
+				code.value = ""; // a code would count more
+			}
 			form.submit(); // the button stays as it is: the answer works once
 		} catch (error) {
 			problem.textContent = passkeyProblem(error, creates);
@@ -474,6 +533,11 @@
 		}
 	};
 	document.addEventListener("submit", (event) => {
+		// What a passkey has signed for this form before is not meant: somebody has chosen the other button.
+		const signed = event.target.elements?.confirm_passkey;
+		if (signed) {
+			signed.value = "";
+		}
 		setTimeout(() => {
 			if (!event.defaultPrevented) {
 				setButtons(event.target, true);
