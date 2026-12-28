@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
@@ -436,7 +438,57 @@ func TestPackageGuardAtTheStart(t *testing.T) {
 	// What a site learns of others, for docs/security.md. No rule of ours can keep these from it.
 	t.Logf("PHP sees: %s", php(t, spec, "ls /var/www; grep -c /run/ /proc/net/unix; grep -o 'plymouthd.*' /proc/net/unix; getent passwd | grep -c /var/www"))
 
+	checkGuardUnderSignals(t)
 	checkTheNameStays(t, spec)
+}
+
+// checkGuardUnderSignals has the programs loaded while signals come all the time, as Go sends them to itself under load.
+// The kernel loads none while one waits, and without another try 6 to 15 of these runs lack a program. This signal does
+// nothing otherwise.
+func checkGuardUnderSignals(t *testing.T) {
+	t.Helper()
+	const runs = 50 // each one adds its programs to those that are there, and the kernel takes 64
+	failed, sent := 0, 0
+	for range runs {
+		pins, err := filepath.Glob("/sys/fs/bpf/simple_panel_*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pin := range pins {
+			if err := os.Remove(pin); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out strings.Builder
+		cmd := exec.Command("/usr/bin/simple-panel", "guard") // which only does not get the name by hand
+		cmd.Stderr = &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan struct{})
+		go func() { cmd.Wait(); close(ended) }()
+		tasks := fmt.Sprintf("/proc/%d/task", cmd.Process.Pid)
+		for running := true; running; {
+			select {
+			case <-ended:
+				running = false
+			case <-time.After(50 * time.Microsecond): // without a pause, there would be no moment for any try
+				threads, _ := os.ReadDir(tasks) // it may just have ended
+				for _, thread := range threads {
+					if id, err := strconv.Atoi(thread.Name()); err == nil && unix.Tgkill(cmd.Process.Pid, id, unix.SIGURG) == nil {
+						sent++
+					}
+				}
+			}
+		}
+		if strings.Contains(out.String(), "load: ") {
+			failed++
+			t.Logf("%s", out.String())
+		}
+	}
+	if t.Logf("%d signals in %d runs", sent, runs); failed > 0 || sent < 5*runs {
+		t.Errorf("%d of %d runs could not load a program, with %d signals", failed, runs, sent)
+	}
 }
 
 // asSiteAlways runs a script of root as a site until the test ends, and returns where its output is.
