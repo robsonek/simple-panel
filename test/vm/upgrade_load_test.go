@@ -462,10 +462,7 @@ func (s *openedSocket) says(line string) string {
 // TestUpgradeFrom040WithAnUnreadSSHFile: the owner has changed a file of the SSH server and has not activated it. The update must
 // not do that for him, and says so. His own access stays, and the sites have theirs again after his reload.
 func TestUpgradeFrom040WithAnUnreadSSHFile(t *testing.T) {
-	b := setUpBy(t, "0.4.0")
-	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	shop := openSpec(t, "shop.test", setupPHP)
-	put(t, shop, "public/index.php", "<?php echo 'shop';")
+	b, shop := shopOf040(t)
 	key, public := newKey(t, "ola")
 	applyKeys(t, shop, public)
 	ola := visitorOf{t, clientIP(2), shop, key}
@@ -509,12 +506,16 @@ func TestUpgradeFrom040WithAnUnreadSSHFile(t *testing.T) {
 	}
 	asked := asksAsRoot(t)
 	t.Logf("the status: %q", asked.keys())
-	if !slices.Contains(asked.keys(), "ssh-old-config") {
-		t.Errorf("the status does not name it: %s", asked.out)
+	for _, key := range []string{"ssh-old-config", "ssh-sites"} {
+		if !slices.Contains(asked.keys(), key) {
+			t.Errorf("the status does not have %s: %s", key, asked.out)
+		}
 	}
+	// Nobody knows how a session was let in while it is not certain that sshd has the rules, so those that are open end.
 	io.WriteString(in, "echo goes on\nexit\n")
-	err := session.Wait()
-	t.Logf("the session from before: %v %q", err, out.String())
+	if err := session.Wait(); err == nil || strings.Contains(out.String(), "goes on") {
+		t.Errorf("the open session of a site that nobody may enter goes on: %v, %q", err, out.String())
+	}
 
 	output(t, "/bin/sh", "-c", "sshd -t && systemctl reload ssh") // as the page about SSH has it
 	began := time.Now()
@@ -526,6 +527,63 @@ func TestUpgradeFrom040WithAnUnreadSSHFile(t *testing.T) {
 	if !admin() {
 		t.Error("the owner does not get in after his reload")
 	}
+	if !becomes(time.Minute, func() bool {
+		asked = asksAsRoot(t)
+		return !slices.Contains(asked.keys(), "ssh-old-config") && !slices.Contains(asked.keys(), "ssh-sites")
+	}) {
+		t.Errorf("the status still has %q: %s", asked.keys(), asked.out)
+	}
+}
+
+// TestUpgradeFrom040WithKnownSSHRules: sshd was started after the panel had written the rules for sites, so it is certain that it
+// knows them, whatever file it has not read since. The site stays open over the update, and so does a session.
+func TestUpgradeFrom040WithKnownSSHRules(t *testing.T) {
+	_, shop := shopOf040(t)
+	key, public := newKey(t, "ola")
+	applyKeys(t, shop, public)
+	ola := visitorOf{t, clientIP(2), shop, key}
+	time.Sleep(12 * time.Second) // with less between the rules and the start, nobody can tell which came first
+	output(t, "/usr/bin/systemctl", "restart", "ssh")
+	site := func() string {
+		if out, code := ola.run("echo in"); code != 0 || out != "in\n" {
+			return fmt.Sprintf("exit %d %q", code, out)
+		}
+		return ""
+	}
+	within(t, 20*time.Second, "the site gets in after the restart of sshd", func() bool { return site() == "" })
+	session, in, out := ola.start("bash")
+	io.WriteString(in, "echo first\n")
+	within(t, 20*time.Second, "the open session answers", func() bool { return strings.Contains(out.String(), "first\n") })
+	write(t, "/etc/ssh/sshd_config.d/99-own.conf", "MaxAuthTries 4\n")
+	reloads := seen(t, shop)["reloads of sshd"]
+
+	logins := startWatch("a login over SSH", 2*time.Second, func(int) string { return site() })
+	installDeb(t, newDeb)
+	within(t, 2*time.Minute, "the panel runs again", func() bool { return asksAsRoot(t).code != 2 })
+	time.Sleep(6 * time.Minute) // the agent looks at it every five
+	if n, wrong := logins.ends(t); len(wrong) > 0 || n < 100 {
+		t.Errorf("%d of %d logins went wrong", len(wrong), n)
+	}
+	if n := seen(t, shop)["reloads of sshd"]; n != reloads {
+		t.Errorf("the update has activated the file of the owner: %d reloads", n-reloads)
+	}
+	if asked := asksAsRoot(t); slices.Contains(asked.keys(), "ssh-sites") {
+		t.Errorf("the status says that nobody gets in: %s", asked.out)
+	}
+	io.WriteString(in, "echo second\nexit\n")
+	if err := session.Wait(); err != nil || !strings.Contains(out.String(), "second\n") {
+		t.Errorf("the open session: %v, %q", err, out.String())
+	}
+}
+
+// shopOf040 sets up a server with 0.4.0 and a site.
+func shopOf040(t *testing.T) (*browser, api.SiteSpec) {
+	t.Helper()
+	b := setUpBy(t, "0.4.0")
+	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
+	shop := openSpec(t, "shop.test", setupPHP)
+	put(t, shop, "public/index.php", "<?php echo 'shop';")
+	return b, shop
 }
 
 func siteAddress(t *testing.T, b *browser, name string) string {
