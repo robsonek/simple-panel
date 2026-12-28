@@ -90,8 +90,11 @@ type Agent struct {
 	addresses func() ([]netip.Addr, error) // of this server, the public ones
 	// interfaces returns all addresses of this server.
 	interfaces func() ([]netip.Addr, error)
-	fetch      func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
-	now        func() time.Time
+	bridges    func() ([]netip.Prefix, error) // see bridgeNetworks
+	// asNginx is addressesForNginx.
+	asNginx func(ctx context.Context, name string) (addresses []netip.Addr, complete bool)
+	fetch   func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
+	now     func() time.Time
 
 	// download returns what a URL answers, which tests replace.
 	download func(ctx context.Context, url string) (string, error)
@@ -158,7 +161,12 @@ type Agent struct {
 	unguarded error           // why GuardSites has failed
 	ofUnit    []api.Unguarded // see KeepGuards
 
+	askingNetwork chan struct{} // has room for whoever is answered by siteNetwork
+
 	guardUnsaid bool // atTheStart, which only KeepGuards calls, has written a record without knowing the start
+
+	readingBackup  chan struct{}                   // has room for whoever reads a backup in networkInBackup
+	backupNetworks map[api.SiteRestore]BackupReach // what that has found, with mu
 
 	networkPoke chan struct{} // see networkChanged
 
@@ -192,13 +200,14 @@ type Agent struct {
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
+		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, readingBackup: make(chan struct{}, 1), backupNetworks: map[api.SiteRestore]BackupReach{}, askingNetwork: make(chan struct{}, networkAnswers), bridges: bridgeNetworks, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		usage: usageKeeper{changed: make(chan struct{}, 1)}, tried: map[ident.Domain]attempt{}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile,
 	}
 	a.lookup = a.lookupAddresses
+	a.asNginx = a.addressesForNginx
 	a.locked, a.holdPackages = a.isLocked, a.lockPackages
 	return a
 }
@@ -213,6 +222,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpSiteCheck, a.checkSites)
 	rpc.HandleRead(s, api.OpSiteUsage, a.siteUsage)
+	rpc.HandleRead(s, api.OpSiteNetwork, a.siteNetwork)
 	rpc.HandleRead(s, api.OpDiskUsage, a.diskUsage)
 	rpc.HandleRead(s, api.OpSiteList, a.listSites)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
@@ -270,6 +280,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpBackupRun, a.runBackup)
 	rpc.Handle(s, api.OpBackupSchedule, exclusively(a, a.scheduleBackups))
 	rpc.HandleRead(s, api.OpBackupList, a.listBackups)
+	rpc.HandleRead(s, api.OpBackupNetwork, a.backupNetwork)
 }
 
 // begin notes that an operation changes a site, until end is called. There is only one

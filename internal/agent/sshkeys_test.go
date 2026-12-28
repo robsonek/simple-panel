@@ -147,6 +147,32 @@ func (s *sshServer) readSSH() {
 	}
 }
 
+// laterThanSSH waits until a file that is written now is later than what sshd has written. A pause of some milliseconds is
+// not enough: the clock that Linux stamps files with can stand still for longer on a busy machine.
+func (s *sshServer) laterThanSSH() {
+	s.t.Helper()
+	info, err := os.Stat(s.at("/run/sshd.pid"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	probe := filepath.Join(s.t.TempDir(), "probe") // not where the agent looks
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		if err := os.WriteFile(probe, nil, 0o600); err != nil {
+			s.t.Fatal(err)
+		}
+		now, err := os.Stat(probe)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		if now.ModTime().After(info.ModTime()) {
+			return
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatal("the clock for files stands still")
+		}
+	}
+}
+
 // settings is what these lines mean for a user, or for nobody in particular: the
 // first value counts, and those of Match blocks before the others.
 func (s *sshServer) settings(lines []sshd.Line, user string) string {
@@ -1494,7 +1520,7 @@ func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
 		}
 		s.mustRemove(sshDropIn)
 		s.readSSH()
-		time.Sleep(15 * time.Millisecond)
+		s.laterThanSSH()
 		s.write(sshDropIn, content)
 		if err := errors.Join(os.Chmod(s.at(sshDropIn), info.Mode()), os.Chtimes(s.at(sshDropIn), info.ModTime(), info.ModTime())); err != nil {
 			t.Fatal(err)
@@ -1542,13 +1568,13 @@ func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
 		"a file that was read was corrected": {func(s *sshServer) {
 			s.write("/etc/ssh/sshd_config.d/00-x.conf", "Match User sp_*\n ForceCommand none\n")
 			s.readSSH()
-			time.Sleep(15 * time.Millisecond)
+			s.laterThanSSH()
 			s.mustRemove("/etc/ssh/sshd_config.d/00-x.conf")
 		}, no, no, no, "may not have read"},
 		"another file was read, and one changed since": {func(s *sshServer) {
 			s.write(late, "X11Forwarding no\n")
 			s.readSSH()
-			time.Sleep(15 * time.Millisecond)
+			s.laterThanSSH()
 			s.write(late, "X11Forwarding yes\n")
 		}, no, no, no, late},
 
@@ -1592,7 +1618,7 @@ func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
 				s.apply(without)
 			}
 			s.mustApplyKeys(spec, key)
-			time.Sleep(15 * time.Millisecond)
+			s.laterThanSSH()
 			tt.happens(s)
 			user := spec.User.String()
 			before := s.shells[user]

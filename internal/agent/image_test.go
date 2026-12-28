@@ -97,8 +97,7 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 		running: maps.Clone(i.running), enabled: maps.Clone(i.enabled), states: maps.Clone(i.states), shown: maps.Clone(i.shown),
 		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids), loaded: maps.Clone(i.loaded), dpkg: i.dpkg, redis: i.redis.clone(), programs: i.programs.clone()}
 	s.Agent = New(s.Fake)
-	s.guard = func() error { return nil }
-	s.nameLook = func() (nameState, error) { return nameState{}, nil }
+	s.alone()
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
 	s.locked = func(path string) (bool, error) { return s.held[path], nil }
