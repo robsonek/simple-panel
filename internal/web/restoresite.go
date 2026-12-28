@@ -278,23 +278,21 @@ func (s *server) prepareSiteRestore(w http.ResponseWriter, r *http.Request) (des
 	if !ok {
 		return "", false, err
 	}
-	return want.question(whyNotClosed(s.serverNow(r.Context()))), true, nil
+	patient(w, s.backupTimeout+15*time.Second)
+	return want.question(s.restoredNetwork(r.Context(), want, r.PostForm, whyNotClosed(s.serverNow(r.Context())))), true, nil
 }
 
-// question says what comes back. What is in the backup is not known here, so it says what can be.
-// cannotClose says why no network can be closed at present, if so.
-func (want siteRestore) question(cannotClose string) string {
+// question says what comes back. Of what is in the backup, only the network is known here, which has lines of its own, so it
+// says what can be.
+func (want siteRestore) question(network []string) string {
 	points := []string{
 		"This brings " + want.Site.String() + " back from the backup of " + want.backup.label() + ".",
 		"- Comes back: its files, databases with their passwords, settings and certificates, as they were then.",
 		"- Comes back empty: its Redis, if it had any then. No backup has its data.",
-		"- Reaches again: what it reached in the network then. If its network was closed, its exceptions count as they were, also if port 3000 or 10.0.0.5 is something else here today. If it was open, or had no such setting yet, it is open.",
 		"- Runs again: its programs and enabled cron jobs, for example to send mail, and visitors reach it. If the site was disabled then, it stays off.",
 		"- Gets in again: whoever has one of the SSH keys of that time, also if somebody has deleted the key since then.",
 	}
-	if cannotClose != "" {
-		points = append(points, "- In the way: a site whose network was closed then. "+cannotClose+" The restore of such a site fails until that is repaired.")
-	}
+	points = append(points, network...)
 	if want.site != nil {
 		points = append(points, "- Replaced: the settings, cron jobs, programs, SSH keys and Redis that the panel still lists for it.")
 	}
