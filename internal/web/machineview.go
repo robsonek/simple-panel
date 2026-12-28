@@ -103,8 +103,15 @@ func (h *health) waiting() map[string][]warning {
 	return about
 }
 
-// ofOtherPages are the warnings that other pages are about, so this one does not say what is not known about them.
-var ofOtherPages = slices.Concat(aboutBackups, aboutCertificates, aboutSites, aboutRedis, aboutPrograms, aboutCron, []string{"firewall-off", "firewall-open"})
+// allAdvised reports whether everything is known that a recommendation could be about.
+func (h *health) allAdvised() bool {
+	_, _, sites := h.adviceAboutOpenSites()
+	return sites && h.Settings != nil && len(h.NotKnown) == 0 && h.Notify != nil
+}
+
+// ofOtherPages are the warnings that other pages are about, so this one does not say what is not known about them. Those
+// about sites are not here: a recommendation is about their network.
+var ofOtherPages = slices.Concat(aboutBackups, aboutCertificates, aboutRedis, aboutPrograms, aboutCron, []string{"firewall-off", "firewall-open"})
 
 // unknownHere returns what could not be checked of what this page is about, that about the recommendations included.
 func (h *health) unknownHere() []unchecked {

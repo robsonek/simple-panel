@@ -58,7 +58,7 @@
       </li>
       {{end -}}
     </ul>
-    {{- else if and .Settings (not .NotKnown) -}}
+    {{- else if .Advised -}}
     <p class="quiet">{{text "server.none_right_now"}}</p>
     {{- else -}}
     <p class="quiet">{{text "server.not_all_checked"}}</p>

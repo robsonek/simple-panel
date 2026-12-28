@@ -306,6 +306,31 @@ func TestAdviceIsOnTheServerPage(t *testing.T) {
 	}
 }
 
+// "None" is only said if nothing that there could be a recommendation about is unknown.
+func TestNoRecommendationIsOnlySaidIfAllIsKnown(t *testing.T) {
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	p.networks = map[string]*api.NetworkSpec{"a.example": {Closed: true}}
+	wantText(t, "all is known", p.wantAdvice("all is known", nil, nil), allInOrder)
+	for name, change := range map[string]func(){
+		"the network of a site": func() { p.networks["a.example"] = nil },
+		"the rules":             func() { p.status.NetworkUnknown = true },
+		"no swap in the answer": func() { p.settings.SwapMB = -1 },
+		api.OpServerSettings:    func() { p.silent[api.OpServerSettings] = true },
+		api.OpNotifyStatus:      func() { p.silent[api.OpNotifyStatus] = true },
+		api.OpServerStatus:      func() { p.silent[api.OpServerStatus] = true },
+		api.OpSiteCheck:         func() { p.silent[api.OpSiteCheck] = true },
+	} {
+		change()
+		page := p.wantAdvice(name, nil, nil)
+		wantText(t, name, page, "None so far, but not all could be checked.")
+		if name != "the network of a site" { // which is so for a moment, while it is changed
+			wantText(t, name, page, "This could not be checked: ")
+		}
+		p.networks["a.example"], p.status.NetworkUnknown, p.settings, p.silent = &api.NetworkSpec{Closed: true}, false, goodSettings(), map[string]bool{}
+	}
+}
+
 func TestAdviceCanBeHidden(t *testing.T) {
 	p := newServerPanel(t)
 	p.settings.SwapMB, p.settings.Database.PoolMB = 0, 128

@@ -175,6 +175,7 @@ type machineView struct {
 
 	Services []serviceRow
 	PHP      []serviceRow // of the sites where it runs as usual
+	Advised  bool         // everything is known that a recommendation could be about
 	Up       texts.Text   // for how long the server has been running, or nil
 	Reboot   time.Time    // from when on it can be restarted, if that is not possible yet
 	Pending  *updatesView
@@ -205,6 +206,7 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	}
 	view.health, view.Jobs = h, jobs
 	view.Services, view.PHP = h.serviceRows()
+	view.Advised = h.allAdvised()
 	view.Bars, view.Unknown, view.About, view.Pending = h.bars(view.Services), h.unknownHere(), h.waiting(), h.updatesView(s.now())
 	if h.Server != nil {
 		if view.EmailError == "" {
