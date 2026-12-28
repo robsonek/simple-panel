@@ -179,7 +179,7 @@ func (d developer) fails(command string) string {
 // gitServer is a server with repositories at the address outside, which lets keys in.
 func gitServer(t *testing.T, name string) (allow func(line string)) {
 	t.Helper()
-	output(t, "/usr/sbin/useradd", "--create-home", "--home-dir", "/srv/git", "--shell", "/bin/bash", "--password", "*", "git")
+	output(t, "/usr/sbin/useradd", "--uid", "1501", "--create-home", "--home-dir", "/srv/git", "--shell", "/bin/bash", "--password", "*", "git")
 	const config, keys = "/etc/ssh/sp-test-git.conf", "/etc/ssh/sp-test-git.keys"
 	if err := os.WriteFile(config, []byte("ListenAddress "+clientIP(2)+"\nHostKey /etc/ssh/ssh_host_ed25519_key\nAuthorizedKeysFile "+keys+"\nPidFile none\nPasswordAuthentication no\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -205,7 +205,8 @@ func appendTo(t *testing.T, path, text string) {
 func atAComputer(t *testing.T, spec api.SiteSpec, ola visitorOf, site func(string) string) (dev developer, server string, here *strings.Replacer) {
 	t.Helper()
 	output(t, "/usr/bin/update-alternatives", "--set", "php", "/usr/bin/php8.4")
-	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "dev")
+	// Without a number, he would get the one after the last site, and the rules for the network would take him for one.
+	output(t, "/usr/sbin/useradd", "--uid", "1500", "--create-home", "--shell", "/bin/bash", "dev")
 	output(t, "/usr/bin/cp", "/var/www/example.com/composer.phar", "/usr/local/bin/composer")
 	output(t, "/usr/bin/chmod", "755", "/usr/local/bin/composer")
 	if err := os.WriteFile("/usr/local/bin/npm", []byte(fakeNPM), 0o755); err != nil {

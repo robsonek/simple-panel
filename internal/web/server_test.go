@@ -389,6 +389,8 @@ func TestMarkup(t *testing.T) {
 	pages["access, question"] = p.change(pages["access"], access, "redirects", "/a https://elsewhere.example/")
 	pages["settings, question"] = p.change(pages["failed site, settings"], site+"/settings", "public_dir", "", "php", "8.4")
 	network := site + "/network"
+	p.requestNetwork(api.NetworkSpec{})
+	p.finish(store.JobSucceeded, "")
 	pages["network"] = p.get(network)
 	pages["network, question without a code"] = p.change(pages["network"], network+"/close")
 	p.agree(pages["network, question without a code"])
@@ -682,7 +684,7 @@ func TestFormsInAnotherFormatAreRefused(t *testing.T) {
 func TestWhichRoutesNeedACode(t *testing.T) {
 	const always, sometimes, never = "always", "sometimes", "never"
 	want := map[string]string{
-		"POST /sites":                             sometimes, // a proxy, or a site that the server has already
+		"POST /sites":                             sometimes, // a proxy, a site that the server has already, or one whose network cannot be closed
 		"POST /sites/{id}/settings":               sometimes, // see siteOpens
 		"POST /sites/{id}/apply":                  sometimes, // if it opens what the server refuses in the network, otherwise only what somebody has confirmed before
 		"POST /sites/{id}/recreate":               always,    // an empty one, which pushes the backups of the old one out
