@@ -31,7 +31,10 @@ type diskState struct {
 	Counted map[string]uint64 // what was used when the last round of the sites began
 	Round   time.Time         // when that was
 	Others  []api.OtherUse
-	Tried   time.Time // when Others were last counted, or could not be. Zero if they are to be counted at the next look
+	Tried   time.Time // when Others were last counted, or could not be
+
+	// Changes is how often a disk was found to have changed much, and Seen how often that was when Others were last counted.
+	Changes, Seen int
 }
 
 // usageKeeper has it in the memory: on a full disk nothing can be stored, and just then it is needed.
@@ -143,7 +146,7 @@ func (a *Agent) lookAtDisks() {
 			changed = changed || ok && max(d.Used, before)-min(d.Used, before) > max(1<<30, d.Total/50)
 		}
 		if changed = changed && (age < 0 || age >= usageSoon); changed {
-			s.Tried = time.Time{}
+			s.Changes++
 		}
 	})
 	if changed {
@@ -199,10 +202,14 @@ func (a *Agent) countAll(ctx context.Context, hurry bool) error {
 	return a.countSites(ctx, hurry)
 }
 
-// countOthers counts the backups on this server and what MariaDB has besides the databases of sites. What cannot be
-// counted is not known, and does not keep an old number.
+// countOthers counts the backups on this server and what MariaDB has besides the databases of sites, every six hours, or
+// after an hour if a disk has changed much. What cannot be counted is not known, and does not keep an old number.
 func (a *Agent) countOthers(ctx context.Context) {
-	if age := a.now().Sub(a.usage.now().Tried); age >= 0 && age < usageEvery {
+	before, wait := a.usage.now(), usageEvery
+	if before.Changes != before.Seen {
+		wait = usageSoon
+	}
+	if age := a.now().Sub(before.Tried); age >= 0 && age < wait {
 		return
 	}
 	tried := a.now().UTC()
@@ -226,7 +233,8 @@ func (a *Agent) countOthers(ctx context.Context) {
 		}
 		all = append(all, use)
 	}
-	a.changeDiskState(func(s *diskState) { s.Others, s.Tried = all, tried })
+	// What has changed while they were counted is not in Seen, so they are counted once more.
+	a.changeDiskState(func(s *diskState) { s.Others, s.Tried, s.Seen = all, tried, before.Changes })
 }
 
 // countBackups counts the repository on this server, into which only root gets.

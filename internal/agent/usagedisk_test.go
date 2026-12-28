@@ -134,7 +134,9 @@ func TestAChangeOfADiskIsCountedEarlier(t *testing.T) {
 				t.Errorf("%s: asked %v", name, !change.want)
 			}
 		}
-		if again := d.usage.now().Tried.IsZero(); again != change.want {
+		d.write(localRepository+"/data/00/new", "x")
+		d.countOthers(t.Context())
+		if again := d.says().Others[0].Files == 5; again != change.want {
 			t.Errorf("%s: the backups are counted again: %v", name, again)
 		}
 		if !change.want {
@@ -146,6 +148,45 @@ func TestAChangeOfADiskIsCountedEarlier(t *testing.T) {
 		if d.counts != 2 || d.asks() {
 			t.Errorf("%s: after %d counts, it is asked for again without a change", name, d.counts)
 		}
+	}
+}
+
+// Somebody deletes backups while they are counted, which can take half an hour. The number is wrong then, and must not
+// stay for six hours.
+func TestAChangeDuringTheCountOfTheBackups(t *testing.T) {
+	d := newDiskServer(t)
+	d.lookAtDisks()
+	d.all(false)
+	d.clock = d.clock.Add(usageEvery)
+	asked := 0
+	d.now = func() time.Time {
+		if asked++; asked == 3 { // after whether it is due and the time of the attempt: the backups have been counted
+			d.used -= 5 * gb
+			d.lookAtDisks()
+		}
+		return d.clock
+	}
+	d.countOthers(t.Context())
+	d.now = func() time.Time { return d.clock }
+	files := func() int64 { return d.says().Others[0].Files }
+	if state := d.usage.now(); files() != 4 || state.Changes != 1 || !state.Tried.Equal(d.clock) {
+		t.Fatalf("%d files, %+v", files(), state)
+	}
+	d.write(localRepository+"/data/00/new", "x")
+	for _, tt := range []struct {
+		after time.Duration
+		files int64
+	}{{usageSoon - time.Minute, 4}, {time.Minute, 5}} {
+		d.clock = d.clock.Add(tt.after)
+		if d.countOthers(t.Context()); files() != tt.files {
+			t.Errorf("%s later: %d files, want %d", tt.after, files(), tt.files)
+		}
+	}
+	// That was the change. It is no reason a second time.
+	d.write(localRepository+"/data/00/newer", "x")
+	d.clock = d.clock.Add(usageEvery - time.Minute)
+	if d.countOthers(t.Context()); files() != 5 {
+		t.Error("they are counted each hour from now on")
 	}
 }
 
