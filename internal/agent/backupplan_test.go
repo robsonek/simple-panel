@@ -138,7 +138,7 @@ func TestPlanRetention(t *testing.T) {
 	before := []int{len(r.repos[localAddress].snapshots), len(r.repos[remote].snapshots)}
 	fewer := RetentionChange{Weeks: times(2), Months: times(0)}
 	places = plan(fewer)
-	has(asked(places), "Backups on this server are to be kept for 14 days, and the last one of each of the last 2 weeks. Until now it is 14 days, and the last one of each of the last 8 weeks and 3 months", "at once", "at least", "with the next backup of everything", "for good")
+	has(asked(places), "Backups on this server are to be kept for 14 days, and the newest one of each of the last 2 weeks that have one. Until now it is 14 days, and the newest one of each of the last 8 weeks and 3 months that have one", "at once", "at least", "with the next backup of everything", "for good")
 	if places[0].Gone == 0 || places[0].Gone != places[1].Gone {
 		t.Errorf("%d go here and %d there", places[0].Gone, places[1].Gone)
 	}
@@ -208,7 +208,7 @@ func TestTheFirstAnswerForTheBackupsOfAnotherServer(t *testing.T) {
 		if err := s.SetRetention(t.Context(), test.change, func(line string) { said = append(said, line) }); err != nil {
 			t.Fatal(err)
 		}
-		if text := strings.Join(said, "\n"); !strings.Contains(text, "from now on. Until now, none was deleted there") {
+		if text := strings.Join(said, "\n"); !strings.Contains(text, ". Until now, none was deleted there") {
 			t.Errorf("%s: %s", name, text)
 		}
 		for range 2 {

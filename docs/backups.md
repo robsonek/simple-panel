@@ -70,9 +70,9 @@ For each place, this says for how long backups are kept, from when the oldest is
 sudo simple-panel backup retention --days 14 --weeks 8 --months 12
 ```
 
-Next to the days, that keeps for each site the last backup of each of the last 8 weeks and of each of the last 12 months:
+Next to the days, that keeps for each site the newest backup of each of the last 8 weeks and of each of the last 12 months that have one:
 
-- The present week and month count: in December, 12 months go back to the last backup of January. A week begins on Monday, and all times are UTC.
+- The present week and month count as soon as they have a backup: if there is one in every month, 12 months go back in December to the last one of January. A week begins on Monday, and all times are UTC.
 - A week or month without any backup does not count. So these also stay if the server was off for long or was lost, and each new week or month takes the place of one old one.
 - Nothing comes back that is gone already: the weeks and months fill up from now on.
 - What you leave out stays as it is. `--days 30` alone changes nothing about the weeks and months, and `--weeks 0 --months 0` ends them.
@@ -88,7 +88,7 @@ If you ever go back to a version before 0.5, that one cannot read weeks, months 
 
 Only for a site that was deleted in the panel or with `simple-panel site delete`, all backups go in the end, **also those of weeks and months**: once the last one, which was made for the deletion, is older than the days, which are 14 unless you have changed them. Until then the rules above hold for it as well. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand). The same is true everywhere if you delete a site with `--without-backup`, and then `backup restore --all` on a new server also brings the site back.
 
-If you use the name of a deleted site again before that, for example for another customer, the backups of the earlier site count as those of the new one and stay with them. With days alone, they are gone after about as many days with a new backup. With weeks and months, some stay for as long as those say, up to a year with 12 months. If they must not, [remove them by hand](#removing-backups-by-hand) before you create the new site.
+If you use the name of a deleted site again before that, for example for another customer, the backups of the earlier site count as those of the new one and stay with them. With days alone, they are gone after about as many days with a new backup. With weeks and months, some stay for longer: with 12 months, until 12 later months have a backup, which is about a year. If they must not, [remove them by hand](#removing-backups-by-hand) before you create the new site.
 
 Nothing expires while the clock of the server is not synchronized, or if there are backups from the future: with a wrong clock, a good backup looks old. The page **Backups** says so. Only what you ask for yourself with `sudo simple-panel backup retention` is deleted on the server nevertheless, because a full disk may need it, and the command says that.
 

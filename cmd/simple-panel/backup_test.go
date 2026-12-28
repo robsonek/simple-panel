@@ -7,8 +7,10 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -83,11 +85,71 @@ func TestBackupArguments(t *testing.T) {
 		flags := flag.NewFlagSet("test", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
 		flags.Usage = func() {}
-		command := map[string]func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error){
-			"run": backupRun, "list": backupList, "retention": backupRetention, "restore": backupRestore, "setup": backupSetup, "limit": backupLimit, "unlock": backupUnlock, "forget-remote": backupForgetRemote,
-		}[args[0]]
+		command := backupCommands[args[0]]
 		if _, err := command(args[1:], io.Discard, flags); (err == nil) != test.ok {
 			t.Errorf("backup %s: error %v", test.args, err)
+		}
+	}
+}
+
+// Messages, pages and the documentation name commands to copy, and some of them are only seen when something is
+// wrong. Each option in them has to be one that the command has.
+func TestRecommendedBackupCommandsExist(t *testing.T) {
+	recommended := regexp.MustCompile("simple-panel backup ([a-z-]+)([^\"`<\\n]*)")
+	option := regexp.MustCompile(`--([a-z][a-z0-9-]*)`)
+	found := map[string]int{}
+	for _, dir := range []string{"../../cmd", "../../internal", "../../docs", "../../packaging"} {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, match := range recommended.FindAllStringSubmatch(string(data), -1) {
+				command := backupCommands[match[1]]
+				if command == nil {
+					t.Errorf("%s: there is no command %q", path, match[0])
+					continue
+				}
+				found[match[1]]++
+				flags := flag.NewFlagSet("test", flag.ContinueOnError)
+				flags.SetOutput(io.Discard)
+				_, _ = command(nil, io.Discard, flags)               // some want more, but all have said their options by then
+				rest, _, _ := strings.Cut(match[2], "simple-panel ") // another command
+				for _, name := range option.FindAllStringSubmatch(rest, -1) {
+					if flags.Lookup(name[1]) == nil {
+						t.Errorf("%s: the command has no option --%s: %s", path, name[1], match[0])
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A message can also put its command together, or name an option far from it.
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	_, _ = backupRetention(nil, io.Discard, flags)
+	for _, name := range []string{"backupkeep.go", "backupplan.go", "backuprecords.go", "backup.go"} {
+		data, err := os.ReadFile("../../internal/agent/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(data)) {
+			for _, word := range regexp.MustCompile(`--(days|weeks|months|only|yes)(?:[^a-z-]|$)`).FindAllStringSubmatch(line, -1) {
+				if !strings.HasPrefix(strings.TrimSpace(line), "//") && flags.Lookup(word[1]) == nil {
+					t.Errorf("%s: \"backup retention\" has no option --%s: %s", name, word[1], strings.TrimSpace(line))
+				}
+			}
+		}
+	}
+	for name := range backupCommands {
+		if found[name] == 0 {
+			t.Errorf("nothing names %q, so this may look at the wrong places", name)
 		}
 	}
 }

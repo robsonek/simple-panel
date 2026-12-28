@@ -32,8 +32,9 @@ const backupUsage = `usage: simple-panel backup setup [FLAGS]            add or 
                                      [--only local|remote] [--yes]
                                                    keep all of the last N days, at least 3,
                                                    and one of each of the last N weeks and
-                                                   months; what you leave out stays as it is.
-                                                   Older ones go from this server now
+                                                   months that have one; what you leave out
+                                                   stays as it is. Older ones go from this
+                                                   server now
        simple-panel backup limit --hours N         give the backup of each site N hours in
                                                    each place, 6 unless you change it
        simple-panel backup unlock [--from local|remote] [--force]
@@ -61,30 +62,24 @@ backup setup asks for what is missing, or takes it from these flags:
   --unlock                         remove the locks of a server that is gone
   --non-interactive                do not ask`
 
+var backupCommands = map[string]func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error){
+	"setup":         backupSetup,
+	"forget-remote": backupForgetRemote,
+	"retention":     backupRetention,
+	"limit":         backupLimit,
+	"unlock":        backupUnlock,
+	"run":           backupRun,
+	"list":          backupList,
+	"restore":       backupRestore,
+}
+
 func backupCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, backupUsage)
 		return 2
 	}
-	var command func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error)
-	switch args[0] {
-	case "setup":
-		command = backupSetup
-	case "forget-remote":
-		command = backupForgetRemote
-	case "retention":
-		command = backupRetention
-	case "limit":
-		command = backupLimit
-	case "unlock":
-		command = backupUnlock
-	case "run":
-		command = backupRun
-	case "list":
-		command = backupList
-	case "restore":
-		command = backupRestore
-	default:
+	command := backupCommands[args[0]]
+	if command == nil {
 		fmt.Fprintln(stderr, backupUsage)
 		return 2
 	}
