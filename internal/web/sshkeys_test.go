@@ -206,7 +206,8 @@ func TestAddAnSSHKey(t *testing.T) {
 
 	// The comment is the name of a key without one.
 	res := p.change(page, path, "key_name", "", "public_key", "  "+keyOfOla+" ola@laptop\n")
-	wantText(t, "the question", res, "lets the SSH key ola@laptop (ED25519, "+printOla+") in to a.example as the user "+site.Spec.User.String(), "Another password for the panel does not end that")
+	wantText(t, "the question", res, "lets the SSH key ola@laptop (ED25519, "+printOla+") in to a.example as the user "+site.Spec.User.String(),
+		"Whoever has it can change all files of the site, read the passwords in them and run programs, until the key is deleted here. Another password for the panel does not end that.")
 	if p.jobs() != jobs || len(p.keys(site).Keys) != 0 {
 		t.Fatal("a key without a code")
 	}
