@@ -129,12 +129,17 @@ func TestWhoSetsSendmailPath(t *testing.T) {
 		"for one site alone":                   {"/etc/php/8.3/fpm/php.ini", "[HOST=b.test]\nsendmail_path = /usr/bin/msmtp -t\n[Path=/var/www/b.test]\nsendmail_path = x\n[mail function]\n", true, true},
 		"for all after that":                   {"/etc/php/8.3/fpm/php.ini", "[HOST=b.test]\n[mail function]\nsendmail_path = /usr/bin/msmtp -t\n", false, true},
 		"another version for the command line": {"/etc/php/8.4/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
+		"php-cgi":                              {"/etc/php/8.4/cgi/conf.d/99-mail.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
+		"php-cgi with a file of its own":       {"/etc/php/8.4/cgi/php-cgi-fcgi.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
+		"phpdbg, which is gone":                {"/etc/php/8.3/phpdbg/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
+		"what no program reads by itself":      {"/etc/php/8.4/mods-available/mail.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
 		"one that is gone":                     {"/etc/php/8.2/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
 		"another version":                      {"/etc/php/8.4/fpm/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
 	} {
 		s := newServer(t)
 		s.write(tt.path, tt.content)
 		s.write("/usr/bin/php8.4", "")
+		s.write("/usr/bin/php-cgi8.4", "")
 		// PHP leaves these out.
 		s.write("/etc/php/8.3/cli/conf.d/directory.ini/x", "")
 		if err := os.Symlink("99-loop.ini", s.at("/etc/php/8.3/cli/conf.d/99-loop.ini")); err != nil {
@@ -217,6 +222,20 @@ func TestASettingOfPHPThatCannotBeRead(t *testing.T) {
 			t.Errorf("ours is gone with the mode %o", mode)
 		}
 	}
+	// For the command line, another version says for certain that there is one.
+	ini := mailINI(spec.User.String())
+	s.write("/etc/php/8.3/cli/conf.d/10-closed.ini", "")
+	if err := os.Chmod(s.at("/etc/php/8.3/cli/conf.d/10-closed.ini"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if s.apply(spec); !strings.Contains(s.read(ini), "\nsendmail_path") {
+		t.Error("the command line has lost ours")
+	}
+	s.write("/usr/bin/php8.4", "")
+	s.write("/etc/php/8.4/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n")
+	if s.apply(spec); strings.Contains(s.read(ini), "\nsendmail_path") {
+		t.Error("a file that cannot be read hides the setting of another version")
+	}
 	spec.Enabled = false
 	s.apply(spec)
 }
@@ -253,6 +272,7 @@ func TestLinesThatSetSendmailPath(t *testing.T) {
 		"[ HOST=b]\nsendmail_path = /x\n":                                  "/x",
 		"o = \"\n[HOST=b]\n\"\nsendmail_path = /x\n":                       "/x",
 		"o = '\n;\n[HOST=b]\n'\nsendmail_path = /x\n":                      "/x",
+		"o = \"it's\n[HOST=b]\n\"\nsendmail_path = /x\n":                   "/x",
 		"sendmail_path = /x\no = \"\nsendmail_path = " + def + "\n\"\n":    "/x",
 		"sendmail_path = /x\n[HOST=b\n]\nsendmail_path = " + def + "\n":    "/x",
 		"sendmail_path = /x\nbroken = (\nsendmail_path = " + def + "\n":    "/x",

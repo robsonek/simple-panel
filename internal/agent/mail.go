@@ -2,6 +2,7 @@ package agent
 
 import (
 	_ "embed" // for the program
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -52,83 +53,88 @@ func (a *Agent) ownMailOf(spec api.SiteSpec) ownMail {
 	if spec.PHP == nil {
 		return ownMail{}
 	}
-	user := spec.User.String()
-	own := func(ours, name, first string, versions ...string) bool {
-		for _, version := range versions {
-			set, err := a.setsMail(filepath.Join("/etc/php", version, name), first)
-			if err != nil {
-				slog.Error("it cannot be told whether somebody has set sendmail_path, so mail() of the site stays as it is", "site", spec.Domain.String(), "error", err)
-				data, err := os.ReadFile(a.at(ours))
-				return err != nil || !strings.Contains(string(data), mailProgram(user))
-			}
+	user, version := spec.User.String(), spec.PHP.Version.String()
+	own := func(ours string, of []phpSettings) bool {
+		var failed error
+		for _, settings := range of {
+			set, err := a.setsMail(settings)
 			if set {
 				return true
 			}
+			failed = errors.Join(failed, err)
 		}
-		return false
+		if failed == nil {
+			return false
+		}
+		slog.Error("it cannot be told whether somebody has set sendmail_path, so mail() of the site stays as it is", "site", spec.Domain.String(), "error", failed)
+		data, err := os.ReadFile(a.at(ours))
+		return err != nil || !strings.Contains(string(data), mailProgram(user))
 	}
-	version := spec.PHP.Version.String()
-	return ownMail{fpm: own(poolPath(user), "fpm", "php-fpm-fcgi.ini", version), cli: own(mailINI(user), "cli", "php-cli.ini", a.commandLines(version)...)}
+	return ownMail{fpm: own(poolPath(user), []phpSettings{{"/etc/php/" + version + "/fpm", "php-fpm-fcgi.ini"}}), cli: own(mailINI(user), a.commandLines(version))}
 }
 
-// commandLines returns a version of PHP and all others that the server has for the command line. A site can start each of them,
-// and its mailINI counts for all.
-func (a *Agent) commandLines(version string) []string {
-	versions := []string{version}
-	dirs, _ := filepath.Glob(a.at("/etc/php/*/cli")) // the pattern is a good one
-	for _, dir := range dirs {
-		other := filepath.Base(filepath.Dir(dir))
-		if there, err := a.exists("/usr/bin/php" + other); other != version && (there || err != nil) { // settings stay after a removal
-			versions = append(versions, other)
+// phpSettings is where a program of PHP has its files. It reads first in place of php.ini, if that is there.
+type phpSettings struct{ dir, first string }
+
+// commandLines returns the settings of all that starts PHP on the command line, for a version and all others that the server has. A
+// site can start each of them, and its mailINI counts for all.
+func (a *Agent) commandLines(version string) (all []phpSettings) {
+	for _, program := range []struct{ name, dir, first string }{{"php", "cli", "php-cli.ini"}, {"php-cgi", "cgi", "php-cgi-fcgi.ini"}, {"phpdbg", "phpdbg", "php-phpdbg.ini"}} {
+		dirs, _ := filepath.Glob(a.at("/etc/php/*/" + program.dir)) // the pattern is a good one
+		for _, dir := range dirs {
+			of := filepath.Base(filepath.Dir(dir))
+			there, err := a.exists("/usr/bin/" + program.name + of) // settings stay after a removal
+			if there || err != nil || of == version && program.name == "php" {
+				all = append(all, phpSettings{filepath.Join("/etc/php", of, program.dir), program.first})
+			}
 		}
 	}
-	return versions
+	return all
 }
 
-// setsMail reports whether the files of PHP in dir name another program than the default anywhere. PHP reads first in place of
-// php.ini, if it is there.
+// setsMail reports whether the files of a program of PHP name another program than the default anywhere.
 //
 // Which of several values counts, and what a line within a longer text means, only PHP knows for certain. So each line that is
 // not just the default counts, unless it is for certain about one site alone. By mistake a site is then left as it was, and
 // never loses a way to send mails that has worked.
-func (a *Agent) setsMail(dir, first string) (bool, error) {
-	paths := []string{filepath.Join(dir, "php.ini")}
-	if a.isRegular(filepath.Join(dir, first)) {
-		paths[0] = filepath.Join(dir, first)
+func (a *Agent) setsMail(of phpSettings) (set bool, failed error) {
+	paths := []string{filepath.Join(of.dir, "php.ini")}
+	if a.isRegular(filepath.Join(of.dir, of.first)) {
+		paths[0] = filepath.Join(of.dir, of.first)
 	}
-	scanned, _ := filepath.Glob(a.at(filepath.Join(dir, "conf.d", "*.ini"))) // the pattern is a good one
+	scanned, _ := filepath.Glob(a.at(filepath.Join(of.dir, "conf.d", "*.ini"))) // the pattern is a good one
 	for _, path := range scanned {
-		paths = append(paths, filepath.Join(dir, "conf.d", filepath.Base(path)))
+		paths = append(paths, filepath.Join(of.dir, "conf.d", filepath.Base(path)))
 	}
 	for _, path := range paths {
 		if !a.isRegular(path) { // PHP leaves out what is none
 			continue
 		}
 		data, err := os.ReadFile(a.at(path))
-		if err != nil {
-			return false, err
-		}
-		if namesMailProgram(string(data)) {
+		if err == nil && namesMailProgram(string(data)) {
 			return true, nil
 		}
+		failed = errors.Join(failed, err) // another one can say for certain that there is one
 	}
-	return false, nil
+	return false, failed
 }
 
 // namesMailProgram is setsMail for the content of a file.
 func namesMailProgram(data string) bool {
-	oneSite, quotes := false, 0
+	oneSite, double, single := false, 0, 0
 	for line := range strings.SplitSeq(strings.ReplaceAll(data, "\r", "\n"), "\n") {
-		if strings.HasPrefix(strings.TrimLeft(line, " \t"), ";") && quotes%2 == 0 {
+		within := double%2 != 0 || single%2 != 0 // a text that goes over several lines
+		if strings.HasPrefix(strings.TrimLeft(line, " \t"), ";") && !within {
 			continue
 		}
 		if iniSection.MatchString(line) {
-			oneSite = quotes%2 == 0 && perSite.MatchString(line) // and no part of a text that goes over several lines
+			oneSite = !within && perSite.MatchString(line)
 		}
 		if !oneSite && mailSetting.MatchString(line) && !defaultMail.MatchString(line) {
 			return true
 		}
-		quotes += strings.Count(line, `"`) + strings.Count(line, "'")
+		double += strings.Count(line, `"`)
+		single += strings.Count(line, "'")
 	}
 	return false
 }
