@@ -255,7 +255,7 @@ func TestPortsThatMayLeadElsewhere(t *testing.T) {
 		}
 	}
 	question := p.change(page, p.path+"/allow-port", "port", "8080")
-	wantText(t, "the question", question, "At port 8080: The panel sees nobody listening there today. Not certain: "+elsewhere)
+	wantText(t, "the question", question, "At port 8080: The panel sees nobody listening there today. Not certain: This server has containers, or rules that forward connections. So behind a port there can be something else than what listens there, also a part of another site.")
 	if res := p.confirm(question); res.StatusCode != 303 || p.network() != "closed, except for port 8080 of this server and port 8081 of this server" && p.network() != "closed, except for port 8081 of this server and port 8080 of this server" {
 		t.Errorf("%d %s: %s", res.StatusCode, p.network(), res.text())
 	}
@@ -284,14 +284,14 @@ func TestWhoIsThereToday(t *testing.T) {
 		{api.NetworkUse{More: true, Listeners: []api.NetworkListener{{Site: &site}, {Program: "node"}, {}}}, "Listening there today: a program of this site, node, a program of which the name is not known and perhaps others.", ""},
 		{api.NetworkUse{OtherSite: true}, "A program of another site. The panel sees nobody", "Something of another site. The panel does not know who is at this address."},
 		{api.NetworkUse{OtherSite: true, Listeners: []api.NetworkListener{{Site: &other}}}, "Listening there today: a program of the site b.example.", ""},
-		{api.NetworkUse{TargetOf: []ident.Domain{site, other}, OtherSite: true, Bridge: true}, "The application of this site; the application of b.example as far as the panel can tell, which is reached here past the password of that site. ",
-			"The application of this site; the application of b.example as far as the panel can tell, which is reached here past the password of that site. It is behind a bridge of this server, so it is most likely a container, which can also be a part of another site."},
+		{api.NetworkUse{TargetOf: []ident.Domain{site, other}, OtherSite: true, Bridge: true}, "The application of this site. The application of b.example as far as the panel can tell, which is reached here past the password of that site. ",
+			"The application of this site. The application of b.example as far as the panel can tell, which is reached here past the password of that site. It is behind a bridge of this server, so it is most likely a container, which can also be a part of another site."},
 		{api.NetworkUse{Bridge: true}, "The panel sees nobody listening there today.", "It is behind a bridge of this server, so it is most likely a container, which can also be a part of another site."},
 	} {
-		if got := portToday(tt.use, site); !strings.HasPrefix(got, tt.port) {
+		if got := inQuestion(portToday(tt.use, site)...); !strings.HasPrefix(got, tt.port) {
 			t.Errorf("a port with %+v: %q, want %q", tt.use, got, tt.port)
 		}
-		if got := placeToday(tt.use, site, false); tt.place != "" && got != tt.place {
+		if got := inQuestion(placeToday(tt.use, site, false)...); tt.place != "" && got != tt.place {
 			t.Errorf("an address with %+v: %q, want %q", tt.use, got, tt.place)
 		}
 	}
@@ -302,22 +302,22 @@ func TestWhoIsInANetworkToday(t *testing.T) {
 	for want, use := range map[string]api.NetworkUse{
 		"The panel does not know who is at all of these addresses.":                                                                                              {},
 		"Some of these addresses are behind a bridge of this server, so most likely there are containers, which can also":                                        {Bridge: true},
-		"The application of b.example as far as the panel can tell, which is reached here past the password of that site; applications of more sites. The panel": {TargetOf: []ident.Domain{other}, OtherSite: true, More: true},
+		"The application of b.example as far as the panel can tell, which is reached here past the password of that site. Applications of more sites. The panel": {TargetOf: []ident.Domain{other}, OtherSite: true, More: true},
 	} {
-		if got := placeToday(use, site, true); !strings.HasPrefix(got, want) {
+		if got := inQuestion(placeToday(use, site, true)...); !strings.HasPrefix(got, want) {
 			t.Errorf("%+v: %q, want %q", use, got, want)
 		}
 	}
 	// Another site beside something of its own.
 	for want, use := range map[string]api.NetworkUse{
-		"SSH; a program of another site. ":                          {SSH: true, OtherSite: true},
-		"The application of this site; a program of another site. ": {TargetOf: []ident.Domain{site}, OtherSite: true},
+		"SSH. A program of another site. ":                          {SSH: true, OtherSite: true},
+		"The application of this site. A program of another site. ": {TargetOf: []ident.Domain{site}, OtherSite: true},
 	} {
-		if got := portToday(use, site); !strings.HasPrefix(got, want) {
+		if got := inQuestion(portToday(use, site)...); !strings.HasPrefix(got, want) {
 			t.Errorf("%+v: %q, want %q", use, got, want)
 		}
 	}
-	if got := placeToday(api.NetworkUse{TargetOf: []ident.Domain{site}, OtherSite: true}, site, false); !strings.HasPrefix(got, "The application of this site; something of another site. ") {
+	if got := inQuestion(placeToday(api.NetworkUse{TargetOf: []ident.Domain{site}, OtherSite: true}, site, false)...); !strings.HasPrefix(got, "The application of this site. Something of another site. ") {
 		t.Error(got)
 	}
 }
@@ -536,13 +536,13 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 	}
 
 	// Nothing is ticked. First what can be allowed, the oldest before the others.
-	wantText(t, "nothing ticked", p.change(page, p.path+"/close"), "Reached lately and refused from then on: port 25 of this server, port 22 of this server, 10.0.0.7 port 5432, port 40000 of this server. The site also reached ports that programs get by chance: 40001. Most likely these were its own helpers, which go on working. The panel has notes since 13 Dec 2026, 10:01 UTC, so what runs more rarely is not among them. Ends:")
+	wantText(t, "nothing ticked", p.change(page, p.path+"/close"), "Reached lately and refused from then on: port 25 of this server, port 22 of this server, 10.0.0.7 port 5432 and port 40000 of this server. The site also reached ports that programs get by chance: 40001. Most likely these were its own helpers, which go on working. The panel has notes since 13 Dec 2026, 10:01 UTC, so what runs more rarely is not among them. Ends:")
 
 	form := page.form(p.path + "/close")
 	form["keep"] = []string{"25"}
 	question := p.submit(p.path+"/close", form)
 	wantText(t, "the question", question, "Allowed as well: port 25 of this server, over TCP and UDP. That is whoever is there now or later", "At port 25: Listening there today: postfix.",
-		"Reached lately and refused from then on: port 22 of this server, 10.0.0.7 port 5432, port 40000 of this server.")
+		"Reached lately and refused from then on: port 22 of this server, 10.0.0.7 port 5432 and port 40000 of this server.")
 	p.agentHas(func() {
 		p.answer.Reached.Here = append(p.answer.Reached.Here, noteAt(p.time, "", "3999", api.NetworkUse{}))
 	})

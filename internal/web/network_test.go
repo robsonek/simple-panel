@@ -1301,8 +1301,8 @@ func TestAnApplicationIsOnlyCertainlyHereAtALoopbackAddress(t *testing.T) {
 		if page := p.get(p.path).text(); strings.Contains(page, "Port 3000") || strings.Contains(page, shortUnless) {
 			t.Errorf("%s, allowed: %s", tt.target, page)
 		}
-		if stays, _ := withoutPort(p.site().Spec, port("3000")); stays != tt.withPort {
-			t.Errorf("%s: without an exception stays %q, want %q", tt.target, stays, tt.withPort)
+		if stays, _ := withoutPort(p.site().Spec, port("3000")); (stays == nil) != (tt.withPort == "") || stays != nil && texts.InEnglish(stays) != tt.withPort {
+			t.Errorf("%s: without an exception stays %v, want %q", tt.target, stays, tt.withPort)
 		}
 	}
 }
