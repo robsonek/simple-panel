@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -18,6 +19,19 @@ func TestRecreatedSiteStartsEmpty(t *testing.T) {
 	a, password := shop(t, "a.test", "8.4", "shopa")
 	b, other := shop(t, "b.test", "8.4", "shopb")
 	changeShop(t, b, "shopb", other)
+	writePrivateFiles(t, a)
+	kept := writePrivateFiles(t, b)
+	access := api.LogQuery{Site: a.Domain, Kind: api.LogAccess, Lines: 100}
+	checkLog := func(marker string) {
+		t.Helper()
+		if page := get(t, "http://a.test/?"+marker); page.status != 200 {
+			t.Fatalf("unexpected status for log entry: %d", page.status)
+		}
+		eventually(t, "the current request reaches the log", func() bool {
+			return strings.Contains(logText(t, access), marker)
+		})
+	}
+	checkLog("previous-owner")
 	id := idOf(t, a, "shopa")
 	_, public := newKey(t, "old-owner")
 	applyKeys(t, a, public)
@@ -45,6 +59,8 @@ func TestRecreatedSiteStartsEmpty(t *testing.T) {
 	checkShop(t, b, "apple,pear two")
 	mustApply(t, a)
 	checkCounts(0)
+	privateFiles{}.check(t, a)
+	kept.check(t, b)
 	if !status(t, a).Empty || exists("/var/www/a.test/config.php")() || exists("/var/www/a.test/public/index.php")() {
 		t.Error("the recreated site inherited files")
 	}
@@ -66,5 +82,11 @@ func TestRecreatedSiteStartsEmpty(t *testing.T) {
 		t.Error("expected an empty schema under the reused name")
 	}
 	checkHealthy(t, a)
+	put(t, a, "public/index.php", "<?php echo 'new';")
+	checkLog("current-owner")
+	if strings.Contains(logText(t, access), "previous-owner") {
+		t.Error("the recreated site inherited the previous access log")
+	}
+	kept.check(t, b)
 	checkShop(t, b, "apple,pear two")
 }
