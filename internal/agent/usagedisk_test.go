@@ -199,6 +199,13 @@ func TestAChangeDuringACount(t *testing.T) {
 		time.Sleep(5 * time.Millisecond) // so that it has begun before that
 	}
 	d.count()
+	if d.counts != 1 || !d.usage.now().Asked.Equal(d.clock) {
+		t.Fatalf("%d counts, asked at %s", d.counts, d.usage.now().Asked)
+	}
+	d.passes(usageHurry)
+	if d.passes(2 * usageHurry); d.counts != 2 {
+		t.Errorf("%d counts of the site after a change during the first", d.counts)
+	}
 	asked := 0
 	d.now = func() time.Time {
 		if asked++; asked == 3 { // after whether it is due and the time of the attempt: the backups have been counted
@@ -210,16 +217,12 @@ func TestAChangeDuringACount(t *testing.T) {
 	d.countOthers(t.Context())
 	d.now = func() time.Time { return d.clock }
 	d.write(localRepository+"/data/00/new", "x")
-	if files := d.says().Others[0].Files; d.counts != 1 || files != 4 || !d.usage.now().Asked.Equal(d.clock) {
-		t.Fatalf("%d counts, %d files, asked at %s", d.counts, files, d.usage.now().Asked)
+	if files := d.says().Others[0].Files; files != 4 || !d.usage.now().Asked.Equal(d.clock) {
+		t.Fatalf("%d files, asked at %s", files, d.usage.now().Asked)
 	}
-	d.passes(usageHurry)
-	if d.countOthers(t.Context()); d.counts != 2 || d.says().Others[0].Files != 5 {
-		t.Errorf("an hour later: %d counts, %+v", d.counts, d.says().Others[0])
-	}
-	d.passes(2 * usageHurry)
-	if d.counts != 2 {
-		t.Errorf("%d counts", d.counts)
+	d.clock = d.clock.Add(usageHurry)
+	if d.countOthers(t.Context()); d.says().Others[0].Files != 5 {
+		t.Errorf("an hour later: %+v", d.says().Others[0])
 	}
 }
 
@@ -263,9 +266,29 @@ func TestEachPartHasItsDisk(t *testing.T) {
 	}
 	// If one does not answer, that is said once, and the others do not have what is on it.
 	broken = "/var/backups"
-	d.lookAtDisks()
+	for range 2 {
+		d.lookAtDisks()
+	}
 	if usage := d.says(); !slices.Equal(usage.UnknownDisks, []string{"/var/backups"}) || len(usage.Disks) != 2 || slices.ContainsFunc(usage.Disks, func(one api.DiskUse) bool { return slices.Contains(one.Holds, api.UseBackups) }) {
 		t.Errorf("%+v", usage)
+	}
+}
+
+// It can also end to answer between two questions.
+func TestADiskThatIsSilentAMomentLater(t *testing.T) {
+	d := newDiskServer(t)
+	disk, asked := d.disk, 0
+	d.disk = func(path string) (api.Disk, uint64, error) {
+		if path == d.at(siteLogDir) {
+			if asked++; asked == 2 {
+				return api.Disk{}, 0, errors.New("input/output error")
+			}
+		}
+		return disk(path)
+	}
+	d.write(siteLogDir+"/a.test/access.log", "x")
+	if _, unknown, holds := d.findUsedDisks(); asked != 2 || !slices.Equal(unknown, []string{siteLogDir}) || slices.Contains(holds["/"], api.UseLogs) || !slices.Contains(holds["/"], api.UseRedis) {
+		t.Errorf("asked %d times, %q, %v", asked, unknown, holds)
 	}
 }
 
@@ -357,6 +380,13 @@ func TestAHurryHasALimit(t *testing.T) {
 		if got := count(tt.took, tt.ago, tt.hurry); got != tt.want {
 			t.Errorf("%+v: %v", tt, got)
 		}
+	}
+	// One that has never worked has the usual part of the time as well, if no disk has changed.
+	if err := os.Remove(d.at(usagePath(a))); err != nil {
+		t.Fatal(err)
+	}
+	if count(30*time.Minute, 5*time.Hour, false) || !count(30*time.Minute, 5*time.Hour, true) {
+		t.Error("a site without a number has more of the time than the others, or not in a hurry")
 	}
 }
 
