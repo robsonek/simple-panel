@@ -48,13 +48,10 @@
   <ul class="entries">
     {{range .Rows -}}
     <li>
-      <strong class="entry-title">{{.Name}}</strong>{{if .Label}} {{template "status-label" .}}{{end}}
+      <strong class="entry-title">{{.Name}}</strong>{{if .State.Label}} {{template "status-label" .State}}{{end}}
       {{with .Note}}<p class="mb-0">{{.}}</p>{{end}}
-      <p class="mb-0">{{if .From}}This rule lets in only {{.From}}.{{else}}<strong>This rule lets in everybody on the internet.</strong>{{end}} {{.Service}}</p>
-      {{if .Left}}<p class="mb-0">SSH has used this port before. Only the rule from that time keeps it open, and the next setup will close it.</p>{{end}}
-      {{with .Foreign}}<p class="mb-0">This is done by a rule that the panel has not made: <code>{{.}}</code></p>{{end}}
-      {{with .Closed}}<p class="mb-0">A rule that the panel has not made keeps this port closed: <code>{{.}}</code></p>{{end}}
-      {{with .Unclear}}<p class="mb-0">It is not certain whether this rule keeps the port closed: <code>{{.}}</code></p>{{end}}
+      <p class="mb-0">{{if .From}}This rule lets in only {{.From}}.{{else}}<strong>This rule lets in everybody on the internet.</strong>{{end}} {{say .Service}}</p>
+      {{range .Says}}<p class="mb-0">{{say .}}</p>{{end}}
       <div class="entry-actions">
         <form method="post" action="/firewall/{{.ID}}/delete">
           <input type="hidden" name="firewall_version" value="{{$view.Version}}">
@@ -75,9 +72,9 @@
   <ul class="entries">
     {{range . -}}
     <li>
-      <strong class="entry-title">{{or .Name .Text}}</strong>
+      <strong class="entry-title">{{if .Name}}{{.Name}}{{else}}{{say .Text}}{{end}}</strong>
       {{if .Name -}}
-      <p class="mb-0">Open to {{.From}} by the rule <code>{{.Text}}</code></p>
+      <p class="mb-0">Open to {{.From}} by the rule <code>{{say .Text}}</code></p>
       <div class="entry-actions">
         <form method="post" action="/firewall/unlisted/delete">
           <input type="hidden" name="firewall_version" value="{{$view.Version}}">
@@ -136,7 +133,7 @@
   <div class="card-body">
     <h2 id="others-title">Other rules</h2>
     <p>Somebody made these on the server. The panel leaves them alone.</p>
-    <ul class="drift mt-0">{{range .Others}}<li><code>{{.}}</code></li>{{end}}</ul>
+    <ul class="drift mt-0">{{range .Others}}<li><code>{{say .}}</code></li>{{end}}</ul>
   </div>
 </section>
 {{- end}}
