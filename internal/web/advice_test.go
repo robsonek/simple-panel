@@ -574,3 +574,17 @@ func TestOpenSitesAreARecommendation(t *testing.T) {
 	p.networks["b.example"] = open
 	wantText(t, "one is open again", p.wantAdvice("one is open again", hidden, nil), one)
 }
+
+// As on nearly every server from now on: a site is closed, and all is well.
+func TestAClosedSiteIsNoTrouble(t *testing.T) {
+	p := newServerPanel(t)
+	p.activeSite("a.example", "kind", "static")
+	p.networks = map[string]*api.NetworkSpec{"a.example": {Closed: true}}
+	p.status.NetworkClosed = true
+	if page := p.get("/"); len(warningsOn(page)) > 0 || !strings.Contains(page.text(), "Everything that the panel checks is in order.") {
+		t.Errorf("the dashboard warns: %q: %s", warningsOn(page), page.text())
+	}
+	if r := p.serverReport(); r.ExitCode() != 0 || len(r.Problems)+len(r.Unknown) > 0 {
+		t.Errorf("the report: %q, %+v", problemsOf(r), r.Unknown)
+	}
+}

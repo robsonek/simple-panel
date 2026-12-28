@@ -471,7 +471,7 @@ func (h *health) aboutServer() {
 	}
 	h.aboutGuards()
 	switch problem := sentenceEnd(capital(h.Server.NetworkProblem)); {
-	case problem == "" || !h.Server.NetworkClosed && !h.Server.NetworkInPlace: // see adviceAboutNetwork
+	case h.Server.NetworkProblem == "" || !h.Server.NetworkClosed && !h.Server.NetworkInPlace: // see adviceAboutNetwork
 	case h.Server.NetworkIdle != "":
 		h.warn(warning{Key: "network-rules", Names: []string{networkIdle}, Kind: "warning", Path: "/server", Section: stateSection, Title: "Closed sites do not start",
 			Text: "The rules for what they reach in the network were not there when they were to start. The rules are in place again, but these sites still do not start: " + h.Server.NetworkIdle + ". The logs of each site say why. All other sites run as usual."})
