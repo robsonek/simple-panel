@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -488,7 +489,7 @@ func TestADeletionThatStopsAnywhere(t *testing.T) {
 		}
 		_, there := users[user]
 		if !there {
-			s.write("/proc/700/status", "Name:\\tx\\nState:\\tS\\nUid:\\t20000\\t20000\\t20000\\t20000\\n")
+			s.write("/proc/700/status", "Name:\tx\nState:\tS\nUid:\t20000\t20000\t20000\t20000\n")
 			s.person("jan", 20000)
 		}
 		if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
@@ -564,14 +565,16 @@ func TestWhereNumbersBeginWithoutTheRecord(t *testing.T) {
 		"a new server with a person":                {func(s *server) { s.person("jan", 20002) }, 20000},
 		"a new server with a person at the end":     {func(s *server) { s.person("jan", maxUID) }, 20000},
 		"a site, one that is deleted, and a person": {func(s *server) { s.person("sp_a_test_123456", 20000); s.person("jan", 20002) }, 20003},
-		"only the group of a site":                  {func(s *server) { s.write("/etc/group", s.read("/etc/group")+"sp_a_test_123456:x:20004:\\n") }, 20005},
+		"only the group of a site":                  {func(s *server) { s.write("/etc/group", s.read("/etc/group")+"sp_a_test_123456:x:20004:\n") }, 20005},
 		"only the log of one, and a person":         {func(s *server) { s.write(siteLogDir+"/a.test/access.log", ""); s.person("jan", 20002) }, 20003},
 		"only a unit of one, and a group": {func(s *server) {
 			s.write(unitDir+"/sp-fpm-x.service", "")
-			s.write("/etc/group", s.read("/etc/group")+"team:x:20006:\\n")
+			s.write("/etc/group", s.read("/etc/group")+"team:x:20006:\n")
 		}, 20007},
 		"only its record":                       {func(s *server) { s.write(cronRecords("sp_a_test_123456")+"/1.json", "{}") }, 20000}, // nobody knows its number
 		"nothing is left after the last number": {func(s *server) { s.person("sp_a_test_123456", 20000); s.person("jan", maxUID) }, 0},
+		"hardly anything is left":               {func(s *server) { s.person("sp_a_test_123456", 20000); s.person("jan", 29950) }, 0},
+		"only sites had nearly all":             {func(s *server) { s.person("sp_a_test_123456", 29950) }, 29951},
 		"only the proof of a deletion":          {func(s *server) { s.mark("ended:a.test", "20007") }, 20008},
 	} {
 		s := newServer(t)
@@ -579,7 +582,7 @@ func TestWhereNumbersBeginWithoutTheRecord(t *testing.T) {
 		tt.prepare(s)
 		_, err := s.applySite(t.Context(), spec, func(string) {})
 		if tt.want == 0 {
-			if err == nil || !strings.Contains(err.Error(), "jan has the last one") || !strings.Contains(err.Error(), accountsPath) {
+			if err == nil || !strings.Contains(err.Error(), "jan has the number") || !strings.Contains(err.Error(), accountsPath) {
 				t.Errorf("%s: %v", name, err)
 			}
 			if there, err := s.exists(accountsPath); there || err != nil { // or it would stay like that once he has another number
@@ -648,5 +651,80 @@ func TestACreationThatStopsBeforeTheUser(t *testing.T) {
 				t.Errorf("%s, then %s: the group is left: %v, %v", program, next, groups, err)
 			}
 		}
+	}
+}
+
+// Each trace of an earlier site counts by itself, also one that does not say its number.
+func TestEachTraceOfASiteCounts(t *testing.T) {
+	made := cronServer(t)
+	spec := phpSite(t, "a.test")
+	spec.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: someHash}
+	made.apply(spec)
+	if err := made.applyCron(spec, cronJob(t, 1, "* * * * *", "true", true)); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{ // those that a site only has with more than that, as the panel calls them
+		sshKeyDir + "/" + siteUsers: sshKeysPath(spec.User.String()), redisDir + "/*": redisDir + "/x.json", programDir + "/*": programScript, unfinishedDir + "/*.*": markerPath("a.test"),
+	}
+	for _, trace := range siteTraces {
+		path := names[trace]
+		if path == "" {
+			found, err := filepath.Glob(made.at(trace))
+			if err != nil || len(found) == 0 {
+				t.Errorf("a site leaves nothing at %s: %v", trace, err)
+				continue
+			}
+			path = strings.TrimPrefix(found[0], made.root)
+		} else if ok, err := filepath.Match(trace, path); !ok || err != nil {
+			t.Errorf("%s does not match %s", trace, path)
+		}
+		s := newServer(t)
+		s.write(path+"-x", "")
+		s.person("jan", 20002)
+		users, groups, err := s.usersAndGroups()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.startOfNumbers(users, groups); err != nil || got != 20003 {
+			t.Errorf("%s: %d, %v", path, got, err)
+		}
+	}
+}
+
+// Without the record, the proof of a deletion can be all that says a number. It is only taken away once that is written down.
+func TestTheLastWordAboutANumber(t *testing.T) {
+	spec := phpSite(t, "a.test")
+	begin := func() *server {
+		s := newServer(t)
+		s.mark(endedMarker(spec.Domain), "20007")
+		return s
+	}
+	s := begin()
+	write, full := s.Agent.write, true
+	s.Agent.write = func(path string, data []byte, mode os.FileMode, uid, gid int) error {
+		if full && strings.HasSuffix(path, accountsPath) {
+			return syscall.ENOSPC
+		}
+		return write(path, data, mode, uid, gid)
+	}
+	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil {
+		t.Fatal("the record was written")
+	}
+	full = false
+	s.apply(spec)
+	if got := s.recordedUID(spec.User.String()); got != 20008 {
+		t.Errorf("after a full disk: %d", got)
+	}
+	if kind, err := s.unfinished(endedMarker(spec.Domain)); kind != "" || err != nil {
+		t.Errorf("the proof is left: %q, %v", kind, err)
+	}
+
+	s = begin()
+	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(spec)
+	if got := s.recordedUID(spec.User.String()); got != 20008 {
+		t.Errorf("after another deletion: %d", got)
 	}
 }

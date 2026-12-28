@@ -219,7 +219,11 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 	}
 	if !known {
 		// Whatever has these names is not from the panel, except for the markers of
-		// a deletion that was interrupted at its very end.
+		// a deletion that was interrupted at its very end. If the record of all sites is lost, one of them
+		// can be all that still says a number, so that is written down first.
+		if err := a.rememberOthers(); err != nil {
+			slog.Warn("the numbers that others have cannot be written down", "error", err)
+		}
 		if err := a.remove(markerPath(endedMarker(domain))); err != nil {
 			return err
 		}

@@ -256,11 +256,12 @@ func (a *Agent) gone(user string, uid int) (bool, error) {
 
 // endedMarker is there while a site is being deleted of which nothing runs any more, and has the number of its user. It goes only
 // after the record of the account, for which it is the proof. If one is left over, a later site of this name has another number,
-// and takes it away before it gets one.
+// and takes it away once that is written down.
 func endedMarker(domain ident.Domain) string { return "ended:" + domain.String() }
 
 // wasMade reports whether the creation of a site has come so far that anything could run for it: its directory comes before that
-// and its spec before PHP. A deletion takes both away only after it has ended everything.
+// and its spec before PHP. A deletion takes both away only after it has ended everything. If root has deleted both by hand and the
+// user as well, while an SSH session of the site is open, and somebody has got the number, that session is taken for his.
 func (a *Agent) wasMade(domain ident.Domain) (bool, error) {
 	if home, err := a.exists(siteHome(domain)); err != nil || home {
 		return home, err
@@ -365,10 +366,6 @@ func (a *Agent) numberFor(ctx context.Context, accts *accounts, name string, dom
 			return account{}, err
 		}
 	}
-	// What an earlier site of this name has left there proves nothing about this one.
-	if err := a.remove(markerPath(endedMarker(domain))); err != nil {
-		return account{}, err
-	}
 	accts.remember(users, groups) // in the same record as the new number, before anything can fail
 	uid, err := nextUID(accts.NextUID, users, groups, accts.Seen)
 	if err != nil {
@@ -379,7 +376,15 @@ func (a *Agent) numberFor(ctx context.Context, accts *accounts, name string, dom
 	accts.Users[name] = acct
 	accts.remember(nil, nil) // without those below it
 	// Before the user exists, so that no crash can make the number free again.
-	return acct, a.saveAccounts(*accts)
+	if err := a.saveAccounts(*accts); err != nil {
+		return acct, err
+	}
+	// Only now: without the record, what an earlier site of this name has left there can be all that still says its number. It
+	// proves nothing about this one, which has another number.
+	if err := a.remove(markerPath(endedMarker(domain))); err != nil {
+		slog.Warn("the proof that an earlier site has ended stays", "site", domain.String(), "error", err)
+	}
+	return acct, nil
 }
 
 func (a *Agent) createAccount(ctx context.Context, acct account, name string) error {
@@ -520,10 +525,15 @@ func nextUID(next int, users, groups map[string]int, seen []int) (int, error) {
 	for next = max(next, minUID); taken[next]; next++ {
 	}
 	if next > maxUID {
-		return 0, rpc.Conflict(fmt.Sprintf("there is no number left for the user of another site: all from %d to %d were used, each for one site or by an account of this server", minUID, maxUID))
+		return 0, rpc.Conflict(fmt.Sprintf("there is no number left for the user of another site: they end with %d, and each is used once. If most of them were never used, because %s was lost at some time, set NextUID in that file to the first number after which nobody has had one", maxUID, accountsPath))
 	}
 	return next, nil
 }
+
+// siteTraces is what only a server has on which there was a site. The panel itself has a certificate too, whose directory is no
+// domain.
+var siteTraces = []string{specDir + "/*", siteLogDir + "/*", fpmDir + "/*", tlsDir + "/*.*", passwordDir + "/*", redisDir + "/*", api.CronDir + "/*", api.SiteBinDir + "/*", programDir + "/*",
+	sshKeyDir + "/" + siteUsers, crontabDir + "/sp-" + siteUsers, unitDir + "/sp-*", unfinishedDir + "/*.*"}
 
 // startOfNumbers returns where the numbers of new sites begin without a record: either there was never a site, or the record is
 // lost. If anything speaks for an earlier site, every number up to the highest that anybody has counts as used, whoever that is:
@@ -533,21 +543,24 @@ func nextUID(next int, users, groups map[string]int, seen []int) (int, error) {
 // Of sites that were all deleted before the record was lost, nothing may be left that speaks for them. If nobody has a number after
 // theirs either, a new site can get one of them. Then nothing on the server says that they were there.
 func (a *Agent) startOfNumbers(users, groups map[string]int) (int, error) {
-	was, highest, who := false, minUID-1, ""
+	const few = 100                            // are left for new sites: that is refused as well, if somebody can make room
+	was, highest, other := false, minUID-1, "" // other is who has the highest number, if that is no site
 	count := func(name string, id int) {
 		if id > highest && id <= maxUID {
-			highest, who = id, name
+			highest, other = id, name
 		}
 	}
 	for _, ids := range []map[string]int{users, groups} {
 		for _, name := range slices.Sorted(maps.Keys(ids)) {
-			was = was || sshd.Match(siteUsers, name)
-			count(name, ids[name])
+			if sshd.Match(siteUsers, name) {
+				was = true
+				count("", ids[name])
+			} else {
+				count(name, ids[name])
+			}
 		}
 	}
-	// The panel has a certificate too, whose directory is no domain.
-	for _, trace := range []string{specDir + "/*", siteLogDir + "/*", fpmDir + "/*", tlsDir + "/*.*", passwordDir + "/*", redisDir + "/*", api.CronDir + "/*", api.SiteBinDir + "/*", programDir + "/*",
-		sshKeyDir + "/" + siteUsers, crontabDir + "/" + siteUsers, unitDir + "/sp-*", unfinishedDir + "/*.*"} {
+	for _, trace := range siteTraces {
 		found, err := filepath.Glob(a.at(trace))
 		if err != nil {
 			return 0, err
@@ -573,7 +586,7 @@ func (a *Agent) startOfNumbers(users, groups map[string]int) (int, error) {
 			}
 			if id, err := strconv.Atoi(text); err == nil && id >= minUID && id <= maxUID {
 				was = true
-				count(path, id)
+				count("", id)
 			}
 		}
 	}
@@ -591,14 +604,18 @@ func (a *Agent) startOfNumbers(users, groups map[string]int) (int, error) {
 		}
 		if owner, ok := info.Sys().(*syscall.Stat_t); ok && int(owner.Uid) >= minUID && int(owner.Uid) <= maxUID {
 			was = true
-			count(filepath.Join(webDir, home.Name()), int(owner.Uid))
+			count("", int(owner.Uid))
 		}
 	}
 	switch {
 	case !was:
 		return minUID, nil
-	case highest == maxUID:
-		return 0, rpc.Conflict(fmt.Sprintf("the record of which numbers sites have had is lost (%s), so a new site gets the number after the highest one on this server. But %s has the last one there is for sites, %d. Give it another number, as the documentation says under \"Accounts for people\", or bring that file back from a backup of the server, and then try again", accountsPath, who, maxUID))
+	case highest == maxUID || other != "" && maxUID-highest < few:
+		way := "Bring that file back from a backup of the server"
+		if other != "" {
+			way = fmt.Sprintf("But %s has the number %d, after which there are too few. Give it another one, as the documentation says under \"Accounts for people\", or bring that file back from a backup of the server", other, highest)
+		}
+		return 0, rpc.Conflict(fmt.Sprintf("the record of which numbers sites have had is lost (%s), so a new site would get the one after the highest on this server. %s, and then try again", accountsPath, way))
 	}
 	return highest + 1, nil
 }
