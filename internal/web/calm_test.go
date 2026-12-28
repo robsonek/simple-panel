@@ -276,10 +276,11 @@ func TestNothingIsWellBecauseSomethingIsMissing(t *testing.T) {
 			for _, one := range cases {
 				check(of.Name()+"."+field.Name, one)
 			}
-			delete(fields, field.Name)
 		}
 		for name := range fields {
-			t.Errorf("%s has no field %s any more", of, name)
+			if _, ok := of.FieldByName(name); !ok {
+				t.Errorf("%s has no field %s any more", of, name)
+			}
 		}
 	}
 	for name, one := range doubtsElsewhere {
