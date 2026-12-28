@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -32,43 +33,17 @@ type goPackage struct {
 // pointer to a time, an error. So this looks at the types of all values in Go code. In a template they are not known
 // before the page is made.
 func TestTheValuesOfTextsAreWords(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if _, err := (sysrun.Exec{}).Run(t.Context(), sysrun.Cmd{Path: programInPath("go"), Dir: root, Env: os.Environ(), Stdout: &out,
-		Args: []string{"list", "-buildvcs=false", "-export", "-deps", "-json=ImportPath,Export,Dir,GoFiles,Deps", "./internal/...", "./cmd/..."}}); err != nil {
-		t.Fatal(err)
-	}
-	exports := map[string]string{}
-	var users []goPackage
-	for in := json.NewDecoder(&out); in.More(); {
-		var one goPackage
-		if err := in.Decode(&one); err != nil {
-			t.Fatal(err)
-		}
-		exports[one.ImportPath] = one.Export
-		if slices.Contains(one.Deps, textsPath) {
-			users = append(users, one)
+	exports, all := usersOfTexts(t)
+	links, values := addresses(t), 0
+	for _, one := range all {
+		found, wrong := one.wrongValues(links)
+		values += found
+		for _, what := range wrong {
+			t.Error(what)
 		}
 	}
-	values, printed := 0, 0
-	for _, user := range users {
-		files := map[string]any{}
-		for _, name := range user.GoFiles {
-			files[filepath.Join(user.Dir, name)] = nil
-		}
-		all := checkTypes(t, exports, files)
-		found, wrong := all.wrongValues()
-		calls, leaks := all.printedTexts()
-		values, printed = values+found, printed+calls
-		for _, one := range append(wrong, leaks...) {
-			t.Error(one)
-		}
-	}
-	if values < 5 || printed < 200 {
-		t.Errorf("only %d values and %d calls that print something were found", values, printed)
+	if values < 5 || len(links) == 0 {
+		t.Errorf("only %d values were found, and %d addresses in texts", values, len(links))
 	}
 
 	found, wrong := checkTypes(t, exports, map[string]any{"x.go": `package x
@@ -81,10 +56,88 @@ func f(err error, d time.Duration, at time.Time, p *time.Time, a netip.Addr, two
 		texts.Of("bad", "x", err), texts.Of("bad", "x", d), texts.Of("bad", "x", at.Month()), texts.Of("bad", "x", p),
 		texts.Of("bad", "x", 1.5), texts.Of("bad", "x", true), texts.Of("bad", "x", two), texts.Of("bad", "x", []byte("x")),
 		texts.Of("bad", "x", []*time.Time{p}), texts.Of("bad", "x", []error{err}), texts.Of("bad", "x", nil), texts.Of("bad", "x", unknown),
+		texts.Of("link", "to", name("/x")), texts.Of("link", "to", texts.Of("x")),
 	}
-}`}).wrongValues()
-	if found != 24 || len(wrong) != 12 || slices.ContainsFunc(wrong, func(s string) bool { return strings.Contains(s, "x.go:7:") }) {
-		t.Errorf("%d of %d are wrong, want 12 of 24: %s", len(wrong), found, strings.Join(wrong, "\n"))
+}`}).wrongValues(map[string]bool{"good a": true, "link to": true})
+	if found != 26 || len(wrong) != 14 || slices.ContainsFunc(wrong, func(s string) bool { return strings.Contains(s, "x.go:7:") }) {
+		t.Errorf("%d of %d are wrong, want 14 of 26: %s", len(wrong), found, strings.Join(wrong, "\n"))
+	}
+}
+
+// addresses returns the values that are the address of a link in a text, as its key, a space and the name.
+func addresses(t *testing.T) map[string]bool {
+	t.Helper()
+	paths, err := filepath.Glob("texts/en/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := map[string]bool{}
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := map[string]any{}
+		if err := json.Unmarshal(content, &page); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range page {
+			for _, link := range regexp.MustCompile(`\]\((\w+)\)`).FindAllStringSubmatch(fmt.Sprint(text), -1) {
+				all[strings.TrimSuffix(filepath.Base(path), ".json")+"."+name+" "+link[1]] = true
+			}
+		}
+	}
+	return all
+}
+
+// usersOfTexts reads the types in all packages that use texts. exports is for checkTypes.
+func usersOfTexts(t *testing.T) (exports map[string]string, all []typedFiles) {
+	t.Helper()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if _, err := (sysrun.Exec{}).Run(t.Context(), sysrun.Cmd{Path: programInPath("go"), Dir: root, Env: os.Environ(), Stdout: &out,
+		Args: []string{"list", "-buildvcs=false", "-export", "-deps", "-json=ImportPath,Export,Dir,GoFiles,Deps", "./internal/...", "./cmd/..."}}); err != nil {
+		t.Fatal(err)
+	}
+	exports = map[string]string{}
+	var users []goPackage
+	for in := json.NewDecoder(&out); in.More(); {
+		var one goPackage
+		if err := in.Decode(&one); err != nil {
+			t.Fatal(err)
+		}
+		exports[one.ImportPath] = one.Export
+		if slices.Contains(one.Deps, textsPath) {
+			users = append(users, one)
+		}
+	}
+	for _, user := range users {
+		files := map[string]any{}
+		for _, name := range user.GoFiles {
+			files[filepath.Join(user.Dir, name)] = nil
+		}
+		all = append(all, checkTypes(t, exports, files))
+	}
+	return exports, all
+}
+
+// A text that is printed without its language has the secret mark of FindUnwritten in it. On a page that is an error, but
+// a mail, the audit log, the title of a job or the log would carry it away.
+func TestNobodyPrintsATextWithoutItsLanguage(t *testing.T) {
+	exports, all := usersOfTexts(t)
+	printed := 0
+	for _, one := range all {
+		calls, leaks := one.printedTexts()
+		printed += calls
+		for _, what := range leaks {
+			t.Error(what)
+		}
+	}
+	if printed < 200 {
+		t.Errorf("only %d calls that print something were found", printed)
 	}
 
 	calls, leaks := checkTypes(t, exports, map[string]any{"x.go": `package x
@@ -139,8 +192,8 @@ func checkTypes(t *testing.T, exports map[string]string, contents map[string]any
 	return typedFiles{info, set, files, kindsOfValues{texts.Scope().Lookup("Text").Type().Underlying().(*types.Interface), types.Universe.Lookup("error").Type().Underlying().(*types.Interface)}}
 }
 
-// wrongValues looks at the types of the values that texts get.
-func (all typedFiles) wrongValues() (values int, wrong []string) {
+// wrongValues looks at the types of the values that texts get. links are those that are an address, which is a string.
+func (all typedFiles) wrongValues(links map[string]bool) (values int, wrong []string) {
 	for _, file := range all.files {
 		ast.Inspect(file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
@@ -149,7 +202,11 @@ func (all typedFiles) wrongValues() (values int, wrong []string) {
 			}
 			for i := 2; i < len(call.Args); i += 2 {
 				values++
-				if kind := all.Types[call.Args[i]].Type; !all.of.words(kind) {
+				kind := all.Types[call.Args[i]].Type
+				named := strings.ReplaceAll(types.ExprString(call.Args[0])+" "+types.ExprString(call.Args[i-1]), `"`, "")
+				if links[named] && kind.String() != "string" {
+					wrong = append(wrong, fmt.Sprintf("%s: %s is a %s, and the address of a link has to be a string", all.set.Position(call.Args[i].Pos()), types.ExprString(call.Args[i]), kind))
+				} else if !all.of.words(kind) {
 					wrong = append(wrong, fmt.Sprintf("%s: %s is a %s, which no text can show", all.set.Position(call.Args[i].Pos()), types.ExprString(call.Args[i]), kind))
 				}
 			}
@@ -159,9 +216,8 @@ func (all typedFiles) wrongValues() (values int, wrong []string) {
 	return values, wrong
 }
 
-// printedTexts finds the calls that print a text without a language: by package fmt or a log, or with String. What comes
-// out has the secret mark of FindUnwritten in it. On a page that is an error, but a mail, the audit log, the title of a
-// job or the log would carry it away. They take texts.InEnglish. A text within an any is not found.
+// printedTexts finds the calls that print a text without a language: by package fmt or a log, or with String. They take
+// texts.InEnglish. A text within an any is not found.
 func (all typedFiles) printedTexts() (calls int, wrong []string) {
 	for _, file := range all.files {
 		ast.Inspect(file, func(n ast.Node) bool {
