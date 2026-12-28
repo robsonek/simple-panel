@@ -204,6 +204,52 @@ func TestATargetWhoseNameLeadsHereLater(t *testing.T) {
 	}
 }
 
+// The name servers of the network do not know every name with which nginx gets to this server: systemd-resolved answers it from
+// /etc/hosts, and only the one that nginx asks may have it.
+func TestATargetThatOnlyNginxFindsHere(t *testing.T) {
+	const target = "http://app.internal:40000"
+	for name, prepare := range map[string]func(s *server){
+		"hosts": func(s *server) { s.write("/etc/hosts", "127.0.0.1 localhost\n10.0.0.5 web App.Internal # mine\n") },
+		"hosts, and the network says something else": func(s *server) {
+			s.write("/etc/hosts", "::1 app.internal\n")
+			s.lookup = func(context.Context, string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr("203.0.113.9")}, nil
+			}
+		},
+		"the server that nginx asks": func(s *server) {
+			s.asNginx = func(context.Context, string) ([]netip.Addr, bool) {
+				return []netip.Addr{netip.MustParseAddr("::ffff:10.0.0.5")}, true
+			}
+		},
+		"one of those that nginx asks": func(s *server) {
+			s.asNginx = func(context.Context, string) ([]netip.Addr, bool) {
+				return []netip.Addr{netip.MustParseAddr("203.0.113.9"), netip.MustParseAddr("127.0.0.1")}, false
+			}
+		},
+	} {
+		s := portServer(t)
+		spec := proxySite(t, "a.test", target)
+		s.apply(spec) // nobody knows the name yet
+		if err := s.reserveTargets(t.Context()); err != nil || s.read(reservedPorts) != "\n" {
+			t.Errorf("%s: reserved %q before, %v", name, s.read(reservedPorts), err)
+		}
+		prepare(s)
+		if _, err := s.applySite(t.Context(), proxySite(t, "b.test", target), quiet); err == nil || !strings.Contains(err.Error(), "a port below 32768") {
+			t.Errorf("%s: another site got the target: %v", name, err)
+		}
+		if err := s.reserveTargets(t.Context()); err != nil || s.read(reservedPorts) != "40000\n" {
+			t.Errorf("%s: reserved %q, %v", name, s.read(reservedPorts), err)
+		}
+		if state := s.status(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "port 40000 of this server") {
+			t.Errorf("%s: state %+v", name, state)
+		}
+		s.apply(spec) // it goes on
+	}
+	s := portServer(t)
+	s.write("/etc/hosts", "10.0.0.5 other.internal\n203.0.113.9 app.internal\n")
+	s.apply(proxySite(t, "a.test", target))
+}
+
 // Whoever changes one site must not wait for the names of all others: the lock is held then.
 func TestAChangeLooksUpNoTargetOfAnotherSite(t *testing.T) {
 	s := portServer(t)
@@ -231,6 +277,7 @@ func TestAChangeLooksUpNoTargetOfAnotherSite(t *testing.T) {
 		t.Errorf("reserved %q", got)
 	}
 	// Its own target counts, once.
+	s.asNginx = func(context.Context, string) ([]netip.Addr, bool) { return nil, false } // which would ask the same function
 	s.apply(proxySite(t, "a.test", "http://a.example:40000"))
 	if !maps.Equal(asked, map[string]int{"a.example": 1}) || s.read(reservedPorts) != "40000\n" {
 		t.Errorf("looked up %v, reserved %q", asked, s.read(reservedPorts))
