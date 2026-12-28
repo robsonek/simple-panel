@@ -214,24 +214,18 @@ func checkRandomSettings(t *testing.T, php string, n int) {
 	t.Helper()
 	const def = "/usr/sbin/sendmail -t -i"
 	r := rand.New(rand.NewPCG(1, 1))
-	dir := t.TempDir()
-	contents := make([]string, n)
-	for i := range contents {
-		contents[i] = randomSettings(r, def)
-		write(t, fmt.Sprintf("%s/%05d.ini", dir, i), contents[i])
-	}
-	cmd := exec.Command("/bin/sh", "-c", `for f in "$1"/*.ini; do "$2" -c "$f" -r 'echo "\n=", bin2hex(ini_get("sendmail_path")), "\n";' 2>/dev/null; done | grep ^=`, "sh", dir, php)
-	cmd.Env = []string{"PHP_INI_SCAN_DIR="}
-	out, err := cmd.Output()
-	said := strings.Fields(string(out))
-	if err != nil || len(said) != n {
-		t.Fatalf("PHP has read %d of %d files: %v", len(said), n, err)
-	}
+	path := filepath.Join(t.TempDir(), "php.ini")
 	others, careful := 0, 0
-	for i, content := range contents {
-		value, err := hex.DecodeString(strings.TrimPrefix(said[i], "="))
-		if err != nil {
-			t.Fatal(err)
+	for range n {
+		content := randomSettings(r, def)
+		write(t, path, content)
+		cmd := exec.Command(php, "-c", path, "-r", `echo "\n=", bin2hex(ini_get("sendmail_path"));`)
+		cmd.Env = []string{"PHP_INI_SCAN_DIR="}
+		out, err := cmd.Output()
+		_, said, ok := strings.Cut(string(out), "\n=") // after what it says about the file
+		value, wrong := hex.DecodeString(said)
+		if err != nil || !ok || wrong != nil {
+			t.Fatalf("%q: PHP says %q: %v, %v", content, out, err, wrong)
 		}
 		other := strings.TrimRight(string(value), " \t") != def
 		switch names := agent.NamesMailProgram(content); {
