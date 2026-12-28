@@ -15,8 +15,8 @@ The page **Disk space** lists the sites with what each takes, the largest first,
 - **Files:** everything in the directory of the site, with sessions and temporary files of PHP. Temporary files that its services have elsewhere are named apart.
 - **Databases:** the files of MariaDB. They stay as large as they were when rows are deleted, so the tab **Databases** can show less.
 - **Logs:** those of the web server and of PHP.
-- **At least:** something could not be counted, for example because the site has closed a directory, or the last count has failed. The page says what is missing.
-- **Everything else:** what the disk says is used, without all of the above. The disk is asked right now and the sites were counted some hours ago, so this is no exact number. If it is large, look on the server.
+- **At least:** something could not be counted, for example because the site has closed a directory, it was too much to look at all of it, or the last count has failed. The page says what is missing. What was not counted yet, or is not known, has a line of its own without a number.
+- **Everything else:** what the disk says is used, without all of the above. That is the system with its programs, logs and temporary files, and what a restore is working on. If something above is not certain, it is "at most" so much. The disk is asked right now and the sites were counted some hours ago, so this is no exact number. If it is large, look on the server.
 
 This shows the largest directories of a site, if you are logged in over SSH as its user. `cat -v` at the end writes odd characters in names as letters, so that no name can do anything to your terminal:
 

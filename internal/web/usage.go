@@ -50,11 +50,12 @@ type siteSpace struct {
 	// AtLeast: it can be more, on this disk.
 	AtLeast bool
 	Old     bool // see oldCount
+	holds   []string
 }
 
 // spaceOf describes what of a site is on a disk that holds these parts.
 func (h *health) spaceOf(use api.SiteUse, holds []string, now time.Time) siteSpace {
-	of := siteSpace{SiteUse: use}
+	of := siteSpace{SiteUse: use, holds: holds}
 	of.AtLeast = use.Failed != "" && holdsSites(holds)
 	if site := h.site(use.Domain); site != nil {
 		of.ID = site.ID
@@ -105,24 +106,35 @@ func (s siteSpace) Size() string {
 	return humanSize(s.Amount.Bytes)
 }
 
-// Notes says what is missing in the number.
+// Notes says what is missing in the number, on this disk.
 func (s siteSpace) Notes() (notes []string) {
 	c := s.Last
 	if c == nil {
 		return nil
 	}
-	if c.Unseen > 0 {
+	here := func(part string) bool { return slices.Contains(s.holds, part) }
+	seen := here(api.UseFiles) || here(api.UseRedis) || here(api.UseTemporary) // what these two are about
+	if seen && c.Unseen > 0 {
 		notes = append(notes, fmt.Sprintf("Directories or files that the site has closed or moved during the count, or that are on another disk or too deep to look at: %d.", c.Unseen))
 	}
-	if c.Late {
+	if seen && c.Late {
 		notes = append(notes, "The count took too long and was ended.")
 	}
-	if len(c.Unknown) > 0 {
-		var names []string
-		for _, part := range c.Unknown {
-			names = append(names, cmp.Or(partTitles[part], part))
+	var unknown, cut []string
+	for _, part := range c.Unknown {
+		if name := cmp.Or(partTitles[part], part); !here(part) {
+			continue
+		} else if partsOf(c)[part].Files > 0 {
+			cut = append(cut, name)
+		} else {
+			unknown = append(unknown, name)
 		}
-		notes = append(notes, "Not known: "+enumerate(names)+".")
+	}
+	if len(cut) > 0 {
+		notes = append(notes, "Not counted as a whole: "+enumerate(cut)+".")
+	}
+	if len(unknown) > 0 {
+		notes = append(notes, "Not known: "+enumerate(unknown)+".")
 	}
 	return notes
 }
@@ -130,7 +142,8 @@ func (s siteSpace) Notes() (notes []string) {
 // otherSpace is what something else than a site takes.
 type otherSpace struct {
 	api.OtherUse
-	Old bool // see oldCount
+	Missing bool // it was not counted yet
+	Old     bool // see oldCount
 }
 
 // usedDisk is a disk with what is on it.
@@ -154,22 +167,22 @@ func (d usedDisk) MostFiles() uint64 { return d.Files + d.FreeFiles }
 func (h *health) usedDisks(now time.Time) (all []usedDisk) {
 	holds := map[string][]string{}
 	var disks []api.Disk
+	var silent []string
 	if h.Usage != nil {
 		for _, d := range h.Usage.Disks {
 			holds[d.Path], disks = d.Holds, append(disks, d.Disk)
 		}
+		silent = h.Usage.UnknownDisks
 	}
 	if h.Server != nil {
-		disks = h.Server.Disks
+		disks, silent = h.Server.Disks, h.Server.UnknownDisks
 	}
 	for _, d := range disks {
 		here, mapped := holds[d.Path]
 		all = append(all, h.usedDisk(d, here, mapped, now))
 	}
-	if h.Server != nil {
-		for _, path := range h.Server.UnknownDisks {
-			all = append(all, usedDisk{Disk: api.Disk{Path: path}, Silent: true})
-		}
+	for _, path := range silent {
+		all = append(all, usedDisk{Disk: api.Disk{Path: path}, Silent: true})
 	}
 	return all
 }
@@ -196,12 +209,20 @@ func (h *health) usedDisk(d api.Disk, holds []string, mapped bool, now time.Time
 		return a.Bytes
 	}
 	slices.SortStableFunc(disk.Sites, func(x, y siteSpace) int { return cmp.Compare(size(y.Amount), size(x.Amount)) })
-	for _, other := range h.Usage.Others {
-		if slices.Contains(holds, other.Name) {
-			disk.Others = append(disk.Others, otherSpace{other, !other.Time.IsZero() && now.Sub(other.Time) > oldCount})
-			disk.Rest -= other.Bytes
-			disk.RestAtMost = disk.RestAtMost || other.Time.IsZero() || other.AtLeast || now.Sub(other.Time) > oldCount
+	for _, name := range []string{api.UseBackups, api.UseMariaDB} {
+		if !slices.Contains(holds, name) {
+			continue
 		}
+		at := slices.IndexFunc(h.Usage.Others, func(o api.OtherUse) bool { return o.Name == name })
+		if at < 0 {
+			disk.Others, disk.RestAtMost = append(disk.Others, otherSpace{OtherUse: api.OtherUse{Name: name}, Missing: true}), true
+			continue
+		}
+		other := otherSpace{OtherUse: h.Usage.Others[at]}
+		other.Old = !other.Time.IsZero() && now.Sub(other.Time) > oldCount
+		disk.Others = append(disk.Others, other)
+		disk.Rest -= other.Bytes
+		disk.RestAtMost = disk.RestAtMost || other.Time.IsZero() || other.AtLeast || other.Old
 	}
 	disk.Rest = max(0, disk.Rest) // what was deleted since the count
 	return disk

@@ -151,8 +151,8 @@ func TestThePageAboutTheDisk(t *testing.T) {
 	}
 	page := p.get("/server/disk")
 	wantText(t, "the page", page, "60.0 GB of 100.0 GB used, 35.0 GB left Number of files 1,000 of 10,000 that are possible", "At least 8.0 GB", "logs 5.0 GB, files 2.0 GB, databases 1.0 GB",
-		"At least 1,008 files", "too deep to look at: 4.", "Not known: databases.", "Not counted yet", "Backups on this server 9.0 GB", "MariaDB itself, without the databases of the sites 1.0 GB",
-		"and what was not counted At most 39.0 GB", "Disk /var/backups", "its programs and logs 5.0 GB", "Disk /new Space 1.0 GB of 2.0 GB used, 1.0 GB left What is on it Not known yet.", "Making room")
+		"At least 1,008 files", "too deep to look at: 4.", "Not counted as a whole: databases.", "Not counted yet", "Backups on this server 9.0 GB", "MariaDB itself, without the databases of the sites 1.0 GB",
+		"and what was not counted At most 39.0 GB", "Disk /var/backups", "its programs, logs and temporary files 5.0 GB", "Disk /new Space 1.0 GB of 2.0 GB used, 1.0 GB left What is on it Not known yet.", "Making room")
 	text := page.text()
 	if a, b, c := strings.Index(text, "a.example"), strings.Index(text, "b.example"), strings.Index(text, "c.example"); b > a || a > c {
 		t.Errorf("the largest is not the first: %s", text)
@@ -178,7 +178,7 @@ func TestThePageAboutTheDisk(t *testing.T) {
 
 // Whatever is not known on a disk is said on that disk, and the rest is never a number that looks exact then.
 func TestWhatIsNotKnownOnADisk(t *testing.T) {
-	const exact, vague = "its programs and logs 47.0 GB", "and what was not counted At most 47.0 GB"
+	const exact, vague = "its programs, logs and temporary files 47.0 GB", "and what was not counted At most 47.0 GB"
 	separate := func(s *api.ServerStatus) {
 		s.Disks = append(s.Disks, api.Disk{Path: "/db", Used: 30 * gb, Total: 40 * gb, Free: 10 * gb})
 	}
@@ -192,41 +192,48 @@ func TestWhatIsNotKnownOnADisk(t *testing.T) {
 		want   []string
 		not    string
 	}{
-		"all is known":          {want: []string{exact}, not: "At most"},
-		"a disk that is silent": {status: func(s *api.ServerStatus) { s.UnknownDisks = []string{"/srv"} }, want: []string{exact, "Disk /srv Not known: it does not answer as it should."}, not: "At most"},
-		"none answers":          {status: func(s *api.ServerStatus) { s.Disks = nil }, want: []string{"how full the disks are right now. ", "7.0 GB of 100.0 GB used, 93.0 GB left, at"}, not: exact},
-		"a failed count":        {usage: func(u *api.DiskUsage) { u.Sites[0].Failed, u.Sites[0].Tried = "no memory", u.Looked }, want: []string{vague, "At least 3.0 GB", "It could not be counted at", "no memory"}, not: exact},
-		"an old count":          {usage: func(u *api.DiskUsage) { u.Sites[0].Overdue = true }, want: []string{vague, "It was not counted for longer than it should be."}, not: exact},
-		"older than a week":     {usage: func(u *api.DiskUsage) { u.Sites[0].Last.Time = u.Looked.Add(-8 * day) }, want: []string{vague, "more than a week old"}, not: exact},
-		"a new site":            {usage: func(u *api.DiskUsage) { u.Sites[0].Last = nil }, want: []string{"and what was not counted At most 50.0 GB"}, not: exact},
-		"the backups":           {usage: func(u *api.DiskUsage) { u.Others[0] = api.OtherUse{Name: api.UseBackups} }, want: []string{"and what was not counted At most 56.0 GB", "Backups on this server Not known"}, not: exact},
-		"backups cut off":       {usage: func(u *api.DiskUsage) { u.Others[0].AtLeast = true }, want: []string{vague, "At least 9.0 GB", "took too long"}, not: exact},
-		"old backups":           {usage: func(u *api.DiskUsage) { u.Others[0].Time = u.Looked.Add(-8 * day) }, want: []string{vague, "more than a week old"}, not: exact},
+		"all is known":           {want: []string{exact}, not: "At most"},
+		"a disk that is silent":  {status: func(s *api.ServerStatus) { s.UnknownDisks = []string{"/srv"} }, want: []string{exact, "Disk /srv Not known: it does not answer as it should."}, not: "At most"},
+		"none answers":           {status: func(s *api.ServerStatus) { s.Disks = nil }, want: []string{"how full the disks are right now. ", "7.0 GB of 100.0 GB used, 93.0 GB left, at"}, not: exact},
+		"a failed count":         {usage: func(u *api.DiskUsage) { u.Sites[0].Failed, u.Sites[0].Tried = "no memory", u.Looked }, want: []string{vague, "At least 3.0 GB", "It could not be counted at", "no memory"}, not: exact},
+		"an old count":           {usage: func(u *api.DiskUsage) { u.Sites[0].Overdue = true }, want: []string{vague, "It was not counted for longer than it should be."}, not: exact},
+		"older than a week":      {usage: func(u *api.DiskUsage) { u.Sites[0].Last.Time = u.Looked.Add(-8 * day) }, want: []string{vague, "more than a week old"}, not: exact},
+		"a new site":             {usage: func(u *api.DiskUsage) { u.Sites[0].Last = nil }, want: []string{"and what was not counted At most 50.0 GB"}, not: exact},
+		"the backups":            {usage: func(u *api.DiskUsage) { u.Others[0] = api.OtherUse{Name: api.UseBackups} }, want: []string{"and what was not counted At most 56.0 GB", "Backups on this server Not known"}, not: exact},
+		"none of the others yet": {usage: func(u *api.DiskUsage) { u.Others = nil }, want: []string{"Backups on this server Not counted yet", "MariaDB itself, without the databases of the sites Not counted yet", "and what was not counted At most 57.0 GB"}, not: exact},
+		"one of them not yet":    {usage: func(u *api.DiskUsage) { u.Others = u.Others[1:] }, want: []string{"Backups on this server Not counted yet", "1.0 GB", "and what was not counted At most 56.0 GB"}, not: exact},
+		"silent at the last look, and none answers now": {status: func(s *api.ServerStatus) { s.Disks = nil }, usage: func(u *api.DiskUsage) { u.UnknownDisks = []string{"/srv"} },
+			want: []string{"Disk /srv Not known: it does not answer as it should."}, not: exact},
+		"a part of the databases": {usage: func(u *api.DiskUsage) {
+			u.Sites[0].Last.Unknown = []string{api.UseDatabases, api.UseLogs}
+		}, want: []string{vague, "Not counted as a whole: databases. Not known: logs. At least 3.0 GB"}, not: exact},
+		"backups cut off": {usage: func(u *api.DiskUsage) { u.Others[0].AtLeast = true }, want: []string{vague, "At least 9.0 GB", "too much to count"}, not: exact},
+		"old backups":     {usage: func(u *api.DiskUsage) { u.Others[0].Time = u.Looked.Add(-8 * day) }, want: []string{vague, "more than a week old"}, not: exact},
 		// The disk of the system, if everything has disks of its own: that is known, and has nothing to do with a failed count.
 		"nothing that is counted": {status: func(s *api.ServerStatus) {
 			s.Disks = append(s.Disks, api.Disk{Path: "/boot", Used: gb, Total: 2 * gb, Free: gb})
 		},
 			usage: func(u *api.DiskUsage) {
 				u.Disks, u.Sites[0].Failed = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/boot"}}), "no"
-			}, want: []string{"Disk /boot Space 1.0 GB of 2.0 GB used, 1.0 GB left", "Files Counted Everything else: the system, its programs and logs 1.0 GB"}, not: "Not known yet"},
+			}, want: []string{"Disk /boot Space 1.0 GB of 2.0 GB used, 1.0 GB left", "Files Counted Everything else: the system, its programs, logs and temporary files 1.0 GB"}, not: "Not known yet"},
 		"a failed count and only backups": {status: separate, usage: func(u *api.DiskUsage) {
 			u.Disks[0].Holds, u.Sites[0].Failed = everyPart, "no"
 			u.Disks = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/db"}, Holds: []string{api.UseBackups}})
-		}, want: []string{"its programs and logs 21.0 GB"}, not: "At least 0 B"},
-		"deleted since": {status: func(s *api.ServerStatus) { s.Disks[0].Used = gb }, want: []string{"its programs and logs 0 B"}, not: exact},
+		}, want: []string{"its programs, logs and temporary files 21.0 GB"}, not: "At least 0 B"},
+		"deleted since": {status: func(s *api.ServerStatus) { s.Disks[0].Used = gb }, want: []string{"its programs, logs and temporary files 0 B"}, not: exact},
 		// With a disk of its own for MariaDB, what is not known about it is on that one alone, and the other way round.
 		"databases that are not known": {status: separate, usage: func(u *api.DiskUsage) {
 			onTheirOwn(u)
 			u.Sites[0].Last.Databases, u.Sites[0].Last.Unknown = nil, []string{api.UseDatabases}
-		}, want: []string{"its programs and logs 49.0 GB", "At least 0 B", "and what was not counted At most 29.0 GB"}, not: "At least 2.0 GB"},
+		}, want: []string{"a.example 2.0 GB files 2.0 GB", "a.example Not known: databases. At least 0 B", "its programs, logs and temporary files 49.0 GB", "At least 0 B", "and what was not counted At most 29.0 GB"}, not: "At least 2.0 GB"},
 		"a new site, on both disks": {status: separate, usage: func(u *api.DiskUsage) { onTheirOwn(u); u.Sites[0].Last = nil },
-			want: []string{"a.example Not counted yet Backups on this server", "and what was not counted At most 51.0 GB", "a.example Not counted yet MariaDB itself", "and what was not counted At most 29.0 GB"}, not: "its programs and logs 29.0 GB"},
+			want: []string{"a.example Not counted yet Backups on this server", "and what was not counted At most 51.0 GB", "a.example Not counted yet MariaDB itself", "and what was not counted At most 29.0 GB"}, not: "its programs, logs and temporary files 29.0 GB"},
 		"a new site, and only backups here": {status: separate, usage: func(u *api.DiskUsage) {
 			u.Disks[0].Holds, u.Sites[0].Last = everyPart, nil
 			u.Disks = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/db"}, Holds: []string{api.UseBackups}})
-		}, want: []string{"its programs and logs 21.0 GB"}, not: "a.example Not counted yet Backups"},
+		}, want: []string{"its programs, logs and temporary files 21.0 GB"}, not: "a.example Not counted yet Backups"},
 		"files that are not known": {status: separate, usage: func(u *api.DiskUsage) { onTheirOwn(u); u.Sites[0].Last.Unseen = 1 },
-			want: []string{"and what was not counted At most 49.0 GB", "its programs and logs 28.0 GB"}, not: "At least 1.0 GB"},
+			want: []string{"deep to look at: 1. At least 2.0 GB", "a.example 1.0 GB databases 1.0 GB", "and what was not counted At most 49.0 GB", "its programs, logs and temporary files 28.0 GB"}, not: "At least 1.0 GB"},
 	} {
 		p := newServerPanel(t)
 		p.activeSite("a.example")
