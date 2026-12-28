@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -343,7 +345,54 @@ func TestTheDashboardWarns(t *testing.T) {
 			if !found {
 				t.Errorf("no button to "+link, path)
 			}
+			if path == "/server" || path == diskPath {
+				p.wantOnTheServerPage()
+			}
 		})
+	}
+}
+
+// inTheLists is how the page Server says by itself what it does not repeat as a warning.
+var inTheLists = map[string]string{
+	"service-off": "turned off", "service-replaced": "Replaced by", "service-old-program": "Running, but not updated",
+	"updates-off": "Automatic updates: on, but not for", "updates-held": "Held back:", "files-changed": "Write again",
+}
+
+// wantOnTheServerPage makes sure that the page has everything for which the dashboard leads there: what is dangerous on
+// top, and the rest in the section to which the link goes, never within something folded whose line does not say it.
+func (p *serverPanel) wantOnTheServerPage() {
+	p.t.Helper()
+	h, err := p.pageHealth(p.t.Context())
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	page := p.get("/server")
+	_, text, _ := strings.Cut(page.text(), " Server ")
+	if len(h.Advice) == 0 && len(h.Warnings) == 0 {
+		p.t.Error("there is nothing that the page could show")
+	}
+	for _, w := range h.Warnings {
+		if w.Path != "/server" && w.Path != diskPath {
+			continue
+		}
+		bar := strings.Contains(page.body, "<strong>"+html.EscapeString(w.Title)+".</strong>")
+		row := strings.Contains(page.body, "</span></span> "+html.EscapeString(w.Title)+"</summary>")
+		switch {
+		case w.Kind == "danger" && (!bar || row):
+			p.t.Errorf("%s: not on top, or below as well: %s", w.Title, text)
+		case w.Kind != "danger" && bar:
+			p.t.Errorf("%s: it is on top, and can wait", w.Title)
+		case w.Listed && (row || !strings.Contains(strings.ToLower(text), strings.ToLower(inTheLists[w.Key]))):
+			p.t.Errorf("%s: no list says it, or it is there twice: %s", w.Title, text)
+		case w.Kind != "danger" && !w.Listed && w.Section != adviceSection && !row:
+			p.t.Errorf("%s: not in its section: %s", w.Title, text)
+		}
+		if w.Section != "" && !page.ids()[w.Section] {
+			p.t.Errorf("%s: the link of the dashboard leads to no %s", w.Title, w.Section)
+		}
+		if w.Command != "" && !strings.Contains(page.body, html.EscapeString(w.Command)) {
+			p.t.Errorf("%s: the command is missing: %s", w.Title, w.Command)
+		}
 	}
 }
 
@@ -533,15 +582,15 @@ func TestTheDashboardDoesNotMixReasons(t *testing.T) {
 // Nobody notices a mistake until nginx starts again, and then the panel is gone as well.
 func TestAMistakeForNginxIsOnTheServerPage(t *testing.T) {
 	p := newServerPanel(t)
-	if page := p.get("/server"); strings.Contains(page.body, "nginx-title") {
+	if page := p.get("/server"); strings.Contains(page.body, "alert-") {
 		t.Error("a section about nginx although all is well")
 	}
 	p.nginx.Problem = "nginx: [emerg] unexpected end of file in /etc/nginx/simple-panel.d/a.example/own.conf:3"
 	page := p.get("/server")
-	if wantText(t, "server", page, "nginx cannot start again", "own.conf:3", "nginx reload"); !strings.Contains(page.body, `id="nginx-title"`) || !strings.Contains(page.body, "alert-danger") {
+	if wantText(t, "server", page, "nginx cannot start again", "own.conf:3", "nginx reload"); !strings.Contains(page.body, "alert-danger") {
 		t.Errorf("%s", page.body)
 	}
-	if !strings.Contains(p.get("/").body, `href="/server#nginx-title"`) {
+	if !strings.Contains(p.get("/").body, `href="/server"`) {
 		t.Error("the dashboard does not lead there")
 	}
 	p.nginx = api.NginxCheck{Unknown: "It is still being tested."}

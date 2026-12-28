@@ -38,7 +38,7 @@ const open = ({ kind, options, credentials, fetch }) => {
 		querySelectorAll: (selector) => lists[selector] ?? (selector.includes("button[data-passkey]") ? [button] : []),
 	};
 	const window = { addEventListener: listen, PublicKeyCredential: credentials && class {} };
-	vm.runInNewContext(script, {
+	vm.runInNewContext(script, { location: { hash: "" },
 		window, document, navigator: { credentials }, fetch, localStorage: { getItem: () => null }, matchMedia: () => ({ matches: false, addEventListener() {} }),
 		AbortSignal, URL, URLSearchParams, FormData: class { constructor(of) { return of.fields; } },
 		atob, btoa, DOMParser: Parser, Date: Clock, Number, String, setTimeout, setInterval, console, Intl,

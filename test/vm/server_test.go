@@ -164,7 +164,7 @@ func TestServerInstallFromRepo(t *testing.T) {
 
 func checkServices(t *testing.T, b *browser) {
 	t.Helper()
-	wantPage(t, "server page", b.get(t, "/server"), "nginx", "MariaDB", "fail2ban", "cron", "Running since")
+	wantPage(t, "server page", b.get(t, "/server"), "nginx", "MariaDB", "fail2ban", "cron", "Running for")
 	// The agent can find out all of this in its own unit. TestEveryRecommendationCanBeFollowed has the rest.
 	if s, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{}); err != nil || !s.ClockKnown || s.Database == nil || s.MemoryMB == 0 || s.SwapMB != 0 || s.FreeMB <= 0 || s.Zone == "" {
 		t.Errorf("the settings of the server: %+v, %v", s, err)
@@ -174,7 +174,7 @@ func checkServices(t *testing.T, b *browser) {
 		t.Error("the search for updates says nothing")
 	}
 	output(t, "/usr/bin/systemctl", "stop", "cron.service")
-	wantPage(t, "dashboard", b.get(t, "/"), "cron does not run", `href="/server#services-title"`)
+	wantPage(t, "dashboard", b.get(t, "/"), "cron does not run", `href="/server"`)
 	b.does(t, "start cron", "/server/services/restart", url.Values{"service": {"cron"}})
 	if state := property(t, "cron.service", "ActiveState"); state != "active" {
 		t.Errorf("cron is %s", state)
@@ -551,7 +551,7 @@ func checkCutBetweenTwo(t *testing.T, b *browser) {
 		if !list.Unmet || strings.Join(list.Unfinished, " ") != unfinished || !slices.Equal(needed, repair) {
 			t.Fatalf("%s: %+v", what, list)
 		}
-		wantPage(t, what, b.get(t, "/server"), "This finishes the installation that was cut off")
+		wantPage(t, what, b.get(t, "/server"), "Finish the installation")
 		b.does(t, what, "/server/updates/install", b.finishes(t))
 	}
 	finish("one is unpacked, and the other is not", "sp-a", "sp-b 2 3")
@@ -611,7 +611,7 @@ func checkPanelUpdate(t *testing.T, b *browser, repo *packageServer) {
 	if u := pendingOf(updates(t), "simple-panel"); u == nil || u.Source != api.SourcePanel || u.To != newVersion {
 		t.Fatalf("the panel is not pending: %+v", u)
 	}
-	wantPage(t, "server page", b.get(t, "/server"), "This panel is restarted")
+	wantPage(t, "server page", b.get(t, "/server"), "This panel is away for some seconds.")
 	pids := property(t, agentUnit, "MainPID") + " " + property(t, serveUnit, "MainPID")
 	log := b.does(t, "update the panel", "/server/updates/install", b.installs(t, "panel"))
 	checkVersion(t, newVersion)
@@ -681,7 +681,7 @@ func checkRefusedReboots(t *testing.T, b *browser) {
 	}
 	if left := api.RebootAfter - time.Duration(up*float64(time.Second)); left > 0 {
 		refused("a server that has just started", "has only been running for")
-		wantPage(t, "server page", b.get(t, "/server"), "The panel can restart it again at")
+		wantPage(t, "server page", b.get(t, "/server"), "The server can be restarted here again at")
 		t.Logf("waiting %s until the server can be restarted", left)
 		time.Sleep(left + time.Second)
 	}

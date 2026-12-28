@@ -275,12 +275,12 @@ func (p *serverPanel) wantAdvice(when string, open, hidden []string) response {
 	return page
 }
 
-const allInOrder = "The settings that the panel checks are in order."
+const allInOrder = "Recommendations None right now."
 
 func TestAdviceIsOnTheServerPage(t *testing.T) {
 	p := newServerPanel(t)
 	page := p.wantAdvice("all is well", nil, nil)
-	wantText(t, "all is well", page, "Recommendations", allInOrder, "Time zone Europe/Warsaw ( how to change it")
+	wantText(t, "all is well", page, allInOrder, "Time zone Europe/Warsaw ( change")
 
 	p.settings.SwapMB, p.settings.Database.PoolMB = 0, 128
 	page = p.wantAdvice("two", []string{"swap", "buffer-pool"}, nil)
@@ -327,9 +327,7 @@ func TestAdviceCanBeHidden(t *testing.T) {
 	p.wantAdvice("a little more data", []string{"swap"}, []string{"buffer-pool"})
 	p.settings.SwapMB = 2048
 	page = p.wantAdvice("nothing else", nil, []string{"buffer-pool"})
-	if wantText(t, "nothing else", page, "The other settings that the panel checks are in order."); strings.Contains(page.text(), allInOrder) {
-		t.Error("the hidden one is not in order")
-	}
+	wantText(t, "nothing else", page, allInOrder+" 1 hidden recommendation")
 	p.settings.Database.DataMB += 800 // twice as much
 	p.wantAdvice("another advice", []string{"buffer-pool"}, nil)
 	p.settings.Database.DataMB -= 800
@@ -431,7 +429,7 @@ func TestAdviceOnTheDashboard(t *testing.T) {
 	}
 	// It is once on the page of the server, in the card.
 	page = p.wantAdvice("the clock", []string{"clock"}, nil)
-	if n := strings.Count(page.body, "<strong class=\"entry-title\">The clock of this server is not synchronized</strong>") + strings.Count(page.body, "alert-warning"); n != 1 {
+	if n := strings.Count(page.body, "<summary>The clock of this server is not synchronized</summary>") + strings.Count(page.body, "status-orange") + strings.Count(page.body, "alert-"); n != 1 {
 		t.Errorf("said %d times", n)
 	}
 	p.submit("/server/advice/hide", page.form("/server/advice/hide"))
@@ -445,14 +443,14 @@ func TestAdviceOnTheDashboard(t *testing.T) {
 func TestNotificationsOnThePageOfTheServer(t *testing.T) {
 	p := newServerPanel(t)
 	page := p.get("/server").text()
-	for _, part := range []string{"sends a mail to ola@example.com", "smtp.example.com:587", "None yet"} {
+	for _, part := range []string{"Notifications ola@example.com Show", "smtp.example.com:587", "None yet"} {
 		if !strings.Contains(page, part) {
 			t.Errorf("no %q on the page", part)
 		}
 	}
 	p.notify.LastMail, p.notify.Failing, p.notify.Limited = p.time.Add(-time.Hour), "it says no", true
 	page = p.get("/server").text()
-	for _, part := range []string{"The last attempt did not succeed: it says no.", "only urgent ones go out, and the first one about each site", "23 Dec 2026"} {
+	for _, part := range []string{"The last attempt did not succeed. The next one comes by itself.", "Last attempt it says no", "only urgent ones and the first about each site go out", "23 Dec 2026"} {
 		if !strings.Contains(page, part) {
 			t.Errorf("no %q on the page", part)
 		}
@@ -503,7 +501,7 @@ func TestAServerWithoutRulesForTheNetwork(t *testing.T) {
 	}
 	// Nothing is in order that nobody knows.
 	p.silent[api.OpServerSettings] = true
-	if page := p.wantAdvice("without the settings", nil, []string{"network-rules"}); strings.Contains(page.text(), "panel checks are in order.") || !strings.Contains(page.text(), "could not be asked for") {
+	if page := p.wantAdvice("without the settings", nil, []string{"network-rules"}); strings.Contains(page.text(), allInOrder) || !strings.Contains(page.text(), "could not be checked: the settings of the server") || !strings.Contains(page.text(), "not all could be checked") {
 		t.Errorf("the page says %s", page.text())
 	}
 	p.silent[api.OpServerSettings] = false
@@ -555,7 +553,7 @@ func TestOpenSitesAreARecommendation(t *testing.T) {
 	p.networks = map[string]*api.NetworkSpec{"a.example": open, "b.example": open, "c.example": closed}
 
 	page := p.wantAdvice("two are open", []string{"open-sites"}, nil)
-	wantText(t, "two are open", page, some, "a.example , b.example")
+	wantText(t, "two are open", page, some, "one after the other. a.example , b.example")
 	if !strings.Contains(page.body, paths[0]) || !strings.Contains(page.body, paths[1]) || strings.Contains(page.body, paths[2]) {
 		t.Error("the page does not lead to the open sites and only to them")
 	}

@@ -37,16 +37,17 @@ func TestServerPage(t *testing.T) {
 	p.updates.Kept, p.updates.Held = []string{"mine", "sudo"}, []string{"mine"}
 	p.updates.Left = []string{"linux-"}
 	page := p.get("/server")
-	wantText(t, "server", page, "0.42", "2 processors", "41%", "Running since",
-		"nginx", "MariaDB", "fail2ban", "cron", "PHP of a.example",
-		"libc6", "2.41-1", "2.41-2", "linux-image-new", "new", "own-tool", "mine, sudo", "apt-mark hold : mine", "linux-",
-		"Security updates of Debian", "always installed by themselves")
+	wantText(t, "server", page, "0.42 on 2 processors", "Running for 4 days", "2.9 of 3.9 GB", "40.0 of 100.0 GB",
+		"nginx Running since", "MariaDB", "fail2ban", "cron", "PHP of 1 site, running a.example Running",
+		"Debian, security 2 packages libc6: 2.41-1 → 2.41-2 linux-image-new: 6.13, new Install", "nginx 1.31 → 1.32 Sites and this panel are away for a moment. Install",
+		"Other repositories own-tool: 1 → 2 Install", "Held back: mine and sudo", "with apt-mark hold : mine.", "linux-", "Automatic updates: on Some packages are left out.",
+		"Debian, security Automatic Always on")
 	if strings.Contains(page.text(), "Restart needed") || strings.Contains(page.body, "SSH</") {
 		t.Errorf("%s", page.text())
 	}
 	// Nobody can stop what lets people in.
 	p.services.Services[1].State = api.ServiceMissing
-	wantText(t, "a missing service", p.get("/server"), "Not installed", "Sites have no database. The setup installs it again", "sudo simple-panel setup")
+	wantText(t, "a missing service", p.get("/server"), "MariaDB is not installed. As long as that is so, sites have no database. The setup installs it again", "MariaDB Not installed", "sudo simple-panel setup")
 	p.services.Services[1].State = api.ServiceRuns
 	p.services.Services[1].Disabled = true
 	wantText(t, "a service that is off after a restart", p.get("/server"), "It does not start again with the server", "sudo systemctl enable mariadb.service")
@@ -67,7 +68,7 @@ func TestServerPage(t *testing.T) {
 
 	p.silent[api.OpServerStatus], p.silent[api.OpServiceList], p.silent[api.OpUpdatesList] = true, true, true
 	silent := p.get("/server")
-	wantText(t, "without answers", silent, "could not check")
+	wantText(t, "without answers", silent, "could not be checked")
 	if silent.StatusCode != 200 || strings.Contains(silent.body, "/server/updates/install") || strings.Contains(silent.body, "/server/reboot") {
 		t.Errorf("without answers: %d %s", silent.StatusCode, silent.text())
 	}
@@ -145,10 +146,57 @@ func TestOnlyWhatRunsIsRestartedAfterAQuestion(t *testing.T) {
 	}
 }
 
+// The PHP of sites is folded where it is as usual, and only there: the folded line has nothing to hide.
+func TestTheListOfServicesFoldsOnlyWhatIsAsUsual(t *testing.T) {
+	p := newServerPanel(t)
+	first := len(p.services.Services)
+	for _, name := range []string{"a.example", "b.example", "c.example"} {
+		site := p.activeSite(name)
+		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns})
+	}
+	unlisted := domain("x.example") // which the panel does not have
+	p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &unlisted}, State: api.ServiceRuns})
+	page := p.get("/server")
+	wantText(t, "all run", page, "PHP of 4 sites, all running a.example Running Restart : a.example b.example", "x.example Running Updates")
+	if len(warningsOn(page)) > 0 {
+		t.Errorf("all run: %q", warningsOn(page))
+	}
+	a, b := &p.services.Services[first], &p.services.Services[first+1]
+	for name, tt := range map[string]struct {
+		change func(s *api.ServiceState)
+		label  string
+		danger bool
+	}{
+		"failed":      {func(s *api.ServiceState) { s.State = api.ServiceFailed }, "Failed The site shows only errors until it runs again. Start", true},
+		"stopped":     {func(s *api.ServiceState) { s.State = api.ServiceStopped }, "Stopped The site shows only errors until it runs again. Start", true},
+		"off":         {func(s *api.ServiceState) { s.State = api.ServiceOff }, "Turned off The site shows only errors until it runs again. Start", false},
+		"starting":    {func(s *api.ServiceState) { s.State = api.ServiceStarting }, "Starting Restart", false},
+		"missing":     {func(s *api.ServiceState) { s.State = api.ServiceMissing }, "Not installed", true},
+		"disabled":    {func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off Restart", false},
+		"old program": {func(s *api.ServiceState) { s.OldSince, s.OldReason = p.time, "it is <b>" }, "Running, but not updated It was not restarted after an update", false},
+	} {
+		was := *a
+		tt.change(a)
+		page := p.get("/server")
+		wantText(t, name, page, "PHP of a.example "+tt.label, "PHP of 3 sites, all running b.example")
+		if bars := warningsOn(page); len(bars) == 1 != tt.danger {
+			t.Errorf("%s: on top %q", name, bars)
+		}
+		*a = was
+	}
+	// One bar for each of a hundred sites would be the whole page.
+	a.State, b.State = api.ServiceFailed, api.ServiceStopped
+	page = p.get("/server")
+	wantText(t, "two have stopped", page, "PHP of 2 sites does not run. These sites show only errors.", "PHP of a.example Failed", "PHP of b.example Stopped", "PHP of 2 sites, all running")
+	if bars := warningsOn(page); len(bars) != 1 {
+		t.Errorf("two have stopped: %q", bars)
+	}
+}
+
 func TestLookingForUpdates(t *testing.T) {
 	p := newServerPanel(t)
 	page := p.get("/server")
-	wantText(t, "server", page, "Look for updates now")
+	wantText(t, "server", page, "Look again")
 	res := p.panel.change(page, "/server/updates/look")
 	job, payload := p.lastJob()
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpUpdatesLook || payload != "{}" || job.Title != "Look for updates" {
@@ -256,8 +304,8 @@ func TestNewPackagesComeWithThoseThatNeedThem(t *testing.T) {
 	p := newServerPanel(t)
 	p.updates.Pending = []api.Update{{Name: "libnew", To: "2", Source: api.SourceDebian}, {Name: "nginx", From: "1", To: "2", Source: api.SourceNginx}}
 	page := p.get("/server")
-	wantText(t, "server", page, "libnew")
-	if n := strings.Count(page.body, "Install now"); n != 1 {
+	wantText(t, "server", page, "Debian libnew: 2, new Comes with what needs it.", "Install all")
+	if n := strings.Count(page.body, ">Install<"); n != 1 {
 		t.Errorf("%d buttons for one source", n)
 	}
 }
@@ -266,7 +314,7 @@ func TestNewPackagesComeWithThoseThatNeedThem(t *testing.T) {
 func TestFinishingAnInstallation(t *testing.T) {
 	p := newServerPanel(t)
 	page := p.get("/server")
-	wantText(t, "nothing", page, "Nothing is waiting")
+	wantText(t, "nothing", page, "Up to date")
 	if strings.Contains(page.body, "/server/updates/install") {
 		t.Error("there is something to install")
 	}
@@ -296,7 +344,7 @@ func TestFinishingNeedsOtherUpdates(t *testing.T) {
 	p.updates.Unmet, p.updates.Repair = true, []api.Update{{Name: "php8.4-common", From: "8.4.1", To: "8.4.2", Source: api.SourceSury}}
 	page := p.get("/server")
 	wantText(t, "server", page, "do not go together", "php8.4-common: 8.4.1 → 8.4.2", "only known once")
-	if strings.Contains(page.text(), "Nothing is waiting") || strings.Contains(page.text(), "sudo kill") {
+	if strings.Contains(page.text(), "Up to date") || strings.Contains(page.text(), "sudo kill") {
 		t.Errorf("%s", page.text())
 	}
 	form := page.form("/server/updates/install")
@@ -318,7 +366,7 @@ func TestManualModeNeedsACode(t *testing.T) {
 	p := newServerPanel(t)
 	jobs := p.jobs()
 	page := p.get("/server")
-	wantText(t, "server", page, "nginx Automatic From nginx.org Turn off automatic updates : nginx", "Security updates wait then as well, until somebody installs them on this page.")
+	wantText(t, "server", page, "Automatic updates: on for everything", "nginx Automatic nginx.org Turn off : nginx")
 	question := p.panel.change(page, "/server/updates/mode", "source", "nginx", "mode", "manual")
 	wantText(t, "question", question, "This turns off the automatic updates of nginx, which come from nginx.org.", "Security updates wait then as well, until somebody installs them on the page Server.", "Turn off automatic updates")
 	if p.jobs() != jobs {
@@ -333,7 +381,7 @@ func TestManualModeNeedsACode(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
-	wantText(t, "a permanent warning", p.get("/server"), "Automatic updates of nginx are turned off", "nginx Turned off From nginx.org Turn on automatic updates : nginx")
+	wantText(t, "a permanent warning", p.get("/server"), "Automatic updates: on, but not for nginx", "nginx Turned off nginx.org Turn on : nginx")
 	if res := p.post("/server/updates/mode", "source", "nginx", "mode", "auto"); res.StatusCode != 303 {
 		t.Errorf("back again: %d %s", res.StatusCode, res.text())
 	}
@@ -375,7 +423,7 @@ func TestRestartingTheServerNeedsACode(t *testing.T) {
 	// So that there is time to log in over SSH, see api.RebootAfter.
 	p.status.Started = p.time.Add(-api.RebootAfter + time.Minute)
 	early := p.get("/server")
-	wantText(t, "just started", early, "The panel can restart it again at")
+	wantText(t, "just started", early, "The server can be restarted here again at")
 	if res := p.submit("/server/reboot", page.form("/server/reboot")); strings.Contains(early.body, `action="/server/reboot"`) || res.StatusCode != 409 || !strings.Contains(res.text(), "sudo systemctl reboot") {
 		t.Errorf("just started: %d %s", res.StatusCode, res.text())
 	}
@@ -503,8 +551,9 @@ func TestAuditPagesLoseNothing(t *testing.T) {
 	}
 }
 
-// What a section is about is in it, and what a list says by itself is not repeated.
-func TestTheServerPageRepeatsNothing(t *testing.T) {
+// What is dangerous is on top, what can wait is in the section that it is about, and what a list says by itself is not
+// repeated.
+func TestTheServerPageHasEachWarningInItsPlace(t *testing.T) {
 	p := newServerPanel(t)
 	p.services.Services[1].State = api.ServiceFailed
 	p.status.Disks[0].Percent = 91
@@ -512,15 +561,22 @@ func TestTheServerPageRepeatsNothing(t *testing.T) {
 	p.updates.Problems = []api.SourceProblem{{Source: "sury", Message: "Missing key"}}
 	page := p.get("/server")
 	last := -1
-	for _, text := range []string{"The disk with / is 91% full", "Sites have no database until it runs again", "Missing key", "Automatic updates of nginx are turned off"} {
+	for _, text := range []string{"MariaDB does not run", "The disk with / is 91% full", "Missing key", "on, but not for nginx"} {
 		if at := strings.Index(page.body, text); at < last || strings.Count(page.body, text) != 1 {
 			t.Errorf("%q is at %d, there %d times", text, at, strings.Count(page.body, text))
 		} else {
 			last = at
 		}
 	}
-	if strings.Contains(page.text(), "MariaDB does not run") {
-		t.Error("the list of services says that already")
+	if bars := warningsOn(page); !slices.Equal(bars, []string{"danger MariaDB does not run."}) {
+		t.Errorf("on top: %q", bars)
+	}
+	if strings.Contains(page.text(), "Automatic updates of nginx are turned off") {
+		t.Error("the line about automatic updates says that already")
+	}
+	p.status.Disks[0].Percent = 96
+	if bars := warningsOn(p.get("/server")); len(bars) != 2 {
+		t.Errorf("a full disk is not on top: %q", bars)
 	}
 }
 
@@ -531,7 +587,7 @@ func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
 	}
 	p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}, {Path: "/etc/y.conf", Hash: "2"}}
 	page := p.get("/server")
-	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again", "/etc/nginx/simple-panel.d/DOMAIN/*.conf")
+	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again", "a new version of the panel does not improve them")
 	jobs := p.jobs()
 	question := p.panel.change(page, "/server/files/repair", "path", "/etc/y.conf", "hash", "2")
 	wantText(t, "question", question, "/etc/y.conf", "is lost")
@@ -615,12 +671,12 @@ func TestNobodyIsToldToEndDpkg(t *testing.T) {
 
 func TestWhatTheOwnerHasLimited(t *testing.T) {
 	p := newServerPanel(t)
-	wantText(t, "no limits", p.get("/server"), "every day by itself", "They are always installed by themselves")
+	wantText(t, "no limits", p.get("/server"), "Automatic updates: on for everything", "Debian, security Automatic Always on")
 	p.updates.Days, p.updates.Only = []string{"Mon", "Fri"}, []string{"nginx"}
 	p.updates.Busy, p.updates.Script = true, &api.PackageScript{Command: "dpkg", PID: "1", Since: p.time.Add(-time.Minute)}
 	page := p.get("/server")
-	wantText(t, "limits", page, "only on some days", "Mon, Fri", "only packages with these names", "nginx")
-	if strings.Contains(page.text(), "always installed") || strings.Contains(page.text(), "sudo kill") {
+	wantText(t, "limits", page, "Automatic updates: on Only on Mon, Fri. Only some packages.", "only installed on some days", "only packages with these names", "nginx")
+	if strings.Contains(page.text(), "Always on") || strings.Contains(page.text(), "sudo kill") {
 		t.Errorf("%s", page.text())
 	}
 }
@@ -665,4 +721,78 @@ func TestTheQuestionAboutAFileSaysWhatRestarts(t *testing.T) {
 		p.files.Changed = []api.ChangedFile{{Path: path, Hash: "1"}}
 		wantText(t, path, p.panel.change(p.get("/server"), "/server/files/repair", "path", path, "hash", "1"), want)
 	}
+}
+
+// The page in a language that has only files, in all the states that it has words for. The warnings are those of the
+// dashboard, which have not moved.
+func TestTheServerPageInAnotherLanguage(t *testing.T) {
+	p := newServerPanel(t)
+	p.pages = loadPages(p.static, anotherLanguage(t))
+	look := func(state string, wants ...string) {
+		t.Helper()
+		h, err := p.pageHealth(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		values := []string{"nginx", "MariaDB", "fail2ban", "cron", "PHP", "Redis", "Debian", "Let's Encrypt", "Europe/Warsaw", "UTC", "DB", "a.example", "b.example", "c.example", "d.example",
+			"packages.sury.org", "nginx.org", "dlm.mariadb.com", "panel.example", "ola@example.com", "panel@example.com", "smtp.example.com:587", "cronie", "Look for updates"}
+		for _, w := range h.Warnings {
+			values = append(values, w.Title, w.Link)
+			values = append(values, strings.Split(w.Text, "\n")...)
+		}
+		for _, unknown := range h.unknownHere() {
+			values = append(append(values, unknown.Reason), unknown.What...)
+		}
+		for _, s := range h.Services.Services {
+			values = append(values, oldProgram(s))
+		}
+		page := p.get("/server")
+		if found := englishOn(page, slices.DeleteFunc(values, func(s string) bool { return len(s) < 2 })...); len(found) > 0 || page.StatusCode != 200 {
+			t.Errorf("%s: %d, in English: %q", state, page.StatusCode, found)
+		}
+		wantText(t, state, page, wants...)
+	}
+	look("all is well", "Ｕｐ ｔｏ ｄａｔｅ", "4 ｄａｙｓ (2–4)")
+	for _, name := range []string{"a.example", "b.example", "c.example", "d.example"} {
+		site := p.activeSite(name)
+		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns})
+	}
+	was := slices.Clone(p.services.Services)
+	for _, state := range []string{api.ServiceStarting, api.ServiceStopped, api.ServiceFailed, api.ServiceOff, api.ServiceMissing} {
+		for i := range 6 { // two sites as well
+			p.services.Services[i].State = state
+		}
+		look(state)
+	}
+	copy(p.services.Services, was)
+	p.services.Services[0].OldSince, p.services.Services[0].OldReason, p.services.Services[1].Disabled = p.time, "x", true
+	p.services.Services[3].State, p.services.Services[3].Instead = api.ServiceMissing, "cronie"
+	p.settings = api.ServerSettings{SwapMB: 0, FreeMB: 1000, MemoryMB: 8000, NumbersOfSites: true, People: []api.Person{{Name: "d.example", UID: 20001}}, Shared: []api.SharedNumber{{Name: "a.example", Site: domain("b.example")}}, Database: &api.DatabaseMemory{PoolMB: 128, DataMB: 3000}, Redis: true}
+	p.networks = map[string]*api.NetworkSpec{"a.example": {}}
+	p.nginx.Problem = "x"
+	p.status.Disks[0].Percent, p.status.UnknownDisks = 96, []string{"/x"}
+	p.notify.Failing, p.notify.Limited, p.notify.LastMail = "x", true, p.time
+	p.files.Changed = []api.ChangedFile{{Path: "/x", Hash: "1"}}
+	p.updates.Pending = []api.Update{{Name: "a", From: "1", To: "2", Source: api.SourceSecurity}, {Name: "b", From: "1", To: "2", Source: api.SourceNginx}, {Name: "c", From: "1", To: "2", Source: api.SourceMariaDB}, {Name: "d", From: "1", To: "2", Source: api.SourceSury},
+		{Name: "e", From: "1", To: "2", Source: api.SourceRedis}, {Name: "f", From: "1", To: "2", Source: api.SourcePanel}, {Name: "g", To: "2", Source: api.SourceOther}, {Name: "h", From: "1", To: "2", Source: api.SourceDebian}, {Name: "i", To: "3", Source: api.SourceDebian}}
+	p.updates.Kept, p.updates.Held, p.updates.KeptSince = []string{"1", "2", "3", "4", "5", "6", "7"}, []string{"1"}, p.time.Add(-100*time.Hour)
+	p.updates.Days, p.updates.Only, p.updates.Left, p.updates.Overdue = []string{"5"}, []string{"x"}, []string{"y"}, []string{"a"}
+	*p.source("panel"), p.source("nginx").Really = api.UpdateSource{Name: "panel"}, false
+	p.updates.Unfinished, p.updates.Repair = []string{"a"}, []api.Update{{Name: "a", From: "1", To: "2"}}
+	look("a lot is wrong", "Ｉｔ ｉｎｓｔａｌｌｓ 1 ｐａｃｋａｇｅ")
+	if err := p.Store.HideAdvice(t.Context(), swapAdvice, "no-room"); err != nil {
+		t.Fatal(err)
+	}
+	p.updates.Pending, p.updates.Repair, p.updates.RepairProblem, p.updates.Security = nil, nil, "x", false
+	p.status.Load[0], p.status.CPUs, p.status.MemoryMB, p.status.Started = -1, 1, 0, p.time.Add(-time.Minute)
+	look("another lot", "1 ｈｉｄｄｅｎ ｒｅｃｏｍｍｅｎｄａｔｉｏｎ")
+	p.updates.Off, p.updates.Unmet, p.updates.Unfinished, p.updates.RepairProblem = []string{"x"}, true, nil, ""
+	look("nothing is known", "Ａｕｔｏｍａｔｉｃ ｕｐｄａｔｅｓ: ｂｌｏｃｋｅｄ")
+	p.post("/server/updates/look")
+	p.updates = api.UpdatesList{Busy: true}
+	look("while packages are installed", "Ｓｈｏｗ ｐｒｏｇｒｅｓｓ")
+	p.updates = api.UpdatesList{Soon: true}
+	look("a new server", "ｉｎ ａ ｆｅｗ ｍｉｎｕｔｅｓ")
+	p.updates = api.UpdatesList{}
+	look("never", "ｈａｓ ｎｏｔ ｌｏｏｋｅｄ")
 }

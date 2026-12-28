@@ -8,6 +8,10 @@ If something is wrong, the **Dashboard** has it at the top, and it goes away onc
 
 Look at it once a week, for example, and have the server [send you a mail](notifications.md) when something is new there. `sudo simple-panel status` says the same on the server, and a monitoring system can run it for you, see [Status on the command line](status.md).
 
+## The page of the server
+
+The page **Server** is short as long as all is well. What does not work is in red at its top, with the button that solves it. What can wait has an orange dot in the section that it is about. A line with an arrow unfolds, and says itself if something in it is not as usual: "Automatic updates: on, but not for MariaDB". What the panel could not find out just now is named at the top, so nothing is well only because it is missing.
+
 ## A disk that fills
 
 The panel looks at the disks every ten minutes and warns before one is full: "The disk with / will be full in about 5 hours". It does that if a disk has grown again and again, and at this pace would be full soon:
@@ -71,7 +75,9 @@ Every change of the server runs as a job. After you have saved something, the pa
 
 ## Restarting services
 
-The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. **Restart** first says what it interrupts, and begins once you confirm that. It then tests whether the service can start again with its present files, and otherwise leaves it running; only for cron there is no such test. For a service that does not run, the button is **Start**. That interrupts nothing, so it begins at once.
+The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. The PHP of all sites where it runs as usual is in one line, which unfolds.
+
+**Restart** first says what it interrupts, and begins once you confirm that. It then tests whether the service can start again with its present files, and otherwise leaves it running; only for cron there is no such test. For a service that does not run, the button is **Start**. That interrupts nothing, so it begins at once.
 
 A restart of nginx interrupts all sites and the panel for a moment, and cuts off downloads that are running. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-the-reload-comes-last) for that. A restart of MariaDB takes the databases away for some seconds. It does not wait for the programs of the sites, so a job that is at work has to cope with that.
 
@@ -87,7 +93,7 @@ The panel can do that only once the server has run for 15 minutes, so that there
 
 ## Recommendations
 
-Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**, with what it leads to and one command that corrects it. The panel does not change these settings by itself. Only [the one about open sites](#sites-that-reach-everything) is followed in the panel and has no command.
+Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**. Each line unfolds, with what it leads to and one command that corrects it. The panel does not change these settings by itself. Only [the one about open sites](#sites-that-reach-everything) is followed in the panel and has no command.
 
 1. Choose **Copy the command**.
 2. Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.
@@ -99,7 +105,7 @@ A wrong clock is also a warning on the dashboard, because nobody can sign in onc
 
 **Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB needs twice as much by then, or if the same goes wrong again after it was right.
 
-What the panel cannot find out, for example because MariaDB does not run, is named there as well. It does not count as in order.
+What the panel cannot find out, for example because MariaDB does not run, is named at the top of the page. It does not count as in order.
 
 ### Sites that reach everything
 
@@ -175,6 +181,8 @@ sudo simple-panel notify setup
 
 It asks for a mailbox at any mail provider and for your address, and sends a test mail. From then on, you get a mail when something needs you, see [Notifications by mail](notifications.md).
 
+What Let's Encrypt has to say comes to another address, that of the whole server and not of one site: the page **Server** shows it under **More**, as **Mail for Let's Encrypt**.
+
 ## The time zone
 
 The schedules of [cron jobs](cron.md) are in the time zone of the server. The page **Server** shows it under **State**. To change it, run this on the server, with a name such as `Europe/Warsaw` in place of `Area/City`:
@@ -193,11 +201,13 @@ Updates are installed by themselves every day, also those of the panel. You do n
 
 During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, as 0.5 does, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.
 
-Under **Pending updates**, the page **Server** shows what waits, and **Install now** installs it at once. Your own changes to configuration files stay.
+The server looks for updates every 6 hours, and before an installation. Under **Updates**, the page **Server** shows what waits, and **Install** installs that at once. Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards: nginx is away for a moment, which cuts off downloads, and PHP lets requests that it is answering end for up to 10 seconds. If a service cannot be restarted, its line under **Services** says why, and the server tries it again. How an installation went is on the page **Jobs**.
 
-If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, choose **Turn off automatic updates** beside this source under **Automatic updates**. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.
+A package that is held back is not installed: somebody holds it with `apt-mark hold`, or others would have to be removed for it. The page names it.
 
-If an installation was cut off, the page offers **Finish the installation**.
+If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, unfold **Automatic updates** and choose **Turn off** beside this source. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.
+
+If an installation was cut off, the page offers **Finish the installation** at its top.
 
 ### Going back to an earlier version
 
@@ -239,7 +249,7 @@ See [Settings of your own](own-settings.md) for changes that stay.
 
 ## The audit log
 
-It says who has done what, from which address and with which result, in the panel and with the commands of the panel on the server. Open it with **Show the audit log** at the end of the page **Server**. Entries stay for at least a year. What else root does on the server is not in it.
+It says who has done what, from which address and with which result, in the panel and with the commands of the panel on the server. Open it with **Show** beside **Audit log**, at the end of the page **Server**. Entries stay for at least a year. What else root does on the server is not in it.
 
 ## If the panel does not open
 

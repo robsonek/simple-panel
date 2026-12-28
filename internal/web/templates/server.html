@@ -1,84 +1,79 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
+<h1>{{say .Title}}</h1>
 {{with .Data -}}
 {{$view := . -}}
 {{template "site-wait" .Wait}}
 {{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
-{{range .Jobs -}}
-<div class="alert alert-info" role="status">
-  <p><strong>{{.Title}}:</strong> this job has not ended yet.</p>
-  <a class="btn" href="/jobs/{{.ID}}">Show progress</a>
-</div>
-{{- end}}
-{{template "unchecked" .}}
-{{with .Server -}}
-<section class="card form-card mb-3" aria-labelledby="state-title">
-  <div class="card-body">
-    <h2 id="state-title">State</h2>
-    {{with index $view.About "state-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    <dl class="facts mb-3">
-      <div><dt>Load</dt><dd>{{template "load" .}}</dd></div>
-      <div><dt>Memory</dt><dd>{{template "memory" .}}</dd></div>
-      {{range .Disks}}<div><dt>Disk {{.Path}}</dt><dd>{{template "disk" .}} (<a href="/server/disk">what is on it<span class="visually-hidden">, the disk {{.Path}}</span></a>)</dd></div>
-      {{end}}
-      {{range .UnknownDisks}}<div><dt>Disk with {{.}}</dt><dd>Not known: it does not answer as it should</dd></div>
-      {{end}}
-      <div><dt>Running since</dt><dd>{{if .Started.IsZero}}Not known{{else}}{{template "time" .Started}} ({{$view.Uptime}}){{end}}</dd></div>
-      <div><dt>Time zone</dt><dd>{{with $view.Settings}}{{or .Zone "Not known"}}{{else}}Not known{{end}} (<a href="{{docs "server.md#the-time-zone"}}" target="_blank" rel="noopener">how to change it<span class="visually-hidden">, in a new tab</span></a>)</dd></div>
-    </dl>
-    {{if not $view.Reboot.IsZero -}}
-    <p>The server has only just started. The panel can restart it again at {{template "time" $view.Reboot}}, so that there is always time to log in over SSH.</p>
-    {{- else if .Boot -}}
-    <form method="post" action="/server/reboot">
-      <input type="hidden" name="boot" value="{{.Boot}}">
-      <p>A restart takes a minute or two, in which neither the sites nor this panel can be reached. Before it begins, the panel asks for a code.</p>
-      <button class="btn">Restart the server</button>
-    </form>
-    {{- end}}
+{{range .Bars -}}
+<div class="alert alert-danger notice" role="alert">
+  <div class="notice-text">
+    <p class="mb-0 multiline"><strong>{{say .Title}}.</strong> {{say .Text}}</p>
+    {{if .Finish}}{{template "repair" $view.Pending}}{{end}}
+    {{if .More -}}
+    <details class="fold mt-2">
+      <summary>{{text "server.what_to_do"}}</summary>
+      <p class="multiline{{if not .Command}} mb-0{{end}}">{{.More}}</p>
+      {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
+    </details>
+    {{- else}}{{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}{{end}}
   </div>
-</section>
-{{- end}}
-{{if or .Settings .Advice .Hidden -}}
+  {{if .Service}}{{template "restart" (args "service" .Service "bar" true)}}{{end}}
+  {{if .Finish -}}
+  <form method="post" action="/server/updates/install">
+    <input type="hidden" name="finish" value="yes">
+    <input type="hidden" name="list" value="{{$view.Pending.RepairList}}">
+    <button class="btn btn-primary">{{text "server.finish"}}</button>
+  </form>
+  {{- end}}
+  {{if .Path}}<a class="btn" href="{{.Path}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
+</div>
+{{end -}}
+{{range .Jobs -}}
+<div class="alert alert-info notice" role="status">
+  <p class="notice-text mb-0"><strong>{{.Title}}:</strong> {{text "server.job_goes_on"}}</p>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "server.show_progress"}}<span class="visually-hidden">: {{.Title}}</span></a>
+</div>
+{{end -}}
+{{template "unknown" .Unknown}}
 <section class="card form-card mb-3" aria-labelledby="advice-title">
   <div class="card-body">
-    <h2 id="advice-title">Recommendations</h2>
-    {{if not .Settings}}<p>The settings of the server could not be asked for, so it is not known whether the others are in order.</p>{{end}}
-    {{if .NotKnown}}<div>{{template "unchecked" (args "Unchecked" .NotKnown)}}</div>{{end}}
+    <h2 id="advice-title">{{text "server.recommendations"}}</h2>
     {{if .Advice -}}
-    <p>The panel changes none of these settings by itself. To follow a recommendation with a command, log in to the server over SSH and run it.</p>
-    <ul class="entries">
+    <ul class="rows">
       {{range $advice := .Advice -}}
       <li id="advice-of-{{.Key}}">
-        <strong class="entry-title">{{say .Title}}</strong>
-        <p class="mb-0">{{say .Why}}</p>
-        {{with .Sites}}<p class="mb-0">{{range $i, $site := .}}{{if $i}}, {{end}}<a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>{{end}}
-        {{with .Command}}<code class="cron-command advice-command" id="command-{{$advice.Key}}">{{.}}</code>{{end}}
-        <div class="entry-actions">
-          {{if .Command}}<button type="button" class="btn" data-copy="command-{{.Key}}" data-js hidden>Copy the command</button>{{end}}
-          <form method="post" action="/server/advice/hide">
-            <input type="hidden" name="key" value="{{.Key}}">
-            <input type="hidden" name="state" value="{{.State}}">
-            <button class="btn">Hide<span class="visually-hidden">: {{say .Title}}</span></button>
-          </form>
-        </div>
+        <details class="fold fold-title">
+          <summary>{{say .Title}}</summary>
+          <p class="mb-2">{{say .Why}}{{range $i, $site := .Sites}}{{if $i}},{{end}} <a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>
+          {{with .Command}}<code class="cron-command" id="command-{{$advice.Key}}">{{.}}</code>{{end}}
+          <div class="entry-actions mt-0">
+            {{if .Command}}<button type="button" class="btn btn-sm" data-copy="command-{{.Key}}" data-js hidden>{{text "server.copy_command"}}</button>{{end}}
+            <form method="post" action="/server/advice/hide">
+              <input type="hidden" name="key" value="{{.Key}}">
+              <input type="hidden" name="state" value="{{.State}}">
+              <button class="btn btn-sm">{{text "server.hide"}}<span class="visually-hidden">: {{say .Title}}</span></button>
+            </form>
+          </div>
+        </details>
       </li>
       {{end -}}
     </ul>
     {{- else if and .Settings (not .NotKnown) -}}
-    <p>{{if .Hidden}}The other settings that the panel checks are in order.{{else}}The settings that the panel checks are in order.{{end}}</p>
+    <p class="quiet">{{text "server.none_right_now"}}</p>
+    {{- else -}}
+    <p class="quiet">{{text "server.not_all_checked"}}</p>
     {{- end}}
     {{with .Hidden -}}
-    <details class="hidden-advice">
-      <summary>{{len .}} hidden {{if eq (len .) 1}}recommendation{{else}}recommendations{{end}}</summary>
-      <ul class="entries">
+    <details class="fold below">
+      <summary>{{text "server.hidden_advice" "n" (len .)}}</summary>
+      <ul class="rows">
         {{range . -}}
         <li id="hidden-advice-of-{{.Key}}">
-          <strong class="entry-title">{{say .Title}}</strong>
-          <p class="mb-0">It comes back by itself once the panel would recommend something else.</p>
-          <div class="entry-actions">
+          <div class="spread">
+            <span>{{say .Title}}</span>
             <form method="post" action="/server/advice/show">
               <input type="hidden" name="key" value="{{.Key}}">
-              <button class="btn">Show again<span class="visually-hidden">: {{say .Title}}</span></button>
+              <button class="btn btn-sm">{{text "server.show_again"}}<span class="visually-hidden">: {{say .Title}}</span></button>
             </form>
           </div>
         </li>
@@ -88,202 +83,262 @@
     {{- end}}
   </div>
 </section>
-{{- end}}
-{{with index .About "nginx-title" -}}
-<section class="card form-card mb-3" aria-labelledby="nginx-title">
+{{with .Server -}}
+<section class="card form-card mb-3" aria-labelledby="state-title">
   <div class="card-body">
-    <h2 id="nginx-title">nginx</h2>
-    <div>{{template "warnings" .}}</div>
+    <h2 id="state-title">{{text "server.state"}}</h2>
+    {{with index $view.About "state-title"}}<ul class="rows mb-3">{{template "folded-warnings" .}}</ul>{{end}}
+    <dl class="facts facts-wide mb-3">
+      <div><dt>{{text "server.load"}}</dt><dd>{{if lt (index .Load 0) 0.0}}{{text "server.not_known"}}{{else}}{{text "server.load_on" "load" (printf "%.2f" (index .Load 0)) "n" .CPUs}}{{end}}</dd></div>
+      <div><dt>{{text "server.running_for"}}</dt><dd>{{with $view.Up}}{{say .}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
+      <div><dt>{{text "server.memory"}}</dt><dd>{{if .MemoryMB}}{{say (memoryOf (minus .MemoryMB .FreeMB) .MemoryMB)}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
+      <div><dt>{{text "server.time_zone"}}</dt><dd>{{with $view.Settings}}{{or .Zone (text "server.not_known")}}{{else}}{{text "server.not_known"}}{{end}} (<a href="{{docs "server.md#the-time-zone"}}" target="_blank" rel="noopener">{{text "server.change_zone"}}<span class="visually-hidden">, {{text "server.zone_help"}}</span></a>)</dd></div>
+      {{range .Disks}}<div><dt>{{text "server.disk" "path" .Path}}</dt><dd>{{say (usedOf .Used .Total)}} (<a href="/server/disk">{{text "server.what_is_on_it"}}<span class="visually-hidden">, {{text "server.disk" "path" .Path}}</span></a>)</dd></div>
+      {{end}}
+      {{- range .UnknownDisks}}<div><dt>{{text "server.disk_with" "path" .}}</dt><dd>{{text "server.not_known"}}</dd></div>
+      {{end -}}
+    </dl>
+    {{if not $view.Reboot.IsZero -}}
+    <p>{{text "server.restart_again" "time" $view.Reboot}}</p>
+    {{- else if .Boot -}}
+    <form method="post" action="/server/reboot">
+      <input type="hidden" name="boot" value="{{.Boot}}">
+      <button class="btn">{{text "server.restart_server"}}</button>
+    </form>
+    {{- end}}
   </div>
 </section>
 {{- end}}
-{{if .Services -}}
+{{if or .Services .PHP -}}
 <section class="card form-card mb-3" aria-labelledby="services-title">
   <div class="card-body">
-    <h2 id="services-title">Services</h2>
-    <p>Before a restart, the panel tests whether the service can start again with its present files. SSH and the firewall are not here: a mistake with them would lock you out.</p>
-    <ul class="entries">
-      {{range .Services -}}
-      <li>
-        <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
-        {{if not .Since.IsZero}}<p class="mb-0">Since {{template "time" .Since}}</p>{{end}}
-        {{with .Old}}<p class="mb-0 multiline">{{.}}</p>{{end}}
-        {{with .Missing}}<p class="mb-0">{{.}}</p>{{end}}{{with .Install}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
-        {{with .Enable}}<p class="mb-0">It does not start again with the server. To change that, run on the server: <code>{{.}}</code></p>{{end}}
-        {{if .Button -}}
-        {{with .Without}}<p class="mb-0">{{.}}</p>{{end}}
-        <div class="entry-actions">
-          <form method="post" action="/server/services/restart">
-            <input type="hidden" name="service" value="{{.Name}}">
-            {{if .SiteID}}<input type="hidden" name="site" value="{{.SiteID}}">{{end}}
-            <button class="btn">{{.Button}}<span class="visually-hidden"> {{.Title}}</span></button>
-          </form>
-        </div>
-        {{- end}}
+    <h2 id="services-title">{{text "server.services"}}</h2>
+    <ul class="rows">
+      {{range .Services}}{{template "service" .}}{{end}}
+      {{with .PHP -}}
+      <li id="php-of-sites">
+        <details class="fold">
+          <summary>{{text "server.php_runs" "n" (len .)}}</summary>
+          <ul class="rows">{{range .}}{{template "service" .}}{{end}}</ul>
+        </details>
       </li>
-      {{end -}}
+      {{- end}}
     </ul>
   </div>
 </section>
 {{- end}}
-{{with .Updates -}}
+{{with .Pending}}{{template "updates" (args "updates" . "about" $view.About)}}{{end}}
+{{with .Files}}{{if or .Changed .Problems .Notes -}}
+<section class="card form-card mb-3" aria-labelledby="files-title">
+  <div class="card-body">
+    <h2 id="files-title">{{text "server.files"}}</h2>
+    {{with index $view.About "files-title"}}<ul class="rows mb-3">{{template "folded-warnings" .}}</ul>{{end}}
+    {{with .Changed -}}
+    <p>{{text "server.files_stay"}}</p>
+    <ul class="rows">
+      {{range . -}}
+      <li>
+        <div class="spread">
+          <code>{{.Path}}</code>
+          <form method="post" action="/server/files/repair">
+            <input type="hidden" name="path" value="{{.Path}}">
+            <input type="hidden" name="hash" value="{{.Hash}}">
+            <button class="btn btn-sm">{{text "server.write_again"}}<span class="visually-hidden">: {{.Path}}</span></button>
+          </form>
+        </div>
+      </li>
+      {{end -}}
+    </ul>
+    {{- end}}
+  </div>
+</section>
+{{- end}}{{end}}
+<section class="card form-card" aria-labelledby="more-title">
+  <div class="card-body">
+    <h2 id="more-title">{{text "server.more"}}</h2>
+    <ul class="rows">
+      {{if .Server -}}
+      {{template "folded-warnings" (index .About "email-title")}}
+      <li id="email-title">
+        <details class="fold-row"{{if .EmailError}} open{{end}}>
+          <summary><span class="row-line"><span>{{text "server.email"}}</span> <span class="fact">{{or .Server.Email (text "server.not_known")}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
+          <form method="post" action="/server/email">
+            {{template "field" (args "name" "email" "label" (text "server.email_address") "value" .Email "maxlength" 254 "autocomplete" "email" "error" .EmailError "hint" (text "server.email_hint"))}}
+            <button class="btn">{{text "server.change_address"}}</button>
+          </form>
+        </details>
+      </li>
+      {{- end}}
+      {{with .Notify}}{{if .On -}}
+      {{template "folded-warnings" (index $view.About "notify-title")}}
+      <li id="notify-title">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{text "server.notifications"}}</span> <span class="fact">{{if .Broken}}{{text "server.not_known"}}{{else}}{{.To}}{{if .Limited}} <span class="quiet">{{text "server.mails_limited"}}</span>{{end}}{{if and .Failing (not .Long)}} <span class="quiet">{{text "server.mail_failed"}}</span>{{end}}{{end}}</span> <span class="btn btn-sm">{{text "server.show"}}</span></span></summary>
+          {{if not .Broken -}}
+          <dl class="facts mb-3">
+            <div><dt>{{text "server.mail_from"}}</dt><dd>{{.From}}</dd></div>
+            <div><dt>{{text "server.mail_server"}}</dt><dd>{{.Server}}</dd></div>
+            <div><dt>{{text "server.last_mail"}}</dt><dd>{{if .LastMail.IsZero}}{{text "server.none_yet"}}{{else}}{{template "time" .LastMail}}{{end}}</dd></div>
+            {{if and .Failing (not .Long)}}<div><dt>{{text "server.last_attempt"}}</dt><dd>{{.Failing}}</dd></div>{{end}}
+          </dl>
+          {{- end}}
+          <p class="mb-0">{{text "server.only_root"}}</p>
+        </details>
+      </li>
+      {{- end}}{{end}}
+      <li id="audit-title">
+        <div class="row-line"><span>{{text "server.audit_log"}}</span> <span class="fact">{{text "server.who_did_what"}}</span> <a class="btn btn-sm" href="/server/audit">{{text "server.show"}}<span class="visually-hidden">: {{text "server.audit_log"}}</span></a></div>
+      </li>
+    </ul>
+  </div>
+</section>
+{{- end}}
+{{- end}}
+
+{{/* A row of the services. Argument: a serviceRow. */}}
+{{define "service" -}}
+<li>
+  <div class="row-line">
+    <span>{{say .Title}}</span>
+    <div class="fact">
+      {{template "status-label" .}}
+      {{with .Without}}{{say .}}{{else}}{{if not .Since.IsZero}}<span class="quiet">{{text "server.since" "time" .Since}}</span>{{end}}{{end}}
+      {{with .Enable}}<p class="mb-0 mt-1">{{text "server.not_after_restart" "command" .}}</p>{{end}}
+      {{with .Install}}<p class="mb-0 mt-1">{{text "server.cron_replaced" "command" .}}</p>{{end}}
+      {{with .Old}}<details class="fold mt-1"><summary>{{text "server.old_program"}}</summary><p class="mb-0 multiline">{{.}}</p></details>{{end}}
+    </div>
+    {{if .Can}}{{template "restart" (args "service" .)}}{{end}}
+  </div>
+</li>
+{{end}}
+
+{{/* The button that restarts or starts a service. service: a serviceRow. bar: true if it is on top. */}}
+{{define "restart" -}}
+<form method="post" action="/server/services/restart">
+  <input type="hidden" name="service" value="{{.service.Name}}">
+  {{if .service.SiteID}}<input type="hidden" name="site" value="{{.service.SiteID}}">{{end}}
+  {{if .bar -}}
+  <button class="btn btn-primary">{{if .service.Down}}{{text "server.start_it" "service" .service.Title}}{{else}}{{text "server.restart_it" "service" .service.Title}}{{end}}</button>
+  {{- else -}}
+  <button class="btn btn-sm{{if .service.Down}} btn-primary{{end}}">{{if .service.Down}}{{text "server.start"}}{{else}}{{text "server.restart"}}{{end}}<span class="visually-hidden">: {{say .service.Title}}</span></button>
+  {{- end}}
+</form>
+{{- end}}
+
+{{/* What finishing a cut off installation installs. Argument: an updatesView. */}}
+{{define "repair" -}}
+{{if .Repair -}}
+<details class="fold mt-2">
+  <summary>{{text "server.repair_installs" "n" (len .Repair)}}</summary>
+  <ul class="drift mt-0">{{range .Repair}}<li>{{say (updateLine .)}}</li>{{end}}</ul>
+</details>
+{{- else if .RepairProblem -}}
+<p class="mb-0">{{text "server.repair_unknown" "reason" .RepairProblem}}</p>
+{{- else -}}
+<p class="mb-0">{{text "server.repair_only"}}</p>
+{{- end}}
+{{- end}}
+
+{{/* updates: an updatesView. about: the warnings by section. */}}
+{{define "updates" -}}
 <section class="card form-card mb-3" aria-labelledby="updates-title">
   <div class="card-body">
-    <h2 id="updates-title">Pending updates</h2>
-    {{with index $view.About "updates-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    {{if .Busy}}<p><strong>Packages are being installed or removed right now.</strong> This list is about to change.</p>{{end}}
-    <p>{{if .Soon}}The server looks for updates in a few minutes, and every 6 hours after that.{{else if .Refreshed.IsZero}}The server has not looked for updates yet.{{else}}The server last looked for updates at {{template "time" .Refreshed}}. It does that every 6 hours, and before an installation.{{end}}{{if .Problems}} The last try, at {{template "time" .Tried}}, did not succeed completely, see above.{{end}}</p>
-    <form class="mb-3" method="post" action="/server/updates/look"><button class="btn">Look for updates now</button></form>
-    {{if .Unknown}}
-    {{- else if .Unmet -}}
-    <p>What else is pending is only known once the installation below is finished.</p>
-    {{- else if $view.Groups -}}
-    <ul class="entries">
-      {{range $view.Groups -}}
+    <h2 id="updates-title">{{text "server.updates"}}</h2>
+    {{with index .about "updates-title"}}<ul class="rows mb-3">{{template "folded-warnings" .}}</ul>{{end}}
+    {{with .updates -}}
+    {{$updates := . -}}
+    {{if .State.Label -}}
+    <div class="spread{{if .Groups}} mb-3{{end}}">
+      <span>{{template "status-label" .State}} <span class="quiet">{{with .Note}}{{say .}}{{else}}{{if not .Refreshed.IsZero}}{{text "server.looked" "time" .Refreshed}}{{end}}{{end}}</span></span>
+      {{if not .Groups}}{{template "look" (args "small" true)}}{{end}}
+    </div>
+    {{- end}}
+    {{if .Groups -}}
+    <ul class="rows">
+      {{range .Groups -}}
       <li>
-        <strong class="entry-title">{{if eq .Source "panel" "other"}}{{capital .Title}}{{else}}{{.Title}}{{end}}</strong>
-        <ul class="drift">{{range .Updates}}<li>{{.Name}}: {{if .From}}{{.From}} → {{.To}}{{else}}{{.To}}, new{{end}}</li>{{end}}</ul>
-        {{with .Interrupts}}<p class="mt-2 mb-0">{{.}}</p>{{end}}
-        <div class="entry-actions">
+        <div class="row-line">
+          <span>{{say .Title}}</span>
+          <div class="fact">
+            {{if .Folded -}}
+            <details class="fold">
+              <summary>{{say .What}}{{if .Alone}}{{with .Interrupts}} <span class="quiet">{{say .}}</span>{{end}}{{end}}</summary>
+              <ul class="drift mt-0">{{range .Updates}}<li>{{say (updateLine .)}}</li>{{end}}</ul>
+            </details>
+            {{- else}}{{say .What}}{{if .Alone}}{{with .Interrupts}} <span class="quiet">{{say .}}</span>{{end}}{{end}}{{end}}
+            {{if not .Alone}}<span class="quiet">{{text "server.comes_with"}}</span>{{end}}
+          </div>
           {{if .Alone -}}
           <form method="post" action="/server/updates/install">
             <input type="hidden" name="source" value="{{.Source}}">
-            <input type="hidden" name="list" value="{{$view.List}}">
-            <button class="btn">Install now<span class="visually-hidden">: {{.Title}}</span></button>
+            <input type="hidden" name="list" value="{{$updates.List}}">
+            <button class="btn btn-sm">{{text "server.install"}}<span class="visually-hidden">: {{say .Title}}</span></button>
           </form>
           {{- end}}
         </div>
       </li>
       {{end -}}
     </ul>
-    {{- else -}}
-    <p>Nothing is waiting to be installed.</p>
-    {{- end}}
-    {{if or .Unfinished .Unmet -}}
-    <form class="mb-3" method="post" action="/server/updates/install">
-      <input type="hidden" name="finish" value="yes">
-      <input type="hidden" name="list" value="{{$view.Repair}}">
-      {{if .Repair -}}
-      <p>This finishes the installation that was cut off. That needs these, and installs nothing else:</p>
-      <ul class="drift mb-3">{{range .Repair}}<li>{{.Name}}: {{if .From}}{{.From}} → {{.To}}{{else}}{{.To}}, new{{end}}</li>{{end}}</ul>
-      {{- else if .RepairProblem -}}
-      <p>This finishes what is only half installed, as far as that needs no update. What else it needs is not known: {{.RepairProblem}}</p>
-      {{- else -}}
-      <p>This finishes what is only half installed. It installs no update.</p>
+    <div class="entry-actions">
+      {{if gt (len .All) 1 -}}
+      <form method="post" action="/server/updates/install">
+        {{range .All}}<input type="hidden" name="source" value="{{.}}">{{end}}
+        <input type="hidden" name="list" value="{{.List}}">
+        <button class="btn btn-primary">{{text "server.install_all"}}</button>
+      </form>
       {{- end}}
-      <button class="btn">Finish the installation</button>
-    </form>
+      {{template "look" (args)}}
+    </div>
     {{- end}}
-    {{if gt (len $view.All) 1 -}}
-    <form method="post" action="/server/updates/install">
-      {{range $view.All}}<input type="hidden" name="source" value="{{.}}">{{end}}
-      <input type="hidden" name="list" value="{{$view.List}}">
-      <button class="btn btn-primary">Install all updates</button>
-    </form>
+    {{with .HeldBack -}}
+    <details class="fold below">
+      <summary>{{if not $updates.KeptSince.IsZero}}{{template "warning-dot"}} {{end}}{{say .}}</summary>
+      <p>{{text "server.why_held_back"}}</p>
+      {{if not $updates.KeptSince.IsZero}}<p>{{text "server.held_since" "time" $updates.KeptSince}}</p>{{end}}
+      <p class="mb-0">{{text "server.all_held_back" "names" $updates.Kept}}{{if $updates.Held}}<br>{{text "server.held_on_purpose" "names" $updates.Held}}{{end}}</p>
+    </details>
     {{- end}}
-    {{if .Kept -}}
-    <p class="mt-3">These have an update that the panel does not install, because somebody holds the package or because others would have to be removed for it: {{join .Kept}}. To see what it would do, run on the server: <code>sudo apt full-upgrade</code>{{if .Held}}. Held on purpose, with <code>apt-mark hold</code>: {{join .Held}}{{end}}</p>
-    {{- end}}
-    <p class="mt-3">Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards. If one cannot be restarted, the list of services says why, and the server tries it again.</p>
-    {{with .Last -}}
-    <p>The last installation from here began at {{template "time" .Began}}{{if .Running}} and goes on.{{else if .Ended.IsZero}} and was cut off.{{else if .Error}} and did not succeed.{{else}} and succeeded{{with .Updates}}: {{range $i, $u := .}}{{if $i}}, {{end}}{{$u.Name}} {{$u.To}}{{end}}{{end}}.{{end}}</p>
-    {{- end}}
-  </div>
-</section>
-<section class="card form-card mb-3" aria-labelledby="automatic-title">
-  <div class="card-body">
-    <h2 id="automatic-title">Automatic updates</h2>
-    {{with index $view.About "automatic-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    <p>Where it says Automatic, the server installs updates {{if .Days}}by itself, but only on some days, because a file of your own says so: {{join .Days}}.{{else}}every day by itself.{{end}} If you want to choose the moment, for example because MariaDB stops for some seconds, turn off the automatic updates of that source. Security updates wait then as well, until somebody installs them on this page.</p>
-    <ul class="entries">
-      <li>
-        <strong class="entry-title">Security updates of Debian</strong> {{if and .Security (not .Off)}}{{if .Overdue}}{{template "status-label" (args "Label" "Waiting" "Class" "status-orange")}}{{else}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{end}}{{else}}{{template "status-label" (args "Label" "Blocked" "Class" "status-red")}}{{end}}
-        <p class="mb-0">{{if and .Security (not .Off)}}{{if .Only}}They are installed by themselves, but only the packages that a file of your own names, see below.{{else}}They are always installed by themselves. The panel has no way to turn that off.{{end}}{{else}}Something on the server keeps them from being installed, see above.{{end}}</p>
-      </li>
-      {{$off := .Off -}}
-      {{range .Sources -}}
-      <li>
-        <strong class="entry-title">{{if eq .Name "panel"}}{{capital (originName .Name)}}{{else}}{{originName .Name}}{{end}}</strong>
-        {{if not .Host}}{{template "status-label" (args "Label" "Not known" "Class" "status-orange")}}{{else if and .Really (not $off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" "Blocked" "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" "Turned off" "Class" "status-orange")}}{{end}}
-        {{if .Host}}<p class="mb-0">From {{.Host}}</p>
-        <div class="entry-actions">
-          <form method="post" action="/server/updates/mode">
-            <input type="hidden" name="source" value="{{.Name}}">
-            <input type="hidden" name="mode" value="{{if .Auto}}manual{{else}}auto{{end}}">
-            <button class="btn">{{if .Auto}}Turn off automatic updates{{else}}Turn on automatic updates{{end}}<span class="visually-hidden">: {{originName .Name}}</span></button>
-          </form>
-        </div>{{end}}
-      </li>
-      {{end -}}
-    </ul>
-    {{if .Only}}<p>A file of your own has only packages with these names updated by themselves: {{range $i, $name := .Only}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
-    {{if .Left}}<p>A file of your own keeps packages with these names from being updated by themselves: {{range $i, $name := .Left}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
-  </div>
-</section>
-{{- end}}
-{{with .Files}}{{if or .Changed .Problems .Notes -}}
-<section class="card form-card mb-3" aria-labelledby="files-title">
-  <div class="card-body">
-    <h2 id="files-title">Files of the panel</h2>
-    {{with index $view.About "files-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    <p>After an update, the panel writes its files on the server again, but never one that somebody has changed. Those of a site are not in this list: the page of the site shows them, and applying the site writes them again. nginx directives of your own for a site belong in <code>{{ownNginxDir}}/DOMAIN/*.conf</code>, a directory that you create as root: the panel includes these files and never changes them.</p>
-    {{with .Changed -}}
-    <ul class="entries">
-      {{range . -}}
-      <li>
-        <strong class="entry-title"><code>{{.Path}}</code></strong>
-        <div class="entry-actions">
-          <form method="post" action="/server/files/repair">
-            <input type="hidden" name="path" value="{{.Path}}">
-            <input type="hidden" name="hash" value="{{.Hash}}">
-            <button class="btn">Write again<span class="visually-hidden">: {{.Path}}</span></button>
-          </form>
-        </div>
-      </li>
-      {{end -}}
-    </ul>
+    {{with index $.about "automatic-title"}}<ul class="rows below">{{template "folded-warnings" .}}</ul>{{end}}
+    <details class="fold below" id="automatic-title">
+      <summary>{{say .Automatic}}{{range .Limits}} <span class="quiet">{{say .}}</span>{{end}}</summary>
+      <ul class="rows">
+        <li>
+          <div class="row-line">
+            <span>{{text "server.source_security"}}</span>
+            <span class="fact">
+              {{if or .Off (not .Security)}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}
+              {{if .Overdue}}{{template "status-label" (args "Label" (text "server.waiting") "Class" "status-orange")}}{{else}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{end}}
+              <span class="quiet">{{if .Only}}{{text "server.only_yours"}}{{else}}{{text "server.always_on"}}{{end}}</span>{{end}}
+            </span>
+          </div>
+        </li>
+        {{range .Sources -}}
+        <li>
+          <div class="row-line">
+            <span>{{say (sourceTitle .Name)}}</span>
+            <span class="fact">
+              {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.turned_off") "Class" "status-orange")}}{{end}}
+              <span class="quiet">{{.Host}}</span>
+            </span>
+            {{if .Host -}}
+            <form method="post" action="/server/updates/mode">
+              <input type="hidden" name="source" value="{{.Name}}">
+              <input type="hidden" name="mode" value="{{if .Auto}}manual{{else}}auto{{end}}">
+              <button class="btn btn-sm">{{if .Auto}}{{text "server.turn_off"}}{{else}}{{text "server.turn_on"}}{{end}}<span class="visually-hidden">: {{say (sourceTitle .Name)}}</span></button>
+            </form>
+            {{- end}}
+          </div>
+        </li>
+        {{end -}}
+      </ul>
+      {{if .Days}}<p class="mb-0 mt-3">{{text "server.days_yours" "days" (join .Days)}}</p>{{end}}
+      {{if .Only}}<p class="mb-0 mt-3">{{text "server.names_only"}} {{range $i, $name := .Only}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
+      {{if .Left}}<p class="mb-0 mt-3">{{text "server.names_left"}} {{range $i, $name := .Left}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
+    </details>
     {{- end}}
   </div>
 </section>
-{{- end}}{{end}}
-{{if .Server -}}
-<section class="card form-card mb-3" aria-labelledby="email-title">
-  <div class="card-body">
-    <h2 id="email-title">Let's Encrypt</h2>
-    {{with index $view.About "email-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    <p>Let's Encrypt can write to this address about the certificates of this server. It is that of the whole server, not of one site.</p>
-    <form method="post" action="/server/email">
-      {{template "field" (args "name" "email" "label" "E-mail address" "value" .Email "maxlength" 254 "autocomplete" "email" "error" .EmailError)}}
-      <button class="btn">Change the address</button>
-    </form>
-  </div>
-</section>
-{{- end}}
-{{with .Notify}}{{if .On -}}
-<section class="card form-card mb-3" aria-labelledby="notify-title">
-  <div class="card-body">
-    <h2 id="notify-title">Notifications</h2>
-    {{with index $view.About "notify-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    {{if not .Broken -}}
-    <p>When something needs you, and when that is over, this server sends a mail to <strong>{{.To}}</strong>. If the whole server is down, no mail comes.</p>
-    <dl class="facts mb-3">
-      <div><dt>From</dt><dd>{{.From}}</dd></div>
-      <div><dt>Mail server</dt><dd>{{.Server}}</dd></div>
-      <div><dt>Last mail</dt><dd>{{if .LastMail.IsZero}}None yet{{else}}{{template "time" .LastMail}}{{end}}</dd></div>
-    </dl>
-    {{if .Limited}}<p>As many mails as one day may have went out. Until some of them are older than a day, only urgent ones go out, and the first one about each site.</p>{{end}}
-    {{if and .Failing (not .Long)}}<p>The last attempt did not succeed: {{.Failing}}. The next one comes by itself.</p>{{end}}
-    {{- end}}
-    <p class="mb-0">Only root can change this, because the panel does not have the password of the mail server. On the server, <code>sudo simple-panel notify setup</code> changes it, <code>notify test</code> sends a test mail, and <code>notify off</code> ends the mails.</p>
-  </div>
-</section>
-{{- end}}{{end}}
-<section class="card form-card" aria-labelledby="audit-title">
-  <div class="card-body">
-    <h2 id="audit-title">Audit log</h2>
-    <p>Who has done what, from where and with which result, in the panel and with its commands on the server. Nobody can change it here.</p>
-    <a class="btn" href="/server/audit">Show the audit log</a>
-  </div>
-</section>
-{{- end}}
-{{- end}}
+{{end}}
+
+{{/* small: true or absent */}}
+{{define "look"}}<form method="post" action="/server/updates/look"><button class="btn{{if .small}} btn-sm{{end}}">{{text "server.look_again"}}</button></form>{{end}}
