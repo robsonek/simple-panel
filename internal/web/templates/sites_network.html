@@ -176,6 +176,7 @@
   {{- else if $list.Short}}{{text "sites_network.stops_none_since" "time" $list.Since}}
   {{- else}}{{text "sites_network.stops_none_days" "n" $list.Days}}{{end}}</p>
 {{with $list.Rows -}}
+<p>{{if $list.Boxes}}{{text "sites_network.tick"}}{{else}}{{text "sites_network.no_tick"}}{{end}}</p>
 <ul class="rows mb-3">
   {{range $i, $row := . -}}
   <li>
@@ -192,7 +193,6 @@
   </li>
   {{end -}}
 </ul>
-<p class="quiet">{{if $list.Boxes}}{{text "sites_network.tick"}}{{else}}{{text "sites_network.no_tick"}}{{end}}</p>
 {{- end}}
 {{template "note-end" $list}}
 {{- end}}
@@ -209,7 +209,7 @@
     <h2>{{text "sites_network.refused"}}</h2>
     <div>
       {{template "note-warnings" .}}
-      {{if .Rows}}<p>{{text "sites_network.refused_nothing_to_do"}}</p>
+      {{if .Rows}}<p>{{text "sites_network.refused_nothing"}} {{template "network-intruder" $view}}</p>
       {{template "note-rows" (args "list" . "view" $view)}}
       {{- else if .Unknown}}<p>{{text "sites_network.refused_not_known"}}</p>
       {{- else if .Helpers}}
@@ -223,6 +223,7 @@
         {{if .Entries -}}
         <details class="fold">
           <summary>{{text "sites_network.used_before" "n" .Entries}}</summary>
+          {{if .Rows}}<p>{{template "network-intruder" $view}}</p>{{end}}
           {{template "note-rows" (args "list" . "view" $view)}}
           {{template "note-end" .}}
         </details>
@@ -241,6 +242,7 @@
     <div>
       {{template "note-warnings" .}}
       {{if .Rows}}<p>{{text "sites_network.used_refused"}}</p>
+      <p>{{template "network-intruder" $view}}</p>
       {{template "note-rows" (args "list" . "view" $view)}}
       {{- else if .Unknown}}<p>{{text "sites_network.used_not_known"}}</p>
       {{- else if .Helpers}}
@@ -265,6 +267,9 @@
 {{with .Problem}}<p>{{.}}</p>{{end}}
 {{- end}}
 
+{{/* What an owner has to know before he allows something of a list. Argument: a networkView. */}}
+{{define "network-intruder"}}{{if .Allow}}{{text "sites_network.intruder_allow" "forms" "#allow"}}{{else}}{{text "sites_network.intruder"}}{{end}}{{end}}
+
 {{/* The rows of a list that no form is about. Arguments: list, a noteList, and view, the networkView. */}}
 {{define "note-rows" -}}
 {{$list := .list -}}
@@ -275,7 +280,7 @@
   <li>
     <div class="row-line">
       <span>{{say .Name}}</span>
-      <div class="fact">{{template "note-fact" (args "row" . "dated" true)}}</div>
+      <div class="fact">{{template "note-fact" (args "row" . "dated" true "open" $list.Open)}}</div>
       {{if and .Offer $view.Allow (not (or .Allowed .Listed $view.Disabled)) -}}
       <form method="post" action="/sites/{{$view.ID}}/network/allow-port">
         {{template "site-version" $view}}
@@ -287,19 +292,19 @@
   </li>
   {{end -}}
 </ul>
-<p class="quiet">{{if $view.Allow}}{{text "sites_network.intruder_allow" "forms" "#allow"}}{{else}}{{text "sites_network.intruder"}}{{end}}</p>
 {{- end}}
 {{- end}}
 
 {{/* Who is there today and what else counts about a row, with the date at the end. Why nothing allows it, or only a part of it, has
-     a line of its own. Arguments: row, a noteRow, and dated, whether it has the date. */}}
+     a line of its own. Arguments: row, a noteRow, dated, whether it has the date, and open, whether the server has the site open. */}}
 {{define "note-fact" -}}
 {{$dated := .dated -}}
+{{$open := .open -}}
 {{with .row -}}
 {{$more := .Who -}}
 {{template "network-who" .Who}}
 {{- with .NotTCP}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{text "sites_network.row_not_tcp" "protocols" .}}</span>{{$more = true}}{{end}}
-{{- if or .Allowed .Listed}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{if .Allowed}}{{text "sites_network.row_allowed"}}{{else}}{{text "sites_network.row_listed"}}{{end}}</span>{{$more = true}}{{end}}
+{{- if or .Allowed .Listed}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{if and .Allowed $open}}{{text "sites_network.row_allowed_too"}}{{else if .Allowed}}{{text "sites_network.row_allowed"}}{{else}}{{text "sites_network.row_listed"}}{{end}}</span>{{$more = true}}{{end}}
 {{- if $dated}}{{if $more}}{{template "dot"}}{{end}}<span class="quiet">{{text "sites_network.row_first" "time" .First}}</span>{{end}}
 {{- with .Part}} <div>{{say .}}</div>{{end}}
 {{- if not (or .Allowed .Listed)}}{{with .Never}} <div>{{say .}}</div>{{end}}{{end}}
