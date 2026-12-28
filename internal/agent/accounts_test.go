@@ -15,17 +15,20 @@ func TestNextUID(t *testing.T) {
 		next          int
 		users, groups map[string]int
 		want          int // 0 is an error
+		people        []int
 	}{
-		"first":                   {0, map[string]int{"root": 0, "nobody": 65534}, nil, 20000},
-		"counted":                 {20007, nil, nil, 20007},
-		"taken by others":         {20007, map[string]int{"a": 20007}, map[string]int{"b": 20008}, 20009},
-		"others do not lift it":   {20007, map[string]int{"a": 29999}, nil, 20007},
-		"record lost":             {0, map[string]int{"a": 20011}, map[string]int{"b": 20012}, 20013},
-		"last":                    {29999, nil, nil, 29999},
-		"used up":                 {30000, nil, nil, 0},
-		"used up by someone else": {29999, map[string]int{"a": 29999}, nil, 0},
+		"first":                   {0, map[string]int{"root": 0, "nobody": 65534}, nil, 20000, nil},
+		"counted":                 {20007, nil, nil, 20007, nil},
+		"taken by others":         {20007, map[string]int{"a": 20007}, map[string]int{"b": 20008}, 20009, nil},
+		"others do not lift it":   {20007, map[string]int{"a": 29999}, nil, 20007, nil},
+		"record lost":             {0, map[string]int{"a": 20011}, map[string]int{"b": 20012}, 20013, nil},
+		"last":                    {29999, nil, nil, 29999, nil},
+		"used up":                 {30000, nil, nil, 0, nil},
+		"used up by someone else": {29999, map[string]int{"a": 29999}, nil, 0, nil},
+		"people had them":         {20007, nil, nil, 20009, []int{20007, 20008, 29999}},
+		"a person had the last":   {29999, nil, nil, 0, []int{29999}},
 	} {
-		got, err := nextUID(tt.next, tt.users, tt.groups)
+		got, err := nextUID(tt.next, tt.users, tt.groups, tt.people)
 		if got != tt.want || (err != nil) != (tt.want == 0) {
 			t.Errorf("%s: nextUID = %d, %v, want %d", name, got, err, tt.want)
 		}
@@ -230,6 +233,28 @@ func TestTheRulesSparePeople(t *testing.T) {
 	n.mustEnsure()
 	if len(n.elements["people"]) > 0 {
 		t.Errorf("he is gone: %v", n.elements["people"])
+	}
+}
+
+// What a person has left belongs to nobody, and not to the next site.
+func TestNoSiteGetsTheNumberOfAFormerPerson(t *testing.T) {
+	n := newNetKernel(t)
+	first, second := phpSite(t, "a.test"), phpSite(t, "b.test")
+	n.mustRequest(first)
+	n.person("jan", 20001)
+	n.person("ola", maxUID)
+	n.mustEnsure()
+	n.dropLine("/etc/passwd", "jan")
+	n.dropLine("/etc/group", "jan")
+	n.mustEnsure()
+	n.mustRequest(second)
+	accts, err := n.loadAccounts()
+	if err != nil || accts.Users[second.User.String()].UID != 20002 || accts.NextUID != 20003 {
+		t.Errorf("%+v, %v", accts, err)
+	}
+	n.mustEnsure()
+	if accts, err = n.loadAccounts(); err != nil || !slices.Equal(accts.People, []int{maxUID}) { // no site can get the other one any more
+		t.Errorf("%+v, %v", accts, err)
 	}
 }
 

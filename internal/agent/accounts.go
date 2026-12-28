@@ -36,6 +36,7 @@ const (
 // that the panel knows a site at every moment of its existence.
 type accounts struct {
 	NextUID int                // 0 if there is no record yet
+	People  []int              `json:",omitempty"` // numbers from NextUID on that people had: what is left of them must not become that of a site
 	Users   map[string]account // by user name
 }
 
@@ -166,6 +167,26 @@ func (a *Agent) peopleUIDs() []int {
 	return slices.Compact(uids)
 }
 
+// rememberPeople writes down which numbers people have that a site could get after them. The caller has changeLock.
+func (a *Agent) rememberPeople() error {
+	uids := a.peopleUIDs()
+	if len(uids) == 0 {
+		return nil
+	}
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return err
+	}
+	all := slices.Concat(accts.People, uids)
+	slices.Sort(all)
+	all = slices.DeleteFunc(slices.Compact(all), func(uid int) bool { return uid < accts.NextUID })
+	if slices.Equal(all, accts.People) {
+		return nil
+	}
+	accts.People = all
+	return a.saveAccounts(accts)
+}
+
 // othersWith returns who else has the number of the user of a site, and whether that user still has it.
 func (a *Agent) othersWith(user string, uid int) (others []string, own bool, err error) {
 	users, err := a.ids("/etc/passwd")
@@ -292,7 +313,7 @@ func (a *Agent) numberFor(ctx context.Context, accts *accounts, name string, dom
 			return acct, err
 		}
 	}
-	uid, err := nextUID(accts.NextUID, users, groups)
+	uid, err := nextUID(accts.NextUID, users, groups, accts.People)
 	if err != nil {
 		return account{}, err
 	}
@@ -427,10 +448,13 @@ func (a *Agent) changePasswd(ctx context.Context, path string, done func() (bool
 }
 
 // nextUID returns the first number from next on that neither a user nor a group
-// has. If next is 0, the record of used numbers is missing or was lost, and
+// has, and that none of people had. If next is 0, the record of used numbers is missing or was lost, and
 // every number up to the highest existing one counts as used.
-func nextUID(next int, users, groups map[string]int) (int, error) {
+func nextUID(next int, users, groups map[string]int, people []int) (int, error) {
 	taken := map[int]bool{}
+	for _, id := range people {
+		taken[id] = true
+	}
 	highest := minUID - 1
 	for _, ids := range []map[string]int{users, groups} {
 		for _, id := range ids {
