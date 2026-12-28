@@ -42,10 +42,24 @@ func offerPanel(t *testing.T, deb string) {
 		os.WriteFile(apt.PanelSource, []byte("Types: deb\nURIs: http://"+address+"\nSuites: ./\nTrusted: yes\n"), 0o644)); err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Addr: address, Handler: http.FileServer(http.Dir(dir))}
-	go server.ListenAndServe()
-	t.Cleanup(func() { server.Close() })
+	serves(t, address, http.FileServer(http.Dir(dir)))
 	aptGet(t, "update", "-o", "Dir::Etc::sourcelist="+apt.PanelSource, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0", "-o", "APT::Update::Error-Mode=any")
+}
+
+// serves answers at an address of this server until the test ends.
+func serves(t *testing.T, address string, handler http.Handler) {
+	t.Helper()
+	ln, err := net.Listen("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: handler}
+	var done sync.WaitGroup
+	done.Go(func() { server.Serve(ln) })
+	t.Cleanup(func() {
+		server.Close()
+		done.Wait()
+	})
 }
 
 // asked is one request, login or call during the update.
@@ -67,18 +81,25 @@ type watch struct {
 	done sync.WaitGroup
 }
 
+// If the test ends before somebody asks for the result, nothing goes on: do gets a context that is done then.
+//
 // takes is how long one takes by itself. A reload of PHP lets new requests wait for up to ten seconds, and the rest is room for a
 // busy machine.
-func startWatch(what string, pause, takes time.Duration, do func(n int) (wrong string)) *watch {
-	ctx, cancel := context.WithCancel(context.Background())
+func startWatch(t *testing.T, what string, pause, takes time.Duration, do func(ctx context.Context, n int) (wrong string)) *watch {
+	running, abort := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(running) // starts no more, and lets those end that are under way
 	w := &watch{stop: cancel}
+	t.Cleanup(func() {
+		abort()
+		w.done.Wait()
+	})
 	w.done.Go(func() {
 		every := time.NewTicker(pause)
 		defer every.Stop()
 		for n := 0; ; n++ {
 			w.done.Go(func() {
 				one := asked{what: what, begin: time.Now()}
-				one.wrong = do(n)
+				one.wrong = do(running, n)
 				one.end = time.Now()
 				if one.wrong == "" && one.end.Sub(one.begin) > takes+15*time.Second {
 					one.wrong = "it took too long"
@@ -117,12 +138,12 @@ func (w *watch) ends(t *testing.T) (n int, wrong []asked) {
 var patient = func() *http.Client { c := *httpClient; c.Timeout = 90 * time.Second; return &c }()
 
 // visits asks for a page and says what is wrong with the answer.
-func visits(address, want string, body io.Reader) string {
+func visits(ctx context.Context, address, want string, body io.Reader) string {
 	method := http.MethodGet
 	if body != nil {
 		method = http.MethodPost
 	}
-	req, err := http.NewRequest(method, address, body)
+	req, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
 		return err.Error()
 	}
@@ -136,6 +157,33 @@ func visits(address, want string, body io.Reader) string {
 		return fmt.Sprintf("%d %.80q %v", res.StatusCode, got, err)
 	}
 	return ""
+}
+
+// enters logs in to the site and says what is wrong with that.
+func (v visitorOf) enters(ctx context.Context) string {
+	cmd := v.client("echo in")
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		return err.Error()
+	}
+	stop := context.AfterFunc(ctx, func() { cmd.Process.Kill() })
+	defer stop()
+	if err := cmd.Wait(); err != nil || out.String() != "in\n" {
+		return fmt.Sprintf("%v %q", err, out.String())
+	}
+	return ""
+}
+
+// session opens a shell that ends with the test at the latest.
+func (v visitorOf) session() (*exec.Cmd, io.WriteCloser, *lockedBuffer) {
+	v.t.Helper()
+	cmd, in, out := v.start("bash")
+	v.t.Cleanup(func() {
+		cmd.Process.Kill()
+		cmd.Wait() // an error if the test has waited for it already
+	})
+	return cmd, in, out
 }
 
 // slowBody is an upload over a poor connection, of so many bytes in a second.
@@ -226,13 +274,8 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 	asSite(t, deployed, "ln -s releases/1 /var/www/deployed.test/current")
 	application := http.NewServeMux()
 	application.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "app") })
-	application.HandleFunc("/ws", echoSocket)
-	ln, err := net.Listen("tcp", "127.0.0.1:3000")
-	if err != nil {
-		t.Fatal(err)
-	}
-	go http.Serve(ln, application)
-	t.Cleanup(func() { ln.Close() })
+	application.HandleFunc("/ws", echoSocket(t))
+	serves(t, "127.0.0.1:3000", application)
 
 	// A mail server of the owner, a Redis with a program that uses it, cron jobs, a key.
 	answers := exec.Command("/usr/bin/debconf-set-selections")
@@ -300,27 +343,24 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 
 	// From here on everything is in use.
 	startCron(t, shop, long)
-	session, in, out := ola.start("bash")
+	session, in, out := ola.session()
 	io.WriteString(in, "echo first $$\n")
 	within(t, 20*time.Second, "the open session answers", func() bool { return strings.Contains(out.String(), "first ") })
 	socket := openSocket(t, "app.test")
 	const upload = 8 << 20
 	watches := map[string]*watch{
-		"shop": startWatch("a page", 200*time.Millisecond, 0, func(n int) string { return visits(fmt.Sprintf("http://shop.test/?n=%d", n), "done", nil) }),
-		"5 s":  startWatch("a page of 5 s", 5*time.Second, 5*time.Second, func(int) string { return visits("http://shop.test/?s=5", "done", nil) }),
-		"20 s": startWatch("a page of 20 s", 20*time.Second, 20*time.Second, func(int) string { return visits("http://shop.test/?s=20", "done", nil) }),
-		"upload": startWatch("an upload of 8 s", 10*time.Second, 8*time.Second, func(int) string {
-			return visits("https://shop.test/upload.php", strconv.Itoa(upload), &slowBody{left: upload, second: 1 << 20})
+		"shop": startWatch(t, "a page", 200*time.Millisecond, 0, func(ctx context.Context, n int) string {
+			return visits(ctx, fmt.Sprintf("http://shop.test/?n=%d", n), "done", nil)
 		}),
-		"deployed": startWatch("a page of the deployment", 200*time.Millisecond, 0, func(int) string { return visits("http://deployed.test/", "release ", nil) }),
-		"app":      startWatch("a page of the application", 200*time.Millisecond, 0, func(int) string { return visits("https://app.test/", "app", nil) }),
-		"socket":   startWatch("the open websocket", time.Second, 0, func(n int) string { return socket.says(fmt.Sprintf("hello %d", n)) }),
-		"login": startWatch("a login over SSH", 2*time.Second, 0, func(int) string {
-			if out, code := ola.run("echo in"); code != 0 || out != "in\n" {
-				return fmt.Sprintf("exit %d %q", code, out)
-			}
-			return ""
+		"5 s":  startWatch(t, "a page of 5 s", 5*time.Second, 5*time.Second, func(ctx context.Context, _ int) string { return visits(ctx, "http://shop.test/?s=5", "done", nil) }),
+		"20 s": startWatch(t, "a page of 20 s", 20*time.Second, 20*time.Second, func(ctx context.Context, _ int) string { return visits(ctx, "http://shop.test/?s=20", "done", nil) }),
+		"upload": startWatch(t, "an upload of 8 s", 10*time.Second, 8*time.Second, func(ctx context.Context, _ int) string {
+			return visits(ctx, "https://shop.test/upload.php", strconv.Itoa(upload), &slowBody{left: upload, second: 1 << 20})
 		}),
+		"deployed": startWatch(t, "a page of the deployment", 200*time.Millisecond, 0, func(ctx context.Context, _ int) string { return visits(ctx, "http://deployed.test/", "release ", nil) }),
+		"app":      startWatch(t, "a page of the application", 200*time.Millisecond, 0, func(ctx context.Context, _ int) string { return visits(ctx, "https://app.test/", "app", nil) }),
+		"socket":   startWatch(t, "the open websocket", time.Second, 0, func(ctx context.Context, n int) string { return socket.says(ctx, fmt.Sprintf("hello %d", n)) }),
+		"login":    startWatch(t, "a login over SSH", 2*time.Second, 0, func(ctx context.Context, _ int) string { return ola.enters(ctx) }),
 	}
 	time.Sleep(25 * time.Second) // so that each kind is under way
 
@@ -453,22 +493,33 @@ func visitsBody(t *testing.T, address string) string {
 	return get(t, address).body
 }
 
-// echoSocket is a websocket that sends back each line.
-func echoSocket(w http.ResponseWriter, _ *http.Request) {
-	conn, rw, err := w.(http.Hijacker).Hijack()
-	if err != nil {
-		return
-	}
-	defer conn.Close()
-	rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
-	rw.Flush()
-	for {
-		line, err := rw.ReadString('\n')
+// echoSocket is a websocket that sends back each line, until the test ends.
+func echoSocket(t *testing.T) http.HandlerFunc {
+	ctx, end := context.WithCancel(context.Background())
+	var open sync.WaitGroup
+	t.Cleanup(func() {
+		end()
+		open.Wait()
+	})
+	return func(w http.ResponseWriter, _ *http.Request) {
+		conn, rw, err := w.(http.Hijacker).Hijack()
 		if err != nil {
 			return
 		}
-		rw.WriteString("echo " + line)
-		rw.Flush()
+		open.Go(func() {
+			defer conn.Close()
+			defer context.AfterFunc(ctx, func() { conn.Close() })()
+			rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+			rw.Flush()
+			for {
+				line, err := rw.ReadString('\n')
+				if err != nil {
+					return
+				}
+				rw.WriteString("echo " + line)
+				rw.Flush()
+			}
+		})
 	}
 }
 
@@ -502,12 +553,15 @@ func openSocket(t *testing.T, host string) *openedSocket {
 	return s
 }
 
-func (s *openedSocket) says(line string) string {
+// says sends a line and wants it back. After an answer that is missing or wrong, the socket is closed, so that nobody waits for it again.
+func (s *openedSocket) says(ctx context.Context, line string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer context.AfterFunc(ctx, func() { s.conn.Close() })()
 	s.conn.SetDeadline(time.Now().Add(20 * time.Second))
 	fmt.Fprintln(s.conn, line)
 	if got, err := s.from.ReadString('\n'); err != nil || got != "echo "+line+"\n" {
+		s.conn.Close()
 		return fmt.Sprintf("%q, %v", got, err)
 	}
 	return ""
@@ -533,7 +587,7 @@ func TestUpgradeFrom040WithAnUnreadSSHFile(t *testing.T) {
 	if !site() || !admin() {
 		t.Fatal("nobody gets in before the update")
 	}
-	session, in, out := ola.start("bash")
+	session, in, out := ola.session()
 	const file = "/etc/ssh/sshd_config.d/99-own.conf"
 	write(t, file, "MaxAuthTries 4\n")
 	reloads := seen(t, shop)["reloads of sshd"]
@@ -552,7 +606,7 @@ func TestUpgradeFrom040WithAnUnreadSSHFile(t *testing.T) {
 	if !admin() {
 		t.Error("the owner does not get in")
 	}
-	if a := visits("http://shop.test/", "shop", nil); a != "" {
+	if a := visits(t.Context(), "http://shop.test/", "shop", nil); a != "" {
 		t.Errorf("the website: %s", a)
 	}
 	if !becomes(time.Minute, func() bool { return strings.Contains(page(), file) && strings.Contains(page(), "systemctl reload ssh") }) {
@@ -605,20 +659,14 @@ func TestUpgradeFrom040WithKnownSSHRules(t *testing.T) {
 		pid, err := os.Stat("/run/sshd.pid")
 		return err == nil && strings.Contains(string(readOptional("/var/lib/simple-panel/sshd.json")), pid.ModTime().Format(time.RFC3339Nano))
 	})
-	site := func() string {
-		if out, code := ola.run("echo in"); code != 0 || out != "in\n" {
-			return fmt.Sprintf("exit %d %q", code, out)
-		}
-		return ""
-	}
-	within(t, 20*time.Second, "the site gets in after the restart of sshd", func() bool { return site() == "" })
-	session, in, out := ola.start("bash")
+	within(t, 20*time.Second, "the site gets in after the restart of sshd", func() bool { return ola.enters(t.Context()) == "" })
+	session, in, out := ola.session()
 	io.WriteString(in, "echo first\n")
 	within(t, 20*time.Second, "the open session answers", func() bool { return strings.Contains(out.String(), "first\n") })
 	write(t, "/etc/ssh/sshd_config.d/99-own.conf", "MaxAuthTries 4\n")
 	reloads := seen(t, shop)["reloads of sshd"]
 
-	logins := startWatch("a login over SSH", 2*time.Second, 0, func(int) string { return site() })
+	logins := startWatch(t, "a login over SSH", 2*time.Second, 0, func(ctx context.Context, _ int) string { return ola.enters(ctx) })
 	installDeb(t, newDeb)
 	within(t, 2*time.Minute, "the panel runs again", func() bool { return asksAsRoot(t).code != 2 })
 	time.Sleep(6 * time.Minute) // the agent looks at it every five
