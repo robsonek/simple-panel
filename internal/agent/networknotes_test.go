@@ -915,12 +915,6 @@ func TestNobodyIsOnlyWhoWasLookedFor(t *testing.T) {
 // nginx takes one of its name servers after the other, and each may say something else.
 func TestTheNameServersOfNginx(t *testing.T) {
 	answers := map[string][]dnsmessage.Resource{}
-	dnsServer(t, func(q dnsmessage.Question) (dnsmessage.RCode, []dnsmessage.Resource) {
-		if q.Name.String() == "broken.internal." && q.Type == dnsmessage.TypeAAAA {
-			return dnsmessage.RCodeServerFailure, nil
-		}
-		return dnsmessage.RCodeSuccess, answers[q.Name.String()+q.Type.String()]
-	})
 	a := func(name string, last byte) dnsmessage.Resource {
 		full := dnsmessage.MustNewName(name)
 		return dnsmessage.Resource{Header: dnsmessage.ResourceHeader{Name: full, Class: dnsmessage.ClassINET}, Body: &dnsmessage.AResource{A: [4]byte{10, 0, 0, last}}}
@@ -930,6 +924,12 @@ func TestTheNameServersOfNginx(t *testing.T) {
 	for i := range maxAddresses + 3 {
 		answers["many.internal.TypeA"] = append(answers["many.internal.TypeA"], a("many.internal.", byte(i)))
 	}
+	dnsServer(t, func(q dnsmessage.Question) (dnsmessage.RCode, []dnsmessage.Resource) {
+		if q.Name.String() == "broken.internal." && q.Type == dnsmessage.TypeAAAA {
+			return dnsmessage.RCodeServerFailure, nil
+		}
+		return dnsmessage.RCodeSuccess, slices.Clone(answers[q.Name.String()+q.Type.String()]) // it is written to on its way
+	})
 	n := newNotingKernel(t)
 	for _, c := range []struct {
 		servers, name string
