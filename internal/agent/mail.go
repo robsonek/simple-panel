@@ -34,8 +34,11 @@ var (
 		const value = `/usr/(?:sbin|lib)/sendmail(?:[ \t]+-(?:t|i|ti|it|oi))*[ \t]*`
 		return regexp.MustCompile(`^[ \t]*sendmail_path[ \t]*=[ \t]*(?:` + value + `|"` + value + `"|'` + value + `')[ \t]*(?:;.*)?$`)
 	}()
-	iniSection = regexp.MustCompile(`^[ \t]*\[`)
-	perSite    = regexp.MustCompile(`(?i)^\[(?:HOST|PATH)=[^\]\s]+\][ \t]*$`)
+	// These are the lines that can only mean one thing, wherever they are, unless a text goes on over them.
+	plainComment = regexp.MustCompile(`^[ \t]*(?:;.*)?$`)
+	plainSetting = regexp.MustCompile(`^[ \t]*[\w.-]+[ \t]*=[ \t]*(?:[\w./:,&~ \t+-]*|"[^"\\$]*"|'[^'\\$]*')[ \t]*(?:;.*)?$`)
+	plainSection = regexp.MustCompile(`^\[[\w. -]+\][ \t]*$`)
+	perSite      = regexp.MustCompile(`(?i)^\[(?:HOST|PATH)=[\w./-]+\][ \t]*$`)
 )
 
 func mailProgram(user string) string { return filepath.Join(siteBin(user), "sendmail") }
@@ -111,7 +114,7 @@ func (a *Agent) setsMail(of phpSettings) (set bool, failed error) {
 			continue
 		}
 		data, err := os.ReadFile(a.at(path))
-		if err == nil && namesMailProgram(string(data)) {
+		if err == nil && NamesMailProgram(string(data)) {
 			return true, nil
 		}
 		failed = errors.Join(failed, err) // another one can say for certain that there is one
@@ -119,22 +122,32 @@ func (a *Agent) setsMail(of phpSettings) (set bool, failed error) {
 	return false, failed
 }
 
-// namesMailProgram is setsMail for the content of a file.
-func namesMailProgram(data string) bool {
-	oneSite, double, single := false, 0, 0
+// NamesMailProgram is setsMail for the content of a file.
+//
+// It does not read the file as PHP does. It believes only lines that are plain: a comment, a section, and a setting with at most one
+// text that ends in its line. From the first other one on, such as one with a backslash, a text may go on over the lines, so nothing
+// is left out any more until the end of the file, neither a comment nor what is for a single site.
+func NamesMailProgram(data string) bool {
+	plain, oneSite := true, false
 	for line := range strings.SplitSeq(strings.ReplaceAll(data, "\r", "\n"), "\n") {
-		within := double%2 != 0 || single%2 != 0 // a text that goes over several lines
-		if strings.HasPrefix(strings.TrimLeft(line, " \t"), ";") && !within {
-			continue
+		setting := false
+		if plain {
+			switch {
+			case plainComment.MatchString(line):
+				continue
+			case perSite.MatchString(line):
+				oneSite = true
+				continue
+			case plainSection.MatchString(line):
+				oneSite = false
+				continue
+			}
+			setting = plainSetting.MatchString(line)
+			plain = setting
 		}
-		if iniSection.MatchString(line) {
-			oneSite = !within && perSite.MatchString(line)
-		}
-		if !oneSite && mailSetting.MatchString(line) && !defaultMail.MatchString(line) {
+		if (!setting || !oneSite) && mailSetting.MatchString(line) && !defaultMail.MatchString(line) {
 			return true
 		}
-		double += strings.Count(line, `"`)
-		single += strings.Count(line, "'")
 	}
 	return false
 }
