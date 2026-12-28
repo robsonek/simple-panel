@@ -61,7 +61,7 @@ To have `mail()` start another program for all sites with this version of PHP, s
 echo 'sendmail_path = "/usr/bin/msmtp -t"' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
 ```
 
-The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose **Apply the settings again** there. A path to `/usr/sbin/sendmail` with other options than `-t` and `-i` counts as another program too, and with Postfix it waits without end. A `sendmail_path` in a file that you give to PHP with `-c` or `PHPRC` does not count: write `php -d sendmail_path="..."` in its place.
+The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose **Apply the settings again** there. A site can start other versions of PHP on the command line than its own. So as soon as one version has another program there, in `/etc/php/VERSION/cli`, the panel leaves `mail()` on the command line alone for all versions, and with Postfix it waits without end where nothing is set. Write the file for each version then. A path to `/usr/sbin/sendmail` with other options than `-t` and `-i` counts as another program too, and with Postfix it waits without end. A `sendmail_path` in a file that you give to PHP with `-c` or `PHPRC` does not count: write `php -d sendmail_path="..."` in its place.
 
 ## If PHP cannot be updated
 

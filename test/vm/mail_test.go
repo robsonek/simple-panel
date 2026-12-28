@@ -100,6 +100,22 @@ func TestMailWithPostfix(t *testing.T) {
 			t.Errorf("with a setting for all, %s: %s", w.name, out)
 		}
 	}
+	// The site can start another version, whose setting counts there. So ours is on the command line of none then.
+	output(t, "/usr/bin/mv", "/etc/php/8.4/cli/conf.d/99-mail.ini", "/etc/php/8.5/cli/conf.d/99-mail.ini")
+	mustApply(t, open)
+	for _, w := range []way{
+		{"another version from a website", func() string { return php(t, open, "php8.5 /var/www/open.test/public/mail.php") }},
+		{"another version over SSH", func() string {
+			out, _ := visitorOf{t, clientIP(2), open, key}.run("php8.5 public/mail.php")
+			return out
+		}},
+	} {
+		if out := w.run(); !strings.Contains(out, "true at once\n") {
+			t.Errorf("with a setting for another version, %s: %s", w.name, out)
+		}
+	}
+	output(t, "/usr/bin/rm", "/etc/php/8.5/cli/conf.d/99-mail.ini")
+	checkLinesAsPHPReadsThem(t, open)
 	// The default of PHP written down is no other program.
 	for _, name := range []string{"fpm", "cli"} {
 		write(t, "/etc/php/8.4/"+name+"/conf.d/99-mail.ini", "sendmail_path = /usr/sbin/sendmail -t -i\n")
@@ -138,4 +154,28 @@ func TestMailWithPostfix(t *testing.T) {
 	if left := fmt.Sprint(exec.Command("/usr/bin/pgrep", "postdrop").Run()); left == "<nil>" {
 		t.Error("something still waits for Postfix")
 	}
+}
+
+// checkLinesAsPHPReadsThem asks PHP what it makes of a file. If that is another program than its default, ours must not take its
+// place. The value says whether the site has ours: it may also lack it where PHP has the default, but not for a plain one.
+func checkLinesAsPHPReadsThem(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	const path, def = "/etc/php/8.4/cli/conf.d/99-mail.ini", "/usr/sbin/sendmail -t -i"
+	for content, plain := range map[string]bool{
+		";sendmail_path = /x\n": true, "sendmail_path=" + def + "\r\n": true, "sendmail_path = \"" + def + "\" ; c\n": true, "sendmail_path = '" + def + "';c\n": true,
+		"[HOST=b.test]\nsendmail_path = /x\n": true, "[PATH=/var/www/b.test]\nsendmail_path = /x\n": true,
+		"sendmail_path = \"" + def + "; /usr/local/bin/after-mail\"\n": false, "sendmail_path = '" + def + "; /x'\n": false, "sendmail_path = \"" + def + "\"\" -f x\"\n": false,
+		"sendmail_path = \"" + def + " \\\"a\\\"\"\n": false, "sendmail_path = \"" + def + "\n; more\"\n": false, "sendmail_path = " + def + " # c\n": false,
+		"a=1\rsendmail_path = /x\r": false, "[mail function]sendmail_path = /x\n": false, "[HOST]\nsendmail_path = /x\n": false, "[ HOST=b.test]\nsendmail_path = /x\n": false,
+		"o = \"\n[HOST=b.test]\n\"\nsendmail_path = /x\n": false, "sendmail_path = /x\n[HOST=b.test]\n[c]\nsendmail_path = " + def + "\n": false,
+	} {
+		write(t, path, content)
+		said := output(t, "/usr/bin/php8.4", "-r", "echo ini_get('sendmail_path');")
+		mustApply(t, spec)
+		ours := strings.Contains(string(readOptional("/etc/simple-panel/bin/"+spec.User.String()+"/mail.ini")), "\nsendmail_path = ")
+		if ours != plain || (said == def) != plain {
+			t.Errorf("%q: PHP has %q, and the site has ours: %t", content, said, ours)
+		}
+	}
+	output(t, "/usr/bin/rm", path)
 }

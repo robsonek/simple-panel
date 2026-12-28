@@ -117,21 +117,24 @@ func TestWhoSetsSendmailPath(t *testing.T) {
 		path, content string
 		fpm, cli      bool // ours counts
 	}{
-		"nobody":                             {"/etc/php/8.3/fpm/php.ini", ";sendmail_path =\n; sendmail_path = x\nxsendmail_path = 1\n", true, true},
-		"php.ini of PHP-FPM":                 {"/etc/php/8.3/fpm/php.ini", "[mail function]\n sendmail_path = /usr/bin/msmtp -t\n", false, true},
-		"a file for PHP-FPM":                 {"/etc/php/8.3/fpm/conf.d/99-mail.ini", "sendmail_path=\"/usr/bin/msmtp -t\"", false, true},
-		"php.ini for the CLI":                {"/etc/php/8.3/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
-		"php-cli.ini":                        {"/etc/php/8.3/cli/php-cli.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
-		"the default":                        {"/etc/php/8.3/fpm/php.ini", "sendmail_path = \"/usr/sbin/sendmail -t -i\"  ; of PHP\n", true, true},
-		"that of Postfix, but with a sender": {"/etc/php/8.3/cli/conf.d/99-mail.ini", "sendmail_path = /usr/sbin/sendmail -t -i -f me@example.com\n", true, false},
-		"none":                               {"/etc/php/8.3/fpm/php.ini", "sendmail_path =\n", false, true},
-		"the last one counts":                {"/etc/php/8.3/fpm/php.ini", "sendmail_path = /usr/bin/msmtp -t\nsendmail_path = /usr/sbin/sendmail -t -i\n", true, true},
-		"for one site alone":                 {"/etc/php/8.3/fpm/php.ini", "[HOST=b.test]\nsendmail_path = /usr/bin/msmtp -t\n [Path=/var/www/b.test]\nsendmail_path = x\n[mail function]\n", true, true},
-		"for all after that":                 {"/etc/php/8.3/fpm/php.ini", "[HOST=b.test]\n[mail function]\nsendmail_path = /usr/bin/msmtp -t\n", false, true},
-		"another version":                    {"/etc/php/8.4/fpm/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
+		"nobody":                               {"/etc/php/8.3/fpm/php.ini", ";sendmail_path =\n; sendmail_path = x\nxsendmail_path = 1\n", true, true},
+		"php.ini of PHP-FPM":                   {"/etc/php/8.3/fpm/php.ini", "[mail function]\n sendmail_path = /usr/bin/msmtp -t\n", false, true},
+		"a file for PHP-FPM":                   {"/etc/php/8.3/fpm/conf.d/99-mail.ini", "sendmail_path=\"/usr/bin/msmtp -t\"", false, true},
+		"php.ini for the CLI":                  {"/etc/php/8.3/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
+		"php-cli.ini":                          {"/etc/php/8.3/cli/php-cli.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
+		"the default":                          {"/etc/php/8.3/fpm/php.ini", "sendmail_path = \"/usr/sbin/sendmail -t -i\"  ; of PHP\n", true, true},
+		"that of Postfix, but with a sender":   {"/etc/php/8.3/cli/conf.d/99-mail.ini", "sendmail_path = /usr/sbin/sendmail -t -i -f me@example.com\n", true, false},
+		"none":                                 {"/etc/php/8.3/fpm/php.ini", "sendmail_path =\n", false, true},
+		"two, and nobody asks PHP":             {"/etc/php/8.3/fpm/php.ini", "sendmail_path = /usr/bin/msmtp -t\nsendmail_path = /usr/sbin/sendmail -t -i\n", false, true},
+		"for one site alone":                   {"/etc/php/8.3/fpm/php.ini", "[HOST=b.test]\nsendmail_path = /usr/bin/msmtp -t\n[Path=/var/www/b.test]\nsendmail_path = x\n[mail function]\n", true, true},
+		"for all after that":                   {"/etc/php/8.3/fpm/php.ini", "[HOST=b.test]\n[mail function]\nsendmail_path = /usr/bin/msmtp -t\n", false, true},
+		"another version for the command line": {"/etc/php/8.4/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
+		"one that is gone":                     {"/etc/php/8.2/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
+		"another version":                      {"/etc/php/8.4/fpm/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
 	} {
 		s := newServer(t)
 		s.write(tt.path, tt.content)
+		s.write("/usr/bin/php8.4", "")
 		// PHP leaves these out.
 		s.write("/etc/php/8.3/cli/conf.d/directory.ini/x", "")
 		if err := os.Symlink("99-loop.ini", s.at("/etc/php/8.3/cli/conf.d/99-loop.ini")); err != nil {
@@ -216,4 +219,47 @@ func TestASettingOfPHPThatCannotBeRead(t *testing.T) {
 	}
 	spec.Enabled = false
 	s.apply(spec)
+}
+
+// What PHP 8.6 has said for each of these files. If it has another program than the default, ours must never take its place.
+func TestLinesThatSetSendmailPath(t *testing.T) {
+	const def = "/usr/sbin/sendmail -t -i"
+	for content, php := range map[string]string{
+		"other = 1\n":                                 def,
+		";sendmail_path = /x\n":                       def,
+		"sendmail_path = " + def + "\n":               def,
+		"sendmail_path=" + def + "\r\n":               def,
+		"sendmail_path = " + def + ";c\n":             def,
+		"\tsendmail_path\t=\t\"" + def + "\" ; c\n":   def,
+		"sendmail_path = '" + def + "' ; c\n":         def,
+		"[HOST=b]\nsendmail_path = /x\n":              def,
+		"[path=/b]\nsendmail_path = /x\n":             def,
+		"o = \"\n;\"\n[HOST=b]\nsendmail_path = /x\n": def,
+
+		"sendmail_path = \"" + def + "; /x\"\n":                            def + "; /x",
+		"sendmail_path = '" + def + "; /x'\n":                              def + "; /x",
+		"sendmail_path = \"" + def + "\" -f x\n":                           def + "-f x",
+		"sendmail_path = \"" + def + "\"\" -f x\"\n":                       def + " -f x",
+		"sendmail_path = '" + def + "' '/x'\n":                             def + " /x",
+		"sendmail_path = \"" + def + " \\\"a\\\"\"\n":                      def + ` "a"`,
+		"sendmail_path = \"" + def + "\n; more\"\n":                        def + "\n; more",
+		"sendmail_path = " + def + " # c\n":                                def + " # c",
+		"sendmail_path = " + def + " | /x\n":                               "0",
+		"sendmail_path =\n":                                                "",
+		"a=1\rsendmail_path = /x\r":                                        "/x",
+		"\ufeffsendmail_path = /x\n":                                       "/x",
+		"[mail function]sendmail_path = /x\n":                              "/x",
+		"[HOST]\nsendmail_path = /x\n":                                     "/x",
+		"[ HOST=b]\nsendmail_path = /x\n":                                  "/x",
+		"o = \"\n[HOST=b]\n\"\nsendmail_path = /x\n":                       "/x",
+		"o = '\n;\n[HOST=b]\n'\nsendmail_path = /x\n":                      "/x",
+		"sendmail_path = /x\no = \"\nsendmail_path = " + def + "\n\"\n":    "/x",
+		"sendmail_path = /x\n[HOST=b\n]\nsendmail_path = " + def + "\n":    "/x",
+		"sendmail_path = /x\nbroken = (\nsendmail_path = " + def + "\n":    "/x",
+		"sendmail_path = /x\n[HOST=b]\n[c]\nsendmail_path = " + def + "\n": "/x",
+	} {
+		if own := namesMailProgram(content); own != (php != def) {
+			t.Errorf("%q: %t, and PHP has %q", content, own, php)
+		}
+	}
 }
