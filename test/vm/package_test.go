@@ -32,8 +32,8 @@ import (
 // Two versions of the package, which run.sh builds for tests that install it, see
 // needs_packages there.
 const (
-	oldDeb, oldVersion = "/tmp/simple-panel_old.deb", "1.0.0~test1"
-	newDeb, newVersion = "/tmp/simple-panel_new.deb", "1.0.0~test2"
+	oldDeb, oldVersion = "/tmp/simple-panel_old.deb", "999.0.0~test1"
+	newDeb, newVersion = "/tmp/simple-panel_new.deb", "999.0.0~test2"
 )
 
 const (
