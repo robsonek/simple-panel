@@ -149,7 +149,8 @@ func TestWhatSitesTakeOfTheDisk(t *testing.T) {
 		pid := "0"
 		eventually(t, "the count to run", func() bool {
 			pid = property(t, usageUnit, "MainPID")
-			return pid != "0" && exists("/proc/"+pid+"/root/var/count/files/many")()
+			// Before that name, it is systemd that still prepares the service, as root.
+			return pid != "0" && exists("/proc/"+pid+"/root/var/count/files/many")() && string(readOptional("/proc/"+pid+"/comm")) == "simple-panel\n"
 		})
 		return pid
 	}
@@ -167,7 +168,8 @@ func TestWhatSitesTakeOfTheDisk(t *testing.T) {
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		if got := strings.Join(names, " "); got != want {
+		// The last one is there if /tmp is on the disk and not in the memory.
+		if got := strings.TrimSuffix(strings.Join(names, " "), " tmp0"); got != want {
 			t.Errorf("it sees %q in %s, want %q", got, path, want)
 		}
 	}
@@ -219,4 +221,16 @@ func TestTheAgentCountsSitesByItself(t *testing.T) {
 		}
 		time.Sleep(5 * time.Second)
 	}
+	usage, err := call[api.DiskUsage](t, api.OpDiskUsage, struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(usage.Disks) == 0 || !slices.Contains(usage.Disks[0].Holds, api.UseFiles) || !slices.Contains(usage.Disks[0].Holds, api.UseDatabases) || usage.Disks[0].Files == 0 || usage.Disks[0].Free == 0 || time.Since(usage.Looked) > 15*time.Minute {
+		t.Errorf("disks: %+v", usage)
+	}
+	eventually(t, "what MariaDB takes", func() bool {
+		usage, err = call[api.DiskUsage](t, api.OpDiskUsage, struct{}{})
+		return err == nil && len(usage.Others) == 2 && usage.Others[1].Bytes > 10<<20
+	})
+	t.Logf("%+v", usage)
 }

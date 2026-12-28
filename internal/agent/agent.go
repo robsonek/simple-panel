@@ -110,6 +110,7 @@ type Agent struct {
 
 	disks diskLook
 
+	usage  usageKeeper
 	tried  map[ident.Domain]attempt   // only for countSites
 	lateAt map[ident.Domain]time.Time // from when on a count is overdue; with mu
 
