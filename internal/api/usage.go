@@ -170,10 +170,13 @@ type Growing struct {
 	// Unsure are those that could not be counted as a whole, by the same names, those that failed first.
 	Unsure     []string
 	MoreUnsure int
-	// Open is how many other sites were not counted twice in the time in question, and OpenOthers has UseBackups and
-	// UseMariaDB if that is so for them.
+	// Open is how many other sites were not counted twice in the time in question, or not lately, and OpenOthers has
+	// UseBackups and UseMariaDB if that is so for them.
 	Open       int
 	OpenOthers []string
+	// Steady is how many sites have something on this disk and have certainly not grown much. A site that has nothing there
+	// is in none of these.
+	Steady int
 }
 
 // Grown is a site, by its domain, or UseBackups or UseMariaDB, with its growth between two counts.

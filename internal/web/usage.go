@@ -359,11 +359,7 @@ func (h *health) aboutGrowth(now time.Time) {
 		if g == nil {
 			continue
 		}
-		free := disk.Free
-		if g.Files {
-			free = disk.FreeFiles
-		}
-		w := warning{Key: key, Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: diskLink, Title: fmt.Sprintf("The disk with %s will be full in about %s", disk.Path, inAbout(g.Left)), Text: growthText(g, free)}
+		w := warning{Key: key, Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: diskLink, Title: fmt.Sprintf("The disk with %s will be full in about %s", disk.Path, inAbout(g.Left)), Text: growthText(g, disk)}
 		if g.Files {
 			w.Title = fmt.Sprintf("The disk with %s will have no room for another file in about %s", disk.Path, inAbout(g.Left))
 		}
@@ -391,9 +387,12 @@ func inAbout(left time.Duration) string {
 	return count(left/(24*time.Hour), "day")
 }
 
-// growthText says what to do, how fast it is, and who it is as far as that is certain. A mail has only its beginning. free
-// is what was left when the agent looked.
-func growthText(g *api.Growing, free uint64) string {
+// growthText says what to do, how fast it is, and who it is as far as that is certain. A mail has only its beginning.
+// disk is as the agent has seen it: nothing is said about what is not on it.
+func growthText(g *api.Growing, disk api.DiskUse) string {
+	holds := func(parts ...string) bool {
+		return slices.ContainsFunc(parts, func(part string) bool { return slices.Contains(disk.Holds, part) })
+	}
 	amount := func(n int64) string {
 		if g.Files {
 			return groupedDigits(n) + " files"
@@ -402,7 +401,11 @@ func growthText(g *api.Growing, free uint64) string {
 	}
 	unsigned := func(n uint64) string { return amount(int64(min(n, 1<<62))) }
 	in := map[time.Duration]string{20 * time.Minute: "20 minutes", 2 * time.Hour: "2 hours", 24 * time.Hour: "day"}
-	text := fmt.Sprintf("Make room before that, or get a larger disk: the page Disk space says what takes the most, and how to make room. It grows by about %s every %s.", unsigned(g.Pace), cmp.Or(in[g.Span], g.Span.String()))
+	text := "Make room before that, or get a larger disk: the page Disk space says what takes the most, and how to make room."
+	if len(disk.Holds) == 0 {
+		text = "Make room before that, or get a larger disk. The panel counts nothing that is on this one, so look on the server what takes the most."
+	}
+	text += fmt.Sprintf(" It grows by about %s every %s.", unsigned(g.Pace), cmp.Or(in[g.Span], g.Span.String()))
 	named := func(names []string) (all []string) {
 		for _, name := range names {
 			all = append(all, cmp.Or(otherTitles[name], name))
@@ -427,10 +430,19 @@ func growthText(g *api.Growing, free uint64) string {
 			grown = append(grown, fmt.Sprintf("%s by %s from %s to %s", cmp.Or(otherTitles[one.Name], one.Name), amount(one.More), one.From.UTC().Format("2 Jan, 15:04"), one.To.UTC().Format("2 Jan, 15:04 UTC")))
 		}
 		text += " This has grown: " + strings.Join(grown, "; ") + others(g.MoreBy) + "."
-	case g.Open == 0 && len(g.Unsure) == 0:
+	case len(disk.Holds) == 0 || g.Open > 0:
+	case g.Steady > 0 && len(g.Unsure) > 0:
+		text += " None of the sites that could be counted has grown much."
+	case g.Steady > 0 && len(g.OpenOthers) > 0:
+		text += " None of the sites has grown much."
+	case g.Steady > 0:
 		text += " None of the sites has grown much: look at Everything else on the page Disk space."
-	case g.Open == 0:
-		text += " None of the sites that could be counted has grown much: look at Everything else on the page Disk space."
+	case len(g.Unsure)+len(g.OpenOthers) == 0:
+		text += " Nothing that the panel counts there has grown much: look at Everything else on the page Disk space."
+	}
+	free := disk.Free
+	if g.Files {
+		free = disk.FreeFiles
 	}
 	left := unsigned(g.Room) + " were left"
 	if g.Files {
@@ -455,7 +467,20 @@ func growthText(g *api.Growing, free uint64) string {
 		}
 		text += " Not counted as a whole, so nobody can tell for: " + list + "."
 	}
-	text += " Once the disk is full, databases stop and uploads fail."
+	var ends []string
+	if holds(api.UseDatabases, api.UseMariaDB) {
+		ends = append(ends, "databases stop")
+	}
+	if holds(api.UseFiles, api.UseTemporary) {
+		ends = append(ends, "uploads fail")
+	}
+	if holds(api.UseBackups) {
+		ends = append(ends, "backups on this server stop")
+	}
+	if len(ends) == 0 {
+		ends = []string{"nothing can be written to it any more"}
+	}
+	text += " Once the disk is full, " + enumerate(ends) + "."
 	if site {
 		text += " If nobody knows why a site grows, disable it until somebody does: its files stay, and its programs end."
 	}

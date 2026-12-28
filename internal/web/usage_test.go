@@ -101,11 +101,11 @@ func TestADiskThatFills(t *testing.T) {
 		{api.Growing{Span: 20 * time.Minute, Pace: 2 * gb, Room: 93 * gb, Left: 38 * time.Minute, Open: 3}, "danger",
 			[]string{"will be full in about 40 minutes", "every 20 minutes. It is not known yet how much 3 sites grew: that is being counted, which usually takes some hours."}, "disable"},
 		{api.Growing{Span: 24 * time.Hour, Pace: 2 * gb, Room: 93 * gb, Left: 9 * day, By: []api.Grown{{Name: "a.example", More: gb, From: from, To: p.time}}, MoreBy: 1, Open: 1, OpenOthers: []string{api.UseBackups, api.UseMariaDB}, Unsure: []string{"b.example", "c.example", "d.example"}, MoreUnsure: 4}, "warning",
-			[]string{"will be full in about 9 days", "every day. This", "UTC and 1 other. It is not known yet how much 1 site, the backups on this server and MariaDB itself grew:", "nobody can tell for: b.example, c.example, d.example and 4 others. Once the disk is full, databases stop and uploads fail. If nobody knows why"}, "fullest"},
-		{api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 80 * gb, Left: 13 * day}, "warning",
+			[]string{"will be full in about 9 days", "every day. This", "UTC and 1 other. It is not known yet how much 1 site, the backups on this server and MariaDB itself grew:", "nobody can tell for: b.example, c.example, d.example and 4 others. Once the disk is full, databases stop, uploads fail and backups on this server stop. If nobody knows why"}, "fullest"},
+		{api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 80 * gb, Left: 13 * day, Steady: 1}, "warning",
 			[]string{"every day. None of the sites has grown much: look at Everything else on the page Disk space. At the fullest moment of the last day, only 80.0 GB were left, and the time is counted from that."}, "disable"},
-		{api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 85 * gb, Left: 13 * day, OpenOthers: []string{api.UseBackups}, Unsure: []string{"b.example", api.UseMariaDB}}, "warning",
-			[]string{"every day. None of the sites that could be counted has grown much: look at Everything else on the page Disk space. It is not known yet how much the backups on this server grew:", "nobody can tell for: b.example and MariaDB itself."}, "fullest"},
+		{api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 85 * gb, Left: 13 * day, Steady: 1, OpenOthers: []string{api.UseBackups}, Unsure: []string{"b.example", api.UseMariaDB}}, "warning",
+			[]string{"every day. None of the sites that could be counted has grown much. It is not known yet how much the backups on this server grew:", "nobody can tell for: b.example and MariaDB itself."}, "fullest"},
 		{api.Growing{Span: 2 * time.Hour, Pace: gb, Room: 93 * gb, Left: 20 * time.Hour, By: []api.Grown{{Name: api.UseBackups, More: 9 * gb, From: from, To: p.time}}}, "warning", []string{"This has grown: the backups on this server by 9.0 GB"}, "disable"},
 		{api.Growing{Files: true, Span: 24 * time.Hour, Pace: 5000, Room: 79_000, Left: 15 * day}, "warning", []string{"no room for another file in about 15 days"}, "fullest"},
 		{api.Growing{Files: true, Span: 24 * time.Hour, Pace: 5000, Room: 50_000, Left: 20 * time.Hour, By: []api.Grown{{Name: "a.example", More: 15000, From: from, To: p.time}}, Unsure: []string{"a.example"}}, "warning",
@@ -138,6 +138,57 @@ func TestADiskThatFills(t *testing.T) {
 	}
 }
 
+// What a warning says about a disk that holds only a part of what is counted.
+func TestAWarningIsAboutItsDisk(t *testing.T) {
+	const (
+		page, other     = "the page Disk space says what takes the most", "look at Everything else on the page Disk space."
+		databases       = "Once the disk is full, databases stop."
+		nothing, noSite = "Nothing that the panel counts there has grown much: " + other, "None of the sites"
+	)
+	backups := []string{api.UseBackups}
+	grown := []api.Grown{{Name: api.UseBackups, More: gb}}
+	for name, tt := range map[string]struct {
+		holds     []string
+		g         api.Growing
+		want, not []string
+	}{
+		"only the backups":                 {backups, api.Growing{}, []string{page, nothing, "Once the disk is full, backups on this server stop."}, []string{noSite, "databases", "uploads"}},
+		"only the backups, which grow":     {backups, api.Growing{By: grown}, []string{"This has grown: the backups on this server by 1.0 GB"}, []string{noSite, "grown much", "disable"}},
+		"only the backups, not yet known":  {backups, api.Growing{OpenOthers: backups}, []string{"It is not known yet how much the backups on this server grew"}, []string{"site", "grown much"}},
+		"only the backups, which failed":   {backups, api.Growing{Unsure: backups}, []string{"nobody can tell for: the backups on this server."}, []string{noSite, "grown much", "not known yet"}},
+		"only MariaDB":                     {[]string{api.UseDatabases, api.UseMariaDB}, api.Growing{Steady: 2}, []string{noSite + " has grown much: " + other, databases}, []string{"uploads", "backups"}},
+		"only MariaDB, and no databases":   {[]string{api.UseDatabases, api.UseMariaDB}, api.Growing{}, []string{nothing, databases}, []string{noSite}},
+		"MariaDB is not known yet":         {[]string{api.UseDatabases, api.UseMariaDB}, api.Growing{Steady: 2, OpenOthers: []string{api.UseMariaDB}}, []string{noSite + " has grown much. It is not known yet how much MariaDB itself grew"}, []string{other}},
+		"only temporary files":             {[]string{api.UseTemporary}, api.Growing{Steady: 1}, []string{noSite, "Once the disk is full, uploads fail."}, []string{"databases", "backups"}},
+		"only the logs":                    {[]string{api.UseLogs}, api.Growing{Steady: 1}, []string{noSite, "Once the disk is full, nothing can be written to it any more."}, []string{"databases", "uploads"}},
+		"some sites are not known yet":     {everyPart, api.Growing{Steady: 1, Open: 2}, []string{"It is not known yet how much 2 sites grew"}, []string{"grown much"}},
+		"the system, and nothing to count": {[]string{}, api.Growing{}, []string{"The panel counts nothing that is on this one, so look on the server what takes the most.", "nothing can be written to it any more."}, []string{page, "Everything else", "grown much", "site", "databases"}},
+	} {
+		tt.g.Span, tt.g.Pace, tt.g.Room = 24*time.Hour, gb, 20*gb
+		text := growthText(&tt.g, api.DiskUse{Disk: api.Disk{Free: 20 * gb}, Holds: tt.holds})
+		for _, want := range tt.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: %q lacks %q", name, text, want)
+			}
+		}
+		for _, not := range tt.not {
+			if strings.Contains(text, not) {
+				t.Errorf("%s: %q in %q", name, not, text)
+			}
+		}
+	}
+	// Two disks fill at the same time, and each says its own.
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	p.usage = func(u *api.DiskUsage) {
+		u.Disks[0].Growing = &api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 93 * gb, Left: 9 * day, By: []api.Grown{{Name: "a.example", More: gb}}}
+		u.Disks = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/var/backups", Free: 5 * gb}, Holds: backups, Growing: &api.Growing{Span: 2 * time.Hour, Pace: gb, Room: 5 * gb, Left: 10 * time.Hour, By: grown}})
+	}
+	if all := p.serverReport().Problems; len(all) != 2 || !strings.Contains(all[0].Text, "a.example") || strings.Contains(all[0].Text, "the backups on this server by") || !strings.Contains(all[1].Text, "the backups on this server by") || strings.Contains(all[1].Text, "a.example") || strings.Contains(all[1].Text, "disable") {
+		t.Errorf("%+v", all)
+	}
+}
+
 // A mail has only the beginning of a text, and nothing that a site has chosen may push out who has grown.
 func TestTheMailNamesWhoHasGrown(t *testing.T) {
 	const inMail = 1000 // mostText in internal/notify
@@ -146,7 +197,7 @@ func TestTheMailNamesWhoHasGrown(t *testing.T) {
 		name := strings.Repeat("a", 60) + "." + strings.Repeat("b", api.MaxSiteDomain-63) + "." + string(rune('x'+i))
 		g.By = append(g.By, api.Grown{Name: name[:min(len(name), api.MaxSiteDomain)], More: 1 << 40, From: time.Now(), To: time.Now()})
 	}
-	text := growthText(g, 1<<50)
+	text := growthText(g, api.DiskUse{Disk: api.Disk{Free: 1 << 50}, Holds: everyPart})
 	for _, one := range g.By[:2] {
 		if at := strings.Index(text, one.Name); at < 0 || at+len(one.Name) > inMail {
 			t.Errorf("%s is at %d", one.Name, at)

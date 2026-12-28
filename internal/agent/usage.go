@@ -852,7 +852,7 @@ func (a *Agent) diskUsage(_ context.Context, req api.DiskUsageQuery, _ rpc.Progr
 		usage.Disks, usage.UnknownDisks, usage.Others, usage.Looked = now.Disks, now.Unknown, now.Others, now.Looked
 		for i := range usage.Disks {
 			if g := now.Growing[usage.Disks[i].Path]; g != nil {
-				usage.Disks[i].Growing = g.explain(usage.Disks[i], records, now.Others, now.Before)
+				usage.Disks[i].Growing = g.explain(usage.Disks[i], records, now.Others, now.Before, a.now())
 			}
 		}
 	}

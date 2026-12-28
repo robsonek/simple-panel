@@ -44,6 +44,9 @@ const (
 	mostGrown = 3 // sites that a warning names
 )
 
+// siteParts are those of usagePlaces that can have something of a site.
+var siteParts = []string{api.UseFiles, api.UseTemporary, api.UseLogs, api.UseRedis, api.UseDatabases}
+
 // diskSample is what a file system said.
 type diskSample struct {
 	Time                         time.Time
@@ -212,9 +215,9 @@ func levelAt(samples []diskSample, at time.Time, files bool) (level uint64, know
 }
 
 // explain says who has grown on a disk that fills, as far as that is certain: only two complete counts that both lie
-// within the time in question say by how much something has grown. others are the last counts of the rest, and before has
-// all that are kept.
-func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecord, others []api.OtherUse, before map[string][]api.OtherUse) *api.Growing {
+// within the time in question say by how much something has grown. It is only about what the disk holds: one with nothing
+// but the backups says nothing about sites. others are the last counts of the rest, and before has all that are kept.
+func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecord, others []api.OtherUse, before map[string][]api.OtherUse, now time.Time) *api.Growing {
 	all := &api.Growing{Files: g.Files, Span: g.Span, Pace: g.Pace, Room: g.Room, Left: g.Left}
 	used, _ := diskSample{Used: d.Used, Files: d.Files}.of(g.Files)
 	// After somebody has made room, less can be used than when it began. Then a thousandth of all is what matters.
@@ -225,11 +228,14 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 		}
 		return a.Bytes
 	}
-	add := func(name string, first, last int64, from, to time.Time) {
-		if last-first >= matters {
+	add := func(name string, first, last int64, from, to time.Time) (grown bool) {
+		if grown = last-first >= matters; grown {
 			all.By = append(all.By, api.Grown{Name: name, More: last - first, From: from, To: to})
 		}
+		return grown
 	}
+	// What was counted before that can have grown since.
+	lately := now.Add(-max(g.Span, usageEvery))
 	type unsure struct {
 		name   string
 		failed bool
@@ -240,11 +246,15 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 		if last != nil {
 			holds = last.Here(holds)
 		}
+		if !slices.ContainsFunc(holds, func(part string) bool { return slices.Contains(siteParts, part) }) {
+			continue // nothing of a site can be there
+		}
 		if record.Failed != "" || last != nil && last.AtLeastOn(holds) {
-			if slices.Contains(holds, api.UseFiles) || last != nil && (size(last.On(holds)) > 0 || last.AtLeastOn(holds)) {
-				unsures = append(unsures, unsure{domain.String(), record.Failed != ""})
-			}
+			unsures = append(unsures, unsure{domain.String(), record.Failed != ""})
 			continue
+		}
+		if last != nil && last.On(holds) == (api.Amount{}) && !last.Time.Before(lately) {
+			continue // it has nothing there
 		}
 		counts := slices.DeleteFunc(slices.Clone(record.Counts), func(c api.SiteCount) bool {
 			return c.Time.Before(g.From) || c.AtLeastOn(holds) || c.OwnDisk != last.OwnDisk
@@ -254,7 +264,14 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 			continue
 		}
 		first := counts[0]
-		add(domain.String(), size(first.On(holds)), size(last.On(holds)), first.Time, last.Time)
+		if add(domain.String(), size(first.On(holds)), size(last.On(holds)), first.Time, last.Time) {
+			continue
+		}
+		if last.Time.Before(lately) {
+			all.Open++
+		} else {
+			all.Steady++
+		}
 	}
 	for _, name := range []string{api.UseBackups, api.UseMariaDB} {
 		if !slices.Contains(d.Holds, name) {
@@ -271,7 +288,9 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 			continue
 		}
 		first, last := counts[0], counts[len(counts)-1]
-		add(name, size(first.Amount), size(last.Amount), first.Time, last.Time)
+		if !add(name, size(first.Amount), size(last.Amount), first.Time, last.Time) && last.Time.Before(lately) {
+			all.OpenOthers = append(all.OpenOthers, name)
+		}
 	}
 	slices.SortFunc(all.By, func(x, y api.Grown) int { return cmp.Or(cmp.Compare(y.More, x.More), cmp.Compare(x.Name, y.Name)) })
 	if more := len(all.By) - mostGrown; more > 0 {

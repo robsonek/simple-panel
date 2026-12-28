@@ -432,7 +432,7 @@ func TestWhoHasGrown(t *testing.T) {
 		{"one that is not whole now", 20, files, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 13}, true)}, nil, "unsure a.test"},
 		{"one that has failed", 20, files, map[string]*usageRecord{"a.test": failed(counts{0: 1, 1: 13}), "b.test": failed(nil)}, nil, "unsure a.test, unsure b.test"},
 		{"those that failed first", 20, files, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 1}, true), "b.test": partial(counts{0: 1, 1: 1}, true), "c.test": partial(counts{0: 1, 1: 1}, true), "d.test": partial(counts{0: 1, 1: 1}, true), "z.test": failed(nil)}, nil, "unsure z.test, unsure a.test, unsure b.test, and 2 unsure"},
-		{"another disk", 20, []string{api.UseDatabases}, map[string]*usageRecord{"a.test": record(counts{0: 1, 1: 2}), "b.test": failed(nil), "c.test": failed(counts{0: 1})}, nil, "a.test 500 12-13, unsure c.test"},
+		{"another disk", 20, []string{api.UseDatabases}, map[string]*usageRecord{"a.test": record(counts{0: 1, 1: 2}), "b.test": failed(nil), "c.test": failed(counts{0: 1})}, nil, "a.test 500 12-13, unsure b.test, unsure c.test"},
 		{"a closed directory, and only databases here", 1000, []string{api.UseDatabases}, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 2}, true)}, nil, "a.test 500 12-13"},
 		{"backups that were never counted", 20, both, nil, nil, "open backups"},
 		{"backups from before", 20, both, nil, others, "open backups"},
@@ -445,7 +445,7 @@ func TestWhoHasGrown(t *testing.T) {
 			records[domain(t, name)] = r
 		}
 		g := &diskGrowth{Span: time.Hour, From: from, Used: 60 * gb}
-		got := g.explain(api.DiskUse{Disk: api.Disk{Path: "/", Used: (60 + tt.grew) * gb}, Holds: tt.holds}, records, latest(tt.others), tt.others)
+		got := g.explain(api.DiskUse{Disk: api.Disk{Path: "/", Used: (60 + tt.grew) * gb}, Holds: tt.holds}, records, latest(tt.others), tt.others, from.Add(3*time.Hour))
 		if say(got) != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, say(got), tt.want)
 		}
@@ -470,16 +470,80 @@ func TestWhoHasGrown(t *testing.T) {
 		"next to nothing":        {20 * gb, files, little(4096), nil, ""},
 		"after room was made":    {20 * gb, files, little(gb), nil, "a.test 1 12-13"},
 	} {
-		if got := say((&diskGrowth{From: from, Used: 60 * gb}).explain(api.DiskUse{Disk: api.Disk{Used: tt.used}, Holds: tt.holds}, tt.records, latest(tt.others), tt.others)); got != tt.want {
+		if got := say((&diskGrowth{From: from, Used: 60 * gb}).explain(api.DiskUse{Disk: api.Disk{Used: tt.used}, Holds: tt.holds}, tt.records, latest(tt.others), tt.others, from.Add(3*time.Hour))); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
 	// In files, nothing is about bytes.
 	g := &diskGrowth{Files: true, From: from, Used: 100}
 	backups := map[string][]api.OtherUse{api.UseBackups: {{Time: from, Amount: api.Amount{Files: 5}}, {Time: from.Add(time.Hour), Amount: api.Amount{Files: 9, Bytes: 7}}}}
-	got := g.explain(api.DiskUse{Disk: api.Disk{Used: 1 << 60, Files: 120}, Holds: both}, map[ident.Domain]*usageRecord{domain(t, "a.test"): record(counts{0: 1, 1: 13})}, latest(backups), backups)
+	got := g.explain(api.DiskUse{Disk: api.Disk{Used: 1 << 60, Files: 120}, Holds: both}, map[ident.Domain]*usageRecord{domain(t, "a.test"): record(counts{0: 1, 1: 13})}, latest(backups), backups, from.Add(3*time.Hour))
 	if say(got) != "a.test 12 12-13, backups 4 12-13" || !got.Files {
 		t.Errorf("%q", say(got))
+	}
+}
+
+// A warning only says something about what can be on its disk. The server has a site with everything, one without a
+// database, one that has failed, one that is new and one with a disk of its own.
+func TestWhoCanHaveGrownOnEachDisk(t *testing.T) {
+	from := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	now := from.Add(5 * day)
+	small := api.Amount{Bytes: gb, Files: 9}
+	at := func(ago time.Duration, change func(c *api.SiteCount)) api.SiteCount {
+		c := api.SiteCount{Time: now.Add(-ago), Files: small, Temporary: small, Logs: small, Redis: small, Databases: []api.DatabaseUse{{Amount: small}}}
+		change(&c)
+		return c
+	}
+	same := func(*api.SiteCount) {}
+	bare := func(c *api.SiteCount) { c.Databases, c.Temporary, c.Redis = nil, api.Amount{}, api.Amount{} }
+	own := func(c *api.SiteCount) { c.OwnDisk, c.Files.Bytes = true, 70*gb-int64(now.Sub(c.Time)/time.Hour)*gb }
+	records := map[ident.Domain]*usageRecord{
+		domain(t, "all.test"):    {Counts: []api.SiteCount{at(3*day, same), at(time.Hour, same)}},
+		domain(t, "bare.test"):   {Counts: []api.SiteCount{at(3*day, bare), at(time.Hour, bare)}},
+		domain(t, "failed.test"): {Counts: []api.SiteCount{at(3*day, same), at(time.Hour, same)}, Failed: "no"},
+		domain(t, "new.test"):    {},
+		domain(t, "own.test"):    {Counts: []api.SiteCount{at(3*day, own), at(time.Hour, own)}},
+	}
+	steady := func(name string) []api.OtherUse {
+		return []api.OtherUse{{Name: name, Time: now.Add(-3 * day), Amount: small}, {Name: name, Time: now.Add(-time.Hour), Amount: small}}
+	}
+	before := map[string][]api.OtherUse{api.UseBackups: steady(api.UseBackups), api.UseMariaDB: steady(api.UseMariaDB)}
+	others := []api.OtherUse{before[api.UseBackups][1], before[api.UseMariaDB][1]}
+	for name, tt := range map[string]struct {
+		holds        []string
+		steady, open int
+		unsure       []string
+		openOthers   []string
+	}{
+		"everything":                {append(slices.Clone(siteParts), api.UseBackups, api.UseMariaDB), 3, 1, []string{"failed.test"}, nil},
+		"only the backups":          {[]string{api.UseBackups}, 0, 0, nil, nil},
+		"only MariaDB":              {[]string{api.UseDatabases, api.UseMariaDB}, 2, 1, []string{"failed.test"}, nil},
+		"only temporary files":      {[]string{api.UseTemporary}, 2, 1, []string{"failed.test"}, nil},
+		"only the logs":             {[]string{api.UseLogs}, 3, 1, []string{"failed.test"}, nil},
+		"only the files":            {[]string{api.UseFiles}, 2, 1, []string{"failed.test"}, nil}, // not own.test
+		"the system, and no more":   {[]string{}, 0, 0, nil, nil},
+		"the backups, and the logs": {[]string{api.UseLogs, api.UseBackups}, 3, 1, []string{"failed.test"}, nil},
+	} {
+		got := (&diskGrowth{Span: day, From: from, Used: 60 * gb}).explain(api.DiskUse{Disk: api.Disk{Used: 80 * gb}, Holds: tt.holds}, records, others, before, now)
+		if len(got.By) > 0 || got.Steady != tt.steady || got.Open != tt.open || !slices.Equal(got.Unsure, tt.unsure) || !slices.Equal(got.OpenOthers, tt.openOthers) {
+			t.Errorf("%s: %+v", name, got)
+		}
+		// Whoever was counted two days ago for the last time can have grown since, or have something there now.
+		later := (&diskGrowth{Span: day, From: from, Used: 60 * gb}).explain(api.DiskUse{Disk: api.Disk{Used: 80 * gb}, Holds: tt.holds}, records, others, before, now.Add(2*day))
+		sites, rest := 0, 0
+		if tt.steady > 0 {
+			if sites = 4; slices.Equal(tt.holds, []string{api.UseFiles}) {
+				sites = 3
+			}
+		}
+		for _, part := range tt.holds {
+			if part == api.UseBackups || part == api.UseMariaDB {
+				rest++
+			}
+		}
+		if later.Steady != 0 || later.Open != sites || len(later.OpenOthers) != rest {
+			t.Errorf("%s, two days later: %+v", name, later)
+		}
 	}
 }
 
