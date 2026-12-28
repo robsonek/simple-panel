@@ -407,16 +407,17 @@ func (a *Agent) addressesForNginx(ctx context.Context, name string) (addresses [
 		slog.Error("cannot read which name servers nginx asks", "error", err)
 		return nil, false
 	}
-	servers := presentResolvers(conf)
-	complete = len(servers) > 0
+	var servers []netip.Addr
+	texts := presentResolvers(conf)
+	for _, text := range texts {
+		if server, err := netip.ParseAddr(strings.Trim(text, "[]")); err == nil {
+			servers = append(servers, server)
+		}
+	}
+	complete = len(servers) > 0 && len(servers) == len(texts) // otherwise there is a port or an option, which the panel does not write
 	var mu sync.Mutex
 	var all sync.WaitGroup
-	for _, text := range servers {
-		server, err := netip.ParseAddr(strings.Trim(text, "[]"))
-		if err != nil { // a port or an option, which the panel does not write
-			complete = false
-			continue
-		}
+	for _, server := range servers {
 		for _, kind := range []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeAAAA} {
 			all.Go(func() {
 				found, err := queryAny(ctx, []netip.Addr{server}, name, kind)
