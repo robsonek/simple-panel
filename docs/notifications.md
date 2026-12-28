@@ -60,7 +60,7 @@ If you have to know about that as well, let something outside look at it: a moni
 | `sudo simple-panel notify setup` | Changes something. Leave an answer empty to keep what is there |
 | `sudo simple-panel notify off` | Ends the mails and deletes the password |
 
-The page **Server** shows the same under **Notifications**. Nobody can change it in the panel, so whoever has taken over an account of the panel cannot send the mails elsewhere or read the password.
+The page **Server** shows the same under **More**, in the line **Notifications**. Nobody can change it in the panel, so whoever has taken over an account of the panel cannot send the mails elsewhere or read the password.
 
 If you enter another address, the first mail to it names everything that is there at that time.
 

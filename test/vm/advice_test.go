@@ -495,7 +495,7 @@ func checkUnknownSettings(t *testing.T, b *browser) {
 		for _, path := range []string{"/server", "/"} {
 			page := b.get(t, path)
 			wantPage(t, when+", "+path, page, append(want, "could not be checked")...)
-			if strings.Contains(page.body, "checks are in order") || strings.Contains(page.body, "is in order.") {
+			if strings.Contains(page.body, "None right now.") || strings.Contains(page.body, "is in order.") {
 				t.Errorf("%s, %s: in order", when, path)
 			}
 		}
@@ -522,7 +522,7 @@ func checkFollowedAdvice(t *testing.T, b *browser) {
 	t.Helper()
 	waitForClock(t)
 	b.wantAdvised(t, "after the restart")
-	wantPage(t, "after the restart", b.get(t, "/server"), "The other settings that the panel checks are in order.",
+	wantPage(t, "after the restart", b.get(t, "/server"), "None right now.",
 		"<dt>Time zone</dt><dd>"+strings.TrimSpace(output(t, "/usr/bin/timedatectl", "show", "--property=Timezone", "--value"))+" (")
 	if swaps := output(t, "/usr/sbin/swapon", "--show=NAME", "--noheadings"); strings.TrimSpace(swaps) != "/swapfile" {
 		t.Errorf("swap %q", swaps)

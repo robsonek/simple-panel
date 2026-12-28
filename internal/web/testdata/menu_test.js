@@ -31,14 +31,11 @@ const theme = element({ button: () => theme });
 theme.dataset.themeSwitch = "";
 const user = element({}, { open: false, children: [summary, theme] });
 const elsewhere = element({});
-const folded = element({}, { tagName: "DETAILS", open: false });
-const toFolded = element({ 'a[href^="#"]': () => toFolded });
-toFolded.attributes.href = "#allow";
 
 const document = {
 	documentElement: { dataset: {} },
 	addEventListener: listen,
-	getElementById: (id) => ({ "main-menu": menu, allow: folded })[id] ?? null,
+	getElementById: (id) => (id === "main-menu" ? menu : null),
 	querySelectorAll: (selector) => (selector === ".user-menu[open]" && user.open ? [user] : selector === "[data-theme-switch]" ? [theme] : []),
 	querySelector(selector) {
 		if (selector === ".menu-button") {
@@ -61,12 +58,6 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {
 
 const click = (on) => emit("click", { target: on });
 const expanded = () => button.attributes["aria-expanded"];
-
-// A link to something that is folded unfolds it, and nothing else does.
-click(elsewhere);
-assert.strictEqual(folded.open, false);
-click(toFolded);
-assert.strictEqual(folded.open, true);
 
 assert.strictEqual(document.documentElement.dataset.script, "on", "the menu could not be opened if it were hidden without the script");
 click(button);

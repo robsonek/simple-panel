@@ -682,7 +682,7 @@ func TestFormsInAnotherFormatAreRefused(t *testing.T) {
 // that for good needs a code. A new route has to be added here, after an answer to the question
 // what it gives to somebody like him.
 func TestWhichRoutesNeedACode(t *testing.T) {
-	const always, sometimes, never = "always", "sometimes", "never"
+	const always, sometimes, never, asked = "always", "sometimes", "never", "never, but it asks"
 	want := map[string]string{
 		"POST /sites":                             sometimes, // a proxy, a site that the server has already, or one whose network cannot be closed
 		"POST /sites/{id}/settings":               sometimes, // see siteOpens
@@ -729,7 +729,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /backups/run":                       never,
 		"POST /backups/restore/{domain}":          always,    // its programs run again, and its SSH keys let people in
 		"POST /backups/schedule":                  sometimes, // not for more backups than now
-		"POST /server/services/restart":           never,     // only what cannot lock anybody out, and it comes back
+		"POST /server/services/restart":           asked,     // only what cannot lock anybody out, and it comes back
 		"POST /server/updates/look":               never,     // installs nothing
 		"POST /server/updates/install":            never,     // from the repositories of the server
 		"POST /server/updates/mode":               sometimes, // not to have them installed by themselves
@@ -765,6 +765,8 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 			fits = rt.destructive != "" // one that asks lets some requests pass without a code
 		case sometimes:
 			fits = (rt.destructive != "" || rt.asks != "") && rt.prepare != nil // only that can say when
+		case asked:
+			fits = rt.asks != "" && rt.prepare != nil
 		case never:
 			fits = rt.destructive == "" && rt.asks == ""
 		}

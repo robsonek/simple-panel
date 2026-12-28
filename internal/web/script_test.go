@@ -25,6 +25,8 @@ func TestAPartThatDoesNotLoadSaysSo(t *testing.T) { runScript(t, "load_test.js")
 
 func TestButtonsCopyWhatTheyAreFor(t *testing.T) { runScript(t, "copy_test.js") }
 
+func TestALinkUnfoldsWhatItLeadsTo(t *testing.T) { runScript(t, "fold_test.js") }
+
 // runScript runs a test of app.js in testdata. The computers of the CI have node.
 func runScript(t *testing.T, name string) {
 	t.Helper()
