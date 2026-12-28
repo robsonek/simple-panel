@@ -862,7 +862,7 @@ func TestPackageHonoursThePolicyForServices(t *testing.T) {
 			t.Errorf("%s: the policy was asked %q, want %q", when, got, want)
 		}
 	}
-	started := []string{agentSock + " start", serveSock + " start", "simple-panel-backup.timer start", agentUnit + " restart", serveUnit + " restart"}
+	started := []string{guardUnit + " start", agentSock + " start", serveSock + " start", "simple-panel-backup.timer start", agentUnit + " restart", serveUnit + " restart"}
 
 	answer(101)
 	installDeb(t, oldDeb)
