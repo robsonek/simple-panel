@@ -18,11 +18,15 @@ import (
 const (
 	mostEntries = 30        // with their text, or that are only a reminder
 	mostLines   = 200       // new ones and those that are over. The others wait for the next mails
-	mostOfNames = 128 << 10 // bytes of all names of either, or a mail server could refuse the mail
+	mostOfList  = 128 << 10 // bytes of the titles and names of either, however many there are of them
 	mostTitle   = 300       // also in the memory, in bytes: more than the name of any site with what is said about it
 	mostText    = 1000
 	mostSubject = 120
 )
+
+// mostOfMail is how many bytes the text of a mail has at most with all of these limits, and it gets three times as large on
+// the way at most. Many mail servers take ten times as much.
+const mostOfMail = 500 << 10
 
 // message is a mail before it is written for the server.
 type message struct {

@@ -105,6 +105,8 @@ type thing struct {
 	// Also are other names of the same warning that somebody was told of, with the level: there was no room for things of
 	// their own. This one is only over with them.
 	Also map[string]string `json:",omitempty"`
+
+	backupOf *bool // see isBackupOfSite, which is asked for very often
 }
 
 // flaps reports whether it was told that this comes and goes.
@@ -141,7 +143,10 @@ func (t *thing) site() string {
 // isBackupOfSite reports whether it is about the backups of a single site. Others of the same warning have nothing to do
 // with it but that they are listed together.
 func (t *thing) isBackupOfSite() bool {
-	return t.Site == "" && strings.HasPrefix(t.Key, aboutBackups) && !isPlace(t.Name) && isSite(t.Name)
+	if t.backupOf == nil {
+		t.backupOf = new(t.Site == "" && strings.HasPrefix(t.Key, aboutBackups) && !isPlace(t.Name) && isSite(t.Name))
+	}
+	return *t.backupOf
 }
 
 func (t *thing) isPlace() bool { return strings.HasPrefix(t.Key, aboutBackups) && isPlace(t.Name) }
@@ -747,7 +752,7 @@ type item struct {
 	things []*thing
 	past   bool // it says that they are over as well
 	goes   bool // it is a reason for this mail
-	more   int  // so many names of the problem are not told apart, and nobody is told of them
+	more   int  // so many names of the problem are not in this mail, and nobody is told of them by it
 }
 
 // add adds an item to others, or to the one that says the same.
@@ -771,30 +776,75 @@ func page(all []item) (now, rest []item) {
 	slices.SortStableFunc(all, first)
 	n, size := 0, 0
 	for n < min(len(all), mostLines) {
-		for _, name := range all[n].names() {
-			size += len(name)
-		}
-		if n > 0 && size > mostOfNames {
+		if size += all[n].size(); size > mostOfList {
 			break
 		}
 		n++
 	}
-	now, rest = all[:n], all[n:]
+	if now, rest = all[:n], all[n:]; n == 0 && len(all) > 0 {
+		part, left := all[0].split()
+		if now, rest = []item{part}, slices.Clone(all[1:]); slices.ContainsFunc(left.things, (*thing).waits) {
+			rest = append(rest, left)
+		}
+	}
 	slices.SortStableFunc(now, func(x, y item) int { return x.order() - y.order() })
 	return now, rest
+}
+
+// size is how many bytes an item takes in a mail at most, but for its text.
+func (one *item) size() int {
+	n := len(one.title()) + 100
+	for _, t := range one.things {
+		n += t.size()
+	}
+	return n
+}
+
+// size is the same for the names of a thing.
+func (t *thing) size() (n int) {
+	for _, name := range t.names() {
+		n += len(harmless(name, 2*len(name))) + len(", ")
+	}
+	return n
+}
+
+// split divides an item that is too large for a mail: into what this mail has, with the number of the others, and what
+// waits for the next one because no mail has named it. What was told before comes last, and is not repeated then.
+func (one *item) split() (part, left item) {
+	part, left = *one, *one
+	n, size := 0, len(one.title())+100
+	for ; n < len(one.things) && one.things[n].waits(); n++ {
+		if size += one.things[n].size(); n > 0 && size > mostOfList {
+			break
+		}
+	}
+	part.things, left.things = one.things[:n:n], one.things[n:]
+	part.more += len(left.things)
+	return part, left
+}
+
+// waits reports whether somebody is still to be told of a thing that is in an item: that it is there, that it is urgent now,
+// or that it is over.
+func (t *thing) waits() bool {
+	return t.Told == "" || t.Told == status.Warning && t.Level == status.Danger || t.ended()
 }
 
 // names returns the names of all things that somebody is told of with an item. A place for backups is in the title with
 // other words.
 func (one *item) names() (all []string) {
 	for _, t := range one.things {
-		if !t.isPlace() {
-			all = append(all, t.Name)
-		}
-		all = append(all, slices.Sorted(maps.Keys(t.Also))...)
+		all = append(all, t.names()...)
 	}
 	slices.Sort(all)
 	return slices.DeleteFunc(slices.Compact(all), func(name string) bool { return name == "" })
+}
+
+// names returns the name of a thing and those that it stands for.
+func (t *thing) names() (all []string) {
+	if !t.isPlace() {
+		all = append(all, t.Name)
+	}
+	return append(all, slices.Sorted(maps.Keys(t.Also))...)
 }
 
 // onlyInText are the warnings whose title does not say what they are about even if that is a single thing. The names of all
@@ -875,6 +925,17 @@ type news struct {
 	none []string // and those for which nothing does
 }
 
+// turn is where a thing comes in its item: the reason for a mail first, and what was told before last.
+func turn(t *thing, goes func(*thing) bool) int {
+	switch {
+	case goes(t):
+		return 0
+	case t.waits():
+		return 1
+	}
+	return 2
+}
+
 // newsOf returns what is to be told after a look at a report, or false if there is nothing.
 func (m *Memory) newsOf(r status.Report) (news, bool) {
 	var n news
@@ -938,6 +999,8 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 	for _, items := range [][]item{all, gone} {
 		for i := range items {
 			items[i].goes = slices.ContainsFunc(items[i].things, goes)
+			// The first ones are in this mail in any case, see split.
+			slices.SortStableFunc(items[i].things, func(x, y *thing) int { return turn(x, goes) - turn(y, goes) })
 		}
 	}
 	all, waiting := page(all)

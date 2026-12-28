@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/status"
 )
@@ -99,8 +100,17 @@ func (w *walk) look(r status.Report) string {
 func (w *walk) named(n news) {
 	w.t.Helper()
 	_, text := tells(n, "web1", "", false)
-	if len(text) > 500<<10 { // many mail servers take ten times as much, and it gets three times as large on the way
+	if len(text) > mostOfMail {
 		w.t.Fatalf("a mail with %d bytes", len(text))
+	}
+	for what, list := range map[string][]Entry{"new": n.New, "over": n.Gone} {
+		size := 0
+		for _, e := range list {
+			size += len(e.title()) + len(e.names())
+		}
+		if size > mostOfList {
+			w.t.Fatalf("what is %s has %d bytes", what, size)
+		}
 	}
 	entries := func(head string) []string {
 		_, rest, found := strings.Cut("\n"+text, "\n"+head)
@@ -859,6 +869,68 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 	w.m.Things[mostOfSites-1].Open = true
 	if data, err := w.m.encode(); err != nil || len(data) > MostMemory || len(w.m.Things) == 0 || !w.m.Things[0].Open {
 		t.Errorf("%d bytes, %d things, %v", len(data), len(w.m.Things), err)
+	}
+}
+
+// However many sites fail and however long everything is, no mail is above the limit, and each site is told once as new and
+// once as over, by a mail that names it: walk.named looks at each mail.
+func TestTheLargestMails(t *testing.T) {
+	t.Parallel()
+	const sites, others = 900, mostOfSites - 900
+	long := func(i int) string {
+		return fmt.Sprintf("s%04d.%s%s.test", i, strings.Repeat(strings.Repeat("a", 57)+".", 3), strings.Repeat("b", api.MaxSiteDomain-6-3*58-5))
+	}
+	if name := long(1); len(name) != api.MaxSiteDomain || !isSite(name) {
+		t.Fatalf("%d bytes: %s", len(name), name)
+	}
+	wide := strings.Repeat("\U0001f600", 2000) // four bytes each
+	var names []string
+	for i := range sites {
+		names = append(names, long(i))
+	}
+	backups := func(names []string) status.Problem {
+		return status.Problem{Key: "backup-failed", Level: status.Danger, Names: names, Title: fmt.Sprintf("%d sites have no recent backup", len(names)), Text: wide}
+	}
+	all := []status.Problem{backups(names)}
+	for i := range others { // each with a title, a text and names of its own
+		p := status.Problem{Key: "program-broken", Level: status.Danger, Site: long(sites + i), Title: fmt.Sprint(i, wide), Text: "x" + wide}
+		for j := range 3 {
+			p.Names = append(p.Names, fmt.Sprint(j, strings.Repeat("://", 200)))
+		}
+		all = append(all, p)
+	}
+	for what, reports := range map[string][][]status.Problem{
+		"many sites":               {all[:1], nil},
+		"all together":             {all, nil},
+		"some new and others over": {{backups(names[:sites/2])}, {backups(names[sites/2:])}, nil},
+	} {
+		w := newWalk(t)
+		told, over := map[[3]string]int{}, map[[3]string]int{}
+		mails, largest := 0, 0
+		for _, problems := range reports {
+			for range 2 * 12 { // hours
+				if w.look(with(problems...)) == "" {
+					continue
+				}
+				_, text := tells(w.last, "web1", "", true)
+				mails, largest = mails+1, max(largest, len(text))
+				for _, id := range w.fresh {
+					told[id]++
+				}
+				for _, id := range w.over {
+					over[id]++
+				}
+			}
+		}
+		for _, name := range names {
+			if id := [3]string{"backup-failed", "", mark(name)}; told[id] != 1 || over[id] != 1 {
+				t.Fatalf("%s: %s was told %d times, and %d times as over", what, name, told[id], over[id])
+			}
+		}
+		if len(told) != len(over) || largest > mostOfMail || largest < mostOfList*3/4 {
+			t.Errorf("%s: %d told, %d over, %d mails with at most %d bytes", what, len(told), len(over), mails, largest)
+		}
+		t.Logf("%s: %d told, %d over, %d mails with at most %d bytes", what, len(told), len(over), mails, largest)
 	}
 }
 
