@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -236,16 +237,16 @@ func TestReadingABackupHasAnEnd(t *testing.T) {
 func TestWhoeverHasLeftWantsNoAnswer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _, _ := backupServer(t)
-		slow := true
+		var quick atomic.Bool
 		runs, stops := readBackup(s, func(ctx context.Context) (string, error) {
-			if slow {
+			if !quick.Load() {
 				<-ctx.Done()
 				return "", ctx.Err()
 			}
 			return `{"Network":{"Closed":true}}`, nil
 		})
 		ctx, cancel := context.WithCancel(t.Context())
-		time.AfterFunc(3*time.Second, func() { slow = false; cancel() })
+		time.AfterFunc(3*time.Second, func() { quick.Store(true); cancel() })
 		began := time.Now()
 		if _, err := s.backupNetwork(ctx, siteRestore(t, snapshotOf(1)), quiet); err == nil {
 			t.Error("there is an answer")
