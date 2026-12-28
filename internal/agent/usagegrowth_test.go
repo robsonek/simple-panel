@@ -3,6 +3,8 @@ package agent
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/randomtest"
 )
 
 const day = 24 * time.Hour
@@ -79,6 +82,7 @@ func TestWhenADiskFills(t *testing.T) {
 		// The examples of the design.
 		{"a nightly backup that stays", 14, nightly(4, 4.2, 0, 3), "24h0m0s +4d00h full 13d04h"},
 		{"a nightly backup that is deleted again", 14, nightly(4, 7, 8, 30), "20m0s +0d06h -0d07h"},
+		{"0.6 GB that stay and 22 that go", 40, func(h float64) float64 { return nightly(1, 1.1, 0, 0.6)(h) + nightly(2, 2.1, 4, 22)(h) }, "24h0m0s +16d02h full 29d02h"},
 		{"a smaller one", 14, nightly(4, 5, 8, 10), ""},
 		{"a slow leak", 20, upload(0, 1000, 100), "24h0m0s +4d00h full 16d16h"},
 		{"a burst every two hours", 5, every(2, 5), "2h0m0s +0d08h full 0d16h"},
@@ -88,7 +92,7 @@ func TestWhenADiskFills(t *testing.T) {
 				return h/10 - 20
 			}
 			return h / 10
-		}, "24h0m0s +4d00h -7d06h 24h0m0s +11d00h"},
+		}, "24h0m0s +4d00h -7d07h 24h0m0s +11d00h"},
 		{"a leak, and 45 GB are deleted", 20, func(h float64) float64 {
 			if h > 150 {
 				return h/10 - 45
@@ -102,8 +106,10 @@ func TestWhenADiskFills(t *testing.T) {
 		{"files that come and go", 14, func(h float64) float64 { return float64(int(h) % 2 * 25) }, ""},
 		{"a log that runs away", 5, upload(30, 2, 40), "20m0s +1d07h full 1d08h"},
 		{"the same, and somebody ends it", 5, upload(30, 1.6, 32), "20m0s +1d07h -1d08h"},
-		// Five of them fill the disk, which is over before anybody can tell. The warning about a full disk comes.
-		{"a burst every six hours", 5, every(6, 8), "full 1d06h"},
+		{"a burst every four hours", 5, every(4, 5), "4h0m0s +0d16h full 1d08h"},
+		{"a burst every six hours", 5, every(6, 8), "4h0m0s +1d00h full 1d06h"},
+		// Four of them fill the disk, which is over before anybody can tell. The warning about a full disk comes.
+		{"a burst every eight hours", 5, every(8, 10), "full 1d08h"},
 		{"a dump every 90 minutes", 5, every(1.5, 4), "2h0m0s +0d08h full 0d15h"},
 		{"a sawtooth", 10, func(h float64) float64 { return h*1.2 - math.Floor(h/4)*4 }, "8h0m0s +3d15h full 7d15h"},
 		{"2 GB an hour", 5, upload(0, 100, 200), "2h0m0s +0d08h full 0d20h"},
@@ -113,6 +119,38 @@ func TestWhenADiskFills(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
 	}
+}
+
+// A server with a leak, a part of each backup that stays and one that is deleted again, and noise. Whatever they are, a
+// warning does not come and go all the time, and no disk fills without one.
+func TestRandomDisksAreToldOnce(t *testing.T) {
+	randomtest.Each(t, 150, 20, func(t *testing.T, seed uint64) {
+		r := rand.New(rand.NewPCG(seed, 62))
+		between := func(from, to float64) float64 { return from + r.Float64()*(to-from) }
+		base, leak, stays, goes := between(-30, 15), between(0, 3), between(0, 3), between(0, 30)
+		from, takes, lasts := between(0, 18), between(0.3, 4), between(0, 2)
+		if r.IntN(3) == 0 {
+			goes = 0
+		}
+		noise := 0.0
+		said := follow(40, func(h float64) float64 {
+			noise = min(max(noise+between(-0.05, 0.05), -0.4), 0.4)
+			used := base + noise + leak*h/24 + nightly(from, from+takes, 0, stays)(h)
+			if hour := math.Mod(h, 24); hour >= from && hour < from+takes+lasts { // a backup leaves 5 GB free
+				used = max(used, min(used+upload(from, takes, goes)(hour), 35))
+			}
+			return used
+		})
+		if n := strings.Count(said, "+"); n > 3 { // the first night, and a leak that is just at the limit
+			t.Errorf("%d warnings: %s", n, said)
+		}
+		if strings.Contains(said, "full") && !regexp.MustCompile(`\+\S+ full`).MatchString(said) {
+			t.Errorf("full without a warning: %s", said)
+		}
+		if t.Failed() {
+			t.Logf("60 and %.1f GB, a leak of %.2f, %.2f that stay and %.1f that go, from %.1f for %.1f and %.1f hours", base, leak, stays, goes, from, takes, lasts)
+		}
+	})
 }
 
 // A disk that runs out of files is told in files, and a change from one to the other mixes nothing.
@@ -163,7 +201,7 @@ func TestTheMostUrgentRuleWins(t *testing.T) {
 		ago := samples[len(samples)-1].Time.Sub(s.Time)
 		return ago > 15*time.Minute && ago < 3*time.Hour
 	})
-	if g := fills(gap, nil); g != nil && g.Span < 8*time.Hour {
+	if g := fills(gap, nil); g != nil && g.Span < 4*time.Hour {
 		t.Errorf("with a gap of three hours: %+v", g)
 	}
 }
@@ -191,7 +229,7 @@ func TestThePaceIsTheSecondSmallest(t *testing.T) {
 		"what is deleted again":    {[]float64{50, 52, 70, 54, 56, 58}, 2 * gb},
 		"deleted at the end":       {[]float64{50, 52, 54, 56, 58, 40}, 0},
 	} {
-		g := growthIn(course(8*time.Hour, tt.used...), 8*time.Hour, false, false)
+		g := growthIn(course(8*time.Hour, tt.used...), growthSpan{span: 8 * time.Hour, long: true}, false)
 		if tt.want == 0 && g != nil || tt.want > 0 && (g == nil || g.Pace != tt.want) {
 			t.Errorf("%s: %+v, want %d", name, g, tt.want/gb)
 		}
@@ -223,12 +261,16 @@ func TestAWarningStaysForAWhile(t *testing.T) {
 	if g := fills(samples, before); g == nil || g.Files || g.Used == 7 || g.From.Equal(before.From) {
 		t.Errorf("numbers of files for space: %+v", g)
 	}
-	// It does not grow any more, but there is not much room either: that ends it after a whole span.
+	// It does not grow any more, but there is not much room either: that ends it after a while, and at once if the clock was
+	// ahead when the rule was last true.
 	still := course(8*time.Hour, 80, 80, 80, 80, 80, 80)
 	at = still[len(still)-1].Time
-	for ago, want := range map[time.Duration]bool{8*time.Hour - time.Minute: true, 8 * time.Hour: false} {
-		if g := fills(still, &growth{Span: 8 * time.Hour, Pace: 2 * gb, Held: at.Add(-ago)}); (g != nil) != want || g != nil && (g.Left != 80*time.Hour || !g.Held.Equal(at.Add(-ago))) {
-			t.Errorf("%s without growth: %+v", ago, g)
+	for _, tt := range []struct {
+		span, ago time.Duration
+		want      bool
+	}{{8 * time.Hour, 26*time.Hour - time.Minute, true}, {8 * time.Hour, 26 * time.Hour, false}, {2 * time.Hour, 2*time.Hour - time.Minute, true}, {2 * time.Hour, 2 * time.Hour, false}, {8 * time.Hour, -time.Hour, false}} {
+		if g := fills(still, &growth{Span: tt.span, Pace: 2 * gb, Held: at.Add(-tt.ago)}); (g != nil) != tt.want || g != nil && (g.Left != 10*tt.span || !g.Held.Equal(at.Add(-tt.ago))) {
+			t.Errorf("spans of %s, %s without growth: %+v", tt.span, tt.ago, g)
 		}
 	}
 	if g := fills(still, &growth{Span: 8 * time.Hour, Pace: gb / 2, Held: at}); g != nil {
@@ -258,6 +300,32 @@ func TestOnlyTheSameHoursOfYesterdayCount(t *testing.T) {
 	}
 }
 
+// With the long spans, a backup that is deleted again takes its room all day, until somebody has really made some.
+func TestTheRoomThatIsLeft(t *testing.T) {
+	long, short := growthSpan{long: true}, growthSpan{}
+	for name, tt := range map[string]struct {
+		used []float64 // of each hour
+		want uint64
+	}{
+		"nothing happens":          {[]float64{60, 60, 60}, 40},
+		"a leak":                   {[]float64{60, 62, 64}, 36},
+		"after a backup":           {[]float64{60, 90, 90, 61}, 10},
+		"during one":               {[]float64{60, 90, 61, 80}, 10},
+		"room was made":            {[]float64{60, 90, 61, 50, 51}, 49},
+		"room, and a backup since": {[]float64{60, 95, 61, 50, 70, 51}, 30},
+		"a little less":            {[]float64{60, 90, 60.2, 59.5, 59.6}, 10},
+		"a backup of 31 hours ago": {append([]float64{60, 95}, slices.Repeat([]float64{60}, 31)...), 40},
+	} {
+		samples := course(time.Hour, tt.used...)
+		if got := roomIn(samples, long, false); (got+gb/2)/gb != tt.want {
+			t.Errorf("%s: %.1f GB, want %d", name, float64(got)/gb, tt.want)
+		}
+		if got := roomIn(samples, short, false); got != samples[len(samples)-1].Free {
+			t.Errorf("%s, with short spans: %.1f GB", name, float64(got)/gb)
+		}
+	}
+}
+
 func TestSamplesAreThinnedOut(t *testing.T) {
 	var samples []diskSample
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -265,7 +333,7 @@ func TestSamplesAreThinnedOut(t *testing.T) {
 		now = now.Add(usageLook)
 		samples = keepSamples(samples, diskSample{Time: now})
 	}
-	if n := len(samples); n < 150 || n > 175 {
+	if n := len(samples); n < 280 || n > 300 {
 		t.Errorf("%d samples", n)
 	}
 	for _, of := range growthSpans {
@@ -351,6 +419,7 @@ func TestWhoHasGrown(t *testing.T) {
 		{"one that has failed", 20, files, map[string]*usageRecord{"a.test": failed(counts{0: 1, 1: 13}), "b.test": failed(nil)}, nil, "unsure a.test, unsure b.test"},
 		{"those that failed first", 20, files, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 1}, true), "b.test": partial(counts{0: 1, 1: 1}, true), "c.test": partial(counts{0: 1, 1: 1}, true), "d.test": partial(counts{0: 1, 1: 1}, true), "z.test": failed(nil)}, nil, "unsure z.test, unsure a.test, unsure b.test, and 2 unsure"},
 		{"another disk", 20, []string{api.UseDatabases}, map[string]*usageRecord{"a.test": record(counts{0: 1, 1: 2}), "b.test": failed(nil), "c.test": failed(counts{0: 1})}, nil, "a.test 500 12-13, unsure c.test"},
+		{"a closed directory, and only databases here", 1000, []string{api.UseDatabases}, map[string]*usageRecord{"a.test": partial(counts{0: 1, 1: 2}, true)}, nil, "a.test 500 12-13"},
 		{"backups from before", 20, files, nil, others, ""},
 		{"backups since", 20, files, nil, later, "backups 10 13-14"},
 	} {
@@ -362,6 +431,30 @@ func TestWhoHasGrown(t *testing.T) {
 		got := g.explain(api.DiskUse{Disk: api.Disk{Path: "/", Used: (60 + tt.grew) * gb}, Holds: tt.holds}, records, tt.others)
 		if say(got) != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, say(got), tt.want)
+		}
+	}
+	// The count of the backups was once ended before it was over.
+	cut := map[string][]api.OtherUse{api.UseBackups: {{Time: from, AtLeast: true, Amount: api.Amount{Bytes: gb}}, {Time: from.Add(time.Hour), Amount: api.Amount{Bytes: 90 * gb}}, {Time: from.Add(2 * time.Hour), Amount: api.Amount{Bytes: 95 * gb}}}}
+	// It is not known how large the databases of a site are, not even that there are any.
+	closed := &usageRecord{Counts: []api.SiteCount{{Time: from, Unknown: []string{api.UseDatabases}}}}
+	// Less is used than when it began, so a tenth of the growth would be nothing at all.
+	little := func(more int64) map[ident.Domain]*usageRecord {
+		return map[ident.Domain]*usageRecord{domain(t, "a.test"): {Counts: []api.SiteCount{{Time: from, Files: api.Amount{Bytes: gb}}, {Time: from.Add(time.Hour), Files: api.Amount{Bytes: gb + more}}}}}
+	}
+	for name, tt := range map[string]struct {
+		used    uint64
+		holds   []string
+		records map[ident.Domain]*usageRecord
+		others  map[string][]api.OtherUse
+		want    string
+	}{
+		"backups that were cut":  {80 * gb, files, nil, cut, "backups 5 13-14"},
+		"databases of who knows": {80 * gb, []string{api.UseDatabases}, map[ident.Domain]*usageRecord{domain(t, "a.test"): closed}, nil, "unsure a.test"},
+		"next to nothing":        {20 * gb, files, little(4096), nil, ""},
+		"after room was made":    {20 * gb, files, little(gb), nil, "a.test 1 12-13"},
+	} {
+		if got := say((&growth{From: from, Used: 60 * gb}).explain(api.DiskUse{Disk: api.Disk{Used: tt.used}, Holds: tt.holds}, tt.records, tt.others)); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
 	// In files, nothing is about bytes.
@@ -423,5 +516,24 @@ func TestTheAgentSaysWhoFillsTheDisk(t *testing.T) {
 	d.lookAtDisks()
 	if of := d.usage.state.Samples; len(of) != 3 || of["/away"] == nil {
 		t.Errorf("%d disks", len(of))
+	}
+}
+
+// A disk that is full in some days or weeks is no reason to count everything each hour until then.
+func TestASlowDiskIsNoHurry(t *testing.T) {
+	for span, hurry := range map[time.Duration]bool{8 * time.Hour: true, 24 * time.Hour: false} {
+		d := newDiskServer(t)
+		d.used = 80 * gb
+		d.changeDiskState(func(s *diskState) {
+			s.Round, s.Counted = d.clock.Add(-2*time.Hour), map[string]uint64{"/": d.used}
+			for i := 5; i > 0; i-- {
+				used := d.used - uint64(i)*2*gb
+				s.Samples = map[string][]diskSample{"/": append(s.Samples["/"], diskSample{Time: d.clock.Add(-time.Duration(i) * span), Used: used, Free: 100*gb - used})}
+			}
+		})
+		asked := d.asks()
+		if g := d.says().Disks[0].Growing; g == nil || g.Span != span || asked != hurry {
+			t.Errorf("spans of %s: %+v, asked %v", span, g, asked)
+		}
 	}
 }

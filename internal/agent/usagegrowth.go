@@ -14,25 +14,44 @@ import (
 // level has risen, and the level at a time is the lowest use from then until now: what is written and deleted again
 // does not raise it. The pace is the second smallest of the five, so at least four of them must have grown. An upload or
 // a release is over before that, and one span that was skipped by chance ends nothing.
+//
+// What a backup writes each night and deletes again must neither bring a warning nor end one. So with the short spans,
+// only what is above the highest use of the same hours of yesterday counts as growth. With the long ones, the room that
+// is left is that of the fullest moment of the last day, see roomIn.
 
-// growthSpans are the lengths, and how soon the disk has to be full for each. With hours, only what is above the
-// highest use of the same hours of yesterday counts, so that what comes every night is no news.
-var growthSpans = []struct {
+// growthSpan is a length, and how soon the disk has to be full for it.
+type growthSpan struct {
 	span, within time.Duration
-	hours        bool
-}{
-	{20 * time.Minute, 2 * time.Hour, true},
-	{2 * time.Hour, 24 * time.Hour, true},
-	{8 * time.Hour, 4 * 24 * time.Hour, false},
-	{24 * time.Hour, 14 * 24 * time.Hour, false},
+	long         bool
+}
+
+var growthSpans = []growthSpan{
+	{20 * time.Minute, 2 * time.Hour, false},
+	{2 * time.Hour, 24 * time.Hour, false},
+	{4 * time.Hour, 48 * time.Hour, true},
+	{8 * time.Hour, 4 * 24 * time.Hour, true},
+	{24 * time.Hour, 14 * 24 * time.Hour, true},
+}
+
+// pause is how long the rule must not have been true until the warning goes. A server does not do the same at each hour
+// of the day, so with the long spans that is a whole day and a little more.
+func (g growthSpan) pause() time.Duration {
+	if g.long {
+		return 26 * time.Hour
+	}
+	return g.span
 }
 
 const (
 	growthRow = 5 // spans
 
-	// Every look is kept for diskFine, and one of each hour for diskKept, which is a little more than five days.
-	diskFine = 4 * time.Hour
+	// Every look is kept for diskFine, because the fullest moment of a day can be a short one, and one of each hour for
+	// diskKept, which is a little more than five days.
+	diskFine = growthDay
 	diskKept = 6 * 24 * time.Hour
+
+	// growthDay is a day and as long as a nightly backup may take: of one that has begun, that of yesterday still counts.
+	growthDay = 30 * time.Hour
 
 	mostGrown = 3 // sites that a warning names
 )
@@ -72,7 +91,7 @@ func (g *growth) left(free uint64) time.Duration {
 }
 
 // fills returns how a disk fills, or nil. before is what it was at the last look. It goes on until there is room for
-// twice as long as it takes to begin, or until the rule was not true for a whole span.
+// twice as long as it takes to begin, or until the rule was not true for a while, see pause.
 func fills(samples []diskSample, before *growth) *growth {
 	if len(samples) == 0 {
 		return nil
@@ -81,7 +100,7 @@ func fills(samples []diskSample, before *growth) *growth {
 	var worst *growth
 	for _, of := range growthSpans {
 		for _, files := range []bool{false, true} {
-			now := growthIn(samples, of.span, of.hours, files)
+			now := growthIn(samples, of, files)
 			if now == nil {
 				continue
 			}
@@ -100,22 +119,55 @@ func fills(samples []diskSample, before *growth) *growth {
 	if worst != nil || before == nil {
 		return worst
 	}
-	_, free := last.of(before.Files)
 	rest := *before
-	rest.Left = before.left(free)
 	for _, of := range growthSpans {
-		if of.span == before.Span && rest.Left <= 2*of.within && last.Time.Sub(before.Held) < of.span {
+		if of.span != before.Span {
+			continue
+		}
+		rest.Left = before.left(roomIn(samples, of, before.Files))
+		ago := last.Time.Sub(before.Held)
+		if rest.Left <= 2*of.within && ago >= 0 && ago < of.pause() { // below 0, a clock was ahead
 			return &rest
 		}
 	}
 	return nil
 }
 
+// roomIn returns how much is left. With the long spans that is the least of the last day, so that it is the same before,
+// during and after a backup that is deleted again. If somebody has made room, so that less is used than at any time of
+// that day, it is the least since then.
+func roomIn(samples []diskSample, of growthSpan, files bool) uint64 {
+	last := samples[len(samples)-1]
+	used, free := last.of(files)
+	if !of.long {
+		return free
+	}
+	day := samples
+	for len(day) > 1 && last.Time.Sub(day[0].Time) > growthDay {
+		day = day[1:]
+	}
+	lowest := used
+	for _, s := range day {
+		used, _ := s.of(files)
+		lowest = min(lowest, used)
+	}
+	began := false
+	for _, s := range day {
+		used, left := s.of(files)
+		// One percent of the disk more or less is nothing that somebody has done.
+		if began = began || used <= lowest+(used+left)/100; began {
+			free = min(free, left)
+		}
+	}
+	return free
+}
+
 // growthIn looks at the last spans of one length. It returns nil if fewer than four of them have grown.
-func growthIn(samples []diskSample, span time.Duration, hours, files bool) *growth {
+func growthIn(samples []diskSample, of growthSpan, files bool) *growth {
+	span := of.span
 	last := samples[len(samples)-1]
 	floor := uint64(0)
-	if hours {
+	if !of.long {
 		for _, s := range samples {
 			if ago := last.Time.Sub(s.Time); ago >= 21*time.Hour && ago <= 27*time.Hour {
 				used, _ := s.of(files)
@@ -139,13 +191,12 @@ func growthIn(samples []diskSample, span time.Duration, hours, files bool) *grow
 		return nil
 	}
 	from := last.Time.Add(-growthRow * span)
-	_, free := last.of(files)
 	g := &growth{Span: span, Files: files, From: from, Pace: rises[1], Held: last.Time}
 	g.Used, _ = levelAt(samples[:1], samples[0].Time, files)
 	if used, ok := levelAt(samples, from, files); ok {
 		g.Used = used
 	}
-	g.Left = g.left(free)
+	g.Left = g.left(roomIn(samples, of, files))
 	return g
 }
 
@@ -175,7 +226,8 @@ func levelAt(samples []diskSample, at time.Time, files bool) (level uint64, know
 func (g *growth) explain(d api.DiskUse, records map[ident.Domain]*usageRecord, others map[string][]api.OtherUse) *api.Growing {
 	all := &api.Growing{Files: g.Files, Span: g.Span, Pace: g.Pace, Left: g.Left}
 	used, _ := diskSample{Used: d.Used, Files: d.Files}.of(g.Files)
-	matters := max(1, (int64(min(used, 1<<62))-int64(min(g.Used, 1<<62)))/10)
+	// After somebody has made room, less can be used than when it began. Then a thousandth of all is what matters.
+	matters := max(1, (int64(min(used, 1<<62))-int64(min(g.Used, 1<<62)))/10, int64(min(used, 1<<62))/1000)
 	size := func(a api.Amount) int64 {
 		if g.Files {
 			return a.Files
@@ -194,13 +246,13 @@ func (g *growth) explain(d api.DiskUse, records map[ident.Domain]*usageRecord, o
 	var unsures []unsure
 	for domain, record := range records {
 		last := record.last()
-		if record.Failed != "" || last != nil && last.AtLeast() {
-			if slices.Contains(d.Holds, api.UseFiles) || last != nil && size(last.On(d.Holds)) > 0 {
+		if record.Failed != "" || last != nil && last.AtLeastOn(d.Holds) {
+			if slices.Contains(d.Holds, api.UseFiles) || last != nil && (size(last.On(d.Holds)) > 0 || last.AtLeastOn(d.Holds)) {
 				unsures = append(unsures, unsure{domain, record.Failed != ""})
 			}
 			continue
 		}
-		counts := slices.DeleteFunc(slices.Clone(record.Counts), func(c api.SiteCount) bool { return c.Time.Before(g.From) || c.AtLeast() })
+		counts := slices.DeleteFunc(slices.Clone(record.Counts), func(c api.SiteCount) bool { return c.Time.Before(g.From) || c.AtLeastOn(d.Holds) })
 		if len(counts) < 2 {
 			all.Open++
 			continue
@@ -209,7 +261,7 @@ func (g *growth) explain(d api.DiskUse, records map[ident.Domain]*usageRecord, o
 		add(domain.String(), size(first.On(d.Holds)), size(last.On(d.Holds)), first.Time, last.Time)
 	}
 	for name, counts := range others {
-		counts = slices.DeleteFunc(slices.Clone(counts), func(o api.OtherUse) bool { return o.Time.Before(g.From) })
+		counts = slices.DeleteFunc(slices.Clone(counts), func(o api.OtherUse) bool { return o.Time.Before(g.From) || o.AtLeast })
 		if len(counts) >= 2 && slices.Contains(d.Holds, name) {
 			first, last := counts[0], counts[len(counts)-1]
 			add(name, size(first.Amount), size(last.Amount), first.Time, last.Time)

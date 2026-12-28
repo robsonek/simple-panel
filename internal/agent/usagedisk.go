@@ -155,7 +155,8 @@ func (a *Agent) lookAtDisks() {
 			changed = changed || ok && max(d.Used, before)-min(d.Used, before) > max(1<<30, d.Total/50)
 			samples[d.Path] = keepSamples(samples[d.Path], diskSample{Time: now, Used: d.Used, Free: d.Free, Files: d.Files, FreeFiles: d.FreeFiles})
 			if g := fills(samples[d.Path], s.Growing[d.Path]); g != nil {
-				growing[d.Path], changed = g, true // two counts say who it is
+				// Two counts say who it is. With days, the usual ones are often enough.
+				growing[d.Path], changed = g, changed || g.Span < 24*time.Hour
 			}
 		}
 		s.Samples, s.Growing = samples, growing

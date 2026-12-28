@@ -78,9 +78,8 @@ func (h *health) spaceOf(use api.SiteUse, holds []string, now time.Time) siteSpa
 		if amount.Bytes > 0 {
 			of.Parts = append(of.Parts, namedAmount{partTitles[part], amount})
 		}
-		counted := part != api.UseLogs && part != api.UseDatabases // the others are looked at one by one
-		of.AtLeast = of.AtLeast || slices.Contains(c.Unknown, part) || counted && (c.Late || c.Unseen > 0)
 	}
+	of.AtLeast = of.AtLeast || c.AtLeastOn(holds)
 	slices.SortFunc(of.Parts, func(x, y namedAmount) int { return cmp.Or(cmp.Compare(y.Bytes, x.Bytes), cmp.Compare(x.Name, y.Name)) })
 	return of
 }
@@ -334,7 +333,7 @@ func growthText(g *api.Growing) string {
 		}
 		return humanSize(n)
 	}
-	in := map[time.Duration]string{20 * time.Minute: "20 minutes", 2 * time.Hour: "2 hours", 8 * time.Hour: "8 hours", 24 * time.Hour: "day"}
+	in := map[time.Duration]string{20 * time.Minute: "20 minutes", 2 * time.Hour: "2 hours", 4 * time.Hour: "4 hours", 8 * time.Hour: "8 hours", 24 * time.Hour: "day"}
 	text := fmt.Sprintf("It grows by about %s every %s. If that goes on until it is full, databases stop and uploads fail.", amount(int64(min(g.Pace, 1<<62))), cmp.Or(in[g.Span], g.Span.String()))
 	others := func(n int) string {
 		switch n {
@@ -345,12 +344,15 @@ func growthText(g *api.Growing) string {
 		}
 		return fmt.Sprintf(" and %d others", n)
 	}
-	if len(g.By) == 0 {
+	switch {
+	case len(g.By) == 0 && g.Open > 0:
 		text += " It cannot be said yet which site it is, or whether it is one: that takes two counts since it began. The page Disk space shows what is on the disk."
-	} else {
+	case len(g.By) == 0:
+		text += " None of the sites that were counted twice since it began has grown much. The page Disk space shows what is on the disk, and how much of it is something else."
+	default:
 		var grown []string
 		for _, one := range g.By {
-			grown = append(grown, fmt.Sprintf("%s by %s from %s to %s", cmp.Or(otherTitles[one.Name], one.Name), amount(one.More), one.From.UTC().Format("2 Jan, 15:04"), one.To.UTC().Format("15:04 UTC")))
+			grown = append(grown, fmt.Sprintf("%s by %s from %s to %s", cmp.Or(otherTitles[one.Name], one.Name), amount(one.More), one.From.UTC().Format("2 Jan, 15:04"), one.To.UTC().Format("2 Jan, 15:04 UTC")))
 		}
 		text += " This has grown: " + strings.Join(grown, "; ") + others(g.MoreBy) + "."
 		if g.Open == 1 {

@@ -114,6 +114,18 @@ func (c *SiteCount) Sound() bool {
 // AtLeast reports whether the site takes more than was counted, or could.
 func (c *SiteCount) AtLeast() bool { return c.Unseen > 0 || c.Late || len(c.Unknown) > 0 }
 
+// AtLeastOn is AtLeast for a disk that holds these parts. The logs and the databases are looked at one by one, so what a
+// count of the files has not seen says nothing about them.
+func (c *SiteCount) AtLeastOn(holds []string) bool {
+	return slices.ContainsFunc(holds, func(part string) bool {
+		switch part {
+		case UseFiles, UseTemporary, UseRedis:
+			return c.Late || c.Unseen > 0 || slices.Contains(c.Unknown, part)
+		}
+		return slices.Contains(c.Unknown, part)
+	})
+}
+
 // OtherUse is what else the panel knows about. It is not known if Time is zero.
 type OtherUse struct {
 	Name string // UseBackups or UseMariaDB
@@ -133,7 +145,7 @@ type DiskUse struct {
 // Growing says that a disk is full soon if it goes on like this.
 type Growing struct {
 	Files bool          // it runs out of files and not of space. All numbers are files then
-	Span  time.Duration // 20 minutes, 2 or 8 hours, or a day
+	Span  time.Duration // 20 minutes, 2, 4 or 8 hours, or a day
 	Pace  uint64        // so much more in each of them
 	Left  time.Duration // until it is full
 

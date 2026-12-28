@@ -93,11 +93,12 @@ func TestADiskThatFills(t *testing.T) {
 		not   string
 	}{
 		{api.Growing{Span: 2 * time.Hour, Pace: 2 * gb, Left: 9*time.Hour + 20*time.Minute, By: []api.Grown{{Name: "a.example", More: 5 * gb, From: from, To: p.time}, {Name: api.UseBackups, More: gb, From: from, To: p.time}}}, "warning",
-			[]string{"The disk with / will be full in about 9 hours", "It grows by about 2.0 GB every 2 hours.", "This has grown: a.example by 5.0 GB from 23 Dec, 07:01 to 10:01 UTC; the backups on this server by 1.0 GB from"}, "others"},
+			[]string{"The disk with / will be full in about 9 hours", "It grows by about 2.0 GB every 2 hours.", "This has grown: a.example by 5.0 GB from 23 Dec, 07:01 to 23 Dec, 10:01 UTC; the backups on this server by 1.0 GB from"}, "others"},
 		{api.Growing{Span: 20 * time.Minute, Pace: 2 * gb, Left: 38 * time.Minute, Open: 3}, "danger",
 			[]string{"will be full in about 40 minutes", "every 20 minutes.", "It cannot be said yet which site it is", "The page Disk space shows"}, "This has grown"},
 		{api.Growing{Span: 24 * time.Hour, Pace: 2 * gb, Left: 9 * day, By: []api.Grown{{Name: "a.example", More: gb, From: from, To: p.time}}, MoreBy: 1, Open: 2, Unsure: []ident.Domain{a, a, a}, MoreUnsure: 4}, "warning",
 			[]string{"will be full in about 9 days", "every day.", "UTC and 1 other.", "2 more sites were not counted twice", "nobody can tell for: a.example, a.example, a.example and 4 others."}, "cannot be said"},
+		{api.Growing{Span: 4 * time.Hour, Pace: gb, Left: 30 * time.Hour}, "warning", []string{"every 4 hours.", "None of the sites that were counted twice since it began has grown much.", "The page Disk space shows"}, "yet"},
 		{api.Growing{Files: true, Span: 8 * time.Hour, Pace: 5000, Left: 20 * time.Hour, By: []api.Grown{{Name: "a.example", More: 15000, From: from, To: p.time}}, Open: 1, Unsure: []ident.Domain{a}}, "warning",
 			[]string{"no room for another file in about 20 hours", "about 5,000 files every 8 hours", "a.example by 15,000 files", "1 more site was", "nobody can tell for: a.example."}, " GB"},
 	} {
