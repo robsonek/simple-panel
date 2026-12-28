@@ -79,7 +79,7 @@ make vm-release-security JOBS=2
 The release script runs it again on the tagged source after `make check`, and signs nothing if a test fails, including with `--without-github`. By then the tag is pushed and stays, so a mistake that is only found there costs you a version number.
 
 - **What it needs:** Lima, Docker, GnuPG and network access, for packages and once for a test S3 server that then runs locally. The release script looks for the programs and the two base machines before it builds anything. If a base machine is out of date, it says which command replaces it.
-- **How long it takes:** the 26 tests run two at a time. Of those that were timed alone on a Mac with Apple silicon, most took less than a minute, and the longest five and a half. The whole command has not been measured. gpg asks for the passphrase only after them, so stay near. If nobody answers, run the script again.
+- **How long it takes:** 23 minutes on a Mac with Apple silicon that did nothing else, for 26 tests, two at a time. If the base machines have to be made first, it takes longer. gpg asks for the passphrase only after them, so stay near. If nobody answers, run the script again.
 - **What it does not cover:** the virtual machines have the processor of your computer. On a Mac that is arm64, so the package for amd64 is built, compared with that of GitHub and signed, but not started. Look at it on an amd64 [test server](#checking-on-a-test-server).
 - **There are more tests.** `make vm-security`, `make vm-panel-security` and `make vm-data-security`, each with `JOBS=2`, look at the same subjects in more depth. Nothing runs them for you. They are worth it after changes of the sandbox, the setup, the network rules or the backups.
 
@@ -371,8 +371,10 @@ Tried in the automated tests (`make check`, `make vm-test RUN=TestInstallFromLoc
 
 Tried by hand with a temporary key in a temporary gpg directory: the gpg commands for listing, backing up, restoring, revoking (on a copy) and extending a key; that servers reject an index signed after the expiry of the key they hold, and keep a newer index when offered an older one; `upload.sh`, with its dry run, and the rsync command that downloads the repository, between local directories.
 
+Tried by hand: all [security checks before signing](#security-checks-before-signing) as one command, with Docker, from a clone in a temporary directory, on arm64.
+
 Tried in the automated tests with a stand-in for GitHub: everything that `release.sh` refuses there. Tried by hand: the packages are the same, byte for byte, if they are built on macOS and on Linux, on arm64 and on amd64; the options of `gh attestation verify` that the script uses, with a package of another project.
 
 Tried in the automated tests with local directories: `upload-docs.sh`, with its dry run, next to a repository, before and after an upload of that.
 
-**Not tried:** the security checks as one command, from the temporary directory of a release (each of the tests has run, but not all of them together); uploading the documentation to a real web host; the interactive passphrase questions of gpg; uploading to a real web host, or with `upload.sh` over SSH; installing over HTTPS from a real domain; installing on an amd64 server; the workflow at GitHub and `release.sh` with its build; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
+**Not tried:** uploading the documentation to a real web host; the interactive passphrase questions of gpg; uploading to a real web host, or with `upload.sh` over SSH; installing over HTTPS from a real domain; installing on an amd64 server; the workflow at GitHub and `release.sh` with its build; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
