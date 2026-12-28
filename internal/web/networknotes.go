@@ -59,6 +59,7 @@ type noteRow struct {
 	Offer           bool      // a button or a box may allow it
 	Never           string    // why nothing allows it
 	Ticked          bool      // by somebody whose form has come back
+	InPart          string    // what of it a closed network allows nevertheless, see partOf
 
 	Port, Network, NetworkPort string // what to enter in the forms that allow something. Port is the value of a box, too
 }
@@ -324,25 +325,40 @@ func settingsInShort(spec, other api.SiteSpec) string {
 	return text
 }
 
+// partOf says at each row about the port of the application behind a site that only this one is reached without an exception. A
+// note does not say at which addresses of this server the site has been, and the rules open just that of the application, over
+// TCP. So a row that is not allowed as a whole can have it in it.
+func (l *noteList) partOf(spec api.SiteSpec) {
+	addresses, port := ownTarget(spec)
+	if len(addresses) == 0 {
+		return
+	}
+	for i, row := range l.Rows {
+		if row.Port == port.String() && !row.Allowed && strings.Contains(row.Protocols, "TCP") {
+			l.Rows[i].InPart = "a closed network allows only the application behind the site at " + spec.Proxy.String() + ", over TCP. What was reached at another address of this server, or over UDP, is refused, and the notes do not tell these apart."
+		}
+	}
+}
+
 // afterwards returns notes in which Allowed says what a closed site goes on reaching with the settings that are sent, and not
-// with those that the server has now. What the server knows about its own addresses counts for the same target only.
+// with those that the server has now. The agent knows at which addresses of this server the site has been and only tells whether
+// all of them are allowed, so that counts for the same target only, see partOf for another one.
 func afterwards(notes api.NetworkNotes, now, sent api.SiteSpec) api.NetworkNotes {
 	addresses, own := ownTarget(sent)
 	stays := func(note api.NetworkNote) bool {
 		if note.Port == nil {
 			return note.Allowed && sameNetwork(now.Network, sent.Network)
 		}
-		overTCP := slices.Equal(note.Protocols, []string{"tcp"})
 		var exception bool // of the server now
 		if note.Address == nil {
-			if slices.Contains(sent.Network.Ports, *note.Port) || overTCP && own == *note.Port && slices.ContainsFunc(addresses, netip.Addr.IsLoopback) {
+			if slices.Contains(sent.Network.Ports, *note.Port) {
 				return true
 			}
 			exception = slices.Contains(now.Network.Ports, *note.Port)
 		} else {
 			access := api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
 			allowed := func(other api.NetworkAccess) bool { return covers(other, access) }
-			if slices.ContainsFunc(sent.Network.Networks, allowed) || overTCP && own == *note.Port && slices.Contains(addresses, *note.Address) {
+			if slices.ContainsFunc(sent.Network.Networks, allowed) || own == *note.Port && slices.Contains(addresses, *note.Address) && slices.Equal(note.Protocols, []string{"tcp"}) {
 				return true
 			}
 			exception = slices.ContainsFunc(now.Network.Networks, allowed)
@@ -403,8 +419,14 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 		reached = notesOf(notes, *answer, site.Spec, api.NetworkReachedFor, s.now())
 		reached.Title = "What it has reached lately"
 		if answer.Network.Closed {
+			reached.partOf(now.Applied)
+		} else {
+			reached.partOf(site.Spec)
+		}
+		if answer.Network.Closed {
 			refused := notesOf(answer.Refused, *answer, site.Spec, api.NetworkRefusedFor, s.now())
 			refused.Title, refused.Refused = "Refused lately", true
+			refused.partOf(now.Applied)
 			view.Lists = append(view.Lists, refused)
 			reached.Title, reached.Folded = "What it has reached while its network was open", len(ticked) == 0
 		}
@@ -562,6 +584,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 		now = *answer.Applied
 	}
 	list := notesOf(afterwards(answer.Reached, now, withNetwork(site.Spec, kept)), answer, site.Spec, api.NetworkReachedFor, s.now())
+	list.partOf(site.Spec)
 	if list.Unknown && list.Entries() == 0 {
 		return unknown + "The panel cannot read its notes about that at present."
 	}
@@ -578,8 +601,12 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 		return 1
 	})
 	var lost []string
+	inPart := ""
 	for _, row := range rows {
-		if !row.Allowed {
+		switch {
+		case row.InPart != "":
+			inPart = " Of " + row.Name + ", " + row.InPart
+		case !row.Allowed:
 			lost = append(lost, row.Name)
 		}
 	}
@@ -587,9 +614,10 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	switch {
 	case len(lost) > 0:
 		text = "Reached lately and refused from then on: " + shortList(lost) + "."
-	case list.Helpers != "":
+	case list.Helpers != "" || inPart != "":
 		text = "Reached lately and refused from then on: nothing of which that is certain."
 	}
+	text += inPart
 	if list.Helpers != "" {
 		text += " The site also reached ports that programs get by chance: " + list.Helpers + ". "
 		if list.Whose {

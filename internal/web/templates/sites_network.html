@@ -185,7 +185,7 @@
   {{range $i, $row := . -}}
   <li>
     <strong class="entry-title">{{capital .Name}}</strong>
-    <p class="mb-0">{{if .First.IsZero}}You have ticked this. It is not in the list any more.{{else}}First on {{template "time" .First}}, {{.Protocols}}.{{end}}{{with .There}} {{.}}{{end}}</p>
+    <p class="mb-0">{{if .First.IsZero}}You have ticked this. It is not in the list any more.{{else}}First on {{template "time" .First}}, {{.Protocols}}.{{end}}{{with .There}} {{.}}{{end}}{{with .InPart}} Of this, {{.}}{{end}}</p>
     {{if and $view.Boxes (not $list.Refused) (or .Offer .Ticked) (not .Allowed) -}}
     <label class="form-check mb-0 mt-2" for="keep-{{$i}}">
       <input class="form-check-input" type="checkbox" id="keep-{{$i}}" name="keep" value="{{.Port}}" form="close-network"{{if .Ticked}} checked{{end}}>
