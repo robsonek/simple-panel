@@ -175,7 +175,7 @@ func (a *Agent) refuseShared(user string, uid int) error {
 	if err != nil || !own || len(others) == 0 {
 		return err
 	}
-	return rpc.Conflict(fmt.Sprintf("the account %s of this server has the same number as the site (%d), so whatever it runs would be ended as well. Nothing was changed. Give it another number or delete it first, for example: sudo userdel %s", others[0], uid, others[0]))
+	return rpc.Conflict(fmt.Sprintf("the account %s of this server has the same number as the site (%d), so whatever it runs would be ended as well. Nothing was changed. Delete that account first, which leaves its files: sudo userdel --force %s", others[0], uid, others[0]))
 }
 
 func (a *Agent) usersAndGroups() (users, groups map[string]int, err error) {

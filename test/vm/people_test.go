@@ -119,12 +119,12 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 		t.Errorf("a deletion with somebody else who has the number: %v", err)
 	}
 	checkHealthy(t, first)
-	output(t, "/usr/sbin/userdel", "alias")
+	output(t, "/usr/sbin/userdel", "--force", "alias") // as the error says
 
 	// The deletion was cut off when the user of the site was gone, and somebody has got the number.
 	mustApply(t, first)
 	output(t, "/usr/bin/systemctl", "stop", fpmUnit(first)+".socket", fpmUnit(first)+".service")
-	output(t, "/usr/sbin/userdel", first.User.String())
+	output(t, "/usr/sbin/userdel", "--force", first.User.String())
 	output(t, "/usr/sbin/useradd", "--uid", uid, "--create-home", "--shell", "/bin/bash", "eve")
 	eve := credential(t, "eve")
 	runs := exec.Command("/usr/bin/sleep", "1000")
@@ -133,8 +133,8 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runs.Process.Kill()
-	if got := can(eve); got != "end\n" {
-		t.Errorf("as long as the site is recorded, its number can: %q", got)
+	if got := can(eve); got != "app end\n" {
+		t.Errorf("as long as the open site is recorded, its number can: %q", got)
 	}
 	if _, err := call[struct{}](t, api.OpSiteApply, first); err == nil || !strings.Contains(err.Error(), "belongs to eve now") {
 		t.Errorf("the site is applied with the number of somebody else: %v", err)
@@ -176,7 +176,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	mustApply(t, second)
 	within(t, 30*time.Second, "his old number is one of nobody", func() bool { return can(jan) == "end\n" })
 
-	if out, err := pasted(t, "sudo simple-panel server user-numbers"); err != nil {
+	if out, err := exec.Command("/usr/bin/simple-panel", "server", "user-numbers").CombinedOutput(); err != nil {
 		t.Errorf("%v: %s", err, out)
 	}
 	newPerson(t, "kim", func(uid uint32) bool { return !ofSites(uid) })
