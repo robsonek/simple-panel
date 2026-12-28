@@ -694,6 +694,13 @@ func TestStateOnTheServerAfterAFailure(t *testing.T) {
 	wantText(t, "a deletion that failed", p.get(sitePath(site)+"/server"), "before the job that failed")
 }
 
+// All other tests give the agent another time.
+func TestHowLongAPageWaits(t *testing.T) {
+	if wait := newServer(newPanel(t).Deps).agentTimeout; wait < time.Second || wait > 5*time.Second {
+		t.Errorf("a page waits for %s: the agent needs a moment, and nobody waits for long", wait)
+	}
+}
+
 func TestPagesLoadWithoutTheAgent(t *testing.T) {
 	p := sitesPanel(t)
 	site := p.activeSite("a.example", "php", "8.5")
