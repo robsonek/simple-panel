@@ -44,8 +44,11 @@ type PresentKey struct {
 // SSHKeysStatus describes the SSH access of a site as it is on the server.
 type SSHKeysStatus struct {
 	Keys []PresentKey // that the server accepts
+	// Closed means that nobody can log in, for certain: there is no key, no session of a removed one is left to end, and
+	// no key that the site has written itself lets anybody in.
+	Closed bool
 	// Problem says why nobody can log in although there are keys, or from where
-	// only, and what to do about it. Otherwise it is empty.
+	// only, and what to do about it. Without a key, it says why the site is not Closed. Otherwise it is empty.
 	Problem string
 	// Repairable means that OpSSHKeysApply with the same keys mends Problem.
 	Repairable bool

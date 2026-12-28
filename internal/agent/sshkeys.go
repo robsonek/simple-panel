@@ -1445,7 +1445,12 @@ func (a *Agent) sshKeysStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		return status, err
 	}
 	keys, err := a.presentSSHKeys(spec.User.String())
-	if err != nil || len(keys) == 0 {
+	if err != nil {
+		return status, err
+	}
+	if len(keys) == 0 {
+		status.Problem, status.Repairable, err = a.sshStillOpen(ctx, spec.User.String())
+		status.Closed = err == nil && status.Problem == ""
 		return status, err
 	}
 	for _, key := range keys {
@@ -1453,6 +1458,26 @@ func (a *Agent) sshKeysStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 	}
 	status.Problem, status.Repairable, err = a.sshProblem(ctx, spec.User.String(), uid)
 	return status, err
+}
+
+// sshStillOpen says why somebody may be in a site that has no key, or get in, or returns "". mends is as for sshProblem.
+func (a *Agent) sshStillOpen(ctx context.Context, user string) (problem string, mends bool, err error) {
+	if kind, err := a.unfinished(sshSessionsMarker(user)); err != nil {
+		return "", false, err
+	} else if kind != "" {
+		return "SSH sessions from before may still be open. Apply the keys again.", true, nil
+	}
+	day, err := a.expiryOf(user)
+	if err != nil {
+		return "", false, err
+	}
+	if a.expired(day) { // so sshd lets nobody in, whatever it has read
+		return "", false, nil
+	}
+	if doubt := a.sshDoubt(ctx, user); doubt != "" {
+		return doubt + ". So it is not certain that nobody can log in to this site over SSH", false, nil
+	}
+	return "", false, nil
 }
 
 // sshProblem says why nobody can log in to a site that has keys, or from where

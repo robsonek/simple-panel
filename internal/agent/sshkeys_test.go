@@ -1513,6 +1513,62 @@ func TestKeysNeedAnSSHServerThatKnowsTheSites(t *testing.T) {
 	}
 }
 
+// Without a key, "nobody can log in" has to be certain: a site can write keys of its own, which an sshd without its rules takes.
+func TestNobodyCanLogInToASiteWithoutAKey(t *testing.T) {
+	unread := func(s *sshServer) { // sshd has started without the drop-in, which came back
+		content := s.read(sshDropIn)
+		s.mustRemove(sshDropIn)
+		s.readSSH()
+		time.Sleep(20 * time.Millisecond)
+		s.write(sshDropIn, content)
+		s.back = time.Now()
+	}
+	for name, tt := range map[string]struct {
+		change  func(s *sshServer, spec api.SiteSpec)
+		problem string // or it is Closed
+		mends   bool
+	}{
+		"all is well":     {func(*sshServer, api.SiteSpec) {}, "", false},
+		"no rules":        {func(s *sshServer, _ api.SiteSpec) { s.mustRemove(sshDropIn); s.readSSH() }, "So it is not certain that nobody can log in", false},
+		"rules not read":  {func(s *sshServer, _ api.SiteSpec) { unread(s) }, "may not have read its configuration for sites", false},
+		"so it is closed": {func(s *sshServer, spec api.SiteSpec) { unread(s); s.setExpiryOf(spec.User.String(), closedDay) }, "", false},
+		"sessions left": {func(s *sshServer, spec api.SiteSpec) {
+			if err := s.mark(sshSessionsMarker(spec.User.String()), markApply); err != nil {
+				t.Fatal(err)
+			}
+		}, "SSH sessions from before may still be open", true},
+	} {
+		s := newSSHServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if status := s.keysStatus(spec); status.Closed {
+			t.Errorf("%s: closed with a key: %+v", name, status)
+		}
+		s.mustApplyKeys(spec)
+		tt.change(s, spec)
+		if status := s.keysStatus(spec); status.Closed != (tt.problem == "") || !strings.Contains(status.Problem, tt.problem) || status.Closed && status.Problem != "" || status.Repairable != tt.mends {
+			t.Errorf("%s: %+v", name, status)
+		}
+		if tt.mends {
+			s.mustApplyKeys(spec)
+			if status := s.keysStatus(spec); !status.Closed {
+				t.Errorf("%s, after applying the keys: %+v", name, status)
+			}
+		}
+	}
+	s := newSSHServer(t)
+	if status, err := s.sshKeysStatus(t.Context(), api.SiteRef{Domain: domain(t, "none.test")}, nil); err != nil || status.Closed {
+		t.Errorf("no site: %+v, %v", status, err)
+	}
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	s.mustRemove("/etc/shadow")
+	if status, err := s.sshKeysStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil); err == nil || status.Closed {
+		t.Errorf("what cannot be read is no proof: %+v, %v", status, err)
+	}
+}
+
 // The owner has deleted the drop-in, and the agent may not write it again, because somebody
 // has changed another file that sshd has not read.
 func TestSiteWithoutTheSandboxHasNoShell(t *testing.T) {
