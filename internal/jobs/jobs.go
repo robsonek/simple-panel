@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -230,8 +231,12 @@ func (q *Queue) run(ctx context.Context, job store.Job) error {
 		return err
 	case errors.As(err, &reported):
 		q.log.Warn("job failed", "job", job.ID, "op", job.Op, "error", reported)
+		message := reported.Message
+		if reported.Code == rpc.CodeInvalid && strings.HasPrefix(message, "unknown field ") {
+			message = "The agent, which manages the server, is still that of an earlier version and does not know all of this yet, so nothing was changed. That is so for a moment during an update of the panel. Try it again. If it stays like that, run on the server: sudo systemctl restart simple-panel-agent"
+		}
 		q.keep(ctx, job.ID, func(ctx context.Context) error {
-			return q.store.FinishJob(ctx, job.ID, store.JobFailed, reported.Message, time.Now())
+			return q.store.FinishJob(ctx, job.ID, store.JobFailed, message, time.Now())
 		})
 	case ctx.Err() != nil: // see Recover
 	default:

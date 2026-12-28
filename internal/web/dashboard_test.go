@@ -27,8 +27,9 @@ type serverPanel struct {
 	firewall api.FirewallStatus
 	nginx    api.NginxCheck
 	notify   api.NotifyStatus
-	broken   map[string]string // states of sites by domain; "gone" is not on the server
-	silent   map[string]bool   // operations that get no answer
+	broken   map[string]string           // states of sites by domain; "gone" is not on the server
+	silent   map[string]bool             // operations that get no answer
+	networks map[string]*api.NetworkSpec // of the sites by domain; not known without one
 }
 
 func newServerPanel(t *testing.T) *serverPanel {
@@ -49,7 +50,7 @@ func newServerPanel(t *testing.T) *serverPanel {
 	for name, host := range map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourcePanel: "panel.example"} {
 		p.updates.Sources = append(p.updates.Sources, api.UpdateSource{Name: name, Host: host, Auto: true, Really: true, Pattern: "x"})
 	}
-	p.backups = api.BackupList{Ready: true, RetentionDays: 14, Hours: 24, Next: hour(10), Places: []api.BackupPlace{
+	p.backups = api.BackupList{Ready: true, Hours: 24, Next: hour(10), Places: []api.BackupPlace{
 		{Name: api.BackupLocal, LastRun: hour(-8), LastSuccess: hour(-8)}, {Name: api.BackupRemote, LastRun: hour(-8), LastSuccess: hour(-8)}}}
 	p.certs = api.TLSList{Certificates: []api.UsedCertificate{{NotAfter: hour(24 * 60)}}}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
@@ -78,7 +79,7 @@ func newServerPanel(t *testing.T) *serverPanel {
 			sites, err := p.Store.Sites(context.Background())
 			for _, site := range sites {
 				if state := p.broken[site.Spec.Domain.String()]; state != "gone" {
-					check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain, State: state, Text: map[bool]string{true: "MariaDB may not be running."}[state == api.SiteRestoring]})
+					check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain, State: state, Network: p.networks[site.Spec.Domain.String()], Text: map[bool]string{true: "MariaDB may not be running."}[state == api.SiteRestoring]})
 				}
 			}
 			return check, err
@@ -144,7 +145,13 @@ func TestTheDashboardWarns(t *testing.T) {
 		}, "/server", []string{"Sites were not kept from everything", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},
 		{"no rules for the network", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem = "the rules for what sites reach in the network could not be brought up to date: no"
-		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so you can hide this", "sudo systemctl status simple-panel-network"}},
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so a new one is open", "you can hide this", "sudo systemctl status simple-panel-network"}},
+		{"closed sites that do not start", func(p *serverPanel, _ store.Site) {
+			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace, p.status.NetworkIdle = "the rules are there again, but these closed sites do not start: b.example", true, true, "b.example"
+		}, "/server", []string{"Closed sites do not start", "still do not start: b.example. The logs of each site say why."}},
+		{"a closed site of which a file cannot be read", func(p *serverPanel, _ store.Site) {
+			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace = "it cannot be told whether closed sites need the rules: input/output error", true, true
+		}, "/server", []string{"It is not known whether closed sites wait for their rules", "input/output error. The rules are in place."}},
 		{"no rules for closed sites", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkClosed = "the rules for what sites reach in the network could not be brought up to date: no", true
 		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "All other sites run as usual", "sudo systemctl status simple-panel-network"}},

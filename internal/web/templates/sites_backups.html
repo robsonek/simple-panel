@@ -22,7 +22,7 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Backups</h2>
-    <p>Each one has the files, the databases and the settings of the site, unless its remark says otherwise.{{if and .Tab.List.Ready (not .Tab.Missing)}} It is kept for {{.Tab.Kept}}. All sites are backed up together, see <a href="/backups">Backups</a>.{{end}}</p>
+    <p>Each one has the files, the databases and the settings of the site, unless its remark says otherwise.{{if and .Tab.List.Ready (not .Tab.Missing)}} It is kept for {{.Tab.Kept}}.{{with .Tab.Beyond}} For longer stays {{.}}.{{end}} All sites are backed up together, see <a href="/backups">Backups</a>.{{end}}</p>
     {{if and .Tab.List.Ready (not .Tab.Recent)}}<p>There is no backup of this site yet.</p>{{end}}
     {{if not .Tab.Missing -}}
     {{with .Tab.Blocked}}<p>{{.}}</p>{{end}}

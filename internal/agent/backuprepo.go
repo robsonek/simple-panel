@@ -472,6 +472,7 @@ type snapshot struct {
 	Host   string // the domain of the site, or panelHost
 	Time   time.Time
 	Size   int64
+	Added  int64  `json:",omitempty"` // what the repository has got by it, compressed; 0 also if not known
 	Reason string `json:",omitempty"` // api.BackupBeforeRestore, api.BackupBeforeDeletion or ""
 	Server string `json:",omitempty"` // of the panel's own: which server made it, see serverID
 	// Lacking: it has everything of the site but a database that MariaDB did not have any more.
@@ -571,7 +572,8 @@ func (a *Agent) readContents(ctx context.Context, r *repository, host string, no
 		Hostname string
 		Tags     []string
 		Summary  struct {
-			Size int64 `json:"total_bytes_processed"`
+			Size  int64 `json:"total_bytes_processed"`
+			Added int64 `json:"data_added_packed"`
 		}
 	}
 	if err := json.Unmarshal(out.Bytes(), &found); err != nil {
@@ -601,7 +603,7 @@ func (a *Agent) readContents(ctx context.Context, r *repository, host string, no
 			}
 			continue
 		}
-		snap := snapshot{ID: f.ID, Host: f.Hostname, Time: f.Time.UTC(), Size: f.Summary.Size}
+		snap := snapshot{ID: f.ID, Host: f.Hostname, Time: f.Time.UTC(), Size: f.Summary.Size, Added: f.Summary.Added}
 		for _, tag := range f.Tags {
 			if reason, ok := strings.CutPrefix(tag, reasonTag); ok {
 				snap.Reason = reason
@@ -907,6 +909,11 @@ func (a *Agent) forget(ctx context.Context, r *repository, ids []string) error {
 		return err
 	}
 	defer release()
+	return a.forgetLocked(ctx, r, ids)
+}
+
+// forgetLocked is forget for who has the lock of the repository.
+func (a *Agent) forgetLocked(ctx context.Context, r *repository, ids []string) error {
 	for some := range slices.Chunk(ids, 200) {
 		if _, err := a.restic(ctx, r, listTimeout, append([]string{"forget"}, some...)...); err != nil {
 			return err
@@ -1022,6 +1029,10 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 		return none, err
 	}
 	defer release()
+	// It says about which place an answer is, and this can change that. So it has to be right before anything is changed.
+	if _, err := a.answers(); err != nil {
+		return none, fmt.Errorf("%w. Then run this again", damagedRetention(err))
+	}
 	before := new(RemoteConfig)
 	known, err := a.readJSON(remotePath, before)
 	if err != nil {
@@ -1116,6 +1127,14 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	// The address goes last: without it there is no remote repository. It has the ID, by which
 	// everybody sees from this moment on that the state is still about the previous one.
 	o.Config.Repository = r.id
+	// If it is not known which one was there, an answer from before is about none that is known, so this one waits.
+	previous, err := a.repositoryAt(r.place)
+	if err != nil {
+		slog.Warn("cannot tell which repository the remote place has had", "error", err)
+	}
+	if err := a.bindAnswer(r, previous, snaps); err != nil {
+		return none, err
+	}
 	var txn sysrun.Txn
 	config, err := json.MarshalIndent(o.Config, "", "  ")
 	if err != nil {
@@ -1132,7 +1151,7 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 		return none, errors.Join(err, txn.Rollback())
 	}
 	// What was known about the previous one says nothing about this one.
-	if err := a.replacePlace(r, snaps); err != nil || o.Config.AppendOnly {
+	if err := errors.Join(a.replacePlace(r, snaps), a.freeAnswer(r, snaps)); err != nil || o.Config.AppendOnly {
 		return result, err
 	}
 	result.Elsewhere, err = a.elsewhereNote(r, snaps)
@@ -1181,6 +1200,19 @@ func (a *Agent) ForgetRemote(ctx context.Context) error {
 		return err
 	} else if !ok {
 		return errors.New("there is no remote place for backups on this server")
+	}
+	// The place may get another one after this, and this one may come back.
+	previous, err := a.repositoryAt(api.BackupRemote)
+	if err != nil {
+		slog.Warn("cannot tell which repository the remote place has had", "error", err)
+	}
+	if err := a.changeAnswer(api.BackupRemote, func(x answer) answer {
+		if x.said && x.of == "" {
+			x.of = cmp.Or(previous, noRepository)
+		}
+		return x
+	}); err != nil {
+		return err
 	}
 	// Without it there is no remote repository. It also has the keys of S3.
 	if err := a.remove(remotePath); err != nil {
