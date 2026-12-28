@@ -418,7 +418,8 @@ while time.monotonic() - begun < 15:
     attempt("an abstract name", lambda: socket.socket(socket.AF_UNIX).connect("\0sp-test-early"))
     attempt("the name of Plymouth", listen)
     if rounds == 1 and "notify" in sys.argv: socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(b"READY=1", os.environ["NOTIFY_SOCKET"])
-open(sys.argv[1], "w").write("%f %d %s" % (begun, rounds, sorted(had)))
+open(sys.argv[1] + ".new", "w").write("%f %d %s" % (begun, rounds, sorted(had)))
+os.rename(sys.argv[1] + ".new", sys.argv[1])
 `
 
 // The server restarts with a site that tries everything as early as it can: a program, and a unit that starts right after
