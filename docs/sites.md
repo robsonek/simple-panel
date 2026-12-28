@@ -182,7 +182,7 @@ A site can have 20 exceptions. The panel asks for a code before it allows someth
 - **Not certain:** the network should be closed, or was to be opened, but something is wrong with the rules. The [dashboard](server.md#the-dashboard) says what to do.
 - **Not known:** the panel could not find it out. Load the page again in a moment.
 
-If the server has other settings than the panel, for example because a change waits for its turn or has failed, the tab says so at the top and shows both. What the server has counts, and the forms have what the panel has. Whatever you change on this tab brings all settings of the site to the server, so the question before it also names what else that changes. If the settings of the panel would open something that the server refuses now, the panel asks for a code before it applies them, also if you change something else, such as the limits of PHP. It does the same if it cannot find out at that moment what the server has.
+If the server has other settings than the panel for the network, for the application behind a reverse proxy or for whether the site is enabled, for example because a change waits for its turn or has failed, the tab says so at the top and shows both. What the server has counts, and the forms have what the panel has. Whatever you change on this tab brings all settings of the site to the server, so the question before it also names what else that changes. If the settings of the panel would open something that the server refuses now, the panel asks for a code before it applies them, also if you change something else, such as the limits of PHP. It does the same if it cannot find out at that moment what the server has.
 
 ## If a site does not work
 

@@ -125,7 +125,7 @@
     <li>On the server: {{.Here}}.</li>
     <li>In the panel: {{.Wanted}}.</li>
   </ul>
-  <p class="mb-0">{{if .Now.Waits}}A job is about to bring the server to the settings of the panel.{{else}}The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}{{end}}</p>
+  <p class="mb-0">{{if .Now.Waits}}A job is about to bring the server to the settings of the panel.{{else if .Now.Stays}}The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel.{{if .Settled}} To do only that, choose "Apply the settings again" <a href="/sites/{{.ID}}">on the overview</a>.{{end}}{{end}}</p>
 </div>
 {{- end}}
 <section class="card form-card mb-3">
@@ -176,7 +176,7 @@
 {{if and .Young (not .Refused)}}<p>The panel has notes about less than a week, so a job that rarely runs may be missing.</p>{{end}}
 {{if .ByHand -}}
 {{if $view.Allow}}<p><strong>If the site really needs one of these,</strong> allow it further down on this page: a port of this server under <a href="#allow-port">Allow a port of this server</a>, and another address under <a href="#allow-network">Allow a private network</a>. Each line has what to enter there. That then opens whatever is there, now or later.</p>
-{{- else if and $view.Boxes (not $view.Now.Waits)}}<p><strong>If the site really needs one of these,</strong> close the network first, and allow it on this page afterwards. The list stays here, and each line has what to enter then.</p>
+{{- else if and $view.Boxes (not $view.Disabled)}}<p><strong>If the site really needs one of these,</strong> close the network first, and allow it on this page afterwards. The list stays here, and each line has what to enter then.</p>
 {{- end}}
 {{- end}}
 {{with .Elsewhere}}<p>{{.}}</p>{{end}}

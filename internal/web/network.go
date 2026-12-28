@@ -30,6 +30,7 @@ type networkNow struct {
 	Applied api.SiteSpec     // all settings there, as far as they are known
 	Differs bool             // the panel has other settings for what the tab is about
 	Waits   bool             // a job is about to bring them
+	Stays   bool             // no job of the site is about to change anything
 	Warning string           // what is wrong nevertheless
 }
 
@@ -70,7 +71,8 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 		applied = *answer.Applied
 	}
 	applied.Network = answer.Network
-	now := networkNow{Network: &answer.Network, Applied: applied, Waits: site.Status() == store.SiteWorking}
+	now := networkNow{Network: &answer.Network, Applied: applied, Stays: site.Status() != store.SiteWorking}
+	now.Waits = !now.Stays && site.Job.Op == api.OpSiteApply // and not to delete the site, for example
 	now.Differs = !sameNetwork(applied.Network, site.Spec.Network) || !sameTarget(applied.Proxy, site.Spec.Proxy) || applied.Enabled != site.Spec.Enabled
 	problem := ""
 	if answer.Problem != "" {
@@ -567,7 +569,16 @@ func alongside(now, panel, sent api.SiteSpec) (lines []string) {
 	if now.Fingerprint() == sent.Fingerprint() {
 		return lines
 	}
-	lines = append(lines, "- Changed as well: other settings of the site. The server does not have all those of the panel yet, and this brings them, also its password, names, certificate and PHP.")
+	named := differences(now, sent)
+	text := "- Changed as well: the server does not have all settings of the panel for this site yet, and this brings them."
+	if len(named) == 0 {
+		text += " Which ones differ is not said here: it can be the password, the certificate or the limits of PHP."
+	}
+	return append(append(lines, text), named...)
+}
+
+// differences names what these settings change of a site besides its network, as far as there are words for it.
+func differences(now, sent api.SiteSpec) (lines []string) {
 	if now.Proxy != nil && !sameTarget(now.Proxy, sent.Proxy) {
 		lines = append(lines, "- Replaced: the application behind it at "+now.Proxy.String()+", which gets the requests now.")
 	}

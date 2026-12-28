@@ -1172,6 +1172,26 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	}
 }
 
+// A deletion brings no settings.
+func TestADeletionBringsNoSettings(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.set(api.NetworkSpec{Closed: true})
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
+	p.post(sitePath(p.site())+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
+	if job := p.site().Job; job.Op != api.OpSiteDelete || job.Status != store.JobQueued {
+		t.Fatalf("%+v", job)
+	}
+	page, line := p.get(p.path), p.get(p.path+"/line")
+	wantText(t, "both", page, "On the server: open. In the panel: closed, without exceptions. What the site reaches")
+	for _, res := range []response{page, line} {
+		for _, no := range []string{"about to", "The next change", "are others"} {
+			if strings.Contains(res.text(), no) {
+				t.Errorf("it says %q: %s", no, res.text())
+			}
+		}
+	}
+}
+
 func target(t *testing.T, address string) *ident.ProxyTarget {
 	t.Helper()
 	parsed, err := ident.ParseProxyTarget(address)
@@ -1183,7 +1203,8 @@ func target(t *testing.T, address string) *ident.ProxyTarget {
 
 // Every question of the tab starts a job that brings all settings of the site.
 func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
-	const all, forgotten = "Changed as well: other settings of the site.", "port 26 of this server and 10.0.0.9 port 80."
+	const all, others = "Changed as well: the server does not have all settings of the panel for this site yet, and this brings them.", "Which ones differ is not said here: it can be the password,"
+	const forgotten = "port 26 of this server and 10.0.0.9 port 80."
 	const old, sent = "http://127.0.0.1:3000", "http://127.0.0.1:4000"
 	php := api.PHPSpec{Version: ident.PHPVersions()[0], Preset: api.PresetGeneral}
 	states := map[string]struct {
@@ -1196,9 +1217,9 @@ func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
 			[]string{all, "Replaced: the application behind it at " + old + ", which gets the requests now.", "are passed on to " + sent + "."}, "Forgotten: what the server"},
 		"PHP": {func(p *networkPanel) { p.applied.Kind, p.applied.Proxy, p.applied.PHP = api.KindPHP, nil, &php },
 			[]string{all, "It becomes Reverse proxy instead of PHP application.", "are passed on to " + sent + "."}, "Replaced:"},
-		"disabled":                 {func(p *networkPanel) { p.applied.Enabled = false }, []string{all, "It is enabled: visitors reach it again"}, "Replaced:"},
-		"another name":             {func(p *networkPanel) { p.applied.Aliases = []ident.Domain{domain("old.example")} }, []string{all, "Also: it does not answer for old.example any more."}, "Replaced:"},
-		"something without a text": {func(p *networkPanel) { p.applied.TLS.Mode = api.TLSSelfSigned }, []string{all}, "Replaced:"},
+		"disabled":                 {func(p *networkPanel) { p.applied.Enabled = false }, []string{all, "It is enabled: visitors reach it again"}, others},
+		"another name":             {func(p *networkPanel) { p.applied.Aliases = []ident.Domain{domain("old.example")} }, []string{all, "Also: it does not answer for old.example any more."}, others},
+		"something without a text": {func(p *networkPanel) { p.applied.TLS.Mode = api.TLSSelfSigned }, []string{all, others}, "Replaced:"},
 		"more exceptions": {func(p *networkPanel) {
 			p.applied.Network = closedExcept([]string{"25", "26"}, "10.0.0.9/32 80")
 		}, []string{"Forgotten: what the server still allows, port 2", forgotten}, all},

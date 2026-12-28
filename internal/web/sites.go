@@ -392,7 +392,7 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		does = append(does, s.takeover(r.Context(), spec))
 		if present, err := s.recordOf(r.Context(), store.Site{Spec: spec}); err == nil && present != nil {
 			network, kept = present.Network, true
-			does = append(does, alongside(*present, withNetwork(spec, network), withNetwork(spec, network))...)
+			does = append(does, differences(*present, spec)...)
 		}
 	default:
 		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
