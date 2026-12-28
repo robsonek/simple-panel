@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -27,7 +28,7 @@ const slowS3Address = "127.0.0.1:7071"
 
 // slowS3 is the way to the S3 server of startS3 over a long line: each request takes longer. It
 // returns how many there were.
-func slowS3(t *testing.T, delay time.Duration) *atomic.Int64 {
+func slowS3(t *testing.T, delay time.Duration, drop *atomic.Bool) *atomic.Int64 {
 	t.Helper()
 	requests := new(atomic.Int64)
 	to := &url.URL{Scheme: "http", Host: s3Address}
@@ -35,6 +36,19 @@ func slowS3(t *testing.T, delay time.Duration) *atomic.Int64 {
 		r.SetURL(to)
 		r.Out.Host = r.In.Host // which is signed
 	}}
+	if drop != nil {
+		proxy.ModifyResponse = func(resp *http.Response) error {
+			// Keep the full Content-Length so the client sees an incomplete response.
+			if resp.Request.Method == http.MethodGet && resp.StatusCode/100 == 2 &&
+				strings.Contains(resp.Request.URL.Path, "/data/") && resp.ContentLength > 1 && drop.CompareAndSwap(true, false) {
+				resp.Body = struct {
+					io.Reader
+					io.Closer
+				}{io.LimitReader(resp.Body, resp.ContentLength/2), resp.Body}
+			}
+			return nil
+		}
+	}
 	listener, err := net.Listen("tcp", slowS3Address)
 	if err != nil {
 		t.Fatal(err)
@@ -49,13 +63,67 @@ func slowS3(t *testing.T, delay time.Duration) *atomic.Int64 {
 	return requests
 }
 
+// A read breaks in the middle of one pack. Either a retry succeeds, or the
+// live shop must stay intact until the administrator retries the restore.
+func TestRestoreAfterS3Disconnect(t *testing.T) {
+	webServer(t)
+	needBackups(t)
+	startS3(t)
+	var drop atomic.Bool
+	slowS3(t, 0, &drop)
+	setup := s3Setup()
+	for i := range setup {
+		setup[i] = strings.ReplaceAll(setup[i], s3Address, slowS3Address)
+	}
+	mustRun(t, setup...)
+	shopA, password := shop(t, "a.test", "8.4", "shopa")
+	shopB, other := shop(t, "b.test", "8.4", "shopb")
+	saved := writePrivateFiles(t, shopA)
+	mustRun(t, "backup", "run")
+	var id string
+	for _, snapshot := range siteBackups(t, shopA).Snapshots {
+		if snapshot.Place == api.BackupRemote {
+			id = snapshot.ID
+			break
+		}
+	}
+	if id == "" {
+		t.Fatal("no remote snapshot")
+	}
+	changeShop(t, shopA, "shopa", password)
+	changeShop(t, shopB, "shopb", other)
+	live, kept := writePrivateFiles(t, shopA), writePrivateFiles(t, shopB)
+	args := []string{"backup", "restore", "--site", "a.test", "--from", "remote", "--snapshot", id, "--no-safety-backup"}
+	drop.Store(true)
+	_, err := simplePanel(args...)
+	if drop.Load() {
+		t.Fatal("no remote pack transfer was interrupted")
+	}
+	if err != nil {
+		t.Log("first restore failed, checking the live data before retrying")
+		checkShop(t, shopA, "apple,pear two")
+		live.check(t, shopA)
+		checkShop(t, shopB, "apple,pear two")
+		kept.check(t, shopB)
+		checkNoLeftovers(t)
+		mustRun(t, args...)
+	} else {
+		t.Log("restore completed despite the dropped connection")
+	}
+	checkShop(t, shopA, "apple one")
+	privateFiles{env: saved.env}.check(t, shopA)
+	checkShop(t, shopB, "apple,pear two")
+	kept.check(t, shopB)
+	checkNoLeftovers(t)
+}
+
 // A remote place needs a moment for every request, and a site has many small files. This must not
 // add up.
 func TestRestoreFromASlowS3(t *testing.T) {
 	webServer(t)
 	needBackups(t)
 	startS3(t)
-	requests := slowS3(t, 20*time.Millisecond)
+	requests := slowS3(t, 20*time.Millisecond, nil)
 	setup := s3Setup()
 	for i := range setup {
 		setup[i] = strings.ReplaceAll(setup[i], s3Address, slowS3Address)
