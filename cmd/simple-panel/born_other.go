@@ -14,5 +14,3 @@ func bornAt(_ int, _ string, st *unix.Stat_t) (at time.Time, known bool) {
 }
 
 func changedAt(st *unix.Stat_t) time.Time { return time.Unix(st.Ctim.Unix()) }
-
-func fileClock() time.Time { return time.Now() }

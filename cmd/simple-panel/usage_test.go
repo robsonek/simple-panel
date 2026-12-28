@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -158,12 +159,28 @@ func counting(t *testing.T) (*counter, *os.Root, func(path string) string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { root.Close() })
-	return &counter{start: fileClock(), began: time.Now(), until: time.Now().Add(time.Minute), rest: func(time.Duration) {}}, root, func(path string) string { return filepath.Join(dir, path) }
+	return &counter{start: time.Now(), began: time.Now(), until: time.Now().Add(time.Minute), rest: func(time.Duration) {}}, root, func(path string) string { return filepath.Join(dir, path) }
 }
 
-// tick returns once whatever is made now is later than what was made before, by the clock of the files.
-func tick() {
-	for before := fileClock(); !fileClock().After(before); {
+// begin lets the count begin now, right after what the test has made.
+func (c *counter) begin() { c.start = time.Now() }
+
+// pass returns once whatever is made now is later than the beginning of the count, by the clock of the files as well.
+func (c *counter) pass(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	for i := 0; ; i++ {
+		probe := filepath.Join(dir, strconv.Itoa(i))
+		if err := os.Mkdir(probe, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var st unix.Stat_t
+		if err := unix.Lstat(probe, &st); err != nil {
+			t.Fatal(err)
+		}
+		if born, known := bornAt(unix.AT_FDCWD, probe, &st); !known || born.After(c.start) {
+			return
+		}
 		time.Sleep(time.Millisecond)
 	}
 }
@@ -193,39 +210,30 @@ func TestWhatMovesIsNotMissing(t *testing.T) {
 	oldLarge := usageLarge
 	usageLarge = 4096
 	defer func() { usageLarge = oldLarge }()
-	later := func(do func() error) error { // than the beginning of the count
-		tick()
-		return do()
-	}
 	for _, change := range []struct {
 		name  string
+		later bool // than the beginning of the count, by any clock
 		do    func(first, second string) error
 		files float64
 		moved int64
 	}{
-		{"nothing", func(string, string) error { return nil }, all, 0},
-		{"a directory", func(first, second string) error { return os.Rename(second+"/dir", first+"/moved") }, all - 2, 1},
-		{"a directory into a new one", func(first, second string) error {
-			return later(func() error {
-				return errors.Join(os.Mkdir(first+"/new", 0o755), os.Rename(second+"/dir", first+"/new/moved"))
-			})
+		{"nothing", false, func(string, string) error { return nil }, all, 0},
+		{"a directory", false, func(first, second string) error { return os.Rename(second+"/dir", first+"/moved") }, all - 2, 1},
+		{"a directory into a new one", true, func(first, second string) error {
+			return errors.Join(os.Mkdir(first+"/new", 0o755), os.Rename(second+"/dir", first+"/new/moved"))
 		}, all - 2, 1},
-		{"a large file", func(first, second string) error { return os.Rename(second+"/dir/large", first+"/moved") }, all - 1, 1},
-		{"a large file into a new directory", func(first, second string) error {
-			return later(func() error {
-				return errors.Join(os.Mkdir(first+"/new", 0o755), os.Rename(second+"/dir/large", first+"/new/moved"))
-			})
+		{"a large file", false, func(first, second string) error { return os.Rename(second+"/dir/large", first+"/moved") }, all - 1, 1},
+		{"a large file into a new directory", true, func(first, second string) error {
+			return errors.Join(os.Mkdir(first+"/new", 0o755), os.Rename(second+"/dir/large", first+"/new/moved"))
 		}, all - 1, 1},
-		{"a large file with two names, both of them", func(first, second string) error {
+		{"a large file with two names, both of them", false, func(first, second string) error {
 			return errors.Join(os.Rename(second+"/dir/large", first+"/moved"), os.Link(first+"/moved", first+"/again"))
 		}, all - 1, 2},
-		{"a small file, which nobody notices", func(first, second string) error { return os.Rename(second+"/small", first+"/moved") }, all - 1, 0},
-		{"a new directory and a new large file", func(first, _ string) error {
-			return later(func() error {
-				return errors.Join(os.Mkdir(first+"/new", 0o755), os.WriteFile(first+"/new/large", make([]byte, 5000), 0o644))
-			})
+		{"a small file, which nobody notices", false, func(first, second string) error { return os.Rename(second+"/small", first+"/moved") }, all - 1, 0},
+		{"a new directory and a new large file", true, func(first, _ string) error {
+			return errors.Join(os.Mkdir(first+"/new", 0o755), os.WriteFile(first+"/new/large", make([]byte, 5000), 0o644))
 		}, all, 0},
-		{"a deleted one", func(_, second string) error { return os.RemoveAll(second + "/dir") }, all - 2, 0},
+		{"a deleted one", false, func(_, second string) error { return os.RemoveAll(second + "/dir") }, all - 2, 0},
 	} {
 		c, root, in := counting(t)
 		for _, dir := range []string{"files/a", "files/b"} {
@@ -233,14 +241,19 @@ func TestWhatMovesIsNotMissing(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		tick()
-		c.start = fileClock()
+		c.begin()
 		first := ""
 		c.first(t, root, "files", func(dir *os.File, entry os.DirEntry, disk deviceID, depth int) *os.File {
-			if name := entry.Name(); name == "a" || name == "b" {
-				if first == "" {
-					first = name
-				} else if err := change.do(in("files/"+first), in("files/"+name)); err != nil {
+			name := entry.Name()
+			switch {
+			case name != "a" && name != "b":
+			case first == "":
+				first = name
+			default:
+				if change.later {
+					c.pass(t)
+				}
+				if err := change.do(in("files/"+first), in("files/"+name)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -265,15 +278,14 @@ func TestNothingCountsTwice(t *testing.T) {
 	if err := errors.Join(os.MkdirAll(in("files/a/large"), 0o755), os.WriteFile(in("files/a/b"), make([]byte, 5000), 0o644), os.WriteFile(in("files/c"), make([]byte, 5000), 0o644), os.Link(in("files/c"), in("files/d"))); err != nil {
 		t.Fatal(err)
 	}
-	tick()
-	c.start = fileClock()
+	c.begin()
 	c.first(t, root, "files", c.look)
 	c.first(t, root, "files/a", c.look)
 	if c.files != 5 {
 		t.Errorf("%v files", c.files)
 	}
 	// The second look meets all of them again, because something new is beside them, and takes none for moved.
-	tick()
+	c.pass(t)
 	if err := errors.Join(os.WriteFile(in("files/new"), nil, 0o644), os.WriteFile(in("files/a/new"), nil, 0o644)); err != nil {
 		t.Fatal(err)
 	}
@@ -291,8 +303,7 @@ func TestTheWholeCountLooksTwice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tick()
-	c.start = fileClock()
+	c.begin()
 	seen := func(path string) bool {
 		info, err := os.Lstat(in(path))
 		return err == nil && c.seen[info.Sys().(*syscall.Stat_t).Ino]
@@ -350,6 +361,21 @@ func TestTheSecondLookSaysWhatItCannotSee(t *testing.T) {
 	closed("later", 0)
 	if err := c.again(root, "files"); err != nil || c.unseen != 2 {
 		t.Errorf("one more: %d unseen, %v", c.unseen, err)
+	}
+}
+
+// Only directories in which something has changed are looked at again for large files.
+func TestWhatHasChanged(t *testing.T) {
+	c, root, _ := counting(t)
+	dir, err := root.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	for ago, want := range map[time.Duration]bool{-time.Minute: true, 0: true, time.Minute: false} {
+		if c.start = time.Now().Add(ago); c.changed(int(dir.Fd())) != want {
+			t.Errorf("a directory of right now, and a count that began %s later", ago)
+		}
 	}
 }
 
