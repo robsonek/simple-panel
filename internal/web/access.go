@@ -17,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -523,7 +524,7 @@ const passwordAgain = "Enter the password again."
 func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, tab, _, ok, err := s.newSitePassword(w, r)
 	if ok && s.networkOpens(r.Context(), site, site.Spec) != "" {
-		return "", false, s.renderAccess(w, r, http.StatusConflict, site, opensNetworkFirst, tab)
+		return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.InEnglish(opensNetworkFirst), tab)
 	}
 	return "This sets the password of " + site.Spec.Domain.String() + ".", ok, err
 }
