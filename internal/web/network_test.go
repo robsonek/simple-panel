@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -1466,6 +1467,12 @@ func TestAQuestionThatCannotBeWrittenIsNotAsked(t *testing.T) {
 		prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
 			return point(texts.Of("sites_network.ask_open_here")) + "\n" + point(texts.Of("sites_network.ask_port")), true, nil // without its values
 		}))
+	// InEnglish ends a request like this only in tests. In the program it says in place of the line that a text is missing.
+	for _, file := range []string{"network.go", "networknotes.go"} {
+		if source, err := os.ReadFile(file); err != nil || strings.Contains(string(source), "InEnglish(") {
+			t.Errorf("%s writes a part of a question with texts.InEnglish: %v", file, err)
+		}
+	}
 	for _, fields := range [][]string{nil, {codeField, p.code()}} {
 		if res := p.post("/test/question", fields...); res.StatusCode != http.StatusInternalServerError || res.shows("confirm") || strings.Contains(res.text(), "On this server:") || done {
 			t.Errorf("%d, done: %t: %s", res.StatusCode, done, res.text())
