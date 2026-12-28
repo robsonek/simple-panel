@@ -32,7 +32,7 @@ type diskState struct {
 	Counted map[string]uint64         // what was used when the last round of the sites began
 	Round   time.Time                 // when that was
 	Samples map[string][]diskSample   // what each disk has said, by its path, the newest last
-	Growing map[string]*growth        // those that fill
+	Growing map[string]*diskGrowth    // those that fill
 	Before  map[string][]api.OtherUse // the counts of Others of the last days, the newest last
 	Others  []api.OtherUse
 	Tried   time.Time // when Others were last counted, or could not be
@@ -146,7 +146,7 @@ func (a *Agent) lookAtDisks() {
 		age := now.Sub(s.Round)
 		s.Disks, s.Looked = nil, now
 		// Of a disk that does not answer now, only what it has said before stays, for some days.
-		samples, growing := map[string][]diskSample{}, map[string]*growth{}
+		samples, growing := map[string][]diskSample{}, map[string]*diskGrowth{}
 		for path, of := range s.Samples {
 			if len(of) > 0 && now.Sub(of[len(of)-1].Time) < diskKept {
 				samples[path] = of

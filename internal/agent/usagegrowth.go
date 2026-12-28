@@ -74,8 +74,8 @@ func keepSamples(samples []diskSample, now diskSample) []diskSample {
 	return append(thinOut(samples, now.Time, func(s diskSample) time.Time { return s.Time }, diskFine, time.Hour, diskKept), now)
 }
 
-// growth is what is known about a disk that fills.
-type growth struct {
+// diskGrowth is what is known about a disk that fills.
+type diskGrowth struct {
 	Span  time.Duration
 	Files bool      // it runs out of files and not of space. Everything else here is about these then
 	From  time.Time // the beginning of the time that was looked at when this began
@@ -86,18 +86,18 @@ type growth struct {
 }
 
 // left returns how long the free space lasts.
-func (g *growth) left(free uint64) time.Duration {
+func (g *diskGrowth) left(free uint64) time.Duration {
 	return time.Duration(min(float64(free)/float64(g.Pace)*float64(g.Span), float64(365*24*time.Hour)))
 }
 
 // fills returns how a disk fills, or nil. before is what it was at the last look. It goes on until there is room for
 // twice as long as it takes to begin, or until the rule was not true for a while, see pause.
-func fills(samples []diskSample, before *growth) *growth {
+func fills(samples []diskSample, before *diskGrowth) *diskGrowth {
 	if len(samples) == 0 {
 		return nil
 	}
 	last := samples[len(samples)-1]
-	var worst *growth
+	var worst *diskGrowth
 	for _, of := range growthSpans {
 		for _, files := range []bool{false, true} {
 			now := growthIn(samples, of, files)
@@ -163,7 +163,7 @@ func roomIn(samples []diskSample, of growthSpan, files bool) uint64 {
 }
 
 // growthIn looks at the last spans of one length. It returns nil if fewer than four of them have grown.
-func growthIn(samples []diskSample, of growthSpan, files bool) *growth {
+func growthIn(samples []diskSample, of growthSpan, files bool) *diskGrowth {
 	span := of.span
 	last := samples[len(samples)-1]
 	floor := uint64(0)
@@ -191,7 +191,7 @@ func growthIn(samples []diskSample, of growthSpan, files bool) *growth {
 		return nil
 	}
 	from := last.Time.Add(-growthRow * span)
-	g := &growth{Span: span, Files: files, From: from, Pace: rises[1], Held: last.Time}
+	g := &diskGrowth{Span: span, Files: files, From: from, Pace: rises[1], Held: last.Time}
 	g.Used, _ = levelAt(samples[:1], samples[0].Time, files)
 	if used, ok := levelAt(samples, from, files); ok {
 		g.Used = used
@@ -223,7 +223,7 @@ func levelAt(samples []diskSample, at time.Time, files bool) (level uint64, know
 
 // explain says who has grown on a disk that fills, as far as that is certain: only two complete counts that both lie
 // within the time in question say by how much something has grown.
-func (g *growth) explain(d api.DiskUse, records map[ident.Domain]*usageRecord, others map[string][]api.OtherUse) *api.Growing {
+func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecord, others map[string][]api.OtherUse) *api.Growing {
 	all := &api.Growing{Files: g.Files, Span: g.Span, Pace: g.Pace, Left: g.Left}
 	used, _ := diskSample{Used: d.Used, Files: d.Files}.of(g.Files)
 	// After somebody has made room, less can be used than when it began. Then a thousandth of all is what matters.

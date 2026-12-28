@@ -13,6 +13,7 @@
         "agent-stopped",
         "backup-damaged",
         "backup-failed",
+        "backup-lacks",
         "backup-no-remote",
         "backup-none",
         "backup-not-expiring",

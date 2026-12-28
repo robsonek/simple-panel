@@ -22,7 +22,7 @@ const day = 24 * time.Hour
 // stops when the disk is full.
 func follow(days float64, used func(h float64) float64) string {
 	var samples []diskSample
-	var before *growth
+	var before *diskGrowth
 	var said []string
 	begin := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	when := func(at time.Duration) string { return fmt.Sprintf("%dd%02dh", int(at.Hours())/24, int(at.Hours())%24) }
@@ -246,7 +246,7 @@ func TestAWarningStaysForAWhile(t *testing.T) {
 	if g := fills(samples, nil); g != nil {
 		t.Errorf("full in 4.7 days: %+v", g)
 	}
-	before := &growth{Span: 8 * time.Hour, From: at.Add(-5 * day), Used: 7, Pace: 2 * gb, Held: at.Add(-time.Hour)}
+	before := &diskGrowth{Span: 8 * time.Hour, From: at.Add(-5 * day), Used: 7, Pace: 2 * gb, Held: at.Add(-time.Hour)}
 	if g := fills(samples, before); g == nil || g.Used != 7 || !g.From.Equal(before.From) || !g.Held.Equal(at) {
 		t.Errorf("it has gone, or begun anew: %+v", g)
 	}
@@ -269,11 +269,11 @@ func TestAWarningStaysForAWhile(t *testing.T) {
 		span, ago time.Duration
 		want      bool
 	}{{8 * time.Hour, 26*time.Hour - time.Minute, true}, {8 * time.Hour, 26 * time.Hour, false}, {2 * time.Hour, 2*time.Hour - time.Minute, true}, {2 * time.Hour, 2 * time.Hour, false}, {8 * time.Hour, -time.Hour, false}} {
-		if g := fills(still, &growth{Span: tt.span, Pace: 2 * gb, Held: at.Add(-tt.ago)}); (g != nil) != tt.want || g != nil && (g.Left != 10*tt.span || !g.Held.Equal(at.Add(-tt.ago))) {
+		if g := fills(still, &diskGrowth{Span: tt.span, Pace: 2 * gb, Held: at.Add(-tt.ago)}); (g != nil) != tt.want || g != nil && (g.Left != 10*tt.span || !g.Held.Equal(at.Add(-tt.ago))) {
 			t.Errorf("spans of %s, %s without growth: %+v", tt.span, tt.ago, g)
 		}
 	}
-	if g := fills(still, &growth{Span: 8 * time.Hour, Pace: gb / 2, Held: at}); g != nil {
+	if g := fills(still, &diskGrowth{Span: 8 * time.Hour, Pace: gb / 2, Held: at}); g != nil {
 		t.Errorf("room for 13 days: %+v", g)
 	}
 }
@@ -427,7 +427,7 @@ func TestWhoHasGrown(t *testing.T) {
 		for name, r := range tt.records {
 			records[domain(t, name)] = r
 		}
-		g := &growth{Span: time.Hour, From: from, Used: 60 * gb}
+		g := &diskGrowth{Span: time.Hour, From: from, Used: 60 * gb}
 		got := g.explain(api.DiskUse{Disk: api.Disk{Path: "/", Used: (60 + tt.grew) * gb}, Holds: tt.holds}, records, tt.others)
 		if say(got) != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, say(got), tt.want)
@@ -453,12 +453,12 @@ func TestWhoHasGrown(t *testing.T) {
 		"next to nothing":        {20 * gb, files, little(4096), nil, ""},
 		"after room was made":    {20 * gb, files, little(gb), nil, "a.test 1 12-13"},
 	} {
-		if got := say((&growth{From: from, Used: 60 * gb}).explain(api.DiskUse{Disk: api.Disk{Used: tt.used}, Holds: tt.holds}, tt.records, tt.others)); got != tt.want {
+		if got := say((&diskGrowth{From: from, Used: 60 * gb}).explain(api.DiskUse{Disk: api.Disk{Used: tt.used}, Holds: tt.holds}, tt.records, tt.others)); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
 	// In files, nothing is about bytes.
-	g := &growth{Files: true, From: from, Used: 100}
+	g := &diskGrowth{Files: true, From: from, Used: 100}
 	got := g.explain(api.DiskUse{Disk: api.Disk{Used: 1 << 60, Files: 120}, Holds: files}, map[ident.Domain]*usageRecord{domain(t, "a.test"): record(counts{0: 1, 1: 13})}, map[string][]api.OtherUse{api.UseBackups: {{Time: from, Amount: api.Amount{Files: 5}}, {Time: from.Add(time.Hour), Amount: api.Amount{Files: 9, Bytes: 7}}}})
 	if say(got) != "a.test 12 12-13, backups 4 12-13" || !got.Files {
 		t.Errorf("%q", say(got))

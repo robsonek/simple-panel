@@ -803,7 +803,7 @@ func TestAFullDiskIsNamed(t *testing.T) {
 	}, public)
 	for _, want := range []string{"Free some space over SSH", "try the same once more"} {
 		res := p.get("/test/full")
-		wantText(t, want, res, "The disk of the server is full", want, "sudo simple-panel backup retention --days 7")
+		wantText(t, want, res, "The disk of the server is full", want, "sudo simple-panel backup retention --days 7 --only local")
 		if res.StatusCode != http.StatusInsufficientStorage || strings.Contains(res.body, "detail") || !strings.Contains(res.body, `href="`+docs.SiteDiskFull+`"`) {
 			t.Errorf("%d %s", res.StatusCode, res.body)
 		}
