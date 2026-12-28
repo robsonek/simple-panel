@@ -66,7 +66,9 @@ type watch struct {
 	done sync.WaitGroup
 }
 
-func startWatch(what string, pause time.Duration, do func(n int) (wrong string)) *watch {
+// takes is how long one takes by itself. A reload of PHP lets new requests wait for up to ten seconds, and the rest is room for a
+// busy machine.
+func startWatch(what string, pause, takes time.Duration, do func(n int) (wrong string)) *watch {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &watch{stop: cancel}
 	w.done.Go(func() {
@@ -77,6 +79,9 @@ func startWatch(what string, pause time.Duration, do func(n int) (wrong string))
 				one := asked{what: what, begin: time.Now()}
 				one.wrong = do(n)
 				one.end = time.Now()
+				if one.wrong == "" && one.end.Sub(one.begin) > takes+15*time.Second {
+					one.wrong = "it took too long"
+				}
 				w.mu.Lock()
 				defer w.mu.Unlock()
 				w.all = append(w.all, one)
@@ -222,6 +227,7 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 	applyKeys(t, shop, public)
 	ola := visitorOf{t, clientIP(2), shop, key}
 
+	day := time.Now().UTC().YearDay() // with a new one, the numbers below do not hold
 	// Backups of the last days, with today of 13 days. The one of 20 days ago is the fourteenth and stays only for that, and that of
 	// 40 days ago goes with the next backup, which shows that something goes at all.
 	mustRun(t, "backup", "run")
@@ -250,11 +256,11 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 		}
 		return ids
 	}
-	made, day := backups(), time.Now().UTC().YearDay()
+	made := backups()
 	mustRun(t, "backup", "run")
 	kept := backups()
 	gone := slices.DeleteFunc(slices.Clone(made), func(id string) bool { return slices.Contains(kept, id) })
-	if len(gone) != 1 {
+	if len(gone) != 1 && time.Now().UTC().YearDay() == day {
 		t.Errorf("0.4.0 has deleted %d of %d backups, want that of 40 days ago", len(gone), len(made))
 	}
 
@@ -273,16 +279,16 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 	socket := openSocket(t, "app.test")
 	const upload = 8 << 20
 	watches := map[string]*watch{
-		"shop": startWatch("a page", 200*time.Millisecond, func(n int) string { return visits(fmt.Sprintf("http://shop.test/?n=%d", n), "done", nil) }),
-		"5 s":  startWatch("a page of 5 s", 5*time.Second, func(int) string { return visits("http://shop.test/?s=5", "done", nil) }),
-		"20 s": startWatch("a page of 20 s", 20*time.Second, func(int) string { return visits("http://shop.test/?s=20", "done", nil) }),
-		"upload": startWatch("an upload of 8 s", 10*time.Second, func(int) string {
+		"shop": startWatch("a page", 200*time.Millisecond, 0, func(n int) string { return visits(fmt.Sprintf("http://shop.test/?n=%d", n), "done", nil) }),
+		"5 s":  startWatch("a page of 5 s", 5*time.Second, 5*time.Second, func(int) string { return visits("http://shop.test/?s=5", "done", nil) }),
+		"20 s": startWatch("a page of 20 s", 20*time.Second, 20*time.Second, func(int) string { return visits("http://shop.test/?s=20", "done", nil) }),
+		"upload": startWatch("an upload of 8 s", 10*time.Second, 8*time.Second, func(int) string {
 			return visits("https://shop.test/upload.php", strconv.Itoa(upload), &slowBody{left: upload, second: 1 << 20})
 		}),
-		"deployed": startWatch("a page of the deployment", 200*time.Millisecond, func(int) string { return visits("http://deployed.test/", "release ", nil) }),
-		"app":      startWatch("a page of the application", 200*time.Millisecond, func(int) string { return visits("https://app.test/", "app", nil) }),
-		"socket":   startWatch("the open websocket", time.Second, func(n int) string { return socket.says(fmt.Sprintf("hello %d", n)) }),
-		"login": startWatch("a login over SSH", 2*time.Second, func(int) string {
+		"deployed": startWatch("a page of the deployment", 200*time.Millisecond, 0, func(int) string { return visits("http://deployed.test/", "release ", nil) }),
+		"app":      startWatch("a page of the application", 200*time.Millisecond, 0, func(int) string { return visits("https://app.test/", "app", nil) }),
+		"socket":   startWatch("the open websocket", time.Second, 0, func(n int) string { return socket.says(fmt.Sprintf("hello %d", n)) }),
+		"login": startWatch("a login over SSH", 2*time.Second, 0, func(int) string {
 			if out, code := ola.run("echo in"); code != 0 || out != "in\n" {
 				return fmt.Sprintf("exit %d %q", code, out)
 			}
@@ -293,9 +299,10 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 
 	units := []string{"nginx.service", "mariadb.service", "cron.service", "fail2ban.service", "ssh.service", "postfix.service", fpmUnit(shop) + ".service", fpmUnit(deployed) + ".service",
 		programUnit(shop, "worker"), "sp-redis-" + shop.User.String() + "-main.service"}
-	pids, countsBefore, began := mainPIDs(t, units...), seen(t, shop), time.Now()
+	pids, countsBefore, deployedBefore, began := mainPIDs(t, units...), seen(t, shop), reloadsOf(deployed), time.Now()
 	log := b.does(t, "the update", "/server/updates/install", b.installs(t, "panel"))
 	t.Logf("the update took %s: %q", time.Since(began).Round(time.Second), log)
+	ended := time.Now()
 	checkInstalled(t, newVersion)
 	for _, unit := range panelUnits {
 		waitActive(t, unit)
@@ -303,6 +310,7 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 	// Somebody deploys right after it.
 	asSite(t, deployed, "cd /var/www/deployed.test && ln -s releases/2 next && mv -T next current")
 	within(t, time.Minute, "the site can reload its PHP", func() bool { return strings.HasPrefix(asSite(t, deployed, reloadCommand), reloaded) })
+	within(t, 30*time.Second, "visitors get the new release", func() bool { return visitsBody(t, "http://deployed.test/") == "release 2" })
 	within(t, 3*time.Minute, "the agent has looked at all files", func() bool {
 		list, err := call[api.FileList](t, api.OpFileList, struct{}{})
 		return err == nil && !list.Looking && len(list.Changed)+len(list.Problems)+len(list.Notes) == 0
@@ -321,6 +329,9 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 	}
 	if n := counts["reloads of PHP"] - countsBefore["reloads of PHP"]; n > 1 {
 		t.Errorf("the update has reloaded the PHP of a site %d times", n)
+	}
+	if n := reloadsOf(deployed) - deployedBefore; n < 1 || n > 2 { // one of them is that of the deployment
+		t.Errorf("the PHP of the deployed site was reloaded %d times", n)
 	}
 	for _, what := range []string{"reloads of nginx", "reloads of sshd"} {
 		if n := counts[what] - countsBefore[what]; n > 1 {
@@ -344,6 +355,10 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 	if err := session.Wait(); err != nil || !strings.Contains(out.String(), "second ") {
 		t.Errorf("the open session: %v, %q", err, out.String())
 	}
+	within(t, 2*time.Minute, "the cron job runs after the update", func() bool {
+		ticks := ticksOf(t, shop)
+		return len(ticks) > 0 && int64(ticks[len(ticks)-1])*60 > ended.Unix()
+	})
 	ticks := ticksOf(t, shop)
 	for i, minute := range ticks {
 		if minute != ticks[0]+i {
@@ -468,11 +483,11 @@ func TestUpgradeFrom040WithAnUnreadSSHFile(t *testing.T) {
 	ola := visitorOf{t, clientIP(2), shop, key}
 	adminKey, adminPublic := newKey(t, "me")
 	appendTo(t, "/home/admin/.ssh/authorized_keys", adminPublic+"\n")
-	gets := func(what string, login func() (string, int)) func() bool {
+	gets := func(login func() (string, int)) func() bool {
 		return func() bool { out, code := login(); return code == 0 && out == "in\n" }
 	}
-	site := gets("the site", func() (string, int) { return ola.run("echo in") })
-	admin := gets("the owner", func() (string, int) {
+	site := gets(func() (string, int) { return ola.run("echo in") })
+	admin := gets(func() (string, int) {
 		out, err := sshClient(t, clientIP(3), "admin@"+serverIP, proof{key: adminKey}, "echo in").CombinedOutput()
 		return string(out), exitCodeOf(t, err)
 	})
@@ -517,7 +532,7 @@ func TestUpgradeFrom040WithAnUnreadSSHFile(t *testing.T) {
 		t.Errorf("the open session of a site that nobody may enter goes on: %v, %q", err, out.String())
 	}
 
-	output(t, "/bin/sh", "-c", "sshd -t && systemctl reload ssh") // as the page about SSH has it
+	output(t, "/bin/sh", "-c", "sshd -t && systemctl reload ssh") // what the tab says, once the files are right
 	began := time.Now()
 	within(t, 6*time.Minute, "the site gets in again", site)
 	t.Logf("the site gets in again after %s", time.Since(began).Round(time.Second))
@@ -563,7 +578,7 @@ func TestUpgradeFrom040WithKnownSSHRules(t *testing.T) {
 	write(t, "/etc/ssh/sshd_config.d/99-own.conf", "MaxAuthTries 4\n")
 	reloads := seen(t, shop)["reloads of sshd"]
 
-	logins := startWatch("a login over SSH", 2*time.Second, func(int) string { return site() })
+	logins := startWatch("a login over SSH", 2*time.Second, 0, func(int) string { return site() })
 	installDeb(t, newDeb)
 	within(t, 2*time.Minute, "the panel runs again", func() bool { return asksAsRoot(t).code != 2 })
 	time.Sleep(6 * time.Minute) // the agent looks at it every five
@@ -657,8 +672,9 @@ func tries(t *testing.T, args ...string) (string, int) {
 
 const reachesSSH = `<?php echo @fsockopen('127.0.0.1', 22, $n, $e, 3) ? 'reached' : $e;`
 
-// TestUpgradeFrom040AndBack says what an owner has who installs 0.4.0 over the present version, which the documentation advises
-// against: each sentence of it is looked at here. run.sh restarts the server in between.
+// TestUpgradeFrom040AndBack holds what an owner has who installs 0.4.0 over the present version, which nobody should do: the
+// websites, closed sites and their rules, the backups, and that the present version ends all of it. run.sh restarts the server in
+// between.
 func TestUpgradeFrom040AndBack(t *testing.T) {
 	if exists(rebootFile)() {
 		if err := os.Remove(rebootFile); err != nil {
@@ -683,10 +699,6 @@ func TestUpgradeFrom040AndBack(t *testing.T) {
 	}
 
 	installDeb(t, releasedDeb("0.4.0"))
-	within(t, time.Minute, "the web interface has tried to start", func() bool { return property(t, serveUnit, "Result") == "exit-code" })
-	if log := output(t, "/usr/bin/journalctl", "--boot", "--no-pager", "--output=cat", "--unit="+serveUnit); !strings.Contains(log, "newer than this program") {
-		t.Errorf("the web interface of 0.4.0 does not say why it does not start: %s", log)
-	}
 	checkGoneBack(t, "after the step back")
 
 	// If something removes the rules, nothing brings them back before the server starts again.
@@ -704,6 +716,10 @@ func TestUpgradeFrom040AndBack(t *testing.T) {
 func checkGoneBack(t *testing.T, when string) {
 	t.Helper()
 	checkInstalled(t, "0.4.0")
+	within(t, time.Minute, when+", the web interface has tried to start", func() bool { return property(t, serveUnit, "Result") == "exit-code" })
+	if log := output(t, "/usr/bin/journalctl", "--boot", "--no-pager", "--output=cat", "--unit="+serveUnit); !strings.Contains(log, "newer than this program") {
+		t.Errorf("%s, the web interface of 0.4.0 does not say why it does not start: %s", when, log)
+	}
 	for name, want := range map[string]string{"open.test": "reached", "closed.test": "Connection refused"} {
 		got := ""
 		if !becomes(30*time.Second, func() bool {
@@ -714,14 +730,15 @@ func checkGoneBack(t *testing.T, when string) {
 			t.Errorf("%s, %s: a site says %q about a port of this server, want %q", when, name, got, want)
 		}
 	}
-	if state := property(t, serveUnit, "ActiveState"); state == "active" && property(t, serveUnit, "Result") == "success" {
-		t.Errorf("%s: the web interface runs", when)
-	}
 	waitActive(t, agentUnit)
 }
 
 func backAfterARestart(t *testing.T) {
+	// The restart has emptied /run, and the clock is not certain at first: 0.5 deletes no old backup then.
+	idleDailyApt(t)
+	noNightlyBackup(t)
 	outsideNetwork(t)
+	waitForClock(t)
 	checkGoneBack(t, "after a restart of the server")
 
 	// Nothing deletes an old backup any more.
@@ -769,9 +786,13 @@ func backAfterARestart(t *testing.T) {
 		t.Errorf("the closed site after its restore: %q", got)
 	}
 	afterRestoreBackup(t)
-	said, _ := tries(t, "backup", "run")
-	if strings.Contains(said, "The expired backups of open.test stay for now") { // something was at work on the site just then
-		said, _ = tries(t, "backup", "run")
+	made := savedHere(t, "open.test")
+	said, code := tries(t, "backup", "run")
+	if code == 0 && strings.Contains(said, "The expired backups of open.test stay for now") { // something was at work on the site just then
+		said, code = tries(t, "backup", "run")
+	}
+	if left := savedHere(t, "open.test"); code != 0 || slices.Contains(made, left[len(left)-1]) {
+		t.Errorf("the present version makes no new backup: exit code %d, %s", code, said)
 	}
 	if left := savedHere(t, "open.test"); slices.Contains(left, open[0]) || slices.Contains(left, open[1]) {
 		t.Errorf("the old backups stay: %s", said)
