@@ -283,6 +283,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"security updates that do not come", func(p *serverPanel, _ store.Site) {
 			p.updates.Overdue, p.updates.OverdueSince = []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7"}, p.time.Add(-73*time.Hour)
 		}, "/server", []string{"have been waiting since 20 Dec 2026", "a5 and 2 more", "unattended-upgrades.log"}},
+		{"manual mode while all is off", func(p *serverPanel, _ store.Site) {
+			*p.source("nginx"), p.updates.Off = api.UpdateSource{Name: "nginx", Host: "nginx.org"}, []string{"apt-daily-upgrade.timer does not run"}
+		}, "/server", []string{"Automatic updates of nginx are turned off"}},
 		{"a script that hangs", func(p *serverPanel, _ store.Site) {
 			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "mariadb-server", Command: "sh mariadb-server.postinst", Waits: "systemctl start mariadb", PID: "4711", Since: p.time.Add(-2 * time.Hour)}
 		}, "/server", []string{"script of the package mariadb-server has been running", "sh mariadb-server.postinst", "systemctl start mariadb", "sudo kill 4711"}},
@@ -358,6 +361,35 @@ var inTheLists = map[string]string{
 	"updates-off": "Automatic updates: on, but not for", "updates-held": "Held back:", "files-changed": "Write again",
 }
 
+// leadsTo reports whether a text is where a link to an ID leads: in the element that has it, or in the section of which it
+// is the heading.
+func leadsTo(page response, id, text string) bool {
+	for n := range page.nodes() {
+		if attr(n, "id") != id {
+			continue
+		}
+		if n.Data == "h2" {
+			n = n.Parent
+		}
+		for c := range n.Descendants() {
+			if c.Type == html.TextNode && strings.Contains(c.Data, text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// buttonOf returns where the button of a warning on the dashboard leads, or "".
+func buttonOf(home response, title string) string {
+	for n := range home.nodes() {
+		if n.Data == "a" && slices.Contains(strings.Fields(attr(n, "class")), "btn") && n.LastChild != nil && n.LastChild.FirstChild != nil && n.LastChild.FirstChild.Data == ": "+title {
+			return attr(n, "href")
+		}
+	}
+	return ""
+}
+
 // wantOnTheServerPage makes sure that the page has everything for which the dashboard leads there: what is dangerous on
 // top, and the rest in the section to which the link goes, never within something folded whose line does not say it.
 func (p *serverPanel) wantOnTheServerPage() {
@@ -387,8 +419,8 @@ func (p *serverPanel) wantOnTheServerPage() {
 		case w.Kind != "danger" && !w.Listed && w.Section != adviceSection && !row:
 			p.t.Errorf("%s: not in its section: %s", w.Title, text)
 		}
-		if w.Section != "" && !page.ids()[w.Section] {
-			p.t.Errorf("%s: the link of the dashboard leads to no %s", w.Title, w.Section)
+		if w.Section != "" && !leadsTo(page, w.Section, w.Title) && !w.Listed && w.Section != adviceSection {
+			p.t.Errorf("%s: the link of the dashboard leads past it, to %s", w.Title, w.Section)
 		}
 		if w.Command != "" && !strings.Contains(page.body, html.EscapeString(w.Command)) {
 			p.t.Errorf("%s: the command is missing: %s", w.Title, w.Command)
@@ -590,7 +622,7 @@ func TestAMistakeForNginxIsOnTheServerPage(t *testing.T) {
 	if wantText(t, "server", page, "nginx cannot start again", "own.conf:3", "nginx reload"); !strings.Contains(page.body, "alert-danger") {
 		t.Errorf("%s", page.body)
 	}
-	if !strings.Contains(p.get("/").body, `href="/server"`) {
+	if buttonOf(p.get("/"), "nginx cannot start again with its present files") != "/server" {
 		t.Error("the dashboard does not lead there")
 	}
 	p.nginx = api.NginxCheck{Unknown: "It is still being tested."}

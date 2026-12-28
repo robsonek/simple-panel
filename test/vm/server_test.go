@@ -174,7 +174,7 @@ func checkServices(t *testing.T, b *browser) {
 		t.Error("the search for updates says nothing")
 	}
 	output(t, "/usr/bin/systemctl", "stop", "cron.service")
-	wantPage(t, "dashboard", b.get(t, "/"), "cron does not run", `href="/server"`)
+	wantPage(t, "dashboard", b.get(t, "/"), `href="/server">Go to the server<span class="visually-hidden">: cron does not run</span>`)
 	b.does(t, "start cron", "/server/services/restart", url.Values{"service": {"cron"}})
 	if state := property(t, "cron.service", "ActiveState"); state != "active" {
 		t.Errorf("cron is %s", state)

@@ -118,7 +118,7 @@
       {{with .PHP -}}
       <li id="php-of-sites">
         <details class="fold">
-          <summary>{{text "server.php_runs" "n" (len .)}}</summary>
+          <summary>{{if $view.OldUnknown}}{{text "server.php_runs_old_unknown" "n" (len .)}}{{else}}{{text "server.php_runs" "n" (len .)}}{{end}}</summary>
           <ul class="rows">{{range .}}{{template "service" .}}{{end}}</ul>
         </details>
       </li>
@@ -158,8 +158,8 @@
     <h2 id="more-title">{{text "server.more"}}</h2>
     <ul class="rows">
       {{if .Server -}}
-      {{template "folded-warnings" (index .About "email-title")}}
       <li id="email-title">
+        {{with index .About "email-title"}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
         <details class="fold-row"{{if .EmailError}} open{{end}}>
           <summary><span class="row-line"><span>{{text "server.email"}}</span> <span class="fact">{{or .Server.Email (text "server.not_known")}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
           <form method="post" action="/server/email">
@@ -170,8 +170,8 @@
       </li>
       {{- end}}
       {{with .Notify}}{{if .On -}}
-      {{template "folded-warnings" (index $view.About "notify-title")}}
       <li id="notify-title">
+        {{with index $view.About "notify-title"}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
         <details class="fold-row">
           <summary><span class="row-line"><span>{{text "server.notifications"}}</span> <span class="fact">{{if .Broken}}{{text "server.not_known"}}{{else}}{{.To}}{{if .Limited}} <span class="quiet">{{text "server.mails_limited"}}</span>{{end}}{{if and .Failing (not .Long)}} <span class="quiet">{{text "server.mail_failed"}}</span>{{end}}{{end}}</span> <span class="btn btn-sm">{{text "server.show"}}</span></span></summary>
           {{if not .Broken -}}
@@ -203,6 +203,8 @@
     <div class="fact">
       {{template "status-label" .}}
       {{with .Without}}{{say .}}{{else}}{{if not .Since.IsZero}}<span class="quiet">{{text "server.since" "time" .Since}}</span>{{end}}{{end}}
+      {{if .OnlyUntil}}<p class="mb-0 mt-1">{{text "server.php_only_until"}}</p>{{end}}
+      {{if .Unlisted}}<p class="mb-0 mt-1">{{text "server.not_listed"}}</p>{{end}}
       {{with .Enable}}<p class="mb-0 mt-1">{{text "server.not_after_restart" "command" .}}</p>{{end}}
       {{with .Install}}<p class="mb-0 mt-1">{{text "server.cron_replaced" "command" .}}</p>{{end}}
       {{with .Old}}<details class="fold mt-1"><summary>{{text "server.old_program"}}</summary><p class="mb-0 multiline">{{.}}</p></details>{{end}}
@@ -298,8 +300,9 @@
       <p class="mb-0">{{text "server.all_held_back" "names" $updates.Kept}}{{if $updates.Held}}<br>{{text "server.held_on_purpose" "names" $updates.Held}}{{end}}</p>
     </details>
     {{- end}}
-    {{with index $.about "automatic-title"}}<ul class="rows below">{{template "folded-warnings" .}}</ul>{{end}}
-    <details class="fold below" id="automatic-title">
+    <div class="below" id="automatic-title">
+    {{with index $.about "automatic-title"}}<ul class="rows mb-3">{{template "folded-warnings" .}}</ul>{{end}}
+    <details class="fold">
       <summary>{{say .Automatic}}{{range .Limits}} <span class="quiet">{{say .}}</span>{{end}}</summary>
       <ul class="rows">
         <li>
@@ -335,6 +338,7 @@
       {{if .Only}}<p class="mb-0 mt-3">{{text "server.names_only"}} {{range $i, $name := .Only}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
       {{if .Left}}<p class="mb-0 mt-3">{{text "server.names_left"}} {{range $i, $name := .Left}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
     </details>
+    </div>
     {{- end}}
   </div>
 </section>

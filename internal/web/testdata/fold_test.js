@@ -28,9 +28,14 @@ const lead = (hash, elements) => {
 		localStorage: { getItem: () => null }, Intl, Date, NodeFilter: { SHOW_TEXT: 4 },
 	});
 	listeners.DOMContentLoaded[1](); // the first one is about the theme
-	return (next) => {
-		location.hash = next;
-		listeners.hashchange.forEach((listener) => listener());
+	return (next, onLink) => {
+		if (onLink) {
+			listeners.click.forEach((listener) => listener({ target: { closest: (selector) => (selector === 'a[href^="#"]' ? { getAttribute: () => next } : null) } }));
+		}
+		if (location.hash !== next) { // otherwise the browser says nothing
+			location.hash = next;
+			listeners.hashchange.forEach((listener) => listener());
+		}
 	};
 };
 
@@ -51,3 +56,6 @@ for (const nothing of ["", "#nothing", "#%"]) {
 assert(!row.fold.open, "a link to something else");
 go("#row");
 assert(row.fold.open, "a link on the same page");
+row.fold.open = false;
+go("#row", true);
+assert(row.fold.open, "the same link once more, after somebody has folded it");

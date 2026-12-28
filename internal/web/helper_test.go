@@ -137,6 +137,8 @@ func newPanel(t *testing.T) *panel {
 		FailedLogins: p.failures,
 		Version:      testVersion,
 	})
+	// A busy computer can take longer to answer than people wait for a page. TestHowLongAPageWaits has the real time.
+	p.agentTimeout = time.Minute
 	return p
 }
 

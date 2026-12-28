@@ -766,25 +766,6 @@ fieldset + fieldset:not([hidden]) {
 	margin-bottom: 0;
 }
 
-.advice-command {
-	margin: 0.75rem 0 0;
-	border: 1px solid var(--tblr-border-color);
-}
-
-/* Below the list of the others, or a sentence. */
-.hidden-advice .entries > li {
-	padding-right: 0;
-	padding-left: 0;
-}
-
-.hidden-advice .entries > li:first-child {
-	border-top: 0;
-}
-
-.hidden-advice .entries > li:last-child {
-	padding-bottom: 0;
-}
-
 .entry-actions fieldset {
 	min-width: 0;
 }
@@ -1045,7 +1026,14 @@ fieldset + fieldset:not([hidden]) {
 }
 
 .notice > :is(.btn, form) {
+	max-width: 100%;
 	margin: 0.5rem 0 0;
+}
+
+/* The name of a site can be long. */
+.notice .btn {
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 
 @media (min-width: 768px) {
@@ -1062,6 +1050,7 @@ fieldset + fieldset:not([hidden]) {
 
 	.notice > :is(.btn, form) {
 		flex-shrink: 0;
+		max-width: 40%;
 		margin-top: 0;
 	}
 }

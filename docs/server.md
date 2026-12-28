@@ -10,7 +10,7 @@ Look at it once a week, for example, and have the server [send you a mail](notif
 
 ## The page of the server
 
-The page **Server** is short as long as all is well. What does not work is in red at its top, with the button that solves it. What can wait has an orange dot in the section that it is about. A line with an arrow unfolds, and says itself if something in it is not as usual: "Automatic updates: on, but not for MariaDB". What the panel could not find out just now is named at the top, so nothing is well only because it is missing.
+The page **Server** is short as long as all is well. What does not work is in red at its top, with the button that solves it, or with what to do. What can wait has an orange dot in the section that it is about. A line with an arrow unfolds, and says itself if something in it is not as usual: "Automatic updates: on, but not for MariaDB". What the panel could not find out just now is named at the top, so nothing is well only because it is missing. "Up to date" and "on for everything listed here" are only there if all of that is known.
 
 ## A disk that fills
 
@@ -77,7 +77,7 @@ Every change of the server runs as a job. After you have saved something, the pa
 
 The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. The PHP of all sites where it runs as usual is in one line, which unfolds.
 
-**Restart** first says what it interrupts, and begins once you confirm that. It then tests whether the service can start again with its present files, and otherwise leaves it running; only for cron there is no such test. For a service that does not run, the button is **Start**. That interrupts nothing, so it begins at once.
+**Restart** first says what it interrupts, and begins once you confirm that. It then tests whether the service can start again with its present files, and otherwise leaves it running; only for cron there is no such test. For a service that does not run, the button is **Start**. That interrupts nothing, so it begins at once. If the service has come back by itself before the job begins, it is restarted.
 
 A restart of nginx interrupts all sites and the panel for a moment, and cuts off downloads that are running. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-the-reload-comes-last) for that. A restart of MariaDB takes the databases away for some seconds. It does not wait for the programs of the sites, so a job that is at work has to cope with that.
 
@@ -119,7 +119,7 @@ If you hide it, it stays hidden, also for further sites, until no site is open a
 
 ### The rules for the network
 
-The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. All sites run as usual there, but [no network of a site can be closed](sites.md#what-a-site-reaches): a new site is open there, and takes a code.
+The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. Elsewhere, the panel tries to load them again every few minutes. All sites run as usual there, but [no network of a site can be closed](sites.md#what-a-site-reaches): a new site is open there, and takes a code.
 
 ### The clock
 
@@ -157,7 +157,7 @@ The size is in the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yo
 sudo simple-panel server overcommit
 ```
 
-The page recommends this only if a site has [Redis](redis.md). When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written. Nothing is interrupted.
+The page recommends this only if a site has [Redis](redis.md). When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written: a crash loses what came since the last time, or the files of Redis grow and grow. Nothing is interrupted.
 
 The setting is `vm.overcommit_memory = 1` in the file `/etc/sysctl.d/95-overcommit.conf`, and counts for all programs of the server. The file is yours: neither the panel nor an update changes it. To go back, delete it and restart the server. If another file has the setting already, that one stays and no new one is made. If a file with a later name has another value, the command names it and changes nothing.
 
@@ -206,6 +206,8 @@ The server looks for updates every 6 hours, and before an installation. Under **
 A package that is held back is not installed: somebody holds it with `apt-mark hold`, or others would have to be removed for it. The page names it.
 
 If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, unfold **Automatic updates** and choose **Turn off** beside this source. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.
+
+If you have added a repository of your own, for example that of Docker, the panel does not have its packages updated by themselves. The page names it as "other repositories" once something from there is pending, and **Install** installs it.
 
 If an installation was cut off, the page offers **Finish the installation** at its top.
 
