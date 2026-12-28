@@ -239,6 +239,18 @@ func TestTheButtonsOnTop(t *testing.T) {
 	if text, link, _ := top(); link != "" || !strings.Contains(text, "Nothing of it is left to finish") {
 		t.Errorf("cut off and nothing left: %q to %q", text, link)
 	}
+	for name, change := range map[string]func(u *api.UpdatesList){
+		"packages are at work": func(u *api.UpdatesList) { u.Busy = true },
+		"the lists are old":    func(u *api.UpdatesList) { u.Tried = p.time.Add(-staleLists - time.Hour) },
+		"one cannot be read":   func(u *api.UpdatesList) { u.Problems = []api.SourceProblem{{Message: "x"}} },
+	} {
+		was := p.updates
+		change(&p.updates)
+		if text, _, _ := top(); strings.Contains(text, "Nothing of it is left to finish") || !strings.Contains(text, "Install the updates again") {
+			t.Errorf("cut off, and %s: %q", name, text)
+		}
+		p.updates = was
+	}
 	p.updates.Unfinished = []string{"x"}
 	if text, _, bar := top(); !strings.HasSuffix(text, "Finish the installation") || bar.form("/server/updates/install").Get("finish") != "yes" {
 		t.Errorf("half installed: %q", text)
@@ -260,6 +272,13 @@ func TestTheRowsOfAutomaticUpdates(t *testing.T) {
 	if strings.Contains(page.text(), "Automatic nginx.org") {
 		t.Errorf("%s", page.text())
 	}
+	p.updates.Off, p.updates.Unmet = nil, true
+	page = p.get("/server")
+	wantText(t, "versions do not go together", page, "Debian, security Waits until the installation is finished", "nginx Waits until the installation is finished nginx.org")
+	if strings.Contains(page.text(), "Automatic nginx.org") || strings.Contains(page.text(), "Always on") {
+		t.Errorf("%s", page.text())
+	}
+	p.updates.Off, p.updates.Unmet = []string{"x"}, false
 	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
 	wantText(t, "all is off, and one was turned off before", p.get("/server"), "nginx Turned off nginx.org")
 }

@@ -32,7 +32,7 @@ var inShort = map[string]texts.Text{
 }
 
 // bars returns them. rows are those of h.serviceRows.
-func (h *health) bars(rows []serviceRow) []bar {
+func (h *health) bars(rows []serviceRow, now time.Time) []bar {
 	var bars []bar
 	sites := 0 // whose PHP does not run
 	for _, w := range h.Warnings {
@@ -78,7 +78,7 @@ func (h *health) bars(rows []serviceRow) []bar {
 			if len(h.Updates.Unfinished) > 0 || h.Updates.Unmet {
 				continue // the bar about that is about the same installation, and finishes it
 			}
-			if one.Path, one.Link = "#"+updatesSection, texts.Of("server.show_updates"); h.Updates.Unknown == "" && len(h.Updates.Pending) == 0 {
+			if one.Path, one.Link = "#"+updatesSection, texts.Of("server.show_updates"); len(doubtsAboutUpdates(h.Updates, now)) == 1 { // which is this one
 				one.Path, one.Text = "", texts.Of("server.cut_off_and_over", "time", h.Updates.Last.Began)
 			}
 		}
@@ -298,14 +298,15 @@ func automaticUpdates(u *api.UpdatesList, now time.Time) (line texts.Text, limit
 	for _, source := range u.Sources {
 		name := sourceInText(source.Name)
 		switch {
-		case source.Host == "" || source.Altered != "":
+		case source.Host == "":
 			unknown = append(unknown, name)
 		case !source.Really:
 			not = append(not, name)
 		case !source.KeyEnds.IsZero() || source.KeyProblem != "":
 			ending = append(ending, name)
 		}
-		unsure = unsure || !source.Auto // it goes on although somebody has turned it off
+		// It goes on although somebody has turned it off, or nobody can tell what a changed file leads to.
+		unsure = unsure || !source.Auto || source.Altered != ""
 	}
 	if slices.ContainsFunc(u.Pending, func(one api.Update) bool { return one.Source == api.SourceOther }) {
 		not = append(not, texts.Of("server.other_in_text"))
