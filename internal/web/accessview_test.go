@@ -268,7 +268,7 @@ func TestAFormOpensNothingThatTheServerKeepsClosed(t *testing.T) {
 }
 
 func TestTheFoldsOfTheTabAccess(t *testing.T) {
-	p := newAccessServer(t, api.AccessSpec{BlockedIPs: blocking("198.51.100.0/24"), Redirects: []api.Redirect{{From: "/a", To: "/b", Code: 301}}})
+	p := newAccessServer(t, api.AccessSpec{BlockedIPs: blocking("198.51.100.0/24"), Redirects: []api.Redirect{{From: "/a", To: "/b", Code: 301}, {From: "/c", To: "/d", Code: 301}}})
 	folds := func(page response) (open []string) {
 		for n := range page.nodes() {
 			if n.Data == "details" && has(n, "open") {
@@ -282,7 +282,7 @@ func TestTheFoldsOfTheTabAccess(t *testing.T) {
 		return open
 	}
 	page := p.get(p.path)
-	wantText(t, "what is inside", page, "1 address or range", "1 single path")
+	wantText(t, "what is inside", page, "1 address or range", "2 single paths")
 	if open := folds(page); len(open) > 0 {
 		t.Errorf("open: %q", open)
 	}
@@ -293,9 +293,9 @@ func TestTheFoldsOfTheTabAccess(t *testing.T) {
 	}{
 		"an address":        {func() response { return p.save(page, "blocked", "x") }, "1 address or range"},
 		"your address":      {func() response { return p.save(page, "blocked", clientIP) }, "1 address or range"},
-		"a redirect":        {func() response { return p.save(page, "redirects", "x") }, "1 single path"},
-		"an old form":       {func() response { return p.save(page, "redirects", "/c /d", "version", "99") }, "1 single path"},
-		"another box":       {func() response { return p.save(page, "http3", "on", "version", "99") }, ""},
+		"a redirect":        {func() response { return p.save(page, "redirects", "x") }, "2 single paths"},
+		"an old form":       {func() response { return p.save(page, "redirects", "/a /b", "version", "99") }, "2 single paths"},
+		"another box":       {func() response { return p.save(page, "http3", "on", "version", "99", "redirects", "/a /b\r\n/c /d") }, ""},
 		"no user":           {func() response { return p.change(page, password, "password", sitePassword) }, "Ask for a password"},
 		"no code":           {func() response { return p.change(page, password, "user", "bob", "password", sitePassword) }, "Ask for a password"},
 		"an old form again": {func() response { return p.change(page, password, "user", "bob", "version", "99") }, "Ask for a password"},

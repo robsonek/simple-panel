@@ -149,13 +149,16 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 	return len(f.Errors) == 0
 }
 
+// sameWords compares two fields. A browser sends other ends of lines than those of the page.
+func sameWords(a, b string) bool { return slices.Equal(strings.Fields(a), strings.Fields(b)) }
+
 // noteDifferences notes at each field what the site has there now instead.
 func (f *accessForm) noteDifferences(now api.AccessSpec) {
 	f.Errors = map[string]texts.Text{}
 	stored := accessFormOf(now)
 	list := func(field, typed, stored string, entries []string) {
 		switch {
-		case strings.Join(strings.Fields(typed), " ") == strings.Join(strings.Fields(stored), " "):
+		case sameWords(typed, stored):
 		case len(entries) == 0:
 			f.Errors[field] = texts.Of("sites_access.has_nothing")
 		default:
@@ -274,12 +277,12 @@ type accessTab struct {
 
 // OpenBlocked reports whether the blocked addresses are unfolded: something in the field is not what the panel has.
 func (tab accessTab) OpenBlocked() bool {
-	return tab.Form.Errors[api.FieldBlocked] != nil || tab.Form.Blocked != tab.Stored.Blocked
+	return tab.Form.Errors[api.FieldBlocked] != nil || !sameWords(tab.Form.Blocked, tab.Stored.Blocked)
 }
 
 // OpenRedirects does the same for the redirects.
 func (tab accessTab) OpenRedirects() bool {
-	return tab.Form.Errors[api.FieldRedirects] != nil || tab.Form.Redirects != tab.Stored.Redirects
+	return tab.Form.Errors[api.FieldRedirects] != nil || !sameWords(tab.Form.Redirects, tab.Stored.Redirects)
 }
 
 func accessTabOf(site store.Site) accessTab {
