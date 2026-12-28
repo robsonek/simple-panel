@@ -732,6 +732,7 @@ func TestWhatNoExceptionOpens(t *testing.T) {
 	for network, want := range map[string]string{
 		"10.0.0.5/32": "", "10.0.0.0/8": "", "fd00::/8": "", "100.64.0.0/10": "", "203.0.113.7/32": "", "2001:db8::1/128": "",
 		"224.0.0.251/32": "multicast", "ff02::fb/128": "multicast", "255.255.255.255/32": "broadcast", "169.254.169.254/32": "secrets", "fe80::1/128": "secrets",
+		"168.63.129.16/32": "only reaches the name server", "64:ff9b::a83f:8110/128": "NAT64",
 		"100.100.100.200/32": "secrets", "fd00:ec2::254/128": "secrets", "64:ff9b::a00:5/128": "NAT64", "2002:a00:5::1/128": "6to4", "0.0.0.9/32": "no address of another device", "240.0.0.1/32": "no address of another device",
 	} {
 		if got := neverOpened(netip.MustParsePrefix(network)); (got == "") != (want == "") || !strings.Contains(got, want) {

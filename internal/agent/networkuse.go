@@ -255,9 +255,11 @@ func neverOpened(network netip.Prefix) string {
 	case network.IsSingleIP() && slices.Contains(ident.Metadata, address), address.IsLinkLocalUnicast():
 		what = "one of the addresses at which clouds hand out the secrets of a server"
 	case within(translated):
-		what = "a private address in the form that NAT64 or 6to4 gives it"
+		what = "an address that is closed, in the form that NAT64 or 6to4 gives it"
 	case api.NetworkAccess{Network: network}.Check() != nil && within(private4+", "+private6):
 		what = "no address of another device"
+	case network.IsSingleIP() && address == ident.AzurePlatform:
+		return address.String() + " is where Azure tells this server what to do. No exception opens it: a closed site only reaches the name server there."
 	default:
 		return ""
 	}
