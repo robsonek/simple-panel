@@ -129,7 +129,7 @@ func TestMailWithPostfix(t *testing.T) {
 	}
 	// PHP 8.5 takes the status 75 for sent. A program that reaches no server ends with it, and has lost the mail.
 	write(t, "/usr/sbin/sendmail", "#!/bin/sh\ncat >/dev/null\nexit 75\n")
-	if out := php(t, open, "php8.5 public/mail.php 2>&1"); !strings.Contains(out, "false at once\n") || !strings.Contains(logOf(open), "/usr/sbin/sendmail ended with the status 75") {
+	if out := php(t, open, "php8.5 /var/www/open.test/public/mail.php 2>&1"); !strings.Contains(out, "false at once\n") || !strings.Contains(logOf(open), "/usr/sbin/sendmail ended with the status 75") {
 		t.Errorf("a program that wants to try it again: %s, %s", out, logOf(open))
 	}
 	for _, spec := range []api.SiteSpec{open, closed} {
