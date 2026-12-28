@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -40,7 +41,7 @@ func Own(key string) bool {
 }
 
 // checkOwn looks at the texts that this package needs. They change dates and numbers on every page, so
-// what cannot be a date or a number is refused.
+// what cannot be a date or a number is refused, and so is every mark: they are written into other texts.
 func (l *Language) checkOwn() error {
 	for key := range l.entries {
 		if strings.HasPrefix(key, "language.") && !Own(key) {
@@ -52,14 +53,21 @@ func (l *Language) checkOwn() error {
 		if e == nil {
 			return fmt.Errorf("%s: %s is missing", l.Tag, key)
 		}
+		if e.plural != nil {
+			return fmt.Errorf("%s: %s cannot have forms for a number", l.Tag, key)
+		}
 		var once []string
 		for _, p := range e.forms[""] {
-			if p.kind != words {
+			switch p.kind {
+			case words:
+			case value:
 				once = append(once, p.text)
+			default:
+				return fmt.Errorf("%s: %s cannot have bold text, code or a link", l.Tag, key)
 			}
 		}
-		if slices.Sort(once); e.plural != nil || !slices.Equal(once, own[key]) {
-			return fmt.Errorf("%s: %s needs each of the values %q once, and nothing else", l.Tag, key, own[key])
+		if slices.Sort(once); !slices.Equal(once, own[key]) {
+			return fmt.Errorf("%s: %s needs each of the values %q once", l.Tag, key, own[key])
 		}
 	}
 	months := strings.Fields(l.entries["language.months"].forms[""][0].text)
@@ -69,6 +77,28 @@ func (l *Language) checkOwn() error {
 	}
 	if sign := l.entries["language.thousands"].forms[""][0].text; !slices.Contains(thousands, sign) {
 		return fmt.Errorf("%s: language.thousands is %q, and can be one of %q", l.Tag, sign, thousands)
+	}
+	return l.writeOwn()
+}
+
+// writeOwn writes each text that this package needs once, as the pages do, so that one that cannot be written is
+// found at the start and not on a page.
+func (l *Language) writeOwn() error {
+	samples := []any{[]string{"a", "b"}, []string{"a", "b", "c"}}
+	for month := time.January; month <= time.December; month++ {
+		at := time.Date(2026, month, 1, 15, 4, 0, 0, time.UTC)
+		samples = append(samples, at, Day(at))
+	}
+	for _, html := range []bool{false, true} {
+		w := &writer{language: l, html: html}
+		if err := w.value("n", 1240518); err != nil {
+			return fmt.Errorf("%s: %w", l.Tag, err)
+		}
+		for _, sample := range samples {
+			if err := w.value("", sample); err != nil {
+				return fmt.Errorf("%s: %w", l.Tag, err)
+			}
+		}
 	}
 	return nil
 }
