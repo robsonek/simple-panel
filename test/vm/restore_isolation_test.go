@@ -22,6 +22,10 @@ func TestRestoreLeavesTheOtherShopRunning(t *testing.T) {
 		}
 	}
 	mustRun(t, "backup", "run")
+	// Verify every stored pack before selecting just one shop to restore.
+	checkOwner(t, localKey, 0, 0, 0o600)
+	checkOwner(t, localRepo, 0, 0, os.ModeDir|0o700)
+	output(t, "/usr/bin/restic", "--repo", localRepo, "--password-file", localKey, "--no-cache", "check", "--read-data")
 	snapshots := siteBackups(t, a).Snapshots
 	if len(snapshots) != 1 || snapshots[0].Place != api.BackupLocal {
 		t.Fatal("expected one local backup of a.test")
