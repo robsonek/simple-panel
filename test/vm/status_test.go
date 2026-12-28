@@ -197,7 +197,7 @@ func checkStatusAnswers(t *testing.T, shop, blog api.SiteSpec) {
 	}
 	if one.PHP == nil || one.PHP.Version != setupPHP || one.MemoryBytes == nil || *one.MemoryBytes <= 0 || one.MemoryLimitBytes == nil || *one.MemoryLimitBytes < 256<<20 || one.Tasks == nil || *one.Tasks <= 0 || one.TasksLimit == nil || *one.TasksLimit != 1024 ||
 		len(one.Programs) != 1 || one.Programs[0].State != api.ProgramRuns || len(one.CronJobs) != 1 || one.CronJobs[0].Result != said.CronSucceeded || one.Certificate == nil || len(one.Backups) != 2 || one.Backups[1].LastSuccess == nil || one.BackupBytes == nil ||
-		one.Differences == nil || len(one.Differences) > 0 {
+		one.Differences == nil || len(one.Differences) > 0 || one.Network == nil || !one.Network.Closed || one.Network.Certain {
 		t.Errorf("the site: %s", mine.out)
 	}
 	t.Logf("the site: %s, within %s; the server within %s", mine.out, mine.took, all.took)
@@ -209,6 +209,14 @@ func checkStatusAnswers(t *testing.T, shop, blog api.SiteSpec) {
 	for _, out := range []string{all.out, mine.out, string(text)} {
 		if strings.Contains(out, "canary") {
 			t.Errorf("the answer has the command of a program or a cron job: %s", out)
+		}
+	}
+	// New sites are closed, and root learns that it is so.
+	for _, a := range []statusAsked{all, asksAsRoot(t, "shop.test")} {
+		for _, site := range a.Sites {
+			if n := site.Network; n == nil || !n.Closed || !n.Certain || len(n.Exceptions) > 0 {
+				t.Errorf("the network of %s: %s", site.Domain, a.out)
+			}
 		}
 	}
 	// The process that answers the site is in its slice, and does not count.
@@ -223,7 +231,7 @@ func checkStatusAnswers(t *testing.T, shop, blog api.SiteSpec) {
 	} {
 		time.Sleep(3 * time.Second)
 		out := run("simple-panel status; echo code $?")
-		if !strings.HasPrefix(out, "shop.test, ") || !strings.Contains(out, "code 0") || strings.Contains(out, "blog.test") || strings.Contains(out, "sudo") {
+		if !strings.HasPrefix(out, "shop.test, ") || !strings.Contains(out, "code 0") || strings.Contains(out, "blog.test") || strings.Contains(out, "sudo") || !strings.Contains(out, "closed by its settings") {
 			t.Errorf("%s: %s", where, out)
 		}
 		if where == "SSH" {

@@ -79,6 +79,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	finishedSetup(t)
 	personScripts(t)
 	first, second := phpSpec(t, "first.test", "8.4"), phpSpec(t, "second.test", "8.4")
+	first.Network.Closed = false
 	mustApply(t, first)
 	jan := newPerson(t, "jan", ofSites)
 	output(t, "/usr/sbin/adduser", "--disabled-password", "--gecos", "", "--quiet", "ola")

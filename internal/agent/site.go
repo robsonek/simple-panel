@@ -830,6 +830,13 @@ func (a *Agent) checkSites(_ context.Context, _ struct{}, _ rpc.Progress) (api.S
 		for _, program := range programs {
 			site.Programs = append(site.Programs, program.Name)
 		}
+		if slices.Contains([]string{api.SiteComplete, api.SiteNoUser, api.SiteNoFiles}, site.State) {
+			if spec, err := a.loadSpec(specPath(acct.Domain)); err != nil {
+				slog.Error("cannot tell what a site reaches in the network", "site", acct.Domain.String(), "error", err)
+			} else if spec != nil {
+				site.Network = &spec.Network
+			}
+		}
 		check.Sites = append(check.Sites, site)
 	}
 	return check, nil
@@ -952,15 +959,18 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	} else if warning != "" {
 		state.Warnings = append(state.Warnings, warning)
 	}
-	if warning := a.networkWarning(*spec); warning != "" {
-		state.Warnings = append(state.Warnings, warning)
+	network := a.networkWarning(*spec)
+	if network != "" {
+		state.Warnings = append(state.Warnings, network)
 	}
 	state.Applied = spec.Fingerprint()
 	if state.ByHand, err = a.byHandOf(*spec); err != nil {
 		return state, err
 	}
 	state.Empty = a.isEmpty(ctx, *spec)
-	state.Drift, state.OfServer, err = a.drift(ctx, *spec)
+	if state.Drift, state.OfServer, err = a.drift(ctx, *spec); network != "" {
+		state.OfServer = append(state.OfServer, network) // whether a protection is off is nothing for whoever is in the site
+	}
 	return state, err
 }
 

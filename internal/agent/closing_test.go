@@ -368,8 +368,9 @@ func TestTheFilesOfAClosedSite(t *testing.T) {
 	} {
 		n.networkIdle, n.networkAway, n.networkLooked = nil, "", true
 		set()
-		if state := n.status(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], want) {
-			t.Errorf("%q, want %q", state.Warnings, want)
+		// The user of the site does not get to read it.
+		if state := n.status(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], want) || !slices.Contains(state.OfServer, state.Warnings[0]) {
+			t.Errorf("%q, want %q, of the server: %q", state.Warnings, want, state.OfServer)
 		}
 	}
 	n.networkProblem = "the rules are missing"
@@ -790,5 +791,98 @@ func TestASiteThatIsBroughtBackWithoutTheRules(t *testing.T) {
 	}
 	if record, err := s.loadSpec(specPath(spec.Domain)); err != nil || record == nil {
 		t.Errorf("%v, %v", record, err)
+	}
+}
+
+// A new site is closed, so on a server that can load no rules it is not there at all afterwards, and its owner reads what else
+// he can do. It can be created open then.
+func TestANewSiteThatCannotBeClosed(t *testing.T) {
+	n := newNetKernel(t)
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	spec := phpSite(t, "a.test")
+	create := func(spec api.SiteSpec) error {
+		_, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: spec, New: true}, func(string) {})
+		return err
+	}
+	err := create(closedSpec(spec, nil, nil))
+	if err == nil || !strings.Contains(err.Error(), "the site was not created") || !strings.Contains(err.Error(), "Let this site reach everything") || !strings.Contains(err.Error(), "not supported") {
+		t.Errorf("%v", err)
+	}
+	if record, err := n.loadSpec(specPath(spec.Domain)); err != nil || record != nil || n.dropIns(spec) != 0 {
+		t.Errorf("something is left: %+v, %v, %d drop-ins", record, err, n.dropIns(spec))
+	}
+	if err := create(spec); err != nil {
+		t.Errorf("open: %v", err)
+	}
+}
+
+// The message about a new site is only for one that the panel creates: the settings of one that is there stay as they were.
+func TestASiteThatIsThereIsNotCalledNew(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.mustRequest(spec)
+	n.refuse, n.broken = "Operation not supported", "Operation not supported"
+	if _, err := n.request(closedSpec(spec, nil, nil)); err == nil || strings.Contains(err.Error(), "was not created") {
+		t.Errorf("%v", err)
+	}
+	// Also with the word that it is new, if a creation of it was cut off after its record.
+	n.write(markerPath(spec.Domain.String()), markApply)
+	if _, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: closedSpec(spec, nil, nil), New: true}, func(string) {}); err == nil || strings.Contains(err.Error(), "was not created") {
+		t.Errorf("%v", err)
+	}
+}
+
+// What cannot be found out about the files of a closed site says nothing about the rules, so others can still be closed.
+func TestAFileOfAClosedSiteThatCannotBeRead(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.apply(spec)
+	n.close(spec, true)
+	if err := n.renewNetwork(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	path := n.at(networkDropIns(spec.User.String(), 20000)[0].path)
+	if err := errors.Join(os.Remove(path), os.Symlink(path, path)); err != nil { // reading it is an error, and it is not missing
+		t.Fatal(err)
+	}
+	if err := n.reportNetwork(); err == nil {
+		t.Fatal("the file can be read")
+	}
+	inPlace := func(when string) {
+		t.Helper()
+		if s := n.machine(); s.NetworkProblem == "" || !s.NetworkInPlace || s.NetworkIdle != "" || !s.NetworkClosed {
+			t.Errorf("%s: %+v", when, s)
+		}
+	}
+	inPlace("after a look")
+	// Another one is closed nevertheless, and so it stays after the next renewal. The one with the file is not.
+	other := phpSite(t, "b.test")
+	n.mustRequest(closedSpec(other, nil, nil))
+	if n.reach(20001) != "closed" || n.dropIns(other) != 3 {
+		t.Errorf("b.test is %s, with %d files", n.reach(20001), n.dropIns(other))
+	}
+	if err := n.renewNetwork(t.Context()); err == nil {
+		t.Error("nobody tries it again")
+	}
+	inPlace("after a renewal")
+	if state := n.status(closedSpec(other, nil, nil)); !slices.ContainsFunc(state.Warnings, func(text string) bool {
+		return strings.Contains(text, "If that is about this site, it could start without them after a restart of the server.") && slices.Contains(state.OfServer, text)
+	}) {
+		t.Errorf("%q, of the server %q", state.Warnings, state.OfServer)
+	}
+	if _, err := n.request(closedSpec(spec, ports(t, "25"), nil)); err == nil {
+		t.Error("a change of the site itself says nothing")
+	}
+	n.networkAway = "nft says no" // that is worse
+	if s := n.machine(); s.NetworkInPlace || !strings.Contains(s.NetworkProblem, "nft says no") {
+		t.Errorf("%+v", s)
+	}
+	n.networkAway = ""
+	n.write(specPath(spec.Domain), "{")
+	if err := n.reportNetwork(); err == nil {
+		t.Fatal("the record can be read")
+	}
+	if s := n.machine(); s.NetworkInPlace {
+		t.Errorf("without a record, no rules can be made: %+v", s)
 	}
 }

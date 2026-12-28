@@ -47,6 +47,18 @@ MariaDB accepts connections only from the server itself. A program on your compu
 2. On the tab **Databases**, copy the command for the tunnel under **From your computer**. Run it on your computer, and leave it running.
 3. Connect the program to `127.0.0.1`, port `3307`, with the user and the password of the database.
 
+## Other databases
+
+The panel manages only MariaDB. An application can use another database nevertheless, for example PostgreSQL that you have installed on this server or a server of its own. A new site does not reach it at first and gets "Connection refused", see [What a site reaches](sites.md#what-a-site-reaches). Allow it on the tab **Network** of the site:
+
+- **On this server:** its port, for example 5432.
+- **In a container on this server:** the port that the container publishes, and `127.0.0.1` as the host in the application. The public address of the server does not work for that.
+- **On another server in a private network:** its address and its port. The addresses of Tailscale, from `100.64.0.0/10`, count as a private network as well.
+
+A database in the internet needs nothing.
+
+If you have turned on an engine of MariaDB that connects to other servers, such as FEDERATED, CONNECT or SPIDER, each site with a database can reach through it whatever MariaDB reaches, also if its network is closed. They are off unless you turn them on.
+
 ## Deleting a database
 
 Choose it at the end of the tab, enter its name and a code, and choose **Delete database**. This deletes the database with all its data, and its user. What was in it at the last backup of the site can be [restored](backups.md#restoring-a-site) as long as that backup is kept.

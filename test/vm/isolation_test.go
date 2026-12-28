@@ -118,7 +118,8 @@ const (
 
 // sandboxProbes has what no process of site a may do, with b as the other site, and
 // what each must be able to do. helper is a process that runs as a outside of its
-// sandbox.
+// sandbox. The network of a has to be open: the rules for a closed one refuse some of
+// this as well, and then it would prove nothing about the sandbox.
 func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 	home := "/var/www/" + b.Domain.String()
 	return []string{
@@ -335,7 +336,7 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	a, b := openSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
 	mustApply(t, a)
 	mustApply(t, b)
 	put(t, a, "public/shell.php", shell)
