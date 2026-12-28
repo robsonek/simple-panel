@@ -463,7 +463,7 @@ func (s *server) askNetwork(ctx context.Context, site ident.Domain, about api.Ne
 
 // settingsInShort says how a site is, as far as the tab is about it and other has something else.
 func settingsInShort(spec, other api.SiteSpec) []texts.Text {
-	has := []texts.Text{inShort(spec.Network)}
+	has := []texts.Text{networkSettings(spec.Network)}
 	switch {
 	case sameTarget(spec.Proxy, other.Proxy):
 	case spec.Proxy == nil:
