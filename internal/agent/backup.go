@@ -411,6 +411,14 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 	case err != nil:
 		return local, err
 	}
+	// The state can be new, because it was damaged. An answer that is about one repository needs its ID.
+	if known, err := a.localRepository(); err != nil {
+		return local, err
+	} else if known.id == "" {
+		if err := a.changePlace(repo, func(*backupState, *placeState) error { return nil }); err != nil {
+			return local, err
+		}
+	}
 	keeps, err := a.retentions()
 	if err != nil {
 		return local, err
@@ -736,10 +744,6 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	if err != nil {
 		return list, rpc.Failed("It is not known for how long backups are kept, so none is deleted: "+err.Error(), err)
 	}
-	keeps, err := a.retentions()
-	if err != nil {
-		return list, err
-	}
 	if list.Hours, err = a.scheduledHours(); err != nil {
 		return list, err
 	}
@@ -772,7 +776,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
 		described := describePlace(name, of, here, req.Site)
-		described.Address, described.Keep = addresses[name], keeps.of(name)
+		described.Address, described.Keep = addresses[name], all.keptIn(&repository{place: name, id: repositoryOf(name, of, remote)})
 		described.AsksRetention, described.ExpiryError = false, expiryProblem(state, all, name, of, remote)
 		if waitsForRetention(described.ExpiryError) {
 			described.AsksRetention = true
@@ -856,13 +860,18 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	return list, nil
 }
 
+// repositoryOf returns the ID of the repository in a place: the settings are changed first and the state after that.
+func repositoryOf(name string, of *placeState, remote *RemoteConfig) string {
+	if name == api.BackupRemote {
+		return cmp.Or(remote.Repository, of.Repository)
+	}
+	return of.Repository
+}
+
 // expiryProblem returns why nothing expires in a place. That it waits for a number is not what the last run has
 // said: there may have been none yet since the place was connected, and the number ends it at once.
 func expiryProblem(state *backupState, all answers, name string, of *placeState, remote *RemoteConfig) string {
-	id, waits := of.Repository, waitsForRetention(of.ExpiryError)
-	if name == api.BackupRemote {
-		id = cmp.Or(remote.Repository, id)
-	}
+	id, waits := repositoryOf(name, of, remote), waitsForRetention(of.ExpiryError)
 	elsewhere := waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
 	switch {
 	case !(name == api.BackupRemote && remote.AppendOnly) && all.asks(name, id, elsewhere):

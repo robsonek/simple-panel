@@ -111,6 +111,8 @@ func (n NetworkAccess) Check() error {
 	// A larger network can contain such an address, which the rules refuse nevertheless.
 	case address.IsLinkLocalUnicast() || n.Network.IsSingleIP() && slices.Contains(ident.Metadata, address):
 		return fmt.Errorf("%s cannot be allowed: at such addresses, clouds hand out the secrets of the server", n.Network)
+	case n.Network.IsSingleIP() && address == ident.AzurePlatform:
+		return fmt.Errorf("%s cannot be allowed: there, Azure tells this server what to do. A site only reaches the name server at this address", address)
 	case !slices.ContainsFunc(openable, func(whole netip.Prefix) bool { return whole.Bits() <= n.Network.Bits() && whole.Contains(address) }):
 		return fmt.Errorf("%s is not within a private network, such as 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7. What is in the internet, a site reaches without an exception", n.Network)
 	}

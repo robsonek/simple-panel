@@ -869,7 +869,10 @@ func TestEachPlaceKeepsWhatWasSaidForIt(t *testing.T) {
 	}
 	s.write(retentionPath, "local 3 days\nremote 3 days 8 weeks 12 mon")
 	night("the file is damaged", 101, 101)
-	if _, err := s.listBackups(t.Context(), api.BackupQuery{}, quiet); err == nil || !strings.Contains(err.Error(), "so none is deleted") {
+	if state, err := s.loadBackupState(); err != nil || !strings.Contains(state.place(api.BackupRemote).ExpiryError, "backup retention --days N --weeks N --months N") {
+		t.Errorf("the nightly run says %q, %v", state.place(api.BackupRemote).ExpiryError, err)
+	}
+	if _, err := s.listBackups(t.Context(), api.BackupQuery{}, quiet); err == nil || !strings.Contains(err.Error(), "so none is deleted") || !strings.Contains(err.Error(), "backup retention --days N --weeks N --months N") {
 		t.Errorf("the panel says %v", err)
 	}
 	for _, line := range []string{"local", "remote"} { // the other place then has the usual 14 days

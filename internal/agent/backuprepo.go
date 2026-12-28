@@ -1127,7 +1127,12 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	// The address goes last: without it there is no remote repository. It has the ID, by which
 	// everybody sees from this moment on that the state is still about the previous one.
 	o.Config.Repository = r.id
-	if err := a.bindAnswer(r, a.repositoryAt(r.place), snaps); err != nil {
+	// If it is not known which one was there, an answer from before is about none that is known, so this one waits.
+	previous, err := a.repositoryAt(r.place)
+	if err != nil {
+		slog.Warn("cannot tell which repository the remote place has had", "error", err)
+	}
+	if err := a.bindAnswer(r, previous, snaps); err != nil {
 		return none, err
 	}
 	var txn sysrun.Txn
@@ -1197,9 +1202,13 @@ func (a *Agent) ForgetRemote(ctx context.Context) error {
 		return errors.New("there is no remote place for backups on this server")
 	}
 	// The place may get another one after this, and this one may come back.
+	previous, err := a.repositoryAt(api.BackupRemote)
+	if err != nil {
+		slog.Warn("cannot tell which repository the remote place has had", "error", err)
+	}
 	if err := a.changeAnswer(api.BackupRemote, func(x answer) answer {
 		if x.said && x.of == "" {
-			x.of = cmp.Or(a.repositoryAt(api.BackupRemote), noRepository)
+			x.of = cmp.Or(previous, noRepository)
 		}
 		return x
 	}); err != nil {

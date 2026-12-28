@@ -76,16 +76,17 @@ type networkReach struct {
 	Open                           bool
 	FirstPort, LastPort            int
 	Private4, Private6, Translated string // see below
+	Platform                       string // ident.AzurePlatform, of which a closed site only reaches the name server
 	Secret4, Secret6               string // where clouds hand out secrets: link-local addresses, and ident.Metadata
 }
 
-// The networks that are not the internet, and the IPv4 ones among them as NAT64 and 6to4 write them.
+// The networks that are not the internet, and the IPv4 ones among them, with ident.AzurePlatform, as NAT64 and 6to4 write them.
 const (
 	private4 = "0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3"
 	private6 = "::/96, fc00::/7, fe80::/10, fec0::/10, ff00::/8"
 
-	translated = "64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, " +
-		"64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32"
+	translated = "64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a83f:8110/128, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, " +
+		"64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a83f:8110::/48, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32"
 )
 
 // closedSite is a closed site with its exceptions, by the sets of the table. Each has the user again.
@@ -174,7 +175,7 @@ func reachableTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port
 		switch address = address.Unmap(); {
 		case address.IsUnspecified(): // it leads to the server itself
 			return here, port, nil
-		case slices.Contains(ident.Metadata, address): // from before the panel refused it
+		case slices.Contains(ident.Metadata, address), address == ident.AzurePlatform: // from before the panel refused it
 		case !slices.ContainsFunc(strings.Split(translated, ", "), func(network string) bool { return netip.MustParsePrefix(network).Contains(address) }):
 			return []netip.Addr{address}, port, nil
 		}
@@ -262,7 +263,7 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 	if last == 0 {
 		first, last = 32768, 60999 // what the kernel has if nobody says otherwise
 	}
-	reach := networkReach{FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated, Secret4: "169.254.0.0/16", Secret6: "fe80::/10"}
+	reach := networkReach{FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated, Platform: ident.AzurePlatform.String(), Secret4: "169.254.0.0/16", Secret6: "fe80::/10"}
 	for _, address := range ident.Metadata {
 		secrets := &reach.Secret4
 		if address.Is6() {

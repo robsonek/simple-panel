@@ -50,7 +50,7 @@ A site whose [network is closed](sites.md#what-a-site-reaches) still reaches thi
 
 - **Name servers:** port 53 of this server and of the addresses in private networks, over UDP and TCP. If you run a name server there that takes changes or hands out whole zones without a key, give it one.
 - **The whole internet.** If the public address of this server is not on the server itself but at your provider, as at AWS, Google Cloud and Oracle Cloud, it is a part of the internet: the site then reaches there what everybody reaches, such as SSH and the panel, as far as the firewalls let it.
-- **The service of Azure at 168.63.129.16.** That is a public address, so the panel does not tell it from the internet. The addresses at which other clouds hand out the secrets of a server are closed, also if you allow a network around them.
+- **The name server of Azure at 168.63.129.16.** At every other port of this address, where Azure tells its servers what to do, the site is refused. The addresses at which clouds hand out the secrets of a server are closed at all ports, also if you allow a network around them.
 
 A site can find out which other sites are on the server, and often what they run: the list of users and the list of all open sockets are for every program of a server, and the names of sites are in both. The way in which a connection fails tells it the same about a port: whether somebody listens there. It cannot read their files, databases or requests.
 

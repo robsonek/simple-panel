@@ -147,9 +147,10 @@ func (a *Agent) PlanRetention(ctx context.Context, change RetentionChange) ([]Re
 	}
 	before := retentions{}
 	if !unreadable {
-		if before, err = a.retentions(); err != nil {
+		if before, err = a.retentions(); err != nil && !change.complete() {
 			return nil, err
 		}
+		unreadable = err != nil
 	}
 	after := before
 	if !change.empty() {
@@ -167,7 +168,7 @@ func (a *Agent) PlanRetention(ctx context.Context, change RetentionChange) ([]Re
 	}
 	state, err := a.loadBackupState()
 	if err != nil {
-		return nil, err
+		return nil, damagedState(err)
 	}
 	var places []RetentionPlace
 	for _, r := range repos {

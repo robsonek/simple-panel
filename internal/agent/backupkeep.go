@@ -92,26 +92,48 @@ func (a *Agent) retentions() (retentions, error) {
 	}
 	keeps := retentions{}
 	for place, x := range all {
-		if x.said && (x.of == "" || x.of == a.repositoryAt(place)) {
+		id := ""
+		if x.of != "" {
+			if id, err = a.repositoryAt(place); err != nil {
+				return nil, unknownRepository(place, err)
+			}
+		}
+		if x.counts(id) {
 			keeps[place] = x.keep
 		}
 	}
 	return keeps, nil
 }
 
-// repositoryAt returns the ID of the repository that a place has, or "" if there is none or it is not known.
-func (a *Agent) repositoryAt(place string) string {
-	if place == api.BackupRemote {
-		if r := a.remoteRepository(); r != nil {
-			return r.id // the settings are changed first and the state after that
-		}
-		return ""
-	}
+// damagedState is for root, who says for how long backups are kept while the records about them cannot be read.
+func damagedState(err error) error {
+	return fmt.Errorf("the records about the backups cannot be read, so nothing was changed. The setup makes new ones, so run it and try again: sudo simple-panel setup: %w", err)
+}
+
+// unknownRepository says what to do if an answer cannot be compared with what is in the place. Whoever then says the
+// days alone would lose the weeks and months without a word.
+func unknownRepository(place string, err error) error {
+	return fmt.Errorf("the numbers that %s has for %s are about one repository, and it cannot be told whether it is the one that is there, because %s is damaged or new. Nothing was changed. The setup puts that right, so run it and try again: sudo simple-panel setup: %w", retentionPath, place, backupStatePath, err)
+}
+
+// repositoryAt returns the ID of the repository that a place has, or "" if there is none.
+func (a *Agent) repositoryAt(place string) (string, error) {
 	state, err := a.loadBackupState()
-	if err != nil {
-		return ""
+	id := ""
+	if err == nil {
+		id = state.place(place).Repository
 	}
-	return state.place(place).Repository
+	if place == api.BackupRemote {
+		r := a.remoteRepository()
+		if r == nil {
+			return "", nil
+		}
+		id = r.id // the settings are changed first and the state after that
+	}
+	if id != "" {
+		return id, nil
+	}
+	return "", errors.Join(errors.New("it is not known which repository is in this place now"), err)
 }
 
 // answers reads the file. As long as both places keep backups for the same days and for nothing else, it has
@@ -128,7 +150,7 @@ func (a *Agent) answers() (answers, error) {
 	if err != nil {
 		return nil, err
 	}
-	wrong := fmt.Errorf("%s is damaged: it has neither a number of days from %d on nor a whole line for each place", retentionPath, minRetention)
+	wrong := fmt.Errorf("%s is damaged: it has neither a number of days from %d on nor a whole line for each place, such as \"local 14 days\" and \"remote 14 days 8 weeks 12 months\". To write it anew, say everything: sudo simple-panel backup retention --days N --weeks N --months N, with 0 for no weekly or monthly backups", retentionPath, minRetention)
 	text := strings.TrimSpace(string(data))
 	if days, err := strconv.Atoi(text); err == nil {
 		if days < minRetention {
@@ -197,10 +219,10 @@ func (all answers) format() []byte {
 	return text
 }
 
-// damagedRetention says how to write a file anew that cannot be read. What it had is not taken for none, or all
-// weekly and monthly backups would go.
+// damagedRetention says that nothing is done with a file that cannot be read, whose error says how to write it anew.
+// What it had is not taken for none, or all weekly and monthly backups would go.
 func damagedRetention(err error) error {
-	return fmt.Errorf("%w. Until it is right, no old backup is deleted and this changes nothing. To write it anew, say everything: sudo simple-panel backup retention --days N --weeks N --months N, with 0 for no weekly or monthly backups", err)
+	return fmt.Errorf("%w. Until it is right, no old backup is deleted and this changes nothing", err)
 }
 
 // changeAnswer changes what the file has about a place. The caller holds placesLock exclusively, so nobody expires
@@ -801,9 +823,10 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 	known := err == nil
 	before := retentions{}
 	if known {
-		if before, err = a.retentions(); err != nil {
+		if before, err = a.retentions(); err != nil && !change.complete() {
 			return err
 		}
+		known = err == nil
 	}
 	after, err := change.after(before)
 	if err != nil {
@@ -835,7 +858,7 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 func (a *Agent) asking(all answers, places []string) (map[string]bool, error) {
 	state, err := a.loadBackupState()
 	if err != nil {
-		return nil, err
+		return nil, damagedState(err)
 	}
 	asked := map[string]bool{}
 	for _, place := range places {
@@ -849,8 +872,8 @@ func (a *Agent) asking(all answers, places []string) (map[string]bool, error) {
 // asksByRecords is needsRetention for somebody who has not read the repository, or cannot: what was in it when it was
 // connected, and what the last run has said.
 func (a *Agent) asksByRecords(state *backupState, all answers, place string) bool {
-	id := a.repositoryAt(place)
-	if id == "" && place == api.BackupRemote && a.remoteRepository() == nil {
+	id, err := a.repositoryAt(place)
+	if err == nil && id == "" {
 		return false // there is none
 	}
 	of := state.place(place)

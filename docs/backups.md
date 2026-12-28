@@ -76,7 +76,9 @@ Next to the days, that keeps for each site the last backup of each of the last 8
 - A week or month without any backup does not count. So these also stay if the server was off for long or was lost, and each new week or month takes the place of one old one.
 - Nothing comes back that is gone already: the weeks and months fill up from now on.
 - What you leave out stays as it is. `--days 30` alone changes nothing about the weeks and months, and `--weeks 0 --months 0` ends them.
-- The command says how many backups go in each place because of the change, and from when the oldest is. If you keep fewer weeks or months than before, it asks as well, and a script has to give `--yes`. It does not ask if you only keep fewer days, so that you can make room at once.
+- The command says how many backups go in each place because of the change, and from when the oldest is. If you keep fewer weeks or months than before, it asks as well, and a script has to give `--yes`. If you only keep fewer days, it begins at once, so that you can make room quickly. But it always asks about a place that already had backups when you connected it, until you have said something about those, and also if nobody has ever said a number for a place and it cannot be reached right then.
+
+**In a script, always give `--yes`,** also with `--days` alone. Since version 0.5 the command can ask, and without a terminal and without `--yes` it stops and changes nothing.
 
 The remote place often has more room than the server. `--only local` or `--only remote` counts for one of them, for example `sudo simple-panel backup retention --days 14 --months 24 --only remote`.
 
