@@ -843,3 +843,44 @@ func noName(name string) string {
 func answered(err error) func(rpc.Progress) (any, error) {
 	return func(rpc.Progress) (any, error) { return nil, err }
 }
+
+// Two things can be true at once, and neither hides the other: what is wrong with a database, a deletion that waits, MariaDB
+// that does not answer, and a list that nobody has.
+func TestStatesOfDatabasesTogether(t *testing.T) {
+	const silent, deleted = "MariaDB does not answer, so it is not known", "Being deleted Show progress : shop"
+	for name, bad := range map[string]struct {
+		change       func(db *api.Database)
+		label, about string // about is what to do, which nobody needs for one that goes
+	}{
+		"in order":     {func(*api.Database) {}, "", ""},
+		"missing":      {func(db *api.Database) { db.Missing, db.Size = true, -1 }, "Missing", "MariaDB does not have it any more."},
+		"not complete": {func(db *api.Database) { db.Unfinished, db.Size = true, -1 }, "Not complete", "Its creation was cut off."},
+	} {
+		for _, waits := range []bool{false, true} {
+			for _, quiet := range []bool{false, true} {
+				p := newDBPanel(t)
+				_, path, _ := p.open("a.example", "kind", "static")
+				p.has("a.example", "shop")
+				if waits {
+					p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+				}
+				p.change(bad.change)
+				p.agentHas(func() { p.silent = quiet })
+				page := p.get(path)
+				text := page.text()
+				for want, there := range map[string]bool{
+					bad.about: !waits || bad.about == "", silent: quiet, deleted: waits, "New password : shop": !waits, "Delete a database": !waits,
+					"Missing": bad.label == "Missing", "Not complete": bad.label == "Not complete", "This site has no database": false,
+				} {
+					if strings.Contains(text, want) != there {
+						t.Errorf("%s, a deletion waits: %v, silent: %v: %q is there: %v\n%s", name, waits, quiet, want, !there, text)
+					}
+				}
+				p.Agent = rpc.NewClient("/nonexistent")
+				if text := p.get(path).text(); !strings.Contains(text, "could not be listed") || strings.Contains(text, "no database") || strings.Contains(text, "shop_u") {
+					t.Errorf("%s: without a list: %s", name, text)
+				}
+			}
+		}
+	}
+}

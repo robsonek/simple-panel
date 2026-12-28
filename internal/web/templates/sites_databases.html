@@ -38,9 +38,9 @@
           <span class="copyable">{{.Name}}</span>
           <div class="fact">
             <span>{{text "sites_databases.user"}} <code class="copyable">{{.User}}</code></span>{{template "dot"}}<span>{{if lt .Size 0}}{{text "sites_databases.size_unknown"}}{{else}}{{size .Size}}{{end}}</span>
-            {{if .Deletion}}<div>{{template "status-label" (args "Label" (text "sites_databases.being_deleted") "Class" "status-blue")}} <a href="/jobs/{{.Deletion}}">{{text "sites_databases.show_progress"}}<span class="visually-hidden">: {{.Name}}</span></a></div>
-            {{- else if .Unfinished}}<div>{{template "status-label" (args "Label" (text "sites_databases.not_complete") "Class" "status-orange")}} {{text "sites_databases.why_not_complete"}}</div>
-            {{- else if .Missing}}<div>{{template "status-label" (args "Label" (text "sites_databases.missing") "Class" "status-red")}} {{text "sites_databases.why_missing" "backups" (printf "/sites/%d/backups" $site.ID)}}</div>{{end}}
+            {{if .Unfinished}}<div>{{template "status-label" (args "Label" (text "sites_databases.not_complete") "Class" "status-orange")}}{{if not .Deletion}} {{text "sites_databases.why_not_complete"}}{{end}}</div>
+            {{- else if .Missing}}<div>{{template "status-label" (args "Label" (text "sites_databases.missing") "Class" "status-red")}}{{if not .Deletion}} {{text "sites_databases.why_missing" "backups" (printf "/sites/%d/backups" $site.ID)}}{{end}}</div>{{end}}
+            {{if .Deletion}}<div>{{template "status-label" (args "Label" (text "sites_databases.being_deleted") "Class" "status-blue")}} <a href="/jobs/{{.Deletion}}">{{text "sites_databases.show_progress"}}<span class="visually-hidden">: {{.Name}}</span></a></div>{{end}}
           </div>
           {{if not .Deletion -}}
           <form method="post" action="/sites/{{$site.ID}}/databases/password">
