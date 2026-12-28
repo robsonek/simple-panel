@@ -459,7 +459,11 @@ func guardKernel(people []int) []error {
 		}
 	}
 	if peopleErr != nil {
-		slog.Error("accounts of people with a number of the range for sites are kept from the same as sites", "error", peopleErr)
+		// The map may still have somebody whose number belongs to a site by now, for whom all of these would be open.
+		results = append(results, fmt.Errorf("people: %w", peopleErr))
+		for _, what := range []string{unusualSockets, abstractNames} {
+			results = append(results, &socketError{what, fmt.Errorf("people: %w", peopleErr)})
+		}
 	}
 	return results
 }

@@ -51,7 +51,9 @@ func personScripts(t *testing.T) {
 // can is what a user can do of that.
 func can(as syscall.Credential) string { return asUser(as, "python3 "+personPath) }
 
-func numbered(uid int) syscall.Credential { return syscall.Credential{Uid: uint32(uid), Gid: uint32(uid)} }
+func numbered(uid int) syscall.Credential {
+	return syscall.Credential{Uid: uint32(uid), Gid: uint32(uid)}
+}
 
 // newPerson creates an account as somebody does who does not know about the numbers of sites, and wants it to get this one.
 func newPerson(t *testing.T, name string, want func(uid uint32) bool) syscall.Credential {
@@ -106,6 +108,14 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	}
 	if got := unguarded(t); len(got) > 0 {
 		t.Errorf("the guards: %q", got)
+	}
+	// Only root can say who is a person.
+	for _, who := range []string{first.User.String(), "jan"} {
+		for _, path := range []string{"/sys/fs/bpf/simple_panel_people", "/var/lib/simple-panel/accounts.json", "/etc/passwd"} {
+			if out := asUser(credential(t, who), "[ ! -w "+path+" ] && echo closed"); out != "closed\n" {
+				t.Errorf("%s can write %s: %s", who, path, out)
+			}
+		}
 	}
 	settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
 	if err != nil || len(settings.People) != 1 || settings.People[0] != (api.Person{Name: "jan", UID: int(jan.Uid)}) || !settings.NumbersOfSites || settings.PeopleUnknown {
