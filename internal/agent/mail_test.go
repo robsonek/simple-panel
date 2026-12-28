@@ -14,23 +14,29 @@ import (
 
 // The program that mail() starts, with the mail server that the server has.
 func TestSendmailOfASite(t *testing.T) {
-	const sends = "#!/bin/sh\necho \"sent $*: $(cat)\"\nexit 75\n"
+	const sends, fails = "#!/bin/sh\necho \"sent $*: $(cat)\"\n", "#!/bin/sh\ncat >/dev/null\nexit 75\n"
 	for name, tt := range map[string]struct {
 		program string // "" is none
-		mode    os.FileMode
 		postfix bool
+		linked  bool // to that of the package sendmail
 		refused string
 	}{
-		"no mail server":         {"", 0, false, "this server has no program for that"},
-		"one that works":         {sends, 0o755, false, ""},
-		"Postfix":                {sends, 0o755, true, "a site cannot hand a mail to the mail server on this server"},
-		"one with other rights":  {sends, 0o755 | os.ModeSetgid, false, "a site cannot hand a mail"},
-		"one with those of root": {sends, 0o755 | os.ModeSetuid, false, "a site cannot hand a mail"},
+		"no mail server": {"", false, false, "this server has no program for that"},
+		"one that works": {sends, false, false, ""},
+		// PHP 8.5 takes 75 for sent. msmtp ends with it if it reaches nobody, and has no queue.
+		"one that wants to try it again": {fails, false, false, "DIR/sendmail ended with the status 75"},
+		"Postfix":                        {sends, true, false, "a site cannot hand a mail to the mail server on this server"},
+		"sendmail":                       {sends, false, true, "a site cannot hand a mail to the mail server on this server"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.refused = strings.ReplaceAll(tt.refused, "DIR", dir)
 			script := string(sendmailScript)
-			for _, replaced := range [][2]string{{"/usr/sbin/sendmail", dir + "/sendmail"}, {"/usr/sbin/postdrop", dir + "/postdrop"}, {"/usr/bin/date", "date"}, {"exec /usr/bin/timeout --kill-after=10 300", "exec"}} {
+			for _, replaced := range [][2]string{{"/usr/sbin/sendmail", dir + "/sendmail"}, {"/usr/sbin/postdrop", dir + "/postdrop"}, {"/usr/libexec/sendmail/sendmail", dir + "/libexec"},
+				{"/usr/bin/date", "date"}, {"/usr/bin/readlink", "readlink"}, {"/usr/bin/timeout --kill-after=10 300 ", ""}, {"/usr/bin/timeout 10 /usr/bin/cat", "cat"}} {
 				if !strings.Contains(script, replaced[0]) {
 					t.Fatalf("the program has no %s", replaced[0])
 				}
@@ -46,8 +52,13 @@ func TestSendmailOfASite(t *testing.T) {
 				}
 				return path
 			}
-			if tt.program != "" {
-				write("sendmail", tt.program, tt.mode)
+			if tt.linked {
+				write("libexec", tt.program, 0o755)
+				if err := os.Symlink(dir+"/libexec", dir+"/sendmail"); err != nil {
+					t.Fatal(err)
+				}
+			} else if tt.program != "" {
+				write("sendmail", tt.program, 0o755)
 			}
 			if tt.postfix {
 				write("postdrop", "", 0o755)
@@ -73,7 +84,7 @@ func TestSendmailOfASite(t *testing.T) {
 			}
 			stdout, said, code := run(nil, "--log", log, "-t", "-i", "-fme@example.com")
 			if tt.refused == "" {
-				if stdout != "sent -t -i -fme@example.com: To: a\n\nb\n" || said != "" || code != 75 || logged() != "" {
+				if stdout != "sent -t -i -fme@example.com: To: a\n\nb\n" || said != "" || code != 0 || logged() != "" {
 					t.Errorf("%q %q %d, log %q", stdout, said, code, logged())
 				}
 				return
@@ -110,15 +121,26 @@ func TestWhoSetsSendmailPath(t *testing.T) {
 		path, content string
 		fpm, cli      bool // ours counts
 	}{
-		"nobody":              {"/etc/php/8.3/fpm/php.ini", ";sendmail_path =\n; sendmail_path = x\nxsendmail_path = 1\n", true, true},
-		"php.ini of PHP-FPM":  {"/etc/php/8.3/fpm/php.ini", "[mail function]\n sendmail_path = /usr/bin/msmtp -t\n", false, true},
-		"a file for PHP-FPM":  {"/etc/php/8.3/fpm/conf.d/99-mail.ini", "sendmail_path=\"/usr/bin/msmtp -t\"", false, true},
-		"php.ini for the CLI": {"/etc/php/8.3/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
-		"another version":     {"/etc/php/8.4/fpm/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
+		"nobody":                             {"/etc/php/8.3/fpm/php.ini", ";sendmail_path =\n; sendmail_path = x\nxsendmail_path = 1\n", true, true},
+		"php.ini of PHP-FPM":                 {"/etc/php/8.3/fpm/php.ini", "[mail function]\n sendmail_path = /usr/bin/msmtp -t\n", false, true},
+		"a file for PHP-FPM":                 {"/etc/php/8.3/fpm/conf.d/99-mail.ini", "sendmail_path=\"/usr/bin/msmtp -t\"", false, true},
+		"php.ini for the CLI":                {"/etc/php/8.3/cli/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
+		"php-cli.ini":                        {"/etc/php/8.3/cli/php-cli.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, false},
+		"the default":                        {"/etc/php/8.3/fpm/php.ini", "sendmail_path = \"/usr/sbin/sendmail -t -i\"  ; of PHP\n", true, true},
+		"that of Postfix, but with a sender": {"/etc/php/8.3/cli/conf.d/99-mail.ini", "sendmail_path = /usr/sbin/sendmail -t -i -f me@example.com\n", true, false},
+		"none":                               {"/etc/php/8.3/fpm/php.ini", "sendmail_path =\n", false, true},
+		"the last one counts":                {"/etc/php/8.3/fpm/php.ini", "sendmail_path = /usr/bin/msmtp -t\nsendmail_path = /usr/sbin/sendmail -t -i\n", true, true},
+		"for one site alone":                 {"/etc/php/8.3/fpm/php.ini", "[HOST=b.test]\nsendmail_path = /usr/bin/msmtp -t\n [Path=/var/www/b.test]\nsendmail_path = x\n[mail function]\n", true, true},
+		"for all after that":                 {"/etc/php/8.3/fpm/php.ini", "[HOST=b.test]\n[mail function]\nsendmail_path = /usr/bin/msmtp -t\n", false, true},
+		"another version":                    {"/etc/php/8.4/fpm/php.ini", "sendmail_path = /usr/bin/msmtp -t\n", true, true},
 	} {
 		s := newServer(t)
 		s.write(tt.path, tt.content)
-		s.write("/etc/php/8.3/cli/conf.d/directory.ini/x", "") // PHP leaves it out
+		// PHP leaves these out.
+		s.write("/etc/php/8.3/cli/conf.d/directory.ini/x", "")
+		if err := os.Symlink("99-loop.ini", s.at("/etc/php/8.3/cli/conf.d/99-loop.ini")); err != nil {
+			t.Fatal(err)
+		}
 		s.apply(spec)
 		if got := strings.Contains(s.read(poolPath(user)), "\nphp_admin_value[sendmail_path] = "+siteBin(user)+ours+"\n"); got != tt.fpm {
 			t.Errorf("%s: the pool has ours: %t", name, got)
@@ -167,4 +189,24 @@ func TestAnUpdateBringsTheProgramForMails(t *testing.T) {
 			t.Errorf("the record of %s is still there, %v", path, err)
 		}
 	}
+}
+
+// A file that cannot be read may set another program, and keeps nobody from changing a site or turning it off.
+func TestASettingOfPHPThatCannotBeRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	path := "/etc/php/8.3/fpm/conf.d/10-closed.ini"
+	s.write(path, "")
+	if err := os.Chmod(s.at(path), 0); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(spec)
+	if strings.Contains(s.read(poolPath(spec.User.String())), "sendmail_path]") {
+		t.Error("ours counts although somebody may have set another program")
+	}
+	spec.Enabled = false
+	s.apply(spec)
 }

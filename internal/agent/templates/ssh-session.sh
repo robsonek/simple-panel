@@ -31,7 +31,7 @@ ulimit -Hn 16384 2>/dev/null # fails if it is lower already
 bin=/etc/simple-panel/bin/$user # its php is the version of the site
 programs=/etc/simple-panel/programs/$user # "simple-panel program" looks there which ones the site has
 export PATH="$bin:/usr/local/bin:/usr/bin:/bin" SHELL=/bin/bash
-export PHP_INI_SCAN_DIR="$bin:" # its mail.ini is about mail(), and the empty one is that of Debian
+export PHP_INI_SCAN_DIR=":$bin" # its mail.ini is about mail(), and the empty one is that of Debian
 
 set -- --unshare-user --unshare-pid --unshare-ipc --die-with-parent --ro-bind / / --dev /dev --proc /proc
 

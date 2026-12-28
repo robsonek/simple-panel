@@ -605,11 +605,7 @@ func (a *Agent) filesOfSite(spec api.SiteSpec, uid, webGID int) ([]file, error) 
 	if err != nil {
 		return nil, err
 	}
-	own, err := a.ownMailOf(spec)
-	if err != nil {
-		return nil, err
-	}
-	return siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs, own)
+	return siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs, a.ownMailOf(spec))
 }
 
 // configure writes the files of a site and has nginx and PHP-FPM use them.
@@ -1140,11 +1136,7 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 	} else if there {
 		drift = append(drift, formerCommandPath(user)+" is still there from an earlier version of the panel. The command is \"simple-panel site reload\" now")
 	}
-	own, err := a.ownMailOf(spec)
-	if err != nil {
-		return nil, nil, err
-	}
-	files, err := siteFiles(spec, uid, groups[webUser], use, programs, own)
+	files, err := siteFiles(spec, uid, groups[webUser], use, programs, a.ownMailOf(spec))
 	if err != nil {
 		return nil, nil, err
 	}

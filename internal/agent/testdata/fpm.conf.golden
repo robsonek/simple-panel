@@ -24,7 +24,7 @@ php_admin_value[cgi.fix_pathinfo] = 0
 ; set sendmail_path in the directory fpm/conf.d of this version of PHP. The panel takes that up by itself.
 php_admin_value[sendmail_path] = /etc/simple-panel/bin/sp_general_test_b472a5/sendmail --log /var/log/simple-panel/sites/general.test/php.log -t -i
 ; The same for PHP that a script starts on the command line.
-env[PHP_INI_SCAN_DIR] = "/etc/simple-panel/bin/sp_general_test_b472a5:"
+env[PHP_INI_SCAN_DIR] = ":/etc/simple-panel/bin/sp_general_test_b472a5"
 
 ; A script may change these, as WordPress does during updates.
 php_value[max_execution_time] = 60

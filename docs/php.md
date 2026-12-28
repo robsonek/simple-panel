@@ -49,17 +49,19 @@ Then restart the PHP of the sites that need it, on the page **Server** under **S
 
 The panel has no mail server. Have each site send its mails over SMTP, with the mail server of your mail provider: WordPress needs a plugin for that, and Laravel the settings `MAIL_...` in its file `.env`.
 
-The function `mail()` of PHP, which many applications use if nothing else is set, needs a program on the server. Without one it fails at once. It also fails at once if you have installed Postfix, Exim or another mail server that takes mails only from programs with more rights than a site can have. The [log of PHP](logs.md) then has "mail() has sent nothing" with the reason, also if a cron job, a [program](programs.md) or an SSH session has called it. A program that sends over SMTP by itself, such as `msmtp-mta`, works.
+The function `mail()` of PHP, which many applications use if nothing else is set, needs a program on the server. In a site it fails at once if there is none, or if you have installed Postfix or another mail server that takes mails only from programs with more rights than a site can have. The [log of PHP](logs.md) then has "mail() has sent nothing" with the reason, also if a cron job, a [program](programs.md) or an SSH session has called it. A program that sends over SMTP by itself, such as `msmtp-mta`, works.
 
-A program that runs already takes this up when it is started again. An application that does not use `mail()` but starts `/usr/sbin/sendmail` itself, such as Laravel with `MAIL_MAILER=sendmail`, can wait for Postfix without end. Use SMTP there as well.
+- **`mail()` has kept processes of PHP busy before the update to this version:** restart the PHP of the site once, on the page **Server** under **Services**. That ends what still waits. A program of the site that runs already needs a restart too.
+- **An application starts `/usr/sbin/sendmail` itself,** such as Laravel with `MAIL_MAILER=sendmail`: it can wait for Postfix without end. Use SMTP there as well.
+- **A static site or a reverse proxy has no PHP of its own.** If one of its cron jobs or SSH sessions runs `php` nevertheless, `mail()` can wait for Postfix without end there.
 
-To have `mail()` start another program for all sites with this version of PHP, set `sendmail_path` yourself, for example in these two files for PHP 8.4: the first one is for websites, the second one for cron jobs, programs and SSH.
+To have `mail()` start another program for all sites with this version of PHP, set `sendmail_path` yourself, for example in these two files for PHP 8.4. The first one is for websites, the second one for cron jobs, programs and SSH:
 
 ```sh
 echo 'sendmail_path = "/usr/bin/msmtp -t"' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
 ```
 
-The panel leaves these files alone, and takes them up within six hours. For a site that needs it now, change something under **PHP** and save it.
+The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose **Apply the settings again** there. A path to `/usr/sbin/sendmail` with other options than `-t` and `-i` counts as another program too, and with Postfix it waits without end. A `sendmail_path` in a file that you give to PHP with `-c` or `PHPRC` does not count: write `php -d sendmail_path="..."` in its place.
 
 ## If PHP cannot be updated
 

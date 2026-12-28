@@ -35,7 +35,7 @@ func TestMailWithPostfix(t *testing.T) {
 	key, public := newKey(t, "ola")
 
 	open, closed := phpSpec(t, "open.test", "8.4"), phpSpec(t, "closed.test", "8.4")
-	closed.Network.Closed = true
+	open.Network.Closed, closed.Network.Closed = false, true
 	type way struct {
 		name string
 		run  func() string
@@ -94,9 +94,20 @@ func TestMailWithPostfix(t *testing.T) {
 		}
 	}
 	write(t, "/etc/php/8.4/cli/conf.d/99-mail.ini", "sendmail_path = \"/usr/local/bin/sends open.test\"\n")
+	mustApply(t, open)
 	for _, w := range waysOf(open) {
 		if out := w.run(); !strings.Contains(out, "true at once\n") {
 			t.Errorf("with a setting for all, %s: %s", w.name, out)
+		}
+	}
+	// The default of PHP written down is no other program.
+	for _, name := range []string{"fpm", "cli"} {
+		write(t, "/etc/php/8.4/"+name+"/conf.d/99-mail.ini", "sendmail_path = /usr/sbin/sendmail -t -i\n")
+	}
+	mustApply(t, open)
+	for _, w := range waysOf(open) {
+		if out := w.run(); !strings.Contains(out, "false at once\n") {
+			t.Errorf("with the default written down, %s: %s", w.name, out)
 		}
 	}
 	output(t, "/usr/bin/rm", "/etc/php/8.4/fpm/conf.d/99-mail.ini", "/etc/php/8.4/cli/conf.d/99-mail.ini")
@@ -115,6 +126,11 @@ func TestMailWithPostfix(t *testing.T) {
 		if out, mail := w.run(), string(readOptional("/var/www/open.test/mail.txt")); !strings.Contains(out, "true at once\n") || !strings.HasPrefix(mail, "-t -i\nTo: root@localhost") {
 			t.Errorf("with a program that sends, %s: %s, %q", w.name, out, mail)
 		}
+	}
+	// PHP 8.5 takes the status 75 for sent. A program that reaches no server ends with it, and has lost the mail.
+	write(t, "/usr/sbin/sendmail", "#!/bin/sh\ncat >/dev/null\nexit 75\n")
+	if out := php(t, open, "php8.5 public/mail.php 2>&1"); !strings.Contains(out, "false at once\n") || !strings.Contains(logOf(open), "/usr/sbin/sendmail ended with the status 75") {
+		t.Errorf("a program that wants to try it again: %s, %s", out, logOf(open))
 	}
 	for _, spec := range []api.SiteSpec{open, closed} {
 		checkHealthy(t, spec)

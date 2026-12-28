@@ -2,12 +2,11 @@ package agent
 
 import (
 	_ "embed" // for the program
-	"errors"
-	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
-	"syscall"
+	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -18,13 +17,20 @@ import (
 // once then, says so in the log of the site, and starts any other as before. See sendmail.sh.
 //
 // PHP-FPM has the setting in its pool, which takes a reload and no restart. Whatever else runs PHP for a site finds mailINI,
-// because PHP_INI_SCAN_DIR names the directory of the site before that of Debian: the first of them is read first, so what is
-// in a later one counts more. A sendmail_path of the owner stays in any case.
+// because PHP_INI_SCAN_DIR names the directory of the site after that of Debian. Both count more than all files in /etc/php, so
+// they are left out if the owner has set another program there. PHP reads mailINI also after a file that is given with -c or
+// PHPRC, and then only "-d sendmail_path=..." counts more. A site without PHP has none of this.
 
 //go:embed templates/sendmail.sh
 var sendmailScript []byte
 
-var mailSetting = regexp.MustCompile(`(?m)^[ \t]*sendmail_path[ \t]*=`)
+var (
+	mailSetting = regexp.MustCompile(`^[ \t]*sendmail_path[ \t]*=[ \t]*(.*?)[ \t\r]*$`)
+	iniSection  = regexp.MustCompile(`^[ \t]*\[[ \t]*(\w*)`)
+	// defaultMail is what PHP has by itself. To write it down is no choice of another program.
+	defaultMail = regexp.MustCompile(`^["']?/usr/(?:sbin|lib)/sendmail(?:[ \t]+-(?:t|i|ti|it|oi))*["']?[ \t]*(?:;.*)?$`)
+	perSite     = regexp.MustCompile(`(?i)^(HOST|PATH)`)
+)
 
 func mailProgram(user string) string { return filepath.Join(siteBin(user), "sendmail") }
 func mailINI(user string) string     { return filepath.Join(siteBin(user), "mail.ini") }
@@ -37,25 +43,58 @@ func sendmailPath(user string, domain ident.Domain) string {
 // ownMail says where the owner of the server has set sendmail_path himself: for PHP-FPM and for PHP on the command line.
 type ownMail struct{ fpm, cli bool }
 
-func (a *Agent) ownMailOf(spec api.SiteSpec) (own ownMail, err error) {
+func (a *Agent) ownMailOf(spec api.SiteSpec) ownMail {
 	if spec.PHP == nil {
-		return own, nil
+		return ownMail{}
 	}
-	for name, set := range map[string]*bool{"fpm": &own.fpm, "cli": &own.cli} {
-		dir := a.at(filepath.Join("/etc/php", spec.PHP.Version.String(), name))
-		paths, err := filepath.Glob(filepath.Join(dir, "conf.d", "*.ini"))
+	dir := filepath.Join("/etc/php", spec.PHP.Version.String())
+	return ownMail{fpm: a.setsMail(filepath.Join(dir, "fpm"), "php-fpm-fcgi.ini"), cli: a.setsMail(filepath.Join(dir, "cli"), "php-cli.ini")}
+}
+
+// setsMail reports whether the files of PHP in dir name another program than the default. The last one counts, as for PHP, which
+// reads first in place of php.ini. A file that cannot be read may be the one, and nothing else of a site may fail because of it.
+func (a *Agent) setsMail(dir, first string) (own bool) {
+	paths := []string{filepath.Join(dir, "php.ini")}
+	if a.isRegular(filepath.Join(dir, first)) {
+		paths[0] = filepath.Join(dir, first)
+	}
+	scanned, _ := filepath.Glob(a.at(filepath.Join(dir, "conf.d", "*.ini"))) // the pattern is a good one
+	for _, path := range scanned {
+		paths = append(paths, filepath.Join(dir, "conf.d", filepath.Base(path)))
+	}
+	for _, path := range paths {
+		if !a.isRegular(path) { // PHP leaves out what is none
+			continue
+		}
+		data, err := os.ReadFile(a.at(path))
 		if err != nil {
-			return own, err
+			slog.Error("it cannot be told whether somebody has set sendmail_path, so mail() of sites stays as it is", "error", err)
+			return true
 		}
-		for _, path := range append(paths, filepath.Join(dir, "php.ini")) {
-			data, err := os.ReadFile(path)
-			if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.EISDIR) { // a link of a package that is gone, and what PHP does not read either
-				return own, err
-			}
-			*set = *set || mailSetting.Match(data)
+		if value, set := mailValue(data); set {
+			own = !defaultMail.MatchString(value)
 		}
 	}
-	return own, nil
+	return own
+}
+
+func (a *Agent) isRegular(path string) bool {
+	info, err := os.Stat(a.at(path))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// mailValue returns the last sendmail_path of a file that counts for all sites, and not only below [HOST=...] or [PATH=...].
+func mailValue(data []byte) (value string, set bool) {
+	forAll := true
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSuffix(line, "\n")
+		if section := iniSection.FindStringSubmatch(line); section != nil {
+			forAll = !perSite.MatchString(section[1])
+		} else if m := mailSetting.FindStringSubmatch(line); m != nil && forAll {
+			value, set = m[1], true
+		}
+	}
+	return value, set
 }
 
 // mailFiles are in the directory of the commands of a site with PHP.
