@@ -454,3 +454,39 @@ func TestWhoCanOpenASiteWithSeveralTroubles(t *testing.T) {
 	p.state, p.fails = api.SiteState{Deleting: true, Attention: "robot"}, map[string]error{}
 	wantText(t, "half deleted", p.get(p.path+"/now"), "Not on the server", "The deletion of this site was begun", "Robot.")
 }
+
+// What the tab says of itself: what a new password does, from where you come, and that nothing can be sent now.
+func TestTheFormsOfTheTabAccess(t *testing.T) {
+	const only, nobody = "a.example only accepts this user name and, if you enter one, this password. Whoever has the present one is kept out.", "nobody opens a.example without this user name and password, but the redirects go on without them."
+	for _, tt := range []struct {
+		access    api.AccessSpec
+		says, not string
+	}{{api.AccessSpec{}, nobody, only}, {withPassword("bob"), only, nobody}} {
+		p := newAccessServer(t, tt.access)
+		page := p.get(p.path)
+		wantText(t, "the tab", page, tt.says, "You are using "+clientIP+" now.")
+		if strings.Contains(page.text(), tt.not) {
+			t.Errorf("%q is there: %s", tt.not, page.text())
+		}
+		disabled := func(name string, page response) {
+			t.Helper()
+			if all := strings.Count(page.body, "<fieldset"); all < 2 || strings.Count(page.body, " disabled>") != all {
+				t.Errorf("%s: something can be sent: %s", name, page.body)
+			}
+		}
+		p.requestNetwork(api.NetworkSpec{Closed: true})
+		disabled("a job runs", p.get(p.path))
+		p.finish(store.JobSucceeded, "")
+		if strings.Contains(p.get(p.path).body, " disabled>") {
+			t.Error("nothing can be sent")
+		}
+		p.gone, p.applied = true, nil // so whatever is saved would create an empty site
+		locked := p.get(p.path)
+		disabled("the server lost the site", locked)
+		if reason := p.lockReason(t.Context(), p.site()); reason == "" || !strings.Contains(locked.text(), reason) {
+			t.Errorf("no reason %q: %s", reason, locked.text())
+		}
+	}
+	p := newAccessServer(t, api.AccessSpec{})
+	wantText(t, "Cloudflare", p.save(p.get(p.path), "cloudflare_only", "on", "redirects", "/a /b"), "The form also changes: Only through Cloudflare: on.")
+}
