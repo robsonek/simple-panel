@@ -249,16 +249,23 @@ func TestNetworkButtonForTheMailServer(t *testing.T) {
 	eventually(t, "postfix listens", listens)
 	check("postfix", true, false, "postfix")
 
+	run := func(commands string) {
+		t.Helper()
+		for command := range strings.SplitSeq(commands, "\n") {
+			words := strings.Fields(command)
+			output(t, words[0], words[1:]...)
+		}
+	}
 	for what, rule := range map[string][2]string{
-		"nftables": {nft + " add table ip mine; " + nft + " add chain ip mine away '{ type nat hook output priority -100; }'", nft + " delete table ip mine"},
+		"nftables": {nft + " add table ip mine\n" + nft + " add chain ip mine away { type nat hook output priority -100 ; }", nft + " delete table ip mine"},
 		"iptables": {"/usr/sbin/iptables -t nat -A OUTPUT -p tcp --dport 2525 -j REDIRECT --to-ports 3000", nft + " delete table ip nat"},
 		"the old iptables": {"/usr/sbin/iptables-legacy -t nat -A OUTPUT -p tcp --dport 2525 -j REDIRECT --to-ports 3000",
-			"/usr/sbin/iptables-legacy -t nat -F; /usr/sbin/modprobe -r iptable_nat"},
-		"a bridge": {"/usr/sbin/ip link add sp-test-bridge type bridge; /usr/sbin/ip addr add 172.30.0.1/24 dev sp-test-bridge", "/usr/sbin/ip link delete sp-test-bridge"},
+			"/usr/sbin/iptables-legacy -t nat -F\n/usr/sbin/modprobe -r iptable_nat"},
+		"a bridge": {"/usr/sbin/ip link add sp-test-bridge type bridge\n/usr/sbin/ip addr add 172.30.0.1/24 dev sp-test-bridge", "/usr/sbin/ip link delete sp-test-bridge"},
 	} {
-		output(t, "/bin/sh", "-ec", rule[0])
+		run(rule[0])
 		check(what, false, true, "postfix")
-		output(t, "/bin/sh", "-ec", rule[1])
+		run(rule[1])
 		check("without "+what, true, false, "postfix")
 	}
 
