@@ -58,6 +58,7 @@ var mayReplace = map[string]string{
 	"agent.atTheStart: writes":        "a record below /run, which nobody else has",
 	"agent.recordStart: writes":       "the same",
 	"agent.recordAs: writes":          "the records themselves",
+	"agent.setCronTold: writes":       "an empty file of its own",
 	"agent.isThere: writes":           "the records themselves",
 	"agent.ensureLink: writes":        "the php of a site, and the mask that keeps systemd from running programs of a site outside of its sandbox",
 	"agent.SetUpRemote: writes":       "keys and addresses of the remote backups",
