@@ -25,10 +25,13 @@
 package texts
 
 import (
+	"bytes"
+	"crypto/rand"
 	"embed"
 	"fmt"
 	"html/template"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,13 +55,33 @@ func English() *Language { return all()[source] }
 
 // Text is a text that is not written in any language yet. nil is none, which is false in a template.
 type Text interface {
-	// String never is the text, but something that no page is sent with: see Unwritten.
+	// String never is the text, but something that no page is sent with: see FindUnwritten.
 	String() string
 	text()
 }
 
-// Unwritten begins what a Text becomes if somebody prints it without a language.
-const Unwritten = "[a text without its language: "
+// mark tells a Text that was printed without a language from everything else that a page shows. A visitor
+// of a site can write into a log that the panel shows, so nobody may know it: it is another one each time
+// that the program starts, and no page with it is ever sent.
+var mark = rand.Text()
+
+func unwritten(what string) string { return "[a text without its language " + mark + " " + what + "]" }
+
+// FindUnwritten returns the key of a Text that somebody has printed on a page without a language, or "" if there is
+// none. No escaping changes the mark, so it is also found in an address.
+func FindUnwritten(page []byte) string {
+	_, after, found := bytes.Cut(page, []byte(mark))
+	if !found {
+		return ""
+	}
+	if key := key.Find(after[:min(len(after), 100)]); key != nil {
+		return string(key)
+	}
+	return "without a key"
+}
+
+// key is that of a text, after a space as it is or in an address.
+var key = regexp.MustCompile(`[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*`)
 
 type keyed struct {
 	key   string
@@ -77,8 +100,8 @@ func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
 // title of a job, a name.
 func Verbatim(words string) Text { return verbatim(words) }
 
-func (k *keyed) String() string   { return Unwritten + k.key + "]" }
-func (v verbatim) String() string { return Unwritten + string(v) + "]" }
+func (k *keyed) String() string   { return unwritten(k.key) }
+func (v verbatim) String() string { return unwritten("words as they are") }
 func (k *keyed) text()            {}
 func (v verbatim) text()          {}
 
@@ -349,7 +372,7 @@ func (w *writer) list(list []Text) error {
 // commas is a list without its last element.
 type commas []Text
 
-func (commas) String() string { return Unwritten + "a list]" }
+func (commas) String() string { return unwritten("a list") }
 func (commas) text()          {}
 
 // integer returns a whole number without its sign, because plurals do not depend on that.

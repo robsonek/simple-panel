@@ -129,8 +129,30 @@ func TestAWrongUseIsAnError(t *testing.T) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
-	if got := Of("p.none").String() + Verbatim("x").String(); strings.Count(got, Unwritten) != 2 {
-		t.Errorf("printed without a language: %q", got)
+}
+
+func TestAnUnwrittenTextIsFound(t *testing.T) {
+	page := template.Must(template.New("").Parse(`<p title={{.}}>{{.}}</p><a href="/x?q={{.}}">{{.}}</a><script>x = {{.}}</script>`))
+	for want, shown := range map[string]Text{"p.none": Of("p.none"), "without a key": Verbatim("secret")} {
+		var all strings.Builder
+		if err := page.Execute(&all, shown); err != nil {
+			t.Fatal(err)
+		}
+		for part := range strings.SplitSeq(all.String(), "<") {
+			if strings.Contains(part, "language") && FindUnwritten([]byte(part)) != want {
+				t.Errorf("not found, want %q: %s", want, part)
+			}
+		}
+		if got := FindUnwritten([]byte(all.String())); got != want || strings.Contains(all.String(), "secret") {
+			t.Errorf("found %q, want %q: %s", got, want, all.String())
+		}
+		// What somebody can know who has the source.
+		if known := strings.ReplaceAll(shown.String(), mark, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"); FindUnwritten([]byte(known)) != "" {
+			t.Errorf("anybody can write %s", known)
+		}
+	}
+	if len(mark) < 20 {
+		t.Errorf("the mark %s can be guessed", mark)
 	}
 }
 
