@@ -83,7 +83,8 @@ func TestMailWithPostfix(t *testing.T) {
 	exec.Command("/usr/bin/pkill", "-KILL", "postdrop").Run()
 
 	// The owner has another program, for websites alone at first.
-	const sends = "#!/bin/sh\n{ echo \"$0 $*\"; head -c 20; } >\"/var/www/$1/mail.txt\"\n"
+	// It reads all of the mail, or PHP 8.5 says that it has failed.
+	const sends = "#!/bin/sh\n{ echo \"$0 $*\"; head -c 20; cat >&2; } 2>/dev/null >\"/var/www/$1/mail.txt\"\n"
 	write(t, "/usr/local/bin/sends", sends)
 	output(t, "/usr/bin/chmod", "0755", "/usr/local/bin/sends")
 	write(t, "/etc/php/8.4/fpm/conf.d/99-mail.ini", "sendmail_path = \"/usr/local/bin/sends open.test\"\n")
@@ -134,7 +135,7 @@ func TestMailWithPostfix(t *testing.T) {
 	if out := get(t, "http://closed.test/mail.php").body; !strings.Contains(out, "false at once\n") || !strings.Contains(logOf(closed), "this server has no program for that") {
 		t.Errorf("without a mail server: %s, %s", out, logOf(closed))
 	}
-	write(t, "/usr/sbin/sendmail", "#!/bin/sh\n{ echo \"$*\"; head -c 20; } >\"$(cat /etc/of)\"/mail.txt\n")
+	write(t, "/usr/sbin/sendmail", "#!/bin/sh\n{ echo \"$*\"; head -c 20; cat >&2; } 2>/dev/null >\"$(cat /etc/of)\"/mail.txt\n")
 	output(t, "/usr/bin/chmod", "0755", "/usr/sbin/sendmail")
 	write(t, "/etc/of", "/var/www/open.test\n")
 	for _, w := range waysOf(open) {
