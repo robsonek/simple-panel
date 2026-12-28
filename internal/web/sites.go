@@ -498,7 +498,7 @@ func whyNotClosed(server *api.ServerStatus) string {
 	if server == nil || networkBroken(*server) == "" {
 		return ""
 	}
-	return texts.InEnglish(cannotClose(networkBroken(*server)))
+	return inQuestion(cannotClose(networkBroken(*server)))
 }
 
 // belongings returns how many cron jobs and SSH keys a site has on the server, which can be

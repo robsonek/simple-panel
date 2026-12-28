@@ -322,7 +322,10 @@ func withoutAccess(spec api.SiteSpec, access api.NetworkAccess) (stays, added te
 func inQuestion(sentences ...texts.Text) string {
 	words := make([]string, len(sentences))
 	for i, sentence := range sentences {
-		words[i] = texts.InEnglish(sentence)
+		var err error
+		if words[i], err = texts.English().Plain(sentence); err != nil {
+			panic(err) // which ends the request: nobody confirms a question that lacks a line, see ServeHTTP
+		}
 	}
 	return strings.Join(words, " ")
 }
@@ -390,7 +393,7 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 }
 
 func applicationName(spec api.SiteSpec) string {
-	return texts.InEnglish(texts.Of("sites_network.application_at", "target", spec.Proxy))
+	return inQuestion(texts.Of("sites_network.application_at", "target", spec.Proxy))
 }
 
 // notRestricted is a line of a question about the network of a proxy site.
@@ -437,7 +440,7 @@ func sameNetwork(a, b api.NetworkSpec) bool {
 func sameTarget(a, b *ident.ProxyTarget) bool { return a == b || a != nil && b != nil && *a == *b }
 
 // networkInShort says in a few words what a site reaches.
-func networkInShort(spec api.NetworkSpec) string { return texts.InEnglish(networkSettings(spec)) }
+func networkInShort(spec api.NetworkSpec) string { return inQuestion(networkSettings(spec)) }
 
 func networkSettings(spec api.NetworkSpec) texts.Text {
 	switch exceptions := exceptionNames(spec); {

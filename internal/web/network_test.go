@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
@@ -1425,6 +1426,21 @@ func TestTheFormsThatAllowSomethingAreFolded(t *testing.T) {
 		}
 		if got := tt.page.form(p.path + "/allow-port").Get("port"); !found || got != tt.port {
 			t.Errorf("%s: %q, want %q", name, got, tt.port)
+		}
+	}
+}
+
+// A question that lacks what it does cannot be confirmed: nothing is asked, and nothing is done.
+func TestAQuestionThatCannotBeWrittenIsNotAsked(t *testing.T) {
+	p := newNetworkPanel(t)
+	done := false
+	p.handle("POST /test/question", func(http.ResponseWriter, *http.Request) error { done = true; return nil }, destructive("Do it"),
+		prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
+			return point(texts.Of("sites_network.ask_open_here")) + "\n" + point(texts.Of("sites_network.ask_port")), true, nil // without its values
+		}))
+	for _, fields := range [][]string{nil, {codeField, p.code()}} {
+		if res := p.post("/test/question", fields...); res.StatusCode != http.StatusInternalServerError || res.shows("confirm") || strings.Contains(res.text(), "On this server:") || done {
+			t.Errorf("%d, done: %t: %s", res.StatusCode, done, res.text())
 		}
 	}
 }
