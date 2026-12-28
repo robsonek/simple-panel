@@ -149,6 +149,7 @@ func TestEveryRecommendationCanBeFollowed(t *testing.T) {
 	}
 	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "--groups", "sudo", owner)
 	write(t, "/etc/sudoers.d/owner", owner+" ALL=(ALL) NOPASSWD: ALL\n")
+	idleDailyApt(t) // MariaDB is not restarted while packages are being installed
 	b := signedInPanel(t)
 	b.hideAdviceAboutMails(t)
 	waitForClock(t)
@@ -532,6 +533,7 @@ func checkUnknownSettings(t *testing.T, b *browser) {
 // checkFollowedAdvice runs after a restart of the server.
 func checkFollowedAdvice(t *testing.T, b *browser) {
 	t.Helper()
+	defer holdDailyApt(t)()
 	waitForClock(t)
 	b.wantAdvised(t, "after the restart")
 	// Right after a start not everything is known yet, on a slow machine for longer. The log says what that was.
