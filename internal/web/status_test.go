@@ -378,25 +378,28 @@ func TestTroublesOfASite(t *testing.T) {
 		"a warning":            {func(p *fullSitePanel) { p.state.Warnings = []string{"The target is loose."} }, "site-attention warning", true},
 		"attention":            {func(p *fullSitePanel) { p.state.Attention = "It cannot reach its target." }, "site-attention warning", true},
 	} {
-		p := newFullSitePanel(t)
-		tt.change(p)
-		for _, owner := range []bool{false, true} {
-			r := p.siteReport(p.site.Spec.Domain, owner)
-			if r.ExitCode() != 1 || r.Problems[0].Key+" "+r.Problems[0].Level != tt.want {
-				t.Errorf("%s, owner: %v: %+v, exit code %d", name, owner, r.Problems, r.ExitCode())
-			}
-			for _, problem := range r.Problems { // a backup can fail in both places
-				if problem.Key != r.Problems[0].Key || problem.Site != "shop.example" {
-					t.Errorf("%s, owner: %v: also %+v", name, owner, problem)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel() // each case looks at a server of its own in many states
+			p := newFullSitePanel(t)
+			tt.change(p)
+			for _, owner := range []bool{false, true} {
+				r := p.siteReport(p.site.Spec.Domain, owner)
+				if r.ExitCode() != 1 || r.Problems[0].Key+" "+r.Problems[0].Level != tt.want {
+					t.Errorf("owner: %v: %+v, exit code %d", owner, r.Problems, r.ExitCode())
+				}
+				for _, problem := range r.Problems { // a backup can fail in both places
+					if problem.Key != r.Problems[0].Key || problem.Site != "shop.example" {
+						t.Errorf("owner: %v: also %+v", owner, problem)
+					}
 				}
 			}
-		}
-		all := p.serverReport()
-		if !tt.only && !slices.Equal(problemsOf(all), problemsOf(p.siteReport(p.site.Spec.Domain, false))) || tt.only && all.ExitCode() != 0 {
-			t.Errorf("%s: the server: %q", name, problemsOf(all))
-		}
-		p.wantSameReport(p.get("/"))
-		p.wantNothingTakenForGone(p.coversOfSite())
+			all := p.serverReport()
+			if !tt.only && !slices.Equal(problemsOf(all), problemsOf(p.siteReport(p.site.Spec.Domain, false))) || tt.only && all.ExitCode() != 0 {
+				t.Errorf("the server: %q", problemsOf(all))
+			}
+			p.wantSameReport(p.get("/"))
+			p.wantNothingTakenForGone(p.coversOfSite())
+		})
 	}
 }
 
