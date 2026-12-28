@@ -149,7 +149,8 @@ func TestWhatSitesTakeOfTheDisk(t *testing.T) {
 		pid := "0"
 		eventually(t, "the count to run", func() bool {
 			pid = property(t, usageUnit, "MainPID")
-			return pid != "0" && exists("/proc/"+pid+"/root/var/count/files/many")()
+			// Before that name, it is systemd that still prepares the service, as root.
+			return pid != "0" && exists("/proc/"+pid+"/root/var/count/files/many")() && string(readOptional("/proc/"+pid+"/comm")) == "simple-panel\n"
 		})
 		return pid
 	}
