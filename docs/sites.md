@@ -147,9 +147,9 @@ The settings of the application have these addresses, often in `.env`, `wp-confi
 
 ### Closing the network
 
-The tab **Network** of a site that is open first lists **What it has reached lately**: what the site has connected to within the last 30 days, or since the server was started, and what a closed network would refuse. Choose **Close the network** and read what stops working. The site then reaches only what every closed one does. Connections that the site has at that moment to what it does not reach any more end. Visitors notice nothing, unless the site needs one of these itself.
+The tab **Network** of a site that is open has the section **Close the network**. It lists what stops then: what the site has connected to within the last 30 days, or since the server was started, and what a closed network refuses. Choose the button and read the question, which also says since when the panel has notes. The site then reaches only what every closed one does. Connections that the site has at that moment to what it does not reach any more end. Visitors notice nothing, unless the site needs one of these itself.
 
-If the site needs something from the list, allow it on the same tab as soon as the network is closed, see [If something is refused](#if-something-is-refused). The list stays there, below **What it has reached while its network was open**. Only the mail server of Debian on this server can have a box, if the panel is certain that nobody else can be at its port. If you tick that, mails go on without a break. If somebody else can be there by the time you close the network, the tab says so and keeps your tick.
+If the site needs something from the list, allow it on the same tab as soon as the network is closed, see [If something is refused](#if-something-is-refused). The list stays there: unfold **Used while the network was open**. Only the mail server of Debian on this server can have the box **Keep**, if the panel is certain that nobody else can be at its port. If you tick that, mails go on without a break. If somebody else can be there by the time you close the network, the tab says so and keeps your tick.
 
 Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it. A job that runs once a month may be missing, above all soon after a restart of the server. If the list was full at some time, or is too long to be shown, the tab says so: then somebody may be looking around in the site.
 
@@ -157,10 +157,10 @@ If you are not sure what a site uses, close its network when you can try everyth
 
 ### If something is refused
 
-The tab lists it for seven days, or until the server is restarted, under **Refused lately**. Each line says what the site has tried to reach, what the panel knows about it, and what to enter to allow it:
+The tab lists it for seven days, or until the server is restarted, under **Refused lately**. Each line says what the site has tried to reach, who is there today as far as the panel knows, and when it was refused first. As long as everything of the site works, there is nothing to do:
 
 1. Read who is there. It can be the application of another site, the panel, SSH or a container, and the panel cannot always tell. That nobody listens at a port says little: something can be there tomorrow.
-2. If you know that the site needs it, enter what the line says into one of the two forms further down on the page, and confirm it with a code.
+2. If you know that the site needs it, unfold **Allow something else** at the top of the tab, enter the port or the address of the line into one of the two forms, and confirm it with a code.
 
 There is no button for that, because whoever has broken into the site can bring any line into the list. Only the mail server of Debian on this server can have **Allow** beside it, if the panel is certain that nobody else can be at its port. A server that has containers, or rules that forward connections, has no such button at all: something else than what listens at a port can be behind it there, and the tab says so.
 
@@ -181,8 +181,8 @@ The message is the same if the service does not run, or listens at another port.
 
 The two forms:
 
-- **Allow a port of this server** is for `127.0.0.1`, `localhost` and every other address of this server. It counts for TCP and UDP, over IPv4 and IPv6. Whatever waits for connections at that port is reached then, whoever it belongs to. A container is reached at `127.0.0.1` and the port that it publishes, and not at the address of the container.
-- **Allow a private network** is for another server or device. Enter its address, and its port if you know it. With a port, that counts for TCP and UDP, and without one for everything there, also ping. The addresses at which clouds hand out the secrets of a server stay closed also within such a network. This server itself stays closed, also if one of its own addresses is in that network. Containers on this server that have an address there are opened, also at ports that they do not publish: `172.16.0.0/12` is what Docker uses mostly.
+- **A port of this server** is for `127.0.0.1`, `localhost` and every other address of this server. It counts for TCP and UDP, over IPv4 and IPv6. Whatever waits for connections at that port is reached then, whoever it belongs to. A container is reached at `127.0.0.1` and the port that it publishes, and not at the address of the container.
+- **A server in a private network** is for another server or device. Enter its address, such as `10.0.0.5`, or a network, such as `10.0.0.0/24`: the narrower, the better. Enter its port if you know it, for example 5432 for PostgreSQL. With a port, that counts for TCP and UDP, and without one for everything there, also ping. The addresses at which clouds hand out the secrets of a server stay closed also within such a network. This server itself stays closed, also if one of its own addresses is in that network. Containers on this server that have an address there are opened, also at ports that they do not publish: `172.16.0.0/12` is what Docker uses mostly.
 - The application behind another site needs no exception if you call it by the domain of its site, such as `https://api.example.com`. The password of that site counts then.
 
 A site can have 20 exceptions. The panel asks for a code before it allows something, because that also helps whoever has broken into the site. **Remove** takes an exception away again without a code. A port that the system gives to any program that asks for one, mostly those from 32768 on, cannot be allowed: let the application use a lower one.
@@ -197,7 +197,7 @@ A site can have 20 exceptions. The panel asks for a code before it allows someth
 - **Not certain:** the network should be closed, or was to be opened, but something is wrong with the rules. The [dashboard](server.md#the-dashboard) says what to do.
 - **Not known:** the panel could not find it out. Load the page again in a moment.
 
-If the server has other settings than the panel for the network, for the application behind a reverse proxy or for whether the site is enabled, for example because a change waits for its turn or has failed, the tab says so at the top and shows both. What the server has counts, and the forms have what the panel has. Whatever you change on this tab brings all settings of the site to the server, so the question before it also names what else that changes. If the settings of the panel would open something that the server refuses now, the panel asks for a code before it applies them, also if you change something else, such as the limits of PHP. It does the same if it cannot find out at that moment what the server has.
+If the server has other settings than the panel for the network, for the application behind a reverse proxy or for whether the site is enabled, for example because a change waits for its turn or has failed, the tab says so at the top and shows both. What the server has counts. An exception that only one of them has says so, and the forms have what the panel has. Whatever you change on this tab brings all settings of the site to the server, so the question before it also names what else that changes. If the settings of the panel would open something that the server refuses now, the panel asks for a code before it applies them, also if you change something else, such as the limits of PHP. It does the same if it cannot find out at that moment what the server has.
 
 ## If a site does not work
 

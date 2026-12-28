@@ -86,7 +86,7 @@ func TestNetworkInThePanel(t *testing.T) {
 	says("open", tab+"/now", "Open This site reaches everything")
 	says("open", tab+"/line", "Open")
 	reaches("open", true)
-	says("what it has reached", tab+"/now", "What it has reached lately", "Port 3000 of this server", "Listening there today: "+strings.TrimSuffix(appUnit, ".service")+" (python3).", "close the network first, and allow it on this page afterwards")
+	says("what it has reached", tab+"/now", "it has also used this, which stops:", "The list also has what an intruder tries. What the site needs, you can allow later.", "Port 3000 of this server "+strings.TrimSuffix(appUnit, ".service")+" (python3)")
 	if page := b.get(t, tab+"/now"); strings.Contains(page.body, `name="keep"`) {
 		t.Errorf("a box for a program of which nobody knows whose it is: %s", page.body)
 	}
@@ -96,10 +96,10 @@ func TestNetworkInThePanel(t *testing.T) {
 
 	agree("/close", send("/close"), "Reached lately and refused from then on:</strong> port 3000 of this server.")
 	says("closed", tab+"/now", "Closed This site reaches the internet")
-	says("closed", tab, "By the settings of the panel, there are none.")
+	says("closed", tab, "Allow something else", "A port of this server", "Let this site reach everything")
 	says("closed", tab+"/line", "Closed")
 	reaches("closed", false)
-	says("what it was refused", tab+"/now", "Refused lately", "Port 3000 of this server", "To enter: port 3000")
+	says("what it was refused", tab+"/now", "There are no exceptions.", "Refused lately", "Port 3000 of this server", "The list also has what an intruder tries: allow above only what you know that the site needs.")
 	if page := b.get(t, tab+"/now"); strings.Contains(page.body, "/network/allow-") {
 		t.Errorf("a button for it: %s", page.body)
 	}
@@ -111,13 +111,13 @@ func TestNetworkInThePanel(t *testing.T) {
 	question := send("/allow-port", "port", "3000")
 	reaches("before the code", false)
 	job(t, b, b.confirm(t, tab+"/allow-port", question, "At port 3000:</strong> Listening there today: "+strings.TrimSuffix(appUnit, ".service")+" (python3)."), "Succeeded")
-	says("an exception", tab+"/now", "Closed This site reaches", "except for port 3000 of this server.")
+	says("an exception", tab+"/now", "Closed This site reaches", "and what you allow here: Port 3000 of this server "+strings.TrimSuffix(appUnit, ".service")+" (python3) Remove")
 	says("an exception", tab+"/line", "Closed with 1 exception.")
 	reaches("an exception", true)
 	job(t, b, b.confirm(t, tab+"/allow-network", send("/allow-network", "network", "10.1.2.3/24", "network_port", "5432"), "10.1.2.0/24 port 5432"), "Succeeded")
 
 	agree("/remove", send("/remove", "exception", "port 3000 of this server"), "does not reach port 3000 of this server any more")
-	says("taken back", tab+"/now", "Closed This site reaches", "except for 10.1.2.0/24 port 5432.")
+	says("taken back", tab+"/now", "Closed This site reaches", "and what you allow here: 10.1.2.0/24 port 5432 Not known who is there Remove")
 	reaches("taken back", false)
 
 	// Every closed site reaches the websites over TCP. An exception for their port adds UDP. At 443 that is
@@ -192,7 +192,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	if strings.Contains(got, "tcp 127.0.0.1 3000: reached") || !strings.Contains(got, "tcp 127.0.0.1 3306: reached") || !strings.Contains(got, "the file: reached") {
 		t.Errorf("a new site: %s", got)
 	}
-	says("its first refusal", path[1]+"/network/now", "Refused lately", "Port 3000 of this server", "To enter: port 3000")
+	says("its first refusal", path[1]+"/network/now", "Refused lately", "Port 3000 of this server", "The list also has what an intruder tries")
 	says("its overview", path[1]+"/network/line", "Closed", "port 3000 of this server")
 
 	// The only button there is. The VM sends its questions for names somewhere else, so at first there is none.
@@ -201,9 +201,12 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	if got := mail(); strings.Contains(got, "tcp 127.0.0.1 25: reached") {
 		t.Errorf("the mail server: %s", got)
 	}
-	says("a server that forwards", path[1]+"/network/now", "This server has containers, or rules that forward connections.", "exim4", "To enter: port 25")
+	says("a server that forwards", path[1]+"/network/now", "This server has containers, or rules that forward connections, so something else can be behind", "Port 25 of this server exim4")
+	if page := b.get(t, path[1]+"/network/now"); strings.Contains(page.body, "/network/allow-") {
+		t.Errorf("a button on a server that forwards: %s", page.body)
+	}
 	output(t, nft, "delete", "table", "ip", "nat")
-	says("the mail server", path[1]+"/network/now", "exim4", "Allow : port 25 of this server")
+	says("the mail server", path[1]+"/network/now", "Port 25 of this server Mail server (exim4)", "Allow : port 25 of this server")
 	allow := b.post(t, path[1]+"/network/allow-port", url.Values{"version": {versionOn(t, b.get(t, path[1]+"/network"))}, "port": {"25"}})
 	job(t, b, b.confirm(t, path[1]+"/network/allow-port", allow, "At port 25:</strong> Listening there today: exim4"), "Succeeded")
 	if got := mail(); !strings.Contains(got, "tcp 127.0.0.1 25: reached") {

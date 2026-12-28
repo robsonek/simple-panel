@@ -111,7 +111,7 @@ What the panel cannot find out, for example because MariaDB does not run, is nam
 
 "3 sites reach everything on this server" names the sites whose [network is open](sites.md#what-a-site-reaches). They also reach everything in its private network. Whoever breaks into one of them gets to your other applications and servers from there. This is a recommendation and no warning: nothing is broken, and nobody gets a mail about it.
 
-1. Choose the first site, which leads to its tab **Network**, and then **Close the network**. The page says what stops working.
+1. Choose the first site, which leads to its tab **Network**, and then **Close the network**. The tab and the question say what stops working.
 2. Try the site. If something is refused, [allow just that](sites.md#if-something-is-refused).
 3. Go on with the next one, as soon as you know that the first one works.
 
