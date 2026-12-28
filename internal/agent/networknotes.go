@@ -159,7 +159,10 @@ func (a *Agent) askKernel(ctx, limited context.Context, spec api.SiteSpec, uid i
 // rulesFor says whether the kernel has the rules that the panel has made, and in them this site with just these settings. While
 // a site is changed, the rules can be ahead of its record.
 func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules, problem string, err error) {
-	known, _, _ := a.networkTrouble()
+	known, inPlace, _, _ := a.networkTrouble()
+	if inPlace {
+		known = "" // it is about the next start of closed sites, see networkWarning
+	}
 	const again = "The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard"
 	for range 3 {
 		before, content, ok := a.tableAfterLoad(ctx)

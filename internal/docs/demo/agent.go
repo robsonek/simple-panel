@@ -94,7 +94,7 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 	case api.OpSiteCheck:
 		check := api.SiteCheck{Sites: []api.CheckedSite{}}
 		for _, site := range sites {
-			check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain})
+			check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain, Network: &site.Spec.Network})
 		}
 		return check, nil
 	case api.OpFirewallStatus:

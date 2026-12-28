@@ -83,6 +83,8 @@ type siteForm struct {
 	Hidden     []string          // see noteDifferences
 	Versions   []string          // of PHP that are installed, oldest first
 	NoVersions string            // why there are none
+	// CannotClose says why the network of a new site is open, or is empty.
+	CannotClose string
 }
 
 func readSiteForm(values url.Values) siteForm {
