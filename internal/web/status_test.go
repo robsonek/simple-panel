@@ -229,6 +229,7 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 	d := p.site.Spec.Domain
 	hour := func(n int) time.Time { return p.time.Add(time.Duration(n) * time.Hour) }
 	p.state = api.SiteState{Exists: true, Applied: p.site.Spec.Fingerprint()}
+	p.networks = map[string]*api.NetworkSpec{"shop.example": new(closedExcept([]string{"25"}, "10.0.0.5/32 5432")), "other.example": {Closed: true}}
 	queue := api.Program{Name: programName("queue"), Command: "php artisan --token=" + canary, StopMinutes: 10, Enabled: true}
 	p.programs = []api.ProgramStatus{{Program: queue, State: api.ProgramRuns, Since: hour(-3), MemoryBytes: 40 << 20}}
 	main := api.RedisInstance{Name: ident.RedisNames()[0], MemoryMB: 256}
@@ -344,6 +345,7 @@ func TestReportOfASite(t *testing.T) {
 			`"programs":[{"name":"queue","state":"running","since":"2026-12-23T07:01:00Z","memory_bytes":41943040,"crashes":0}],` +
 			fmt.Sprintf(`"redis":[{"name":"%s","state":"running","used_bytes":10485760,"limit_bytes":268435456,"refusing":false}],`, ident.RedisNames()[0]) +
 			fmt.Sprintf(`"cron_jobs":[{"id":%d,"schedule":"*/5 * * * *","enabled":true,"result":"succeeded","started":"2026-12-23T09:01:00Z","ended":"2026-12-23T09:01:03Z","exit_code":0,"next":"2026-12-23T11:01:00Z"}],`, p.cron.Jobs[0].ID) +
+			fmt.Sprintf(`"network":{"closed":true,"exceptions":["port 25 of this server","10.0.0.5 port 5432"],"certain":%t},`, !owner) +
 			`"certificate":{"ends":"2027-02-21T10:01:00Z","trusted":true},` +
 			`"backups":[{"name":"local","last_success":"2026-12-23T02:01:00Z","failed":false},{"name":"remote","last_success":"2026-12-23T02:01:00Z","failed":false}],` +
 			`"backup_bytes":5242880,"differences":[]}`
@@ -594,6 +596,33 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	if r := only.siteReport(p.site.Spec.Domain, false); r.ExitCode() != 1 || len(r.Problems) != 1 || r.Problems[0].Key != "site-differs" || len(r.Sites[0].Differences) != len(p.state.OfServer) {
 		t.Errorf("only the server differs, and root reads %+v", r)
 	}
+	// The same for the rules for his network.
+	only = newFullSitePanel(t)
+	before, err := json.Marshal(only.siteReport(p.site.Spec.Domain, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	only.status.NetworkProblem, only.status.NetworkClosed = "the rules could not be loaded", true
+	// The agent says it about the site as well, see TestAClosedSiteSaysWhatIsWrongWithTheRules there.
+	only.state.Warnings = []string{"The network of this site is closed, but the rules could not be loaded."}
+	only.state.OfServer = only.state.Warnings
+	if after, err := json.Marshal(only.siteReport(p.site.Spec.Domain, true)); err != nil || string(after) != string(before) {
+		t.Errorf("he learns that the rules are missing: %s, %v, before: %s", after, err, before)
+	}
+	if r := only.siteReport(p.site.Spec.Domain, false); r.ExitCode() != 1 || len(r.Problems) != 1 || r.Problems[0].Text != only.state.Warnings[0] {
+		t.Errorf("root does not read it: %q", problemsOf(r))
+	}
+	// And for the files that bind his site to the rules, which are among its own.
+	for _, what := range []string{" is missing", " was changed"} {
+		only.state.Drift = []string{"/etc/systemd/system/sp-site-" + user + ".slice.d/" + api.NetworkDropIn + what}
+		if after, err := json.Marshal(only.siteReport(p.site.Spec.Domain, true)); err != nil || string(after) != string(before) {
+			t.Errorf("he learns that his site could start without the rules: %s, %v", after, err)
+		}
+		r := only.siteReport(p.site.Spec.Domain, false)
+		if i := slices.IndexFunc(r.Problems, func(p status.Problem) bool { return p.Key == "site-differs" }); i < 0 || strings.Contains(r.Problems[i].Text, "all sites") || !slices.Equal(r.Sites[0].Differences, only.state.Drift) {
+			t.Errorf("root reads %q, %q", problemsOf(r), r.Sites[0].Differences)
+		}
+	}
 	// Nor does root get the commands of programs and cron jobs, which can have passwords in them.
 	p = newFullSitePanel(t)
 	for _, r := range []status.Report{p.serverReport(), p.siteReport(p.site.Spec.Domain, false)} {
@@ -818,5 +847,54 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	slices.Sort(got)
 	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard start", "network-rules files", "network-rules rules", "network-rules start", "ssh-open passwords+logins of root"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
+	}
+}
+
+// What a site reaches is in the report, and being open is no trouble there.
+func TestTheNetworkInTheReport(t *testing.T) {
+	p := newFullSitePanel(t)
+	name := p.site.Spec.Domain
+	line := func(r status.Report) string {
+		t.Helper()
+		var text strings.Builder
+		r.Print(&text)
+		m := regexp.MustCompile(`(?m)^  Network +(.*)$`).FindStringSubmatch(text.String())
+		if m == nil {
+			t.Fatalf("no line about the network:\n%s", text.String())
+		}
+		return m[1]
+	}
+	open := &api.NetworkSpec{}
+	closed := p.networks[name.String()]
+	for _, c := range []struct {
+		when       string
+		network    *api.NetworkSpec
+		server     api.ServerStatus
+		silent     bool
+		root, user string
+	}{
+		{"all is well", closed, api.ServerStatus{}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"it is open", open, api.ServerStatus{}, false, "open", "open by its settings"},
+		{"the rules are missing", closed, api.ServerStatus{NetworkProblem: "no nft", NetworkClosed: true}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"the rules are missing for an open one", open, api.ServerStatus{NetworkProblem: "no nft"}, false, "open", "open by its settings"},
+		{"an open one is still refused", open, api.ServerStatus{NetworkProblem: "no nft. These open sites may still be refused what a closed one is refused: " + name.String()}, false, "open by its settings", "open by its settings"},
+		{"another site does not start", closed, api.ServerStatus{NetworkProblem: "these closed sites do not start: other.example", NetworkClosed: true, NetworkInPlace: true, NetworkIdle: "other.example"}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"nobody has looked", closed, api.ServerStatus{NetworkUnknown: true}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"no answer about the rules", closed, api.ServerStatus{}, true, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"the site is being changed", nil, api.ServerStatus{}, false, "not known", "not known"},
+	} {
+		p.networks[name.String()], p.status, p.silent[api.OpServerStatus] = c.network, c.server, c.silent
+		root, user := p.siteReport(name, false), p.siteReport(name, true)
+		if line(root) != c.root || line(user) != c.user {
+			t.Errorf("%s: root reads %q and the user %q, want %q and %q", c.when, line(root), line(user), c.root, c.user)
+		}
+		if root.ExitCode() != 0 || user.ExitCode() != 0 {
+			t.Errorf("%s: that is taken for a trouble: %q, %q", c.when, problemsOf(root), problemsOf(user))
+		}
+		all := p.serverReport()
+		i := slices.IndexFunc(all.Sites, func(site status.Site) bool { return site.Domain == name.String() })
+		if got := all.Sites[i].Network; (got == nil) != (c.network == nil) || got != nil && got.Certain != (root.Sites[0].Network != nil && root.Sites[0].Network.Certain) {
+			t.Errorf("%s: the report of the server has %+v", c.when, got)
+		}
 	}
 }

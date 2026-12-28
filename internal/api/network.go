@@ -21,6 +21,10 @@ const (
 	OpBackupNetwork = "backup.network"
 )
 
+// NetworkDropIn is the name of the files that keep a closed site from starting without the rules. The user of the site does not
+// get to read that one is missing or was changed.
+const NetworkDropIn = "simple-panel-network.conf"
+
 // BackupNetworkWait is after how long OpBackupNetwork gives up.
 const BackupNetworkWait = time.Minute
 

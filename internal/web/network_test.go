@@ -101,8 +101,8 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 	if fields == nil {
 		fields = []string{"kind", "static"}
 	}
-	site := p.activeSite("a.example", fields...)
-	p.applied, p.path = &site.Spec, sitePath(site)+"/network"
+	p.path = sitePath(p.activeSite("a.example", fields...)) + "/network"
+	p.set(api.NetworkSpec{}) // as from before new ones were closed
 	return p
 }
 
@@ -138,11 +138,17 @@ func (p *panel) agree(question response) response {
 // set brings the site to this network, in the panel and on the server.
 func (p *networkPanel) set(network api.NetworkSpec) {
 	p.t.Helper()
+	p.requestNetwork(network)
+	p.done()
+}
+
+// requestNetwork gives the only site this network in the panel, with a job that waits.
+func (p *panel) requestNetwork(network api.NetworkSpec) {
+	p.t.Helper()
 	site := p.site()
 	if _, err := p.Store.UpdateSite(p.t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Network = network }, "Set", 0, p.time); err != nil {
 		p.t.Fatal(err)
 	}
-	p.done()
 }
 
 func (p *networkPanel) network() string { return networkInShort(p.site().Spec.Network) }
@@ -269,10 +275,13 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 		want   string // what the tab says first
 		differ string
 	}{
-		"in order":                {func(*networkPanel) {}, "Closed This site reaches", ""},
-		"open on the server":      {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Open This site reaches everything", "On the server: open. In the panel: closed, except for port 25 of this server."},
-		"another exception":       {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches", "On the server: closed, except for port 26 of this server."},
-		"the rules are missing":   {func(p *networkPanel) { p.server.NetworkProblem = "the rules <b>are</b> gone" }, "Not certain The settings on the server close the network of this site, but the rules <b>are</b> gone. Until that is repaired", ""},
+		"in order":              {func(*networkPanel) {}, "Closed This site reaches", ""},
+		"open on the server":    {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Open This site reaches everything", "On the server: open. In the panel: closed, except for port 25 of this server."},
+		"another exception":     {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches", "On the server: closed, except for port 26 of this server."},
+		"the rules are missing": {func(p *networkPanel) { p.server.NetworkProblem = "the rules <b>are</b> gone" }, "Not certain The settings on the server close the network of this site, but the rules <b>are</b> gone. Until that is repaired", ""},
+		"another does not start": {func(p *networkPanel) {
+			p.server = api.ServerStatus{NetworkProblem: "these closed sites do not start: b.example", NetworkClosed: true, NetworkInPlace: true, NetworkIdle: "other.example"}
+		}, "Closed This site reaches", ""},
 		"not looked at":           {func(p *networkPanel) { p.server.NetworkUnknown = true }, "Not known", ""},
 		"nothing about the rules": {func(p *networkPanel) { p.fails[api.OpServerStatus] = errors.New("hang up") }, "Not known", ""},
 		"no answer":               {func(p *networkPanel) { p.fails[api.OpSiteList] = errors.New("hang up") }, "Not known The panel cannot reach its agent", ""},
@@ -481,6 +490,12 @@ func TestAServerThatCannotCloseSaysSoFirst(t *testing.T) {
 	if len(page.form(p.path+"/close")) > 0 {
 		t.Error("the form can be used")
 	}
+	// That a closed site does not start is no reason.
+	p.now(func() { p.server.NetworkInPlace, p.server.NetworkIdle = true, "other.example" })
+	if res := p.change(p.get(p.path), p.path+"/close"); res.StatusCode != 200 || !strings.Contains(res.text(), "This closes the network of a.example.") {
+		t.Errorf("with the rules in place: %d %s", res.StatusCode, res.text())
+	}
+	p.now(func() { p.server.NetworkInPlace, p.server.NetworkIdle = false, "" })
 	jobs := p.jobs()
 	if res := p.change(old, p.path+"/close"); res.StatusCode != 409 || p.jobs() != jobs {
 		t.Errorf("%d %s", res.StatusCode, res.text())
@@ -923,36 +938,53 @@ func TestARemovalLooksOnceMore(t *testing.T) {
 	}
 }
 
-// A creation that has failed can be tried again without a code if the server certainly has nothing, and only then.
+// A creation that has failed can be tried again without a code if its network is closed. An open one takes a code, also from
+// before there was a choice: nobody has read then that the site is open.
 func TestACreationThatIsTriedAgain(t *testing.T) {
 	p := sitesPanel(t)
 	p.createSite("domain", "a.example", "kind", "static")
 	p.finish(store.JobFailed, "nginx rejected it")
 	site := sitePath(p.site())
-	wantText(t, "not known", p.post(site+"/apply", "version", p.version()), "The agent cannot tell at present what the server has for this site.", "enter a new code")
-	p.hasNoSites()
-	if res := p.post(site+"/apply", "version", p.version()); res.StatusCode != 303 {
-		t.Errorf("%d %s", res.StatusCode, res.text())
+	states := map[string]string{ // what the server has of it, and what the question says about an open one
+		"gone": "The server does not have this site yet, and this creates it with an open network", api.SiteIncomplete: "The server does not have this site yet",
+		api.SiteUnknown: "The agent cannot tell at present", api.SiteCutOff: "The agent cannot tell at present",
 	}
-	// Mostly its user is there already.
-	p.finish(store.JobFailed, "nginx rejected it")
-	for state, code := range map[string]bool{api.SiteIncomplete: false, api.SiteUnknown: true, api.SiteCutOff: true} {
-		p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
-			switch op {
-			case api.OpSiteCheck:
-				return api.SiteCheck{Sites: []api.CheckedSite{{Domain: domain("a.example"), State: state}}}, nil
-			case api.OpSiteList:
-				return api.SiteList{Sites: []api.SiteRecord{}, Unsettled: []ident.Domain{domain("a.example")}}, nil
-			}
-			return nil, nil
-		})
-		res := p.post(site+"/apply", "version", p.version())
-		if res.isQuestion() != code {
-			t.Errorf("%s: %d %s", state, res.StatusCode, res.text())
-		}
-		if !code {
+	for _, open := range []bool{false, true} {
+		if open {
+			p.requestNetwork(api.NetworkSpec{})
 			p.finish(store.JobFailed, "nginx rejected it")
 		}
+		for state, says := range states {
+			p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+				switch op {
+				case api.OpSiteCheck:
+					if state == "gone" {
+						return api.SiteCheck{Sites: []api.CheckedSite{}}, nil
+					}
+					return api.SiteCheck{Sites: []api.CheckedSite{{Domain: domain("a.example"), State: state}}}, nil
+				case api.OpSiteList:
+					return api.SiteList{Sites: []api.SiteRecord{}, Unsettled: []ident.Domain{domain("a.example")}}, nil
+				}
+				return nil, nil
+			})
+			for _, form := range []string{"/apply", "/settings"} {
+				if form == "/settings" && state != "gone" {
+					continue // the agent says too little for this page
+				}
+				res := p.change(p.get(map[string]string{"/apply": site, "/settings": site + "/settings"}[form]), site+form)
+				if res.isQuestion() != open || open && !strings.Contains(res.text(), says) {
+					t.Errorf("%s, %s, open %t: %d %s", state, form, open, res.StatusCode, res.text())
+				}
+				if !open {
+					p.finish(store.JobFailed, "nginx rejected it")
+				}
+			}
+		}
+	}
+	// To close it first takes no code, and then neither does the rest.
+	p.hasNoSites()
+	if res := p.agree(p.change(p.get(site+"/network"), site+"/network/close")); res.StatusCode != 303 || !p.site().Spec.Network.Closed {
+		t.Errorf("closing it: %d %s", res.StatusCode, res.text())
 	}
 }
 
@@ -1012,20 +1044,6 @@ func TestTwoChangesOfANetworkAtTheSameMoment(t *testing.T) {
 	if res.StatusCode != 409 || !strings.Contains(res.text(), networkChanged) || p.network() != "closed, without exceptions" || p.site().Job.Title != "Another" {
 		t.Errorf("%d, %s, %s: %s", res.StatusCode, p.network(), p.site().Job.Title, res.text())
 	}
-}
-
-func TestQuestionsElsewhereNameTheNetwork(t *testing.T) {
-	p := newNetworkPanel(t)
-	const open = "If its network was closed, it is open then"
-	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
-		if op == api.OpSiteStatus {
-			return api.SiteState{Exists: true}, nil
-		}
-		return nil, nil
-	})
-	wantText(t, "a takeover", p.createSite("domain", "b.example", "kind", "static"), "This takes it over.", open)
-	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, errors.New("hang up") })
-	wantText(t, "no answer", p.createSite("domain", "b.example", "kind", "static"), "not known whether the server has a site", open)
 }
 
 // The other forms of a site leave its network alone.

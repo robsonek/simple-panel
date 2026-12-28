@@ -152,6 +152,13 @@ func (s Server) print(w io.Writer) {
 		fmt.Fprintf(w, "  - %s\n", advice.Title)
 		if advice.Command != "" {
 			fmt.Fprintf(w, "      %s\n", advice.Command)
+			continue
+		}
+		if len(advice.Names) > 0 {
+			fmt.Fprintf(w, "      %s\n", strings.Join(advice.Names, ", "))
+		}
+		if advice.Text != "" {
+			fmt.Fprintf(w, "      %s\n", advice.Text)
 		}
 	}
 }
@@ -224,6 +231,7 @@ func (s Site) brief() string {
 	count(s.Programs != nil, len(s.Programs), "program", "programs")
 	count(s.Redis != nil, len(s.Redis), "Redis", "Redis")
 	count(s.CronJobs != nil, len(s.CronJobs), "cron job", "cron jobs")
+	words = append(words, "network "+s.Network.text())
 	if s.State != disabled {
 		words = append(words, "certificate "+s.Certificate.text())
 	}
@@ -300,6 +308,11 @@ func (s Site) print(w io.Writer) {
 		jobs = append(jobs, job.line())
 	}
 	lists("Cron jobs", s.CronJobs != nil, jobs)
+	network := []string{s.Network.text()}
+	if s.Network != nil {
+		network = append(network, s.Network.Exceptions...)
+	}
+	row(w, "Network", network...)
 	if s.State == disabled && s.Certificate == nil {
 		row(w, "Certificate", "not used while the site is disabled")
 	} else {
@@ -332,6 +345,26 @@ func (job CronJob) line() string {
 		text += ", switched off"
 	}
 	return text
+}
+
+func (n *Network) text() string {
+	if n == nil {
+		return notKnown
+	}
+	text := "open"
+	if n.Closed {
+		text = "closed"
+	}
+	if !n.Certain {
+		text += " by its settings"
+	}
+	switch len(n.Exceptions) {
+	case 0:
+		return text
+	case 1:
+		return text + ", 1 exception"
+	}
+	return fmt.Sprintf("%s, %d exceptions", text, len(n.Exceptions))
 }
 
 func (c *Certificate) text() string {

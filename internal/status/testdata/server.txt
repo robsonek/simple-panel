@@ -27,7 +27,10 @@ Server
 Recommendations, which are no problems
   - This server has no swap
       sudo simple-panel server swap
+  - 1 site reaches everything
+      blog.test
+      Close it on its tab Network.
 
 Sites
-  blog.test  disabled   static, 0 B of memory, programs not known, no backup yet
-  shop.test  active     PHP 8.4, 120.0 MB of memory, 2 programs, 1 Redis, 2 cron jobs, certificate until 26 Dec 2026, 21:10 UTC, last backup 26 Dec 2026, 02:10 UTC
+  blog.test  disabled   static, 0 B of memory, programs not known, network open, no backup yet
+  shop.test  active     PHP 8.4, 120.0 MB of memory, 2 programs, 1 Redis, 2 cron jobs, network closed, 2 exceptions, certificate until 26 Dec 2026, 21:10 UTC, last backup 26 Dec 2026, 02:10 UTC

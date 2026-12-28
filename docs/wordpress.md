@@ -54,6 +54,17 @@ If the site has another public directory than `public`, use that one in the comm
 
 To look at the site before you change the DNS, add its name to the `hosts` file of your computer, with the address of the new server.
 
+## Mails
+
+**WordPress needs a plugin to send mails here.** By itself it hands them to a program of the server, `sendmail`, which does not work in a site, whatever the site reaches in the network. Mostly somebody who has lost his password notices it first: "The email could not be sent. Your site may not be correctly configured to send emails." If you have installed a mail server such as Postfix, the page loads for a minute instead and ends with "504 Gateway Time-out".
+
+Install a plugin that sends mails over SMTP, and have it send a test mail:
+
+- **With a mail provider,** enter the server, the port, the user and the password that he gives you. The site reaches him in the internet, so there is nothing to allow.
+- **With a mail server on this server,** enter `127.0.0.1` and the port 25, without encryption, and turn off what the plugin calls "Auto TLS" or the like. A new site does not reach that port at first, see [What a site reaches](sites.md#what-a-site-reaches): open the tab **Network** of the site, enter 25 under **Allow a port of this server**, and confirm it with a code.
+
+If the plugin says "Could not connect to SMTP host. Failed to connect to server", the port is not allowed yet or no mail server listens there. If it says something about a certificate or `stream_socket_enable_crypto`, "Auto TLS" is still on.
+
 ## A faster site with Redis
 
 WordPress asks the database for the same things on every page. With [Redis](redis.md), it keeps the answers in the memory. That helps most where pages cannot be kept as a whole, for example in a shop or for visitors who are logged in.
