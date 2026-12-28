@@ -18,15 +18,15 @@ import (
 func TestUpgradeFrom040KeepsTheBackups(t *testing.T) {
 	b := setUpBy(t, "0.4.0")
 	waitForClock(t)
-	// The panel counts days, weeks and months in UTC, and restic in the time zone in which a backup was made. Around
-	// midnight, one of them can belong to another day for each.
-	output(t, "/usr/bin/timedatectl", "set-timezone", "UTC")
+	// The panel counts days, weeks and months in UTC, and restic in the time zone in which a backup was made. The panel
+	// makes its own in UTC, whatever the zone of the server is, so both come to the same.
+	output(t, "/usr/bin/timedatectl", "set-timezone", "Asia/Tokyo")
 	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	key := strings.TrimSpace(output(t, "/usr/bin/cat", localKey))
 	restic := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command("/usr/bin/restic", append([]string{"-r", localRepo, "--no-cache"}, args...)...)
-		cmd.Env = append(os.Environ(), "RESTIC_PASSWORD="+key)
+		cmd.Env = append(os.Environ(), "RESTIC_PASSWORD="+key, "TZ=UTC")
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("restic %q: %v\n%s", args, err, out)
@@ -72,6 +72,10 @@ func TestUpgradeFrom040KeepsTheBackups(t *testing.T) {
 	}
 
 	before = backups()
+	newest := slices.MaxFunc(before, func(a, b saved) int { return a.Time.Compare(b.Time) })
+	if _, offset := newest.Time.Zone(); offset != 0 {
+		t.Errorf("the panel has made a backup in another time zone than UTC: %s", newest.Time)
+	}
 	out := mustDocumented(t, "sudo simple-panel backup retention")
 	t.Logf("%s", out)
 	if !strings.Contains(out, "On this server, backups are kept for 200 days") || !strings.Contains(out, "Each week to keep one of needs at most about") {
