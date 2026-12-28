@@ -193,7 +193,7 @@ func ownTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port) {
 		return here, port
 	}
 	address, err := netip.ParseAddr(target.Hostname())
-	if address = address.Unmap(); err != nil || slices.Contains(ident.Metadata, address) || within(address, translatedNetworks) {
+	if address = address.Unmap(); err != nil || slices.Contains(ident.Metadata, address) || address == ident.AzurePlatform || within(address, translatedNetworks) {
 		return nil, port
 	}
 	if address.IsUnspecified() {
@@ -779,7 +779,7 @@ func networkMistake(typed string) string {
 		return sentence(err)
 	}
 	address := network.Addr()
-	if err := (api.NetworkAccess{Network: network}).Check(); err != nil && !address.IsPrivate() && !address.IsLoopback() && !address.IsUnspecified() && !address.IsLinkLocalUnicast() && !slices.Contains(ident.Metadata, address) {
+	if err := (api.NetworkAccess{Network: network}).Check(); err != nil && !address.IsPrivate() && !address.IsLoopback() && !address.IsUnspecified() && !address.IsLinkLocalUnicast() && !slices.Contains(ident.Metadata, address) && address != ident.AzurePlatform {
 		return strings.TrimSuffix(sentence(err), " What is in the internet, a site reaches without an exception.") + " What is really in the internet, a site reaches without an exception. If this is an address of this server, allow a port of this server instead. If it is another way to write a private IPv4 address, enter that one."
 	} else if err != nil {
 		return sentence(err)

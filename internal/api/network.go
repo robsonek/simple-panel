@@ -28,7 +28,7 @@ const (
 	// BackupNetworkWait is after how long OpBackupNetwork gives up to read a backup. Whoever asks has to wait BackupNetworkAnswer:
 	// who is at the ports is found out afterwards, and a command that has not ended is stopped.
 	BackupNetworkWait   = time.Minute
-	BackupNetworkAnswer = BackupNetworkWait + 20*time.Second
+	BackupNetworkAnswer = BackupNetworkWait + 25*time.Second
 )
 
 // MaxNetworkExceptions is how many exceptions the network of a site can have, of both kinds together.
@@ -118,6 +118,8 @@ func (n NetworkAccess) Check() error {
 	// A larger network can contain such an address, which the rules refuse nevertheless.
 	case address.IsLinkLocalUnicast() || n.Network.IsSingleIP() && slices.Contains(ident.Metadata, address):
 		return fmt.Errorf("%s cannot be allowed: at such addresses, clouds hand out the secrets of the server", n.Network)
+	case n.Network.IsSingleIP() && address == ident.AzurePlatform:
+		return fmt.Errorf("%s cannot be allowed: there, Azure tells this server what to do. A site only reaches the name server at this address", address)
 	case !slices.ContainsFunc(openable, func(whole netip.Prefix) bool { return whole.Bits() <= n.Network.Bits() && whole.Contains(address) }):
 		return fmt.Errorf("%s is not within a private network, such as 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7. What is in the internet, a site reaches without an exception", n.Network)
 	}
@@ -234,7 +236,8 @@ type NetworkNote struct {
 	// Never says what the address is if no exception opens it, such as one of multicast, as a sentence for people.
 	Never string `json:",omitempty"`
 	// Offer: a button may allow it. Whatever else an owner wants to allow, he types himself: what belongs to the panel, SSH
-	// or another site, a whole address, and what cannot be allowed at all.
+	// or another site, what is or may be a container, a whole address, and what cannot be allowed at all. "Nobody" is only
+	// said if it was looked for: something that is not known has no button.
 	Offer bool `json:",omitempty"`
 }
 
@@ -267,7 +270,8 @@ type NetworkUse struct {
 	Listeners        []NetworkListener `json:",omitempty"`
 	ListenersUnknown bool              `json:",omitempty"`
 	// Bridge: the address is in the network of a bridge of this server, so mostly it is a container, and can belong to the
-	// application of another site without anybody knowing.
+	// application of another site without anybody knowing. For a port of this server: nobody listens there, but there are
+	// such bridges, so the firewall may forward it to a container.
 	Bridge bool `json:",omitempty"`
 	// OtherSite: it belongs to another site than the one that was asked about. That is so for some in TargetOf and Listeners,
 	// and for a program of a site that is being created or deleted, which has no name there.

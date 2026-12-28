@@ -33,7 +33,7 @@ const (
 	networkAnswers = 2
 	// networkTurn is how long somebody waits for one of these places. The rest of api.SiteNetworkWait is for his own answer:
 	// otherwise a program would seem not to answer that has not had the time.
-	networkTurn = api.SiteNetworkWait - nftWait - noteLookups - sshPortsWait
+	networkTurn = api.SiteNetworkWait - nftWait - noteLookups - sshPortsWait - listenersWait
 	// nftWait is how long nft may take for one answer altogether.
 	nftWait = 10 * time.Second
 )
@@ -54,12 +54,10 @@ func (a *Agent) siteNetwork(client context.Context, req api.NetworkQuery, _ rpc.
 	case <-turn.Done():
 		return answer, rpc.Conflict("others are asking the server about the network of sites right now. Try again in a minute")
 	}
-	spec, uid, err := a.createdSite(req.Site)
+	spec, noted, err := a.settledNetwork(ctx, req.Site, &answer)
 	if err != nil {
 		return answer, err
 	}
-	answer.Network = spec.Network
-	noted := a.askKernel(ctx, spec, uid, &answer)
 
 	place := a.whereabouts()
 	sorting, err := a.sorting(spec, place)
@@ -105,11 +103,30 @@ func accessOf(note api.NetworkNote) api.NetworkAccess {
 	return api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
 }
 
-// askKernel has nft say everything that is needed of it. What it does not say, the answer names, and everything else in the
-// answer does not depend on it.
-func (a *Agent) askKernel(ctx context.Context, spec api.SiteSpec, uid int, answer *api.SiteNetwork) siteNotes {
+// settledNetwork reads the settings of a site and what the kernel has about it, and both again if the settings have changed
+// meanwhile: otherwise the exceptions of one moment would be said to be in the rules of another.
+func (a *Agent) settledNetwork(ctx context.Context, site ident.Domain, answer *api.SiteNetwork) (spec api.SiteSpec, noted siteNotes, err error) {
 	limited, cancel := context.WithTimeout(ctx, nftWait)
 	defer cancel()
+	spec, uid, err := a.createdSite(site)
+	for range 3 {
+		if err != nil {
+			return spec, noted, err
+		}
+		*answer = api.SiteNetwork{Network: spec.Network}
+		noted = a.askKernel(ctx, limited, spec, uid, answer)
+		before := spec.Fingerprint()
+		if spec, uid, err = a.createdSite(site); err == nil && spec.Fingerprint() == before {
+			return spec, noted, nil
+		}
+	}
+	answer.Network, answer.Rules, answer.Problem = spec.Network, api.NetworkRulesUnknown, "the settings of the site are being changed right now"
+	return spec, noted, err
+}
+
+// askKernel has nft say everything that is needed of it, until limited ends. What it does not say, the answer names, and
+// everything else in the answer does not depend on it.
+func (a *Agent) askKernel(ctx, limited context.Context, spec api.SiteSpec, uid int, answer *api.SiteNetwork) siteNotes {
 	unknown := func(what string, err error) {
 		if ctx.Err() == nil { // otherwise nobody is there any more who has asked
 			slog.Error("not everything is known about what a site reaches in the network", "site", spec.Domain.String(), "problem", what, "error", err)
@@ -139,12 +156,13 @@ func (a *Agent) askKernel(ctx context.Context, spec api.SiteSpec, uid int, answe
 	return noted
 }
 
-// rulesFor says whether the kernel has the rules that the panel has made, and this site in them.
+// rulesFor says whether the kernel has the rules that the panel has made, and in them this site with just these settings. While
+// a site is changed, the rules can be ahead of its record.
 func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules, problem string, err error) {
 	known, _, _ := a.networkTrouble()
 	const again = "The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard"
 	for range 3 {
-		before, ok := a.tableAfterLoad(ctx)
+		before, content, ok := a.tableAfterLoad(ctx)
 		if !ok {
 			return api.NetworkRulesUnknown, "the rules are being loaded right now", nil
 		}
@@ -153,7 +171,7 @@ func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules
 		if err != nil {
 			return api.NetworkRulesUnknown, "", err
 		}
-		if after, ok := a.tableAfterLoad(ctx); !ok || after != before {
+		if after, now, ok := a.tableAfterLoad(ctx); !ok || after != before || now != content {
 			continue // they were loaded meanwhile
 		}
 		switch {
@@ -163,7 +181,10 @@ func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules
 			return api.NetworkRulesUnknown, cmp.Or(known, "the panel has not looked at the rules yet, because it has only just started"), nil
 		case table != before:
 			return api.NetworkRulesUnknown, cmp.Or(known, "somebody has changed the rules. "+again), nil
-		case !hasSite(table, uid, spec.Network.Closed):
+		}
+		if as, err := a.rulesHave(content, spec, uid); err != nil {
+			return api.NetworkRulesUnknown, "", err
+		} else if !as {
 			return api.NetworkRulesUnknown, cmp.Or(known, "the rules do not have the settings of this site yet. "+again), nil
 		}
 		return api.NetworkRulesLoaded, known, nil
@@ -171,35 +192,44 @@ func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules
 	return api.NetworkRulesUnknown, "the rules are being loaded right now", nil
 }
 
-// tableAfterLoad returns what the kernel had after the last load, or "". A load can take half a minute, so it is not waited
-// for.
-func (a *Agent) tableAfterLoad(ctx context.Context) (table string, ok bool) {
+// tableAfterLoad returns what the kernel had after the last load, or "", and the rules that were loaded. A load can take half a
+// minute, so it is not waited for.
+func (a *Agent) tableAfterLoad(ctx context.Context) (table, content string, ok bool) {
 	for range 40 {
 		if a.networkLock.TryLock() {
 			defer a.networkLock.Unlock()
-			return a.networkTable, true
+			return a.networkTable, a.networkContent, true
 		}
 		select {
 		case <-ctx.Done():
-			return "", false
+			return "", "", false
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	return "", false
+	return "", "", false
 }
 
-// hasSite reports whether a table, as listNetwork returns it, has a site as closed or as open. Once no site is closed, the
-// last ones stay in the set of the closed, which no rule asks any more.
-func hasSite(table string, uid int, closed bool) bool {
-	in := func(set string) bool {
-		_, elements, _ := strings.Cut(table, "\n"+set+": ")
-		elements, _, _ = strings.Cut(elements, "\n")
-		return slices.ContainsFunc(strings.Split(elements, ", "), func(element string) bool {
-			user, _, _ := strings.Cut(element, " ")
-			return user == strconv.Itoa(uid)
-		})
+// rulesHave reports whether rules have everything about a site that its settings ask for, and nothing else: whether it is open,
+// its exceptions, and the application that it forwards to.
+func (a *Agent) rulesHave(content string, spec api.SiteSpec, uid int) (bool, error) {
+	alone := networkSites{open: []networkSite{{spec: spec, uid: uid}}}
+	if spec.Network.Closed {
+		alone = networkSites{closed: alone.open}
 	}
-	return in("open") == !closed && (!closed || in("own"))
+	wanted, err := a.networkFile(alone)
+	if err != nil {
+		return false, err
+	}
+	about := func(rules string) (lines []string) {
+		for line := range strings.Lines(rules) {
+			line, _, _ = strings.Cut(line, " #")
+			if words := strings.Fields(line); len(words) > 6 && words[0] == "add" && words[1] == "element" && words[6] == strconv.Itoa(uid) {
+				lines = append(lines, strings.TrimSpace(line))
+			}
+		}
+		return lines
+	}
+	return slices.Equal(about(content), about(string(wanted.data))), nil
 }
 
 // kernelNote is an element of a set of notes.
@@ -210,31 +240,28 @@ type kernelNote struct {
 	first   time.Time
 }
 
-// noteElement is one of them as nft writes it.
-var (
-	noteElement   = regexp.MustCompile(`^\d+ \. ([0-9a-f.:]+) \. ([a-z0-9-]+) \. (\d+) (?:timeout \S+ )?expires (\S+)$`)
-	markerElement = regexp.MustCompile(`^1 (?:timeout \S+ )?expires (\S+)$`)
-	nftTime       = regexp.MustCompile(`^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?(?:(\d+)ms)?$`)
-)
+// markerElement is the element of the set started as nft writes it.
+var markerElement = regexp.MustCompile(`^1 (?:timeout \S+ )?expires (\S+)$`)
 
 // parseNFTTime reads a duration such as 6d23h59m56s980ms.
-func parseNFTTime(text string) (time.Duration, error) {
-	parts := nftTime.FindStringSubmatch(text)
-	if text == "" || parts == nil {
-		return 0, fmt.Errorf("nft writes a time as %q", text)
-	}
-	var sum time.Duration
-	for i, unit := range []time.Duration{24 * time.Hour, time.Hour, time.Minute, time.Second, time.Millisecond} {
-		if parts[i+1] == "" {
-			continue
+func parseNFTTime(text string) (sum time.Duration, err error) {
+	wrong := fmt.Errorf("nft writes a time as %q", text)
+	rest := text
+	if days, hours, found := strings.Cut(text, "d"); found {
+		n, err := strconv.ParseUint(days, 10, 16)
+		if err != nil {
+			return 0, wrong
 		}
-		n, err := strconv.Atoi(parts[i+1])
-		if err != nil || n > 1e6 {
-			return 0, fmt.Errorf("nft writes a time as %q", text)
+		sum, rest = time.Duration(n)*24*time.Hour, hours
+		if rest == "" {
+			return sum, nil
 		}
-		sum += time.Duration(n) * unit
 	}
-	return sum, nil
+	left, err := time.ParseDuration(rest)
+	if err != nil || left < 0 {
+		return 0, wrong
+	}
+	return sum + left, nil
 }
 
 // noteSet has nft write a set and returns its elements. A set that is not there has none: the rules have those for closed
@@ -330,16 +357,20 @@ func (a *Agent) notesOf(ctx context.Context, kind string, uid int, lasting time.
 	return nil
 }
 
-// parseNote reads an element of a set of notes, which stays for lasting after it was added.
+// parseNote reads an element of a set of notes, which stays for lasting after it was added. nft writes it as
+// "20001 . 127.0.0.1 . tcp . 3000 expires 6d23h", and sometimes with "timeout 7d" before the word expires.
 func parseNote(element string, lasting time.Duration, now time.Time) (note kernelNote, err error) {
-	parts := noteElement.FindStringSubmatch(element)
-	if parts == nil {
+	words := strings.Fields(element)
+	if len(words) == 11 && words[7] == "timeout" {
+		words = slices.Delete(words, 7, 9)
+	}
+	if len(words) != 9 || words[1] != "." || words[3] != "." || words[5] != "." || words[7] != "expires" {
 		return note, fmt.Errorf("the element %q", tail(element))
 	}
-	address, addressErr := netip.ParseAddr(parts[1])
-	port, portErr := strconv.ParseUint(parts[3], 10, 16)
-	left, leftErr := parseNFTTime(parts[4])
-	note = kernelNote{address: address, proto: parts[2], port: int(port), first: addedAt(now, lasting, left)}
+	address, addressErr := netip.ParseAddr(words[2])
+	port, portErr := strconv.ParseUint(words[6], 10, 16)
+	left, leftErr := parseNFTTime(words[8])
+	note = kernelNote{address: address, proto: words[4], port: int(port), first: addedAt(now, lasting, left)}
 	if note.proto == "ipv6-icmp" {
 		note.proto = "icmp"
 	}

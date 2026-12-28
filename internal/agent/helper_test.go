@@ -8,6 +8,7 @@ import (
 	"iter"
 	"maps"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -181,6 +182,12 @@ func newServer(t *testing.T) *server {
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }
+	s.bridges = func() ([]netip.Prefix, error) { return nil, nil }
+	// Tests do not ask the name servers of this machine.
+	s.asNginx = func(ctx context.Context, name string) ([]netip.Addr, bool) {
+		found, err := s.lookup(ctx, name)
+		return found, err == nil
+	}
 	s.nameLook = func() (nameState, error) { return nameState{}, nil }
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }

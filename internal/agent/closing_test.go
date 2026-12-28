@@ -97,6 +97,8 @@ func TestWhereAProxySiteReachesItsTarget(t *testing.T) {
 		"http://app.example.com:3000":        "",
 		"http://[64:ff9b::a9fe:a9fe]:3000":   "", // the secrets of a cloud, by NAT64
 		"http://[2002:a9fe:a9fe::1]:3000":    "",
+		"http://168.63.129.16:80":            "",
+		"http://[64:ff9b::a83f:8110]:80":     "",
 		"http://100.100.100.200:80":          "", // the secrets of clouds, from before they were refused
 		"http://[::ffff:100.100.100.200]:80": "",
 		"http://[fd20:ce::254]:80":           "",
