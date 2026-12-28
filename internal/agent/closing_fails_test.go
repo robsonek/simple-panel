@@ -52,7 +52,6 @@ func reachOf(spec *api.SiteSpec) string {
 // Whichever command fails while a site is closed, opened or gets another exception, and wherever the agent is cut off: it is
 // said, the site is as before or as asked, and at no moment does its record say that it is closed while it is open or could start without the rules.
 func TestEachStepOfAClosingCanFail(t *testing.T) {
-	const uid = 20000
 	open := func(t *testing.T) *api.SiteSpec { return new(phpSite(t, "a.test")) }
 	closed := func(texts ...string) func(t *testing.T) *api.SiteSpec {
 		return func(t *testing.T) *api.SiteSpec {
@@ -76,29 +75,16 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 			t.Run(name+", "+how, func(t *testing.T) {
 				n := &world{netKernel: newNetKernel(t)}
 				n.t, n.run = t, n
-				// The number of the site is the same in all cases.
-				next := func(uid int) {
-					accts, err := n.loadAccounts()
-					if err != nil {
-						t.Fatal(err)
-					}
-					accts.NextUID = uid
-					if err := n.saveAccounts(accts); err != nil {
-						t.Fatal(err)
-					}
-				}
+				uid := 20000 // the number of the site
 				var before *api.SiteSpec
 				if c.before != nil {
 					before = c.before(t)
 					n.mustRequest(*before)
-				} else {
-					next(uid + 1)
+				} else if c.other {
+					uid = 20001 // the other one is there first
 				}
 				if c.other {
 					n.mustRequest(closedSpec(phpSite(t, "other.test"), nil, nil))
-				}
-				if c.before == nil {
-					next(uid)
 				}
 				n.mustEnsure()
 				after := c.after(t)

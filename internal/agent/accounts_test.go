@@ -6,11 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 func TestNextUID(t *testing.T) {
@@ -513,22 +516,54 @@ func TestADeletionThatStopsAnywhere(t *testing.T) {
 			t.Errorf("after step %d, a new site has the number %d", step+1, uid)
 		}
 
-		s = begin()
-		if err := s.remove(accountsPath); err != nil {
-			t.Fatal(err)
-		}
-		s.apply(other)
-		if s.recordedUID(other.User.String()) == 20000 {
-			reused++
-			last = step
+		for _, again := range []bool{false, true} { // whether somebody asks for the deletion again first
+			s = begin()
+			if err := s.remove(accountsPath); err != nil {
+				t.Fatal(err)
+			}
+			if again {
+				if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
+					t.Errorf("after step %d, without the record: %v", step+1, err)
+				}
+			}
+			s.apply(other)
+			if s.recordedUID(other.User.String()) == 20000 {
+				reused++
+				last = step
+			}
 		}
 	}
 	if steps < 25 {
 		t.Errorf("only %d steps", steps)
 	}
-	if reused > 2 || last != steps-1 { // only once nothing is left of the site at all
+	if reused > 4 || last != steps-1 { // only once nothing is left of the site at all
 		t.Errorf("without the record, the number is given again after %d of %d steps", reused, steps)
 	}
+}
+
+// noRecord has every attempt to write the record of the numbers fail until the function that it returns is called.
+func (s *server) noRecord() (writable func()) {
+	write, full := s.Agent.write, true
+	s.Agent.write = func(path string, data []byte, mode os.FileMode, uid, gid int) error {
+		if full && strings.HasSuffix(path, accountsPath) {
+			return syscall.ENOSPC
+		}
+		return write(path, data, mode, uid, gid)
+	}
+	return func() { full = false }
+}
+
+// learned is the record after rememberNumbers.
+func (s *server) learned() accounts {
+	s.t.Helper()
+	if err := s.rememberNumbers(ident.Domain{}); err != nil {
+		s.t.Fatal(err)
+	}
+	accts, err := s.loadAccounts()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return accts
 }
 
 // If the record cannot be written at the end, the proof for it has to stay.
@@ -536,19 +571,12 @@ func TestAnEndedSiteWhoseRecordStays(t *testing.T) {
 	s := newServer(t)
 	spec := phpSite(t, "a.test")
 	s.apply(spec)
-	write := s.Agent.write
-	full := true
-	s.Agent.write = func(path string, data []byte, mode os.FileMode, uid, gid int) error {
-		if full && strings.HasSuffix(path, accountsPath) {
-			return syscall.ENOSPC
-		}
-		return write(path, data, mode, uid, gid)
-	}
+	writable := s.noRecord()
 	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err == nil {
 		t.Fatal("the record was written")
 	}
 	s.person("jan", 20000)
-	full = false
+	writable()
 	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil || s.recordedUID(spec.User.String()) != 0 {
 		t.Errorf("once more: %v", err)
 	}
@@ -601,7 +629,7 @@ func TestWhereNumbersBeginIsWrittenDown(t *testing.T) {
 	s := newServer(t)
 	s.person("sp_a_test_123456", 20000)
 	s.person("jan", 20005)
-	if err := s.rememberOthers(); err != nil {
+	if err := s.rememberNumbers(ident.Domain{}); err != nil {
 		t.Fatal(err)
 	}
 	s.dropLine("/etc/passwd", "jan")
@@ -681,12 +709,8 @@ func TestEachTraceOfASiteCounts(t *testing.T) {
 		s := newServer(t)
 		s.write(path+"-x", "")
 		s.person("jan", 20002)
-		users, groups, err := s.usersAndGroups()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, err := s.startOfNumbers(users, groups); err != nil || got != 20003 {
-			t.Errorf("%s: %d, %v", path, got, err)
+		if got := s.learned(); got.NextUID != 20003 {
+			t.Errorf("%s: %+v", path, got)
 		}
 	}
 }
@@ -700,17 +724,11 @@ func TestTheLastWordAboutANumber(t *testing.T) {
 		return s
 	}
 	s := begin()
-	write, full := s.Agent.write, true
-	s.Agent.write = func(path string, data []byte, mode os.FileMode, uid, gid int) error {
-		if full && strings.HasSuffix(path, accountsPath) {
-			return syscall.ENOSPC
-		}
-		return write(path, data, mode, uid, gid)
-	}
+	writable := s.noRecord()
 	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil {
 		t.Fatal("the record was written")
 	}
-	full = false
+	writable()
 	s.apply(spec)
 	if got := s.recordedUID(spec.User.String()); got != 20008 {
 		t.Errorf("after a full disk: %d", got)
@@ -719,12 +737,366 @@ func TestTheLastWordAboutANumber(t *testing.T) {
 		t.Errorf("the proof is left: %q, %v", kind, err)
 	}
 
-	s = begin()
+	// A deletion of what the record does not know any more.
+	other := phpSite(t, "b.test")
+	for _, begun := range []bool{false, true} {
+		s = begin()
+		names := []string{endedMarker(spec.Domain)}
+		if begun {
+			s.mark(spec.Domain.String(), markDelete)
+			names = append(names, spec.Domain.String())
+		}
+		left := func(when string, want bool) {
+			t.Helper()
+			for _, name := range names {
+				if there, err := s.exists(markerPath(name)); err != nil || there != want {
+					t.Errorf("%s, the marker %s is there: %t, %v", when, name, there, err)
+				}
+			}
+		}
+		writable := s.noRecord()
+		for range 2 {
+			err := s.delete(spec)
+			if !isReported(err) || !strings.Contains(plain(err), "Nothing is lost. The disk of the server is full") {
+				t.Errorf("the record cannot be written: %v", err)
+			}
+			left("without the record", true)
+		}
+		writable()
+		s.write(markerPath("ended:x.test")+"/x", "") // cannot be read
+		if err := s.delete(spec); !isReported(err) {
+			t.Errorf("a proof cannot be read: %v", err)
+		}
+		left("with a proof that cannot be read", true)
+		if err := os.RemoveAll(s.at(markerPath("ended:x.test"))); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.delete(spec); err != nil {
+			t.Fatal(err)
+		}
+		left("at the end", false)
+		s.apply(other)
+		if got := s.recordedUID(other.User.String()); got != 20008 {
+			t.Errorf("after another deletion: %d", got)
+		}
+	}
+}
+
+// Each thing with the number of a site counts, if the record is lost and if somebody has put back one that is older. Nothing
+// else has to speak for the site.
+func TestEachNumberOfASiteCounts(t *testing.T) {
+	owners(t, nil)
+	const user = "sp_a_test_123456"
+	made := map[string]func(s *server, id int){
+		"the user": func(s *server, id int) {
+			s.write("/etc/passwd", s.read("/etc/passwd")+fmt.Sprintf("%s:x:%d:1::/:/x\n", user, id))
+		},
+		"the group": func(s *server, id int) {
+			s.write("/etc/group", s.read("/etc/group")+fmt.Sprintf("%s:x:%d:\n", user, id))
+		},
+		"the limits for SSH":       func(s *server, id int) { s.write(sshLimitsPath(id), "") },
+		"the service of the user":  func(s *server, id int) { s.write(unitDir+"/"+userManagerUnit(id), "") },
+		"the marker of the limits": func(s *server, id int) { s.mark(sshLimitsMarker(id), markApply) },
+		"the proof of a deletion":  func(s *server, id int) { s.mark("ended:a.test", strconv.Itoa(id)) },
+		"the record itself": func(s *server, id int) {
+			accts, err := s.loadAccounts()
+			accts.Users[user] = account{phpSite(t, "a.test").Domain, id}
+			s.mustDo(errors.Join(err, s.saveAccounts(accts)))
+		},
+	}
+	for name, path := range map[string]string{
+		"the files": siteHome(phpSite(t, "a.test").Domain), "the files of a restore": filesParent + "/" + user + "/files", "the data of Redis": redisDataDir + "/" + user + "-1",
+		"the logs": siteLogDir + "/a.test", "the commands": siteBin(user), "the records of cron jobs": cronRecords(user), "the records of programs": programRecords(user), "the SSH keys": sshKeysPath(user),
+	} {
+		made[name] = func(s *server, id int) {
+			s.write(path, "")
+			owners(t, map[string]int{path: id})
+		}
+	}
+	for name, make := range made {
+		for _, tt := range []struct {
+			old, id, next int
+			seen          []int
+		}{
+			{0, 20007, 20008, nil},
+			{20003, 20007, 20008, nil},
+			{20009, 20007, 20009, nil},
+			{20003, maxUID - 1, 20003, []int{maxUID - 1}}, // the numbers before it are not lost for that
+		} {
+			owners(t, nil)
+			s := newServer(t)
+			if tt.old != 0 {
+				s.write(accountsPath, fmt.Sprintf(`{"NextUID": %d}`, tt.old))
+			}
+			make(s, tt.id)
+			if tt.old != 0 {
+				s.rememberPeople()() // as at each start of the agent
+			}
+			if got := s.learned(); got.NextUID != tt.next || !slices.Equal(got.Seen, tt.seen) {
+				t.Errorf("%s, %d with a record that begins at %d: %d, %v", name, tt.id, tt.old, got.NextUID, got.Seen)
+			}
+		}
+	}
+
+	// What a person has says nothing about sites as long as there is a record, also once he is gone. The name can be like that of a
+	// site. And somebody of a directory such as LDAP, whom nobody here knows, may only have something with another name.
+	owners(t, map[string]int{"/var/www/jan.test": 29800, "/var/www/backup": 29700})
+	s := newServer(t)
+	s.write(accountsPath, `{"NextUID": 20003}`)
+	s.write("/var/www/jan.test/x", "")
+	s.write("/var/www/backup/x", "")
+	s.person("jan", 29800)
+	for _, when := range []string{"while he is there", "later"} {
+		if got := s.learned(); got.NextUID != 20003 || !slices.Equal(got.Seen, []int{29700, 29800}) {
+			t.Errorf("the directories of a person, %s: %d, %v", when, got.NextUID, got.Seen)
+		}
+		s.dropLine("/etc/passwd", "jan")
+		s.dropLine("/etc/group", "jan")
+	}
+}
+
+// owners has files belong to these numbers, by their paths, and all others to root.
+func owners(t *testing.T, of map[string]int) {
+	before := ownersOf
+	t.Cleanup(func() { ownersOf = before })
+	ownersOf = func(path string) ([]int, error) {
+		if _, err := os.Lstat(path); err != nil {
+			return nil, err
+		}
+		for end, id := range of {
+			if strings.HasSuffix(path, end) {
+				return []int{0, id}, nil
+			}
+		}
+		return []int{0, 0}, nil
+	}
+}
+
+// Something of the owner next to the sites cannot be read, or never answers. With a record, a site can be created and deleted all the
+// same, and its number is not used again. Without one, nothing goes, and the error names what is in the way.
+func TestSitesBesideABrokenMount(t *testing.T) {
+	limit := searchLimit
+	defer func() { searchLimit = limit }()
+	searchLimit = 100 * time.Millisecond
+	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
+	for _, hangs := range []bool{false, true} {
+		var servers []*server
+		back := make(chan struct{}) // the other end is
+		owners(t, nil)
+		own := ownersOf
+		ownersOf = func(path string) ([]int, error) {
+			if !strings.HasSuffix(path, "/var/www/backup") {
+				return own(path)
+			}
+			if hangs {
+				<-back
+			}
+			return nil, syscall.EACCES
+		}
+		begin := func(record string) *server {
+			s := newServer(t)
+			servers = append(servers, s)
+			s.write("/var/www/backup/x", "")
+			s.write(accountsPath, record)
+			return s
+		}
+		next := func(s *server, want int) {
+			t.Helper()
+			s.apply(other)
+			if got := s.recordedUID(other.User.String()); got != want {
+				t.Errorf("hangs: %t, the next site has the number %d, want %d", hangs, got, want)
+			}
+		}
+		s := begin(`{"NextUID": 20005}`)
+		s.apply(spec)
+		s.write(accountsPath, strings.Replace(s.read(accountsPath), `"NextUID": 20006`, `"NextUID": 20002`, 1)) // somebody has put it back
+		if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
+			t.Errorf("hangs: %t, %v", hangs, err)
+		}
+		next(s, 20006)
+
+		s = begin(`{"NextUID": 20002}`)
+		s.mark(endedMarker(spec.Domain), "20007")
+		if err := s.delete(spec); err != nil {
+			t.Errorf("hangs: %t, a site that the record does not know: %v", hangs, err)
+		}
+		next(s, 20008)
+
+		s = begin(`{}`)
+		s.mark(endedMarker(spec.Domain), "20007")
+		_, applyErr := s.applySite(t.Context(), spec, func(string) {})
+		for _, err := range []error{applyErr, s.delete(spec)} {
+			if !isReported(err) || !strings.Contains(plain(err), "because /var/www/backup cannot be read") {
+				t.Errorf("hangs: %t, without the record: %v", hangs, err)
+			}
+		}
+		if kind, err := s.unfinished(endedMarker(spec.Domain)); kind != "20007" || err != nil {
+			t.Errorf("hangs: %t, the proof is gone: %v", hangs, err)
+		}
+		close(back)
+		for _, s := range servers {
+			for s.searching.Load() != nil {
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+}
+
+// Nothing that can hang comes before the rules of the network.
+func TestTheRulesDoNotWaitForNumbers(t *testing.T) {
+	for _, record := range []bool{true, false} {
+		n := newNetKernel(t)
+		if record {
+			n.write(accountsPath, `{"NextUID": 20003}`)
+		}
+		n.write("/var/www/backup/x", "")
+		n.person("jan", 20001)
+		n.person("eva", 20007)
+		looked := 0
+		owners(t, nil)
+		own := ownersOf
+		ownersOf = func(path string) ([]int, error) {
+			looked++
+			if there, err := n.exists(networkRules); err != nil || !there {
+				t.Errorf("it looks at %s before there are rules: %v", path, err)
+			}
+			return own(path)
+		}
+		n.mustEnsure()
+		accts, err := n.loadAccounts()
+		if err != nil || (looked > 0) == record || !slices.Contains(accts.Seen, 20007) {
+			t.Errorf("with a record: %t, it looked %d times and has seen %v: %v", record, looked, accts.Seen, err)
+		}
+	}
+}
+
+// A directory that cannot be read is not taken for an empty one, wherever it is, and one that is not there is.
+func TestNumbersInADirectoryThatCannotBeRead(t *testing.T) {
+	dirs := map[string]bool{unfinishedDir: true, unitDir: true, filesParent + "/sp_a_test_123456": true}
+	for _, pattern := range slices.Concat(siteTraces, ownedBySites) {
+		if dir := filepath.Dir(pattern); !strings.Contains(dir, "*") {
+			dirs[dir] = true
+		}
+	}
+	for dir := range dirs {
+		s := newServer(t)
+		s.mustDo(errors.Join(os.RemoveAll(s.at(dir)), os.MkdirAll(filepath.Dir(s.at(dir)), 0o755)))
+		if err := s.rememberNumbers(ident.Domain{}); err != nil {
+			t.Errorf("without %s: %v", dir, err)
+		}
+		s.mustDo(os.Symlink(filepath.Base(dir), s.at(dir))) // leads to itself, so nobody can read it, not even root
+		if err := s.rememberNumbers(ident.Domain{}); !errors.Is(err, syscall.ELOOP) {
+			t.Errorf("%s cannot be read: %v", dir, err)
+		}
+	}
+}
+
+// Somebody has put back a record from before the site had its number. Its deletion takes everything away that says it, so that is
+// written down first, or nothing goes.
+func TestADeletionWithAnOlderRecord(t *testing.T) {
+	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
+	s := newServer(t)
+	s.write(accountsPath, `{"NextUID": 20005}`)
+	s.apply(spec)
+	s.write(accountsPath, strings.Replace(s.read(accountsPath), `"NextUID": 20006`, `"NextUID": 20002`, 1))
+	if got := s.recordedUID(spec.User.String()); got != 20005 {
+		t.Fatal(got)
+	}
+	writable := s.noRecord()
+	s.reset()
+	files := s.files("/etc")
+	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); !isReported(err) || !strings.Contains(plain(err), "nothing was changed") {
+		t.Errorf("the record cannot be written: %v", err)
+	}
+	if lines := s.lines(); len(lines) > 0 || s.files("/etc") != files {
+		t.Errorf("something has gone: %q", lines)
+	}
+	writable()
 	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
+	s.apply(other)
+	if got := s.recordedUID(other.User.String()); got != 20006 {
+		t.Errorf("the next site has the number %d", got)
+	}
+
+	// It may be a person who has the number by now. That says nothing about others, but it has to be written down all the same.
+	s = newServer(t)
+	s.write(accountsPath, `{"NextUID": 20002}`)
+	s.mark(endedMarker(spec.Domain), "20005")
+	s.person("jan", 20005)
+	s.noRecord()
+	if err := s.delete(spec); !isReported(err) {
+		t.Errorf("a person has the number, and the record cannot be written: %v", err)
+	}
+	if kind, err := s.unfinished(endedMarker(spec.Domain)); kind == "" || err != nil {
+		t.Errorf("the proof is gone: %v", err)
+	}
+
+	// Another account of a person that cannot be written down is no reason to keep a site.
+	s = newServer(t)
 	s.apply(spec)
-	if got := s.recordedUID(spec.User.String()); got != 20008 {
-		t.Errorf("after another deletion: %d", got)
+	s.person("jan", 20020)
+	s.noRecord()
+	if err := s.beforeRemoval(spec.Domain); err != nil {
+		t.Errorf("only a person is new: %v", err)
+	}
+}
+
+// The same with a site that the older record lacks. Its user is there, and the rules of the network have been made since: he must not
+// count as a person for that, or the next site gets the number of one that is deleted.
+func TestACreationWithAnOlderRecord(t *testing.T) {
+	n := newNetKernel(t)
+	n.write(accountsPath, `{"NextUID": 20003}`)
+	n.person("sp_a_test_123456", 20007)
+	n.mustEnsure()
+	spec := phpSite(t, "b.test")
+	n.apply(spec)
+	if got := n.recordedUID(spec.User.String()); got != 20008 {
+		t.Errorf("the next site has the number %d", got)
+	}
+}
+
+// Without the record, the files that a restore has fetched can be all that says the number. They stay until that is written down,
+// whoever cleans up.
+func TestTheEndOfARestoreWithoutTheRecord(t *testing.T) {
+	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
+	dir := newFiles(spec.Domain)
+	settle := func(s *server) error { _, err := s.settle(t.Context(), spec.Domain); return err }
+	remove := func(s *server) error {
+		return s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, func(string) {})
+	}
+	for name, tt := range map[string]struct {
+		phase string
+		do    func(s *server) error
+	}{
+		"the undo":                       {phaseReplacing, settle},
+		"a clean-up that was cut off":    {phaseDone, settle},
+		"a deletion during the undo":     {phaseReplacing, remove},
+		"a deletion during the clean-up": {phaseDone, remove},
+	} {
+		owners(t, map[string]int{dir: 20007})
+		s := newServer(t)
+		s.write(dir+"/x", "")
+		s.mustDo(os.MkdirAll(s.at(journalDir(spec.Domain)), 0o700))
+		s.mustDo(s.saveJournal(&restoreJournal{Site: spec.Domain, Created: true, Files: true, Phase: tt.phase}))
+		writable := s.noRecord()
+		if err := tt.do(s); err != nil && !isReported(err) {
+			t.Errorf("%s, the record cannot be written: %v", name, err)
+		}
+		if there, err := s.exists(dir); err != nil || !there {
+			t.Errorf("%s: the files are gone: %v", name, err)
+		}
+		writable()
+		if err := tt.do(s); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if there, err := s.exists(dir); err != nil || there {
+			t.Errorf("%s: the files are still there: %v", name, err)
+		}
+		s.apply(other)
+		if got := s.recordedUID(other.User.String()); got != 20008 {
+			t.Errorf("%s: the next site has the number %d", name, got)
+		}
 	}
 }

@@ -617,9 +617,19 @@ func TestTheProgramsOfADeletedSiteAreGone(t *testing.T) {
 		}
 		time.Sleep(time.Second) // the other one is done
 	})
-	if got := s.programsOf(spec); got != "queue: php current/artisan queue:work with php8.3" || s.programs.starts[unitOfProgram(spec, "queue")] < 2 {
-		t.Errorf("runs %q, %d starts", got, s.programs.starts[unitOfProgram(spec, "queue")])
+	runs := func(starts int) {
+		t.Helper()
+		if got := s.programsOf(spec); got != "queue: php current/artisan queue:work with php8.3" || s.programs.starts[unitOfProgram(spec, "queue")] < starts {
+			t.Errorf("runs %q, %d starts", got, s.programs.starts[unitOfProgram(spec, "queue")])
+		}
 	}
+	runs(2)
+	s.write(accountsPath, strings.Replace(s.read(accountsPath), `"NextUID": 20002`, `"NextUID": 20000`, 1)) // an earlier one that somebody has put back
+	s.noRecord()
+	if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err == nil {
+		t.Error("the site was deleted without its number written down")
+	}
+	runs(3)
 }
 
 // Nothing of a program is there while the files and databases change, and after that it runs again, also if

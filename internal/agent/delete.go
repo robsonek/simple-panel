@@ -128,6 +128,11 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	} else if now && !known {
 		return rpc.Conflict(fmt.Sprintf("%s has come to this server in the meantime, so nothing was deleted. Look at it first, and delete it again if it can go", domain))
 	}
+	if known {
+		if err := a.beforeRemoval(domain); err != nil { // removeSite asks this as well, but then the programs do not start again
+			return err
+		}
+	}
 	begun = true
 	if err := a.removeSite(ctx, domain, p); err != nil {
 		return err
@@ -139,7 +144,10 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 		return err
 	}
 	j.Phase = phaseDone
-	return errors.Join(a.saveJournal(j), a.cleanUpRestore(ctx, j))
+	if err := a.beforeRemoval(domain); err != nil {
+		return err
+	}
+	return errors.Join(a.saveJournal(j), a.removeLeftovers(ctx, j))
 }
 
 // checkPreviousTables refuses to delete the tables that a site had before a restore, which
@@ -219,15 +227,25 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 	}
 	if !known {
 		// Whatever has these names is not from the panel, except for the markers of
-		// a deletion that was interrupted at its very end. If the record of all sites is lost, one of them
-		// can be all that still says a number, so that is written down first.
-		if err := a.rememberOthers(); err != nil {
-			slog.Warn("the numbers that others have cannot be written down", "error", err)
+		// a deletion that was interrupted at its very end. If the record of all sites is lost, they can be all that still
+		// says a number or that there was a site, so they stay until that is written down.
+		for _, name := range []string{endedMarker(domain), domain.String()} {
+			if there, err := a.exists(markerPath(name)); err != nil {
+				return err
+			} else if there {
+				if err := a.beforeRemoval(domain); err != nil {
+					return err
+				}
+				break
+			}
 		}
 		if err := a.remove(markerPath(endedMarker(domain))); err != nil {
 			return err
 		}
 		return a.remove(markerPath(domain.String()))
+	}
+	if err := a.beforeRemoval(domain); err != nil {
+		return err
 	}
 	user := ident.DeriveSiteUser(domain).String()
 	accts, err := a.loadAccounts()
