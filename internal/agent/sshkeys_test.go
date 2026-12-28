@@ -1804,6 +1804,7 @@ func TestTheRecordOfAnEarlierVersion(t *testing.T) {
 					t.Errorf("%s, %s: a shell without the sandbox", name, when)
 				}
 			}
+			log := captureLog(t)
 			if first == "loop" {
 				s.watchSSH(t.Context())
 				check("after the loop", tt.looped)
@@ -1814,6 +1815,13 @@ func TestTheRecordOfAnEarlierVersion(t *testing.T) {
 			s.reset()
 			s.UpdateSSH(t.Context())
 			check("after the start", tt.started)
+			if !tt.started { // the page of the keys, the one of the site and the log name the file and the command
+				for what, text := range map[string]string{"the keys": s.keysStatus(spec).Problem, "the site": strings.Join(s.status(spec).Drift, "\n"), "the log": log.String()} {
+					if !strings.Contains(text, other+" was changed") || !strings.Contains(text, "systemctl reload ssh") || !strings.Contains(text, "nobody can log in to this site") {
+						t.Errorf("%s: %s says %q", name, what, text)
+					}
+				}
+			}
 			if first == "start" && tt.started && slices.Contains(s.lines(), systemctl+" stop user-20000.slice") {
 				t.Errorf("%s: sessions ended", name)
 			}

@@ -509,7 +509,24 @@ func (a *Agent) sshDoubt(ctx context.Context, user string) string {
 			return err.Error()
 		}
 	}
-	return a.sshUnread(conf, broken)
+	unread := a.sshUnread(conf, broken)
+	if unread == notRead {
+		unread, _ = a.whyNotReloaded(ctx, conf, unread)
+	}
+	return unread
+}
+
+// whyNotReloaded adds to what sshUnread has said what keeps the agent from reloading sshd, and so what the owner has to do: mostly
+// a file that he has changed. possible says that nothing does.
+func (a *Agent) whyNotReloaded(ctx context.Context, conf sshd.Config, unread string) (why string, possible bool) {
+	_, err := a.checkSSHServer(ctx, a.dropInUnread(conf))
+	if err == nil {
+		return unread, true
+	}
+	if reported, ok := errors.AsType[*rpc.Error](err); ok && !strings.Contains(reported.Message, unread) {
+		unread += ": " + reported.Message
+	}
+	return unread, false
 }
 
 // sshFiles returns the files of the configuration of sshd, without the drop-in.
@@ -1355,14 +1372,11 @@ func (a *Agent) sshProblem(ctx context.Context, user string, uid int) (problem s
 	}
 	if unread := a.sshUnread(conf, broken); unread != "" {
 		// Applying the keys reloads sshd, unless that would do more.
-		_, err := a.checkSSHServer(ctx, a.dropInUnread(conf))
-		if err == nil {
+		why, possible := a.whyNotReloaded(ctx, conf, unread)
+		if possible {
 			return withoutShell(unread) + remedy, true, nil
 		}
-		if reported, ok := errors.AsType[*rpc.Error](err); ok && !strings.Contains(reported.Message, unread) {
-			unread += ": " + reported.Message
-		}
-		return withoutShell(unread), false, nil
+		return withoutShell(why), false, nil
 	}
 	if broken != nil {
 		return "", false, rpc.Failed("cannot read the configuration of the SSH server", broken)
