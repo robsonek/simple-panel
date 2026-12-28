@@ -631,7 +631,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 	return lines
 }
 
-// patient lets the answer to a request take longer than the server allows otherwise. nginx waits for 75 seconds.
+// patient lets the answer to a request take longer than the server allows otherwise. nginx waits longer still, see panel.conf.tmpl.
 func patient(w http.ResponseWriter, limit time.Duration) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit)) // without it, the answer only comes too late
 }

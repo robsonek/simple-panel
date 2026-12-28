@@ -84,7 +84,7 @@ func newServer(d Deps) *server {
 		agentTimeout:    2 * time.Second,
 		databaseTimeout: api.DBSecretTimeout,
 		networkTimeout:  api.SiteNetworkWait + 2*time.Second,
-		backupTimeout:   api.BackupNetworkWait + 3*time.Second,
+		backupTimeout:   api.BackupNetworkAnswer + 2*time.Second,
 		now:             time.Now,
 		static:          loadStatic(),
 		mux:             http.NewServeMux(),

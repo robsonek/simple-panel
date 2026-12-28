@@ -530,7 +530,7 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 		}
 		return res
 	}
-	wantText(t, "the form", p.get(sitePath(p.site())+"/backups"), "The panel reads the backup next, which can take a minute")
+	wantText(t, "the form", p.get(sitePath(p.site())+"/backups"), "The panel reads the backup next, which can take a minute and a half")
 	wantText(t, "open", ask(api.BackupNetwork{}, nil), "Reaches in the network: everything on this server and in its private networks. It was open then.")
 	wantText(t, "closed", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}}, nil), "Reaches in the network: the internet, its databases, the websites on this server (not over HTTP/3) and name servers. It was closed then.")
 	wantText(t, "with exceptions", ask(api.BackupNetwork{
@@ -578,8 +578,20 @@ func TestABackupThatIsReadForTooLong(t *testing.T) {
 	}))
 	p.backupTimeout = 50 * time.Millisecond
 	wantText(t, "the question", p.panel.change(page, missingPath), "The backup could not be read in time.")
-	if limit := newPanel(t).backupTimeout; limit <= api.BackupNetworkWait || limit+15*time.Second > 80*time.Second {
-		t.Errorf("the panel waits for %s, the agent for %s, and nginx for 75 seconds", limit, api.BackupNetworkWait)
+	// nginx has to wait for all of the page: what it asks before and afterwards takes some seconds more.
+	template, err := os.ReadFile("../agent/templates/panel.conf.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seconds int
+	if _, line, ok := strings.Cut(string(template), "proxy_read_timeout "); ok {
+		if _, err := fmt.Sscanf(line, "%ds;", &seconds); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nginx := time.Duration(seconds) * time.Second
+	if limit := newPanel(t).backupTimeout; limit <= api.BackupNetworkAnswer || limit+20*time.Second > nginx {
+		t.Errorf("the panel waits for %s, the agent takes up to %s, and nginx waits for %s", limit, api.BackupNetworkAnswer, nginx)
 	}
 }
 

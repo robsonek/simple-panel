@@ -44,7 +44,7 @@
     {{with .Blocked}}<p>{{.}}</p>{{end}}
     {{with .Last}}{{template "last-restore" .}}{{end}}
     {{template "select" (args "name" "backup" "label" "Backup" "options" .Choices "error" .Error "hint" .Advice)}}
-    <p>The panel reads the backup next, which can take a minute if it is in the remote place. You then confirm with a code.</p>
+    <p>The panel reads the backup next, which can take a minute and a half if it is in the remote place. You then confirm with a code.</p>
     <div><button class="btn btn-primary">Continue</button></div>
     {{- end}}
   </section>
