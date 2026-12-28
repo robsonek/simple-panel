@@ -22,9 +22,6 @@ import (
 // off: they have to outlast somebody who has taken over the panel. The pages say what
 // root can do on the server.
 
-// shownBackups is how many backups of a site are in the first list.
-const shownBackups = 20
-
 // backupAgeLimit returns the age of the last complete backup from which on the pages warn: once two in a row are
 // missing. It is never less than six hours, because an upload can take that long, and the next run waits for it.
 // If it is not known how often backups are made, it is that of a daily one.
@@ -274,7 +271,8 @@ func runsFor(list api.BackupList, missing bool) bool {
 // siteBackup is a backup of a site in a list.
 type siteBackup struct {
 	api.BackupSnapshot
-	Where, Remark string
+	Remarks []texts.Text // about how it is not like the others
+	inText  []texts.Text // the same within a sentence
 }
 
 // Value names the backup in a form.
@@ -283,13 +281,23 @@ func (b siteBackup) Value() string { return b.Place + " " + b.ID }
 // Short is its ID as the commands on the server show it.
 func (b siteBackup) Short() string { return b.ID[:min(len(b.ID), 8)] }
 
-// label tells it from any other one, also of the same minute.
-func (b siteBackup) label() string {
-	text := b.Time.UTC().Format("2 Jan 2006, 15:04:05 UTC") + ", " + strings.ToLower(b.Where) + ", ID " + b.Short()
-	if b.Remark != "" {
-		text += ", " + strings.ToLower(b.Remark)
+// Where is the place.
+func (b siteBackup) Where() texts.Text { return placeTitle(b.Place) }
+
+// label tells it from any other one, also of the same minute, within a sentence.
+func (b siteBackup) label() texts.Text {
+	place, day, clock := texts.Of("sites_backups.in_text_local"), texts.Day(b.Time.UTC()), b.Time.UTC().Format("15:04:05")
+	if b.Place == api.BackupRemote {
+		place = texts.Of("sites_backups.in_text_remote")
 	}
-	return text
+	if len(b.inText) == 0 {
+		return texts.Of("sites_backups.label", "day", day, "clock", clock, "place", place, "id", b.Short())
+	}
+	remark := b.inText[0]
+	if len(b.inText) > 1 {
+		remark = texts.Of("sites_backups.two_remarks", "first", remark, "second", b.inText[1])
+	}
+	return texts.Of("sites_backups.label_with", "day", day, "clock", clock, "place", place, "id", b.Short(), "remark", remark)
 }
 
 func backupTime(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") }
@@ -303,26 +311,59 @@ const (
 
 // backupsTab is the data of the Backups tab of a site.
 type backupsTab struct {
-	Unknown       string // why nothing is known
-	List          api.BackupList
-	Places        []sitePlace
-	Recent, Older []siteBackup
-	Choices       []option // of backups to restore
-	What          string   // is to be restored
-	Kept          string   // for how long
-	Beyond        string   // which ones stay for longer, or ""
-	Error         string   // about the backup or what is to be restored
-	Locked        string   // why the forms cannot be used, see lockReason
-	Restored      *lastRestore
-	Blocked       string          // why the forms cannot be used at present, whatever the reason
-	Runs          bool            // a backup or a restore that this page waits for
-	Missing       *missingRestore // instead of the forms if the server does not have the site
+	Unknown  texts.Text // why nothing is known, or nil
+	List     api.BackupList
+	Places   []sitePlace
+	Kept     []keptIn
+	Every    texts.Text // how often everything is backed up
+	Backups  []siteBackup
+	Choices  []option   // of backups to restore
+	What     string     // is to be restored
+	Error    texts.Text // about the backup or what is to be restored
+	Locked   string     // why the forms cannot be used, see lockReason
+	Restored *lastRestore
+	Runs     bool            // a backup or a restore that this page waits for
+	Missing  *missingRestore // instead of the forms if the server does not have the site
 }
 
-// sitePlace is how the backups of the site go in a place. Site is nil if there was none.
+// sitePlace is how the backups of the site go in a place.
 type sitePlace struct {
-	Site  *api.BackupSite
-	Title string
+	Title texts.Text
+	statusLabel
+	Says texts.Text // or nil
+}
+
+// siteInPlace says how a site is saved in a place. "Saved" is only true if its last backup has everything, is recent, and
+// nothing is known against it.
+func siteInPlace(list api.BackupList, p api.BackupPlace, now time.Time) sitePlace {
+	row, one := sitePlace{Title: placeTitle(p.Name)}, p.Site
+	i := slices.IndexFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == p.Name })
+	switch {
+	case one != nil:
+		reason, last := oneReason(one.Error+"\n"+one.Note), lastSaved(*one)
+		switch {
+		case last.IsZero():
+			row.Says = texts.Of("sites_backups.reason_none", "reason", reason)
+		case one.Error == "" && one.Note == "":
+			row.Says = texts.Of("sites_backups.last", "time", last)
+		case len(one.Lacks) > 0:
+			row.Says = texts.Of("sites_backups.reason_last_but", "reason", reason, "time", last)
+		default:
+			row.Says = texts.Of("sites_backups.reason_last", "reason", reason, "time", last)
+		}
+		row.statusLabel = statusLabel{texts.Of("sites_backups.saved"), "status-green"}
+		if troubles := siteTroubles(*one, one.Error == "" && now.Sub(last) > backupAgeLimit(list.Hours), now); len(troubles) > 0 {
+			row.statusLabel = troubles[0]
+		}
+	case i >= 0: // the place knows nothing of how the last one went, for example after the server was lost
+		row.statusLabel, row.Says = statusLabel{texts.Of("sites_backups.not_known"), "status-secondary"}, texts.Of("sites_backups.last", "time", list.Snapshots[i].Time)
+	default:
+		row.statusLabel = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}
+	}
+	if p.CheckError != "" && (one != nil || i >= 0) {
+		row.statusLabel = statusLabel{texts.Of("backups.damaged"), "status-red"}
+	}
+	return row
 }
 
 // lastRestore is how the last restore of a site went.
@@ -337,11 +378,11 @@ func describeRestore(list api.BackupList) *lastRestore {
 	case r == nil || r.Ended.IsZero() && list.Running:
 		return nil
 	case r.Ended.IsZero():
-		return &lastRestore{*r, statusLabel{"Cut off", "status-orange"}}
+		return &lastRestore{*r, statusLabel{texts.Of("sites_backups.cut_off"), "status-orange"}}
 	case r.Error != "":
-		return &lastRestore{*r, statusLabel{"Failed", "status-red"}}
+		return &lastRestore{*r, statusLabel{texts.Of("sites_backups.failed"), "status-red"}}
 	default:
-		return &lastRestore{*r, statusLabel{"Succeeded", "status-green"}}
+		return &lastRestore{*r, statusLabel{texts.Of("sites_backups.succeeded"), "status-green"}}
 	}
 }
 
@@ -350,69 +391,58 @@ func (s *server) siteBackupsPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderSiteBackups(w, r, http.StatusOK, site, "", "")
+	return s.renderSiteBackups(w, r, http.StatusOK, site, nil, nil)
 }
 
-func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice, problem string) error {
+func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice, problem texts.Text) error {
 	tab := backupsTab{Error: problem, What: restoreBoth, Locked: s.lockReason(r.Context(), site)}
 	if what := r.PostForm.Get("what"); what != "" {
 		tab.What = what
 	}
 	list, err := s.backupList(r.Context(), &site)
 	if err != nil {
-		tab.Unknown = agentProblem(err) + " The backups of the site could not be listed."
+		tab.Unknown = texts.Of("sites_backups.not_listed", "why", aboutAgent(err))
 	}
-	tab.List, tab.Kept, tab.Beyond, tab.Restored = list, keptFor(list), keptBeyond(list), describeRestore(list)
+	tab.List, tab.Restored, tab.Backups = list, describeRestore(list), describeBackups(list.Snapshots)
+	tab.Kept, _ = keptWhere(list.Places)
+	tab.Every = intervalName(list.Hours)
 	for _, p := range list.Places {
-		tab.Places = append(tab.Places, sitePlace{p.Site, placeNames[p.Name]})
+		tab.Places = append(tab.Places, siteInPlace(list, p, s.now()))
 	}
-	tab.Recent, tab.Older = describeBackups(list.Snapshots)
 	chosen := r.PostForm.Get("backup")
-	switch {
-	case err == nil && list.Ready && s.absent(r.Context(), site.Spec.Domain):
+	if err == nil && list.Ready && s.absent(r.Context(), site.Spec.Domain) {
 		tab.Missing, tab.Locked = restoreOf(site.Spec.Domain, &site, list, chosen, problem), ""
 		if site.Status() == store.SiteAttention {
 			tab.Missing.leaveOut(site.Job)
 		}
-	case tab.Locked != "":
-		tab.Blocked = tab.Locked
-	case site.Status() == store.SiteWorking:
-		tab.Blocked = "A job of this site has not ended yet."
-	case list.Running:
-		tab.Blocked = "A backup or a restore is running."
 	}
 	tab.Runs = runsFor(list, tab.Missing != nil)
-	for i, snap := range list.Snapshots {
-		b := describeBackup(snap)
+	for i, b := range tab.Backups {
 		tab.Choices = append(tab.Choices, option{b.Value(), b.label(), b.Value() == chosen || chosen == "" && i == 0})
 	}
 	return s.renderSite(w, r, status, "sites_backups", site, notice, tab)
 }
 
-// describeBackups divides the backups of a site into those of the first list and the others.
-func describeBackups(snaps []api.BackupSnapshot) (recent, older []siteBackup) {
-	for i, snap := range snaps {
-		if i < shownBackups {
-			recent = append(recent, describeBackup(snap))
-		} else {
-			older = append(older, describeBackup(snap))
-		}
+func describeBackups(snaps []api.BackupSnapshot) (all []siteBackup) {
+	for _, snap := range snaps {
+		all = append(all, describeBackup(snap))
 	}
-	return recent, older
+	return all
 }
 
 func describeBackup(snap api.BackupSnapshot) siteBackup {
-	b := siteBackup{BackupSnapshot: snap, Where: placeNames[snap.Place]}
+	b := siteBackup{BackupSnapshot: snap}
+	add := func(remark, inText texts.Text) {
+		b.Remarks, b.inText = append(b.Remarks, remark), append(b.inText, inText)
+	}
 	switch snap.Reason {
 	case api.BackupBeforeRestore:
-		b.Remark = "Before a restore"
+		add(texts.Of("sites_backups.before_restore"), texts.Of("sites_backups.in_text_before_restore"))
 	case api.BackupBeforeDeletion:
-		b.Remark = "Before a deletion"
+		add(texts.Of("sites_backups.before_deletion"), texts.Of("sites_backups.in_text_before_deletion"))
 	}
-	if snap.Lacking {
-		// MariaDB did not have it any more then.
-		b.Remark = strings.TrimPrefix(b.Remark+", lacks a database", ", ")
-		b.Remark = strings.ToUpper(b.Remark[:1]) + b.Remark[1:]
+	if snap.Lacking { // MariaDB did not have it any more then
+		add(texts.Of("sites_backups.lacks_database"), texts.Of("sites_backups.in_text_lacks_database"))
 	}
 	return b
 }
@@ -422,11 +452,11 @@ func describeBackup(snap api.BackupSnapshot) siteBackup {
 func (s *server) refuseBackupForm(w http.ResponseWriter, r *http.Request, site store.Site) (refused bool, err error) {
 	switch {
 	case versionOf(r) != site.Version():
-		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, "This site was changed meanwhile, so nothing was done. This is its current state.", "")
+		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, texts.Of("sites_backups.changed_meanwhile"), nil)
 	case site.Status() == store.SiteWorking:
-		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, "A job of this site has not ended yet, so nothing was done. Send the form again once it has.", "")
+		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, texts.Of("sites_backups.job_not_ended"), nil)
 	case s.lockReason(r.Context(), site) != "":
-		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, "", "")
+		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, nil, nil)
 	}
 	return false, nil
 }
@@ -444,7 +474,7 @@ func (s *server) runSiteBackup(w http.ResponseWriter, r *http.Request) error {
 
 // restoreRequest reads the form that restores a backup. Unless the backup exists, the
 // problem says what is wrong.
-func (s *server) restoreRequest(r *http.Request, site store.Site) (req api.BackupRestore, backup siteBackup, problem string) {
+func (s *server) restoreRequest(r *http.Request, site store.Site) (req api.BackupRestore, backup siteBackup, problem texts.Text) {
 	req.Site = site.Spec.Domain
 	switch r.PostForm.Get("what") {
 	case restoreBoth:
@@ -454,18 +484,18 @@ func (s *server) restoreRequest(r *http.Request, site store.Site) (req api.Backu
 	case restoreDatabases:
 		req.Databases = true
 	default:
-		return req, backup, "Choose what to restore."
+		return req, backup, texts.Of("sites_backups.choose_what")
 	}
 	list, err := s.backupList(r.Context(), &site)
 	if err != nil {
-		return req, backup, agentProblem(err) + " Nothing was restored."
+		return req, backup, texts.Of("sites_backups.nothing_restored", "why", aboutAgent(err))
 	}
 	req.Place, req.Snapshot, _ = strings.Cut(r.PostForm.Get("backup"), " ")
 	i := slices.IndexFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == req.Place && snap.ID == req.Snapshot })
 	if i < 0 {
-		return req, backup, "This backup does not exist any more. Choose another one."
+		return req, backup, texts.Of("sites_backups.backup_gone")
 	}
-	return req, describeBackup(list.Snapshots[i]), ""
+	return req, describeBackup(list.Snapshots[i]), nil
 }
 
 // prepareRestore checks everything about a restore except the code.
@@ -478,8 +508,8 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 		return "", false, err
 	}
 	req, backup, problem := s.restoreRequest(r, site)
-	if problem != "" {
-		return "", false, s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, "", problem)
+	if problem != nil {
+		return "", false, s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, nil, problem)
 	}
 	redis, err := s.redisNamesOf(r.Context(), site)
 	if err != nil {
@@ -494,42 +524,34 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 
 // restoreQuestion says in a few points what a restore does. The page "Backups" of the documentation has the rest.
 func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, redis hasRedis, programs hasPrograms) string {
-	const databases = "the content of its databases, also of one that was deleted since then"
-	files := "all files in " + path.Join(api.WebDir, site.Spec.Domain.String())
-	replaced := files + ", and " + databases
-	var stays string
+	var replaced, stays texts.Text
 	switch {
 	case req.Files && req.Databases:
-		replaced += ". Changes by hand to the files of its configuration go as well"
-		stays = "its settings, cron jobs, programs and SSH keys, and a database that is not in the backup"
+		replaced, stays = texts.Of("sites_backups.ask_replaced", "path", path.Join(api.WebDir, site.Spec.Domain.String())), texts.Of("sites_backups.ask_stays")
 	case req.Files:
-		replaced = files
-		stays = "its settings, cron jobs, programs, SSH keys and databases. But the databases get the passwords that they had then, because the files have those"
-		if redis.some() {
-			stays += ". Its Redis stays with all of its data"
-		}
+		replaced, stays = texts.Of("sites_backups.ask_replaced_files", "path", path.Join(api.WebDir, site.Spec.Domain.String())), texts.Of("sites_backups.ask_stays_files")
 	default:
-		replaced = databases
-		stays = "its files, settings, cron jobs, programs and SSH keys, and a database that is not in the backup"
+		replaced, stays = texts.Of("sites_backups.ask_replaced_databases"), texts.Of("sites_backups.ask_stays_databases")
 	}
-	points := []string{
-		"This restores " + site.Spec.Domain.String() + " from the backup of " + backup.label() + ". The site is off for a moment at the end.",
-		"- Replaced: " + replaced + ".",
-		"- Stays: " + stays + ".",
+	lines := []string{inQuestion(texts.Of("sites_backups.ask_restore", "site", site.Spec.Domain, "backup", backup.label())), point(replaced)}
+	if req.Files && !req.Databases && redis.some() {
+		lines = append(lines, point(stays, texts.Of("sites_backups.ask_redis_stays")))
+	} else {
+		lines = append(lines, point(stays))
 	}
-	if emptied := "its Redis"; req.Databases && (redis.some() || redis.Unknown) {
-		if !redis.some() {
-			emptied += ", if it has any"
-		}
-		points = append(points, "- Emptied: "+emptied+", with the jobs and sessions in it. No backup has them.")
+	switch {
+	case req.Databases && redis.some():
+		lines = append(lines, point(texts.Of("sites_backups.ask_redis_emptied")))
+	case req.Databases && redis.Unknown:
+		lines = append(lines, point(texts.Of("sites_backups.ask_any_redis_emptied")))
 	}
 	if site.Spec.Enabled && (programs.some || programs.unknown) {
-		points = append(points, "- Cut off: what its programs do not finish within 30 seconds.")
+		lines = append(lines, point(texts.Of("sites_backups.ask_cut_off")))
 	}
 	if site.Spec.Enabled {
-		points = append(points, "- Can be lost: what changes there while this runs, such as a new order. That can take an hour for a large site. If it matters, disable the site under Settings first, and enable it again afterwards.")
+		lines = append(lines, point(texts.Of("sites_backups.ask_lost")))
 	}
-	return strings.Join(append(points, "- Way back: a backup of the present state, which is made first. If that fails, nothing is restored."), "\n")
+	return strings.Join(append(lines, point(texts.Of("sites_backups.ask_way_back"))), "\n")
 }
 
 // restoreBackup runs after prepareRestore and with a valid code.
@@ -539,8 +561,8 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	req, backup, problem := s.restoreRequest(r, site)
-	if problem != "" {
-		return s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, "", problem)
+	if problem != nil {
+		return s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, nil, problem)
 	}
 	what := "the files and databases"
 	if !req.Databases {

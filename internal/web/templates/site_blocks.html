@@ -38,14 +38,14 @@
 <fieldset{{if .Blocked}} disabled{{end}}>
   <input type="hidden" name="version" value="{{.Version}}">
   <section class="card-body">
-    <h2>Restore</h2>
-    <p{{if not .Choices}} class="mb-0"{{end}}>{{.Text}}</p>
+    <h2>{{text "backups_restore.restore"}}</h2>
+    <p{{if not .Choices}} class="mb-0"{{end}}>{{say .Text}}</p>
     {{if .Choices -}}
-    {{with .Blocked}}<p>{{.}}</p>{{end}}
+    {{with .Blocked}}<p>{{say .}}</p>{{end}}
     {{with .Last}}{{template "last-restore" .}}{{end}}
-    {{template "select" (args "name" "backup" "label" "Backup" "options" .Choices "error" .Error "hint" .Advice)}}
-    <p>The panel reads the backup next, which can take a minute and a half if it is in the remote place. You then confirm with a code.</p>
-    <div><button class="btn btn-primary">Continue</button></div>
+    {{template "select" (args "name" "backup" "label" (text "backups_restore.backup") "options" .Choices "error" .Error "hint" .Advice)}}
+    <p>{{text "backups_restore.takes_time"}}</p>
+    <div><button class="btn btn-primary">{{text "backups_restore.continue"}}</button></div>
     {{- end}}
   </section>
 </fieldset>
@@ -55,37 +55,43 @@
 {{/* How the last restore of a site went. Argument: a lastRestore. */}}
 {{define "last-restore" -}}
 <dl class="facts mb-3">
-  <div><dt>Last restore</dt><dd>{{template "time" .Began}} {{template "status-label" .}}</dd></div>
-  {{with .Error}}<div><dt>Reason</dt><dd class="multiline">{{.}}</dd></div>{{end}}
+  <div><dt>{{text "sites_backups.last_restore"}}</dt><dd>{{template "time" .Began}} {{template "status-label" .}}</dd></div>
+  {{with .Error}}<div><dt>{{text "sites_backups.reason"}}</dt><dd>{{say (oneReason .)}}</dd></div>{{end}}
 </dl>
 {{- end}}
 
-{{/* Argument: a list of siteBackup. */}}
-{{define "backup-table" -}}
-<table class="table table-vcenter card-table list-table backup-table">
-  <thead><tr><th>Time</th><th>ID</th><th>Place</th><th>Size</th><th>Remark</th></tr></thead>
-  <tbody>
-    {{range . -}}
-    <tr>
-      <td class="list-title">{{template "time" .Time}}</td>
-      <td><code>{{.Short}}</code></td>
-      <td>{{.Where}}</td>
-      <td>{{size .Size}}</td>
-      <td>{{.Remark}}</td>
-    </tr>
-    {{end -}}
-  </tbody>
-</table>
-{{- end}}
+{{/* For how long backups are kept. Argument: a list of keptIn. */}}
+{{define "kept"}}{{range $i, $kept := .}}{{if $i}}<br>{{end}}{{with .Place}}{{say .}}: {{end}}{{if .All}}{{text "backups.kept_all"}}{{else if .Asks}}{{template "status-label" (args "Label" (text "backups.nobody_said") "Class" "status-orange")}} {{text "backups.nothing_deleted_there"}}{{else}}{{say .For}}{{end}}{{end}}{{end}}
 
-{{/* The backups after those of the first list. Argument: a list of siteBackup. */}}
-{{define "older-backups" -}}
-{{with . -}}
-<details class="more-rows">
-  <summary>{{len .}} older {{if eq (len .) 1}}backup{{else}}backups{{end}}</summary>
-  {{template "backup-table" .}}
-</details>
-{{- end}}
+{{/* All backups of a site, folded. Argument: a list of siteBackup, the newest first. */}}
+{{define "backup-list" -}}
+<section class="card form-card mb-3" id="backups" aria-labelledby="list-title">
+  <div class="card-body">
+    <h2 id="list-title">{{text "sites_backups.backups"}}</h2>
+    {{if . -}}
+    <details class="fold">
+      <summary>{{text "sites_backups.all_backups" "n" (len .) "time" (oldest .)}}</summary>
+      <p>{{text "sites_backups.each_has"}}</p>
+      <table class="table table-vcenter list-table backup-table mb-0">
+        <thead><tr><th>{{text "sites_backups.time"}}</th><th>{{text "sites_backups.id"}}</th><th>{{text "sites_backups.place"}}</th><th>{{text "sites_backups.size"}}</th><th>{{text "sites_backups.remark"}}</th></tr></thead>
+        <tbody>
+          {{range . -}}
+          <tr>
+            <td class="list-title">{{template "time" .Time}}</td>
+            <td><code>{{.Short}}</code></td>
+            <td>{{say .Where}}</td>
+            <td>{{size .Size}}</td>
+            <td>{{range $i, $remark := .Remarks}}{{if $i}}<br>{{end}}{{say $remark}}{{end}}</td>
+          </tr>
+          {{end -}}
+        </tbody>
+      </table>
+    </details>
+    {{- else -}}
+    <p class="mb-0">{{text "sites_backups.none"}}</p>
+    {{- end}}
+  </div>
+</section>
 {{- end}}
 
 {{/* The page of the documentation about this kind of site, if there is one. Argument: a store.Site. */}}
