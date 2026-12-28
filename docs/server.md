@@ -71,7 +71,7 @@ Every change of the server runs as a job. After you have saved something, the pa
 
 ## Restarting services
 
-The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. **Restart** first says what it interrupts, and begins once you confirm that. It then tests whether the service can start again with its present files, and otherwise leaves it running; only for cron there is no such test. For a service that does not run, the button is **Start**. That interrupts nothing, so it begins at once.
+The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. **Restart** first says what it interrupts, and begins once you confirm that. It then tests whether the service can start again with its present files, and otherwise leaves it running; only for cron there is no such test. For a service that does not run, the button is **Start**. That interrupts nothing, so it begins at once. If the service has come back by itself before the job begins, it is restarted.
 
 A restart of nginx interrupts all sites and the panel for a moment, and cuts off downloads that are running. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-the-reload-comes-last) for that. A restart of MariaDB takes the databases away for some seconds. It does not wait for the programs of the sites, so a job that is at work has to cope with that.
 
@@ -113,7 +113,7 @@ If you hide it, it stays hidden, also for further sites, until no site is open a
 
 ### The rules for the network
 
-The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. All sites run as usual there, but [no network of a site can be closed](sites.md#what-a-site-reaches): a new site is open there, and takes a code.
+The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. Elsewhere, the panel tries to load them again every few minutes. All sites run as usual there, but [no network of a site can be closed](sites.md#what-a-site-reaches): a new site is open there, and takes a code.
 
 ### The clock
 
@@ -151,7 +151,7 @@ The size is in the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yo
 sudo simple-panel server overcommit
 ```
 
-The page recommends this only if a site has [Redis](redis.md). When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written. Nothing is interrupted.
+The page recommends this only if a site has [Redis](redis.md). When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written: a crash loses what came since the last time, or the files of Redis grow and grow. Nothing is interrupted.
 
 The setting is `vm.overcommit_memory = 1` in the file `/etc/sysctl.d/95-overcommit.conf`, and counts for all programs of the server. The file is yours: neither the panel nor an update changes it. To go back, delete it and restart the server. If another file has the setting already, that one stays and no new one is made. If a file with a later name has another value, the command names it and changes nothing.
 
