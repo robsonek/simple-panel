@@ -871,6 +871,82 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 	nights("the own one given up", 144, 60)
 }
 
+// The file with the state is damaged, so it is not known which repository is in the place, and the answer in the
+// file is about a certain one. Whoever says the days alone must not lose the months by that.
+func TestAnAnswerWhoseRepositoryIsNotKnown(t *testing.T) {
+	const months = "local 14 days 12 months for %s\nremote not said\n"
+	start := func() (*server, *fakeRestic, string) {
+		t.Helper()
+		s, r, _ := backupServer(t)
+		s.backUp(t)
+		text := fmt.Sprintf(months, r.repos[localAddress].identity())
+		s.write(retentionPath, text)
+		s.write(backupStatePath, "{damaged")
+		return s, r, text
+	}
+	s, _, text := start()
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err == nil || !strings.Contains(err.Error(), "sudo simple-panel setup") || s.read(retentionPath) != text {
+		t.Errorf("error %v, the file has %q", err, s.read(retentionPath))
+	}
+	// The command that the message names is enough.
+	made, err := s.SetUpBackups(t.Context(), quiet)
+	if err != nil || !strings.Contains(made.Kept, "14 days, and the last one of each of the last 12 months") || s.read(retentionPath) != text {
+		t.Errorf("%+v, %v, %q", made, err, s.read(retentionPath))
+	}
+	if err := s.SetRetention(t.Context(), forDays(20), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.read(retentionPath); got != "local 20 days 12 months\nremote 20 days\n" {
+		t.Errorf("the file has %q", got)
+	}
+	// So is everything at once. What it means for the backups that are there needs the state, too.
+	s, _, _ = start()
+	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(14), Weeks: times(0), Months: times(3)}, quiet); err == nil || s.read(retentionPath) != "local 14 days 3 months\nremote 14 days 3 months\n" {
+		t.Errorf("everything at once: %v, %q", err, s.read(retentionPath))
+	}
+}
+
+// What the pages say about a place that waits is what is so now, and not what the last run has said.
+func TestThePagesKnowWhetherAPlaceWaits(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.repos[remoteAddress] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
+	connect := func(appendOnly bool) {
+		t.Helper()
+		config := s3Config()
+		config.AppendOnly = appendOnly
+		if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, RecoveryKey: "old key"}, quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shows := func(when string, asks, keepsAll bool, problem string) {
+		t.Helper()
+		if of := s.backups(t, "").Places[1]; of.AsksRetention != asks || of.KeepsAll != keepsAll || of.ExpiryError != problem {
+			t.Errorf("%s: asks %v, keeps all %v, %q", when, of.AsksRetention, of.KeepsAll, of.ExpiryError)
+		}
+	}
+	// This server deletes nothing there, so there is nothing to ask.
+	connect(true)
+	shows("append-only", false, true, "")
+	connect(false)
+	shows("connected", true, false, noRetention)
+	s.backUp(t)
+	shows("after a run", true, false, noRetention)
+	connect(true)
+	shows("append-only after a run", false, true, "")
+	connect(false)
+	// The place is away while root says it, so nothing is recorded about it. The answer counts nevertheless.
+	s.backUp(t)
+	r.fail["cat "+remoteAddress] = "Fatal: network is unreachable"
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.loadBackupState()
+	if err != nil || !waitsForRetention(state.place(api.BackupRemote).ExpiryError) {
+		t.Fatalf("%v: the last run has said %q", err, state.place(api.BackupRemote).ExpiryError)
+	}
+	shows("after the answer", false, false, "")
+}
+
 // It counts how the place came to this server, also if nothing in the backups tells of another one.
 func TestBackupsThatWereThereBefore(t *testing.T) {
 	const remote = "s3:https://s3.example/bucket/server1"

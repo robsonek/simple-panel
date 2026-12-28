@@ -91,26 +91,43 @@ func (a *Agent) retentions() (retentions, error) {
 	}
 	keeps := retentions{}
 	for place, x := range all {
-		if x.said && (x.of == "" || x.of == a.repositoryAt(place)) {
+		id := ""
+		if x.of != "" {
+			if id, err = a.repositoryAt(place); err != nil {
+				return nil, unknownRepository(place, err)
+			}
+		}
+		if x.counts(id) {
 			keeps[place] = x.keep
 		}
 	}
 	return keeps, nil
 }
 
-// repositoryAt returns the ID of the repository that a place has, or "" if there is none or it is not known.
-func (a *Agent) repositoryAt(place string) string {
-	if place == api.BackupRemote {
-		if r := a.remoteRepository(); r != nil {
-			return r.id // the settings are changed first and the state after that
-		}
-		return ""
-	}
+// unknownRepository says what to do if an answer cannot be compared with what is in the place. Whoever then says the
+// days alone would lose the weeks and months without a word.
+func unknownRepository(place string, err error) error {
+	return fmt.Errorf("the numbers that %s has for %s are about one repository, and it cannot be told whether it is the one that is there, because %s is damaged or new. Nothing was changed. The setup puts that right, so run it and try again: sudo simple-panel setup: %w", retentionPath, place, backupStatePath, err)
+}
+
+// repositoryAt returns the ID of the repository that a place has, or "" if there is none.
+func (a *Agent) repositoryAt(place string) (string, error) {
 	state, err := a.loadBackupState()
-	if err != nil {
-		return ""
+	id := ""
+	if err == nil {
+		id = state.place(place).Repository
 	}
-	return state.place(place).Repository
+	if place == api.BackupRemote {
+		r := a.remoteRepository()
+		if r == nil {
+			return "", nil
+		}
+		id = r.id // the settings are changed first and the state after that
+	}
+	if id != "" {
+		return id, nil
+	}
+	return "", errors.Join(errors.New("it is not known which repository is in this place now"), err)
 }
 
 // answers reads the file. As long as both places keep backups for the same days and for nothing else, it has
@@ -127,7 +144,7 @@ func (a *Agent) answers() (answers, error) {
 	if err != nil {
 		return nil, err
 	}
-	wrong := fmt.Errorf("%s is damaged: it has neither a number of days from %d on nor a whole line for each place", retentionPath, minRetention)
+	wrong := fmt.Errorf("%s is damaged: it has neither a number of days from %d on nor a whole line for each place, such as \"local 14 days\" and \"remote 14 days 8 weeks 12 months\"", retentionPath, minRetention)
 	text := strings.TrimSpace(string(data))
 	if days, err := strconv.Atoi(text); err == nil {
 		if days < minRetention {
@@ -198,7 +215,7 @@ func (all answers) format() []byte {
 
 // damagedRetention says what to do about a file that cannot be read. What it had is not taken for nothing.
 func damagedRetention(err error) error {
-	return fmt.Errorf("%w. Until it is right, no old backup is deleted and this changes nothing. Correct the file by hand: it needs two lines, one that begins with local and one with remote, for example \"local 14 days\" and \"remote 14 days 8 weeks 12 months\". If you do not know what it had for a place, write \"local waits\" or \"remote waits\": then nothing expires there until you say for how long to keep the backups. Then run this again", err)
+	return fmt.Errorf("%w. Until it is right, no old backup is deleted and this changes nothing. Correct the file by hand: it needs these two lines, with your numbers and nothing else. If you do not know what it had for a place, write \"local waits\" or \"remote waits\": then nothing expires there until you say for how long to keep the backups. Then run this again", err)
 }
 
 // changeAnswer changes what the file has about a place. The caller holds placesLock exclusively, so nobody expires
@@ -725,10 +742,11 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 		return fmt.Errorf("nothing was changed, because a backup deletes old ones right now; run this again: %w", err)
 	}
 	defer release()
+	// What is not said must not be taken for none, or all weekly and monthly backups would go.
+	complete := change.Days != nil && change.Weeks != nil && change.Months != nil && change.Only == ""
 	all, err := a.answers()
 	if err != nil {
-		// What is not said must not be taken for none, or all weekly and monthly backups would go.
-		if change.Days == nil || change.Weeks == nil || change.Months == nil || change.Only != "" {
+		if !complete {
 			return damagedRetention(err)
 		}
 		all = nil
@@ -736,9 +754,10 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, p rp
 	known := err == nil
 	before := retentions{}
 	if known {
-		if before, err = a.retentions(); err != nil {
+		if before, err = a.retentions(); err != nil && !complete {
 			return err
 		}
+		known = err == nil
 	}
 	after, err := change.after(before)
 	if err != nil {
