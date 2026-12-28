@@ -26,7 +26,8 @@ import (
 const backupUsage = `usage: simple-panel backup setup [FLAGS]            add or change the remote repository
        simple-panel backup forget-remote [--yes]   give up the remote repository; nothing in
                                                    it is deleted
-       simple-panel backup retention --days N      keep backups for N days, at least 3, and
+       simple-panel backup retention --days N [--only local|remote]
+                                                   keep backups for N days, at least 3, and
                                                    remove older ones from this server now
        simple-panel backup limit --hours N         give the backup of each site N hours in
                                                    each place, 6 unless you change it
@@ -55,30 +56,24 @@ backup setup asks for what is missing, or takes it from these flags:
   --unlock                         remove the locks of a server that is gone
   --non-interactive                do not ask`
 
+var backupCommands = map[string]func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error){
+	"setup":         backupSetup,
+	"forget-remote": backupForgetRemote,
+	"retention":     backupRetention,
+	"limit":         backupLimit,
+	"unlock":        backupUnlock,
+	"run":           backupRun,
+	"list":          backupList,
+	"restore":       backupRestore,
+}
+
 func backupCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, backupUsage)
 		return 2
 	}
-	var command func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error)
-	switch args[0] {
-	case "setup":
-		command = backupSetup
-	case "forget-remote":
-		command = backupForgetRemote
-	case "retention":
-		command = backupRetention
-	case "limit":
-		command = backupLimit
-	case "unlock":
-		command = backupUnlock
-	case "run":
-		command = backupRun
-	case "list":
-		command = backupList
-	case "restore":
-		command = backupRestore
-	default:
+	command := backupCommands[args[0]]
+	if command == nil {
 		fmt.Fprintln(stderr, backupUsage)
 		return 2
 	}
@@ -204,14 +199,22 @@ func forgotten(place operations.ForgottenRemote) string {
 
 func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {
 	days := flags.Int("days", 0, "")
+	only := ""
+	flags.Func("only", "", func(s string) error {
+		if s != api.BackupLocal && s != api.BackupRemote {
+			return errors.New("must be local or remote")
+		}
+		only = s
+		return nil
+	})
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err
 	}
 	return alone(func(ctx context.Context) error {
-		if err := operations.New(sysrun.Exec{}).SetRetention(ctx, *days, printTo(stdout)); err != nil {
+		if err := operations.New(sysrun.Exec{}).SetRetention(ctx, operations.RetentionChange{Days: days, Only: only}, printTo(stdout)); err != nil {
 			return err
 		}
-		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.retention", fmt.Sprintf("%d days", *days))
+		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.retention", strings.TrimSpace(fmt.Sprintf("%d days %s", *days, only)))
 		return nil
 	}), nil
 }

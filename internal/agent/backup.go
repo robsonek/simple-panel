@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -13,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -290,22 +290,6 @@ func (a *Agent) changeBackupState(change func(*backupState) error) error {
 	return a.writeJSON(backupStatePath, s)
 }
 
-// retention returns for how many days backups are kept.
-func (a *Agent) retention() (int, error) {
-	data, err := os.ReadFile(a.at(retentionPath))
-	if errors.Is(err, fs.ErrNotExist) {
-		return defaultRetention, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	days, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || days < minRetention {
-		return 0, fmt.Errorf("%s does not have a number of days from %d on", retentionPath, minRetention)
-	}
-	return days, nil
-}
-
 // backupsReady refuses to go on if this server has no repository.
 func (a *Agent) backupsReady() error {
 	ok, err := a.exists(localKeyPath)
@@ -413,6 +397,7 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 	case state == repositoryAnother:
 		// Somebody has put it there, for example from the disk of an earlier server, and runs
 		// the setup because of that.
+		before := repo.id
 		repo.id = ""
 		if _, err := a.probe(ctx, repo); err != nil {
 			return local, err
@@ -421,7 +406,10 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		if err != nil {
 			return local, err
 		}
-		if err := a.replacePlace(repo, found.good); err != nil {
+		if err := a.bindAnswer(repo, before, found.good); err != nil {
+			return local, err
+		}
+		if err := errors.Join(a.replacePlace(repo, found.good), a.freeAnswer(repo, found.good)); err != nil {
 			return local, err
 		}
 	case state == repositoryMissing:
@@ -441,7 +429,7 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		if _, err := a.probe(ctx, repo); err != nil {
 			return local, err
 		}
-		if err := a.replacePlace(repo, []snapshot{}); err != nil {
+		if err := errors.Join(a.replacePlace(repo, []snapshot{}), a.freeAnswer(repo, nil)); err != nil {
 			return local, err
 		}
 	case state == repositoryOtherKey:
@@ -453,18 +441,24 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 	case err != nil:
 		return local, err
 	}
-	days, err := a.retention()
+	// The state can be new, because it was damaged. An answer that is about one repository needs its ID.
+	if known, err := a.localRepository(); err != nil {
+		return local, err
+	} else if known.id == "" {
+		if err := a.changePlace(repo, func(*backupState, *placeState) error { return nil }); err != nil {
+			return local, err
+		}
+	}
+	keeps, err := a.retentions()
 	if err != nil {
 		return local, err
 	}
-	local.Kept = fmt.Sprintf("for %d days", days)
+	local.Kept = "for " + keeps.of(repo.place).String()
 	// Those of the panel tell more, but nobody waits for restic here.
 	if local.Elsewhere, err = a.elsewhereNote(repo, nil); err != nil {
 		return local, err
 	}
-	if known, err := a.exists(retentionPath); err != nil {
-		return local, err
-	} else if local.Elsewhere != "" && !known {
+	if _, said := keeps[repo.place]; local.Elsewhere != "" && !said {
 		local.Kept = "until you say for how long"
 	}
 	return local, nil
@@ -776,8 +770,9 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		return list, err
 	}
 	list.Ready = true
-	if list.RetentionDays, err = a.retention(); err != nil {
-		return list, err
+	all, err := a.answers()
+	if err != nil {
+		return list, rpc.Failed("It is not known for how long backups are kept, so none is deleted: "+err.Error(), err)
 	}
 	if list.Hours, err = a.scheduledHours(); err != nil {
 		return list, err
@@ -811,22 +806,10 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
 		described := describePlace(name, of, uids, req.Site)
-		described.Address = addresses[name]
-		// The last run has said so, or there was none yet since the place was connected. Either ends
-		// with the number of days.
-		waits := described.ExpiryError == noRetention
-		if waits {
-			described.ExpiryError = ""
-		}
-		waits = waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
-		if waits && !(name == api.BackupRemote && remote.AppendOnly) {
-			known, err := a.exists(retentionPath)
-			if err != nil {
-				return list, err
-			}
-			if !known {
-				described.AsksRetention, described.ExpiryError = true, noRetention
-			}
+		described.Address, described.Keep = addresses[name], all.keptIn(&repository{place: name, id: repositoryOf(name, of, remote)})
+		described.AsksRetention, described.ExpiryError = false, expiryProblem(state, all, name, of, remote)
+		if waitsForRetention(described.ExpiryError) {
+			described.AsksRetention = true
 		}
 		list.Places = append(list.Places, described)
 		if name == api.BackupRemote {
@@ -905,6 +888,28 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 	}
 	return list, nil
+}
+
+// repositoryOf returns the ID of the repository in a place: the settings are changed first and the state after that.
+func repositoryOf(name string, of *placeState, remote *RemoteConfig) string {
+	if name == api.BackupRemote {
+		return cmp.Or(remote.Repository, of.Repository)
+	}
+	return of.Repository
+}
+
+// expiryProblem returns why nothing expires in a place. That it waits for a number is not what the last run has
+// said: there may have been none yet since the place was connected, and the number ends it at once.
+func expiryProblem(state *backupState, all answers, name string, of *placeState, remote *RemoteConfig) string {
+	id, waits := repositoryOf(name, of, remote), waitsForRetention(of.ExpiryError)
+	elsewhere := waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
+	switch {
+	case !(name == api.BackupRemote && remote.AppendOnly) && all.asks(name, id, elsewhere):
+		return noRetention
+	case waits:
+		return ""
+	}
+	return of.ExpiryError
 }
 
 // restores reports whether a site is being restored. unit is what showUnits says about the service in

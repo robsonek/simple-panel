@@ -2,8 +2,10 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -117,13 +119,12 @@ func checkSnapshot(place, id string) error {
 
 // BackupList is the state of the backups of this server.
 type BackupList struct {
-	Ready         bool // there is a repository on this server
-	RetentionDays int
-	Hours         int       // see BackupSchedule
-	Next          time.Time // zero if none is scheduled, or for one of the next two reasons
-	NextLater     bool      // the timer has started a backup, and has its next time only once that has ended
-	NextUnknown   bool      // systemd does not tell
-	Running       bool      // of everything, or of the site that was asked for
+	Ready       bool      // there is a repository on this server
+	Hours       int       // see BackupSchedule
+	Next        time.Time // zero if none is scheduled, or for one of the next two reasons
+	NextLater   bool      // the timer has started a backup, and has its next time only once that has ended
+	NextUnknown bool      // systemd does not tell
+	Running     bool      // of everything, or of the site that was asked for
 	// Restoring: the site that was asked for is being restored. Running also counts backups, of
 	// which none has to do with a site that is not on the server.
 	Restoring bool
@@ -156,6 +157,8 @@ type BackupPlace struct {
 	CheckError  string // what the last check found
 	ExpiryError string // why no old backup was deleted in the last run
 	KeepsAll    bool   // this server never deletes anything there
+	// Keep says which backups stay there. It means nothing if KeepsAll or AsksRetention is set.
+	Keep BackupKeep
 	// AsksRetention: nothing expires there until root says for how long to keep backups.
 	AsksRetention bool
 	// Own is how the place does itself, which a single site cannot change. It is nil before the first run of
@@ -171,6 +174,49 @@ type PlaceItself struct {
 	LastSuccess time.Time
 	Error       string
 	Whole       bool // nothing could be saved there, of no site
+}
+
+// BackupKeep says which backups of each site stay in a place: all of the last days, and the newest one of
+// each of the last weeks and months that have one. After a time without any backup, these are not the present week
+// or month, nor those before it, so no text may say that.
+type BackupKeep struct {
+	Days          int
+	Weeks, Months int // 0 for none beyond the days
+}
+
+// String goes on after "kept for".
+func (k BackupKeep) String() string {
+	text := fmt.Sprintf("%d days", k.Days)
+	if beyond := k.Beyond(); beyond != "" {
+		text += ", and " + beyond
+	}
+	return text
+}
+
+// Beyond says which backups stay for longer than the days, or returns "" if none do.
+func (k BackupKeep) Beyond() string {
+	each := func(n int, name string) string {
+		if n == 1 {
+			return "the latest " + name + " that has one"
+		}
+		return fmt.Sprintf("each of the last %d %ss that have one", n, name)
+	}
+	var of []string
+	switch {
+	case k.Weeks > 1 && k.Months > 1:
+		of = []string{fmt.Sprintf("each of the last %d weeks and %d months that have one", k.Weeks, k.Months)}
+	default:
+		if k.Weeks > 0 {
+			of = append(of, each(k.Weeks, "week"))
+		}
+		if k.Months > 0 {
+			of = append(of, each(k.Months, "month"))
+		}
+	}
+	if len(of) == 0 {
+		return ""
+	}
+	return "the newest one of " + strings.Join(of, " and of ")
 }
 
 // BackupSite is how the backups of one site go.

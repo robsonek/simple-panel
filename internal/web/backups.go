@@ -50,13 +50,34 @@ func (s *server) backupsOf(ctx context.Context, domain ident.Domain) (api.Backup
 	return callAgent[api.BackupList](ctx, s, api.OpBackupList, api.BackupQuery{Site: &domain})
 }
 
-// keptFor says how long backups are kept.
+// keptFor says how long backups of a site are kept. That is about each of them, so it says nothing of
+// those that stay for longer, see keptBeyond.
 func keptFor(list api.BackupList) string {
-	days := fmt.Sprintf("%d days", list.RetentionDays)
-	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll || p.AsksRetention }) {
-		return "at least " + days
+	expires := func(p api.BackupPlace) bool { return !p.KeepsAll && !p.AsksRetention }
+	places := slices.DeleteFunc(slices.Clone(list.Places), func(p api.BackupPlace) bool { return !expires(p) })
+	if len(places) == 0 {
+		places = list.Places
 	}
-	return days
+	if len(places) == 0 {
+		return "a time that is not known"
+	}
+	days := func(a, b api.BackupPlace) int { return a.Keep.Days - b.Keep.Days }
+	least := slices.MinFunc(places, days).Keep.Days
+	if least != slices.MaxFunc(places, days).Keep.Days || !expires(places[0]) || len(places) < len(list.Places) {
+		return fmt.Sprintf("at least %d days", least)
+	}
+	return fmt.Sprintf("%d days", least)
+}
+
+// keptBeyond says which backups of a site that is on the server stay for longer than that, or returns "".
+func keptBeyond(list api.BackupList) string {
+	var all []string
+	for _, p := range list.Places {
+		if beyond := p.Keep.Beyond(); beyond != "" && !p.KeepsAll && !p.AsksRetention {
+			all = append(all, fmt.Sprintf("%s (%s)", beyond, strings.ToLower(placeNames[p.Name])))
+		}
+	}
+	return strings.Join(all, ", and ")
 }
 
 // backupPlace is a repository as the pages show it.
@@ -113,7 +134,19 @@ func describeDeleted(list api.BackupList, d api.DeletedSite) deletedSite {
 	if d.Expires && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool {
 		return slices.Contains(d.Places, p.Name) && (p.KeepsAll || p.AsksRetention)
 	}) {
-		site.Until = d.Last.AddDate(0, 0, list.RetentionDays)
+		// In each place all go once the last one there is older than its days, whatever is kept of a site
+		// that is on the server.
+		for i, name := range d.Places {
+			last := d.Last
+			if i < len(d.Newest) {
+				last = d.Newest[i].Time
+			}
+			for _, p := range list.Places {
+				if until := last.AddDate(0, 0, p.Keep.Days); p.Name == name && until.After(site.Until) {
+					site.Until = until
+				}
+			}
+		}
 	}
 	return site
 }
@@ -143,7 +176,7 @@ func (s *server) backupsLeft(ctx context.Context, domain ident.Domain) string {
 type backupsView struct {
 	Unknown   string // why nothing is known
 	List      api.BackupList
-	Asks      bool // for how many days backups are to be kept
+	Days      string // for how many backups are kept, for the command that changes it, or N
 	Places    []backupPlace
 	NoRemote  bool
 	Deleted   []deletedSite
@@ -180,7 +213,12 @@ func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status in
 		view.Unknown = agentProblem(err) + " The state of the backups is therefore not known."
 	}
 	view.List, view.Intervals = list, intervals(list.Hours)
-	view.Asks = slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.AsksRetention })
+	view.Days = "N"
+	if len(list.Places) > 0 && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool {
+		return p.AsksRetention || p.Keep.Days != list.Places[0].Keep.Days
+	}) {
+		view.Days = strconv.Itoa(list.Places[0].Keep.Days)
+	}
 	for _, p := range list.Places {
 		view.Places = append(view.Places, s.describePlace(p, backupAgeLimit(list.Hours)))
 	}
@@ -303,6 +341,7 @@ type backupsTab struct {
 	Choices       []option // of backups to restore
 	What          string   // is to be restored
 	Kept          string   // for how long
+	Beyond        string   // which ones stay for longer, or ""
 	Error         string   // about the backup or what is to be restored
 	Locked        string   // why the forms cannot be used, see lockReason
 	Restored      *lastRestore
@@ -348,7 +387,7 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	if err != nil {
 		tab.Unknown = agentProblem(err) + " The backups of the site could not be listed."
 	}
-	tab.List, tab.Kept, tab.Restored = list, keptFor(list), describeRestore(list)
+	tab.List, tab.Kept, tab.Beyond, tab.Restored = list, keptFor(list), keptBeyond(list), describeRestore(list)
 	for _, p := range list.Places {
 		tab.Places = append(tab.Places, s.describePlace(p, backupAgeLimit(list.Hours)))
 	}
@@ -548,11 +587,14 @@ func (s *server) afterDeletion(ctx context.Context, site store.Site) string {
 	case !list.Ready:
 		return "There are no backups on this server yet, and without a last one the panel does not delete a site. To set them up, run on the server: sudo simple-panel setup"
 	}
-	except := ""
+	except, others := "", "a server that was lost"
+	if keptBeyond(list) != "" {
+		others = "weeks and months and of " + others
+	}
 	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll }) {
 		except = ". In the remote place, this server deletes nothing"
 	}
-	return first + "The backup is kept for " + keptFor(list) + ". After that, all earlier backups of " + site.Spec.Domain.String() + " are deleted together with it, also those of a server that was lost" + except + ". " + restore
+	return first + "The backup is kept for " + keptFor(list) + ". After that, all earlier backups of " + site.Spec.Domain.String() + " are deleted together with it, also those of " + others + except + ". " + restore
 }
 
 // databaseAfterDeletion says what remains of a database once it is deleted.
@@ -564,7 +606,11 @@ func (s *server) databaseAfterDeletion(ctx context.Context, site store.Site) str
 	case len(list.Snapshots) == 0:
 		return "There is no backup of this site, so this cannot be undone."
 	}
-	return fmt.Sprintf("Only what was in it at the last backup of the site, from %s, can be restored, as long as that is kept (%s).", backupTime(list.Snapshots[0].Time), keptFor(list))
+	kept := keptFor(list)
+	if beyond := keptBeyond(list); beyond != "" {
+		kept += "; for longer stays " + beyond
+	}
+	return fmt.Sprintf("Only what was in it at the last backup of the site, from %s, can be restored, as long as that is kept (%s).", backupTime(list.Snapshots[0].Time), kept)
 }
 
 // importSites stores the sites that are on the server but not in the database of the

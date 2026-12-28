@@ -65,7 +65,7 @@ What stays, for each site by itself:
 
 So if the backups of a site stop working, or if the whole server is lost, the old ones stay, however old they get. When they start again after a long pause, or on a new server, the first new one does not push the old ones out: each day with a new backup takes the place of one old day. Within about two weeks you have to notice that something was wrong with the new ones. A backup that a restore has made of the state before it counts for a day only if that day has no other.
 
-To keep backups for another time, at least 3 days, run `sudo simple-panel backup retention --days 30`. That also removes at once from the server what is too old then, and with the next backup of everything from the remote place. The newest backup of every site stays in any case.
+To keep backups for another time, at least 3 days, run `sudo simple-panel backup retention --days 30`. That also removes at once from the server what is too old then, and with the next backup of everything from the remote place. For only one of the two, add `--only local` or `--only remote`. The newest backup of every site stays in any case.
 
 Only for a site that was deleted in the panel or with `simple-panel site delete`, all backups go in the end: once the last one, which was made for the deletion, is older than 14 days. Until then the rules above hold for it as well. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand). The same is true everywhere if you delete a site with `--without-backup`, and then `backup restore --all` on a new server also brings the site back.
 

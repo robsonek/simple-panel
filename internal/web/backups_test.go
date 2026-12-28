@@ -32,10 +32,10 @@ func newBackupPanel(t *testing.T) *backupPanel {
 	p.now = func() time.Time { return p.time }
 	hour := func(n int) time.Time { return p.time.Add(time.Duration(n) * time.Hour) }
 	p.list = api.BackupList{
-		Ready: true, RetentionDays: 14, Hours: 24, Next: hour(16),
+		Ready: true, Hours: 24, Next: hour(16),
 		Places: []api.BackupPlace{
-			{Name: api.BackupLocal, LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
-			{Name: api.BackupRemote, Address: "sftp://backup@storage.example:22/panel/server1", LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
+			{Name: api.BackupLocal, Keep: api.BackupKeep{Days: 14}, LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
+			{Name: api.BackupRemote, Keep: api.BackupKeep{Days: 14}, Address: "sftp://backup@storage.example:22/panel/server1", LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
 		},
 	}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
@@ -566,6 +566,38 @@ func TestTryingAgainNamesEarlierBackups(t *testing.T) {
 	if res := p.post(path+"/apply", "version", p.version()); res.StatusCode != 303 {
 		t.Errorf("no code is needed: %d %s", res.StatusCode, res.text())
 	}
+}
+
+// Each place can keep backups for another time. What is said about a site that is deleted counts only the
+// days, because its weekly and monthly backups go with the others.
+func TestHowLongBackupsAreKept(t *testing.T) {
+	p := newBackupPanel(t)
+	site := p.activeSite("a.example")
+	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour)}}
+	last := p.time.AddDate(0, 0, -5)
+	p.list.Deleted = []api.DeletedSite{{Domain: domain("gone.example"), Last: last, Places: []string{api.BackupLocal, api.BackupRemote}, Expires: true}}
+	settings, databases, tab := sitePath(site)+"/settings", sitePath(site)+"/databases", sitePath(site)+"/backups"
+	until := func(days int) string { return "kept until " + last.AddDate(0, 0, days).Format("2 Jan 2006") }
+
+	p.change(func() { p.list.Places[1].Keep = api.BackupKeep{Days: 14, Weeks: 8, Months: 1} })
+	wantText(t, "weeks", p.get("/backups"), "Kept for 14 days Remote", "Kept for 14 days, and the newest one of each of the last 8 weeks that have one and of the latest month that has one", until(14), "backup retention --days 14")
+	const beyond = "or longer stays the newest one of each of the last 8 weeks that have one and of the latest month that has one (remote)"
+	wantText(t, "weeks", p.get(tab), "It is kept for 14 days. F"+beyond+".")
+	wantText(t, "weeks", p.get(databases), "as long as that is kept (14 days; f"+beyond+")")
+	wantText(t, "weeks", p.get(settings), "The backup is kept for 14 days. After that, all earlier backups of a.example are deleted together with it, also those of weeks and months and of a server that was lost.")
+
+	p.change(func() { p.list.Places[0].Keep.Days = 7 })
+	wantText(t, "days", p.get("/backups"), "Kept for 7 days", until(14), "backup retention --days N")
+	wantText(t, "days", p.get(settings), "The backup is kept for at least 7 days.")
+	// What the remote place would delete does not matter while it deletes nothing.
+	p.change(func() { p.list.Places[1].KeepsAll = true })
+	wantText(t, "append-only", p.get(tab), "It is kept for at least 7 days. All sites")
+	p.change(func() { p.list.Places[0].Keep.Days, p.list.Places[1].Keep.Days = 14, 7 })
+	wantText(t, "append-only", p.get(tab), "It is kept for at least 14 days. All sites")
+	p.change(func() {
+		p.list.Deleted[0].Places, p.list.Places[1].KeepsAll = []string{api.BackupRemote}, false
+	})
+	wantText(t, "only in one place", p.get("/backups"), until(7))
 }
 
 func TestDeletionTextsAreTrue(t *testing.T) {
