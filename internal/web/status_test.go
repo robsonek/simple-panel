@@ -592,6 +592,17 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	if r := only.siteReport(p.site.Spec.Domain, false); r.ExitCode() != 1 || len(r.Problems) != 1 || r.Problems[0].Text != only.state.Warnings[0] {
 		t.Errorf("root does not read it: %q", problemsOf(r))
 	}
+	// And for the files that bind his site to the rules, which are among its own.
+	for _, what := range []string{" is missing", " was changed"} {
+		only.state.Drift = []string{"/etc/systemd/system/sp-site-" + user + ".slice.d/" + api.NetworkDropIn + what}
+		if after, err := json.Marshal(only.siteReport(p.site.Spec.Domain, true)); err != nil || string(after) != string(before) {
+			t.Errorf("he learns that his site could start without the rules: %s, %v", after, err)
+		}
+		r := only.siteReport(p.site.Spec.Domain, false)
+		if i := slices.IndexFunc(r.Problems, func(p status.Problem) bool { return p.Key == "site-differs" }); i < 0 || strings.Contains(r.Problems[i].Text, "all sites") || !slices.Equal(r.Sites[0].Differences, only.state.Drift) {
+			t.Errorf("root reads %q, %q", problemsOf(r), r.Sites[0].Differences)
+		}
+	}
 	// Nor does root get the commands of programs and cron jobs, which can have passwords in them.
 	p = newFullSitePanel(t)
 	for _, r := range []status.Report{p.serverReport(), p.siteReport(p.site.Spec.Domain, false)} {

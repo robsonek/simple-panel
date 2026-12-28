@@ -3,7 +3,7 @@
 <h1>{{.Title}}</h1>
 {{with .Data -}}
 {{with .CannotClose -}}
-<div class="form-card">{{template "alert" (args "kind" "warning" "text" (printf "%s So a new site is open: it reaches everything on this server and in its private networks, and so does whoever breaks into it. That takes a code. To have it closed from the start, have that repaired first." .))}}</div>
+<div class="form-card">{{template "alert" (args "kind" "warning" "text" (printf "%s So a new site is open: it reaches everything on this server and in its private networks, and so does whoever breaks into it. That takes a code. To have it closed from the start, have that repaired first. The panel tries it again by itself every few minutes, so wait a moment after a repair and load this page again." .))}}</div>
 {{- end}}
 <form class="card form-card" method="post" action="/sites">
   <section class="card-body">

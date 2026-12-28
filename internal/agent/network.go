@@ -197,7 +197,7 @@ func nftablesFile() file {
 func networkDropIns(user string, uid int) (files []file) {
 	for _, unit := range []string{sliceName(user), fpmUnit(user) + ".socket", userSlice(uid)} {
 		data := render("network-site.conf", strings.HasSuffix(unit, ".socket"))
-		files = append(files, file{path: filepath.Join(unitDir, unit+".d", "simple-panel-network.conf"), data: data, mode: 0o644})
+		files = append(files, file{path: filepath.Join(unitDir, unit+".d", api.NetworkDropIn), data: data, mode: 0o644})
 	}
 	return files
 }

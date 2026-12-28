@@ -72,6 +72,9 @@ func TestTheFormForANewSiteSaysWhatItReaches(t *testing.T) {
 			if text := page.text(); strings.Contains(text, closed) == tt.open || strings.Contains(text, opensNew) != tt.open {
 				t.Errorf("%s: %s", name, text)
 			}
+			if tt.open != strings.Contains(page.text(), "wait a moment after a repair and load this page again") {
+				t.Errorf("%s: whoever has just repaired it: %s", name, page.text())
+			}
 			if tt.open { // before anything can be typed
 				if text := page.text(); strings.Index(text, "the kernel has no nf_tables") > strings.Index(text, "Names Domain") {
 					t.Errorf("%s comes late: %s", name, text)
