@@ -34,8 +34,9 @@ const backupUsage = `usage: simple-panel backup setup [FLAGS]            add or 
                                                    keep all of the last N days, at least 3,
                                                    and one of each of the last N weeks and
                                                    months that have one; what you leave out
-                                                   stays as it is. Older ones go from this
-                                                   server now
+                                                   stays as it is, but the first time, say
+                                                   the days. Older ones go from this server
+                                                   now
        simple-panel backup limit --hours N         give the backup of each site N hours in
                                                    each place, 6 unless you change it
        simple-panel backup unlock [--from local|remote] [--force]

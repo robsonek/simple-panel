@@ -135,7 +135,7 @@ An application that you move here may use a service that you run on this server 
 
 | What it uses | What to allow |
 |---|---|
-| A mail server on this server, as `localhost` or `127.0.0.1` | The port 25 of this server, or 587 if its settings have that. The application has to send over SMTP: the program `sendmail` and `mail()` of PHP do not work in a site. See [WordPress](wordpress.md#mails) and [Laravel](laravel.md#mails) |
+| A mail server on this server, as `localhost` or `127.0.0.1` | The port 25 of this server, or 587 if its settings have that. The application has to send over SMTP itself. `mail()` of PHP starts the program `sendmail`, and that of a mail server such as Postfix does not work in a site. See [Mails](php.md#mails), [WordPress](wordpress.md#mails) and [Laravel](laravel.md#mails) |
 | PostgreSQL on this server | The port 5432 |
 | A Redis that you have set up yourself | The port 6379. A [Redis of the panel](redis.md) needs nothing |
 | A container on this server | The port that it publishes |

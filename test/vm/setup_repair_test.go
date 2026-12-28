@@ -158,18 +158,21 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	output(t, "/usr/bin/mv", "-f", localRepo+"/config.away", localRepo+"/config")
 	again("the repository is repaired")
 
+	const readAgain = "Letting sshd read its files again"
 	// The clock was ahead when somebody wrote a file. That must not go on until tomorrow.
 	tomorrow := time.Now().Add(24 * time.Hour)
 	if err := os.Chtimes("/etc/ssh/sshd_config.d/90-later.conf", tomorrow, tomorrow); err != nil {
 		t.Fatal(err)
 	}
-	if out := again("a file of tomorrow"); strings.Contains(out, "Letting sshd read its files again") {
-		t.Errorf("sshd was reloaded for a file of tomorrow:\n%s", out)
+	again("a file of tomorrow") // has sshd read it, because it was changed just now
+	time.Sleep(1100 * time.Millisecond)
+	if out := again("a file of tomorrow once more"); strings.Contains(out, readAgain) {
+		t.Errorf("sshd was reloaded again for a file of tomorrow:\n%s", out)
 	}
 
 	// Match blocks of the owner: what sshd offers to the administrator from this server is
 	// not what it offers to everybody.
-	const blocks, notRead = "/etc/ssh/sshd_config.d/95-blocks.conf", "Letting sshd read its files again: sshd still offers"
+	const blocks = "/etc/ssh/sshd_config.d/95-blocks.conf"
 	for _, match := range []string{"User admin", "Group admin", "Address 127.0.0.0/8,::1/128", "LocalPort 22", "LocalAddress ::1", "Host localhost"} {
 		general := "PasswordAuthentication no\n"
 		if strings.HasPrefix(match, "Host ") {
@@ -185,16 +188,16 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		ctl("reload", "ssh.service")
 		again(match) // may write the drop-in for the general setting
 		time.Sleep(1100 * time.Millisecond)
-		if out := again(match); strings.Contains(out, "Letting sshd read its files again") {
+		if out := again(match); strings.Contains(out, readAgain) {
 			t.Errorf("%s: sshd has read its files:\n%s", match, out)
 		}
-		// The reverse, and the time of the file does not tell it.
+		// The reverse, and the file has an old time, as one that was written elsewhere.
 		block("no")
 		earlier := time.Now().Add(-time.Hour)
 		if err := os.Chtimes(blocks, earlier, earlier); err != nil {
 			t.Fatal(err)
 		}
-		if out := again(match); !strings.Contains(out, notRead) {
+		if out := again(match); !strings.Contains(out, readAgain) {
 			t.Errorf("%s: sshd has not read that passwords are off:\n%s", match, out)
 		}
 	}

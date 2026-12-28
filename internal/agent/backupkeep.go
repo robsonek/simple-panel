@@ -755,7 +755,7 @@ func (c RetentionChange) after(before retentions) (retentions, error) {
 	for _, place := range c.places() {
 		if _, said := before[place]; !said && c.Days == nil {
 			// The usual number may be less than what a lost server has kept.
-			return nil, fmt.Errorf("nobody has said yet for how many days backups are kept there, so say that as well, with --days N. On a server that has no backups of another one, it is %d until then", defaultRetention)
+			return nil, fmt.Errorf("nobody has said yet for how many days backups are kept %s, so say that as well, with --days N. On a server that has no backups of another one, it is %d until then", RetentionPlace{Name: place}.where(), defaultRetention)
 		}
 		keep := before.of(place)
 		for number, said := range map[*int]*int{&keep.Days: c.Days, &keep.Weeks: c.Weeks, &keep.Months: c.Months} {

@@ -7,6 +7,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 ## What it does
 
 - **Sites:** PHP (with settings that suit WordPress or Laravel), static files or a reverse proxy, with aliases, redirects, HTTP/3, a password for visitors, blocked addresses, and a switch that lets only Cloudflare connect.
+- **Network:** a new site reaches the internet, its databases and the websites here, and nothing else on the server or in your private network until you allow it.
 - **PHP:** several versions side by side, one chosen for each site, with its own limits.
 - **Deployments** without an interruption, for example with Deployer: a site reloads its own PHP, and lets running requests end.
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
@@ -14,8 +15,10 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **Redis:** one or two for each site, for its cache and for its queue and sessions, which no other site reaches.
 - **Programs that run all the time,** such as Laravel Horizon or a queue worker: they survive crashes and restarts, get the new code after a deployment, which can also pause them, and finish their job first.
 - **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.
-- **Backups:** encrypted, every day, on the server and at S3 or SFTP. You restore a site, only its files or only its databases, or all sites on a new server.
+- **Backups:** encrypted, every day, on the server and at S3 or SFTP, and one of each week and month for longer if you like. You restore a site, only its files or only its databases, or all sites on a new server.
+- **Disk space:** what each site and the backups take, and a warning before a disk is full.
 - **Mails when something needs you,** through any mail provider, and one more when it is over.
+- **Signing in** with a password and a code, or with a passkey: your fingerprint, your face or the PIN of your device.
 - **Firewall**, services, pending updates, a restart of the server, and an audit log of who has done what.
 
 Packages come from the projects themselves: PHP from [Sury](https://deb.sury.org), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), Redis from [packages.redis.io](https://packages.redis.io) once a site wants it, the rest from Debian. Security updates are installed automatically and do not wait for a release of the panel.

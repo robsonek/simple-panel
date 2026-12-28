@@ -191,11 +191,32 @@ The panel itself shows times in the time zone of your browser, except for those 
 
 Updates are installed by themselves every day, also those of the panel. You do not have to do anything.
 
+During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, as 0.5 does, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.
+
 Under **Pending updates**, the page **Server** shows what waits, and **Install now** installs it at once. Your own changes to configuration files stay.
 
 If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, choose **Turn off automatic updates** beside this source under **Automatic updates**. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.
 
 If an installation was cut off, the page offers **Finish the installation**.
+
+### Going back to an earlier version
+
+**Do not install an earlier version over a later one.** The panel does not start with a database that a later version has changed, and no command puts one from before in its place. The websites go on. From 0.5 to 0.4 that is so, and this as well:
+
+- A site whose network is closed stays closed, also after a restart of the server. But nothing allows it anything more, and if something else removes the rules, nothing brings them back before the next restart, and the site is open until then.
+- Backups that 0.5 has made of a closed site cannot be restored. Those of open sites can, but as long as any site on the server is closed, a site that you bring back is closed as well, until 0.5 is there again.
+- If you have set [weeks or months](backups.md#keeping-backups-for-longer) for backups, no old backup is deleted, and the disk fills in the end.
+
+If it has happened, install the later version again. It goes on where it was:
+
+```sh
+sudo apt-mark unhold simple-panel
+sudo apt-get update && sudo apt-get install simple-panel
+```
+
+This does not work if you have built the package yourself, because then no repository has the panel: build the later version, and install that file with `sudo apt install ./simple-panel_VERSION_amd64.deb`.
+
+If the new version has a fault, leave it installed: the sites do not need the panel. [Report the fault](https://github.com/robsonek/simple-panel/issues), so that the next version repairs it.
 
 ### Where packages come from
 
