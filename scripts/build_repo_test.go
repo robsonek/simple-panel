@@ -65,7 +65,7 @@ esac
 done
 `
 	gpgv := stub + "echo '[GNUPG:] GOODSIG 0123 test'\n"
-	for name, content := range map[string]string{"gpg": gpg, "gpgv": gpgv, "docker": docker, "make": stub, "gh": githubStub} {
+	for name, content := range map[string]string{"gpg": gpg, "gpgv": gpgv, "docker": docker, "make": stub, "gh": githubStub, "limactl": stub} {
 		c.program(name, content)
 	}
 	return c
