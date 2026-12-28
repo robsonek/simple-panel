@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -475,6 +476,7 @@ func echoSocket(w http.ResponseWriter, _ *http.Request) {
 type openedSocket struct {
 	mu   sync.Mutex
 	conn net.Conn
+	from *bufio.Reader // an answer can come in several parts
 }
 
 func openSocket(t *testing.T, host string) *openedSocket {
@@ -485,12 +487,19 @@ func openSocket(t *testing.T, host string) *openedSocket {
 	}
 	t.Cleanup(func() { conn.Close() })
 	fmt.Fprintf(conn, "GET /ws HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n", host)
-	buf := make([]byte, 4096)
 	conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if n, err := conn.Read(buf); err != nil || !strings.HasPrefix(string(buf[:n]), "HTTP/1.1 101 ") {
-		t.Fatalf("the websocket: %q, %v", buf[:n], err)
+	s := &openedSocket{conn: conn, from: bufio.NewReader(conn)}
+	header := ""
+	for !strings.HasSuffix(header, "\r\n\r\n") {
+		line, err := s.from.ReadString('\n')
+		if header += line; err != nil {
+			t.Fatalf("the websocket: %q, %v", header, err)
+		}
 	}
-	return &openedSocket{conn: conn}
+	if !strings.HasPrefix(header, "HTTP/1.1 101 ") {
+		t.Fatalf("the websocket: %q", header)
+	}
+	return s
 }
 
 func (s *openedSocket) says(line string) string {
@@ -498,9 +507,8 @@ func (s *openedSocket) says(line string) string {
 	defer s.mu.Unlock()
 	s.conn.SetDeadline(time.Now().Add(20 * time.Second))
 	fmt.Fprintln(s.conn, line)
-	buf := make([]byte, 100)
-	if n, err := s.conn.Read(buf); err != nil || string(buf[:n]) != "echo "+line+"\n" {
-		return fmt.Sprintf("%q, %v", buf[:n], err)
+	if got, err := s.from.ReadString('\n'); err != nil || got != "echo "+line+"\n" {
+		return fmt.Sprintf("%q, %v", got, err)
 	}
 	return ""
 }
