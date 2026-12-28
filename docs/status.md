@@ -48,7 +48,7 @@ The line **Network** of a site has "open" or "closed", and the exceptions of a c
 
 In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel, and for an agent that finishes its work before it restarts. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
 
-A cron job of a site or a backup of a single site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then.
+A cron job of a site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then. A backup of a single site that has failed is one for both. For the server, `names` of `backup-failed` and `backup-old` has a place, which is `local` or `remote`, or sites. If a place is among them, the problem is about that place: the sites next to it could not be saved there, and may have a good backup in the other one. It is a `danger` for a place, and for sites that have no recent backup in any place. `last_success` and `failed` of a place do not count single sites; each site has its own, and `last_success` there also counts a backup that only lacks a database that MariaDB has lost.
 
 What is only under way is no alarm either, such as a backup that takes long, an update that stops a service for some minutes, or a site that is being changed right now: the code stays 0 if nothing else is wrong. What cannot be said during that time is only in the [JSON](#for-other-programs), under `skipped`.
 
@@ -68,7 +68,7 @@ sudo simple-panel status --json
 | `status` | `ok`, `attention` or `unknown`, for the exit codes 0, 1 and 2 |
 | `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, and a `command` for the server if one helps |
 | `unknown` | `what` could not be found out about which `site`, the `reason`, and `keys`: the problems that there could be without anybody knowing. If one of them was there before and is not among the `problems` now, that does not mean that it is gone |
-| `skipped` | The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for `status` and the exit code. A program that remembers problems from one answer to the next has to look at these `keys` as well before it takes one for gone |
+| `skipped` | The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for `status` and the exit code. A program that remembers problems from one answer to the next has to look at these `keys` as well before it takes one for gone. If the backup of a single site was left out, the `site` is here, and in `problems` it is among the `names` of `backup-failed` |
 | `server` | The version and the address of the panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
 | `sites` | All sites, or the one that you ask about |
 
@@ -159,8 +159,9 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `firewall-open` | The firewall lets in whatever no rule is about |
 | `backup-none` | The server makes no backups |
 | `backup-unscheduled` | No backup is scheduled |
-| `backup-old` | The last complete backup in a place is too old, or there never was one |
-| `backup-failed` | The last backup in a place, or of a site, did not succeed |
+| `backup-old` | The last backup in a place is too old, or there never was one |
+| `backup-failed` | The last backup in a place, or of single sites, did not succeed |
+| `backup-lacks` | The backups of a site lack a database that MariaDB has lost, and have everything else |
 | `backup-damaged` | The last check of a place has found a problem |
 | `backup-not-expiring` | No old backup is deleted in a place |
 | `backup-no-remote` | The backups are only on this server |

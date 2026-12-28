@@ -391,8 +391,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 	leaves := lastReserve
 	for _, r := range repos {
 		if err := a.roomFor(r); err != nil {
-			failed[r.place] = err
-			a.recordSiteBackup(r, domain, err, "", "")
+			failed[r.place] = a.recordSiteBackup(r, domain, siteOutcome{err: err}, p)
 			continue
 		}
 		roomy = append(roomy, r)
@@ -405,7 +404,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 	}
 	dir := filepath.Join(stagingDir, ident.DeriveSiteUser(domain).String())
 	defer os.RemoveAll(a.at(dir))
-	began := time.Now()
+	began, read := time.Now(), a.now()
 	limited, cancel := context.WithTimeout(ctx, whole)
 	missing, staged := a.stage(limited, domain, dir, leaves, p)
 	if staged != nil && ctx.Err() == nil && limited.Err() != nil {
@@ -420,8 +419,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 				others = append(others, r)
 				continue
 			}
-			failed[r.place] = tight
-			a.recordSiteBackup(r, domain, tight, "", "")
+			failed[r.place] = a.recordSiteBackup(r, domain, siteOutcome{err: tight}, p)
 		}
 		inOthers, staged := a.backUpSite(ctx, domain, reason, others, p)
 		maps.Copy(failed, inOthers)
@@ -435,7 +433,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 	var lacks error
 	if len(missing) > 0 {
 		tags = append(tags, lackingTag)
-		lacks = fmt.Errorf("MariaDB does not have the database %s any more, so it is not in the new backup, which has everything else. Restore the databases from an earlier one, or delete this one in the panel if it can go", strings.Join(missing, ", "))
+		lacks = &lackingError{missing}
 		p("Warning: " + lacks.Error())
 	}
 	for _, r := range roomy {
@@ -453,9 +451,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 			return failed, ctx.Err()
 		}
 		note := ""
-		if err != nil {
-			failed[r.place] = err
-		} else {
+		if err == nil {
 			if saved.LeftOut > 0 {
 				left := fmt.Sprintf("The backup lacks directories or files whose paths are too long for any program to open: %d.", saved.LeftOut)
 				p(left)
@@ -465,38 +461,112 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 			if err := a.addSnapshot(r, snap); err != nil {
 				slog.Error("the panel does not show a backup yet", "site", domain.String(), "error", err)
 			}
-			// Before a deletion or a restore it is as good as it can be. Otherwise somebody has
-			// to know.
-			if lacks != nil && reason == "" {
-				err = lacks
-				failed[r.place] = err
-			}
+			err = lacks
 		}
-		a.recordSiteBackup(r, domain, err, note, reason)
+		saves := err == nil || err == lacks //nolint:errorlint // it is this very one
+		err = a.recordSiteBackup(r, domain, siteOutcome{err: err, note: note, reason: reason, read: read}, p)
+		if saves && reason != "" {
+			err = nil // before a deletion or a restore it is as good as it can be, and what comes next only needs that
+		}
+		if err != nil {
+			failed[r.place] = err
+		}
 	}
 	return failed, staged
 }
 
-// recordSiteBackup notes for the panel what became of a backup of a site.
-func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, err error, note, reason string) {
-	stateErr := a.changePlace(r, func(_ *backupState, place *placeState) error {
-		of := place.Sites[domain.String()]
-		_, slow := errors.AsType[*slowError](err)
-		of.Error, of.Note, of.Slow = "", note, slow
-		if err != nil {
-			of.Error = plain(err)
-		} else {
-			of.LastSuccess = a.now()
-			if reason == api.BackupBeforeDeletion {
-				of.LastDeletion = of.LastSuccess
-			}
-		}
-		place.Sites[domain.String()] = of
-		return nil
-	})
-	if stateErr != nil {
-		slog.Error("the state of a backup is not recorded", "site", domain.String(), "error", stateErr)
+// lackingError is why a backup is no success although it has everything that there is.
+type lackingError struct{ databases []string }
+
+func (e *lackingError) Error() string {
+	return fmt.Sprintf("MariaDB does not have the database %s any more, so it is not in the new backup, which has everything else. Restore the databases from an earlier one, or delete this one in the panel if it can go", strings.Join(e.databases, ", "))
+}
+
+// unrecorded is what became of a backup that the panel does not get to know. err is why the backup failed, or nil.
+type unrecorded struct{ err, why error }
+
+func (e *unrecorded) Error() string {
+	text := "what became of it could not be recorded: " + plain(e.why)
+	if e.err != nil {
+		text = plain(e.err) + "\n" + text
 	}
+	return text
+}
+
+func (e *unrecorded) Unwrap() []error {
+	if e.err == nil {
+		return []error{e.why}
+	}
+	return []error{e.err, e.why}
+}
+
+// siteOutcome is what became of a backup of a site.
+type siteOutcome struct {
+	err          error
+	note, reason string
+	read         time.Time // when it began to read the site
+	busy         bool      // nobody has tried, because something else was at work with the site
+}
+
+// recordSiteBackup notes for the panel what became of a backup of a site, and returns why it failed. That is nil also if
+// something else was at work with the site and another backup of it is recent enough. If it cannot be noted, the error is
+// *unrecorded, and p gets to know it as well.
+func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome siteOutcome, p rpc.Progress) error {
+	err, excused := outcome.err, false
+	accts, stateErr := a.loadAccounts()
+	if stateErr == nil {
+		stateErr = a.changePlace(r, func(_ *backupState, place *placeState) error {
+			uid := 0
+			if acct := accts.Users[ident.DeriveSiteUser(domain).String()]; acct.Domain == domain {
+				uid = acct.UID
+			}
+			of := place.Sites[domain.String()].of(uid)
+			// Compared by when that one has read the site: it can have ended while this one was waiting for it.
+			if excused = outcome.busy && a.isRecent(cmp.Or(of.Read, of.LastSuccess)); excused {
+				return nil
+			}
+			_, slow := errors.AsType[*slowError](err)
+			of.Error, of.Note, of.Slow, of.Lacks = "", outcome.note, slow, nil
+			of.UID = cmp.Or(uid, of.UID)
+			lacking, lacks := errors.AsType[*lackingError](err)
+			if lacks {
+				of.Lacks = lacking.databases
+			}
+			if err != nil {
+				of.Error = plain(err)
+			} else {
+				of.LastSuccess = a.now()
+			}
+			if err == nil || lacks {
+				of.LastSaved, of.Read = a.now(), outcome.read
+				if outcome.reason == api.BackupBeforeDeletion {
+					of.LastDeletion = of.LastSaved
+				}
+			}
+			place.Sites[domain.String()] = of
+			return nil
+		})
+	}
+	switch {
+	case excused:
+		return nil
+	case stateErr == nil || errors.Is(stateErr, errLate): // the place has gone, and what was in it with it
+		return err
+	}
+	slog.Error("the state of a backup is not recorded", "site", domain.String(), "error", stateErr)
+	missed := &unrecorded{err, stateErr}
+	p("Warning: the panel does not get to know how the backup of " + domain.String() + " went: " + plain(stateErr))
+	return missed
+}
+
+// isRecent reports whether a backup that has read a site at this time is as good as the one that is due now. A run can
+// come to a site a little later than the one before.
+func (a *Agent) isRecent(read time.Time) bool {
+	hours, err := a.scheduledHours()
+	if err != nil {
+		hours = defaultHours
+	}
+	return !read.IsZero() && a.now().Sub(read) < time.Duration(hours+1)*time.Hour
 }
 
 // plain is the text of an error for the user.
@@ -546,7 +616,8 @@ func (a *Agent) RunBackup(ctx context.Context, domain ident.Domain, reason strin
 		// Nobody may be there who reads this.
 		for _, r := range repos {
 			if reason == "" && ctx.Err() == nil {
-				a.recordSiteBackup(r, domain, err, "", reason)
+				_, busy := errors.AsType[*rpc.Error](err)
+				_ = a.recordSiteBackup(r, domain, siteOutcome{err: err, busy: busy}, p) // it is said already
 			}
 		}
 		return err
@@ -560,7 +631,7 @@ func (a *Agent) RunBackup(ctx context.Context, domain ident.Domain, reason strin
 	if reason != api.BackupBeforeDeletion {
 		if err := a.checkRestored(ctx, domain); err != nil {
 			for _, r := range repos {
-				a.recordSiteBackup(r, domain, err, "", "")
+				_ = a.recordSiteBackup(r, domain, siteOutcome{err: err}, p) // it is said already
 			}
 			return err
 		}
@@ -579,7 +650,7 @@ func (a *Agent) backUpNow(ctx context.Context, domain ident.Domain, reason strin
 	}
 	for _, r := range repos {
 		if err := failed[r.place]; err != nil {
-			a.recordSiteBackup(r, domain, err, "", "")
+			failed[r.place] = a.recordSiteBackup(r, domain, siteOutcome{err: err}, p)
 		}
 	}
 	if len(open) > 0 {
@@ -639,14 +710,17 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	began := a.now()
 	problems := map[string][]string{} // by place
 	works := map[string]bool{}        // the panel itself could be saved
+	own := map[string]*placeRun{}     // how each place does itself
 	domains, err := a.siteDomains()
 	if err != nil {
 		return err
 	}
 	var open []*repository
 	for _, r := range repos {
+		run := new(placeRun)
+		own[r.place] = run
 		if opened, failed := a.reachable(ctx, []*repository{r}); len(opened) == 0 {
-			problems[r.place] = []string{plain(failed[r.place])}
+			problems[r.place], run.closed = []string{plain(failed[r.place])}, true
 			p("Nothing can be saved in " + r.title() + ": " + problems[r.place][0])
 			continue
 		}
@@ -654,16 +728,21 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 		p("Saving everything in " + r.title())
 		for _, domain := range a.slowLast(domains, r) {
 			p(domain.String())
-			err := a.backUpListed(ctx, domain, r, p)
+			tried, err := a.backUpListed(ctx, domain, r, p)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			if tried {
+				run.sites = append(run.sites, domain.String())
+			}
 			if err != nil {
 				problems[r.place] = append(problems[r.place], domain.String()+": "+plain(err))
+				run.missed(domain, err)
 			}
 		}
 		p("The panel")
 		if err := a.backUpPanel(ctx, r); err != nil {
+			run.problems = append(run.problems, "the panel: "+plain(err))
 			problems[r.place] = append(problems[r.place], "the panel: "+plain(err))
 		} else {
 			works[r.place] = true
@@ -671,6 +750,7 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	}
 	for _, r := range open {
 		if err := a.tendRepository(ctx, r, works[r.place], began, p); err != nil && ctx.Err() == nil {
+			own[r.place].problems = append(own[r.place].problems, plain(err))
 			problems[r.place] = append(problems[r.place], plain(err))
 		}
 	}
@@ -690,10 +770,20 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 			if err != nil {
 				return err
 			}
-			place.LastRun, place.Error = a.now(), problem
+			before := place.LastSuccess // of a version that did not tell the two apart
+			if place.Own != nil {
+				before = place.Own.LastSuccess
+			}
+			place.LastRun, place.Error, place.Own = a.now(), problem, own[r.place].result(problem, before, a.now())
 			maps.DeleteFunc(place.Sites, func(host string, _ siteBackupState) bool {
 				return !slices.ContainsFunc(present, func(d ident.Domain) bool { return d.String() == host })
 			})
+			for _, host := range own[r.place].sites {
+				if of, ok := place.Sites[host]; ok {
+					of.OfRun = true
+					place.Sites[host] = of
+				}
+			}
 			if problem == "" {
 				place.LastSuccess = place.LastRun
 			}
@@ -701,6 +791,51 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 		}))
 	}
 	return errors.Join(errs...)
+}
+
+// placeRun is how a place did in a run of everything, apart from single sites: one that cannot be saved must not look
+// like a place that is broken, and must not hide it if that happens as well.
+type placeRun struct {
+	closed   bool     // nobody could save anything there
+	problems []string // that no site has to do with
+	sites    []string // to which it has come
+	failed   int      // of these
+	full     string   // the first of them that had no room, and why; the others can be smaller
+}
+
+func (r *placeRun) missed(domain ident.Domain, err error) {
+	if lost, ok := errors.AsType[*unrecorded](err); ok { // the panel cannot name the site, so the place has to
+		r.problems = append(r.problems, domain.String()+": "+plain(lost))
+		if err = lost.err; err == nil {
+			return
+		}
+	}
+	if _, lacks := errors.AsType[*lackingError](err); lacks {
+		return // there is a backup
+	}
+	r.failed++
+	_, here := errors.AsType[*noSpace](err)
+	if _, there := errors.AsType[*fullStorage](err); (here || there) && r.full == "" {
+		r.full = domain.String() + ": " + plain(err)
+	}
+}
+
+// result is what the panel gets to know. all are the problems of the place and of the sites. If every site has failed,
+// it is the place, but one alone only if that had no room. No room is a problem of the place in any case: that a small
+// site still had some does not make it well.
+func (r *placeRun) result(all string, before, now time.Time) *api.PlaceItself {
+	problems := r.problems
+	if r.full != "" {
+		problems = append([]string{"there is not enough room for every site: " + r.full}, problems...)
+	}
+	itself := &api.PlaceItself{LastSuccess: before, Error: summarize(problems)}
+	if r.closed || r.failed > 0 && r.failed == len(r.sites) && (len(r.sites) > 1 || r.full != "") {
+		itself.Error, itself.Whole = all, true
+	}
+	if itself.Error == "" {
+		itself.LastSuccess = now
+	}
+	return itself
 }
 
 // slowLast returns the sites with those at the end whose last backup in a repository was given
@@ -761,46 +896,55 @@ func (a *Agent) aboutToBeDeleted(domain ident.Domain, began time.Time) bool {
 }
 
 // backUpListed backs up a site of a list in one repository. An error means that it has no new
-// backup there.
-func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *repository, p rpc.Progress) error {
-	skip := func(err error) error {
+// backup there. tried is false if the site is not there, or not there any more.
+func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *repository, p rpc.Progress) (tried bool, err error) {
+	skip := func(err error) (bool, error) {
 		p("Not saved: " + plain(err))
-		return err
+		return true, err
+	}
+	// missed is skip for what backUpSite does not come to note: the panel has to name the site.
+	missed := func(err error, busy bool) (bool, error) {
+		if ctx.Err() != nil {
+			return skip(err)
+		}
+		_, _ = skip(err) // it has to be said in any case
+		return true, a.recordSiteBackup(r, domain, siteOutcome{err: err, busy: busy}, p)
 	}
 	began := a.now()
 	release, err := a.acquireWithin(ctx, siteLock(domain), siteTurn)
 	if errors.Is(err, context.DeadlineExceeded) {
 		// A restore and a deletion begin with a backup of their own.
-		err := skip(errors.New("another backup, a restore or the deletion of this site is still running"))
-		if state, stateErr := a.loadBackupState(); stateErr == nil && a.now().Sub(state.place(r.place).Sites[domain.String()].LastSuccess) < time.Hour {
-			return nil
-		}
-		return err
+		return missed(errors.New("another backup, a restore or the deletion of this site is still running"), true)
 	}
 	if err != nil {
-		return skip(err)
+		return missed(err, false)
 	}
 	defer release()
 	accts, err := a.loadAccounts()
 	if err != nil {
-		return skip(err)
+		return skip(&unrecorded{err, err})
 	}
 	if acct, ok := accts.Users[ident.DeriveSiteUser(domain).String()]; !ok || acct.Domain != domain {
 		p("It was deleted meanwhile")
-		return nil
+		return false, nil
 	}
 	if a.aboutToBeDeleted(domain, began) {
 		p("It is being deleted, and its last backup is made")
-		return nil
+		return false, nil
+	}
+	if created, err := a.exists(specPath(domain)); err == nil && !created {
+		// The account is there first. If the creation was cut off, the panel says that.
+		p("It is not created yet, so there is nothing to save")
+		return false, nil
 	}
 	if _, _, err := a.changingSite(ctx, domain); err != nil {
-		return skip(err)
+		return missed(err, false)
 	}
 	failed, staged := a.backUpSite(ctx, domain, "", []*repository{r}, p)
-	if err := cmp.Or(staged, failed[r.place]); err != nil {
+	if err := cmp.Or(failed[r.place], staged); err != nil { // the first one also says if it could not be noted
 		return skip(err)
 	}
-	return nil
+	return true, nil
 }
 
 // copyPanelDatabase writes a consistent copy of the database of the web process to w.

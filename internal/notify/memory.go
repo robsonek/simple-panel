@@ -127,15 +127,40 @@ func (t *thing) ended() bool { return t.Over || !t.Here && t.isGone() }
 // isOver reports whether it is to be told as over, as soon as nothing else is in the way.
 func (t *thing) isOver() bool { return t.Open && t.ended() && !t.missed() }
 
+// Warnings about backups are about places, or about sites by their names.
+const aboutBackups = "backup-"
+
+// site returns the site that can bring this about itself, or "".
+func (t *thing) site() string {
+	if t.isBackupOfSite() {
+		return t.Name
+	}
+	return t.Site
+}
+
+// isBackupOfSite reports whether it is about the backups of a single site. Others of the same warning have nothing to do
+// with it but that they are listed together.
+func (t *thing) isBackupOfSite() bool {
+	return t.Site == "" && strings.HasPrefix(t.Key, aboutBackups) && !isPlace(t.Name) && isSite(t.Name)
+}
+
+func (t *thing) isPlace() bool { return strings.HasPrefix(t.Key, aboutBackups) && isPlace(t.Name) }
+
+// isPlace reports whether a name in a warning about backups is that of a whole place.
+func isPlace(name string) bool {
+	return name == "" || name == api.BackupLocal || name == api.BackupRemote
+}
+
 // keyUnknown is for what nobody could find out. It is not one of status.Keys.
 const keyUnknown = "unknown"
 
 // Nobody has as much trouble as this. The limits are for a panel that somebody has taken over: it makes the report.
 const (
-	mostNames    = 30 // of one problem that are told apart
-	mostAlso     = 10 // of these that have no place of their own
+	mostNames    = 30   // of one problem that are told apart
+	mostAlso     = 10   // of these that have no place of their own
+	mostSites    = 1000 // of a problem that is about their backups: each of them counts for itself
 	mostProblems = 1500
-	mostWord     = 200 // bytes of a name, a title and the like
+	mostName     = 255 // bytes of one that is kept as it is, which is each that a site or a file can have
 
 	// What there is of the server and of the sites takes no room from each other. The last of it is only for dangers.
 	mostOfServer = 300
@@ -167,17 +192,33 @@ func within(text string, most int) string {
 	return text[:end] + "…"
 }
 
-func (t *thing) is(p status.Problem, name string) bool {
-	return t.Key == p.Key && t.Site == p.Site && t.Name == name
+// nameOf returns a name as it is kept, compared and told. That of a site stays whole, because only then it is known as
+// one. A longer one is shortened, and has its mark so that it is not taken for another one that begins like it.
+func nameOf(name string) string {
+	if len(name) <= mostName {
+		return name
+	}
+	tail := " (" + mark(name) + ")"
+	return within(name, mostName-len(tail)) + tail
 }
 
+// namesOf returns the names of a problem that are told apart. If a place for backups is among them, it is about that
+// alone: that a site could not be saved there says nothing about the site, and is no news about it. But as long as it is
+// so, nobody knows whether its own backups are well again, see allIn.
 func namesOf(p status.Problem) []string {
 	if len(p.Names) == 0 {
 		return []string{""}
 	}
-	names := slices.Clone(p.Names[:min(len(p.Names), mostNames)])
+	most, names := mostNames, p.Names
+	if strings.HasPrefix(p.Key, aboutBackups) {
+		most = mostSites
+		if places := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !isPlace(name) }); len(places) > 0 {
+			names = places
+		}
+	}
+	names = slices.Clone(names[:min(len(names), most)])
 	for i := range names {
-		names[i] = within(names[i], mostWord)
+		names[i] = nameOf(names[i])
 	}
 	return names
 }
@@ -206,6 +247,7 @@ func (t *thing) along() bool {
 // turnsInto are problems that take the place of another one. That is news, but not that the first one is gone.
 var turnsInto = map[string][]string{
 	"backup-failed":        {"backup-old"},
+	"backup-lacks":         {"backup-failed", "backup-old"},
 	"certificate-ends":     {"certificate-missing", "certificate-expired", "certificate-not-real"},
 	"certificate-expired":  {"certificate-missing", "certificate-not-real"},
 	"certificate-missing":  {"certificate-expired", "certificate-not-real"},
@@ -235,7 +277,7 @@ func problemsOf(r status.Report) []status.Problem {
 	all := inTurn(allOf(r))
 	all = all[:min(len(all), mostProblems)]
 	for i := range all {
-		all[i].Title = within(all[i].Title, mostWord)
+		all[i].Title = within(all[i].Title, mostTitle)
 	}
 	return all
 }
@@ -310,7 +352,7 @@ func allIn(r status.Report) map[[3]string]bool {
 			all[[3]string{p.Key, p.Site, mark("")}] = true
 		}
 		for _, name := range p.Names {
-			all[[3]string{p.Key, p.Site, mark(within(name, mostWord))}] = true
+			all[[3]string{p.Key, p.Site, mark(nameOf(name))}] = true
 		}
 	}
 	return all
@@ -324,7 +366,7 @@ func cannotTell(r status.Report, t *thing) bool {
 			t.Site != "" && r.CanHave("site-missing", t.Site) // nobody has asked about a site that is being changed
 	}
 	// Only a newer version knows the key, and the one from before is back.
-	return r.CanHave(t.Key, t.Site) || status.Keys[t.Key] == ""
+	return r.CanHave(t.Key, t.site()) || status.Keys[t.Key] == ""
 }
 
 // passes lets the time go on to now and returns how much counts for what is there.
@@ -390,17 +432,21 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 					among = at[(&thing{Key: p.Key, Site: p.Site, Name: name}).id()]
 					told = m.Things[among].Also[t.Name]
 				}
-				free := room.isFree(p)
+				free := room.isFree(t.site(), p.Level)
 				if among >= 0 && !free && (told != status.Warning || p.Level != status.Danger) {
 					continue // it goes on without one of its own
 				}
 				if free {
 					i = len(m.Things)
 					m.Things, seen = append(m.Things, thing{}), append(seen, false)
-				} else if i = m.makesRoom(p, room); i >= 0 {
+				} else if room.full[[2]string{t.site(), p.Level}] {
+					continue
+				} else if i = m.makesRoom(t.site(), p.Level, room); i >= 0 {
 					delete(at, m.Things[i].id())
 					m.forgets(i, room)
+					clear(room.full)
 				} else {
+					room.full[[2]string{t.site(), p.Level}] = true // it would take long to find that out for each name
 					continue
 				}
 				if among >= 0 {
@@ -416,11 +462,23 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 			room.count(m.Things[i], -1)
 			m.Things[i].isThere(p.Level, elapsed)
 			m.Things[i].Title, m.Things[i].With, seen[i] = p.Title, marks, true
+			if m.Things[i].isPlace() || m.Things[i].isBackupOfSite() { // it can be well again while the others are not
+				m.Things[i].With = []string{mark(name)}
+			}
 			room.count(m.Things[i], 1)
 		}
 	}
 	for i := range m.Things {
-		if t := &m.Things[i]; !seen[i] && !all[t.id()] && !cannotTell(r, t) {
+		t := &m.Things[i]
+		// As long as a place is too old, the sites that failed there are only among its names.
+		withPlace := t.isBackupOfSite() && slices.ContainsFunc(turnsInto[t.Key], func(key string) bool { return all[[3]string{key, "", mark(t.Name)}] })
+		switch {
+		case seen[i]:
+		case all[t.id()] || withPlace: // the report has it, although it was not taken in
+			if !t.Over {
+				t.Here, t.Away = true, 0
+			}
+		case !cannotTell(r, t):
 			if !t.Here {
 				t.Away += elapsed
 			}
@@ -465,10 +523,11 @@ type room struct {
 	open    map[[3]string]int    // by ID, how many of those that somebody was told of were in one warning with it, itself included
 	also    map[[2]string]int    // by key and site, how many have no place of their own
 	stands  map[[3]string]string // by the ID of those, the name of the one that stands for it
+	full    map[[2]string]bool   // sites and levels for which this look has found no room since something gave way last
 }
 
 func newRoom(things []thing) *room {
-	r := &room{sites: map[string]int{}, open: map[[3]string]int{}, also: map[[2]string]int{}, stands: map[[3]string]string{}}
+	r := &room{sites: map[string]int{}, open: map[[3]string]int{}, also: map[[2]string]int{}, stands: map[[3]string]string{}, full: map[[2]string]bool{}}
 	for _, t := range things {
 		r.count(t, 1)
 	}
@@ -477,7 +536,7 @@ func newRoom(things []thing) *room {
 
 // count adds a thing, or takes it out if n is -1.
 func (r *room) count(t thing, n int) {
-	if r.sites[t.Site] += n; t.Site != "" {
+	if r.sites[t.site()] += n; t.site() != "" {
 		r.ofSites += n
 	}
 	warning := [2]string{t.Key, t.Site}
@@ -493,12 +552,12 @@ func (r *room) count(t thing, n int) {
 }
 
 // isFree reports whether there is room for a new problem without forgetting anything.
-func (r *room) isFree(p status.Problem) bool {
+func (r *room) isFree(site, level string) bool {
 	n, most := r.ofSites, mostOfSites
-	if p.Site == "" {
+	if site == "" {
 		n, most = r.sites[""], mostOfServer
 	}
-	if p.Level != status.Danger {
+	if level != status.Danger {
 		most -= forDangers
 	}
 	return n < most
@@ -511,6 +570,7 @@ const (
 	wasShort
 	hasOthers
 	isWarning
+	wasDanger
 	isDanger
 	keeps
 )
@@ -520,6 +580,8 @@ func (r *room) worth(t *thing) int {
 	switch {
 	case t.Open && !news && !t.Owed && r.open[t.id()] > 1 && r.also[[2]string{t.Key, t.Site}] < mostAlso:
 		return hasOthers
+	case t.Owed && !t.Open && t.ended(): // nobody was told of it, and what is there now is more urgent
+		return wasDanger
 	case t.Open || t.Owed:
 		return keeps
 	case t.Over:
@@ -550,20 +612,21 @@ func (m *Memory) isBack(t *thing, r *room) {
 // wait until something has ended. It is the least worth of the site that has the most, of those that have something to
 // give. What is worth just as much only gives way if its site has more than that of the new one: two of them must not push
 // each other out in turn, or neither would ever be there for long enough to be told.
-func (m *Memory) makesRoom(p status.Problem, r *room) int {
-	mine, best, least := r.worth(&thing{Level: p.Level, Here: true}), -1, 0
+func (m *Memory) makesRoom(site, level string, r *room) int {
+	mine, best, least := r.worth(&thing{Level: level, Here: true}), -1, 0
 	for i := range m.Things {
 		t := &m.Things[i]
-		if (t.Site == "") != (p.Site == "") {
+		other := t.site()
+		if (other == "") != (site == "") {
 			continue
 		}
 		worth := r.worth(t)
-		if worth > mine || worth == mine && r.sites[t.Site] <= r.sites[p.Site]+1 {
+		if worth > mine || worth == mine && r.sites[other] <= r.sites[site]+1 {
 			continue
 		}
 		if best >= 0 {
-			before := m.Things[best].Site
-			if n, most := r.sites[t.Site], r.sites[before]; n < most || n == most && (t.Site > before || t.Site == before && worth > least) {
+			before := m.Things[best].site()
+			if n, most := r.sites[other], r.sites[before]; n < most || n == most && (other > before || other == before && worth > least) {
 				continue
 			}
 		}
@@ -628,7 +691,15 @@ func (m *Memory) goneNow(r status.Report) (all []item) {
 	}
 	slices.SortStableFunc(gone, func(x, y *thing) int { return len(y.With) - len(x.With) })
 	said := map[[3]string]int{} // by the ID of a thing, the one of them that names it
+	sites := map[string]*item{} // whose backups are well again, by key
 	for _, t := range gone {
+		if t.isBackupOfSite() { // its title can be about others that are not well again
+			if sites[t.Key] == nil {
+				sites[t.Key] = new(item)
+			}
+			sites[t.Key].things = append(sites[t.Key].things, t)
+			continue
+		}
 		i, known := said[t.id()]
 		if !known {
 			i = len(all)
@@ -638,9 +709,20 @@ func (m *Memory) goneNow(r status.Report) (all []item) {
 					said[id] = i
 				}
 			}
-			all = append(all, item{Entry: Entry{Site: t.Site, Title: t.Title, Now: true}})
+			all = append(all, item{Entry: Entry{Site: t.Site, Title: t.Title, Now: true, OfSites: t.site() != ""}})
 		}
 		all[i].things = append(all[i].things, t)
+	}
+	for _, key := range slices.Sorted(maps.Keys(sites)) {
+		one, what := sites[key], "did not succeed"
+		if key == "backup-lacks" {
+			what = "lacked a database"
+		}
+		one.Entry = Entry{Title: "The last backup of " + one.things[0].Name + " " + what, Now: true, OfSites: true}
+		if n := len(one.things); n > 1 {
+			one.Title = fmt.Sprintf("The last backups of %d sites %s", n, what)
+		}
+		all = append(all, *one)
 	}
 	return all
 }
@@ -655,6 +737,7 @@ type Entry struct {
 	Often       bool   // it comes and goes
 	Past        bool   // it is over again
 	Now         bool   // it was due, and does not only go along
+	OfSites     bool   // only sites can have brought it about, whatever Site says
 	Names       string // what it is about, if the rest of the entry does not have all of that
 }
 
@@ -701,25 +784,35 @@ func page(all []item) (now, rest []item) {
 	return now, rest
 }
 
-// names returns the names of all things that somebody is told of with an item.
+// names returns the names of all things that somebody is told of with an item. A place for backups is in the title with
+// other words.
 func (one *item) names() (all []string) {
 	for _, t := range one.things {
-		all = append(all, t.Name)
+		if !t.isPlace() {
+			all = append(all, t.Name)
+		}
 		all = append(all, slices.Sorted(maps.Keys(t.Also))...)
 	}
 	slices.Sort(all)
 	return slices.DeleteFunc(slices.Compact(all), func(name string) bool { return name == "" })
 }
 
+// onlyInText are the warnings whose title does not say what they are about even if that is a single thing. The names of all
+// others are in the title then, or are words of the panel that say nothing to anybody.
+var onlyInText = []string{"files-changed", "ssh-exceptions"}
+
 // namesAll has an entry list its names, unless it has them already: the title of a warning about several things often
-// has only their number, and its text can be too long, or is not in the mail. What is only about one thing says so.
+// has only their number, and its text can be too long, or is not in the mail. Most that are only about one thing
+// say so.
 func (one *item) namesAll(text string) {
 	names := one.names()
-	if len(names) < 2 && !slices.ContainsFunc(one.things, func(t *thing) bool { return len(t.With) > 1 }) {
+	if len(names) < 2 && !slices.ContainsFunc(one.things, func(t *thing) bool {
+		return len(t.With) > 1 || t.isBackupOfSite() || slices.Contains(onlyInText, t.Key)
+	}) {
 		return
 	}
 	says := harmless(one.Title, mostTitle) + "\n" + harmless(text, mostText)
-	if !slices.ContainsFunc(names, func(name string) bool { return !hasName(says, harmless(name, mostWord)) }) {
+	if !slices.ContainsFunc(names, func(name string) bool { return !hasName(says, harmless(name, 2*len(name))) }) {
 		return
 	}
 	one.Names = strings.Join(names, ", ")
@@ -760,7 +853,7 @@ func (e Entry) order() (n int) {
 	if !e.Urgent {
 		n += 4
 	}
-	if e.Site != "" {
+	if e.OfSites {
 		n += 2
 	}
 	if !e.Now {
@@ -786,10 +879,16 @@ type news struct {
 func (m *Memory) newsOf(r status.Report) (news, bool) {
 	var n news
 	problems := problemsOf(r)
+	type name struct{ key, site, name string }
+	at := make(map[name]*thing, len(m.Things))
+	for i := range m.Things {
+		t := &m.Things[i]
+		at[name{t.Key, t.Site, t.Name}] = t
+	}
 	of := func(p status.Problem) (things []*thing) {
-		for _, name := range namesOf(p) {
-			if i := slices.IndexFunc(m.Things, func(t thing) bool { return t.is(p, name) }); i >= 0 {
-				things = append(things, &m.Things[i])
+		for _, one := range namesOf(p) {
+			if t := at[name{p.Key, p.Site, one}]; t != nil {
+				things = append(things, t)
 			}
 		}
 		return things
@@ -821,16 +920,17 @@ func (m *Memory) newsOf(r status.Report) (news, bool) {
 	for i := range m.Things {
 		if t := &m.Things[i]; t.missed() {
 			past := t.isGone() && !cannotTell(r, t) && !m.waitsForOthers(t, present)
-			all = add(all, item{Entry: Entry{Urgent: true, Site: t.Site, Title: t.Title, Past: past, Now: true}, things: []*thing{t}, past: past})
+			all = add(all, item{Entry: Entry{Urgent: true, Site: t.Site, Title: t.Title, Past: past, Now: true, OfSites: t.site() != ""}, things: []*thing{t}, past: past})
 		}
 	}
 	for _, p := range problems {
 		e, things := Entry{Urgent: p.Level == status.Danger, Site: p.Site, Title: p.Title, Text: p.Text, Command: CommandFor(p.Key, p.Command), HasCommand: p.Command != ""}, of(p)
+		e.OfSites = !slices.ContainsFunc(things, func(t *thing) bool { return t.site() == "" })
 		switch {
 		case slices.ContainsFunc(things, (*thing).along):
 			e.Often = slices.ContainsFunc(things, func(t *thing) bool { return t.Told == "" && t.Rounds+1 >= mostRounds })
 			e.Now = slices.ContainsFunc(things, (*thing).due)
-			all = append(all, item{Entry: e, things: things, more: max(0, len(p.Names)-mostNames)})
+			all = append(all, item{Entry: e, things: things, more: max(0, len(p.Names)-max(mostNames, len(namesOf(p))))})
 		case slices.ContainsFunc(things, func(t *thing) bool { return t.Open }):
 			n.Still = append(n.Still, e)
 		}
@@ -907,19 +1007,19 @@ func (m *Memory) reasons(due []*thing) map[*thing]reason {
 	collects := ofServer >= mostAtOnce && last < collectedFor
 	all := map[*thing]reason{}
 	for _, t := range due {
-		mine := 0
-		if t.Site != "" {
-			mine = mails[mark(t.Site)]
+		site, mine := t.site(), 0
+		if site != "" {
+			mine = mails[mark(site)]
 		}
-		ok := calm < mostMails && (t.Site == "" || mine < mostForSite && bySites < mostForSites)
-		free := t.Site != "" && mine == 0 && len(m.Sent) < mostEver
+		ok := calm < mostMails && (site == "" || mine < mostForSite && bySites < mostForSites)
+		free := site != "" && mine == 0 && len(m.Sent) < mostEver
 		danger := t.Told == "" && t.Owed || t.Here && t.Level == status.Danger // and it was not told as one
-		if danger && t.Site == "" {
+		if danger && site == "" {
 			free, t.Owed = true, true
 		} else if danger {
 			free = mine < mostDangersForSite && len(m.Sent) < mostEver
 		}
-		if ok = ok || free; t.Site == "" && collects {
+		if ok = ok || free; site == "" && collects {
 			ok = false
 		}
 		if ok {
@@ -938,20 +1038,20 @@ func (n *news) because(has []*thing, reasons map[*thing]reason) {
 			continue
 		}
 		n.why.Free = n.why.Free || why.free
-		if t.Site == "" {
+		if t.site() == "" {
 			n.why.Sites = false
 			continue
 		}
-		site := mark(t.Site)
+		site := mark(t.site())
 		if slices.Contains(n.why.For, site) {
 			continue
 		}
 		n.why.For = append(n.why.For, site)
 		switch why.mine {
 		case mostForSite - 1:
-			n.last = append(n.last, t.Site)
+			n.last = append(n.last, t.site())
 		case mostDangersForSite - 1:
-			n.none = append(n.none, t.Site)
+			n.none = append(n.none, t.site())
 		}
 	}
 }
