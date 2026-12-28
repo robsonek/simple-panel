@@ -1341,3 +1341,14 @@ func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
 	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
 	wantText(t, "still open", p.post(p.path+"/remove", "version", p.version(), "exception", "port 25 of this server"), "Closed as well: the network of the site, which is still open on the server.")
 }
+
+// Programs say it in different words, and the owner looks for those of the page.
+func TestThePagesNameWhatIsInTheLog(t *testing.T) {
+	const words = `"Connection refused" or "Could not connect to server"`
+	p := newNetworkPanel(t)
+	wantText(t, "the closing", p.change(p.get(p.path), p.path+"/close"), "its log most likely has "+words)
+	p.set(api.NetworkSpec{Closed: true})
+	wantText(t, "a closed site", p.get(p.path), "its log has "+words+", with an address and a port. Allow just that.")
+	p.set(closedExcept([]string{"25"}))
+	wantText(t, "a removal", p.change(p.get(p.path), p.path+"/remove", "exception", "port 25 of this server"), "What needs it gets "+words)
+}
