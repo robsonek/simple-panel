@@ -249,6 +249,63 @@ func TestNothingExpiresWithAClockThatIsWrong(t *testing.T) {
 	}
 }
 
+// Root asks for fewer backups while nobody knows whether the clock is right. On this server they go, because that is
+// needed on a full disk, and it is said before and while it happens. In the remote place nothing goes, and
+// nothing says that it does.
+func TestFewerDaysWithAClockThatIsNotCertain(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.remote(t)
+	for _, address := range []string{localAddress, remoteAddress} {
+		r.repos[address].snapshots = daily(s, "a.test", 13, 0)
+	}
+	s.synchronized = "no"
+	places, err := s.PlanRetention(t.Context(), forDays(5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := places[0].Going(); !strings.Contains(text, "backups on this server") || !strings.Contains(text, "at once") || !strings.HasSuffix(text, "It is not certain that the clock of this server is right, and they are deleted nevertheless") {
+		t.Errorf("before, about this server: %s", text)
+	}
+	if text := places[1].Going(); !strings.Contains(text, "with the next backup of everything that succeeds once the clock of this server is synchronized") || strings.Contains(text, "nevertheless") {
+		t.Errorf("before, about the remote place: %s", text)
+	}
+	var said []string
+	if err := s.SetRetention(t.Context(), forDays(5), func(line string) { said = append(said, line) }); err != nil {
+		t.Fatal(err)
+	}
+	about := map[string]string{}
+	removing := false
+	for _, line := range said {
+		for _, place := range []string{"local", "remote"} {
+			if strings.HasPrefix(line, "Warning, about the "+place+" repository: the clock of this server is not synchronized") {
+				about[place] = line
+			}
+		}
+		if strings.HasPrefix(line, "Removing") && strings.Contains(line, "expired backup") {
+			removing = about["local"] != "" // the warning comes first
+		}
+		if strings.Contains(line, "goes after the next backup") {
+			t.Errorf("nothing goes there then: %s", line)
+		}
+	}
+	if !removing || !strings.HasSuffix(about["local"], "is deleted now nevertheless, because you have asked for it") || about["remote"] == "" || strings.Contains(about["remote"], "nevertheless") {
+		t.Errorf("said %q", said)
+	}
+	for _, line := range said {
+		if strings.Contains(strings.ReplaceAll(line, "no old backup is deleted by itself", ""), "no old backup is deleted") {
+			t.Errorf("that is not true: %s", line)
+		}
+	}
+	if n := count(r.repos[localAddress], "a.test"); n != places[0].Count-places[0].Gone {
+		t.Errorf("%d are left on this server", n)
+	}
+	s.setClock(r, s.now().AddDate(0, 0, 1))
+	s.backUp(t)
+	if n := count(r.repos[remoteAddress], "a.test"); n != 15 {
+		t.Errorf("%d are left in the remote place, want all 14 and the new one", n)
+	}
+}
+
 // stuck makes the backup of a site stand still, or go on for ever, until it is stopped.
 func (s *server) stuck(address, site string, goesOn bool) {
 	s.context = func(ctx context.Context, c sysrun.Cmd) {
@@ -899,10 +956,14 @@ func TestAnAnswerWhoseRepositoryIsNotKnown(t *testing.T) {
 	if got := s.read(retentionPath); got != "local 20 days 12 months\nremote 20 days\n" {
 		t.Errorf("the file has %q", got)
 	}
-	// So is everything at once. What it means for the backups that are there needs the state, too.
-	s, _ = start()
-	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(14), Weeks: times(0), Months: times(3)}, quiet); err == nil || s.read(retentionPath) != "local 14 days 3 months\nremote 14 days 3 months\n" {
-		t.Errorf("everything at once: %v, %q", err, s.read(retentionPath))
+	// Everything at once would lose nothing in silence, but nobody could say what goes.
+	s, text = start()
+	everything := RetentionChange{Days: times(14), Weeks: times(0), Months: times(3)}
+	_, planned := s.PlanRetention(t.Context(), everything)
+	for what, err := range map[string]error{"the question": planned, "the change": s.SetRetention(t.Context(), everything, quiet)} {
+		if err == nil || !strings.Contains(err.Error(), "sudo simple-panel setup") || s.read(retentionPath) != text {
+			t.Errorf("%s: %v, %q", what, err, s.read(retentionPath))
+		}
 	}
 }
 
