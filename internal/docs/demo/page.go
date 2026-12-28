@@ -103,17 +103,64 @@ func (v *visitor) loadParts(ctx context.Context, doc *html.Node) error {
 			if err != nil {
 				return err
 			}
-			if err := fill(n, string(part)); err != nil {
+			filled, err := swap(doc, n, string(part))
+			if err != nil {
 				return err
 			}
-			if err := v.loadParts(ctx, n); err != nil { // that a part loads itself
-				return err
+			for _, place := range filled {
+				if err := v.loadParts(ctx, place); err != nil { // that a part loads itself
+					return err
+				}
 			}
 		case strings.HasPrefix(trigger, "every "):
 			return fmt.Errorf("this page waits for %s, so something in the made-up data has not ended", address)
 		}
 	}
 	return nil
+}
+
+// swap puts what an element has loaded where htmx does: into the element itself or its hx-target, and what has an hx-swap-oob
+// into the place that this names. It returns these places.
+func swap(doc, n *html.Node, part string) (filled []*html.Node, err error) {
+	place := func(id string) (*html.Node, error) {
+		for at := range doc.Descendants() {
+			if name, ok := strings.CutPrefix(id, "#"); ok && attr(at, "id") == name {
+				return at, nil
+			}
+		}
+		return nil, fmt.Errorf("a part of the page belongs into %q, which is not there", id)
+	}
+	target := n
+	if id := attr(n, "hx-target"); id != "" {
+		if target, err = place(id); err != nil {
+			return nil, err
+		}
+	}
+	if err := fill(target, part); err != nil {
+		return nil, err
+	}
+	filled = []*html.Node{target}
+	for at := target.FirstChild; at != nil; {
+		piece := at
+		at = at.NextSibling
+		id, elsewhere := strings.CutPrefix(attr(piece, "hx-swap-oob"), "innerHTML:")
+		if !elsewhere {
+			continue
+		}
+		other, err := place(id)
+		if err != nil {
+			return nil, err
+		}
+		target.RemoveChild(piece)
+		empty(other)
+		for piece.FirstChild != nil {
+			child := piece.FirstChild
+			piece.RemoveChild(child)
+			other.AppendChild(child)
+		}
+		filled = append(filled, other)
+	}
+	return filled, nil
 }
 
 // goes reports whether an element has no use in a file.
@@ -256,10 +303,14 @@ func insert(parent, before *html.Node, text string) error {
 
 // fill replaces what is in an element.
 func fill(n *html.Node, text string) error {
+	empty(n)
+	return insert(n, nil, text)
+}
+
+func empty(n *html.Node) {
 	for n.FirstChild != nil {
 		n.RemoveChild(n.FirstChild)
 	}
-	return insert(n, nil, text)
 }
 
 func attr(n *html.Node, key string) string {
