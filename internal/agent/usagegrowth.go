@@ -246,7 +246,9 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 			}
 			continue
 		}
-		counts := slices.DeleteFunc(slices.Clone(record.Counts), func(c api.SiteCount) bool { return c.Time.Before(g.From) || c.AtLeastOn(holds) || c.OwnDisk != last.OwnDisk })
+		counts := slices.DeleteFunc(slices.Clone(record.Counts), func(c api.SiteCount) bool {
+			return c.Time.Before(g.From) || c.AtLeastOn(holds) || c.OwnDisk != last.OwnDisk
+		})
 		if len(counts) < 2 {
 			all.Open++
 			continue
