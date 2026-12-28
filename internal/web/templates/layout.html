@@ -43,7 +43,7 @@
 </header>
 <main id="main" class="container-xl content">
 {{template "warnings" .SSH}}
-{{with .NoSSH}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{range .NoSSH}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{template "content" .}}
 </main>
 {{- else -}}
