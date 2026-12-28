@@ -48,7 +48,7 @@ type counter struct {
 	taken
 	seen  map[uint64]bool // the directories and the large files that were counted, by their inode
 	moved int64           // those that are there and were not
-	start time.Time       // by the clock of the files
+	start time.Time
 	until time.Time
 	began time.Time // the present turn
 	rest  func(time.Duration)
@@ -59,7 +59,7 @@ type counter struct {
 // number of files and directories, and how many of them could not be looked at. A line with "done" follows, or with
 // "late" if the time was over before the end. The line of one that is not there only has "-". It changes nothing, follows no link and stays on the disk of each.
 func countUsage(root *os.Root, names []string, limit time.Duration, stdout io.Writer) error {
-	c := counter{start: fileClock(), began: time.Now(), until: time.Now().Add(limit), rest: time.Sleep}
+	c := counter{start: time.Now(), began: time.Now(), until: time.Now().Add(limit), rest: time.Sleep}
 	for _, name := range names {
 		c.taken = taken{}
 		if err := c.count(root, name); errors.Is(err, fs.ErrNotExist) {
@@ -211,14 +211,15 @@ func (c *counter) lookAgain(dir *os.File, entry os.DirEntry, disk deviceID, dept
 		if next != nil {
 			at, name = int(next.Fd()), ""
 		}
-		if born, known := bornAt(at, name, &st); !known || born.Before(c.start) {
+		if born, known := bornAt(at, name, &st); !known || !born.After(c.start) {
 			c.moved++
 			if next != nil {
 				next.Close()
 			}
 			return nil
 		}
-		// It is new. What was moved into a new directory is not.
+		// It is new. What was moved into a new directory is not. The clock of the files can be a little behind, so what
+		// was made right at the beginning can be taken for old. Then the number is "at least", and nothing is hidden.
 	}
 	return next
 }
@@ -266,10 +267,15 @@ func (c *counter) enter(dir *os.File, name string, st *unix.Stat_t, disk deviceI
 	return next, true
 }
 
-// changed reports whether something was put into a directory since the count began. A site cannot set this time.
+// clockLag is more than the clock from which the kernel takes the times of files is behind the usual one: some
+// milliseconds, and more if the server is busy.
+const clockLag = time.Second
+
+// changed reports whether something was put into a directory since the count began, or a moment before. A site cannot set
+// this time.
 func (c *counter) changed(dir int) bool {
 	var st unix.Stat_t
-	return unix.Fstat(dir, &st) != nil || !changedAt(&st).Before(c.start)
+	return unix.Fstat(dir, &st) != nil || !changedAt(&st).Before(c.start.Add(-clockLag))
 }
 
 func (c *counter) add(st *unix.Stat_t) {

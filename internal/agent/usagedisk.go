@@ -24,9 +24,6 @@ const diskRecord = stateDir + "/usage.json"
 // backupsLimit is for the backups on this server, as for a site. Replaced by tests.
 var backupsLimit = 30 * time.Minute
 
-// usageTurn is how long root counts before it rests for as long, as the count of a site does.
-const usageTurn = 50 * time.Millisecond
-
 // diskState is what diskRecord has.
 type diskState struct {
 	Disks   []api.DiskUse     // as they were at the last look
@@ -256,26 +253,34 @@ func (a *Agent) countBackups(ctx context.Context) (all api.Amount, err error) {
 	return all, err
 }
 
+// countMariaDB counts everything in the directory of MariaDB, except for what is in the databases of the sites.
 func (a *Agent) countMariaDB(ctx context.Context) (all api.Amount, err error) {
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return all, err
 	}
-	if all, err = a.flatSize(ctx, mariadbDir); err != nil {
-		return all, err
-	}
-	entries, err := os.ReadDir(a.at(mariadbDir))
-	if errors.Is(err, fs.ErrNotExist) {
-		return all, nil
-	}
-	if err != nil {
-		return all, err
-	}
-	for _, e := range entries {
-		if _, ofSite := dbs.Databases[e.Name()]; ofSite || !e.IsDir() {
-			continue
+	ctx, cancel := context.WithTimeout(ctx, flatLimit)
+	defer cancel()
+	var others []string
+	err = a.eachName(ctx, mariadbDir, func(name string) error {
+		info, err := os.Lstat(filepath.Join(a.at(mariadbDir), name))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
 		}
-		size, err := a.flatSize(ctx, filepath.Join(mariadbDir, e.Name()))
+		if err != nil {
+			return err
+		}
+		addFile(&all, info)
+		if _, ofSite := dbs.Databases[name]; !ofSite && info.IsDir() {
+			others = append(others, name)
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return all, err
+	}
+	for _, name := range others {
+		size, err := a.flatSize(ctx, filepath.Join(mariadbDir, name))
 		if err != nil {
 			return all, err
 		}
