@@ -373,6 +373,7 @@ func TestRedisWithARealLaravel(t *testing.T) {
 	if worked := work(); !strings.HasSuffix(worked, "fourth\n") {
 		t.Errorf("the queue: %q", worked)
 	}
+	checkLaravelOnAClosedSite(t, b, spec, site, uses)
 	checkHealthy(t, spec)
 }
 
@@ -461,6 +462,7 @@ func TestRedisWithARealWordPress(t *testing.T) {
 		run("php wp-cli.phar --path=public core install --url=http://" + name + " --title=Blog --admin_user=ola --admin_password=secret-for-a-test --admin_email=ola@example.com --skip-email")
 		blogs = append(blogs, blogSite{spec, redisPageOf(t, b, spec), run})
 	}
+	checkWordPressOnAClosedSite(t, b, blogs[0].spec, blogs[0].run)
 	for _, blog := range blogs {
 		blog.tab.add(t, "main", "64", "remove")
 		wantPage(t, "the card for a second one", b.get(t, blog.tab.path), "WordPress needs only one.")
