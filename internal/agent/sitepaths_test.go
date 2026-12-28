@@ -18,7 +18,7 @@ import (
 // Before you add one: root may only work with the directory itself, whose parent belongs to root, or with
 // what is in it once no process of the site is left.
 var maySeeSites = map[string]string{
-	"agent.a variable: names": "the constants, the directory of all sites itself, which belongs to root, the disk that it is on, and what is in it, to ask for the owner of each without following a link",
+	"agent.a variable: names": "the constants, the directory of all sites itself, which belongs to root, and the disk that it is on",
 	"agent.siteHome: names":   "this is the path",
 	"agent.newFiles: names":   "this is the path for the files of a backup until they take the place of the others",
 
@@ -31,6 +31,8 @@ var maySeeSites = map[string]string{
 	"agent.checkState: names":                "whether it is there, before a site is created",
 	"agent.keepsNumber: names":               "whether it is there: then its files have the number of the site",
 	"agent.wasMade: names":                   "whether it is there: then something of the site may have run",
+	"agent.numbersOfSites: names":            "the owner of each directory in the one of all sites, which belongs to root, without following a link",
+	"agent.numbersOf: names":                 "the owner of the files of a restore, whose parent belongs to root, without following a link",
 	"agent.filesGone: names":                 "whether it is there",
 	"agent.settledState: names":              "whether it is there",
 	"agent.drift: names":                     "its owner and mode, and whether the directory of all sites is a link",

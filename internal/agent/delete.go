@@ -129,7 +129,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 		return rpc.Conflict(fmt.Sprintf("%s has come to this server in the meantime, so nothing was deleted. Look at it first, and delete it again if it can go", domain))
 	}
 	if known {
-		if err := a.beforeRemoval(); err != nil { // removeSite asks this as well, but then the programs do not start again
+		if err := a.beforeRemoval(domain); err != nil { // removeSite asks this as well, but then the programs do not start again
 			return err
 		}
 	}
@@ -144,7 +144,10 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 		return err
 	}
 	j.Phase = phaseDone
-	return errors.Join(a.saveJournal(j), a.cleanUpRestore(ctx, j))
+	if err := a.beforeRemoval(domain); err != nil {
+		return err
+	}
+	return errors.Join(a.saveJournal(j), a.removeLeftovers(ctx, j))
 }
 
 // checkPreviousTables refuses to delete the tables that a site had before a restore, which
@@ -230,7 +233,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 			if there, err := a.exists(markerPath(name)); err != nil {
 				return err
 			} else if there {
-				if err := a.beforeRemoval(); err != nil {
+				if err := a.beforeRemoval(domain); err != nil {
 					return err
 				}
 				break
@@ -241,7 +244,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		}
 		return a.remove(markerPath(domain.String()))
 	}
-	if err := a.beforeRemoval(); err != nil { // an earlier record that somebody has put back can lack it
+	if err := a.beforeRemoval(domain); err != nil {
 		return err
 	}
 	user := ident.DeriveSiteUser(domain).String()

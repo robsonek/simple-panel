@@ -1288,10 +1288,6 @@ func (a *Agent) undo(ctx context.Context, j *restoreJournal) error {
 	defer release()
 	switch {
 	case j.Created:
-		// Without the record, the new files can be all that says the number, and removeSite knows no site then.
-		if err := a.beforeRemoval(); err != nil {
-			return err
-		}
 		// Its databases are the new ones, which go with it, unless it is not certain that they
 		// are.
 		for _, db := range j.Databases {
@@ -1472,7 +1468,23 @@ func (a *Agent) exchange(one, other string) error {
 
 // cleanUpRestore deletes what a restore no longer needs: the new state if it was
 // undone, the old one if it is done. The journal goes last.
+//
+// The files can be the last thing that says the number of the site. The caller does not have changeLock.
 func (a *Agent) cleanUpRestore(ctx context.Context, j *restoreJournal) error {
+	release, err := a.acquireWithin(ctx, changeLock, operationWait)
+	if err != nil {
+		return err
+	}
+	err = a.beforeRemoval(j.Site)
+	release() // the rest can take long
+	if err != nil {
+		return err
+	}
+	return a.removeLeftovers(ctx, j)
+}
+
+// removeLeftovers is cleanUpRestore after beforeRemoval.
+func (a *Agent) removeLeftovers(ctx context.Context, j *restoreJournal) error {
 	for _, db := range j.Databases {
 		if err := a.dropRestoreDatabases(ctx, db); err != nil {
 			return err

@@ -194,23 +194,24 @@ func (accts *accounts) remember(users, groups map[string]int, more ...int) bool 
 	return true
 }
 
-// learn makes every number count as used that anything on the server says a site has or had, and that others have. The record
-// says it by itself, unless it is lost or somebody has put back an earlier one. It reports whether that adds a number of a site,
-// and whether it changes anything.
-func (a *Agent) learn(accts *accounts, users, groups map[string]int) (ofSite, changed bool, err error) {
-	traces, was, err := a.numbersOfSites(users, groups)
-	if err != nil {
-		return false, false, err
-	}
+// used reports whether no new site gets a number any more.
+func (accts *accounts) used(id int) bool {
+	return id < accts.NextUID || slices.Contains(accts.Seen, id)
+}
+
+// count makes all numbers that were found count as used, and those that others have. The record says them by itself, unless it is
+// lost or somebody has put back an earlier one. It reports whether that changes anything.
+func (accts *accounts) count(users, groups map[string]int, found foundNumbers) (changed bool, err error) {
+	sites := slices.Clone(found.sites)
 	for _, acct := range accts.Users {
-		traces, was = append(traces, acct.UID), true
+		sites = append(sites, acct.UID)
 	}
 	if accts.NextUID == 0 {
 		// Written down also without a new site: if whoever has the highest number goes later, nothing says any more where it was.
-		if accts.NextUID, err = startOfNumbers(users, groups, traces, was); err != nil {
-			return false, false, err
+		if accts.NextUID, err = startOfNumbers(users, groups, sites, found.trace || len(sites) > 0); err != nil {
+			return false, err
 		}
-		ofSite = accts.NextUID > minUID
+		changed = accts.NextUID > minUID
 	}
 	person := map[int]bool{}
 	for _, ids := range []map[string]int{users, groups} {
@@ -218,25 +219,39 @@ func (a *Agent) learn(accts *accounts, users, groups map[string]int) (ofSite, ch
 			person[id] = person[id] || !sshd.Match(siteUsers, name)
 		}
 	}
-	var single []int
-	slices.Sort(traces)
-	for _, id := range traces {
+	single := slices.Clone(found.others)
+	slices.Sort(sites)
+	for _, id := range sites {
 		switch {
-		case id < accts.NextUID:
+		case accts.used(id):
 		case person[id] || maxUID-id < fewUIDs: // the numbers below it stay for sites
 			single = append(single, id)
-			ofSite = ofSite || !slices.Contains(accts.Seen, id)
 		default: // sites that are gone can have had those before it
-			accts.NextUID, ofSite = id+1, true
+			accts.NextUID, changed = id+1, true
 		}
 	}
-	others := accts.remember(users, groups, single...)
-	return ofSite, ofSite || others, nil
+	return accts.remember(users, groups, single...) || changed, nil
 }
 
-// rememberNumbers does that without a new site. Whatever removes the last thing that says a number of a site calls it before, and
-// goes on only if there is no error: then the record has the number. The caller has changeLock.
-func (a *Agent) rememberNumbers() error {
+// learn is count for what is on the server. domain is the site that is about to go or to come, if any.
+//
+// If something cannot be read, such as a mount of the owner in /var/www whose other end is gone, a record goes without the search:
+// then only the numbers of this site have to be certain, or nobody could delete it. If that record is an earlier one that somebody
+// has put back, others may be missing in it until the search works again. Without a record, the search is all that protects.
+func (a *Agent) learn(accts *accounts, users, groups map[string]int, domain ident.Domain) (changed bool, err error) {
+	found, err := a.searchNumbers()
+	if err != nil && accts.NextUID != 0 {
+		slog.Warn("not everything could be searched for numbers of sites, so only the record counts", "error", err)
+		found, err = a.numbersOf(domain)
+	}
+	if err != nil {
+		return false, err
+	}
+	return accts.count(users, groups, found)
+}
+
+// rememberNumbers does that without a new site. The caller has changeLock.
+func (a *Agent) rememberNumbers(domain ident.Domain) error {
 	users, groups, err := a.usersAndGroups()
 	if err != nil {
 		return err
@@ -245,30 +260,70 @@ func (a *Agent) rememberNumbers() error {
 	if err != nil {
 		return err
 	}
-	ofSite, changed, err := a.learn(&accts, users, groups)
-	if err != nil || !changed {
+	if changed, err := a.learn(&accts, users, groups, domain); err != nil || !changed {
 		return err
 	}
-	if err := a.saveAccounts(accts); err != nil {
-		if ofSite {
-			return err
-		}
-		slog.Error("the numbers of people cannot be written down, so a later site could get one of them", "error", err) // tried again each time
-	}
-	return nil
+	return a.saveAccounts(accts)
 }
 
-// beforeRemoval is rememberNumbers for an operation that removes something of a site.
-func (a *Agent) beforeRemoval() error {
-	err := a.rememberNumbers()
-	if err == nil || isReported(err) {
+// rememberPeople writes down which numbers others than sites have. Without a record, where the numbers begin has to be searched
+// first: that is for the function that it returns, once there are rules, because it can take long. An error is only logged: the
+// rules must not be missing for it, and whatever creates or removes a site stops at the same one.
+func (a *Agent) rememberPeople() (afterwards func()) {
+	say := func(err error) {
+		if err != nil {
+			slog.Error("the numbers of people cannot be written down, so a later site could get one of them", "error", err)
+		}
+	}
+	accts, err := a.loadAccounts()
+	if err == nil && accts.NextUID == 0 {
+		return func() { say(a.rememberNumbers(ident.Domain{})) }
+	}
+	var users, groups map[string]int
+	if err == nil {
+		users, groups, err = a.usersAndGroups()
+	}
+	if err == nil && accts.remember(users, groups) {
+		err = a.saveAccounts(accts)
+	}
+	say(err)
+	return func() {}
+}
+
+// beforeRemoval belongs before everything that takes the last thing away that says a number of a site. Without an error the record
+// has it, also if other numbers cannot be written down. The caller has changeLock.
+func (a *Agent) beforeRemoval(domain ident.Domain) error {
+	err := a.rememberNumbers(domain)
+	if err == nil {
+		return nil
+	}
+	if accts, loadErr := a.loadAccounts(); loadErr == nil && accts.NextUID != 0 {
+		own, ownErr := a.numbersOf(domain)
+		if acct, ok := accts.Users[ident.DeriveSiteUser(domain).String()]; ok {
+			own.sites = append(own.sites, acct.UID)
+		}
+		if ownErr == nil && !slices.ContainsFunc(own.sites, func(id int) bool { return !accts.used(id) }) {
+			slog.Error("the numbers of others cannot be written down, so a later site could get one of them", "error", err)
+			return nil
+		}
+	}
+	return notCounted(err)
+}
+
+// notCounted is the error for the owner if the record does not have the numbers of sites and cannot get them.
+func notCounted(err error) error {
+	if isReported(err) {
 		return err
 	}
-	why := "that the file can be read and written, and that the disk is not full"
-	if errors.Is(err, syscall.ENOSPC) {
-		why = "for space on the disk of the server, which is full"
+	const risk = "A new site could get the number of an earlier one, with files that this one has left, so nothing was changed. Nothing is lost. "
+	if where, ok := errors.AsType[unreadable](err); ok {
+		return rpc.Failed(fmt.Sprintf("it cannot be told which numbers sites have had, because %s cannot be read. "+risk+"Repair that, or unmount it if it is from another server, and then try again", where.path), err)
 	}
-	return rpc.Failed(fmt.Sprintf("the number that the user of the site had could not be written down in %s, so nothing was removed: a new site could get it, with files that this one has left. Nothing is lost. Look %s, and then try again", accountsPath, why), err)
+	next := "Look that the file can be read and written and that the disk is not full"
+	if errors.Is(err, syscall.ENOSPC) {
+		next = "The disk of the server is full: make space"
+	}
+	return rpc.Failed(fmt.Sprintf("the numbers that sites have had could not be written down in %s. "+risk+next+", and then try again", accountsPath), err)
 }
 
 // othersWith returns who else has the number of the user of a site, and whether that user still has it.
@@ -416,8 +471,8 @@ func (a *Agent) numberFor(ctx context.Context, accts *accounts, name string, dom
 			return acct, err
 		}
 	}
-	if _, _, err := a.learn(accts, users, groups); err != nil { // in the same record as the new number, before anything can fail
-		return account{}, err
+	if _, err := a.learn(accts, users, groups, domain); err != nil { // in the same record as the new number, before anything can fail
+		return account{}, notCounted(err)
 	}
 	uid, err := nextUID(accts.NextUID, users, groups, accts.Seen)
 	if err != nil {
@@ -590,39 +645,93 @@ var siteTraces = []string{specDir + "/*", siteLogDir + "/*", fpmDir + "/*", tlsD
 // ownedBySites is what has the number of a site as its owner or group, besides the traces.
 var ownedBySites = []string{webDir + "/*", filesParent + "/*/files", redisDataDir + "/*"}
 
-// numbersIn returns the numbers of the owner and the group of a file. Replaced by tests.
-var numbersIn = func(info fs.FileInfo) []int {
-	if owner, ok := info.Sys().(*syscall.Stat_t); ok {
-		return []int{int(owner.Uid), int(owner.Gid)}
+// ownersOf returns the numbers of the owner and the group of a file. Replaced by tests.
+var ownersOf = func(path string) ([]int, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	if owner, ok := info.Sys().(*syscall.Stat_t); ok {
+		return []int{int(owner.Uid), int(owner.Gid)}, nil
+	}
+	return nil, nil
 }
 
-// numbersOfSites returns the numbers that anything on the server but the record says a site has or had, and whether anything
-// speaks for a site at all, also without its number. If something cannot be read, there is no answer. Only a disk that is not
-// mounted looks as if nothing was there.
-func (a *Agent) numbersOfSites(users, groups map[string]int) (numbers []int, was bool, err error) {
-	count := func(id int) {
-		if id >= minUID && id <= maxUID {
-			numbers, was = append(numbers, id), true
-		}
+// foundNumbers are numbers of the range.
+type foundNumbers struct {
+	sites  []int // that a site has or had
+	others []int // of what somebody has put next to the sites
+	trace  bool  // something speaks for a site, also without its number
+}
+
+func (f *foundNumbers) add(ids ...int) {
+	f.sites = append(f.sites, slices.DeleteFunc(ids, func(id int) bool { return id < minUID || id > maxUID })...)
+}
+
+// unreadable is the error for something that has to be known.
+type unreadable struct {
+	path string
+	error
+}
+
+func (e unreadable) Unwrap() error { return e.error }
+
+// searchLimit is for all of a search. A mount whose other end is gone may never answer. Replaced by tests.
+var searchLimit = 10 * time.Second
+
+// searchNumbers looks at everything on the server but the record that says a number of a site. If something cannot be read, there is
+// no answer. Only a disk that is not mounted looks as if nothing was there.
+func (a *Agent) searchNumbers() (foundNumbers, error) {
+	if at := a.searching.Load(); at != nil {
+		return foundNumbers{}, unreadable{*at, errors.New("an earlier search still waits for it")}
+	}
+	type result struct {
+		found foundNumbers
+		err   error
+	}
+	done := make(chan result, 1)
+	a.searching.Store(new("/etc/passwd"))
+	go func() { // nobody can end a call that the kernel does not come back from
+		var r result
+		r.found, r.err = a.numbersOfSites()
+		a.searching.Store(nil)
+		done <- r
+	}()
+	select {
+	case r := <-done:
+		return r.found, r.err
+	case <-time.After(searchLimit):
+	}
+	if at := a.searching.Load(); at != nil {
+		return foundNumbers{}, unreadable{*at, errors.New("no answer")}
+	}
+	r := <-done
+	return r.found, r.err
+}
+
+func (a *Agent) numbersOfSites() (found foundNumbers, err error) {
+	users, groups, err := a.usersAndGroups()
+	if err != nil {
+		return found, err
 	}
 	for _, ids := range []map[string]int{users, groups} {
 		for name, id := range ids {
 			if sshd.Match(siteUsers, name) {
-				was = true
-				count(id)
+				found.trace = true
+				found.add(id)
 			}
 		}
 	}
 	each := func(patterns []string, do func(path string) error) error {
 		for _, pattern := range patterns {
-			found, err := a.matching(pattern)
+			a.searching.Store(new(filepath.Dir(pattern)))
+			paths, err := a.matching(pattern)
 			if err != nil {
 				return err
 			}
-			for _, path := range found {
-				if err := do(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			for _, path := range paths {
+				a.searching.Store(&path)
+				if err := do(path); err != nil {
 					return err
 				}
 			}
@@ -630,37 +739,74 @@ func (a *Agent) numbersOfSites(users, groups map[string]int) (numbers []int, was
 		return nil
 	}
 	owners := func(path string) error {
-		info, err := os.Lstat(a.at(path))
-		if err != nil {
+		ids, err := a.numbersAt(path)
+		if _, wrong := ident.ParseDomain(filepath.Base(path)); filepath.Dir(path) == webDir && wrong != nil {
+			var other foundNumbers
+			other.add(ids...)
+			found.others = append(found.others, other.sites...)
 			return err
 		}
-		for _, id := range numbersIn(info) {
-			count(id)
-		}
-		return nil
+		found.add(ids...)
+		return err
 	}
 	named := func(path string) error { // user-N.slice.d, user@N.service and the marker user-N
 		text := strings.TrimLeft(strings.TrimPrefix(filepath.Base(path), "user"), "-@")
 		text, _, _ = strings.Cut(text, ".")
 		if id, err := strconv.Atoi(text); err == nil {
-			count(id)
+			found.add(id)
 		}
 		return nil
 	}
 	err = errors.Join(
-		each(siteTraces, func(path string) error { was = true; return owners(path) }),
+		each(siteTraces, func(path string) error { found.trace = true; return owners(path) }),
 		each(ownedBySites, owners),
 		each([]string{unitDir + "/user-*.slice.d", unitDir + "/user@*.service", markerPath("user-*")}, named),
-		// The proof that nothing of a site runs any more, which a deletion takes away last.
-		each([]string{markerPath("ended:*")}, func(path string) error {
-			text, err := a.unfinished(filepath.Base(path))
-			if id, wrong := strconv.Atoi(text); wrong == nil {
-				count(id)
-			}
-			return err
-		}),
+		each([]string{markerPath("ended:*")}, func(path string) error { return a.addEnded(&found, filepath.Base(path)) }),
 	)
-	return numbers, was, err
+	return found, err
+}
+
+// numbersOf returns those of a site that are not in the record and go with a deletion that was cut off or the end of a restore. It
+// looks at nothing else.
+func (a *Agent) numbersOf(domain ident.Domain) (found foundNumbers, err error) {
+	if domain == (ident.Domain{}) {
+		return found, nil
+	}
+	paths := []string{newFiles(domain)}
+	for _, name := range ident.RedisNames() {
+		paths = append(paths, redisData(ident.DeriveSiteUser(domain).String(), name)+redisAside)
+	}
+	for _, path := range paths {
+		ids, err := a.numbersAt(path)
+		if err != nil {
+			return found, err
+		}
+		found.add(ids...)
+	}
+	return found, a.addEnded(&found, endedMarker(domain))
+}
+
+// addEnded adds the number in the proof that nothing of a site runs any more, which a deletion takes away last.
+func (a *Agent) addEnded(found *foundNumbers, marker string) error {
+	text, err := a.unfinished(marker)
+	if err != nil {
+		return unreadable{markerPath(marker), err}
+	}
+	if id, err := strconv.Atoi(text); err == nil {
+		found.add(id)
+	}
+	return nil
+}
+
+func (a *Agent) numbersAt(path string) ([]int, error) {
+	ids, err := ownersOf(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, unreadable{path, err}
+	}
+	return ids, nil
 }
 
 // matching is filepath.Glob for whoever must know if a directory cannot be read, which that one takes for empty.
@@ -677,7 +823,7 @@ func (a *Agent) matching(pattern string) (paths []string, err error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, unreadable{dir, err}
 		}
 		for _, entry := range entries {
 			if ok, err := filepath.Match(name, entry.Name()); err != nil {
