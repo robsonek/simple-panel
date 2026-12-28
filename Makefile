@@ -118,11 +118,12 @@ vm-panel-security:
 # Before signing a release, check the candidate in disposable guests. Run the
 # batches in order so JOBS bounds the number of guests even under make -j.
 VM_RELEASE_CLEAN := TestDisasterRecovery TestInstallFromLocalRepo \
-	TestPackageResumeAfterUnpack TestSetupFreshSiteDefaults TestSetupFreshAdminHandover
+	TestPackageResumeAfterUnpack TestSetupFreshSiteDefaults TestSetupFreshAdminHandover TestSetupAccountRecovery
 VM_RELEASE_WEB := TestPackageInstall TestPHPSiteLimits TestRedisIsolationAfterACrash \
 	TestDatabaseGrantsAfterRestore TestRestoreLeavesTheOtherShopRunning TestPackageOnAFullDisk \
 	TestPHPSiteProcessIsolation TestSiteBackgroundPrivileges TestPHPWorkStaysWithOneSite \
-	TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser TestFsopRefusesToRunAsRoot TestPackageAgentSandbox
+	TestPHPSessionAndTemporaryFiles TestPHPSocketPermissionsInSiteStatus TestRevokingAccessToOneSite \
+	TestRecreatedSiteStartsEmpty TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser TestFsopRefusesToRunAsRoot TestPackageAgentSandbox
 
 .PHONY: vm-release-security
 vm-release-security:
