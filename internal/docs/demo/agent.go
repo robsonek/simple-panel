@@ -371,9 +371,9 @@ var restoredFrom = snapshot(blogSite, api.BackupLocal, at(time.December, 3, 12, 
 // backups is what is known about all backups, or also about those of one site.
 func backups(name string) api.BackupList {
 	place := func(name, address string, took time.Duration) api.BackupPlace {
-		return api.BackupPlace{Name: name, Address: address, LastRun: lastBackup.Add(took), LastSuccess: lastBackup.Add(took), Checked: at(time.December, 20, 0, 9)}
+		return api.BackupPlace{Name: name, Keep: api.BackupKeep{Days: keptDays}, Address: address, LastRun: lastBackup.Add(took), LastSuccess: lastBackup.Add(took), Checked: at(time.December, 20, 0, 9)}
 	}
-	list := api.BackupList{Ready: true, RetentionDays: keptDays, Hours: 6, Next: lastBackup.Add(6 * time.Hour),
+	list := api.BackupList{Ready: true, Hours: 6, Next: lastBackup.Add(6 * time.Hour),
 		Places: []api.BackupPlace{place(api.BackupLocal, localBackups, 52*time.Second), place(api.BackupRemote, remoteBackups, 3*time.Minute)},
 		Deleted: []api.DeletedSite{{Domain: domain(goneSite), Last: at(time.December, 11, 16, 30),
 			Places: []string{api.BackupLocal, api.BackupRemote}, Expires: true}},

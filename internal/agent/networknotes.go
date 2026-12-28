@@ -33,7 +33,7 @@ const (
 	networkAnswers = 2
 	// networkTurn is how long somebody waits for one of these places. The rest of api.SiteNetworkWait is for his own answer:
 	// otherwise a program would seem not to answer that has not had the time.
-	networkTurn = api.SiteNetworkWait - nftWait - noteLookups - sshPortsWait - listenersWait
+	networkTurn = api.SiteNetworkWait - nftWait - noteLookups - sshPortsWait - chainsWait - listenersWait
 	// nftWait is how long nft may take for one answer altogether.
 	nftWait = 10 * time.Second
 )

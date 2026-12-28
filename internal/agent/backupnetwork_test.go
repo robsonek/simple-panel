@@ -57,6 +57,7 @@ func TestTheNetworkInABackup(t *testing.T) {
 	n.write(nftProgram, "")
 	n.write(portRange, "32768\t60999\n")
 	n.write("/proc/net/tcp", "")
+	n.write("/proc/net/udp", "")
 	n.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
 		if c.Path == systemctl {
 			return sysrun.Result{Stdout: "ActiveState=inactive\n"}, nil
@@ -285,6 +286,8 @@ func TestWhoIsThereHasItsOwnTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _, _ := backupServer(t)
 		s.apply(proxySite(t, "app.test", "http://app.internal:3000"))
+		s.write("/proc/net/tcp", "")
+		s.write("/proc/net/udp", "")
 		s.lookup = func(ctx context.Context, _ string) ([]netip.Addr, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()

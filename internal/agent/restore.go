@@ -312,7 +312,7 @@ func beforeDeletion(site ident.Domain, best snapshot, all []snapshot) string {
 	if best.Reason != api.BackupBeforeDeletion || last.ID == "" {
 		return ""
 	}
-	return fmt.Sprintf("There are older backups of the site: the last one before the deletion is %.8s from %s, the oldest one is from %s. If the site was empty or broken when it was deleted, for example because somebody had created it by hand on a new server, use one of them. To see all, run: sudo simple-panel backup list --site %s. To restore one, add --snapshot with its ID to: sudo simple-panel backup restore --site %s",
+	return fmt.Sprintf("There are older backups of the site: the last one before the deletion is %.8s from %s, the oldest one is from %s. If the site was empty or broken when it was deleted, for example because somebody had created it by hand on a new server, use one of them. To see all, run: sudo simple-panel backup list --site %s. To restore one, run this with its ID: sudo simple-panel backup restore --site %s --snapshot ID",
 		last.ID, backupTime(last.Time), oldest.Time.UTC().Format("2 Jan 2006"), site, site)
 }
 
