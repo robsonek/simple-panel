@@ -365,3 +365,92 @@ func (p *sshPanel) applyRobot(site store.Site) {
 		p.t.Fatal(err)
 	}
 }
+
+// Often more than one thing is wrong. Each is said whatever else is true, and nothing calm beside it.
+func TestTheTabSSHWithSeveralTroubles(t *testing.T) {
+	type trouble struct {
+		happens func(p *sshPanel, site store.Site)
+		says    string
+	}
+	bad := []trouble{
+		{func(p *sshPanel, _ store.Site) { p.keysState.Closed, p.keysState.Problem = false, "robot" }, "Robot."},
+		{func(p *sshPanel, _ store.Site) {
+			p.keysState.Closed, p.keysState.Keys = false, append(p.keysState.Keys, api.PresentKey{ID: "SHA256:1", Name: "robot"})
+		},
+			"The panel does not know one of these keys"},
+		{func(p *sshPanel, site store.Site) { p.applyRobot(site); p.finish(store.JobFailed, "it broke") }, "Robot: this job has failed. it broke"},
+		{func(p *sshPanel, _ store.Site) { p.ssh.OtherPort = true }, "It is not known at which port SSH can be reached now."},
+	}
+	for which := range 1 << len(bad) {
+		for _, silent := range []bool{false, true} {
+			without, with := sshPages(t, func(p *sshPanel, site store.Site) {
+				for i, one := range bad {
+					if which>>i&1 == 1 {
+						one.happens(p, site)
+					}
+				}
+				if silent {
+					p.keysErr = errors.New("hang up")
+				}
+			})
+			var wants []string
+			for i, one := range bad {
+				if which>>i&1 == 1 && (!silent || i > 1) { // the first two are what the server says
+					wants = append(wants, one.says)
+				}
+			}
+			if silent {
+				wants = append(wants, "So it is not known who can log in to this site.")
+				if which&4 != 0 {
+					wants = append(wants, "The server may still let in earlier keys.")
+				}
+			}
+			for _, page := range []response{without, with} {
+				wantText(t, fmt.Sprint(which, silent), page, wants...)
+			}
+			if got, want := strings.Contains(without.text(), calmNobody), which&3 == 0 && !silent; got != want {
+				t.Errorf("%d %t: nobody: %t: %s", which, silent, got, without.text())
+			}
+			if got, want := strings.Contains(with.text(), calmKeys), which&1 == 0 && !silent; got != want {
+				t.Errorf("%d %t: the keys: %t: %s", which, silent, got, with.text())
+			}
+			if got, want := strings.Contains(with.body, "/ssh/apply\""), which&4 != 0; got != want {
+				t.Errorf("%d %t: to apply the keys again: %t", which, silent, got)
+			}
+		}
+	}
+}
+
+// What people come for, as it is to be typed, and buttons that name what they are about.
+func TestTheRowsOfTheTabSSH(t *testing.T) {
+	p := newSSHPanel(t)
+	site, path := p.open("a.example")
+	p.add(path, "Ola", keyOfOla)
+	p.onServer(func() { p.keysState.Keys = append(p.keysState.Keys, api.PresentKey{ID: "SHA256:1", Name: "robot"}) })
+	page := p.get(path)
+	at := "@example.com"
+	for id, want := range map[string]string{"connect-ssh": "ssh ", "connect-sftp": "sftp ", "connect-database": "ssh -N -L 3307:127.0.0.1:3306 "} {
+		command := ""
+		for n := range page.nodes() {
+			if attr(n, "id") == id {
+				command = n.FirstChild.Data
+			}
+		}
+		if want += site.Spec.User.String() + at; command != want || strings.Count(page.body, `data-copy="`+id+`"`) != 1 {
+			t.Errorf("%s: %q, want %q with a button", id, command, want)
+		}
+	}
+	wantText(t, "rows", page, "Log in ssh sp_", "Copy files sftp sp_", "MariaDB on your computer ssh -N", "robot Only on the server SHA256:1 Delete : robot", "Ola ED25519 , added", printOla+" Delete : Ola")
+	if page.form(path+"/unlisted/delete").Get("key") != "SHA256:1" {
+		t.Error("the button is about another key")
+	}
+	// While the site is being deleted, nothing can be sent.
+	if _, err := p.Store.DeleteSite(t.Context(), site.ID, p.site().Version(), "Delete", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	locked := p.get(path)
+	if strings.Count(locked.body, "<fieldset disabled>") != strings.Count(locked.body, "<fieldset") || !strings.Contains(locked.body, "<fieldset disabled>") {
+		t.Errorf("locked: %s", locked.body)
+	}
+	wantText(t, "locked", locked, "The site is being deleted, so its SSH keys cannot be changed any more.")
+}
