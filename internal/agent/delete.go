@@ -193,7 +193,7 @@ func (a *Agent) deletable(domain ident.Domain) (bool, error) {
 	if !ok || acct.Domain != domain {
 		return false, nil
 	}
-	if err := a.refuseShared(ident.DeriveSiteUser(domain).String(), acct.UID); err != nil {
+	if err := a.refuseOthers(ident.DeriveSiteUser(domain).String(), acct.UID); err != nil {
 		return true, err
 	}
 	mounts, err := a.mountsIn(siteHome(domain))
@@ -244,7 +244,12 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", func() error { return a.removeRedis(ctx, user, ident.RedisNames()) }},
 		{"Removing the cron jobs", func() error { return a.removeCron(ctx, domain) }},
 		{"Ending the SSH access of the site", func() error { return a.removeSSH(ctx, user, acct.UID) }},
-		{"Ending the processes of the site", func() error { return a.killAll(ctx, user, acct.UID) }},
+		{"Ending the processes of the site", func() error {
+			if gone, err := a.gone(user, acct.UID); err == nil && gone {
+				p("Its number belongs to somebody else by now, so nothing is ended by it. An earlier attempt has done that")
+			}
+			return a.killAll(ctx, user, acct.UID)
+		}},
 		{"Deleting the databases of the site", func() error { return a.dropSiteDatabases(ctx, domain) }},
 		{"Deleting the files of the site", func() error { return a.removeTree(ctx, home) }},
 		{"Deleting the system user", func() error { return a.removeAccount(ctx, user) }},

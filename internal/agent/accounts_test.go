@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -146,9 +147,42 @@ func TestADeletionSparesPeople(t *testing.T) {
 		return s
 	}
 
-	// A deletion that was cut off after the user was gone, and somebody has got the number.
+	// Somebody has deleted the user by hand, and another one has got the number. Nobody can tell whose the process is.
 	s := begin()
 	s.dropLine("/etc/passwd", user)
+	s.person("jan", 20000)
+	taken := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "its number 20000 belongs to jan now") || len(s.lines()) > 0 {
+			t.Errorf("%s: %v, %q", what, err, s.lines())
+		}
+	}
+	taken("a deletion", s.removeSite(t.Context(), spec.Domain, func(string) {}))
+	taken("a restore", s.checkRestorable(t.Context(), spec.Domain))
+	taken("the end of its sessions", s.endSSHSessions(t.Context(), user, 20000))
+	// He gets another number, as the error says. Then all of the site goes, also what still runs.
+	s.dropLine("/etc/passwd", "jan")
+	s.person("jan", 1500)
+	s.before = func(line string) {
+		if strings.HasPrefix(line, "/usr/bin/kill") {
+			if err := os.RemoveAll(s.at("/proc/700")); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.exists("/proc/700/status"); ok || err != nil || s.recordedUID(user) != 0 {
+		t.Errorf("something of the site is left: %t, %v", ok, err)
+	}
+
+	// A deletion that was cut off after the files and the user were gone, and somebody has got the number.
+	s = begin()
+	s.dropLine("/etc/passwd", user)
+	if err := os.RemoveAll(s.at(siteHome(spec.Domain))); err != nil {
+		t.Fatal(err)
+	}
 	s.person("jan", 20000)
 	s.mark("a.test", markDelete)
 	if err := s.removeSite(t.Context(), spec.Domain, func(string) {}); err != nil {
@@ -165,7 +199,7 @@ func TestADeletionSparesPeople(t *testing.T) {
 	s = begin()
 	s.person("alias", 20000)
 	err := s.removeSite(t.Context(), spec.Domain, func(string) {})
-	if err == nil || !strings.Contains(err.Error(), "the account alias of this server has the same number") || len(s.lines()) > 0 {
+	if err == nil || !strings.Contains(err.Error(), "together with another account (alias)") || len(s.lines()) > 0 {
 		t.Errorf("%v, %q", err, s.lines())
 	}
 	if err := s.checkRestorable(t.Context(), spec.Domain); err == nil || !strings.Contains(err.Error(), "alias") {
@@ -196,5 +230,56 @@ func TestTheRulesSparePeople(t *testing.T) {
 	n.mustEnsure()
 	if len(n.elements["people"]) > 0 {
 		t.Errorf("he is gone: %v", n.elements["people"])
+	}
+}
+
+// An account of a directory such as LDAP is not in /etc/passwd, and useradd refuses its number.
+func TestASiteGoesPastTheNumbersOfADirectory(t *testing.T) {
+	const inUse = "is not unique"
+	spec := phpSite(t, "a.test")
+	user := spec.User.String()
+	of := func(s *server, program string, numbers ...string) {
+		s.before = func(line string) {
+			if strings.HasPrefix(line, "/usr/sbin/"+program) && slices.ContainsFunc(numbers, func(n string) bool { return strings.Contains(line, "id "+n+" ") }) {
+				s.fail[program] = inUse
+			} else {
+				delete(s.fail, program)
+			}
+		}
+	}
+	for _, program := range []string{"useradd", "groupadd"} {
+		s := newServer(t)
+		of(s, program, "20000", "20001")
+		s.apply(spec)
+		users, groups, err := s.usersAndGroups()
+		if err != nil || users[user] != 20002 || groups[user] != 20002 || s.recordedUID(user) != 20002 {
+			t.Errorf("%s: %v %v, %v", program, users, groups, err)
+		}
+		// One that has files keeps its number.
+		s.dropLine("/etc/passwd", user)
+		of(s, "useradd", "20002")
+		if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil || !strings.Contains(err.Error(), "a directory such as LDAP") || s.recordedUID(user) != 20002 {
+			t.Errorf("%s, with files: %v, number %d", program, err, s.recordedUID(user))
+		}
+	}
+}
+
+func TestWhoSharesTheNumberOfASite(t *testing.T) {
+	s := settingsServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.person("alias", 20000)
+	s.person("jan", 20001)
+	want := []api.SharedNumber{{Person: api.Person{Name: "alias", UID: 20000}, Site: spec.Domain}}
+	if got := s.settings(); !slices.Equal(got.Shared, want) || len(got.People) != 1 || got.PeopleClosed {
+		t.Errorf("%+v", got)
+	}
+	// Whoever takes away the last SSH key hears whose sessions end with it.
+	var said []string
+	if _, err := s.applySSHKeys(t.Context(), api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: []api.SSHKey{}, Remove: []string{}}, func(m string) { said = append(said, m) }); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(said, func(m string) bool { return strings.Contains(m, "(alias), so its SSH sessions end as well") }) {
+		t.Errorf("%q", said)
 	}
 }

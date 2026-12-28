@@ -35,12 +35,13 @@ const (
 	networkAdvice = "network-rules"
 	numbersAdvice = "user-numbers"
 	peopleAdvice  = "people"
+	sharedAdvice  = "shared-numbers"
 	mailAdvice    = "notifications"
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
 var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network",
-	numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", mailAdvice: "the notifications"}
+	numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", sharedAdvice: "accounts with the number of a site", mailAdvice: "the notifications"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -67,7 +68,10 @@ func adviceOf(s api.ServerSettings) []advice {
 		all = append(all, adviceAboutNumbers)
 	}
 	if !s.PeopleUnknown && len(s.People) > 0 {
-		all = append(all, adviceAboutPeople(s.People))
+		all = append(all, adviceAboutPeople(s.People, s.PeopleClosed))
+	}
+	if !s.PeopleUnknown && len(s.Shared) > 0 {
+		all = append(all, adviceAboutShared(s.Shared))
 	}
 	return all
 }
@@ -75,7 +79,7 @@ func adviceOf(s api.ServerSettings) []advice {
 // knownTopics are the keys about which adviceOf knows enough to say that nothing is to be changed.
 func knownTopics(s api.ServerSettings) map[string]bool {
 	return map[string]bool{clockAdvice: s.ClockKnown, swapAdvice: s.SwapMB >= 0, poolAdvice: s.Database != nil && s.MemoryMB > 0,
-		redisAdvice: !s.Redis || s.Overcommit >= 0, numbersAdvice: !s.PeopleUnknown, peopleAdvice: !s.PeopleUnknown}
+		redisAdvice: !s.Redis || s.Overcommit >= 0, numbersAdvice: !s.PeopleUnknown, peopleAdvice: !s.PeopleUnknown, sharedAdvice: !s.PeopleUnknown}
 }
 
 // unknownSettings names what adviceOf would have to know.
@@ -156,25 +160,46 @@ var adviceAboutNumbers = advice{
 	Command: "sudo simple-panel server user-numbers",
 }
 
-// adviceAboutPeople has no command: whose files belong to an account, only its owner knows.
-func adviceAboutPeople(people []api.Person) advice {
+// accountsIn names accounts, some at most, and returns a state that changes with each of them.
+func accountsIn(names []string) (list, state string) {
+	const most = 10
+	state = fmt.Sprintf("%.16x", sha256.Sum256([]byte(strings.Join(names, ", "))))
+	if len(names) > most {
+		names = append(names[:most:most], fmt.Sprintf("%d more", len(names)-most))
+	}
+	return strings.Join(names, ", "), state
+}
+
+// adviceAboutPeople has no command: whose files belong to an account, only its owner knows. closed says that something of what lets
+// them alone does not work.
+func adviceAboutPeople(people []api.Person, closed bool) advice {
 	var names []string
 	for _, person := range people {
 		names = append(names, fmt.Sprintf("%s (%d)", person.Name, person.UID))
 	}
-	a := advice{Key: peopleAdvice, State: fmt.Sprintf("%.16x", sha256.Sum256([]byte(strings.Join(names, ", "))))}
-	const more = 10
-	if len(names) > more {
-		names = append(names[:more], fmt.Sprintf("%d more", len(names)-more))
-	}
-	a.Title, a.Why = "An account has a number that is meant for sites", "The account "+names[0]+" is no site, but has a number from 20000 to 29999, which are for sites. "+
-		"Nothing is wrong: the panel makes an exception for it, so it can do what it could before, and no site gets its number. You can hide this."
+	list, state := accountsIn(names)
+	a := advice{Key: peopleAdvice, State: state, Title: "An account has a number that is meant for sites", Why: "The account " + list + " is no site, but has a number from 20000 to 29999, which are for sites. "}
 	if len(names) > 1 {
-		a.Title, a.Why = "Some accounts have a number that is meant for sites", "These accounts are no sites, but have a number from 20000 to 29999, which are for sites: "+strings.Join(names, ", ")+". "+
-			"Nothing is wrong: the panel makes an exception for them, so they can do what they could before, and no site gets their numbers. You can hide this."
+		a.Title, a.Why = "Some accounts have a number that is meant for sites", "These accounts are no sites, but have a number from 20000 to 29999, which are for sites: "+list+". "
+	}
+	if closed {
+		a.State += "-closed"
+		a.Why += "The panel makes exceptions for that, but not all of them work at present, so ports of its own or some kinds of sockets can be closed there. The dashboard says what is wrong."
+	} else {
+		a.Why += "Nothing is wrong: the panel makes an exception for that, everything works as before, and no site gets such a number. You can hide this."
 	}
 	a.Why += " If you would rather have a number below 20000 there, the documentation says how to change it, under Settings of your own."
 	return a
+}
+
+func adviceAboutShared(shared []api.SharedNumber) advice {
+	var names []string
+	for _, s := range shared {
+		names = append(names, fmt.Sprintf("%s (%s)", s.Name, s.Site))
+	}
+	list, state := accountsIn(names)
+	return advice{Key: sharedAdvice, State: state, Title: "An account has the same number as a site",
+		Why: "For the system, whoever has the number of a site is that site, so these accounts can do what the site can and no more, and own its files: " + list + ". Its SSH sessions end with those of the site, and the site can neither be deleted nor restored as long as that is so. The documentation says how to change it, under Settings of your own."}
 }
 
 var adviceAboutMails = advice{

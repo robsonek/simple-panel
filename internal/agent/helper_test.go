@@ -319,7 +319,11 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		s.before(line)
 	}
 	if stderr, fails := s.failureOf(line); fails {
-		return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: stderr}
+		code := 1
+		if strings.HasSuffix(stderr, "is not unique") { // from useradd and groupadd
+			code = numberInUse
+		}
+		return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: code, Stderr: stderr}
 	}
 	name := ""
 	if len(c.Args) > 0 {

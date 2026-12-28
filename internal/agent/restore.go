@@ -732,7 +732,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 func (a *Agent) checkRestorable(ctx context.Context, domain ident.Domain) error {
 	if spec, uid, err := a.changingSite(ctx, domain); err != nil {
 		return err
-	} else if err := a.refuseShared(spec.User.String(), uid); err != nil {
+	} else if err := a.refuseOthers(spec.User.String(), uid); err != nil {
 		return err
 	}
 	kind, err := a.unfinished(domain.String())

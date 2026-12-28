@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -125,41 +126,59 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	// Whoever shares the number of a site on purpose would lose what he runs.
 	uid := strconv.Itoa(int(siteUser(t, first).Uid))
 	output(t, "/usr/sbin/useradd", "--non-unique", "--uid", uid, "--no-create-home", "alias")
-	if _, err := call[struct{}](t, api.OpSiteDelete, api.SiteRef{Domain: first.Domain}); err == nil || !strings.Contains(err.Error(), "the account alias of this server has the same number") {
+	if _, err := call[struct{}](t, api.OpSiteDelete, api.SiteRef{Domain: first.Domain}); err == nil || !strings.Contains(err.Error(), "together with another account (alias)") {
 		t.Errorf("a deletion with somebody else who has the number: %v", err)
 	}
 	checkHealthy(t, first)
-	output(t, "/usr/sbin/userdel", "--force", "alias") // as the error says
+	output(t, "/usr/sbin/userdel", "--force", "alias") // as the guide says
 
-	// The deletion was cut off when the user of the site was gone, and somebody has got the number.
+	// Somebody has deleted the user of the site by hand, another person has got the number, and the site still runs.
 	mustApply(t, first)
-	output(t, "/usr/bin/systemctl", "stop", fpmUnit(first)+".socket", fpmUnit(first)+".service")
+	put(t, first, "public/index.php", "<?php echo 'site';")
+	owned := func() string {
+		return output(t, "/usr/bin/stat", "-c", "%n %u %g", "/var/www/first.test/public/index.php", "/var/log/simple-panel/sites/first.test/php.log", "/etc/simple-panel/bin/"+first.User.String())
+	}
+	before := owned()
+	left := exec.Command("/usr/bin/setsid", "/usr/bin/sleep", "4000")
+	left.SysProcAttr = &syscall.SysProcAttr{Credential: siteCredential(t, first)}
+	if err := left.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go left.Wait()
 	output(t, "/usr/sbin/userdel", "--force", first.User.String())
 	output(t, "/usr/sbin/useradd", "--uid", uid, "--create-home", "--shell", "/bin/bash", "eve")
 	eve := credential(t, "eve")
-	runs := exec.Command("/usr/bin/sleep", "1000")
-	runs.SysProcAttr = &syscall.SysProcAttr{Credential: &eve}
-	if err := runs.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer runs.Process.Kill()
 	if got := can(eve); got != "app end\n" {
 		t.Errorf("as long as the open site is recorded, its number can: %q", got)
 	}
-	if _, err := call[struct{}](t, api.OpSiteApply, first); err == nil || !strings.Contains(err.Error(), "belongs to eve now") {
-		t.Errorf("the site is applied with the number of somebody else: %v", err)
+	taken := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "belongs to eve now") {
+			t.Errorf("%s with the number of somebody else: %v", what, err)
+		}
 	}
-	if out, err := exec.Command("/usr/bin/simple-panel", "site", "delete", "first.test", "--yes", "--without-backup").CombinedOutput(); err != nil {
+	_, err = call[struct{}](t, api.OpSiteApply, first)
+	taken("the site is applied", err)
+	deletion := []string{"site", "delete", "first.test", "--yes", "--without-backup"}
+	out, err := exec.Command("/usr/bin/simple-panel", deletion...).CombinedOutput()
+	taken("the site is deleted", errors.Join(err, errors.New(string(out))))
+	if err := syscall.Kill(left.Process.Pid, 0); err != nil {
+		t.Errorf("something has ended what is left of the site: %v", err)
+	}
+	// The way out that the error names, to its end.
+	if got := byTheGuide(t, "eve", uid, "1600", "getent passwd | grep"); !strings.Contains(got, "eve:x:"+uid+":") || !strings.Contains(got, `"Domain": "first.test"`) {
+		t.Errorf("the guide does not show who has the number: %s", got)
+	}
+	said := byTheGuide(t, "eve", uid, "1600", "usermod --uid")
+	if got := credential(t, "eve").Uid; got != 1600 || owned() != before {
+		t.Errorf("eve has the number %d, and the files of the site were %q and are %q: %s", got, before, owned(), said)
+	}
+	if out, err := exec.Command("/usr/bin/simple-panel", deletion...).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if err := runs.Process.Signal(syscall.Signal(0)); err != nil || strings.HasPrefix(processState(runs.Process.Pid), "Z") {
-		t.Error("the deletion has ended what eve runs")
+	if exists("/var/www/first.test")() || exec.Command("/usr/bin/pgrep", "-U", uid).Run() == nil {
+		t.Error("something of the site is left")
 	}
-	if exists("/var/www/first.test")() {
-		t.Error("the site is still there")
-	}
-	mustApply(t, second) // the agent looks at the accounts again
-	within(t, 30*time.Second, "eve can do everything", func() bool { return can(eve) == allOfIt })
 	third := phpSpec(t, "third.test", "8.4")
 	third.Network.Closed = true
 	mustApply(t, third)
@@ -170,18 +189,27 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 		t.Errorf("a new site can: %q", got)
 	}
 
-	// The number changes as the documentation says, and then belongs to nobody.
+	// If the new number is not free, nothing is changed at all, however the lines are pasted.
+	janUID := strconv.Itoa(int(jan.Uid))
+	refused := byTheGuide(t, "jan", janUID, strconv.Itoa(int(credential(t, "ola").Uid)), "usermod --uid")
+	if now := credential(t, "jan"); now.Uid != jan.Uid || now.Gid != jan.Gid {
+		t.Errorf("a number that is not free: jan has %d and the group %d: %s", now.Uid, now.Gid, refused)
+	}
+	// The number changes as the documentation says, also while something of jan runs, and then belongs to nobody.
+	busy := exec.Command("/usr/bin/setsid", "/usr/bin/sleep", "4000")
+	busy.SysProcAttr = &syscall.SysProcAttr{Credential: &jan}
+	if err := busy.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go busy.Wait()
 	put(t, second, "public/index.php", "<?php echo 'site';")
 	if err := os.WriteFile("/srv/of-jan", nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/chown", "jan:jan", "/srv/of-jan", "/home/jan")
-	block := strings.ReplaceAll(docBlock(t, "own-settings.md", "sh", "usermod --uid"), "20001", strconv.Itoa(int(jan.Uid)))
-	if out := asUser(syscall.Credential{}, "set -e; sudo() { \"$@\"; }; [ -z \"$(getent passwd 1500; getent group 1500)\" ]\n"+strings.Replace(block, "sudo loginctl terminate-user jan\n", "sudo loginctl terminate-user jan || true\n", 1)+"echo fine"); !strings.Contains(out, "fine") {
-		t.Errorf("the commands of the documentation: %s", out)
-	}
+	said = byTheGuide(t, "jan", janUID, "1500", "usermod --uid")
 	if out := output(t, "/usr/bin/stat", "-c", "%U %G", "/home/jan", "/home/jan/.bashrc", "/srv/of-jan"); out != strings.Repeat("jan jan\n", 3) || credential(t, "jan").Uid != 1500 {
-		t.Errorf("jan has the number %d, and his files are of %q", credential(t, "jan").Uid, out)
+		t.Errorf("jan has the number %d, and his files are of %q: %s", credential(t, "jan").Uid, out, said)
 	}
 	mustApply(t, second)
 	within(t, 30*time.Second, "his old number is one of nobody", func() bool { return can(jan) == "end\n" })
@@ -190,18 +218,22 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 		t.Errorf("%v: %s", err, out)
 	}
 	newPerson(t, "kim", func(uid uint32) bool { return !ofSites(uid) })
+	// useradd takes the quotes away, and so does the panel.
+	write(t, "/etc/login.defs", strings.ReplaceAll(string(readOptional("/etc/login.defs")), "19999", `"19999"`))
+	newPerson(t, "lea", func(uid uint32) bool { return !ofSites(uid) })
 	fourth := phpSpec(t, "fourth.test", "8.4")
 	mustApply(t, fourth) // useradd has a number for it above UID_MAX
 	checkHealthy(t, fourth)
-	if settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{}); err != nil || settings.NumbersOfSites || len(settings.People) != 1 || settings.People[0].Name != "eve" {
+	if settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{}); err != nil || settings.NumbersOfSites || len(settings.People)+len(settings.Shared) > 0 {
 		t.Errorf("%+v, %v", settings, err)
 	}
 }
 
-// processState is the letter of a process in /proc.
-func processState(pid int) string {
-	_, state, _ := strings.Cut(string(readOptional(fmt.Sprintf("/proc/%d/stat", pid))), ") ")
-	return state
+// byTheGuide runs the commands of the guide that have part, for another person and other numbers.
+func byTheGuide(t *testing.T, name, from, to, part string) string {
+	t.Helper()
+	block := strings.NewReplacer("20001", from, "1500", to, "jan", name).Replace(docBlock(t, "own-settings.md", "sh", part))
+	return asUser(syscall.Credential{}, "sudo() { \"$@\"; }\n"+block)
 }
 
 func siteCredential(t *testing.T, spec api.SiteSpec) *syscall.Credential {

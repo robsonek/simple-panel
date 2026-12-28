@@ -52,8 +52,10 @@ func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	s.Zone, _ = a.zone()
 	people, err := a.people()
 	_, users, _, numbersErr := a.userNumbers()
-	s.People, s.NumbersOfSites = people, users.ofSites()
-	if err := errors.Join(err, numbersErr); err != nil {
+	shared, sharedErr := a.sharedNumbers()
+	s.People, s.Shared, s.NumbersOfSites = people, shared, users.ofSites()
+	s.PeopleClosed = len(a.guardProblems()) > 0
+	if err := errors.Join(err, sharedErr, numbersErr); err != nil {
 		slog.Warn("cannot tell which numbers accounts have and get", "error", err)
 		s.PeopleUnknown = true
 	}

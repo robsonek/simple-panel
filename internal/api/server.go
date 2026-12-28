@@ -146,6 +146,10 @@ type ServerSettings struct {
 
 	// People are accounts that are no sites and have a number of the range for sites.
 	People []Person
+	// PeopleClosed: something of what lets them alone does not work.
+	PeopleClosed bool
+	// Shared are accounts with the number of a site, which count as that site.
+	Shared []SharedNumber
 	// NumbersOfSites: useradd can give such a number to a new account.
 	NumbersOfSites bool
 	// PeopleUnknown: one of these could not be found out.
@@ -156,6 +160,12 @@ type ServerSettings struct {
 type Person struct {
 	Name string
 	UID  int
+}
+
+// SharedNumber is an account with the number of a site.
+type SharedNumber struct {
+	Person
+	Site ident.Domain
 }
 
 // DatabaseMemory is what MariaDB keeps in the memory, and what of.

@@ -85,6 +85,12 @@ func TestAdviceOf(t *testing.T) {
 		{"it is not known whether it can", func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, -1 }, ""},
 		{"new accounts get numbers of sites", func(s *api.ServerSettings) { s.NumbersOfSites = true }, "user-numbers sites"},
 		{"a person has one", func(s *api.ServerSettings) { s.People = []api.Person{{Name: "jan", UID: 20001}} }, "people 0ab344aa59fd1970fb85e2463984bf1e!"},
+		{"and not all is as it should be", func(s *api.ServerSettings) {
+			s.People, s.PeopleClosed = []api.Person{{Name: "jan", UID: 20001}}, true
+		}, "people 0ab344aa59fd1970fb85e2463984bf1e-closed!"},
+		{"somebody shares that of a site", func(s *api.ServerSettings) {
+			s.Shared = []api.SharedNumber{{Person: api.Person{Name: "alias", UID: 20000}, Site: domain("a.test")}}
+		}, "shared-numbers 25cb7f2ffda13f11a32fe97534903577!"},
 		{"it is not known who has which", func(s *api.ServerSettings) {
 			s.PeopleUnknown, s.NumbersOfSites, s.People = true, true, []api.Person{{Name: "jan", UID: 20001}}
 		}, ""},
@@ -516,13 +522,21 @@ func TestAdviceAboutPeople(t *testing.T) {
 	var before advice
 	for i := range 12 {
 		people = append(people, api.Person{Name: fmt.Sprintf("person%d", i), UID: 20001 + i})
-		a := adviceAboutPeople(people)
-		if a.hiddenBy(before.State) || !a.hiddenBy(adviceAboutPeople(people).State) || len(a.State) > maxAdviceState {
+		a := adviceAboutPeople(people, false)
+		if a.hiddenBy(before.State) || !a.hiddenBy(adviceAboutPeople(people, false).State) || len(a.State) > maxAdviceState {
 			t.Errorf("%d people: the state %q after %q", i+1, a.State, before.State)
 		}
 		if named := strings.Count(a.Why, "person"); named != min(i+1, 10) || strings.Contains(a.Why, "2 more") != (i == 11) {
 			t.Errorf("%d people: %s", i+1, a.Why)
 		}
 		before = a
+	}
+}
+
+// "Nothing is wrong" is only said if that is so.
+func TestAdviceAboutPeopleWhileAGuardFails(t *testing.T) {
+	people := []api.Person{{Name: "jan", UID: 20001}}
+	if a := adviceAboutPeople(people, true); strings.Contains(a.Why, "Nothing is wrong") || a.hiddenBy(adviceAboutPeople(people, false).State) {
+		t.Errorf("%+v", a)
 	}
 }

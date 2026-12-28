@@ -71,23 +71,35 @@ Create an account for a person with `sudo adduser NAME`. Every account has a num
 
 An account of a person that has such a number is no site for the panel: it can open ports and reach the network, no site gets its number, and nothing of it is ended when a site is deleted. For an account that is new, that can take five minutes. The page **Server** names it. Two things are different:
 
-- An account whose name begins with `sp_`, and a process with such a number but without any account, for example in a container, count as a site and are kept from the same.
-- If the account has the same number as a site, which only `useradd -o` does, the panel deletes and restores that site only once this has changed. Otherwise it would end what the person runs.
+- An account whose name begins with `sp_`, and a process with such a number but without an account in `/etc/passwd`, for example in a container, count as a site and are kept from the same. So do the accounts of a directory such as LDAP that have such a number: give them others there. A new site takes a number that none of them has.
+- An account with the number of a site counts as that site in everything: it is kept from the same, its SSH sessions end with those of the site, and the panel deletes and restores the site only once this has changed. That only happens if somebody has used `useradd -o`, or has deleted the user of a site by hand. The page **Server** names such an account too.
 
-To give the account `jan` with the number 20001 the number 1500 instead, log in with another account that may use `sudo`, and look first whether 1500 is free. This has to print nothing:
+You can give an account another number. Here, `jan` has the number 20001 and gets 1500. Log in with another account that may use `sudo`, and look first whether 1500 is free. This has to print nothing:
 
 ```sh
 getent passwd 1500; getent group 1500
 ```
 
-Then change it. The first command ends everything that `jan` runs, and may say that nobody with this name is logged in. The last two find the files that belong to this number elsewhere:
+Then look who has the number 20001. The first line names the accounts, and the second one a site, if there is one:
 
 ```sh
-sudo loginctl terminate-user jan
-sudo usermod --uid 1500 jan
-sudo groupmod --gid 1500 jan
-sudo find / -xdev -uid 20001 -exec chown -h 1500 {} +
-sudo find / -xdev -gid 20001 -exec chgrp -h 1500 {} +
+getent passwd | grep ':x:20001:'
+sudo grep -B 1 '"UID": 20001$' /var/lib/simple-panel/accounts.json
 ```
 
-If `/home` or another directory is a disk of its own, run the last two again with it in place of `/`.
+- **Only `jan` is there:** go on with the commands below.
+- **`jan` and a site, but no account that begins with `sp_`:** somebody has deleted the user of the site. Go on with the commands below as well, and then apply the settings of the site again or delete it.
+- **`jan` and an account that begins with `sp_`:** the two share the number, and the commands below do not work. Delete the account with `sudo userdel --force jan`, also if he is logged in. His files stay, and they still belong to the site: look through them, and then create the account anew with `sudo adduser jan`.
+
+The first of these lines ends everything that runs with this number. The others change the account, and then find the other files that belong to it. They leave out the places of sites, and each only runs if those before it have worked:
+
+```sh
+sudo pkill -KILL -U 20001; sleep 1
+places='/var/(www|log/simple-panel|lib/simple-panel|backups/simple-panel)|/etc/(simple-panel|ssh/authorized_keys\.d)|.*/systemd-private-[^/]*'
+sudo usermod --uid 1500 jan &&
+  sudo groupmod --gid 1500 jan &&
+  sudo find / -xdev -regextype posix-extended -regex "$places" -prune -o -uid 20001 -execdir chown -h 1500 {} + &&
+  sudo find / -xdev -regextype posix-extended -regex "$places" -prune -o -gid 20001 -execdir chgrp -h 1500 {} +
+```
+
+If it says that the user is "currently used by process", something of `jan` has started again, for example a cron job or a service. Stop that first, and then run all lines again. If `/home` or another directory is a disk of its own, run the last two again with it in place of `/`. If `jan` has files of his own in `/var/www`, change these yourself.

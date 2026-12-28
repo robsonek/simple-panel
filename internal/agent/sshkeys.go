@@ -680,9 +680,19 @@ func withoutShell(doubt string) string {
 
 // endRevoked is finishRevocation for a change that goes on without it.
 func (a *Agent) endRevoked(ctx context.Context, user string, uid int, p rpc.Progress) {
+	if kind, err := a.unfinished(sshSessionsMarker(user)); err == nil && kind != "" {
+		a.sayWhoElseEnds(user, uid, p)
+	}
 	if err := a.finishRevocation(ctx, user, uid); err != nil {
 		slog.Error("the SSH sessions of a site did not end", "user", user, "error", err)
 		p("Warning: sessions that should have ended may still be open, for example those of a removed SSH key. Apply the SSH keys again to end them.")
+	}
+}
+
+// sayWhoElseEnds names the accounts that share the number of a site: for the system, their sessions are those of the site.
+func (a *Agent) sayWhoElseEnds(user string, uid int, p rpc.Progress) {
+	if others, own, err := a.othersWith(user, uid); err == nil && own && len(others) > 0 {
+		p("Another account has the same number as the site (" + strings.Join(others, ", ") + "), so its SSH sessions end as well")
 	}
 }
 
@@ -1135,6 +1145,7 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 		p(fmt.Sprintf("Keeping %d more that the server lets in and the panel does not know; the SSH tab of the site shows them", n))
 	}
 	if len(req.Keys)+len(unknown) == 0 {
+		a.sayWhoElseEnds(user, uid, p)
 		err = a.closeSSH(ctx, user, uid)
 	} else {
 		err = a.openSSH(ctx, user, uid, req.Keys, unknown, req.Remove, p)
