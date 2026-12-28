@@ -463,7 +463,8 @@ apt-get purge -y redis-server redis-tools
 // activations returns when each active service and socket was last started.
 func activations(t *testing.T) map[string]string {
 	t.Helper()
-	list := output(t, "/usr/bin/systemctl", "list-units", "--type=service,socket", "--state=active", "--plain", "--no-legend", "--full")
+	// One that reads its settings again just now goes on running.
+	list := output(t, "/usr/bin/systemctl", "list-units", "--type=service,socket", "--state=active,reloading", "--plain", "--no-legend", "--full")
 	started := map[string]string{}
 	for line := range strings.Lines(list) {
 		unit := strings.Fields(line)[0]
