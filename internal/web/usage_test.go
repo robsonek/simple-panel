@@ -103,13 +103,13 @@ func TestADiskThatFills(t *testing.T) {
 		{api.Growing{Span: 24 * time.Hour, Pace: 2 * gb, Room: 93 * gb, Left: 9 * day, By: []api.Grown{{Name: "a.example", More: gb, From: from, To: p.time}}, MoreBy: 1, Open: 1, OpenOthers: []string{api.UseBackups, api.UseMariaDB}, Unsure: []string{"b.example", "c.example", "d.example"}, MoreUnsure: 4}, "warning",
 			[]string{"will be full in about 9 days", "every day. This", "UTC and 1 other. It is not known yet how much 1 site, the backups on this server and MariaDB itself grew:", "nobody can tell for: b.example, c.example, d.example and 4 others. Once the disk is full, databases stop and uploads fail. If nobody knows why"}, "fullest"},
 		{api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 80 * gb, Left: 13 * day}, "warning",
-			[]string{"every day. None of the sites has grown much. The time is counted with the fullest moment of the last day, when there was only room for 80.0 GB."}, "disable"},
+			[]string{"every day. None of the sites has grown much: look at Everything else on the page Disk space. At the fullest moment of the last day, only 80.0 GB were left, and the time is counted from that."}, "disable"},
 		{api.Growing{Span: 24 * time.Hour, Pace: gb, Room: 85 * gb, Left: 13 * day, OpenOthers: []string{api.UseBackups}, Unsure: []string{"b.example", api.UseMariaDB}}, "warning",
-			[]string{"every day. None of the sites that could be counted has grown much. It is not known yet how much the backups on this server grew:", "nobody can tell for: b.example and MariaDB itself."}, "fullest"},
+			[]string{"every day. None of the sites that could be counted has grown much: look at Everything else on the page Disk space. It is not known yet how much the backups on this server grew:", "nobody can tell for: b.example and MariaDB itself."}, "fullest"},
 		{api.Growing{Span: 2 * time.Hour, Pace: gb, Room: 93 * gb, Left: 20 * time.Hour, By: []api.Grown{{Name: api.UseBackups, More: 9 * gb, From: from, To: p.time}}}, "warning", []string{"This has grown: the backups on this server by 9.0 GB"}, "disable"},
 		{api.Growing{Files: true, Span: 24 * time.Hour, Pace: 5000, Room: 79_000, Left: 15 * day}, "warning", []string{"no room for another file in about 15 days"}, "fullest"},
 		{api.Growing{Files: true, Span: 24 * time.Hour, Pace: 5000, Room: 50_000, Left: 20 * time.Hour, By: []api.Grown{{Name: "a.example", More: 15000, From: from, To: p.time}}, Unsure: []string{"a.example"}}, "warning",
-			[]string{"no room for another file in about 20 hours", "about 5,000 files every day", "a.example by 15,000 files", "only room for 50,000 files.", "nobody can tell for: a.example."}, " GB"},
+			[]string{"no room for another file in about 20 hours", "about 5,000 files every day", "a.example by 15,000 files", "only room for 50,000 files was left, and the time", "nobody can tell for: a.example."}, " GB"},
 	} {
 		p.usage = func(u *api.DiskUsage) {
 			u.Disks[0].Growing, u.Disks[0].Files, u.Disks[0].FreeFiles = &tt.g, 10, 80_000

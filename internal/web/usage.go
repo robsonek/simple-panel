@@ -428,12 +428,16 @@ func growthText(g *api.Growing, free uint64) string {
 		}
 		text += " This has grown: " + strings.Join(grown, "; ") + others(g.MoreBy) + "."
 	case g.Open == 0 && len(g.Unsure) == 0:
-		text += " None of the sites has grown much."
+		text += " None of the sites has grown much: look at Everything else on the page Disk space."
 	case g.Open == 0:
-		text += " None of the sites that could be counted has grown much."
+		text += " None of the sites that could be counted has grown much: look at Everything else on the page Disk space."
+	}
+	left := unsigned(g.Room) + " were left"
+	if g.Files {
+		left = "room for " + unsigned(g.Room) + " was left"
 	}
 	if g.Room < free-free/10 { // or the time would not fit to what the page says is left
-		text += " The time is counted with the fullest moment of the last day, when there was only room for " + unsigned(g.Room) + "."
+		text += " At the fullest moment of the last day, only " + left + ", and the time is counted from that."
 	}
 	open := named(g.OpenOthers)
 	if g.Open == 1 {

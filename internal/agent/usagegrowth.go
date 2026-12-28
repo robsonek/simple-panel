@@ -80,7 +80,8 @@ func (g *diskGrowth) lasts(room uint64) {
 }
 
 // fills returns how a disk fills, or nil. before is what it was at the last look. It goes on until there is room for
-// twice as long as it takes to begin, or until the rule was not true for a whole span.
+// twice as long as it takes to begin, or until the rule was not true for two spans:
+// with one, steps that are further apart than a span would have it come and go all the time.
 func fills(samples []diskSample, before *diskGrowth) *diskGrowth {
 	if len(samples) == 0 {
 		return nil
@@ -115,7 +116,7 @@ func fills(samples []diskSample, before *diskGrowth) *diskGrowth {
 		}
 		rest.lasts(roomIn(samples, of, before.Files))
 		ago := last.Time.Sub(before.Held)
-		if rest.Left <= 2*of.within && ago >= 0 && ago < of.span { // below 0, a clock was ahead
+		if rest.Left <= 2*of.within && ago >= 0 && ago < 2*of.span { // below 0, a clock was ahead
 			return &rest
 		}
 	}

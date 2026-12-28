@@ -22,14 +22,14 @@ An upload or a new version of a site is over before that, and is no warning. A n
 
 It cannot see everything coming. Only the warning about a full disk comes, from 85 % on, if:
 
-- a site fills the disk within an hour or two, or in a few large steps. Steps that are four hours or more apart only count after four days,
+- a site fills the disk within an hour or two, or in a few large steps. Steps that are more than three hours apart only count after four days,
 - the disk is filled at an hour at which a backup had filled it as much the day before,
 - something grows only on one day of a week, such as a weekly backup that stays. What grows only on working days can be told late, and the warning can go away over the weekend.
 
 What to do:
 
 1. Look at the site that is named: a log that nobody empties, a cache, or files that visitors upload. The warning only names one once it is certain how much it grew, which usually takes some hours. Until then, the page **Disk space** shows what is large.
-2. Delete what is not needed, or get a larger disk. The page **Disk space** says how to make room. If there is enough again, the warning goes away within ten minutes. Otherwise it goes once the disk has not grown for a while: after 20 minutes, 2 hours or a day, for the three lines above.
+2. Delete what is not needed, or get a larger disk. The page **Disk space** says how to make room. If there is enough again, the warning goes away within ten minutes. Otherwise it goes once the disk has not grown for a while: after 40 minutes, 4 hours or two days, for the three lines above.
 3. If nobody knows why a site grows, [disable it](sites.md#turning-a-site-off): somebody may have broken into it.
 4. If the disk is full already, go to [The disk is full](backups.md#the-disk-is-full).
 

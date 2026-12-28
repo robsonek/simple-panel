@@ -81,7 +81,7 @@ func TestWhenADiskFills(t *testing.T) {
 	}{
 		// The examples of the design.
 		{"a nightly backup that stays", 14, nightly(4, 4.2, 0, 3), "24h0m0s +4d00h full 13d04h"},
-		{"a nightly backup that is deleted again", 14, nightly(4, 7, 8, 30), "20m0s +0d06h -0d07h"},
+		{"a nightly backup that is deleted again", 14, nightly(4, 7, 8, 30), "20m0s +0d06h -0d08h"},
 		{"0.6 GB that stay and 22 that go", 40, func(h float64) float64 { return nightly(1, 1.1, 0, 0.6)(h) + nightly(2, 2.1, 4, 22)(h) }, "24h0m0s +16d02h full 29d02h"},
 		{"a smaller one", 14, nightly(4, 5, 8, 10), ""},
 		{"a slow leak", 20, upload(0, 1000, 100), "24h0m0s +4d00h full 16d16h"},
@@ -92,7 +92,7 @@ func TestWhenADiskFills(t *testing.T) {
 				return h/10 - 20
 			}
 			return h / 10
-		}, "24h0m0s +4d00h -7d06h 24h0m0s +11d00h"},
+		}, "24h0m0s +4d00h -8d05h 24h0m0s +11d00h"},
 		{"a leak, and 45 GB are deleted", 20, func(h float64) float64 {
 			if h > 150 {
 				return h/10 - 45
@@ -105,9 +105,11 @@ func TestWhenADiskFills(t *testing.T) {
 		{"an import on each of three days", 14, func(h float64) float64 { return min(math.Floor(h/24), 3) * 5 }, ""},
 		{"files that come and go", 14, func(h float64) float64 { return float64(int(h) % 2 * 25) }, ""},
 		{"a log that runs away", 5, upload(30, 2, 40), "20m0s +1d07h full 1d08h"},
-		{"the same, and somebody ends it", 5, upload(30, 1.6, 32), "20m0s +1d07h -1d08h"},
+		{"the same, and somebody ends it", 5, upload(30, 1.6, 32), "20m0s +1d07h -1d09h"},
 		// Such steps are too far apart for spans of two hours, and five days are longer than they need to fill the disk. The
 		// warning about a full disk comes. Smaller ones are found.
+		{"steps every three hours", 5, every(3, 3), "2h0m0s +0d12h full 1d18h"},
+		{"steps every day and a half", 60, every(36, 2), "24h0m0s +9d00h full 30d00h"},
 		{"a burst every four hours", 5, every(4, 5), "full 1d08h"},
 		{"a burst every eight hours", 5, every(8, 10), "full 1d08h"},
 		{"small bursts every six hours", 14, every(6, 1), "24h0m0s +4d00h full 10d00h"},
@@ -262,14 +264,14 @@ func TestAWarningStaysForAWhile(t *testing.T) {
 	if g := fills(samples, before); g == nil || g.Files || g.Used == 7 || g.From.Equal(before.From) {
 		t.Errorf("numbers of files for space: %+v", g)
 	}
-	// It does not grow any more, but there is not much room either: that ends it after a span, and at once if the clock was
+	// It does not grow any more, but there is not much room either: that ends it after two spans, and at once if the clock was
 	// ahead when the rule was last true.
 	still := course(8*time.Hour, 80, 80, 80, 80, 80, 80)
 	at = still[len(still)-1].Time
 	for _, tt := range []struct {
 		span, ago time.Duration
 		want      bool
-	}{{day, day - time.Minute, true}, {day, day, false}, {2 * time.Hour, 2*time.Hour - time.Minute, true}, {2 * time.Hour, 2 * time.Hour, false}, {day, -time.Hour, false}, {8 * time.Hour, time.Hour, false}} {
+	}{{day, 2*day - time.Minute, true}, {day, 2 * day, false}, {2 * time.Hour, 4*time.Hour - time.Minute, true}, {2 * time.Hour, 4 * time.Hour, false}, {day, -time.Hour, false}, {8 * time.Hour, time.Hour, false}} {
 		if g := fills(still, &diskGrowth{Span: tt.span, Pace: 2 * gb, Held: at.Add(-tt.ago)}); (g != nil) != tt.want || g != nil && (g.Left != 10*tt.span || g.Room != 20*gb || !g.Held.Equal(at.Add(-tt.ago))) {
 			t.Errorf("spans of %s, %s without growth: %+v", tt.span, tt.ago, g)
 		}
