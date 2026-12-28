@@ -37,6 +37,8 @@ type noteList struct {
 	Problem string // of the rules, for an open site. A closed one has it at its label
 	Rows    []noteRow
 	Helpers string // the ports of which nothing else is known, with commas
+	helpers int    // how many these are
+	Cut     bool   // there can be more ports that programs get by chance, whether some are in Helpers, among the rows or nowhere
 	Whose   bool   // nobody can say whose some of these are
 
 	Elsewhere string // see elsewhere, if it is so for one of the rows
@@ -44,10 +46,7 @@ type noteList struct {
 
 // Entries is how many it has altogether.
 func (l noteList) Entries() int {
-	if l.Helpers == "" {
-		return len(l.Rows)
-	}
-	return len(l.Rows) + 1 + strings.Count(l.Helpers, ", ")
+	return len(l.Rows) + l.helpers
 }
 
 type noteRow struct {
@@ -121,9 +120,7 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, 
 		}
 	}
 	slices.SortStableFunc(list.Rows, func(a, b noteRow) int { return b.First.Compare(a.First) })
-	if list.Helpers = shortList(helpers); notes.HelpersFull && len(helpers) > 0 {
-		list.Helpers += " and others"
-	}
+	list.Helpers, list.helpers, list.Cut = shortList(helpers), len(helpers), notes.HelpersFull
 	return list
 }
 
@@ -428,13 +425,13 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 			refused.Title, refused.Refused = "Refused lately", true
 			refused.partOf(now.Applied)
 			view.Lists = append(view.Lists, refused)
-			reached.Title, reached.Folded = "What it has reached while its network was open", len(ticked) == 0
+			reached.Title, reached.Folded = "What it has reached while its network was open", len(ticked) == 0 && reached.Entries() > 0
 		}
 	}
 	if view.Boxes {
 		reached.tick(ticked)
 	}
-	if reached.Entries() > 0 || answer != nil && !answer.Network.Closed {
+	if reached.Entries() > 0 || answer != nil && (!answer.Network.Closed || reached.Full || reached.Cut || reached.More > 0) {
 		view.Lists = append(view.Lists, reached)
 	}
 	return view
@@ -634,7 +631,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	default:
 		text += " The panel has notes about the last 30 days, so what runs more rarely is not among them."
 	}
-	if list.Full || list.More > 0 || list.Unknown {
+	if list.Full || list.Cut || list.More > 0 || list.Unknown {
 		text += " There can be more, because the list is not complete."
 	}
 	return text

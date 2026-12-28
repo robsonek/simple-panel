@@ -210,6 +210,7 @@
 </ul>
 {{- end}}
 {{with .Helpers}}<p class="mb-0 mt-2">{{if $list.Refused}}Refused at ports that programs get by chance, {{template "note-time" $list}}: {{.}}. The site reaches its own helpers there, and nobody else.{{else}}Ports that programs get by chance and the site has reached, {{template "note-time" $list}}: {{.}}. {{if $list.Whose}}It is not known whose these were: helpers of the site itself go on working, and everybody else is refused.{{else}}Most likely these were helpers of the site itself, which go on working.{{end}}{{end}}</p>{{end}}
+{{if .Cut}}<p class="mb-0 mt-2">The site can have reached further ports that programs get by chance: the panel notes only a few of them within a short time.</p>{{end}}
 {{- end}}
 {{- end}}
 
