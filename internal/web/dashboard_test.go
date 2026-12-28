@@ -286,6 +286,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"manual mode while all is off", func(p *serverPanel, _ store.Site) {
 			*p.source("nginx"), p.updates.Off = api.UpdateSource{Name: "nginx", Host: "nginx.org"}, []string{"apt-daily-upgrade.timer does not run"}
 		}, "/server", []string{"Automatic updates of nginx are turned off"}},
+		{"manual mode while versions do not go together", func(p *serverPanel, _ store.Site) {
+			*p.source("nginx"), p.updates.Unmet = api.UpdateSource{Name: "nginx", Host: "nginx.org"}, true
+		}, "/server", []string{"Automatic updates of nginx are turned off"}},
 		{"a script that hangs", func(p *serverPanel, _ store.Site) {
 			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "mariadb-server", Command: "sh mariadb-server.postinst", Waits: "systemctl start mariadb", PID: "4711", Since: p.time.Add(-2 * time.Hour)}
 		}, "/server", []string{"script of the package mariadb-server has been running", "sh mariadb-server.postinst", "systemctl start mariadb", "sudo kill 4711"}},
@@ -318,6 +321,7 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.notify.Failing, p.notify.Since, p.notify.Long = "the mail server says no", p.time.Add(-time.Hour), true
 		}, "/server", []string{"No mails about problems go out", "Since 23 Dec 2026", "the mail server says no.", "sudo simple-panel notify test"}},
 		{"settings of the mails that nobody can read", func(p *serverPanel, _ store.Site) { p.notify = api.NotifyStatus{On: true, Broken: true} }, "/server", []string{"No mails about problems go out", "sudo simple-panel notify setup"}},
+		{"the address has not got there", func(p *serverPanel, _ store.Site) { p.status.Email, p.status.EmailPending = "new@example.com", true }, "/server", []string{"Let's Encrypt may still have the earlier e-mail address"}},
 		{"nobody looks", func(p *serverPanel, _ store.Site) { p.notify.Stopped = true }, "/server", []string{"Nobody looks for problems to send a mail about", "sudo systemctl enable simple-panel-notify.timer"}},
 		{"an installation that was cut off", func(p *serverPanel, _ store.Site) { p.updates.Last = &api.UpdatesRun{Began: p.time} }, "/server", []string{"was cut off"}},
 	} {

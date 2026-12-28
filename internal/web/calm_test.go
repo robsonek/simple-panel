@@ -20,7 +20,7 @@ const (
 // doubt is a value of an answer of the agent that is bad, or says that something is not known.
 type doubt struct {
 	bad   func(p *serverPanel)
-	takes string // which of the four words go then, one after the other, or "" for none
+	takes string // which of the four words go then, one after the other, or stays
 	says  string // what the page says about it
 }
 
@@ -49,6 +49,17 @@ func inPHP(change func(s *api.ServiceState), says string) doubt {
 func inSettings(change func(s *api.ServerSettings), says string) doubt {
 	return doubt{func(p *serverPanel) { change(&p.settings) }, calmAdvice, says}
 }
+
+func inStatus(change func(s *api.ServerStatus), takes, says string) doubt {
+	return doubt{func(p *serverPanel) { change(&p.status) }, takes, says}
+}
+
+func inMails(change func(n *api.NotifyStatus), takes, says string) doubt {
+	return doubt{func(p *serverPanel) { change(&p.notify) }, takes, says}
+}
+
+// stays is for what none of the four words is about. The page says it nevertheless.
+const stays = "none of them"
 
 const calmLists = calmUpdates + "|" + calmAutomatic
 
@@ -101,7 +112,10 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"Auto":    {inSource(func(s *api.UpdateSource) { s.Auto = false }, calmAutomatic, "Automatic updates of nginx are turned off, but go on")},
 		"Really":  {inSource(func(s *api.UpdateSource) { s.Really = false }, calmAutomatic, "Automatic updates: on, but not for nginx")},
 		"Pattern": noDoubt("Really says whether there is one"),
-		"Altered": {inSource(func(s *api.UpdateSource) { s.Altered = "/etc/x" }, calmLists, "The repository of nginx was changed")},
+		"Altered": {
+			inSource(func(s *api.UpdateSource) { s.Altered = "/etc/x" }, calmLists, "The repository of nginx was changed"),
+			inSource(func(s *api.UpdateSource) { s.Altered, s.Auto, s.Really = "/etc/x", false, false }, calmLists, "Automatic updates: on, but not for nginx"),
+		},
 		"KeyEnds": {inSource(func(s *api.UpdateSource) { s.KeyEnds = time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC) }, calmAutomatic, "The key of the repository ends: nginx.")},
 		"KeyProblem": {inSource(func(s *api.UpdateSource) {
 			s.KeyEnds, s.KeyProblem = time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC), "no answer"
@@ -154,20 +168,70 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"NumbersOfSites": {inSettings(func(s *api.ServerSettings) { s.NumbersOfSites = true }, "A new account can get a number")},
 		"PeopleUnknown":  {inSettings(func(s *api.ServerSettings) { s.PeopleUnknown = true }, "could not be checked: whether an account of a person")},
 	},
+	reflect.TypeFor[api.SiteCheck](): {
+		"Sites": noDoubt("see CheckedSite, and one that the server does not have reaches nothing"),
+	},
+	reflect.TypeFor[api.CheckedSite](): {
+		"Domain":          noDoubt("it only says which one it is"),
+		"State":           noDoubt("the dashboard and the page of the site say it, and Network is nil while it is not certain"),
+		"Text":            noDoubt("the same"),
+		"Programs":        noDoubt("the tab Programs is about them"),
+		"ProgramsUnknown": noDoubt("the same"),
+		"Network": {
+			{func(p *serverPanel) { p.networks["a.example"] = nil }, calmAdvice, "could not be checked: what a.example can reach in the network"},
+			{func(p *serverPanel) { p.networks["a.example"] = &api.NetworkSpec{} }, calmAdvice, "1 site reaches everything on this server"},
+		},
+	},
+	reflect.TypeFor[api.NotifyStatus](): {
+		"On":       {inMails(func(n *api.NotifyStatus) { n.On = false }, calmAdvice, "You get no mail when something goes wrong")},
+		"Broken":   {inMails(func(n *api.NotifyStatus) { n.Broken = true }, stays, "No mails about problems go out Their settings cannot be read.")},
+		"Server":   noDoubt("it is shown as it is"),
+		"User":     noDoubt("nothing shows it"),
+		"From":     noDoubt("it is shown as it is"),
+		"To":       noDoubt("it is shown as it is"),
+		"Stopped":  {inMails(func(n *api.NotifyStatus) { n.Stopped = true }, stays, "Nobody looks for problems to send a mail about")},
+		"LastMail": noDoubt("without it, the row says that there was none"),
+		"Failing":  {inMails(func(n *api.NotifyStatus) { n.Failing = "no" }, stays, "The last attempt did not succeed.")},
+		"Since":    noDoubt("it only says when, with Long"),
+		"Long":     {inMails(func(n *api.NotifyStatus) { n.Failing, n.Long = "no", true }, stays, "No mails about problems go out")},
+		"Limited":  {inMails(func(n *api.NotifyStatus) { n.Limited = true }, stays, "for now only urgent ones")},
+	},
+	reflect.TypeFor[api.ServerStatus](): {
+		"SSH":          noDoubt("every page has a bar about it"),
+		"MemoryMB":     {inStatus(func(s *api.ServerStatus) { s.MemoryMB = 0 }, stays, "Memory Not known")},
+		"FreeMB":       noDoubt("it is not known if MemoryMB is not"),
+		"Load":         {inStatus(func(s *api.ServerStatus) { s.Load[0] = -1 }, stays, "Load Not known")},
+		"CPUs":         noDoubt("the agent always has it"),
+		"Disks":        {inStatus(func(s *api.ServerStatus) { s.Disks = nil }, stays, "could not be checked: the disks"), inStatus(func(s *api.ServerStatus) { s.Disks[0].Percent = 96 }, stays, "The disk with / is 96% full.")},
+		"UnknownDisks": {inStatus(func(s *api.ServerStatus) { s.UnknownDisks = []string{"/x"} }, stays, "Disk with /x Not known")},
+		"Boot":         {inStatus(func(s *api.ServerStatus) { s.Boot = "" }, stays, "The server cannot be restarted here at present.")},
+		"Started":      {inStatus(func(s *api.ServerStatus) { s.Started = time.Time{} }, stays, "Running for Not known")},
+		"Reboot":       {inStatus(func(s *api.ServerStatus) { s.Reboot = &api.RebootNeeded{} }, stays, "The server has to be restarted")},
+		"Unguarded":    {inStatus(func(s *api.ServerStatus) { s.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "x"}} }, stays, "Sites were not kept from everything")},
+		"NetworkProblem": {
+			inStatus(func(s *api.ServerStatus) { s.NetworkProblem = "no nft" }, calmAdvice, "The rules for what sites reach in the network are missing"),
+			inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkClosed = "no nft", true }, stays, "The rules for what sites reach in the network are missing"),
+		},
+		"NetworkUnknown": {inStatus(func(s *api.ServerStatus) { s.NetworkUnknown = true }, calmAdvice, "could not be checked: the rules for what sites reach in the network")},
+		"NetworkClosed":  noDoubt("it only counts with NetworkProblem"),
+		"NetworkInPlace": {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace = "x", true }, stays, "It is not known whether closed sites wait for their rules")},
+		"NetworkIdle":    {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace, s.NetworkIdle = "x", true, "a.example" }, stays, "Closed sites do not start")},
+		"NetworkLoose":   {inStatus(func(s *api.ServerStatus) { s.NetworkLoose = "a.example" }, stays, "Closed sites could start without their rules")},
+		"NetworkWaited":  {inStatus(func(s *api.ServerStatus) { s.NetworkWaited = "a.example" }, stays, "Closed sites did not start with the server")},
+		"Panel":          noDoubt("nothing on this page shows it"),
+		"Email":          {inStatus(func(s *api.ServerStatus) { s.Email = "" }, stays, "Mail for Let's Encrypt None yet")},
+		"EmailUnknown":   {inStatus(func(s *api.ServerStatus) { s.EmailUnknown = true }, stays, "Mail for Let's Encrypt Not known")},
+		"EmailPending":   {inStatus(func(s *api.ServerStatus) { s.EmailPending = true }, stays, "Let's Encrypt may still have the earlier e-mail address")},
+	},
 }
 
-// doubtsElsewhere are about answers that have more than these words come from.
+// doubtsElsewhere are about whole answers that are missing.
 var doubtsElsewhere = map[string]doubt{
-	"the network of a site": {func(p *serverPanel) { p.networks["a.example"] = nil }, calmAdvice, "could not be checked: what a.example can reach in the network"},
-	"an open site":          {func(p *serverPanel) { p.networks["a.example"] = &api.NetworkSpec{} }, calmAdvice, "1 site reaches everything on this server"},
-	"the rules":             {func(p *serverPanel) { p.status.NetworkUnknown = true }, calmAdvice, "could not be checked: the rules for what sites reach in the network"},
-	"broken rules":          {func(p *serverPanel) { p.status.NetworkProblem = "no nft" }, calmAdvice, "The rules for what sites reach in the network are missing"},
-	"no mails":              {func(p *serverPanel) { p.notify.On = false }, calmAdvice, "You get no mail when something goes wrong"},
-	"settings":              {func(p *serverPanel) { p.silent[api.OpServerSettings] = true }, calmAdvice, "could not be checked: the settings of the server"},
-	"mails":                 {func(p *serverPanel) { p.silent[api.OpNotifyStatus] = true }, calmAdvice, "could not be checked: the notifications by mail"},
-	"sites":                 {func(p *serverPanel) { p.silent[api.OpSiteCheck] = true }, calmAdvice, "could not be checked: the sites"},
-	"services":              {func(p *serverPanel) { p.silent[api.OpServiceList] = true }, calmPHP, "could not be checked: the services"},
-	"updates":               {func(p *serverPanel) { p.silent[api.OpUpdatesList] = true }, calmLists, "could not be checked: the updates"},
+	"settings": {func(p *serverPanel) { p.silent[api.OpServerSettings] = true }, calmAdvice, "could not be checked: the settings of the server"},
+	"mails":    {func(p *serverPanel) { p.silent[api.OpNotifyStatus] = true }, calmAdvice, "could not be checked: the notifications by mail"},
+	"sites":    {func(p *serverPanel) { p.silent[api.OpSiteCheck] = true }, calmAdvice, "could not be checked: the sites"},
+	"services": {func(p *serverPanel) { p.silent[api.OpServiceList] = true }, calmPHP, "could not be checked: the services"},
+	"updates":  {func(p *serverPanel) { p.silent[api.OpUpdatesList] = true }, calmLists, "could not be checked: the updates"},
 	"state": {func(p *serverPanel) { p.silent[api.OpServerStatus] = true }, calmAdvice,
 		"could not be checked: the disks, the load, the memory and whether the server has to be restarted and the e-mail address for Let's Encrypt."},
 }

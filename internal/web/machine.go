@@ -229,7 +229,7 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	view.Services, view.PHP = h.serviceRows()
 	view.Advised = len(h.doubtsAboutAdvice()) == 0
 	view.OldUnknown = h.Services != nil && h.Services.OldUnknown
-	view.Bars, view.Unknown, view.About, view.Pending = h.bars(view.Services), h.unknownHere(), h.waiting(), h.updatesView(s.now())
+	view.Bars, view.Unknown, view.About, view.Pending = h.bars(view.Services, s.now()), h.unknownHere(), h.waiting(), h.updatesView(s.now())
 	if h.Server != nil {
 		if view.EmailError == "" {
 			view.Email = h.Server.Email
