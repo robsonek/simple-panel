@@ -12,6 +12,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -250,7 +251,7 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, err
 	}
 	if modeOf(site.Spec) != api.TLSCustom && s.networkOpens(r.Context(), site, site.Spec) != "" { // which has the site applied
-		return "", false, s.renderTLS(w, r, http.StatusConflict, site, opensNetworkFirst, tab)
+		return "", false, s.renderTLS(w, r, http.StatusConflict, site, texts.InEnglish(opensNetworkFirst), tab)
 	}
 	for field, missing := range map[string]string{"certificate": "Paste the certificate.", "key": "Paste the private key."} {
 		if strings.TrimSpace(r.PostForm.Get(field)) == "" {

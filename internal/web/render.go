@@ -110,7 +110,7 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"databaseChoice": databaseChoice,
 		"maxDBName":      func() int { return ident.MaxDBName },
 		"codeField":      func() string { return codeField },
-		"codeHint":       func() string { return codeHint },
+		"codeHint":       func() texts.Text { return texts.Of("common.code_hint") }, // beside every field for a code but that of the login
 		"backField":      func() string { return backField },
 		"readField":      func() string { return readField },
 		"passkeyField":   func() string { return confirmPasskeyField },
