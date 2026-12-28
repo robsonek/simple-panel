@@ -77,7 +77,8 @@ func TestCronJobsOverlap(t *testing.T) {
 	const work = `echo "begun $(date +%s)"; echo x >>begun; sleep 150; echo ended`
 	applyCron(t, a, overlapSpec(t, 1, "* * * * *", work))
 	checkHealthy(t, a)
-	within(t, 200*time.Second, "three runs at the same time", func() bool { return cronStatus(t, a, 1).Runs == 3 })
+	// A run counts from the moment at which systemd begins to start it. Its process comes a little later.
+	within(t, 200*time.Second, "three runs at the same time", func() bool { return cronStatus(t, a, 1).Runs == 3 && sleepers(uid, 150) == 3 })
 	out := cronOutput(t, a, 1)
 	if n := sleepers(uid, 150); n != 3 || !out.Running || out.Runs != 3 || !out.Skipped.IsZero() || out.Problem != "" {
 		t.Errorf("%d processes, %+v", n, out.CronJobStatus)

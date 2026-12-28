@@ -2,32 +2,46 @@ package agent
 
 import (
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 )
 
+// bothOnOnePort listens over UDP and TCP at the same port. The kernel only looks for one that is free for the first of them, and
+// somebody else can have the other.
+func bothOnOnePort(t *testing.T) (net.PacketConn, net.Listener) {
+	t.Helper()
+	for tries := 1; ; tries++ {
+		udp, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { udp.Close() }) // also of one that is not used, so that the next is another port
+		tcp, err := net.Listen("tcp", udp.LocalAddr().String())
+		if err == nil {
+			t.Cleanup(func() { tcp.Close() })
+			return udp, tcp
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) || tries == 20 {
+			t.Fatal(err)
+		}
+	}
+}
+
 // dnsServer answers over UDP and TCP on a port of its own. The answers to UDP
 // are cut off for names that begin with "long".
 func dnsServer(t *testing.T, answer func(q dnsmessage.Question) (dnsmessage.RCode, []dnsmessage.Resource)) {
 	t.Helper()
-	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { udp.Close() })
+	udp, tcp := bothOnOnePort(t)
 	_, port, _ := net.SplitHostPort(udp.LocalAddr().String())
-	tcp, err := net.Listen("tcp", "127.0.0.1:"+port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { tcp.Close() })
 	old := dnsPort
 	dnsPort = port
 	t.Cleanup(func() { dnsPort = old })

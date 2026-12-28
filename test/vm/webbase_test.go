@@ -42,10 +42,20 @@ func prepareWeb() error {
 	return exec.Command("/usr/bin/apt-get", "clean").Run()
 }
 
+const programOfWebBase = "/usr/sbin/php-fpm8.5"
+
 // needWebBase fails a test that was not started with BASE=web.
 func needWebBase(t *testing.T) {
 	t.Helper()
-	if _, err := os.Stat("/usr/sbin/php-fpm8.5"); err != nil {
+	if _, err := os.Stat(programOfWebBase); err != nil {
 		t.Fatalf("this test needs the prebaked VM: make vm-test BASE=web RUN=%s", t.Name())
+	}
+}
+
+// needCleanBase fails a test that was started with BASE=web, because "simple-panel setup" wants a server without nginx.
+func needCleanBase(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat(programOfWebBase); err == nil {
+		t.Fatalf("this test needs the clean VM: make vm-test RUN=%s", t.Name())
 	}
 }

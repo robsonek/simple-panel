@@ -17,6 +17,7 @@ import (
 // The server works, and then something in every part of it breaks. Running the setup again
 // is the documented way to repair that.
 func TestSetupRepairsAFinishedServer(t *testing.T) {
+	needCleanBase(t)
 	freshInstall(t)
 	_, public := newKey(t, "admin")
 	// A rule for a VPN is no decision about the ports of a panel that is not there yet.
