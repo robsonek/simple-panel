@@ -74,6 +74,8 @@ For broader coverage, run `make vm-security JOBS=2` to check the agent's socket,
 
 Run `make vm-panel-security JOBS=2` to check installation and upgrades, firewall rules across a reboot, sign-in through nginx, account recovery and certificate renewal for the panel and sites. This also needs Docker and GnuPG. It uses temporary signing keys, a local package repository and a test certificate authority.
 
+Run `make vm-data-security JOBS=2` to check interrupted restores, S3 failures, database locks, network rules after a reboot and changes in the panel, TLS key permissions, backup notifications and log rotation. The tests use local S3, SMTP and certificate services in disposable machines.
+
 For developers, there are also [the architecture and the rules of the code](CLAUDE.md) and [how a release is published](docs/releasing.md).
 
 ## License

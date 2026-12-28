@@ -115,6 +115,15 @@ vm-panel-security:
 	$(MAKE) vm-test BASE=clean RUN='TestInstallFromLocalRepo TestSetupInterrupted TestSetupFirewallRules TestSetupTLSPanelSession TestSetupAccountRecovery TestPackageStatusWithBackups'
 	$(MAKE) vm-test BASE=web RUN=TestTLSForSites
 
+VM_DATA_TESTS := TestPackageAgentRestartDuringARestore TestBackupUndoLeavesWhatRootHasMade \
+	TestRestoreFromASlowS3 TestRestoreAfterS3Disconnect TestPackageAStartWithoutTheRules TestNetworkInThePanel \
+	TestNewPasswordThatWasGivenUp TestNewPasswordWhileTheSiteHoldsALock TestTLSForSites TestPrivateLogsAfterRotation
+
+.PHONY: vm-data-security
+vm-data-security:
+	$(MAKE) vm-test BASE=clean RUN=TestPackageMailsAboutTheBackupOfASite
+	$(MAKE) vm-test BASE=web RUN='$(VM_DATA_TESTS)'
+
 # Before signing a release, check the candidate in disposable guests. Run the
 # batches in order so JOBS bounds the number of guests even under make -j.
 VM_RELEASE_CLEAN := TestDisasterRecovery TestInstallFromLocalRepo \
