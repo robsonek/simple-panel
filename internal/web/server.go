@@ -62,6 +62,8 @@ type server struct {
 	agentRoom    chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
 	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
+	networkTimeout  time.Duration // for what a site reaches, which no page waits for
+	backupTimeout   time.Duration // for the question before a site is brought back, which needs its backup
 	now             func() time.Time
 	static          *staticFiles
 	pages           pages
@@ -81,6 +83,8 @@ func newServer(d Deps) *server {
 		authTimeout:     10 * time.Second,
 		agentTimeout:    2 * time.Second,
 		databaseTimeout: api.DBSecretTimeout,
+		networkTimeout:  api.SiteNetworkWait + 2*time.Second,
+		backupTimeout:   api.BackupNetworkAnswer + 2*time.Second,
 		now:             time.Now,
 		static:          loadStatic(),
 		mux:             http.NewServeMux(),
@@ -173,6 +177,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/ssh/unlisted/delete", s.deleteUnlistedKey, destructive("Delete the SSH key"), prepared(s.prepareUnlistedKeyDeletion))
 	s.handle("GET /sites/{id}/network", s.siteNetworkPage)
 	s.handle("GET /sites/{id}/network/line", s.siteNetworkLine)
+	s.handle("GET /sites/{id}/network/now", s.siteNetworkNow)
 	s.handle("POST /sites/{id}/network/close", s.changeNetwork(s.closeNetwork), asks("Close the network"), prepared(s.prepareNetwork(s.closeNetwork)))
 	s.handle("POST /sites/{id}/network/open", s.changeNetwork(s.openNetwork), destructive("Let this site reach everything"), prepared(s.prepareNetwork(s.openNetwork)))
 	s.handle("POST /sites/{id}/network/allow-port", s.changeNetwork(s.allowPort), destructive("Allow this port"), prepared(s.prepareNetwork(s.allowPort)))

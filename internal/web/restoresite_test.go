@@ -87,21 +87,9 @@ func TestTheTabOfAMissingSiteBringsItBack(t *testing.T) {
 	}
 
 	jobs := p.jobs()
-	before := p.agent
-	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
-		if op == api.OpServerStatus {
-			return api.ServerStatus{NetworkProblem: "no nft"}, nil
-		}
-		return before(op, req, progress)
-	})
-	wantText(t, "a server without rules", p.panel.change(page, missingPath, "backup", "remote "+oldID), "In the way: a site whose network was closed then. This server cannot close the network of a site at present: no nft.", "The restore of such a site fails until that is repaired.")
-	p.setAgent(before)
 	question := p.panel.change(page, missingPath, "backup", "remote "+oldID)
-	if strings.Contains(question.text(), "In the way") {
-		t.Errorf("the question: %s", question.text())
-	}
 	wantText(t, "question", question, "This brings a.example back from the backup of "+p.list.Snapshots[1].Time.Format("2 Jan 2006, 15:04:05 UTC")+", remote, ID bbbbbbbb",
-		"Comes back: its files, databases", "enabled cron jobs", "SSH keys of that time", "Comes back empty: its Redis, if it had any then.", "Reaches again: what it reached in the network then.", "Replaced: the settings, cron jobs, programs, SSH keys and Redis that the panel still lists", "nothing of the site stays on the server")
+		"Comes back: its files, databases", "enabled cron jobs", "SSH keys of that time", "Comes back empty: its Redis, if it had any then.", "Reaches in the network: everything on this server", "Replaced: the settings, cron jobs, programs, SSH keys and Redis that the panel still lists", "nothing of the site stays on the server")
 	if p.jobs() != jobs {
 		t.Fatal("restored without a code")
 	}

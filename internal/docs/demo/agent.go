@@ -55,7 +55,6 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 		Domain, Site *ident.Domain
 		ID           int64
 		Kind         string
-		Except       []ident.Domain // the only one about several
 	}
 	if err := json.Unmarshal(req, &about); err != nil {
 		return nil, err
@@ -84,13 +83,7 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 	case api.OpTLSList:
 		return certificates(sites), nil
 	case api.OpSiteList:
-		list := api.SiteList{Sites: []api.SiteRecord{}} // the panel knows them all
-		for _, site := range sites {
-			if !slices.Contains(about.Except, site.Spec.Domain) {
-				list.Sites = append(list.Sites, api.SiteRecord{Spec: site.Spec})
-			}
-		}
-		return list, nil
+		return api.SiteList{}, nil // none that the panel does not know
 	case api.OpSiteCheck:
 		check := api.SiteCheck{Sites: []api.CheckedSite{}}
 		for _, site := range sites {
@@ -118,6 +111,8 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 	switch op {
 	case api.OpSiteStatus:
 		return api.SiteState{Exists: true, Applied: site.Spec.Fingerprint()}, nil
+	case api.OpSiteNetwork:
+		return network(site.Spec), nil
 	case api.OpSiteCloudflare:
 		names := api.CloudflareNames{}
 		for _, name := range namesOf(site.Spec) {
@@ -168,6 +163,21 @@ func settings(sites []store.Site) api.ServerSettings {
 	status := serverStatus()
 	disk := status.Disks[0]
 	return api.ServerSettings{MemoryMB: status.MemoryMB, SwapMB: 2048, FreeMB: int((disk.Total - disk.Used) >> 20), ClockSynced: true, ClockKnown: true, Zone: zone, Database: &memory, Redis: true, Overcommit: 1}
+}
+
+// network says what a site has reached. The shop has tried to send a mail through a mail server on this server.
+func network(spec api.SiteSpec) api.SiteNetwork {
+	answer := api.SiteNetwork{Network: spec.Network, Rules: api.NetworkRulesLoaded, Since: at(time.November, 27, 4, 2)}
+	mail := must(ident.ParsePort("25"))
+	note := api.NetworkNote{First: at(time.December, 20, 18, 2), Port: &mail, Protocols: []string{"tcp"}, Offer: true,
+		Use: &api.NetworkUse{Listeners: []api.NetworkListener{{Service: "postfix", Program: "master"}}}}
+	switch spec.Domain.String() {
+	case shopSite:
+		answer.Refused.Here = []api.NetworkNote{note}
+	case blogSite:
+		answer.Reached.Here = []api.NetworkNote{note}
+	}
+	return answer
 }
 
 func services(sites []store.Site) api.ServiceList {

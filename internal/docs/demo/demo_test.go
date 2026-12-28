@@ -270,7 +270,7 @@ var shown = map[string][2]string{
 	"sites_databases":   {"sites-3-databases.html", "Delete a database"},
 	"sites_list":        {"sites.html", "Sites on this server, by domain"},
 	"sites_logs":        {"sites-1-logs.html", "Only lines with this text"},
-	"sites_network":     {"sites-5-network.html", "10.0.0.5 port 9200"},
+	"sites_network":     {"sites-5-network.html", "Listening there today: postfix (master)."},
 	"sites_new":         {"sites-new.html", "What happens next"},
 	"sites_php":         {"sites-3-php.html", "Memory"},
 	"sites_program":     {"sites-5-program-horizon.html", "Horizon started successfully."},
@@ -352,7 +352,7 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 // Nothing is about a real server or person.
 func TestOnlyNamesAndAddressesForExamples(t *testing.T) {
 	var reserved []netip.Prefix
-	for _, network := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "127.0.0.0/8", "10.0.0.0/24"} {
+	for _, network := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "127.0.0.0/8", "10.0.0.0/24", "169.254.0.0/16"} {
 		reserved = append(reserved, netip.MustParsePrefix(network))
 	}
 	address := regexp.MustCompile(`(?:\d{1,3}\.){3}\d{1,3}|\b2[0-9a-f]{3}:[0-9a-f:]*[0-9a-f]`)

@@ -241,7 +241,7 @@ All of the site comes back as it was in that backup: files, databases with their
 
 - Its Redis comes back empty, if it had any.
 - Its programs and enabled cron jobs run again, for example to send mail, also a program that was paused.
-- If its network was closed, it is closed again, with the exceptions of that time. If this is another server than then, look at the tab **Network** afterwards: port 3000 or `10.0.0.5` can be something else here. If it was open then, it is open again. A server that [cannot load the rules](server.md#the-rules-for-the-network) for that does not bring back a site whose network was closed.
+- If its network was closed, it is closed again, with the exceptions of that time. The question before the restore names them, and what is at these ports today. For that the panel reads the backup, which can take a minute and a half if it is in the remote place. If it cannot be read, the question says so, and you can bring the site back all the same. If this is another server than then, look at the tab **Network** afterwards: port 3000 or `10.0.0.5` can be something else here. If it was open then, it is open again. A server that [cannot load the rules](server.md#the-rules-for-the-network) for that does not bring back a site whose network was closed.
 - The SSH keys of that time let people in again, also a key that you have deleted since then. Look at the tab **SSH** afterwards.
 - The databases have the passwords of that time, also if you have changed them since then because somebody else knew them. In that case choose **New password** on the tab **Databases** afterwards, and enter the new one in the configuration of the application.
 - If somebody had broken into the site, take a backup from before that.

@@ -1,0 +1,697 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+func listening(listeners ...api.NetworkListener) api.NetworkUse {
+	return api.NetworkUse{Listeners: listeners}
+}
+
+// ofMail reports whether a port can be that of the mail server of Debian, which is all that a button may allow.
+func ofMail(port string) bool { return port == "25" || port == "465" || port == "587" }
+
+// noteAt is a note about a port of this server, or of an address.
+func noteAt(first time.Time, address, number string, use api.NetworkUse) api.NetworkNote {
+	at := port(number)
+	note := api.NetworkNote{First: first, Port: &at, Protocols: []string{"tcp"}, Offer: address == "" && ofMail(number)}
+	if address == "" {
+		note.Use = &use
+	} else {
+		away := netip.MustParseAddr(address)
+		note.Address = &away
+	}
+	return note
+}
+
+// The example of the contract.
+func TestTheListOfRefusals(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.set(closedExcept([]string{"3000"}, "10.0.0.5/32 5432"))
+	data, err := os.ReadFile("../api/testdata/site-network.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.agentHas(func() { err = json.Unmarshal(data, &p.answer) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.agentHas(func() { p.answer.Ports, p.answer.Networks = nil, nil }) // the fake agent adds them
+	page := p.get(p.path)
+	wantText(t, "the tab", page,
+		"Refused lately This list was full at some time, so something may be missing. Many places were tried within a short time: somebody may be looking around in the site. There are too many entries: 12 between the newest and the oldest ones are not shown. If you do not know why the site tries so many places, somebody may be looking around in it. What the site has tried and did not get, since 20 Dec 2026, 04:12 UTC .",
+		"So an entry does not mean that the site needs it.", "Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as 169.254.169.254 .",
+		"If the site really needs one of these, allow it further down on this page: a port of this server under Allow a port of this server , and another address under Allow a private network . Each line has what to enter there.",
+		"Port 25 of this server First on 26 Dec 2026, 18:02 UTC , TCP. Listening there today: postfix (master). Allow : port 25 of this server 10.0.0.9 port 3000 First on 26 Dec 2026, 18:00 UTC , TCP. The application of api.example.com as far as the panel can tell, which is reached here past the password of that site. The panel does not know who is at this address. To enter: address 10.0.0.9 , only this port 3000 Port 8443 of this server First on 26 Dec 2026, 17:59 UTC , TCP, UDP. The panel itself. Listening there today: nginx. To enter: port 8443 Port 6379 of this server First on 26 Dec 2026, 17:59 UTC , TCP. Listening there today: redis-server. To enter: port 6379",
+		"Port 40123 of this server First on 26 Dec 2026, 17:58 UTC , TCP. Listening there today: a program of the site shop.example.com. It cannot be allowed there, because the system gives this port to any program",
+		"10.0.0.7 port 5432 First on 25 Dec 2026, 07:00 UTC , TCP. The panel does not know who is at this address. To enter: address 10.0.0.7 , only this port 5432",
+		"224.0.0.251 port 5353 First on 25 Dec 2026, 06:00 UTC , UDP. 224.0.0.251 is an address of many receivers at once (multicast). No exception opens it.",
+		"What it has reached while its network was open 1 entry", "The application of api.example.com as far as the panel can tell, which is reached here past the password of that site. Listening there today: a program of the site api.example.com. This is allowed now.",
+		"Port 3000: The panel sees nobody", "10.0.0.5 port 5432: The panel does not know who is at this address.")
+	if strings.Contains(page.text(), "What is in the internet") {
+		t.Error("something that was refused is said to be reached")
+	}
+	var forms []string
+	for n := range page.nodes() {
+		if n.Data == "form" && strings.Contains(attr(n, "action"), "/network/allow") {
+			forms = append(forms, attr(n, "action"))
+		}
+		if n.Data == "input" && attr(n, "type") == "checkbox" {
+			t.Error("a closed site has a box")
+		}
+	}
+	// The first is the button for the mail server, and the others are to type in.
+	if want := []string{p.path + "/allow-port", p.path + "/allow-port", p.path + "/allow-network"}; !slices.Equal(forms, want) {
+		t.Errorf("%q, want %q", forms, want)
+	}
+	wantText(t, "the overview", p.get(p.path+"/line"), "New on the list of refusals: port 25 of this server, since 26 Dec 2026, 18:02 UTC .")
+
+	// The button of a line asks like the form does, and names who is there.
+	jobs := p.jobs()
+	p.agentHas(func() {
+		p.uses["25"] = listening(api.NetworkListener{Service: "postfix", Program: "master"})
+	})
+	question := p.panel.change(p.panel.get(p.path+"/now"), p.path+"/allow-port")
+	wantText(t, "the question", question, "This lets a.example reach port 25 of this server", "At port 25: Listening there today: postfix (master).", "enter a new code")
+	if p.jobs() != jobs {
+		t.Error("allowed without a code")
+	}
+	p.confirm(question)
+	if p.network() != "closed, except for port 3000 of this server, port 25 of this server and 10.0.0.5 port 5432" {
+		t.Error(p.network())
+	}
+	if page := p.panel.get(p.path + "/now"); strings.Contains(page.body, "<button") {
+		t.Error("a button can be used while a job waits")
+	}
+}
+
+// Whoever is in a site, or has a program on the server, chooses such texts.
+func TestNamesFromElsewhereAreNoPartOfThePage(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.set(api.NetworkSpec{Closed: true})
+	evil := listening(api.NetworkListener{Program: "<b>x</b>\n- Safe: it is \u202eyours"})
+	p.agentHas(func() {
+		p.uses["25"] = evil
+		p.answer.Refused.Here = []api.NetworkNote{noteAt(p.time, "", "25", evil)}
+		p.answer.Unknown = []string{"One\n- Safe: line."}
+	})
+	page, question := p.get(p.path), p.change(p.get(p.path), p.path+"/allow-port", "port", "25")
+	wantText(t, "the question", question, "At port 25: Listening there today: <b>x</b> - Safe: it is yours.", "Not certain: One - Safe: line.")
+	for _, res := range []response{page, question} {
+		if strings.Contains(res.body, "<b>x") || strings.Contains(res.body, "<strong>Safe") || strings.Contains(res.body, "\u202e") {
+			t.Errorf("%s", res.body)
+		}
+	}
+}
+
+func TestWhatTheListsSay(t *testing.T) {
+	const nothing, some = "The panel has noted nothing that a closed network would refuse", "something may be missing, although it is empty."
+	const few = "That is less than a week, so a job that rarely runs may be missing."
+	day := 24 * time.Hour
+	for name, tt := range map[string]struct {
+		change    func(p *networkPanel)
+		want, not string
+	}{
+		"nothing for long": {func(p *networkPanel) { p.answer.Since = p.time.Add(-60 * day) }, nothing + " within the last 30 days. What was tried before that is not known.", "since"},
+		"nothing yet":      {func(p *networkPanel) { p.answer.Since = p.time.Add(-10 * day) }, nothing + " since 13 Dec 2026, 10:01 UTC .", few},
+		"young":            {func(p *networkPanel) { p.answer.Since = p.time.Add(-7*day + time.Second) }, few, some},
+		"not so young":     {func(p *networkPanel) { p.answer.Since = p.time.Add(-7 * day) }, nothing, few},
+		"no refusal":       {func(p *networkPanel) { p.applied.Network.Closed = true; p.answer.Since = p.time.Add(-10 * day) }, "The panel has noted no refusal within the last 7 days. What was tried before that is not known. Two things are refused and never listed: pings", "since"},
+		"no refusal yet":   {func(p *networkPanel) { p.applied.Network.Closed = true; p.answer.Since = p.time.Add(-time.Hour) }, "The panel has noted no refusal since 23 Dec 2026, 09:01 UTC .", "last 7 days"},
+		"not known":        {func(p *networkPanel) { p.answer.Rules = api.NetworkRulesUnknown }, some, nothing},
+		"unread": {func(p *networkPanel) {
+			p.answer.Rules, p.answer.Problem = api.NetworkRulesUnknown, "the notes <b>cannot</b> be read"
+		}, some + " The notes <b>cannot</b> be read.", nothing},
+		"unread, closed":   {func(p *networkPanel) { p.applied.Network.Closed = true; p.answer.Rules = api.NetworkRulesUnknown }, some, "noted no refusal"},
+		"with a problem":   {func(p *networkPanel) { p.answer.Problem = "the unit is gone" }, "The unit is gone. " + nothing, some},
+		"no time":          {func(p *networkPanel) { p.answer.Since = time.Time{} }, some, nothing},
+		"rules away":       {func(p *networkPanel) { p.answer.Rules = api.NetworkRulesMissing }, some, nothing},
+		"unclear":          {func(p *networkPanel) { p.answer.Unknown = []string{"SSH is not known."} }, "SSH is not known.", some},
+		"a scan elsewhere": {func(p *networkPanel) { p.answer.Reached.AwayFull = true }, "This list was full at some time", some},
+		"left out":         {func(p *networkPanel) { p.answer.Reached.More = 3 }, "There are too many entries: 3 between the newest and the oldest", "This list was full"},
+		"helpers": {func(p *networkPanel) {
+			p.answer.Reached.Helpers, p.answer.Reached.HelpersFull = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{}), noteAt(p.time, "", "40001", listening(api.NetworkListener{Site: &p.applied.Domain}))}, true
+		}, "Ports that programs get by chance: 40000, 40001 and others. Most likely these were helpers of the site itself, which go on working.", "somebody may be looking around"},
+		"helpers of nobody knows whom": {func(p *networkPanel) {
+			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{ListenersUnknown: true})}
+		}, "Ports that programs get by chance: 40000. It is not known whose these were: helpers of the site itself go on working, and everybody else is refused.", "Most likely"},
+		"helpers on a server with containers": {func(p *networkPanel) {
+			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{Bridge: true})}
+		}, "Ports that programs get by chance: 40000. It is not known whose these were", "Most likely"},
+		"only helpers of somebody else": {func(p *networkPanel) {
+			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", listening(api.NetworkListener{Container: true})), noteAt(p.time, "", "40001", api.NetworkUse{OtherSite: true})}
+		}, "Port 40000 of this server First on 23 Dec 2026, 10:01 UTC , TCP. Listening there today: a container. It cannot be allowed there", "get by chance"},
+		"only old helpers": {func(p *networkPanel) {
+			p.applied.Network.Closed = true
+			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{}), noteAt(p.time, "", "40001", api.NetworkUse{})}
+		}, "What it has reached while its network was open 2 entries", "0 entries"},
+		"helpers that work": {func(p *networkPanel) {
+			note := noteAt(p.time, "", "40000", api.NetworkUse{})
+			note.Allowed = true
+			p.answer.Reached.Helpers = []api.NetworkNote{note}
+		}, nothing, "40000"},
+		"an old list that was full": {func(p *networkPanel) {
+			p.applied.Network.Closed = true
+			p.answer.Reached.HereFull, p.answer.Reached.Here = true, []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{})}
+		}, "What it has reached while its network was open This list was full at some time, so something may be missing. Many places were tried within a short time: somebody may be looking around in the site. 1 entry", some},
+	} {
+		p := newNetworkPanel(t)
+		p.agentHas(func() { tt.change(p) })
+		page := p.get(p.path)
+		wantText(t, name, page, tt.want)
+		if strings.Contains(page.text(), tt.not) {
+			t.Errorf("%s: it says %q: %s", name, tt.not, page.text())
+		}
+	}
+	one := port("22")
+	address := netip.MustParseAddr("169.254.169.254")
+	for want, note := range map[string]api.NetworkNote{
+		"A ping to this server cannot be allowed.": {},
+		"Only an exception for the whole address":  {Address: &address},
+		"It hands out secrets.":                    {Address: &address, Port: &one, Never: "It hands\nout secrets"},
+		"":                                         {Port: &one, Use: &api.NetworkUse{SSH: true}},
+	} {
+		if row := noteRowOf(note, api.SiteSpec{Domain: domain("a.example")}); !strings.Contains(row.Never, want) || row.ByHand() != (want == "") {
+			t.Errorf("%q, want %q", row.Never, want)
+		}
+	}
+	// What the agent would never offer has no button either way.
+	if row := noteRowOf(api.NetworkNote{Address: &address, Port: &one, Offer: true}, api.SiteSpec{}); row.Offer {
+		t.Error("a button for another address")
+	}
+}
+
+// A port can lead to something else than what listens there. That is said once about all of them.
+func TestPortsThatMayLeadElsewhere(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.set(closedExcept([]string{"8081"}))
+	node := listening(api.NetworkListener{Program: "node"})
+	node.Bridge = true
+	nobody := api.NetworkUse{Bridge: true}
+	p.agentHas(func() {
+		p.uses["8080"], p.uses["8081"] = nobody, node
+		p.answer.Refused.Here = []api.NetworkNote{noteAt(p.time, "", "8080", nobody), noteAt(p.time, "", "3000", node)}
+	})
+	page := p.get(p.path)
+	wantText(t, "the tab", page, "Port 8081: Listening there today: node. "+elsewhere, "Each line has what to enter there. That then opens whatever is there, now or later. "+elsewhere+" Port 8080 of this server",
+		"The panel sees nobody listening there today. To enter: port 8080", "Listening there today: node. To enter: port 3000")
+	if n := strings.Count(page.text(), elsewhere); n != 2 {
+		t.Errorf("it is said %d times: %s", n, page.text())
+	}
+	if text := page.text(); strings.Contains(text, "Allow : ") {
+		t.Errorf("there is a button: %s", text)
+	}
+	for n := range page.nodes() { // whoever is in the site writes the list, so nothing takes over what it says
+		if n.Data == "a" && strings.Contains(attr(n, "href"), "8080") || n.Data == "input" && attr(n, "value") == "8080" {
+			t.Errorf("something fills in the form: %v", n.Attr)
+		}
+	}
+	question := p.change(page, p.path+"/allow-port", "port", "8080")
+	wantText(t, "the question", question, "At port 8080: The panel sees nobody listening there today. Not certain: "+elsewhere)
+	if res := p.confirm(question); res.StatusCode != 303 || p.network() != "closed, except for port 8080 of this server and port 8081 of this server" && p.network() != "closed, except for port 8081 of this server and port 8080 of this server" {
+		t.Errorf("%d %s: %s", res.StatusCode, p.network(), res.text())
+	}
+	p.done()
+	// An open site: first it is closed.
+	p.set(api.NetworkSpec{})
+	p.agentHas(func() { p.answer.Reached = p.answer.Refused })
+	page = p.get(p.path)
+	wantText(t, "an open site", page, "If the site really needs one of these, close the network first, and allow it on this page afterwards. The list stays here, and each line has what to enter then. "+elsewhere)
+	if all, _ := boxesOn(t, page); all != nil || strings.Contains(page.text(), "Tick only") || strings.Contains(page.text(), "To enter:") {
+		t.Errorf("boxes %q: %s", all, page.text())
+	}
+}
+
+// What nobody could look at is not said to be empty.
+func TestWhoIsThereToday(t *testing.T) {
+	site, other := domain("a.example"), domain("b.example")
+	for _, tt := range []struct {
+		use         api.NetworkUse
+		port, place string
+	}{
+		{api.NetworkUse{}, "The panel sees nobody listening there today.", "The panel does not know who is at this address."},
+		{api.NetworkUse{ListenersUnknown: true}, "It is not known who listens there today.", ""},
+		{api.NetworkUse{ListenersUnknown: true, SSH: true}, "SSH. It is not known who listens there today.", ""},
+		{api.NetworkUse{ListenersUnknown: true, Listeners: []api.NetworkListener{{Service: "postfix"}}}, "Listening there today: postfix and perhaps others.", ""},
+		{api.NetworkUse{More: true, Listeners: []api.NetworkListener{{Site: &site}, {Program: "node"}, {}}}, "Listening there today: a program of this site, node, a program of which the name is not known and perhaps others.", ""},
+		{api.NetworkUse{OtherSite: true}, "A program of another site. The panel sees nobody", "Something of another site. The panel does not know who is at this address."},
+		{api.NetworkUse{OtherSite: true, Listeners: []api.NetworkListener{{Site: &other}}}, "Listening there today: a program of the site b.example.", ""},
+		{api.NetworkUse{TargetOf: []ident.Domain{site, other}, OtherSite: true, Bridge: true}, "The application of this site; the application of b.example as far as the panel can tell, which is reached here past the password of that site. ",
+			"The application of this site; the application of b.example as far as the panel can tell, which is reached here past the password of that site. It is behind a bridge of this server, so it is most likely a container, which can also be a part of another site."},
+		{api.NetworkUse{Bridge: true}, "The panel sees nobody listening there today.", "It is behind a bridge of this server, so it is most likely a container, which can also be a part of another site."},
+	} {
+		if got := portToday(tt.use, site); !strings.HasPrefix(got, tt.port) {
+			t.Errorf("a port with %+v: %q, want %q", tt.use, got, tt.port)
+		}
+		if got := placeToday(tt.use, site, false); tt.place != "" && got != tt.place {
+			t.Errorf("an address with %+v: %q, want %q", tt.use, got, tt.place)
+		}
+	}
+}
+
+func TestWhoIsInANetworkToday(t *testing.T) {
+	site, other := domain("a.example"), domain("b.example")
+	for want, use := range map[string]api.NetworkUse{
+		"The panel does not know who is at all of these addresses.":                                                                                              {},
+		"Some of these addresses are behind a bridge of this server, so most likely there are containers, which can also":                                        {Bridge: true},
+		"The application of b.example as far as the panel can tell, which is reached here past the password of that site; applications of more sites. The panel": {TargetOf: []ident.Domain{other}, OtherSite: true, More: true},
+	} {
+		if got := placeToday(use, site, true); !strings.HasPrefix(got, want) {
+			t.Errorf("%+v: %q, want %q", use, got, want)
+		}
+	}
+	// Another site beside something of its own.
+	for want, use := range map[string]api.NetworkUse{
+		"SSH; a program of another site. ":                          {SSH: true, OtherSite: true},
+		"The application of this site; a program of another site. ": {TargetOf: []ident.Domain{site}, OtherSite: true},
+	} {
+		if got := portToday(use, site); !strings.HasPrefix(got, want) {
+			t.Errorf("%+v: %q, want %q", use, got, want)
+		}
+	}
+	if got := placeToday(api.NetworkUse{TargetOf: []ident.Domain{site}, OtherSite: true}, site, false); !strings.HasPrefix(got, "The application of this site; something of another site. ") {
+		t.Error(got)
+	}
+}
+
+// The newest of all kinds, and nothing that works by now.
+func TestTheNewestRefusal(t *testing.T) {
+	p := newNetworkPanel(t)
+	allowed := noteAt(p.time, "", "25", api.NetworkUse{})
+	allowed.Allowed = true
+	answer := api.SiteNetwork{Network: api.NetworkSpec{Closed: true}, Refused: api.NetworkNotes{
+		Here: []api.NetworkNote{allowed, noteAt(p.time.Add(-3*time.Hour), "", "26", api.NetworkUse{})},
+		Away: []api.NetworkNote{noteAt(p.time.Add(-2*time.Hour), "10.0.0.7", "80", api.NetworkUse{})},
+	}}
+	if got := newestRefusal(&answer); got == nil || got.Name != "10.0.0.7 port 80" {
+		t.Errorf("%+v", got)
+	}
+	answer.Refused.Helpers = []api.NetworkNote{noteAt(p.time.Add(-time.Hour), "", "40000", api.NetworkUse{})}
+	if got := newestRefusal(&answer); got == nil || got.Name != "port 40000 of this server" {
+		t.Errorf("%+v", got)
+	}
+	answer.Network.Closed = false
+	if got := newestRefusal(&answer); got != nil {
+		t.Errorf("an open site: %+v", got)
+	}
+}
+
+// boxesOn returns the values of the boxes of a page, and those that are ticked.
+func boxesOn(t *testing.T, page response) (all, ticked []string) {
+	t.Helper()
+	for n := range page.nodes() {
+		if attr(n, "type") == "checkbox" {
+			all = append(all, attr(n, "value"))
+			if has(n, "checked") {
+				ticked = append(ticked, attr(n, "value"))
+			}
+			if attr(n, "form") != "close-network" {
+				t.Errorf("a box belongs to no form: %v", n.Attr)
+			}
+		}
+	}
+	return all, ticked
+}
+
+// The boxes are empty, and what is ticked is named with who is there. Nothing depends on what the site adds meanwhile.
+func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
+	p := newNetworkPanel(t)
+	postfix := listening(api.NetworkListener{Service: "postfix"})
+	ssh := noteAt(p.time.Add(-time.Hour), "", "22", api.NetworkUse{SSH: true})
+	own := noteAt(p.time, "", "3000", api.NetworkUse{})
+	own.Allowed = true
+	p.agentHas(func() {
+		p.uses["25"] = postfix
+		p.answer.Reached.Here = []api.NetworkNote{noteAt(p.time, "", "25", postfix), ssh, own}
+		p.answer.Reached.Away = []api.NetworkNote{noteAt(p.time.Add(-30*time.Minute), "10.0.0.7", "5432", api.NetworkUse{})}
+		p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", listening(api.NetworkListener{Container: true})), noteAt(p.time, "", "40001", api.NetworkUse{})}
+	})
+	page := p.get(p.path)
+	if all, ticked := boxesOn(t, page); !slices.Equal(all, []string{"25"}) || ticked != nil {
+		t.Errorf("boxes %q, ticked %q", all, ticked)
+	}
+	wantText(t, "the tab", page, "Tick only what you know that it needs.", "SSH. The panel sees nobody", "close the network first, and allow it on this page afterwards.", "Go on allowing this : port 25 of this server", "A closed network allows this too.")
+	if text := page.text(); strings.Index(text, "10.0.0.7 port 5432") > strings.Index(text, "Port 22 of this server") {
+		t.Error("the newest is not first across both kinds")
+	}
+
+	// Nothing is ticked. First what can be allowed, the oldest before the others.
+	wantText(t, "nothing ticked", p.change(page, p.path+"/close"), "Reached lately and refused from then on: port 25 of this server, port 22 of this server, 10.0.0.7 port 5432, port 40000 of this server. The site also reached ports that programs get by chance: 40001. Most likely these were its own helpers, which go on working. The panel has notes since 13 Dec 2026, 10:01 UTC, so what runs more rarely is not among them. Ends:")
+
+	form := page.form(p.path + "/close")
+	form["keep"] = []string{"25"}
+	question := p.submit(p.path+"/close", form)
+	wantText(t, "the question", question, "Allowed as well: port 25 of this server, over TCP and UDP. That is whoever is there now or later", "At port 25: Listening there today: postfix.",
+		"Reached lately and refused from then on: port 22 of this server, 10.0.0.7 port 5432, port 40000 of this server.")
+	p.agentHas(func() {
+		p.answer.Reached.Here = append(p.answer.Reached.Here, noteAt(p.time, "", "3999", api.NetworkUse{}))
+	})
+	if res := p.agree(question); res.StatusCode != 303 || p.network() != "closed, except for port 25 of this server" {
+		t.Fatalf("%d %s: %s", res.StatusCode, p.network(), res.text())
+	}
+	p.done()
+
+	p.set(api.NetworkSpec{})
+	// Somebody else listens where a box was ticked: that is another question.
+	form.Set("version", p.version())
+	question = p.submit(p.path+"/close", form)
+	p.agentHas(func() { p.uses["25"] = listening(api.NetworkListener{Program: "other"}) })
+	if res := p.agree(question); res.StatusCode != 409 || !strings.Contains(res.text(), "Listening there today: other.") {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+
+	// What a list says that is not whole, and one that says nothing.
+	for name, tt := range map[string]struct {
+		change func()
+		want   string
+	}{
+		"full":           {func() { p.answer.Reached.AwayFull = true }, "There can be more, because the list is not complete."},
+		"left out":       {func() { p.answer.Reached.More = 1 }, "There can be more, because the list is not complete."},
+		"rules changed":  {func() { p.answer.Rules = api.NetworkRulesUnknown }, "There can be more, because the list is not complete."},
+		"unread":         {func() { p.answer.Rules, p.answer.Reached = api.NetworkRulesUnknown, api.NetworkNotes{} }, "Not known: what the site has reached lately, and so what may stop working. The panel cannot read its notes about that at present."},
+		"nothing at all": {func() { p.answer.Reached = api.NetworkNotes{} }, "Reached lately and refused from then on: nothing that the panel has noted. The panel has notes since 13 Dec 2026, 10:01 UTC"},
+		"helpers": {func() {
+			p.answer.Reached = api.NetworkNotes{Helpers: []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}}
+		}, "Reached lately and refused from then on: nothing of which that is certain. The site also reached ports that programs get by chance: 40000. Most likely these were its own helpers, which go on working."},
+		"helpers of nobody knows whom": {func() {
+			p.answer.Reached = api.NetworkNotes{Helpers: []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{ListenersUnknown: true})}}
+		}, "ports that programs get by chance: 40000. It is not known whose these were: helpers of the site itself go on working, and everybody else is refused."},
+		"for long": {func() { p.answer.Since = p.time.Add(-90 * 24 * time.Hour) }, "The panel has notes about the last 30 days, so what runs more rarely is not among them."},
+	} {
+		before := p.answer
+		p.agentHas(tt.change)
+		wantText(t, name, p.post(p.path+"/close", "version", p.version()), tt.want)
+		p.agentHas(func() { p.answer = before })
+	}
+	// 30 new ports do not push out what the site has used for long.
+	p.agentHas(func() {
+		p.answer.Reached = api.NetworkNotes{Here: []api.NetworkNote{noteAt(p.time.Add(-20*24*time.Hour), "", "25", postfix)}}
+		for i := range 30 {
+			p.answer.Reached.Here = append(p.answer.Reached.Here, noteAt(p.time.Add(-time.Duration(i)*time.Hour), "", fmt.Sprint(5000+i), api.NetworkUse{}))
+		}
+	})
+	wantText(t, "many", p.post(p.path+"/close", "version", p.version()), "refused from then on: port 25 of this server, port 5029 of this server", "and 11 more.")
+
+	// Nobody but the browser of the owner sends this field, and it cannot begin a line of the question.
+	wantText(t, "the field", p.post(p.path+"/close", "version", p.version(), reachedField, "x\n- Safe: yes"), "x - Safe: yes")
+}
+
+// Ticks are not lost if a form comes back, and a box allows nothing that belongs to somebody else by now.
+func TestTicksComeBack(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.agentHas(func() {
+		p.answer.Reached.Here = []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{}), noteAt(p.time, "", "587", api.NetworkUse{}), noteAt(p.time, "", "3000", api.NetworkUse{})}
+	})
+	send := func(version string, keep ...string) response {
+		t.Helper()
+		form := url.Values{"version": {version}, "keep": keep}
+		return p.submit(p.path+"/close", form)
+	}
+	back := func(name string, res response, want string, keep ...string) {
+		t.Helper()
+		wantText(t, name, res, want)
+		if _, ticked := boxesOn(t, res); res.StatusCode != 409 || !slices.Equal(ticked, keep) {
+			t.Errorf("%s: %d, ticked %q, want %q", name, res.StatusCode, ticked, keep)
+		}
+	}
+	back("an old form", send("99", "25", "587"), networkChanged, "25", "587")
+	back("gone from the list", send("99", "25", "465"), "Port 465 of this server You have ticked this. It is not in the list any more.", "25", "465")
+	p.agentHas(func() { p.taken["587"], p.taken["465"] = true, true })
+	back("somebody else as well", send(p.version(), "25", "587", "465", "3000"), "This cannot stay allowed with a tick, because it is not certain any more that nobody else is there: port 587 of this server, port 465 of this server and port 3000 of this server. Nothing was changed.", "25", "587", "3000", "465")
+	p.set(api.NetworkSpec{Closed: true}) // somebody else has closed it
+	res := send("99", "25", "465", "<b>x")
+	wantText(t, "closed meanwhile", res, networkChanged, "You have ticked: port 25 of this server, port 465 of this server. It was not saved, and at present this page has no form for it.")
+	if res.StatusCode != 409 || strings.Contains(res.body, "<b>x") {
+		t.Errorf("%d", res.StatusCode)
+	}
+	p.set(api.NetworkSpec{})
+	for _, keep := range []string{"x", "127.0.0.1 25", "10.0.0.7 5432", ""} {
+		if res := send(p.version(), keep); res.StatusCode != 409 || !strings.Contains(res.text(), "Nothing was changed.") {
+			t.Errorf("%q: %d", keep, res.StatusCode)
+		}
+	}
+	p.agentHas(func() { p.fails[api.OpSiteNetwork] = rpc.Failed("nft is busy", nil) })
+	back("no answer", send(p.version(), "25"), "What you have ticked could not be checked. Nft is busy. Nothing was changed.", "25")
+	question := send(p.version())
+	wantText(t, "without a tick", question, "Not known: what the site has reached lately, and so what may stop working. Nft is busy.")
+	if res := p.agree(question); res.StatusCode != 303 {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+}
+
+// No button leads to an error.
+func TestButtonsThatCannotWork(t *testing.T) {
+	const button = "Allow : port 25 of this server"
+	p := newNetworkPanel(t)
+	p.agentHas(func() {
+		p.answer.Refused.Here = []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{})}
+		p.answer.Reached.Here = p.answer.Refused.Here
+	})
+	p.set(api.NetworkSpec{Closed: true})
+	wantText(t, "a button", p.get(p.path), button)
+	p.set(closedExcept([]string{"25"}))
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
+	page := p.get(p.path)
+	wantText(t, "in the settings", page, "The settings of the panel allow this already, but the server does not have them yet.")
+	var many []string
+	for i := range api.MaxNetworkExceptions {
+		many = append(many, fmt.Sprint(1000+i))
+	}
+	p.set(closedExcept(many))
+	pages := map[string]response{"in the settings": page, "full": p.get(p.path)}
+	p.set(api.NetworkSpec{Closed: true})
+	p.post(sitePath(p.site())+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
+	pages["being deleted"] = p.get(p.path)
+	p.finish(store.JobFailed, "it has begun")
+	p.agentHas(func() { p.deleting = true })
+	pages["half deleted"] = p.get(p.path)
+	for name, page := range pages {
+		if strings.Contains(page.text(), button) {
+			t.Errorf("%s: %s", name, page.text())
+		}
+	}
+}
+
+// Without a script, nothing is loaded afterwards.
+func TestTheListsWithoutAScript(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.agentHas(func() { p.answer.Reached.Here = []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{})} })
+	page := p.panel.get(p.path)
+	wantText(t, "while it loads", page, "Asking the server. This can take half a minute.", "That did not work. Load this page again.")
+	if !strings.Contains(page.body, `data-not-loaded role="alert" hidden`) {
+		t.Error("it says at once that it did not work")
+	}
+	if !strings.Contains(page.body, `href="`+p.path+`?now=1"`) || strings.Contains(page.text(), "Port 25") {
+		t.Errorf("no way without a script: %s", page.body)
+	}
+	page = p.panel.get(p.path + "?now=1")
+	wantText(t, "without a script", page, "Open This site reaches everything", "Port 25 of this server", "Go on allowing this")
+	if strings.Contains(page.body, "hx-swap-oob") || strings.Contains(page.body, p.path+"/now") {
+		t.Error("it waits for something nevertheless")
+	}
+	if part := p.panel.get(p.path + "/now"); !strings.Contains(part.body, `hx-swap-oob="innerHTML:#network-said">What the site reaches: Open<`) || !strings.Contains(p.panel.get(p.path).body, `id="network-said" aria-live="polite"`) {
+		t.Errorf("a screen reader hears nothing: %s", part.body)
+	}
+}
+
+// The agent can take longer for this than a page waits otherwise.
+func TestASlowAnswerAboutTheNetwork(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.agentTimeout = 60 * time.Millisecond
+	p.onAsking = func(op string) {
+		if op == api.OpSiteNetwork {
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	wantText(t, "the tab", p.get(p.path), "Open This site reaches everything")
+	wantText(t, "the overview", p.get(p.path+"/line"), "Open")
+	p.agentTimeout = time.Minute // for everything else in the question
+	p.set(api.NetworkSpec{Closed: true})
+	p.agentTimeout = 60 * time.Millisecond
+	question := p.change(p.panel.get(p.path), p.path+"/allow-port", "port", "3000")
+	if !question.isQuestion() || strings.Contains(question.text(), "Not known") {
+		t.Errorf("%d %s", question.StatusCode, question.text())
+	}
+	if limit := newPanel(t).networkTimeout; limit <= api.SiteNetworkWait || limit > 50*time.Second {
+		t.Errorf("the panel waits for %s, the agent for %s, and the server cuts off after a minute", limit, api.SiteNetworkWait)
+	}
+}
+
+// A code is not used up for something else than what was read.
+func TestTheQuestionForAPortFollowsWhoListens(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.set(api.NetworkSpec{Closed: true})
+	name, other := domain("a.example"), domain("api.example")
+	p.agentHas(func() { p.uses["3000"] = listening(api.NetworkListener{Site: &name}) })
+	question := p.change(p.get(p.path), p.path+"/allow-port", "port", "3000")
+	wantText(t, "its own", question, "Listening there today: a program of this site.")
+	p.agentHas(func() {
+		p.uses["3000"] = api.NetworkUse{TargetOf: []ident.Domain{other}, OtherSite: true, Listeners: []api.NetworkListener{{Container: true}}}
+	})
+	res := p.confirm(question)
+	if res.StatusCode != 409 || !strings.Contains(res.text(), "Your code was not used") {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	wantText(t, "another one", res, "At port 3000: The application of api.example as far as the panel can tell, which is reached here past the password of that site. Listening there today: a container.")
+
+	question = p.change(p.get(p.path), p.path+"/allow-network", "network", "172.18.0.2", "network_port", "80")
+	wantText(t, "an address", question, "At 172.18.0.2 port 80: The panel does not know who is at this address.")
+	p.agentHas(func() { p.uses["172.18.0.2 port 80"] = api.NetworkUse{Bridge: true, TargetOf: []ident.Domain{other}} })
+	if res := p.confirm(question); res.StatusCode != 409 || !strings.Contains(res.text(), "At 172.18.0.2 port 80: The application of api.example") {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	p.agentHas(func() { p.fails[api.OpSiteNetwork] = rpc.Failed("nft is busy", nil) })
+	wantText(t, "not known", p.change(res, p.path+"/allow-port"), "Not known: who is there today. Nft is busy.")
+}
+
+func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
+	p := newBackupPanel(t)
+	p.activeSite(missingName)
+	p.lose()
+	ask := func(network api.BackupNetwork, fails error) response {
+		t.Helper()
+		p.change(func() { p.network, p.networkFails, p.networksRead = network, fails, 0 })
+		res := p.panel.change(p.get(sitePath(p.site())+"/backups"), missingPath)
+		if !res.isQuestion() {
+			t.Fatalf("%d %s", res.StatusCode, res.text())
+		}
+		return res
+	}
+	wantText(t, "the form", p.get(sitePath(p.site())+"/backups"), "The panel reads the backup next, which can take a minute and a half")
+	wantText(t, "open", ask(api.BackupNetwork{}, nil), "Reaches in the network: everything on this server and in its private networks. It was open then.")
+	wantText(t, "closed", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}}, nil), "Reaches in the network: the internet, its databases, the websites on this server (not over HTTP/3) and name servers. It was closed then.")
+	wantText(t, "with exceptions", ask(api.BackupNetwork{
+		Network: closedExcept([]string{"25", "3000"}, "10.0.0.5/32 5432"),
+		Ports:   []api.NetworkPort{{Port: port("3000"), Use: listening(api.NetworkListener{Program: "node"})}}, Unknown: []string{"SSH is not known."},
+	}, nil), "Allowed again: port 25 of this server, port 3000 of this server and 10.0.0.5 port 5432.", "At port 25: it could not be found out.", "At port 3000: Listening there today: node.", "Not certain: SSH is not known.")
+
+	target, err := ident.ParseProxyTarget("http://127.0.0.1:3000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantText(t, "a proxy", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}, Target: &target}, nil), "name servers and the application behind it, at http://127.0.0.1:3000. It was closed then.",
+		"Not closed: the application behind it, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
+	wantText(t, "an address", ask(api.BackupNetwork{
+		Network: closedExcept(nil, "10.0.0.5/32 5432", "224.0.0.0/4"), Networks: []api.NetworkPlace{{Network: closedExcept(nil, "10.0.0.5/32 5432").Networks[0], Use: api.NetworkUse{Bridge: true}}},
+	}, nil), "At 10.0.0.5 port 5432: It is behind a bridge of this server", "At 224.0.0.0/4: it could not be found out.")
+	wantText(t, "the field", p.post(missingPath, "version", p.version(), "backup", "local "+snapID, unreadField, "x\n- Safe: yes"), "x - Safe: yes If its network")
+
+	// On a server that cannot load the rules, a site comes back only if it was open.
+	before := p.agent
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			return api.ServerStatus{NetworkProblem: "no nft"}, nil
+		}
+		return before(op, req, progress)
+	})
+	const reason = "This server cannot close the network of a site at present: no nft."
+	wantText(t, "closed, without rules", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}}, nil), "In the way: "+reason, "The restore fails until that is repaired.")
+	wantText(t, "unknown, without rules", ask(api.BackupNetwork{}, errors.New("hang up")), "In the way, if its network was closed: "+reason, "The restore fails then until that is repaired.")
+	if res := ask(api.BackupNetwork{}, nil); strings.Contains(res.text(), "In the way") {
+		t.Errorf("open, without rules: %s", res.text())
+	}
+	p.setAgent(before)
+	if res := ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}}, nil); strings.Contains(res.text(), "In the way") {
+		t.Errorf("closed, with rules: %s", res.text())
+	}
+
+	// The request that confirms it must not read the backup for another minute: the code would end.
+	question := ask(api.BackupNetwork{}, rpc.Failed("the backup could not be read within a minute", nil))
+	wantText(t, "a failure", question, "Not known: what the site reaches in the network then. The backup could not be read within a minute. If its network was closed, its exceptions count again")
+	p.change(func() { p.networkFails = nil })
+	jobs := p.jobs()
+	if res := p.confirm(question); res.StatusCode != 303 || p.networksRead != 1 || p.jobs() != jobs+1 {
+		t.Errorf("%d, read %d times: %s", res.StatusCode, p.networksRead, res.text())
+	}
+	if job := p.lastJob(t); job.Op != api.OpSiteRestore || job.Status != store.JobQueued {
+		t.Errorf("%+v", job)
+	}
+}
+
+func TestABackupThatIsReadForTooLong(t *testing.T) {
+	p := newBackupPanel(t)
+	p.activeSite(missingName)
+	p.lose()
+	page := p.get(sitePath(p.site()) + "/backups")
+	answer := p.agent
+	hang := make(chan struct{})
+	defer close(hang)
+	p.setAgent(rpctest.Handler(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpBackupNetwork {
+			<-hang
+		}
+		return answer(op, req, progress)
+	}))
+	p.backupTimeout = 50 * time.Millisecond
+	wantText(t, "the question", p.panel.change(page, missingPath), "The backup could not be read in time.")
+	// nginx has to wait for all of the page: what it asks before and afterwards takes some seconds more.
+	template, err := os.ReadFile("../agent/templates/panel.conf.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seconds int
+	if _, line, ok := strings.Cut(string(template), "proxy_read_timeout "); ok {
+		if _, err := fmt.Sscanf(line, "%ds;", &seconds); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nginx := time.Duration(seconds) * time.Second
+	if limit := newPanel(t).backupTimeout; limit <= api.BackupNetworkAnswer || limit+20*time.Second > nginx {
+		t.Errorf("the panel waits for %s, the agent takes up to %s, and nginx waits for %s", limit, api.BackupNetworkAnswer, nginx)
+	}
+}
+
+// The server of the panel cuts off what takes over a minute, but not this.
+func TestTheQuestionBeforeARestoreIsNotCutOff(t *testing.T) {
+	p := newBackupPanel(t)
+	p.activeSite(missingName)
+	p.lose()
+	const cut = 300 * time.Millisecond
+	answer := p.agent
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpBackupNetwork {
+			time.Sleep(2 * cut)
+		}
+		return answer(op, req, progress)
+	})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: p, WriteTimeout: cut}
+	go func() { _ = server.Serve(listener) }() // until the end of the test
+	defer server.Close()
+	form := url.Values{"version": {p.version()}, "backup": {"local " + snapID}}
+	r, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+listener.Addr().String()+missingPath, strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.AddCookie(p.cookie)
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Error(res.StatusCode)
+	}
+}
