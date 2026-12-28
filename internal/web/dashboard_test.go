@@ -31,6 +31,7 @@ type serverPanel struct {
 	broken   map[string]string           // states of sites by domain; "gone" is not on the server
 	silent   map[string]bool             // operations that get no answer
 	networks map[string]*api.NetworkSpec // of the sites by domain; not known without one
+	usage    func(*api.DiskUsage)
 }
 
 func newServerPanel(t *testing.T) *serverPanel {
@@ -109,6 +110,8 @@ func newServerPanel(t *testing.T) *serverPanel {
 			return api.ServerVersions{Versions: map[string]string{"debian": "13.2", "nginx": "1.28.0"}}, nil
 		case api.OpSiteUsage:
 			return usageFor(req)
+		case api.OpDiskUsage:
+			return p.diskUsage(req)
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		}
@@ -218,7 +221,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"something else about files", func(p *serverPanel, _ store.Site) {
 			p.files.Notes = []string{"fail2ban does not know the port", "The kernel allows too much"}
 		}, "/server", []string{"Something about the files of the panel is not as it should be", "fail2ban does not know the port. The kernel allows too much."}},
-		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/", "backups on this server stop"}},
+		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server/disk", []string{"85%", "/", "backups on this server stop"}},
 		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has had no security fixes since 31 Dec 2028"}},
 		{"a job that failed", func(p *serverPanel, site store.Site) {
 			p.submitApply(site)

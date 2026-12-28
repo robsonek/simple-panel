@@ -8,6 +8,32 @@ If something is wrong, the **Dashboard** has it at the top, and it goes away onc
 
 Look at it once a week, for example, and have the server [send you a mail](notifications.md) when something is new there. `sudo simple-panel status` says the same on the server, and a monitoring system can run it for you, see [Status on the command line](status.md).
 
+## What takes space on the disk
+
+The page **Disk space** lists the sites with what each takes, the largest first, and below them the backups on this server, MariaDB itself and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
+
+- **Files:** everything in the directory of the site, with sessions and temporary files of PHP. Temporary files that its services have elsewhere are named apart.
+- **Databases:** the files of MariaDB. They stay as large as they were when rows are deleted, so the tab **Databases** can show less.
+- **Logs:** those of the web server and of PHP.
+- **At least:** something could not be counted, for example because the site has closed a directory, it was too much to look at all of it, or the last count has failed. The page says what is missing. What was not counted yet, or is not known, has a line of its own without a number. If you have mounted a disk of its own at the directory of a site, its files are not counted on this page, and the page says so.
+- **Everything else:** what the disk says is used, without all of the above. That is the system with its programs, logs and temporary files, and what a restore is working on. If something above is not certain, it is "at most" so much. The disk is asked right now and the sites were counted some hours ago, so this is no exact number. If it is large, look on the server.
+
+This shows the largest directories of a site, if you are logged in over SSH as its user. `cat -v` at the end writes odd characters in names as letters, so that no name can do anything to your terminal:
+
+```sh
+du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v
+```
+
+And this the largest ones of the whole server:
+
+```sh
+sudo du -xh --max-depth=3 / | sort -h | tail -n 20 | cat -v
+```
+
+If even that does not show where the space is, a program writes to a file that was deleted. A restart of this program, or of the server, frees it.
+
+The sites are counted every six hours, and earlier once a disk has changed a lot. The count works slowly on purpose, so that visitors do not notice it: for all sites together at most one twentieth of the time, and at most one tenth after such a change. With many sites that have hundreds of thousands of files each, a number can therefore be days or even weeks old. The page shows when each one was counted, and says so if it was more than a week ago. A new site is counted within some minutes. During a backup, a restore or a deletion of a site, it waits. On a disk with XFS or Btrfs, copies of a file can share their space, and each of them counts as a whole here.
+
 ## Jobs
 
 Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page **Jobs** lists the last ones.

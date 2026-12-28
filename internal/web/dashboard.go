@@ -82,6 +82,7 @@ type health struct {
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 	Settings     *api.ServerSettings
+	Usage        *api.DiskUsage
 	Notify       *api.NotifyStatus
 	Redis        []siteRedis    // of the sites that have any
 	Programs     []sitePrograms // the same
@@ -222,6 +223,7 @@ var dashboardQuestions = []struct {
 	{"the configuration of nginx", []string{"nginx-config"}},
 	{"the settings of the server", []string{"clock"}},
 	{"the notifications by mail", []string{"notify-failed", "notify-stopped"}},
+	{"what the sites take of the disks", nil},
 }
 
 // health asks for everything at once, so it takes as long as the slowest answer.
@@ -259,6 +261,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpNginxCheck, struct{}{}, &h.Nginx, &problems[8])
 	ask(ctx, s, &all, api.OpServerSettings, struct{}{}, &h.Settings, &problems[9])
 	ask(ctx, s, &all, api.OpNotifyStatus, struct{}{}, &h.Notify, &problems[10])
+	ask(ctx, s, &all, api.OpDiskUsage, api.DiskUsageQuery{}, &h.Usage, &problems[11])
 	s.askAboutSites(ctx, &all, append(s.askRedis(h, redis), s.askPrograms(h, programs)...))
 	all.Wait()
 	for i, about := range dashboardQuestions {
@@ -291,12 +294,13 @@ func (s *server) health(ctx context.Context) (*health, error) {
 
 	h.aboutNginx()
 	h.aboutServices(s.now())
-	h.aboutServer()
+	h.aboutServer(s.now())
 	h.aboutSettings(hidden)
 	h.aboutFirewall()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
+	h.aboutCounts()
 	h.aboutFailedSites(s.now())
 	h.aboutRedis()
 	h.aboutPrograms()
@@ -456,21 +460,25 @@ func (h *health) serviceIsBusy(service api.ServiceState, now time.Time) string {
 	return ""
 }
 
-func (h *health) aboutServer() {
-	if h.Server == nil {
-		return
-	}
+func (h *health) aboutFullDisks(now time.Time) {
 	for _, disk := range h.Server.Disks {
 		if disk.Percent < api.FullDisk {
 			continue
 		}
-		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: "/server", Section: stateSection, Title: fmt.Sprintf("The disk with %s is %d%% full", disk.Path, disk.Percent),
-			Text: "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once."}
+		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: diskLink, Title: fmt.Sprintf("The disk with %s is %d%% full", disk.Path, disk.Percent),
+			Text: "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once." + h.largestOn(disk, now)}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
 		}
 		h.warn(w)
 	}
+}
+
+func (h *health) aboutServer(now time.Time) {
+	if h.Server == nil {
+		return
+	}
+	h.aboutFullDisks(now)
 	if h.Server.Reboot != nil {
 		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
 	}

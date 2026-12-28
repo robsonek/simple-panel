@@ -159,7 +159,7 @@ func TestATakeoverKeepsTheNetwork(t *testing.T) {
 	}{
 		"open":                      {exists, nil, record(api.NetworkSpec{}), api.ServerStatus{}, "What it reaches in the network stays: its network is open: the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords. You can close it on its tab Network afterwards.", "open"},
 		"closed":                    {exists, nil, record(closedExcept([]string{"25"})), api.ServerStatus{}, "its network is closed, except for port 25 of this server.", "closed, except for port 25 of this server"},
-		"closed, without the rules": {exists, nil, record(closedExcept([]string{"25"})), broken, "its network is closed, except for port 25 of this server.", "closed, except for port 25 of this server"},
+		"closed, without the rules": {exists, nil, record(closedExcept([]string{"25"})), broken, "at present: no nft. To find out more, run on the server: sudo systemctl status simple-panel-network. Until that is repaired, the site cannot be taken over.", "closed, except for port 25 of this server"},
 		"cut off":                   {exists, nil, nil, api.ServerStatus{}, unknown, "closed, without exceptions"},
 		"cut off, without rules":    {exists, nil, nil, broken, opens, "open"},
 		"no answer":                 {api.SiteState{}, errors.New("hang up"), nil, api.ServerStatus{}, unknown, "closed, without exceptions"},
@@ -196,6 +196,10 @@ func TestQuestionsAboutSitesNameTheNetwork(t *testing.T) {
 	})
 	if got := taken(); !strings.Contains(got, "What it reaches in the network stays") || !strings.Contains(got, note) {
 		t.Errorf("it stays: %s", got)
+	}
+	p.now(func() { p.record.Kind, p.record.Proxy = api.KindProxy, target(t, "http://127.0.0.1:4000") })
+	if got := taken(); !strings.Contains(got, "Replaced: the application behind it at http://127.0.0.1:4000") || strings.Count(got, "are passed on to http://127.0.0.1:3000") != 1 {
+		t.Errorf("another application: %s", got)
 	}
 	p.now(func() { p.record, p.server.NetworkProblem = nil, "no nft" })
 	if got := taken(); !strings.Contains(got, "is open then, also if it was closed") || !strings.Contains(got, note) {

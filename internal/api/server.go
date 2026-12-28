@@ -173,6 +173,9 @@ type Disk struct {
 	Path        string // of the first directory that is on it, for example "/"
 	Used, Total uint64 // in bytes. Used and what is left for programs can be less than Total
 	Percent     int    // that is used, of space or of files, whichever is more
+
+	Free             uint64 // in bytes, for programs
+	Files, FreeFiles uint64 // that there are, and that can still be made. Both are 0 if the disk has no fixed number of them
 }
 
 // FullDisk is the Percent from which on the panel warns.

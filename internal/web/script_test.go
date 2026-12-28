@@ -21,6 +21,8 @@ func TestMenusOpenAndClose(t *testing.T) { runScript(t, "menu_test.js") }
 // at the login because of them.
 func TestAPageThatWatchesSomethingStaysOpen(t *testing.T) { runScript(t, "watch_test.js") }
 
+func TestAPartThatDoesNotLoadSaysSo(t *testing.T) { runScript(t, "load_test.js") }
+
 func TestButtonsCopyWhatTheyAreFor(t *testing.T) { runScript(t, "copy_test.js") }
 
 // runScript runs a test of app.js in testdata. The computers of the CI have node.

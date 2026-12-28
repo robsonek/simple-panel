@@ -36,6 +36,11 @@ type visit struct {
 	checked    api.SiteCheck
 	checkError error
 
+	// The same about the network of the site of this request, see askNetwork.
+	askingNetwork sync.Once
+	networkAnswer api.SiteNetwork
+	networkError  error
+
 	notTakenOver map[ident.Domain]error // why, see importSites
 
 	// takesOver: the question about a new site says that it takes over one that the server may have.

@@ -44,6 +44,7 @@
 --property=BindReadOnlyPaths=/var/www/a.test:/var/count/files
 --property=BindReadOnlyPaths=-/var/lib/simple-panel/redis/sp_a_test_52dcf5-cache:/var/count/redis0
 --property=BindReadOnlyPaths=-/var/tmp/systemd-private-0123456789abcdef0123456789abcdef-sp-fpm-sp_a_test_52dcf5.service-AbCdEf/tmp:/var/count/temporary0
+--property=BindReadOnlyPaths=-/tmp/systemd-private-0123456789abcdef0123456789abcdef-sp-cron-sp_a_test_52dcf5-7.service-AbCdEf/tmp:/var/count/tmp0
 --
 /usr/bin/simple-panel
 fsop
@@ -54,3 +55,4 @@ usage
 files
 redis0
 temporary0
+tmp0
