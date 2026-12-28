@@ -1528,6 +1528,7 @@ func TestAPlaceWithoutRoomForOneSite(t *testing.T) {
 	for line, isFull := range map[string]bool{
 		"Fatal: unable to save snapshot: client.PutObject: Storage quota exceeded":             true,
 		"Save(<data/be0860b494>) failed: client.PutObject: QuotaExceeded":                      true,
+		"Save(<data/be0860b494>) failed: client.PutObject: InsufficientStorage":                true,
 		"Save(<data/be0860b494>) failed: write /srv/x: no space left on device":                true,
 		"Fatal: unable to save snapshot: the network is down":                                  false,
 		"error: open /files/public/no space left on device: input/output error\nFatal: broken": false, // the name of a file

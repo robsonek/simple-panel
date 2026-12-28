@@ -887,7 +887,7 @@ func (e *fullStorage) Unwrap() error { return e.error }
 
 // storageIsFull matches what restic says if it cannot write to a storage that is full. Other lines can have the name of a
 // file of a site in them.
-var storageIsFull = regexp.MustCompile(`(?i)^(Fatal: |Save\().*(no space left on device|disk quota exceeded|quota ?exceeded|storage ?full|insufficient storage)`)
+var storageIsFull = regexp.MustCompile(`(?i)^(Fatal: |Save\().*(no space left on device|disk quota exceeded|quota ?exceeded|storage ?full|insufficient ?storage)`)
 
 // dropUnfinished removes what a backup has written that was stopped because the disk
 // got too full. Otherwise the disk would stay that full. Snapshots are not touched.

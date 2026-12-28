@@ -19,7 +19,7 @@ const (
 	mostEntries = 30        // with their text, or that are only a reminder
 	mostLines   = 200       // new ones and those that are over. The others wait for the next mails
 	mostOfNames = 128 << 10 // bytes of all names of either, or a mail server could refuse the mail
-	mostTitle   = 200
+	mostTitle   = 300       // also in the memory, in bytes: more than the name of any site with what is said about it
 	mostText    = 1000
 	mostSubject = 120
 )

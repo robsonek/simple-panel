@@ -117,7 +117,7 @@ func (w *walk) named(n news) {
 		if !slices.ContainsFunc(in, func(entry string) bool {
 			title, _, _ := strings.Cut(entry, "\n")
 			about := len(t.With) < 2 && len(t.Also) == 0 && !slices.Contains(onlyInText, t.Key) && strings.Contains(title, harmless(t.Title, mostTitle)) // which is only about this
-			return (t.Site == "" || strings.Contains(title, t.Site)) && (about || name == "" || hasName(entry, harmless(name, mostWord)))
+			return (t.Site == "" || strings.Contains(title, t.Site)) && (about || name == "" || hasName(entry, harmless(name, 2*len(name))))
 		}) {
 			w.t.Fatalf("no entry in the mail says that %q of %s %s is %s:\n%.3000s", name, t.Key, t.Site, what, text)
 		}
@@ -821,7 +821,7 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 			for i := range mostProblems + 100 {
 				var names []string
 				for j := range 32 {
-					names = append(names, fmt.Sprint(look/2, " ", i, " ", j, " ", strings.Repeat(letter, 100)))
+					names = append(names, fmt.Sprint(look/2, " ", i, " ", j, " ", strings.Repeat(letter, 300)))
 				}
 				site := ""
 				if i%2 == 0 {
@@ -934,6 +934,51 @@ func TestBackupsOfSites(t *testing.T) {
 	w.wants("gone: The last backup of a.test did not succeed", with())
 	if status.Keys["backup-failed"] == "" {
 		t.Errorf("there is no key %q", "backup-failed")
+	}
+}
+
+// Names that begin alike are told apart however long they are, and one that is kept for good has an end.
+func TestLongNamesAreToldApart(t *testing.T) {
+	long := "/etc/" + strings.Repeat("ż", 2000)
+	names := []string{long + "/a", long + "/b"}
+	for _, name := range names {
+		if kept := nameOf(name); len(kept) > mostName || nameOf(kept) != kept || isSite(kept) {
+			t.Errorf("%d bytes: %q", len(kept), kept)
+		}
+	}
+	files := func(names ...string) status.Report {
+		p := problem("files-changed", status.Warning, "", names...)
+		p.Title = "Files were changed"
+		return with(p)
+	}
+	w := newWalk(t)
+	w.quiet(6, files(names[0]))
+	w.wants("new: Files were changed", files(names[0]))
+	w.quiet(6, files(names...))
+	w.wants("new: Files were changed", files(names...))
+	// For as long as one of them is there, the end of the other one waits.
+	w.quiet(10, files(names[1]))
+	w.quiet(3, with())
+	w.wants("gone: Files were changed", with())
+	if len(w.over) != 2 {
+		t.Errorf("%d are over", len(w.over))
+	}
+}
+
+// A memory from before names were kept whole has them shortened to 200 bytes. Such a problem is told once more, as over and
+// as new, and then never again.
+func TestAShortenedNameFromBefore(t *testing.T) {
+	path := "/etc/nginx/" + strings.Repeat("x", 220)
+	r := with(problem("files-changed", status.Warning, "", path))
+	w := newWalk(t)
+	w.m.Things = []thing{{Key: "files-changed", Name: within(path, 200), With: []string{mark(within(path, 200))}, Title: "x", Level: status.Warning, Told: status.Warning, Open: true, Here: true, There: time.Hour, Calm: time.Hour, Rounds: 1}}
+	fresh, over := w.mails(r)
+	for range 20 {
+		again, ended := w.mails(r)
+		fresh, over = fresh+again, over+ended
+	}
+	if fresh != 1 || over != 1 || len(w.m.Things) != 2 {
+		t.Errorf("%d new, %d over, %d things", fresh, over, len(w.m.Things))
 	}
 }
 
@@ -1519,7 +1564,7 @@ func TestLongNamesAreTold(t *testing.T) {
 	for i := range mostLines {
 		var names []string
 		for j := range 5 { // as many as the memory takes
-			names = append(names, fmt.Sprintf("%d-%d-%s", i, j, strings.Repeat("n", mostWord-10)))
+			names = append(names, fmt.Sprintf("%d-%d-%s", i, j, strings.Repeat("n", mostName-10)))
 		}
 		p := problem("program-broken", status.Danger, fmt.Sprintf("s%03d.test", i), names...)
 		p.Title = p.Site + ": 5 programs are broken"

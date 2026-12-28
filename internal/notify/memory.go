@@ -160,7 +160,7 @@ const (
 	mostAlso     = 10   // of these that have no place of their own
 	mostSites    = 1000 // of a problem that is about their backups: each of them counts for itself
 	mostProblems = 1500
-	mostWord     = 200 // bytes of a name, a title and the like
+	mostName     = 255 // bytes of one that is kept as it is, which is each that a site or a file can have
 
 	// What there is of the server and of the sites takes no room from each other. The last of it is only for dangers.
 	mostOfServer = 300
@@ -192,6 +192,16 @@ func within(text string, most int) string {
 	return text[:end] + "…"
 }
 
+// nameOf returns a name as it is kept, compared and told. That of a site stays whole, because only then it is known as
+// one. A longer one is shortened, and has its mark so that it is not taken for another one that begins like it.
+func nameOf(name string) string {
+	if len(name) <= mostName {
+		return name
+	}
+	tail := " (" + mark(name) + ")"
+	return within(name, mostName-len(tail)) + tail
+}
+
 // namesOf returns the names of a problem that are told apart. If a place for backups is among them, it is about that
 // alone: that a site could not be saved there says nothing about the site, and is no news about it. But as long as it is
 // so, nobody knows whether its own backups are well again, see allIn.
@@ -208,7 +218,7 @@ func namesOf(p status.Problem) []string {
 	}
 	names = slices.Clone(names[:min(len(names), most)])
 	for i := range names {
-		names[i] = within(names[i], mostWord)
+		names[i] = nameOf(names[i])
 	}
 	return names
 }
@@ -267,7 +277,7 @@ func problemsOf(r status.Report) []status.Problem {
 	all := inTurn(allOf(r))
 	all = all[:min(len(all), mostProblems)]
 	for i := range all {
-		all[i].Title = within(all[i].Title, mostWord)
+		all[i].Title = within(all[i].Title, mostTitle)
 	}
 	return all
 }
@@ -342,7 +352,7 @@ func allIn(r status.Report) map[[3]string]bool {
 			all[[3]string{p.Key, p.Site, mark("")}] = true
 		}
 		for _, name := range p.Names {
-			all[[3]string{p.Key, p.Site, mark(within(name, mostWord))}] = true
+			all[[3]string{p.Key, p.Site, mark(nameOf(name))}] = true
 		}
 	}
 	return all
@@ -802,7 +812,7 @@ func (one *item) namesAll(text string) {
 		return
 	}
 	says := harmless(one.Title, mostTitle) + "\n" + harmless(text, mostText)
-	if !slices.ContainsFunc(names, func(name string) bool { return !hasName(says, harmless(name, mostWord)) }) {
+	if !slices.ContainsFunc(names, func(name string) bool { return !hasName(says, harmless(name, 2*len(name))) }) {
 		return
 	}
 	one.Names = strings.Join(names, ", ")
