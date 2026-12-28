@@ -142,6 +142,23 @@ The page of Horizon is `/horizon`. With `APP_ENV=production`, nobody can open it
 
 You never need `horizon:terminate`: `simple-panel site reload` and **Restart** do the same, and wait for the jobs. Leave `fast_termination` in `config/horizon.php` as it is, which is off.
 
+## Mails
+
+A new project sends no mails. It has `MAIL_MAILER=log` in `.env` and writes them into `storage/logs/laravel.log`, also those about a lost password, and nobody sees an error.
+
+**With a mail provider,** set `MAIL_MAILER=smtp`, and `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME` and `MAIL_PASSWORD` to what he gives you. The site reaches him in the internet, so there is nothing to allow.
+
+**With a mail server on this server,** such as Postfix, put these lines in place of all that begin with `MAIL_`, except for `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME`:
+
+```ini
+MAIL_MAILER=smtp
+MAIL_URL="smtp://127.0.0.1:25?auto_tls=false"
+```
+
+Without `auto_tls=false`, Laravel wants a certificate for `127.0.0.1`, which no mail server has. A new site does not reach that port at first: open the tab **Network** of the site, enter 25 under **Allow a port of this server**, and confirm it with a code. Until then, `storage/logs/laravel.log` has "Unable to connect to 127.0.0.1:25 (Connection refused)". A mail that the queue was to send has failed then, and `php current/artisan queue:retry all` does all failed jobs again.
+
+`MAIL_MAILER=sendmail` does not work in a site. After each change of `.env`, run `php current/artisan config:clear` and `simple-panel site reload`.
+
 ## Jobs that take long
 
 Laravel itself ends a job after 60 seconds, whatever the panel does. For a longer one, three numbers have to fit together, each larger than the one before:
@@ -177,7 +194,8 @@ If the migrations change something that a job at work still needs, have the queu
 
 - **500, or an empty page.** Look at `storage/logs/laravel.log` in the project, and at the tab **Logs**.
 - **404 or 403 from nginx.** The public directory of the site is empty, or the project is in another one. The tab **Overview** says which one it is.
-- **"Connection refused" with an address of this server or of a private network.** A new site does not reach other services there, see [What a site reaches](sites.md#what-a-site-reaches). The first one is mostly the mail server, with `MAIL_HOST=127.0.0.1` in `.env`: the mail about a lost password does not go out, and `storage/logs/laravel.log` has the address and the port, such as `127.0.0.1:25`. Allow that port on the tab **Network**. A mail that the queue was to send has failed then, and `php current/artisan queue:retry all` does all failed jobs again. The same goes for PostgreSQL on this server, port 5432. MariaDB, the Redis on the tab **Redis** and a mail provider in the internet need nothing.
+- **"Connection refused" with an address of this server or of a private network.** A new site does not reach other services there, see [What a site reaches](sites.md#what-a-site-reaches). For the mail server on this server, see [Mails](#mails). For PostgreSQL on this server, allow the port 5432 on the tab **Network**. MariaDB, the Redis on the tab **Redis** and everything in the internet need nothing.
+- **Nobody gets a mail, and there is no error.** See [Mails](#mails).
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **A command says that a PHP extension is missing.** See [Extensions](php.md#extensions).
 - **A setting in `.env` has no effect.** Run `php current/artisan config:clear`.
