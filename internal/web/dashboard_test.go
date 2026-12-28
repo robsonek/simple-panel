@@ -50,7 +50,7 @@ func newServerPanel(t *testing.T) *serverPanel {
 	for name, host := range map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourcePanel: "panel.example"} {
 		p.updates.Sources = append(p.updates.Sources, api.UpdateSource{Name: name, Host: host, Auto: true, Really: true, Pattern: "x"})
 	}
-	p.backups = api.BackupList{Ready: true, RetentionDays: 14, Hours: 24, Next: hour(10), Places: []api.BackupPlace{
+	p.backups = api.BackupList{Ready: true, Hours: 24, Next: hour(10), Places: []api.BackupPlace{
 		{Name: api.BackupLocal, LastRun: hour(-8), LastSuccess: hour(-8)}, {Name: api.BackupRemote, LastRun: hour(-8), LastSuccess: hour(-8)}}}
 	p.certs = api.TLSList{Certificates: []api.UsedCertificate{{NotAfter: hour(24 * 60)}}}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
@@ -295,6 +295,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"an installation that was cut off", func(p *serverPanel, _ store.Site) { p.updates.Last = &api.UpdatesRun{Began: p.time} }, "/server", []string{"was cut off"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel() // each case looks at a server of its own in many states
 			p := newServerPanel(t)
 			site := p.activeSite("a.example")
 			tt.change(p, site)
