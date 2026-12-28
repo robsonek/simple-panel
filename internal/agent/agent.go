@@ -160,6 +160,8 @@ type Agent struct {
 	owner func(uid, gid int) (int, int)
 	// write is sysrun.WriteFile, for the files and records of writeFile.
 	write func(path string, data []byte, mode fs.FileMode, uid, gid int) error
+	// setTime is os.Chtimes, for what cron is told.
+	setTime func(path string, accessed, changed time.Time) error
 
 	mu      sync.Mutex
 	busy    ident.Domain // site of the running operation, or the zero value
@@ -217,7 +219,7 @@ func New(r sysrun.Runner) *Agent {
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		tried: map[ident.Domain]attempt{}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, sshPending: true, uncertain: map[string]bool{}, changed: sshd.Changed,
-		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile,
+		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile, setTime: os.Chtimes,
 	}
 	a.lookup = a.lookupAddresses
 	a.asNginx = a.addressesForNginx
@@ -524,7 +526,8 @@ func (a *Agent) writeFile(f file) error {
 		return err
 	}
 	uid, gid := a.owner(f.uid, f.gid)
-	if err := a.write(a.at(f.path), f.data, f.mode, uid, gid); err != nil || f.byHand {
+	err := a.write(a.at(f.path), f.data, f.mode, uid, gid)
+	if err := errors.Join(err, a.tellCron(f.path)); err != nil || f.byHand {
 		return err
 	}
 	return a.isThere(f.path)
@@ -532,7 +535,7 @@ func (a *Agent) writeFile(f file) error {
 
 // remove deletes a file. It is not an error if there is none.
 func (a *Agent) remove(path string) error {
-	if err := os.Remove(a.at(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := a.removeAlone(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	if !fromTemplate(path) {
@@ -543,6 +546,14 @@ func (a *Agent) remove(path string) error {
 		return err
 	}
 	return nil
+}
+
+// removeAlone deletes a file, whose record stays. So it counts as deleted by somebody.
+func (a *Agent) removeAlone(path string) error {
+	if err := os.Remove(a.at(path)); err != nil {
+		return err
+	}
+	return a.tellCron(path)
 }
 
 // systemctl runs systemctl, which must succeed.
