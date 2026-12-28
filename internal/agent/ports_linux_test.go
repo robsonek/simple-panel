@@ -306,7 +306,7 @@ func TestWhereTheKernelWrites(t *testing.T) {
 	for name, tt := range map[string][2]uintptr{
 		"id": {unsafe.Offsetof(info.id), 4}, "tag": {unsafe.Offsetof(info.tag), 8}, "nr_map_ids": {unsafe.Offsetof(info.countOfMaps), 52}, "map_ids": {unsafe.Offsetof(info.maps), 56},
 		"name": {unsafe.Offsetof(info.name), 64}, "size": {unsafe.Sizeof(info), 80},
-		"prog_ids": {unsafe.Offsetof(query.ids), 16}, "prog_cnt": {unsafe.Offsetof(query.count), 24}, "size of query": {unsafe.Sizeof(query), 32},
+		"prog_ids": {unsafe.Offsetof(query.ids), 16}, "prog_cnt": {unsafe.Offsetof(query.count), 24}, "revision": {unsafe.Offsetof(query.revision), 56}, "size of query": {unsafe.Sizeof(query), 64},
 		"info": {unsafe.Offsetof(bpfInfo{}.info), 8}, "size of info": {unsafe.Sizeof(bpfInfo{}), 16},
 	} {
 		if tt[0] != tt[1] {

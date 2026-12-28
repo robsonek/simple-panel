@@ -158,10 +158,12 @@ type Agent struct {
 	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
 	deletions map[ident.Domain]bool
 
-	unguarded error           // why GuardSites has failed
-	spared    sparedPeople    // what GuardSites has seen last
-	seenRules seenRules       // see lookAtRules
-	ofUnit    []api.Unguarded // see KeepGuards
+	unguarded error        // why GuardSites has failed
+	spared    sparedPeople // what GuardSites has seen last
+	seenRules seenRules    // see lookAtRules
+
+	rulesGiven bool            // this process has loaded rules for the network
+	ofUnit     []api.Unguarded // see KeepGuards
 
 	askingNetwork chan struct{} // has room for whoever is answered by siteNetwork
 

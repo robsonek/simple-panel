@@ -234,7 +234,7 @@ func adviceAboutPeople(people []api.Person, doubt string) advice {
 		a.Why += "Nothing is wrong: the panel makes an exception for that, everything works as before, and no site gets such a number. You can hide this."
 	} else {
 		a.State += "-closed"
-		a.Why += "The panel makes an exception for that, which takes up to five minutes for a new account. It is not certain at present that this works everywhere, so ports of its own or services of this server can be closed there: " + doubt + "; you can hide this."
+		a.Why += "The panel makes an exception for that, which takes up to five minutes for a new account. It is not certain at present that this works everywhere, so ports of its own or services of this server can be closed there: " + doubt + "; if this is all right for you, hide it."
 	}
 	a.Why += " If you would rather have a number below 20000 there, the documentation says how to change it, under Settings of your own."
 	return a

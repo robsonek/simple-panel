@@ -99,39 +99,36 @@ type seenRules struct {
 	people []string // these are
 }
 
-// lookAtRules reads it from the table that the kernel has. While somebody loads rules, which can take long, it is what was seen
-// last: the page does not wait for that.
-func (a *Agent) lookAtRules(ctx context.Context) (seen seenRules) {
-	if !a.networkLock.TryLock() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		return a.seenRules
-	}
-	table, never := a.networkTable, a.networkGiven == "" // repairNetwork compares it with that of the kernel every networkEvery
-	a.networkLock.Unlock()
-	a.mu.Lock()
-	trouble := a.networkProblem != "" || a.networkAway != "" || !a.networkLooked
-	a.mu.Unlock()
-	if table == "" || trouble {
-		if there, err := a.exists(networkRules); never && err == nil && !there {
-			table = "" // there have never been any, as on a kernel that takes none
-		} else {
-			ctx, cancel := context.WithTimeout(ctx, time.Second)
-			defer cancel()
-			if table, err = a.listNetwork(ctx); err != nil {
-				return seen
-			}
-		}
-	}
-	seen.known, seen.refuse = true, strings.Contains(table, "goto site")
+// rulesIn reads it from a table as listNetwork returns it.
+func rulesIn(table string) seenRules {
+	seen := seenRules{known: true, refuse: strings.Contains(table, "goto site")}
 	if _, elements, ok := strings.Cut(table, "\npeople: "); ok && strings.Count(table, "goto site") == strings.Count(table, "!= @people goto site") {
 		elements, _, _ = strings.Cut(elements, "\n")
 		seen.people = strings.Split(elements, ", ")
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.seenRules = seen
 	return seen
+}
+
+// lookAtRules returns what the agent has seen last in the table that the kernel has: it looks every networkEvery and after each
+// load, see listNetwork. The page waits for neither. Only if something is wrong, it asks the kernel itself.
+func (a *Agent) lookAtRules(ctx context.Context) seenRules {
+	a.mu.Lock()
+	seen, given := a.seenRules, a.rulesGiven
+	trouble := a.networkProblem != "" || a.networkAway != "" || !a.networkLooked
+	a.mu.Unlock()
+	if seen.known && !trouble {
+		return seen
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	table, err := a.listNetwork(ctx)
+	if err != nil {
+		if there, err := a.exists(networkRules); given || err != nil || there {
+			return seenRules{}
+		}
+		table = "" // there have never been any, as on a kernel that takes none
+	}
+	return rulesIn(table)
 }
 
 // portsProblem says what sites can do with ports because GuardSites has failed, or returns "".

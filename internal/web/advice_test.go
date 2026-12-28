@@ -538,7 +538,7 @@ func TestAdviceAboutPeople(t *testing.T) {
 // "Nothing is wrong" is only said if that is so.
 func TestAdviceAboutPeopleWhileAGuardFails(t *testing.T) {
 	people := []api.Person{{Name: "jan", UID: 20001}}
-	if a := adviceAboutPeople(people, "the program x is there"); strings.Contains(a.Why, "Nothing is wrong") || !strings.Contains(a.Why, "there: the program x is there; you can hide this.") || a.hiddenBy(adviceAboutPeople(people, "").State) {
+	if a := adviceAboutPeople(people, "the program x is there"); strings.Contains(a.Why, "Nothing is wrong") || !strings.Contains(a.Why, "there: the program x is there; if this is all right for you, hide it.") || a.hiddenBy(adviceAboutPeople(people, "").State) {
 		t.Errorf("%+v", a)
 	}
 }

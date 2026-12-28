@@ -490,6 +490,9 @@ func (a *Agent) listNetwork(ctx context.Context) (string, error) {
 		return nftComment.ReplaceAllString(res.Stdout, ""), withStderr(err)
 	}
 	table, err := list("--terse", "list", "table", "inet", networkTable)
+	if err == nil && table == "" {
+		a.sawRules(table)
+	}
 	if err != nil || table == "" {
 		return "", err
 	}
@@ -512,7 +515,16 @@ func (a *Agent) listNetwork(ctx context.Context) (string, error) {
 		slices.Sort(all) // the kernel may keep them in any order
 		table += set[1] + ": " + strings.Join(all, ", ") + "\n"
 	}
+	a.sawRules(table)
 	return table, nil
+}
+
+// sawRules is for lookAtRules: whoever has read the table writes down what the page needs of it.
+func (a *Agent) sawRules(table string) {
+	seen := rulesIn(table)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.seenRules = seen
 }
 
 // notSeen is why it is not known whether rules are there that nft has loaded. So nothing is wrong with the file.
@@ -577,6 +589,9 @@ func (a *Agent) loadRules(ctx context.Context, content string, load sysrun.Cmd) 
 			}
 			return withStderr(err)
 		}
+		a.mu.Lock()
+		a.rulesGiven = true
+		a.mu.Unlock()
 		table, err := a.listNetwork(ctx)
 		if err == nil && !strings.Contains(table, "hook output") {
 			err = errGoneAgain

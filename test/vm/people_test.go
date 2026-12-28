@@ -26,23 +26,27 @@ const (
 	personPath   = "/usr/local/lib/sp-test-person.py"
 	personScript = `import socket, sys, threading, time
 if sys.argv[1:] == ["listen"]:
+    datagrams = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); datagrams.bind("\0sp-test-people-d")
+    threading.Thread(target=lambda: [datagrams.recv(9) for _ in iter(int, 1)], daemon=True).start()
     for f, a in (socket.AF_UNIX, "\0sp-test-people"), (socket.AF_INET, ("127.0.0.1", 3000)):
         s = socket.socket(f); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(a); s.listen(); kept = s if f == socket.AF_UNIX else kept
         threading.Thread(target=lambda s=s: [s.accept() for _ in iter(int, 1)], daemon=True).start()
     time.sleep(1e9)
-def bind():
-    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 8099)); s.close()
+def bind(family, address):
+    s = socket.socket(family); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((address, 8099)); s.close()
 def reach(what, do):
     try: do(); print(what, end=" ")
     except OSError: pass
-reach("port", bind)
+reach("port", lambda: bind(socket.AF_INET, "127.0.0.1"))
+reach("port6", lambda: bind(socket.AF_INET6, "::1"))
 reach("range", lambda: socket.socket().setsockopt(socket.IPPROTO_IP, 51, (40001 << 16 | 40001).to_bytes(4, "little")))
 reach("mptcp", lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM, 262))
 reach("name", lambda: socket.socket(socket.AF_UNIX).connect("\0sp-test-people"))
+reach("send", lambda: socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(b"x", "\0sp-test-people-d"))
 reach("app", lambda: socket.create_connection(("127.0.0.1", 3000), 3))
 print("end")
 `
-	allOfIt = "port range mptcp name app end\n"
+	allOfIt = "port port6 range mptcp name send app end\n"
 )
 
 func personScripts(t *testing.T) {
@@ -313,6 +317,37 @@ func checkWhatIsAttached(t *testing.T, site api.SiteSpec) {
 	newcomer("sue", 20801) // whom the guards with the other map do not know
 	certain("with guards of before")
 
+	// The agent was ended right after it had made a new map: the present guards ask another one than its file says. Sites have to
+	// be guarded all the time, and people are let alone once there are guards for that map.
+	if err := os.Rename(people, "/sys/fs/bpf/sp_test_people2"); err != nil {
+		t.Fatal(err)
+	}
+	pinEmptyMap(t, people)
+	stop := make(chan struct{})
+	had := make(chan string, 1)
+	go func() {
+		for all := ""; ; {
+			if got := can(*siteCredential(t, site)); got != "end\n" {
+				all += got
+			}
+			select {
+			case <-stop:
+				had <- all
+				return
+			default:
+			}
+		}
+	}()
+	for range 3 {
+		mustApply(t, site)
+	}
+	close(stop)
+	if got := <-had; got != "" {
+		t.Errorf("while the guards were replaced, the site could: %q", got)
+	}
+	within(t, 30*time.Second, "sue can do everything again", func() bool { return can(credential(t, "sue")) == allOfIt })
+	certain("with guards for a new map")
+
 	// Many servers have IPv6 turned off.
 	const ipv6 = "/proc/sys/net/ipv6/conf/all/disable_ipv6"
 	write(t, ipv6, "1")
@@ -322,7 +357,7 @@ func checkWhatIsAttached(t *testing.T, site api.SiteSpec) {
 
 	detach := attachStranger(t)
 	mustApply(t, site)
-	if got := doubt(); got != `the program "stranger", which is not from the panel, decides about all processes of this server as well` || len(unguarded(t)) > 0 {
+	if got := doubt(); !strings.Contains(got, `(the kernel calls it "stranger")`) || len(unguarded(t)) > 0 {
 		t.Errorf("with a program of somebody else: %q, %q", got, unguarded(t))
 	}
 	detach() // fails if the agent has taken it away
@@ -330,17 +365,33 @@ func checkWhatIsAttached(t *testing.T, site api.SiteSpec) {
 	certain("without it again")
 }
 
+func bpf(t *testing.T, command int, attr unsafe.Pointer, size uintptr) int {
+	t.Helper()
+	fd, _, errno := unix.Syscall(unix.SYS_BPF, uintptr(command), uintptr(attr), size)
+	if errno != 0 {
+		t.Fatalf("bpf %d: %v", command, errno)
+	}
+	return int(fd)
+}
+
+// pinEmptyMap makes a map like that of people, with nobody in it.
+func pinEmptyMap(t *testing.T, path string) {
+	t.Helper()
+	create := struct{ kind, keySize, valueSize, entries uint32 }{unix.BPF_MAP_TYPE_ARRAY, 4, 10000, 1}
+	name, err := unix.BytePtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := struct {
+		path      unsafe.Pointer
+		fd, flags uint32
+	}{unsafe.Pointer(name), uint32(bpf(t, unix.BPF_MAP_CREATE, unsafe.Pointer(&create), unsafe.Sizeof(create))), 0}
+	bpf(t, unix.BPF_OBJ_PIN, unsafe.Pointer(&pin), unsafe.Sizeof(pin))
+}
+
 // attachStranger attaches a program to all processes that lets everything pass, where the guard of sockets is.
 func attachStranger(t *testing.T) (detach func()) {
 	t.Helper()
-	call := func(command int, attr unsafe.Pointer, size uintptr) int {
-		t.Helper()
-		fd, _, errno := unix.Syscall(unix.SYS_BPF, uintptr(command), uintptr(attr), size)
-		if errno != 0 {
-			t.Fatalf("bpf %d: %v", command, errno)
-		}
-		return int(fd)
-	}
 	insns := [2]uint64{0x1_0000_00b7, 0x95} // r0 = 1, return
 	license := [4]byte{'M', 'I', 'T'}
 	load := struct {
@@ -357,12 +408,12 @@ func attachStranger(t *testing.T) (detach func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attach := struct{ target, prog, kind, flags uint32 }{uint32(root.Fd()), uint32(call(unix.BPF_PROG_LOAD, unsafe.Pointer(&load), unsafe.Sizeof(load))), unix.BPF_CGROUP_INET_SOCK_CREATE, unix.BPF_F_ALLOW_MULTI}
-	call(unix.BPF_PROG_ATTACH, unsafe.Pointer(&attach), unsafe.Sizeof(attach))
+	attach := struct{ target, prog, kind, flags uint32 }{uint32(root.Fd()), uint32(bpf(t, unix.BPF_PROG_LOAD, unsafe.Pointer(&load), unsafe.Sizeof(load))), unix.BPF_CGROUP_INET_SOCK_CREATE, unix.BPF_F_ALLOW_MULTI}
+	bpf(t, unix.BPF_PROG_ATTACH, unsafe.Pointer(&attach), unsafe.Sizeof(attach))
 	return func() {
 		t.Helper()
 		attach.flags = 0
-		call(unix.BPF_PROG_DETACH, unsafe.Pointer(&attach), unsafe.Sizeof(attach))
+		bpf(t, unix.BPF_PROG_DETACH, unsafe.Pointer(&attach), unsafe.Sizeof(attach))
 		root.Close()
 	}
 }
@@ -397,7 +448,7 @@ func TestUpgradeFrom040WithAPerson(t *testing.T) {
 	}
 	personScripts(t)
 	logsIn("before the update")
-	const before = "mptcp name app end\n" // that release keeps him from ports
+	const before = "mptcp name send app end\n" // that release keeps him from ports
 	if got := can(jan); got != before {
 		t.Fatalf("before the update he can: %q", got)
 	}

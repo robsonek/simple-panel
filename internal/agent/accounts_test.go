@@ -400,7 +400,7 @@ func TestWhenPeopleAreLetAlone(t *testing.T) {
 	}
 	seen := n.guard
 	n.guard = func(people func() []int) (sparedPeople, error) { // one of before could not be detached
-		return sparedPeople{people(), "a part of an earlier version is still in the kernel"}, errors.Join(&peopleError{errors.New("bind4: a guard of before stays: busy")})
+		return sparedPeople{people(), "a part of an earlier version of the panel is still in the kernel, until the server restarts"}, errors.Join(&peopleError{errors.New("bind4: a guard of before stays: busy")})
 	}
 	if n.GuardSites(); spared() {
 		t.Error("a guard of before still refuses him")
@@ -417,12 +417,24 @@ func TestWhenPeopleAreLetAlone(t *testing.T) {
 		t.Error("what was seen last is forgotten during a load")
 	}
 	n.networkLock.Unlock()
+	// The agent looks by itself, and somebody new is seen without any page that asks.
+	n.dropLine("/etc/passwd", "jan")
+	n.person("ola", 20005)
+	n.GuardSites()
+	n.mustEnsure()
+	n.networkLock.Lock() // somebody looks or loads again at this moment
+	if !spared() {
+		t.Error("the page has what an earlier one has seen, and not the agent")
+	}
+	n.networkLock.Unlock()
 	n.flush()
-	n.networkTable = "" // nobody has seen it since
+	if loaded, err := n.networkLoaded(t.Context()); loaded || err != nil {
+		t.Errorf("the rules are gone: %t, %v", loaded, err)
+	}
 	if !spared() {
 		t.Error("without a table nothing is refused")
 	}
-	n.silent = "no answer"
+	n.silent, n.networkAway = "no answer", "they cannot be loaded"
 	if spared() {
 		t.Error("nobody knows what the kernel has")
 	}
