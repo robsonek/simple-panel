@@ -244,16 +244,15 @@ func TestASettingOfPHPThatCannotBeRead(t *testing.T) {
 func TestLinesThatSetSendmailPath(t *testing.T) {
 	const def = "/usr/sbin/sendmail -t -i"
 	for content, php := range map[string]string{
-		"other = 1\n":                                 def,
-		";sendmail_path = /x\n":                       def,
-		"sendmail_path = " + def + "\n":               def,
-		"sendmail_path=" + def + "\r\n":               def,
-		"sendmail_path = " + def + ";c\n":             def,
-		"\tsendmail_path\t=\t\"" + def + "\" ; c\n":   def,
-		"sendmail_path = '" + def + "' ; c\n":         def,
-		"[HOST=b]\nsendmail_path = /x\n":              def,
-		"[path=/b]\nsendmail_path = /x\n":             def,
-		"o = \"\n;\"\n[HOST=b]\nsendmail_path = /x\n": def,
+		"other = 1\n":                               def,
+		";sendmail_path = /x\n":                     def,
+		"sendmail_path = " + def + "\n":             def,
+		"sendmail_path=" + def + "\r\n":             def,
+		"sendmail_path = " + def + ";c\n":           def,
+		"\tsendmail_path\t=\t\"" + def + "\" ; c\n": def,
+		"sendmail_path = '" + def + "' ; c\n":       def,
+		"[HOST=b]\nsendmail_path = /x\n":            def,
+		"[path=/b]\nsendmail_path = /x\n":           def,
 
 		"sendmail_path = \"" + def + "; /x\"\n":                            def + "; /x",
 		"sendmail_path = '" + def + "; /x'\n":                              def + "; /x",
@@ -272,14 +271,38 @@ func TestLinesThatSetSendmailPath(t *testing.T) {
 		"[ HOST=b]\nsendmail_path = /x\n":                                  "/x",
 		"o = \"\n[HOST=b]\n\"\nsendmail_path = /x\n":                       "/x",
 		"o = '\n;\n[HOST=b]\n'\nsendmail_path = /x\n":                      "/x",
+		"o = \"An \\\"error\n[HOST=b]\n\"\nsendmail_path = /x\n":           "/x",
 		"o = \"it's\n[HOST=b]\n\"\nsendmail_path = /x\n":                   "/x",
 		"sendmail_path = /x\no = \"\nsendmail_path = " + def + "\n\"\n":    "/x",
 		"sendmail_path = /x\n[HOST=b\n]\nsendmail_path = " + def + "\n":    "/x",
 		"sendmail_path = /x\nbroken = (\nsendmail_path = " + def + "\n":    "/x",
 		"sendmail_path = /x\n[HOST=b]\n[c]\nsendmail_path = " + def + "\n": "/x",
 	} {
-		if own := namesMailProgram(content); own != (php != def) {
+		if own := NamesMailProgram(content); own != (php != def) {
 			t.Errorf("%q: %t, and PHP has %q", content, own, php)
+		}
+	}
+}
+
+// Nothing in the files that the packages of PHP bring may end what is believed, or the comment about sendmail_path in php.ini would
+// count. These are all kinds of lines in those of Debian and of Sury; the VM test looks at the files themselves.
+func TestDeliveredSettingsArePlain(t *testing.T) {
+	const file = "[PHP]\n\n;;;;\n; It's \"in\" $HTTP_RAW \\ here\nengine = On\nprecision = 14\noutput_buffering = 4096\ndisable_functions =\n" +
+		"error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT\nmemory_limit = -1\nvariables_order = \"GPCS\"\ndefault_charset = \"UTF-8\"\n;include_path = \".:/usr/share/php\"\n" +
+		"[CLI Server]\ncli_server.color = On\n[Pdo_mysql]\npdo_mysql.default_socket=\nsession.save_path = \"/var/lib/php/sessions\"\n" +
+		"; configuration for php opcache module\n; priority=10\nzend_extension=opcache.so\nopcache.jit=off\nextension=pdo_mysql.so\n" +
+		"[mail function]\n; For Unix only.\n;sendmail_path =\n;mail.log =\n; own ones\ndate.timezone = \"Europe/Warsaw\"\nerror_log = /var/log/php_errors.log ; mine\nsession.save_path = \"5;/tmp\"\n"
+	if NamesMailProgram(file) {
+		t.Error("the files of a package name a program for mails")
+	}
+	for line := range strings.Lines(file) {
+		if NamesMailProgram(line + ";sendmail_path =\n") {
+			t.Errorf("%q is not plain", line)
+		}
+	}
+	for _, line := range []string{"a = \"x\\\\y\"\n", "a = \"${b}\"\n", "a = \"x\n", "a = 'x\n", "a = \"b\" \"c\"\n", "[a\n", "[HOST=\"b\"]\n", "a = (1\n"} {
+		if !NamesMailProgram(line + ";sendmail_path = /x\n") {
+			t.Errorf("%q is plain", line)
 		}
 	}
 }
