@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // The panel keeps nothing about databases itself: the agent knows which a site
@@ -53,28 +55,54 @@ func humanSize(n int64) string { return status.Size(n) }
 
 // databasesTab is the data of the Databases tab.
 type databasesTab struct {
-	Databases                    []api.Database
-	Unlisted                     string // why the databases are not known
-	Silent                       bool   // see api.DBList
-	Connections, NextConnections int    // see api.DBList
-	Name, User                   string // of the database to create
-	Errors                       map[string]string
-	Secret                       *dbSecret // that was just made, shown this once
-	DeleteName                   string    // chosen to be deleted
-	DeleteError                  string    // about the name that confirms a deletion
-	Locked                       string    // why the forms cannot be used, see lockReason
+	Rows                         []databaseRow
+	Unlisted                     texts.Text // why the databases are not known, or nil
+	Silent                       bool       // see api.DBList
+	Connections, NextConnections int        // see api.DBList
+	Name, User                   string     // of the database to create
+	Errors                       map[string]texts.Text
+	Secret                       *dbSecret      // that was just made, shown this once
+	Deletable                    []api.Database // without those of a deletion that waits
+	DeleteName                   string         // chosen to be deleted
+	DeleteError                  texts.Text     // about the name that confirms a deletion, or nil
+	Locked                       string         // why the forms cannot be used, see lockReason
 	SSH                          sshTarget
-	NoKey                        bool   // nobody can log in to the site over SSH
-	Remains                      string // of a database after its deletion
+	NoKey                        bool // the panel has no key for the site
+}
+
+// Full reports whether the agent would refuse another database.
+func (t databasesTab) Full() bool { return len(t.Rows) >= api.MaxSiteDatabases }
+
+type databaseRow struct {
+	api.Database
+	Deletion int64 // the job that is about to delete it, or 0
 }
 
 // dbSecret is a new password together with what it is for.
-type dbSecret struct{ Title, Name, User, Password string }
+type dbSecret struct {
+	Title                texts.Text
+	Name, User, Password string
+}
 
 // databasesOf asks the agent which databases a site has.
-func (s *server) databasesOf(ctx context.Context, site store.Site) ([]api.Database, error) {
-	list, err := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
-	return list.Databases, err
+func (s *server) databasesOf(ctx context.Context, site store.Site) (api.DBList, error) {
+	return callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
+}
+
+// databaseDeletions returns the jobs that are about to delete a database of a site, by the ID of the database.
+func (s *server) databaseDeletions(ctx context.Context, site store.Site) (map[string]int64, error) {
+	jobs, err := s.Store.PendingJobs(ctx, api.OpDBDrop)
+	if err != nil {
+		return nil, err
+	}
+	deletions := map[string]int64{}
+	for _, job := range jobs {
+		var req api.DBDrop
+		if err := json.Unmarshal(job.Payload, &req); err == nil && req.Site == site.Spec.Domain {
+			deletions[req.ID] = job.ID
+		}
+	}
+	return deletions, nil
 }
 
 // namesOf returns the names of the databases and of their users.
@@ -86,19 +114,26 @@ func namesOf(list []api.Database) []string {
 	return names
 }
 
-func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, tab databasesTab) error {
-	list, err := callAgent[api.DBList](r.Context(), s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
-	tab.Databases, tab.Silent = list.Databases, list.Silent
-	tab.Connections, tab.NextConnections = list.Connections, list.NextConnections
+func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, tab databasesTab) error {
+	deletions, err := s.databaseDeletions(r.Context(), site)
 	if err != nil {
-		tab.Unlisted = agentProblem(err) + " The databases of the site could not be listed."
+		return err
+	}
+	list, err := s.databasesOf(r.Context(), site)
+	tab.Silent, tab.Connections, tab.NextConnections = list.Silent, list.Connections, list.NextConnections
+	if err != nil {
+		tab.Unlisted = texts.Of("sites_databases.unlisted", "reason", aboutAgent(err))
+	}
+	for _, db := range list.Databases {
+		row := databaseRow{db, deletions[db.ID]}
+		tab.Rows = append(tab.Rows, row)
+		if row.Deletion == 0 {
+			tab.Deletable = append(tab.Deletable, db)
+		}
 	}
 	if tab.Errors == nil {
-		tab.Name = proposeDBName(site.Spec.Domain, namesOf(tab.Databases))
+		tab.Name = proposeDBName(site.Spec.Domain, namesOf(list.Databases))
 		tab.User = tab.Name
-	}
-	if len(tab.Databases) > 0 {
-		tab.Remains = s.databaseAfterDeletion(r.Context(), site)
 	}
 	tab.Locked = s.lockReason(r.Context(), site)
 	keys, err := s.Store.SSHKeys(r.Context(), site.ID)
@@ -114,7 +149,7 @@ func (s *server) siteDatabasesPage(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	return s.renderDatabases(w, r, http.StatusOK, site, "", databasesTab{})
+	return s.renderDatabases(w, r, http.StatusOK, site, nil, databasesTab{})
 }
 
 // refuseDatabaseForm answers a form of the tab that cannot be used now. It
@@ -122,11 +157,11 @@ func (s *server) siteDatabasesPage(w http.ResponseWriter, r *http.Request) error
 func (s *server) refuseDatabaseForm(w http.ResponseWriter, r *http.Request, site store.Site) (refused bool, err error) {
 	switch {
 	case versionOf(r) != site.Version():
-		return true, s.renderDatabases(w, r, http.StatusConflict, site, "This site was changed meanwhile, so nothing was done. This is its current state.", databasesTab{})
+		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("sites_databases.site_changed"), databasesTab{})
 	case site.Status() == store.SiteWorking:
-		return true, s.renderDatabases(w, r, http.StatusConflict, site, "A job of this site has not ended yet, so nothing was done. Send the form again once it has.", databasesTab{})
+		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("sites_databases.site_busy"), databasesTab{})
 	case s.lockReason(r.Context(), site) != "":
-		return true, s.renderDatabases(w, r, http.StatusConflict, site, "", databasesTab{})
+		return true, s.renderDatabases(w, r, http.StatusConflict, site, nil, databasesTab{})
 	}
 	return false, nil
 }
@@ -139,45 +174,45 @@ func (s *server) createDatabase(w http.ResponseWriter, r *http.Request) error {
 	if refused, err := s.refuseDatabaseForm(w, r, site); refused || err != nil {
 		return err
 	}
-	tab := databasesTab{Name: strings.TrimSpace(r.PostForm.Get("new_name")), User: strings.TrimSpace(r.PostForm.Get("new_user")), Errors: map[string]string{}}
+	tab := databasesTab{Name: strings.TrimSpace(r.PostForm.Get("new_name")), User: strings.TrimSpace(r.PostForm.Get("new_user")), Errors: map[string]texts.Text{}}
 	name, err := ident.ParseDBName(tab.Name)
 	if err != nil {
-		tab.Errors["new_name"] = sentence(err)
+		tab.Errors["new_name"] = texts.Verbatim(sentence(err))
 	}
 	user, err := ident.ParseDBName(tab.User)
 	if err != nil {
-		tab.Errors["new_user"] = sentence(err)
+		tab.Errors["new_user"] = texts.Verbatim(sentence(err))
 	}
 	if len(tab.Errors) > 0 {
-		return s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, "", tab)
+		return s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
 	req := api.DBCreate{Site: site.Spec.Domain, Name: name, User: user}
-	password, status, problem := s.secretFromAgent(r, api.OpDBCreate, site, name, req,
-		"so it is not known whether the database was created. If it is in the list below, give it a new password. If not, create it again.")
-	if problem != "" {
+	password, status, problem := s.secretFromAgent(r, api.OpDBCreate, site, name, req, texts.Of("sites_databases.maybe_created"))
+	if problem.Text != nil {
 		// What the agent says about a name that is taken belongs at its field.
 		for _, f := range []struct{ field, what, name string }{
 			{"new_name", "database", tab.Name},
 			{"new_user", "user", tab.User},
 		} {
-			if status == http.StatusConflict && strings.HasPrefix(problem, "The "+f.what+" "+f.name+" already exists") {
+			if status == http.StatusConflict && strings.HasPrefix(problem.Agent, "The "+f.what+" "+f.name+" already exists") {
 				// The list only has the names of this site, so another may be taken too.
 				list, _ := s.databasesOf(r.Context(), site)
-				tab.Errors[f.field] = problem + " Free to try: " + freeName(f.name, append(namesOf(list), f.name)) + "."
-				return s.renderDatabases(w, r, status, site, "", tab)
+				tab.Errors[f.field] = texts.Of("sites_databases.free_to_try", "problem", problem.Text, "name", freeName(f.name, append(namesOf(list.Databases), f.name)))
+				return s.renderDatabases(w, r, status, site, nil, tab)
 			}
 		}
-		return s.renderDatabases(w, r, status, site, problem, databasesTab{})
+		return s.renderDatabases(w, r, status, site, problem.Text, databasesTab{})
 	}
-	return s.renderDatabases(w, r, http.StatusOK, site, "", databasesTab{
-		Secret: &dbSecret{Title: "The database was created", Name: name.String(), User: user.String(), Password: password},
+	return s.renderDatabases(w, r, http.StatusOK, site, nil, databasesTab{
+		Secret: &dbSecret{Title: texts.Of("sites_databases.created"), Name: name.String(), User: user.String(), Password: password},
 	})
 }
 
 // passwordRequest is what the form for a new password is about.
 type passwordRequest struct {
-	site store.Site
-	db   api.Database
+	site   store.Site
+	db     api.Database
+	silent bool // see api.DBList
 }
 
 // databaseForPassword reads the form for a new password. ok is false if it has answered.
@@ -189,31 +224,31 @@ func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (re
 	if refused, err := s.refuseDatabaseForm(w, r, site); refused || err != nil {
 		return req, false, err
 	}
-	refuse := func(status int, notice string) (passwordRequest, bool, error) {
+	refuse := func(status int, notice texts.Text) (passwordRequest, bool, error) {
 		return req, false, s.renderDatabases(w, r, status, site, notice, databasesTab{})
 	}
 	name, err := ident.ParseDBName(r.PostForm.Get("name"))
 	if err != nil {
-		return refuse(http.StatusUnprocessableEntity, sentence(err))
+		return refuse(http.StatusUnprocessableEntity, texts.Verbatim(sentence(err)))
 	}
 	passwords, err := strconv.Atoi(r.PostForm.Get("passwords"))
 	if err != nil {
-		return refuse(http.StatusUnprocessableEntity, "This form is incomplete, so nothing was changed. Use the button in the list.")
+		return refuse(http.StatusUnprocessableEntity, texts.Of("sites_databases.incomplete_form"))
 	}
 	list, err := s.databasesOf(r.Context(), site)
 	if err != nil {
-		return refuse(http.StatusServiceUnavailable, agentProblem(err)+" So nothing was changed. Try again in a moment.")
+		return refuse(http.StatusServiceUnavailable, texts.Of("sites_databases.no_answer_nothing_changed", "reason", aboutAgent(err)))
 	}
-	i := slices.IndexFunc(list, func(db api.Database) bool { return db.Name == name })
+	i := slices.IndexFunc(list.Databases, func(db api.Database) bool { return db.Name == name })
 	switch {
 	case i < 0:
-		return refuse(http.StatusConflict, "The site has no such database any more, so nothing was changed.")
-	case list[i].ID != r.PostForm.Get("id") || list[i].Passwords != passwords:
+		return refuse(http.StatusConflict, texts.Of("sites_databases.gone"))
+	case list.Databases[i].ID != r.PostForm.Get("id") || list.Databases[i].Passwords != passwords:
 		// The agent refuses that as well. Loading the answer again sends the same request
 		// again, which must not make the password useless that was just copied.
-		return refuse(http.StatusConflict, fmt.Sprintf("A new password for the database %s was asked for since you have opened this page, or it was deleted and created again. So nothing was changed now. This is the present list.", name))
+		return refuse(http.StatusConflict, texts.Of("sites_databases.other_password", "name", name))
 	}
-	return passwordRequest{site, list[i]}, true, nil
+	return passwordRequest{site, list.Databases[i], list.Silent}, true, nil
 }
 
 // prepareDatabasePassword checks everything about a new password except the code.
@@ -222,12 +257,18 @@ func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return "", false, err
 	}
-	text := fmt.Sprintf("This gives the user %s of the database %s of %s a new password, which the next page shows once. Whoever has it can read and change everything in the database.\n"+
-		"Programs with the present password are cut off until they get the new one.", req.db.User, req.db.Name, req.site.Spec.Domain)
+	domain, name, user := req.site.Spec.Domain, req.db.Name, req.db.User
 	if req.db.Missing || req.db.Unfinished {
-		text = fmt.Sprintf("This creates the database %s of %s, empty, because MariaDB does not have it completely. Its user %s gets a new password, which the next page shows once.", req.db.Name, req.site.Spec.Domain, req.db.User)
+		return inQuestion(texts.Of("sites_databases.ask_empty", "name", name, "site", domain, "user", user)), true, nil
 	}
-	return text, true, nil
+	lines := []string{
+		inQuestion(texts.Of("sites_databases.ask_password", "user", user, "name", name, "site", domain)),
+		inQuestion(texts.Of("sites_databases.ask_cut_off")),
+	}
+	if req.silent {
+		lines = append(lines, inQuestion(texts.Of("sites_databases.ask_silent")))
+	}
+	return strings.Join(lines, "\n"), true, nil
 }
 
 // resetDatabasePassword runs after prepareDatabasePassword and with a valid code.
@@ -239,13 +280,24 @@ func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) e
 	site, db := req.site, req.db
 	password, status, problem := s.secretFromAgent(r, api.OpDBResetPassword, site, db.Name,
 		api.DBReset{Site: site.Spec.Domain, Name: db.Name, ID: db.ID, Passwords: db.Passwords},
-		"so it is not known whether the password was changed. Ask for a new password once more: programs need the new one then.")
-	if problem != "" {
-		return s.renderDatabases(w, r, status, site, problem, databasesTab{})
+		texts.Of("sites_databases.maybe_changed"))
+	if problem.Text != nil {
+		return s.renderDatabases(w, r, status, site, problem.Text, databasesTab{})
 	}
-	return s.renderDatabases(w, r, http.StatusOK, site, "", databasesTab{
-		Secret: &dbSecret{Title: "The password was changed", Name: db.Name.String(), User: db.User.String(), Password: password},
+	return s.renderDatabases(w, r, http.StatusOK, site, nil, databasesTab{
+		Secret: &dbSecret{Title: texts.Of("sites_databases.changed"), Name: db.Name.String(), User: db.User.String(), Password: password},
 	})
+}
+
+// secretProblem says why there is no password. Text is nil if there is one.
+type secretProblem struct {
+	Text  texts.Text
+	Agent string // what the agent has said, if the text is that
+}
+
+func fromAgent(message string) secretProblem {
+	message = sentence(errors.New(message))
+	return secretProblem{texts.Verbatim(message), message}
 }
 
 // secretFromAgent runs an operation that returns a password and records it. The
@@ -253,8 +305,8 @@ func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) e
 // and only if the agent confirms that it has not begun does the user hear so: the
 // password may otherwise have changed. Once it has begun, it is done within
 // databaseTimeout. Without a password this says why, and with which status; unknown
-// ends the sentence for the case that nobody can tell what has happened.
-func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, name ident.DBName, req any, unknown string) (password string, status int, problem string) {
+// is for the case that nobody can tell what has happened.
+func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, name ident.DBName, req any, unknown texts.Text) (password string, status int, problem secretProblem) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*s.databaseTimeout)
 	defer cancel()
 	begin, stop := context.WithTimeout(ctx, s.databaseTimeout)
@@ -267,17 +319,17 @@ func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, na
 	case err == nil && secret.Password != "":
 	case errors.As(err, &reported) && reported.Code == rpc.CodeNotStarted:
 		result, status, problem = "agent busy", http.StatusServiceUnavailable,
-			"The server is busy with another change, such as the installation of a PHP version, so this was not started. Try again once that has ended; Jobs shows what runs."
+			secretProblem{Text: texts.Of("sites_databases.server_busy")}
 	case errors.As(err, &reported) && (reported.Code == rpc.CodeConflict || reported.Code == rpc.CodeInvalid):
-		result, status, problem = "refused", http.StatusConflict, sentence(errors.New(reported.Message))
+		result, status, problem = "refused", http.StatusConflict, fromAgent(reported.Message)
 	case errors.As(err, &reported):
-		result, status, problem = "failed", http.StatusBadGateway, sentence(errors.New(reported.Message))
+		result, status, problem = "failed", http.StatusBadGateway, fromAgent(reported.Message)
 	case errors.Is(err, rpc.ErrNotConnected):
-		result, status, problem = "not sent", http.StatusServiceUnavailable, "The panel cannot reach its agent, so nothing was changed. Try again in a moment."
+		result, status, problem = "not sent", http.StatusServiceUnavailable, secretProblem{Text: texts.Of("sites_databases.not_sent")}
 	default:
-		result, status, problem = "unknown", http.StatusBadGateway, "The server agent did not answer, "+unknown
+		result, status, problem = "unknown", http.StatusBadGateway, secretProblem{Text: unknown}
 	}
-	if problem != "" && err != nil {
+	if problem.Text != nil && err != nil {
 		s.Log.Warn("no password from the agent", "op", op, "site", domain, "database", name.String(), "error", err)
 	}
 	s.audit(r, visitOf(r).session.Login, op, domain+" "+name.String(), result)
@@ -298,29 +350,30 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 		return "", false, err
 	}
 	name, id, _ := strings.Cut(r.PostForm.Get("database"), " ") // see databaseChoice
-	refuse := func(reason string) (string, bool, error) {
-		return "", false, s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, "", databasesTab{DeleteName: name, DeleteError: reason})
+	refuse := func(reason texts.Text) (string, bool, error) {
+		return "", false, s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, nil, databasesTab{DeleteName: name, DeleteError: reason})
 	}
 	parsed, err := ident.ParseDBName(name)
 	if err != nil {
-		return refuse(sentence(err))
+		return refuse(texts.Verbatim(sentence(err)))
 	}
-	user := "its user"
+	domain := site.Spec.Domain
+	what := texts.Of("sites_databases.ask_delete_unlisted", "name", name, "site", domain)
 	// Without the list, the agent still refuses what is not the site's.
 	if list, err := s.databasesOf(r.Context(), site); err == nil {
-		i := slices.IndexFunc(list, func(db api.Database) bool { return db.Name == parsed })
+		i := slices.IndexFunc(list.Databases, func(db api.Database) bool { return db.Name == parsed })
 		switch {
 		case i < 0:
-			return refuse("The site has no such database.")
-		case list[i].ID != id:
-			return refuse("This database was deleted and created again since you have opened the page. Choose it again if you want to delete the new one.")
+			return refuse(texts.Of("sites_databases.no_such_database"))
+		case list.Databases[i].ID != id:
+			return refuse(texts.Of("sites_databases.created_again"))
 		}
-		user += " " + list[i].User.String()
+		what = texts.Of("sites_databases.ask_delete", "name", name, "site", domain, "user", list.Databases[i].User)
 	}
 	if !strings.EqualFold(strings.TrimSpace(r.PostForm.Get("confirm_name")), name) {
-		return refuse(fmt.Sprintf("Enter %s to delete this database.", name))
+		return refuse(texts.Of("sites_databases.enter_name", "name", name))
 	}
-	return fmt.Sprintf("This deletes the database %s of %s with all its data, and %s. %s", name, site.Spec.Domain, user, s.databaseAfterDeletion(r.Context(), site)), true, nil
+	return inQuestion(what, texts.Of("sites_databases.ask_delete_stops")) + "\n" + s.databaseAfterDeletion(r.Context(), site), true, nil
 }
 
 // deleteDatabase runs after prepareDatabaseDeletion and with a valid code.
