@@ -132,6 +132,7 @@ func TestAWrongUseIsAnError(t *testing.T) {
 		"a value of a kind":        Of("p.value", "site", struct{}{}),
 		"a duration":               Of("p.value", "site", time.Hour),
 		"a month":                  Of("p.value", "site", time.May),
+		"a day of the week":        Of("p.value", "site", time.Monday),
 		"a time that is a pointer": Of("p.value", "site", new(time.Time)),
 		"a pointer to nothing":     Of("p.value", "site", (*netip.Addr)(nil)),
 		"an error":                 Of("p.value", "site", failure("secret")),
@@ -309,7 +310,7 @@ func TestTranslations(t *testing.T) {
 		Of("p.e", "n", 1240, "what", []Text{Of("p.b"), Of("p.b")}, "at", 1): "1,240 sites have Only here and Only here since 1",
 		// And what is English in a Polish one is English.
 		Of("p.a", "dir", Of("p.f", "what", at), "page", "/"):   "Strona: ls Of 3 Dec 2026, 00:00 UTC",
-		Of("p.a", "dir", []any{at, Of("p.b"), 1}, "page", "/"): "Strona: ls 3 gru 2026, 00:00 UTC, Only here i 1",
+		Of("p.a", "dir", []any{1, Of("p.b"), at}, "page", "/"): "Strona: ls 1, Only here i 3 gru 2026, 00:00 UTC",
 	} {
 		if got, err := languages["pl"].Plain(text); got != want || err != nil {
 			t.Errorf("%q %v, want %q", got, err, want)
