@@ -314,7 +314,6 @@ func (k kindsOfValues) words(of types.Type) bool {
 // why they may. A text with a value in it never belongs here: the files have marks for that.
 var htmlIsMade = map[string]string{
 	"presets.go cronJobPreset": "written there, without a value, until the page Cron moves",
-	"presets.go programPreset": "written there, without a value, until the page Programs moves",
 	"setup.go renderSetup":     "a picture that the panel makes itself",
 	"setup.go setupForm":       "a picture that the panel makes itself",
 }

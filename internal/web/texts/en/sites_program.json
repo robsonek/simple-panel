@@ -1,0 +1,28 @@
+{
+  "all": "All programs of this site",
+  "title": "Program {name}",
+  "title_unlisted": "Program {name}, only on the server",
+  "not_deleted": "It was to be deleted, but that has not worked, so it may go on running. Delete it again.",
+  "unlisted": "The panel does not list this program, for example because the panel was installed again. Take it over below to change it here, or delete it.",
+  "differs_form": "The settings below are those of the server, and saving keeps them. **Apply all programs again** brings back those of the panel.",
+  "restart": "Restart",
+  "output": "Output",
+  "output_file": "The newest line is the last one. The server keeps the last 10 to 20 MB in `{file}`. The user of this site can read it over [SFTP](ssh).",
+  "output_unknown": "It could not be read.",
+  "output_none": "There is none, because the server does not have this program.",
+  "change": "Change",
+  "settings": "Settings",
+  "settings_on": {
+    "one": "Runs, with {n} minute to finish its work",
+    "other": "Runs, with {n} minutes to finish its work"
+  },
+  "settings_off": {
+    "one": "Off, with {n} minute to finish its work",
+    "other": "Off, with {n} minutes to finish its work"
+  },
+  "take_over": "Take over",
+  "save": "Save",
+  "save_hint": "If this starts a command that does not run now, you confirm the next step with a code.",
+  "delete": "Delete",
+  "delete_what": "With its log"
+}
