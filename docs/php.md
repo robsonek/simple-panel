@@ -51,7 +51,7 @@ The panel has no mail server. Have each site send its mails over SMTP, with the 
 
 The function `mail()` of PHP, which many applications use if nothing else is set, needs a program on the server. In a site it fails at once if there is none, or if you have installed Postfix or another mail server that takes mails only from programs with more rights than a site can have. The [log of PHP](logs.md) then has "mail() has sent nothing" with the reason, also if a cron job, a [program](programs.md) or an SSH session has called it. A program that sends over SMTP by itself, such as `msmtp-mta`, works.
 
-- **`mail()` has kept processes of PHP busy before the update to this version:** restart the PHP of the site once, on the page **Server** under **Services**. That ends what still waits. A program of the site that runs already needs a restart too.
+- **`mail()` has kept processes of PHP busy before the update to this version:** restart the PHP of the site once, on the page **Server** under **Services**. That ends what still waits there. A program of the site that runs already needs a restart too. For a cron job that still runs, choose **Stop**: it would wait without end, and its next starts are left out meanwhile. An SSH session waits until somebody closes it.
 - **An application starts `/usr/sbin/sendmail` itself,** such as Laravel with `MAIL_MAILER=sendmail`: it can wait for Postfix without end. Use SMTP there as well.
 - **A static site or a reverse proxy has no PHP of its own.** If one of its cron jobs or SSH sessions runs `php` nevertheless, `mail()` can wait for Postfix without end there.
 

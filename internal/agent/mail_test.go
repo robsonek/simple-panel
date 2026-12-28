@@ -200,8 +200,19 @@ func TestASettingOfPHPThatCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.apply(spec)
-	if strings.Contains(s.read(poolPath(spec.User.String())), "sendmail_path]") {
+	ours := func() bool { return strings.Contains(s.read(poolPath(spec.User.String())), "sendmail_path]") }
+	if ours() {
 		t.Error("ours counts although somebody may have set another program")
+	}
+	// A site that has ours keeps it.
+	for _, mode := range []os.FileMode{0o600, 0} {
+		if err := os.Chmod(s.at(path), mode); err != nil {
+			t.Fatal(err)
+		}
+		s.apply(spec)
+		if !ours() {
+			t.Errorf("ours is gone with the mode %o", mode)
+		}
 	}
 	spec.Enabled = false
 	s.apply(spec)

@@ -47,13 +47,26 @@ func (a *Agent) ownMailOf(spec api.SiteSpec) ownMail {
 	if spec.PHP == nil {
 		return ownMail{}
 	}
-	dir := filepath.Join("/etc/php", spec.PHP.Version.String())
-	return ownMail{fpm: a.setsMail(filepath.Join(dir, "fpm"), "php-fpm-fcgi.ini"), cli: a.setsMail(filepath.Join(dir, "cli"), "php-cli.ini")}
+	dir, user := filepath.Join("/etc/php", spec.PHP.Version.String()), spec.User.String()
+	// If nobody can tell, a site keeps what it has.
+	has := func(path string) bool {
+		data, err := os.ReadFile(a.at(path))
+		return err == nil && strings.Contains(string(data), mailProgram(user))
+	}
+	own := func(name, first, ours string) bool {
+		set, err := a.setsMail(filepath.Join(dir, name), first)
+		if err != nil {
+			slog.Error("it cannot be told whether somebody has set sendmail_path, so mail() of the site stays as it is", "site", spec.Domain.String(), "error", err)
+			return !has(ours)
+		}
+		return set
+	}
+	return ownMail{fpm: own("fpm", "php-fpm-fcgi.ini", poolPath(user)), cli: own("cli", "php-cli.ini", mailINI(user))}
 }
 
 // setsMail reports whether the files of PHP in dir name another program than the default. The last one counts, as for PHP, which
-// reads first in place of php.ini. A file that cannot be read may be the one, and nothing else of a site may fail because of it.
-func (a *Agent) setsMail(dir, first string) (own bool) {
+// reads first in place of php.ini.
+func (a *Agent) setsMail(dir, first string) (own bool, err error) {
 	paths := []string{filepath.Join(dir, "php.ini")}
 	if a.isRegular(filepath.Join(dir, first)) {
 		paths[0] = filepath.Join(dir, first)
@@ -68,14 +81,13 @@ func (a *Agent) setsMail(dir, first string) (own bool) {
 		}
 		data, err := os.ReadFile(a.at(path))
 		if err != nil {
-			slog.Error("it cannot be told whether somebody has set sendmail_path, so mail() of sites stays as it is", "error", err)
-			return true
+			return false, err
 		}
 		if value, set := mailValue(data); set {
 			own = !defaultMail.MatchString(value)
 		}
 	}
-	return own
+	return own, nil
 }
 
 func (a *Agent) isRegular(path string) bool {
