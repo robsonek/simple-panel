@@ -61,7 +61,7 @@ To look at the site before you change the DNS, add its name to the `hosts` file 
 Install a plugin that sends mails over SMTP, and have it send a test mail:
 
 - **With a mail provider,** enter the server, the port, the user and the password that he gives you. The site reaches him in the internet, so there is nothing to allow.
-- **With a mail server on this server,** enter `127.0.0.1` and the port 25, without encryption, and turn off what the plugin calls "Auto TLS" or the like. A new site does not reach that port at first, see [What a site reaches](sites.md#what-a-site-reaches): open the tab **Network** of the site, enter 25 under **Allow a port of this server**, and confirm it with a code.
+- **With a mail server on this server,** enter `127.0.0.1` and the port 25, without encryption, and turn off what the plugin calls "Auto TLS" or the like. A new site does not reach that port at first, see [What a site reaches](sites.md#what-a-site-reaches): open the tab **Network** of the site, unfold **Allow something else**, enter 25 as **A port of this server**, and confirm it with a code.
 
 If the plugin says "Could not connect to SMTP host. Failed to connect to server", the port is not allowed yet or no mail server listens there. If it says something about a certificate or `stream_socket_enable_crypto`, "Auto TLS" is still on.
 
@@ -91,6 +91,6 @@ WordPress recommends the extension imagick, which is not installed, but works wi
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **404 or 403 from nginx.** The public directory of the site is empty, or the files are in another one, for example in `public/wordpress`.
 - **No mail arrives.** See [Mails](#mails).
-- **"cURL error 7: Failed to connect to ... port ...: Could not connect to server".** A plugin needs another service on this server or in a private network, which a new site does not reach. The tab **Network** lists it under **Refused lately** and says what to enter to allow it, see [If something is refused](sites.md#if-something-is-refused). WordPress itself needs nothing there: updates, plugins and the checks under Site Health work as they are.
+- **"cURL error 7: Failed to connect to ... port ...: Could not connect to server".** A plugin needs another service on this server or in a private network, which a new site does not reach. The tab **Network** lists it under **Refused lately**, and you allow it there, see [If something is refused](sites.md#if-something-is-refused). WordPress itself needs nothing there: updates, plugins and the checks under Site Health work as they are.
 - **A plugin wants to change `.htaccess`.** Such a file has no effect here. If the plugin offers directives for nginx, see [Directives for nginx](own-settings.md#directives-for-nginx).
 - Everything else is in the log, see [Logs](logs.md).

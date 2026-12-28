@@ -99,12 +99,9 @@ func allowPort(t *testing.T, b *browser, name, port string) {
 	t.Helper()
 	tab := siteOnPage(t, b, name) + "/network"
 	page := b.get(t, tab)
-	if !strings.Contains(html.UnescapeString(page.body), `it is most likely in the list above, and its log has "Connection refused" or "Could not connect to server", with an address and a port. Allow just that.`) {
-		t.Errorf("the tab does not say what to do: %s", page.body)
-	}
 	list := strings.Join(strings.Fields(html.UnescapeString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(b.get(t, tab+"/now").body, " "))), " ")
-	if _, refused, found := strings.Cut(list, "Refused lately"); !found || !strings.Contains(refused, "Port "+port+" of this server") {
-		t.Errorf("the tab does not list port %s: %s", port, list)
+	if _, refused, found := strings.Cut(list, "Refused lately"); !found || !strings.Contains(refused, "Port "+port+" of this server") || !strings.Contains(refused, "allow above only what you know that the site needs") {
+		t.Errorf("the tab does not list port %s, or does not say what to do: %s", port, list)
 	}
 	question := b.post(t, tab+"/allow-port", url.Values{"version": {versionOn(t, page)}, "port": {port}})
 	job(t, b, b.confirm(t, tab+"/allow-port", question, "This lets "+name+" reach port "+port+" of this server"), "Succeeded")

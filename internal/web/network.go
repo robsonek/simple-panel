@@ -26,6 +26,7 @@ import (
 type networkNow struct {
 	statusLabel
 	Text    string
+	Reason  string           // what the agent says about it, if the rules are not certain
 	Network *api.NetworkSpec // what the agent has applied last, nil if that is not known
 	Applied api.SiteSpec     // all settings there, as far as they are known
 	Differs bool             // the panel has other settings for what the tab is about
@@ -54,10 +55,11 @@ func (s *server) recordOf(ctx context.Context, site store.Site) (*api.SiteSpec, 
 }
 
 // networkOf asks the agent what a site reaches now. The answer is nil if there is none.
+// It also tells about the exceptions that only the panel has.
 func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *api.SiteNetwork) {
 	domain := site.Spec.Domain
 	unknown := statusLabel{"Not known", "status-secondary"}
-	answer, err := s.askNetwork(ctx, domain, api.NetworkSpec{})
+	answer, err := s.askNetwork(ctx, domain, site.Spec.Network)
 	switch {
 	case err != nil && s.absent(ctx, domain):
 		return networkNow{statusLabel: statusLabel{"Not on the server", "status-secondary"}, Text: "The server does not have this site."}, nil
@@ -78,28 +80,26 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 	if answer.Problem != "" {
 		problem = sentenceEnd(capital(oneLine(answer.Problem)))
 	}
-	application := applicationNote(applied)
-	begin := "The settings on the server close the network of this site, but "
 	switch {
 	case !answer.Network.Closed && (answer.Rules != api.NetworkRulesUnknown || !s.maybeClosed(ctx, site)):
-		now.statusLabel = statusLabel{"Open", "status-secondary"}
-		now.Text = "This site reaches everything on this server and in its private network, also the application behind another site, past its password." + application
+		now.statusLabel = statusLabel{"Open", "status-orange"}
+		now.Text = "This site reaches everything on this server and in its private network. So does whoever breaks into it."
 	case !answer.Network.Closed:
 		now.statusLabel = statusLabel{"Not certain", "status-orange"}
-		now.Text = strings.TrimSpace("The settings on the server open the network of this site, but it is not certain whether the rules for that are in place. Until that is repaired, the network may still be closed." + application + " " + problem)
+		now.Text, now.Reason = "The network should be open, but it may still be closed.", problem
 	case answer.Rules == api.NetworkRulesLoaded:
 		now.statusLabel = statusLabel{"Closed", "status-green"}
-		now.Text = closedText(applied)
+		now.Text = closedText(applied, sameNetwork(applied.Network, site.Spec.Network))
 		now.Warning = problem
 	case answer.Rules == api.NetworkRulesMissing:
 		now.statusLabel = statusLabel{"Open for now", "status-red"}
-		now.Text = strings.TrimSpace(begin + "the rules for that are missing. Until they are there again, it reaches everything." + application + " " + problem)
+		now.Text, now.Reason = "The network should be closed, but the rules for that are missing. Until they are back, this site reaches everything.", problem
 	case problem != "":
 		now.statusLabel = statusLabel{"Not certain", "status-orange"}
-		now.Text = begin + "it is not certain whether the rules for that are in place." + application + " " + problem
+		now.Text, now.Reason = "The network should be closed, but it is not certain that it is.", problem
 	default:
 		now.statusLabel = unknown
-		now.Text = begin + "it is not known whether the rules for that are in place. Load this page again in a moment." + application
+		now.Text = "The network should be closed, but it is not known whether it is. Load this page again in a moment."
 	}
 	return now, &answer
 }
@@ -172,22 +172,20 @@ func (s *server) stateThere(ctx context.Context, domain ident.Domain) string {
 	return ""
 }
 
-// closedText says what a closed site reaches.
-func closedText(spec api.SiteSpec) string {
-	reaches := []string{"the internet", "its databases", websites, "name servers"}
+// closedText says what a closed site reaches. listed: the page has its exceptions right below, and no others.
+func closedText(spec api.SiteSpec, listed bool) string {
+	reaches := []string{"the internet", "its databases", "the websites on this server"}
 	if own, _ := ownTarget(spec); own != nil {
-		reaches = append(reaches, "the application behind it at "+spec.Proxy.String())
+		reaches = append(reaches, "the application behind it")
 	}
-	text := "This site reaches " + enumerate(reaches) + ". Everything else on this server and in private networks is refused"
 	switch texts := spec.Network.Texts(); {
-	case len(texts) > 0:
-		text += ", except for " + enumerate(texts) + "."
-	case spec.Proxy != nil:
-		text += "."
+	case len(texts) == 0:
+		return "This site reaches " + enumerate(reaches) + ". There are no exceptions."
+	case listed:
+		return "This site reaches " + strings.Join(reaches, ", ") + ", and what you allow here:"
 	default:
-		text += ", so somebody who has broken into the site gets no further."
+		return "This site reaches " + enumerate(append(reaches, texts...)) + "."
 	}
-	return text + applicationNote(spec)
 }
 
 // applicationNote says of a proxy site what its owner would expect to be closed as well. It is what somebody breaks into there.
@@ -438,9 +436,10 @@ func networkInShort(spec api.NetworkSpec) string {
 
 // networkTab is the data of the tab.
 type networkTab struct {
-	Exceptions  []string // of the settings
-	Full        bool     // there can be no more
-	CannotClose string   // why, if the site is open
+	Exceptions  []exceptionRow // of the settings, until the server has told about them
+	Full        bool           // there can be no more
+	CannotClose string         // why, if the site is open
+	Own         bool           // a closed site reaches the application behind it
 
 	Port, Network, NetworkPort string // of the forms
 	Typed                      string // the same in words or what was ticked, if the page has no form for it any more
@@ -457,6 +456,9 @@ func readNetworkTab(form url.Values) networkTab {
 	field := func(name string) string { return strings.TrimSpace(form.Get(name)) }
 	return networkTab{Port: field("port"), Network: field("network"), NetworkPort: field("network_port"), Ticked: form["keep"], Errors: map[string]string{}}
 }
+
+// Unfolded reports whether the forms that allow something are to be seen at once: they have come back.
+func (tab networkTab) Unfolded() bool { return tab.typed() != "" || len(tab.Errors) > 0 }
 
 // typed says what somebody has entered in one of the two forms, or returns "".
 func (tab networkTab) typed() string {
@@ -481,7 +483,9 @@ func (tab networkTab) typed() string {
 
 func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, tab networkTab) error {
 	tab.Locked = s.lockReason(r.Context(), site)
-	tab.Exceptions = site.Spec.Network.Texts()
+	tab.Exceptions = exceptionRows(site.Spec, networkNow{}, nil)
+	own, _ := ownTarget(site.Spec)
+	tab.Own = own != nil
 	tab.Full = len(tab.Exceptions) >= api.MaxNetworkExceptions
 	if !site.Spec.Network.Closed {
 		tab.CannotClose = whyNotClosed(s.serverNow(r.Context()))
