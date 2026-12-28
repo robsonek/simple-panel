@@ -1401,7 +1401,7 @@ func recoverServer(t *testing.T) {
 	if a := b.post(t, path[1]+"/apply", url.Values{"version": {version[1]}}); a.status != 303 {
 		t.Fatalf("apply: %d %s", a.status, a.body)
 	}
-	eventually(t, "the site is applied", func() bool { return strings.Contains(b.get(t, path[1]).body, ">Active</span>") })
+	within(t, time.Minute, "the site is applied", func() bool { return strings.Contains(b.get(t, path[1]).body, ">Active</span>") })
 	checkShop(t, spec, "apple one")
 	mustRun(t, "backup", "run")
 
