@@ -100,6 +100,9 @@ func (p *parser) mark() (part, error) {
 		if err == nil {
 			found.text, err = p.name("(", ")")
 		}
+		if found.text == "n" {
+			return part{}, errors.New("the address of a link cannot be the value n, which is always a number")
+		}
 		return found, err
 	}
 	return part{}, fmt.Errorf("%q has no beginning", p.rest[:1])
