@@ -59,15 +59,6 @@
 		}
 	});
 
-	// Not every browser unfolds what a link on the same page leads to.
-	document.addEventListener("click", (event) => {
-		const link = event.target.closest('a[href^="#"]');
-		const target = link && document.getElementById(link.getAttribute("href").slice(1));
-		if (target?.tagName === "DETAILS") {
-			target.open = true;
-		}
-	});
-
 	// The menu of a narrow window, and that of the user. Both close when somebody turns to
 	// something else.
 	const closeMenus = (except) => {
