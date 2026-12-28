@@ -347,8 +347,8 @@ func checkGuardUnit(t *testing.T) {
 }
 
 // early is what a site starts with the server. It tries all that it must not have, without a pause, and says when it
-// began.
-const early = `import socket, sys, time
+// began. As a unit it has started once it has tried all of it, so whatever comes after the unit cannot be there before.
+const early = `import os, socket, sys, time
 begun = time.monotonic(); had = {}
 def attempt(what, do):
     try: do(); had[what] = had.get(what, 0) + 1
@@ -363,6 +363,7 @@ while time.monotonic() - begun < 15:
     attempt("a port", lambda: socket.socket().bind(("127.0.0.1", 8099)))
     attempt("an abstract name", lambda: socket.socket(socket.AF_UNIX).connect("\0sp-test-early"))
     attempt("the name of Plymouth", listen)
+    if rounds == 1 and "notify" in sys.argv: socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(b"READY=1", os.environ["NOTIFY_SOCKET"])
 open(sys.argv[1], "w").write("%f %d %s" % (begun, rounds, sorted(had)))
 `
 
@@ -379,7 +380,7 @@ func TestPackageGuardAtTheStart(t *testing.T) {
 		for path, content := range map[string]string{
 			script: early, "/usr/local/lib/sp-test-abs.py": "import socket\ns = socket.socket(socket.AF_UNIX); s.bind('\\0sp-test-early'); s.listen(500)\nwhile True: s.accept(); open('/run/sp-test-came', 'a').write('x')\n",
 			"/etc/systemd/system/" + listener: "[Unit]\nDefaultDependencies=no\nBefore=sysinit.target\n[Service]\nExecStart=/usr/bin/python3 /usr/local/lib/sp-test-abs.py\n[Install]\nWantedBy=sysinit.target\n",
-			"/etc/systemd/system/" + first:    "[Unit]\nDefaultDependencies=no\nAfter=sysinit.target\nBefore=cron.service " + agentUnit + "\n[Service]\nType=exec\nUser=" + user + "\nExecStart=/usr/bin/python3 " + script + " " + results["a unit"] + "\n[Install]\nWantedBy=basic.target\n",
+			"/etc/systemd/system/" + first:    "[Unit]\nDefaultDependencies=no\nAfter=sysinit.target\nBefore=cron.service " + agentUnit + "\n[Service]\nType=notify\nUser=" + user + "\nExecStart=/usr/bin/python3 " + script + " " + results["a unit"] + " notify\n[Install]\nWantedBy=basic.target\n",
 		} {
 			write(t, path, content)
 		}
