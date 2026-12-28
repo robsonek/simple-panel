@@ -113,7 +113,7 @@ func TestNetworkNotesOfASite(t *testing.T) {
 		`22 tcp {"SSH":true,"Listeners":[{"Service":"ssh","Program":"sshd"}]}`,
 		`25 tcp,udp ` + here + ` offer`,
 		`3000 tcp {"TargetOf":["app.test"],"Listeners":[{"Service":"sp-test-here","Program":"python3"}],"OtherSite":true}`,
-		`8443 tcp {"Panel":true}`,
+		`8443 tcp {"Panel":true,"Bridge":true}`,
 	}, "\n"))
 	helpers := []string{"40123 tcp " + here, helper + ` tcp {"Listeners":[{"Site":"neighbour.test"}],"OtherSite":true}`}
 	slices.Sort(helpers)

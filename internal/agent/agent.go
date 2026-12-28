@@ -91,8 +91,10 @@ type Agent struct {
 	// interfaces returns all addresses of this server.
 	interfaces func() ([]netip.Addr, error)
 	bridges    func() ([]netip.Prefix, error) // see bridgeNetworks
-	fetch      func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
-	now        func() time.Time
+	// asNginx is addressesForNginx.
+	asNginx func(ctx context.Context, name string) (addresses []netip.Addr, complete bool)
+	fetch   func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
+	now     func() time.Time
 
 	// download returns what a URL answers, which tests replace.
 	download func(ctx context.Context, url string) (string, error)
@@ -197,6 +199,7 @@ func New(r sysrun.Runner) *Agent {
 		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile,
 	}
 	a.lookup = a.lookupAddresses
+	a.asNginx = a.addressesForNginx
 	a.locked, a.holdPackages = a.isLocked, a.lockPackages
 	return a
 }

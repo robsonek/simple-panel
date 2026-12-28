@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 )
 
@@ -62,7 +64,8 @@ func UDPListeners(root string) ([]Listener, error) {
 }
 
 // ListenersAt returns those of both kinds at some ports. It goes through the open files of
-// all processes once, which takes long on a large server, and gives up when ctx ends.
+// all processes once, which takes long on a large server, and gives up when ctx ends. If
+// something cannot be read, that is an error: without it, nobody would seem to listen.
 func ListenersAt(ctx context.Context, root string, wanted func(port int) bool) ([]Listener, error) {
 	var found []Listener
 	for _, k := range []kind{tcp, udp} {
@@ -91,7 +94,7 @@ var (
 func sockets(ctx context.Context, root string, k kind, wanted func(port int) bool) (found []Listener, err error) {
 	read := func(path string) error {
 		f, err := os.Open(filepath.Join(root, path))
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) && (wanted == nil || strings.HasSuffix(path, "6")) {
 			return nil // no IPv6
 		}
 		if err != nil {
@@ -172,8 +175,11 @@ func nameAll(ctx context.Context, root string, found []Listener) error {
 // eachFile calls do with each file in a directory of a process, which may have ended. A process can have a million of them.
 func eachFile(ctx context.Context, dir string, do func(path string)) error {
 	d, err := os.Open(dir)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
 		return ctx.Err()
+	}
+	if err != nil {
+		return err
 	}
 	defer d.Close()
 	for {
@@ -181,8 +187,13 @@ func eachFile(ctx context.Context, dir string, do func(path string)) error {
 		for _, name := range names {
 			do(filepath.Join(dir, name))
 		}
-		if ctx.Err() != nil || err != nil { // the end is an error as well
+		switch {
+		case ctx.Err() != nil:
 			return ctx.Err()
+		case errors.Is(err, io.EOF), errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ESRCH), errors.Is(err, syscall.EINVAL): // or it has ended
+			return nil
+		case err != nil:
+			return err
 		}
 	}
 }

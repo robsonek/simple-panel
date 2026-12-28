@@ -236,7 +236,8 @@ type NetworkNote struct {
 	// Never says what the address is if no exception opens it, such as one of multicast, as a sentence for people.
 	Never string `json:",omitempty"`
 	// Offer: a button may allow it. Whatever else an owner wants to allow, he types himself: what belongs to the panel, SSH
-	// or another site, a whole address, and what cannot be allowed at all.
+	// or another site, what is or may be a container, a whole address, and what cannot be allowed at all. "Nobody" is only
+	// said if it was looked for: something that is not known has no button.
 	Offer bool `json:",omitempty"`
 }
 
@@ -269,7 +270,8 @@ type NetworkUse struct {
 	Listeners        []NetworkListener `json:",omitempty"`
 	ListenersUnknown bool              `json:",omitempty"`
 	// Bridge: the address is in the network of a bridge of this server, so mostly it is a container, and can belong to the
-	// application of another site without anybody knowing.
+	// application of another site without anybody knowing. For a port of this server: nobody listens there, but there are
+	// such bridges, so the firewall may forward it to a container.
 	Bridge bool `json:",omitempty"`
 	// OtherSite: it belongs to another site than the one that was asked about. That is so for some in TargetOf and Listeners,
 	// and for a program of a site that is being created or deleted, which has no name there.
