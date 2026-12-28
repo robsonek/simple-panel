@@ -649,7 +649,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 		s.reachedLately(ctx, site, kept, form),
 		"- Ends: each connection to one of these that the site has at that moment.",
 		"- Try it afterwards: have the site send a mail, such as one for a lost password, and use what needs another server or service.",
-		"- If something does not work any more: the tab Network lists what was refused, and its log most likely has \"Connection refused\", or for UDP \"Operation not permitted\". Allow just that there, or let the site reach everything again."),
+		"- If something does not work any more: the tab Network lists what was refused and what the site has reached before, and its log most likely has \"Connection refused\", or for UDP \"Operation not permitted\". Allow just that there, or let the site reach everything again."),
 		s.networkOpens(ctx, site, withNetwork(site.Spec, kept)))
 	return change, ""
 }

@@ -29,7 +29,7 @@ type networkPanel struct {
 	server   api.ServerStatus
 	answer   api.SiteNetwork           // without its Network, and without the Ports
 	uses     map[string]api.NetworkUse // by port
-	taken    map[string]bool           // what no button may allow, in the same way
+	taken    map[string]bool           // the ports of a mail server at which there is somebody else as well
 	fails    map[string]error          // by operation
 	onTarget func()                    // is called when somebody asks about a port
 	path     string                    // of the tab
@@ -77,10 +77,10 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 			answer := p.answer
 			answer.Network = p.applied.Network
 			for _, port := range slices.Concat(answer.Network.Ports, query.Ports) {
-				answer.Ports = append(answer.Ports, api.NetworkPort{Port: port, Use: p.uses[port.String()], Offer: !p.taken[port.String()]})
+				answer.Ports = append(answer.Ports, api.NetworkPort{Port: port, Use: p.uses[port.String()], Offer: ofMail(port.String()) && !p.taken[port.String()]})
 			}
 			for _, access := range slices.Concat(answer.Network.Networks, query.Networks) {
-				answer.Networks = append(answer.Networks, api.NetworkPlace{Network: access, Use: p.uses[access.Text()], Offer: !p.taken[access.Text()]})
+				answer.Networks = append(answer.Networks, api.NetworkPlace{Network: access, Use: p.uses[access.Text()]})
 			}
 			return answer, nil
 		case api.OpSiteCheckTarget:
@@ -816,7 +816,7 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 
 	p.openedElsewhere(closedExcept([]string{"25"}))
 	wantText(t, "close", p.change(p.get(p.path), p.path+"/close"), "Forgotten: what the server still allows, port 25 of this server.")
-	if res := p.post(p.path+"/close", "version", p.version(), "keep", "26"); !res.isQuestion() || !strings.Contains(res.text(), "At the same time: The server refuses the site now what the settings of the panel allow: port 26 of this server.") || !strings.Contains(res.text(), "enter a new code") {
+	if res := p.post(p.path+"/close", "version", p.version(), "keep", "587"); !res.isQuestion() || !strings.Contains(res.text(), "At the same time: The server refuses the site now what the settings of the panel allow: port 587 of this server.") || !strings.Contains(res.text(), "enter a new code") {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }

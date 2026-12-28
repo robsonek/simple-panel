@@ -1044,10 +1044,10 @@ func TestAPasskeyAtTheTabNetwork(t *testing.T) {
 	closed = p.site().Spec
 	closed.Network = api.NetworkSpec{Closed: true}
 	p.agentHas(func() { p.applied = &closed })
-	ticked := url.Values{"version": {p.version()}, "keep": {"25", "10.0.0.7 5432"}}
+	ticked := url.Values{"version": {p.version()}, "keep": {"25", "587"}}
 	question := p.submit(p.path+"/close", ticked)
 	action, form = p.signQuestion(b, question)
-	form["keep"] = []string{"25", "10.0.0.8 5432"}
+	form["keep"] = []string{"25", "465"}
 	if res := p.submit(action, form); res.StatusCode == http.StatusSeeOther {
 		t.Error("the signature counts for another tick")
 	}
@@ -1060,7 +1060,7 @@ func TestAPasskeyAtTheTabNetwork(t *testing.T) {
 	unchanged("another question")
 	action, form = p.signQuestion(b, question)
 	does("close with ticks", p.submit(action, form))
-	if got := networkInShort(p.site().Spec.Network); got != "closed, except for port 25 of this server and 10.0.0.7 port 5432" {
+	if got := networkInShort(p.site().Spec.Network); got != "closed, except for port 25 of this server and port 587 of this server" {
 		t.Error(got)
 	}
 	action, form = p.signQuestion(b, p.change(p.get(p.path), p.path+"/open"))

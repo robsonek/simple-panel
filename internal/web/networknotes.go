@@ -37,7 +37,9 @@ type noteList struct {
 	Problem string // of the rules, for an open site. A closed one has it at its label
 	Rows    []noteRow
 	Helpers string // the ports of which nothing else is known, with commas
-	Whose   bool   // nobody could look whose some of these are
+	Whose   bool   // nobody can say whose some of these are
+
+	Elsewhere string // see elsewhere, if it is so for one of the rows
 }
 
 // Entries is how many it has altogether.
@@ -54,12 +56,24 @@ type noteRow struct {
 	There           string    // what is there today
 	Allowed         bool      // on the server
 	Listed          bool      // the settings of the panel allow it
-	Offer           bool
-	Without         string // why there is no button
-	Keep            string // the value of its box, see keptException
-	Ticked          bool   // by somebody whose form has come back
+	Offer           bool      // a button or a box may allow it
+	Never           string    // why nothing allows it
+	Ticked          bool      // by somebody whose form has come back
 
-	Port, Network, NetworkPort string // for the forms that allow something
+	Port, Network, NetworkPort string // what to enter in the forms that allow something. Port is the value of a box, too
+}
+
+// ByHand reports whether the owner can allow this in one of the forms, and only there.
+func (r noteRow) ByHand() bool {
+	return !r.Offer && !r.Allowed && !r.Listed && r.Never == "" && (r.Port != "" || r.Network != "")
+}
+
+// ByHand reports whether that is so for one of the rows.
+func (l noteList) ByHand() bool { return slices.ContainsFunc(l.Rows, noteRow.ByHand) }
+
+// Boxes reports whether there is one to tick.
+func (l noteList) Boxes() bool {
+	return slices.ContainsFunc(l.Rows, func(row noteRow) bool { return row.Offer && !row.Allowed })
 }
 
 // noteName says what a note is about.
@@ -84,14 +98,13 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, 
 	}
 	list.Young = !answer.Since.IsZero() && now.Sub(answer.Since) < 7*24*time.Hour
 	list.Short = now.Sub(answer.Since) < lasting
-	unclear := len(answer.Unknown) > 0
 	var helpers []string
 	for _, note := range notes.Helpers {
 		switch {
 		case note.Port == nil || note.Allowed:
 		case note.Use != nil && ofSomebodyElse(*note.Use, site.Domain):
-			row := noteRowOf(note, site, false)
-			row.Without = "It cannot be allowed there, because the system gives this port to any program that asks for one. If the site needs it, let that program use a port below 32768 first."
+			row := noteRowOf(note, site)
+			row.Offer, row.Never = false, "It cannot be allowed there, because the system gives this port to any program that asks for one. If the site needs it, let that program use a port below 32768 first."
 			list.Rows = append(list.Rows, row)
 		default:
 			helpers = append(helpers, note.Port.String())
@@ -99,11 +112,12 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, 
 		}
 	}
 	for _, note := range slices.Concat(notes.Here, notes.Away) {
-		row := noteRowOf(note, site, note.Offer)
-		if !note.Allowed && !note.Offer {
-			row.Without = withoutOffer(note, site.Domain, unclear, list.Open)
+		list.Rows = append(list.Rows, noteRowOf(note, site))
+	}
+	for _, note := range slices.Concat(notes.Here, notes.Helpers) {
+		if note.Port != nil && note.Use != nil && note.Use.Bridge && slices.ContainsFunc(list.Rows, func(row noteRow) bool { return row.Port == note.Port.String() }) {
+			list.Elsewhere = elsewhere
 		}
-		list.Rows = append(list.Rows, row)
 	}
 	slices.SortStableFunc(list.Rows, func(a, b noteRow) int { return b.First.Compare(a.First) })
 	if list.Helpers = shortList(helpers); notes.HelpersFull && len(helpers) > 0 {
@@ -112,15 +126,14 @@ func notesOf(notes api.NetworkNotes, answer api.SiteNetwork, site api.SiteSpec, 
 	return list
 }
 
-func noteRowOf(note api.NetworkNote, site api.SiteSpec, offer bool) noteRow {
-	row := noteRow{Name: noteName(note), First: note.First, Allowed: note.Allowed, Offer: offer}
+func noteRowOf(note api.NetworkNote, site api.SiteSpec) noteRow {
+	row := noteRow{Name: noteName(note), First: note.First, Allowed: note.Allowed}
 	row.Protocols = strings.ToUpper(strings.ReplaceAll(strings.Join(note.Protocols, ", "), "icmp", "ping"))
 	if note.Port != nil && note.Address == nil {
-		row.Port, row.Keep = note.Port.String(), note.Port.String()
+		row.Port, row.Offer = note.Port.String(), note.Offer
 		row.Listed = slices.Contains(site.Network.Ports, *note.Port)
 	} else if note.Port != nil {
 		row.Network, row.NetworkPort = note.Address.String(), note.Port.String()
-		row.Keep = row.Network + " " + row.NetworkPort
 		access := api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
 		row.Listed = slices.ContainsFunc(site.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) })
 	}
@@ -134,12 +147,16 @@ func noteRowOf(note api.NetworkNote, site api.SiteSpec, offer bool) noteRow {
 	case note.Address == nil && note.Port != nil:
 		row.There = portToday(use, site.Domain)
 	}
+	switch {
+	case note.Allowed:
+	case note.Never != "":
+		row.Never = sentenceEnd(oneLine(note.Never))
+	case note.Port == nil && note.Address == nil:
+		row.Never = "A ping to this server cannot be allowed."
+	case note.Port == nil:
+		row.Never = "Only an exception for the whole address, without a port, allows a ping."
+	}
 	return row
-}
-
-// ofAnother reports whether it is known that something belongs to the server or to another site.
-func ofAnother(use *api.NetworkUse, site ident.Domain) bool {
-	return use != nil && (use.Panel || use.SSH || use.OtherSite || ofAnotherSite(*use, site))
 }
 
 // ofAnotherSite reports whether another site is named.
@@ -150,33 +167,11 @@ func ofAnotherSite(use api.NetworkUse, site ident.Domain) bool {
 
 // ofSomebodyElse reports whether something at a port is known that is not of the site.
 func ofSomebodyElse(use api.NetworkUse, site ident.Domain) bool {
-	return ofAnother(&use, site) || slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return l.Site == nil })
+	return use.Panel || use.SSH || use.OtherSite || ofAnotherSite(use, site) || slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return l.Site == nil })
 }
 
-// withoutOffer says why nothing allows what a note is about with a button.
-func withoutOffer(note api.NetworkNote, site ident.Domain, unclear, open bool) string {
-	byHand := "enter it by hand."
-	if open {
-		byHand = "enter it by hand once the network is closed."
-	}
-	switch {
-	case note.Never != "":
-		return sentenceEnd(oneLine(note.Never))
-	case note.Port == nil && note.Address == nil:
-		return "A ping to this server cannot be allowed."
-	case note.Port == nil:
-		return "Only an exception for the whole address, without a port, allows a ping."
-	case unclear:
-		return "It is not certain enough what is there. If the site needs it nevertheless, " + byHand
-	}
-	if ofAnother(note.Use, site) {
-		return "This does not belong to the site. If it needs it nevertheless, " + byHand
-	}
-	if note.Address == nil && note.Use != nil && (note.Use.Bridge || slices.ContainsFunc(note.Use.Listeners, func(l api.NetworkListener) bool { return l.Container })) {
-		return "The panel does not know to which site such a container belongs. If this site needs it, " + byHand
-	}
-	return "The panel does not know whose it is. If the site needs it, " + byHand
-}
+// elsewhere is said once about all ports of this server for which NetworkUse.Bridge is set.
+const elsewhere = "This server has containers, or rules that forward connections. So behind a port there can be something else than what listens there, also a part of another site."
 
 // portToday says what a port of this server is there for.
 func portToday(use api.NetworkUse, site ident.Domain) string {
@@ -225,11 +220,7 @@ func portToday(use api.NetworkUse, site ident.Domain) string {
 	case use.ListenersUnknown:
 		return text + "It is not known who listens there today."
 	}
-	text += "The panel sees nobody listening there today."
-	if use.Bridge {
-		text += " But the server can forward the port to a container without that, which can also be a part of another site."
-	}
-	return text
+	return text + "The panel sees nobody listening there today."
 }
 
 // applications names those that are at a place. The agent also counts one whose target is a name that cannot be looked up now,
@@ -295,10 +286,10 @@ type networkView struct {
 	Here, Wanted string   // on the server and in the panel, if they differ
 	Settled      bool     // the overview has the button that applies the settings
 	Uses         []string // what is at the ports and in the networks that the site is allowed
+	Elsewhere    string   // see elsewhere, if it is so for one of these ports
 	Unclear      []string
 	Lists        []noteList
 	Boxes        bool // the site can be closed here, and what it goes on reaching is ticked
-	Many         bool // there are more boxes than exceptions
 	Allow        bool // more can be allowed here
 	Disabled     bool
 	Loaded       bool // it comes on its own, to a page that waits for it
@@ -342,6 +333,9 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 		for _, port := range answer.Ports {
 			if slices.Contains(answer.Network.Ports, port.Port) {
 				view.Uses = append(view.Uses, "Port "+port.Port.String()+": "+portToday(port.Use, name))
+				if port.Use.Bridge {
+					view.Elsewhere = elsewhere
+				}
 			}
 		}
 		for _, place := range answer.Networks {
@@ -367,13 +361,6 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 	if reached.Entries() > 0 || answer != nil && !answer.Network.Closed {
 		view.Lists = append(view.Lists, reached)
 	}
-	boxes := 0
-	for _, row := range reached.Rows {
-		if row.Offer || row.Ticked {
-			boxes++
-		}
-	}
-	view.Many = view.Boxes && boxes > api.MaxNetworkExceptions
 	return view
 }
 
@@ -381,12 +368,12 @@ func (s *server) networkViewOf(ctx context.Context, site store.Site, ticked []st
 // nothing that somebody has chosen gets lost without a word.
 func (l *noteList) tick(values []string) {
 	for _, value := range values {
-		if i := slices.IndexFunc(l.Rows, func(row noteRow) bool { return row.Keep == value && value != "" }); i >= 0 {
+		if i := slices.IndexFunc(l.Rows, func(row noteRow) bool { return row.Port == value && value != "" }); i >= 0 {
 			l.Rows[i].Ticked = true
 			continue
 		}
 		if name := tickedNames([]string{value}); name != "" { // otherwise no box has this
-			l.Rows = append(l.Rows, noteRow{Name: name, Keep: value, Ticked: true})
+			l.Rows = append(l.Rows, noteRow{Name: name, Port: value, Ticked: true})
 		}
 	}
 }
@@ -431,6 +418,9 @@ func todayLines(site ident.Domain, about api.NetworkSpec, ports []api.NetworkPor
 		}
 		lines = append(lines, "- At port "+port.String()+": "+text)
 	}
+	if slices.ContainsFunc(ports, func(use api.NetworkPort) bool { return use.Use.Bridge && slices.Contains(about.Ports, use.Port) }) {
+		lines = append(lines, "- Not certain: "+elsewhere)
+	}
 	for _, access := range about.Networks {
 		text := notFound
 		if i := slices.IndexFunc(places, func(place api.NetworkPlace) bool { return place.Network.Text() == access.Text() }); i >= 0 {
@@ -446,7 +436,7 @@ func todayLines(site ident.Domain, about api.NetworkSpec, ports []api.NetworkPor
 	return lines
 }
 
-// notOffered says which of the ticked exceptions a box may not allow at this moment, or returns "". Somebody else can be there
+// notOffered says which of the ticked ports a box may not allow at this moment, or returns "". Somebody else can be there
 // since the list was made. Whoever wants it nevertheless allows it by hand, with a code.
 func (s *server) notOffered(ctx context.Context, site ident.Domain, kept api.NetworkSpec) string {
 	if len(kept.Texts()) == 0 {
@@ -462,47 +452,18 @@ func (s *server) notOffered(ctx context.Context, site ident.Domain, kept api.Net
 			not = append(not, "port "+port.String()+" of this server")
 		}
 	}
-	for _, access := range kept.Networks {
-		if !slices.ContainsFunc(answer.Networks, func(place api.NetworkPlace) bool { return place.Network.Text() == access.Text() && place.Offer }) {
-			not = append(not, access.Text())
-		}
-	}
 	if len(not) == 0 {
 		return ""
 	}
-	return "This cannot stay allowed with a tick, because it belongs to somebody else today, or it is not certain whose it is: " + enumerate(not) + ". Nothing was changed. Take the tick away, and allow it by hand afterwards if the site needs it."
+	return "This cannot stay allowed with a tick, because it is not certain any more that nobody else is there: " + enumerate(not) + ". Nothing was changed. Take the tick away, and allow it by hand afterwards if the site needs it."
 }
 
-// keptException reads the value of a box: a port of this server, or an address and a port.
-func keptException(value string) (port *ident.Port, access *api.NetworkAccess, err error) {
-	host, number, away := strings.Cut(value, " ")
-	if !away {
-		number = host
-	}
-	parsed, err := ident.ParsePort(number)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !away {
-		return &parsed, nil, nil
-	}
-	network, err := ident.ParseNetwork(host)
-	if err != nil {
-		return nil, nil, err
-	}
-	return nil, &api.NetworkAccess{Network: network, Port: &parsed}, nil
-}
-
-// tickedNames says in words what somebody has ticked.
+// tickedNames says in words what somebody has ticked. The value of a box is a port of this server.
 func tickedNames(values []string) string {
 	var names []string
 	for _, value := range values {
-		switch port, access, err := keptException(value); {
-		case err != nil: // no box has this
-		case port != nil:
+		if port, err := ident.ParsePort(value); err == nil { // otherwise no box has this
 			names = append(names, "port "+port.String()+" of this server")
-		default:
-			names = append(names, access.Text())
 		}
 	}
 	return shortList(names)
@@ -512,15 +473,11 @@ func tickedNames(values []string) string {
 func keptExceptions(form url.Values) (kept api.NetworkSpec, err error) {
 	kept.Closed = true
 	for _, value := range form["keep"] {
-		port, access, err := keptException(value)
-		switch {
-		case err != nil:
+		port, err := ident.ParsePort(value)
+		if err != nil {
 			return kept, err
-		case port != nil:
-			kept.Ports = append(kept.Ports, *port)
-		default:
-			kept.Networks = append(kept.Networks, *access)
 		}
+		kept.Ports = append(kept.Ports, port)
 	}
 	return kept, kept.Check()
 }
@@ -550,7 +507,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	if list.Unknown && len(list.Rows) == 0 {
 		return unknown + "The panel cannot read its notes about that at present."
 	}
-	// What can be allowed first, and what is there for longest: that is most likely what the site needs.
+	// First the mail server, if a box is there for it, and what was reached first: that is most likely what the site needs.
 	rows := slices.Clone(list.Rows)
 	slices.Reverse(rows)
 	slices.SortStableFunc(rows, func(a, b noteRow) int {

@@ -53,7 +53,7 @@
 {{if $tab.Full -}}
 <div class="form-card">{{template "alert" (args "kind" "info" "text" "There are 20 exceptions, the most there can be. Remove one to add another.")}}</div>
 {{- else -}}
-<form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/network/allow-port">
+<form class="card form-card mb-3" id="allow-port" method="post" action="/sites/{{.ID}}/network/allow-port">
 <fieldset{{if $disabled}} disabled{{end}}>
   {{template "site-version" .}}
   <section class="card-body">
@@ -65,7 +65,7 @@
   </section>
 </fieldset>
 </form>
-<form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/network/allow-network">
+<form class="card form-card mb-3" id="allow-network" method="post" action="/sites/{{.ID}}/network/allow-network">
 <fieldset{{if $disabled}} disabled{{end}}>
   {{template "site-version" .}}
   <section class="card-body">
@@ -106,7 +106,7 @@
       <li>A container on this server.</li>
       <li>A server or device in a private network or a VPN, such as a database server at <code>10.0.0.5</code>.</li>
     </ul>
-    <p>Above is what the site has reached lately. What you tick there stays allowed, and everything else stops working until you allow it here. If you are not sure, close the network at a time when you can try everything afterwards.</p>
+    <p>Above is what the site has reached lately. All of it stops working, but for what has a box there that you tick. What the site needs besides, you allow afterwards on this page, where the list stays. If you are not sure, close the network at a time when you can try everything afterwards.</p>
     <div><button class="btn btn-primary">Close the network</button></div>
   </section>
 </fieldset>
@@ -134,6 +134,7 @@
     {{template "status-label" .Now}}
     <p class="message mb-0">{{.Now.Text}}</p>
     {{with .Uses}}<ul class="mt-2 mb-0">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    {{with .Elsewhere}}<p class="mb-0 mt-2">{{.}}</p>{{end}}
     {{with .Now.Warning}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
     {{range .Unclear}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
     {{if not .Spec.Enabled}}<p class="mb-0 mt-2">The site is disabled, so its PHP, cron jobs and programs do not run. For its SSH sessions this counts nevertheless.</p>{{end}}
@@ -166,11 +167,16 @@
 {{$list := .list -}}
 {{$view := .view -}}
 {{with $list -}}
-{{if .Rows}}<p>{{if .Refused}}What the site has tried and did not get,{{else}}What the site has connected to and a closed network refuses,{{end}} {{template "note-time" .}}. Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it.{{if and $view.Boxes (not .Refused)}} Tick only what you know that it needs.{{end}}</p>
+{{if .Rows}}<p>{{if .Refused}}What the site has tried and did not get,{{else}}What the site has connected to and a closed network refuses,{{end}} {{template "note-time" .}}. Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it.{{if and $view.Boxes .Boxes}} Tick only what you know that it needs.{{end}}</p>
 {{- else if and (not .Entries) (not .Unknown)}}<p>The panel has noted {{if .Refused}}no refusal{{else}}nothing that a closed network would refuse{{end}} {{template "note-time" .}}. What was tried before that is not known.</p>{{end}}
 {{if .Refused}}<p>Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as <code>169.254.169.254</code>.</p>{{end}}
 {{if and .Young (not .Refused)}}<p>That is less than a week, so a job that rarely runs may be missing.</p>{{end}}
-{{if and $view.Many (not .Refused)}}<p>A site can have 20 exceptions, so tick 20 at most.</p>{{end}}
+{{if .ByHand -}}
+{{if $view.Allow}}<p><strong>If the site really needs one of these,</strong> allow it further down on this page: a port of this server under <a href="#allow-port">Allow a port of this server</a>, and another address under <a href="#allow-network">Allow a private network</a>. Each line has what to enter there. That then opens whatever is there, now or later.</p>
+{{- else if $view.Boxes}}<p><strong>If the site really needs one of these,</strong> close the network first, and allow it on this page afterwards. The list stays here, and each line has what to enter then.</p>
+{{- end}}
+{{- end}}
+{{with .Elsewhere}}<p>{{.}}</p>{{end}}
 {{with .Rows -}}
 <ul class="entries">
   {{range $i, $row := . -}}
@@ -179,17 +185,19 @@
     <p class="mb-0">{{if .First.IsZero}}You have ticked this. It is not in the list any more.{{else}}First on {{template "time" .First}}, {{.Protocols}}.{{end}}{{with .There}} {{.}}{{end}}</p>
     {{if and $view.Boxes (not $list.Refused) (or .Offer .Ticked) (not .Allowed) -}}
     <label class="form-check mb-0 mt-2" for="keep-{{$i}}">
-      <input class="form-check-input" type="checkbox" id="keep-{{$i}}" name="keep" value="{{.Keep}}" form="close-network"{{if .Ticked}} checked{{end}}>
+      <input class="form-check-input" type="checkbox" id="keep-{{$i}}" name="keep" value="{{.Port}}" form="close-network"{{if .Ticked}} checked{{end}}>
       <span class="form-check-label">Go on allowing this<span class="visually-hidden">: {{.Name}}</span></span>
     </label>
     {{- else if .Allowed}}<p class="mb-0">{{if $list.Open}}A closed network allows this too.{{else}}This is allowed now.{{end}}</p>
     {{- else if .Listed}}<p class="mb-0">The settings of the panel allow this already, but the server does not have them yet.</p>
-    {{- else if not .Offer}}<p class="mb-0">{{.Without}}</p>
-    {{- else if and $view.Allow (not $view.Disabled) -}}
+    {{- else if .Never}}<p class="mb-0">{{.Never}}</p>
+    {{- else if .ByHand -}}
+    {{if $view.Allow}}<p class="mb-0">To enter: {{if .Port}}port <code>{{.Port}}</code>{{else}}address <code>{{.Network}}</code>, only this port <code>{{.NetworkPort}}</code>{{end}}</p>{{end}}
+    {{- else if and .Offer $view.Allow (not $view.Disabled) -}}
     <div class="entry-actions">
-      <form method="post" action="/sites/{{$view.ID}}/network/{{if .Port}}allow-port{{else}}allow-network{{end}}">
+      <form method="post" action="/sites/{{$view.ID}}/network/allow-port">
         {{template "site-version" $view}}
-        {{if .Port}}<input type="hidden" name="port" value="{{.Port}}">{{else}}<input type="hidden" name="network" value="{{.Network}}"><input type="hidden" name="network_port" value="{{.NetworkPort}}">{{end}}
+        <input type="hidden" name="port" value="{{.Port}}">
         <button class="btn btn-sm">Allow<span class="visually-hidden">: {{.Name}}</span></button>
       </form>
     </div>
