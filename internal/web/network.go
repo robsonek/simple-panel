@@ -648,7 +648,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 		"- Refused from then on: everything else on this server, such as a mail server, SSH, the panel, containers, services that you have set up yourself and the applications behind other sites, and everything in private networks.",
 		"- Ends: each connection to one of these that the site has at that moment.",
 		"- Try it afterwards: have the site send a mail, such as one for a lost password, and use what needs another server or service.",
-		"- If something does not work any more: its log most likely has \"Connection refused\", or for UDP \"Operation not permitted\", with an address and a port. Allow just that on the tab Network, or let the site reach everything again."),
+		"- If something does not work any more: its log most likely has \"Connection refused\" or \"Could not connect to server\", or for UDP \"Operation not permitted\", with an address and a port. Allow just that on the tab Network, or let the site reach everything again."),
 		s.networkOpens(ctx, site, withNetwork(site.Spec, change.After)))
 	return change, ""
 }
@@ -891,7 +891,7 @@ func (s *server) removeException(ctx context.Context, site store.Site, _ *networ
 		lines = append(lines, "- Goes on without an exception: "+stays+".")
 	}
 	if !all {
-		lines = append(lines, "- Ends: each other connection there that the site has at that moment. What needs it gets \"Connection refused\", or over UDP \"Operation not permitted\".")
+		lines = append(lines, "- Ends: each other connection there that the site has at that moment. What needs it gets \"Connection refused\" or \"Could not connect to server\", or over UDP \"Operation not permitted\".")
 	}
 	lines = append(lines, "- Still allowed one by one: "+left+".")
 	change = networkChange{Title: "No longer allow " + texts[i] + " for " + name, After: after}

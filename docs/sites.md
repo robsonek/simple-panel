@@ -32,7 +32,7 @@ The web server never hands out hidden files such as `.env`, or the source code o
 
 Enter under **Forward requests to** where the requests go: scheme, host and port, for example `http://127.0.0.1:3000`. WebSockets work as well, and an upload can have up to 100 MB.
 
-An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on. Let the application listen at `127.0.0.1`, at a port below 32768. A site here whose [network is open](#what-a-site-reaches) can connect to it directly, past the password of its site.
+An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on: `npm start` or `npm run dev` ends there with `listen EPERM`. Let the application listen at `127.0.0.1`, at a port below 32768. A site here whose [network is open](#what-a-site-reaches) can connect to it directly, past the password of its site.
 
 The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. It cannot be `168.63.129.16` either, where Azure tells its servers what to do. A name as the target is not checked for that, because its owner can change where it leads, so use only names that you trust.
 
@@ -129,7 +129,7 @@ On a server that [knows no such rules](server.md#the-rules-for-the-network), no 
 
 ### An application that needs more
 
-An application that you move here may use a service that you run on this server yourself. In a new site it gets "Connection refused" there at first. So allow what it needs right after you have created the site, on its tab **Network**:
+An application that you move here may use a service that you run on this server yourself. In a new site it is refused there at first, see [how that looks](#if-something-is-refused). So allow what it needs right after you have created the site, on its tab **Network**:
 
 | What it uses | What to allow |
 |---|---|
@@ -151,7 +151,17 @@ If you are not sure what a site uses, close its network when you can try everyth
 
 ### If something is refused
 
-The log of the application most likely has "Connection refused" with an address and a port, for example `127.0.0.1:25` for the mail server on this server. Over UDP it is "Operation not permitted". Allow just that:
+The log of the application most likely has one of these messages, with an address and a port, for example `127.0.0.1:25` for the mail server on this server:
+
+| Message | From |
+|---|---|
+| `Connection refused` | PHP, `ssh`, `git`, Redis, PostgreSQL, most others |
+| `Failed to connect to ... port ...: Could not connect to server`, also as `cURL error 7` | WordPress, Laravel and whatever else uses curl |
+| `ECONNREFUSED` | Node.js |
+| `Can't connect to server on` | MariaDB and MySQL on another server |
+| `Operation not permitted` | Anything over UDP, and ping |
+
+The message is the same if the service does not run, or listens at another port. So if it stays after you have allowed that port, look at the service. Allow just that address and port:
 
 - **Allow a port of this server** is for `127.0.0.1`, `localhost` and every other address of this server. It counts for TCP and UDP, over IPv4 and IPv6. Whatever waits for connections at that port is reached then, whoever it belongs to. A container is reached at `127.0.0.1` and the port that it publishes, and not at the address of the container.
 - **Allow a private network** is for another server or device. Enter its address, and its port if you know it. With a port, that counts for TCP and UDP, and without one for everything there, also ping. The addresses at which clouds hand out the secrets of a server stay closed also within such a network. This server itself stays closed, also if one of its own addresses is in that network. Containers on this server that have an address there are opened, also at ports that they do not publish: `172.16.0.0/12` is what Docker uses mostly.
@@ -176,7 +186,7 @@ If the server has other settings than the panel, for example because a change ha
 - **500, or an empty page.** The tab **Logs** has the errors of PHP, see [Logs](logs.md).
 - **502 Bad Gateway.** PHP, or the program behind a reverse proxy, does not answer. The page **Server** shows whether the PHP of the site runs.
 - **503.** The site is disabled, or it gets too many requests at the same moment.
-- **Its log has "Connection refused".** If its network is closed, see [If something is refused](#if-something-is-refused). Otherwise the service that it needs does not run.
+- **Its log has "Connection refused" or "Could not connect to server".** If its network is closed, see [If something is refused](#if-something-is-refused). Otherwise the service that it needs does not run.
 - **The browser warns about the certificate.** See [If no certificate comes](certificates.md#if-no-certificate-comes).
 - **An upload is too large.** The limit is on the tab **PHP**.
 - **It has become slow after many deployments.** Each one has to end with `simple-panel site reload`, see [Deployments](deployment.md#why-the-reload-comes-last).

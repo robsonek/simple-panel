@@ -159,6 +159,36 @@ Without `auto_tls=false`, Laravel wants a certificate for `127.0.0.1`, which no 
 
 `MAIL_MAILER=sendmail` does not work in a site. After each change of `.env`, run `php current/artisan config:clear` and `simple-panel site reload`.
 
+## PDF files with a browser
+
+A package such as Browsershot has Chromium print a page. That works in a site, and nothing has to be allowed in the network for it. The server needs Chromium and Node.js, which the administrator installs once for all sites:
+
+```sh
+sudo apt-get install chromium nodejs npm
+```
+
+Then log in to the site. The first line goes into its directory and not into `current`, so that it stays with each new release. Chromium is there already and is not downloaded again:
+
+```sh
+PUPPETEER_SKIP_DOWNLOAD=1 npm install puppeteer
+cd current
+php ../composer.phar require spatie/browsershot
+cd ..
+```
+
+If you use [Deployments](deployment.md), run only the first line there, and `composer require spatie/browsershot` on your computer.
+
+The project has to say where Chromium is, and that it starts without a sandbox of its own, because it cannot make one here:
+
+```php
+Browsershot::url('https://example.com/invoice/1')
+    ->setChromePath('/usr/bin/chromium')
+    ->noSandbox()
+    ->save(storage_path('app/invoice.pdf'));
+```
+
+Without `noSandbox()`, the error is "No usable sandbox!". Print only pages of your own like that: a strange page that breaks into the browser gets everything that the site has.
+
 ## Jobs that take long
 
 Laravel itself ends a job after 60 seconds, whatever the panel does. For a longer one, three numbers have to fit together, each larger than the one before:
@@ -194,7 +224,7 @@ If the migrations change something that a job at work still needs, have the queu
 
 - **500, or an empty page.** Look at `storage/logs/laravel.log` in the project, and at the tab **Logs**.
 - **404 or 403 from nginx.** The public directory of the site is empty, or the project is in another one. The tab **Overview** says which one it is.
-- **"Connection refused" with an address of this server or of a private network.** A new site does not reach other services there, see [What a site reaches](sites.md#what-a-site-reaches). For the mail server on this server, see [Mails](#mails). For PostgreSQL on this server, allow the port 5432 on the tab **Network**. MariaDB, the Redis on the tab **Redis** and everything in the internet need nothing.
+- **"Connection refused" or "Could not connect to server", with an address of this server or of a private network.** A new site does not reach other services there, see [What a site reaches](sites.md#what-a-site-reaches). For the mail server on this server, see [Mails](#mails). For PostgreSQL on this server, allow the port 5432 on the tab **Network**. MariaDB, the Redis on the tab **Redis** and everything in the internet need nothing.
 - **Nobody gets a mail, and there is no error.** See [Mails](#mails).
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **A command says that a PHP extension is missing.** See [Extensions](php.md#extensions).
