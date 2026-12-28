@@ -66,7 +66,7 @@ func TestSendmailOfASite(t *testing.T) {
 			}
 			own, log := write("own", script, 0o755), write("php.log", "", 0o600)
 			run := func(args ...string) (stdout string, said string, code int) {
-				res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: "/bin/sh", Args: append([]string{own}, args...), Stdin: strings.NewReader("To: a\n\nb")})
+				res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: own, Args: args, Stdin: strings.NewReader("To: a\n\nb")})
 				if exit, ok := errors.AsType[*sysrun.ExitError](err); ok {
 					code = exit.Code
 				} else if err != nil {
