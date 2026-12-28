@@ -71,10 +71,10 @@
 {{range .Places}}{{if .Failing -}}
 <section class="card form-card mb-3">
   <div class="card-body">
-    <h2>Sites without a new backup: {{.Title}}</h2>
+    <h2>Sites whose last backup did not succeed: {{.Title}}</h2>
     <p>The earlier backups of these sites stay until a new one succeeds.</p>
     <ul class="entries">
-      {{range .Failing}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-0 multiline">{{.Error}}</p><p class="mb-0">{{if .LastSuccess.IsZero}}It has no backup there.{{else}}Its last backup there is from {{template "time" .LastSuccess}}.{{end}}</p></li>
+      {{range .Failing}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-0 multiline">{{.Error}}</p><p class="mb-0">{{if .Lacks}}Its last backup there, which has everything else, is from {{template "time" .LastSaved}}.{{else if .LastSuccess.IsZero}}It has no backup there.{{else}}Its last backup there is from {{template "time" .LastSuccess}}.{{end}}</p></li>
       {{end -}}
     </ul>
   </div>
