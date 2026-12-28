@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -881,6 +883,75 @@ func TestStatesOfDatabasesTogether(t *testing.T) {
 					t.Errorf("%s: without a list: %s", name, text)
 				}
 			}
+		}
+	}
+}
+
+// copied returns what each button of a page copies.
+func copied(t *testing.T, page response) (texts []string) {
+	t.Helper()
+	byID := map[string]string{}
+	for n := range page.nodes() {
+		if id := attr(n, "id"); id != "" && n.FirstChild != nil && n.FirstChild.Type == html.TextNode {
+			byID[id] = n.FirstChild.Data
+		}
+	}
+	for n := range page.nodes() {
+		if id := attr(n, "data-copy"); id != "" {
+			texts = append(texts, byID[id])
+		}
+	}
+	return texts
+}
+
+func (r response) hasLink(to string) bool {
+	for n := range r.nodes() {
+		if n.Data == "a" && attr(n, "href") == to {
+			return true
+		}
+	}
+	return false
+}
+
+// What somebody copies from the tab, and where it leads.
+func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
+	p := newDBPanel(t)
+	site, path, page := p.open("a.example", "kind", "static")
+	login := site.Spec.User.String() + "@example.com"
+	tunnel := "ssh -N -L 3307:127.0.0.1:3306 " + login
+	if got := copied(t, page); !slices.Equal(got, []string{tunnel}) {
+		t.Errorf("copied: %q", got)
+	}
+	wantText(t, "a dump", page, "Log in with ssh "+login+" and run one of these there.", "-u USER -p DATABASE > dump.sql mariadb -u USER -p DATABASE < dump.sql")
+	if !page.hasLink(sitePath(site) + "/ssh") {
+		t.Error("no way to the tab SSH")
+	}
+	made := p.submit(path, page.form(path))
+	if got := copied(t, made); !slices.Equal(got, []string{dbPassword, tunnel}) {
+		t.Errorf("after a creation: %q", got)
+	}
+	p.has("a.example", "shop")
+	p.change(func(db *api.Database) { db.Missing = true })
+	p.agentHas(func() { p.silent = true })
+	if page = p.get(path); !page.hasLink(sitePath(site)+"/backups") || !page.hasLink("/server#services-title") {
+		t.Error("no way to the backups or to the services")
+	}
+
+	// The server has lost the site.
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpSiteCheck:
+			return api.SiteCheck{Sites: []api.CheckedSite{}}, nil
+		case api.OpDBList:
+			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop"), ID: "1"}}}, nil
+		}
+		return nil, nil
+	})
+	page = p.get(path)
+	wantText(t, "locked", page, "The server does not have this site any more, so nothing about it can be changed.")
+	for _, action := range []string{path, path + "/password", path + "/delete"} {
+		if fields := page.form(action); len(fields) != 0 {
+			t.Errorf("%s can be used: %v", action, fields)
 		}
 	}
 }
