@@ -95,7 +95,7 @@
   "refused_none_since": "The panel has noted no refusal since {time}.",
   "refused_none_days": {"one": "The panel has noted no refusal within the last day.", "other": "The panel has noted no refusal within the last {n} days."},
   "used": "Used lately",
-  "used_refused": "A closed network refuses this:",
+  "used_refused": "A closed network refuses this, unless a line says otherwise:",
   "used_not_known": "This list cannot be read at present, so it is not known what a closed network would refuse.",
   "used_none_since": "The panel has noted nothing that a closed network would refuse since {time}.",
   "used_none_days": {"one": "The panel has noted nothing that a closed network would refuse within the last day.", "other": "The panel has noted nothing that a closed network would refuse within the last {n} days."},
