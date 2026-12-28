@@ -59,8 +59,7 @@ func TestTheListOfRefusals(t *testing.T) {
 		"Refused lately This list was full at some time, so something may be missing. Many places were tried within a short time: somebody may be looking around in the site. There are too many entries: 12 between the newest and the oldest ones are not shown. If you do not know why the site tries so many places, somebody may be looking around in it. What the site has tried and did not get, since 20 Dec 2026, 04:12 UTC .",
 		"So an entry does not mean that the site needs it.", "Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as 169.254.169.254 .",
 		"If the site really needs one of these, allow it further down on this page: a port of this server under Allow a port of this server , and another address under Allow a private network . Each line has what to enter there.",
-		"Port 25 of this server First on 26 Dec 2026, 18:02 UTC , TCP. Listening there today: postfix (master). Allow : port 25 of this server 172.18.0.2 port 3000 First on 26 Dec 2026, 18:00 UTC , TCP. The application of api.example.com as far as the panel can tell, which is reached here past the password of that site. It is behind a bridge of this server, so it is most likely a container, which can also be a part of another site. To enter: address 172.18.0.2 , only this port 3000 Port 8443 of this server First on 26 Dec 2026, 17:59 UTC , TCP, UDP. The panel itself. Listening there today: nginx. To enter: port 8443 Port 6379 of this server",
-		"The panel sees nobody listening there today.",
+		"Port 25 of this server First on 26 Dec 2026, 18:02 UTC , TCP. Listening there today: postfix (master). Allow : port 25 of this server 10.0.0.9 port 3000 First on 26 Dec 2026, 18:00 UTC , TCP. The application of api.example.com as far as the panel can tell, which is reached here past the password of that site. The panel does not know who is at this address. To enter: address 10.0.0.9 , only this port 3000 Port 8443 of this server First on 26 Dec 2026, 17:59 UTC , TCP, UDP. The panel itself. Listening there today: nginx. To enter: port 8443 Port 6379 of this server First on 26 Dec 2026, 17:59 UTC , TCP. Listening there today: redis-server. To enter: port 6379",
 		"Port 40123 of this server First on 26 Dec 2026, 17:58 UTC , TCP. Listening there today: a program of the site shop.example.com. It cannot be allowed there, because the system gives this port to any program",
 		"10.0.0.7 port 5432 First on 25 Dec 2026, 07:00 UTC , TCP. The panel does not know who is at this address. To enter: address 10.0.0.7 , only this port 5432",
 		"224.0.0.251 port 5353 First on 25 Dec 2026, 06:00 UTC , UDP. 224.0.0.251 is an address of many receivers at once (multicast). No exception opens it.",
@@ -78,9 +77,9 @@ func TestTheListOfRefusals(t *testing.T) {
 			t.Error("a closed site has a box")
 		}
 	}
-	// The last two are to type in. Nothing about another address has a button.
-	if slices.Contains(forms[:len(forms)-1], p.path+"/allow-network") || !slices.Equal(forms[len(forms)-2:], []string{p.path + "/allow-port", p.path + "/allow-network"}) || !slices.Contains(forms[:len(forms)-2], p.path+"/allow-port") {
-		t.Errorf("%q", forms)
+	// The first is the button for the mail server, and the others are to type in.
+	if want := []string{p.path + "/allow-port", p.path + "/allow-port", p.path + "/allow-network"}; !slices.Equal(forms, want) {
+		t.Errorf("%q, want %q", forms, want)
 	}
 	wantText(t, "the overview", p.get(p.path+"/line"), "New on the list of refusals: port 25 of this server, since 26 Dec 2026, 18:02 UTC .")
 

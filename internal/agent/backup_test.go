@@ -127,6 +127,9 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	}
 	if stderr, ok := f.fail[command+" "+address]; ok {
+		if command == "backup" { // which is the only one that is started with MergeStderr
+			return sysrun.Result{Stdout: stderr + "\n"}, &sysrun.ExitError{Cmd: bubblewrap, Code: 1}
+		}
 		return resticExit(1, stderr)
 	}
 	key := address
@@ -1147,7 +1150,6 @@ func TestNoSpaceLeft(t *testing.T) {
 		before := hosts(r.repos[localAddress])
 
 		// Before it begins.
-		synctest.Wait() // whoever has watched the space of the last backup may still be reading this
 		s.space = func(string) (uint64, uint64, error) { return gigabyte / 2, 100 * gigabyte, nil }
 		err := s.RunBackups(t.Context(), quiet)
 		if err == nil || !strings.Contains(err.Error(), "free") || !strings.Contains(err.Error(), "512.0 MB") {
@@ -1160,7 +1162,6 @@ func TestNoSpaceLeft(t *testing.T) {
 		// While it runs.
 		var free atomic.Uint64
 		free.Store(50 * gigabyte)
-		synctest.Wait() // whoever has watched the space of the last backup may still be reading this
 		s.space = func(string) (uint64, uint64, error) { return free.Load(), 100 * gigabyte, nil }
 		s.hang = func(line string) bool {
 			if strings.Contains(line, " backup ") && strings.Contains(line, resticProgram) {
@@ -1195,7 +1196,6 @@ func TestTheDiskIsFullBeforeAnybodyLooks(t *testing.T) {
 		before := hosts(r.repos[localAddress])
 		var free atomic.Uint64
 		free.Store(50 * gigabyte)
-		synctest.Wait() // whoever has watched the space of the last backup may still be reading this
 		s.space = func(string) (uint64, uint64, error) { return free.Load(), 100 * gigabyte, nil }
 		s.before = func(line string) {
 			if strings.Contains(line, " backup ") && strings.Contains(line, resticProgram) {
@@ -1751,7 +1751,6 @@ func TestAnIncompleteSnapshotIsKnownIfTheDiskGetsFull(t *testing.T) {
 			s.now = func() time.Time { return clock }
 			r.now = s.now
 			var full atomic.Bool
-			synctest.Wait() // whoever has watched the space of the last backup may still be reading this
 			s.space = func(string) (uint64, uint64, error) {
 				if full.Load() {
 					return gigabyte / 2, 100 * gigabyte, nil
@@ -1797,6 +1796,186 @@ func TestSkippedSitesAreProblems(t *testing.T) {
 	}
 }
 
+// One site that cannot be saved is no failure of the place, and does not hide one that comes later.
+func TestAPlaceApartFromItsSites(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.apply(staticSite(t, "b.test"))
+	clock := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	remote := s.remote(t)
+	run := func(what string, fails bool, local, there api.PlaceItself) {
+		t.Helper()
+		clock = clock.Add(time.Hour)
+		if err := s.RunBackups(t.Context(), quiet); (err != nil) != fails {
+			t.Errorf("%s: %v", what, err)
+		}
+		for i, want := range []api.PlaceItself{local, there} {
+			place := s.backups(t, "").Places[i]
+			got := place.Own
+			if got == nil || !got.LastSuccess.Equal(want.LastSuccess) || got.Whole != want.Whole || (got.Error == "") != (want.Error == "") || !strings.Contains(got.Error, want.Error) {
+				t.Errorf("%s: %s: %+v, want %+v; %+v", what, place.Name, got, want, place)
+			}
+		}
+	}
+	at := func(hours int) time.Time { return time.Date(2026, 12, 24, 10+hours, 0, 0, 0, time.UTC) }
+	well := func(hours int) api.PlaceItself { return api.PlaceItself{LastSuccess: at(hours)} }
+	run("all is well", false, well(1), well(1))
+	s.mustDo(s.mark("b.test", markDelete))
+	run("one site", true, well(2), well(2))
+	if place := s.backups(t, "").Places[0]; !place.LastSuccess.Equal(at(1)) || len(place.Failing) != 1 || !strings.Contains(place.Error, "b.test") {
+		t.Errorf("one site: %+v", place)
+	}
+	r.fail["cat "+remote] = "Fatal: the network is down"
+	run("one site, and nobody reaches the other place", true, well(3), api.PlaceItself{LastSuccess: at(2), Error: "the network is down", Whole: true})
+	delete(r.fail, "cat "+remote)
+	s.write(PanelDatabase, "x") // which nobody can copy without the user of the panel
+	run("one site and the panel", true, api.PlaceItself{LastSuccess: at(3), Error: "the panel: "}, api.PlaceItself{LastSuccess: at(2), Error: "the panel: "})
+	if got := s.backups(t, "").Places[0].Own.Error; strings.Contains(got, "b.test") {
+		t.Errorf("the place is told to have the problem of a site: %s", got)
+	}
+	s.mustRemove(PanelDatabase)
+	s.mustDo(s.mark("a.test", markDelete))
+	run("every site", true, api.PlaceItself{LastSuccess: at(3), Error: "a.test: ", Whole: true}, api.PlaceItself{LastSuccess: at(2), Error: "b.test: ", Whole: true})
+
+	// What a version before has written does not tell the two apart. The next run does.
+	s.mustDo(s.changeBackupState(func(state *backupState) error {
+		place := state.place(api.BackupLocal)
+		place.Own, place.LastSuccess = nil, at(1)
+		return nil
+	}))
+	if own := s.backups(t, "").Places[0].Own; own != nil {
+		t.Errorf("%+v", own)
+	}
+	run("after an update", true, api.PlaceItself{LastSuccess: at(1), Error: "a.test: ", Whole: true}, api.PlaceItself{LastSuccess: at(2), Error: "a.test: ", Whole: true})
+}
+
+// If a server has one site alone, that one fails for its own reasons, unless there was no room.
+func TestTheOnlySiteOfAPlace(t *testing.T) {
+	for name, tt := range map[string]struct {
+		err   error
+		whole bool
+	}{
+		"a table":        {errors.New("the table orders cannot be read"), false},
+		"no room":        {&noSpace{path: "/var"}, true},
+		"no room within": {fmt.Errorf("x: %w", &noSpace{path: "/var"}), true},
+	} {
+		run := &placeRun{sites: []string{"a.test"}}
+		run.missed(domain(t, "a.test"), tt.err)
+		now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+		if got := run.result("a.test: x", time.Time{}, now); got.Whole != tt.whole || (got.Error != "") != tt.whole || got.LastSuccess.Equal(now) == tt.whole {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// A disk or a storage can be too full for a large site and have room for a small one. The place is not well then, and no
+// fresh backup of another site hides it.
+func TestAPlaceWithoutRoomForOneSite(t *testing.T) {
+	s, r, _ := backupServer(t)
+	clock := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	s.apply(staticSite(t, "b.test"))
+	remote := s.remote(t)
+	s.backUp(t)
+	good := clock
+	run := func(what string, begins, ends func()) []api.BackupPlace {
+		t.Helper()
+		clock = clock.Add(time.Hour)
+		err := s.RunBackups(t.Context(), func(text string) {
+			switch text {
+			case "a.test":
+				begins()
+			case "b.test":
+				ends()
+			}
+		})
+		if err == nil {
+			t.Errorf("%s: no error", what)
+		}
+		return s.backups(t, "").Places
+	}
+	full := func(what string, place api.BackupPlace, why string) {
+		t.Helper()
+		if own := place.Own; own == nil || own.Whole || !own.LastSuccess.Equal(good) || !strings.Contains(own.Error, "not enough room for every site: a.test: ") || !strings.Contains(own.Error, why) {
+			t.Errorf("%s: %+v", what, own)
+		}
+		if len(place.Failing) != 1 || place.Failing[0].Domain.String() != "a.test" {
+			t.Errorf("%s: %+v", what, place.Failing)
+		}
+	}
+	space := s.space
+	places := run("the disk", func() {
+		s.space = func(string) (uint64, uint64, error) { return gigabyte / 2, 100 * gigabyte, nil }
+	}, func() { s.space = space })
+	full("the disk", places[0], "has only 512.0 MB free")
+
+	for line, isFull := range map[string]bool{
+		"Fatal: unable to save snapshot: client.PutObject: Storage quota exceeded":             true,
+		"Save(<data/be0860b494>) failed: client.PutObject: QuotaExceeded":                      true,
+		"Save(<data/be0860b494>) failed: client.PutObject: InsufficientStorage":                true,
+		"Save(<data/be0860b494>) failed: write /srv/x: no space left on device":                true,
+		"Fatal: unable to save snapshot: the network is down":                                  false,
+		"error: open /files/public/no space left on device: input/output error\nFatal: broken": false, // the name of a file
+	} {
+		s.backUp(t)
+		good = clock
+		places := run(line, func() { r.fail["backup "+remote] = line }, func() { delete(r.fail, "backup "+remote) })
+		if own := places[0].Own; own == nil || own.Error != "" {
+			t.Errorf("%s: this server: %+v", line, own)
+		}
+		if isFull {
+			full(line, places[1], "a.test: ")
+		} else if own := places[1].Own; own == nil || own.Error != "" || !own.LastSuccess.Equal(clock) || len(places[1].Failing) != 1 {
+			t.Errorf("%s: %+v", line, places[1])
+		}
+	}
+}
+
+// That a site lacks a database is still true after the backup before a restore, which lacks it as well. What comes next
+// goes on all the same.
+func TestASafetyBackupDoesNotHideALostDatabase(t *testing.T) {
+	for _, reason := range []string{api.BackupBeforeRestore, api.BackupBeforeDeletion} {
+		s, _, m := backupServer(t)
+		clock := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+		s.now = func() time.Time { return clock }
+		s.backUp(t)
+		good := clock
+		delete(m.tables, "shop")
+		clock = clock.Add(time.Hour)
+		if err := s.RunBackups(t.Context(), quiet); err == nil {
+			t.Error("nobody has to know")
+		}
+		clock = clock.Add(time.Hour)
+		if err := s.RunBackup(t.Context(), domain(t, "a.test"), reason, quiet); err != nil {
+			t.Errorf("%s: %v", reason, err)
+		}
+		place := s.backups(t, "").Places[0]
+		if len(place.Failing) != 1 {
+			t.Fatalf("%s: the warning is gone: %+v", reason, place)
+		}
+		if of := place.Failing[0]; !slices.Equal(of.Lacks, []string{"shop"}) || of.Error == "" || !of.LastSuccess.Equal(good) || !of.LastSaved.Equal(clock) {
+			t.Errorf("%s: %+v", reason, of)
+		}
+		if got := s.aboutToBeDeleted(domain(t, "a.test"), clock); got != (reason == api.BackupBeforeDeletion) {
+			t.Errorf("%s: about to be deleted: %v", reason, got)
+		}
+	}
+}
+
+// A recent backup only excuses that something else is at work with the site.
+func TestALockThatFailsIsNoBusySite(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	lock := s.at(siteLock(domain(t, "a.test")))
+	s.mustDo(errors.Join(os.RemoveAll(lock), os.MkdirAll(lock, 0o700)))
+	if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err == nil || strings.Contains(err.Error(), "still running") {
+		t.Fatalf("error = %v", err)
+	}
+	if place := s.backups(t, "").Places[0]; len(place.Failing) != 1 {
+		t.Errorf("nobody learns of it: %+v", place)
+	}
+}
+
 // A restore or a deletion that is running has just made a backup.
 func TestABusySiteWithAFreshBackupIsNoProblem(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -1817,6 +1996,232 @@ func TestABusySiteWithAFreshBackupIsNoProblem(t *testing.T) {
 		}
 		if err := s.RunBackups(t.Context(), quiet); err != nil {
 			t.Errorf("with a fresh one: %v", err)
+		}
+	})
+}
+
+// Somebody backs up a site by hand, which is saved here at once and then uploaded for hours. The run of everything finds it
+// at work, and what it notes then must not stay once that has ended well.
+func TestARunDoesNotBlameABackupByHand(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		s.now = time.Now
+		s.remote(t)
+		a := domain(t, "a.test")
+		failing := func(what string, want int) {
+			t.Helper()
+			for _, place := range s.backups(t, "").Places {
+				if len(place.Failing) != want {
+					t.Errorf("%s: %s: %+v", what, place.Name, place.Failing)
+				}
+			}
+		}
+		s.backUp(t)
+		time.Sleep(20 * time.Hour)
+		repos, err := s.repositories()
+		if err != nil {
+			t.Fatal(err)
+		}
+		release, err := s.acquire(t.Context(), siteLock(a))
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := s.now()
+		if err := s.recordSiteBackup(repos[0], a, siteOutcome{read: read}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(3 * time.Hour)
+		if err := s.RunBackups(t.Context(), quiet); err != nil {
+			t.Errorf("while it is uploaded: %v", err)
+		}
+		failing("while it is uploaded", 0)
+		// It takes so long that the last one in the other place is older than the schedule.
+		time.Sleep(3 * time.Hour)
+		if err := s.RunBackups(t.Context(), quiet); err == nil {
+			t.Error("a site without a recent backup was at work, and nobody says so")
+		}
+		if list := s.backups(t, ""); len(list.Places[0].Failing) != 0 || len(list.Places[1].Failing) != 1 {
+			t.Errorf("%+v", list.Places)
+		}
+		if err := s.recordSiteBackup(repos[1], a, siteOutcome{read: read}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		failing("once it has ended", 0)
+	})
+}
+
+// A site that has lost a database is saved but for that.
+func TestABackupWithoutALostDatabase(t *testing.T) {
+	s, _, m := backupServer(t)
+	clock := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	s.apply(phpSite(t, "b.test"))
+	s.createDB(t, "b.test", "blog", "blog")
+	s.backUp(t)
+	good := clock
+	delete(m.tables, "shop")
+	delete(m.tables, "blog")
+	clock = clock.Add(72 * time.Hour)
+	if err := s.RunBackups(t.Context(), quiet); err == nil {
+		t.Error("nobody has to know")
+	}
+	place := s.backups(t, "").Places[0]
+	if place.Own == nil || place.Own.Whole || place.Own.Error != "" || len(place.Failing) != 2 {
+		t.Fatalf("all sites have lost one, and the place is %+v, %+v", place.Own, place.Failing)
+	}
+	if of := place.Failing[0]; !of.LastSuccess.Equal(good) || !of.LastSaved.Equal(clock) || !slices.Equal(of.Lacks, []string{"shop"}) || !of.OfRun {
+		t.Errorf("%+v", of)
+	}
+	if one := s.backups(t, "a.test").Places[0].Site; one == nil || !one.LastSaved.Equal(clock) || len(one.Lacks) != 1 {
+		t.Errorf("asked for alone: %+v", one)
+	}
+}
+
+// What was noted about a site is not about another one that gets the name later.
+func TestAnotherSiteOfTheSameNameHasNoFailures(t *testing.T) {
+	s, _, _ := backupServer(t)
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := domain(t, "b.test")
+	s.apply(staticSite(t, "b.test"))
+	if err := s.recordSiteBackup(repos[0], b, siteOutcome{}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recordSiteBackup(repos[0], b, siteOutcome{err: errors.New("no")}, quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if place := s.backups(t, "").Places[0]; len(place.Failing) != 1 || place.Failing[0].LastSuccess.IsZero() {
+		t.Fatalf("%+v", place.Failing)
+	}
+	s.mustDo(s.delete(staticSite(t, "b.test")))
+	s.apply(staticSite(t, "b.test"))
+	of := func() *api.BackupSite { return s.backups(t, "b.test").Places[0].Site }
+	if got := of(); got != nil {
+		t.Errorf("the new one has %+v", got)
+	}
+	// Its first failure takes nothing over from there either.
+	if err := s.recordSiteBackup(repos[0], b, siteOutcome{err: errors.New("no")}, quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if got := of(); got == nil || got.Error != "no" || !got.LastSuccess.IsZero() || got.OfRun {
+		t.Errorf("%+v", got)
+	}
+	// A record of an earlier version has no UID, and is about the site that is there.
+	s.mustDo(s.changeBackupState(func(state *backupState) error {
+		state.place(api.BackupLocal).Sites["b.test"] = siteBackupState{Error: "old"}
+		return nil
+	}))
+	if got := of(); got == nil || got.Error != "old" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// The account comes first. A site that is created while a run comes to it has nothing to save yet.
+func TestASiteThatIsBeingCreatedIsNoFailure(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.apply(staticSite(t, "b.test"))
+	s.mustRemove(specPath(domain(t, "b.test")))
+	s.backUp(t)
+	place := s.backups(t, "").Places[0]
+	if len(place.Failing) != 0 || place.Own == nil || place.Own.Error != "" || slices.ContainsFunc(place.Sites, func(one api.BackupSite) bool { return one.Domain.String() == "b.test" }) {
+		t.Errorf("%+v", place)
+	}
+}
+
+// What cannot be noted for a site is said for the place, and by the job.
+func TestWhatCannotBeNotedIsSaid(t *testing.T) {
+	for name, fails := range map[string]error{"a backup that is there": nil, "one that has failed": errors.New("the table orders cannot be read")} {
+		run := &placeRun{sites: []string{"a.test", "b.test"}}
+		run.missed(domain(t, "a.test"), &unrecorded{fails, errors.New("no room for the state")})
+		got := run.result("x", time.Time{}, time.Now())
+		if got.Whole || !strings.Contains(got.Error, "a.test: ") || !strings.Contains(got.Error, "no room for the state") || fails != nil && !strings.Contains(got.Error, "the table orders") {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if want := map[bool]int{true: 1}[fails != nil]; run.failed != want {
+			t.Errorf("%s: %d have failed, want %d", name, run.failed, want)
+		}
+	}
+	// The same in a run: the dump of a site fails, and at that moment the state cannot be written, or the accounts cannot be
+	// read when it comes to the site. At the end of the run all is well.
+	for name, path := range map[string]string{"the state": backupStatePath, "the accounts": accountsPath} {
+		s, _, m := backupServer(t)
+		m.failDump = "the table orders is broken"
+		aside, away := s.at(path)+".aside", false
+		breaks := func() {
+			if !away {
+				s.mustDo(errors.Join(os.Rename(s.at(path), aside), os.Mkdir(s.at(path), 0o700)))
+				away = true
+			}
+		}
+		if path == backupStatePath {
+			s.mariadbDump = func(args []string) (string, error) {
+				breaks()
+				return m.dump(args)
+			}
+		}
+		err := s.RunBackups(t.Context(), func(text string) {
+			switch {
+			case text == "a.test" && path == accountsPath:
+				breaks()
+			case text == "The panel" && away:
+				s.mustDo(errors.Join(os.Remove(s.at(path)), os.Rename(aside, s.at(path))))
+			}
+		})
+		own := s.backups(t, "").Places[0].Own
+		if err == nil || !away || own == nil || own.Whole || !strings.Contains(own.Error, "a.test: ") || !strings.Contains(own.Error, "could not be recorded") || path == backupStatePath && !strings.Contains(own.Error, "the table orders") {
+			t.Errorf("%s: %v, %+v", name, err, own)
+		}
+	}
+	// The state of the backups cannot be written.
+	s, _, _ := backupServer(t)
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.RemoveAll(s.at(backupStatePath)), os.MkdirAll(s.at(backupStatePath+"/x"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	err = s.recordSiteBackup(repos[0], domain(t, "a.test"), siteOutcome{}, func(text string) { said = append(said, text) })
+	if _, ok := errors.AsType[*unrecorded](err); !ok || len(said) != 1 || !strings.Contains(said[0], "a.test") {
+		t.Errorf("%v, %q", err, said)
+	}
+}
+
+// A place whose list cannot be tidied up has a problem of its own.
+func TestAPlaceThatCannotBeTidiedUp(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.fail["snapshots "+localAddress] = "Fatal: no"
+	if err := s.RunBackups(t.Context(), quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if own := s.backups(t, "").Places[0].Own; own == nil || own.Error == "" || own.Whole || !own.LastSuccess.IsZero() {
+		t.Errorf("%+v", own)
+	}
+}
+
+// Whoever stops a run is no failure of the site that it was at.
+func TestARunThatIsStoppedNotesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		ctx, stop := context.WithCancel(t.Context())
+		go func() {
+			time.Sleep(time.Second)
+			stop()
+		}()
+		if err := s.RunBackups(ctx, quiet); !errors.Is(err, context.Canceled) {
+			t.Errorf("%v", err)
+		}
+		if place := s.backups(t, "").Places[0]; len(place.Failing) != 0 || !place.LastRun.IsZero() {
+			t.Errorf("%+v", place)
 		}
 	})
 }

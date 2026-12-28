@@ -161,9 +161,19 @@ type BackupPlace struct {
 	Keep BackupKeep
 	// AsksRetention: nothing expires there until root says for how long to keep backups.
 	AsksRetention bool
-	Site          *BackupSite
-	Failing       []BackupSite // whose last backup failed
-	Sites         []BackupSite // all, if no single one was asked for
+	// Own is how the place does itself, which a single site cannot change. It is nil before the first run of
+	// everything after an update from a version that did not tell the two apart.
+	Own     *PlaceItself
+	Site    *BackupSite
+	Failing []BackupSite // whose last backup failed
+	Sites   []BackupSite // all, if no single one was asked for
+}
+
+// PlaceItself is what the runs of everything say about a place without its sites, unless all of them failed.
+type PlaceItself struct {
+	LastSuccess time.Time
+	Error       string
+	Whole       bool // nothing could be saved there, of no site
 }
 
 // BackupKeep says which backups of each site stay in a place: all of the last days, and the newest one of
@@ -215,6 +225,12 @@ type BackupSite struct {
 	LastSuccess time.Time
 	Error       string // of the last one
 	Note        string // what the last one had to leave out
+	// LastSaved is LastSuccess, or later if a backup has everything but databases that MariaDB has lost. Lacks has these
+	// if the last one was like that.
+	LastSaved time.Time `json:",omitzero"`
+	Lacks     []string  `json:",omitempty"`
+	// OfRun: a run of everything has come to the site and has ended. Before that, nobody could expect a backup.
+	OfRun bool `json:",omitempty"`
 	// Newest is the newest snapshot of the site in the place, or nil. Only BackupPlace.Sites has it.
 	Newest *BackupSnapshot `json:",omitempty"`
 }

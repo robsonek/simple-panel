@@ -191,6 +191,21 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	}
 	says("its first refusal", path[1]+"/network/now", "Refused lately", "Port 3000 of this server", "To enter: port 3000")
 	says("its overview", path[1]+"/network/line", "Closed", "port 3000 of this server")
+
+	// The only button there is. The VM sends its questions for names somewhere else, so at first there is none.
+	aptGet(t, "install", "exim4-daemon-light")
+	mail := func() string { return php(t, spec, "python3 "+reachPath+" 'tcp 127.0.0.1 25'") }
+	if got := mail(); strings.Contains(got, "tcp 127.0.0.1 25: reached") {
+		t.Errorf("the mail server: %s", got)
+	}
+	says("a server that forwards", path[1]+"/network/now", "This server has containers, or rules that forward connections.", "exim4", "To enter: port 25")
+	output(t, nft, "delete", "table", "ip", "nat")
+	says("the mail server", path[1]+"/network/now", "exim4", "Allow : port 25 of this server")
+	allow := b.post(t, path[1]+"/network/allow-port", url.Values{"version": {versionOn(t, b.get(t, path[1]+"/network"))}, "port": {"25"}})
+	job(t, b, b.confirm(t, path[1]+"/network/allow-port", allow, "At port 25:</strong> Listening there today: exim4"), "Succeeded")
+	if got := mail(); !strings.Contains(got, "tcp 127.0.0.1 25: reached") {
+		t.Errorf("the mail server with an exception: %s", got)
+	}
 	checkHealthy(t, spec)
 	says("the new site is not in the recommendation", "/", recommendation)
 
