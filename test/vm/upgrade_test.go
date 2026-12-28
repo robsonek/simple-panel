@@ -22,6 +22,29 @@ import (
 // releasedDeb is the package of a release, which run.sh makes from its tag, see released_by there.
 func releasedDeb(version string) string { return "/tmp/simple-panel_released-" + version + ".deb" }
 
+// newestReleased returns the highest version among the packages of releases that run.sh has put here: other tests of the same run may
+// have asked for older ones.
+func newestReleased(t *testing.T) string {
+	t.Helper()
+	debs, err := filepath.Glob(releasedDeb("*"))
+	if err != nil || len(debs) == 0 {
+		t.Fatalf("no package of a release: %q, %v", debs, err)
+	}
+	version := ""
+	highest := []int{}
+	for _, deb := range debs {
+		var numbers [3]int
+		one := regexp.MustCompile(`released-(.*)\.deb$`).FindStringSubmatch(deb)[1]
+		if _, err := fmt.Sscanf(one, "%d.%d.%d", &numbers[0], &numbers[1], &numbers[2]); err != nil {
+			t.Fatalf("%s: %v", deb, err)
+		}
+		if slices.Compare(numbers[:], highest) > 0 {
+			version, highest = one, numbers[:]
+		}
+	}
+	return version
+}
+
 // blogApp has what matters of WordPress here: one file that answers every address, and one for what is
 // due.
 const (
@@ -443,10 +466,9 @@ pcntl_async_signals(true); $ends = false; pcntl_signal(SIGTERM, function () use 
 // The release changes with time, so this only does what every version since 0.5.0 can. The tests with a version in their name are for
 // what one release in particular has.
 func TestUpgradeFromTheNewestRelease(t *testing.T) {
-	deb := strings.TrimSpace(output(t, "/bin/sh", "-c", "ls /tmp/simple-panel_released-*.deb | sort -V | tail -n 1"))
-	_, version, _ := strings.Cut(strings.TrimSuffix(deb, ".deb"), "_released-")
+	version := newestReleased(t)
 	t.Logf("the newest release is %s", version)
-	b := setUpWith(t, deb, version)
+	b := setUpBy(t, version)
 	shop, other, static := openSpec(t, "shop.test", setupPHP), openSpec(t, "other.test", setupPHP), openSpec(t, "static.test", setupPHP)
 	for _, form := range []url.Values{
 		{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}},
