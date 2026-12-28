@@ -28,6 +28,7 @@ const (
 
 	lanIP, otherIP = "10.1.2.1", "10.1.2.3" // of this server and of another one, in a private network
 	internetIP     = "203.0.113.7"          // which stands for the internet
+	azureIP        = "168.63.129.16"        // where Azure tells its servers what to do, and has a name server
 )
 
 // listenScript greets whoever connects, over TCP and UDP, and writes each connection and packet to a file. An argument is a
@@ -167,12 +168,12 @@ func privateNetwork(t *testing.T) {
 	} {
 		output(t, "/usr/sbin/ip", strings.Fields(command)...)
 	}
-	for _, address := range []string{"172.20.0.3", "192.168.50.3", "100.64.0.9", "100.100.100.200", "169.254.169.254", internetIP} {
+	for _, address := range []string{"172.20.0.3", "192.168.50.3", "100.64.0.9", "100.100.100.200", "169.254.169.254", azureIP, internetIP} {
 		output(t, "/usr/sbin/ip", "-n", outside, "addr", "add", address+"/32", "dev", "lo")
 		output(t, "/usr/sbin/ip", "route", "add", address+"/32", "via", otherIP, "src", lanIP)
 	}
 	// 10.1.2.3 as NAT64 and 6to4 write it, and the secrets of a cloud.
-	for _, address := range []string{"64:ff9b::a01:203", "64:ff9b::a9fe:a9fe", "64:ff9b:1::5", "2002:a01:203::1", "fd00:ec2::254", "fd20:ce::254", "fec0::5", "2001:db8:7::7"} {
+	for _, address := range []string{"64:ff9b::a01:203", "64:ff9b::a9fe:a9fe", "64:ff9b::a83f:8110", "2002:a83f:8110::1", "64:ff9b:1::5", "2002:a01:203::1", "fd00:ec2::254", "fd20:ce::254", "fec0::5", "2001:db8:7::7"} {
 		output(t, "/usr/sbin/ip", "-n", outside, "addr", "add", address+"/128", "dev", "lo", "nodad")
 		output(t, "/usr/sbin/ip", "route", "add", address+"/128", "via", "fd00:5::2")
 	}
@@ -224,6 +225,10 @@ func ways(t *testing.T) (all []string, always, excepted map[string]bool) {
 
 	add(always, "tcp udp", otherIP+" 53", internetIP+" 3000", "2001:db8:7::7 3000", clientIP(3)+" 3000")
 	add(always, "ping", internetIP+" 0")
+	add(always, "tcp udp", azureIP+" 53")
+	add(nil, "tcp udp", azureIP+" 80")
+	add(nil, "tcp", azureIP+" 3000", "::ffff:"+azureIP+" 80", "64:ff9b::a83f:8110 80", "2002:a83f:8110::1 80")
+	add(nil, "ping", azureIP+" 0")
 	add(excepted, "tcp udp", otherIP+" 5432", "fd00:5::2 3000", "fd00:5::2 5433", "100.64.0.9 3000", "fec0::5 3000")
 	add(excepted, "ping", "fd00:5::2 0")
 	add(nil, "tcp udp", otherIP+" 5433", "10.1.2.4 5432", "172.20.0.3 3000", "192.168.50.3 3000", "fec0::5 5432",
