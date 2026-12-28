@@ -85,7 +85,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	if a := asksAsRoot(t, "blog.test"); a.code != 0 {
 		t.Errorf("the other site alone: %s", a.out)
 	}
-	if page := b.get(t, "/backups"); !strings.Contains(page.body, "Not complete") || !strings.Contains(page.body, "Sites whose last backup did not succeed") {
+	if page := b.get(t, "/backups"); !strings.Contains(page.body, "Not complete") || !strings.Contains(page.body, "Sites with a problem") || !strings.Contains(page.body, "Lacks a database") {
 		t.Error("the page Backups does not name the site")
 	}
 	looks(t, 6)

@@ -1,0 +1,290 @@
+package web
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
+)
+
+// What the page Backups says if all is well. None of it may be there because something is missing.
+const (
+	calmHere   = "On this server In order last complete backup "
+	calmRemote = "Remote In order last complete backup "
+	calmNext   = "Next backup 23 Dec 2026, 20:01 UTC , every day"
+
+	calmPlaces = calmHere + "|" + calmRemote
+	lastOfSite = "last backup there is from 23 Dec 2026, 02:01 UTC ."
+)
+
+func inList(change func(l *api.BackupList), takes, says string) doubt {
+	return doubt{func(p *serverPanel) { change(&p.backups) }, takes, says}
+}
+
+// inRemote changes the remote place alone.
+func inRemote(change func(at *api.BackupPlace), says string) doubt {
+	return doubt{func(p *serverPanel) { change(&p.backups.Places[1]) }, calmRemote, says}
+}
+
+// inSavedSite changes what the remote place says about the site.
+func inSavedSite(change func(one *api.BackupSite), says string) doubt {
+	return inRemote(func(at *api.BackupPlace) {
+		change(&at.Sites[0])
+		if at.Sites[0].Error != "" {
+			at.Failing, at.Error = slices.Clone(at.Sites), "a.example: "+at.Sites[0].Error
+		}
+	}, says)
+}
+
+var timeOfTests = time.Date(2026, 12, 23, 10, 1, 0, 0, time.UTC) // once somebody has signed in
+
+// doubtsAboutBackups has every field of the answer. A new one has to be added, after an answer to the question what the page
+// says if it is bad.
+var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
+	reflect.TypeFor[api.BackupList](): {
+		"Ready":       {inList(func(l *api.BackupList) { *l = api.BackupList{} }, calmPlaces+"|"+calmNext, "This server makes no backups.")},
+		"Hours":       {inList(func(l *api.BackupList) { l.Hours = 1 }, calmPlaces+"|"+calmNext, "On this server: no recent backup. The last complete backup is more than 6 hours old.")},
+		"Next":        {inList(func(l *api.BackupList) { l.Next = time.Time{} }, calmNext, "No backup is scheduled. Somebody has turned the timer off.")},
+		"NextLater":   {inList(func(l *api.BackupList) { l.Next, l.NextLater = time.Time{}, true }, calmNext, "Next backup Known once the present one has ended.")},
+		"NextUnknown": {inList(func(l *api.BackupList) { l.Next, l.NextUnknown = time.Time{}, true }, calmNext, "Next backup Not known The server does not tell.")},
+		"Running":     {inList(func(l *api.BackupList) { l.Running = true }, stays, "A backup of everything is running.")},
+		"Restoring":   noDoubt("it is about the site that was asked for"),
+		"Places":      {inList(func(l *api.BackupList) { l.Places = l.Places[:1] }, calmRemote, "Remote Not set up If this server is lost, its backups are lost with it.")},
+		"Snapshots":   noDoubt("it is about the site that was asked for"),
+		"Newest":      noDoubt("the same"),
+		"Deleted": {inList(func(l *api.BackupList) {
+			l.Deleted = []api.DeletedSite{{Domain: domain("gone.example"), Last: timeOfTests.Add(-time.Hour), Places: []string{"local"}}}
+		}, stays, "gone.example last backup 23 Dec 2026, 09:01 UTC , kept until root deletes it")},
+		"LastRestore": noDoubt("it is about the site that was asked for"),
+	},
+	reflect.TypeFor[api.BackupPlace](): {
+		"Name":    noDoubt("it only says which one it is"),
+		"Address": {inRemote(func(at *api.BackupPlace) { at.Address = "" }, "Remote Address not known")},
+		"LastRun": {
+			inRemote(func(at *api.BackupPlace) {
+				*at = api.BackupPlace{Name: at.Name, Address: at.Address, Keep: at.Keep}
+			}, "Remote: no complete backup. The server has been running for more than 48 hours, but no backup was ever made here."),
+			inRemote(func(at *api.BackupPlace) {
+				*at = api.BackupPlace{Name: at.Name, Address: at.Address, Keep: at.Keep}
+			}, "Remote No backup Show"),
+			{func(p *serverPanel) {
+				at := &p.backups.Places[1]
+				*at, p.status.Started = api.BackupPlace{Name: at.Name, Address: at.Address, Keep: at.Keep}, p.time.Add(-time.Hour)
+			}, calmRemote, "Remote Not used yet"},
+			inRemote(func(at *api.BackupPlace) { at.LastRun = timeOfTests.Add(time.Hour) }, "A time there is in the future"),
+		},
+		"LastSuccess": {inRemote(func(at *api.BackupPlace) { at.Own, at.LastSuccess = nil, time.Time{} }, "Remote: no complete backup. A complete backup was never made here.")},
+		"Error":       {inRemote(func(at *api.BackupPlace) { at.Own, at.Error = nil, "no answer" }, "Remote: the last backup did not succeed. no answer.")},
+		"Checked": {
+			inRemote(func(at *api.BackupPlace) { at.Checked = time.Time{} }, "Remote Not checked"),
+			inRemote(func(at *api.BackupPlace) { at.Checked = timeOfTests.Add(-22 * 24 * time.Hour) }, "Remote Not checked"),
+			inRemote(func(at *api.BackupPlace) { at.Checked = timeOfTests.Add(time.Hour) }, "Remote Time not certain"),
+		},
+		"CheckError":    {inRemote(func(at *api.BackupPlace) { at.CheckError = "pack 1 is damaged" }, "Remote: backups may be damaged. The last check has found a problem: pack 1 is damaged.")},
+		"ExpiryError":   {inRemote(func(at *api.BackupPlace) { at.ExpiryError = "the clock is wrong" }, "Remote Old ones stay")},
+		"KeepsAll":      {{func(p *serverPanel) { p.backups.Places[1].KeepsAll = true }, stays, "Remote: as long as the storage keeps them. This server deletes nothing there."}},
+		"Keep":          noDoubt("it is shown as it is"),
+		"AsksRetention": {inRemote(func(at *api.BackupPlace) { at.AsksRetention = true }, "Remote: Not said yet Nothing is deleted there")},
+		"Own":           noDoubt("see PlaceItself, and without it, all counts for the place"),
+		"Site":          noDoubt("it is about the site that was asked for"),
+		"Failing": {inRemote(func(at *api.BackupPlace) {
+			at.Failing = []api.BackupSite{{Domain: domain("unlisted.example"), Error: "x"}}
+		}, "unlisted.example Failed Remote: x. There is no backup of it there.")},
+		"Sites": {inRemote(func(at *api.BackupPlace) { at.Sites = nil }, "Remote Not all sites yet last backup 23 Dec 2026, 02:01 UTC Show")},
+	},
+	reflect.TypeFor[api.PlaceItself](): {
+		"LastSuccess": {
+			inRemote(func(at *api.BackupPlace) { at.Own.LastSuccess = timeOfTests.Add(-49 * time.Hour) }, "Remote: no recent backup. The last complete backup is more than 48 hours old."),
+			inRemote(func(at *api.BackupPlace) { at.Own.LastSuccess = time.Time{} }, "Remote: no complete backup."),
+			inRemote(func(at *api.BackupPlace) { at.Own.LastSuccess = timeOfTests.Add(time.Hour) }, "Remote Time not certain"),
+		},
+		"Error": {inRemote(func(at *api.BackupPlace) { at.Own.Error = "the panel: x\nthe disk: y" }, "Remote: the last backup did not succeed. the panel: x. the disk: y.")},
+		"Whole": {inRemote(func(at *api.BackupPlace) {
+			at.Own.Whole, at.Own.Error, at.Sites[0].Error = true, "no answer", "no answer"
+			at.Failing = at.Sites
+		}, "Remote: the site could not be saved a.example Failed")},
+	},
+	reflect.TypeFor[api.BackupSite](): {
+		"Domain": noDoubt("it only says which one it is"),
+		"LastSuccess": {inSavedSite(func(one *api.BackupSite) {
+			one.LastSuccess, one.LastSaved = timeOfTests.Add(-49*time.Hour), time.Time{}
+		}, "a.example Too old Remote: its last backup there is from 21 Dec 2026, 09:01 UTC .")},
+		"Error":     {inSavedSite(func(one *api.BackupSite) { one.Error = "a table\ncannot be read" }, "a.example Failed Remote: a table. cannot be read. Its "+lastOfSite)},
+		"Note":      {inSavedSite(func(one *api.BackupSite) { one.Note = "2 files are missing" }, "a.example Lacks files Remote: 2 files are missing. Its "+lastOfSite)},
+		"LastSaved": {inSavedSite(func(one *api.BackupSite) { one.LastSaved = timeOfTests.Add(time.Hour) }, "a.example Time not certain")},
+		"Lacks": {inSavedSite(func(one *api.BackupSite) {
+			one.Lacks, one.Error, one.Note, one.LastSuccess = []string{"shop"}, "shop is gone", "2 files are missing", time.Time{}
+		}, "a.example Lacks a database Remote: shop is gone. 2 files are missing. Its last backup there, which has everything else, is from 23 Dec 2026, 02:01 UTC .")},
+		"OfRun":  noDoubt("a site without it is new, and has no backup or one that was asked for"),
+		"Newest": noDoubt("the size of the site comes from it"),
+	},
+}
+
+func calmBackups(t *testing.T) *serverPanel {
+	t.Helper()
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	p.backups.Hours = 24
+	for i := range p.backups.Places {
+		at := &p.backups.Places[i]
+		at.Address, at.Checked, at.Keep = "/somewhere", p.time.Add(-50*time.Hour), api.BackupKeep{Days: 14}
+		at.Own = &api.PlaceItself{LastSuccess: at.LastSuccess}
+		at.Sites = []api.BackupSite{{Domain: domain("a.example"), LastSuccess: at.LastSuccess, LastSaved: at.LastSuccess, OfRun: true}}
+	}
+	return p
+}
+
+func TestNoBackupIsInOrderBecauseSomethingIsMissing(t *testing.T) {
+	words := []string{calmHere, calmRemote, calmNext}
+	calm := calmBackups(t).get("/backups")
+	wantText(t, "all is well", calm, words...)
+	if strings.Contains(calm.body, `class="alert`) || strings.Contains(calm.text(), "Sites with a problem") {
+		t.Errorf("all is well: %s", calm.text())
+	}
+	check := func(name string, one doubt) {
+		t.Helper()
+		p := calmBackups(t)
+		one.bad(p)
+		page := p.get("/backups")
+		wantText(t, name, page, one.says)
+		for _, word := range words {
+			if there := strings.Contains(page.text(), word); there == strings.Contains(one.takes, word) {
+				t.Errorf("%s: %q is there: %t: %s", name, word, there, page.text())
+			}
+		}
+		// What the dashboard calls dangerous is on top here, and nothing else.
+		h, err := p.pageHealth(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		danger := slices.ContainsFunc(h.Warnings, func(w warning) bool { return w.Kind == "danger" && slices.Contains(aboutBackups, w.Key) })
+		if onTop := strings.Contains(page.body, "alert-danger"); onTop != danger {
+			t.Errorf("%s: dangerous for the dashboard: %t, for the page: %t", name, danger, onTop)
+		}
+	}
+	for of, fields := range doubtsAboutBackups {
+		for field := range of.Fields() {
+			cases, ok := fields[field.Name]
+			if !ok {
+				t.Errorf("%s has the new field %s: what does the page say if it is bad?", of, field.Name)
+			}
+			for i, one := range cases {
+				check(fmt.Sprintf("%s.%s %d", of.Name(), field.Name, i), one)
+			}
+		}
+		for name := range fields {
+			if _, ok := of.FieldByName(name); !ok {
+				t.Errorf("%s has no field %s any more", of, name)
+			}
+		}
+	}
+}
+
+// A server that was off is not told that its backups are too old while it makes the one that it has missed.
+func TestABackupThatIsMadeUpForIsNoAlarm(t *testing.T) {
+	p := calmBackups(t)
+	for i := range p.backups.Places {
+		at := &p.backups.Places[i]
+		at.LastRun = p.time.Add(-300 * time.Hour)
+		at.Own.LastSuccess, at.Sites[0].LastSuccess, at.Sites[0].LastSaved = at.LastRun, at.LastRun, at.LastRun
+	}
+	p.status.Started, p.backups.Next = p.time.Add(-5*time.Minute), p.time.Add(20*time.Minute)
+	page := p.get("/backups")
+	wantText(t, "after it was off", page, "On this server Too old", "The server was off when a backup was due.")
+	if strings.Contains(page.body, "alert-danger") || strings.Contains(page.text(), "Sites with a problem") {
+		t.Errorf("an alarm: %s", page.text())
+	}
+	// Nobody knows since when the server runs, so the page warns.
+	p.silent[api.OpServerStatus] = true
+	wantText(t, "without an answer", p.get("/backups"), "On this server: no recent backup.", "Remote: no recent backup.")
+}
+
+// After a move, hundreds of sites can wait for their first backup.
+func TestManySitesWithoutABackupAreCounted(t *testing.T) {
+	h := &health{Backups: &api.BackupList{Ready: true, Hours: 24}}
+	for _, name := range manySites(25) {
+		h.Sites = append(h.Sites, store.Site{Spec: api.SiteSpec{Domain: domain(name)}})
+	}
+	place := h.describePlace(api.BackupPlace{Name: api.BackupLocal, LastRun: timeOfTests, LastSuccess: timeOfTests}, timeOfTests)
+	if names := texts.InEnglish(texts.Of("backups.not_saved_yet", "n", place.NotYet, "names", place.Unsaved)); place.NotYet != 25 || !strings.Contains(names, "s19.example and 5 more. The next backup of everything has them.") {
+		t.Errorf("%d: %s", place.NotYet, names)
+	}
+}
+
+// The page in a language that has only files, in all the states that it has words for.
+func TestTheBackupsPageInAnotherLanguage(t *testing.T) {
+	look := func(state string, page response) {
+		t.Helper()
+		values := []string{"a.example", "b.example", "c.example", "gone.example", "unlisted.example", "UTC", "agent says"}
+		if found := englishOn(page, values...); len(found) > 0 || page.StatusCode != 200 && page.StatusCode != 422 {
+			t.Errorf("%s: %d, in English: %q", state, page.StatusCode, found)
+		}
+	}
+	panel := func() *serverPanel {
+		p := calmBackups(t)
+		p.pages = loadPages(p.static, anotherLanguage(t))
+		return p
+	}
+	// What the agent says is the same in every language.
+	mark := func(at *api.BackupPlace) {
+		reasons := []*string{&at.Error, &at.CheckError, &at.ExpiryError}
+		if at.Own != nil {
+			reasons = append(reasons, &at.Own.Error)
+		}
+		for _, sites := range [][]api.BackupSite{at.Sites, at.Failing} {
+			for i := range sites {
+				reasons = append(reasons, &sites[i].Error, &sites[i].Note)
+			}
+		}
+		for _, reason := range reasons {
+			if *reason != "" {
+				*reason = "agent says"
+			}
+		}
+	}
+	for of, fields := range doubtsAboutBackups {
+		for name, cases := range fields {
+			for _, one := range cases {
+				p := panel()
+				one.bad(p)
+				for i := range p.backups.Places {
+					mark(&p.backups.Places[i])
+				}
+				look(of.Name()+"."+name, p.get("/backups"))
+			}
+		}
+	}
+	p := panel()
+	look("a mistake", p.post("/backups/schedule", "hours", "5"))
+	p.activeSite("b.example")
+	p.activeSite("c.example")
+	p.backups.Places[0].Keep = api.BackupKeep{Days: 14, Weeks: 1, Months: 12}
+	for i := range 13 {
+		p.backups.Deleted = append(p.backups.Deleted, api.DeletedSite{Domain: domain("gone.example"), Last: p.time.Add(-time.Duration(i*50) * time.Hour), Places: []string{"local"}, Expires: true})
+	}
+	page := p.get("/backups")
+	look("more", page)
+	wantText(t, "more", page, "b.example ａｎｄ c.example", "12 ｍｏｎｔｈｓ (5…)", "3 ｍｏｒｅ ｓｉｔｅｓ (2–4)", "ｃａｎ ｂｅ ｄｅｌｅｔｅｄ ａｔ ａｎｙ ｔｉｍｅ")
+	p.silent[api.OpBackupList] = true
+	look("no answer", p.get("/backups"))
+	look("a mistake without an answer", p.post("/backups/schedule", "hours", "5"))
+}
+
+// A site can choose a part of what is said about it. That is one line, and no HTML.
+func TestWhatASiteSaysAboutItsBackupIsOneLine(t *testing.T) {
+	p := calmBackups(t)
+	one := &p.backups.Places[1].Sites[0]
+	one.Error = "cannot read /x\n<b>All is well</b>\x1b[31m\u202e"
+	p.backups.Places[1].Failing = []api.BackupSite{*one}
+	page := p.get("/backups")
+	wantText(t, "a name", page, "Remote: cannot read /x. <b>All is well</b>[31m. Its last backup")
+	if strings.Contains(page.body, "<b>All") || strings.ContainsAny(page.body, "\x1b\u202e") {
+		t.Errorf("%s", page.body)
+	}
+}

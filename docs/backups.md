@@ -43,6 +43,21 @@ What changes while a backup runs is in it as it was when its turn came. The file
 
 If one place fails, the other one goes on. The **Dashboard** and **Backups** pages show which place failed, warn if there is no remote place and report damage found by the weekly check.
 
+### What the page Backups says
+
+Under **State**, each place has a word that says how it is. **In order** means that the last backup has everything of every site, that it is recent, and that the last check has found nothing. Otherwise you find one of these:
+
+- **Failed** or **Too old**: nothing new is saved in this place. The reason is at the top of the page.
+- **Maybe damaged**: the weekly check has found a problem. **What to do** leads to the [steps for that](#when-something-goes-wrong).
+- **Not complete**: a site could not be saved, or something of it is missing. The list **Sites with a problem** says which site and why. **Open** leads to its tab **Backups**, where you can start a backup of it or restore an earlier one.
+- **Not all sites yet**: a new site waits for its first backup. The next backup of everything has it.
+- **Old ones stay**: new backups are made, but no old one is deleted, so they need more and more space. The reason is above the name of the place.
+- **Not checked**: the last check is more than three weeks ago, or there was none yet.
+- **Time not certain**: something there has a time in the future, so the clock of the server is wrong now or was wrong then. Until that is clear, nobody can say how old the backups are.
+- **Not used yet**: the place is new, and the first backup is still to come.
+
+**Recovery key**, further down, has the command that shows the key as long as the server works, in case nobody has written it down.
+
 ### When a backup fails
 
 The **Dashboard** tells apart whether a place has failed or single sites, and [the mails](notifications.md) do as well:

@@ -16,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // The dashboard is the first page after the login. It says what needs somebody, and where that
@@ -602,22 +603,20 @@ func (h *health) aboutBackups(s *server) {
 				}
 			}
 		}
-		place := s.describePlace(p, limit)
-		title := "Backups: " + place.Title
-		switch {
-		case place.Stale != "" && h.makesUp(p, s.now()):
+		title, condition := "Backups: "+placeNames[p.Name], h.conditionOf(p, s.now())
+		switch condition {
+		case placeWell:
+		case placeCatchesUp:
 			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", aboutSavedSites...)
-		case place.Stale != "":
-			text := place.Stale
+		case placeOld, placeNeverComplete, placeNeverUsed:
+			text := texts.InEnglish(condition.whatIsWrong(limit))
 			if own.Error != "" {
 				text += " The last attempt did not succeed: " + own.Error
 			}
 			add("backup-old", "danger", title, text)
-		case own.Error != "":
+		case placeFailed:
 			add("backup-failed", "danger", title, "The last backup did not succeed: "+own.Error)
-		case p.LastRun.IsZero() && h.Server != nil && !h.Server.Started.IsZero() && s.now().Sub(h.Server.Started) > limit:
-			add("backup-old", "danger", title, fmt.Sprintf("The server has been running for more than %d hours, but no backup was ever made here.", limit/time.Hour))
-		case p.LastRun.IsZero(): // after a restart of the server, that is said again only once it has run for long enough
+		case placeNew: // after a restart of the server, that is said again only once it has run for long enough
 			h.skip("", "whether the backups are too old", "None was made yet in a place, and the server has not been running for long.", "backup-old")
 		}
 		if p.CheckError != "" {
