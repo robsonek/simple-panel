@@ -205,6 +205,12 @@ func TestTheButtonsOnTop(t *testing.T) {
 		}
 		tt.service.State = api.ServiceRuns
 	}
+	// The other site has a row of its own as well, and that is not the one.
+	p.services.Services[first].State, b.Disabled = api.ServiceStopped, true
+	if text, _, bar := top(); !strings.HasSuffix(text, "Start PHP of a.example") || bar.form(restart).Get("site") != fmt.Sprint(sites[0].ID) {
+		t.Errorf("the first of two sites: %q sends %v", text, bar.form(restart))
+	}
+	p.services.Services[first].State, b.Disabled = api.ServiceRuns, false
 	// Several sites lead to their rows, and each of these has its own button.
 	b.State, p.services.Services[first].State = api.ServiceFailed, api.ServiceFailed
 	if text, link, bar := top(); link != "#services-title" || !strings.Contains(text, "PHP of 2 sites does not run. These sites show only errors. Show them") || strings.Contains(bar.body, "<form") {
@@ -841,6 +847,12 @@ func TestTheServerPageNamesOnlyWhatIsUnknownAboutIt(t *testing.T) {
 	}
 	if page := p.get("/server").text(); strings.Contains(page, "could not be checked:") {
 		t.Errorf("%s", page)
+	}
+	h := new(health)
+	h.cannotCheckAt("a.example", "how its programs run", "x")
+	h.cannotCheck("something new", "x")
+	if here := fmt.Sprint(h.unknownHere()); strings.Contains(here, "programs") || !strings.Contains(here, "something new") {
+		t.Errorf("%s", here)
 	}
 	for op, want := range map[string]string{
 		api.OpServiceList: "the services", api.OpUpdatesList: "the updates", api.OpFileList: "the files of the panel", api.OpSiteCheck: "the sites",
