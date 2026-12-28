@@ -491,4 +491,7 @@ type SSHStatus struct {
 	// Stale means that all of this is what the files say, and that they were changed after
 	// the running server has read them.
 	Stale bool
+	// OtherPort: the files have other ports than those at which the running server listens, or nobody can tell. If it reads
+	// them, the firewall may let nobody in any more, so the setup has to look at that first.
+	OtherPort bool `json:",omitempty"`
 }

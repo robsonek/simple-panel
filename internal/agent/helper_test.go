@@ -224,6 +224,13 @@ func (s *server) alone() {
 	s.guard = func() error { return nil }
 	s.nameLook = func() (nameState, error) { return nameState{}, nil }
 	s.bridges = func() ([]netip.Prefix, error) { return nil, nil }
+	s.changed = func(path string) (time.Time, error) { // the time that a test can set
+		info, err := os.Stat(path)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return info.ModTime(), nil
+	}
 	s.asNginx = func(ctx context.Context, name string) ([]netip.Addr, bool) {
 		found, err := s.lookup(ctx, name)
 		return found, err == nil

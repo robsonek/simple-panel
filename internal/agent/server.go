@@ -68,9 +68,13 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		}
 		status.Exceptions = append(status.Exceptions, line.InBlock())
 	}
-	if status.Stale, err = sshd.Stale(ctx, a.run, a.at("/")); err != nil {
+	if status.Stale, err = sshd.Stale(ctx, a.run, a.at("/"), a.changed); err != nil {
 		slog.Warn("cannot tell whether the SSH server has read its files", "error", err)
 		status.Unclear = true
+	}
+	if status.OtherPort, err = sshd.OtherPort(a.at("/"), conf.Ports()); err != nil {
+		slog.Warn("cannot tell at which ports the SSH server listens", "error", err)
+		status.OtherPort = true
 	}
 	if status.Down, err = a.noSSHServer(ctx); err != nil {
 		slog.Warn("cannot tell whether an SSH server runs", "error", err)

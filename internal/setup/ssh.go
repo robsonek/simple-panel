@@ -221,7 +221,7 @@ func (s *Setup) sshUnread(ctx context.Context, conf sshd.Config) (bool, error) {
 // sshStale says how one can see that the running sshd has not read its files as they are
 // now, or returns "".
 func (s *Setup) sshStale(ctx context.Context, conf sshd.Config) (string, error) {
-	stale, err := sshd.Stale(ctx, s.run, s.at("/"))
+	stale, err := sshd.Stale(ctx, s.run, s.at("/"), s.changedAt)
 	if err != nil {
 		return "", err
 	}

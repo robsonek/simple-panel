@@ -54,8 +54,13 @@ func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 			"The panel cannot tell whom. If you do not want that, remove these lines:\n"+strings.Join(ssh.Exceptions, "\n"), "")
 		warnings[len(warnings)-1].Names = ssh.Exceptions // the command has the text on one line
 	}
-	if ssh.Stale {
-		add("ssh-old-config", "warning", "Somebody has changed the files of the SSH server, and it has not read them since",
+	const stale = "Somebody has changed the files of the SSH server, and it has not read them since"
+	switch {
+	case ssh.Stale && ssh.OtherPort:
+		add("ssh-old-config", "warning", stale,
+			"They have another port than the one at which it listens, or nobody can tell. Do not have it read them yet: the firewall may not let you in there. Run this command first, which looks at that and says what to do next. Keep the session open until you have logged in with another one:", "sudo simple-panel setup")
+	case ssh.Stale:
+		add("ssh-old-config", "warning", stale,
 			"What it accepts can therefore be different from what the panel shows. To make it read them, run:", "sudo systemctl reload ssh")
 	}
 	if ssh.Down {
