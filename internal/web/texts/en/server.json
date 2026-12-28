@@ -46,6 +46,7 @@
   "disk_with": "Disk with {path}",
   "what_is_on_it": "what is on it",
   "restart_server": "Restart the server",
+  "no_restart": "The server cannot be restarted here at present.",
   "restart_again": "The server can be restarted here again at {time}.",
 
   "services": "Services",
@@ -129,6 +130,7 @@
   "automatic": "Automatic",
   "blocked": "Blocked",
   "waiting": "Waiting",
+  "waits_for_installation": "Waits until the installation is finished",
   "always_on": "Always on",
   "only_yours": "Only the packages that a file of your own names",
   "turn_off": "Turn off",
