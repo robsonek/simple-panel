@@ -243,16 +243,20 @@ func TestUpgradeFrom040WithAPerson(t *testing.T) {
 	installDeb(t, newDeb)
 	within(t, time.Minute, "the guard is there", exists(guardPin))
 	within(t, time.Minute, "the rules for the network are there", tableLoaded)
-	// New sites are closed, which is when the range begins to count.
-	b.jobSucceeds(t, "a closed site", b.post(t, "/sites", url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	within(t, 30*time.Second, "a closed site is closed", func() bool { return can(*siteCredential(t, phpSpec(t, "new.test", setupPHP))) == "end\n" })
+	// The range begins to count with the first closed site.
+	closed := phpSpec(t, "new.test", setupPHP)
+	closed.Network.Closed = true
+	mustApply(t, closed)
+	if got := can(*siteCredential(t, closed)); got != "end\n" {
+		t.Errorf("a closed site can: %q", got)
+	}
 	if got := can(jan); got != allOfIt {
 		t.Errorf("after the update he can: %q", got)
 	}
 	logsIn("after the update")
 	runs.Process.Kill()
 	for i, line := range strings.SplitAfter(all.String(), "\n") {
-		if line != "" && strings.HasSuffix(line, "\n") && !strings.HasSuffix(line, before) && line != allOfIt && !strings.HasSuffix(line, "mptcp name app end\n") {
+		if line != "" && strings.HasSuffix(line, "\n") && !strings.HasSuffix(line, before) {
 			t.Errorf("in round %d he could only: %q", i, line)
 		}
 	}
