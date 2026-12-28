@@ -379,7 +379,7 @@ func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 	}
 	switch req.Listed = now.Pending; {
 	case err != nil:
-		return s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_nothing_installed", "problem", agentProblem(err)))
+		return s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_nothing_installed", "problem", aboutAgent(err)))
 	case len(req.Sources) == 0:
 		req.Listed = now.Repair
 	case now.Unknown != "":
@@ -458,7 +458,7 @@ func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (descript
 	asked := changedFile(r)
 	list, err := callAgent[api.FileList](r.Context(), s, api.OpFileList, struct{}{})
 	if err != nil {
-		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_nothing_written", "problem", agentProblem(err)))
+		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_nothing_written", "problem", aboutAgent(err)))
 	}
 	i := slices.IndexFunc(list.Changed, func(f api.ChangedFile) bool { return f.Path == asked.Path })
 	if i < 0 {
@@ -513,7 +513,7 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 		if err == nil {
 			err = errors.New("no boot ID")
 		}
-		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_not_restarted", "problem", agentProblem(err)))
+		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_not_restarted", "problem", aboutAgent(err)))
 	}
 	if status.Boot != r.PostForm.Get("boot") {
 		return "", false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.has_restarted"))
