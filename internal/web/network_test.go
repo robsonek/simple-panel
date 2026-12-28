@@ -1075,3 +1075,14 @@ func TestThePlatformOfAzureIsNoException(t *testing.T) {
 		t.Errorf("%v: the rules leave this out", addresses)
 	}
 }
+
+// Programs say it in different words, and the owner looks for those of the page.
+func TestThePagesNameWhatIsInTheLog(t *testing.T) {
+	const words = `"Connection refused" or "Could not connect to server"`
+	p := newNetworkPanel(t)
+	wantText(t, "the closing", p.change(p.get(p.path), p.path+"/close"), "its log most likely has "+words)
+	p.set(api.NetworkSpec{Closed: true})
+	wantText(t, "a closed site", p.get(p.path), "its log most likely has "+words+", with an address and a port. Allow just that below.")
+	p.set(closedExcept([]string{"25"}))
+	wantText(t, "a removal", p.change(p.get(p.path), p.path+"/remove", "exception", "port 25 of this server"), "What needs it gets "+words)
+}

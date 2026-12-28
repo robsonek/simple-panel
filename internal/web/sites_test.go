@@ -586,7 +586,7 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 	})
 	site, static := p.activeSite("a.example"), p.activeSite("b.example", "kind", "static")
 	page := p.get(sitePath(site) + "/server")
-	wantText(t, "PHP", page, "no files yet", "Add your SSH key", "/var/www/a.example/public", "create a database", "such as a mail server at 127.0.0.1 , PostgreSQL or a Redis of your own, allow that .")
+	wantText(t, "PHP", page, "no files yet", "Add your SSH key", "/var/www/a.example/public", "create a database", "such as a mail server at 127.0.0.1 , PostgreSQL or a Redis of your own, allow that . Until then it gets \"Connection refused\" or \"Could not connect to server\" there.")
 	if !strings.Contains(page.body, `href="`+sitePath(site)+`/network"`) {
 		t.Errorf("no way to its network: %s", page.body)
 	}
