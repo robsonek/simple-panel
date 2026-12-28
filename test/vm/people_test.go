@@ -231,7 +231,8 @@ func TestUpgradeFrom040WithAPerson(t *testing.T) {
 	if got := can(jan); got != before {
 		t.Fatalf("before the update he can: %q", got)
 	}
-	runs := exec.Command("/bin/sh", "-c", "while :; do python3 "+personPath+"; sleep 0.1; done")
+	runs := exec.Command("/bin/bash", "-s")
+	runs.Stdin = strings.NewReader("while :; do python3 " + personPath + "; sleep 0.1; done")
 	runs.SysProcAttr = &syscall.SysProcAttr{Credential: &jan}
 	all := &lockedBuffer{}
 	runs.Stdout = all

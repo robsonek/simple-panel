@@ -29,6 +29,7 @@ var maySeeSites = map[string]string{
 	// The directory itself, whose parent belongs to root.
 	"agent.ensureSiteDirs: names, ensureDir": "creates it, or corrects its owner and mode; the others are not of the site",
 	"agent.checkState: names":                "whether it is there, before a site is created",
+	"agent.keepsNumber: names":               "whether it is there: then its files have the number of the site",
 	"agent.filesGone: names":                 "whether it is there",
 	"agent.settledState: names":              "whether it is there",
 	"agent.drift: names":                     "its owner and mode, and whether the directory of all sites is a link",
