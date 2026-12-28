@@ -11,15 +11,17 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 const source = "en"
 
 // entry is one text of a language.
 type entry struct {
-	forms  map[string][]part // by category, or only one with the name ""
-	plural *plural           // nil if it does not depend on a number
-	names  []string          // of the values that it takes
+	language *Language         // in which it is
+	forms    map[string][]part // by category, or only one with the name ""
+	plural   *plural           // nil if it does not depend on a number
+	names    []string          // of the values that it takes
 }
 
 // own are the texts that this package needs itself, and their values.
@@ -32,20 +34,60 @@ var own = map[string][]string{
 }
 
 // Own reports whether this package uses a text itself.
-func Own(key string) bool { return strings.HasPrefix(key, "language.") }
+func Own(key string) bool {
+	_, ok := own[key]
+	return ok
+}
 
-// Load reads all languages, by their tags. Its error names everything that is wrong with them: a text
-// that cannot be read, or one of another language that has other values, links or code than the English
-// one, or that English does not have. What another language lacks is English there.
+// checkOwn looks at the texts that this package needs. They change dates and numbers on every page, so
+// what cannot be a date or a number is refused.
+func (l *Language) checkOwn() error {
+	for key := range l.entries {
+		if strings.HasPrefix(key, "language.") && !Own(key) {
+			return fmt.Errorf("%s: nothing uses %s", l.Tag, key)
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(own)) {
+		e := l.entries[key]
+		if e == nil {
+			return fmt.Errorf("%s: %s is missing", l.Tag, key)
+		}
+		var once []string
+		for _, p := range e.forms[""] {
+			if p.kind != words {
+				once = append(once, p.text)
+			}
+		}
+		if slices.Sort(once); e.plural != nil || !slices.Equal(once, own[key]) {
+			return fmt.Errorf("%s: %s needs each of the values %q once, and nothing else", l.Tag, key, own[key])
+		}
+	}
+	months := strings.Fields(l.entries["language.months"].forms[""][0].text)
+	if slices.ContainsFunc(months, func(month string) bool { return strings.ContainsFunc(month, unicode.IsDigit) }) ||
+		len(slices.Compact(slices.Sorted(slices.Values(months)))) != 12 || len(months) != 12 {
+		return fmt.Errorf("%s: language.months are not twelve different words without digits", l.Tag)
+	}
+	if sign := l.entries["language.thousands"].forms[""][0].text; !slices.Contains(thousands, sign) {
+		return fmt.Errorf("%s: language.thousands is %q, and can be one of %q", l.Tag, sign, thousands)
+	}
+	return nil
+}
+
+// thousands are the signs that are between them in some language: also a space, and a narrow one, at which
+// no line ends. Where a language writes 1000 without a sign, as Polish does, that cannot be said yet.
+var thousands = []string{",", ".", "'", "’", "\u00a0", "\u202f"}
+
+// Load reads all languages, by their tags. Its error names what is wrong in English, or if that is right, in
+// all other languages: for each text the first thing that is wrong with it. That is a text that cannot be
+// read, or one of another language that has other values, links or code than the English one, or that
+// English does not have. What another language lacks is English there, but for language.json.
 func Load(files fs.FS) (map[string]*Language, error) {
 	english, err := loadLanguage(files, source)
 	if err != nil {
 		return nil, err
 	}
-	for key, names := range own {
-		if e := english.entries[key]; e == nil || !slices.Equal(e.names, names) {
-			return nil, fmt.Errorf("%s: %s is missing, or takes other values than %q", source, key, names)
-		}
+	if err := english.checkOwn(); err != nil {
+		return nil, err
 	}
 	languages := map[string]*Language{source: english}
 	dirs, err := fs.ReadDir(files, ".")
@@ -62,13 +104,8 @@ func Load(files fs.FS) (map[string]*Language, error) {
 			wrong = append(wrong, err)
 			continue
 		}
-		wrong = append(wrong, l.follow(english))
+		wrong = append(wrong, l.checkOwn(), l.follow(english))
 		languages[l.Tag] = l
-	}
-	for _, l := range languages {
-		if months := l.entries["language.months"].forms[""]; len(months) != 1 || len(strings.Fields(months[0].text)) != 12 {
-			wrong = append(wrong, fmt.Errorf("%s: language.months has not twelve words", l.Tag))
-		}
 	}
 	return languages, errors.Join(wrong...)
 }
@@ -91,7 +128,7 @@ func (l *Language) follow(english *Language) error {
 	}
 	for key, e := range english.entries {
 		if l.entries[key] == nil {
-			l.entries[key] = e // with the plurals of English
+			l.entries[key] = e // which stays English in all: plurals, months, and other texts in it
 		}
 	}
 	return errors.Join(wrong...)
@@ -140,6 +177,7 @@ func loadLanguage(files fs.FS, dir string) (*Language, error) {
 				wrong = append(wrong, fmt.Errorf("%s: %s: %w", path, key, err))
 				continue
 			}
+			e.language = l
 			l.entries[page+"."+key] = e
 		}
 	}
@@ -210,6 +248,10 @@ func readMembers(in *json.Decoder, member func(name string, value json.Token) er
 	return err
 }
 
+func invisible(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
 func newEntry(forms map[string]string, rule plural) (*entry, error) {
 	e := &entry{forms: map[string][]part{}}
 	for _, category := range slices.Sorted(maps.Keys(forms)) {
@@ -220,7 +262,9 @@ func newEntry(forms map[string]string, rule plural) (*entry, error) {
 		case strings.Trim(words, " \t\r\n") != words:
 			return nil, errors.New("it begins or ends with a space, so it is a piece of a sentence")
 		case markup.MatchString(words):
-			return nil, fmt.Errorf("%q is HTML", markup.FindString(words))
+			return nil, fmt.Errorf("%q is HTML, and a sign that is meant comes in as a value", markup.FindString(words))
+		case strings.ContainsFunc(words, invisible):
+			return nil, errors.New("it has a sign that nobody sees, or that turns the direction of the text")
 		}
 		parts, err := parse(words)
 		if err != nil {
@@ -228,7 +272,9 @@ func newEntry(forms map[string]string, rule plural) (*entry, error) {
 		}
 		e.forms[category] = parts
 	}
-	if _, single := e.forms[""]; !single {
+	if parts, single := e.forms[""]; single && slices.Contains(content(parts), "{n}") {
+		return nil, errors.New("it shows the number {n}, so it needs a form for each category")
+	} else if !single {
 		if wrong := rule.lacks(e.forms); wrong != "" {
 			return nil, errors.New(wrong)
 		}
