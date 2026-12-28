@@ -111,7 +111,7 @@
   {{end -}}
 </nav>
 {{template "site-wait" .Wait}}
-{{with .Notice}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
 {{with .Unsupported -}}
 <div class="alert alert-warning" role="status">{{.}} <a href="/sites/{{$.ID}}/settings">Choose a newer version.</a></div>
 {{- end}}

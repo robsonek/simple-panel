@@ -261,8 +261,8 @@ func largeForm(bytes int64) routeOption { return func(rt *route) { rt.maxBody = 
 // do not keep the session alive, or it would never end while nobody is there.
 func automatic(rt *route) { rt.automatic = true }
 
-// destructive makes a POST route ask for a fresh code before every request that
-// reaches the handler. The text says what the code confirms, for example
+// destructive makes a POST route ask for a fresh code, or for a passkey in its place, before every
+// request that reaches the handler. The text says what the code confirms, for example
 // "Delete the site".
 //
 // That is for whatever destroys something, and for whatever gives somebody more than the
@@ -324,7 +324,7 @@ func (s *server) handle(pattern string, h handler, options ...routeOption) {
 	if rt.destructive != "" && (rt.public || !strings.HasPrefix(pattern, "POST ")) {
 		panic(fmt.Sprintf("web: %s: only a private POST route can be destructive", pattern))
 	}
-	if rt.asks != "" && (rt.public || rt.destructive != "" || rt.prepare == nil || !strings.HasPrefix(pattern, "POST ")) {
+	if rt.asks != "" && (rt.public || rt.destructive != "" || rt.prepare == nil || rt.askAgain != nil || !strings.HasPrefix(pattern, "POST ")) {
 		panic(fmt.Sprintf("web: %s: only a private POST route that says what it does and needs no code can ask", pattern))
 	}
 	s.routes = append(s.routes, rt)

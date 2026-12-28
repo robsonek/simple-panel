@@ -39,6 +39,7 @@
     {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code"
       "hint" codeHint)}}
     <div><button class="btn btn-danger">Delete site</button></div>
+    {{template "confirm-passkey" $}}
   </section>
 </fieldset>
 </form>
