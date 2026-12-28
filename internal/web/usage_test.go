@@ -219,6 +219,12 @@ func TestWhatIsNotKnownOnADisk(t *testing.T) {
 			onTheirOwn(u)
 			u.Sites[0].Last.Databases, u.Sites[0].Last.Unknown = nil, []string{api.UseDatabases}
 		}, want: []string{"its programs and logs 49.0 GB", "At least 0 B", "and what was not counted At most 29.0 GB"}, not: "At least 2.0 GB"},
+		"a new site, on both disks": {status: separate, usage: func(u *api.DiskUsage) { onTheirOwn(u); u.Sites[0].Last = nil },
+			want: []string{"a.example Not counted yet Backups on this server", "and what was not counted At most 51.0 GB", "a.example Not counted yet MariaDB itself", "and what was not counted At most 29.0 GB"}, not: "its programs and logs 29.0 GB"},
+		"a new site, and only backups here": {status: separate, usage: func(u *api.DiskUsage) {
+			u.Disks[0].Holds, u.Sites[0].Last = everyPart, nil
+			u.Disks = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/db"}, Holds: []string{api.UseBackups}})
+		}, want: []string{"its programs and logs 21.0 GB"}, not: "a.example Not counted yet Backups"},
 		"files that are not known": {status: separate, usage: func(u *api.DiskUsage) { onTheirOwn(u); u.Sites[0].Last.Unseen = 1 },
 			want: []string{"and what was not counted At most 49.0 GB", "its programs and logs 28.0 GB"}, not: "At least 1.0 GB"},
 	} {
