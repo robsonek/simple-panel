@@ -91,7 +91,7 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 		now.Text, now.Reason = texts.Of("sites_network.now_maybe_closed"), problem
 	case answer.Rules == api.NetworkRulesLoaded:
 		now.statusLabel, now.Closed = statusLabel{texts.Of("sites_network.closed"), "status-green"}, true
-		now.Text = closedText(applied, sameNetwork(applied.Network, site.Spec.Network))
+		now.Text = closedText(applied, site.Spec.Network)
 		now.Warning = problem
 	case answer.Rules == api.NetworkRulesMissing:
 		now.statusLabel = statusLabel{texts.Of("sites_network.open_for_now"), "status-red"}
@@ -174,11 +174,16 @@ func (s *server) stateThere(ctx context.Context, domain ident.Domain) string {
 	return ""
 }
 
-// closedText says what a closed site reaches. listed: the page has its exceptions right below, and no others.
-func closedText(spec api.SiteSpec, listed bool) texts.Text {
+// closedText says what a closed site reaches. panel is what the settings of the panel allow, which the page lists below.
+func closedText(spec api.SiteSpec, panel api.NetworkSpec) texts.Text {
 	application, _ := ownTarget(spec)
-	exceptions := exceptionNames(spec.Network)
+	exceptions, listed := exceptionNames(spec.Network), sameNetwork(spec.Network, panel)
+	waiting := len(exceptions) == 0 && len(panel.Texts()) > 0
 	switch {
+	case waiting && application == nil:
+		return texts.Of("sites_network.now_closed_none_yet")
+	case waiting:
+		return texts.Of("sites_network.now_closed_none_yet_app")
 	case len(exceptions) == 0 && application == nil:
 		return texts.Of("sites_network.now_closed")
 	case len(exceptions) == 0:

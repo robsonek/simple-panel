@@ -275,6 +275,11 @@ func TestTheNetworkOfASite(t *testing.T) {
 	p := newNetworkPanel(t)
 	other := p.path[:strings.LastIndex(p.path, "/")]
 	page := p.get(p.path)
+	for name, res := range map[string]response{"tab": page, "overview": p.get(p.path + "/line")} {
+		if !strings.Contains(res.body, `class="status status-orange"`) {
+			t.Errorf("the %s has another colour for an open network: %s", name, res.body)
+		}
+	}
 	wantText(t, "open", page, "Open This site reaches everything on this server and in its private network. So does whoever breaks into it.", "The site keeps the internet, its databases and the websites on this server. The panel has noted nothing else that it has used since", "What else can stop working?", "a mail server on this server")
 	if strings.Contains(page.text(), "Allow something else") {
 		t.Error("an open site is offered exceptions")
@@ -403,7 +408,7 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 				wantText(t, name, page, capital(p.answer.Problem)+".")
 			}
 			if tt.differ != "" { // the button is on the overview
-				wantText(t, name, page, "The next change of the site brings the server to the settings of the panel. To do only that, choose \"Apply the settings again\" on the overview .")
+				wantText(t, name, page, "The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel. To do only that, choose \"Apply the settings again\" on the overview .")
 			}
 			if line := p.get(p.path + "/line"); strings.Contains(line.text(), "exception") != strings.HasPrefix(tt.want, "Closed") {
 				t.Errorf("the overview counts exceptions: %s", line.text())
@@ -616,6 +621,10 @@ func TestTheNetworkOfAMissingSite(t *testing.T) {
 func TestTheNetworkOfAProxySite(t *testing.T) {
 	for target, own := range map[string]bool{"http://127.0.0.1:3000": true, "http://localhost:3000": true, "https://[2001:db8::7]:8443": true, "https://app.example.net": false, "http://[64:ff9b::a00:5]:80": false} {
 		p := newNetworkPanel(t, "kind", "proxy", "proxy", target)
+		waiting := p.panel.get(p.path).text() // before the list is there
+		if strings.Contains(waiting, "The site keeps the internet, its databases, the websites on this server and the application behind it.") != own {
+			t.Errorf("%s: while the form loads, it says that the site keeps its application: %t: %s", target, !own, waiting)
+		}
 		question := p.change(p.get(p.path), p.path+"/close")
 		p.agree(question)
 		p.done()
@@ -1185,7 +1194,7 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	wantText(t, "waiting", waiting, now, restricted, differs+" A job is about to bring the server to the settings of the panel.")
 	wantText(t, "the overview", p.get(p.path+"/line"), "A job is about to change that.")
 	p.finish(store.JobFailed, "nginx says no")
-	wantText(t, "failed", p.get(p.path), now, differs+" The next change of the site")
+	wantText(t, "failed", p.get(p.path), now, differs+" The next change under Settings,")
 	wantText(t, "the overview", p.get(p.path+"/line"), "The settings of the panel are others.")
 	for _, rules := range []string{api.NetworkRulesMissing, api.NetworkRulesUnknown} {
 		p.agentHas(func() { p.answer.Rules = rules })
@@ -1207,7 +1216,7 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	p.request(func(spec *api.SiteSpec) { spec.Network = api.NetworkSpec{} })
 	p.finish(store.JobFailed, "nginx says no")
 	page := p.get(p.path)
-	wantText(t, "open", page, "This site reaches everything", "The site keeps the internet, its databases, the websites on this server and the application behind it. Lately it has also used this, which stops: The list also has what an intruder tries. What the site needs, you can allow later. Port 3000 of this server Nobody seen there today Port 4000 of this server Nobody seen there today Of this, a closed network allows only the application behind the site, at "+wanted+" over TCP.", "The application behind the site, at "+wanted+", is not closed.")
+	wantText(t, "open", page, "This site reaches everything", "The site keeps the internet, its databases, the websites on this server and the application behind it. Since 13 Dec 2026, 10:01 UTC , it has also used this, which stops: The list also has what an intruder tries. What the site needs, you can allow later. Port 3000 of this server Nobody seen there today Port 4000 of this server Nobody seen there today Of this, a closed network allows only the application behind the site, at "+wanted+" over TCP.", "The application behind the site, at "+wanted+", is not closed.")
 	wantText(t, "closing", p.change(page, p.path+"/close"), "name servers, and the application behind it at "+wanted+".", "Reached lately and refused from then on: port 3000 of this server. Of port 4000 of this server, a closed network allows only", "Replaced: the application behind it at "+old+",")
 
 	// While the network is about to be opened, nothing advises to close it first.
@@ -1394,6 +1403,21 @@ func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
 	p.set(closedExcept([]string{"25"}))
 	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
 	wantText(t, "still open", p.post(p.path+"/remove", "version", p.version(), "exception", "port 25 of this server"), "Closed as well: the network of the site, which is still open on the server.")
+}
+
+// While the first exception waits, or has failed, the server has none, and the tab does not say that there is none at all.
+func TestTheStateOfTheFirstException(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.set(api.NetworkSpec{Closed: true})
+	p.requestNetwork(closedExcept([]string{"25"}))
+	const says = "Closed This site reaches the internet, its databases and the websites on this server. The server does not have these exceptions yet: Port 25 of this server Nobody seen there today , not on the server yet Remove"
+	for name, page := range map[string]response{"waiting": p.get(p.path), "failed": func() response { p.finish(store.JobFailed, "nft says no"); return p.get(p.path) }()} {
+		if wantText(t, name, page, says); strings.Contains(page.text(), "no exceptions. ") {
+			t.Errorf("%s: %s", name, page.text())
+		}
+	}
+	p.openedElsewhere(api.NetworkSpec{Closed: true})
+	wantText(t, "open in the panel", p.get(p.path), "the websites on this server. There are no exceptions. Close the network")
 }
 
 // The forms that allow something are folded, and have come back unfolded with what was typed. Nothing on the page fills them in.

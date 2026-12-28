@@ -164,7 +164,7 @@ func TestWhatTheListsSay(t *testing.T) {
 		}, "This list cannot all be read at present, so something may be missing. " + keeps, nothing},
 		"entries that cannot all be read": {func(p *networkPanel) {
 			p.answer.Since, p.answer.Reached.Here = time.Time{}, []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{})}
-		}, "This list cannot all be read at present, so something may be missing. " + keeps + "Lately it has also used this, which stops: Tick only what you know that the site needs: the list also has what an intruder tries. The rest you can allow later. Port 25", nothing},
+		}, "This list cannot all be read at present, so something may be missing. " + keeps + "Lately it has also used this, which stops: Tick only what you know that the site needs: the list also has what an intruder tries. Port 25", nothing},
 		"full, and empty since":       {func(p *networkPanel) { p.answer.Reached.HereFull = true }, "The list of what else it has used is empty now.", nothing},
 		"no helpers left, and others": {func(p *networkPanel) { p.answer.Reached.HelpersFull = true }, "The site can also have used ports that programs get by chance, of which the panel notes only a few.", some},
 		"helpers that work": {func(p *networkPanel) {
@@ -172,6 +172,17 @@ func TestWhatTheListsSay(t *testing.T) {
 			note.Allowed = true
 			p.answer.Reached.Helpers = []api.NetworkNote{note}
 		}, nothing, "40000"},
+		"for long": {func(p *networkPanel) {
+			p.answer.Since = p.time.Add(-60 * day)
+			p.answer.Reached.Here = []api.NetworkNote{noteAt(p.time, "", "25", api.NetworkUse{}), noteAt(p.time, "", "3000", api.NetworkUse{})}
+		}, "Lately it has also used this, which stops: Tick only what you know that the site needs: the list also has what an intruder tries. The rest you can allow later. Port", "since"},
+		"nothing to allow later": {func(p *networkPanel) {
+			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{OtherSite: true})}
+		}, "which stops: The list also has what an intruder tries. Port 40000 of this server", "you can allow"},
+		"nothing to allow above": {func(p *networkPanel) {
+			p.wants(closed)
+			p.answer.Refused.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{OtherSite: true})}
+		}, "does not work. The list also has what an intruder tries. Port 40000 of this server", "allow above"},
 		"over UDP": {func(p *networkPanel) {
 			note := noteAt(p.time, "", "443", listening(api.NetworkListener{Service: "nginx"}))
 			note.Protocols = []string{"udp"}
@@ -533,7 +544,7 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 	if all, ticked := boxesOn(t, page); !slices.Equal(all, []string{"25"}) || ticked != nil {
 		t.Errorf("boxes %q, ticked %q", all, ticked)
 	}
-	wantText(t, "the tab", page, "Lately it has also used this, which stops:", "Port 25 of this server Mail server (postfix) Keep : Port 25 of this server 10.0.0.7 port 5432 Not known who is there", "Port 22 of this server SSH , Nobody seen there today", "Tick only what you know that the site needs: the list also has what an intruder tries. The rest you can allow later.")
+	wantText(t, "the tab", page, "Since 13 Dec 2026, 10:01 UTC , it has also used this, which stops:", "Port 25 of this server Mail server (postfix) Keep : Port 25 of this server 10.0.0.7 port 5432 Not known who is there", "Port 22 of this server SSH , Nobody seen there today", "Tick only what you know that the site needs: the list also has what an intruder tries. Where a line does not say otherwise, you can allow it later.")
 	if strings.Contains(page.text(), "Port 3000") {
 		t.Errorf("what goes on is among what stops: %s", page.text())
 	}
@@ -695,6 +706,17 @@ func TestTheListsWithoutAScript(t *testing.T) {
 	if !strings.Contains(page.body, `href="`+p.path+`?now=1"`) || strings.Contains(page.text(), "Port 25") {
 		t.Errorf("no way without a script: %s", page.body)
 	}
+	shown := 0
+	for n := range page.nodes() { // whoever has no script is not told that something is loaded, but that it is missing
+		if has(n, "data-loading") {
+			if shown++; !has(n, "hidden") || !has(n, "data-js") {
+				t.Errorf("it says without a script that something is loaded: %v", n.Attr)
+			}
+		}
+	}
+	if _, form, _ := strings.Cut(page.body, `id="close-network"`); shown != 2 || !strings.Contains(form, `<noscript>What else it has used lately is missing here: <a href="`+p.path+`?now=1">show it without JavaScript</a>.</noscript>`) {
+		t.Errorf("%d places wait, and the form does not say that its list is missing: %s", shown, form)
+	}
 	page = p.panel.get(p.path + "?now=1")
 	wantText(t, "without a script", page, "Open This site reaches everything", "Port 25 of this server", "Keep")
 	if strings.Contains(page.body, "hx-swap-oob") || strings.Contains(page.body, p.path+"/now") {
@@ -715,6 +737,18 @@ func TestAPartForAFormThatIsGone(t *testing.T) {
 	}
 	if page := p.panel.get(p.path); strings.Contains(p.panel.get(p.path+"/now").body, "#network-stops") || strings.Contains(page.body, "?closes") {
 		t.Error("a closed site has no such form")
+	}
+}
+
+// The other way round: the page is one of a closed site.
+func TestAPageOfASiteThatIsOpenedMeanwhile(t *testing.T) {
+	p := newNetworkPanel(t)
+	const says = `hx-swap-oob="innerHTML:#network-lists"><p>The settings of this site were changed meanwhile. Load this page again.</p>`
+	if body := p.panel.get(p.path + "/now").body; !strings.Contains(body, says) {
+		t.Errorf("no hint: %s", body)
+	}
+	if page := p.get(p.path); strings.Contains(page.text(), "changed meanwhile") || strings.Contains(p.panel.get(p.path+"?now=1").text(), "changed meanwhile") {
+		t.Errorf("nothing has changed: %s", page.text())
 	}
 }
 
