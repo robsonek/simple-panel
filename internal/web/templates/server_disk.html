@@ -38,13 +38,19 @@
     {{end -}}
     {{range .Others -}}
     <tr>
-      <td class="list-title">{{if eq .Name "backups"}}<a href="/backups">Backups on this server</a>{{else}}MariaDB itself, without the databases of the sites{{end}}{{if .AtLeast}}<p class="mb-0">The count took too long and was ended.</p>{{end}}{{if .Old}}<p class="mb-0">This number is more than a week old.</p>{{end}}</td>
-      {{if .Time.IsZero}}<td>Not known</td><td></td><td></td><td></td>
+      <td class="list-title">{{if eq .Name "backups"}}<a href="/backups">Backups on this server</a>{{else}}MariaDB itself, without the databases of the sites{{end}}{{if .AtLeast}}<p class="mb-0">It is too much to count all of it.</p>{{end}}{{if .Old}}<p class="mb-0">It was not counted for longer than it should be.</p>{{end}}{{if and .Time.IsZero (not .Missing)}}<p class="mb-0">It could not be counted. The reason is in the log of the agent.</p>{{end}}</td>
+      {{if .Time.IsZero}}<td>{{if .Missing}}Not counted yet{{else}}Not known{{end}}</td><td></td><td></td><td></td>
       {{- else}}<td><strong>{{if .AtLeast}}At least {{end}}{{size .Bytes}}</strong></td><td></td><td>{{if .AtLeast}}At least {{end}}{{number .Files}}<span class="phone-only"> files</span></td><td><span class="phone-only">Counted </span>{{template "time" .Time}}</td>{{end}}
     </tr>
     {{end -}}
+    {{with .Lost -}}
     <tr>
-      <td class="list-title">Everything else: the system, its programs and logs{{if .RestAtMost}}, and what was not counted{{end}}</td>
+      <td class="list-title">{{capital (join .)}}<p class="mb-0">A disk did not answer when the panel last looked, so it is not known whether this is here. The panel looks every ten minutes.</p></td>
+      <td>Not known yet</td><td></td><td></td><td></td>
+    </tr>
+    {{end -}}
+    <tr>
+      <td class="list-title">Everything else: the system, its programs, logs and temporary files{{if .RestAtMost}}, and what was not counted{{end}}</td>
       <td><strong>{{if .RestAtMost}}At most {{end}}{{size .Rest}}</strong></td><td></td><td></td><td></td>
     </tr>
     </tbody>

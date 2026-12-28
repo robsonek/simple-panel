@@ -38,7 +38,9 @@ type DiskUsage struct {
 	Sites  []SiteUse
 	Others []OtherUse
 	Disks  []DiskUse
-	Looked time.Time // at the disks, which the agent does every few minutes. Zero if it has not yet
+	// UnknownDisks are the paths of those that did not answer at the last look, see ServerStatus.
+	UnknownDisks []string
+	Looked       time.Time // at the disks, which the agent does every few minutes. Zero if it has not yet
 }
 
 // SiteUse is how much a site takes.
@@ -60,6 +62,10 @@ type SiteCount struct {
 	Files, Temporary, Logs, Redis Amount
 	Databases                     []DatabaseUse
 
+	// OwnDisk: the directory of the site is a disk of its own, or it cannot be told. Then Files is not on the one with the
+	// other sites.
+	OwnDisk bool
+
 	// Unseen are directories and files that the count could not look at, because the site has closed them, for example.
 	// Late: the time was over before the end. Unknown are the parts that nothing is known about.
 	Unseen  int64
@@ -79,6 +85,15 @@ func (u *SiteUse) AtLeast() bool { return u.Failed != "" || u.Last != nil && u.L
 // Total is everything together.
 func (c *SiteCount) Total() Amount {
 	return c.On([]string{UseFiles, UseTemporary, UseLogs, UseRedis, UseDatabases})
+}
+
+// Here returns what of these parts is on the disk that holds them for the sites: not the files, if this one has a disk of
+// its own.
+func (c *SiteCount) Here(holds []string) []string {
+	if !c.OwnDisk {
+		return holds
+	}
+	return slices.DeleteFunc(slices.Clone(holds), func(part string) bool { return part == UseFiles })
 }
 
 // On is what is on a disk that holds these parts.

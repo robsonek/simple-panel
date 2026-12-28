@@ -235,20 +235,23 @@ func (g *diskGrowth) explain(d api.DiskUse, records map[ident.Domain]*usageRecor
 	}
 	var unsures []unsure
 	for domain, record := range records {
-		last := record.last()
-		if record.Failed != "" || last != nil && last.AtLeastOn(d.Holds) {
-			if slices.Contains(d.Holds, api.UseFiles) || last != nil && (size(last.On(d.Holds)) > 0 || last.AtLeastOn(d.Holds)) {
+		last, holds := record.last(), d.Holds
+		if last != nil {
+			holds = last.Here(holds)
+		}
+		if record.Failed != "" || last != nil && last.AtLeastOn(holds) {
+			if slices.Contains(holds, api.UseFiles) || last != nil && (size(last.On(holds)) > 0 || last.AtLeastOn(holds)) {
 				unsures = append(unsures, unsure{domain.String(), record.Failed != ""})
 			}
 			continue
 		}
-		counts := slices.DeleteFunc(slices.Clone(record.Counts), func(c api.SiteCount) bool { return c.Time.Before(g.From) || c.AtLeastOn(d.Holds) })
+		counts := slices.DeleteFunc(slices.Clone(record.Counts), func(c api.SiteCount) bool { return c.Time.Before(g.From) || c.AtLeastOn(holds) || c.OwnDisk != last.OwnDisk })
 		if len(counts) < 2 {
 			all.Open++
 			continue
 		}
 		first := counts[0]
-		add(domain.String(), size(first.On(d.Holds)), size(last.On(d.Holds)), first.Time, last.Time)
+		add(domain.String(), size(first.On(holds)), size(last.On(holds)), first.Time, last.Time)
 	}
 	for _, name := range []string{api.UseBackups, api.UseMariaDB} {
 		if !slices.Contains(d.Holds, name) {

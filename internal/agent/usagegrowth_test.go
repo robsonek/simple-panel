@@ -485,14 +485,15 @@ func TestWhoHasGrown(t *testing.T) {
 func TestTheAgentSaysWhoFillsTheDisk(t *testing.T) {
 	d := newDiskServer(t, "b.test")
 	d.used = 60 * gb
-	d.all(false)
+	d.count()
 	asked := []time.Duration{}
 	begin := d.clock
 	look := func(grows uint64) {
 		if d.asks() {
 			asked = append(asked, d.clock.Sub(begin))
-			d.tried = map[ident.Domain]attempt{}
-			d.all(true)
+		}
+		if since := d.usage.now().Asked; !since.IsZero() {
+			d.passes(0)
 			d.countOthers(t.Context())
 		}
 		d.clock, d.used = d.clock.Add(usageLook), d.used+grows
@@ -541,7 +542,7 @@ func TestASlowDiskIsNoHurry(t *testing.T) {
 		d := newDiskServer(t)
 		d.used = 80 * gb
 		d.changeDiskState(func(s *diskState) {
-			s.Round, s.Counted = d.clock.Add(-2*time.Hour), map[string]uint64{"/": d.used}
+			s.Used = map[string]uint64{"/": d.used}
 			for i := 5; i > 0; i-- {
 				used := d.used - uint64(i)*2*gb
 				s.Samples = map[string][]diskSample{"/": append(s.Samples["/"], diskSample{Time: d.clock.Add(-time.Duration(i) * span), Used: used, Free: 100*gb - used})}

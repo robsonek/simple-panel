@@ -31,6 +31,9 @@ const (
 	// oldCount is the age from which on it is said with a number when it was counted. With many large sites that is
 	// nothing unusual.
 	oldCount = 7 * day
+
+	// oldOther is that for the backups and MariaDB, which are counted every six hours, whatever the sites need.
+	oldOther = 30 * time.Hour
 )
 
 var partTitles = map[string]string{api.UseFiles: "files", api.UseDatabases: "databases", api.UseLogs: "logs", api.UseRedis: "Redis", api.UseTemporary: "temporary files"}
@@ -56,11 +59,14 @@ type siteSpace struct {
 	// AtLeast: it can be more, on this disk.
 	AtLeast bool
 	Old     bool // see oldCount
+	// Elsewhere: its directory is on a disk of its own, so its files are not in Amount.
+	Elsewhere bool
+	holds     []string
 }
 
 // spaceOf describes what of a site is on a disk that holds these parts.
 func (h *health) spaceOf(use api.SiteUse, holds []string, now time.Time) siteSpace {
-	of := siteSpace{SiteUse: use}
+	of := siteSpace{SiteUse: use, holds: holds}
 	of.AtLeast = use.Failed != "" && holdsSites(holds)
 	if site := h.site(use.Domain); site != nil {
 		of.ID = site.ID
@@ -110,24 +116,38 @@ func (s siteSpace) Size() string {
 	return humanSize(s.Amount.Bytes)
 }
 
-// Notes says what is missing in the number.
+// Notes says what is missing in the number, on this disk.
 func (s siteSpace) Notes() (notes []string) {
 	c := s.Last
 	if c == nil {
 		return nil
 	}
-	if c.Unseen > 0 {
+	if s.Elsewhere {
+		notes = append(notes, "The directory of this site is on a disk of its own. Its files are not on this one and not counted here, and the panel does not look at how full that disk is.")
+	}
+	here := func(part string) bool { return slices.Contains(s.holds, part) }
+	seen := here(api.UseFiles) || here(api.UseRedis) || here(api.UseTemporary) // what these two are about
+	if seen && c.Unseen > 0 {
 		notes = append(notes, fmt.Sprintf("Directories or files that the site has closed or moved during the count, or that are on another disk or too deep to look at: %d.", c.Unseen))
 	}
-	if c.Late {
+	if seen && c.Late {
 		notes = append(notes, "The count took too long and was ended.")
 	}
-	if len(c.Unknown) > 0 {
-		var names []string
-		for _, part := range c.Unknown {
-			names = append(names, cmp.Or(partTitles[part], part))
+	var unknown, cut []string
+	for _, part := range c.Unknown {
+		if name := cmp.Or(partTitles[part], part); !here(part) {
+			continue
+		} else if partsOf(c)[part].Files > 0 {
+			cut = append(cut, name)
+		} else {
+			unknown = append(unknown, name)
 		}
-		notes = append(notes, "Not known: "+enumerate(names)+".")
+	}
+	if len(cut) > 0 {
+		notes = append(notes, "Not counted as a whole: "+enumerate(cut)+".")
+	}
+	if len(unknown) > 0 {
+		notes = append(notes, "Not known: "+enumerate(unknown)+".")
 	}
 	return notes
 }
@@ -135,7 +155,8 @@ func (s siteSpace) Notes() (notes []string) {
 // otherSpace is what something else than a site takes.
 type otherSpace struct {
 	api.OtherUse
-	Old bool // see oldCount
+	Missing bool // it was not counted yet
+	Old     bool // see oldOther
 }
 
 // usedDisk is a disk with what is on it.
@@ -147,7 +168,8 @@ type usedDisk struct {
 	ByFiles bool
 	Sites   []siteSpace // the largest first, those without a number last
 	Others  []otherSpace
-	Rest    int64 // in bytes, what is used and in nothing of these
+	Lost    []string // what is on a disk, perhaps on this one, that did not answer at the last look
+	Rest    int64    // in bytes, what is used and in nothing of these
 	// RestAtMost: something of these was not counted, or not as a whole, so it is in Rest.
 	RestAtMost bool
 }
@@ -159,24 +181,42 @@ func (d usedDisk) MostFiles() uint64 { return d.Files + d.FreeFiles }
 func (h *health) usedDisks(now time.Time) (all []usedDisk) {
 	holds := map[string][]string{}
 	var disks []api.Disk
+	var silent []string
 	if h.Usage != nil {
 		for _, d := range h.Usage.Disks {
 			holds[d.Path], disks = d.Holds, append(disks, d.Disk)
 		}
+		silent = h.Usage.UnknownDisks
 	}
 	if h.Server != nil {
-		disks = h.Server.Disks
+		disks, silent = h.Server.Disks, h.Server.UnknownDisks
 	}
+	lost := h.lost(silent)
 	for _, d := range disks {
 		here, mapped := holds[d.Path]
-		all = append(all, h.usedDisk(d, here, mapped, now))
-	}
-	if h.Server != nil {
-		for _, path := range h.Server.UnknownDisks {
-			all = append(all, usedDisk{Disk: api.Disk{Path: path}, Silent: true})
+		disk := h.usedDisk(d, here, mapped, now)
+		if mapped && len(lost) > 0 {
+			disk.Lost, disk.RestAtMost = lost, true
 		}
+		all = append(all, disk)
+	}
+	for _, path := range silent {
+		all = append(all, usedDisk{Disk: api.Disk{Path: path}, Silent: true})
 	}
 	return all
+}
+
+// lost names what is on no disk, because that did not answer at the last look and is not among those that are silent now.
+func (h *health) lost(silent []string) (names []string) {
+	if h.Usage == nil || !slices.ContainsFunc(h.Usage.UnknownDisks, func(path string) bool { return !slices.Contains(silent, path) }) {
+		return nil
+	}
+	for _, part := range slices.Concat(everyPart, []string{api.UseBackups, api.UseMariaDB}) {
+		if !slices.ContainsFunc(h.Usage.Disks, func(d api.DiskUse) bool { return slices.Contains(d.Holds, part) }) {
+			names = append(names, cmp.Or(otherTitles[part], partTitles[part]))
+		}
+	}
+	return names
 }
 
 func (h *health) usedDisk(d api.Disk, holds []string, mapped bool, now time.Time) usedDisk {
@@ -186,9 +226,15 @@ func (h *health) usedDisk(d api.Disk, holds []string, mapped bool, now time.Time
 		return disk
 	}
 	for _, use := range h.Usage.Sites {
-		of := h.spaceOf(use, holds, now)
-		if of.Amount == (api.Amount{}) && !of.AtLeast && (of.Last != nil || !holdsSites(holds)) {
-			continue // nothing of it is here, and that is known
+		here, own := holds, use.Last != nil && use.Last.OwnDisk && slices.Contains(holds, api.UseFiles)
+		if own {
+			here = use.Last.Here(holds)
+		}
+		of := h.spaceOf(use, here, now)
+		of.Elsewhere = own
+		certain := of.Last != nil && !of.AtLeast && !of.Overdue && !of.Old || !holdsSites(holds)
+		if of.Amount == (api.Amount{}) && certain && !own {
+			continue // nothing of it is here
 		}
 		disk.Sites = append(disk.Sites, of)
 		disk.Rest -= of.Amount.Bytes
@@ -201,12 +247,20 @@ func (h *health) usedDisk(d api.Disk, holds []string, mapped bool, now time.Time
 		return a.Bytes
 	}
 	slices.SortStableFunc(disk.Sites, func(x, y siteSpace) int { return cmp.Compare(size(y.Amount), size(x.Amount)) })
-	for _, other := range h.Usage.Others {
-		if slices.Contains(holds, other.Name) {
-			disk.Others = append(disk.Others, otherSpace{other, !other.Time.IsZero() && now.Sub(other.Time) > oldCount})
-			disk.Rest -= other.Bytes
-			disk.RestAtMost = disk.RestAtMost || other.Time.IsZero() || other.AtLeast || now.Sub(other.Time) > oldCount
+	for _, name := range []string{api.UseBackups, api.UseMariaDB} {
+		if !slices.Contains(holds, name) {
+			continue
 		}
+		at := slices.IndexFunc(h.Usage.Others, func(o api.OtherUse) bool { return o.Name == name })
+		if at < 0 {
+			disk.Others, disk.RestAtMost = append(disk.Others, otherSpace{OtherUse: api.OtherUse{Name: name}, Missing: true}), true
+			continue
+		}
+		other := otherSpace{OtherUse: h.Usage.Others[at]}
+		other.Old = !other.Time.IsZero() && now.Sub(other.Time) > oldOther
+		disk.Others = append(disk.Others, other)
+		disk.Rest -= other.Bytes
+		disk.RestAtMost = disk.RestAtMost || other.Time.IsZero() || other.AtLeast || other.Old
 	}
 	disk.Rest = max(0, disk.Rest) // what was deleted since the count
 	return disk
@@ -258,6 +312,9 @@ func (h *health) largestOn(d api.Disk, now time.Time) string {
 		}
 	}
 	if len(all) == 0 {
+		if slices.ContainsFunc(disk.Sites, func(s siteSpace) bool { return s.Last == nil }) || slices.ContainsFunc(disk.Others, func(o otherSpace) bool { return o.Missing }) {
+			return " What takes the most there is not known yet: the panel is still counting."
+		}
 		return ""
 	}
 	slices.SortStableFunc(all, func(x, y known) int { return cmp.Compare(y.size, x.size) })
@@ -487,10 +544,11 @@ func (s *server) siteOnDisk(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		view.Problem = agentProblem(err)
 	}
-	for _, use := range usage.Sites {
-		if use.Domain == site.Spec.Domain {
-			view.Space = (&health{}).spaceOf(use, everyPart, s.now())
-		}
+	i := slices.IndexFunc(usage.Sites, func(use api.SiteUse) bool { return use.Domain == site.Spec.Domain })
+	if i >= 0 {
+		view.Space = (&health{}).spaceOf(usage.Sites[i], everyPart, s.now())
+	} else if err == nil {
+		view.Problem = "The server does not have this site, or not yet."
 	}
 	return s.renderBlock(w, "sites_show", "site-disk", view)
 }
@@ -507,10 +565,8 @@ func (s *server) sizesOf(ctx context.Context, sites []store.Site) map[int64]stri
 	for _, site := range sites {
 		i := slices.IndexFunc(usage.Sites, func(use api.SiteUse) bool { return use.Domain == site.Spec.Domain })
 		switch {
-		case err != nil:
+		case err != nil, i < 0: // or the server does not have it
 			sizes[site.ID] = "not known"
-		case i < 0:
-			sizes[site.ID] = "not counted yet"
 		default:
 			of := (&health{}).spaceOf(usage.Sites[i], everyPart, s.now())
 			if sizes[site.ID] = of.Size(); of.Last != nil && (of.Overdue || of.Old) {

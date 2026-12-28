@@ -27,18 +27,21 @@ var backupsLimit = 30 * time.Minute
 
 // diskState is what diskRecord has.
 type diskState struct {
-	Disks   []api.DiskUse             // as they were at the last look
-	Looked  time.Time                 // when that was
-	Counted map[string]uint64         // what was used when the last round of the sites began
-	Round   time.Time                 // when that was
-	Samples map[string][]diskSample   // what each disk has said, by its path, the newest last
-	Growing map[string]*diskGrowth    // those that fill
-	Before  map[string][]api.OtherUse // the counts of Others of the last days, the newest last
-	Others  []api.OtherUse
-	Tried   time.Time // when Others were last counted, or could not be
+	Disks   []api.DiskUse // as they were at the last look
+	Unknown []string      // the paths of those that did not answer then
+	Looked  time.Time     // when that was
 
-	// Changes is how often a disk was found to have changed much, and Seen how often that was when Others were last counted.
-	Changes, Seen int
+	Samples map[string][]diskSample // what each disk has said, by its path, the newest last
+	Growing map[string]*diskGrowth  // those that fill
+
+	// Asked is when a disk was last found to have changed much, and Used what was used on each then. Whatever was counted
+	// before Asked is to be counted earlier than usual, however long it takes until it has its turn.
+	Asked time.Time
+	Used  map[string]uint64
+
+	Others []api.OtherUse
+	Tried  time.Time                 // when the last count of Others began
+	Before map[string][]api.OtherUse // the counts of Others of the last days, the newest last
 }
 
 // usageKeeper has it in the memory: on a full disk nothing can be stored, and just then it is needed.
@@ -47,11 +50,10 @@ type usageKeeper struct {
 	mu      sync.Mutex
 	state   diskState
 	loaded  bool
-	unsaid  bool          // that it cannot be stored was said
-	changed chan struct{} // a disk has changed much, so the sites are counted earlier
+	unsaid  bool // that it cannot be stored was said
 }
 
-// usagePlaces are the directories with what is counted.
+// usagePlaces are the directories with what is counted. Each can be on a disk of its own, see findDisks.
 var usagePlaces = []struct{ name, path string }{
 	{api.UseFiles, webDir}, {api.UseTemporary, "/var/tmp"}, {api.UseLogs, siteLogDir}, {api.UseRedis, redisDataDir},
 	{api.UseDatabases, mariadbDir}, {api.UseMariaDB, mariadbDir}, {api.UseBackups, localRepository},
@@ -62,7 +64,7 @@ func (k *usageKeeper) now() diskState {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := k.state
-	now.Disks, now.Others, now.Samples = slices.Clone(now.Disks), slices.Clone(now.Others), nil
+	now.Disks, now.Unknown, now.Others, now.Samples = slices.Clone(now.Disks), slices.Clone(now.Unknown), slices.Clone(now.Others), nil
 	now.Growing, now.Before = maps.Clone(now.Growing), maps.Clone(now.Before)
 	return now
 }
@@ -99,28 +101,26 @@ func (a *Agent) changeDiskState(change func(*diskState)) {
 // because the disk with the backups does not answer.
 func (a *Agent) KeepUsage(ctx context.Context) {
 	a.changeDiskState(func(*diskState) {}) // so that a page has what was known before
-	every := func(first time.Duration, now <-chan struct{}, do func(now bool)) func() {
+	every := func(first time.Duration, do func()) func() {
 		return func() {
 			for wait := first; ; wait = usageLook {
 				select {
 				case <-ctx.Done():
 					return
-				case <-now:
-					do(true)
 				case <-time.After(wait):
-					do(false)
+					do()
 				}
 			}
 		}
 	}
 	var all sync.WaitGroup
-	all.Go(every(0, nil, func(bool) { a.lookAtDisks() }))
-	all.Go(every(usageFirst, nil, func(bool) { a.countOthers(ctx) }))
+	all.Go(every(0, a.lookAtDisks))
+	all.Go(every(usageFirst, func() { a.countOthers(ctx) }))
 	all.Go(func() {
 		// One that an agent has left behind that was killed would keep the first count from its start.
 		a.stopCount(ctx)
-		every(usageFirst, a.usage.changed, func(hurry bool) {
-			if err := a.countAll(ctx, hurry); err != nil && ctx.Err() == nil {
+		every(usageFirst, func() {
+			if err := a.countSites(ctx); err != nil && ctx.Err() == nil {
 				slog.Error("cannot count what the sites take of the disk", "error", err)
 			}
 		})()
@@ -131,59 +131,54 @@ func (a *Agent) KeepUsage(ctx context.Context) {
 // lookAtDisks asks the file systems. If one fills or has changed much, everything is counted earlier.
 func (a *Agent) lookAtDisks() {
 	var holds map[string][]string
-	disks, _ := a.disks.look(func() ([]api.Disk, []string) {
-		var found []api.Disk
-		var unknown []string
+	disks, unknown := a.disks.look(func() (found []api.Disk, unknown []string) {
 		found, unknown, holds = a.findUsedDisks()
 		return found, unknown
 	})
 	if len(disks) == 0 {
 		return // none has answered, which every page says
 	}
-	changed := false
 	a.changeDiskState(func(s *diskState) {
-		now := a.now().UTC()
-		age := now.Sub(s.Round)
-		s.Disks, s.Looked = nil, now
+		s.Disks, s.Unknown, s.Looked = nil, unknown, a.now().UTC()
+		changed, used := s.Asked.After(s.Looked), maps.Clone(s.Used) // the clock was ahead
+		if used == nil {
+			used = map[string]uint64{}
+		}
 		// Of a disk that does not answer now, only what it has said before stays, for some days.
 		samples, growing := map[string][]diskSample{}, map[string]*diskGrowth{}
 		for path, of := range s.Samples {
-			if len(of) > 0 && now.Sub(of[len(of)-1].Time) < diskKept {
+			if len(of) > 0 && s.Looked.Sub(of[len(of)-1].Time) < diskKept {
 				samples[path] = of
 			}
 		}
 		for _, d := range disks {
 			s.Disks = append(s.Disks, api.DiskUse{Disk: d, Holds: holds[d.Path]})
-			before, ok := s.Counted[d.Path]
+			before, ok := s.Used[d.Path]
+			if !ok {
+				used[d.Path] = d.Used
+			}
 			changed = changed || ok && max(d.Used, before)-min(d.Used, before) > max(1<<30, d.Total/50)
-			samples[d.Path] = keepSamples(samples[d.Path], diskSample{Time: now, Used: d.Used, Free: d.Free, Files: d.Files, FreeFiles: d.FreeFiles})
+			samples[d.Path] = keepSamples(samples[d.Path], diskSample{Time: s.Looked, Used: d.Used, Free: d.Free, Files: d.Files, FreeFiles: d.FreeFiles})
 			if g := fills(samples[d.Path], s.Growing[d.Path]); g != nil {
 				// Two counts say who it is. With days, the usual ones are often enough.
 				growing[d.Path], changed = g, changed || g.Span < 24*time.Hour
 			}
 		}
 		s.Samples, s.Growing = samples, growing
-		if changed = changed && (age < 0 || age >= usageSoon); changed {
-			s.Changes++
+		if changed {
+			s.Asked = s.Looked
+			for _, d := range disks {
+				used[d.Path] = d.Used
+			}
 		}
+		s.Used = used
 	})
-	if changed {
-		select {
-		case a.usage.changed <- struct{}{}:
-		default: // that is asked for already
-		}
-	}
 }
 
-// findUsedDisks is findDisks with what is on each of them, by the path of the disk.
+// findUsedDisks is findDisks with what is on each of them, by the path of the disk. What is on one that does not answer is
+// on none of the others.
 func (a *Agent) findUsedDisks() (disks []api.Disk, unknown []string, holds map[string][]string) {
-	disks, unknown = a.findDisks()
-	devices := map[uint64]string{}
-	for _, d := range disks {
-		if _, device, err := a.disk(a.at(d.Path)); err == nil {
-			devices[device] = d.Path
-		}
-	}
+	disks, unknown, devices := a.disksByDevice()
 	holds = map[string][]string{}
 	for _, d := range disks {
 		holds[d.Path] = []string{} // and not nil: it is known that there is nothing
@@ -192,42 +187,29 @@ func (a *Agent) findUsedDisks() (disks []api.Disk, unknown []string, holds map[s
 		// The first directory above it that exists, if there is none yet.
 		for path := place.path; ; path = filepath.Dir(path) {
 			_, device, err := a.disk(a.at(path))
-			if err == nil {
-				if on, ok := devices[device]; ok {
-					holds[on] = append(holds[on], place.name)
-				}
+			if errors.Is(err, fs.ErrNotExist) && path != "/" {
+				continue
 			}
-			if !errors.Is(err, fs.ErrNotExist) || path == "/" {
-				break
+			if on, ok := devices[device]; err == nil && ok {
+				holds[on] = append(holds[on], place.name)
+			} else if err != nil && !isBelow(path, unknown) { // it has answered a moment ago
+				unknown = append(unknown, path)
 			}
+			break
 		}
 	}
 	return disks, unknown, holds
 }
 
-// countAll counts the sites that are due. hurry is for a disk that has changed much.
-func (a *Agent) countAll(ctx context.Context, hurry bool) error {
-	a.changeDiskState(func(s *diskState) {
-		began := a.now().UTC()
-		if age := began.Sub(s.Round); !hurry && age >= 0 && age < usageEvery {
-			return // only those that had no turn at the last round
-		}
-		s.Round, s.Counted = began, map[string]uint64{}
-		for _, d := range s.Disks {
-			s.Counted[d.Path] = d.Used
-		}
-	})
-	return a.countSites(ctx, hurry)
-}
-
 // countOthers counts the backups on this server and what MariaDB has besides the databases of sites, every six hours, or
-// after an hour if a disk has changed much. What cannot be counted is not known, and does not keep an old number.
+// after an hour if a disk has changed much since the last count began. What cannot be counted is not known, and does not
+// keep an old number.
 func (a *Agent) countOthers(ctx context.Context) {
-	before, wait := a.usage.now(), usageEvery
-	if before.Changes != before.Seen {
-		wait = usageSoon
+	last, wait := a.usage.now(), usageEvery
+	if last.Tried.Before(last.Asked) {
+		wait = usageHurry
 	}
-	if age := a.now().Sub(before.Tried); age >= 0 && age < wait {
+	if age := a.now().Sub(last.Tried); age >= 0 && age < wait {
 		return
 	}
 	tried := a.now().UTC()
@@ -241,7 +223,7 @@ func (a *Agent) countOthers(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if errors.Is(err, context.DeadlineExceeded) && size.Files > 0 { // of its own limit
+		if endedByLimit(err) && size.Files > 0 {
 			use.AtLeast, err = true, nil
 		}
 		if err != nil {
@@ -252,8 +234,7 @@ func (a *Agent) countOthers(ctx context.Context) {
 		all = append(all, use)
 	}
 	a.changeDiskState(func(s *diskState) {
-		// What has changed while they were counted is not in Seen, so they are counted once more.
-		s.Others, s.Tried, s.Seen = all, tried, before.Changes
+		s.Others, s.Tried = all, tried
 		kept := maps.Clone(s.Before) // the other one may be read right now
 		if kept == nil {
 			kept = map[string][]api.OtherUse{}
@@ -309,7 +290,8 @@ func (a *Agent) countMariaDB(ctx context.Context) (all api.Amount, err error) {
 			return err
 		}
 		addFile(&all, info)
-		if _, ofSite := dbs.Databases[name]; !ofSite && info.IsDir() {
+		// What is on another disk takes nothing of this one.
+		if _, ofSite := dbs.Databases[name]; !ofSite && info.IsDir() && a.sameDisk(filepath.Join(mariadbDir, name), mariadbDir) {
 			others = append(others, name)
 		}
 		return nil
@@ -319,10 +301,10 @@ func (a *Agent) countMariaDB(ctx context.Context) (all api.Amount, err error) {
 	}
 	for _, name := range others {
 		size, err := a.flatSize(ctx, filepath.Join(mariadbDir, name))
+		all.Bytes, all.Files = all.Bytes+size.Bytes, all.Files+size.Files
 		if err != nil {
 			return all, err
 		}
-		all.Bytes, all.Files = all.Bytes+size.Bytes, all.Files+size.Files
 	}
 	return all, nil
 }
