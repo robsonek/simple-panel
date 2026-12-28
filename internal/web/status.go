@@ -93,6 +93,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 		} else if h.Backups != nil {
 			f.backups, f.size = backupsIn(h.Backups.Places, f.site.Spec.Domain), sizeIn(h.Backups.Places, f.site.Spec.Domain)
 		}
+		f.server = h.Server
 		r.Sites = append(r.Sites, f.describe(h, s.now()))
 	}
 	h.Unchecked = append(h.Unchecked, h.NotKnown...) // as on the dashboard
@@ -232,7 +233,7 @@ func (h *health) fillServer(to *status.Server) {
 	}
 	for _, a := range h.Advice {
 		if !a.warns() {
-			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Title: a.Title, Text: a.Why, Command: a.Command})
+			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Names: a.Names(), Title: a.Title, Text: a.Why, Command: a.Command})
 		}
 	}
 }
@@ -327,7 +328,8 @@ type siteFacts struct {
 	cronErr error
 	usage   *api.SiteUsage
 	backups []status.Place
-	size    int64 // of the site in its last backup, or 0
+	size    int64             // of the site in its last backup, or 0
+	server  *api.ServerStatus // whether the rules for the network are in place; nil if that is not known or not to be told
 }
 
 func (f *siteFacts) askCron(ctx context.Context, s *server) {
@@ -373,7 +375,22 @@ func (f *siteFacts) describe(h *health, now time.Time) status.Site {
 		}
 	}
 	site.Programs, site.Redis = h.programsIn(f.site), h.redisIn(f.site)
+	site.Network = f.network(h)
 	return site
+}
+
+// network returns what the server has as the settings for the network of the site, or nil if that is not known.
+func (f *siteFacts) network(h *health) *status.Network {
+	if h.Check == nil {
+		return nil
+	}
+	i := slices.IndexFunc(h.Check.Sites, func(one api.CheckedSite) bool { return one.Domain == f.site.Spec.Domain })
+	if i < 0 || h.Check.Sites[i].Network == nil {
+		return nil
+	}
+	spec := api.SiteSpec{Domain: f.site.Spec.Domain, Network: *h.Check.Sites[i].Network}
+	return &status.Network{Closed: spec.Network.Closed, Exceptions: spec.Network.Texts(),
+		Certain: f.server != nil && networkCertain(spec, *f.server, !f.server.NetworkUnknown, siteSettled(f.site))}
 }
 
 // programsIn returns the programs that the server has for a site, or nil if that is not known.
@@ -503,6 +520,9 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 	}
 	if !owner {
 		h.withoutAgent(s.agentState(ctx, h))
+		if server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{}); err == nil {
+			f.server = &server
+		}
 	}
 	s.aboutState(ctx, h, *site, &f, owner)
 	s.aboutCronJobs(h, &f.siteFacts)
@@ -620,7 +640,8 @@ func (h *health) onlyAbout(domain ident.Domain) {
 
 // aboutState adds what the overview of a site says about it. Its Redis and its programs are among the other warnings.
 // Whoever has taken over a site must not learn here that a protection against him is off. So owner leaves out
-// differences that are only about the server.
+// differences and warnings that are only about the server, and those that say that the site could start without the rules
+// for a closed network.
 func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *oneSite, owner bool) {
 	name := site.Spec.Domain.String()
 	if f.stateErr != nil {
@@ -635,7 +656,7 @@ func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *
 	if !f.state.Busy && f.state.Attention == "" && f.state.Exists {
 		f.differences, f.own = append([]string{}, f.state.Drift...), []string{}
 		for _, text := range f.state.Drift {
-			if !slices.Contains(f.state.OfServer, text) {
+			if !slices.Contains(f.state.OfServer, text) && !(owner && strings.Contains(text, "/"+api.NetworkDropIn)) {
 				f.own = append(f.own, text)
 			}
 		}
@@ -652,6 +673,9 @@ func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *
 		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: name + " needs attention", Text: view.Text})
 	}
 	for _, text := range f.state.Warnings {
+		if owner && slices.Contains(f.state.OfServer, text) {
+			continue
+		}
 		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: "Something about " + name + " needs attention", Text: text})
 	}
 }

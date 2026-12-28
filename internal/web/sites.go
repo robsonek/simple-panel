@@ -335,7 +335,7 @@ func (s *server) waitForSites(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) newSitePage(w http.ResponseWriter, r *http.Request) error {
-	form := siteForm{New: true, WWW: true, Kind: defaultKind, PublicDir: defaultPublicDir, LaravelDir: defaultLaravelDir}
+	form := siteForm{New: true, WWW: true, Kind: defaultKind, PublicDir: defaultPublicDir, LaravelDir: defaultLaravelDir, CannotClose: whyNotClosed(s.serverNow(r.Context()))}
 	s.offerPHP(r.Context(), &form)
 	return s.renderNewSite(w, r, http.StatusOK, form)
 }
@@ -353,10 +353,11 @@ func (s *server) newSiteWWW(w http.ResponseWriter, r *http.Request) error {
 // newSite reads the form for a new site. ok is false if it has answered.
 func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm, spec api.SiteSpec, ok bool, err error) {
 	form = readSiteForm(r.PostForm)
-	form.New = true
+	server := s.serverNow(r.Context())
+	form.New, form.CannotClose = true, whyNotClosed(server)
 	s.offerPHP(r.Context(), &form)
 	spec = api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
-	if !form.fill(&spec) || !s.acceptNames(r.Context(), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, nil) || !s.acceptTakeover(r.Context(), &form, spec) {
+	if !form.fill(&spec) || !acceptNames(server, &form, spec) || !s.acceptTarget(r.Context(), &form, spec, nil) || !s.acceptTakeover(r.Context(), &form, spec) {
 		return form, spec, false, s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
 	// Before somebody uses up a code for it.
@@ -373,21 +374,25 @@ func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm,
 }
 
 // prepareCreation checks everything about a new site except the code. That is needed for a
-// proxy, which can lead to what nobody reaches from outside, and to take over a site that the
-// server has already.
+// proxy, which can lead to what nobody reaches from outside, to take over a site that the
+// server has already, and for one whose network the server cannot close.
 func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
-	_, spec, ok, err := s.newSite(w, r)
+	form, spec, ok, err := s.newSite(w, r)
 	if !ok {
 		return "", false, err
 	}
 	var does []string
+	network, kept := api.NetworkSpec{Closed: form.CannotClose == ""}, false
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
 	switch {
 	case err != nil:
 		visitOf(r).takesOver = true
-		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form. If its network was closed, it is open then, and the site reaches everything on this server and in its private networks.", agentProblem(err), spec.Domain))
+		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
 	case state.Exists:
 		visitOf(r).takesOver = true
+		if present, _, err := s.recordOf(r.Context(), store.Site{Spec: spec}); err == nil && present != nil {
+			network, kept = present.Network, true
+		}
 		does = append(does, s.takeover(r.Context(), spec))
 	default:
 		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
@@ -397,6 +402,19 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 	if spec.Proxy != nil {
 		does = append(does, proxyQuestion(spec))
 	}
+	switch takesOver := visitOf(r).takesOver; {
+	case kept:
+		does = append(does, "What it reaches in the network stays: "+networkNamed(network)+applicationNote(spec))
+	case !network.Closed && takesOver:
+		does = append(does, form.CannotClose+" So the network of "+spec.Domain.String()+" is open then, also if it was closed: "+opensEverything+applicationNote(spec))
+	case !network.Closed:
+		does = append(does, form.CannotClose+" So the network of "+spec.Domain.String()+" is open: "+opensEverything+applicationNote(spec))
+	case takesOver:
+		does = append(does, networkTaken+applicationNote(spec))
+	case spec.Proxy != nil:
+		does = append(does, "The network of the site is closed."+applicationNote(spec))
+	}
+	visitOf(r).network = &network
 	if len(does) == 0 {
 		return "", true, nil
 	}
@@ -442,7 +460,40 @@ func (s *server) takeover(ctx context.Context, spec api.SiteSpec) string {
 		has += " Any programs that it has go on running, and the tab Programs offers to take them over."
 	}
 	return fmt.Sprintf("The server has a site %s already, which the panel does not know, for example because the panel was installed again. This takes it over. %s\n"+
-		"Its settings, such as its kind, public directory, PHP version, other names, redirects, password and certificate, are replaced by those of this form, and what the form does not have is reset. If its network was closed, it is open then, and the site reaches everything on this server and in its private networks.", spec.Domain, has)
+		"Its settings, such as its kind, public directory, PHP version, other names, redirects, password and certificate, are replaced by those of this form, and what the form does not have is reset.", spec.Domain, has)
+}
+
+// networkTaken is for a site that is taken over and gets a closed network, because it is not known what it reaches now.
+const networkTaken = "It is not known what it reaches in the network now. Its network is closed then: what it needs on this server or in a private network besides its databases and the websites, you allow on its tab Network."
+
+// networkNamed says what a site has, for a question that does not change it.
+func networkNamed(network api.NetworkSpec) string {
+	text := "its network is " + networkInShort(network)
+	if network.Closed {
+		return text + "."
+	}
+	return text + ": " + opensEverything + " You can close it on its tab Network afterwards."
+}
+
+// opensEverything is what an open network means, for a question.
+const opensEverything = "the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords."
+
+// serverNow asks the agent how the server is, and returns nil without an answer.
+func (s *server) serverNow(ctx context.Context) *api.ServerStatus {
+	server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{})
+	if err != nil {
+		return nil
+	}
+	return &server
+}
+
+// whyNotClosed says why the network of a new site cannot be closed, or returns "". If that is not known, it is closed: then
+// the agent refuses the site if it cannot do that.
+func whyNotClosed(server *api.ServerStatus) string {
+	if server == nil || networkBroken(*server) == "" {
+		return ""
+	}
+	return cannotClose(networkBroken(*server))
 }
 
 // belongings returns how many cron jobs and SSH keys a site has on the server, which can be
@@ -485,6 +536,10 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 	form, spec, ok, err := s.newSite(w, r)
 	if !ok {
 		return err
+	}
+	// Only an open network that was asked about: the rules can have come to harm since a moment ago.
+	if spec.Network.Closed = true; visitOf(r).network != nil {
+		spec.Network = *visitOf(r).network
 	}
 	title := "Create " + spec.Domain.String()
 	create := s.Store.CreateSite
@@ -582,6 +637,7 @@ type nextSteps struct {
 	Dir       string // for the files, or for the project of Laravel
 	Laravel   bool
 	Databases bool // it can use some
+	Closed    bool // what it uses besides them, somebody has to allow
 }
 
 // siteSettled reports whether the last job of a site has succeeded.
@@ -669,7 +725,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		view.Label, view.Class = view.Label+", with a warning", "status-orange"
 	}
 	if err == nil && state.Empty && state.Exists && state.Attention == "" && settled {
-		view.Next = &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil}
+		view.Next = &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil, Closed: site.Spec.Network.Closed && site.Spec.PHP != nil}
 		if view.Next.Laravel = site.Spec.PHP != nil && site.Spec.PHP.Preset == api.PresetLaravel && site.Spec.PublicDir.String() != ""; view.Next.Laravel {
 			view.Next.Dir = path.Dir(view.Next.Dir)
 		}
@@ -794,7 +850,7 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 	}
 	s.offerPHP(r.Context(), &form)
 	spec = site.Spec
-	refused := !form.fill(&spec) || !s.acceptKind(r.Context(), &form, site, spec) || !s.acceptNames(r.Context(), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
+	refused := !form.fill(&spec) || !s.acceptKind(r.Context(), &form, site, spec) || !acceptNames(s.serverNow(r.Context()), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
 	if !refused { // before somebody uses up a code for it
 		if err = s.Store.CheckNames(r.Context(), site.ID, spec); form.taken(err, spec) {
 			refused = true
@@ -955,6 +1011,10 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 		listed = append(listed, "programs")
 	}
 	description = fmt.Sprintf("This creates %s anew on the server, with the settings that the panel has and without any files or databases. The %s that the panel still lists come back once you apply them on their tabs.", site.Spec.Domain, enumerate(listed))
+	description += "\nIt has the network that the panel has for it: " + networkNamed(site.Spec.Network) + applicationNote(site.Spec)
+	if why := whyNotClosed(s.serverNow(r.Context())); why != "" && site.Spec.Network.Closed {
+		description += " " + why + " Until that is repaired, the site cannot be created."
+	}
 	if backups := s.earlierBackups(r.Context(), site.Spec.Domain); backups != "" {
 		description += "\n" + backups
 	}
@@ -1124,9 +1184,8 @@ func (s *server) acceptTakeover(ctx context.Context, form *siteForm, spec api.Si
 
 // acceptNames notes at the field of the form if the site is to have the domain of the panel. Without
 // an answer the form is accepted: the agent looks again when it applies the site.
-func (s *server) acceptNames(ctx context.Context, form *siteForm, spec api.SiteSpec) bool {
-	server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{})
-	if err != nil || server.Panel == (ident.Domain{}) || server.Panel != spec.Domain && !slices.Contains(spec.Aliases, server.Panel) {
+func acceptNames(server *api.ServerStatus, form *siteForm, spec api.SiteSpec) bool {
+	if server == nil || server.Panel == (ident.Domain{}) || server.Panel != spec.Domain && !slices.Contains(spec.Aliases, server.Panel) {
 		return true
 	}
 	form.Errors[form.fieldOf(server.Panel, spec)] = server.Panel.String() + " is the domain of the panel, so no site can have it. To free it, give the panel another one. Run on the server: sudo simple-panel domain NAME"

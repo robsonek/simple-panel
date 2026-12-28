@@ -147,7 +147,7 @@ func TestOpenSitesAndEverybodyElseGoOnWithTheRules(t *testing.T) {
 	needCron(t)
 	outsideNetwork(t)
 	key, public := newKey(t, "ola")
-	spec := phpSpec(t, "a.test", "8.4")
+	spec := openSpec(t, "a.test", "8.4")
 	mustApply(t, spec)
 	put(t, spec, "public/shell.php", shell)
 	applyKeys(t, spec, public)
@@ -327,8 +327,8 @@ func hammered(t *testing.T, path string) (refused, reached int) {
 // The server restarts with a closed site and an open one, and nftables.service with rules of the owner. A program of each site
 // tries to reach the application of another one from its first moment on, and through all that can happen to the rules.
 func TestPackageNetworkOfAClosedSite(t *testing.T) {
-	open := phpSpec(t, "package.test", "8.4")
-	closed := phpSpec(t, "closed.test", "8.4")
+	open := openSpec(t, "package.test", "8.4")
+	closed := openSpec(t, "closed.test", "8.4")
 	const tries = "/tries.txt"
 	paths := map[string]string{"open": "/var/www/package.test" + tries, "closed": "/var/www/closed.test" + tries}
 	const mine = "flush ruleset\ntable inet mine {\n chain input {\n  type filter hook input priority 0; policy accept;\n }\n}\n"
@@ -612,7 +612,7 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 
 // The server starts with rules that do not load, before there is an agent that could repair them.
 func TestPackageAStartWithoutTheRules(t *testing.T) {
-	open, closed := phpSpec(t, "package.test", "8.4"), phpSpec(t, "closed.test", "8.4")
+	open, closed := openSpec(t, "package.test", "8.4"), openSpec(t, "closed.test", "8.4")
 	closed.Network.Closed = true
 	if _, err := os.Stat(rebootFile); err != nil {
 		installedSite(t)

@@ -10,6 +10,8 @@ A site is a domain with a directory of its own on the server. Each site has its 
 4. Choose what the site is, see below, and then **Create site**.
 5. The tab **Overview** of the site says what to do next: add your SSH key, copy the files, and create a database if the site needs one.
 
+A new site reaches the internet, its databases and the websites on this server, and nothing else here. If its application also uses something else on this server or in a private network, such as a mail server or PostgreSQL, [allow that](#an-application-that-needs-more) before you try it.
+
 The domain of a site is fixed, because its user and directory are named after it. For another one, add a new site and copy the files and the database there.
 
 ### The kinds of sites
@@ -30,7 +32,7 @@ The web server never hands out hidden files such as `.env`, or the source code o
 
 Enter under **Forward requests to** where the requests go: scheme, host and port, for example `http://127.0.0.1:3000`. WebSockets work as well, and an upload can have up to 100 MB.
 
-An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on. Let the application listen at `127.0.0.1`, at a port below 32768. Every site here can connect to it directly, past the password of its site, unless [its network is closed](#what-a-site-reaches).
+An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on. Let the application listen at `127.0.0.1`, at a port below 32768. A site here whose [network is open](#what-a-site-reaches) can connect to it directly, past the password of its site.
 
 The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. It cannot be `168.63.129.16` either, where Azure tells its servers what to do. A name as the target is not checked for that, because its owner can change where it leads, so use only names that you trust.
 
@@ -108,13 +110,11 @@ At Cloudflare, choose "Full (strict)" for SSL/TLS. With "Flexible", visitors onl
 
 ## What a site reaches
 
-The programs of a site can connect to other servers and to services on this one. The tab **Network** says what they reach, and closes what the site does not need. Then somebody who has broken into the site cannot go on from there to your other applications and servers.
+The programs of a site can connect to other servers and to services on this one. The network of a new site is closed: it reaches what nearly every site needs, and nothing else on this server or in its private networks. Then somebody who has broken into the site cannot go on from there to your other applications and servers. The tab **Network** shows what a site reaches and changes it.
 
-By itself a site is open: it reaches everything on this server and in its private networks, also the application behind another site, past the password there. That is no fault, and no site is closed by an update.
+A site from before version 0.5 is open, and stays so until you [close it](#closing-the-network): it reaches everything on this server and in its private networks, also the application behind another site, past the password there. That is no fault, and no site is closed by an update. The page **Server** [recommends](server.md#sites-that-reach-everything) to close those that are open.
 
-### Closing the network
-
-Choose **Close the network** and read what stops working. The site then reaches only this:
+A closed site reaches only this:
 
 - the internet
 - its databases, at `127.0.0.1`
@@ -123,11 +123,31 @@ Choose **Close the network** and read what stops working. The site then reaches 
 - what its own programs open for each other at a port that the system has chosen, as a browser for PDF files does
 - for a reverse proxy, the application behind it, if **Forward requests to** has an address or `localhost` and no name
 
-Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. Connections that the site already has there end.
+Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. A socket that is a file is no matter of the network, such as that of PostgreSQL below `/run/postgresql`: who may open it, its permissions say.
 
 **The application behind a reverse proxy is not closed.** It is no part of the site, and nothing here restricts it: on this server it is a service of its own, which reaches what it reached before. For such a site, only its SSH sessions and cron jobs are closed. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.
 
-Visitors notice nothing, unless the site needs one of these itself.
+On a server that [knows no such rules](server.md#the-rules-for-the-network), no site can be closed. A new one is open there, the page says so before you begin, and it takes a code.
+
+### An application that needs more
+
+An application that you move here may use a service that you run on this server yourself. In a new site it gets "Connection refused" there at first. So allow what it needs right after you have created the site, on its tab **Network**:
+
+| What it uses | What to allow |
+|---|---|
+| A mail server on this server, as `localhost` or `127.0.0.1` | The port 25 of this server, or 587 if its settings have that. The application has to send over SMTP: the program `sendmail` and `mail()` of PHP do not work in a site. See [WordPress](wordpress.md#mails) and [Laravel](laravel.md#mails) |
+| PostgreSQL on this server | The port 5432 |
+| A Redis that you have set up yourself | The port 6379. A [Redis of the panel](redis.md) needs nothing |
+| A container on this server | The port that it publishes |
+| A database or another server at `10.0.0.5`, for example, or in a VPN | That address with its port, as a private network |
+| Another site on this server | Nothing, if it calls it by its domain |
+| A mail provider, an API, or another server in the internet | Nothing |
+
+The settings of the application have these addresses, often in `.env`, `wp-config.php` or `config.php`. The first thing that is missed is mostly a mail about a lost password, so try that one.
+
+### Closing the network
+
+A site that is open has **Close the network** on its tab **Network**. Read there what stops working. Connections that the site has at that moment to what it does not reach any more end. Visitors notice nothing, unless the site needs one of these itself.
 
 If you are not sure what a site uses, close its network when you can try everything afterwards: have it send a mail, such as one for a lost password, and open the pages that need another service.
 

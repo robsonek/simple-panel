@@ -517,7 +517,7 @@ func TestRedisWithARealWordPress(t *testing.T) {
 // A server that 0.2.0 has set up gets nothing of Redis with the upgrade, and can then have it.
 func TestUpgradeFrom020(t *testing.T) {
 	b := setUpBy(t, "0.2.0")
-	shop, blog := phpSpec(t, "shop.test", setupPHP), phpSpec(t, "blog.test", setupPHP)
+	shop, blog := openSpec(t, "shop.test", setupPHP), openSpec(t, "blog.test", setupPHP)
 	for _, form := range []url.Values{
 		{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}},
 		{"domain": {"blog.test"}, "kind": {"wordpress"}, "php": {setupPHP}, "public_dir": {"public"}},
@@ -528,7 +528,7 @@ func TestUpgradeFrom020(t *testing.T) {
 	put(t, shop, "public/redis.php", redisApp)
 	put(t, blog, "public/index.php", blogApp)
 	// Its queue is the work of a cron job, because there were no programs.
-	queue := phpSpec(t, "queue.test", setupPHP)
+	queue := openSpec(t, "queue.test", setupPHP)
 	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"queue.test"}, "kind": {"laravel"}, "php": {setupPHP}, "laravel_dir": {"current/public"}}))
 	put(t, queue, "current/artisan", artisanLike)
 	put(t, queue, "release", "one")

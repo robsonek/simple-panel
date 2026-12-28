@@ -61,6 +61,7 @@ func (j *allCookies) Cookies(*url.URL) []*http.Cookie {
 // signedInPanel starts the agent and the panel and returns a signed-in browser.
 func signedInPanel(t *testing.T) *browser {
 	t.Helper()
+	needRules(t)
 	const listen = "127.0.0.1:18080"
 	if err := devMain(listen); err != nil {
 		t.Fatal(err)
@@ -236,7 +237,7 @@ func TestDatabases(t *testing.T) {
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("new site: %d %s", a.status, a.body)
 	}
-	eventually(t, "the site is created", func() bool { return strings.Contains(b.get(t, "/sites/1").body, ">Active</span>") })
+	within(t, time.Minute, "the site is created", func() bool { return strings.Contains(b.get(t, "/sites/1").body, ">Active</span>") })
 	one := phpSpec(t, "one.test", "8.4")
 	two := phpSpec(t, "two.test", "8.4")
 	mustApply(t, two)

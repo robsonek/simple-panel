@@ -28,15 +28,16 @@ func full() Report {
 			Disks: []Disk{{"/", 40 << 30, 100 << 30, 41, new(uint64(300_000)), new(uint64(6_500_000))}}, Services: []Service{{"nginx", "running"}, {"mariadb", "running"}}, Updates: &Updates{Pending: new(3), Security: new(1), Looked: before(2)}, RebootNeeded: new(true),
 			Backups:         &Backups{Next: new(at.Add(4 * time.Hour)), Places: []Place{{"local", before(20), false}, {"remote", nil, true}}},
 			Versions:        map[string]string{"nginx": "1.28.0", "debian": "13.2", "php8.4": "8.4.15"},
-			Recommendations: []Problem{{Key: "swap", Title: "This server has no swap", Command: "sudo simple-panel server swap"}},
+			Recommendations: []Problem{{Key: "swap", Title: "This server has no swap", Command: "sudo simple-panel server swap"}, {Key: "open-sites", Names: []string{"blog.test"}, Title: "1 site reaches everything", Text: "Close it on its tab Network."}},
 		},
 		Sites: []Site{
-			{Domain: "blog.test", Kind: "static", State: "disabled", MemoryBytes: new(int64(0)), Redis: []Redis{}, CronJobs: []CronJob{}, Backups: []Place{{Name: "local"}}},
+			{Domain: "blog.test", Kind: "static", State: "disabled", MemoryBytes: new(int64(0)), Redis: []Redis{}, CronJobs: []CronJob{}, Network: &Network{Certain: true}, Backups: []Place{{Name: "local"}}},
 			{
 				Domain: "shop.test", Kind: "php", State: "active", PHP: &PHP{"8.4", new("running"), 256, 64, 60, 3000, 5}, MemoryBytes: new(int64(120 << 20)), MemoryLimitBytes: new(int64(3 << 30)), Tasks: new(int64(14)), TasksLimit: new(int64(1024)),
 				Programs:    []Program{{"mailer", "paused", before(1), nil, 0}, {"queue", "running", before(3), new(int64(40 << 20)), 2}},
 				Redis:       []Redis{{"main", "running", new(int64(10 << 20)), new(int64(256 << 20)), true}},
 				CronJobs:    []CronJob{{ID: 7, Schedule: "*/5 * * * *", Enabled: true, Result: CronFailed, Started: before(1), Ended: before(1), ExitCode: new(3)}, {ID: 9, Schedule: "@daily", Result: CronNever}},
+				Network:     &Network{true, []string{"port 25 of this server", "10.0.0.5 port 5432"}, true},
 				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Disk: &SiteDisk{at.Add(-2 * time.Hour), 17 << 20, 1234, true, true, 6 << 20, 8 << 20, 1 << 20, 2 << 20, 0}, Differences: []string{"php.log is missing"},
 			},
 		},
@@ -208,6 +209,23 @@ func TestTheDocumentationHasEveryKey(t *testing.T) {
 	for key := range documented {
 		if Keys[key] == "" {
 			t.Errorf("there is no key %s", key)
+		}
+	}
+}
+
+func TestTheNetworkInWords(t *testing.T) {
+	one := []string{"port 25 of this server"}
+	for want, network := range map[string]*Network{
+		"not known":                           nil,
+		"open":                                {Certain: true},
+		"open by its settings":                {},
+		"closed":                              {Closed: true, Certain: true},
+		"closed, 1 exception":                 {Closed: true, Certain: true, Exceptions: one},
+		"closed, 2 exceptions":                {Closed: true, Certain: true, Exceptions: append(one, "10.0.0.5")},
+		"closed by its settings, 1 exception": {Closed: true, Exceptions: one},
+	} {
+		if got := network.text(); got != want {
+			t.Errorf("%+v is %q, want %q", network, got, want)
 		}
 	}
 }
