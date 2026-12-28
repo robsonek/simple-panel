@@ -17,3 +17,13 @@ func bornAt(dir int, name string, _ *unix.Stat_t) (at time.Time, known bool) {
 }
 
 func changedAt(st *unix.Stat_t) time.Time { return time.Unix(st.Ctim.Unix()) }
+
+// fileClock is the clock from which the kernel takes the times of files. It is behind the usual one, by some milliseconds or
+// by more if the server is busy, so the two must not be compared.
+func fileClock() time.Time {
+	var now unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_REALTIME_COARSE, &now); err != nil {
+		return time.Now().Add(-time.Second) // what is a little older counts as new then
+	}
+	return time.Unix(now.Unix())
+}

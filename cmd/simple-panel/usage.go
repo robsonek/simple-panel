@@ -48,7 +48,7 @@ type counter struct {
 	taken
 	seen  map[uint64]bool // the directories and the large files that were counted, by their inode
 	moved int64           // those that are there and were not
-	start time.Time
+	start time.Time       // by the clock of the files
 	until time.Time
 	began time.Time // the present turn
 	rest  func(time.Duration)
@@ -59,7 +59,7 @@ type counter struct {
 // number of files and directories, and how many of them could not be looked at. A line with "done" follows, or with
 // "late" if the time was over before the end. The line of one that is not there only has "-". It changes nothing, follows no link and stays on the disk of each.
 func countUsage(root *os.Root, names []string, limit time.Duration, stdout io.Writer) error {
-	c := counter{start: startOfCount(), began: time.Now(), until: time.Now().Add(limit), rest: time.Sleep}
+	c := counter{start: fileClock(), began: time.Now(), until: time.Now().Add(limit), rest: time.Sleep}
 	for _, name := range names {
 		c.taken = taken{}
 		if err := c.count(root, name); errors.Is(err, fs.ErrNotExist) {
@@ -81,10 +81,6 @@ func countUsage(root *os.Root, names []string, limit time.Duration, stdout io.Wr
 	_, err := fmt.Fprintln(stdout, end)
 	return err
 }
-
-// startOfCount is a little before now, because the kernel takes the times in a file system from a clock that only moves on
-// every few milliseconds, up to ten.
-func startOfCount() time.Time { return time.Now().Add(-20 * time.Millisecond) }
 
 // deviceID is the number of a disk, whose type depends on the system.
 type deviceID uint64

@@ -158,7 +158,14 @@ func counting(t *testing.T) (*counter, *os.Root, func(path string) string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { root.Close() })
-	return &counter{start: startOfCount(), began: time.Now(), until: time.Now().Add(time.Minute), rest: func(time.Duration) {}}, root, func(path string) string { return filepath.Join(dir, path) }
+	return &counter{start: fileClock(), began: time.Now(), until: time.Now().Add(time.Minute), rest: func(time.Duration) {}}, root, func(path string) string { return filepath.Join(dir, path) }
+}
+
+// tick returns once whatever is made now is later than what was made before, by the clock of the files.
+func tick() {
+	for before := fileClock(); !fileClock().After(before); {
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // first is the first look at a directory below root.
@@ -186,8 +193,8 @@ func TestWhatMovesIsNotMissing(t *testing.T) {
 	oldLarge := usageLarge
 	usageLarge = 4096
 	defer func() { usageLarge = oldLarge }()
-	later := func(do func() error) error { // than the beginning of the count, for the time in the file system
-		time.Sleep(50 * time.Millisecond)
+	later := func(do func() error) error { // than the beginning of the count
+		tick()
 		return do()
 	}
 	for _, change := range []struct {
@@ -226,8 +233,8 @@ func TestWhatMovesIsNotMissing(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
-		c.start = startOfCount()
+		tick()
+		c.start = fileClock()
 		first := ""
 		c.first(t, root, "files", func(dir *os.File, entry os.DirEntry, disk deviceID, depth int) *os.File {
 			if name := entry.Name(); name == "a" || name == "b" {
@@ -258,15 +265,15 @@ func TestNothingCountsTwice(t *testing.T) {
 	if err := errors.Join(os.MkdirAll(in("files/a/large"), 0o755), os.WriteFile(in("files/a/b"), make([]byte, 5000), 0o644), os.WriteFile(in("files/c"), make([]byte, 5000), 0o644), os.Link(in("files/c"), in("files/d"))); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
-	c.start = startOfCount()
+	tick()
+	c.start = fileClock()
 	c.first(t, root, "files", c.look)
 	c.first(t, root, "files/a", c.look)
 	if c.files != 5 {
 		t.Errorf("%v files", c.files)
 	}
 	// The second look meets all of them again, because something new is beside them, and takes none for moved.
-	time.Sleep(50 * time.Millisecond)
+	tick()
 	if err := errors.Join(os.WriteFile(in("files/new"), nil, 0o644), os.WriteFile(in("files/a/new"), nil, 0o644)); err != nil {
 		t.Fatal(err)
 	}
@@ -284,8 +291,8 @@ func TestTheWholeCountLooksTwice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	time.Sleep(50 * time.Millisecond)
-	c.start = startOfCount()
+	tick()
+	c.start = fileClock()
 	seen := func(path string) bool {
 		info, err := os.Lstat(in(path))
 		return err == nil && c.seen[info.Sys().(*syscall.Stat_t).Ino]
