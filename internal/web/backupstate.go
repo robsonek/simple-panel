@@ -204,7 +204,7 @@ func (h *health) siteStates(p api.BackupPlace, one api.BackupSite, now time.Time
 		}
 	}
 	next(one.Error != "" && len(one.Lacks) == 0, texts.Of("backups.failed"), oneReason(one.Error), false)
-	next(one.Error == "" && p.Own != nil && own.Whole, texts.Of("backups.failed"), texts.Of("backups.nothing_saved", "reason", oneReason(own.Error)), true)
+	next(p.Own != nil && own.Whole && (one.Error == "" || !strings.Contains(own.Error, one.Error)), texts.Of("backups.failed"), texts.Of("backups.nothing_saved", "reason", oneReason(own.Error)), true)
 	next(p.CheckError != "", texts.Of("backups.damaged"), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)), true)
 	next(len(one.Lacks) > 0, texts.Of("backups.lacks_database"), oneReason(one.Error), false)
 	next(!last.IsZero() && one.Error == "" && now.Sub(last) > backupAgeLimit(h.Backups.Hours), texts.Of("backups.too_old"), nil, condition == placeOld || condition == placeCatchesUp)
