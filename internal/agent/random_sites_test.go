@@ -167,6 +167,7 @@ type walk struct {
 	ctx      context.Context // of what somebody does in the middle of something else
 	mixed    map[string]int
 	lost     map[string]int
+	cron     *debianCron
 	keeps    []retentions // what could be said about the backups at some moment of this step
 }
 
@@ -192,6 +193,24 @@ func cloneAll(sites map[string]*siteModel) map[string]*siteModel {
 func (w *walk) look() {
 	for _, problem := range w.problems(w.sites) {
 		w.wrong("%s", problem)
+	}
+	w.cronLooks()
+}
+
+// cronLooks has cron read what it sees as changed, which has to be all of it. Most steps fall into the same second as the one before:
+// what this walk takes for the time does not count here.
+func (w *walk) cronLooks() {
+	if w.cron == nil || w.cron.s != w.s { // it starts with the server
+		w.cron = &debianCron{s: w.s}
+	}
+	byHand := map[string]bool{} // somebody has written these without our times
+	for _, site := range w.sites {
+		for path := range site.hand {
+			byHand[filepath.Base(path)] = true
+		}
+	}
+	for _, problem := range w.cron.wrong(byHand) {
+		w.wrong("cron: %s", problem)
 	}
 }
 

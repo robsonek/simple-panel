@@ -524,7 +524,8 @@ func (a *Agent) writeFile(f file) error {
 		return err
 	}
 	uid, gid := a.owner(f.uid, f.gid)
-	if err := a.write(a.at(f.path), f.data, f.mode, uid, gid); err != nil || f.byHand {
+	err := a.write(a.at(f.path), f.data, f.mode, uid, gid)
+	if err := errors.Join(err, a.tellCron(f.path)); err != nil || f.byHand {
 		return err
 	}
 	return a.isThere(f.path)
@@ -532,7 +533,7 @@ func (a *Agent) writeFile(f file) error {
 
 // remove deletes a file. It is not an error if there is none.
 func (a *Agent) remove(path string) error {
-	if err := os.Remove(a.at(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := a.removeAlone(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	if !fromTemplate(path) {
@@ -543,6 +544,14 @@ func (a *Agent) remove(path string) error {
 		return err
 	}
 	return nil
+}
+
+// removeAlone deletes a file, whose record stays. So it counts as deleted by somebody.
+func (a *Agent) removeAlone(path string) error {
+	if err := os.Remove(a.at(path)); err != nil {
+		return err
+	}
+	return a.tellCron(path)
 }
 
 // systemctl runs systemctl, which must succeed.

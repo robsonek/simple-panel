@@ -52,7 +52,8 @@ const (
 	hookPart    = "the hook of certbot"
 	networkPart = "the rules for what sites reach in the network"
 
-	// This one is about a mask.
+	// These are about times and a mask.
+	cronPart  = "what cron knows of the jobs"
 	redisPart = "the service of Redis"
 
 	// These have no files of their own.
@@ -199,6 +200,7 @@ func (a *Agent) renewServer(ctx context.Context, r *renewal, only []api.ChangedF
 			r.add(what, err)
 		}
 	}
+	part(cronPart, a.tellCronAll)
 	part(logPart, func() error { return a.ensureLogRotation(ctx) })
 	part(kernelPart, func() error { return a.hardenKernel(ctx) })
 	part(nginxPart, func() error {

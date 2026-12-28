@@ -113,7 +113,7 @@ func (c *change) write() error {
 			return err
 		}
 		uid, gid := c.a.owner(f.uid, f.gid)
-		if err := c.txn.WriteOwned(c.a.at(f.path), f.data, f.mode, uid, gid); err != nil {
+		if err := errors.Join(c.txn.WriteOwned(c.a.at(f.path), f.data, f.mode, uid, gid), c.a.tellCron(f.path)); err != nil {
 			return err
 		}
 		if err := c.a.isThere(f.path); err != nil {
@@ -127,6 +127,11 @@ func (c *change) write() error {
 // or somebody would seem to have deleted it, and nothing would write it by itself any more.
 func (c *change) restore() error {
 	err := c.txn.Rollback()
+	for _, f := range c.files {
+		if c.differ[f.path] {
+			err = errors.Join(err, c.a.tellCron(f.path))
+		}
+	}
 	for _, path := range c.created {
 		if there, existsErr := c.a.exists(path); existsErr != nil || there {
 			err = errors.Join(err, existsErr)
