@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -275,4 +277,45 @@ func TestTheSameBackupIsReadOnce(t *testing.T) {
 			t.Errorf("%d runs", *runs)
 		}
 	})
+}
+
+// Who is at the ports is found out after a backup was read, however long that has taken, and this has an end as well.
+func TestWhoIsThereHasItsOwnTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		s.apply(proxySite(t, "app.test", "http://app.internal:3000"))
+		s.lookup = func(ctx context.Context, _ string) ([]netip.Addr, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		s.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+			switch c.Path {
+			case systemdRun:
+				time.Sleep(api.BackupNetworkWait - time.Second)
+				return sysrun.Result{Stdout: `{"Network":{"Closed":true,"Ports":["3000"]}}`}, nil
+			case sshd.Program:
+				<-ctx.Done()
+				return sysrun.Result{}, ctx.Err()
+			}
+			return s.Run(ctx, c)
+		})
+		began := time.Now()
+		got, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(1)), quiet)
+		if took := time.Since(began); err != nil || took > api.BackupNetworkAnswer || took < api.BackupNetworkWait || len(got.Unknown) != 1 || len(got.Ports) != 1 || len(got.Ports[0].Use.TargetOf) != 1 {
+			t.Errorf("%+v, %v after %s", got, err, took)
+		}
+	})
+}
+
+// One of an agent before that does not end keeps others from being read, and that is said.
+func TestAReadingThatDoesNotEnd(t *testing.T) {
+	s, _, _ := backupServer(t)
+	runs, stops := readBackup(s, func(context.Context) (string, error) {
+		return "", &sysrun.ExitError{Cmd: systemdRun, Code: 1, Stderr: "Failed to start transient service unit: Unit " + readingUnit + " was already loaded or has a fragment file."}
+	})
+	_, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(1)), quiet)
+	wantErr(t, err, rpc.CodeConflict)
+	if *runs != 2 || *stops != 1 {
+		t.Errorf("%d runs, %d stops", *runs, *stops)
+	}
 }

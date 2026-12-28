@@ -96,32 +96,41 @@ func listeners(root, state string, files ...string) ([]Listener, error) {
 		}
 	}
 	for i, pids := range holders {
-		pid := first(root, pids)
-		if name, err := os.ReadFile(filepath.Join(root, "/proc", pid, "comm")); err == nil {
-			found[i].Program, found[i].PID = strings.TrimSpace(string(name)), pid
+		for _, pid := range inOrder(root, pids) {
+			// It may have ended since as well. Then another one that has the socket goes on.
+			if name, err := os.ReadFile(filepath.Join(root, "/proc", pid, "comm")); err == nil {
+				found[i].Program, found[i].PID = strings.TrimSpace(string(name)), pid
+				break
+			}
 		}
 	}
 	return found, nil
 }
 
-// first returns the process that has started the others.
-func first(root string, pids []string) string {
-	if len(pids) > 1 {
-		pids = slices.DeleteFunc(pids, func(pid string) bool { return pid == "1" })
+// inOrder returns these processes with the one first that has started the others, and systemd last.
+func inOrder(root string, pids []string) []string {
+	if len(pids) == 1 {
+		return pids // mostly
 	}
-	slices.SortFunc(pids, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) })
+	rank := map[string]int{}
 	for _, pid := range pids {
-		if !slices.Contains(pids, parent(root, pid)) {
-			return pid
+		switch {
+		case pid == "1":
+			rank[pid] = 2
+		case parent(root, pid) != "1" && slices.Contains(pids, parent(root, pid)):
+			rank[pid] = 1
 		}
 	}
-	return pids[0] // some have ended since
+	return slices.SortedFunc(slices.Values(pids), func(a, b string) int {
+		return cmp.Or(cmp.Compare(rank[a], rank[b]), cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) // the lower number first
+	})
 }
 
+// parent returns the process that has started another one, or "" if that has ended.
 func parent(root, pid string) string {
 	status, err := os.ReadFile(filepath.Join(root, "/proc", pid, "status"))
 	if err != nil {
-		return "" // it has ended
+		return ""
 	}
 	for line := range strings.Lines(string(status)) {
 		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "PPid:" {
