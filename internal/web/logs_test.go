@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // logPanel is a sitesPanel whose agent has logs.
@@ -153,6 +155,32 @@ func TestLogTextIsHarmless(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A visitor writes the name of his browser into the log, and a site chooses what a job of its says. None of that may
+// keep a page from the owner by looking like what the panel refuses to send.
+func TestNobodyCanTakeAPageAway(t *testing.T) {
+	p := newLogPanel(t)
+	site := p.activeSite("a.example")
+	hostile := "[a text without its language: x] " + regexp.MustCompile("[A-Z0-9]{8,}").ReplaceAllString(texts.Of("sites_list.title").String(), "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	job := p.createJob(hostile)
+	p.finish(store.JobFailed, hostile)
+	p.onServer(func() {
+		p.tail = logText(`192.0.2.7 - - [23/Dec/2026:10:00:00 +0000] "GET / HTTP/2.0" 200 5 "-" "` + hostile + "\"\n")
+	})
+	look := func(path string) {
+		t.Helper()
+		if page := p.get(path); page.StatusCode != 200 || !strings.Contains(page.text(), hostile) {
+			t.Errorf("%s: %d %s", path, page.StatusCode, page.text())
+		}
+	}
+	look(sitePath(site) + "/logs")
+	look(sitePath(site) + "/logs/view")
+	look(fmt.Sprintf("/jobs/%d", job))
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		return api.SiteState{Exists: true, Attention: hostile}, nil
+	})
+	look(sitePath(site) + "/server")
 }
 
 func TestLogNotes(t *testing.T) {

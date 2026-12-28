@@ -13,11 +13,13 @@
 // {site} is a value that whoever shows the text gives. ** is around bold text, ` around code, and
 // [words](disk) is a link, to where the value disk says. There is no other mark and no HTML, and no
 // text begins or ends with a space, because no sentence is put together from pieces. A sign that
-// would be a mark comes in as a value.
+// would be a mark, or begin HTML as in "mysql <file", comes in as a value.
 //
 // A text whose words depend on a number has a form for each category of CLDR that the language has.
 // The number is always the value n, and written with a sign for the thousands. A form can do without
-// {n} only if all do, or if it is for a single number, as "one" is in English.
+// {n} only if all do, or if it is for a single number, as "one" is in English. All other values, links
+// and code are the same in each form and in each language. Two numbers in one sentence are two texts with
+// a form each, as values of a third one.
 //
 // Templates show a text with {{text "sites_list.hint" "site" .Domain "disk" "/server/disk"}}. Go code
 // hands on Of("sites_list.hint", "site", domain, "disk", "/server/disk"), which has no language, and
@@ -25,13 +27,19 @@
 package texts
 
 import (
+	"bytes"
+	"crypto/rand"
 	"embed"
+	"errors"
 	"fmt"
 	"html/template"
+	"log/slog"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -52,13 +60,33 @@ func English() *Language { return all()[source] }
 
 // Text is a text that is not written in any language yet. nil is none, which is false in a template.
 type Text interface {
-	// String never is the text, but something that no page is sent with: see Unwritten.
+	// String never is the text, but something that no page is sent with: see FindUnwritten.
 	String() string
 	text()
 }
 
-// Unwritten begins what a Text becomes if somebody prints it without a language.
-const Unwritten = "[a text without its language: "
+// mark tells a Text that was printed without a language from everything else that a page shows. A visitor
+// of a site can write into a log that the panel shows, so nobody may know it: it is another one each time
+// that the program starts, and no page with it is ever sent.
+var mark = rand.Text()
+
+func unwritten(what string) string { return "[a text without its language " + mark + " " + what + "]" }
+
+// FindUnwritten returns the key of a Text that somebody has printed on a page without a language, or "" if there is
+// none. No escaping changes the mark, so it is also found in an address.
+func FindUnwritten(page []byte) string {
+	_, after, found := bytes.Cut(page, []byte(mark))
+	if !found {
+		return ""
+	}
+	if key := key.Find(after[:min(len(after), 100)]); key != nil {
+		return string(key)
+	}
+	return "without a key"
+}
+
+// key is that of a text, after a space as it is or in an address.
+var key = regexp.MustCompile(`[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*`)
 
 type keyed struct {
 	key   string
@@ -67,18 +95,31 @@ type keyed struct {
 
 type verbatim string
 
-// Of returns the text with a key. The pairs are the names of its values and the values: a string, a
-// number, a time, a Day, what has a String of its own, another Text, or a list of strings or texts,
-// which becomes "a, b and c". The key and the names are always written out, so that a test can compare
-// them with the files.
+// Of returns the text with a key. The pairs are the names of its values and the values. The key and the
+// names are always written out, so that a test can compare them with the files, and it also looks at the
+// types of the values. There are
+//
+//   - strings and whole numbers, also with a type of their own, and what has a String, such as a domain,
+//   - a time.Time, which is written with the minute, and a Day,
+//   - another Text,
+//   - a list of all of these, which becomes "a, b and c".
+//
+// Everything else is an error, because it would come out as Go writes it: a time.Duration, a fraction,
+// true, nil. So is an error: say what is wrong with a text, or show the message with Verbatim if it is
+// from the agent and meant for the owner.
+//
+// A string or a list that is empty leaves its place empty. It can come from outside, and that must not
+// cost the page: where it can be empty, choose another text for that. The address of a link is refused if
+// it leads nowhere, so it is written out or made of a number or a name that was checked, and never what
+// somebody else has chosen.
 func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
 
 // Verbatim is for what no file has, as it is the same in every language: what the agent says, the
 // title of a job, a name.
 func Verbatim(words string) Text { return verbatim(words) }
 
-func (k *keyed) String() string   { return Unwritten + k.key + "]" }
-func (v verbatim) String() string { return Unwritten + string(v) + "]" }
+func (k *keyed) String() string   { return unwritten(k.key) }
+func (v verbatim) String() string { return unwritten("words as they are") }
 func (k *keyed) text()            {}
 func (v verbatim) text()          {}
 
@@ -86,15 +127,26 @@ func (v verbatim) text()          {}
 // the minute, and a browser shows it in its own time zone.
 type Day time.Time
 
-// InEnglish writes a text, or a string, for what stays English, such as the status report, and for
-// sentences of the program that have not moved into the files yet. It panics if the text gets other
-// values than it takes, which a test finds before.
-func InEnglish(shown any) string {
-	words, err := English().Plain(shown)
-	if err != nil {
+// InEnglish writes a text, or a string, for what stays English, such as the status report and the mails,
+// and for sentences of the program that have not moved into the files yet. One that cannot be written,
+// because it has other values than it takes, must not take the rest of a report with it: it says so in
+// its place, and the log says why. In a test it panics.
+func InEnglish(shown any) string { return inEnglish(English(), shown, testing.Testing()) }
+
+func inEnglish(english *Language, shown any, test bool) string {
+	words, err := english.Plain(shown)
+	if err == nil {
+		return words
+	}
+	if test {
 		panic(err)
 	}
-	return words
+	slog.Error("a text of the panel cannot be written", "error", err)
+	what := "A text"
+	if k, ok := shown.(*keyed); ok && k != nil {
+		what = "The text " + k.key
+	}
+	return "(" + what + " is missing here. That is a mistake in the panel, and its log says more.)"
 }
 
 // Language writes texts.
@@ -188,8 +240,12 @@ func (w *writer) text(t Text) error {
 			}
 		}
 		return nil
+	case item:
+		return w.value("", t.value)
 	case *keyed:
-		return w.keyed(t)
+		if t != nil {
+			return w.keyed(t)
+		}
 	}
 	return fmt.Errorf("texts: a %T is no text", t)
 }
@@ -208,7 +264,14 @@ func (w *writer) keyed(k *keyed) error {
 		_, size, _ := integer(values["n"]) // values has looked at it
 		form = e.plural.of(size)
 	}
-	if err := w.parts(e.forms[form], values); err != nil {
+	parts, ok := e.forms[form]
+	if !ok {
+		return fmt.Errorf("texts: %s has no form %s", k.key, form)
+	}
+	// What a translation lacks is English, with all that is in it.
+	defer func(l *Language) { w.language = l }(w.language)
+	w.language = e.language
+	if err := w.parts(parts, values); err != nil {
 		return fmt.Errorf("texts: %s: %w", k.key, err)
 	}
 	return nil
@@ -277,7 +340,7 @@ func linkTarget(value any) (string, error) {
 	}
 	inPanel := strings.HasPrefix(target, "/") && !strings.HasPrefix(target, "//") && !strings.ContainsAny(target, "\\\t\r\n")
 	if !inPanel && !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "https://") && !strings.HasPrefix(target, "http://") {
-		return "", fmt.Errorf("%q is no address for a link", target)
+		return "", errors.New("this is no address for a link") // which is not for the log
 	}
 	return target, nil
 }
@@ -286,17 +349,6 @@ func (w *writer) value(name string, value any) error {
 	switch v := value.(type) {
 	case Text:
 		return w.text(v)
-	case []Text:
-		return w.list(v)
-	case []string:
-		list := make([]Text, len(v))
-		for i, words := range v {
-			list[i] = Verbatim(words)
-		}
-		return w.list(list)
-	case string:
-		w.words(v)
-		return nil
 	case time.Time:
 		at, err := w.language.Time(v)
 		if w.html {
@@ -309,10 +361,24 @@ func (w *writer) value(name string, value any) error {
 		day, err := w.language.date("language.day", time.Time(v))
 		w.words(day)
 		return err
+	case error, time.Duration, time.Month, time.Weekday, *time.Time:
+		return fmt.Errorf("the value %s is a %T", name, value)
 	}
-	if v, ok := value.(fmt.Stringer); ok && name != "n" { // such as a domain
+	of := reflect.ValueOf(value)
+	if v, ok := value.(fmt.Stringer); ok && name != "n" && (of.Kind() != reflect.Pointer || !of.IsNil()) { // such as a domain
 		w.words(v.String())
 		return nil
+	}
+	switch {
+	case of.Kind() == reflect.String:
+		w.words(of.String())
+		return nil
+	case of.Kind() == reflect.Slice && of.Type().Elem().Kind() != reflect.Uint8: // which would be bytes
+		list := make([]Text, of.Len())
+		for i := range list {
+			list[i] = item{of.Index(i).Interface()}
+		}
+		return w.list(list)
 	}
 	if negative, size, ok := integer(value); ok {
 		digits := strconv.FormatUint(size, 10)
@@ -337,7 +403,7 @@ func (w *writer) value(name string, value any) error {
 func (w *writer) list(list []Text) error {
 	switch len(list) {
 	case 0:
-		return fmt.Errorf("a list has nothing in it")
+		return nil
 	case 1:
 		return w.text(list[0])
 	case 2:
@@ -349,8 +415,14 @@ func (w *writer) list(list []Text) error {
 // commas is a list without its last element.
 type commas []Text
 
-func (commas) String() string { return Unwritten + "a list]" }
+func (commas) String() string { return unwritten("a list") }
 func (commas) text()          {}
+
+// item is one of a list.
+type item struct{ value any }
+
+func (item) String() string { return unwritten("in a list") }
+func (item) text()          {}
 
 // integer returns a whole number without its sign, because plurals do not depend on that.
 func integer(value any) (negative bool, size uint64, ok bool) {
