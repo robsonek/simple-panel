@@ -213,7 +213,7 @@ func TestWhatIsNotKnownOnADisk(t *testing.T) {
 			u.Sites[0].Last.Unknown = []string{api.UseDatabases, api.UseLogs}
 		}, want: []string{vague, "Not counted as a whole: databases. Not known: logs. At least 3.0 GB"}, not: exact},
 		"backups cut off": {usage: func(u *api.DiskUsage) { u.Others[0].AtLeast = true }, want: []string{vague, "At least 9.0 GB", "too much to count"}, not: exact},
-		"old backups":     {usage: func(u *api.DiskUsage) { u.Others[0].Time = u.Looked.Add(-8 * day) }, want: []string{vague, "Backups on this server It was not counted for longer than it should be."}, not: exact},
+		"old backups":     {usage: func(u *api.DiskUsage) { u.Others[0].Time = u.Looked.Add(-31 * time.Hour) }, want: []string{vague, "Backups on this server It was not counted for longer than it should be."}, not: exact},
 		// The disk of the system, if everything has disks of its own: that is known, and has nothing to do with a failed count.
 		"nothing that is counted": {status: func(s *api.ServerStatus) {
 			s.Disks = append(s.Disks, api.Disk{Path: "/boot", Used: gb, Total: 2 * gb, Free: gb})
