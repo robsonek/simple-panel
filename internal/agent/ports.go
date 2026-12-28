@@ -1,11 +1,20 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+)
+
+// peopleLock is held while the kernel is told who is a person, by the agent, the setup and guardUnit, which starts with the server
+// and has ten seconds. No other lock is taken with it.
+const (
+	peopleLock     = "/run/simple-panel-people.lock"
+	peopleLockWait = 3 * time.Second
 )
 
 // GuardSites keeps the processes of sites from opening ports and unusual kinds of sockets, until the
@@ -39,6 +48,13 @@ import (
 //
 // The rules are about the numbers from minUID to maxUID, which belong to sites, without those of people.
 func (a *Agent) GuardSites() {
+	// Whoever asks first who is a person must also write it first. Otherwise somebody who is gone could be written after a site
+	// has got his number. The guards are more important: without the lock, the next look puts that right.
+	if release, err := a.acquireWithin(context.Background(), peopleLock, peopleLockWait); err != nil {
+		slog.Warn("the guards of the kernel are looked at without a lock", "error", err)
+	} else {
+		defer release()
+	}
 	err := a.guard(a.peopleUIDs)
 	a.mu.Lock()
 	defer a.mu.Unlock()

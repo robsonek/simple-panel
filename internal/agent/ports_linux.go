@@ -344,8 +344,8 @@ func bindTo(family int, address unix.Sockaddr) error {
 // guardSites keeps the users of sites from opening ports and unusual sockets, wherever their processes run. It then
 // tries each of them as such a user: that the kernel has taken a program proves nothing.
 //
-// people are the users in the range who are no sites. That is asked in here, or an answer from before could replace a newer one,
-// after which a site has the number of somebody who is gone.
+// people are the users in the range who are no sites. That is asked in here, after whoever else is at it in this process has ended;
+// peopleLock is for other processes.
 func guardSites(people func() []int) error {
 	guarding.Lock() // two at once would load each program twice
 	defer guarding.Unlock()
@@ -388,42 +388,48 @@ func guardKernel(people []int) []error {
 	}
 	// If one cannot be loaded, the others count nevertheless, the most important ones first. A
 	// program that a later version changes needs another name, or that of before is found and stays
-	// until the next start of the server. formerGuards has the names from before.
+	// until the next start of the server. Those with the map of people have a 2 behind their names. Without the map, those of
+	// before are loaded, which know no people, and go once the others work.
 	guards := []struct {
 		name string
 		guardProgram
 		says func(error) error
 		try  func() error
 	}{
-		{"bind42", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(sites)}, ports,
+		{"bind4", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(sites)}, ports,
 			func() error { return bindTo(unix.AF_INET, &unix.SockaddrInet4{Port: 1, Addr: [4]byte{127, 0, 0, 1}}) }},
-		{"bind62", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(sites)}, ports,
+		{"bind6", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(sites)}, ports,
 			func() error { return bindTo(unix.AF_INET6, &unix.SockaddrInet6{Port: 1, Addr: [16]byte{15: 1}}) }},
-		{"range2", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(sites)}, func(err error) error { return &rangeError{err} },
+		{"range", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(sites)}, func(err error) error { return &rangeError{err} },
 			func() error {
 				return refused(withSocket(unix.AF_INET, unix.SOCK_STREAM, 0, func(fd int) error {
 					return unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_LOCAL_PORT_RANGE, 0)
 				}), unix.EPERM)
 			}},
-		{"socket2", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK, unix.BPF_CGROUP_INET_SOCK_CREATE, socketGuard(sites)}, about(unusualSockets),
+		{"socket", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK, unix.BPF_CGROUP_INET_SOCK_CREATE, socketGuard(sites)}, about(unusualSockets),
 			// A raw socket needs no module, and this thread has the right to it. The number is for experiments.
 			func() error {
 				return refused(withSocket(unix.AF_INET, unix.SOCK_RAW, 253, func(int) error { return nil }), unix.EPERM)
 			}},
-		{"unixconnect2", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(sites)}, about(abstractNames), tested(targets.connect)},
-		{"unixsend2", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(sites)}, about(abstractNames), tested(targets.send)},
+		{"unixconnect", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(sites)}, about(abstractNames), tested(targets.connect)},
+		{"unixsend", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(sites)}, about(abstractNames), tested(targets.send)},
 	}
 	results := make([]error, len(guards))
+	const withPeople = "2"
+	suffix := withPeople
+	if sites.people < 0 {
+		suffix = ""
+	}
 	for i, g := range guards {
 		if fresh {
 			// Those that are there ask a map that nobody can change any more, because its file is gone. They stay as well, so what
 			// one of the two refuses is refused.
-			if err := os.Remove(pin(g.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if err := os.Remove(pin(g.name + suffix)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				results[i] = err
 				continue
 			}
 		}
-		results[i] = g.attach(root, pin(g.name))
+		results[i] = g.attach(root, pin(g.name+suffix))
 	}
 	triedAs := maxUID
 	for slices.Contains(people, triedAs) && triedAs > minUID {
@@ -443,18 +449,18 @@ func guardKernel(people []int) []error {
 	for i, g := range guards {
 		if errors.Is(results[i], errPathRefused) {
 			// No site may lose its database over it.
-			results[i] = errors.Join(results[i], g.detach(root, pin(g.name)))
+			results[i] = errors.Join(results[i], g.detach(root, pin(g.name+suffix)))
 		}
 		if results[i] != nil {
 			results[i] = g.says(fmt.Errorf("%s: %w", g.name, results[i]))
 		}
 	}
-	if errors.Join(results...) == nil {
-		// Only now, so that sites are guarded all the time. They know no people, who can otherwise open no port until the server
-		// restarts.
-		for _, former := range formerGuards {
-			if err := former.detach(root, pin(former.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				slog.Warn("a guard of an earlier version stays in the kernel until the server restarts", "name", former.name, "error", err)
+	for i, g := range guards {
+		// Only once the new one works, so that sites are guarded all the time. That of before knows no people, who could otherwise
+		// open no port until the server restarts.
+		if results[i] == nil && suffix == withPeople {
+			if err := g.detach(root, pin(g.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				slog.Warn("a guard that knows no people stays in the kernel until the server restarts", "name", g.name, "error", err)
 			}
 		}
 	}
@@ -466,16 +472,6 @@ func guardKernel(people []int) []error {
 		}
 	}
 	return results
-}
-
-// formerGuards are the names of the programs from before there was a map of people, in versions up to 0.4.
-var formerGuards = []struct {
-	name string
-	guardProgram
-}{
-	{"bind4", guardProgram{at: unix.BPF_CGROUP_INET4_BIND}},
-	{"bind6", guardProgram{at: unix.BPF_CGROUP_INET6_BIND}},
-	{"range", guardProgram{at: unix.BPF_CGROUP_SETSOCKOPT}},
 }
 
 // peopleMap opens the map of people, or makes it. fresh says that it was not there.
