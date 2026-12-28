@@ -987,10 +987,14 @@ func TestWhatAButtonMayAllow(t *testing.T) {
 		"another program for UDP": {func(n notingKernel) {
 			n.write("/proc/net/udp", "  sl  local_address rem_address   st\n   0: 00000000:0019 0:0 07 0:0 00:0 0  0 0 900 1\n")
 		}, false, `{}`},
-		"another site next to it":                           {at(postfix, "0A000005:25 20001 8 python3 /sp.slice"), false, `"Site":"b.test"`},
-		"the site itself":                                   {at("25 20000 8 python3 /sp.slice"), false, `"Site":"a.test"`},
-		"nginx, which can pass it on":                       {at("25 0 7 /usr/sbin/nginx /system.slice/nginx.service"), false, `"nginx"`},
-		"haproxy":                                           {at("25 0 7 /usr/sbin/haproxy /system.slice/haproxy.service"), false, `"haproxy"`},
+		"another site next to it":     {at(postfix, "0A000005:25 20001 8 python3 /sp.slice"), false, `"Site":"b.test"`},
+		"the site itself":             {at("25 20000 8 python3 /sp.slice"), false, `"Site":"a.test"`},
+		"nginx, which can pass it on": {at("25 0 7 /usr/sbin/nginx /system.slice/nginx.service"), false, `"nginx"`},
+		"haproxy":                     {at("25 0 7 /usr/sbin/haproxy /system.slice/haproxy.service"), false, `"haproxy"`},
+		"a site with the program and the service of it":     {at("25 20001 7 " + master + " " + service), false, `"OtherSite":true`},
+		"one that is being created, with the same":          {at("25 20777 7 " + master + " " + service), false, `"OtherSite":true`},
+		"this site with the same":                           {at("25 20000 7 " + master + " " + service), false, `"Site":"a.test"`},
+		"another user with the same, as from a .forward":    {at("25 1000 7 " + master + " " + service), false, `"postfix"`},
 		"a program with the name of it":                     {at("25 0 7 master " + service), false, `"master"`},
 		"another program in its service":                    {at("25 0 7 /usr/bin/socat " + service), false, `"socat"`},
 		"its program in another service":                    {at("25 0 7 " + master + " /system.slice/relay.service"), false, `"relay"`},
@@ -1034,6 +1038,15 @@ func TestWhatAButtonMayAllow(t *testing.T) {
 				t.Errorf("%s, want %s", text, c.use)
 			}
 		})
+	}
+	// Whatever else is said about the port: what may be of another site has no button.
+	smtp, site, other := ports(t, "25")[0], domain(t, "a.test"), domain(t, "b.test")
+	for name, use := range map[string]portUse{"of another site": {sites: []ident.Domain{other}}, "of a site that has no name": {foreign: true}, "of nobody else": {}} {
+		use.mail = true
+		uses := networkUses{ports: map[ident.Port]*portUse{smtp: &use}}
+		if got := uses.port(smtp, site); got.Offer == got.Use.OtherSite || got.Offer != (name == "of nobody else") {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 	// At any other port, the mail server is somebody like everybody.
 	n := newNotingKernel(t)
