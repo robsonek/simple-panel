@@ -35,6 +35,8 @@ What has to survive a deployment, such as the settings and the uploads, is in `s
    git ls-remote git@github.com:you/shop.git
    ```
 
+   "Connection refused" for a git server on this server or in a private network means that the site does not reach it yet: allow port 22 of this server, or the address of the git server with port 22, on the tab **Network**, see [What a site reaches](sites.md#what-a-site-reaches).
+
 4. **The settings of the project.** Put them into `shared` before the first deployment. For another project than Laravel, see [below](#for-another-project). For Laravel, that is the file `.env`. Without it, Deployer takes `.env.example`, which has the debug mode on, and every error shows visitors parts of your code and settings:
 
    ```sh
