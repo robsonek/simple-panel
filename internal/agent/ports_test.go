@@ -12,7 +12,10 @@ import (
 func TestSitesCannotOpenPorts(t *testing.T) {
 	s := newServer(t)
 	guarded := 0
-	s.guard = func(func() guardedPeople) ([]int, error) { guarded++; return nil, errors.New("no such system call") }
+	s.guard = func(func() []int) (sparedPeople, error) {
+		guarded++
+		return sparedPeople{}, errors.New("no such system call")
+	}
 	spec := staticSite(t, "a.test")
 	s.apply(spec)
 	if guarded == 0 {
@@ -26,7 +29,7 @@ func TestSitesCannotOpenPorts(t *testing.T) {
 	if !problem() {
 		t.Errorf("drift %q", s.status(spec).Drift)
 	}
-	s.guard = func(func() guardedPeople) ([]int, error) { return nil, nil }
+	s.guard = func(func() []int) (sparedPeople, error) { return sparedPeople{}, nil }
 	s.apply(spec)
 	if problem() {
 		t.Errorf("drift %q after it worked", s.status(spec).Drift)
@@ -74,7 +77,7 @@ func TestUnusualSocketsAreAMatterOfTheServer(t *testing.T) {
 		{errors.Join(ports, sockets, names, more), 1, []string{"sites can open ports of this server", "sites can open sockets of unusual kinds", "sites can reach programs of each other that listen at an abstract name: unixconnect: no such program, unixsend: no such program"}},
 		{nil, 0, nil},
 	} {
-		s.guard = func(func() guardedPeople) ([]int, error) { return nil, tt.err }
+		s.guard = func(func() []int) (sparedPeople, error) { return sparedPeople{}, tt.err }
 		s.apply(spec)
 		if drift := s.status(spec).Drift; len(drift) != tt.drift {
 			t.Errorf("%v: drift %q", tt.err, drift)

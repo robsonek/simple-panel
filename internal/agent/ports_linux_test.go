@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -281,23 +283,47 @@ func TestAProgramIsLoadedAgainAfterASignal(t *testing.T) {
 	}
 }
 
-// Only what somebody gets whom nothing refuses counts for people, and a path that is refused is never taken for an abstract name.
+// A path that is refused is never taken for an abstract name.
 func TestWhatATrialSays(t *testing.T) {
-	path := unixTargets{}.both(func(name string) error { return unix.ECONNREFUSED })
+	path := unixTargets{}.both(func(string) error { return unix.ECONNREFUSED })
 	for name, tt := range map[string]struct {
-		err             error
-		refused, passes bool
-	}{
-		"works": {nil, false, true}, "in use": {unix.EADDRINUSE, false, true}, "refused": {unix.EPERM, true, false}, "something else": {unix.ENOBUFS, false, false}, "a path": {path, false, false},
-	} {
-		if got := refused(tt.err, unix.EPERM); (got == nil) != tt.refused {
-			t.Errorf("%s, as a site: %v", name, got)
-		}
-		if got := letsPass(tt.err, unix.EPERM); (got == nil) != tt.passes {
-			t.Errorf("%s, as a person: %v", name, got)
+		err     error
+		refused bool
+	}{"works": {nil, false}, "refused": {unix.ECONNREFUSED, true}, "something else": {unix.ENOBUFS, false}, "a path": {path, false}} {
+		if got := refused(tt.err, unix.ECONNREFUSED); (got == nil) != tt.refused {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
-	if !errors.Is(refused(path, unix.ECONNREFUSED), errPathRefused) || letsPass(path, unix.ECONNREFUSED) == nil {
+	if !errors.Is(refused(path, unix.ECONNREFUSED), errPathRefused) {
 		t.Errorf("a refused path: %v", path)
+	}
+}
+
+// What the kernel fills in has to lie where the kernel writes it, see struct bpf_prog_info and union bpf_attr in linux/bpf.h.
+func TestWhereTheKernelWrites(t *testing.T) {
+	var info bpfProgInfo
+	var query bpfQuery
+	for name, tt := range map[string][2]uintptr{
+		"id": {unsafe.Offsetof(info.id), 4}, "tag": {unsafe.Offsetof(info.tag), 8}, "nr_map_ids": {unsafe.Offsetof(info.countOfMaps), 52}, "map_ids": {unsafe.Offsetof(info.maps), 56},
+		"name": {unsafe.Offsetof(info.name), 64}, "size": {unsafe.Sizeof(info), 80},
+		"prog_ids": {unsafe.Offsetof(query.ids), 16}, "prog_cnt": {unsafe.Offsetof(query.count), 24}, "size of query": {unsafe.Sizeof(query), 32},
+		"info": {unsafe.Offsetof(bpfInfo{}.info), 8}, "size of info": {unsafe.Sizeof(bpfInfo{}), 16},
+	} {
+		if tt[0] != tt[1] {
+			t.Errorf("%s is at %d and not at %d", name, tt[0], tt[1])
+		}
+	}
+}
+
+// Without people, the programs have to stay those of version 0.4, or those that are left of it are not known by their tag.
+func TestGuardsWithoutPeopleAreThoseOfBefore(t *testing.T) {
+	const last = maxUID
+	plain := guarded{first: minUID, last: last, people: -1}
+	want := []bpfInsn{
+		{code: 0xbf, regs: 0x16}, {code: 0x85, imm: 15}, {code: 0xbc}, {code: 0xa5, off: 5, imm: minUID}, {code: 0x25, off: 4, imm: last},
+		{code: 0x61, regs: 0x61, off: 24}, {code: 0x15, regs: 0x01, off: 2}, {code: 0xb7}, {code: 0x95}, {code: 0xb7, imm: 1}, {code: 0x95},
+	}
+	if got := portGuard(plain); !slices.Equal(got, want) {
+		t.Errorf("%v", got)
 	}
 }

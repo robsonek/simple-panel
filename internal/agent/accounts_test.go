@@ -22,7 +22,7 @@ func TestNextUID(t *testing.T) {
 		"counted":                 {20007, nil, nil, 20007, nil},
 		"taken by others":         {20007, map[string]int{"a": 20007}, map[string]int{"b": 20008}, 20009, nil},
 		"others do not lift it":   {20007, map[string]int{"a": 29999}, nil, 20007, nil},
-		"record lost":             {0, map[string]int{"a": 20011}, map[string]int{"b": 20012}, 20013, nil},
+		"record lost":             {0, map[string]int{"sp_a_test_123456": 20011}, map[string]int{"sp_b_test_123456": 20012, "team": 29999}, 20013, nil},
 		"last":                    {29999, nil, nil, 29999, nil},
 		"used up":                 {30000, nil, nil, 0, nil},
 		"used up by someone else": {29999, map[string]int{"a": 29999}, nil, 0, nil},
@@ -30,7 +30,7 @@ func TestNextUID(t *testing.T) {
 		"the first site":          {0, map[string]int{"a": 29999}, map[string]int{"a": 29999}, 20000, []int{29999}},
 		"a person had the last":   {29999, nil, nil, 0, []int{29999}},
 	} {
-		got, err := nextUID(tt.next, tt.users, tt.groups, tt.people, tt.people)
+		got, err := nextUID(tt.next, tt.users, tt.groups, tt.people)
 		if got != tt.want || (err != nil) != (tt.want == 0) {
 			t.Errorf("%s: nextUID = %d, %v, want %d", name, got, err, tt.want)
 		}
@@ -385,13 +385,10 @@ func TestWhenPeopleAreLetAlone(t *testing.T) {
 		if err != nil || len(people) != 1 {
 			t.Fatalf("%v, %v", people, err)
 		}
-		return n.peopleSpared(t.Context(), people)
+		return n.peopleSpared(t.Context(), people) == ""
 	}
 	if n.GuardSites(); spared() {
 		t.Error("the rules do not have him yet")
-	}
-	if n.unusedNumber() != maxUID {
-		t.Errorf("a trial with the number %d", n.unusedNumber())
 	}
 	n.silent = "the kernel takes no rules" // so those from before stay
 	if err := n.ensureNetwork(gently(t.Context())); err == nil || spared() {
@@ -402,17 +399,24 @@ func TestWhenPeopleAreLetAlone(t *testing.T) {
 		t.Error("he is let alone everywhere, and nobody says so")
 	}
 	seen := n.guard
-	n.guard = func(ask func() guardedPeople) ([]int, error) { // one of before could not be detached
-		return nil, errors.Join(&peopleError{errors.New("a guard of before stays: bind4: busy")})
+	n.guard = func(people func() []int) (sparedPeople, error) { // one of before could not be detached
+		return sparedPeople{people(), "a part of an earlier version is still in the kernel"}, errors.Join(&peopleError{errors.New("bind4: a guard of before stays: busy")})
 	}
 	if n.GuardSites(); spared() {
 		t.Error("a guard of before still refuses him")
 	}
-	if got := n.guardProblems(); len(got) != 1 || got[0].About != api.UnguardedPeople || !strings.Contains(got[0].What, "bind4: busy") {
+	if got := n.guardProblems(); len(got) != 1 || got[0].About != api.UnguardedPeople || !strings.Contains(got[0].What, "stays: busy") {
 		t.Errorf("%+v", got)
 	}
 	n.guard = seen
 	n.GuardSites()
+	// Whoever loads rules at this moment may take long. The page has what was seen last.
+	n.networkLock.Lock()
+	n.GuardSites()
+	if !spared() {
+		t.Error("what was seen last is forgotten during a load")
+	}
+	n.networkLock.Unlock()
 	n.flush()
 	n.networkTable = "" // nobody has seen it since
 	if !spared() {
@@ -421,5 +425,14 @@ func TestWhenPeopleAreLetAlone(t *testing.T) {
 	n.silent = "no answer"
 	if spared() {
 		t.Error("nobody knows what the kernel has")
+	}
+
+	// A server whose kernel takes no rules has none.
+	never := newNetKernel(t)
+	never.person("jan", 20001)
+	never.GuardSites()
+	never.silent = "Operation not supported"
+	if people, err := never.people(); err != nil || never.peopleSpared(t.Context(), people) != "" {
+		t.Errorf("without any rules: %q, %v", never.peopleSpared(t.Context(), people), err)
 	}
 }

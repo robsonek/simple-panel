@@ -57,7 +57,7 @@ func (a *Agent) GuardSites() {
 	} else {
 		defer release()
 	}
-	spared, err := a.guard(a.guardedPeople)
+	spared, err := a.guard(a.peopleUIDs)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil && (a.unguarded == nil || a.unguarded.Error() != err.Error()) { // once, and not every time
@@ -66,48 +66,72 @@ func (a *Agent) GuardSites() {
 	a.unguarded, a.spared = err, spared
 }
 
-// guardedPeople is what the guards of the kernel have to know about people.
-type guardedPeople struct {
-	uids   []int
-	unused int // a number of the range that nobody has or has had, for a trial, or 0
+// sparedPeople are the people in the map of the guards.
+type sparedPeople struct {
+	uids  []int
+	doubt string // why they can be kept from something nevertheless, or ""
 }
 
-func (a *Agent) guardedPeople() guardedPeople {
-	people := guardedPeople{uids: a.peopleUIDs()}
-	if len(people.uids) > 0 {
-		people.unused = a.unusedNumber()
-	}
-	return people
-}
-
-// peopleSpared reports whether it was seen that nothing of what keeps sites from something keeps any of these people from it: no
-// guard of the kernel, and no rule of the table that the kernel has. Whatever is not known, or not true, is no.
-func (a *Agent) peopleSpared(ctx context.Context, people []api.Person) bool {
+// peopleSpared says why it is not certain that nothing of what keeps sites from something keeps these people from it, or returns
+// "" if that was seen: every guard of the kernel lets them alone, and so does every rule of the table that the kernel has.
+func (a *Agent) peopleSpared(ctx context.Context, people []api.Person) (doubt string) {
 	a.mu.Lock()
-	spared, trouble := a.spared, a.networkProblem != "" || a.networkAway != "" || !a.networkLooked
+	spared := a.spared
 	a.mu.Unlock()
-	a.networkLock.Lock()
-	table := a.networkTable // repairNetwork compares it with that of the kernel every networkEvery
+	rules := a.lookAtRules(ctx)
+	switch {
+	case slices.ContainsFunc(people, func(p api.Person) bool { return !slices.Contains(spared.uids, p.UID) }):
+		return "the kernel has not heard of all these accounts yet"
+	case spared.doubt != "":
+		return spared.doubt
+	case !rules.known:
+		return "it cannot be seen which rules for the network the kernel has"
+	case rules.refuse && slices.ContainsFunc(people, func(p api.Person) bool { return !slices.Contains(rules.people, strconv.Itoa(p.UID)) }):
+		return "the rules for the network do not have all these accounts yet"
+	}
+	return ""
+}
+
+// seenRules is what the rules for the network say about the numbers of the range.
+type seenRules struct {
+	known  bool
+	refuse bool     // whoever is no exception
+	people []string // these are
+}
+
+// lookAtRules reads it from the table that the kernel has. While somebody loads rules, which can take long, it is what was seen
+// last: the page does not wait for that.
+func (a *Agent) lookAtRules(ctx context.Context) (seen seenRules) {
+	if !a.networkLock.TryLock() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.seenRules
+	}
+	table, never := a.networkTable, a.networkGiven == "" // repairNetwork compares it with that of the kernel every networkEvery
 	a.networkLock.Unlock()
+	a.mu.Lock()
+	trouble := a.networkProblem != "" || a.networkAway != "" || !a.networkLooked
+	a.mu.Unlock()
 	if table == "" || trouble {
-		var err error
-		if table, err = a.listNetwork(ctx); err != nil {
-			return false
+		if there, err := a.exists(networkRules); never && err == nil && !there {
+			table = "" // there have never been any, as on a kernel that takes none
+		} else {
+			ctx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			if table, err = a.listNetwork(ctx); err != nil {
+				return seen
+			}
 		}
 	}
-	const refuses, except = "goto site", "!= @people goto site"
-	var inRules []string
-	if closes := strings.Count(table, refuses); closes > 0 {
-		if closes != strings.Count(table, except) {
-			return false
-		}
-		_, elements, _ := strings.Cut(table, "\npeople: ")
+	seen.known, seen.refuse = true, strings.Contains(table, "goto site")
+	if _, elements, ok := strings.Cut(table, "\npeople: "); ok && strings.Count(table, "goto site") == strings.Count(table, "!= @people goto site") {
 		elements, _, _ = strings.Cut(elements, "\n")
-		inRules = strings.Split(elements, ", ")
+		seen.people = strings.Split(elements, ", ")
 	}
-	return !slices.ContainsFunc(people, func(person api.Person) bool {
-		return !slices.Contains(spared, person.UID) || strings.Contains(table, refuses) && !slices.Contains(inRules, strconv.Itoa(person.UID))
-	})
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.seenRules = seen
+	return seen
 }
 
 // portsProblem says what sites can do with ports because GuardSites has failed, or returns "".

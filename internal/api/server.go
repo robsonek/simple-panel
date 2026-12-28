@@ -151,8 +151,9 @@ type ServerSettings struct {
 
 	// People are accounts that are no sites and have a number of the range for sites.
 	People []Person
-	// PeopleSpared: it was seen that nothing which keeps sites from something keeps any of them from it.
-	PeopleSpared bool
+	// PeopleDoubt is why it is not certain that nothing which keeps sites from something keeps any of them from it, or "" if that
+	// was seen. It begins small and has no full stop.
+	PeopleDoubt string
 	// Shared are accounts with the number of a site, which count as that site.
 	Shared []SharedNumber
 	// NumbersOfSites: useradd can give such a number to a new account.

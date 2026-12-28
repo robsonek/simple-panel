@@ -204,11 +204,11 @@ func TestTheAgentGoesOnLookingAtTheGuards(t *testing.T) {
 	// It looks again at the kernel and at the names, and what is solved is gone.
 	s := guardedServer(t, "0")
 	guarded := 0
-	s.guard = func(func() guardedPeople) ([]int, error) {
+	s.guard = func(func() []int) (sparedPeople, error) {
 		if guarded++; guarded < 5 {
-			return nil, errors.New("bind4: no")
+			return sparedPeople{}, errors.New("bind4: no")
 		}
-		return nil, nil
+		return sparedPeople{}, nil
 	}
 	s.GuardSites()
 	onRestart(s, func(n int) {

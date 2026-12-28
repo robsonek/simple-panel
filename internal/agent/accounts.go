@@ -203,26 +203,6 @@ func (a *Agent) rememberOthers() error {
 	return a.saveAccounts(accts)
 }
 
-// unusedNumber returns a number of the range that nobody has or has had, or 0.
-func (a *Agent) unusedNumber() int {
-	users, groups, err := a.usersAndGroups()
-	accts, loadErr := a.loadAccounts()
-	if err != nil || loadErr != nil {
-		return 0
-	}
-	accts.remember(users, groups)
-	first := max(accts.NextUID, minUID)
-	for _, acct := range accts.Users {
-		first = max(first, acct.UID+1)
-	}
-	for id := maxUID; id >= first; id-- {
-		if !slices.Contains(accts.Seen, id) {
-			return id
-		}
-	}
-	return 0
-}
-
 // othersWith returns who else has the number of the user of a site, and whether that user still has it.
 func (a *Agent) othersWith(user string, uid int) (others []string, own bool, err error) {
 	users, err := a.ids("/etc/passwd")
@@ -354,7 +334,7 @@ func (a *Agent) numberFor(ctx context.Context, accts *accounts, name string, dom
 		}
 	}
 	accts.remember(users, groups) // in the same record as the new number, before anything can fail
-	uid, err := nextUID(accts.NextUID, users, groups, accts.Seen, a.peopleUIDs())
+	uid, err := nextUID(accts.NextUID, users, groups, accts.Seen)
 	if err != nil {
 		return account{}, err
 	}
@@ -491,17 +471,17 @@ func (a *Agent) changePasswd(ctx context.Context, path string, done func() (bool
 
 // nextUID returns the first number from next on that neither a user nor a group
 // has, and that is not in seen. If next is 0, the record of used numbers is missing or was lost, and
-// every number up to the highest existing one that is not of a person counts as used.
-func nextUID(next int, users, groups map[string]int, seen, people []int) (int, error) {
+// every number up to the highest one of a site that exists counts as used.
+func nextUID(next int, users, groups map[string]int, seen []int) (int, error) {
 	taken := map[int]bool{}
 	for _, id := range seen {
 		taken[id] = true
 	}
 	highest := minUID - 1
 	for _, ids := range []map[string]int{users, groups} {
-		for _, id := range ids {
+		for name, id := range ids {
 			taken[id] = true
-			if id <= maxUID && !slices.Contains(people, id) {
+			if id <= maxUID && sshd.Match(siteUsers, name) {
 				highest = max(highest, id)
 			}
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -47,6 +48,28 @@ type (
 	bpfMap struct {
 		kind, keySize, valueSize, entries, flags, inner, node uint32
 		name                                                  [16]byte
+	}
+	bpfQuery struct {
+		target, kind, flags, attachFlags uint32
+		ids                              unsafe.Pointer
+		count, _                         uint32
+	}
+	bpfID struct {
+		id, next, flags uint32
+	}
+	bpfInfo struct {
+		fd, size uint32
+		info     unsafe.Pointer
+	}
+	// bpfProgInfo is the beginning of what the kernel says about a program.
+	bpfProgInfo struct {
+		kind, id       uint32
+		tag            [unix.BPF_TAG_SIZE]byte // the same for the same instructions, whatever the map is
+		_              [2]uint32
+		_              [3]uint64
+		_, countOfMaps uint32
+		maps           unsafe.Pointer
+		name           [16]byte
 	}
 	bpfElement struct {
 		fd         uint32
@@ -364,40 +387,24 @@ func bindTo(family int, address unix.Sockaddr) error {
 	return withSocket(family, unix.SOCK_STREAM, 0, func(fd int) error { return unix.Bind(fd, address) })
 }
 
-// letsPass returns nil if err is what somebody gets whom no guard refuses anything. The port of the trial can be in use.
-func letsPass(err, want error) error {
-	switch {
-	case err == nil, errors.Is(err, unix.EADDRINUSE):
-		return nil
-	case errors.Is(err, want):
-		return errors.New("the kernel refuses it to people as well")
-	}
-	return fmt.Errorf("it cannot be told whether people have it: %w", err)
-}
-
 // guardSites keeps the users of sites from opening ports and unusual sockets, wherever their processes run. It then
 // tries each of them as such a user: that the kernel has taken a program proves nothing.
 //
-// ask is called in here, after whoever else is at it in this process has ended; peopleLock is for other processes. spared are the
-// people of whom it was seen that no guard refuses them anything.
-func guardSites(ask func() guardedPeople) (spared []int, err error) {
+// people is called in here, after whoever else is at it in this process has ended; peopleLock is for other processes.
+func guardSites(people func() []int) (spared sparedPeople, err error) {
 	guarding.Lock() // two at once would load each program twice
 	defer guarding.Unlock()
-	people := ask()
-	results, seen := guardKernel(people)
-	if seen {
-		spared = people.uids
-	}
+	results, spared := guardKernel(people())
 	return spared, errors.Join(results...)
 }
 
 var guarding sync.Mutex
 
-func guardKernel(people guardedPeople) (results []error, seen bool) {
+func guardKernel(people []int) (results []error, spared sparedPeople) {
 	const cgroups, pins = "/sys/fs/cgroup", "/sys/fs/bpf"
 	root, err := os.Open(cgroups)
 	if err != nil {
-		return nothingGuarded(err), false
+		return nothingGuarded(err), sparedPeople{}
 	}
 	defer root.Close()
 	// Without these, only the tests of the last two are missing, and not the guards.
@@ -419,7 +426,7 @@ func guardKernel(people guardedPeople) (results []error, seen bool) {
 	if peopleErr == nil {
 		defer unix.Close(known)
 		sites.people = known
-		peopleErr = tellPeople(known, people.uids)
+		peopleErr = tellPeople(known, people)
 	}
 	ports := func(err error) error { return err }
 	about := func(what string) func(error) error {
@@ -431,31 +438,31 @@ func guardKernel(people guardedPeople) (results []error, seen bool) {
 	// before are loaded, which know no people, and go once the others work.
 	guards := []struct {
 		name string
+		make func(guarded) []bpfInsn
 		guardProgram
 		says func(error) error
 		try  func() error
 		want error // that a site gets
 	}{
-		{"bind4", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(sites)}, ports,
+		{"bind4", portGuard, guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(sites)}, ports,
 			func() error { return bindTo(unix.AF_INET, &unix.SockaddrInet4{Port: 1, Addr: [4]byte{127, 0, 0, 1}}) }, unix.EPERM},
-		{"bind6", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(sites)}, ports,
+		{"bind6", portGuard, guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(sites)}, ports,
 			func() error { return bindTo(unix.AF_INET6, &unix.SockaddrInet6{Port: 1, Addr: [16]byte{15: 1}}) }, unix.EPERM},
-		{"range", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(sites)}, func(err error) error { return &rangeError{err} },
+		{"range", rangeGuard, guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(sites)}, func(err error) error { return &rangeError{err} },
 			func() error {
 				return withSocket(unix.AF_INET, unix.SOCK_STREAM, 0, func(fd int) error {
 					return unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_LOCAL_PORT_RANGE, 0)
 				})
 			}, unix.EPERM},
-		{"socket", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK, unix.BPF_CGROUP_INET_SOCK_CREATE, socketGuard(sites)}, about(unusualSockets),
+		{"socket", socketGuard, guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK, unix.BPF_CGROUP_INET_SOCK_CREATE, socketGuard(sites)}, about(unusualSockets),
 			// A raw socket needs no module, and this thread has the right to it. The number is for experiments.
 			func() error {
 				return withSocket(unix.AF_INET, unix.SOCK_RAW, 253, func(int) error { return nil })
 			}, unix.EPERM},
-		{"unixconnect", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(sites)}, about(abstractNames), tested(targets.connect), unix.ECONNREFUSED},
-		{"unixsend", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(sites)}, about(abstractNames), tested(targets.send), unix.ECONNREFUSED},
+		{"unixconnect", abstractGuard, guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixConnect, abstractGuard(sites)}, about(abstractNames), tested(targets.connect), unix.ECONNREFUSED},
+		{"unixsend", abstractGuard, guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, bpfCgroupUnixSendmsg, abstractGuard(sites)}, about(abstractNames), tested(targets.send), unix.ECONNREFUSED},
 	}
 	results = make([]error, len(guards))
-	const withPeople = "2"
 	suffix := withPeople
 	if sites.people < 0 {
 		suffix = ""
@@ -472,7 +479,7 @@ func guardKernel(people guardedPeople) (results []error, seen bool) {
 		results[i] = g.attach(root, pin(g.name+suffix))
 	}
 	triedAs := maxUID
-	for slices.Contains(people.uids, triedAs) && triedAs > minUID {
+	for slices.Contains(people, triedAs) && triedAs > minUID {
 		triedAs--
 	}
 	if err := asSite(triedAs, func() {
@@ -495,42 +502,39 @@ func guardKernel(people guardedPeople) (results []error, seen bool) {
 			results[i] = g.says(fmt.Errorf("%s: %w", g.name, results[i]))
 		}
 	}
-	var kept []error // why people can be kept from something
 	for i, g := range guards {
 		// Only once the new one works, so that sites are guarded all the time. That of before knows no people, who could otherwise
 		// open no port until the server restarts.
-		if results[i] == nil && suffix == withPeople {
-			if err := g.detach(root, pin(g.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				kept = append(kept, fmt.Errorf("a guard of before stays: %s: %w", g.name, err))
+		if results[i] != nil || suffix != withPeople {
+			continue
+		}
+		if err := g.detach(root, pin(g.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("a guard of before stays", "name", g.name, "error", err) // the next look at what is attached finds it as well
+		}
+	}
+	if peopleErr == nil && len(people) > 0 {
+		peopleErr = readPeople(known, people)
+	}
+	if len(people) > 0 {
+		var doubts []string
+		for i, g := range guards {
+			if results[i] != nil || peopleErr != nil {
+				doubts = append(doubts, "not all that keeps sites from something in the kernel is as it should be")
+				continue
 			}
-		}
-	}
-	if peopleErr == nil && len(people.uids) > 0 && people.unused != 0 {
-		// Whatever is attached, also what nobody knows of any more, has to let somebody pass who is a person. That is tried with a
-		// number that nobody has or has had, for as long as it takes: under that of somebody, he could send signals to this thread.
-		passes := make([]error, len(guards))
-		if peopleErr = tellPeople(known, append(slices.Clone(people.uids), people.unused)); peopleErr == nil {
-			err := asSite(people.unused, func() {
-				for i, g := range guards {
-					if passes[i] = letsPass(g.try(), g.want); passes[i] != nil {
-						passes[i] = fmt.Errorf("%s: %w", g.name, passes[i])
-					}
-				}
-			})
-			kept = append(append(kept, passes...), err)
-			peopleErr = tellPeople(known, people.uids)
-		}
-		if peopleErr == nil {
-			peopleErr = readPeople(known, people.uids)
-		}
-		seen = peopleErr == nil && errors.Join(kept...) == nil
-	}
-	if len(people.uids) > 0 {
-		for _, err := range kept {
+			plain := g.guardProgram
+			plain.insns = g.make(guarded{first: minUID, last: maxUID, people: -1})
+			foreign, err := g.onlyOurs(root, pin(g.name+suffix), known, g.name, plain)
 			if err != nil {
-				results = append(results, &peopleError{err})
+				results = append(results, &peopleError{fmt.Errorf("%s: %w", g.name, err)})
+				doubts = append(doubts, "a part of an earlier version is still in the kernel")
+			}
+			if foreign != "" {
+				doubts = append(doubts, foreign)
 			}
 		}
+		slices.Sort(doubts)
+		spared.uids, spared.doubt = people, strings.Join(slices.Compact(doubts), ", and ")
 	}
 	if peopleErr != nil {
 		// The map may still have somebody whose number belongs to a site by now, for whom all of these would be open.
@@ -539,7 +543,7 @@ func guardKernel(people guardedPeople) (results []error, seen bool) {
 			results = append(results, &socketError{what, fmt.Errorf("people: %w", peopleErr)})
 		}
 	}
-	return results, seen
+	return results, spared
 }
 
 // peopleMap opens the map of people, or makes it. fresh says that it was not there.
@@ -601,6 +605,28 @@ type guardProgram struct {
 	insns    []bpfInsn
 }
 
+// load has the kernel take the program, which does nothing until it is attached.
+func (g guardProgram) load(name string) (fd int, err error) {
+	var log [4096]byte
+	// These few instructions may also be used under the GNU General Public License, version 2, as the README says:
+	// the kernel lets only such programs read its memory. Everything else is under the MIT licence alone.
+	license := [13]byte([]byte("Dual MIT/GPL\x00"))
+	load := bpfLoad{
+		kind: g.kind, attachType: g.at, count: uint32(len(g.insns)),
+		insns: unsafe.Pointer(&g.insns[0]), license: unsafe.Pointer(&license),
+		logLevel: 1, logSize: uint32(len(log)), log: unsafe.Pointer(&log),
+	}
+	copy(load.name[:], name) // 15 characters at most
+	fd, err = loadAgain(func() (int, error) {
+		return bpf(unix.BPF_PROG_LOAD, unsafe.Pointer(&load), unsafe.Sizeof(load))
+	})
+	if err != nil {
+		text, _, _ := bytes.Cut(log[:], []byte{0})
+		return -1, fmt.Errorf("load: %w %s", err, bytes.TrimSpace(text))
+	}
+	return fd, nil
+}
+
 // attach attaches the program to all processes. It stays until the system is restarted. The file at
 // pin is how a later agent finds it again.
 func (g guardProgram) attach(cgroup *os.File, pin string) error {
@@ -612,21 +638,8 @@ func (g guardProgram) attach(cgroup *os.File, pin string) error {
 	fd, err := bpf(unix.BPF_OBJ_GET, unsafe.Pointer(&file), unsafe.Sizeof(file))
 	loaded := errors.Is(err, fs.ErrNotExist)
 	if loaded {
-		var log [4096]byte
-		// These few instructions may also be used under the GNU General Public License, version 2, as the README says:
-		// the kernel lets only such programs read its memory. Everything else is under the MIT licence alone.
-		license := [13]byte([]byte("Dual MIT/GPL\x00"))
-		load := bpfLoad{
-			kind: g.kind, attachType: g.at, count: uint32(len(g.insns)),
-			insns: unsafe.Pointer(&g.insns[0]), license: unsafe.Pointer(&license),
-			logLevel: 1, logSize: uint32(len(log)), log: unsafe.Pointer(&log),
-		}
-		copy(load.name[:], strings.TrimPrefix(filepath.Base(pin), "simple_panel_")) // 15 characters at most
-		if fd, err = loadAgain(func() (int, error) {
-			return bpf(unix.BPF_PROG_LOAD, unsafe.Pointer(&load), unsafe.Sizeof(load))
-		}); err != nil {
-			text, _, _ := bytes.Cut(log[:], []byte{0})
-			return fmt.Errorf("load: %w %s", err, bytes.TrimSpace(text))
+		if fd, err = g.load(strings.TrimPrefix(filepath.Base(pin), "simple_panel_")); err != nil {
+			return err
 		}
 		defer unix.Close(fd)
 		file.fd = uint32(fd)
@@ -643,6 +656,112 @@ func (g guardProgram) attach(cgroup *os.File, pin string) error {
 	if errors.Is(err, unix.EINVAL) && !loaded {
 		return nil // it is attached already, by whoever has loaded it. guardSites tries whether that is so
 	}
+	return err
+}
+
+// onlyOurs looks which programs are attached to all processes in the same place as g, whose file is pin. Each has to be g itself with
+// the map of people, or somebody can be kept from something whom g lets alone. Those of ours from before it takes away, also if
+// their file is gone: name is what they are called, and plain is g without the map. An error says that one stays. foreign says that
+// there is something else, or that nobody can tell. Programs further down, such as those of systemd for its units, do not count.
+func (g guardProgram) onlyOurs(cgroup *os.File, pin string, people int, name string, plain guardProgram) (foreign string, err error) {
+	const unknown = "the kernel does not say what else is attached there"
+	present, presentErr := pinned(pin)
+	if presentErr != nil {
+		return unknown, nil
+	}
+	defer unix.Close(present)
+	is, isErr := aboutProgram(present)
+	var ofPeople struct{ kind, id uint32 }
+	mapErr := aboutObject(people, unsafe.Pointer(&ofPeople), unsafe.Sizeof(ofPeople))
+	ids, idsErr := g.attached(cgroup)
+	if isErr != nil || mapErr != nil || idsErr != nil || !slices.Contains(ids, is.id) {
+		return unknown, nil
+	}
+	for _, id := range ids {
+		if id == is.id && slices.Equal(is.maps, []uint32{ofPeople.id}) {
+			continue
+		}
+		get := bpfID{id: id}
+		fd, err := bpf(unix.BPF_PROG_GET_FD_BY_ID, unsafe.Pointer(&get), unsafe.Sizeof(get))
+		if err != nil {
+			foreign = unknown // it may have gone just now
+			continue
+		}
+		other, err := aboutProgram(fd)
+		switch {
+		case err != nil:
+			foreign = unknown
+		case strings.TrimSuffix(other.name, withPeople) == name && (other.tag == is.tag || other.tag == plain.tag(name)):
+			slog.Info("a guard of before is taken out of the kernel", "name", other.name, "id", id)
+			detach := bpfAttach{target: uint32(cgroup.Fd()), prog: uint32(fd), kind: g.at}
+			if _, detachErr := bpf(unix.BPF_PROG_DETACH, unsafe.Pointer(&detach), unsafe.Sizeof(detach)); detachErr != nil {
+				err = fmt.Errorf("a guard of before stays: %w", detachErr)
+			}
+		default:
+			foreign = fmt.Sprintf("the program %q, which is not from the panel, decides about all processes of this server as well", tail(other.name))
+		}
+		unix.Close(fd)
+		if err != nil {
+			return foreign, err
+		}
+	}
+	return foreign, nil
+}
+
+// withPeople is behind the names of the programs that ask the map of people.
+const withPeople = "2"
+
+func pinned(pin string) (int, error) {
+	path, err := unix.BytePtrFromString(pin)
+	if err != nil {
+		return -1, err
+	}
+	file := bpfPath{path: unsafe.Pointer(path)}
+	return bpf(unix.BPF_OBJ_GET, unsafe.Pointer(&file), unsafe.Sizeof(file))
+}
+
+// attached returns the numbers of the programs at the place of g. The kernel takes 64 there.
+func (g guardProgram) attached(cgroup *os.File) ([]uint32, error) {
+	var ids [256]uint32
+	query := bpfQuery{target: uint32(cgroup.Fd()), kind: g.at, ids: unsafe.Pointer(&ids), count: uint32(len(ids))}
+	if _, err := bpf(unix.BPF_PROG_QUERY, unsafe.Pointer(&query), unsafe.Sizeof(query)); err != nil { // also if there are more
+		return nil, err
+	}
+	return slices.Clone(ids[:min(int(query.count), len(ids))]), nil
+}
+
+// tag is what the kernel would say of the program, or zeros.
+func (g guardProgram) tag(name string) (tag [unix.BPF_TAG_SIZE]byte) {
+	fd, err := g.load(name)
+	if err != nil {
+		return tag
+	}
+	defer unix.Close(fd)
+	is, err := aboutProgram(fd)
+	if err != nil {
+		return tag
+	}
+	return is.tag
+}
+
+type programInfo struct {
+	id   uint32
+	tag  [unix.BPF_TAG_SIZE]byte
+	name string
+	maps []uint32
+}
+
+func aboutProgram(fd int) (programInfo, error) {
+	var maps [16]uint32
+	info := bpfProgInfo{maps: unsafe.Pointer(&maps), countOfMaps: uint32(len(maps))}
+	err := aboutObject(fd, unsafe.Pointer(&info), unsafe.Sizeof(info))
+	return programInfo{info.id, info.tag, unix.ByteSliceToString(info.name[:]), slices.Clone(maps[:min(int(info.countOfMaps), len(maps))])}, err
+}
+
+// aboutObject has the kernel write into info what it says of a program or a map.
+func aboutObject(fd int, info unsafe.Pointer, size uintptr) error {
+	about := bpfInfo{fd: uint32(fd), size: uint32(size), info: info}
+	_, err := bpf(unix.BPF_OBJ_GET_INFO_BY_FD, unsafe.Pointer(&about), unsafe.Sizeof(about))
 	return err
 }
 

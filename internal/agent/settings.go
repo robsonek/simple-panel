@@ -54,7 +54,9 @@ func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	_, users, _, numbersErr := a.userNumbers()
 	shared, sharedErr := a.sharedNumbers()
 	s.People, s.Shared, s.NumbersOfSites = people, shared, users.ofSites()
-	s.PeopleSpared = len(people) > 0 && a.peopleSpared(ctx, people)
+	if len(people) > 0 {
+		s.PeopleDoubt = a.peopleSpared(ctx, people)
+	}
 	if err := errors.Join(err, sharedErr, numbersErr); err != nil {
 		slog.Warn("cannot tell which numbers accounts have and get", "error", err)
 		s.PeopleUnknown = true

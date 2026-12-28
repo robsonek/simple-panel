@@ -13,6 +13,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/robsonek/simple-panel/internal/api"
 )
@@ -122,7 +125,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 		}
 	}
 	settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
-	if err != nil || len(settings.People) != 1 || settings.People[0] != (api.Person{Name: "jan", UID: int(jan.Uid)}) || !settings.NumbersOfSites || settings.PeopleUnknown || !settings.PeopleSpared {
+	if err != nil || len(settings.People) != 1 || settings.People[0] != (api.Person{Name: "jan", UID: int(jan.Uid)}) || !settings.NumbersOfSites || settings.PeopleUnknown {
 		t.Errorf("%+v, %v", settings, err)
 	}
 
@@ -240,7 +243,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	if settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{}); err != nil || settings.NumbersOfSites || len(settings.People)+len(settings.Shared) > 0 {
 		t.Errorf("%+v, %v", settings, err)
 	}
-	checkAGuardFromBefore(t, second)
+	checkWhatIsAttached(t, second)
 }
 
 // checkOtherGroups gives another number to accounts whose group is none of their own name: one that others are in as well, one that
@@ -275,38 +278,92 @@ func checkOtherGroups(t *testing.T) {
 	}
 }
 
-// checkAGuardFromBefore has a guard refuse pat of which nobody knows any more. The agent has to notice that by a trial.
-func checkAGuardFromBefore(t *testing.T, site api.SiteSpec) {
+// checkWhatIsAttached has guards that ask another map, which nobody knows of any more, and a program of somebody else. The agent
+// sees both in the kernel, takes the first ones away and leaves the other one alone.
+func checkWhatIsAttached(t *testing.T, site api.SiteSpec) {
 	t.Helper()
-	output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--no-create-home", "--uid", "20800", "pat")
-	mustApply(t, site)
-	pat := credential(t, "pat")
-	within(t, 30*time.Second, "pat can do everything", func() bool { return can(pat) == allOfIt })
-	const people, aside = "/sys/fs/bpf/simple_panel_people", "/sys/fs/bpf/sp_test_people"
-	spared := func() bool {
+	newcomer := func(name string, uid int) {
+		t.Helper()
+		output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--no-create-home", "--uid", strconv.Itoa(uid), name)
+		mustApply(t, site)
+		within(t, 30*time.Second, name+" can do everything", func() bool { return can(credential(t, name)) == allOfIt })
+	}
+	doubt := func() string {
 		t.Helper()
 		settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return settings.PeopleSpared
+		return settings.PeopleDoubt
 	}
-	if !spared() {
-		t.Error("the page does not say that all is well")
+	certain := func(when string) {
+		t.Helper()
+		within(t, 30*time.Second, "it is certain "+when, func() bool { return doubt() == "" }) // the rules may just be loaded
+		if got := unguarded(t); len(got) > 0 {
+			t.Errorf("%s: %q", when, got)
+		}
 	}
-	// With the map gone, new guards come next to those that ask it, and it still has pat. So nothing changes for him.
-	if err := os.Rename(people, aside); err != nil {
+	newcomer("pat", 20800)
+	certain("with a new account")
+	const people = "/sys/fs/bpf/simple_panel_people"
+	if err := os.Rename(people, "/sys/fs/bpf/sp_test_people"); err != nil {
 		t.Fatal(err)
 	}
 	mustApply(t, site)
-	if got := can(pat); got != allOfIt {
-		t.Errorf("with another map pat can: %q", got)
+	newcomer("sue", 20801) // whom the guards with the other map do not know
+	certain("with guards of before")
+
+	// Many servers have IPv6 turned off.
+	const ipv6 = "/proc/sys/net/ipv6/conf/all/disable_ipv6"
+	write(t, ipv6, "1")
+	mustApply(t, site)
+	certain("without IPv6")
+	write(t, ipv6, "0")
+
+	detach := attachStranger(t)
+	mustApply(t, site)
+	if got := doubt(); got != `the program "stranger", which is not from the panel, decides about all processes of this server as well` || len(unguarded(t)) > 0 {
+		t.Errorf("with a program of somebody else: %q, %q", got, unguarded(t))
 	}
-	if spared() { // but the trial has shown that the guards of before do not follow any more
-		t.Error("the page says that all is well while guards are there that know nobody new")
+	detach() // fails if the agent has taken it away
+	mustApply(t, site)
+	certain("without it again")
+}
+
+// attachStranger attaches a program to all processes that lets everything pass, where the guard of sockets is.
+func attachStranger(t *testing.T) (detach func()) {
+	t.Helper()
+	call := func(command int, attr unsafe.Pointer, size uintptr) int {
+		t.Helper()
+		fd, _, errno := unix.Syscall(unix.SYS_BPF, uintptr(command), uintptr(attr), size)
+		if errno != 0 {
+			t.Fatalf("bpf %d: %v", command, errno)
+		}
+		return int(fd)
 	}
-	if got := unguarded(t); len(got) != 1 || !strings.HasPrefix(got[0], api.UnguardedPeople+": ") {
-		t.Errorf("the guards: %q", got)
+	insns := [2]uint64{0x1_0000_00b7, 0x95} // r0 = 1, return
+	license := [4]byte{'M', 'I', 'T'}
+	load := struct {
+		kind, count         uint32
+		insns, license      unsafe.Pointer
+		logLevel, logSize   uint32
+		log                 unsafe.Pointer
+		kernel, flags       uint32
+		name                [16]byte
+		ifindex, attachType uint32
+	}{kind: unix.BPF_PROG_TYPE_CGROUP_SOCK, count: 2, insns: unsafe.Pointer(&insns), license: unsafe.Pointer(&license), attachType: unix.BPF_CGROUP_INET_SOCK_CREATE}
+	copy(load.name[:], "stranger")
+	root, err := os.Open("/sys/fs/cgroup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach := struct{ target, prog, kind, flags uint32 }{uint32(root.Fd()), uint32(call(unix.BPF_PROG_LOAD, unsafe.Pointer(&load), unsafe.Sizeof(load))), unix.BPF_CGROUP_INET_SOCK_CREATE, unix.BPF_F_ALLOW_MULTI}
+	call(unix.BPF_PROG_ATTACH, unsafe.Pointer(&attach), unsafe.Sizeof(attach))
+	return func() {
+		t.Helper()
+		attach.flags = 0
+		call(unix.BPF_PROG_DETACH, unsafe.Pointer(&attach), unsafe.Sizeof(attach))
+		root.Close()
 	}
 }
 
@@ -354,6 +411,10 @@ func TestUpgradeFrom040WithAPerson(t *testing.T) {
 	}
 	defer runs.Process.Kill()
 
+	// The file of one of the old guards is gone, so only the kernel knows that it is there.
+	if err := os.Remove("/sys/fs/bpf/simple_panel_bind4"); err != nil {
+		t.Fatal(err)
+	}
 	installDeb(t, newDeb)
 	within(t, time.Minute, "the guard is there", exists(guardPin))
 	within(t, time.Minute, "the rules for the network are there", tableLoaded)

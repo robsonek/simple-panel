@@ -84,7 +84,7 @@ func adviceOf(s api.ServerSettings) []advice {
 		all = append(all, adviceAboutNumbers)
 	}
 	if !s.PeopleUnknown && len(s.People) > 0 {
-		all = append(all, adviceAboutPeople(s.People, s.PeopleSpared))
+		all = append(all, adviceAboutPeople(s.People, s.PeopleDoubt))
 	}
 	if !s.PeopleUnknown && len(s.Shared) > 0 {
 		all = append(all, adviceAboutShared(s.Shared))
@@ -218,9 +218,9 @@ func accountsIn(names []string) (list, state string) {
 	return strings.Join(names, ", "), state
 }
 
-// adviceAboutPeople has no command: whose files belong to an account, only its owner knows. spared says that it was
-// seen that everything lets them alone.
-func adviceAboutPeople(people []api.Person, spared bool) advice {
+// adviceAboutPeople has no command: whose files belong to an account, only its owner knows. doubt says why it is
+// not certain that everything lets them alone.
+func adviceAboutPeople(people []api.Person, doubt string) advice {
 	var names []string
 	for _, person := range people {
 		names = append(names, fmt.Sprintf("%s (%d)", person.Name, person.UID))
@@ -230,11 +230,11 @@ func adviceAboutPeople(people []api.Person, spared bool) advice {
 	if len(names) > 1 {
 		a.Title, a.Why = "Some accounts have a number that is meant for sites", "These accounts are no sites, but have a number from 20000 to 29999, which are for sites: "+list+". "
 	}
-	if spared {
+	if doubt == "" {
 		a.Why += "Nothing is wrong: the panel makes an exception for that, everything works as before, and no site gets such a number. You can hide this."
 	} else {
 		a.State += "-closed"
-		a.Why += "The panel makes an exception for that, but it is not certain at present that all of it works, so ports of its own or services of this server can be closed there: for a new account that takes up to five minutes, and otherwise the dashboard mostly says why."
+		a.Why += "The panel makes an exception for that, which takes up to five minutes for a new account. It is not certain at present that this works everywhere, so ports of its own or services of this server can be closed there: " + doubt + "; you can hide this."
 	}
 	a.Why += " If you would rather have a number below 20000 there, the documentation says how to change it, under Settings of your own."
 	return a
