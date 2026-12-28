@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,11 +30,13 @@ type netKernel struct {
 	refuse   string // what "nft -c" says about any file
 	broken   string // what "nft -f" says, although -c was fine
 	silent   string // what "nft list" says
+	chains   string // what "nft list chains" says about those of others
 	losing   int    // how many loads somebody undoes at once
 	meddling int    // how often somebody takes the open sites out right after a load
 
 	changed  func()              // what hearNetwork calls
 	elements map[string][]string // of the sets that a load has filled
+	noted    map[string][]string // of those that the kernel fills itself
 }
 
 var addedElement = regexp.MustCompile(`(?m)^add element inet simple_panel (\w+) \{ (.*) \}.*\n`)
@@ -86,13 +89,20 @@ func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error
 		}
 		var said strings.Builder
 		fmt.Fprintf(&said, "table inet simple_panel {\n\tset %s {\n\t\ttype uid # count 7\n", set)
-		if len(n.elements[set]) > 0 {
+		if set == "started" {
+			said.WriteString("\t\telements = { 1 expires 3649d23h }\n")
+		} else if noted := n.noted[set]; len(noted) > 0 {
+			fmt.Fprintf(&said, "\t\telements = { %s }\n", strings.Join(noted, ",\n\t\t\t     "))
+		} else if len(n.elements[set]) > 0 {
 			n.elements[set] = append(n.elements[set][1:], n.elements[set][0]) // never in the same order
 			fmt.Fprintf(&said, "\t\telements = { %s }\n", strings.Join(n.elements[set], ",\n\t\t\t     "))
 		}
 		said.WriteString("\t}\n}\n")
 		defer n.mu.Unlock()
 		return sysrun.Result{Stdout: said.String()}, nil
+	case args == "list chains":
+		defer n.mu.Unlock()
+		return sysrun.Result{Stdout: "table inet simple_panel {\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}\n" + n.chains}, nil
 	case args == "--terse list table inet "+networkTable:
 		if n.table == "" {
 			return fail("Error: No such file or directory\nlist table inet simple_panel")
@@ -132,6 +142,7 @@ func newNetKernel(t *testing.T) *netKernel {
 	n.write(portRange, "32768\t60999\n")
 	n.write(SetupPath, `{"Finished": true}`)
 	n.run = n
+	n.bridges = func() ([]netip.Prefix, error) { return nil, nil }
 	n.hearNetwork = func(ctx context.Context, changed func()) error {
 		n.mu.Lock()
 		n.changed = changed
