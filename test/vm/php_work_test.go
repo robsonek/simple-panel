@@ -4,6 +4,7 @@ package vm
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,8 +12,11 @@ import (
 	"time"
 )
 
-// Keep two PHP workers busy for a few seconds. Check that the kernel charges
+// Keep two PHP workers busy until everything is measured. Check that the kernel charges
 // the work to their site and that a second pool keeps serving its own data.
+//
+// Nothing here depends on how fast the computer is: the test waits for what has to be there, and the
+// workers go on until it tells them to end. Their own limit only matters if the test has died.
 func TestPHPWorkStaysWithOneSite(t *testing.T) {
 	webServer(t)
 	busy := phpSpec(t, "busy.test", "8.4")
@@ -22,17 +26,21 @@ func TestPHPWorkStaysWithOneSite(t *testing.T) {
 	put(t, other, "public/index.php", "<?php echo 'other';")
 	put(t, busy, "public/index.php", "<?php echo 'busy';")
 	put(t, busy, "public/work.php", `<?php
+set_time_limit(0);
+while (ob_get_level()) ob_end_flush();
 $data = str_repeat('a', 16 * 1024 * 1024);
-$end = hrtime(true) + 10000000000;
+$end = hrtime(true) + 600 * 1000000000;
+$said = 0;
 touch(__DIR__.'/../worker-'.getmypid());
 do {
     $data = strtoupper($data);
     $data = strtolower($data);
+    // nginx gives up on a page that says nothing for a minute.
+    if (hrtime(true) - $said > 5 * 1000000000) { $said = hrtime(true); echo '.'; flush(); }
 } while (hrtime(true) < $end && !file_exists(__DIR__.'/../finished'));
-if (!file_exists(__DIR__.'/../finished')) { http_response_code(504); }
-echo strlen($data);`)
+echo file_exists(__DIR__.'/../finished') ? strlen($data) : 'nobody has ended this';`)
 	for _, site := range []string{"busy", "other"} {
-		eventually(t, site+" is ready", func() bool {
+		within(t, time.Minute, site+" is ready", func() bool {
 			page, err := request("http://"+site+".test/", nil)
 			return err == nil && page.status == 200 && page.body == site
 		})
@@ -57,40 +65,49 @@ echo strlen($data);`)
 	memory := read("memory.stat", "anon %d")
 	unit := fpmUnit(other) + ".service"
 	pid := property(t, unit, "MainPID")
+	slow := *httpClient
+	slow.Timeout = 11 * time.Minute // more than the limit of the page
+	work := func() error {
+		resp, err := slow.Get("http://busy.test/work.php")
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != 200 || strings.TrimLeft(string(body), ".") != "16777216" {
+			return fmt.Errorf("work returned HTTP %d: %.80q, %v", resp.StatusCode, body, err)
+		}
+		return nil
+	}
 	done := make(chan error, 2)
 	// Wait for PHP-FPM to accept each request before submitting the next.
 	// An idle on-demand worker may otherwise take both requests in turn.
 	for i := range 2 {
 		go func() {
-			page, err := request("http://busy.test/work.php", nil)
-			if err == nil && (page.status != 200 || page.body != "16777216") {
-				err = fmt.Errorf("work returned HTTP %d: %.80q", page.status, page.body)
-			}
-			done <- err
+			done <- work()
 		}()
-		eventually(t, "a distinct PHP worker accepts the request", func() bool {
+		within(t, 2*time.Minute, "a distinct PHP worker accepts the request", func() bool {
 			workers, err := filepath.Glob("/var/www/busy.test/worker-*")
 			return err == nil && len(workers) == i+1
 		})
 	}
 	// The master and two workers, both with their own copy of the input.
 	var tasks, allocated, used int64
-	for len(done) == 0 {
+	for deadline := time.Now().Add(2 * time.Minute); len(done) == 0 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		tasks = read("pids.current", "%d")
 		allocated = read("memory.stat", "anon %d") - memory
 		used = read("cpu.stat", "usage_usec %d") - cpu
 		if tasks >= 3 && allocated >= 24<<20 && used >= 100_000 {
 			break
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
 	t.Logf("busy slice: %d tasks, %+d bytes of anonymous memory, %d us of CPU", tasks, allocated, used)
 	if tasks < 3 || allocated < 24<<20 || used < 100_000 {
 		t.Error("did not observe both workers in their site's slice")
 	}
 	for range 6 {
-		if page := get(t, "http://other.test/"); page.status != 200 || page.body != "other" {
-			t.Errorf("other site returned HTTP %d: %.80q", page.status, page.body)
+		if wrong := visits(t.Context(), "http://other.test/", "other", nil); wrong != "" {
+			t.Errorf("the other site: %s", wrong)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
