@@ -86,4 +86,4 @@ Run `make vm-data-security JOBS=2` to check interrupted restores, S3 failures, d
 
 ## License
 
-[MIT](LICENSE). The small programs for the kernel in `internal/agent/ports_linux.go`, which keep sites from ports and sockets, may also be used under the [GNU General Public License, version 2](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html).
+[MIT](LICENSE)
