@@ -148,8 +148,9 @@ func newPanel(t *testing.T) *panel {
 // speaks has the panel offer only these languages. Whatever a browser wants, it gets the first if that is not among them.
 func (p *panel) speaks(languages ...*texts.Language) {
 	p.languages = nil
+	pages := loadPages(p.static) // not those of all other tests
 	for _, l := range languages {
-		p.languages = append(p.languages, offer{l.About, sync.OnceValue(func() *spoken { return newSpoken(p.static, l, p.Log) })})
+		p.languages = append(p.languages, offer{l.About, sync.OnceValue(func() *spoken { return newSpoken(l, pages, p.Log) })})
 	}
 }
 

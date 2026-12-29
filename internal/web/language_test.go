@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -303,7 +304,7 @@ func TestABrokenLanguageIsEnglish(t *testing.T) {
 	p := signedIn(t)
 	tries := 0
 	choice := texts.Choice{About: texts.About{Tag: "xx"}, Ready: func() (*texts.Language, error) { tries++; return nil, errors.New("p.x is missing") }}
-	p.languages = append(p.languages, offer{choice.About, sync.OnceValue(func() *spoken { return makeReady(p.static, choice, p.Log) })})
+	p.languages = append(p.languages, offer{choice.About, sync.OnceValue(func() *spoken { return makeReady(choice, p.Log) })})
 	for range 2 {
 		if page := p.get("/sites", "Accept-Language", "xx"); page.StatusCode != 200 || page.language() != "en" {
 			t.Errorf("%d in %q", page.StatusCode, page.language())
@@ -315,7 +316,9 @@ func TestABrokenLanguageIsEnglish(t *testing.T) {
 
 	other := anotherLanguage(t)
 	p.speaks(texts.English(), other)
-	delete(p.languages[1].ready().pages, "sites_list")
+	without := maps.Clone(p.languages[1].ready().pages)
+	delete(without, "sites_list")
+	p.languages[1].ready().pages = without
 	for range 2 {
 		if page := p.get("/sites", "Accept-Language", other.Tag); page.StatusCode != 200 || page.language() != "en" || strings.Count(p.log.String(), "a page is in English") != 1 {
 			t.Errorf("without one page: %d in %q, and the log: %s", page.StatusCode, page.language(), p.log.String())
@@ -348,7 +351,7 @@ func TestWhichLanguagesAreOffered(t *testing.T) {
 	} {
 		var log syncBuffer
 		var tags []string
-		for _, o := range offers(loadStatic(), choices, tt.unfinished, slog.New(slog.NewTextHandler(&log, nil))) {
+		for _, o := range offers(choices, tt.unfinished, slog.New(slog.NewTextHandler(&log, nil))) {
 			tags = append(tags, o.Tag)
 		}
 		if got := strings.Join(tags, " "); got != tt.want || (log.String() == "") != (tt.log == "") || !strings.Contains(log.String(), tt.log) {
@@ -360,7 +363,7 @@ func TestWhichLanguagesAreOffered(t *testing.T) {
 	}
 
 	p := signedIn(t)
-	p.languages = offers(p.static, choices, nil, p.Log)
+	p.languages = offers(choices, nil, p.Log)
 	for range 2 {
 		for _, wish := range [][]string{{"Accept-Language", "xx"}, {"HX-Request", "true", pageLanguage, "xx"}} {
 			if page := p.get("/sites", wish...); page.language() != "en" {
