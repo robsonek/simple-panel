@@ -61,7 +61,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	h.mustSetup(answers())
 	h.gateIs(false)
 	if out := h.out.String(); strings.Contains(out, "User name:") || strings.Contains(out, "Password:") || !strings.Contains(out, "sudo simple-panel access allow ADDRESS") ||
-		!strings.Contains(out, "Save this now, because it is not shown again: the emergency password, the link and the recovery key.") {
+		!strings.Contains(out, "Save this now, it is only shown once: the emergency password and the recovery key.") {
 		t.Errorf("%s", out)
 	}
 	emergency := h.passwords["admin"]
@@ -132,7 +132,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	// The run that made the key could not show it, so the next one does, once.
 	delete(h.fail, "restart mariadb")
 	h.mustSetup(answers())
-	if got := h.field("Recovery key:"); got != h.newKey || !strings.Contains(h.out.String(), "it is not shown again: the link and the recovery key.") {
+	if got := h.field("Recovery key:"); got != h.newKey || !strings.Contains(h.out.String(), "it is only shown once: the recovery key.") {
 		t.Errorf("recovery key %q\n%s", got, h.out)
 	}
 	h.mustSetup(answers())

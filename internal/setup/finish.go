@@ -203,9 +203,6 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if emergency != "" {
 		once = append(once, "the emergency password")
 	}
-	if token != "" {
-		once = append(once, "the link")
-	}
 	if showsKey {
 		once = append(once, "the recovery key")
 	}
@@ -214,7 +211,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		if n > 1 {
 			last = strings.Join(once[:n-1], ", ") + " and " + last
 		}
-		line("\nSave this now, because it is not shown again: %s.", last)
+		line("\nSave this now, it is only shown once: %s.", last)
 	}
 	if conf.Passwords() || conf.Root {
 		line("\nNEXT STEP")
