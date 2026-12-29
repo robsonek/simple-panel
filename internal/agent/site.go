@@ -302,6 +302,9 @@ type existingKey struct{}
 // newSiteKey is for a context in which a site may be created, but not get other settings.
 type newSiteKey struct{}
 
+// noWiderKey is for a context in which a site does not get more of the network than it has, see api.SiteApply.
+type noWiderKey struct{}
+
 // applyRequested implements api.OpSiteApply.
 func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Progress) (struct{}, error) {
 	if req.Existing {
@@ -309,6 +312,9 @@ func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Pro
 	}
 	if req.New {
 		ctx = context.WithValue(ctx, newSiteKey{}, true)
+	}
+	if req.NoWiderNetwork {
+		ctx = context.WithValue(ctx, noWiderKey{}, true)
 	}
 	return a.applyCertified(ctx, req.SiteSpec, p)
 }
@@ -348,6 +354,12 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	present, err := a.loadSpec(specPath(spec.Domain))
 	if err != nil {
 		return struct{}{}, err
+	}
+	if present != nil && ctx.Value(noWiderKey{}) != nil {
+		var wider []string
+		if spec.Network, wider = spec.Network.Within(present.Network); len(wider) > 0 {
+			p("Not opened in the network: " + strings.Join(wider, ", ") + ". The panel allows it and the server did not, and a site that is off gets no more than it had. Enabling the site opens it, and asks for that first")
+		}
 	}
 	before := present // what the site had
 	if before == nil && ctx.Value(restoringKey{}) == spec.Domain {

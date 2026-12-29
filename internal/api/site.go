@@ -152,6 +152,9 @@ type SiteApply struct {
 	// nobody has confirmed that these take the place of its own. The same settings are a request
 	// that is repeated. Without either of the two, a site that is there gets these settings.
 	New bool `json:",omitempty"`
+	// NoWiderNetwork: nobody was asked what these settings open in the network of the site, because they turn it off or leave
+	// it off. If the server refuses the site something there that they allow, it goes on refusing it, see NetworkSpec.Within.
+	NoWiderNetwork bool `json:",omitempty"`
 }
 
 // Fingerprint is the same for two specs only if they mean the same. What an earlier version did

@@ -126,7 +126,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}/changed-by-hand", s.changedByHand)
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
 	s.handle("POST /sites/{id}/settings", s.changeSite, asks("Change the site"), prepared(s.prepareChange))
-	s.handle("POST /sites/{id}/apply", s.applySite, destructive("Apply the settings again"), prepared(s.prepareSettings))
+	s.handle("POST /sites/{id}/apply", s.applySite, destructive("Apply the settings again"), prepared(s.prepareApply))
 	s.handle("POST /sites/{id}/recreate", s.recreateSite, destructive("Create the site anew"), prepared(s.prepareRecreation))
 	s.handle("POST /sites/{id}/delete", s.deleteSite, destructive("Delete the site"), prepared(s.prepareDeletion))
 	s.handle("GET /sites/{id}/php", s.sitePHPPage)

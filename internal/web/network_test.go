@@ -196,8 +196,23 @@ func (p *networkPanel) agentHas(change func()) {
 func (p *networkPanel) done() {
 	p.t.Helper()
 	p.finish(store.JobSucceeded, "")
-	spec := p.site().Spec
-	p.agentHas(func() { p.applied = &spec })
+	spec, noWider := p.site().Spec, p.noWider()
+	p.agentHas(func() {
+		if noWider && p.applied != nil { // as the agent does
+			spec.Network, _ = spec.Network.Within(p.applied.Network)
+		}
+		p.applied = &spec
+	})
+}
+
+// noWider reports whether the last job of the only site opens nothing in its network.
+func (p *panel) noWider() bool {
+	p.t.Helper()
+	var req api.SiteApply
+	if job := p.site().Job; job.Op != api.OpSiteApply || json.Unmarshal(job.Payload, &req) != nil {
+		p.t.Fatalf("the last job is %s", job.Op)
+	}
+	return req.NoWiderNetwork
 }
 
 // agree answers a question that needs no code.
@@ -356,7 +371,7 @@ func TestExceptionsThatCoverEachOther(t *testing.T) {
 		{"10.0.0.0/8", "10.0.0.5/32", true}, {"10.0.0.0/8", "10.0.0.0/8 80", true}, {"10.0.0.0/8 80", "10.0.0.0/8", false}, {"10.0.0.0/8 80", "10.0.0.5/32 80", true},
 		{"10.0.0.0/8 80", "10.0.0.5/32 81", false}, {"10.0.0.5/32", "10.0.0.0/8", false}, {"10.0.0.0/16", "10.1.0.5/32", false}, {"fc00::/7", "10.0.0.5/32", false},
 	} {
-		if got := covers(closedExcept(nil, tt.whole).Networks[0], closedExcept(nil, tt.part).Networks[0]); got != tt.want {
+		if got := closedExcept(nil, tt.whole).Networks[0].Covers(closedExcept(nil, tt.part).Networks[0]); got != tt.want {
 			t.Errorf("%s covers %s: %t", tt.whole, tt.part, got)
 		}
 	}

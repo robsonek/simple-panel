@@ -171,16 +171,22 @@ func (s *Store) createSite(ctx context.Context, req api.SiteApply, title string,
 // Names that the site gives up stay its own until the job has succeeded, because the
 // server answers for them until then, and goes on to do so if the job fails.
 func (s *Store) UpdateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), title string, actorID int64, now time.Time) (Site, error) {
-	return s.updateSite(ctx, id, version, change, false, title, actorID, now)
+	return s.updateSite(ctx, id, version, change, false, false, title, actorID, now)
+}
+
+// UpdateSiteNoWider is UpdateSite for a form that has not said what the settings open in the network: if the site is off with
+// them, the server opens nothing there that it refuses now, see api.SiteApply.
+func (s *Store) UpdateSiteNoWider(ctx context.Context, id, version int64, change func(*api.SiteSpec), title string, actorID int64, now time.Time) (Site, error) {
+	return s.updateSite(ctx, id, version, change, false, true, title, actorID, now)
 }
 
 // RecreateSite is UpdateSite without a change for a site that the server does not have any more. Its
 // job creates the site anew, which that of UpdateSite never does.
 func (s *Store) RecreateSite(ctx context.Context, id, version int64, title string, actorID int64, now time.Time) (Site, error) {
-	return s.updateSite(ctx, id, version, nil, true, title, actorID, now)
+	return s.updateSite(ctx, id, version, nil, true, false, title, actorID, now)
 }
 
-func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), create bool, title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), create, noWider bool, title string, actorID int64, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
 		if site, err = idleSite(ctx, tx, id, version); err != nil {
@@ -227,7 +233,7 @@ func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*
 		if err := insertNames(ctx, tx, id, spec); err != nil {
 			return err
 		}
-		payload, err := json.Marshal(api.SiteApply{SiteSpec: spec, Existing: !create, New: isNew})
+		payload, err := json.Marshal(api.SiteApply{SiteSpec: spec, Existing: !create, New: isNew, NoWiderNetwork: noWider && !spec.Enabled})
 		if err != nil {
 			return err
 		}

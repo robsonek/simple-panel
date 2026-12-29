@@ -49,7 +49,9 @@ type visit struct {
 	network *api.NetworkSpec
 
 	asked      bool // what the settings open on the server, see opensOnServer
-	redisLoses bool // the question about a Redis says what it loses, see prepareRedisChange
+	// bringsNetwork: the question says what the job opens in the network, also of a site that is off, see networkOpens.
+	bringsNetwork bool
+	redisLoses    bool // the question about a Redis says what it loses, see prepareRedisChange
 
 	needsCode bool // although the route only asks, see networkChange.Opens
 }

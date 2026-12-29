@@ -77,6 +77,8 @@ Take away the tick at **The site is enabled** and choose **Save and apply**. If 
 
 Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab **SSH** as well.
 
+The server can keep the [network](#what-a-site-reaches) of a site more closed than the panel says, for example because somebody has closed it on the server. Turning the site off does not open it then, and neither does a change of other settings while it is off. The tab **Network** shows the difference. **Apply the settings again** on the overview, and turning the site on, bring the network of the panel as well: they say what that opens, and need a code.
+
 Turning the site on again needs a code. The page that asks for it says what the site is, which names it has, who can open it, and what it reaches in the network.
 
 ### Deleting a site
