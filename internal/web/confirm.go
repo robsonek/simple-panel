@@ -28,6 +28,69 @@ const (
 	askQuestion         = "ask"
 )
 
+// actionTexts are the titles of the questions, which are also on their buttons, by the name of the action. That name is
+// English in every language: it is what the audit log says, what a passkey signs, and what tells whether something is destroyed.
+var actionTexts = map[string]texts.Text{
+	"Add the SSH key":                     texts.Of("confirm.do_add_the_ssh_key"),
+	"Add the cron job":                    texts.Of("confirm.do_add_the_cron_job"),
+	"Add the extension":                   texts.Of("confirm.do_add_the_extension"),
+	"Add the program":                     texts.Of("confirm.do_add_the_program"),
+	"Allow this network":                  texts.Of("confirm.do_allow_this_network"),
+	"Allow this port":                     texts.Of("confirm.do_allow_this_port"),
+	"Apply Redis again":                   texts.Of("confirm.do_apply_redis_again"),
+	"Apply all programs again":            texts.Of("confirm.do_apply_all_programs_again"),
+	"Apply the SSH keys again":            texts.Of("confirm.do_apply_the_ssh_keys_again"),
+	"Apply the cron jobs again":           texts.Of("confirm.do_apply_the_cron_jobs_again"),
+	"Apply the rules again":               texts.Of("confirm.do_apply_the_rules_again"),
+	"Apply the settings again":            texts.Of("confirm.do_apply_the_settings_again"),
+	"Bring the site back":                 texts.Of("confirm.do_bring_the_site_back"),
+	"Change Redis":                        texts.Of("confirm.do_change_redis"),
+	"Change the access settings":          texts.Of("confirm.do_change_the_access_settings"),
+	"Change the certificate":              texts.Of("confirm.do_change_the_certificate"),
+	"Change the cron job":                 texts.Of("confirm.do_change_the_cron_job"),
+	"Change the limits of PHP":            texts.Of("confirm.do_change_the_limits_of_php"),
+	"Change the program":                  texts.Of("confirm.do_change_the_program"),
+	"Change the schedule of the backups":  texts.Of("confirm.do_change_the_schedule_of_the_backups"),
+	"Change the site":                     texts.Of("confirm.do_change_the_site"),
+	"Close the network":                   texts.Of("confirm.do_close_the_network"),
+	"Close the port":                      texts.Of("confirm.do_close_the_port"),
+	"Create the site":                     texts.Of("confirm.do_create_the_site"),
+	"Create the site anew":                texts.Of("confirm.do_create_the_site_anew"),
+	"Delete the SSH key":                  texts.Of("confirm.do_delete_the_ssh_key"),
+	"Delete the cron job":                 texts.Of("confirm.do_delete_the_cron_job"),
+	"Delete the database":                 texts.Of("confirm.do_delete_the_database"),
+	"Delete the program":                  texts.Of("confirm.do_delete_the_program"),
+	"Delete the site":                     texts.Of("confirm.do_delete_the_site"),
+	"Enable the cron job":                 texts.Of("confirm.do_enable_the_cron_job"),
+	"Let this site reach everything":      texts.Of("confirm.do_let_this_site_reach_everything"),
+	"Open the port":                       texts.Of("confirm.do_open_the_port"),
+	"Remove PHP":                          texts.Of("confirm.do_remove_php"),
+	"Remove Redis":                        texts.Of("confirm.do_remove_redis"),
+	"Remove the exception":                texts.Of("confirm.do_remove_the_exception"),
+	"Remove the extension":                texts.Of("confirm.do_remove_the_extension"),
+	"Remove the passkey":                  texts.Of("confirm.do_remove_the_passkey"),
+	"Remove the password of the site":     texts.Of("confirm.do_remove_the_password_of_the_site"),
+	"Restart the program":                 texts.Of("confirm.do_restart_the_program"),
+	"Restart the server":                  texts.Of("confirm.do_restart_the_server"),
+	"Restart the service":                 texts.Of("confirm.do_restart_the_service"),
+	"Restore the site":                    texts.Of("confirm.do_restore_the_site"),
+	"Run the cron job now":                texts.Of("confirm.do_run_the_cron_job_now"),
+	"Set a new password for the database": texts.Of("confirm.do_set_a_new_password_for_the_database"),
+	"Set the password of the site":        texts.Of("confirm.do_set_the_password_of_the_site"),
+	"Take over Redis":                     texts.Of("confirm.do_take_over_redis"),
+	"Turn off automatic updates":          texts.Of("confirm.do_turn_off_automatic_updates"),
+	"Upload a certificate":                texts.Of("confirm.do_upload_a_certificate"),
+	"Write the file again":                texts.Of("confirm.do_write_the_file_again"),
+}
+
+// actionTitle returns the title for the name of an action.
+func actionTitle(name string) texts.Text {
+	if title, ok := actionTexts[name]; ok {
+		return title
+	}
+	return texts.Verbatim(name) // TestEveryActionHasItsTitle finds a route that lacks one
+}
+
 // confirm checks and uses up the code of a request to a route that needs one, or the signature of a
 // passkey in its place, and takes it out of the form. Unless the request is confirmed, it has
 // answered with a page that asks for the code, or returns an error. For a route that only asks,
@@ -54,7 +117,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	needsNothing := rt.prepare != nil && description == ""
 	switch {
 	case (signed == beginPasskey || signed == askQuestion) && needsNothing:
-		return false, &statusError{http.StatusConflict, "Something has changed, so this needs no confirmation any more. Go back to where you have come from, and do it once more."}
+		return false, &statusError{http.StatusConflict, texts.Of("confirm.needs_none")}
 	case signed == beginPasskey && (onlyAsks || rt.askAgain == nil && read != questionID(description)):
 		// Only what the user can see is signed: the question that he has read, or a form that says itself
 		// what happens. So the script gets the question first, also one that takes no code any more.
@@ -105,7 +168,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		}
 	}
 	destroys := slices.ContainsFunc([]string{"Delete ", "Remove ", "Restore "}, func(verb string) bool { return strings.HasPrefix(rt.destructive, verb) })
-	return false, s.render(w, r, status, "confirm", what,
+	return false, s.render(w, r, status, "confirm", actionTitle(what),
 		question{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, !onlyAsks, destroys, options})
 }
 

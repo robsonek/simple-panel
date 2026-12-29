@@ -172,7 +172,7 @@ func (s *server) createPasskey(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	http.Redirect(w, r, "/account?passkey-added", http.StatusSeeOther)
+	s.sayOnce(w, r, visitOf(r).session.ID(), "/account", texts.Of("account.passkey_added"))
 	return nil
 }
 
@@ -210,6 +210,6 @@ func (s *server) removePasskey(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Auth.RemovePasskey(r.Context(), visitOf(r).session, p, visitOf(r).addr); err != nil {
 		return err
 	}
-	http.Redirect(w, r, "/account?passkey-removed", http.StatusSeeOther)
+	s.sayOnce(w, r, visitOf(r).session.ID(), "/account", texts.Of("account.passkey_removed", "password", "#change-password"))
 	return nil
 }

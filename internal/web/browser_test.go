@@ -70,7 +70,7 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	})()`, goodPassword, p.code()))
 	c.click(`form[action="/account/passkeys"] button`)
 	c.click(`button[data-passkey=create]`)
-	c.wait(`location.search === "?passkey-added" && document.body.innerText.includes("Chrome")`)
+	c.wait(`location.search.startsWith("?said=") && document.body.innerText.includes("Chrome")`)
 
 	// A site below the domain gets a signature from the browser, and it is worth nothing. This is the
 	// reason why the panel compares the whole address.
@@ -193,10 +193,10 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 
 	// A new password, and then the passkey removes itself.
 	change()
-	c.wait(`location.search === "?changed" && document.querySelector("[name=current]").value === ""`)
+	c.wait(`location.search.startsWith("?said=") && document.querySelector("[name=current]").value === ""`)
 	c.click(`form[action$="/remove"] button`)
 	c.click(`button[data-passkey=confirm]`)
-	c.wait(`location.search === "?passkey-removed"`)
+	c.wait(`location.pathname === "/account" && location.search.startsWith("?said=")`)
 	for _, line := range p.audited() {
 		if (strings.Contains(line, "| confirm |") || strings.Contains(line, "password.change")) && !strings.HasSuffix(line, "| ok, with the passkey Chrome") {
 			t.Errorf("something was refused: %s", line)

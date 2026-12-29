@@ -140,18 +140,16 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	case errors.As(err, &known):
 	case errors.Is(err, store.ErrNotFound):
-		known = &statusError{http.StatusNotFound, "This page does not exist."}
+		known = &statusError{http.StatusNotFound, texts.Of("error.no_page")}
 	case r.Context().Err() != nil:
 		return // the client has left, which is also the likely reason of err
 	case errors.As(err, &full):
 		s.Log.Error("the disk is full", "route", r.Pattern, "error", err)
-		text := "The disk of the server is full, so the panel cannot store anything. "
+		text := texts.Of("error.disk_full")
 		if full.Freed {
-			text += "It has just freed the small reserve that it keeps for this, so try the same once more, and then disable or delete what fills the disk. If it does not work, free"
-		} else {
-			text += "Free"
+			text = texts.Of("error.disk_full_freed")
 		}
-		known = &statusError{http.StatusInsufficientStorage, text + " some space over SSH, for example by deleting backups that are older than 7 days: sudo simple-panel backup retention --days 7 --only local. If this server has taken over the backups of a lost one on its disk, it counts for those too, so take a number that is large enough for them."}
+		known = &statusError{http.StatusInsufficientStorage, text}
 		more = "/docs/backups#the-disk-is-full"
 		if visitOf(r).session == nil {
 			more = docs.SiteDiskFull // that of the panel needs a session
@@ -159,13 +157,34 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		// Not the path: that of a setup link is secret.
 		s.Log.Error("request failed", "route", r.Pattern, "error", err)
-		known = &statusError{http.StatusInternalServerError, "The panel could not do this. The reason is in its log on the server."}
+		known = &statusError{http.StatusInternalServerError, texts.Of("error.failed")}
 	}
-	err = s.render(w, r, known.status, "error", http.StatusText(known.status), errorPage{known.message, more})
+	err = s.render(w, r, known.status, "error", errorTitle(known.status), errorPage{known.message, more})
 	if err != nil {
 		s.Log.Error("error page", "error", err)
 		http.Error(w, known.Error(), known.status)
 	}
+}
+
+// errorTitle says in short what the status of an error means for whoever sees it.
+func errorTitle(status int) texts.Text {
+	switch status {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+		return texts.Of("error.title_not_accepted")
+	case http.StatusForbidden:
+		return texts.Of("error.title_refused")
+	case http.StatusNotFound:
+		return texts.Of("error.title_not_found")
+	case http.StatusConflict:
+		return texts.Of("error.title_not_done")
+	case http.StatusInternalServerError:
+		return texts.Of("error.title_failed")
+	case http.StatusServiceUnavailable:
+		return texts.Of("error.title_not_now")
+	case http.StatusInsufficientStorage:
+		return texts.Of("error.title_disk_full")
+	}
+	return texts.Of("error.title_other")
 }
 
 // errorPage is the data of an error page. More is the address of a page about it, or "".
@@ -191,12 +210,13 @@ func toLogin(w http.ResponseWriter, r *http.Request) {
 // The address must be there: without it, Chrome loads nothing if the one in its bar has a "#". What
 // comes after that is lost, because no browser sends it.
 const againPage = `<!doctype html>
-<html lang="en">
+<html lang="%s">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="0; url=%s">
-<title>One moment</title>
-<p>This page loads once more by itself. If it does not, <a href="">load it again</a>.</p>
+<title>%s</title>
+<p>%s</p>
+<p><a href="">%s</a></p>
 </html>
 `
 
@@ -213,7 +233,9 @@ func loadAgain(w http.ResponseWriter, r *http.Request) bool {
 	}
 	http.SetCookie(w, againMark(10))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, againPage, html.EscapeString(r.URL.RequestURI())) // whoever has left does not need it
+	say := func(text texts.Text) string { return html.EscapeString(texts.InEnglish(text)) }
+	_, _ = fmt.Fprintf(w, againPage, texts.English().Tag, html.EscapeString(r.URL.RequestURI()),
+		say(texts.Of("layout.one_moment")), say(texts.Of("layout.loads_again")), say(texts.Of("layout.load_again"))) // whoever has left does not need it
 	return true
 }
 

@@ -65,16 +65,16 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 }
 
 func (s *server) accountPage(w http.ResponseWriter, r *http.Request) error {
-	var form accountForm
-	switch {
-	case r.Form.Has("changed"):
-		form.Note = texts.Of("account.changed")
-	case r.Form.Has("passkey-added"):
-		form.Note = texts.Of("account.passkey_added")
-	case r.Form.Has("passkey-removed"):
-		form.Note = texts.Of("account.passkey_removed", "password", "#change-password")
+	note, giveBack := s.wasDone(r)
+	defer giveBack()
+	form := accountForm{Note: note}
+	if err := s.renderAccount(w, r, http.StatusOK, form); err != nil {
+		return err
 	}
-	return s.renderAccount(w, r, http.StatusOK, form)
+	if form.Note != nil {
+		s.wasSaid(w, r)
+	}
+	return nil
 }
 
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
@@ -128,6 +128,6 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.audit(r, session.Login, "password.change", session.Login, result)
 	http.SetCookie(w, cookie) // the session goes on with another token
-	http.Redirect(w, r, "/account?changed", http.StatusSeeOther)
+	s.sayOnce(w, r, auth.SessionID(cookie), "/account", texts.Of("account.changed"))
 	return nil
 }

@@ -1,11 +1,12 @@
 // Runs app.js with a form that signs in with a passkey, and one that makes one.
-// Called by script_test.go with the path of app.js.
+// Called by script_test.go with the path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
 const script = fs.readFileSync(process.argv[2], "utf8");
+const words = JSON.parse(process.argv[3]);
 const buffer = (...bytes) => Uint8Array.from(bytes).buffer;
 
 let now = 1_000_000;
@@ -34,7 +35,7 @@ const open = ({ kind, options, credentials, fetch }) => {
 	const shown = { hidden: true }, instead = { hidden: false };
 	const lists = { "[data-passkeys]": [shown], "[data-no-passkeys]": [instead] };
 	const document = {
-		documentElement: { dataset: {} }, addEventListener: listen, getElementById: () => null, querySelector: () => null,
+		documentElement: { dataset: {} }, currentScript: { dataset: words }, addEventListener: listen, getElementById: () => null, querySelector: () => null,
 		querySelectorAll: (selector) => lists[selector] ?? (selector.includes("button[data-passkey]") ? [button] : []),
 	};
 	const window = { addEventListener: listen, PublicKeyCredential: credentials && class {} };
@@ -102,7 +103,7 @@ const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, 
 			return { type: "public-key", rawId: buffer(9), response: { clientDataJSON: buffer(1), attestationObject: buffer(2), getTransports: () => ["internal"] } };
 		} },
 	});
-	for (const [error, says] of [[failure, /cancelled.*certificate/], [refuse("InvalidStateError", ""), /has a passkey of your account already/], [refuse("SecurityError", "wrong domain"), /It says: wrong domain/]]) {
+	for (const [error, says] of [[failure, /^No passkey was made.*cancelled.*certificate/], [refuse("InvalidStateError", ""), /has a passkey of your account already/], [refuse("SecurityError", "wrong domain"), /It says: wrong domain/]]) {
 		failure = error;
 		await create.click();
 		assert.match(create.problem.textContent, says);
@@ -202,6 +203,8 @@ const json = (body) => ({ ok: true, headers: { get: () => "application/json" }, 
 		[async () => ({ ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "" }), /cannot ask for a passkey at the moment/],
 		[async () => { throw refuse("TypeError", "Failed to fetch"); }, /^The panel did not answer/],
 		[async () => { throw refuse("TimeoutError", "signal timed out"); }, /^The panel did not answer/],
+		[async () => { throw refuse("NotAllowedError", ""); }, /^No passkey was used.*cancelled.*certificate/],
+		[async () => { throw refuse("SecurityError", "$& and %s"); }, /It says: \$& and %s$/],
 	]) {
 		const broken = open({ kind: "login", fetch, credentials: { get: () => assert.fail("the browser is asked for nothing") } });
 		await broken.click();

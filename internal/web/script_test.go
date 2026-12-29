@@ -1,12 +1,18 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // The browser goes on sending a password of the gate that was changed, and five such requests
@@ -25,7 +31,65 @@ func TestAPartThatDoesNotLoadSaysSo(t *testing.T) { runScript(t, "load_test.js")
 
 func TestButtonsCopyWhatTheyAreFor(t *testing.T) { runScript(t, "copy_test.js") }
 
+func TestTheLogSaysWhyItStops(t *testing.T) { runScript(t, "log_test.js") }
+
 func TestALinkUnfoldsWhatItLeadsTo(t *testing.T) { runScript(t, "fold_test.js") }
+
+// scriptWords returns what the layout gives app.js to say, as the script has it: under data-not-copied it finds notCopied.
+func scriptWords(t *testing.T, language *texts.Language) map[string]string {
+	t.Helper()
+	var layout strings.Builder
+	if err := loadPages(loadStatic(), language)["error"].ExecuteTemplate(&layout, "layout", page{Title: texts.Of("error.title_failed"), Data: errorPage{Text: texts.Of("error.failed")}}); err != nil {
+		t.Fatal(err)
+	}
+	words := map[string]string{}
+	for n := range (response{body: layout.String()}).nodes() {
+		if !strings.HasSuffix(attr(n, "src"), "/app.js") {
+			continue
+		}
+		for _, a := range n.Attr {
+			if name, ok := strings.CutPrefix(a.Key, "data-"); ok {
+				parts := strings.Split(name, "-")
+				for i := range parts[1:] {
+					parts[i+1] = capital(parts[i+1])
+				}
+				words[strings.Join(parts, "")] = a.Val
+			}
+		}
+	}
+	return words
+}
+
+// A sentence that the script says and nobody gives it would be "undefined".
+func TestTheScriptHasItsWords(t *testing.T) {
+	script, err := os.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	says := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\bwords\.(\w+)`).FindAllStringSubmatch(string(script), -1) {
+		says[m[1]] = true
+	}
+	words := scriptWords(t, texts.English())
+	if len(says) < 20 || !slices.Equal(slices.Sorted(maps.Keys(says)), slices.Sorted(maps.Keys(words))) {
+		t.Errorf("the script says %q, and the layout has %q", slices.Sorted(maps.Keys(says)), slices.Sorted(maps.Keys(words)))
+	}
+	if words["time"] != "%d %m %y, %c UTC" || len(strings.Fields(words["months"])) != 12 || strings.Count(words["passkeyFailed"], "%s") != 1 {
+		t.Errorf("what the script puts together: %q, %q, %q", words["time"], words["months"], words["passkeyFailed"])
+	}
+	for name, text := range scriptWords(t, anotherLanguage(t)) {
+		if regexp.MustCompile(`[A-Za-z]{2,}`).MatchString(text) {
+			t.Errorf("%s is not from the files: %q", name, text)
+		}
+	}
+	// No sentence is left in the script itself.
+	for line := range strings.SplitSeq(string(script), "\n") {
+		code, _, _ := strings.Cut(line, "// ")
+		if m := regexp.MustCompile("[\"'`][A-Z][a-z]+ [a-z]+ [^\"'`]*[\"'`]").FindString(code); m != "" {
+			t.Errorf("the script has a text of its own: %s", m)
+		}
+	}
+}
 
 // runScript runs a test of app.js in testdata. The computers of the CI have node.
 func runScript(t *testing.T, name string) {
@@ -38,7 +102,11 @@ func runScript(t *testing.T, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{filepath.Join(here, "testdata", name), filepath.Join(here, "static/app.js")}
+	words, err := json.Marshal(scriptWords(t, texts.English()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{filepath.Join(here, "testdata", name), filepath.Join(here, "static/app.js"), string(words)}
 	_, err = sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: node, Args: args})
 	var exit *sysrun.ExitError
 	if errors.As(err, &exit) {
