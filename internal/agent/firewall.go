@@ -404,7 +404,7 @@ func planFirewall(present firewall.Rules, req api.FirewallApply, fixed []api.Fix
 			refused = append(refused, fmt.Sprintf("The firewall has another rule about port %s, which the panel has not made and leaves alone: %s", name, by.Text))
 			continue
 		}
-		opens := len(same.missing) > 0 || slices.ContainsFunc(same.own, func(u *firewall.Rule) bool { return u.Action != "allow" })
+		opens := len(same.missing) > 0 || slices.ContainsFunc(same.own, func(u *firewall.Rule) bool { return u.Left || u.Action != "allow" })
 		if opens && slices.ContainsFunc(req.Kept, r.Same) {
 			refused = append(refused, fmt.Sprintf("The firewall no longer has the rule for port %s as the panel has it. Nobody has confirmed to open that again, so it was left as it is. \"Apply the rules again\" on the page Firewall does it.", name))
 			continue
@@ -428,6 +428,10 @@ func planFirewall(present firewall.Rules, req api.FirewallApply, fixed []api.Fix
 			// SSH has moved to this port since. A rule that somebody may need to log in
 			// goes on as one of the setup, which removes it when SSH has moved away.
 			if everybody, _ := accessTo(present, f).WhoGetsIn(); u.Rule.From == nil || !everybody {
+				if u.Action == "limit" { // nobody has asked to take the limit away
+					p(fmt.Sprintf("Port %s stays open with its limit, because this server itself uses it now", describeRule(*u.Rule)))
+					continue
+				}
 				same := findSame(present, *u.Rule)
 				kind := same.kind()
 				if len(same.own) > 1 {

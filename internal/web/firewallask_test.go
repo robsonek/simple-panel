@@ -398,21 +398,25 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 				t.Fatalf("%s\nserver, %+v: %q %v\nlist: %+v\nclosing: %+v", question, []any{state.Active, state.Incoming, state.IPv6}, lines, state.Rules, list.Rules, list.Closing)
 			}
 		}
-		// Whatever opens something needs a code, also if the firewall is off or lets in everything until later.
+		// Whatever opens something needs a code, by the connections as well as by the rules.
 		for _, deletes := range append([]*api.FirewallRule{nil}, ports...) {
 			plan := planFirewall(state, nil, list, nil, deletes)
-			later := func(state api.FirewallStatus) api.FirewallStatus {
-				state.Active, state.Incoming = true, "deny"
-				return state
-			}
 			for _, port := range []*api.FirewallRule{ports[0], ports[4]} {
 				for _, from := range addresses {
 					for _, on := range []string{"eth0", "wg0"} {
-						gains := !connects(state, *port, from, on) && connects(plan.After, *port, from, on) || !connects(later(state), *port, from, on) && connects(later(plan.After), *port, from, on)
-						if gains && !plan.opens() {
-							t.Fatalf("%s gets in at %s over %s, without a code\n%q %v\nlist: %+v", from, port.Port, on, lines, state.Rules, list.Rules)
+						was, is := decides(state, *port, from, on), decides(plan.After, *port, from, on)
+						if (was == "deny" && is != "deny" || was == "limit" && is == "allow" && deletes == nil && len(list.Closing) == 0) && !plan.opens() {
+							t.Fatalf("%s at %s over %s: %s, then %s, without a code\n%q %v\nlist: %+v", from, port.Port, on, was, is, lines, state.Rules, list.Rules)
 						}
 					}
+				}
+			}
+			for _, rule := range plan.Wanted {
+				own := slices.DeleteFunc(ownRules(state, rule), func(e api.FirewallEntry) bool { return !state.IPv6 && e.IPv4 == 0 })
+				lacks := !slices.ContainsFunc(own, func(e api.FirewallEntry) bool { return e.Action == "allow" }) || slices.ContainsFunc(own, func(e api.FirewallEntry) bool { return e.Action != "allow" })
+				foreign := slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && e.Is(rule) })
+				if _, fixed := fixedPortOf(state, rule); lacks && !foreign && !fixed && !slices.ContainsFunc(plan.Refused, rule.Same) && (state.IPv6 || rule.From == nil || !rule.From.Addr().Is6()) && !plan.opens() {
+					t.Fatalf("%s to %s is not there as it should be, and comes without a code\n%q %v", portName(rule), sourceName(rule), lines, state.Rules)
 				}
 			}
 			if len(plan.kept())+len(plan.Added) != len(plan.Wanted) || slices.ContainsFunc(plan.kept(), func(rule api.FirewallRule) bool { return slices.ContainsFunc(plan.Added, rule.Same) }) {
@@ -540,8 +544,16 @@ func TestWhatOpensAPortNeedsACode(t *testing.T) {
 		}, false, "3000 9100"},
 		"limited": {func(p *firewallPanel) {
 			p.state.Rules[1] = inOrder(serverRule(t, "ufw limit from 192.0.2.7 to any port 9100 proto tcp", true))[0]
-		}, false, "3000"},
-		"off": {func(p *firewallPanel) { p.state.Active = false }, false, "3000 9100"},
+		}, true, "3000"},
+		"gone, and covered by a range": {func(p *firewallPanel) {
+			p.state.Rules = inOrder(p.state.Rules[0], p.state.Rules[2], serverRule(t, "ufw allow 9000:9200/tcp", false))
+		}, true, "3000"},
+		"gone, and covered by a network": {func(p *firewallPanel) {
+			p.state.Rules = inOrder(p.state.Rules[0], p.state.Rules[2], serverRule(t, "ufw allow from 192.0.2.0/24", false))
+		}, true, "3000"},
+		"only left by SSH":                     {func(p *firewallPanel) { p.state.Rules[1].Own, p.state.Rules[1].Left = false, true }, true, "3000"},
+		"a rule of somebody else in its place": {func(p *firewallPanel) { p.state.Rules[1].Own = false }, false, "3000 9100"},
+		"off":                                  {func(p *firewallPanel) { p.state.Active = false }, false, "3000 9100"},
 	} {
 		for route, form := range routes {
 			p := calmFirewall(t)

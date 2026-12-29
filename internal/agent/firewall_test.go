@@ -533,6 +533,21 @@ func TestFirewallLeavesTheLogOfEachHalf(t *testing.T) {
 	s.wantAdded("a port of SSH", "allow log"+left, "allow log-all"+left)
 }
 
+// SSH moves to a port on which somebody has put a limit. The limit stays, whoever changes something else.
+func TestFirewallLeavesALimitOnThePortOfSSH(t *testing.T) {
+	const limited = "limit 3000/tcp comment 'simple-panel rule'"
+	for _, remove := range [][]api.FirewallRule{{}, {rule(t, "3000", "tcp", "", "")}} {
+		s := newFirewall(t)
+		s.rules = append(s.rules, limited)
+		s.sshPorts += "listenaddress 0.0.0.0:3000\nlistenaddress [::]:3000\n"
+		log := ""
+		if _, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: remove}, func(m string) { log += m + "\n" }); err != nil || !strings.Contains(log, "Port 3000/tcp for everybody stays open with its limit") {
+			t.Errorf("%v %s", err, log)
+		}
+		s.wantAdded("a limit", limited)
+	}
+}
+
 // A rule that the panel took for there when somebody asked is not added: he was not told that it opens a port. Everything else is done.
 func TestFirewallAddsNothingThatNobodyHasConfirmed(t *testing.T) {
 	const mine = " 3000/tcp comment 'simple-panel rule'"
@@ -548,6 +563,7 @@ func TestFirewallAddsNothingThatNobodyHasConfirmed(t *testing.T) {
 		"closed":             {[]string{"deny" + mine}, nil, true},
 		"limited":            {[]string{"limit" + mine}, nil, true},
 		"half of it is gone": {[]string{"allow" + mine}, map[string]string{"ufw allow" + mine: "4"}, true},
+		"left by SSH":        {[]string{"allow 3000/tcp comment 'simple-panel: SSH'"}, nil, true},
 	} {
 		s := newFirewall(t)
 		s.rules, s.halves = append(s.rules, tt.rules...), tt.halves

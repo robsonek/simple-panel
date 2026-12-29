@@ -26,7 +26,7 @@ You only need this for a program of your own that others are to reach directly. 
 
 Open ports are found within minutes. If everybody can connect, the program behind it has to keep strangers out by itself.
 
-**Delete** beside the port closes it again. Before that, the panel says who listens there and who still gets in because of another rule. It asks for a code only if the same change opens something else, see [below](#a-code-when-something-opens). Whoever is connected already can go on until that connection ends.
+**Delete** beside the port closes it again. Before that, the panel says who listens there and who still gets in because of another rule. It asks for a code only if the same change opens something else or takes a limit away, see [below](#a-code-when-something-opens). Whoever is connected already can go on until that connection ends.
 
 If you reach the server only through a port that you have opened, for example that of a VPN, do not close it: you would lock yourself out.
 
@@ -41,7 +41,7 @@ If the page says that the server does not have all of your ports, or that the la
 
 ## A code when something opens
 
-Each change brings the whole list to the server. So closing a port, or **Apply the rules again**, can open another one that somebody has closed there with `ufw`. The question names it, and the panel then asks for a code, as it does when you open a port. It also asks if it cannot tell, for example because the server does not answer. If nothing opens, there is no code.
+Each change brings the whole list to the server. So closing a port, or **Apply the rules again**, can bring back another rule that somebody has deleted, changed or limited there with `ufw`. The question names it, and the panel then asks for a code, as it does when you open a port, also if another rule lets the same addresses in at the moment. It also asks if it cannot tell, for example because the server does not answer. If the server has the rules of your list as they are, there is no code.
 
 If somebody closes a port with `ufw` while a change is still waiting, it stays closed, and the change says so.
 

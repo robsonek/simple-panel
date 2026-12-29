@@ -207,8 +207,8 @@ func (s *server) openPort(w http.ResponseWriter, r *http.Request) error {
 }
 
 // askedAbout notes what the answer to a question about the firewall does, from what the server has when the answer comes. Somebody
-// may have closed a port on the server on purpose since the list got it. So whatever opens one needs a code, whoever has confirmed
-// it before, and the job adds nothing that the question has not named.
+// may have closed a port on the server on purpose since the list got it, or limited it. So whatever is added there or loses its limit
+// needs a code, whoever has confirmed it before, and the job adds nothing that the question has not named.
 func askedAbout(r *http.Request, plan firewallPlan) {
 	v := visitOf(r)
 	v.needsCode, v.kept = plan.opens(), plan.kept()

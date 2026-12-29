@@ -200,10 +200,15 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 		first := again.present()
 		_, change = reach.After(first, wanted, remove)
 		_, err = again.applyFirewall(t.Context(), api.FirewallApply{Rules: wanted, Remove: append([]api.FirewallRule{}, remove...), Kept: wanted}, func(string) {})
-		if lacking := slices.ContainsFunc(change.Added, func(r api.FirewallRule) bool {
-			return !slices.ContainsFunc(first.Rules, func(e api.FirewallEntry) bool { return e.Left && e.Is(r) })
-		}); lacking && err == nil {
+		if len(change.Added) > 0 && err == nil {
 			t.Errorf("%v is missing, and the agent does not say it", change.Added)
+		}
+		for _, e := range first.Rules {
+			if (e.Own || e.Left) && slices.ContainsFunc(wanted, e.Is) && !slices.ContainsFunc(again.present().Rules, func(now api.FirewallEntry) bool {
+				return now.Text == e.Text && now.Own == e.Own && now.Left == e.Left
+			}) {
+				t.Errorf("nobody has confirmed it, and %q is another rule now", e.Text)
+			}
 		}
 		for _, r := range mine {
 			for _, span := range reach.Compare(first, again.present(), r) {

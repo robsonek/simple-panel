@@ -77,19 +77,14 @@ func (p firewallPlan) spansOf(rule api.FirewallRule) []reach.Span {
 	return p.spans[name]
 }
 
-// opens reports whether somebody may get in afterwards who certainly does not get in now. A firewall that is off, or lets in
-// everything, counts as one that is on: whatever is added there opens a port once it is.
+// opens reports whether the job adds a rule or a half of one that the server does not have as the list wants it, or whether nobody
+// knows that. It counts although somebody else's rule lets the same ones in just now, or the firewall is off: the rule stays there
+// when that is over. It also counts if a limit goes away, or if a rule that SSH has left would go on.
 func (p firewallPlan) opens() bool {
 	if p.Problem != nil {
-		return len(p.Wanted) > 0 // nobody knows which of them the server has
+		return len(p.Wanted) > 0
 	}
-	on := func(state api.FirewallStatus) api.FirewallStatus {
-		state.Active, state.Incoming = true, "deny"
-		return state
-	}
-	return slices.ContainsFunc(append(slices.Clone(p.Added), p.Removed...), func(rule api.FirewallRule) bool {
-		return slices.ContainsFunc(p.spansOf(rule), reach.Span.Gains) || slices.ContainsFunc(reach.Compare(on(p.Before), on(p.After), rule), reach.Span.Gains)
-	})
+	return len(p.Added) > 0
 }
 
 // kept returns the rules of the list that the job must not add, because the question says nothing about them.

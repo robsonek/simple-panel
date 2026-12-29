@@ -35,7 +35,8 @@ type FirewallApply struct {
 	Remove []FirewallRule
 
 	// Kept has those of Rules that the server had when somebody asked for this, or that it refuses. Nobody has confirmed that
-	// they open a port, so one that is not there any more is not added, and the operation ends with an error.
+	// they open a port or lose a limit, so one that is not there any more as it should be is left, and the operation ends with an
+	// error.
 	Kept []FirewallRule
 }
 
