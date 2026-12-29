@@ -71,7 +71,7 @@
   "ask_not_known": "**Não se sabe:** quais chaves o servidor deixa entrar no momento. Depois disso, ele deixa entrar todas as que o painel tem.",
   "ask_lets_in": "**Pode entrar depois disso:** {fingerprint}. O nome dela é {name}.",
   "ask_unfinished": "**Também excluída:** {fingerprint}, porque a exclusão dela ainda não foi concluída. O nome dela é {name}. Todas as sessões SSH abertas do site são encerradas.",
-  "ask_unfinished_gone": "**Também concluída:** a exclusão da chave {fingerprint}, que até agora não teve sucesso. Todas as sessões SSH abertas do site são encerradas.",
+  "ask_unfinished_gone": "**Também concluída:** a exclusão da chave {fingerprint}, que ainda não chegou ao fim. Todas as sessões SSH abertas do site são encerradas.",
   "ask_stays": {
     "one": "**Continua deixando alguém entrar:** {n} chave que só o servidor tem.",
     "many": "**Continuam deixando alguém entrar:** {n} de chaves que só o servidor tem.",
@@ -79,5 +79,5 @@
   },
   "ask_ends": "**São encerradas:** todas as sessões SSH abertas do site, porque ele não tem nenhuma chave.",
   "ask_ends_maybe": "**São encerradas:** todas as sessões SSH abertas do site, se o servidor não tiver para ele nenhuma chave que o painel não conhece.",
-  "ask_goes_on": "**Sessões SSH abertas:** elas continuam, a não ser que ainda restassem algumas de uma chave removida ou que não haja certeza de que o servidor mantém os sites separados."
+  "ask_goes_on": "**Sessões SSH abertas:** elas continuam, a não ser que ainda haja sessões abertas de uma chave removida ou que não haja certeza de que o servidor mantém os sites separados."
 }

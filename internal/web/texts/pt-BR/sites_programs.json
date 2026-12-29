@@ -23,9 +23,9 @@
   "not_restarted": "Este programa não está em execução agora, por isso não foi reiniciado.",
 
   "same_queue": {
-    "one": "Este site também tem uma tarefa cron que trabalha na fila. Ela e o programa pegam jobs dela ao mesmo tempo. Quando um programa fizer todos eles, desative a tarefa cron na [aba Cron](cron) e exclua-a quando a última execução dela tiver terminado: uma exclusão antes disso interrompe o que ela está fazendo.",
-    "many": "Este site também tem tarefas cron que trabalham na fila. Elas e o programa pegam jobs dela ao mesmo tempo. Quando um programa fizer todos eles, desative as tarefas cron na [aba Cron](cron) e exclua-as quando as últimas execuções delas tiverem terminado: uma exclusão antes disso interrompe o que elas estão fazendo.",
-    "other": "Este site também tem tarefas cron que trabalham na fila. Elas e o programa pegam jobs dela ao mesmo tempo. Quando um programa fizer todos eles, desative as tarefas cron na [aba Cron](cron) e exclua-as quando as últimas execuções delas tiverem terminado: uma exclusão antes disso interrompe o que elas estão fazendo."
+    "one": "Este site também tem uma tarefa cron que trabalha na fila. A tarefa cron e o programa pegam jobs dela ao mesmo tempo. Quando um programa fizer todos eles, desative a tarefa cron na [aba Cron](cron) e exclua-a quando a última execução dela tiver terminado: uma exclusão antes disso interrompe o que ela está fazendo.",
+    "many": "Este site também tem tarefas cron que trabalham na fila. As tarefas cron e o programa pegam jobs dela ao mesmo tempo. Quando um programa fizer todos eles, desative as tarefas cron na [aba Cron](cron) e exclua-as quando as últimas execuções delas tiverem terminado: uma exclusão antes disso interrompe o que elas estão fazendo.",
+    "other": "Este site também tem tarefas cron que trabalham na fila. As tarefas cron e o programa pegam jobs dela ao mesmo tempo. Quando um programa fizer todos eles, desative as tarefas cron na [aba Cron](cron) e exclua-as quando as últimas execuções delas tiverem terminado: uma exclusão antes disso interrompe o que elas estão fazendo."
   },
   "is_broken": "O programa {name} está com defeito",
   "is_broken_text": "O que ele faz não é feito até ele funcionar de novo. O servidor continua tentando.",

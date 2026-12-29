@@ -30,7 +30,7 @@
   "running_send_again": "Uma restauração deste site está em execução, por isso nada foi feito. Envie o formulário novamente quando ela terminar.",
   "running_load_again": "Uma restauração deste site está em execução, por isso nada foi feito. Recarregue esta página quando ela terminar.",
   "name_taken": "{name} já pertence ao site {site}. Nada foi restaurado.",
-  "name_given_up": "{name} ainda pertence ao site {site}, até que uma alteração daquele site sem este nome seja concluída. Nada foi restaurado.",
+  "name_given_up": "{name} ainda pertence ao site {site}, até que seja concluída uma alteração que retire o nome daquele site. Nada foi restaurado.",
   "name_being_restored": "{name} está sendo restaurado de um backup, por isso nenhum outro site pode ter este nome até isso terminar. Nada foi restaurado.",
 
   "ask": "Isso traz o site {site} de volta a partir do backup de {backup}.",

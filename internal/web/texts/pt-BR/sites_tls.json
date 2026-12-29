@@ -40,7 +40,7 @@
   "until": "Válido até",
   "fingerprint": "SHA-256",
   "to_https": "Os visitantes que usam http são enviados para https.",
-  "http_too": "Para os visitantes, funcionam tanto http quanto https. Eles só são levados de um para o outro quando um certificado confiável cobre todos os nomes.",
+  "http_too": "Os visitantes podem usar tanto http quanto https. Eles só são levados de http para https quando um certificado confiável cobre todos os nomes.",
   "disabled": "O site está desativado, por isso responde a todas as requisições com o status 503.",
 
   "lets_encrypt": "Let's Encrypt",

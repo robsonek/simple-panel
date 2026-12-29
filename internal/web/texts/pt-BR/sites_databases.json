@@ -23,7 +23,7 @@
   "missing": "Ausente",
   "why_missing": "O MariaDB não o tem mais. **Nova senha** o cria novamente, vazio. Com os dados, ele volta de um [backup](backups).",
   "not_deleted": "Não excluído",
-  "why_not_deleted": "[A última exclusão](job) não teve sucesso. Pode ser que o usuário dele não exista mais, e então os programas são recusados. Exclua-o novamente ou escolha **Nova senha** para mantê-lo.",
+  "why_not_deleted": "[A última exclusão](job) falhou ou foi interrompida. Pode ser que o usuário dele não exista mais, e então os programas são recusados. Exclua-o novamente ou escolha **Nova senha** para mantê-lo.",
   "new_password": "Nova senha",
   "application_needs": "Uma aplicação deste site precisa do nome, do usuário e da senha dele, e de:",
   "connections": {
@@ -48,9 +48,9 @@
   "user_name": "Nome de usuário",
   "password_next": "A próxima página mostra a senha, uma única vez. Se ela não chegar, escolha **Nova senha**.",
   "next_connections": {
-    "one": "Com mais um banco de dados, cada usuário de um banco de dados aqui só pode ter {n} conexão ao mesmo tempo.",
-    "many": "Com mais um banco de dados, cada usuário de um banco de dados aqui só pode ter {n} de conexões ao mesmo tempo.",
-    "other": "Com mais um banco de dados, cada usuário de um banco de dados aqui só pode ter {n} conexões ao mesmo tempo."
+    "one": "Com mais um banco de dados, cada usuário de um banco de dados deste site só pode ter {n} conexão ao mesmo tempo.",
+    "many": "Com mais um banco de dados, cada usuário de um banco de dados deste site só pode ter {n} de conexões ao mesmo tempo.",
+    "other": "Com mais um banco de dados, cada usuário de um banco de dados deste site só pode ter {n} conexões ao mesmo tempo."
   },
   "present_connections": {"one": "Agora é {n}.", "many": "Agora são {n}.", "other": "Agora são {n}."},
   "create": "Criar",
