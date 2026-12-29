@@ -80,8 +80,12 @@ func (s SiteFS) Remove(ctx context.Context, rel string) error {
 	return s.fsop(ctx, "remove", rel, Cmd{})
 }
 
+// NoSuchFile is the exit status of a child that was to read a file which is not there. It tells that from a file that the
+// site has made unreadable.
+const NoSuchFile = 3
+
 // ReadTail returns the last maxBytes bytes of a regular file, or all of it if
-// it is shorter.
+// it is shorter. The error is an fs.ErrNotExist if there is no such file, and only then.
 func (s SiteFS) ReadTail(ctx context.Context, rel string, maxBytes int64) ([]byte, error) {
 	if maxBytes < 0 {
 		return nil, fmt.Errorf("read-tail %q in %s: negative limit", rel, s.base)
@@ -176,6 +180,9 @@ func (s SiteFS) run(ctx context.Context, op, rel string, c Cmd) error {
 	}
 	err = fmt.Errorf("%s %q in %s: %w", op, rel, s.base, err)
 	var exit *ExitError
+	if op == "read-tail" && errors.As(err, &exit) && exit.Code == NoSuchFile {
+		err = fmt.Errorf("%w: %w", err, fs.ErrNotExist)
+	}
 	if errors.As(err, &exit) && exit.Stderr != "" {
 		// fsop never repeats file content, so its reason is safe to show, but
 		// only quoted, because the site user may have written it.

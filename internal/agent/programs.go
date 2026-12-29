@@ -1216,12 +1216,21 @@ func (a *Agent) programOutput(ctx context.Context, ref api.ProgramRef, _ rpc.Pro
 		return out, err
 	}
 	name := filepath.Base(programLog(spec.Domain, ref.Name.String()))
-	parts, err := logs.ReadTails(ctx, ".", []string{name + ".1", name}, api.ProgramOutputLimit)
+	names := []string{name + ".1", name}
+	parts, err := logs.ReadTails(ctx, ".", names, api.ProgramOutputLimit)
 	if err != nil {
 		slog.Debug("the log of a program cannot be read", "site", spec.Domain.String(), "program", ref.Name.String(), "error", err)
 		return out, nil // the site can bring that about
 	}
 	out.Output = bytes.Join(parts, nil)
 	out.Output = out.Output[max(0, len(out.Output)-api.ProgramOutputLimit):]
+	out.AllRead = true
+	for i, part := range parts {
+		// Usually there is no earlier file, and nobody asks for it if there is something newer.
+		if part == nil && (i == len(parts)-1 || len(out.Output) == 0) {
+			_, err := logs.ReadTail(ctx, names[i], 0)
+			out.AllRead = out.AllRead && errors.Is(err, fs.ErrNotExist)
+		}
+	}
 	return out, nil
 }

@@ -118,7 +118,7 @@ func (a *Agent) tailLog(ctx context.Context, q api.LogQuery, _ rpc.Progress) (ap
 	if err := a.searchLog(q.Site, q.Kind+".log", &search); err != nil {
 		return api.LogTail{}, rpc.Failed("the log cannot be read", err)
 	}
-	return api.LogTail{Parts: []api.LogPart{search.part(0)}, Partial: search.partial, Shortened: search.shortened}, nil
+	return api.LogTail{Parts: []api.LogPart{search.part(0)}, Partial: search.partial, Shortened: search.shortened, AllRead: true}, nil
 }
 
 // searchLog searches a log and, if there is not enough in it, the file that was
@@ -164,7 +164,7 @@ func (a *Agent) searchLog(domain ident.Domain, name string, search *logSearch) e
 // tailCron returns the end of the output of every job. Its files belong to the
 // site, which can also hold up whoever reads them.
 func (a *Agent) tailCron(ctx context.Context, spec api.SiteSpec, uid int, search logSearch) (api.LogTail, error) {
-	tail := api.LogTail{}
+	tail := api.LogTail{AllRead: true}
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
 		return tail, err
@@ -175,10 +175,16 @@ func (a *Agent) tailCron(ctx context.Context, spec api.SiteSpec, uid int, search
 	}
 	ctx, cancel := context.WithDeadline(ctx, search.deadline)
 	defer cancel()
+	cut := false
 	for _, job := range jobs {
 		slot := 0
 		if job.Overlap {
-			_, slot, _ = a.lastCronRun(ctx, home, jobUnit{job.ID, true}, nil, time.Time{})
+			var last *api.CronRun
+			if last, slot, _ = a.lastCronRun(ctx, home, jobUnit{job.ID, true}, nil, time.Time{}); last == nil {
+				// It has not run yet, or the site has made its records unreadable, and nobody knows which output is the last.
+				_, err := home.ReadTail(ctx, api.CronRunFile(job.ID, slot), 0)
+				tail.AllRead = tail.AllRead && errors.Is(err, fs.ErrNotExist)
+			}
 		}
 		output, err := home.ReadTail(ctx, api.CronLogFile(job.ID, slot), api.CronOutputLimit)
 		if ctx.Err() != nil {
@@ -186,8 +192,11 @@ func (a *Agent) tailCron(ctx context.Context, spec api.SiteSpec, uid int, search
 			break
 		}
 		if err != nil {
-			continue // usually it has not run yet
+			// Usually it has not run yet. Whatever else is there, the site has put there.
+			tail.AllRead = tail.AllRead && errors.Is(err, fs.ErrNotExist)
+			continue
 		}
+		cut = cut || len(output) >= api.CronOutputLimit // that is all that is kept of a longer one
 		search.lines = nil
 		if err := search.read(bytes.NewReader(output), int64(len(output))); err != nil {
 			return tail, err
@@ -196,7 +205,7 @@ func (a *Agent) tailCron(ctx context.Context, spec api.SiteSpec, uid int, search
 			tail.Parts = append(tail.Parts, search.part(job.ID))
 		}
 	}
-	tail.Partial, tail.Shortened = tail.Partial || search.partial, search.shortened
+	tail.Partial, tail.Shortened = tail.Partial || search.partial, search.shortened || cut
 	return tail, nil
 }
 

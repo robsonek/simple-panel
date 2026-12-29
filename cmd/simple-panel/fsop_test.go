@@ -220,6 +220,15 @@ func TestFsopHandlesOnlyRegularFiles(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
+	// What is there and cannot be read is no file that is missing.
+	if err := errors.Join(os.WriteFile(filepath.Join(site, "closed"), []byte("x"), 0), os.Symlink("nowhere", filepath.Join(site, "dangling"))); err != nil {
+		t.Fatal(err)
+	}
+	for rel, missing := range map[string]bool{"none": true, "none/x": true, "dir/x": true, "dir": false, "fifo": false, "closed": false, "dangling": false} {
+		if _, err := s.ReadTail(ctx, rel, 100); err == nil || errors.Is(err, fs.ErrNotExist) != missing {
+			t.Errorf("ReadTail(%q): %v", rel, err)
+		}
+	}
 	for _, rel := range []string{"fifo", "fifo/x", "dir", "."} {
 		if _, err := s.ReadTail(ctx, rel, 100); err == nil {
 			t.Errorf("ReadTail(%q) succeeded", rel)

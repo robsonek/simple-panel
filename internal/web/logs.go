@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"unicode/utf8"
@@ -90,7 +91,9 @@ type logView struct {
 	Parts              []logPart
 	Lines              int
 	Filtered           bool
+	Signs              bool       // what was looked for has a sign that stands for a character, see visible
 	Partial, Shortened bool       // see api.LogTail
+	AllRead            bool       // the same
 	Failed             texts.Text // why there is nothing, nil if all is well
 }
 
@@ -102,8 +105,9 @@ func (v logView) Notes() (notes []texts.Text) {
 		}
 	}
 	add(v.Partial, texts.Of("sites_logs.not_all"))
+	add(!v.AllRead && !v.Partial, texts.Of("sites_logs.unreadable"))
 	add(v.Shortened, texts.Of("sites_logs.older_left_out"))
-	switch all := !v.Partial && !v.Shortened; {
+	switch all := v.AllRead && !v.Partial && !v.Shortened; {
 	case v.Lines > 0:
 		add(true, texts.Of("sites_logs.lines", "n", v.Lines))
 	case v.Filtered && all:
@@ -115,12 +119,16 @@ func (v logView) Notes() (notes []texts.Text) {
 	default:
 		add(true, texts.Of("sites_logs.nothing_there"))
 	}
+	add(v.Lines == 0 && v.Signs, texts.Of("sites_logs.signs"))
 	return notes
 }
 
+// standsForCharacter finds what visible writes in place of a character that nobody could see. The log does not have it.
+var standsForCharacter = regexp.MustCompile("[\u2400-\u2421\ufffd]|⟨U\\+")
+
 // logOf asks the agent for the end of a log.
 func (s *server) logOf(r *http.Request, site store.Site, form logForm) (logView, error) {
-	view := logView{Filtered: form.Contains != ""}
+	view := logView{Filtered: form.Contains != "", Signs: standsForCharacter.MatchString(form.Contains)}
 	tail, err := callAgent[api.LogTail](r.Context(), s, api.OpLogsTail,
 		api.LogQuery{Site: site.Spec.Domain, Kind: form.Kind, Contains: form.Contains, Lines: form.Lines})
 	if reported, ok := errors.AsType[*rpc.Error](err); ok && reported.Code == rpc.CodeConflict {
@@ -130,7 +138,7 @@ func (s *server) logOf(r *http.Request, site store.Site, form logForm) (logView,
 		view.Failed = texts.Of("sites_logs.not_read", "reason", aboutAgent(err))
 		return view, nil
 	}
-	view.Partial, view.Shortened = tail.Partial, tail.Shortened
+	view.Partial, view.Shortened, view.AllRead = tail.Partial, tail.Shortened, tail.AllRead
 	var jobs []api.CronJob
 	if form.Kind == api.LogCron {
 		list, err := s.Store.CronJobs(r.Context(), site.ID)

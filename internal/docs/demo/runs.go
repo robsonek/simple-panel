@@ -136,7 +136,7 @@ func (a *agent) programOutput(site store.Site) (api.ProgramOutput, error) {
 		fmt.Fprintf(&text, "  %s %s %s RUNNING\n", when.Format(time.DateTime), name, strings.Repeat(".", 60-len(name)))
 		fmt.Fprintf(&text, "  %s %s %s %4d ms DONE\n", when.Add(time.Second).Format(time.DateTime), name, strings.Repeat(".", 55-len(name)), took)
 	}
-	return api.ProgramOutput{ProgramStatus: status.Programs[0], Output: []byte(text.String())}, nil
+	return api.ProgramOutput{ProgramStatus: status.Programs[0], Output: []byte(text.String()), AllRead: true}, nil
 }
 
 // serverAddresses are those that the names of the sites lead to.
@@ -191,5 +191,5 @@ func requests(spec api.SiteSpec, kind string) (api.LogTail, error) {
 		fmt.Fprintf(&text, "%s - %s [%s] \"GET %s HTTP/2.0\" %d %d \"-\" \"%s\"\n",
 			client, user, when.Format("02/Jan/2006:15:04:05 -0700"), path, status, size, browsers[int(n[7])%len(browsers)])
 	}
-	return api.LogTail{Parts: []api.LogPart{{Lines: lines, Text: []byte(text.String())}}}, nil
+	return api.LogTail{AllRead: true, Parts: []api.LogPart{{Lines: lines, Text: []byte(text.String())}}}, nil
 }

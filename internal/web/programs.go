@@ -943,6 +943,7 @@ func (s *server) programLog(r *http.Request, site store.Site, name ident.Program
 		view.Failed = texts.Of("sites_logs.not_read", "reason", aboutAgent(err))
 		return view, nil
 	}
+	view.AllRead = out.AllRead
 	text := out.Output
 	if len(text) >= api.ProgramOutputLimit {
 		view.Shortened = true

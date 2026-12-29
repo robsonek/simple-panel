@@ -26,7 +26,7 @@ type logPanel struct {
 
 func newLogPanel(t *testing.T) *logPanel {
 	t.Helper()
-	p := &logPanel{panel: sitesPanel(t)}
+	p := &logPanel{panel: sitesPanel(t), tail: api.LogTail{AllRead: true}}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -59,7 +59,7 @@ func (p *logPanel) query() api.LogQuery {
 }
 
 func logText(text string) api.LogTail {
-	return api.LogTail{Parts: []api.LogPart{{Lines: strings.Count(text, "\n"), Text: []byte(text)}}}
+	return api.LogTail{AllRead: true, Parts: []api.LogPart{{Lines: strings.Count(text, "\n"), Text: []byte(text)}}}
 }
 
 func TestLogsTabOfEveryKindOfSite(t *testing.T) {
@@ -189,6 +189,20 @@ func TestLogNotes(t *testing.T) {
 	path := sitePath(site) + "/logs"
 	wantText(t, "empty", p.get(path), "The log is empty")
 	wantText(t, "no match", p.get(path+"?contains=x"), "No line contains this text")
+	const signs = "Signs such as ␛ stand for control characters, which cannot be looked for."
+	for query, there := range map[string]bool{"?contains=x": false, "": false, "?contains=" + url.QueryEscape("␛[31m"): true, "?contains=" + url.QueryEscape("a⟨U+200B⟩b"): true, "?contains=" + url.QueryEscape("\ufffd"): true, "?contains=" + url.QueryEscape("⟨a⟩"): false} {
+		if text := p.get(path + query).text(); strings.Contains(text, signs) != there {
+			t.Errorf("%s: %s", query, text)
+		}
+	}
+	// A site can make a file of its own unreadable, and an earlier agent does not say whether that is so.
+	p.onServer(func() { p.tail.AllRead = false })
+	for query, not := range map[string]string{"": "The log is empty", "?contains=x": "No line contains this text"} {
+		page := p.get(path + query)
+		if wantText(t, "unreadable", page, "Something of the log could not be read, so this may not be all of it."); strings.Contains(page.text(), not) {
+			t.Errorf("%s: %s", query, page.text())
+		}
+	}
 	p.onServer(func() { p.tail = logText("x\n"); p.tail.Partial, p.tail.Shortened = true, true })
 	wantText(t, "limits", p.get(path), "1 line", "Not all of the log was searched", "Older lines were left out")
 
@@ -218,7 +232,7 @@ func TestCronLogsHaveTheirCommands(t *testing.T) {
 	p := newLogPanel(t)
 	site := p.activeSite("a.example")
 	schedule, _ := ident.ParseCronExpr("@daily")
-	job, _, err := p.Store.AddCronJob(t.Context(), site.ID, 0, api.CronJob{Schedule: schedule, Command: "backup <all>", Enabled: true}, "Add", 0, p.time)
+	job, _, err := p.Store.AddCronJob(t.Context(), site.ID, 0, api.CronJob{Schedule: schedule, Command: "backup <all>\u202e", Enabled: true}, "Add", 0, p.time)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +241,7 @@ func TestCronLogsHaveTheirCommands(t *testing.T) {
 		p.tail = api.LogTail{Parts: []api.LogPart{{Job: job.ID, Lines: 1, Text: []byte("done\n")}, {Job: 999, Lines: 1, Text: []byte("other\n")}}}
 	})
 	page := p.get(sitePath(site) + "/logs?kind=cron")
-	wantText(t, "cron", page, "backup <all>", "done", "Job 999", "other", "last run")
+	wantText(t, "cron", page, "backup <all>⟨U+202E⟩", "done", "Job 999", "other", "last run")
 }
 
 // The page loads the log again every five seconds as long as it is open.

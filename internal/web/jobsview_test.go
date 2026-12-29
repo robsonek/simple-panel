@@ -98,7 +98,7 @@ func TestTheListOfJobs(t *testing.T) {
 // What the page of a job says in each state, with and without JavaScript.
 func TestThePageOfAJob(t *testing.T) {
 	const cutOff, restore, extension = "The change may be complete, partial or missing. Check the result before you start it again.", "One that was still waiting does not begin any more.", "some sites may not have been restarted, so they do not use it yet: the page PHP names them. Restart their PHP on the page Server ."
-	const goesOn, reload = "You can leave this page: the job goes on.", "Reload this page to see how it goes on."
+	const goesOn, reload = "You can leave this page: the job does not need it.", "Reload this page to see how it goes on."
 	for op, payload := range map[string]string{api.OpSiteApply: `{"Domain":"a.example"}`, api.OpSiteRestore: `{"Site":"a.example"}`, api.OpPHPExtensionAdd: `{"Version":"8.4","Extension":"soap"}`, api.OpPHPExtensionRemove: `{"Version":"8.4","Extension":"soap"}`} {
 		for _, status := range []store.JobStatus{store.JobQueued, store.JobRunning, store.JobSucceeded, store.JobFailed, store.JobInterrupted} {
 			p := signedIn(t)
@@ -301,7 +301,9 @@ func TestTheTabLogsInAnotherLanguage(t *testing.T) {
 	look("too long", "?contains="+strings.Repeat("x", 201), "Ｅｎｔｅｒ ａｔ ｍｏｓｔ 200")
 	p.onServer(func() { p.tail = api.LogTail{Partial: true, Shortened: true} })
 	look("nothing in a part", "")
-	look("no match in a part", "?contains=x")
+	look("no match in a part", "?contains=␛")
+	p.onServer(func() { p.tail = api.LogTail{} })
+	look("unreadable", "")
 	p.onServer(func() {
 		p.tail = api.LogTail{Parts: []api.LogPart{{Job: 7, Lines: 2, Text: []byte("a line\na line\n")}}}
 	})
@@ -314,20 +316,22 @@ func TestTheTabLogsInAnotherLanguage(t *testing.T) {
 
 // Never says that there is nothing if not everything was looked at.
 func TestWhatALogSaysAboutItself(t *testing.T) {
-	const partial, shortened = "Not all of the log was searched, because that would take too long.", "Older lines were left out, because this is as much as fits on a page."
-	for mask := range 16 {
-		v := logView{Partial: mask&1 > 0, Shortened: mask&2 > 0, Filtered: mask&4 > 0}
+	const partial, unread, shortened = "Not all of the log was searched, because that would take too long.", "Something of the log could not be read, so this may not be all of it.", "Older lines were left out, because only the end of a long log is shown."
+	for mask := range 32 {
+		v := logView{Partial: mask&1 > 0, Shortened: mask&2 > 0, Filtered: mask&4 > 0, AllRead: mask&16 == 0}
 		if mask&8 > 0 {
 			v.Lines = 1234
 		}
 		var want []string
 		if v.Partial {
 			want = append(want, partial)
+		} else if !v.AllRead {
+			want = append(want, unread)
 		}
 		if v.Shortened {
 			want = append(want, shortened)
 		}
-		switch whole := !v.Partial && !v.Shortened; {
+		switch whole := v.AllRead && !v.Partial && !v.Shortened; {
 		case v.Lines > 0:
 			want = append(want, "1,234 lines")
 		case whole && v.Filtered:
