@@ -8,7 +8,7 @@ Program działa jako użytkownik witryny i może to samo, co jej zadanie crona. 
 
 1. Otwórz witrynę i przejdź do zakładki **Programy**.
 2. Rozwiń **Dodaj program**. Dla Laravela wybierz **Wypełnij formularz dla Horizon** albo **Wypełnij formularz dla workera kolejki**. Dla wszystkiego innego wpisz nazwę i polecenie.
-3. Wybierz **Dalej** i potwierdź to kodem.
+3. Wybierz **Dalej** i potwierdź to kodem uwierzytelniającym.
 4. Wróć do zakładki. Po chwili program ma stan „Działa”. **Pokaż** prowadzi do jego strony, na której jest to, co wypisuje, i jego ustawienia.
 
 Przycisk tylko wypełnia formularz. Program możesz obejrzeć, w razie potrzeby zmienić, i potwierdzasz go tak jak każdy inny.
@@ -30,13 +30,13 @@ Aktualizacja panelu nie rusza działających programów. Jeśli zmienia sandbox,
 
 ### Program, którego wdrożenia nie ruszają
 
-To jest dla programu, który nie ma nic wspólnego z kodem Twojego projektu, na przykład takiego, który utrzymuje połączenie z komunikatorem. Odznacz **Uruchamiaj ponownie, gdy pojawi się nowy kod** w formularzu nowego programu albo w części **Ustawienia** na stronie istniejącego. Wtedy ani `simple-panel site reload`, ani aktualizacja PHP, ani zmiana jego wersji nie uruchamia programu ponownie. Ta zmiana nie wymaga kodu, a program działa w tym czasie dalej.
+Ta część dotyczy programu, który nie ma nic wspólnego z kodem Twojego projektu, na przykład takiego, który utrzymuje połączenie z komunikatorem. Odznacz **Uruchamiaj ponownie, gdy pojawi się nowy kod** w formularzu nowego programu albo w części **Ustawienia** na stronie istniejącego. Wtedy ani `simple-panel site reload`, ani aktualizacja PHP, ani zmiana wersji PHP nie uruchamia programu ponownie. Odznaczenie nie wymaga kodu uwierzytelniającego, a program działa w tym czasie dalej.
 
 Program używa potem tego, co wczytał, dopóki ktoś nie uruchomi go ponownie, także wtedy, gdy aktualizacja PHP albo serwera załatała w tym lukę bezpieczeństwa. Dlatego co jakiś czas uruchom go ponownie na jego stronie albo poleceniem `simple-panel program restart`. Uruchamia się on też ponownie razem z serwerem, po awarii i po zmianie polecenia. Dla Horizon i workera kolejki zostaw to pole zaznaczone, bo inaczej będą pracować ze starym kodem.
 
 ## Wstrzymywanie programu z witryny
 
-To jest dla wdrożeń i skryptów Twojego projektu, podczas których program nie może pracować, na przykład gdy zmieniają tabele, których on używa. Użytkownik witryny może to zrobić sam: w sesji SSH, w zadaniu crona, w PHP albo w innym programie:
+Ta część dotyczy wdrożeń i skryptów Twojego projektu, podczas których program nie może pracować, na przykład dlatego, że zmieniają tabele, których on używa. Użytkownik witryny może to zrobić sam: w sesji SSH, w zadaniu crona, w PHP albo w innym programie:
 
 ```sh
 simple-panel program list
@@ -63,7 +63,7 @@ Jeśli któreś z tych poleceń mówi, że program został uruchomiony przed akt
 
 ## Kończenie pracy
 
-Nic z tego nie przerywa zadania z kolejki w połowie. Program dostaje polecenie, żeby się zakończyć, może dokończyć to, co robi, a potem uruchamia się ponownie z nowymi plikami. W tym czasie panel pokazuje „Kończy pracę” i do kiedy najpóźniej to potrwa. Nic na to nie czeka: wdrożenie kończy się od razu, a po kilku wdrożeniach z rzędu program uruchamia się raz, z najnowszym kodem.
+Nic z tego, co opisano wyżej, nie przerywa zadania z kolejki w połowie. Program dostaje polecenie, żeby się zakończyć, może dokończyć to, co robi, a potem uruchamia się ponownie z nowymi plikami. W tym czasie panel pokazuje „Kończy pracę” i do kiedy najpóźniej to potrwa. Nic na to nie czeka: wdrożenie kończy się od razu, a po kilku wdrożeniach z rzędu program uruchamia się raz, z najnowszym kodem.
 
 Ile to może potrwać, określa pole **Czas na dokończenie pracy (minuty)**. Domyślnie jest to 10, a najwyżej 180. Wpisz więcej, niż potrzebuje Twoje najdłuższe zadanie. To, czego program do tego czasu nie skończy, zostanie przerwane. Program, który już kończy pracę, zachowuje czas, który ma: inny, zapisany w tym momencie, obowiązuje dopiero od następnego razu. Zmień go więc przed wdrożeniem albo ponownym uruchomieniem.
 
@@ -111,7 +111,7 @@ Jeśli pasuje kilka naraz, najgorszy jest pierwszy, a obok niego jest to, jak pr
 
 ## Zmienianie i usuwanie
 
-- **Zmiana polecenia:** potrzebny jest kod, tak jak do wszystkiego innego tutaj, co uruchamia polecenie, które teraz nie działa. Program, który teraz działa, najpierw dokończy pracę. **Uruchom ponownie** przy działającym programie tylko pyta, czy na pewno, a program, który nie daje się uruchomić, zaraz się uruchomi albo już kończy pracę, uruchamia ponownie od razu.
+- **Zmiana polecenia:** potrzebny jest kod uwierzytelniający, tak jak do wszystkiego innego tutaj, co uruchamia polecenie, które teraz nie działa. Program, który teraz działa, najpierw dokończy pracę. Gdy program działa, **Uruchom ponownie** tylko pyta, czy na pewno. Gdy nie daje się uruchomić, zaraz się uruchomi albo już kończy pracę, dzieje się to od razu, bez pytania.
 - **Zmiana czasu na dokończenie pracy:** kod nie jest potrzebny, a program nie uruchamia się ponownie. Jeśli program właśnie kończy pracę, nowy czas obowiązuje dopiero od następnego razu.
 - **Zmiana pola Uruchamiaj ponownie, gdy pojawi się nowy kod:** kod też nie jest potrzebny, a program działa dalej.
 - **Gdy odznaczysz Włączony,** program dokończy pracę i pozostanie wyłączony.
@@ -151,7 +151,7 @@ sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER
 
 - **„Nie daje się uruchomić” i „z kodem wyjścia 127”:** nie znaleziono polecenia. Sprawdź, czy jest dobrze zapisane.
 - **„Nie daje się uruchomić”, a program wypisał nazwę pliku, którego nie ma:** polecenie wykonuje się w katalogu witryny, a nie projektu. W Laravelu `artisan` jest w `current`.
-- **„Nie daje się uruchomić”, a serwer nie może go uruchomić:** witryna wyczerpała swój limit procesów albo pamięci. Program zadziała znowu, gdy zwolni się miejsce.
+- **„Nie daje się uruchomić”, z uwagą, że serwer nie może go uruchomić:** witryna wyczerpała swój limit procesów albo pamięci. Program zadziała znowu, gdy zwolni się miejsce.
 - **„sygnałem SIGKILL”:** zajął za dużo pamięci. Dzielą ją wszystkie programy, PHP, zadania crona i Redis witryny.
 - **Nadal robi to, co stary kod:** jeszcze nie uruchomił się ponownie. Jego strona mówi, od kiedy działa. Wykonaj `simple-panel site reload`. Jeśli to polecenie go nie wymienia, na jego stronie nie jest zaznaczone **Uruchamiaj ponownie, gdy pojawi się nowy kod**.
 - **Nic nie robi, a panel nie pokazuje błędu:** być może witryna go wstrzymała. Mówi o tym jego strona, a także `simple-panel program list` w sesji SSH.

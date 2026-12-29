@@ -230,7 +230,7 @@ Jeśli migracje zmieniają coś, czego potrzebuje jeszcze trwające zadanie, zat
 
 - **500 albo pusta strona.** Zajrzyj do `storage/logs/laravel.log` w projekcie i na zakładkę **Logi**.
 - **404 albo 403 od nginx.** Katalog publiczny witryny jest pusty albo projekt jest w innym. Który to jest, mówi zakładka **Przegląd**.
-- **„Connection refused” albo „Could not connect to server” z adresem tego serwera albo sieci prywatnej.** Nowa witryna nie ma tam dostępu do innych usług. Zakładka **Sieć** wymienia takie połączenie w części **Ostatnio odrzucone** i tam możesz na nie zezwolić, patrz [Jeśli coś zostało odrzucone](sites.md#if-something-is-refused). O serwerze poczty na tym serwerze mówi część [Maile](#mails). Dla PostgreSQL na tym serwerze zezwól na port 5432 na zakładce **Sieć**. MariaDB, Redis z zakładki **Redis** i wszystko w internecie nie wymagają niczego.
+- **„Connection refused” albo „Could not connect to server” z adresem tego serwera albo sieci prywatnej.** Nowa witryna nie ma tam dostępu do innych usług. Zakładka **Sieć** wymienia takie połączenie w części **Ostatnio odrzucone** i tam możesz na nie zezwolić, patrz [Jeśli coś jest odrzucane](sites.md#if-something-is-refused). O serwerze poczty na tym serwerze mówi część [Maile](#mails). Dla PostgreSQL na tym serwerze zezwól na port 5432 na zakładce **Sieć**. MariaDB, Redis z zakładki **Redis** i wszystko w internecie nie wymagają niczego.
 - **Nikt nie dostaje maili, a błędu nie ma.** Patrz [Maile](#mails).
 - **Przesyłany plik jest za duży.** Limit to **Największy przesyłany plik (MB)** na zakładce **PHP**.
 - **Polecenie mówi, że brakuje rozszerzenia PHP.** Patrz [Rozszerzenia](php.md#extensions).
