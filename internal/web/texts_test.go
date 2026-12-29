@@ -478,6 +478,15 @@ func TestEnglishInATemplateIsFound(t *testing.T) {
 // wide one, and there are the four forms of Polish. So whatever stays in usual letters on a page is not from the files.
 func anotherLanguage(t *testing.T) *texts.Language {
 	t.Helper()
+	language, err := madeUpLanguage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return language
+}
+
+// madeUpLanguage makes it once: hundreds of states are looked at in it, some of them at the same time.
+var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) {
 	outside := regexp.MustCompile("\\{[^}]*\\}|`[^`]*`|\\]\\([^)]*\\)|[A-Za-z]+")
 	wide := func(text string) string {
 		return outside.ReplaceAllStringFunc(text, func(found string) string {
@@ -490,17 +499,17 @@ func anotherLanguage(t *testing.T) *texts.Language {
 	files := fstest.MapFS{}
 	paths, err := filepath.Glob("texts/en/*.json")
 	if err != nil || len(paths) == 0 {
-		t.Fatal(paths, err)
+		return nil, fmt.Errorf("%q: %w", paths, err)
 	}
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		files["en/"+filepath.Base(path)] = &fstest.MapFile{Data: content}
 		page := map[string]any{}
 		if err := json.Unmarshal(content, &page); err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		for name, text := range page {
 			if forms, ok := text.(map[string]any); ok {
@@ -512,16 +521,16 @@ func anotherLanguage(t *testing.T) *texts.Language {
 		}
 		made, err := json.Marshal(page)
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		files["pl-test/"+filepath.Base(path)] = &fstest.MapFile{Data: made}
 	}
 	languages, err := texts.Load(files)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	return languages["pl-test"]
-}
+	return languages["pl-test"], nil
+})
 
 // properNames are the same in every language.
 var properNames = []string{"simple-panel", "WordPress", "Laravel", "GB", "MB"}
