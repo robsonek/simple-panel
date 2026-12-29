@@ -116,7 +116,7 @@ func checkNotInstalled(t *testing.T) {
 	if _, err := os.Lstat("/usr/bin/simple-panel"); err == nil {
 		t.Error("/usr/bin/simple-panel is there")
 	}
-	for _, path := range []string{"/etc/simple-panel/setup.json", "/etc/simple-panel/gate.htpasswd", api.SocketPath} {
+	for _, path := range []string{"/etc/simple-panel/setup.json", api.SocketPath} {
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("expected no %s after the refused installation, got %v", path, err)
 		}
@@ -237,21 +237,14 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	checkVersion(t, oldVersion)
 	printed := setupOutput(out)
 	b := newBrowser(clientIP(2))
-	if a := b.get(t, "/login"); a.status != http.StatusUnauthorized {
-		t.Errorf("without the password of the gate: %d", a.status)
-	}
 	b.gate = printed.gate(t)
 	b.signIn(t, "admin", b.createAccount(t, printed.link(t), "admin"))
 	checkPage := func() {
 		t.Helper()
 		// Check both listeners after installation, upgrades and key changes.
-		// The session above must keep working, the gate must still be there.
+		// The session above must keep working.
 		for _, from := range []string{clientIP(3), "fd00:5::2"} {
 			visitor := newBrowser(from)
-			if a := visitor.get(t, "/login"); a.status != http.StatusUnauthorized || a.header.Get("WWW-Authenticate") == "" {
-				t.Errorf("the gate from %s: got %d, want a password challenge", from, a.status)
-			}
-			visitor.gate = b.gate
 			if a := visitor.get(t, "/sites"); a.status != http.StatusSeeOther || a.header.Get("Location") != "/login" {
 				t.Errorf("without a panel session from %s: got %d, want a redirect to login", from, a.status)
 			}

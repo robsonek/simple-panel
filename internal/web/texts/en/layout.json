@@ -27,7 +27,7 @@
   "dark_theme": "Dark theme",
   "copied": "Copied",
   "not_copied": "Copying failed, select the text instead",
-  "gate_changed": "This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one.",
+  "gate_changed": "This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It is new or was changed. Reload the page and enter the present one.",
   "signed_out": "This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again.",
   "log_idle": "Stopped, because nobody has used this page for half an hour.",
   "log_paused": "Paused while you read. It goes on at the end of the text.",

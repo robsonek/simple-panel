@@ -116,7 +116,7 @@ The present state is saved first, so you can go back. If that fails because the 
 
 2. Point the DNS of the domains to the new server. The certificates from the backup work until they expire. The panel orders new ones by itself as soon as the domains lead there.
 
-3. Open your own ports under **Firewall** again. If you had nginx directives of your own in `/etc/nginx/simple-panel.d`, take them from a backup of the panel itself, see [below](#reading-a-backup-without-the-panel). Choose one of the lost server by its date: the newest one may be from the new server, which does not have them.
+3. Open your own ports under **Firewall** again. If you had nginx directives of your own in `/etc/nginx/simple-panel.d`, take them from a backup of the panel itself, see [below](#reading-a-backup-without-the-panel). Choose one of the lost server by its date: the newest one may be from the new server, which does not have them. If only some addresses could reach the panel, or if it had a password in front of it, [set that up](access.md#a-password-in-front-of-the-panel) again: the new server has neither.
 
 4. **Keep the old recovery key.** The place that you have connected goes on with it, for good. If you came from the remote storage, you have two keys now: the old one for the remote place and the new one for the backups on the server.
 

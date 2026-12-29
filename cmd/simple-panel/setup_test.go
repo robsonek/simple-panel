@@ -137,7 +137,7 @@ func TestRootCommandsRefuseOtherUsers(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"setup", "--non-interactive", "--email", "a@example.com", "--admin-key", adminKey},
-		{"ssh", "confirm"}, {"access", "reset"}, {"access", "allow", "192.0.2.1"}, {"access", "allow", "--any"}, {"user", "reset", "bob"},
+		{"ssh", "confirm"}, {"access", "reset"}, {"access", "off"}, {"access", "allow", "192.0.2.1"}, {"access", "allow", "--any"}, {"user", "reset", "bob"},
 		{"user", "add", "bob"}, {"user", "delete", "bob"}, {"user", "list"},
 		{"domain", "panel.example.com"}, {"email", "a@example.com"},
 	} {
@@ -150,7 +150,7 @@ func TestRootCommandsRefuseOtherUsers(t *testing.T) {
 
 func TestRootCommandsCheckTheirArguments(t *testing.T) {
 	for _, args := range [][]string{
-		{"ssh"}, {"ssh", "x"}, {"ssh", "confirm", "x"}, {"access"}, {"access", "x"}, {"access", "reset", "x"},
+		{"ssh"}, {"ssh", "x"}, {"ssh", "confirm", "x"}, {"access"}, {"access", "x"}, {"access", "reset", "x"}, {"access", "off", "x"},
 		{"access", "allow"}, {"access", "allow", "--any", "192.0.2.1"}, {"access", "allow", "x"}, {"access", "allow", "0.0.0.0/0"},
 		{"user"}, {"user", "reset"}, {"user", "reset", ""}, {"user", "reset", "a", "b"}, {"user", "x", "a"}, {"user", "add"}, {"user", "add", ""}, {"user", "delete"}, {"user", "list", "a"}, {"setup", "x"},
 		{"email"}, {"email", "x"}, {"domain"}, {"domain", ""}, {"domain", "https://panel.example.com"}, {"domain", "192.0.2.1"}, {"domain", "a.example.com", "b.example.com"},

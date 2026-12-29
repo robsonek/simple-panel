@@ -307,6 +307,9 @@ func (h *host) start(root string) {
 		if conf := h.loaded["nginx.service"]; strings.Contains(conf, "deny all") && !strings.Contains(conf, "allow 127.0.0.") {
 			return 403, nil
 		}
+		if !strings.Contains(h.loaded["nginx.service"], "auth_basic_user_file") {
+			return 200, nil
+		}
 		file, err := os.ReadFile(h.at(gatePasswords))
 		if err != nil && password != "" {
 			return 403, nil

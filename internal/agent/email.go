@@ -49,25 +49,15 @@ func SetEmail(ctx context.Context, r sysrun.Runner, email ident.Email, p rpc.Pro
 // certbot, if there is one. The second part is done also if the record has the address already,
 // because an earlier attempt may have got no further.
 func (a *Agent) setEmail(ctx context.Context, email ident.Email, p rpc.Progress) error {
-	data, err := os.ReadFile(a.at(SetupPath))
+	record, err := a.setupRecord("Email", email)
 	if err != nil {
-		return rpc.Failed("this server is not set up yet", err)
-	}
-	var record map[string]json.RawMessage // most of it is only known to the setup
-	if err := json.Unmarshal(data, &record); err != nil {
-		return fmt.Errorf("%s: %w", SetupPath, err)
-	}
-	if record["Email"], err = json.Marshal(email.String()); err != nil {
-		return err
-	}
-	if data, err = json.MarshalIndent(record, "", "  "); err != nil {
 		return err
 	}
 	if err := a.mark(emailMarker, markApply); err != nil {
 		return err
 	}
 	p("Saving the address for new certificates")
-	if err := a.writeFile(file{path: SetupPath, data: append(data, '\n'), mode: 0o600}); err != nil {
+	if err := a.writeFile(record); err != nil {
 		return err
 	}
 	if err := a.updateAccount(ctx, email, p); err != nil {
@@ -77,6 +67,23 @@ func (a *Agent) setEmail(ctx context.Context, email ident.Email, p rpc.Progress)
 		return rpc.Failed("the address is saved, but it is not certain that the account at Let's Encrypt has it. Try again later. The reason: "+plain(err), err)
 	}
 	return a.remove(markerPath(emailMarker))
+}
+
+// setupRecord returns the record of the setup with another value. The caller holds SetupLock.
+func (a *Agent) setupRecord(name string, value any) (file, error) {
+	data, err := os.ReadFile(a.at(SetupPath))
+	if err != nil {
+		return file{}, rpc.Failed("this server is not set up yet", err)
+	}
+	var record map[string]json.RawMessage // most of it is only known to the setup
+	if err := json.Unmarshal(data, &record); err != nil {
+		return file{}, fmt.Errorf("%s: %w", SetupPath, err)
+	}
+	if record[name], err = json.Marshal(value); err != nil {
+		return file{}, err
+	}
+	data, err = json.MarshalIndent(record, "", "  ")
+	return file{path: SetupPath, data: append(data, '\n'), mode: 0o600}, err
 }
 
 func (a *Agent) updateAccount(ctx context.Context, email ident.Email, p rpc.Progress) error {

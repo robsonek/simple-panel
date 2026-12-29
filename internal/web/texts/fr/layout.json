@@ -27,7 +27,7 @@
   "dark_theme": "Thème sombre",
   "copied": "Copié",
   "not_copied": "La copie a échoué, sélectionnez plutôt le texte",
-  "gate_changed": "Cette page ne s’actualise plus, car le mot de passe que le serveur demande avant le panneau n’a pas été accepté. Il a peut-être été changé. Rechargez la page et saisissez le mot de passe actuel.",
+  "gate_changed": "Cette page ne s’actualise plus, car le mot de passe que le serveur demande avant le panneau n’a pas été accepté. Il est nouveau ou a été changé. Rechargez la page et saisissez le mot de passe actuel.",
   "signed_out": "Cette page ne s’actualise plus, car votre session est terminée. Cela arrive une heure après l’ouverture de la dernière page. Rechargez la page pour vous reconnecter.",
   "log_idle": "Arrêté, car personne n’a utilisé cette page depuis une demi-heure.",
   "log_paused": "En pause pendant que vous lisez. Le journal reprend quand vous revenez à la fin du texte.",

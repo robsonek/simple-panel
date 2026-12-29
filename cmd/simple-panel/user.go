@@ -160,7 +160,7 @@ func deleteAccount(ctx context.Context, service *auth.Service, login string, std
 		fmt.Fprintf(stdout, "Jobs that it has started and that are not finished yet go on: %d\n", waiting)
 	}
 	fmt.Fprintln(stdout, "SSH keys, cron jobs and firewall rules that it has added stay. The audit log of the panel names them.")
-	fmt.Fprintln(stdout, "Its owner also knew the password that the server asks for before the panel. For a new one, run: sudo simple-panel access reset")
+	fmt.Fprintln(stdout, "If the server asks for a password in front of the panel, its owner knew that, too. For a new one, run: sudo simple-panel access reset")
 	fmt.Fprintln(stdout, "Passwords of databases and sites that he has seen go on working until somebody changes them.")
 	return nil
 }

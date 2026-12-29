@@ -46,7 +46,7 @@ Jeśli ten serwer się nie nadaje, instalator odmawia, podaje wszystkie powody i
 
 Na końcu instalator pokazuje te dane, tylko raz. Zanim zamkniesz okno, skopiuj wszystkie do swojego menedżera haseł:
 
-- adres panelu („Address”), na przykład `https://panel.example.com:8443/`, z nazwą użytkownika („User name”) i hasłem („Password”), o które przeglądarka pyta najpierw;
+- adres panelu („Address”), na przykład `https://panel.example.com:8443/`;
 - link do utworzenia Twojego konta w panelu („First account”). Działa raz, przez 30 minut. Jeśli to za krótko, `sudo simple-panel setup` pokaże nowy;
 - polecenie, którym logujesz się przez SSH jako administrator serwera („Administrator”), i hasło awaryjne do konsoli Twojego dostawcy („Emergency password”). Tego hasła nie ma, jeśli administratorem jest użytkownik, który miał już swoje: wtedy tamto zostaje;
 - klucz odzyskiwania kopii zapasowych („Recovery key”). Bez niego nikt nie odczyta kopii, nawet Ty. Trzymaj go w innym miejscu niż serwer, bo potrzebujesz go wtedy, gdy serwera już nie ma.
@@ -54,9 +54,10 @@ Na końcu instalator pokazuje te dane, tylko raz. Zanim zamkniesz okno, skopiuj 
 ## Tworzenie konta
 
 1. Otwórz link. Jeśli przeglądarka ostrzega przed certyfikatem, obejrzyj go w tym ostrzeżeniu i porównaj jego odcisk SHA-256 z tym, który pokazał instalator (pod „Certificate”). Przejdź dalej tylko wtedy, gdy są takie same.
-2. Przeglądarka pyta o nazwę użytkownika i hasło. Wpisz te, które pokazał instalator.
-3. Zeskanuj kod QR aplikacją uwierzytelniającą, wybierz login i hasło, które ma co najmniej 12 znaków, i wpisz kod, który pokazuje aplikacja.
-4. Zapisz dziesięć kodów odzyskiwania, które są pokazywane tylko teraz. Wpuszczą Cię, jeśli stracisz aplikację.
+2. Zeskanuj kod QR aplikacją uwierzytelniającą, wybierz login i hasło, które ma co najmniej 12 znaków, i wpisz kod, który pokazuje aplikacja.
+3. Zapisz dziesięć kodów odzyskiwania, które są pokazywane tylko teraz. Wpuszczą Cię, jeśli stracisz aplikację.
+
+Logowanie do panelu widzi każdy w internecie. Jeśli zawsze łączysz się z tych samych adresów, [wpuść tylko je](access.md#letting-only-some-addresses-in). Możesz też postawić przed nim [jeszcze jedno hasło](access.md#a-password-in-front-of-the-panel).
 
 Jak logować się od tej pory, mówi strona [Logowanie i dostęp](access.md).
 

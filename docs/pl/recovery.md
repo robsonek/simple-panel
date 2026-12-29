@@ -116,7 +116,7 @@ Najpierw zapisywany jest obecny stan, więc możesz do niego wrócić. Jeśli to
 
 2. Skieruj DNS domen na nowy serwer. Certyfikaty z kopii działają, dopóki nie wygasną. Panel sam zamawia nowe, gdy tylko domeny prowadzą na ten serwer.
 
-3. Otwórz ponownie swoje porty na stronie **Zapora**. Jeśli w `/etc/nginx/simple-panel.d` były Twoje własne dyrektywy nginx, weź je z kopii samego panelu, zobacz [niżej](#reading-a-backup-without-the-panel). Wybierz po dacie kopię utraconego serwera: najnowsza może pochodzić z nowego, który ich nie ma.
+3. Otwórz ponownie swoje porty na stronie **Zapora**. Jeśli w `/etc/nginx/simple-panel.d` były Twoje własne dyrektywy nginx, weź je z kopii samego panelu, zobacz [niżej](#reading-a-backup-without-the-panel). Wybierz po dacie kopię utraconego serwera: najnowsza może pochodzić z nowego, który ich nie ma. Jeśli z panelem mogły połączyć się tylko niektóre adresy albo miał on przed sobą hasło, [ustaw to](access.md#a-password-in-front-of-the-panel) ponownie: nowy serwer nie ma ani jednego, ani drugiego.
 
 4. **Zachowaj stary klucz odzyskiwania.** Podłączone miejsce używa go nadal, na stałe. Jeśli dane pochodzą ze zdalnego magazynu, masz teraz dwa klucze: stary do zdalnego miejsca i nowy do kopii na serwerze.
 

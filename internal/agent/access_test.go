@@ -408,7 +408,7 @@ func TestRefreshCloudflare(t *testing.T) {
 	}
 	// Neither the setup nor a new version of the agent brings the old list back.
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-	s.write(PanelVhost, string(PanelVhostConf(ident.Domain{})))
+	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
 	if changed, err := s.renewNginx(gently(t.Context())); changed || err != nil {
 		t.Errorf("update: %v %v", changed, err)
 	}

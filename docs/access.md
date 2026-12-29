@@ -1,12 +1,11 @@
 # Signing in and access
 
-The panel has three locks, one behind the other: a password that the browser asks for, your own password, and a code from your authenticator app. A [passkey](#passkeys) can take the place of the last two.
+The panel has two locks: your own password, and a code from your authenticator app. A [passkey](#passkeys) can take the place of both. You can put a third lock in front, see [A password in front of the panel](#a-password-in-front-of-the-panel).
 
 ## Signing in
 
 1. Open the address of the panel, such as `https://panel.example.com:8443/`.
-2. The browser asks for a user name and a password. They come from the end of the setup and are the same for everybody. The user name is `panel`.
-3. Enter your login, your password and the code that the app shows now, and choose **Sign in**.
+2. Enter your login, your password and the code that the app shows now, and choose **Sign in**.
 
 A session ends after one hour in which you do nothing, and after 12 hours in any case. To end it yourself, choose your name at the top of any page, and then **Sign out**.
 
@@ -39,7 +38,7 @@ With a passkey you sign in by your fingerprint, your face or the PIN of your dev
 2. Choose **Add a passkey** below your passkeys. Enter a name by which you know it again, such as `iPhone`, your password and a new code, and choose the button **Add a passkey**.
 3. Choose **Create the passkey**, and do what the browser asks for.
 
-From then on, the page for the sign-in has the button **Sign in with a passkey**. The browser still asks for the password in front of the panel first.
+From then on, the page for the sign-in has the button **Sign in with a passkey**. If there is a [password in front of the panel](#a-password-in-front-of-the-panel), the browser still asks for that first.
 
 Wherever the panel asks for a code, there is also the button **Confirm with a passkey**. It confirms exactly what the page says, with what you have entered there, and nothing else. You have five minutes for that. If the page does not say yet what happens, that comes first, and you choose the button once more. A new password for your account needs the present one as well. Only a new passkey takes no other passkey for its confirmation, see below.
 
@@ -73,7 +72,7 @@ Somebody was signed in as you, and had your password and a code.
 
 1. Have root run `sudo simple-panel user reset LOGIN` on the server, open the link at once and go through to the end. Only then are all passkeys of the account and all its sessions gone, and you get a new password, a new secret for the app and new recovery codes. Changing only the password leaves the passkeys.
 2. Look into the audit log on the page **Server** for `passkey.add`, and for `with the passkey` and its name: that is what was done with it, and from which address.
-3. Change the password in front of the panel with `sudo simple-panel access reset`.
+3. If there is a [password in front of the panel](#a-password-in-front-of-the-panel), change it as well.
 
 If you bring back a backup of the panel itself, passkeys that were removed after it are there again. Look at the list then.
 
@@ -95,18 +94,19 @@ sudo simple-panel user add LOGIN
 sudo simple-panel user delete LOGIN
 ```
 
-`user add` prints a link that works once, for 30 minutes. Give it only to the person it is for, together with the user name and password that the browser asks for first.
+`user add` prints a link that works once, for 30 minutes. Give it only to the person it is for. If there is a password in front of the panel, he needs that as well.
 
-When you delete an account, its owner still knows some things: the password in front of the panel, and passwords of databases and sites that he has seen. SSH keys that he has added stay as well. Change or delete them.
+When you delete an account, its owner still knows some things: the password in front of the panel, if there is one, and passwords of databases and sites that he has seen. SSH keys that he has added stay as well. Change or delete them.
 
 ## Lost access
 
 Run these commands on the server, in an SSH session as its administrator.
 
-- **The password that the browser asks for is lost.** This makes a new one, which everybody needs from then on:
+- **The password in front of the panel is lost.** The first command makes a new one, which everybody needs from then on. The second one has the server ask for none any more:
 
   ```sh
   sudo simple-panel access reset
+  sudo simple-panel access off
   ```
 
 - **Your own password is lost, or the app together with the recovery codes.** This prints a link with which you choose a new password and set up the app again. Once you have used it, the passkeys of the account are gone, too:
@@ -116,7 +116,7 @@ Run these commands on the server, in an SSH session as its administrator.
   ```
 
 - **Only the phone is lost.** Sign in with a recovery code. If the phone had a passkey, [remove it](#a-lost-device). To connect another phone, run the command above, which also gives you new recovery codes.
-- **The browser shows "403 Forbidden", and asks for no password.** Only some addresses can reach the panel, and yours has changed. This lets everybody in to the password again, and you can then [allow the new address](#letting-only-some-addresses-in):
+- **The browser shows "403 Forbidden".** Only some addresses can reach the panel, and yours has changed. This lets everybody reach the sign-in again, and you can then [allow the new address](#letting-only-some-addresses-in):
 
   ```sh
   sudo simple-panel access allow --any
@@ -129,7 +129,7 @@ Run these commands on the server, in an SSH session as its administrator.
   sudo fail2ban-client unban ADDRESS
   ```
 
-- **The panel says that too many attempts have failed, but you have made none.** Somebody else guesses passwords for your login, and nobody can sign in to it with a password for 15 minutes, which he can repeat. That does not count for a browser with which you have signed in during the last 90 days and since your last new password, and not for a [passkey](#passkeys). If you have neither, for example on a new device, run `sudo simple-panel user reset LOGIN` on the server: the browser in which you open that link is known at once. A new password in front of the panel (`sudo simple-panel access reset`) ends it for good, and so does [letting only some addresses in](#letting-only-some-addresses-in).
+- **The panel says that too many attempts have failed, but you have made none.** Somebody else guesses passwords for your login, and nobody can sign in to it with a password for 15 minutes, which he can repeat. That does not count for a browser with which you have signed in during the last 90 days and since your last new password, and not for a [passkey](#passkeys). If you have neither, for example on a new device, run `sudo simple-panel user reset LOGIN` on the server: the browser in which you open that link is known at once. A [password in front of the panel](#a-password-in-front-of-the-panel) ends it for good, or another one if he knows the present one, and so does [letting only some addresses in](#letting-only-some-addresses-in).
 - **SSH does not let you in, because the key is lost.** See [A lost key](#a-lost-key).
 
 ## The keys of the administrator
@@ -168,6 +168,22 @@ sudo passwd admin
    Delete the key of the site afterwards, if you do not need it there.
 5. Log in over SSH with the new key. Then delete the line of the lost one from `~/.ssh/authorized_keys`, so that nobody who finds it can use it, and delete it on the tab **SSH** of your sites as well.
 
+## A password in front of the panel
+
+A new server shows the sign-in to everybody who can reach the panel. You can have nginx ask for a user name and a password before that. Then nobody sees anything of the panel without them, and a mistake in the sign-in itself could only be used by somebody who knows them. They are the same for all accounts.
+
+1. Open the page **Server**, and choose **Change** beside **Password in front of the panel**.
+2. Enter a user name, a password of at least 12 characters and a code, and choose **Ask for a password**. Save both in your password manager: the password cannot be shown later.
+3. The browser asks for them within seconds. Reload the pages of the panel that are open elsewhere, or they go on sending what they had.
+
+To change them, do the same again. To take the password away, choose **Remove the password** there. On the server, `sudo simple-panel access reset` makes a new password for the user name `panel`, also if there was none, and `sudo simple-panel access off` takes it away.
+
+If somebody has changed the file of nginx for the panel by hand, the panel changes nothing here and says so. The two commands write that file again, and name it.
+
+A server that had this password before version 0.7 keeps it until you remove it.
+
+If you always come from the same addresses, let only those in, as the next part says. That keeps strangers out better than another password, and you can have both.
+
 ## Letting only some addresses in
 
 If you always come from the same addresses, nobody else has to reach the panel. Give all of them in one command, because it replaces the list from before:
@@ -176,7 +192,7 @@ If you always come from the same addresses, nobody else has to reach the panel. 
 sudo simple-panel access allow 192.0.2.7 2001:db8::/32
 ```
 
-Everybody else gets an error, before any password is asked for. This lets everybody in again:
+Everybody else gets an error, before anything is asked for. This lets everybody in again:
 
 ```sh
 sudo simple-panel access allow --any
@@ -193,7 +209,7 @@ The first one gives the panel another domain. If it leads to this server, the pa
 
 ## Commands on the server
 
-Most things happen in the browser. New accounts, the password in front of the panel, SSH of the server itself, the mails about problems, and where backups are and how long they are kept are only in the hands of root:
+Most things happen in the browser. New accounts, which addresses can reach the panel, SSH of the server itself, the mails about problems, and where backups are and how long they are kept are only in the hands of root:
 
 | Command | What it does |
 |---|---|
@@ -202,7 +218,7 @@ Most things happen in the browser. New accounts, the password in front of the pa
 | `sudo simple-panel ssh confirm` | turns off SSH logins with a password and as root |
 | `sudo simple-panel domain NAME` | gives the panel another domain |
 | `sudo simple-panel email ADDRESS` | changes the address for Let's Encrypt |
-| `sudo simple-panel access reset` | makes a new password for the door in front of the panel |
+| `sudo simple-panel access reset` | makes a new [password in front of the panel](#a-password-in-front-of-the-panel), also if there was none; `access off` takes it away |
 | `sudo simple-panel access allow ADDRESS` | lets only these addresses reach the panel; `--any` ends that |
 | `sudo simple-panel user add LOGIN` | prints a link for a new account; also `reset`, `delete` and `list` |
 | `sudo simple-panel site delete DOMAIN` | deletes a site after a last backup, once you have entered its name; `--yes` for scripts |
