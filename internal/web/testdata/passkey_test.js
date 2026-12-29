@@ -1,11 +1,12 @@
 // Runs app.js with a form that signs in with a passkey, and one that makes one.
-// Called by script_test.go with the path of app.js.
+// Called by script_test.go with the path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
 const script = fs.readFileSync(process.argv[2], "utf8");
+const words = JSON.parse(process.argv[3]);
 const buffer = (...bytes) => Uint8Array.from(bytes).buffer;
 
 let now = 1_000_000;
@@ -34,7 +35,7 @@ const open = ({ kind, options, credentials, fetch }) => {
 	const shown = { hidden: true }, instead = { hidden: false };
 	const lists = { "[data-passkeys]": [shown], "[data-no-passkeys]": [instead] };
 	const document = {
-		documentElement: { dataset: {} }, addEventListener: listen, getElementById: () => null, querySelector: () => null,
+		documentElement: { dataset: {} }, currentScript: { dataset: words }, addEventListener: listen, getElementById: () => null, querySelector: () => null,
 		querySelectorAll: (selector) => lists[selector] ?? (selector.includes("button[data-passkey]") ? [button] : []),
 	};
 	const window = { addEventListener: listen, PublicKeyCredential: credentials && class {} };

@@ -1,8 +1,10 @@
-// Runs app.js on a page with something folded that a link leads to. Called by script_test.go with the path of app.js.
+// Runs app.js on a page with something folded that a link leads to. Called by script_test.go with the path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
+
+const words = JSON.parse(process.argv[3]);
 
 const element = (tag, more = {}) => ({
 	open: false, scrolled: 0,
@@ -21,7 +23,7 @@ const lead = (hash, elements) => {
 	const listen = (name, listener) => (listeners[name] ??= []).push(listener);
 	const location = { hash };
 	const document = {
-		documentElement: { dataset: {} }, addEventListener: listen,
+		documentElement: { dataset: {} }, currentScript: { dataset: words }, addEventListener: listen,
 		getElementById: (id) => elements[id] ?? null, querySelectorAll: () => [], querySelector: () => null,
 	};
 	vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {

@@ -1,0 +1,143 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"golang.org/x/net/html"
+
+	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
+)
+
+// The audit log, the signature of a passkey and Destroys go by the English name of an action, which is the title in English.
+func TestEveryActionHasItsTitle(t *testing.T) {
+	used := map[string]bool{}
+	for _, rt := range newPanel(t).routes {
+		if name := rt.destructive + rt.asks; name != "" {
+			used[name] = true
+			if title, ok := actionTexts[name]; !ok || texts.InEnglish(title) != name {
+				t.Errorf("%s: %q has no title, or another one", rt.pattern, name)
+			}
+		}
+	}
+	for name := range actionTexts {
+		if !used[name] {
+			t.Errorf("no route has the action %q", name)
+		}
+	}
+}
+
+// What a code or a passkey confirms is what somebody has read, letter by letter, and its name stays English in the audit log.
+func TestAQuestionInAnotherLanguage(t *testing.T) {
+	p, b := withPasskey(t)
+	p.pages = loadPages(p.static, anotherLanguage(t))
+	const said = "It deletes \"a\" & <b>all</b>:  two  spaces, and **stars**."
+	question, done := said, 0
+	p.handle("POST /test/delete", func(w http.ResponseWriter, _ *http.Request) error {
+		done++
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}, destructive("Delete the site"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return question, true, nil }))
+	shown := func(page response) string {
+		for n := range page.nodes() {
+			if attr(n, "class") == "question" {
+				return n.FirstChild.Data
+			}
+		}
+		return ""
+	}
+	look := func(what string, page response, status int, wants ...string) {
+		t.Helper()
+		english := strings.NewReplacer(html.EscapeString(said), "", html.EscapeString(question), "")
+		page.body = english.Replace(strings.Replace(page.body, "data-options", "x", 1))
+		if found := englishOn(page); len(found) > 0 || page.StatusCode != status {
+			t.Errorf("%s: %d, in English: %q", what, page.StatusCode, found)
+		}
+		wantText(t, what, page, wants...)
+	}
+	page := p.post("/test/delete")
+	if got := shown(page); got != said || page.inputs().Get(readField) != questionID(said) {
+		t.Errorf("shown is %q with the ID %s, want %q", got, page.inputs().Get(readField), said)
+	}
+	if !strings.Contains(page.body, `class="btn btn-danger"`) {
+		t.Error("the button does not say that something is lost")
+	}
+	look("question", page, 200, "Ｄｅｌｅｔｅ ｔｈｅ ｓｉｔｅ", "Ｃａｎｃｅｌ", "Ｃｏｎｆｉｒｍ ｗｉｔｈ ａ ｐａｓｓｋｅｙ")
+	form := page.form("/test/delete")
+	form.Set(codeField, "000000")
+	look("a wrong code", p.submit("/test/delete", form), 422)
+	p.wantAudit("admin | confirm | Delete the site | " + clientIP + " | invalid credentials")
+	form.Set(codeField, "")
+	form.Set(confirmPasskeyField, "{}")
+	look("an old passkey", p.submit("/test/delete", form), 422)
+	action, signed := p.signQuestion(b, page)
+	question = "Something else."
+	look("another question", p.submit(action, signed), 409)
+	signed.Set(codeField, p.code())
+	look("another question, with a code", p.submit(action, signed), 409)
+	question = said
+	if done != 0 {
+		t.Fatal("something was done")
+	}
+	action, signed = p.signQuestion(b, p.post("/test/delete"))
+	if res := p.submit(action, signed); res.StatusCode != http.StatusNoContent || done != 1 {
+		t.Errorf("the right one: %d %s", res.StatusCode, res.text())
+	}
+	p.wantAudit("admin | confirm | Delete the site | " + clientIP + " | ok, with the passkey iPhone")
+	question = ""
+	look("nothing to confirm", p.post("/test/delete", confirmPasskeyField, askQuestion), 409)
+}
+
+// Every error that the panel shows by itself, and the frame around it.
+func TestErrorsInAnotherLanguage(t *testing.T) {
+	p := signedIn(t)
+	p.pages = loadPages(p.static, anotherLanguage(t))
+	full := &store.FullError{Err: errors.New("x")}
+	p.handle("GET /test/full", func(http.ResponseWriter, *http.Request) error { return full })
+	p.handle("GET /test/broken", func(http.ResponseWriter, *http.Request) error { return errors.New("x") })
+	titles := map[int]string{}
+	look := func(what string, page response, status int) {
+		t.Helper()
+		if found := englishOn(page); len(found) > 0 || page.StatusCode != status {
+			t.Errorf("%s: %d, in English: %q", what, page.StatusCode, found)
+		}
+		for n := range page.nodes() {
+			if n.Data == "h1" {
+				titles[status] = n.FirstChild.Data
+			}
+		}
+		// The frame as well, but for what a site or the owner has named. The warnings about SSH have not moved yet.
+		page.body = strings.Split(page.body, `<main`)[0]
+		if found := englishOn(page, "admin", "width=device-width, initial-scale=1", "MariaDB"); len(found) > 0 {
+			t.Errorf("%s, the frame in English: %q", what, found)
+		}
+	}
+	look("no page", p.get("/nothing"), 404)
+	look("another site", p.do("POST", "/logout", nil, "Sec-Fetch-Site", "cross-site"), 403)
+	look("a large form", p.post("/account/password", "current", strings.Repeat("x", maxBody)), 413)
+	form := func(format, body string) response {
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/account/password", strings.NewReader(body))
+		r.Header.Set("Content-Type", format)
+		return p.send(r)
+	}
+	look("a broken form", form("application/x-www-form-urlencoded", "a=%zz"), 400)
+	look("a form of another kind", form("text/plain", "a=b"), 415)
+	look("broken", p.get("/test/broken"), 500)
+	look("full", p.get("/test/full"), 507)
+	full.Freed = true
+	look("full, with the reserve", p.get("/test/full"), 507)
+	if len(titles) < 5 {
+		t.Errorf("titles: %v", titles)
+	}
+	// Whatever status an error has, its title is in words.
+	for status := 400; status < 600; status++ {
+		if title := texts.InEnglish(errorTitle(status)); http.StatusText(status) != "" && (title == "" || strings.Contains(title, fmt.Sprint(status))) {
+			t.Errorf("%d: %q", status, title)
+		}
+	}
+}

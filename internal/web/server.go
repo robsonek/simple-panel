@@ -98,7 +98,7 @@ func newServer(d Deps) *server {
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.fail(w, r, &statusError{http.StatusForbidden, "This request came from another site."})
+		s.fail(w, r, &statusError{http.StatusForbidden, texts.Of("error.other_site")})
 	}))
 	s.handler = csrf.Handler(s.mux)
 
@@ -372,16 +372,16 @@ func parseForm(r *http.Request) error {
 	if r.Method == http.MethodPost && r.ContentLength != 0 {
 		format, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || format != "application/x-www-form-urlencoded" {
-			return &statusError{http.StatusUnsupportedMediaType, "The panel does not accept forms in this format."}
+			return &statusError{http.StatusUnsupportedMediaType, texts.Of("error.form_format")}
 		}
 	}
 	err := r.ParseForm()
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
-		return &statusError{http.StatusRequestEntityTooLarge, "The form is too large."}
+		return &statusError{http.StatusRequestEntityTooLarge, texts.Of("error.form_large")}
 	case err != nil:
-		return &statusError{http.StatusBadRequest, "The form could not be read."}
+		return &statusError{http.StatusBadRequest, texts.Of("error.form_unreadable")}
 	}
 	return nil
 }

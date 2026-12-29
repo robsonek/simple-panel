@@ -1,11 +1,12 @@
 // Runs app.js in a browser that has very little and is in Warsaw, on a page with times. Called
-// by script_test.go with the path of app.js.
+// by script_test.go with the path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
 const script = fs.readFileSync(process.argv[2], "utf8");
+const words = JSON.parse(process.argv[3]);
 
 // page shows elements and returns them. An element is { tag, text, attributes }.
 const page = (zone, ...elements) => {
@@ -28,7 +29,7 @@ const page = (zone, ...elements) => {
 		querySelectorAll: (selector) => elements.filter((e) => (selector === "[data-zone]" ? e.dataset.zone !== undefined : e.tag === "time" && !e.title)),
 	};
 	const document = {
-		documentElement: { dataset: {} },
+		documentElement: { dataset: {} }, currentScript: { dataset: words },
 		addEventListener(name, listener) { (listeners[name] ??= []).push(listener); },
 		querySelectorAll: () => [], querySelector: () => null, getElementById: (id) => (id === "main" ? main : null),
 		createElement: (tag) => ({ tag }),
@@ -83,3 +84,13 @@ for (const [date, name, hour] of [["2026-07-01", "CEST", "12"], ["2026-12-01", "
 
 const [inUTC] = page("UTC", { tag: "time", dateTime: "2026-12-31T23:30:05Z", text: "31 Dec 2026, 23:30 UTC" });
 assert.equal(`${inUTC.textContent}|${inUTC.title}`, "31 Dec 2026, 23:30 UTC|undefined");
+
+// Another language has months and a form of its own. What the agent says stays English, and is found nevertheless.
+Object.assign(words, { months: "sty lut mar kwi maj cze lip sie wrz paź lis gru", time: "%d. %m %y, %c UTC" });
+const [polish, polishClock, english] = page("Europe/Warsaw",
+	{ tag: "time", dateTime: "2026-10-31T10:00:05Z", text: "31. paź 2026, 10:00 UTC" },
+	{ tag: "time", dateTime: "2026-12-31T23:30:05Z", text: "23:30:05", dataset: { clock: "" } },
+	{ tag: "p", text: "It ended at 5 Dec 2026, 08:05 UTC." });
+assert.equal(`${polish.textContent}|${polish.title}`, "31. paź 2026, 11:00 CET|31. paź 2026, 10:00 UTC");
+assert.equal(`${polishClock.textContent}|${polishClock.title}`, "00:30:05|31. gru 2026, 23:30:05 UTC");
+assert.equal(shown(english), "It ended at <5. gru 2026, 09:05 CET|5 Dec 2026, 08:05 UTC|2026-12-05T08:05:00.000Z>.");
