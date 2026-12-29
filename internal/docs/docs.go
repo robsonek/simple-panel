@@ -165,6 +165,9 @@ func (t *translations) load(contents []chapter, link func(string) string) (*Docs
 			return nil, fmt.Errorf("%s: %w", page.file, err)
 		}
 	}
+	for _, page := range pages {
+		page.source, page.tree, page.english = nil, nil, nil // only the HTML is needed from now on, and the program keeps it
+	}
 	return d, errors.Join(wrong...)
 }
 
