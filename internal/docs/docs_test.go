@@ -87,7 +87,7 @@ func TestLinksOfTheRepositoryLeadSomewhere(t *testing.T) {
 		anchors[name] = page.anchors
 	}
 	link := regexp.MustCompile(`\]\(([^)\s]+)\)`)
-	for _, file := range []string{"../../README.md", "../../docs/releasing.md", "../../docs/translating.md"} {
+	for _, file := range []string{"../../README.md", "../../CONTRIBUTING.md", "../../SECURITY.md", "../../docs/releasing.md", "../../docs/translating.md"} {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -128,7 +128,7 @@ func TestAddressesOfTheSiteAreRight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	there := map[string]bool{Site: true}
+	there := map[string]bool{Site: true, Site + "demo/index.html": true} // the demo is made by package site, whose test looks for it
 	for _, page := range d.files {
 		there[page.Link] = true
 		for anchor := range page.anchors {
@@ -139,7 +139,7 @@ func TestAddressesOfTheSiteAreRight(t *testing.T) {
 		t.Errorf("there is no %s", SiteDiskFull)
 	}
 	address := regexp.MustCompile(regexp.QuoteMeta(Site) + `[A-Za-z0-9_.#/-]*`)
-	for _, file := range []string{"../../README.md", "../../packaging/simple-panel-backup.service", "../../packaging/simple-panel-notify.service"} {
+	for _, file := range []string{"../../README.md", "../../CONTRIBUTING.md", "../../SECURITY.md", "../../.github/ISSUE_TEMPLATE/config.yml", "../../packaging/simple-panel-backup.service", "../../packaging/simple-panel-notify.service"} {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
