@@ -252,7 +252,12 @@ func TestSeveralTexts(t *testing.T) {
 	if got, err := l.HTML(Lines(a, b)); got != "One &lt;i&gt;.\n<strong>Two.</strong>" || err != nil {
 		t.Errorf("%s, %v", got, err)
 	}
-	for _, none := range []Text{Sentences(), Lines(nil, Verbatim("")), Commas(nil)} {
+	for _, empty := range []Text{Commas(nil), Commas([]Text{Verbatim("")}), Semicolons(nil), List(nil), List([]string{""})} {
+		if got, err := l.Plain(Of("p.a", "x", empty)); got != "One ." || err != nil {
+			t.Errorf("an empty list in a text: %q, %v", got, err)
+		}
+	}
+	for _, none := range []Text{Sentences(), Lines(nil, Verbatim(""))} {
 		if none != nil {
 			t.Errorf("%#v is there", none)
 		}

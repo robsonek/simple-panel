@@ -173,10 +173,18 @@ func List(names []string) Text { return item{names} }
 
 // Commas has texts as "a, b, c", for a sentence that goes on with how many others there are. Semicolons is for those that
 // have commas.
-func Commas(all []Text) Text { return join(", ", all) }
+func Commas(all []Text) Text { return orNothing(join(", ", all)) }
 
 // Semicolons has texts as "a; b".
-func Semicolons(all []Text) Text { return join("; ", all) }
+func Semicolons(all []Text) Text { return orNothing(join("; ", all)) }
+
+// orNothing is for a list that is a value: one that is empty, because it can come from outside, leaves its place empty.
+func orNothing(list Text) Text {
+	if list == nil {
+		return verbatim("")
+	}
+	return list
+}
 
 func join(between string, all []Text) Text {
 	some := make([]Text, 0, len(all))
