@@ -17,8 +17,8 @@
 </div>
 {{- else if eq .State.Incoming "allow" -}}
 <div class="alert alert-danger" role="alert">
-  <p class="mb-1">The firewall lets in every connection that no rule is about, so the rules below close nothing. To change that, run:</p>
-  <code>sudo ufw default deny incoming</code>
+  <p class="mb-1">The firewall lets in every connection that no rule is about, so the rules below close nothing. To open what the server needs and close the rest, run:</p>
+  <code>sudo simple-panel setup</code>
 </div>
 {{- end}}
 {{with .Pending -}}

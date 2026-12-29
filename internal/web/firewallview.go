@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/firewall/reach"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -12,8 +12,10 @@ import (
 // is open leaves a program to strangers, so whatever is not certain is said.
 
 var (
+	portOpenToo   = statusLabel{texts.Of("firewall.open"), "status-orange"} // and not only for whom it should be
 	portOpen      = statusLabel{texts.Of("firewall.open"), "status-green"}
 	portOpenToAll = statusLabel{texts.Of("firewall.open_to_all"), "status-red"}
+	portOpenRest  = statusLabel{texts.Of("firewall.open_to_others"), "status-red"} // only whom the rule is for is kept out
 	portClosed    = statusLabel{texts.Of("firewall.closed"), "status-orange"}
 	portUncertain = statusLabel{texts.Of("firewall.not_certain"), "status-orange"}
 )
@@ -64,69 +66,129 @@ type ownPort struct {
 
 // compareRule says what the server makes of a rule of the panel.
 func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
-	if !state.Installed { // the page says it on top
-		return ownPort{}
-	}
+	_, change := reach.After(state, []api.FirewallRule{rule}, nil)
+	is := ownPort{Lacking: len(change.Added) > 0}
 	if fixed, ok := fixedPortOf(state, rule); ok {
-		is := ownPort{State: statusLabel{texts.Of("firewall.not_needed"), "status-orange"}, Says: []texts.Text{texts.Of("firewall.used_by_server", "purpose", purposeOf(fixed))}}
-		if !state.Active {
-			is.State = portOpenToAll
+		is.State = statusLabel{texts.Of("firewall.not_needed"), "status-orange"}
+		is.Says = []texts.Text{texts.Of("firewall.used_by_server", "purpose", purposeOf(fixed))}
+	}
+	switch {
+	case !state.Installed: // the page says on top what to do
+		return ownPort{State: portOpenToAll}
+	case !state.Active:
+		if is.State = portOpenToAll; is.Lacking {
+			is.Says = []texts.Text{texts.Of("firewall.lacking")}
 		}
 		return is
-	}
-	// The agent refuses such a rule, so no change brings it to the server.
-	withoutIPv6 := rule.From != nil && rule.From.Addr().Is6() && !state.IPv6
-	if withoutIPv6 && !letsInAll(state) {
-		return ownPort{State: portClosed, Says: []texts.Text{texts.Of("firewall.closed_without_ipv6")}}
+	case is.State.Label != nil:
+		return is
+	case rule.From != nil && rule.From.Addr().Is6() && !state.IPv6:
+		if is.State = portClosed; letsInAll(state) {
+			is.State = portOpenRest
+		}
+		is.Says = []texts.Text{texts.Of("firewall.closed_without_ipv6")}
+		return is
 	}
 	own := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && !e.Left && e.Is(rule) })
 	left := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Left && e.Is(rule) })
 	foreign := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && !e.Left && e.Is(rule) })
 	by, certain := api.ClosedBy(state.Rules, rule)
 	blocked := by >= 0 && by != own
-	var is ownPort
-	closed := false // certainly, by a rule
+	is.State = portOpen
 	switch {
 	case blocked && certain:
-		is.State, closed = portClosed, true
-		is.Says = append(is.Says, texts.Of("firewall.closed_by", "rule", state.Rules[by].Text))
+		is.State = portClosed
+		is.say(texts.Of("firewall.closed_by", "rule", state.Rules[by].Text))
 	case own < 0 && left >= 0:
-		is.State, is.Lacking = statusLabel{texts.Of("firewall.open_for_now"), "status-orange"}, true
-		is.Says = append(is.Says, texts.Of("firewall.only_left"))
+		is.State = statusLabel{texts.Of("firewall.open_for_now"), "status-orange"}
+		is.say(texts.Of("firewall.only_left"))
 	case own < 0 && foreign < 0:
-		is.State, is.Lacking = statusLabel{texts.Of("firewall.not_on_server"), "status-orange"}, true
-	case own >= 0 && !state.Rules[own].Opens(): // somebody has changed it
-		is.State, is.Lacking, closed = portClosed, true, true
+		is.State = statusLabel{texts.Of("firewall.not_on_server"), "status-orange"}
+	case own >= 0 && !state.Rules[own].Opens():
+		is.State = portClosed
+		is.say(texts.Of("firewall.changed_to_close"))
 	case onlyFor(state, rule) != "": // somebody has deleted the other half
-		is.State, is.Lacking = statusLabel{texts.Of("firewall.only_for", "kind", onlyFor(state, rule)), "status-orange"}, true
-	case blocked, !isFirewallOn(state) && !closedToOthers(state, rule): // nobody knows about the others
+		is.State = statusLabel{texts.Of("firewall.only_for", "kind", onlyFor(state, rule)), "status-orange"}
+	case blocked:
 		is.State = portUncertain
-	default:
-		is.State = portOpen
+	case own >= 0 && state.Rules[own].Action == "limit":
+		is.State = statusLabel{texts.Of("firewall.limited"), "status-orange"}
+		is.say(texts.Of("firewall.changed_to_limit"))
 	}
 	if blocked && !certain { // whatever else is wrong
-		is.Says = append(is.Says, texts.Of("firewall.maybe_closed_by", "rule", state.Rules[by].Text))
+		is.say(texts.Of("firewall.maybe_closed_by", "rule", state.Rules[by].Text))
 	}
-	if foreign >= 0 && !closed {
-		is.Says = append(is.Says, texts.Of("firewall.opened_by_other", "rule", entryName(state.Rules[foreign])))
+	if foreign >= 0 && !(blocked && certain) {
+		is.say(texts.Of("firewall.opened_by_other", "rule", entryName(state.Rules[foreign])))
 	}
-	is.Lacking = is.Lacking && !withoutIPv6
-	if !state.Active || letsInAll(state) && !closed && !blocked && (is.Lacking || !closedToOthers(state, rule)) {
-		if is.State, is.Says = portOpenToAll, nil; is.Lacking {
-			is.Says = []texts.Text{texts.Of("firewall.lacking")}
-		}
-	}
+	is.withOthers(state, rule)
 	return is
 }
 
-// closedToOthers reports whether a rule keeps out everybody whom this one does not let in, or whether it lets in everybody.
-func closedToOthers(state api.FirewallStatus, rule api.FirewallRule) bool {
-	if rule.From == nil {
-		return true
+func (is *ownPort) say(what texts.Text) { is.Says = append(is.Says, what) }
+
+// withOthers has the state of a port say it if others get in as well, whom the rule is not for.
+func (is *ownPort) withOthers(state api.FirewallStatus, rule api.FirewallRule) {
+	usual := is.State.Class == portOpen.Class
+	who := whoElse(state, rule)
+	switch {
+	case letsInAll(state) && who.insideIn && (who.byPolicy || is.Lacking):
+		if is.State, is.Says = portOpenToAll, nil; is.Lacking {
+			is.say(texts.Of("firewall.lacking"))
+		}
+	case letsInAll(state) && who.byPolicy:
+		is.State = portOpenRest
+	case who.unknown && usual:
+		is.State = portUncertain
 	}
-	rule.From = nil
-	_, certain := api.ClosedBy(state.Rules, rule)
-	return certain
+	if len(who.others) > 0 {
+		is.say(texts.Of("firewall.others_too", "rules", who.others))
+	}
+	if len(who.perhaps) > 0 {
+		is.say(texts.Of("firewall.others_perhaps", "rules", who.perhaps))
+	}
+	if len(who.others)+len(who.perhaps) > 0 && is.State.Class == portOpen.Class {
+		is.State = portOpenToo
+	}
+}
+
+// whoElse is about everybody whom a rule is not for.
+type whoElseGetsIn struct {
+	insideIn        bool         // whom the rule is for gets in for certain
+	byPolicy        bool         // others do because no rule closes the port
+	unknown         bool         // nobody knows whether they do because of that
+	others, perhaps []texts.Text // rules that let them in. Those of the panel for other addresses are rows of their own.
+}
+
+func whoElse(state api.FirewallStatus, rule api.FirewallRule) whoElseGetsIn {
+	who := whoElseGetsIn{insideIn: true}
+	var found []int
+	for _, span := range reach.Compare(state, state, rule) {
+		switch {
+		case span.Within(rule):
+			who.insideIn = who.insideIn && span.GetsIn()
+			continue
+		case span.StaysOut():
+			continue
+		case len(span.By) == 0:
+			who.byPolicy = who.byPolicy || span.GetsIn()
+			who.unknown = who.unknown || !span.GetsIn()
+		}
+		for _, i := range span.By {
+			if e := state.Rules[i]; !slices.Contains(found, i) && !(e.Own && e.Rule != nil && e.Rule.From != nil) {
+				found = append(found, i)
+			}
+		}
+	}
+	slices.Sort(found)
+	for _, i := range found {
+		if state.Rules[i].Match != nil {
+			who.others = append(who.others, ruleName(state.Rules[i]))
+		} else {
+			who.perhaps = append(who.perhaps, ruleName(state.Rules[i]))
+		}
+	}
+	return who
 }
 
 // onlyFor returns for which kind of address there are rules like this one, if there are none for the other, and otherwise "".
@@ -162,29 +224,4 @@ func purposeOf(port api.FixedPort) texts.Text {
 		return texts.Of("firewall.the_panel")
 	}
 	return texts.Verbatim(port.Purpose) // SSH
-}
-
-// comesAlong returns what the next change of the rules brings to the server besides what it is about: rules of the list that
-// the server lacks, and those that an earlier change was to delete. except is the rule that it is about, or nil. If known is
-// false, nobody knows what the server has.
-func comesAlong(state api.FirewallStatus, known bool, list store.FirewallRules, except *api.FirewallRule) (opens, closes []texts.Text) {
-	if !known || !state.Installed {
-		for _, rule := range list.Closing {
-			if except == nil || !rule.Same(*except) {
-				closes = append(closes, portTo(rule))
-			}
-		}
-		return nil, closes
-	}
-	for _, rule := range list.Rules {
-		if (except == nil || !rule.Same(*except)) && compareRule(state, rule.FirewallRule).Lacking {
-			opens = append(opens, portTo(rule.FirewallRule))
-		}
-	}
-	for _, rule := range list.Closing {
-		if (except == nil || !rule.Same(*except)) && slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && e.Opens() && e.Is(rule) }) {
-			closes = append(closes, portTo(rule))
-		}
-	}
-	return opens, closes
 }
