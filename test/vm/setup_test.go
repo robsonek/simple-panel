@@ -359,6 +359,9 @@ func etc(t *testing.T) map[string]string {
 			if errors.Is(err, fs.ErrNotExist) || path == panelDir || path == agentDir+"/updates" || path == agentDir+"/usage" {
 				return fs.SkipDir
 			}
+			if path == agentDir+"/usage.json" { // the agent counts the disks whenever it is time
+				return nil
+			}
 			if err != nil {
 				return err
 			}

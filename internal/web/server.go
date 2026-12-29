@@ -135,6 +135,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/tls/upload", s.uploadCertificate, destructive("Upload a certificate"), prepared(s.prepareUpload), inForm(s.askUploadAgain))
 	s.handle("GET /sites/{id}/access", s.siteAccessPage)
 	s.handle("POST /sites/{id}/access", s.changeAccess, largeForm(maxAccessBody), destructive("Change the access settings"), prepared(s.prepareAccess))
+	s.handle("GET /sites/{id}/access/now", s.siteAccessNow)
 	s.handle("GET /sites/{id}/access/cloudflare", s.siteCloudflare)
 	s.handle("POST /sites/{id}/access/password", s.setSitePassword, destructive("Set the password of the site"), prepared(s.prepareSitePassword), inForm(s.askSitePasswordAgain))
 	s.handle("POST /sites/{id}/access/password/delete", s.removeSitePassword, destructive("Remove the password of the site"), prepared(s.preparePasswordRemoval))
