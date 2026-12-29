@@ -214,12 +214,6 @@ func (p *panel) agree(question response) response {
 	panic("a question has a form")
 }
 
-// saved is change for a form that asks without a code what somebody means, and answers that.
-func (p *panel) saved(page response, path string, fields ...string) response {
-	p.t.Helper()
-	return p.agree(p.change(page, path, fields...))
-}
-
 // set brings the site to this network, in the panel and on the server.
 func (p *networkPanel) set(network api.NetworkSpec) {
 	p.t.Helper()
@@ -1179,7 +1173,7 @@ func TestOtherChangesKeepTheNetwork(t *testing.T) {
 		}
 		p.done()
 	}
-	p.saved(p.get(site+"/settings"), site+"/settings", "enabled", "-")
+	p.change(p.get(site+"/settings"), site+"/settings", "enabled", "-")
 	p.done()
 	wantText(t, "disabled", p.get(p.path), "The site is disabled. This still counts for its SSH sessions.", "Closed This site")
 }

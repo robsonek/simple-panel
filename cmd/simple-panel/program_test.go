@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -769,7 +770,7 @@ func TestASignalLongBeforeTheCommandIsThere(t *testing.T) {
 	if strings.Count(script, tells) != 1 {
 		t.Fatal("the script tells the command to end in another way")
 	}
-	p.write("run", strings.Replace(script, tells, tells+"\t\techo told >>\"$HOME/told\"\n", 1))
+	p.write("run", strings.Replace(script, tells, tells+"\t\techo \"$pid\" >>\"$HOME/told\"\n", 1))
 	p.start()
 	p.until("the start", func() bool { return p.read("logs/program-queue.state") == "runs" })
 	p.signals()
@@ -779,8 +780,10 @@ func TestASignalLongBeforeTheCommandIsThere(t *testing.T) {
 		t.Errorf("before the command is there, it was told %q, and the script has ended: %v", told, len(p.end) != 0)
 	}
 	p.write("go", "")
-	if code := p.ended(); code != 0 || p.read("told") != "told" {
-		t.Errorf("exit code %d, and the command was told %q", code, p.read("told"))
+	// The shell of the command can have started the program by then, but nothing in it asks for the signal yet: then both are told.
+	code, told := p.ended(), strings.Fields(p.read("told"))
+	if once := slices.Compact(slices.Sorted(slices.Values(told))); code != 0 || len(told) == 0 || len(once) != len(told) {
+		t.Errorf("exit code %d, and these processes were told: %q", code, told)
 	}
 	// It can be told before its first line, and then it does nothing at all.
 	if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {
