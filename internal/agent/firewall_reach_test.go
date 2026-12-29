@@ -61,10 +61,28 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 				}
 				s.halves["ufw "+text+comment] = half
 				if fields := strings.Fields(about); len(fields) == 1 && random.IntN(2) == 0 { // somebody has something else there
-					text = one("allow", "deny", "limit") + " " + about
-					s.rules = append(s.rules, text+" comment 'mine'")
-					s.halves["ufw "+text+" comment 'mine'"] = other
+					text = one("allow", "deny", "limit", "reject") + one("", "", " log") + " " + about
+					if note := one(" comment 'mine'", " comment 'simple-panel rule'", " comment 'simple-panel rule: x'", " comment 'simple-panel: SSH'"); !slices.Contains(s.rules, text+note) {
+						s.rules = append(s.rules, text+note)
+						s.halves["ufw "+text+note] = other
+					}
 				}
+			}
+		}
+		// ufw has a rule for everybody twice, and somebody can have changed each half for itself.
+		for _, port := range []string{"3000", "3001", "2222"} {
+			about := port + "/tcp"
+			if s.noIPv6 || have[about] || random.IntN(3) > 0 {
+				continue
+			}
+			have[about] = true
+			for _, half := range []string{"4", "6"} {
+				line := one("allow", "allow", "limit", "deny", "reject") + one("", "", " log") + " " + about + one("", " comment 'mine'", " comment 'simple-panel rule'", " comment 'simple-panel rule'", " comment 'simple-panel rule: x'", " comment 'simple-panel: SSH'")
+				if random.IntN(6) == 0 || slices.Contains(s.rules, line) {
+					continue // it is missing, or both are the same
+				}
+				s.rules = slices.Insert(s.rules, len(setupRules)+random.IntN(len(s.rules)-len(setupRules)+1), line)
+				s.halves["ufw "+line] = half
 			}
 		}
 		// It prints the rules for IPv6 only after all others.
@@ -137,6 +155,12 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 				if span.Before != span.After {
 					t.Errorf("port %s, from %s: %03b was said, and it is %03b", r.Port, span.First, span.Before, span.After)
 				}
+			}
+		}
+		for _, e := range before.Rules {
+			if e.Own && e.Rule != nil && !e.Opens() && !slices.ContainsFunc(wanted, e.Is) &&
+				!slices.ContainsFunc(s.stored().Rules, func(line string) bool { return strings.HasPrefix(line, e.Text+" comment ") }) {
+				t.Errorf("somebody has made %q close a port, and it is gone", e.Text)
 			}
 		}
 		// What was added and removed is what makes the difference: a change without any does nothing.
