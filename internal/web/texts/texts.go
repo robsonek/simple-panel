@@ -248,6 +248,7 @@ type Language struct {
 	lacks             []string
 	notes             map[string]string // of notesFile
 	outdated, unnoted []string
+	aside             map[string]*entry // the translations of both, which no page shows
 	between           map[separator]string
 }
 

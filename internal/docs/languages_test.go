@@ -29,6 +29,11 @@ func polish(t *testing.T) *texts.Language {
 		t.Fatal(err)
 	}
 	files["pl/language.json"] = files["en/language.json"]
+	notes, err := texts.Translated(files, "pl", func(key string, _ bool) bool { return key != "common.cancel" }) // which counts all the same
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["pl/translated.json"] = &fstest.MapFile{Data: notes}
 	l, err := texts.Open(files, "pl")
 	if err != nil {
 		t.Fatal(err)
