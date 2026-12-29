@@ -31,6 +31,7 @@ type visit struct {
 	addr    netip.Addr
 	session *auth.Session // nil on public routes and before the check
 	again   bool          // the page of loadAgain has asked for this
+	spoken  *spoken       // see languageOf
 
 	// The answer of the agent about all sites, which several parts of a page need.
 	checking   sync.Once
@@ -77,11 +78,12 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		header.Set("Referrer-Policy", "same-origin")
 	}
-	header.Set("Cache-Control", "no-store") // static files replace it
+	header.Set("Cache-Control", "no-store") // static files replace it, and the next one
+	header.Set("Vary", "Accept-Language, Cookie")
 
 	addr, err := clientAddr(r)
 	again := navigates(r) && askedAgain(w, r)
-	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{addr: addr, again: again}))
+	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{addr: addr, again: again, spoken: s.speak(r, "")}))
 	defer func() {
 		switch v := recover(); v {
 		case nil:
@@ -213,7 +215,7 @@ func toLogin(w http.ResponseWriter, r *http.Request) {
 // The address must be there: without it, Chrome loads nothing if the one in its bar has a "#". What
 // comes after that is lost, because no browser sends it.
 const againPage = `<!doctype html>
-<html lang="%s">
+<html lang="%s" dir="%s">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="0; url=%s">
@@ -236,8 +238,15 @@ func loadAgain(w http.ResponseWriter, r *http.Request) bool {
 	}
 	http.SetCookie(w, againMark(10))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	say := func(text texts.Text) string { return html.EscapeString(texts.InEnglish(text)) }
-	_, _ = fmt.Fprintf(w, againPage, texts.English().Tag, html.EscapeString(r.URL.RequestURI()),
+	language := languageOf(r)
+	say := func(text texts.Text) string {
+		words, err := language.Plain(text)
+		if err != nil {
+			words = texts.InEnglish(text) // which says so if it cannot be written either
+		}
+		return html.EscapeString(words)
+	}
+	_, _ = fmt.Fprintf(w, againPage, language.Tag, language.Direction, html.EscapeString(r.URL.RequestURI()),
 		say(texts.Of("layout.one_moment")), say(texts.Of("layout.loads_again")), say(texts.Of("layout.load_again"))) // whoever has left does not need it
 	return true
 }

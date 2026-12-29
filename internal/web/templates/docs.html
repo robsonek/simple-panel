@@ -1,14 +1,15 @@
 {{define "content" -}}
 {{with .Data -}}
+{{if ne language "en"}}<p class="lead-text">{{text "docs.in_english"}}</p>{{end}}
 <div class="docs">
   <p class="docs-jump"><a href="#docs-pages">{{text "docs.all_pages"}}</a></p>
-  <article class="card"><div class="card-body docs-text">
+  <article class="card" lang="en" dir="ltr"><div class="card-body docs-text">
 {{.Page.HTML}}  </div></article>
   {{$current := .Page -}}
   <nav class="card docs-pages" id="docs-pages" aria-label="{{text "docs.documentation"}}"><div class="card-body">
     {{range .Chapters -}}
-    <h2>{{.Title}}</h2>
-    <ul>
+    <h2 lang="en">{{.Title}}</h2>
+    <ul lang="en">
       {{range .Pages -}}
       <li><a href="{{.Link}}"{{if eq .Name $current.Name}} aria-current="page"{{end}}>{{.Title}}</a>
         {{- if and (eq .Name $current.Name) .Sections}}

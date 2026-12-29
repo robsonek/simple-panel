@@ -202,12 +202,13 @@ func TestANoteWaitsUntilAPageHasShownIt(t *testing.T) {
 
 	// The page Account, which cannot be made at first. All its notes come in this way.
 	account := p.said.add(p.session().ID(), "/account", texts.Of("account.changed"), p.now())
-	broken := p.pages["account"]
-	delete(p.pages, "account")
+	pages := p.languages[0].ready().pages
+	whole := pages["account"]
+	delete(pages, "account")
 	if page := p.get(account); page.StatusCode != http.StatusInternalServerError {
 		t.Errorf("without its template: %d", page.StatusCode)
 	}
-	p.pages["account"] = broken
+	pages["account"] = whole
 	if first, second := p.get(account), p.get(account); !strings.Contains(first.text(), "Password changed.") || strings.Contains(second.text(), "Password changed.") {
 		t.Errorf("the first time: %s\nthe second time: %s", first.text(), second.text())
 	}

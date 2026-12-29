@@ -301,5 +301,5 @@ func oneReason(text string) texts.Text {
 			sentences = append(sentences, line)
 		}
 	}
-	return texts.Verbatim(strings.Join(sentences, " "))
+	return texts.OnlyEnglish(strings.Join(sentences, " "))
 }

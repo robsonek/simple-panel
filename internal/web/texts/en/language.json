@@ -1,4 +1,7 @@
 {
+  "name": "English",
+  "direction": "ltr",
+  "finished": "yes",
   "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
   "day": "{day} {month} {year}",
   "time": "{day} {month} {year}, {clock} UTC",

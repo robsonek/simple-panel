@@ -353,7 +353,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 	} {
 		p := newAccessServer(t, tt.access, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
 		p.agentHas(func() { tt.change(p) })
-		p.pages = loadPages(p.static, anotherLanguage(t))
+		p.speaks(anotherLanguage(t))
 		pages := []response{p.get(p.path), p.get(p.path + "?now=1"), p.get(p.path + "/now"), p.get(p.path + "/cloudflare")}
 		for i, page := range pages {
 			if page.StatusCode != 200 {
@@ -383,7 +383,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 				content = before + after
 			}
 			// What the rules for an address, a redirect and a name say is the same everywhere in the panel, and English.
-			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set:", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
+			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
 				if !slices.ContainsFunc(found, func(text string) bool { return strings.Contains(text, "user name must have") }) || len(found) > 1 {
 					t.Errorf("%s, in English: %q", name, found)
 				}

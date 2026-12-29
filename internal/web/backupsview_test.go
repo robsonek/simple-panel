@@ -733,7 +733,7 @@ func TestTheBackupsPageInAnotherLanguage(t *testing.T) {
 	}
 	panel := func() *serverPanel {
 		p := calmBackups(t)
-		p.pages = loadPages(p.static, anotherLanguage(t))
+		p.speaks(anotherLanguage(t))
 		return p
 	}
 	// What the agent says is the same in every language.
@@ -932,7 +932,7 @@ func TestTheBackupsOfASiteInAnotherLanguage(t *testing.T) {
 		}
 	}
 	p := newBackupPanel(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	path := sitePath(p.activeSite("a.example")) + "/backups"
 	look("no backup yet", p.get(path), 200)
 	began := p.time.Add(-3 * time.Hour)
@@ -982,7 +982,7 @@ func TestTheBackupsOfASiteInAnotherLanguage(t *testing.T) {
 	look("without a backup", p.get(path), 200)
 
 	q := newBackupPanel(t)
-	q.pages = p.pages
+	q.languages = p.languages
 	title := func(name string, page response) { // the title of a job is the same in every language
 		t.Helper()
 		page.body = strings.ReplaceAll(page.body, q.lastTitle(t), "")

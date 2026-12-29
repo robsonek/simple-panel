@@ -1047,7 +1047,7 @@ func TestTheTabRedisInAnotherLanguage(t *testing.T) {
 			p := newRedisPanel(t)
 			_, path := p.open("kind", kind)
 			change(p, path)
-			p.pages = loadPages(p.static, anotherLanguage(t))
+			p.speaks(anotherLanguage(t))
 			page := p.get(path)
 			pages := []response{page}
 			// Whatever a form says if it is refused. Otherwise it leads to a question, whose page has tests of its own, or to a job.

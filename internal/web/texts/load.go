@@ -11,11 +11,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
 
-const source = "en"
+const (
+	source  = "en"
+	ownFile = "language.json"
+)
 
 // entry is one text of a language.
 type entry struct {
@@ -40,6 +44,9 @@ var own = map[string][]string{
 	"language.size_unknown":   nil, // in place of a size
 	"language.percent":        {"number"},
 	"language.quoted":         {"words"}, // a name in quotation marks
+	"language.name":           nil,       // as it calls itself
+	"language.direction":      nil,       // "ltr", or "rtl" if it is written from right to left
+	"language.finished":       nil,       // "yes" if the panel offers it to everybody, or "no"
 }
 
 // Own reports whether this package uses a text itself.
@@ -86,8 +93,20 @@ func (l *Language) checkOwn() error {
 	if err := l.checkNumbers(); err != nil {
 		return err
 	}
+	l.Name, l.Direction = l.own("name"), l.own("direction")
+	if l.Direction != "ltr" && l.Direction != "rtl" {
+		return fmt.Errorf("%s: language.direction is %q, and can be ltr or rtl", l.Tag, l.Direction)
+	}
+	finished := l.own("finished")
+	if finished != "yes" && finished != "no" {
+		return fmt.Errorf("%s: language.finished is %q, and can be yes or no", l.Tag, finished)
+	}
+	l.Finished = finished == "yes"
 	return l.writeOwn()
 }
+
+// own returns a text of language.json that has no values, once checkOwn has looked at it.
+func (l *Language) own(name string) string { return l.entries["language."+name].forms[""][0].text }
 
 // writeOwn writes each text that this package needs once, as the pages do, so that one that cannot be written is
 // found at the start and not on a page.
@@ -116,32 +135,71 @@ func (l *Language) writeOwn() error {
 // read, or one of another language that has other values, links or code than the English one, or that
 // English does not have. What another language lacks is English there, but for language.json.
 func Load(files fs.FS) (map[string]*Language, error) {
-	english, err := loadLanguage(files, source)
+	english, err := loadEnglish(files)
 	if err != nil {
 		return nil, err
 	}
-	if err := english.checkOwn(); err != nil {
-		return nil, err
-	}
 	languages := map[string]*Language{source: english}
-	dirs, err := fs.ReadDir(files, ".")
+	tags, err := otherTags(files)
 	if err != nil {
 		return nil, err
 	}
 	var wrong []error
-	for _, dir := range dirs {
-		if dir.Name() == source {
-			continue
+	for _, tag := range tags {
+		l, err := loadOther(files, tag, english)
+		wrong = append(wrong, err)
+		if l != nil {
+			languages[tag] = l
 		}
-		l, err := loadLanguage(files, dir.Name())
+	}
+	return languages, errors.Join(wrong...)
+}
+
+func otherTags(files fs.FS) (tags []string, err error) {
+	dirs, err := fs.ReadDir(files, ".")
+	for _, dir := range dirs {
+		if dir.Name() != source {
+			tags = append(tags, dir.Name())
+		}
+	}
+	return tags, err
+}
+
+func loadEnglish(files fs.FS) (*Language, error) {
+	english, err := loadLanguage(files, source, "")
+	if err != nil {
+		return nil, err
+	}
+	return english, english.checkOwn()
+}
+
+// loadOther returns a language although something is wrong with it, or nil if it cannot be read at all.
+func loadOther(files fs.FS, tag string, english *Language) (*Language, error) {
+	l, err := loadLanguage(files, tag, "")
+	if err != nil {
+		return nil, err
+	}
+	return l, errors.Join(l.checkOwn(), l.follow(english))
+}
+
+// choices is Choices for these files.
+func choices(files fs.FS, english *Language) ([]Choice, error) {
+	all := []Choice{{english.About, func() (*Language, error) { return english, nil }}}
+	tags, err := otherTags(files)
+	wrong := []error{err}
+	for _, tag := range tags {
+		// Only what it says about itself. All of it would take as long as English for each of them, whether somebody uses it or not.
+		l, err := loadLanguage(files, tag, ownFile)
+		if err == nil {
+			err = l.checkOwn()
+		}
 		if err != nil {
 			wrong = append(wrong, err)
 			continue
 		}
-		wrong = append(wrong, l.checkOwn(), l.follow(english))
-		languages[l.Tag] = l
+		all = append(all, Choice{l.About, sync.OnceValues(func() (*Language, error) { return loadOther(files, tag, english) })})
 	}
-	return languages, errors.Join(wrong...)
+	return all, errors.Join(wrong...)
 }
 
 // follow compares a language with the English one, and takes from that what is missing.
@@ -163,8 +221,10 @@ func (l *Language) follow(english *Language) error {
 	for key, e := range english.entries {
 		if l.entries[key] == nil {
 			l.entries[key] = e // which stays English in all: plurals, months, and other texts in it
+			l.lacks = append(l.lacks, key)
 		}
 	}
+	slices.Sort(l.lacks)
 	return errors.Join(wrong...)
 }
 
@@ -175,18 +235,22 @@ var (
 	markup = regexp.MustCompile(`<[A-Za-z/!]|&#?[A-Za-z0-9]+;`)
 )
 
-func loadLanguage(files fs.FS, dir string) (*Language, error) {
+// loadLanguage reads a language, or only one of its files.
+func loadLanguage(files fs.FS, dir, only string) (*Language, error) {
 	rule, ok := pluralOf(dir)
 	if !tag.MatchString(dir) || !ok {
 		return nil, fmt.Errorf("%s: this is no language with a rule in plurals.go", dir)
 	}
-	l := &Language{Tag: dir, entries: map[string]*entry{}}
+	l := &Language{About: About{Tag: dir}, entries: map[string]*entry{}}
 	list, err := fs.ReadDir(files, dir)
 	if err != nil {
 		return nil, err
 	}
 	var wrong []error
 	for _, file := range list {
+		if only != "" && file.Name() != only {
+			continue
+		}
 		path := dir + "/" + file.Name()
 		page, isJSON := strings.CutSuffix(file.Name(), ".json")
 		if !isJSON || !name.MatchString(page) {

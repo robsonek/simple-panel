@@ -230,7 +230,7 @@ id="{{or .id .name}}" name="{{.name}}"
   <ul class="drift mt-0">{{range .Repair}}<li>{{say (updateLine .)}}</li>{{end}}</ul>
 </details>
 {{- else if .RepairProblem -}}
-<p class="mb-0">{{text "server.repair_unknown" "reason" .RepairProblem}}</p>
+<p class="mb-0">{{text "server.repair_unknown" "reason" (english .RepairProblem)}}</p>
 {{- else -}}
 <p class="mb-0">{{text "server.repair_only"}}</p>
 {{- end}}

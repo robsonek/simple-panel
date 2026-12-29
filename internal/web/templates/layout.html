@@ -1,6 +1,6 @@
 {{define "layout" -}}
 <!doctype html>
-<html lang="{{language}}">
+<html lang="{{language}}"{{if eq direction "rtl"}} dir="rtl"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -35,7 +35,8 @@
   data-time="{{text "language.time" "day" "%d" "month" "%m" "year" "%y" "clock" "%c"}}"></script>
 <script src="{{static "vendor/htmx/htmx.min.js"}}" defer></script>
 </head>
-<body>
+{{/* What this page loads later comes in its language, whatever somebody has chosen in another tab meanwhile. */ -}}
+<body hx-headers='{"Page-Language":"{{language}}"}'>
 {{- $page := .}}
 <a class="skip-link" href="#main">{{text "layout.skip"}}</a>
 {{if .Session -}}
@@ -49,7 +50,7 @@
     </nav>
     <div class="header-end">
       {{/* In a new tab, because what is typed into a form would be gone after the way back. */ -}}
-      {{with .Help}}<a class="header-help" href="{{docs .}}" target="_blank" rel="noopener">{{text "layout.help"}}<span class="visually-hidden"> {{text "layout.help_about"}}</span></a>{{end}}
+      {{with .Help}}<a class="header-help" href="{{docs .}}" target="_blank" rel="noopener"{{if ne language "en"}} hreflang="en" title="{{text "layout.help_in_english"}}"{{end}}>{{text "layout.help"}}<span class="visually-hidden"> {{text "layout.help_about"}}</span></a>{{end}}
       <details class="user-menu">
         <summary class="btn btn-sm"><span class="visually-hidden">{{text "layout.signed_in_as"}} </span><span class="user-name">{{.Session.Login}}</span></summary>
         <div class="user-menu-content">

@@ -494,7 +494,7 @@ func TestTheOverviewInAnotherLanguage(t *testing.T) {
 	for name, change := range troubles {
 		p := newCalmSite(t)
 		change(p)
-		p.pages = loadPages(p.static, english)
+		p.speaks(english)
 		pages := map[string]response{"the page": p.get(sitePath(p.site)), "what it loads": p.get(sitePath(p.site) + "/server")}
 		for what, page := range pages {
 			values := []string{"shop.example", "www.shop.example", p.site.Spec.User.String(), "curl https://x/?key=" + canary, canary, "https", "http", "UTC", "KB", "queue", "main", "second", "shop", "bot", "robot", "no", "No", "SHA",

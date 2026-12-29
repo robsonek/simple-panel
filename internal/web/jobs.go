@@ -222,7 +222,7 @@ func (s *server) jobPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, "job", texts.Verbatim(view.Title), view)
+	return s.render(w, r, http.StatusOK, "job", texts.OnlyEnglish(view.Title), view)
 }
 
 // jobProgress returns the part of the job page that changes, or no content if
@@ -237,5 +237,5 @@ func (s *server) jobProgress(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	view.Fragment = true
-	return s.renderBlock(w, "job", "job-progress", view)
+	return s.renderBlock(w, r, "job", "job-progress", view)
 }
