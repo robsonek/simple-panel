@@ -20,7 +20,7 @@ import (
 const fsopUsage = `usage: simple-panel fsop mkdir-all  DIR PATH MODE
        simple-panel fsop write-file DIR PATH MODE SIZE  (content on stdin)
        simple-panel fsop read-tail  DIR PATH LIMIT      (content on stdout)
-       simple-panel fsop read-tails DIR PATH LIMIT NAME...  (files in PATH; each as its size or "-", a newline and the content)
+       simple-panel fsop read-tails DIR PATH LIMIT NAME...  (files in PATH; each as its size, "-" if there is none or "?" if it cannot be read, a newline and the content)
        simple-panel fsop remove     DIR PATH
        simple-panel fsop is-empty   DIR PATH            ("yes" or "no" on stdout)
        simple-panel fsop extract    DIR .               (tar archive on stdin)
@@ -186,7 +186,7 @@ func writeFile(dir *os.Root, name string, mode fs.FileMode, size int64, stdin io
 }
 
 // readTails is readTail for files of a directory. Each has a line with its size before it, or with
-// "-" if it cannot be read.
+// "-" if there is no such file and "?" if it cannot be read.
 func readTails(root *os.Root, path string, names []string, limit int64, stdout io.Writer) error {
 	dir, err := root.OpenRoot(path + "/.")
 	missing := errors.Is(err, fs.ErrNotExist)
@@ -199,10 +199,15 @@ func readTails(root *os.Root, path string, names []string, limit int64, stdout i
 	for _, name := range names {
 		var content bytes.Buffer
 		line := "-"
-		if !missing && readTail(dir, name, limit, &content) == nil {
-			line = strconv.Itoa(content.Len())
-		} else {
-			content.Reset()
+		if !missing {
+			switch err := readTail(dir, name, limit, &content); {
+			case err == nil:
+				line = strconv.Itoa(content.Len())
+			case errors.Is(err, fs.ErrNotExist):
+			default:
+				line = "?"
+				content.Reset()
+			}
 		}
 		if _, err := fmt.Fprintf(stdout, "%s\n%s", line, content.Bytes()); err != nil {
 			return err

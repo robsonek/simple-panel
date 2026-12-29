@@ -705,6 +705,48 @@ func TestRedisWithoutTheSettingsOfTheBackup(t *testing.T) {
 	wantText(t, "the same", p.get(path), "main Running")
 }
 
+// Whoever confirms that all is kept has not confirmed that something goes. The server is asked before the question is compared
+// with the one that was read, and once more before the job.
+func TestOnlyWhatWasConfirmedIsDoneToRedis(t *testing.T) {
+	queue, cache := running(mainRedis, 64, true, 60), running(mainRedis, 128, false, 1)
+	raised, unlimited := queue, queue // by the site, with CONFIG SET, which changes no settings
+	raised.LimitBytes, raised.Altered = 500*megabyte, true
+	unlimited.LimitBytes, unlimited.Altered = 0, true
+	for name, tt := range map[string]struct {
+		action string
+		first  api.RedisInstanceStatus
+		then   func(p *redisPanel) // at the last moment
+		does   bool
+	}{
+		"save, nothing changes":            {"/main", queue, func(*redisPanel) {}, true},
+		"save, and the limit is higher":    {"/main", queue, func(p *redisPanel) { p.onServer(raised) }, false},
+		"save, and there is no limit":      {"/main", queue, func(p *redisPanel) { p.onServer(unlimited) }, false},
+		"save, and the limit is back":      {"/main", raised, func(p *redisPanel) { p.onServer(queue) }, false},
+		"apply, nothing changes":           {"/apply", queue, func(*redisPanel) {}, true},
+		"apply, and the limit is higher":   {"/apply", queue, func(p *redisPanel) { p.onServer(raised) }, false},
+		"apply, and the server has it":     {"/apply", queue, func(p *redisPanel) { p.onServer(cache) }, false},
+		"remove, nothing changes":          {"/main/remove", cache, func(*redisPanel) {}, true},
+		"remove, and nobody knows of what": {"/main/remove", cache, func(p *redisPanel) { p.answers(false) }, false},
+	} {
+		p := newRedisPanel(t)
+		_, path := p.open()
+		p.add(path, cache)
+		p.onServer(tt.first)
+		question, jobs := p.send(p.get(path), path+tt.action), p.jobs()
+		inner, asked := p.agent, new(atomic.Int32)
+		p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+			if op == api.OpRedisStatus && asked.Add(1) == 3 { // the first two are for the question
+				tt.then(p)
+			}
+			return inner(op, req, progress)
+		})
+		res := p.confirm(question)
+		if (res.StatusCode == 303) != tt.does || (p.jobs() != jobs) != tt.does || !tt.does && res.StatusCode != 409 {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+}
+
 // While the only one goes, its row is there, and what is offered is a first one again.
 func TestTheOnlyRedisThatGoes(t *testing.T) {
 	p := newRedisPanel(t)

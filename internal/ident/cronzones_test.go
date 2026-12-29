@@ -140,7 +140,7 @@ func TestStartsOfCronJobsInAllTimeZones(t *testing.T) {
 						due = one.at
 						break
 					}
-					if got, ok := parsed[text].DueBy(from, until); ok != !due.IsZero() || ok && !got.Equal(due) {
+					if got, ok := parsed[text].DueBy(from, until); ok != !due.IsZero() || ok && !got.Equal(due) || !ok && !got.IsZero() {
 						t.Errorf("%s, %s, from %v until %v: due %v, %v, want %v", name, text, from, until, got, ok, due.In(zone))
 					}
 					// Nothing is said once one of the times is on a day on which the clocks change, whether it comes or not.
@@ -169,7 +169,7 @@ func TestStartsOfCronJobsInAllTimeZones(t *testing.T) {
 					if next.IsZero() {
 						continue // after the days that are here
 					}
-					if got, ok := parsed[text].Next(from); ok != (next.Unix() != 1) || ok && !got.Equal(next) {
+					if got, ok := parsed[text].Next(from); ok != (next.Unix() != 1) || ok && !got.Equal(next) || !ok && !got.IsZero() {
 						t.Errorf("%s, %s, after %v: next %v, %v, want %v", name, text, from, got, ok, next.In(zone))
 					}
 				}

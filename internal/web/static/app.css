@@ -383,6 +383,14 @@ fieldset + fieldset:not([hidden]) {
 	overflow-wrap: anywhere;
 }
 
+/* What somebody has written is shown as it is: two spaces within the quotes of a command are not one. */
+:not(pre) > code,
+p.question,
+.question > li,
+.audit-table td {
+	white-space: pre-wrap;
+}
+
 /* Sites */
 
 .tabs {

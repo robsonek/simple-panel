@@ -495,7 +495,7 @@ func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
 		for _, name := range c.Args[5:] {
 			data, err := os.ReadFile(filepath.Join(path, name))
 			if err != nil {
-				out.WriteString("-\n")
+				out.WriteString(map[bool]string{true: "-\n", false: "?\n"}[errors.Is(err, fs.ErrNotExist)])
 				continue
 			}
 			data = data[max(0, len(data)-limit):]
