@@ -51,7 +51,7 @@ func (v *visitor) frame(part string) (string, error) {
 }
 
 // keepNotice makes the notice out of the page for an address that does not exist, which has nothing
-// but the menu and a sentence.
+// but the menu, a sentence and the end of each page.
 func (v *visitor) keepNotice(ctx context.Context) error {
 	page, err := v.get(ctx, "/nothing", http.StatusNotFound)
 	if err != nil {

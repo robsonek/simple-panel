@@ -3,7 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
-	"html/template"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -41,12 +41,12 @@ func TestWhatIsNotAsUsualStaysUnfolded(t *testing.T) { runScript(t, "loaded_test
 // scriptWords returns what the layout gives app.js to say, as the script has it: under data-not-copied it finds notCopied.
 func scriptWords(t *testing.T, language *texts.Language) map[string]string {
 	t.Helper()
-	var layout strings.Builder
-	if err := errorPageIn(t, language).ExecuteTemplate(&layout, "layout", page{Title: texts.Of("error.title_failed"), Data: errorPage{Text: texts.Of("error.failed")}}); err != nil {
+	layout, err := newSpoken(language, englishPages().pages, slog.Default()).make("error", "layout", page{Title: texts.Of("error.title_failed"), Data: errorPage{Text: texts.Of("error.failed")}})
+	if err != nil {
 		t.Fatal(err)
 	}
 	words := map[string]string{}
-	for n := range (response{body: layout.String()}).nodes() {
+	for n := range (response{body: string(layout)}).nodes() {
 		if !strings.HasSuffix(attr(n, "src"), "/app.js") {
 			continue
 		}
@@ -128,13 +128,4 @@ func programInPath(name string) string {
 		}
 	}
 	return ""
-}
-
-func errorPageIn(t *testing.T, language *texts.Language) *template.Template {
-	t.Helper()
-	page, err := loadPages(loadStatic(), language).get("error")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return page
 }

@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"reflect"
 	"regexp"
@@ -73,6 +74,15 @@ type Choice struct {
 // Choices returns all languages of the program, also those that are not finished: English first, and the others by their tags.
 // The error is about those that are left out because something is wrong with them.
 var Choices = sync.OnceValues(func() ([]Choice, error) { return choices(files, English()) })
+
+// ChoicesIn is Choices for other files. The tests make languages with it.
+func ChoicesIn(files fs.FS) ([]Choice, error) {
+	english, err := loadEnglish(files)
+	if err != nil {
+		return nil, err
+	}
+	return choices(files, english)
+}
 
 // Text is a text that is not written in any language yet. nil is none, which is false in a template.
 type Text interface {
@@ -285,6 +295,7 @@ func inEnglish(english *Language, shown any, test bool) string {
 type Language struct {
 	About
 	entries                 map[string]*entry
+	packed                  *packed // nil if entries has all texts
 	lacks                   []string
 	notes                   map[string]string // of notesFile
 	gone, outdated, unnoted []string
@@ -297,7 +308,8 @@ func (l *Language) Lacks() []string { return l.lacks }
 
 // Percent is how much of the texts is there in the language. It is only 100 if nothing is English.
 func (l *Language) Percent() int {
-	return (len(l.entries) - len(l.lacks) - len(l.outdated) - len(l.unnoted)) * 100 / len(l.entries)
+	all := len(l.keys())
+	return (all - len(l.lacks) - len(l.outdated) - len(l.unnoted)) * 100 / all
 }
 
 // HTML writes a Text, or a string that is the same in every language. Whatever the values are, they
@@ -315,6 +327,17 @@ func (l *Language) Text(key string, pairs ...any) (template.HTML, error) {
 	return l.HTML(Of(key, pairs...))
 }
 
+// Now is the language in which something is being written, for templates that all languages have together.
+type Now func() *Language
+
+// HTML is that of the language.
+func (now Now) HTML(shown any) (template.HTML, error) { return now().HTML(shown) }
+
+// Text is that of the language.
+func (now Now) Text(key string, pairs ...any) (template.HTML, error) {
+	return now().Text(key, pairs...)
+}
+
 // Plain is HTML without marks and without escaping, for the title of a page and for a mail.
 func (l *Language) Plain(shown any) (string, error) { return l.write(shown, false) }
 
@@ -327,8 +350,8 @@ func (l *Language) Time(t time.Time) (string, error) { return l.date("language.t
 // Names returns the names of the values that each text takes, by its key.
 func (l *Language) Names() map[string][]string {
 	names := map[string][]string{}
-	for key, e := range l.entries {
-		names[key] = e.names
+	for _, key := range l.keys() {
+		names[key] = l.entry(key).names
 	}
 	return names
 }
@@ -463,7 +486,7 @@ func (w *writer) keyed(k *keyed, titled bool) error {
 
 // find returns the text with a key, in the form for its number.
 func (w *writer) find(k *keyed) (e *entry, parts []part, values map[string]any, err error) {
-	if e = w.language.entries[k.key]; e == nil {
+	if e = w.language.entry(k.key); e == nil {
 		return nil, nil, nil, fmt.Errorf("texts: there is no text %q", k.key)
 	}
 	if values, err = e.values(k.pairs); err != nil {

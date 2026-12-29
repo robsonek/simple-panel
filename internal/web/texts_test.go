@@ -678,16 +678,16 @@ func TestValuesInTextsAreEscaped(t *testing.T) {
 		"field":        map[string]any{"name": "x", "label": texts.Verbatim(evil), "title": evil, "hint": evil, "error": texts.Verbatim(evil)},
 		"alert":        map[string]any{"kind": "info", "text": texts.Of("sites_list.requested", "setting", evil)},
 	} {
-		var b strings.Builder
 		page, err := p.languages[0].ready().pages.get("sites_list")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := page.ExecuteTemplate(&b, name, data); err != nil {
+		made, err := page.write(texts.English(), name, data)
+		if err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if strings.Contains(b.String(), "<img") || !strings.Contains(b.String(), "&lt;img") {
-			t.Errorf("%s: %s", name, b.String())
+		if strings.Contains(string(made), "<img") || !strings.Contains(string(made), "&lt;img") {
+			t.Errorf("%s: %s", name, made)
 		}
 	}
 }

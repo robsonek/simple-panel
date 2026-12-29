@@ -148,8 +148,9 @@ func newPanel(t *testing.T) *panel {
 // speaks has the panel offer only these languages. Whatever a browser wants, it gets the first if that is not among them.
 func (p *panel) speaks(languages ...*texts.Language) {
 	p.languages = nil
+	pages := loadPages(p.static) // not those of all other tests
 	for _, l := range languages {
-		p.languages = append(p.languages, offer{l.About, sync.OnceValue(func() *spoken { return newSpoken(p.static, l, p.Log) })})
+		p.languages = append(p.languages, offer{l.About, sync.OnceValue(func() *spoken { return newSpoken(l, pages, p.Log) })})
 	}
 }
 
@@ -412,6 +413,11 @@ func (p *panel) send(r *http.Request) response {
 				p.t.Errorf("%s %s: a point of the question has no title: %s", r.Method, r.URL, textOf(n))
 			}
 		}
+		for n := range res.nodes() {
+			if fields := formFields(n); (fields[confirmPasskeyField] || fields[readField] || fields[codeField]) && !fields[languageField] {
+				p.t.Errorf("%s %s: the form to %s takes an answer and does not say its language", r.Method, r.URL, attr(n, "action"))
+			}
+		}
 		if problem := notAsSigned(res); problem != "" {
 			p.t.Errorf("%s %s: %s", r.Method, r.URL, problem)
 		}
@@ -429,6 +435,17 @@ func (p *panel) send(r *http.Request) response {
 		}
 	}
 	return res
+}
+
+// formFields returns the names of the fields of a form, and nothing for any other element.
+func formFields(form *html.Node) map[string]bool {
+	fields := map[string]bool{}
+	if form.Data == "form" {
+		for n := range form.Descendants() {
+			fields[attr(n, "name")] = true
+		}
+	}
+	return fields
 }
 
 // beginsBold reports whether the first words of an element are bold, also if they are marked as English.

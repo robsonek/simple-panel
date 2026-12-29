@@ -42,6 +42,8 @@ If the target has `https`, its certificate has to be valid. Turn on **Accept any
 
 The tab **Overview** says at a glance whether the site is well. **On the server** has a word for the site as a whole, and below it a row for each tab with what that tab says. A row leads to its tab, which has the details and the buttons.
 
+On a phone, the tabs of a site are folded into one line with the name of the present one. Tap it to see the others.
+
 If something is wrong or not certain, the word is about the worst of all that the site and its tabs have to say, and the sentences beside it name the tabs.
 
 - **"In order":** the server matches the settings, and nothing on any tab needs you.

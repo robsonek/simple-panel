@@ -12,7 +12,7 @@
   "site_source": "Quellcode",
   "site_install": "Installieren",
   "site_language": "Sprache:",
-  "site_version": "Hier geht es um simple-panel {version}. Das Panel auf Ihrem Server enthält die Seiten für seine eigene Version: Wählen Sie Dokumentation in seinem Menü.",
+  "site_version": "Hier geht es um simple-panel {version}. Das Panel auf Ihrem Server enthält die Seiten für seine eigene Version: Wählen Sie Dokumentation unten auf seinen Seiten.",
   "site_no_version": "Hier geht es um eine Version von simple-panel, die noch nicht veröffentlicht ist.",
   "demo_title": "{title}, Demo",
   "demo_message": "Das ist eine Demo, deshalb geschieht nichts. [Das Panel installieren](installation)",
