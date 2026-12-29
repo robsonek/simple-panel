@@ -98,7 +98,11 @@ func checkUpgradeIsolation(t *testing.T, spec api.SiteSpec, uid uint32) {
 		state.Problem != "" || len(state.Network.Ports) != 0 || len(state.Network.Networks) != 0 {
 		t.Error("expected a closed site with its network rules loaded and no exceptions")
 	}
-	if page := newBrowser(clientIP(2)).get(t, "/sites"); page.status != 303 {
-		t.Errorf("panel without a session: HTTP %d", page.status)
+	want := 303 // to the sign-in
+	if exists("/etc/simple-panel/gate.htpasswd")() {
+		want = 401 // an earlier version has set this server up, and it keeps its password in front of the panel
+	}
+	if page := newBrowser(clientIP(2)).get(t, "/sites"); page.status != want {
+		t.Errorf("panel without a session: HTTP %d, want %d", page.status, want)
 	}
 }
