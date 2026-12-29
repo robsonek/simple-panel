@@ -29,7 +29,7 @@
   "off": "Disattivato",
   "now_off": "Il sito è disattivato, quindi il suo PHP non è in funzione.",
   "not_certain": "Non è certo",
-  "now_failed": "L’ultima operazione di questo sito non è riuscita.",
+  "now_failed": "L’ultima operazione di questo sito non è riuscita o è stata interrotta.",
   "now_changed_above": "Qualcosa di questo sito non è come lo ha lasciato il pannello, o richiede il tuo intervento, vedi sopra.",
   "now_changed": "Qualcosa di questo sito non è come lo ha lasciato il pannello, o richiede il tuo intervento. La [panoramica](overview) dice che cosa.",
   "setting": "{name}: {value}",

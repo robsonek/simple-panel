@@ -15,7 +15,7 @@
   "ended": "Terminata",
   "has_ended": "Operazione terminata: {status}.",
   "log": "Log",
-  "time_zone": "Fuso orario",
+  "time_zone": "Fuso orario:",
   "utc": "UTC",
   "nothing_yet": "Ancora nulla.",
   "nothing_logged": "Il log è vuoto.",

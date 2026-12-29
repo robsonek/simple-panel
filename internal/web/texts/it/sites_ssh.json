@@ -53,10 +53,10 @@
   "ask_missing": "**Potrà accedere anche:** {fingerprint}, che il pannello ha e che al momento manca al server. Il suo nome è {name}.",
   "ask_not_known": "**Non si sa:** quali chiavi il server lasci entrare al momento. Dopo questa modifica lascia entrare tutte quelle del pannello.",
   "ask_lets_in": "**Potrà quindi accedere:** {fingerprint}. Il suo nome è {name}.",
-  "ask_unfinished": "**Viene eliminata anche:** {fingerprint}, perché la sua eliminazione non è ancora riuscita. Il suo nome è {name}. Terminano tutte le sessioni SSH aperte del sito.",
-  "ask_unfinished_gone": "**Viene completata anche:** l’eliminazione della chiave {fingerprint}, che non è ancora riuscita. Terminano tutte le sessioni SSH aperte del sito.",
+  "ask_unfinished": "**Viene eliminata anche:** {fingerprint}, perché la sua eliminazione non è ancora completata. Il suo nome è {name}. Terminano tutte le sessioni SSH aperte del sito.",
+  "ask_unfinished_gone": "**Viene completata anche:** l’eliminazione della chiave {fingerprint}, che non è ancora completata. Terminano tutte le sessioni SSH aperte del sito.",
   "ask_stays": {"one": "**Continua a lasciar entrare qualcuno:** una chiave presente solo sul server.", "many": "**Continuano a lasciar entrare qualcuno:** {n} chiavi presenti solo sul server.", "other": "**Continuano a lasciar entrare qualcuno:** {n} chiavi presenti solo sul server."},
   "ask_ends": "**Terminano:** tutte le sessioni SSH aperte del sito, perché non ha chiavi.",
   "ask_ends_maybe": "**Terminano:** tutte le sessioni SSH aperte del sito, se il server non ha per questo sito una chiave che il pannello non conosce.",
-  "ask_goes_on": "**Sessioni SSH aperte:** proseguono, a meno che non ne fossero rimaste alcune di una chiave rimossa, o che non sia certo che il server tenga separati i siti."
+  "ask_goes_on": "**Sessioni SSH aperte:** proseguono, a meno che non siano ancora aperte sessioni di una chiave rimossa, o che non sia certo che il server tenga separati i siti."
 }

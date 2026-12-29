@@ -42,7 +42,7 @@
   "last_of_place": "ultimo backup: {time}",
   "last_good": "l’ultimo riuscito: {time}",
   "none_succeeded": "nessuno è ancora riuscito",
-  "not_saved_yet": {"one": "Lì non è registrato nulla da quando questo sito è stato creato o recuperato: {names}.", "many": "Lì non è registrato nulla da quando questi siti sono stati creati o recuperati: {names}.", "other": "Lì non è registrato nulla da quando questi siti sono stati creati o recuperati: {names}."},
+  "not_saved_yet": {"one": "Lì non è registrato alcun backup da quando questo sito è stato creato o recuperato: {names}.", "many": "Lì non è registrato alcun backup da quando questi siti sono stati creati o recuperati: {names}.", "other": "Lì non è registrato alcun backup da quando questi siti sono stati creati o recuperati: {names}."},
   "new_one_runs": "È in corso un nuovo backup di tutto.",
   "new_one_soon": "Un nuovo backup di tutto inizierà entro un’ora.",
   "was_cut_off": "Il backup di tutto iniziato il giorno {time} è stato interrotto, per esempio perché il server è stato riavviato.",

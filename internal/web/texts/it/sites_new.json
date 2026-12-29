@@ -28,7 +28,7 @@
   "ask_keeps_programs": "Se ha dei programmi, restano in esecuzione, e la scheda Programmi propone di prenderli in carico.",
   "ask_replaced": "Le sue impostazioni, come il tipo, la cartella pubblica, la versione di PHP, gli altri nomi, i reindirizzamenti, la password e il certificato, vengono sostituite da quelle di questo modulo. Ciò che non è nel modulo riceve il valore di un nuovo sito.",
   "ask_maybe_backups": "{reason} Quindi non si sa se ci siano backup di un sito {site}, per esempio di un server andato perso. Se ce ne sono, quelli del nuovo sito prendono giorno dopo giorno il loro posto.",
-  "ask_backups": "Ci sono backup di un sito {site} che non è più su questo server (l’ultimo è del giorno {time}). Verrà creato un nuovo sito senza i suoi file e database, e i backup del nuovo sito prendono giorno dopo giorno il posto di quelli vecchi.",
+  "ask_backups": "Ci sono backup di un sito {site} che non è più su questo server (l’ultimo è del giorno {time}). Verrà creato un nuovo sito senza i file e i database di quello vecchio, e i backup del nuovo sito prendono giorno dopo giorno il posto di quelli vecchi.",
   "ask_backups_instead": "Per riavere il vecchio sito, non crearlo qui, ma ripristinalo nella pagina Backup.",
   "ask_network_stays": "Quello che raggiunge nella rete rimane: {network}",
   "ask_not_closable": "{why} Finché il problema non è risolto, il sito non può essere preso in carico.",

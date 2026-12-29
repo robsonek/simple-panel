@@ -61,7 +61,7 @@
   "all_get_it": "La ricevono tutti i siti con questa versione, anche nei loro cron job, programmi e sessioni SSH: {sites}.",
   "none_gets_it": "Al momento nessun sito usa PHP {version}. Quelli che lo useranno in seguito avranno l’estensione fin dall’inizio.",
   "all_lose_it": "La perdono tutti i siti con questa versione, e da quel momento le pagine, i cron job e i programmi che ne hanno bisogno danno errori: {sites}.",
-  "none_loses_it": "Al momento nessun sito usa PHP {version}. Le sue impostazioni rimangono.",
+  "none_loses_it": "Al momento nessun sito usa PHP {version}. Le impostazioni dell’estensione rimangono.",
   "restarts": "Il loro PHP viene riavviato un sito dopo l’altro, ciascuno solo se può riavviarsi. Le richieste a cui un sito sta rispondendo in quel momento hanno al massimo 10 secondi per finire. I programmi di questi siti possono prima finire quello che stanno facendo.",
   "imagick_risk": "ImageMagick legge centinaia di formati, e vi si scoprono di continuo falle di sicurezza. Un sito che accetta file dai visitatori li passa a ImageMagick, quindi aggiungi l’estensione solo se un sito ne ha bisogno.",
   "holes": "Vi si scoprono di continuo falle di sicurezza, quindi fai attenzione se un sito accetta file dai visitatori.",
