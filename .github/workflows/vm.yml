@@ -15,6 +15,9 @@ on:
       tests:
         description: Names of tests, separated by spaces, or all
         default: all
+      newest:
+        description: The release to upgrade from, such as 1.2.0, if it is not the one with the highest tag before this commit
+        default: ""
 
 permissions:
   contents: read
@@ -25,6 +28,7 @@ concurrency:
 
 env:
   TESTS: ${{ inputs.tests || 'all' }}
+  NEWEST: ${{ inputs.newest }}
   SHARES: 14
 
 jobs:
