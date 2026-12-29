@@ -330,14 +330,6 @@ func TestWhatIsNotKnownAboutTheSites(t *testing.T) {
 	wantText(t, "without an answer", p.get("/sites"), "Disk: not known")
 }
 
-func TestGroupedDigits(t *testing.T) {
-	for want, n := range map[string]any{"0": 0, "999": 999, "1,000": int64(1000), "1,240,518": uint64(1240518), "-100": -100, "-1,000": -1000} {
-		if got := groupedDigits(n); got != want {
-			t.Errorf("%v: %q, want %q", n, got, want)
-		}
-	}
-}
-
 func TestThePageAboutTheDisk(t *testing.T) {
 	p := newServerPanel(t)
 	small, large, fresh := p.activeSite("a.example"), p.activeSite("b.example"), p.activeSite("c.example")

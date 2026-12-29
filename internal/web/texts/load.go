@@ -27,12 +27,19 @@ type entry struct {
 
 // own are the texts that this package needs itself, and their values.
 var own = map[string][]string{
-	"language.months":    nil, // twelve words, as they stand in a date
-	"language.day":       {"day", "month", "year"},
-	"language.time":      {"clock", "day", "month", "year"},
-	"language.lately":    {"clock", "day", "month"},
-	"language.and":       {"last", "list"},
-	"language.thousands": nil, // the sign between them
+	"language.months":         nil, // twelve words, as they stand in a date
+	"language.day":            {"day", "month", "year"},
+	"language.time":           {"clock", "day", "month", "year"},
+	"language.lately":         {"clock", "day", "month"},
+	"language.and":            {"last", "list"},
+	"language.thousands":      nil, // the sign between them
+	"language.thousands_from": nil, // the least number that has it, see thousandsFrom
+	"language.decimal":        nil, // the sign before a fraction
+	"language.size":           {"number", "unit"},
+	"language.size_units":     nil, // for a byte and the four larger ones
+	"language.size_unknown":   nil, // in place of a size
+	"language.percent":        {"number"},
+	"language.quoted":         {"words"}, // a name in quotation marks
 }
 
 // Own reports whether this package uses a text itself.
@@ -76,8 +83,8 @@ func (l *Language) checkOwn() error {
 		len(slices.Compact(slices.Sorted(slices.Values(months)))) != 12 || len(months) != 12 {
 		return fmt.Errorf("%s: language.months are not twelve different words without digits", l.Tag)
 	}
-	if sign := l.entries["language.thousands"].forms[""][0].text; !slices.Contains(thousands, sign) {
-		return fmt.Errorf("%s: language.thousands is %q, and can be one of %q", l.Tag, sign, thousands)
+	if err := l.checkNumbers(); err != nil {
+		return err
 	}
 	return l.writeOwn()
 }
@@ -85,7 +92,7 @@ func (l *Language) checkOwn() error {
 // writeOwn writes each text that this package needs once, as the pages do, so that one that cannot be written is
 // found at the start and not on a page.
 func (l *Language) writeOwn() error {
-	samples := []any{[]string{"a", "b"}, []string{"a", "b", "c"}}
+	samples := []any{[]string{"a", "b"}, []string{"a", "b", "c"}, Size(-1), Size(1), Size(3 << 30), Decimal(0.5, 2), Percent(41), Quoted("a")}
 	for month := time.January; month <= time.December; month++ {
 		at := time.Date(2026, month, 1, 15, 4, 0, 0, time.UTC)
 		samples = append(samples, at, Day(at), Lately(at))
@@ -103,10 +110,6 @@ func (l *Language) writeOwn() error {
 	}
 	return nil
 }
-
-// thousands are the signs that are between them in some language: also a space, and a narrow one, at which
-// no line ends. Where a language writes 1000 without a sign, as Polish does, that cannot be said yet.
-var thousands = []string{",", ".", "'", "’", "\u00a0", "\u202f"}
 
 // Load reads all languages, by their tags. Its error names what is wrong in English, or if that is right, in
 // all other languages: for each text the first thing that is wrong with it. That is a text that cannot be

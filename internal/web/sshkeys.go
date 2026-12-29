@@ -284,7 +284,7 @@ func (s *server) prepareNewKey(w http.ResponseWriter, r *http.Request) (descript
 	}
 	print := key.Key.Fingerprint()
 	lines := []string{
-		inQuestion(texts.Of("sites_ssh.ask_add", "name", inQuotes(key.Name), "kind", keyKind(key.Key), "fingerprint", print, "site", site.Spec.Domain, "user", site.Spec.User)),
+		inQuestion(texts.Of("sites_ssh.ask_add", "name", texts.Quoted(key.Name), "kind", keyKind(key.Key), "fingerprint", print, "site", site.Spec.Domain, "user", site.Spec.User)),
 		inQuestion(texts.Of("sites_ssh.ask_add_can"), texts.Of("sites_ssh.ask_add_until")),
 	}
 	if !site.Spec.Enabled {
@@ -355,7 +355,7 @@ func (s *server) prepareKeyDeletion(w http.ResponseWriter, r *http.Request) (des
 		return "", false, err
 	}
 	print := key.Key.Fingerprint()
-	line := inQuestion(texts.Of("sites_ssh.ask_delete", "name", inQuotes(key.Name), "fingerprint", print, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
+	line := inQuestion(texts.Of("sites_ssh.ask_delete", "name", texts.Quoted(key.Name), "fingerprint", print, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
 	along, _ := s.askSSH(r.Context(), site, list).alongside(list, print)
 	return strings.Join(append([]string{line}, along...), "\n"), true, nil
 }

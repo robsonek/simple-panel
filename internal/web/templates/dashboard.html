@@ -77,10 +77,10 @@
     {{$facts := .Server -}}
     <dl class="facts facts-wide">
       {{with .Server.ServerStatus -}}
-      <div><dt>{{text "server.load"}}</dt><dd>{{if lt (index .Load 0) 0.0}}{{text "server.not_known"}}{{else}}{{text "server.load_on" "load" (printf "%.2f" (index .Load 0)) "n" .CPUs}} <span class="quiet">{{text "dashboard.load_before" "load" (printf "%.2f" (index .Load 2))}}</span>{{end}}</dd></div>
+      <div><dt>{{text "server.load"}}</dt><dd>{{if lt (index .Load 0) 0.0}}{{text "server.not_known"}}{{else}}{{text "server.load_on" "load" (hundredths (index .Load 0)) "n" .CPUs}} <span class="quiet">{{text "dashboard.load_before" "load" (hundredths (index .Load 2))}}</span>{{end}}</dd></div>
       <div><dt>{{text "server.memory"}}</dt><dd>{{if .MemoryMB}}{{say (memoryOf (minus .MemoryMB .FreeMB) .MemoryMB)}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
       {{- range $facts.Disks}}
-      <div><dt>{{text "server.disk" "path" .Path}}</dt><dd>{{template "odd-dot" .Odd}}{{text "dashboard.disk_used" "percent" .Percent "total" (bytes .Total)}} (<a href="/server/disk">{{text "server.what_is_on_it"}}<span class="visually-hidden">, {{text "server.disk" "path" .Path}}</span></a>)</dd></div>
+      <div><dt>{{text "server.disk" "path" .Path}}</dt><dd>{{template "odd-dot" .Odd}}{{text "dashboard.disk_used" "percent" (percent .Percent) "total" (bytes .Total)}} (<a href="/server/disk">{{text "server.what_is_on_it"}}<span class="visually-hidden">, {{text "server.disk" "path" .Path}}</span></a>)</dd></div>
       {{- end}}
       {{- range .UnknownDisks}}
       <div><dt>{{text "server.disk_with" "path" .}}</dt><dd>{{text "server.not_known"}}</dd></div>

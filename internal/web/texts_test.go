@@ -510,6 +510,11 @@ var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) {
 				page[name] = wide(text.(string))
 			}
 		}
+		if filepath.Base(path) == "language.json" { // whatever is written past the files looks as in English
+			for name, text := range map[string]string{"thousands": "\u00a0", "thousands_from": "10000", "decimal": ",", "size": "{number}\u00a0{unit}", "percent": "{number}\u00a0%", "quoted": "„{words}”"} {
+				page[name] = text
+			}
+		}
 		made, err := json.Marshal(page)
 		if err != nil {
 			return nil, err
@@ -524,7 +529,7 @@ var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) {
 })
 
 // properNames are the same in every language.
-var properNames = []string{"simple-panel", "WordPress", "Laravel", "GB", "MB"}
+var properNames = []string{"simple-panel", "WordPress", "Laravel"}
 
 // englishOn returns the words of a page in anotherLanguage that are not from the files. values are what else may be
 // there, such as the name of a site. The frame of the page is not looked at, and code never.
@@ -594,7 +599,7 @@ func TestAPageInAnotherLanguage(t *testing.T) {
 		}
 		return nil, nil
 	})
-	look("/sites", "5.0 GB", "5.0 GB ｏｎ 10 Ｄｅｃ 2026", "ａｔ ｌｅａｓｔ 5.0 GB", "ａｔ ｌｅａｓｔ 5.0 GB ｏｎ 10 Ｄｅｃ 2026", "ｎｏｔ ｋｎｏｗｎ", "ｎｏｔ ｃｏｕｎｔｅｄ ｙｅｔ",
+	look("/sites", "5,0 ＧＢ", "5,0 ＧＢ ｏｎ 10 Ｄｅｃ 2026", "ａｔ ｌｅａｓｔ 5,0 ＧＢ", "ａｔ ｌｅａｓｔ 5,0 ＧＢ ｏｎ 10 Ｄｅｃ 2026", "ｎｏｔ ｋｎｏｗｎ", "ｎｏｔ ｃｏｕｎｔｅｄ ｙｅｔ",
 		"Ｎｏｔ ｏｎ ｔｈｅ ｓｅｒｖｅｒ", "8.5 (ｒｅｑｕｅｓｔｅｄ)", "Ｎｅｅｄｓ ａｔｔｅｎｔｉｏｎ")
 	for state = range map[string]bool{api.SiteNoFiles: true, api.SiteNoUser: true, api.SiteIncomplete: true, api.SiteCutOff: true, api.SiteDeletion: true, api.SiteRestoring: true, api.SiteUnknown: true} {
 		look("/sites")

@@ -382,7 +382,7 @@ type programFacts struct {
 	Also   texts.Text   // what State would say if nothing worse was true, or nil
 	Since  time.Time    // or zero, also where it would only be the time of the last attempt
 	Until  time.Time    // when it has to be finished, or zero
-	Memory string       // or ""
+	Memory texts.Text   // or nil
 	Ended  []texts.Text // how it has ended without being asked
 	Lately bool         // with an error, as far as is known: a reason to look at it now
 	Notes  []texts.Text
@@ -511,7 +511,7 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) 
 	facts := programFacts{Name: status.Name.String(), Since: status.Since, Apart: status.Apart}
 	facts.Ended, facts.Lately = endsOfProgram(status, now)
 	if status.MemoryBytes > 0 {
-		facts.Memory = humanSize(status.MemoryBytes)
+		facts.Memory = texts.Size(status.MemoryBytes)
 	}
 	label := func(text texts.Text, class string, notes ...texts.Text) {
 		facts.State, facts.Notes = statusLabel{text, class}, notes

@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-const ownTexts = `{"months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "thousands": ","}`
+const ownTexts = `{"months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "thousands": ",", "thousands_from": "1000", "decimal": ".", "size": "{number} {unit}", "size_units": "B KB MB GB TB", "size_unknown": "Unknown", "percent": "{number}%", "quoted": "\"{words}\""}`
 
-const polishTexts = `{"months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "thousands": "\u00a0"}`
+const polishTexts = `{"months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "thousands": "\u00a0", "thousands_from": "10000", "decimal": ",", "size": "{number}\u00a0{unit}", "size_units": "B KB MB GB TB", "size_unknown": "Nieznany", "percent": "{number}%", "quoted": "„{words}”"}`
 
 // with makes the files of languages, each with the page p.
 func with(pages map[string]string) fstest.MapFS {
@@ -50,7 +50,7 @@ func TestPlurals(t *testing.T) {
 	})
 	for tag, wants := range map[string]map[any]string{
 		"en": {0: "0 backups", 1: "1 backup", 2: "2 backups", 5: "5 backups", 12: "12 backups", 21: "21 backups", 22: "22 backups", 25: "25 backups", -1: "-1 backup", uint8(1): "1 backup", int64(1240518): "1,240,518 backups"},
-		"pl": {0: "0 kopii", 1: "1 kopia", 2: "2 kopie", 4: "4 kopie", 5: "5 kopii", 12: "12 kopii", 14: "14 kopii", 21: "21 kopii", 22: "22 kopie", 25: "25 kopii", 101: "101 kopii", 102: "102 kopie", 112: "112 kopii", uint64(1000): "1\u00a0000 kopii"},
+		"pl": {0: "0 kopii", 1: "1 kopia", 2: "2 kopie", 4: "4 kopie", 5: "5 kopii", 12: "12 kopii", 14: "14 kopii", 21: "21 kopii", 22: "22 kopie", 25: "25 kopii", 101: "101 kopii", 102: "102 kopie", 112: "112 kopii", uint64(1000): "1000 kopii", 9999: "9999 kopii", -10000: "-10\u00a0000 kopii", 1240518: "1\u00a0240\u00a0518 kopii"},
 	} {
 		for n, want := range wants {
 			if got, err := languages[tag].Plain(Of("p.backups", "n", n)); got != want || err != nil {
@@ -326,8 +326,8 @@ func TestTheTextsForDatesAndNumbers(t *testing.T) {
 		"twelve different words":             {" Dec", ""},
 		"twelve different words ":            {"Dec", "Jan"},
 		"words without digits":               {"Dec", "12"},
-		`thousands is "0"`:                   {`","}`, `"0"}`},
-		"nothing uses language.weeks":        {`","}`, `",", "weeks": "x"}`},
+		`thousands is "0"`:                   {`"thousands": ","`, `"thousands": "0"`},
+		"nothing uses language.weeks":        {`"thousands": ","`, `"thousands": ",", "weeks": "x"`},
 		"language.thousands is missing":      {`, "thousands": ","`, ""},
 		"language.day needs each":            {`"day": "{day} `, `"day": "{day} {day} `},
 		"language.and cannot have bold text": {`{list} and {last}`, `{list} and **{last}**`},
@@ -338,6 +338,15 @@ func TestTheTextsForDatesAndNumbers(t *testing.T) {
 		"language.time cannot have bold text":                 {`{clock} UTC`, `{clock} **UTC**`},
 		"language.and cannot have bold text, code or a link":  {`{list} and {last}`, `[{list} and {last}](last)`},
 		"language.thousands cannot have bold text":            {`"thousands": ","`, `"thousands": "**,**"`},
+		`language.thousands_from is "5000"`:                   {`"1000"`, `"5000"`},
+		`language.decimal is ";"`:                             {`"decimal": "."`, `"decimal": ";"`},
+		"are the same sign":                                   {`"decimal": "."`, `"decimal": ","`},
+		"language.size needs each":                            {`"{number} {unit}"`, `"{number} GB"`},
+		"language.size_units are not 5 different words":       {`B KB MB GB TB`, `B KB MB GB`},
+		"language.size_units are not 5 different words ":      {`B KB MB GB TB`, `B KB MB GB GB`},
+		"language.percent needs each":                         {`"{number}%"`, `"%"`},
+		"language.quoted has no sign on each side":            {`"\"{words}\""`, `"\"{words}"`},
+		"language.quoted needs each":                          {`"\"{words}\""`, `"x"`},
 		"language.months cannot have bold text":               {`Dec"`, `**Dec**"`},
 	} {
 		changed := strings.Replace(ownTexts, change[0], change[1], 1)
@@ -387,6 +396,62 @@ func TestTheOwnTextsAreWrittenOnce(t *testing.T) {
 		}
 	}
 }
+
+// What somebody reads as a number is written as his language does it, and only the files say how that is.
+func TestNumbersOfALanguage(t *testing.T) {
+	const page = `{"a": "{x}"}`
+	files := with(map[string]string{"en": page, "pl": page})
+	languages, err := Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["pl/language.json"].Data = []byte(strings.NewReplacer(`"10000"`, `"never"`, `{number}\u00a0{unit}`, `{number}\u202f{unit}`, "B KB MB GB TB", "o Ko Mo Go To", "{number}%", `{number}\u00a0%`, "„{words}”", `«\u00a0{words}\u00a0»`).Replace(polishTexts))
+	other, err := Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	some, all := SizeOf(29<<30/10, 39<<30/10)
+	little, much := SizeOf(5<<20, 39<<30/10)
+	unknown, whole := SizeOf(-1, 5)
+	for name, tt := range map[string]struct {
+		text                   Text
+		english, polish, never string
+	}{
+		"bytes":                 {Size(1000), "1000 B", "1000\u00a0B", "1000\u202fo"},
+		"a size":                {Size(5<<30 + 1<<29), "5.5 GB", "5,5\u00a0GB", "5,5\u202fGo"},
+		"a large one":           {Size(2 << 50), "2048.0 TB", "2048,0\u00a0TB", "2048,0\u202fTo"},
+		"none":                  {Size(-1), "Unknown", "Nieznany", "Nieznany"},
+		"a part":                {both(some, all), "2.9 and 3.9 GB", "2,9 i 3,9\u00a0GB", "2,9 i 3,9\u202fGo"},
+		"with another unit":     {both(little, much), "5.0 MB and 3.9 GB", "5,0\u00a0MB i 3,9\u00a0GB", "5,0\u202fMo i 3,9\u202fGo"},
+		"that nobody knows":     {both(unknown, whole), "Unknown and 5 B", "Nieznany i 5\u00a0B", "Nieznany i 5\u202fo"},
+		"a fraction":            {Decimal(0.421, 2), "0.42", "0,42", "0,42"},
+		"a share":               {Percent(41), "41%", "41%", "41\u00a0%"},
+		"a number":              {Count(-12345), "-12,345", "-12\u00a0345", "-12345"},
+		"a small one":           {Count(1234), "1,234", "1234", "1234"},
+		"a name":                {Quoted(`a" (b) “c„`), `"a' (b) 'c'"`, "„a' (b) 'c'”", "«\u00a0a' (b) 'c'\u00a0»"},
+		"a text in their place": {QuotedText(Of("p.a", "x", Percent(1))), `"1%"`, "„1%”", "«\u00a01\u00a0%\u00a0»"},
+	} {
+		for language, want := range map[*Language]string{languages["en"]: tt.english, languages["pl"]: tt.polish, other["pl"]: tt.never} {
+			for _, shown := range []Text{tt.text, Of("p.a", "x", tt.text)} {
+				if got, err := language.Plain(shown); got != want || err != nil {
+					t.Errorf("%s: %q, %v, want %q", name, got, err, want)
+				}
+			}
+		}
+		if FindUnwritten([]byte(tt.text.String())) == "" {
+			t.Errorf("%s: nobody finds it on a page", name)
+		}
+	}
+	if got, err := languages["en"].HTML(Quoted("<b>")); got != "&#34;&lt;b&gt;&#34;" || err != nil {
+		t.Errorf("%s, %v", got, err)
+	}
+	if got, err := languages["en"].Plain(QuotedText(nil)); err == nil {
+		t.Errorf("no name at all: %q", got)
+	}
+}
+
+// both is a list of two, as sizes stand in one.
+func both(a, b Text) Text { return item{[]Text{a, b}} }
 
 func TestTranslations(t *testing.T) {
 	const english = `{"a": "Run ` + "`ls {dir}`" + ` on [the page](page).", "b": "Only here", "c": {"one": "a site", "other": "sites"}, "d": {"one": "{n} file", "other": "{n} files"}, "e": {"one": "{n} site has {what} since {at}", "other": "{n} sites have {what} since {at}"}, "f": "Of {what}", "g": "[here](to) {what}", "h": {"one": "{n} of {what}", "other": "{n} of {what}"}}`

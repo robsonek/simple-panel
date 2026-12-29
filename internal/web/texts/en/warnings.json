@@ -54,7 +54,7 @@
   "later_without_php": "After the next restart of the server, the site shows only errors.",
   "later_without_service": "After the next restart of the server, it cannot do its work.",
 
-  "disk_full": "The disk with {path} is {percent}% full",
+  "disk_full": "The disk with {path} is {percent} full",
   "disk_full_text": "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once.",
   "make_room_on_disk": "Delete what is not needed, or get a larger one.",
   "keep_backups_shorter": "The page Backups has the command that keeps backups for a shorter time, which makes room at once.",
@@ -222,7 +222,7 @@
   "redis_refuses": "Redis {name} takes no new data",
   "redis_errors": "Pages of the site that add a job or use a session show an error.",
   "redis_more_memory": "Give it more memory, or look at what in it is not needed any more.",
-  "redis_almost": "Redis {name} is {percent}% full",
+  "redis_almost": "Redis {name} is {percent} full",
   "redis_almost_text": "Once it is full, it takes no new data, and pages of the site that add a job or use a session show an error.",
   "redis_missing": "Redis {name} is not on the server",
   "redis_missing_text": "The panel lists it, so the site may need it. Apply it again on the tab Redis.",

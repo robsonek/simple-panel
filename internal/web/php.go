@@ -408,7 +408,7 @@ func (s *server) memoryWarning(r *http.Request, php api.PHPSpec) (warning texts.
 	if need <= most {
 		return nil, false
 	}
-	return texts.Of("sites_php.too_large", "n", php.MaxChildren, "size", php.MemoryMB, "need", need, "most", most, "percent", siteMemory), true
+	return texts.Of("sites_php.too_large", "n", php.MaxChildren, "size", php.MemoryMB, "need", need, "most", most, "percent", texts.Percent(siteMemory)), true
 }
 
 // phpSite returns the site that the path names, if it runs PHP.

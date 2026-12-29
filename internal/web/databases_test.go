@@ -17,7 +17,9 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const dbPassword = "Sup3rSecretSup3rSecretSup3rSec12"
@@ -149,13 +151,14 @@ func TestProposedDatabaseName(t *testing.T) {
 	}
 }
 
-func TestHumanSize(t *testing.T) {
+// The report and the mails write sizes on their own, and the pages in English just as they do.
+func TestSizesInEnglish(t *testing.T) {
 	for size, want := range map[int64]string{
 		-1: "Unknown", 0: "0 B", 1023: "1023 B", 1024: "1.0 KB", 49152: "48.0 KB",
 		5 << 20: "5.0 MB", 3<<30 + 1<<29: "3.5 GB", 2 << 40: "2.0 TB",
 	} {
-		if got := humanSize(size); got != want {
-			t.Errorf("%d: %q, want %q", size, got, want)
+		if page, report := texts.InEnglish(texts.Size(size)), status.Size(size); page != want || report != want {
+			t.Errorf("%d: %q on a page and %q in the report, want %q", size, page, report, want)
 		}
 	}
 }

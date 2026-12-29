@@ -51,7 +51,7 @@ type namedAmount struct {
 
 // Text is the name and the size.
 func (a namedAmount) Text() texts.Text {
-	return texts.Of("server_disk.of_part", "part", partNames[a.Part], "size", humanSize(a.Bytes))
+	return texts.Of("server_disk.of_part", "part", partNames[a.Part], "size", texts.Size(a.Bytes))
 }
 
 // siteSpace is what a site takes of a disk, or as a whole.
@@ -120,9 +120,9 @@ func (s siteSpace) Size() texts.Text {
 
 func sizeOf(bytes int64, atLeast bool) texts.Text {
 	if atLeast {
-		return texts.Of("server_disk.at_least", "size", humanSize(bytes))
+		return texts.Of("server_disk.at_least", "size", texts.Size(bytes))
 	}
-	return texts.Verbatim(humanSize(bytes))
+	return texts.Size(bytes)
 }
 
 // Notes says what is missing in the number on this disk, and why it is an old one: everything that is so.
@@ -367,7 +367,7 @@ func amountOf(n int64, files bool) texts.Text {
 	if files {
 		return texts.Of("warnings.files", "n", n)
 	}
-	return texts.Verbatim(humanSize(n))
+	return texts.Size(n)
 }
 
 // stopsOn says what stops once a disk is full, by what is on it.
@@ -598,7 +598,7 @@ func sizeInList(of siteSpace) texts.Text {
 	} else if of.Last == nil {
 		return texts.Of("sites_list.size_uncounted")
 	}
-	size, day, late := humanSize(of.Amount.Bytes), texts.Day(of.Last.Time), of.Overdue || of.Old
+	size, day, late := texts.Size(of.Amount.Bytes), texts.Day(of.Last.Time), of.Overdue || of.Old
 	switch {
 	case of.AtLeast && late:
 		return texts.Of("sites_list.size_at_least_on", "size", size, "day", day)
@@ -607,5 +607,5 @@ func sizeInList(of siteSpace) texts.Text {
 	case late:
 		return texts.Of("sites_list.size_on", "size", size, "day", day)
 	}
-	return texts.Verbatim(size)
+	return size
 }

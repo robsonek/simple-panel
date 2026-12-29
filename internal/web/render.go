@@ -99,12 +99,15 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"clock":          func(t time.Time) string { return t.UTC().Format("15:04:05") },
 		"machine":        func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"minPassword":    func() int { return auth.MinPassword },
-		"size":           humanSize,
-		"bytes":          func(n uint64) string { return humanSize(int64(min(n, 1<<62))) },
+		"size":           func(n int64) (string, error) { return language.Plain(texts.Size(n)) },
+		"bytes":          func(n uint64) (string, error) { return language.Plain(texts.Size(int64(min(n, 1<<62)))) },
 		"oneReason":      oneReason,
 		"oldest":         func(all []siteBackup) time.Time { return all[len(all)-1].Time },
-		"number":         groupedDigits,
-		"megabytes":      func(n int) string { return humanSize(int64(n) << 20) },
+		"number":         func(n uint64) (string, error) { return language.Plain(texts.Count(int64(min(n, 1<<62)))) },
+		"percent":        texts.Percent, // for a text, as the next two
+		"hundredths":     func(n float64) texts.Text { return texts.Decimal(n, 2) },
+		"quoted":         texts.Quoted,
+		"megabytes":      func(n int) (string, error) { return language.Plain(texts.Size(int64(n) << 20)) },
 		"minus":          func(a, b int) int { return a - b },
 		"join":           func(parts []string) string { return strings.Join(parts, ", ") },
 		"sourceTitle":    sourceTitle,
@@ -122,7 +125,6 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"readField":      func() string { return readField },
 		"passkeyField":   func() string { return confirmPasskeyField },
 		"question":       questionParts,
-		"inQuotes":       inQuotes,
 	}).ParseFS(files, sharedTemplates...))
 
 	all := pages{}
@@ -232,15 +234,6 @@ func (s *server) execute(w http.ResponseWriter, status int, name, block string, 
 
 // sentence turns the text of an error into a sentence.
 func sentence(err error) string { return capital(err.Error()) + "." }
-
-// groupedDigits writes 1240518 as 1,240,518. It takes any integer.
-func groupedDigits(n any) string {
-	digits := fmt.Sprint(n)
-	for at := len(digits) - 3; at > 0 && digits[at-1] != '-'; at -= 3 {
-		digits = digits[:at] + "," + digits[at:]
-	}
-	return digits
-}
 
 // capital writes the first letter of a text large.
 func capital(text string) string {

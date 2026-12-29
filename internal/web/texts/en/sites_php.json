@@ -51,7 +51,7 @@
   "save_anyway": "Save anyway",
 
   "memory_unknown": "The memory of this server could not be checked, so it is not known whether these limits fit.",
-  "too_large": {"one": "{n} process of {size} MB can use {need} MB, more than the {most} MB that a site can have ({percent}% of the memory of this server). If it does, requests fail.", "other": "{n} processes of {size} MB each can use {need} MB, more than the {most} MB that a site can have ({percent}% of the memory of this server). If they do, requests fail."},
+  "too_large": {"one": "{n} process of {size} MB can use {need} MB, more than the {most} MB that a site can have ({percent} of the memory of this server). If it does, requests fail.", "other": "{n} processes of {size} MB each can use {need} MB, more than the {most} MB that a site can have ({percent} of the memory of this server). If they do, requests fail."},
 
   "wrong_number": "Enter a whole number from {min} to {max}.",
   "you_had": "Your form had: {value}",

@@ -762,9 +762,9 @@ func sizeOnOverview(of siteSpace) texts.Text {
 	case of.Last == nil:
 		return texts.Of("sites_show.size_uncounted")
 	case of.AtLeast:
-		return texts.Of("sites_show.size_at_least", "size", humanSize(of.Amount.Bytes), "time", of.Last.Time)
+		return texts.Of("sites_show.size_at_least", "size", texts.Size(of.Amount.Bytes), "time", of.Last.Time)
 	}
-	return texts.Of("sites_show.size", "size", humanSize(of.Amount.Bytes), "time", of.Last.Time)
+	return texts.Of("sites_show.size", "size", texts.Size(of.Amount.Bytes), "time", of.Last.Time)
 }
 
 // overviewTab is what the overview has without the agent.

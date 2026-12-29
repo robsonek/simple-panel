@@ -66,7 +66,7 @@
     <h2 id="state-title">{{text "server.state"}}</h2>
     {{with index $view.About "state-title"}}<ul class="rows mb-3">{{template "folded-warnings" .}}</ul>{{end}}
     <dl class="facts facts-wide mb-3">
-      <div><dt>{{text "server.load"}}</dt><dd>{{if lt (index .Load 0) 0.0}}{{text "server.not_known"}}{{else}}{{text "server.load_on" "load" (printf "%.2f" (index .Load 0)) "n" .CPUs}}{{end}}</dd></div>
+      <div><dt>{{text "server.load"}}</dt><dd>{{if lt (index .Load 0) 0.0}}{{text "server.not_known"}}{{else}}{{text "server.load_on" "load" (hundredths (index .Load 0)) "n" .CPUs}}{{end}}</dd></div>
       <div><dt>{{text "server.running_for"}}</dt><dd>{{with $view.Up}}{{say .}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
       <div><dt>{{text "server.memory"}}</dt><dd>{{if .MemoryMB}}{{say (memoryOf (minus .MemoryMB .FreeMB) .MemoryMB)}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
       <div><dt>{{text "server.time_zone"}}</dt><dd>{{with $view.Settings}}{{or .Zone (text "server.not_known")}}{{else}}{{text "server.not_known"}}{{end}} (<a href="{{docs "server.md#the-time-zone"}}" target="_blank" rel="noopener">{{text "server.change_zone"}}<span class="visually-hidden">, {{text "server.zone_help"}}</span></a>)</dd></div>
