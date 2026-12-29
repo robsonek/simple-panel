@@ -104,12 +104,16 @@ echo "after $1" >'`+c.dir+`/code'
 echo "and more" >>'`+c.dir+`/code'
 for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*) o=${arg#*=} ;; esac; done
 [ "$1" != deb ] || echo x >"$o/simple-panel_${v}_$a.deb"
-[ "$1" != docs ] || { mkdir "$o" && echo "$v" >"$o/index.html"; }
+[ "$1" != docs ] || {
+	case " $* " in *" UNFINISHED= "*) ;; *) echo "unfinished: $UNFINISHED"; exit 1 ;; esac
+	mkdir "$o" && echo "$v" >"$o/index.html"
+}
 `)
 	c.git("init", "-q")
 	c.git("add", "-A")
 	c.git("commit", "-qm", "x")
 	c.git("tag", "v1.2.0")
+	c.env["UNFINISHED"] = "de" // as for somebody who translates
 	out, err := c.run("release.sh", "--without-github", "1.2.0")
 	if err != nil || !strings.Contains(out, "SP_DOCS_DIR="+filepath.Join(c.dir, "dist/release/1.2.0/docs")+" scripts/upload-docs.sh ") {
 		t.Fatalf("%v\n%s", err, out)
