@@ -332,7 +332,7 @@ func (e *entry) titledAs(english *entry) error {
 			return errors.New("lacks the title with which the English text begins: bold, with a colon at its end")
 		}
 		if after := form[1:]; strings.HasSuffix(found, ":") && len(after) > 0 && (after[0].kind != words || !strings.HasPrefix(after[0].text, " ")) {
-			return fmt.Errorf("there is no space behind the title %q", found)
+			return fmt.Errorf("has no space behind the title %q", found)
 		}
 		if strings.ContainsAny(strings.TrimRight(found, ":\uff1a"), ":\uff1a") {
 			return fmt.Errorf("has the title %q with a colon within", found)

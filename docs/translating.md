@@ -24,7 +24,7 @@ The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosi
 | `` `sudo reboot` `` | A command, a path or a setting. It is never translated. |
 | `[the page Jobs](jobs)` | A link. Translate the words between `[` and `]`, and keep what is between `(` and `)`. |
 
-A text that begins with a title, bold and with a colon at its end (`**Stays:** its settings.`), needs such a title in your language as well, with no other colon in it: a question shows its points by these titles.
+A text that begins with a title, bold and with a colon at its end (`**Stays:** its settings.`), needs such a title in your language as well, with a space behind it and no other colon in it: a question shows its points by these titles.
 
 `internal/web/texts/notes.json` says for many texts where they stand and what their values are, where nobody can see that from the text: whether "Failed" is the state of a backup or of a service, and what a word within a sentence belongs to. If your language has another word for two places that share a text, say so in an issue, and it gets a second one.
 
@@ -71,7 +71,7 @@ The rules are in `internal/web/texts/plurals.go`. If yours is not there, add it,
 | `size_units` | Five units, separated by spaces: a byte and the four larger ones, such as `o Ko Mo Go To`. |
 | `size_unknown` | What stands in place of a size that is not known. |
 | `percent` | A share: `{number}%`, or with a space at which no line ends. |
-| `quoted` | A name in quotation marks, such as `„{words}”`. The other texts have no marks around these names. |
+| `quoted` | A name in quotation marks, such as `„{words}”`: one mark on each side, and at most a space at which no line ends. The other texts have no marks around these names. |
 
 Digits are 0 to 9 in every language.
 

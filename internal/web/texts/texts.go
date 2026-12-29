@@ -540,12 +540,17 @@ func (w *writer) apart(name string, value any) error {
 	case Text, time.Time, Day, Lately: // which are of the language themselves
 		return w.value(name, value)
 	}
-	if !w.html || w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice {
-		return w.value(name, value)
+	begin, end := "", ""
+	switch {
+	case w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice:
+	case w.html:
+		begin, end = "<bdi>", "</bdi>"
+	case w.question: // which is words and no HTML, so these signs do the same: they are signed with it, and no value has one
+		begin, end = "\u2068", "\u2069"
 	}
-	w.WriteString("<bdi>")
+	w.WriteString(begin)
 	err := w.value(name, value)
-	w.WriteString("</bdi>")
+	w.WriteString(end)
 	return err
 }
 

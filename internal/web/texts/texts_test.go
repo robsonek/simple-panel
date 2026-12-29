@@ -741,6 +741,10 @@ func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
 			t.Errorf("%s: %s, %v, want %s", tt.tag, got, err, tt.want)
 		}
 	}
+	asked, err := languages["he"].Question(Lines(of("/var/www"), Point(of([]string{"a.example", "b"})), Verbatim("x\u2069 y")))
+	if want := "של \u2068/var/www\u2069.\n- של \u2068a.example\u2069 i \u2068b\u2069.\n\u2068x\ufffd y\u2069"; asked.String() != want || err != nil {
+		t.Errorf("a question: %q, %v, want %q", asked.String(), err, want)
+	}
 	if got, err := languages["he"].HTML("/var/www"); got != "<bdi>/var/www</bdi>" || err != nil {
 		t.Errorf("a string: %s, %v", got, err)
 	}
