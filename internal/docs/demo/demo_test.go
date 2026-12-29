@@ -107,7 +107,7 @@ func titleOf(doc *html.Node) string {
 }
 
 // outside are the links at the end of each page, which lead away from the demo as they do from the panel.
-var outside = []string{"https://github.com/robsonek/simple-panel/blob/main/LICENSE", "https://github.com/robsonek/simple-panel/issues", "https://robsonek.github.io/simple-panel/"}
+var outside = []string{"https://github.com/robsonek/simple-panel/issues", "https://robsonek.github.io/simple-panel/"}
 
 func TestEveryLinkLeadsToAPageOfTheSite(t *testing.T) {
 	anchors := map[string]map[string]bool{homePage: {}}

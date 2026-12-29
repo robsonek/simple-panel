@@ -38,7 +38,7 @@ func footerOf(t *testing.T, page response) (words string, links []string) {
 
 // Every page has the same end. Before the sign-in nobody learns from it which version this is.
 func TestTheEndOfEachPage(t *testing.T) {
-	const license, issues, project = "https://github.com/robsonek/simple-panel/blob/main/LICENSE", "https://github.com/robsonek/simple-panel/issues", "https://robsonek.github.io/simple-panel/"
+	const issues, project = "https://github.com/robsonek/simple-panel/issues", "https://robsonek.github.io/simple-panel/"
 	p := newPanel(t)
 	for _, path := range []string{"/login", "/recovery", "/setup/nothing", "/nothing"} {
 		page := p.get(path)
@@ -46,14 +46,14 @@ func TestTheEndOfEachPage(t *testing.T) {
 			continue
 		}
 		words, links := footerOf(t, page)
-		if !slices.Equal(links, []string{license, project}) || strings.Contains(page.body, testVersion) || strings.Contains(words, "Version") {
+		if !slices.Equal(links, []string{project}) || strings.Contains(page.body, testVersion) || strings.Contains(words, "Version") {
 			t.Errorf("%s: %q, %q", path, words, links)
 		}
 	}
 	p = signedIn(t)
 	for _, path := range []string{"/", "/sites", "/docs", "/account", "/nothing"} {
 		words, links := footerOf(t, p.get(path))
-		if !slices.Equal(links, []string{license, "/docs", issues, project}) || !strings.HasSuffix(words, "Version "+testVersion) {
+		if !slices.Equal(links, []string{"/docs", issues, project}) || !strings.HasSuffix(words, "Version "+testVersion) {
 			t.Errorf("%s: %q, %q", path, words, links)
 		}
 	}

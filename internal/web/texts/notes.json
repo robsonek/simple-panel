@@ -172,7 +172,6 @@
   "language.quoted": "A name in quotation marks, such as that of an SSH key. The texts do not have these marks themselves.",
   "layout.help_about": "Behind the word Help, only for screen readers.",
   "layout.signed_in_as": "Before the login of the account.",
-  "layout.license": "Behind \"© 2026 simple-panel\" at the end of a page, only for screen readers.",
   "layout.report_problem": "A link at the end of each page, to the issues at GitHub.",
   "layout.project_page": "A link at the end of each page, to the website of simple-panel.",
   "layout.new_tab": "Behind a link, only for screen readers.",

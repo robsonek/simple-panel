@@ -286,6 +286,7 @@ main {
 		color: var(--tblr-body-color);
 	}
 
+	/* The version. */
 	span:last-child:not(.visually-hidden) {
 		margin-inline-start: auto;
 	}

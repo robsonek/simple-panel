@@ -13,7 +13,7 @@
   "site_source": "Kod źródłowy",
   "site_install": "Zainstaluj",
   "site_language": "Język:",
-  "site_version": "Dotyczy simple-panel {version}. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz w jego menu pozycję Dokumentacja.",
+  "site_version": "Dotyczy simple-panel {version}. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.",
   "site_no_version": "Dotyczy wersji simple-panel, która nie została jeszcze wydana.",
 
   "demo_title": "{title}, demo",

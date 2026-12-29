@@ -43,7 +43,6 @@ var menu = []menuEntry{
 	{"/backups", texts.Of("layout.menu_backups"), "/backups/"},
 	{"/server", texts.Of("layout.menu_server"), "/server/"},
 	{"/jobs", texts.Of("layout.menu_jobs"), "/jobs/"},
-	{"/docs", texts.Of("layout.menu_documentation"), "/docs/"},
 }
 
 // page is what the layout gets. Data is for the "content" block of the page.
