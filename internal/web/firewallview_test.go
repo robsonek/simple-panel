@@ -306,6 +306,12 @@ func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 		"closed by others": func(p *firewallPanel) {
 			p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny 3000", false), serverRule(t, "ufw deny in on x", false), serverRule(t, "ufw allow 3000/tcp", false)}, p.state.Rules...)...)
 		},
+		"containers without a policy": func(p *firewallPanel) {
+			p.state.Services, p.state.Incoming = []api.Service{{Port: "8080", Proto: "tcp", Program: "docker-proxy"}}, "allow"
+		},
+		"others are kept out": func(p *firewallPanel) {
+			p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny from 192.0.2.7", false), serverRule(t, "ufw allow 1:2/tcp", false), serverRule(t, "ufw allow from 192.0.2.0/24 to any port 3:4 proto tcp", false)}, p.state.Rules...)...)
+		},
 		"left": func(p *firewallPanel) { p.state.Rules[0].Own, p.state.Rules[0].Left = false, true },
 		"full": func(p *firewallPanel) {
 			for i := len(p.rules().Rules); i < api.MaxFirewallRules; i++ {
@@ -450,7 +456,7 @@ func TestWhatIsWrongWithTheFirewallHidesNothingElse(t *testing.T) {
 	}
 	bars := map[string]string{ // on top, with what to do
 		"State Off":                "The firewall is off. Every port of this server can be reached, whatever the rules below say. This turns it on: sudo simple-panel setup",
-		"State Lets in everything": "The firewall lets in every connection that no rule is about. That is so as well at the ports that the rules below open only to some. This opens what the server needs, and closes the rest: sudo simple-panel setup",
+		"State Lets in everything": "The firewall lets in every connection that no rule is about. That is so as well at the ports that the rules below open only to some. This opens what the server needs, and has ufw refuse whatever no rule lets in: sudo simple-panel setup",
 		"State No firewall":        "This server has no firewall. Every port of it can be reached. This installs and turns on the one that the panel uses: sudo simple-panel setup",
 		"State Not known":          "The panel cannot reach its agent, the service that manages this server. So it is not known what the firewall lets in.",
 	}
@@ -677,5 +683,57 @@ func TestThePageSaysEverybodyOnlyIfItIsSo(t *testing.T) {
 	wantText(t, "no policy", page, "9100/tcp Open to others as well", "port 26 proto tcp Open to others as well", "22/tcp Open SSH , Everybody, except whom another rule keeps out No rule opens it to everybody.")
 	if strings.Contains(page.text(), "Open to everybody") {
 		t.Errorf("%s", page.text())
+	}
+}
+
+// What is said about one port, or about a part of them, is not said about all.
+func TestARowOfSeveralPortsSaysWhatIsSoForEach(t *testing.T) {
+	p := calmFirewall(t)
+	web := func(port, proto string) api.FixedPort {
+		return api.FixedPort{Port: port, Proto: proto, Purpose: "Websites", Open: true}
+	}
+	p.state.Fixed = []api.FixedPort{web("80", "tcp"), web("443", "tcp"), web("8080", "tcp")}
+	wantText(t, "all the same", p.get("/firewall"), "80/tcp, 443/tcp and 8080/tcp Open Websites , Everybody on the internet")
+	p.state.Rules = append(p.state.Rules, serverRule(t, "ufw deny from 203.0.113.0/24 to any port 443 proto tcp", false))
+	wantText(t, "one is not", p.get("/firewall"), "80/tcp and 8080/tcp Open Websites , Everybody on the internet", "443/tcp Open Websites , Everybody, perhaps except whom another rule keeps out")
+
+	const some = "Everybody, perhaps except whom another rule keeps out"
+	for rules, want := range map[string]string{
+		"allow 6000:6100/tcp": "ufw allow 6000:6100/tcp Open Everybody on the internet",
+		"deny from 203.0.113.0/24 to any port 6000:6100 proto tcp|allow 6000:6100/tcp": "ufw allow 6000:6100/tcp Open " + some,
+		"deny from 203.0.113.0/24 to any port 6050|allow 6000:6100/tcp":                "ufw allow 6000:6100/tcp Open " + some,
+		"allow 6000:6100/tcp|deny from 203.0.113.0/24":                                 "ufw allow 6000:6100/tcp Open Everybody on the internet", // too late
+		"deny from 203.0.113.0/24 to any port 7000|allow 6000:6100/tcp":                "ufw allow 6000:6100/tcp Open Everybody on the internet",
+		"deny 6000:6200/tcp|allow 6000:6100/tcp":                                       "ufw allow 6000:6100/tcp Closed " + some + " Kept closed by a rule that the panel has not made: ufw deny 6000:6200/tcp",
+		"deny 6000|allow 6000,6005/tcp":                                                "ufw allow 6000,6005/tcp Open " + some,
+		"allow from 192.0.2.9|deny 6000:6200/tcp|allow 6000:6100/tcp":                  "ufw allow 6000:6100/tcp Closed for some",
+		"deny in on wg0|allow 6000:6100/tcp":                                           "ufw allow 6000:6100/tcp Open " + some,
+		"deny from 192.0.2.9|allow from 192.0.2.0/24 to any port 6000:6100 proto tcp":  "port 6000:6100 proto tcp Open Only 192.0.2.0/24, perhaps except whom another rule keeps out",
+		"deny from 203.0.113.0/24|allow 6000":                                          "ufw allow 6000 Open " + some, // for TCP and UDP
+	} {
+		p := calmFirewall(t)
+		var others []api.FirewallEntry
+		for text := range strings.SplitSeq(rules, "|") {
+			others = append(others, serverRule(t, "ufw "+text, false))
+		}
+		p.state.Rules = inOrder(append(others, p.state.Rules...)...)
+		wantText(t, rules, p.get("/firewall"), want)
+	}
+}
+
+// Ports of Docker stay open when the firewall is turned on, so nothing louder hides them.
+func TestTheWarningAboutContainersIsAlwaysThere(t *testing.T) {
+	const warning = "A program called docker-proxy listens at 8080/tcp. Ports of Docker usually go past this firewall, whatever the rules say."
+	for name, change := range map[string]func(p *firewallPanel){
+		"on": func(*firewallPanel) {}, "off": func(p *firewallPanel) { p.state.Active = false }, "no policy": func(p *firewallPanel) { p.state.Incoming = "allow" },
+		"policy not known": func(p *firewallPanel) { p.state.Incoming = "" },
+	} {
+		p := calmFirewall(t)
+		p.state.Services = append(p.state.Services, api.Service{Port: "8080", Proto: "tcp", Program: "docker-proxy"})
+		change(p)
+		page := p.get("/firewall")
+		if wantText(t, name, page, warning); strings.Count(page.text(), warning) != 1 || strings.Contains(page.text(), "closes the rest") {
+			t.Errorf("%s: %s", name, page.text())
+		}
 	}
 }
