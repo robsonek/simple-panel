@@ -542,6 +542,43 @@ func checkSitePassword(t *testing.T, spec api.SiteSpec, a *agentProcess) {
 	}
 }
 
+// checkAccessTab compares what the tab Access says about who can open the first site with what nginx does.
+func checkAccessTab(t *testing.T, b *browser) {
+	t.Helper()
+	const tab, vhost = "/sites/1/access", "/etc/simple-panel/nginx/sites/shop.test.conf"
+	says := func(when, want string, asks bool) {
+		t.Helper()
+		if now := b.get(t, tab+"/now"); now.status != 200 || !strings.Contains(now.body, want) {
+			t.Errorf("%s: no %q: %d %s", when, want, now.status, now.body)
+		}
+		eventually(t, fmt.Sprintf("%s: nginx asks for a password: %t", when, asks), func() bool { // after a reload, the old workers can take one more
+			status := output(t, "/usr/bin/curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}", "--resolve", "shop.test:80:127.0.0.1", "http://shop.test/")
+			return (status == "401") == asks
+		})
+	}
+	says("a new site", "Open to everybody", false)
+	password := url.Values{"version": {b.fieldOf(t, tab, "version")}, "user": {"bob"}, "password": {"correct horse"}, "confirm_code": {b.freshCode(t)}}
+	b.jobSucceeds(t, "a password", b.post(t, tab+"/password", password))
+	says("with a password", "Asks for a password", true)
+	says("without a certificate", "can be read by others on the way", true)
+
+	// Somebody takes it away behind the panel.
+	before, err := os.ReadFile(vhost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, vhost, regexp.MustCompile(`(?m)^    auth_basic.*\n`).ReplaceAllString(string(before), ""))
+	output(t, "/usr/bin/simple-panel", "nginx", "reload")
+	says("changed by hand", "Not certain", false)
+	write(t, vhost, string(before))
+	output(t, "/usr/bin/simple-panel", "nginx", "reload")
+	says("as before", "Asks for a password", true)
+
+	removal := b.post(t, tab+"/password/delete", url.Values{"version": {b.fieldOf(t, tab, "version")}})
+	b.jobSucceeds(t, "no password", b.confirm(t, tab+"/password/delete", removal, "Everybody on the internet can open the site then"))
+	says("without a password again", "Open to everybody", false)
+}
+
 // rush has several people at one address send n requests each for a file of a.test, as fast as
 // they can, and counts the answers by their status.
 func rush(t *testing.T, from string, people, n int, args ...string) map[string]int {
