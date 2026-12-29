@@ -90,7 +90,8 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 		},
 		"LastSuccess": {inRemote(func(at *api.BackupPlace) { at.Own, at.LastSuccess = nil, time.Time{} }, "Remote: no complete backup. No backup of everything has succeeded here yet.")},
 		"Error":       {inRemote(func(at *api.BackupPlace) { at.Own, at.Error = nil, "no answer" }, "Remote: the last backup did not succeed. no answer.")},
-		"LastBegan":   {inRemote(func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(-7 * time.Hour) }, "a.example Left out Remote: The last backup of everything left it out, because something else was at work with it. Its "+siteSaved)},
+		"Since":       noDoubt("see TestAPlaceThatIsNew"),
+		"LastBegan":   {inRemote(func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(-7 * time.Hour) }, "a.example Left out Remote: The last backup of everything left it out, most likely because something else was at work with it. Its "+siteSaved)},
 		"CutOff":      {inRemote(func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-2 * time.Hour) }, "Remote Cut off last complete backup 23 Dec 2026, 02:01 UTC Show")},
 		"Checked": {
 			inRemote(func(at *api.BackupPlace) { at.Checked = time.Time{} }, "Remote Not checked"),
@@ -147,7 +148,7 @@ func calmBackups(t *testing.T) *serverPanel {
 	for i := range p.backups.Places {
 		at := &p.backups.Places[i]
 		at.Address, at.Checked, at.Keep = "/somewhere", p.time.Add(-50*time.Hour), api.BackupKeep{Days: 14}
-		at.Own = &api.PlaceItself{LastSuccess: at.LastSuccess}
+		at.Own = &api.PlaceItself{LastSuccess: at.LastSuccess.Add(100 * time.Nanosecond)} // as versions before 0.6 have recorded it
 		at.Sites = []api.BackupSite{{Domain: domain("a.example"), LastSuccess: at.LastSuccess, LastSaved: at.LastSuccess, OfRun: true}}
 	}
 	return p
@@ -489,7 +490,7 @@ func TestTheCommandsAndFormsOfTheBackupsPage(t *testing.T) {
 // A run in which one site has failed was not complete, also once somebody has saved that site by itself.
 func TestTheLastBackupIsOnlyCalledCompleteIfItWas(t *testing.T) {
 	p := calmBackups(t)
-	p.backups.Places[1].LastSuccess = p.time.Add(-32 * time.Hour)
+	p.backups.Places[1].LastSuccess, p.backups.Places[1].Error = p.time.Add(-32*time.Hour), "a.example: a table"
 	wantText(t, "saved by itself", p.get("/backups"), "Remote In order last backup 23 Dec 2026, 02:01 UTC")
 }
 
@@ -498,11 +499,47 @@ func TestTheLastBackupIsOnlyCalledCompleteIfItWas(t *testing.T) {
 func TestAPlaceThatIsClosed(t *testing.T) {
 	p := calmBackups(t)
 	at := &p.backups.Places[1]
-	at.Own.Whole, at.Own.Error, at.Sites[0].Note = true, "no route", "2 files"
+	at.Own.Whole, at.Own.Error, at.Sites[0].Note, at.LastBegan = true, "no route", "2 files", p.time.Add(-time.Hour)
 	page := p.get("/backups")
 	wantText(t, "closed", page, "Remote: the last backup did not succeed. no route.", "Remote Failed the last one that succeeded: 23 Dec 2026, 02:01 UTC", "a.example Lacks files Remote: 2 files.")
-	if strings.Contains(page.text(), "site has failed") {
-		t.Errorf("no site has: %s", page.text())
+	if strings.Contains(page.text(), "site has failed") || strings.Contains(page.text(), "Left out") || strings.Contains(page.text(), "left it out") {
+		t.Errorf("no site has, and none was left out: %s", page.text())
+	}
+}
+
+// Somebody connects a remote place to a server that has been running for long. Nothing is overdue then.
+func TestAPlaceThatIsNew(t *testing.T) {
+	p := calmBackups(t)
+	at := &p.backups.Places[1]
+	*at = api.BackupPlace{Name: at.Name, Address: "/x", Keep: at.Keep, Since: p.time.Add(-47 * time.Hour)}
+	first := *at
+	for name, tt := range map[string]struct {
+		change func()
+		says   string
+		danger bool
+	}{
+		"connected":                      {func() {}, "Remote Not used yet Show", false},
+		"no answer about the server":     {func() { p.silent[api.OpServerStatus] = true }, "Remote Not used yet Show", false},
+		"three days ago":                 {func() { at.Since = p.time.Add(-72 * time.Hour) }, "Remote Overdue Show", true},
+		"three days ago, but one runs":   {func() { at.Since, p.backups.Running = p.time.Add(-72*time.Hour), true }, "A new backup of everything runs now.", false},
+		"before that was recorded":       {func() { at.Since = time.Time{} }, "Remote Overdue Show", true},
+		"before that was recorded, runs": {func() { at.Since, p.backups.Running = time.Time{}, true }, "Remote Not used yet Show", false},
+		"with the sites of a lost server": {func() {
+			p.backups.Deleted = []api.DeletedSite{{Domain: domain("gone.example"), Last: p.time, Places: []string{api.BackupRemote}}}
+		}, "Remote No new one yet Show", false},
+	} {
+		*at, p.backups.Running, p.backups.Deleted, p.silent[api.OpServerStatus] = first, false, nil, false
+		tt.change()
+		page := p.get("/backups")
+		wantText(t, name, page, tt.says)
+		h, err := p.pageHealth(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		warns := slices.ContainsFunc(h.Warnings, func(w warning) bool { return w.Key == "backup-old" })
+		if red := strings.Contains(page.body, "alert-danger"); red != tt.danger || warns != tt.danger {
+			t.Errorf("%s: red on the page: %t, on the dashboard: %t", name, red, warns)
+		}
 	}
 }
 
@@ -518,7 +555,7 @@ func TestAFailureFromBeforeTheServerWasOff(t *testing.T) {
 		t.Errorf("%s", page.text())
 	}
 	// Nobody can say that a first one is not overdue if the server does not tell since when it runs.
-	*at, p.status.Started = api.BackupPlace{Name: at.Name, Address: "/x"}, time.Time{}
+	*at, p.status.Started, p.backups.Running = api.BackupPlace{Name: at.Name, Address: "/x"}, time.Time{}, false
 	if r := p.serverReport(); !slices.ContainsFunc(r.Unknown, func(m status.Missing) bool { return slices.Contains(m.Keys, "backup-old") }) {
 		t.Errorf("%+v", r.Unknown)
 	}
