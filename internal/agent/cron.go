@@ -1314,6 +1314,7 @@ func (a *Agent) cronStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 	if err != nil {
 		return status, err
 	}
+	status.SiteEnabled = &spec.Enabled
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
 		return status, err

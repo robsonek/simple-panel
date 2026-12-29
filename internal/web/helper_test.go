@@ -223,9 +223,12 @@ func (p *panel) confirmed(page response, path string, fields ...string) response
 	return p.confirm(p.change(page, path, fields...))
 }
 
-// code returns a code that has not been used yet.
+// code returns a code that has not been used yet. One in a million is the same as that of the next half minute, which it uses up
+// as well, and the next code would be refused.
 func (p *panel) code() string {
-	p.time = p.time.Add(30 * time.Second)
+	for p.time = p.time.Add(30 * time.Second); p.totp.Code(p.time) == p.totp.Code(p.time.Add(30*time.Second)); {
+		p.time = p.time.Add(30 * time.Second)
+	}
 	return p.totp.Code(p.time)
 }
 

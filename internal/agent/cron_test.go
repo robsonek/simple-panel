@@ -571,7 +571,7 @@ func TestCronStatusSaysWhichFilesAreOthers(t *testing.T) {
 	status := func() api.CronStatus {
 		t.Helper()
 		status, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
-		if err != nil || len(status.Jobs) != 2 || status.Jobs[0].Next.IsZero() {
+		if err != nil || len(status.Jobs) != 2 || status.Jobs[0].Next.IsZero() || status.SiteEnabled == nil || !*status.SiteEnabled {
 			t.Fatalf("%+v, %v", status, err)
 		}
 		return status
@@ -588,6 +588,16 @@ func TestCronStatusSaysWhichFilesAreOthers(t *testing.T) {
 		t.Errorf("cron was not told: %+v", got)
 	}
 	s.mustApplyCron(spec, jobs...)
+	off := spec
+	off.Enabled = false
+	s.apply(off)
+	if got, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil); err != nil || got.SiteEnabled == nil || *got.SiteEnabled || len(got.Drift)+len(got.Shared) > 0 {
+		t.Errorf("a disabled site: %+v, %v", got, err)
+	}
+	if got, err := s.cronStatus(t.Context(), api.SiteRef{Domain: domain(t, "none.test")}, nil); err != nil || got.SiteEnabled != nil {
+		t.Errorf("no site: %+v, %v", got, err)
+	}
+	s.apply(spec)
 	for path, want := range map[string]string{table: " was changed", unit: " was changed", cronScript: " was changed", cronStarter: " was changed"} {
 		shared := path == cronScript || path == cronStarter
 		for _, gone := range []bool{false, true} {

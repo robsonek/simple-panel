@@ -95,12 +95,6 @@ func sameJob(job api.CronJob, there api.CronJobStatus) bool {
 	return job.Schedule.String() == there.Schedule && job.Command == there.Command && job.Enabled == there.Enabled && job.Overlap == there.Overlap
 }
 
-// cronSettled reports whether no job of the queue is about to change the cron jobs of a site.
-func cronSettled(site store.Site, list store.CronList) bool {
-	pending, _ := splitApply(list.Applied)
-	return pending == nil && site.Status() != store.SiteWorking
-}
-
 // jobInQuestion says in two lines what a job does.
 func jobInQuestion(job api.CronJob) string {
 	schedule := texts.Of("sites_cron.ask_schedule", "schedule", job.Schedule)
@@ -117,51 +111,67 @@ func jobInQuestion(job api.CronJob) string {
 	return inQuestion(texts.Of("sites_cron.ask_command", "command", shownCommand(job.Command))) + "\n" + inQuestion(says...)
 }
 
-// cronBrings says for a question what a change of the jobs brings along from before, a line for each: every change sends all
-// jobs, and has the agent write their files. about is the ID of the job that the question is about, or 0, and there how the
-// server has that one, or nil if it does not or nobody can tell. known is false if the agent does not answer, and then the
-// lines say so, and while another change of the jobs is on its way.
-func (s *server) cronBrings(ctx context.Context, site store.Site, list store.CronList, about int64) (lines []string, there *api.CronJobStatus, known bool) {
-	if !cronSettled(site, list) {
-		return nil, nil, false // what differs now is about to come
+// cronBrings has what a change of the jobs brings along from before: every change sends all jobs, and has the agent write their
+// files. The agent is always asked, also while another job of the queue is about to change something: nobody can tell what is
+// there once this one begins, so that is one more thing to say.
+type cronBrings struct {
+	Known bool // the agent has answered
+	State api.CronStatus
+	Lines []string
+}
+
+func (b cronBrings) job(id int64) *api.CronJobStatus {
+	if i := slices.IndexFunc(b.State.Jobs, func(there api.CronJobStatus) bool { return there.ID == id }); i >= 0 {
+		return &b.State.Jobs[i]
 	}
-	state, err := callAgent[api.CronStatus](ctx, s, api.OpCronStatus, api.SiteRef{Domain: site.Spec.Domain})
-	if err != nil {
-		return []string{inQuestion(texts.Of("sites_cron.ask_server_unknown", "why", aboutAgent(err)))}, nil, false
+	return nil
+}
+
+// cronBrings asks the agent. about is the ID of the job that the question is about, of which it says nothing, or 0.
+func (s *server) cronBrings(ctx context.Context, site store.Site, list store.CronList, about int64) cronBrings {
+	var b cronBrings
+	add := func(text texts.Text) { b.Lines = append(b.Lines, inQuestion(text)) }
+	if pending, _ := splitApply(list.Applied); pending != nil {
+		add(texts.Of("sites_cron.ask_waits"))
 	}
+	if site.Status() == store.SiteWorking {
+		add(texts.Of("sites_cron.ask_site_waits", "title", site.Job.Title))
+	}
+	var err error
+	if b.State, err = callAgent[api.CronStatus](ctx, s, api.OpCronStatus, api.SiteRef{Domain: site.Spec.Domain}); err != nil {
+		add(texts.Of("sites_cron.ask_server_unknown", "why", aboutAgent(err)))
+		return b
+	}
+	b.Known = true
 	var lacks, differs, stops []string
 	for _, job := range list.Jobs {
-		at := slices.IndexFunc(state.Jobs, func(there api.CronJobStatus) bool { return there.ID == job.ID })
 		if job.ID == about {
-			if at >= 0 {
-				there = &state.Jobs[at]
-			}
 			continue
 		}
-		command := startOf(shownCommand(job.Command))
+		command, there := startOf(shownCommand(job.Command)), b.job(job.ID)
 		switch {
-		case at < 0:
+		case there == nil:
 			lacks = append(lacks, command)
-		case !sameJob(job, state.Jobs[at]):
+		case !sameJob(job, *there):
 			differs = append(differs, command)
-			if job.Overlap != state.Jobs[at].Overlap {
+			if job.Overlap != there.Overlap {
 				stops = append(stops, command)
 			}
 		}
 	}
 	if len(lacks) > 0 {
-		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_lacks", "commands", lacks)))
+		add(texts.Of("sites_cron.ask_lacks", "commands", lacks))
 	}
 	if len(differs) > 0 {
-		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_differs", "commands", differs)))
+		add(texts.Of("sites_cron.ask_differs", "commands", differs))
 	}
 	if len(stops) > 0 {
-		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_differs_stops", "commands", stops)))
+		add(texts.Of("sites_cron.ask_differs_stops", "commands", stops))
 	}
-	if len(state.Drift) > 0 {
-		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_drift", "files", state.Drift)))
+	if len(b.State.Drift) > 0 {
+		add(texts.Of("sites_cron.ask_drift", "files", b.State.Drift))
 	}
-	return lines, there, true
+	return b
 }
 
 // cronQuestion puts the lines of a question about a job together: what it is about, what happens to its runs, and what comes
@@ -171,20 +181,28 @@ func (s *server) cronQuestion(ctx context.Context, site store.Site, list store.C
 	if before != nil {
 		about = before.ID
 	}
-	brings, there, _ := s.cronBrings(ctx, site, list, about)
+	brings := s.cronBrings(ctx, site, list, about)
 	if before != nil && after != nil {
 		overlaps := before.Overlap
-		if there != nil {
+		if there := brings.job(about); there != nil {
 			overlaps = there.Overlap
 		}
-		if overlaps == after.Overlap {
+		if !brings.Known && overlaps == after.Overlap {
+			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_runs_unknown")))
+		} else if overlaps == after.Overlap {
 			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_run_goes_on")))
 		} else { // its unit goes, see syncCron in the agent
 			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_stops_runs")))
 		}
 	}
-	if !site.Spec.Enabled {
+	there := brings.State.SiteEnabled
+	switch {
+	case there != nil && *there && !site.Spec.Enabled:
+		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_site_still_enabled")))
+	case there != nil && !*there && site.Spec.Enabled:
+		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_site_still_disabled")))
+	case !site.Spec.Enabled:
 		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_site_disabled")))
 	}
-	return strings.Join(append(lines, brings...), "\n")
+	return strings.Join(append(lines, brings.Lines...), "\n")
 }
