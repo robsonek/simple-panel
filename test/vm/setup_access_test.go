@@ -495,7 +495,7 @@ func TestFail2ban(t *testing.T) {
 	// An earlier run was killed when useradd had written /etc/passwd but not made
 	// the home directory.
 	output(t, "/usr/sbin/useradd", "--no-create-home", "--user-group", "--shell", "/bin/bash", "admin")
-	record := fmt.Sprintf(`{"Email": "admin@example.com", "AdminUser": "admin", "AdminKey": %q, "AdminCreated": true, "EmergencyPassword": true}`, public)
+	record := fmt.Sprintf(`{"Email": "admin@example.com", "AdminUser": "admin", "AdminKey": %q, "AdminCreated": true, "EmergencyPassword": true, "NoGate": true}`, public)
 	if err := os.WriteFile("/etc/simple-panel/setup.json", []byte(record), 0o600); err != nil {
 		t.Fatal(err)
 	}
