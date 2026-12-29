@@ -110,10 +110,13 @@ func New(link func(name string) string) (*Docs, error) {
 	return load(source.Files, contents, texts.English(), link)
 }
 
-// In is New for another language. A page that this does not have is there in English. With an error, too, there are all
+// Files has the pages of the program, those of other languages in a directory each.
+var Files fs.FS = source.Files
+
+// In is New for another language, with the pages in files. A page that this does not have is there in English. With an error, too, there are all
 // pages: it is about translated ones that cannot be shown, which are then English as well.
-func In(language *texts.Language, link func(name string) string) (*Docs, error) {
-	return load(source.Files, contents, language, link)
+func In(files fs.FS, language *texts.Language, link func(name string) string) (*Docs, error) {
+	return load(files, contents, language, link)
 }
 
 func load(files fs.FS, contents []chapter, language *texts.Language, link func(string) string) (*Docs, error) {

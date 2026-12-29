@@ -229,17 +229,6 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 	if page := p.get(path); strings.Contains(page.body, `<span lang=`) || !strings.Contains(page.text(), "nginx says <no>.") {
 		t.Errorf("an English page needs no mark: %s", page.text())
 	}
-	for path, want := range map[string]string{
-		"/docs":    "Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ.",
-		"/account": `hreflang="en" title="Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ"`,
-	} {
-		if page := p.get(path, "Accept-Language", other.Tag); !strings.Contains(page.body, want) {
-			t.Errorf("%s in another language does not say that the documentation is English", path)
-		}
-		if page := p.get(path).body; strings.Contains(page, "The documentation is in English") {
-			t.Errorf("%s in English says so as well", path)
-		}
-	}
 }
 
 // Whatever is wrong with a translation costs neither the panel nor a page.

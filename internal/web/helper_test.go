@@ -148,7 +148,7 @@ func newPanel(t *testing.T) *panel {
 func (p *panel) speaks(languages ...*texts.Language) {
 	p.languages = nil
 	for _, l := range languages {
-		p.languages = append(p.languages, offer{l.About, sync.OnceValue(func() *spoken { return &spoken{l, loadPages(p.static, l)} })})
+		p.languages = append(p.languages, offer{l.About, sync.OnceValue(func() *spoken { return newSpoken(p.static, l, p.Log) })})
 	}
 }
 

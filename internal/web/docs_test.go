@@ -1,12 +1,21 @@
 package web
 
 import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/fstest"
 
 	"golang.org/x/net/html"
+
+	"github.com/robsonek/simple-panel/internal/docs"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // Before the sign-in nobody may learn which version this is, and so for which holes to look. See
@@ -95,7 +104,7 @@ func TestThePagesOfTheDocumentation(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"/docs/", "/docs/README", "/docs/nothing", "/docs/backups.md", "/docs/releasing", "/docs/backups/x"} {
+	for _, path := range []string{"/docs/", "/docs/README", "/docs/nothing", "/docs/backups.md", "/docs/releasing", "/docs/backups/x", "/docs/en/nothing", "/docs/pl", "/docs/pl/logs"} {
 		if res := p.get(path); res.StatusCode != http.StatusNotFound || !strings.Contains(res.body, "This page does not exist.") {
 			t.Errorf("%s: %d", path, res.StatusCode)
 		}
@@ -105,6 +114,112 @@ func TestThePagesOfTheDocumentation(t *testing.T) {
 		if res := p.get(path); !res.redirectsTo("/login") {
 			t.Errorf("%s without a session: %d", path, res.StatusCode)
 		}
+	}
+}
+
+// readsIn gives the panel a made-up language that has the pages of the documentation in files, besides the English ones.
+func (p *panel) readsIn(files map[string]string) *texts.Language {
+	p.t.Helper()
+	other := anotherLanguage(p.t)
+	all := fstest.MapFS{}
+	pages, err := fs.Glob(docs.Files, "*.md")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	for _, page := range pages {
+		content, err := fs.ReadFile(docs.Files, page)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		all[page] = &fstest.MapFile{Data: content}
+	}
+	for name, content := range files {
+		all[other.Tag+"/"+name] = &fstest.MapFile{Data: []byte(content)}
+	}
+	p.speaks(texts.English(), other)
+	p.languages[1].ready().manual = sync.OnceValue(func() *docs.Docs { return translatedDocs(all, other, p.Log) })
+	return other
+}
+
+func TestTheDocumentationIsInTheLanguageOfTheVisit(t *testing.T) {
+	p := signedIn(t)
+	made := map[string]map[string]string{}
+	if progress, err := docs.Look(docs.Files, anotherLanguage(t), []string{"logs.md", "cron.md"}); err != nil {
+		t.Fatal(err)
+	} else if err := json.Unmarshal(progress.Notes, &made); err != nil || len(made) != 2 {
+		t.Fatal(err, made)
+	}
+	translated := func(file string) string { // with its headings alone
+		title := "#"
+		var b strings.Builder
+		for range strings.Fields(made[file]["anchors"]) {
+			fmt.Fprintf(&b, "%s Ｌｏｇｓ\n\n[ｓｓｈ](ssh.md) [ｃｒｏｎ](cron.md)\n\n", title)
+			title = "##"
+		}
+		return b.String()
+	}
+	logs, cron := translated("logs.md"), translated("cron.md")
+	made["cron.md"]["english"], made["cron.md"]["anchors"] = "x", strings.Replace(made["cron.md"]["anchors"], " writing-a-schedule", " as-it-was", 1)
+	notes, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := p.readsIn(map[string]string{"logs.md": logs, "cron.md": cron, docs.NotesFile: string(notes)})
+	const (
+		missing = "Ｔｈｉｓ ｐａｇｅ ｉｓ ｎｏｔ ｔｒａｎｓｌａｔｅｄ ｙｅｔ"
+		behind  = "Ｔｈｉｓ ｔｒａｎｓｌａｔｉｏｎ ｍａｙ ｂｅ ｏｕｔ ｏｆ ｄａｔｅ"
+		english = "Ｔｈｉｓ ｉｓ ｔｈｅ Ｅｎｇｌｉｓｈ ｐａｇｅ"
+		marked  = `<article class="card" lang="en" dir="ltr">`
+		other1  = `<li lang="en" dir="ltr"><a href="/docs/ssh">SSH`
+	)
+	for path, tt := range map[string]struct{ has, hasNot []string }{
+		"/docs/logs":     {[]string{"<title>Ｌｏｇｓ ", `<article class="card">`, `href="/docs/en/logs"`, `href="/docs/cron"`, `<li><a href="/docs/cron">Ｌｏｇｓ`, other1, ">Ｓｉｔｅｓ</h2>"}, []string{missing, behind, english, marked}},
+		"/docs/cron":     {[]string{behind, `<span id="writing-a-schedule"></span>`, `href="/docs/en/cron"`}, []string{missing, english, marked}},
+		"/docs/ssh":      {[]string{missing, marked, "<title>SSH", ">Ｓｉｔｅｓ</h2>", `href="/docs/sites`}, []string{behind, english, "/docs/en"}},
+		"/docs/en/logs":  {[]string{english, marked, `href="/docs/logs"`, `href="/docs/en/cron"`, ">Sites</h2>"}, []string{missing, behind, `<a href="/docs/cron`}},
+		"/docs/en/cron":  {[]string{english, marked, `id="writing-a-schedule"`}, []string{missing, behind}},
+		"/docs/en/ssh":   {[]string{missing, marked}, []string{behind, english}},
+		"/docs/en":       {[]string{missing, marked}, nil},
+		"/docs/en/x":     {nil, nil},
+		"/docs/en/en":    {nil, nil},
+		"/docs/en/ssh/x": {nil, nil},
+	} {
+		res := p.get(path, "Accept-Language", other.Tag)
+		if (res.StatusCode == http.StatusOK) != (tt.has != nil) || res.language() != other.Tag {
+			t.Errorf("%s: %d in %q", path, res.StatusCode, res.language())
+			continue
+		}
+		for _, want := range tt.has {
+			if !strings.Contains(res.body, want) {
+				t.Errorf("%s has no %s", path, want)
+			}
+		}
+		for _, no := range tt.hasNot {
+			if strings.Contains(res.body, no) {
+				t.Errorf("%s has %s", path, no)
+			}
+		}
+	}
+	// In English nothing has changed, and its second address has the same page.
+	for _, path := range []string{"/docs/logs", "/docs/en/logs"} {
+		if res := p.get(path); !strings.Contains(res.body, "<title>Logs ") || strings.Contains(res.body, "lang=\"en\" dir") || strings.Contains(res.body, "/docs/en") || strings.Contains(res.body, "lead-text") {
+			t.Errorf("%s in English: %s", path, res.body)
+		}
+	}
+	p.cookie = nil
+	if res := p.get("/docs/en/logs"); !res.redirectsTo("/login") {
+		t.Errorf("without a session: %d", res.StatusCode)
+	}
+}
+
+// A page of a translation that cannot be used is English, and the log says why.
+func TestABrokenPageOfTheDocumentation(t *testing.T) {
+	p := signedIn(t)
+	var log strings.Builder
+	p.Log = slog.New(slog.NewTextHandler(&log, nil))
+	other := p.readsIn(map[string]string{"logs.md": "# Ｌｏｇｓ\n\n<b>"})
+	if res := p.get("/docs/logs", "Accept-Language", other.Tag); res.StatusCode != http.StatusOK || !strings.Contains(res.body, "<title>Logs ") || !strings.Contains(log.String(), "logs.md: ") {
+		t.Errorf("%d, %s", res.StatusCode, log.String())
 	}
 }
 

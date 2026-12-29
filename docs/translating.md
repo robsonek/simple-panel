@@ -65,7 +65,7 @@ Digits are 0 to 9 in every language.
 
 ## What stays English
 
-These are not in the files, and a page in another language marks them for screen readers: messages of the server, the names and logs of jobs, commands, the audit log, mails, `simple-panel status` and this documentation. The names of programs such as nginx or MariaDB stay as well.
+These are not in the files, and a page in another language marks them for screen readers: messages of the server, the names and logs of jobs, commands, the audit log, mails and `simple-panel status`. The pages of the documentation are English until somebody translates them, see [The documentation](#the-documentation). The names of programs such as nginx or MariaDB stay as well.
 
 ## Looking at the result
 
@@ -86,7 +86,7 @@ A new text of the panel is missing in every translation at first. A test then fa
 
 ## The documentation
 
-The pages of the documentation are in `docs/`, and those of a language in a directory there: `docs/de/backups.md` is `docs/backups.md` in German. Begin with them once the texts of the panel are translated, because the pages name its tabs, buttons and fields. `releasing.md` and this page are only in English.
+The pages of the documentation are in `docs/`, and those of a language in a directory there: `docs/de/backups.md` is `docs/backups.md` in German. Begin with them once the texts of the panel are translated, because the pages name its tabs, buttons and fields. `releasing.md` and this page are only in English. The panel shows the pages that there are to everybody who has it in your language, and the English one, with a line that says so, for each that is missing.
 
 1. Translate the pages one by one, under the same names. `README.md` is the overview.
 2. Run `make translated-docs TAG=de`. It says which pages are missing and what is wrong with the others.
@@ -102,4 +102,4 @@ Each paragraph and each item of a list is one line in the file, however long it 
 
 ### When an English page changes
 
-A change of an English page does not wait for the translations, and no test fails because of it. From then on your page counts as behind, until somebody has looked at it: `make translated-docs TAG=de` lists such pages and shows which words have changed. Change your page, and note it with `DONE` again. If the change means nothing for your page, note it as well.
+A change of an English page does not wait for the translations, and no test fails because of it. From then on your page counts as behind, and a line at its top says that it may be out of date, with a link to the English page. That ends when somebody has looked at it: `make translated-docs TAG=de` lists such pages and shows which words have changed. Change your page, and note it with `DONE` again. If the change means nothing for your page, note it as well.

@@ -234,6 +234,8 @@ func newServer(d Deps) *server {
 	s.handle("GET /jobs/{id}/progress", s.jobProgress, automatic)
 	s.handle("GET /docs", s.docsPage)
 	s.handle("GET /docs/{name}", s.docsPage)
+	s.handle("GET "+englishDocs, s.docsPage)
+	s.handle("GET "+englishDocs+"/{name}", s.docsPage)
 	s.handle("GET /account", s.accountPage)
 	s.handle("POST /account/password", s.changePassword)
 	s.handle("POST /account/language", s.changeLanguage)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/robsonek/simple-panel/internal/docs"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -19,7 +20,12 @@ import (
 // spoken is a language with the pages in it. The page of a request, its question and what is confirmed are all in one of them.
 type spoken struct {
 	*texts.Language
-	pages pages
+	pages  pages
+	manual func() *docs.Docs // made when somebody first reads it
+}
+
+func newSpoken(static *staticFiles, language *texts.Language, log *slog.Logger) *spoken {
+	return &spoken{language, loadPages(static, language), sync.OnceValue(func() *docs.Docs { return translatedDocs(docs.Files, language, log) })}
 }
 
 // offer is a language that somebody can have the panel in.
@@ -55,7 +61,7 @@ func offers(static *staticFiles, unfinished []string, log *slog.Logger) (all []o
 // englishPages has all pages from the start of the panel on, so a broken template is found then and not by a visitor. The tests have
 // hundreds of panels, and these pages once.
 var englishPages = sync.OnceValue(func() *spoken {
-	english := &spoken{texts.English(), loadPages(loadStatic(), texts.English())}
+	english := &spoken{texts.English(), loadPages(loadStatic(), texts.English()), documentation}
 	for name := range english.pages {
 		template.Must(english.pages.get(name))
 	}
@@ -68,7 +74,7 @@ func makeReady(static *staticFiles, c texts.Choice, log *slog.Logger) *spoken {
 		log.Error("this language of the panel cannot be used, so its pages are in English", "language", c.Tag, "error", err)
 		return nil
 	}
-	return &spoken{language, loadPages(static, language)}
+	return newSpoken(static, language, log)
 }
 
 // pageLanguage is a header with the language of an open page. htmx sends it when it loads a part of that page, see the layout.

@@ -1197,7 +1197,7 @@ p.question,
 		display: none;
 	}
 
-	.docs > article {
+	.docs > .docs-page {
 		grid-column: 2;
 	}
 
