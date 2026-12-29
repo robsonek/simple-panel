@@ -1,4 +1,4 @@
-# Stan serwera w wierszu poleceń
+# Stan w wierszu poleceń
 
 `simple-panel status` mówi bez przeglądarki, co wymaga uwagi. Przydaje się w sesji SSH, w skryptach i w systemie, który pilnuje Twoich serwerów i daje Ci znać, gdy coś nie działa. Polecenie tylko sprawdza i niczego nie zmienia. Jeśli nie masz takiego systemu, serwer może sam [wysyłać Ci maile](notifications.md), ale nie wtedy, gdy nie działa. Raport jest zawsze po angielsku, więc ta strona podaje jego słowa w tym języku i wyjaśnia, co znaczą.
 
@@ -32,13 +32,13 @@ Pokazuje ono tylko tę witrynę: PHP i jego limity, pamięć i procesy, zajęte 
 
 W ciągu dziesięciu sekund polecenie daje tylko kilka odpowiedzi, jedną po drugiej. Skrypt, który pyta bez przerwy, czeka więc coraz dłużej.
 
-## Z czym może łączyć się witryna
+## Z czym łączy się witryna
 
-Wiersz „Network” witryny zawiera „open” (sieć otwarta) albo „closed” (sieć zamknięta), a przy zamkniętej także wyjątki, zobacz [Z czym może łączyć się witryna](sites.md#what-a-site-reaches). Otwarta witryna to nie problem, więc nie zmienia kodu wyjścia. W raporcie o całym serwerze wszystkie otwarte witryny razem są jednym zaleceniem.
+Wiersz „Network” witryny zawiera „open” (sieć otwarta) albo „closed” (sieć zamknięta), a przy zamkniętej także wyjątki, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). Otwarta witryna to nie problem, więc nie zmienia kodu wyjścia. W raporcie o całym serwerze wszystkie otwarte witryny razem są jednym zaleceniem.
 
 „closed by its settings” („zamknięta według ustawień”) znaczy, że serwer ma zamykać sieć, ale nie ma pewności, czy reguły, które to robią, są na miejscu. Jeśli coś jest z nimi nie tak, jest to wśród problemów. Podobnie „open by its settings” („otwarta według ustawień”) to witryna, której połączenia mogą być jeszcze odrzucane, bo przy otwieraniu nie udało się zmienić reguł. Użytkownik witryny zawsze widzi „by its settings”: jak chroniony jest serwer, dowiaduje się tylko jego administrator.
 
-Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten wiersz mówi, czy sieć jest zamknięta i na co jeszcze zezwolono. Zmienia się to w panelu, zobacz [Gdy połączenie jest odrzucane](sites.md#if-something-is-refused).
+Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten wiersz mówi, czy sieć jest zamknięta i na co jeszcze zezwolono. Zmienia się to w panelu, zobacz [Jeśli coś jest odrzucane](sites.md#if-something-is-refused).
 
 ## Kod wyjścia
 

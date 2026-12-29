@@ -14,7 +14,7 @@ Na stronie **Pulpit** patrz najpierw na samą górę:
 
 Rozwiązany problem znika. Niżej są: liczba zaleceń, Twoje witryny według stanu, obciążenie, pamięć i dyski serwera, aktualizacje, zapora, ostatnia kopia zapasowa i ostatnie operacje. Pomarańczowa lub czerwona kropka stoi przed tym, czego dotyczy któreś z ostrzeżeń. „Bez własnych problemów” to witryny, które byłyby w porządku, gdyby nie coś, co nie działa na całym serwerze.
 
-Zaglądaj tam na przykład raz w tygodniu, a serwer niech [wysyła Ci maila](notifications.md), gdy pojawi się coś nowego. Na serwerze to samo mówi `sudo simple-panel status`. System monitoringu może wykonywać to polecenie za Ciebie, zobacz [Stan serwera w wierszu poleceń](status.md).
+Zaglądaj tam na przykład raz w tygodniu, a serwer niech [wysyła Ci maila](notifications.md), gdy pojawi się coś nowego. Na serwerze to samo mówi `sudo simple-panel status`. System monitoringu może wykonywać to polecenie za Ciebie, zobacz [Stan w wierszu poleceń](status.md).
 
 ## Strona Serwer
 
@@ -30,7 +30,7 @@ Panel sprawdza dyski co dziesięć minut i ostrzega, zanim któryś się zapełn
 | 8–10 godzin | doby |
 | 4–5 dni | 2 tygodni |
 
-Przesyłanie plików albo wdrożenie nowej wersji witryny kończy się wcześniej, więc nie wywołuje ostrzeżenia. Nocna kopia zapasowa, która jest potem usuwana, nie wywołuje go od drugiej nocy. Duża kopia, która powstaje tylko raz w tygodniu, może je wywołać za każdym razem. W przypadku z ostatniego wiersza tabeli panel liczy od tego, ile miejsca zostało w najgorszym momencie ostatniej doby, bo właśnie wtedy dysk zapełni się najpierw. Ostrzeżenie podaje, ile go było.
+Przesyłanie plików albo wdrożenie nowej wersji witryny kończy się wcześniej, więc nie wywołuje ostrzeżenia. Nocna kopia zapasowa, która jest potem usuwana, nie wywołuje go od drugiej nocy. Duża kopia, która powstaje tylko raz w tygodniu, może je wywołać za każdym razem. W przypadku z ostatniego wiersza tabeli panel liczy od tego, ile miejsca zostało w najgorszym momencie ostatniej doby, bo właśnie o tej porze miejsca zabraknie najwcześniej. Ostrzeżenie podaje, ile go było.
 
 Nie wszystko da się przewidzieć. W tych przypadkach pojawi się tylko ostrzeżenie o pełnym dysku, od 85% zajętości:
 
@@ -43,7 +43,7 @@ Co zrobić:
 1. Sprawdź witrynę, którą wymienia ostrzeżenie: może to być log, którego nikt nie opróżnia, pamięć podręczna albo pliki przesyłane przez odwiedzających. Ostrzeżenie wymienia witrynę dopiero wtedy, gdy jest pewne, o ile urosła, a to zwykle trwa kilka godzin. Do tego czasu strona **Miejsce na dysku** pokazuje, co jest duże.
 2. Usuń to, co niepotrzebne, albo postaraj się o większy dysk. Strona **Miejsce na dysku** mówi, jak zwolnić miejsce. Jeśli znów jest go dość, ostrzeżenie znika w ciągu dziesięciu minut. W przeciwnym razie znika, gdy zajętość dysku przez pewien czas nie rośnie: po 40 minutach, 4 godzinach lub dwóch dniach, odpowiednio dla trzech wierszy tabeli.
 3. Jeśli nikt nie wie, dlaczego witryna rośnie, [wyłącz ją](sites.md#turning-a-site-off): ktoś mógł się do niej włamać.
-4. Jeśli dysk jest już pełny, przejdź do [Dysk jest pełny](backups.md#the-disk-is-full).
+4. Jeśli dysk jest już pełny, zobacz [Pełny dysk](backups.md#the-disk-is-full).
 
 Witryna może sprawić, że jej pliki nie zostaną policzone, na przykład w katalogu, do którego zamknęła dostęp. Ostrzeżenie podaje, że takich witryn nie policzono w całości.
 
@@ -145,7 +145,7 @@ Włącza program, który ustawia zegar, a jeśli żadnego nie ma, instaluje `sys
 sudo simple-panel server swap
 ```
 
-Tworzy plik `/swapfile` o wielkości 2 GB, który jest używany także po ponownym uruchomieniu serwera. Jeśli taki plik już jest, używa go. Jeśli to niemożliwe albo plik mógł otworzyć ktoś inny niż root, tworzy nowy, a poprzedni usuwa. Potrzebuje 4 GB wolnego miejsca, a strona zaleca to od 6 GB wolnego. [Dysk jest pełny](backups.md#the-disk-is-full) mówi, jak zwolnić miejsce.
+Tworzy plik `/swapfile` o wielkości 2 GB, który jest używany także po ponownym uruchomieniu serwera. Jeśli taki plik już jest, używa go. Jeśli to niemożliwe albo plik mógł otworzyć ktoś inny niż root, tworzy nowy, a poprzedni usuwa. Potrzebuje 4 GB wolnego miejsca, a strona zaleca to od 6 GB wolnego. [Pełny dysk](backups.md#the-disk-is-full) mówi, jak zwolnić miejsce.
 
 Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy i Redisa razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zapełnić jej wszystkim innym.
 
@@ -248,7 +248,7 @@ Jeśli nowa wersja ma błąd, zostaw ją zainstalowaną: witryny nie potrzebują
 | nginx | [nginx.org](https://nginx.org) |
 | MariaDB | [mariadb.org](https://mariadb.org) |
 | Redis, gdy ma go któraś witryna | [packages.redis.io](https://packages.redis.io) |
-| Panel | własne repozytorium, zobacz [Sprawdzanie tego, co instalujesz](installation.md#checking-what-you-install) |
+| Panel | własne repozytorium, zobacz [Sprawdzanie, co instalujesz](installation.md#checking-what-you-install) |
 | Wszystko inne | Debian |
 
 Aktualizacja bezpieczeństwa nie czeka więc na nową wersję panelu.
@@ -274,7 +274,7 @@ Witryny nie potrzebują panelu i działają bez niego dalej. Zaloguj się przez 
    sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
    ```
 
-2. Sprawdź, czy dysk jest pełny. Jeśli tak, przejdź do [Dysk jest pełny](backups.md#the-disk-is-full):
+2. Sprawdź, czy dysk jest pełny. Jeśli tak, zobacz [Pełny dysk](backups.md#the-disk-is-full):
 
    ```sh
    df -h
