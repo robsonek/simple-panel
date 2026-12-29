@@ -39,7 +39,7 @@
   "rest_there": "Serwer ma teraz inne ustawienia niż panel, więc stanie się także to:",
   "rest_not_known": "{reason} Nie wiadomo więc, jakie ustawienia ma teraz serwer. Jeśli są inne niż w panelu, może zostać przerwane więcej, niż tu napisano.",
   "rest_names": "**Przestaje odpowiadać pod:** {names}. Kto otworzy taką nazwę, nie zobaczy już tej witryny.",
-  "rest_php": "**PHP {now} zamiast {before}:** PHP witryny uruchamia się ponownie. Żądania, na które właśnie odpowiada, mają najwyżej 10 sekund, aby się zakończyć.",
+  "rest_php": "**PHP {now} zamiast {before}:** PHP witryny uruchamia się ponownie. Żądania, na które właśnie odpowiada, mają do 10 sekund na dokończenie.",
   "rest_php_off": "**PHP:** {now} zamiast {before}.",
   "rest_php_stops": "**PHP witryny zatrzymuje się:** żądania, na które właśnie odpowiada, mogą zostać przerwane.",
   "rest_programs": "**Jej programy też uruchamiają się ponownie:** {programs}, każdy, gdy skończy to, co robi, albo gdy minie czas, który na to ma.",

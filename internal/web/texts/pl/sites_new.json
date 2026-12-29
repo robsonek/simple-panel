@@ -10,7 +10,7 @@
   "files_static_whole": "Odwiedzający widzą cały katalog witryny",
   "files_static": "Odwiedzający widzą katalog `{dir}`",
   "gets": "Co dostaje",
-  "what_it_gets": "Witryna dostaje certyfikat samopodpisany, przed którym przeglądarki ostrzegają, a gdy tylko jej rekordy DNS wskażą na ten serwer, sama dostanie certyfikat od Let's Encrypt.",
+  "what_it_gets": "Witryna dostaje certyfikat samopodpisany, przed którym przeglądarki ostrzegają, a gdy tylko jej rekordy DNS wskażą na ten serwer, sama dostanie certyfikat z Let's Encrypt.",
   "closed": "Jej sieć jest zamknięta: witryna łączy się z internetem, ze swoimi bazami danych i z witrynami na tym serwerze, a na resztę, której tu potrzebuje, zezwalasz na jej zakładce Sieć. [Więcej na ten temat](more)",
   "closed_proxy": "Aplikacja za odwrotnym proxy nie jest częścią witryny, więc to jej nie ogranicza.",
   "cannot_close": "{why} Nowa witryna jest więc otwarta: może połączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, tak samo jak każdy, kto się do niej włamie. To wymaga kodu. Aby od początku była zamknięta, najpierw trzeba to naprawić. Panel sam sprawdza to ponownie co kilka minut, więc po naprawie poczekaj chwilę i załaduj tę stronę ponownie.",

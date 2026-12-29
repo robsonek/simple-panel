@@ -56,7 +56,7 @@
   "memory_of": "ile pamięci zużywa witryna {site}",
   "cron_of": "jak przebiegły zadania crona witryny {site}",
   "disk_of": "ile miejsca na dysku zajmuje witryna {site}",
-  "count_overdue": "Ostatnie liczenie było dawniej, niż powinno.",
+  "count_overdue": "Od ostatniego liczenia minęło więcej czasu, niż powinno.",
   "count_failed": "Serwer nie mógł tego policzyć. Powód jest na stronie Miejsce na dysku.",
   "redis_of": "Redis witryny {site}",
   "redis_full": "jak pełny jest Redis {name} witryny {site}",

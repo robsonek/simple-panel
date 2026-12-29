@@ -2,10 +2,10 @@
   "title": "Kopie zapasowe",
   "not_known": "Nie wiadomo, w jakim stanie są kopie zapasowe. {why}",
 
-  "bar_no_backups": "Ten serwer nie robi kopii zapasowych.",
-  "cannot_be_had_back": "Tego, co zginie lub zostanie usunięte, nie da się odzyskać. Aby skonfigurować kopie, uruchom na serwerze:",
+  "bar_no_backups": "Ten serwer nie tworzy kopii zapasowych.",
+  "cannot_be_had_back": "Tego, co zostanie utracone lub usunięte, nie da się odzyskać. Aby skonfigurować kopie, wykonaj na serwerze:",
   "bar_not_scheduled": "Kopie zapasowe nie są zaplanowane",
-  "timer_off": "Ktoś wyłączył harmonogram kopii. Aby go włączyć, uruchom na serwerze:",
+  "timer_off": "Ktoś wyłączył harmonogram kopii. Aby go włączyć, wykonaj na serwerze:",
   "bar_old": "{place}: brak aktualnej kopii",
   "bar_none": "{place}: brak pełnej kopii",
   "bar_failed": "{place}: ostatnia kopia się nie udała",
@@ -64,7 +64,7 @@
   "checked_with_next": "Jeszcze brak, będzie przy następnej kopii",
   "lost_with_server": "Jeśli stracisz ten serwer, stracisz też kopie, które na nim są.",
   "set_up": "Skonfiguruj",
-  "how_remote": "Aby każda kopia trafiała też na S3 lub SFTP, uruchom na serwerze:",
+  "how_remote": "Aby każda kopia trafiała też na S3 lub SFTP, wykonaj na serwerze:",
   "next": "Następna kopia",
   "next_not_known": "Nie wiadomo",
   "next_in_log": "Serwer tego nie podaje. Powód jest w logu agenta.",
@@ -106,7 +106,7 @@
   "more_sites": {"one": "Jeszcze {n} witryna", "few": "Jeszcze {n} witryny", "many": "Jeszcze {n} witryn", "other": "Jeszcze {n} witryny"},
 
   "only_root": "Tylko na serwerze",
-  "why_only_root": "Uruchom te polecenia na serwerze przez SSH. Panel tego nie potrafi, żeby nikt, kto się do niego włamie, nie mógł zaszkodzić kopiom.",
+  "why_only_root": "Wykonaj te polecenia na serwerze przez SSH. Panel tego nie potrafi, żeby nikt, kto się do niego włamie, nie mógł zaszkodzić kopiom.",
   "recovery_key": "Klucz odzyskiwania",
   "nobody_without_key": "Bez niego nikt nie odczyta kopii. Przechowuj go gdzie indziej niż na tym serwerze.",
   "keep_key": "Instalator pokazał go tylko raz. Jeśli nikt go nie zapisał, sprawdź go, dopóki ten serwer działa:",
@@ -131,10 +131,10 @@
   "all_list": "Lista z identyfikatorami",
   "new_server": "Wszystkie witryny na nowy serwer",
   "new_server_how": "Potrzebny jest klucz odzyskiwania",
-  "run_there": "Uruchom te polecenia na nowym serwerze, jedno po drugim. Pierwsze pyta o klucz odzyskiwania:",
+  "run_there": "Wykonaj te polecenia na nowym serwerze, jedno po drugim. Pierwsze pyta o klucz odzyskiwania:",
   "new_server_deletes_nothing": "Nowy serwer nie usuwa żadnej ze starych kopii, dopóki nie podasz, jak długo je przechowywać.",
 
   "ask_fewer": "Kopia całości będzie powstawać {every} zamiast {now}.",
-  "ask_unknown": "Kopia całości będzie odtąd powstawać {every}. {why} Dlatego nie wiadomo, jak często powstaje teraz.",
+  "ask_unknown": "Kopia całości będzie odtąd powstawać {every}. {why} Nie wiadomo więc, jak często powstaje teraz.",
   "ask_loss": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii, a ta może być nawet sprzed {hours} godz."
 }

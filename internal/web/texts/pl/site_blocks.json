@@ -87,5 +87,5 @@
   "choose_php": "Wybierz wersję PHP.",
   "php_not_installed": "PHP {version} nie jest zainstalowane na tym serwerze.",
   "name_cannot_be_had": "{why}.",
-  "name_of_the_panel": "{name} to domena panelu, więc nie może jej mieć żadna witryna. Aby ją zwolnić, nadaj panelowi inną. Uruchom na serwerze: `sudo simple-panel domain NAME`"
+  "name_of_the_panel": "{name} to domena panelu, więc nie może jej mieć żadna witryna. Aby ją zwolnić, nadaj panelowi inną. Wykonaj na serwerze: `sudo simple-panel domain NAME`"
 }

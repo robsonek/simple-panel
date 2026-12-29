@@ -1,7 +1,7 @@
 {
   "title": "Kto może otworzyć witrynę",
   "loading": "Pobieranie danych z serwera.",
-  "not_loaded": "Nie udało się załadować tego, co ma serwer. Załaduj tę stronę ponownie.",
+  "not_loaded": "Nie udało się pobrać danych z serwera. Załaduj tę stronę ponownie.",
   "without_script": "Jeszcze nie sprawdzono: [pokaż, kto może teraz otworzyć tę witrynę](now).",
 
   "public": "Otwarta dla wszystkich",
@@ -28,7 +28,7 @@
   "doubt_working": "Operacja tej witryny jeszcze się nie zakończyła, więc to nie jest pewne i w każdej chwili może się zmienić.",
   "doubt_deleting": "Usuwanie tej witryny zostało rozpoczęte i się nie zakończyło, więc to nie jest pewne.",
   "doubt_attention": "To nie jest pewne, bo coś w tej witrynie jest niekompletne. {reason}",
-  "doubt_drift_above": "To nie jest pewne, bo witryna na serwerze nie jest już taka, jak ją zostawił panel (zobacz powyżej).",
+  "doubt_drift_above": "To nie jest pewne, bo witryna na serwerze nie jest już taka, jak ją zostawił panel (patrz wyżej).",
   "doubt_drift": "To nie jest pewne, bo witryna na serwerze nie jest już taka, jak ją zostawił panel. [Przegląd](overview) pokazuje, co się różni.",
   "differs": "Serwer ma inne ustawienia niż panel, a obowiązują te z serwera. Różnią się: {settings}.",
   "differs_waits": "Operacja wkrótce wprowadzi na serwer ustawienia panelu, które są poniżej.",
@@ -99,14 +99,14 @@
   "password_again": "Wpisz hasło ponownie.",
 
   "read_first": "Nic jeszcze nie zapisano. Najpierw przeczytaj ostrzeżenie na końcu formularza.",
-  "changed": "W międzyczasie witryna się zmieniła, więc nic nie zapisano. Wpisane dane są nadal w formularzu poniżej, z uwagą tam, gdzie witryna ma teraz coś innego. Jeśli zapiszesz formularz, zastąpi on te zmiany.",
-  "changed_password": "W międzyczasie witryna się zmieniła, więc nic nie zapisano. Wpisz hasło ponownie.",
+  "changed": "Ta witryna została w międzyczasie zmieniona, więc nic nie zapisano. Wpisane dane są nadal w formularzu poniżej, z uwagą tam, gdzie witryna ma teraz coś innego. Jeśli zapiszesz formularz, zastąpi on te zmiany.",
+  "changed_password": "Ta witryna została w międzyczasie zmieniona, więc nic nie zapisano. Wpisz hasło ponownie.",
   "busy_password": "Operacja tej witryny jeszcze się nie zakończyła, więc nic nie zapisano. Gdy się zakończy, wyślij formularz ponownie. Wpisz też ponownie hasło.",
-  "not_hashed": "Agent serwera nie mógł utworzyć skrótu hasła, więc nic się nie zmieniło. Wpisz hasło ponownie za chwilę.",
+  "not_hashed": "Agent serwera nie mógł utworzyć skrótu hasła, więc nic nie zmieniono. Wpisz hasło ponownie za chwilę.",
   "no_password": "Ta witryna nie ma hasła.",
 
   "ask_change": "To zmienia, kto ma dostęp do witryny {site} i dokąd trafiają odwiedzający:",
-  "ask_also": "Formularz zmienia też:",
+  "ask_also": "Formularz zmienia także:",
   "ask_password": "To ustawia hasło witryny {site}.",
   "ask_remove": "To usuwa hasło witryny {site} razem z nazwą użytkownika {user}.",
   "ask_remove_now": "To usuwa hasło witryny {site}, które odwiedzający muszą teraz podawać razem z nazwą użytkownika {user}.",

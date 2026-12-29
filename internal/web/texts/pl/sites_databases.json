@@ -50,7 +50,7 @@
   "tunnel": "Zostaw to polecenie uruchomione na swoim komputerze. Potem połącz się z `127.0.0.1`, port `3307`, podając użytkownika bazy danych i jego hasło.",
   "dump": "Eksport albo import",
   "dump_how": "Jako plik, na serwerze",
-  "dump_login": "Zaloguj się poleceniem `{command}` i uruchom tam jedno z poniższych. Zapytają o hasło. Pliki skopiuj przez SFTP.",
+  "dump_login": "Zaloguj się poleceniem `{command}` i wykonaj tam jedno z poniższych. Zapytają o hasło. Pliki skopiuj przez SFTP.",
 
   "incomplete_form": "Ten formularz jest niepełny, więc nic nie zmieniono. Użyj przycisku na liście.",
   "no_answer_nothing_changed": "{reason} Dlatego nic nie zmieniono. Spróbuj ponownie za chwilę.",

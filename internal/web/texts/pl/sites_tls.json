@@ -1,7 +1,7 @@
 {
   "title": "Używany certyfikat",
   "not_known": "Nie wiadomo",
-  "no_answer": "{reason} Dlatego nie wiadomo, w jakim stanie jest certyfikat.",
+  "no_answer": "{reason} Nie wiadomo więc, w jakim stanie jest certyfikat.",
   "missing": "Brak",
   "not_there": "Tej witryny nie ma na serwerze, więc nie ma certyfikatu.",
   "unreadable": "Certyfikatu nie ma albo nie da się go odczytać, więc przeglądarki odrzucają witrynę.",
@@ -16,7 +16,7 @@
   "too_early": "Jeszcze nieważny",
   "valid_from": "Certyfikat jest ważny dopiero od {time}, więc do tego czasu przeglądarki ostrzegają przed https.",
   "expires_soon": "Wkrótce się kończy",
-  "own_ends": "Twój certyfikat kończy się {time}. Wgraj przedtem nowy.",
+  "own_ends": "Twój certyfikat kończy się {time}. Wgraj nowy przed tym terminem.",
   "failed": "Zamówienie się nie udało",
   "order_has_failed": "Ostatnie zamówienie z Let's Encrypt się nie udało.",
   "in_the_way": "Nie dla wszystkich nazw",
@@ -41,7 +41,7 @@
   "fingerprint": "SHA-256",
   "to_https": "Odwiedzający, którzy wchodzą przez http, są kierowani na https.",
   "http_too": "Dla odwiedzających działa zarówno http, jak i https. Dopiero gdy zaufany certyfikat obejmie wszystkie nazwy, będą kierowani z jednego na drugie.",
-  "disabled": "Witryna jest wyłączona, więc na każde żądanie odpowiada kodem 503.",
+  "disabled": "Witryna jest wyłączona, więc na każde żądanie odpowiada statusem 503.",
 
   "lets_encrypt": "Let's Encrypt",
   "order_failed": "**Ostatnie zamówienie się nie udało.** {reason}",
@@ -59,8 +59,8 @@
 
   "which": "Jaki certyfikat",
   "chosen": "Wybrany",
-  "only_here": "Jeszcze nie na serwerze",
-  "server_differs": "{mode}. Na serwerze nadal: {other}",
+  "only_here": "Jeszcze nie ma na serwerze",
+  "server_differs": "{mode}. Na serwerze jest nadal: {other}",
   "change": "Zmień",
   "unstored": "Serwer używa wgranego przez Ciebie certyfikatu. Ustawienia witryny mówią co innego, więc jej następna zmiana przywróciłaby poprzedni certyfikat. Zapisz, aby zachować swój.",
   "own": "Twój własny certyfikat",

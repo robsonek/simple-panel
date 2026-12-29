@@ -47,7 +47,7 @@
   "in_text_lacks_database": "brakuje bazy danych",
 
   "choose_what": "Wybierz, co przywrócić.",
-  "nothing_restored": "{why} Nic nie zostało przywrócone.",
+  "nothing_restored": "{why} Nic nie przywrócono.",
   "backup_gone": "Tej kopii już nie ma. Wybierz inną.",
 
   "ask_restore": "To przywraca witrynę {site} z kopii zapasowej: {backup}. Pod koniec witryna jest przez chwilę wyłączona.",

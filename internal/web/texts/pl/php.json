@@ -1,8 +1,8 @@
 {
   "title": "PHP",
-  "versions_unknown": "{reason} Dlatego nie wiadomo, które wersje PHP są zainstalowane.",
-  "packages_unknown": "Nie wiadomo, jakie są rozszerzenia ani czy któraś wersja jest niekompletna. Przyczyna jest w logu agenta.",
-  "outdated_unknown": "Nie wiadomo, czy wszystkie witryny używają rozszerzeń swojego PHP. Przyczyna jest w logu agenta.",
+  "versions_unknown": "{reason} Nie wiadomo więc, które wersje PHP są zainstalowane.",
+  "packages_unknown": "Nie wiadomo, jakie są rozszerzenia ani czy któraś wersja jest niekompletna. Powód jest w logu agenta.",
+  "outdated_unknown": "Nie wiadomo, czy wszystkie witryny używają rozszerzeń swojego PHP. Powód jest w logu agenta.",
   "broken": "**PHP {version} jest niekompletne.** Brakuje pakietów albo są zainstalowane tylko częściowo.",
   "broken_used": {"one": "**PHP {version} jest niekompletne.** Brakuje pakietów albo są zainstalowane tylko częściowo, a używa go ta witryna: {sites}.", "few": "**PHP {version} jest niekompletne.** Brakuje pakietów albo są zainstalowane tylko częściowo, a używają go te witryny: {sites}.", "many": "**PHP {version} jest niekompletne.** Brakuje pakietów albo są zainstalowane tylko częściowo, a używają go te witryny: {sites}.", "other": "**PHP {version} jest niekompletne.** Brakuje pakietów albo są zainstalowane tylko częściowo, a używają go te witryny: {sites}."},
   "lacking": {"one": "**Na tym serwerze nie ma PHP {version}.** Ta witryna ma go używać i bez niego jej PHP się nie uruchomi: {sites}.", "few": "**Na tym serwerze nie ma PHP {version}.** Te witryny mają go używać i bez niego ich PHP się nie uruchomi: {sites}.", "many": "**Na tym serwerze nie ma PHP {version}.** Te witryny mają go używać i bez niego ich PHP się nie uruchomi: {sites}.", "other": "**Na tym serwerze nie ma PHP {version}.** Te witryny mają go używać i bez niego ich PHP się nie uruchomi: {sites}."},
@@ -13,7 +13,7 @@
   "version": "PHP {version}",
 
   "installed": "Zainstalowane",
-  "none_installed": "Na tym serwerze nie ma zainstalowanej żadnej wersji PHP.",
+  "none_installed": "Na tym serwerze nie jest zainstalowana żadna wersja PHP.",
   "not_complete": "Niekompletne",
   "not_installed": "Niezainstalowane",
   "job_waits": "Operacja czeka",
@@ -55,7 +55,7 @@
   "unknown_extension": "Panel nie zna tego rozszerzenia PHP.",
   "job_first": "Ostatnia operacja dotycząca PHP {version} jeszcze się nie zakończyła.",
   "used_by": "PHP {version} jest używane przez witryny: {sites}. Najpierw wybierz dla nich inną wersję.",
-  "nothing_changed": "{reason} Dlatego nic nie zostało zmienione.",
+  "nothing_changed": "{reason} Dlatego nic nie zmieniono.",
 
   "removes": "To usuwa PHP {version} z serwera. Jego konfiguracja w `/etc/php/{version}` zostaje i żadna witryna się nie zmienia. Razem z nim znikną pakiety, które potrzebują tej wersji, na przykład rozszerzenia albo programy, które ktoś zainstalował poza panelem.",
   "adds": "To dodaje rozszerzenie {name} do PHP {version}.",

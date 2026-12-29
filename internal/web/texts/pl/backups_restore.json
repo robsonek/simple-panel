@@ -29,9 +29,9 @@
   "is_here": "Ta witryna jest na serwerze, więc nie została przywrócona.",
   "running_send_again": "Trwa przywracanie tej witryny, więc nic nie zrobiono. Gdy się zakończy, wyślij formularz ponownie.",
   "running_load_again": "Trwa przywracanie tej witryny, więc nic nie zrobiono. Gdy się zakończy, załaduj tę stronę ponownie.",
-  "name_taken": "{name} należy już do witryny {site}. Nic nie zostało przywrócone.",
-  "name_given_up": "{name} nadal należy do witryny {site}, dopóki nie powiedzie się zmiana, która zabierze jej tę nazwę. Nic nie zostało przywrócone.",
-  "name_being_restored": "{name} jest w trakcie przywracania z kopii zapasowej, więc dopóki ono trwa, żadna inna witryna nie może mieć tej nazwy. Nic nie zostało przywrócone.",
+  "name_taken": "{name} należy już do witryny {site}. Nic nie przywrócono.",
+  "name_given_up": "{name} nadal należy do witryny {site}, dopóki nie powiedzie się zmiana, która zabierze jej tę nazwę. Nic nie przywrócono.",
+  "name_being_restored": "{name} jest w trakcie przywracania z kopii zapasowej, więc dopóki ono trwa, żadna inna witryna nie może mieć tej nazwy. Nic nie przywrócono.",
 
   "ask": "To odzyskuje witrynę {site} z kopii zapasowej: {backup}.",
   "ask_comes_back": "Wracają: jej pliki, bazy danych z hasłami, ustawienia i certyfikaty, takie jak wtedy.",

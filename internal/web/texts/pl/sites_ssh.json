@@ -38,7 +38,7 @@
   "added": "dodany {time}",
   "delete": "Usuń",
 
-  "full": "Ta witryna ma {most} kluczy i więcej mieć nie może. Usuń któryś, aby dodać inny.",
+  "full": "Ta witryna ma {most} kluczy i więcej mieć nie może. Usuń jeden, aby dodać inny.",
   "add": "Dodaj klucz",
   "public_key": "Klucz publiczny",
   "public_key_hint": "Wiersz z pliku takiego jak `~/.ssh/id_ed25519.pub` na komputerze osoby, która ma mieć dostęp. [Jak utworzyć klucz](how)",

@@ -3,7 +3,7 @@
   "title": "Program {name}",
   "title_unlisted": "Program {name}, tylko na serwerze",
   "not_deleted": "Miał zostać usunięty, ale to się nie udało, więc może nadal działać. Usuń go ponownie.",
-  "unlisted": "Panel nie ma tego programu na liście, na przykład dlatego, że został zainstalowany od nowa. Przejmij go poniżej, aby zmieniać go tutaj, albo go usuń.",
+  "unlisted": "Panel nie ma tego programu na liście, na przykład dlatego, że panel zainstalowano od nowa. Przejmij go poniżej, aby zmieniać go tutaj, albo go usuń.",
   "differs_form": "Ustawienia poniżej są z serwera i zapisanie ich zachowuje. Przycisk **Zastosuj ponownie ustawienia wszystkich programów** przywraca te z panelu.",
   "restart": "Uruchom ponownie",
   "output": "Co wypisał program",

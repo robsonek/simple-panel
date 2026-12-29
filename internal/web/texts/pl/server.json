@@ -66,8 +66,8 @@
   "without_fail2ban": "Dopóki nie ruszy, nic nie powstrzymuje zgadywania haseł.",
   "without_cron": "Dopóki nie ruszy, nie działa żadne zadanie crona żadnej witryny.",
   "without_php": "Dopóki nie ruszy, witryna pokazuje tylko błędy.",
-  "not_after_restart": "Nie uruchamia się razem z serwerem. Aby to zmienić, uruchom na serwerze: `{command}`",
-  "cron_replaced": "Panel nie wie, czy zadania crona z tym programem działają. Aby wrócić do tego, który panel zna, uruchom na serwerze: `{command}`",
+  "not_after_restart": "Nie uruchamia się razem z serwerem. Aby to zmienić, wykonaj na serwerze: `{command}`",
+  "cron_replaced": "Panel nie wie, czy zadania crona z tym programem działają. Aby przywrócić program, który panel zna, wykonaj na serwerze: `{command}`",
   "old_program": "Po aktualizacji nie uruchomiono tej usługi ponownie",
   "php_of": "PHP witryny {site}",
   "php_only_until": "Nie uruchamia się razem z serwerem: gdy serwer uruchomi się ponownie, witryna będzie pokazywać tylko błędy.",
@@ -99,7 +99,7 @@
   "update_panel": "Ten panel będzie przez kilka sekund niedostępny.",
   "held_back": "Wstrzymane: {names}",
   "held_back_and_more": {"one": "Wstrzymane: {names} i jeszcze {n}", "few": "Wstrzymane: {names} i jeszcze {n}", "many": "Wstrzymane: {names} i jeszcze {n}", "other": "Wstrzymane: {names} i jeszcze {n}"},
-  "why_held_back": "Panel ich nie instaluje, bo ktoś zablokował pakiet albo trzeba by przy tym usunąć inne. Aby zobaczyć, co by się stało, uruchom na serwerze: `sudo apt full-upgrade`",
+  "why_held_back": "Panel ich nie instaluje, bo ktoś zablokował pakiet albo trzeba by przy tym usunąć inne. Aby zobaczyć, co by się stało, wykonaj na serwerze: `sudo apt full-upgrade`",
   "held_since": "Jeden z nich czeka od {time} i może to być aktualizacja bezpieczeństwa.",
   "all_held_back": "Są to: {names}.",
   "held_on_purpose": "Zablokowane celowo przez `apt-mark hold`: {names}.",
@@ -155,7 +155,7 @@
   "last_mail": "Ostatni mail",
   "last_attempt": "Ostatnia próba",
   "none_yet": "Jeszcze brak",
-  "only_root": "Tylko root może to zmienić. Na serwerze `sudo simple-panel notify setup` zmienia te ustawienia, `notify test` wysyła mail próbny, a `notify off` wyłącza maile.",
+  "only_root": "Tylko root może to zmienić. Na serwerze `sudo simple-panel notify setup` zmienia te ustawienia, `notify test` wysyła testowy mail, a `notify off` wyłącza maile.",
   "audit_log": "Dziennik zdarzeń",
   "who_did_what": "Kto co zrobił",
 
@@ -172,6 +172,6 @@
   "writing_already": "Jakiś plik jest już zapisywany. Spróbuj ponownie, gdy to się zakończy.",
   "no_answer_not_restarted": "{problem} Dlatego serwer nie został uruchomiony ponownie.",
   "has_restarted": "Od otwarcia tej strony serwer uruchomił się ponownie, więc nie zrobiono tego jeszcze raz.",
-  "has_just_started": "Serwer uruchomił się dopiero przed chwilą, więc nie zrobiono tego ponownie. W panelu będzie to znów możliwe {time}. Do tego czasu uruchom na serwerze: `sudo systemctl reboot`",
+  "has_just_started": "Serwer uruchomił się dopiero przed chwilą, więc nie zrobiono tego ponownie. W panelu będzie to znów możliwe {time}. Do tego czasu wykonaj na serwerze: `sudo systemctl reboot`",
   "server_restarting_already": "Serwer już uruchamia się ponownie."
 }

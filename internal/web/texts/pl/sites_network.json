@@ -2,7 +2,7 @@
   "title": "Sieć",
   "said": "Sieć: {state}",
   "loading": "Pobieranie danych z serwera. Może to zająć pół minuty.",
-  "not_loaded": "Nie udało się załadować tego, co ma serwer. Załaduj tę stronę ponownie.",
+  "not_loaded": "Nie udało się pobrać danych z serwera. Załaduj tę stronę ponownie.",
   "without_script": "[Pokaż bez JavaScriptu](now), może to zająć pół minuty.",
   "came_back_entered": "Wpisano: {what}. Nie zostało to zapisane, a na tej stronie nie ma teraz formularza na te dane.",
   "came_back_ticked": "Zaznaczono: {what}. Nie zostało to zapisane, a na tej stronie nie ma teraz formularza na te dane.",
@@ -160,7 +160,7 @@
   "open_what": "Witryna i każdy, kto się do niej włamie, będą mieć wtedy dostęp do wszystkiego.",
   "open_button": "Pozwól tej witrynie łączyć się ze wszystkim",
 
-  "cannot_close": "Ten serwer nie może teraz zamknąć sieci witryny: {problem} Aby dowiedzieć się więcej, uruchom na serwerze: {command}.",
+  "cannot_close": "Ten serwer nie może teraz zamknąć sieci witryny: {problem} Aby dowiedzieć się więcej, wykonaj na serwerze: {command}.",
   "nothing_changed": "{reason} Nic nie zmieniono.",
   "nothing_done": "{reason} Nic nie zrobiono.",
   "closed_already": "Ustawienia tej witryny już zamykają jej sieć, więc nic nie zrobiono.",

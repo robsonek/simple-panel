@@ -16,7 +16,7 @@
   "now_waits": "Operacja tej witryny jeszcze się nie zakończyła. Zapisane ustawienia zaczną obowiązywać dopiero potem.",
   "now_job": "Operacja tej witryny jeszcze się nie zakończyła i dotyczy czegoś innego niż jej ustawienia.",
   "not_known": "Nie wiadomo",
-  "now_no_answer": "{reason} Dlatego nie wiadomo, czy PHP tej witryny działa z ustawieniami, które są tutaj zapisane.",
+  "now_no_answer": "{reason} Nie wiadomo więc, czy PHP tej witryny działa z ustawieniami, które są tutaj zapisane.",
   "not_there": "Brak",
   "other": "Obowiązują inne",
   "now_other": "Na serwerze jest nadal: {settings}. Ustawienia z panelu można ponownie zastosować na zakładce [Przegląd](overview) tej witryny.",
@@ -30,9 +30,9 @@
   "off": "Wyłączone",
   "now_off": "Witryna jest wyłączona, więc jej PHP nie działa.",
   "not_certain": "Nie ma pewności",
-  "now_failed": "Ostatnia operacja tej witryny nie zakończyła się powodzeniem.",
-  "now_changed_above": "Coś w tej witrynie jest inne, niż zostawił to panel, albo wymaga Twojej uwagi, patrz wyżej.",
-  "now_changed": "Coś w tej witrynie jest inne, niż zostawił to panel, albo wymaga Twojej uwagi. Co to jest, mówi [Przegląd](overview).",
+  "now_failed": "Ostatnia operacja tej witryny się nie udała.",
+  "now_changed_above": "Coś w tej witrynie nie jest już takie, jak zostawił to panel, albo wymaga Twojej uwagi, patrz wyżej.",
+  "now_changed": "Coś w tej witrynie nie jest już takie, jak zostawił to panel, albo wymaga Twojej uwagi. Co to jest, mówi [Przegląd](overview).",
   "setting": "{name}: {value}",
 
   "limits": "Limity",
@@ -56,6 +56,6 @@
   "wrong_number": "Wpisz liczbę całkowitą od {min} do {max}.",
   "you_had": "W Twoim formularzu było: {value}",
   "you_had_none": "W Twoim formularzu to pole było puste.",
-  "site_changed": "Ta witryna została w międzyczasie zmieniona, więc nic nie zostało zapisane. Oto jej obecne limity, z uwagą tam, gdzie w Twoim formularzu było coś innego.",
-  "asks_first": "Nic jeszcze nie zostało zapisane. Przeczytaj ostrzeżenie poniżej, a potem zmień limity albo zapisz je bez zmian."
+  "site_changed": "Ta witryna została w międzyczasie zmieniona, więc nic nie zapisano. Oto jej obecne limity, z uwagą tam, gdzie w Twoim formularzu było coś innego.",
+  "asks_first": "Nic jeszcze nie zapisano. Przeczytaj ostrzeżenie poniżej, a potem zmień limity albo zapisz je bez zmian."
 }

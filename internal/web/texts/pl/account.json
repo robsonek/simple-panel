@@ -4,7 +4,7 @@
   "passkey_added": "Klucz dostępu został dodany. Wypróbuj go: wyloguj się i zaloguj nim.",
   "passkey_removed": "Klucz dostępu został usunięty. Kto był nim zalogowany gdzie indziej, został wylogowany. Usuń go także z menedżera haseł, bo inaczej nadal będzie go podpowiadać. Jeśli urządzenie zginęło, [zmień też hasło](password): to kończy sesje otwarte kodem.",
   "copied": "**Może istnieć kopia Twojego klucza dostępu „{name}”.** Przy podpisie z {time} jego licznik nie wzrósł. Usuń go i dodaj inny, z nowym kluczem.",
-  "no_codes": "**Nie masz już kodów odzyskiwania.** Jeśli stracisz też aplikację uwierzytelniającą, tylko root może Cię znów wpuścić, chyba że masz klucz dostępu. Aby dostać nowe kody, uruchom to polecenie na serwerze i otwórz link: `sudo simple-panel user reset {login}`. Zastępuje ono także Twoje hasło i wpis w aplikacji, usuwa Twoje klucze dostępu i wszędzie Cię wylogowuje.",
+  "no_codes": "**Nie masz już kodów odzyskiwania.** Jeśli stracisz też aplikację uwierzytelniającą, tylko root może Cię znów wpuścić, chyba że masz klucz dostępu. Aby dostać nowe kody, wykonaj to polecenie na serwerze i otwórz link: `sudo simple-panel user reset {login}`. Zastępuje ono także Twoje hasło i wpis w aplikacji, usuwa Twoje klucze dostępu i wszędzie Cię wylogowuje.",
 
   "you": "Twoje konto",
   "login": "Login",
