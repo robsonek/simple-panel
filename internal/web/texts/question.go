@@ -2,6 +2,7 @@ package texts
 
 import (
 	"errors"
+	"html/template"
 	"strings"
 	"unicode"
 )
@@ -10,23 +11,21 @@ import (
 // have made: a value can bring any words into one of them, and never another line, point or title.
 type Question []QuestionLine
 
-// QuestionLine is a paragraph, or a point of a list.
+// QuestionLine is a paragraph, or a point of a list. It is written once as words and once for the page, by the same writer: what
+// is shown has these words and no other ones, between tags.
 type QuestionLine struct {
 	Point bool
-	Title string // of a point, with its colon, or "" if its text has none, see title
-	Text  string
+	Words string
+	Shown template.HTML // escaped, with the title of a point in bold, and marks for what is English on a page of another language and for times
 }
 
 // String is the whole question, for what is hashed and signed.
 func (q Question) String() string {
 	lines := make([]string, len(q))
 	for i, line := range q {
-		lines[i] = line.Text
-		if line.Title != "" {
-			lines[i] = strings.TrimSpace(line.Title + " " + line.Text)
-		}
+		lines[i] = line.Words
 		if line.Point {
-			lines[i] = "- " + lines[i]
+			lines[i] = "- " + line.Words
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -48,74 +47,117 @@ func (l *Language) Question(t Text) (Question, error) {
 		}
 		return all, nil
 	}
-	line := QuestionLine{}
-	if p, ok := t.(point); ok {
-		line.Point, t = true, p.of
+	p, isPoint := t.(point)
+	if isPoint {
+		t = p.of
 	}
-	words, err := l.inQuestion(t)
-	if err != nil || words == "" {
+	words, shown := &writer{language: l, question: true}, &writer{language: l, question: true, html: true, title: isPoint}
+	if err := errors.Join(words.text(t), shown.text(t)); err != nil || words.Len() == 0 {
 		return nil, err
 	}
-	if line.Text = words; line.Point {
-		if line.Title, err = l.titleOf(t); err != nil {
-			return nil, err
-		}
-		line.Text = strings.TrimSpace(strings.TrimPrefix(words, line.Title))
-	}
-	return Question{line}, nil
+	return Question{{isPoint, words.String(), template.HTML(shown.String())}}, nil
 }
 
-func (l *Language) inQuestion(t Text) (string, error) {
-	w := &writer{language: l, question: true}
+// Note writes what a question says for a field of its form, from which Said has it again: the words, with marks that nobody sees
+// around those in English and around values.
+func (l *Language) Note(t Text) (string, error) {
+	w := &writer{language: l, question: true, noted: true}
 	err := w.text(t)
 	return w.String(), err
 }
 
-// titleOf returns the title with which a text begins, or "".
-func (l *Language) titleOf(t Text) (string, error) {
-	switch t := t.(type) {
-	case *joined:
-		return l.titleOf(t.parts[0])
-	case said:
-		for _, one := range t.like {
-			if title, err := l.titleOf(one); err != nil || title != "" && strings.HasPrefix(t.words, title) {
-				return title, err
-			}
-		}
-	case *keyed:
-		w := &writer{language: l, question: true}
-		e, parts, values, err := w.find(t)
-		if err != nil {
-			return "", err
-		}
-		if _, is := title(parts); !is {
-			return "", nil
-		}
-		w.language = e.language
-		err = w.parts(parts[:1], values)
-		return w.String(), err
-	}
-	return "", nil
-}
+// These two are in the words of a question where the page has <bdi> and </bdi>: around a value, in a language that is written from
+// right to left. So it is signed as well what belongs to a value. No value has one of these signs, see inOneLine. A note has them
+// too, and englishBegins in place of the first around what is English.
+const (
+	valueBegins   = "\u2068"
+	englishBegins = "\u2066"
+	apartEnds     = "\u2069"
 
-// Said has words that a question of this language has had already, such as those that its form brings back. If they begin with
-// the title of one of these texts, that is their title again.
-func Said(words string, like ...Text) Text { return said{words, like} }
+	// NoteMarks are the signs of a note that nobody sees.
+	NoteMarks = valueBegins + englishBegins + apartEnds
+)
+
+// Said has the words of a Note that a question of this language has had already. If they begin with the title of one of these
+// texts, that is their title again.
+func Said(note string, like ...Text) Text { return said{note, like} }
 
 type said struct {
-	words string
-	like  []Text
+	note string
+	like []Text
 }
 
 func (said) String() string { return unwritten("words from before") }
 func (said) text()          {}
 
-func (s said) write(w *writer) error {
-	if s.words == "" { // a question that lacks what it has said is not asked
+// said writes them. The note comes from a form, so all of it is words, and a mark only decides what is around them.
+func (w *writer) said(s said, title bool) error {
+	if s.note == "" { // a question that lacks what it has said is not asked
 		return errors.New("texts: there are no words from before")
 	}
-	w.words(s.words)
+	for rest := s.note; rest != ""; title = false {
+		words, mark := rest, ""
+		if i := strings.IndexAny(rest, valueBegins+englishBegins); i == 0 {
+			mark = rest[:len(valueBegins)]
+			words, rest, _ = strings.Cut(rest[len(mark):], apartEnds)
+		} else if i > 0 {
+			words, rest = rest[:i], rest[i:]
+		} else {
+			rest = ""
+		}
+		if mark == valueBegins {
+			if err := w.apart("", words); err != nil {
+				return err
+			}
+			continue
+		}
+		begin, end := "", ""
+		if mark == englishBegins {
+			begin, end = w.marks(source)
+		}
+		w.WriteString(begin)
+		if title {
+			bold, err := w.titleAmong(s.like, words)
+			if err != nil {
+				return err
+			}
+			if bold != "" {
+				w.tag("<strong>")
+				w.words(bold)
+				w.tag("</strong>")
+			}
+			words = words[len(bold):]
+		}
+		w.words(words)
+		w.WriteString(end)
+	}
 	return nil
+}
+
+// titleAmong returns the title of one of these texts with which words begin, or "".
+func (w *writer) titleAmong(all []Text, words string) (string, error) {
+	for _, one := range all {
+		k, ok := one.(*keyed)
+		if !ok {
+			continue
+		}
+		try := &writer{language: w.language, question: true}
+		e, parts, values, err := try.find(k)
+		if err != nil {
+			return "", err
+		}
+		if _, is := title(parts); !is {
+			continue
+		}
+		try.language = e.language
+		if err := try.parts(parts[:1], values); err != nil {
+			return "", err
+		}
+		if strings.HasPrefix(words, try.String()) {
+			return try.String(), nil
+		}
+	}
+	return "", nil
 }
 
 // lineBreak stands in a question for each that a value has.

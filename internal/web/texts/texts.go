@@ -365,8 +365,17 @@ func (l *Language) date(key string, t time.Time) (string, error) {
 type writer struct {
 	strings.Builder
 	language *Language
-	html     bool
-	question bool // no value can begin a line, see Question
+	html     bool // escaped
+	question bool // no value can begin a line, and bold text, code and links are words only, see Question
+	title    bool // the next text begins a point, so its title is bold in a question
+	noted    bool // see Note
+}
+
+// tag writes a tag of a question.
+func (w *writer) tag(tag string) {
+	if w.html {
+		w.WriteString(tag)
+	}
 }
 
 func (w *writer) words(words string) {
@@ -380,7 +389,13 @@ func (w *writer) words(words string) {
 }
 
 func (w *writer) text(t Text) error {
+	titled := w.title
+	if _, several := t.(*joined); !several {
+		w.title = false
+	}
 	switch t := t.(type) {
+	case said:
+		return w.said(t, titled)
 	case verbatim:
 		return w.apart("", string(t))
 	case onlyEnglish:
@@ -415,13 +430,13 @@ func (w *writer) text(t Text) error {
 		return t.write(w)
 	case *keyed:
 		if t != nil {
-			return w.keyed(t)
+			return w.keyed(t, titled)
 		}
 	}
 	return fmt.Errorf("texts: a %T is no text", t)
 }
 
-func (w *writer) keyed(k *keyed) error {
+func (w *writer) keyed(k *keyed, titled bool) error {
 	e, parts, values, err := w.find(k)
 	if err != nil {
 		return err
@@ -431,7 +446,13 @@ func (w *writer) keyed(k *keyed) error {
 	begin, end := w.marks(e.language.Tag)
 	w.language = e.language
 	w.WriteString(begin)
-	if err := w.parts(parts, values); err != nil {
+	if _, is := title(parts); is && titled {
+		w.tag("<strong>")
+		err = w.parts(parts[:1], values)
+		w.tag("</strong>")
+		parts = parts[1:]
+	}
+	if err = errors.Join(err, w.parts(parts, values)); err != nil {
 		return fmt.Errorf("texts: %s: %w", k.key, err)
 	}
 	w.WriteString(end)
@@ -501,7 +522,7 @@ func (w *writer) parts(parts []part, values map[string]any) error {
 			}
 			begin = `<a href="` + template.HTMLEscapeString(target) + `">`
 		}
-		if !w.html {
+		if !w.html || w.question {
 			begin, end = "", ""
 		}
 		w.WriteString(begin)
@@ -529,10 +550,14 @@ func linkTarget(value any) (string, error) {
 
 // marks returns what stands around words in English within a text or a page of another language.
 func (w *writer) marks(of string) (begin, end string) {
-	if !w.html || of != source || w.language.Tag == source {
-		return "", ""
+	switch {
+	case of != source || w.language.Tag == source:
+	case w.html:
+		return `<span lang="` + source + `" dir="ltr">`, "</span>"
+	case w.noted:
+		return englishBegins, apartEnds
 	}
-	return `<span lang="` + source + `" dir="ltr">`, "</span>"
+	return "", ""
 }
 
 // apart is value for one that stands in a sentence. Where that is written from right to left, a domain, a path or an address

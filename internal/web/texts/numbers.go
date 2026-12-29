@@ -122,14 +122,14 @@ func (p percent) write(w *writer) error {
 }
 
 func (q quoted) write(w *writer) error {
+	if own, ok := q.name.(*keyed); ok && len(own.pairs) == 0 { // the words of a file are those of the panel
+		return w.text(Of("language.quoted", "words", own))
+	}
 	words, err := w.language.Plain(q.name)
 	if err != nil {
 		return err
 	}
-	if own, ok := q.name.(*keyed); !ok || len(own.pairs) > 0 { // the words of a file are those of the panel
-		words = plainName(words)
-	}
-	return w.text(Of("language.quoted", "words", words))
+	return w.text(Of("language.quoted", "words", plainName(words)))
 }
 
 // inName stands in a quoted name for each sign that is not allowed there. However many of them follow each other, nobody takes

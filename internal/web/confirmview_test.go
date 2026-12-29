@@ -11,6 +11,8 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -153,6 +155,91 @@ func TestErrorsInAnotherLanguage(t *testing.T) {
 
 // smallWords are in every English sentence, and in no name, address or command of the tests.
 var smallWords = regexp.MustCompile(`\b([Tt]he|[Tt]his|[Ii]ts?|is|are|was|of|and|from|with|not|which|has|have)\b`)
+
+// A question on a page has the same marks as any other text: around what is English, and around a value where the language is
+// written from right to left. Its words are still those that are signed, which every page of a test is asked for (notAsSigned).
+func TestAQuestionOnAPageHasItsMarks(t *testing.T) {
+	rtl, err := makeUpLanguage("rtl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const agent, evil, escaped = `It goes! </p><b onclick="x">&amp;.`, `<b onclick="x">&amp;</b>`, "&lt;b onclick=&#34;x&#34;&gt;&amp;amp;&lt;/b&gt;"
+	const inEnglish = `<span lang="en" dir="ltr">It goes! &lt;/p&gt;&lt;b onclick=&#34;x&#34;&gt;&amp;amp;.</span>`
+	for _, language := range []*texts.Language{texts.English(), anotherLanguage(t), rtl} {
+		p := newNetworkPanel(t)
+		p.speaks(language)
+		p.handle("POST /test", func(w http.ResponseWriter, _ *http.Request) error {
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		}, asks("Close the network"), prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
+			return texts.Lines(texts.Of("sites_network.ask_open", "site", evil), texts.Point(texts.Of("sites_network.ask_also_not_known", "reason", texts.OnlyEnglish(agent)))), true, nil
+		}))
+		value, english := escaped, language.Tag != "en"
+		if language.Direction == "rtl" {
+			value = "<bdi>" + escaped + "</bdi>"
+		}
+		look := func(what string, page response) {
+			t.Helper()
+			if !page.isQuestion() || strings.Contains(page.body, "<b onclick") || strings.Contains(page.body, inEnglish) != english || !strings.Contains(page.text(), agent) {
+				t.Errorf("%s %s, %s: %s", language.Tag, language.Direction, what, page.body)
+			}
+		}
+		page := p.post("/test")
+		look("any question", page)
+		if !strings.Contains(page.body, value) {
+			t.Errorf("%s: the value is not %q: %s", language.Direction, value, page.body)
+		}
+		if res := p.confirm(page); res.StatusCode != http.StatusNoContent {
+			t.Errorf("%s: %d", language.Direction, res.StatusCode)
+		}
+		// What the form of a question brings back has them again.
+		p.agentHas(func() { p.fails[api.OpSiteNetwork] = rpc.Failed(agent, nil) })
+		first := p.post(p.path+"/close", "version", p.version())
+		look("the agent does not answer", first)
+		form := first.form(p.path + "/close")
+		p.agentHas(func() { delete(p.fails, api.OpSiteNetwork) })
+		form.Del(readField)
+		again := p.submit(p.path+"/close", form)
+		look("it comes back", again)
+		if a, b := askedOnPage(first), askedOnPage(again); b == "" || !strings.HasPrefix(a, b) { // at the end is what else the agent could not say
+			t.Errorf("%s: %q was %q", language.Direction, b, a)
+		}
+	}
+}
+
+func askedOnPage(res response) string {
+	for n := range res.nodes() {
+		if n.Data == "body" {
+			return strings.Join(askedOn(n), "\n")
+		}
+	}
+	return ""
+}
+
+// A form that says itself what it does shows what else that opens, with the words that are signed as well.
+func TestWhatAFormAlsoOpensIsShownAsItIsSigned(t *testing.T) {
+	rtl, err := makeUpLanguage("rtl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range []*texts.Language{texts.English(), anotherLanguage(t), rtl} {
+		p := newAccessServer(t, api.AccessSpec{})
+		p.speaks(language)
+		p.onServer(func(access *api.AccessSpec) {
+			access.CloudflareOnly, access.BlockedIPs = true, blocking("198.51.100.0/24")
+		})
+		p.agentHas(func() { p.state.ByHand = []string{"/etc/<b>x</b>\n.conf"} })
+		page := p.change(p.get(p.path), p.path+"/password", "user", "bob", "password", sitePassword, codeField, p.code())
+		itself, err := language.Question(texts.Of("sites_access.ask_password", "site", "a.example"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown := askedOnPage(page)
+		if read := page.form(p.path + "/password").Get(readField); strings.Count(shown, "\n") < 1 || read != questionID(language, itself.String()+"\n"+shown) {
+			t.Errorf("%s %s: %d, what is read is another thing than %q", language.Tag, language.Direction, page.StatusCode, shown)
+		}
+	}
+}
 
 // englishAsked returns what is English in a question that a test sees in the made-up language, also one that a form asks itself. Each
 // such page goes through this, whichever test has loaded it: the states of all pages are gone through there.
