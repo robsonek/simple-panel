@@ -128,8 +128,8 @@ func TestCronTabOfEveryKindOfSite(t *testing.T) {
 		if overview := p.get(sitePath(site)); !strings.Contains(overview.body, `href="`+path+`"`) {
 			t.Errorf("%v: no tab", fields)
 		}
-		wantText(t, "empty", page, "This site has no cron jobs", "Europe/Warsaw", "visible to all administrators", "secrets belong in files of the site")
-		for kind, hint := range map[string]string{"laravel": "The scheduler of Laravel looks every minute for the tasks of the project that are due. A task that must not run twice at the same time says so in the project, with withoutOverlapping() . Fill the form for the Laravel scheduler", "wordpress": "define('DISABLE_WP_CRON', true); into wp-config.php , above the comment that says to stop editing. Fill the form for the WordPress cron"} {
+		wantText(t, "empty", page, "This site has no cron jobs", "Europe/Warsaw", "All administrators can read it, so secrets belong in files of the site")
+		for kind, hint := range map[string]string{"laravel": "Fill the form for the Laravel scheduler Add a cron job", "wordpress": "Fill the form for the WordPress cron Add a cron job"} {
 			if strings.Contains(page.text(), hint) != (fields[1] == kind) {
 				t.Errorf("%v: the preset for %s: %v", fields, kind, page.text())
 			}
@@ -141,12 +141,13 @@ func TestCronTabOfEveryKindOfSite(t *testing.T) {
 func TestAPresetOnlyFillsTheForm(t *testing.T) {
 	for _, tt := range []struct {
 		kind, fill, name string
+		about            string
 		schedule         string
 		command          string
 		overlap          bool
 	}{
-		{"laravel", "laravel-scheduler", "Laravel scheduler", "* * * * *", "php current/artisan schedule:run", true},
-		{"wordpress", "wordpress-cron", "WordPress cron", "*/5 * * * *", "php public/wp-cron.php", false},
+		{"laravel", "laravel-scheduler", "Laravel scheduler", "A task that must not run twice at the same time says so in the project, with withoutOverlapping() .", "* * * * *", "php current/artisan schedule:run", true},
+		{"wordpress", "wordpress-cron", "WordPress cron", "define('DISABLE_WP_CRON', true); into wp-config.php , above the comment that says to stop editing.", "*/5 * * * *", "php public/wp-cron.php", false},
 	} {
 		p := newCronPanel(t)
 		site, path := p.open("a.example", "kind", tt.kind)
@@ -159,7 +160,7 @@ func TestAPresetOnlyFillsTheForm(t *testing.T) {
 		}
 		jobs, audit := p.jobs(), len(p.audited())
 		page := p.get(link)
-		wantText(t, tt.kind, page, "The form is filled for the "+tt.name+". Nothing is added before you confirm it.")
+		wantText(t, tt.kind, page, "The form is filled for the "+tt.name+". Nothing is added before you confirm it.", tt.about)
 		form := page.form(path)
 		if form.Get("preset") != tt.schedule || form.Get("schedule") != "" || form.Get("command") != tt.command || form.Has("overlap") != tt.overlap || !form.Has("enabled") {
 			t.Errorf("%s: the form has %v", tt.kind, form)
@@ -181,6 +182,15 @@ func TestAPresetOnlyFillsTheForm(t *testing.T) {
 		}
 		if got := p.cron(site).Jobs; len(got) != 1 || got[0].Command != tt.command+" --verbose" || got[0].Schedule.String() != tt.schedule || got[0].Overlap != tt.overlap || !got[0].Enabled {
 			t.Errorf("%s: the job is %+v", tt.kind, got)
+		}
+		// Once the job is there, nobody needs the link.
+		if page := p.get(path); !strings.Contains(page.body, link) {
+			t.Errorf("%s: no link, although the job is another one", tt.kind)
+		}
+		p.finish(store.JobSucceeded, "")
+		p.add(path, tt.schedule, tt.command)
+		if page := p.get(path); strings.Contains(page.body, link) {
+			t.Errorf("%s: a link for a job that is there", tt.kind)
 		}
 		// Somebody else's preset, and one that nobody has.
 		for _, fill := range []string{"laravel-scheduler", "wordpress-cron", "x", ""} {
@@ -230,7 +240,7 @@ func TestAJobThatMayOverlap(t *testing.T) {
 	p := newCronPanel(t)
 	site, path := p.open("a.example")
 	page := p.get(path)
-	wantText(t, "the form", page, "Start it even if the previous run is still going", "There can be at most 10 runs at the same time.")
+	wantText(t, "the form", page, "Start it even if the previous run is still going", "At most 10 runs at the same time.")
 	if strings.Contains(page.text(), "If you change this") {
 		t.Error("the form for a new job warns about its runs")
 	}
@@ -256,7 +266,7 @@ func TestAJobThatMayOverlap(t *testing.T) {
 		state.ID = job.ID
 		p.onServer(func() { p.cronState.Jobs = []api.CronJobStatus{state} })
 		page := p.get(path)
-		wantText(t, what, page, append(want, "Starts even if the previous run is still going")...)
+		wantText(t, what, page, append(want, "Starts even if the previous run is still going.")...)
 		for _, not := range not {
 			if strings.Contains(page.text(), not) {
 				t.Errorf("%s: the page says %q", what, not)
@@ -264,18 +274,18 @@ func TestAJobThatMayOverlap(t *testing.T) {
 		}
 	}
 	ended := &api.CronRun{Start: at, End: at.Add(time.Second)}
-	shows("three runs", api.CronJobStatus{Running: true, Runs: 3, Last: &api.CronRun{Start: at}}, []string{"Running since 23 Dec 2026, 10:00 CET", "Still running 3 runs", "Stop all"}, []string{"Skipped"})
-	shows("one run", api.CronJobStatus{Running: true, Runs: 1, Last: &api.CronRun{Start: at}}, []string{"Running since"}, []string{"Still running", "Stop all", "Skipped"})
-	shows("the last one has ended", api.CronJobStatus{Runs: 1, Last: ended}, []string{"Succeeded", "Still running An earlier run", "Stop all"}, nil)
-	shows("none", api.CronJobStatus{Last: ended}, []string{"Succeeded"}, []string{"Still running", "Stop all", "Skipped"})
-	shows("a skipped start", api.CronJobStatus{Running: true, Runs: 10, Last: &api.CronRun{Start: at}, Skipped: at.Add(time.Minute)}, []string{"10 runs", "Skipped start 23 Dec 2026, 10:01 CET"}, nil)
-	shows("a start since then", api.CronJobStatus{Last: ended, Skipped: at.Add(-time.Minute)}, []string{"Succeeded"}, []string{"Skipped"})
+	shows("three runs", api.CronJobStatus{Running: true, Runs: 3, Last: &api.CronRun{Start: at}}, []string{"Running since 23 Dec 2026, 10:00 CET", "3 runs are going at the same time.", "Stop all"}, []string{"left out"})
+	shows("one run", api.CronJobStatus{Running: true, Runs: 1, Last: &api.CronRun{Start: at}}, []string{"Running since"}, []string{"An earlier run is", "runs are going", "Stop all", "left out"})
+	shows("the last one has ended", api.CronJobStatus{Runs: 1, Last: ended}, []string{"Succeeded", "An earlier run is still going.", "Stop all"}, nil)
+	shows("none", api.CronJobStatus{Last: ended}, []string{"Succeeded"}, []string{"An earlier run is", "runs are going", "Stop all", "left out"})
+	shows("a skipped start", api.CronJobStatus{Running: true, Runs: 10, Last: &api.CronRun{Start: at}, Skipped: at.Add(time.Minute)}, []string{"10 runs", "Warning: The start at 23 Dec 2026, 10:01 CET was left out: 10 runs were going, the most there can be."}, nil)
+	shows("a start since then", api.CronJobStatus{Last: ended, Skipped: at.Add(-time.Minute)}, []string{"Succeeded"}, []string{"left out"})
 
-	for runs, want := range map[int]string{1: "Still running: An earlier run. This is the output of the run that was started last.", 3: "Still running: 3 runs. This is the output", 0: ""} {
+	for runs, want := range map[int]string{1: "An earlier run is still going. This is the output of the run that was started last.", 3: "3 runs are going at the same time. This is the output", 0: ""} {
 		p.onServer(func() {
 			p.output = api.CronOutput{Zone: "UTC", CronJobStatus: api.CronJobStatus{ID: job.ID, Runs: runs, Last: ended}}
 		})
-		if page := p.get(jobPath + "/output"); strings.Contains(page.text(), "Still running") != (runs > 0) || !strings.Contains(page.text(), want) {
+		if page := p.get(jobPath + "/output"); strings.Contains(page.text(), "This is the output of the run") != (runs > 0) || !strings.Contains(page.text(), want) {
 			t.Errorf("the output with %d runs: %s", runs, page.text())
 		}
 	}
@@ -348,7 +358,7 @@ func TestAddACronJob(t *testing.T) {
 	p.wantAudit(fmt.Sprintf("admin | cron.apply | a.example job %d added: %s | %s | queued as job %d", stored.ID, command, clientIP, job.ID))
 
 	// While it waits, and after it has failed.
-	wantText(t, "waiting", p.get(path), "being applied", "Every 5 minutes", command)
+	wantText(t, "waiting", p.get(path), "The last change of the cron jobs is not on the server yet.", "Every 5 minutes", command)
 	p.finish(store.JobFailed, "cron is not installed")
 	failed := p.get(path)
 	wantText(t, "failed", failed, "failed", "cron is not installed")
@@ -397,9 +407,10 @@ func TestCronListShowsTheLastAndNextRun(t *testing.T) {
 		}
 	})
 	wantText(t, "list", p.get(path),
-		"Every day at 02:30", "23 Dec 2026, 10:00 CET", "Succeeded, took 1 min 5 s", "24 Dec 2026, 02:30",
-		"Failed with exit code 127 (command not found), took 1 min 5 s Started 23 Dec 2026, 10:00 CET This was the command from before the last change.", "Killed by SIGKILL", "Running since", "Ended without a result",
-		"Not run yet", "systemd could not run the job (oom-kill).")
+		"one Every day at 02:30 , next 24 Dec 2026, 02:30 CET Succeeded 23 Dec 2026, 10:00 CET, took 1 min 5 s Run now",
+		"two Every day at 02:30 , next time not known Failed with exit code 127 (command not found) 23 Dec 2026, 10:00 CET, took 1 min 5 s That was the command from before the last change.",
+		"Killed by SIGKILL 23 Dec 2026, 10:00 CET, took 1 min 5 s It took too much memory, or somebody has stopped it.", "Running since 23 Dec 2026, 10:00 CET Stop",
+		"Ended without a result 23 Dec 2026, 10:00 CET The server may have restarted, or somebody has stopped the job.", "No run recorded Warning: Systemd could not run", "Systemd could not run the job (oom-kill).")
 
 	// The daemon is down.
 	p.onServer(func() { p.cronState.Problem = "The cron daemon is not running, so no job starts by itself." })
@@ -597,7 +608,7 @@ func TestCronOutputPage(t *testing.T) {
 			CronJobStatus: api.CronJobStatus{ID: job.ID, Running: true, Last: &api.CronRun{Start: at, Truncated: true}}}
 	})
 	page := p.get(output)
-	for _, want := range []string{"&lt;script&gt;alert(1)&lt;/script&gt;\n\ttab␛[31mred␍␀\ufffd⟨U&#43;202E⟩ end", `hx-get="` + output + `/view"`, "Running since", "Only the last 64 KB"} {
+	for _, want := range []string{"&lt;script&gt;alert(1)&lt;/script&gt;\n\ttab␛[31mred␍␀\ufffd⟨U&#43;202E⟩ end", `hx-get="` + output + `/view?running"`, "Running since", "Only the last 64 KB"} {
 		if !strings.Contains(page.body, want) {
 			t.Errorf("the page lacks %q: %s", want, page.body)
 		}
@@ -621,7 +632,7 @@ func TestCronOutputPage(t *testing.T) {
 	if strings.Contains(done.body, "hx-get") {
 		t.Error("still polling")
 	}
-	wantText(t, "done", done, "Failed with exit code 2", "wrote nothing")
+	wantText(t, "done", done, "Failed with exit code 2", "No output is recorded.")
 }
 
 // The pages about jobs ask for news all the time, the output even if the agent does not
@@ -728,7 +739,7 @@ func TestStopARunningCronJob(t *testing.T) {
 	}
 	p.onServer(func() { p.cronState.Jobs[0].Running = true })
 	page := p.get(path)
-	wantText(t, "list", page, "Disabling or changing a job does not stop a run that is going on")
+	wantText(t, "list", page, "A run that is going on is not stopped if you disable the job.")
 	res := p.submit(stop, page.form(stop))
 	queued, payload := p.lastJob()
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", queued.ID)) || queued.Op != api.OpCronStop || payload != fmt.Sprintf(`{"Site":"a.example","ID":%d}`, job.ID) {
@@ -762,7 +773,7 @@ func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
 			Last: &api.CronRun{Start: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}, Skipped: time.Date(2026, 12, 23, 9, 5, 0, 0, time.UTC)}}
 	})
 	page := p.get(path)
-	wantText(t, "the tab", page, "The panel knows no cron jobs of this site, but the server has some", "Only on the server", "backup <all>", "report", "Starts even if the previous run is still going", "Still running 10 runs", "Skipped start 23 Dec 2026, 10:05 CET", "go on running")
+	wantText(t, "the tab", page, "The panel knows no cron jobs of this site.", "Only on the server", "One whose deletion has failed goes with the next change of a job.", "backup <all> Every day at 00:00", "report Disabled Every day at 03:00 , does not start by itself Running since 23 Dec 2026, 10:00 CET 10 runs are going at the same time. Warning: The start at 23 Dec 2026, 10:05 CET was left out", "Starts even if the previous run is still going.")
 	p.add(path, "@hourly", "new")
 	_, payload := p.lastJob()
 	if !strings.Contains(payload, `"Remove":[]`) {

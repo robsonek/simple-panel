@@ -230,7 +230,7 @@ const (
 	CronRunning   = "running"
 	CronSucceeded = "succeeded"
 	CronFailed    = "failed"
-	CronNoResult  = "no result" // it was cut off, or the site has deleted what it had written
+	CronNoResult  = "no result" // it was cut off, a later one could not be run, or the site has deleted what it had written
 )
 
 type Certificate struct {

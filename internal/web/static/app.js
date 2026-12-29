@@ -68,6 +68,18 @@
 			target.scrollIntoView();
 		}
 	};
+	// What is loaded once it can be seen, each time again. Folded, there is what was there before, and nothing asks for news.
+	document.addEventListener("toggle", ({ target }) => {
+		for (const place of target.querySelectorAll("[data-unfolds]")) {
+			if (target.open) {
+				place.before = [...place.childNodes];
+				htmx.trigger(place, "unfold");
+			} else if (place.before) {
+				htmx.trigger(place, "htmx:abort");
+				place.replaceChildren(...place.before);
+			}
+		}
+	}, true); // it does not bubble
 	document.addEventListener("DOMContentLoaded", () => unfold(location.hash));
 	window.addEventListener("hashchange", () => unfold(location.hash));
 	document.addEventListener("click", (event) => {
