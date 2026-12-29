@@ -434,7 +434,7 @@ func TestNumbersOfALanguage(t *testing.T) {
 		"a share":               {Percent(41), "41%", "41%", "41\u00a0%"},
 		"a number":              {Count(-12345), "-12,345", "-12\u00a0345", "-12345"},
 		"a small one":           {Count(1234), "1,234", "1234", "1234"},
-		"a name":                {Quoted(`a" (b) “c„`), `"a' (b) 'c'"`, "„a' (b) 'c'”", "«\u00a0a' (b) 'c'\u00a0»"},
+		"a name":                {Quoted("a\" (b) “c»\u202e"), "\"a' (b) 'c'\ufffd\"", "„a' (b) 'c'\ufffd”", "«\u00a0a' (b) 'c'\ufffd\u00a0»"},
 		"a text in their place": {QuotedText(Of("p.a", "x", Percent(1))), `"1%"`, "„1%”", "«\u00a01\u00a0%\u00a0»"},
 	} {
 		for language, want := range map[*Language]string{languages["en"]: tt.english, languages["pl"]: tt.polish, other["pl"]: tt.never} {
@@ -460,7 +460,7 @@ func TestNumbersOfALanguage(t *testing.T) {
 func both(a, b Text) Text { return item{[]Text{a, b}} }
 
 func TestTranslations(t *testing.T) {
-	const english = `{"a": "Run ` + "`ls {dir}`" + ` on [the page](page).", "b": "Only here", "c": {"one": "a site", "other": "sites"}, "d": {"one": "{n} file", "other": "{n} files"}, "e": {"one": "{n} site has {what} since {at}", "other": "{n} sites have {what} since {at}"}, "f": "Of {what}", "g": "[here](to) {what}", "h": {"one": "{n} of {what}", "other": "{n} of {what}"}}`
+	const english = `{"a": "Run ` + "`ls {dir}`" + ` on [the page](page).", "b": "Only here", "c": {"one": "a site", "other": "sites"}, "d": {"one": "{n} file", "other": "{n} files"}, "e": {"one": "{n} site has {what} since {at}", "other": "{n} sites have {what} since {at}"}, "f": "Of {what}", "g": "[here](to) {what}", "h": {"one": "{n} of {what}", "other": "{n} of {what}"}, "t": "**Stays:** its settings.", "u": {"one": "**{n}:** x", "other": "**{n}:** x"}}`
 	at := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	languages := load(t, map[string]string{"en": english, "pl": `{"a": "[Strona](page): ` + "`ls {dir}`" + `", "c": "witryny", "d": {"one": "{n} plik", "few": "{n} pliki", "many": "{n} plików", "other": "{n} pliku"}}`})
 	for text, want := range map[Text]string{
@@ -481,6 +481,11 @@ func TestTranslations(t *testing.T) {
 		}
 	}
 	for page, want := range map[string]string{
+		`{"t": "Zostaje: ustawienia."}`:       "p.t: it lacks the title",
+		`{"t": "**Zostaje** wszystko."}`:      "p.t: it lacks the title",
+		`{"t": "Tu **Zostaje:** wszystko."}`:  "p.t: it lacks the title",
+		`{"t": "**Zostaje: tu:** wszystko."}`: "has a colon within",
+		`{"u": {"one": "**{n}:** x", "few": "**{n}:** x", "many": "{n}: x", "other": "**{n}:** x"}}`: "p.u: it lacks the title",
 		`{"x": "Nowy"}`: "no such text in English",
 		`{"b": "{x}"}`:  "p.b has",
 		`{"a": "Run ` + "`dir {dir}`" + ` on [x](page)."}`:                                                           "p.a has",
@@ -497,6 +502,11 @@ func TestTranslations(t *testing.T) {
 	} {
 		if _, err := Load(with(map[string]string{"en": english, "pl": page})); err == nil || !strings.Contains(err.Error(), "pl") || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", page, err, want)
+		}
+	}
+	for _, page := range []string{`{"t": "**Zostaje:** ustawienia."}`, `{"t": "**Zostaje\u00a0:** ustawienia."}`, "{\"t\": \"**\u4fdd\u7559\uff1a**x\"}"} {
+		if _, err := Load(with(map[string]string{"en": english, "pl": page})); err != nil {
+			t.Errorf("%s: %v", page, err)
 		}
 	}
 	if _, err := Load(with(map[string]string{"en": english, "xx": `{}`})); err == nil || !strings.Contains(err.Error(), "plurals.go") {

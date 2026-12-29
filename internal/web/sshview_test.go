@@ -8,10 +8,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // The two things that the tab says if all is well.
@@ -560,5 +563,45 @@ func TestANameInAQuestionEndsWhereItEnds(t *testing.T) {
 	p.add(path, "Ola", keyOfOla)
 	if res := p.change(p.get(path), path, "key_name", "Jan", "ssh_version", "99"); !strings.Contains(res.body, `id="add-key" open`) || res.form(path).Get("key_name") != "Jan" {
 		t.Error("the name is folded away")
+	}
+}
+
+// Whoever has made a key can have chosen its name, and each language has its own quotation marks. None that anybody uses may end
+// the name in a question, with a fingerprint of his own behind it.
+func TestNoSignInANameEndsItsQuotation(t *testing.T) {
+	const marks = `"“”„‟«»‹›‘’‚「」『』〝〞〟＂`
+	const name = "x" + marks + " (SHA256:mine) in to"
+	inQuotes := "x" + strings.Repeat("'", utf8.RuneCountInString(marks)) + " (SHA256:mine) in to"
+	for _, language := range []*texts.Language{texts.English(), anotherLanguage(t)} {
+		p := newSSHPanel(t)
+		site, path := p.open("a.example")
+		p.speaks(language)
+		look := func(what string, question response, quoted string) {
+			t.Helper()
+			says := ""
+			for n := range question.nodes() {
+				if class := attr(n, "class"); class == "question" {
+					says += textOf(n) + "\n"
+				}
+			}
+			want, err := language.Plain(texts.Quoted(quoted))
+			if err != nil || !strings.Contains(want, inQuotes) || !strings.Contains(says, want) {
+				t.Errorf("%s: %q, %v, want the name as %q", what, says, err, want)
+			}
+			if rest := strings.ReplaceAll(says, want, ""); strings.ContainsFunc(rest, func(r rune) bool { return unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf) }) {
+				t.Errorf("%s: there are other marks as well: %q", what, rest)
+			}
+		}
+		version := func() string { return fmt.Sprint(p.keys(site).Version()) }
+		look("add", p.post(path, "public_key", keyOfOla, "key_name", name, "ssh_version", version()), name)
+		p.confirm(p.post(path, "public_key", keyOfOla, "key_name", name, "ssh_version", version()))
+		p.finish(store.JobSucceeded, "")
+		id := p.keys(site).Keys[0].ID
+		look("delete", p.post(fmt.Sprintf("%s/%d/delete", path, id), "ssh_version", version()), name)
+		look("missing", p.post(path+"/apply", "ssh_version", version()), name)
+		p.onServer(func() { p.keysState.Keys = []api.PresentKey{{ID: "SHA256:theirs", Name: name}} })
+		look("only on the server", p.post(path+"/unlisted/delete", "key", "SHA256:theirs", "ssh_version", version()), name)
+		p.onServer(func() { p.keysErr = errors.New("hang up") })
+		look("not known", p.post(path+"/apply", "ssh_version", version()), name)
 	}
 }

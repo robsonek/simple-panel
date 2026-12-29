@@ -354,13 +354,13 @@ func TestRestoreABackup(t *testing.T) {
 		status                            int
 		want                              string
 	}{
-		{"no code", "local " + snapID, "both", p.version(), "", 200, "Replaced: all files in /var/www/a.example, and the content of its databases, also of one that was deleted"},
+		{"no code", "local " + snapID, "both", p.version(), "", 200, "Replaced: all files in /var/www/a.example, and the content and passwords of its databases, also of one that was deleted since then. If a password was changed since then because somebody knew it, change it again."},
 		{"what somebody has changed", "local " + snapID, "both", p.version(), "", 200, "Changes by hand to the files of its configuration go as well"},
 		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "Stays: its settings, cron jobs, programs, SSH keys and databases."},
 		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "Stays: its files, settings, cron jobs, programs and SSH keys, and a database that is not in the backup. "},
 		{"what is lost meanwhile", "local " + snapID, "both", p.version(), "", 200, "Can be lost: what changes there while this runs, such as a new order. That can take an hour for a large site. If it matters, disable the site"},
 		{"files", "local " + snapID, "files", p.version(), "", 200, "the databases get the passwords that they had then"},
-		{"databases", "local " + snapID, "databases", p.version(), "", 200, "Replaced: the content of its databases, also of one that was deleted since then. Stays: its files, settings"},
+		{"databases", "local " + snapID, "databases", p.version(), "", 200, "Replaced: the content of its databases, also of one that was deleted since then, which gets its password of that time again. Stays: its files, settings"},
 		{"wrong code", "local " + snapID, "both", p.version(), "000000", 422, "Wrong code"},
 		{"another backup", "local " + strings.Repeat("b", 64), "both", p.version(), unused, 422, "This backup does not exist any more"},
 		{"another place", "remote " + snapID, "both", p.version(), unused, 422, "This backup does not exist any more"},
@@ -385,7 +385,7 @@ func TestRestoreABackup(t *testing.T) {
 	for most, has := range map[int]struct {
 		redis    hasRedis
 		programs hasPrograms
-	}{135: {}, 150: {redis: hasRedis{Names: ident.RedisNames()}}, 165: {hasRedis{Names: ident.RedisNames()}, hasPrograms{some: true}}} {
+	}{151: {}, 166: {redis: hasRedis{Names: ident.RedisNames()}}, 178: {hasRedis{Names: ident.RedisNames()}, hasPrograms{some: true}}} {
 		if words := len(strings.Fields(inQuestion(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0]), has.redis, has.programs)))); points != 4 || words > most {
 			t.Errorf("nobody reads %d points with %d words", points, words)
 		}

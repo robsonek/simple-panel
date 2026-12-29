@@ -220,8 +220,8 @@ func unblocked(before, after api.AccessSpec) []netip.Prefix {
 // accessRest says what else a change of the main form does, for which nobody needs a code, each as a point of a list.
 func accessRest(before, after api.AccessSpec) (rest []texts.Text) {
 	add := func(text texts.Text) { rest = append(rest, texts.Point(text)) }
-	if gone := missingIn(redirectNames(before), redirectNames(after)); len(gone) > 0 {
-		add(texts.Of("sites_access.rest_redirects_removed", "redirects", plain(gone)))
+	if gone := missingIn(before.Redirects, after.Redirects); len(gone) > 0 {
+		add(texts.Of("sites_access.rest_redirects_removed", "redirects", atMost(redirectTexts(gone))))
 	}
 	if before.MainDomainOnly != after.MainDomainOnly {
 		if after.MainDomainOnly {

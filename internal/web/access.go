@@ -199,14 +199,23 @@ func shortList(entries []string) string {
 const noDifference = "no difference"
 
 // missingIn returns those of from that are not in others.
-func missingIn(from, others []string) []string {
-	return slices.DeleteFunc(slices.Clone(from), func(s string) bool { return slices.Contains(others, s) })
+func missingIn[T comparable](from, others []T) []T {
+	return slices.DeleteFunc(slices.Clone(from), func(s T) bool { return slices.Contains(others, s) })
 }
 
+// redirectNames is for the audit log, and redirectTexts for a page.
 func redirectNames(access api.AccessSpec) []string {
 	var list []string
 	for _, r := range access.Redirects {
 		list = append(list, fmt.Sprintf("%s to %s (%d)", r.From, r.To, r.Code))
+	}
+	return list
+}
+
+func redirectTexts(redirects []api.Redirect) []texts.Text {
+	list := make([]texts.Text, len(redirects))
+	for i, r := range redirects {
+		list[i] = texts.Of("sites_access.redirect", "from", r.From, "to", r.To, "code", r.Code)
 	}
 	return list
 }

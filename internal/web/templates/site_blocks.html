@@ -33,7 +33,7 @@
 
 {{/* Argument: changedFiles. */}}
 {{define "changed-by-hand" -}}
-{{with .Problem}}<div class="alert alert-warning" role="status">{{text "site_blocks.by_hand_not_known" "reason" (english .)}}</div>{{end}}
+{{with .Problem}}<div class="alert alert-warning" role="status">{{text "site_blocks.by_hand_not_known" "reason" .}}</div>{{end}}
 {{with .Files -}}
 <div class="alert alert-warning" role="status">
   <p class="mb-1">{{text "site_blocks.by_hand"}} {{text "site_blocks.by_hand_lost"}}</p>

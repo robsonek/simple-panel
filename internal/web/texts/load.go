@@ -215,6 +215,8 @@ func (l *Language) follow(english *Language) error {
 			wrong = append(wrong, fmt.Errorf("%s: %s has %q, and the English text %q", l.Tag, key, has, wants))
 		} else if is.plural != nil && !slices.Contains(want.names, "n") {
 			wrong = append(wrong, fmt.Errorf("%s: %s has forms for a number, and the English text gets none", l.Tag, key))
+		} else if err := is.titledAs(want); err != nil {
+			wrong = append(wrong, fmt.Errorf("%s: %s: %w", l.Tag, key, err))
 		}
 		is.names = want.names
 	}
@@ -226,6 +228,36 @@ func (l *Language) follow(english *Language) error {
 	}
 	slices.Sort(l.lacks)
 	return errors.Join(wrong...)
+}
+
+// title returns the words of the title with which a text begins, which is bold and ends with a colon: "**Stays:** its settings."
+// Some languages have a colon of their own.
+func title(text []part) (string, bool) {
+	if len(text) == 0 || text[0].kind != bold {
+		return "", false
+	}
+	words := shape(text[0].in)
+	return words, strings.HasSuffix(words, ":") || strings.HasSuffix(words, "\uff1a")
+}
+
+// titledAs refuses a translation that lacks the title of the English text. A question shows its points by their titles, and finds
+// the end of one by its colon, so no title has another one within.
+func (e *entry) titledAs(english *entry) error {
+	for _, form := range english.forms {
+		if _, is := title(form); !is {
+			return nil
+		}
+	}
+	for _, form := range e.forms {
+		words, is := title(form)
+		if !is {
+			return errors.New("it lacks the title with which the English text begins: bold, with a colon at its end")
+		}
+		if strings.ContainsAny(strings.TrimRight(words, ":\uff1a"), ":\uff1a") {
+			return fmt.Errorf("the title %q has a colon within", words)
+		}
+	}
+	return nil
 }
 
 var (

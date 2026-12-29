@@ -127,8 +127,8 @@ func opensWhenEnabled(after api.SiteSpec, already []texts.Text) (lines []texts.T
 	} else {
 		add(texts.Of("sites_access.then_none_blocked"))
 	}
-	if names := redirectNames(access); len(names) > 0 {
-		add(texts.Of("sites_access.then_redirects", "redirects", plain(names)))
+	if len(access.Redirects) > 0 {
+		add(texts.Of("sites_access.then_redirects", "redirects", atMost(redirectTexts(access.Redirects))))
 	}
 	return lines
 }

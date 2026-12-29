@@ -166,7 +166,9 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
-	question := prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) { return texts.Verbatim("It goes."), true, nil })
+	question := prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
+		return texts.Verbatim("It goes!"), true, nil
+	})
 	p.handle("POST /test/delete", act, destructive("Delete the site"), question)
 	p.handle("POST /test/close", act, asks("Close the port"), question)
 	in := func(tag, path string, form url.Values) response {
@@ -178,7 +180,7 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 		if done != 0 || res.StatusCode != http.StatusConflict || res.language() != other.Tag || !res.inputs().Has(readField) {
 			t.Fatalf("%s: %d in %q, done %d times", what, res.StatusCode, res.language(), done)
 		}
-		wantText(t, what, res, append(want, "It goes.")...)
+		wantText(t, what, res, append(want, "It goes!")...)
 	}
 
 	_, signed := p.signQuestion(b, in("en", "/test/delete", url.Values{}))

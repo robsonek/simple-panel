@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Numbers, sizes, shares and quotation marks are written by what language.json says about them, so nothing here knows a
@@ -52,7 +53,7 @@ func Count(n int64) Text { return count(n) }
 func Percent(n int) Text { return percent(n) }
 
 // Quoted writes a name in quotation marks. Somebody else can have chosen it, and must not end it there and go on with words of
-// his own, so what looks like such a mark in the name is another sign.
+// his own. So every mark that some language has for that is another sign in the name, and so is every sign that nobody sees.
 func Quoted(name string) Text { return quoted{verbatim(name)} }
 
 // QuotedText is Quoted for a name that can be a text, such as what stands for one that is missing.
@@ -125,16 +126,16 @@ func (q quoted) write(w *writer) error {
 		return err
 	}
 	name := strings.Map(func(r rune) rune {
-		if strings.ContainsRune(quotationMarks, r) {
+		switch {
+		case unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf):
 			return '\''
+		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp): // such as one that turns the direction of the text
+			return unicode.ReplacementChar
 		}
 		return r
 	}, words)
 	return w.text(Of("language.quoted", "words", name))
 }
-
-// quotationMarks are those around a name in some language, but for the single ones.
-const quotationMarks = "\"“”„‟«»「」『』〝〞〟＂"
 
 // count writes a whole number with the signs for thousands.
 func (w *writer) count(negative bool, size uint64) error {
