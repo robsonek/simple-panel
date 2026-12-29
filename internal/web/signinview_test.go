@@ -95,7 +95,7 @@ func TestAResetSaysAllThatItTakes(t *testing.T) {
 	p, b := withPasskey(t)
 	mine := p.cookie
 	link := p.setupLink("admin")
-	wantText(t, "reset", p.get(link), "replaces the password, the entry in the authenticator app and the recovery codes of admin , removes its passkeys and signs the account out everywhere")
+	wantText(t, "reset", p.get(link), "Reset account", "replaces the password, the entry in the authenticator app and the recovery codes of admin , removes its passkeys and signs the account out everywhere")
 	before := p.recovery[0]
 	res := p.setup(link, "admin")
 	if res.StatusCode != http.StatusOK || strings.Contains(res.text(), before) {
@@ -124,6 +124,7 @@ func TestSecretsStayOnTheirPage(t *testing.T) {
 	p.at(panelHost)
 	link := p.setupLink("")
 	form := p.get(link)
+	wantText(t, "setup", form, "Create account")
 	codes := p.setup(link, "admin")
 	secrets := append(recoveryCode.FindAllString(codes.text(), -1), p.totp.Text(), strings.TrimPrefix(link, "/setup/"))
 	if len(secrets) != 12 {

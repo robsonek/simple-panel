@@ -122,6 +122,11 @@ func TestAWrongPasskeyIsAFailedLogin(t *testing.T) {
 			t.Fatalf("sign-in: %d %s", res.StatusCode, res.text())
 		}
 		wantText(t, "failure", res, "does not accept this passkey", "five failures")
+		for n := range res.nodes() {
+			if has(n, "data-passkey-error") && has(n, "hidden") {
+				t.Error("the reason is hidden")
+			}
+		}
 	}
 	if got := strings.Count(p.failures.String(), clientIP+" login failed\n"); got != 5 {
 		t.Errorf("fail2ban sees %d failures: %q", got, p.failures)
