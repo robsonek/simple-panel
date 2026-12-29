@@ -697,18 +697,24 @@ func TestARowOfSeveralPortsSaysWhatIsSoForEach(t *testing.T) {
 	p.state.Rules = append(p.state.Rules, serverRule(t, "ufw deny from 203.0.113.0/24 to any port 443 proto tcp", false))
 	wantText(t, "one is not", p.get("/firewall"), "80/tcp and 8080/tcp Open Websites , Everybody on the internet", "443/tcp Open Websites , Everybody, perhaps except whom another rule keeps out")
 
-	const some = "Everybody, perhaps except whom another rule keeps out"
+	const all, some = "Everybody on the internet", "Everybody, except whom another rule keeps out"
 	for rules, want := range map[string]string{
 		"allow 6000:6100/tcp": "ufw allow 6000:6100/tcp Open Everybody on the internet",
 		"deny from 203.0.113.0/24 to any port 6000:6100 proto tcp|allow 6000:6100/tcp": "ufw allow 6000:6100/tcp Open " + some,
 		"deny from 203.0.113.0/24 to any port 6050|allow 6000:6100/tcp":                "ufw allow 6000:6100/tcp Open " + some,
 		"allow 6000:6100/tcp|deny from 203.0.113.0/24":                                 "ufw allow 6000:6100/tcp Open Everybody on the internet", // too late
 		"deny from 203.0.113.0/24 to any port 7000|allow 6000:6100/tcp":                "ufw allow 6000:6100/tcp Open Everybody on the internet",
-		"deny 6000:6200/tcp|allow 6000:6100/tcp":                                       "ufw allow 6000:6100/tcp Closed " + some + " Kept closed by a rule that the panel has not made: ufw deny 6000:6200/tcp",
+		"deny 6000:6200/tcp|allow 6000:6100/tcp":                                       "ufw allow 6000:6100/tcp Closed " + all + " Kept closed by a rule that the panel has not made: ufw deny 6000:6200/tcp",
 		"deny 6000|allow 6000,6005/tcp":                                                "ufw allow 6000,6005/tcp Open " + some,
 		"allow from 192.0.2.9|deny 6000:6200/tcp|allow 6000:6100/tcp":                  "ufw allow 6000:6100/tcp Closed for some",
-		"deny in on wg0|allow 6000:6100/tcp":                                           "ufw allow 6000:6100/tcp Open " + some,
-		"deny from 192.0.2.9|allow from 192.0.2.0/24 to any port 6000:6100 proto tcp":  "port 6000:6100 proto tcp Open Only 192.0.2.0/24, perhaps except whom another rule keeps out",
+		"allow 5990:6200/tcp|deny 6000:6200/tcp|allow 6000:6100/tcp":                   "ufw allow 6000:6100/tcp Open Everybody on the internet",
+		"allow 5990:6050/tcp|deny 6000:6200/tcp|allow 6000:6100/tcp":                   "ufw allow 6000:6100/tcp Closed for some",
+		"deny 6000:6050/tcp|deny 6051:6200/tcp|allow 6000:6100/tcp":                    "ufw allow 6000:6100/tcp Closed " + all + " Kept closed by a rule that the panel has not made: ufw deny 6000:6050/tcp",
+		"deny 6000:6100/udp|allow 6000:6100/tcp":                                       "ufw allow 6000:6100/tcp Open Everybody on the internet",
+		"allow in on wg0|deny 6000:6100/tcp|allow 6000:6100/tcp":                       "ufw allow 6000:6100/tcp Not certain " + all + " It is not certain whether this rule keeps the port closed: ufw deny 6000:6100/tcp",
+		"deny in on wg0|allow 6000:6100/tcp":                                           "ufw allow 6000:6100/tcp Not certain " + all + " It is not certain whether this rule keeps the port closed: ufw deny in on wg0",
+		"deny in on wg0 to any port 6000 proto tcp|allow 6000:6100/tcp":                "ufw allow 6000:6100/tcp Open Everybody, perhaps except whom another rule keeps out",
+		"deny from 192.0.2.9|allow from 192.0.2.0/24 to any port 6000:6100 proto tcp":  "port 6000:6100 proto tcp Open Only 192.0.2.0/24, except whom another rule keeps out",
 		"deny from 203.0.113.0/24|allow 6000":                                          "ufw allow 6000 Open " + some, // for TCP and UDP
 	} {
 		p := calmFirewall(t)

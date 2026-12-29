@@ -2,7 +2,9 @@ package web
 
 import (
 	"cmp"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -59,19 +61,24 @@ func letsInAll(state api.FirewallStatus) bool {
 // whoGetsIn says for whom a rule is.
 func whoGetsIn(state api.FirewallStatus, rule api.FirewallRule) texts.Text {
 	out, perhaps := keepsSomeOut(state, rule)
+	return whoButSome(rule.From, out, perhaps)
+}
+
+// whoButSome says for whom a rule is. out is true if another one keeps some of them out, and perhaps if that is not certain.
+func whoButSome(from *netip.Prefix, out, perhaps bool) texts.Text {
 	switch {
-	case rule.From == nil && out:
+	case from == nil && out:
 		return texts.Of("firewall.everybody_but")
-	case rule.From == nil && perhaps:
+	case from == nil && perhaps:
 		return texts.Of("firewall.everybody_perhaps_but")
-	case rule.From == nil:
+	case from == nil:
 		return texts.Of("firewall.everybody")
 	case out:
-		return texts.Of("firewall.only_but", "from", networkName(*rule.From))
+		return texts.Of("firewall.only_but", "from", networkName(*from))
 	case perhaps:
-		return texts.Of("firewall.only_perhaps_but", "from", networkName(*rule.From))
+		return texts.Of("firewall.only_perhaps_but", "from", networkName(*from))
 	}
-	return texts.Of("firewall.only", "from", networkName(*rule.From))
+	return texts.Of("firewall.only", "from", networkName(*from))
 }
 
 // keepsSomeOut reports whether another rule keeps some of those out whom a rule is for, or may do that. If it is about all of them,
@@ -436,48 +443,44 @@ func fixedRow(state api.FirewallStatus, port api.FixedPort) portRow {
 
 // stateOf says whether a rule that nobody has asked this panel for lets in whom it is for, and why not. closed is only true if
 // another one certainly keeps them out.
-func stateOf(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, says []texts.Text, closed bool) {
-	if !state.Active {
+func stateOf(state api.FirewallStatus, e api.FirewallEntry) (label statusLabel, says []texts.Text, closed bool) {
+	switch {
+	case !state.Active:
 		return portOpenToAll, nil, false
-	}
-	if e.Match == nil {
+	case e.Match == nil:
 		return portUncertain, []texts.Text{texts.Of("firewall.cannot_tell")}, false
+	case e.Rule == nil && letsInAll(state) && e.Match.From != nil: // others get in as well, at each port by other rules
+		return portUncertain, nil, false
 	}
-	if e.Rule == nil { // for several ports, which other rules can close one by one
-		if letsInAll(state) && e.Match.From != nil {
-			return portUncertain, nil, false
-		}
-		if _, by := earlierAgainst(state, e); by >= 0 {
-			is = portClosed
-			if opensBefore(state, e) {
-				is = portClosedToo
-			}
-			return is, []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[by].Text)}, true
-		}
-		return portOpenToo, nil, false
+	is := standingOf(state, e)
+	if !is.known {
+		return portUncertain, nil, false
 	}
-	who := whoElse(state, *e.Rule)
-	byPolicy := letsInAll(state) && who.byPolicy
-	switch by, certain := api.ClosedBy(state.Rules, *e.Rule); {
-	case by >= 0 && certain:
-		if says = []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[by].Text)}; byPolicy {
-			return portOpenRest, says, false
+	var who whoElseGetsIn
+	if e.Rule != nil && letsInAll(state) {
+		who = whoElse(state, *e.Rule)
+	}
+	closes := func(label statusLabel) (statusLabel, []texts.Text, bool) {
+		if who.byPolicy {
+			label = portOpenRest
 		}
-		is = closedFor(state, *e.Rule)
-		return is, says, is == portClosed
-	case by >= 0:
-		says = []texts.Text{texts.Of("firewall.maybe_closed_by", "rule", state.Rules[by].Text)}
-		if byPolicy { // others get in for certain
-			return who.beyond(), says, false
+		return label, []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[is.against].Text)}, label == portClosed
+	}
+	switch {
+	case is.out && !is.in && !is.both:
+		return closes(portClosed)
+	case is.out && !is.counts:
+		return closes(portClosedToo)
+	case is.both && !is.in: // it depends on what nobody can tell
+		if label = portUncertain; who.byPolicy {
+			label = who.beyond()
 		}
-		return portUncertain, says, false
-	case byPolicy:
+		return label, []texts.Text{texts.Of("firewall.maybe_closed_by", "rule", state.Rules[is.against].Text)}, false
+	case who.byPolicy:
 		return who.beyond(), nil, false
-	case letsInAll(state) && e.Only != "": // the rest gets in by the policy
-		if who.everybody {
-			return portOpenToAll, nil, false
-		}
-	case e.Only != "":
+	case letsInAll(state) && e.Only != "" && who.everybody: // the rest gets in by the policy
+		return portOpenToAll, nil, false
+	case !letsInAll(state) && e.Only != "" && e.Rule != nil:
 		return statusLabel{texts.Of("firewall.only_for", "kind", e.Only), "status-orange"}, nil, false
 	}
 	return portOpenToo, nil, false
@@ -529,45 +532,93 @@ func otherRows(state api.FirewallStatus) (opening []portRow, rest []texts.Text, 
 // whoseRule says for whom a rule is that somebody has made on the server. It can be for several ports, for every one, or for what
 // the panel cannot read.
 func whoseRule(state api.FirewallStatus, e api.FirewallEntry) texts.Text {
-	if e.Rule != nil {
-		return whoGetsIn(state, *e.Rule)
-	}
 	from := cmp.Or(e.Match, e.Unclear).From
-	against, _ := earlierAgainst(state, e)
-	switch {
-	case from == nil && against:
-		return texts.Of("firewall.everybody_perhaps_but")
-	case against:
-		return texts.Of("firewall.only_perhaps_but", "from", networkName(*from))
+	var out, perhaps bool
+	if e.Match != nil {
+		is := standingOf(state, e)
+		out, perhaps = is.out && (is.in || is.both), !is.known || is.both && is.in
+	} else {
+		perhaps = slices.ContainsFunc(state.Rules, func(other api.FirewallEntry) bool {
+			return !other.Opens() && (isPlaced(e, false) && comesBefore(other, e, false) || isPlaced(e, true) && comesBefore(other, e, true))
+		})
 	}
-	return whoGetsIn(state, api.FirewallRule{From: from})
+	return whoButSome(from, out, perhaps)
 }
 
-// earlierAgainst reports whether a rule before this one closes something of what this one opens. by is the index of one that
-// certainly closes all of it, or -1.
-func earlierAgainst(state api.FirewallStatus, e api.FirewallEntry) (against bool, by int) {
-	by = -1
-	all := true // that is closed, for each kind of address
-	for _, ipv6 := range []bool{false, true} {
-		if ipv6 && !state.IPv6 || !isPlaced(e, ipv6) {
-			continue
+// standing is what the rules before a rule for several ports leave of it.
+type standing struct {
+	counts        bool // it decides about somebody at some port
+	in, out, both bool // at these ports, there are some who get in, some who do not, and some about whom it is not certain
+	against       int  // a rule that keeps somebody out, or -1
+	known         bool
+}
+
+const maxEarlier = 20 // rules before one that are compared with it
+
+// standingOf looks at each part of a rule for several ports that the rules before it treat alike.
+func standingOf(state api.FirewallStatus, e api.FirewallEntry) standing {
+	is := standing{against: -1, known: true}
+	some := state // with those rules alone, and this one, which comes after them
+	some.Fixed, some.Rules, some.Incoming = nil, nil, "deny"
+	var places []int // of these rules in state
+	for i, other := range state.Rules {
+		if comesBefore(other, e, false) && isPlaced(e, false) || comesBefore(other, e, true) && isPlaced(e, true) {
+			some.Rules, places = append(some.Rules, other), append(places, i)
 		}
-		closed := false
-		for i, other := range state.Rules {
-			if other.Opens() || !comesBefore(other, e, ipv6) {
-				continue
-			}
-			against = true
-			if certain := other.In(ipv6) > 0 && e.In(ipv6) > 0; certain && other.Match != nil && includes(*other.Match, *cmp.Or(e.Match, e.Unclear)) {
-				closed, by = true, i
+	}
+	if len(some.Rules) > maxEarlier {
+		return standing{against: -1}
+	}
+	own := len(some.Rules)
+	some.Rules = append(some.Rules, e)
+	protos := []string{e.Match.Proto}
+	if e.Match.Proto == "" {
+		protos = []string{"tcp", "udp"}
+	}
+	for _, port := range firstPorts(*e.Match, some.Rules) {
+		for _, proto := range protos {
+			rule := api.FirewallRule{Port: port, Proto: proto, From: e.Match.From}
+			for _, span := range reach.Compare(some, some, rule) {
+				if !span.Within(rule) || !isPlaced(e, span.IPv6) || span.IPv6 && !state.IPv6 || rule.From != nil && rule.From.Addr().Is6() != span.IPv6 {
+					continue
+				}
+				is.counts = is.counts || slices.Contains(span.By, own)
+				is.in, is.out, is.both = is.in || span.GetsIn(), is.out || span.StaysOut(), is.both || !span.GetsIn() && !span.StaysOut()
+				if len(span.Against) > 0 && is.against < 0 {
+					is.against = places[span.Against[0]]
+				}
 			}
 		}
-		all = all && closed
 	}
-	if !all {
-		by = -1
+	return is
+}
+
+// firstPorts returns the first port of each range that all rules treat alike, of those that one is about.
+func firstPorts(about api.FirewallMatch, rules []api.FirewallEntry) (ports []ident.Port) {
+	ranges := about.Ports
+	if len(ranges) == 0 {
+		ranges = []api.PortRange{{First: 1, Last: 65535}}
 	}
-	return against, by
+	var starts []int
+	for _, one := range ranges {
+		starts = append(starts, one.First)
+		for _, e := range rules {
+			for _, other := range cmp.Or(e.Match, e.Unclear).Ports {
+				for _, start := range []int{other.First, other.Last + 1} {
+					if one.First < start && start <= one.Last {
+						starts = append(starts, start)
+					}
+				}
+			}
+		}
+	}
+	slices.Sort(starts)
+	for _, start := range slices.Compact(starts) {
+		if port, err := ident.ParsePort(strconv.Itoa(start)); err == nil {
+			ports = append(ports, port)
+		}
+	}
+	return ports
 }
 
 // isPlaced reports whether a rule is, or may be, among those for a kind of address.
@@ -582,27 +633,12 @@ func comesBefore(other, e api.FirewallEntry, ipv6 bool) bool {
 	return what != nil && isPlaced(other, ipv6) && !late && overlap(*what, *cmp.Or(e.Match, e.Unclear))
 }
 
-// opensBefore reports whether a rule before this one opens something of the same.
-func opensBefore(state api.FirewallStatus, e api.FirewallEntry) bool {
-	return slices.ContainsFunc(state.Rules, func(other api.FirewallEntry) bool {
-		return other.Opens() && (comesBefore(other, e, false) || comesBefore(other, e, true)) && other.Text != e.Text
-	})
-}
-
-// overlap reports whether there can be connections that both are about, and includes whether one is about all of those of the other.
+// overlap reports whether there can be connections that both are about.
 func overlap(a, b api.FirewallMatch) bool {
 	ports := len(a.Ports) == 0 || len(b.Ports) == 0 || slices.ContainsFunc(a.Ports, func(one api.PortRange) bool {
 		return slices.ContainsFunc(b.Ports, func(other api.PortRange) bool { return one.First <= other.Last && other.First <= one.Last })
 	})
 	return ports && (a.Proto == "" || b.Proto == "" || a.Proto == b.Proto) && (a.From == nil || b.From == nil || a.From.Overlaps(*b.From))
-}
-
-func includes(wide, narrow api.FirewallMatch) bool {
-	ports := len(wide.Ports) == 0 || len(narrow.Ports) > 0 && !slices.ContainsFunc(narrow.Ports, func(one api.PortRange) bool {
-		return !slices.ContainsFunc(wide.Ports, func(other api.PortRange) bool { return other.First <= one.First && one.Last <= other.Last })
-	})
-	from := wide.From == nil || narrow.From != nil && wide.From.Bits() <= narrow.From.Bits() && wide.From.Contains(narrow.From.Addr())
-	return ports && from && (wide.Proto == "" || wide.Proto == narrow.Proto)
 }
 
 // extraRule is one that nobody has asked the present panel for.

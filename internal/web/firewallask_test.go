@@ -216,7 +216,7 @@ func checkRowsOfOthers(t *testing.T, state api.FirewallStatus, view firewallView
 	t.Helper()
 	const everybody, only = "Everybody on the internet", "Only "
 	each := func(check func(port api.FirewallRule, from netip.Addr, on string)) {
-		for _, number := range []string{"2995", "3000", "3001", "3002", "3005"} {
+		for _, number := range []string{"80", "2995", "3000", "3001", "3002", "3003", "3005"} {
 			for _, proto := range []string{"tcp", "udp"} {
 				for _, from := range addresses {
 					for _, on := range []string{"eth0", "wg0"} {
@@ -236,19 +236,28 @@ func checkRowsOfOthers(t *testing.T, state api.FirewallStatus, view firewallView
 			continue
 		}
 		fact := inQuestion(row.Facts[0])
+		some, none, fixed := false, false, false // of those whom it is for get in, or do not
 		plain := fact == everybody || strings.HasPrefix(fact, only) && !strings.Contains(fact, "except")
 		each(func(port api.FirewallRule, from netip.Addr, on string) {
 			about := e
 			about.Action, about.IPv4, about.IPv6 = "allow", 1, 1
 			alone := api.FirewallStatus{Installed: true, Active: true, Incoming: "deny", IPv6: true, Rules: []api.FirewallEntry{about}}
-			if _, fixed := fixedPortOf(state, port); fixed || !connects(alone, port, from, on) || !isPlaced(e, from.Is6()) || from.Is6() && !state.IPv6 {
+			if _, ok := fixedPortOf(state, port); ok { // the rule of the setup opens it as well, wherever that stands
+				fixed = true
+				return
+			}
+			if !connects(alone, port, from, on) || !isPlaced(e, from.Is6()) || from.Is6() && !state.IPv6 {
 				return
 			}
 			in := connects(state, port, from, on)
+			some, none = some || in, none || !in
 			if !in && plain && row.State == portOpenToo || in && row.State == portClosed {
 				t.Fatalf("%s: %q, %q; %s over %s at %s: %t\n%v", e.Text, inQuestion(row.State.Label.(texts.Text)), fact, from, on, portName(port), in, state.Rules)
 			}
 		})
+		if !fixed && (row.State == portClosedToo && !(some && none) || row.State == portOpenToo && !some && none) {
+			t.Fatalf("%s: %q; some get in: %t, some do not: %t\n%v", e.Text, inQuestion(row.State.Label.(texts.Text)), some, none, state.Rules)
+		}
 	}
 	for _, row := range view.Fixed {
 		if len(row.Facts) < 2 || inQuestion(row.Facts[1]) != everybody {
