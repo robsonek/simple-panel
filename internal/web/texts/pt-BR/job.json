@@ -37,7 +37,7 @@
 
   "go_to_page": "Ir para a página {page}",
   "go_to_site": "Ir para o site {domain}",
-  "go_to_tab": "Ir para a aba {tab} do site {domain}",
+  "go_to_tab": "Ir para {tab} de {domain}",
   "go_to_backups": "Ir para os backups do site {domain}",
   "go_to_program": "Ir para o programa {name}",
   "show_output": "Mostrar a saída"
