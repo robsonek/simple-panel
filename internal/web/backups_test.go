@@ -1006,3 +1006,26 @@ func TestTheListSaysWhenASiteWasSaved(t *testing.T) {
 		}
 	}
 }
+
+// What a question says about the backups that stay for longer is what the commands of root say.
+func TestTheNewestBackupsThatStay(t *testing.T) {
+	for weeks := range 4 {
+		for months := range 4 {
+			keep, words := api.BackupKeep{Days: 14, Weeks: weeks, Months: months}, ""
+			if newest := newestOf(keep); newest != nil {
+				words = inQuestion(newest)
+			}
+			if words != keep.Beyond() {
+				t.Errorf("%d weeks and %d months: %q, want %q", weeks, months, words, keep.Beyond())
+			}
+		}
+	}
+	list := api.BackupList{Places: []api.BackupPlace{{Name: api.BackupLocal, Keep: api.BackupKeep{Days: 14, Weeks: 1}}, {Name: api.BackupRemote, Keep: api.BackupKeep{Days: 14, Months: 2}}}}
+	if got, want := inQuestion(keptBeyond(list)), "the newest one of the latest week that has one (on this server), and the newest one of each of the last 2 months that have one (remote)"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	list.Places[0].KeepsAll, list.Places[1].AsksRetention = true, true
+	if got := keptBeyond(list); got != nil {
+		t.Errorf("nothing expires, and it says %q", inQuestion(got))
+	}
+}

@@ -456,7 +456,7 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 	if !strings.EqualFold(strings.TrimSpace(r.PostForm.Get("confirm_name")), name) {
 		return refuse(texts.Of("sites_databases.enter_name", "name", name))
 	}
-	return inQuestion(what, texts.Of("sites_databases.ask_delete_stops")) + "\n" + s.databaseAfterDeletion(r.Context(), site), true, nil
+	return inQuestion(what, texts.Of("sites_databases.ask_delete_stops")) + "\n" + inQuestion(s.databaseAfterDeletion(r.Context(), site)), true, nil
 }
 
 // deleteDatabase runs after prepareDatabaseDeletion and with a valid code.

@@ -882,10 +882,10 @@ func (s *server) programOf(r *http.Request, all sitePrograms) (row programRow, e
 			return row, nil
 		}
 		if all.silent != nil {
-			return row, &statusError{http.StatusServiceUnavailable, "The panel does not know this program, and the server could not be asked about it. Nothing was done. Try again in a moment."}
+			return row, &statusError{http.StatusServiceUnavailable, texts.Of("error.program_unknown")}
 		}
 	}
-	return row, &statusError{http.StatusNotFound, "This site has no such program. It may have been deleted."}
+	return row, &statusError{http.StatusNotFound, texts.Of("error.no_program")}
 }
 
 func (s *server) renderProgram(w http.ResponseWriter, r *http.Request, status int, all sitePrograms, row programRow, notice texts.Text, form programForm) error {

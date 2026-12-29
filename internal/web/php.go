@@ -420,7 +420,7 @@ func (s *server) phpSite(r *http.Request) (store.Site, error) {
 	return site, err
 }
 
-func noPHP() error { return &statusError{http.StatusNotFound, "This site does not run PHP."} }
+func noPHP() error { return &statusError{http.StatusNotFound, texts.Of("error.no_php")} }
 
 // phpSettingsOf are the settings of the tab with the values of the site.
 func phpSettingsOf(site store.Site) phpSettings {

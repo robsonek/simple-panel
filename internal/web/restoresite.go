@@ -241,7 +241,7 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 	}
 	check, err := s.checkSites(ctx)
 	if err != nil || check.Sites == nil {
-		return want, false, &statusError{http.StatusServiceUnavailable, "It is not known right now whether the server has this site, so nothing was done. Try again in a moment."}
+		return want, false, &statusError{http.StatusServiceUnavailable, texts.Of("sites_settings.maybe_there")}
 	}
 	if !s.absent(ctx, domain) {
 		return refuse(http.StatusConflict, texts.Of("backups_restore.is_here"), nil)
@@ -311,7 +311,7 @@ func (s *server) restoreSite(w http.ResponseWriter, r *http.Request) error {
 	}
 	site, err := s.Store.RestoreSite(r.Context(), want.site.ID, versionOf(r), want.SiteRestore, title, visitOf(r).session.UserID, time.Now())
 	if errors.Is(err, store.ErrSiteChanged) { // a moment ago
-		return &statusError{http.StatusConflict, sentence(store.ErrSiteChanged) + " Nothing was restored. Open the site again."}
+		return &statusError{http.StatusConflict, texts.Of("error.site_changed_not_restored")}
 	}
 	return s.siteJob(w, r, api.OpSiteRestore, title, site, err)
 }

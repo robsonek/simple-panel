@@ -342,7 +342,7 @@ func (s *server) sshKeyAction(w http.ResponseWriter, r *http.Request) (site stor
 	id, parseErr := strconv.ParseInt(r.PathValue("key"), 10, 64)
 	i := slices.IndexFunc(list.Keys, func(k store.SSHKey) bool { return k.ID == id })
 	if parseErr != nil || i < 0 {
-		return site, list, key, false, &statusError{http.StatusNotFound, "This SSH key does not exist. It may have been deleted."}
+		return site, list, key, false, &statusError{http.StatusNotFound, texts.Of("error.no_ssh_key")}
 	}
 	refused, err := s.refuseSSHForm(w, r, site, list)
 	return site, list, list.Keys[i], !refused && err == nil, err
@@ -380,7 +380,7 @@ func (s *server) unlistedKeyOn(w http.ResponseWriter, r *http.Request) (site sto
 		return site, list, key, answer, false, err
 	}
 	if answer = s.askSSH(r.Context(), site, list); answer.Err != nil {
-		return site, list, key, answer, false, &statusError{http.StatusServiceUnavailable, "The server could not be asked about its SSH keys, so nothing was deleted. Try again in a moment."}
+		return site, list, key, answer, false, &statusError{http.StatusServiceUnavailable, texts.Of("error.keys_unknown")}
 	}
 	for _, present := range answer.Keys {
 		known := slices.ContainsFunc(list.Keys, func(k store.SSHKey) bool { return k.Key.Fingerprint() == present.ID })
@@ -388,7 +388,7 @@ func (s *server) unlistedKeyOn(w http.ResponseWriter, r *http.Request) (site sto
 			return site, list, unlistedKeyOf(present), answer, true, nil
 		}
 	}
-	return site, list, key, answer, false, &statusError{http.StatusNotFound, "The server does not have this SSH key any more, or the panel knows it by now. Nothing was deleted. Load the page with the keys again."}
+	return site, list, key, answer, false, &statusError{http.StatusNotFound, texts.Of("error.key_gone")}
 }
 
 // prepareUnlistedKeyDeletion checks everything about a deletion except the code.
