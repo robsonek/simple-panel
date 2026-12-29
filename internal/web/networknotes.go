@@ -370,13 +370,15 @@ func placeToday(use api.NetworkUse, site ident.Domain, many bool) []texts.Text {
 }
 
 // oneLine keeps a text from elsewhere from being more than one line of a question, or from looking like something else.
-func oneLine(text string) string {
-	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) {
-			return r
-		}
-		return ' '
-	}, text)), " ")
+func oneLine(text string) string { return onOneLine(text, "") }
+
+// ofLanguages are signs that nobody sees and the texts of some languages have: the spaces at which no line ends, such as before
+// a French colon, and what parts and joins the letters of Persian and Hindi.
+const ofLanguages = "\u00a0\u202f\u200c\u200d"
+
+func onOneLine(text, stays string) string {
+	words := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || !unicode.IsPrint(r) && !strings.ContainsRune(stays, r) })
+	return strings.Join(words, " ")
 }
 
 // agentAnswer explains an error of an operation whose errors are for people. What the agent says is English in every language,
@@ -771,7 +773,7 @@ func asItWasAsked(ctx context.Context, form url.Values, field string) string {
 	if tag != languageIn(ctx).Tag {
 		return ""
 	}
-	return oneLine(words)
+	return onOneLine(words, ofLanguages)
 }
 
 // noteForAnswer writes what a question says into a field of its form, with the language before it, and returns the words as
@@ -784,7 +786,7 @@ func noteForAnswer(ctx context.Context, form url.Values, field string, says text
 		return ""
 	}
 	form.Set(field, language.Tag+" "+words)
-	return oneLine(words)
+	return onOneLine(words, ofLanguages)
 }
 
 func (s *server) askReached(ctx context.Context, site store.Site, kept api.NetworkSpec) texts.Text {
