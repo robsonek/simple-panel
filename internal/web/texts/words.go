@@ -7,14 +7,14 @@ import (
 )
 
 // Words returns each text as somebody reads it, without its marks and with {name} where a value comes in: one for each of its
-// forms. It is for comparing the documentation with the panel. A translation that is not shown at the moment, because it is behind or
-// not noted, counts as well: the documentation has to wait for nobody who changes an English text.
+// forms. It is for comparing the documentation with the panel. A translation that is not shown at the moment, because it is behind, not
+// noted, or of an English text that has another key now, counts as well: whoever changes an English text need not wait for the
+// documentation of any language. The last kind has its old key here.
 func (l *Language) Words() map[string][]string {
-	all := make(map[string][]string, len(l.entries))
-	for key, e := range l.entries {
-		if own := l.aside[key]; own != nil {
-			e = own
-		}
+	entries := maps.Clone(l.entries)
+	maps.Copy(entries, l.aside)
+	all := make(map[string][]string, len(entries))
+	for key, e := range entries {
 		for _, form := range slices.Sorted(maps.Keys(e.forms)) {
 			var b strings.Builder
 			read(&b, e.forms[form])
