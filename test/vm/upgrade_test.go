@@ -72,7 +72,7 @@ func (b *browser) addCronJob(t *testing.T, site, schedule, command string) (id i
 func (b *browser) fieldOf(t *testing.T, path, name string) string {
 	t.Helper()
 	page := b.get(t, path)
-	m := regexp.MustCompile(`name="` + name + `" value="(\d+)"`).FindStringSubmatch(page.body)
+	m := regexp.MustCompile(`name="` + name + `" value="([^"]+)"`).FindStringSubmatch(page.body)
 	if m == nil {
 		t.Fatalf("%s has no %s: %d %s", path, name, page.status, page.body)
 	}

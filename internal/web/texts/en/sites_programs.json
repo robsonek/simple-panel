@@ -162,7 +162,7 @@
   "ask_start_again": "This starts the program {name} of {site} again.",
   "ask_from_then_on": "From then on:",
   "ask_until_now": "Until now:",
-  "ask_present": "The present one may first finish what it is doing.",
+  "ask_present": "The present one may first finish what it is doing. What is not done within its time is cut off.",
   "ask_paused": "It is paused with the command \"simple-panel program stop\". So it starts only once the site ends that, or once somebody restarts it here.",
   "ask_restart": "This restarts the program {name} of {site}.",
   "ask_work": {

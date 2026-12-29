@@ -199,7 +199,7 @@ func (s *server) programRow(all sitePrograms, name ident.ProgramName) (row progr
 	row.Going = slices.Contains(all.list.Going, name)
 	row.runs = present != nil && present.Enabled && all.site.Spec.Enabled
 	settled := siteAtRest(all.site) && !changing
-	row.Halfway = present != nil && present.Unfinished
+	row.Halfway = present != nil && present.Unfinished && !changing // the agent notes it at the beginning of each change
 	unlike := present != nil && !row.Going && (wanted == nil || *wanted != present.Program)
 	if settled && unlike && wanted != nil {
 		row.Differs = settingsBesides(*wanted, present.Program)
@@ -208,7 +208,7 @@ func (s *server) programRow(all sitePrograms, name ident.ProgramName) (row progr
 	switch {
 	case present != nil:
 		row.Facts = describeProgram(*present, all.site.Spec.Enabled, s.now())
-		row.Facts.worst(programView{going: row.Going, halfway: row.Halfway, unlike: unlike && (wanted != nil || !settled), changing: changing, settled: settled})
+		row.Facts.worst(programView{going: row.Going, halfway: row.Halfway, unlike: unlike && (wanted != nil || !settled) || changing && present.Unfinished, changing: changing, settled: settled})
 	case all.silent != nil:
 		row.Facts = programFacts{Name: name.String(), State: statusLabel{texts.Of("sites_programs.not_known"), orange}}
 	case settled:
@@ -343,17 +343,30 @@ func changeOf(wanted api.Program, found *api.ProgramStatus, site store.Site) []t
 		if found.Unfinished {
 			lines = append(lines, unfinishedProgram)
 		}
+		if (begins || !wanted.Enabled) && atWork(found) {
+			lines = append(lines, texts.Of("sites_programs.ask_present"))
+		}
 		return lines
+	case found.Unfinished && begins && site.Spec.Enabled && atWork(found):
+		return []texts.Text{texts.Of("sites_programs.ask_all_again", "name", name), command, texts.Of("sites_programs.ask_present")}
 	case found.Unfinished && begins && site.Spec.Enabled:
 		return []texts.Text{texts.Of("sites_programs.ask_all_again", "name", name), command}
 	case found.Unfinished && begins:
 		return []texts.Text{texts.Of("sites_programs.ask_all_stopped_enabled", "name", name), command}
+	case found.Unfinished && atWork(found):
+		return []texts.Text{texts.Of("sites_programs.ask_all_stopped", "name", name), texts.Of("sites_programs.ask_present")}
 	case found.Unfinished:
 		return []texts.Text{texts.Of("sites_programs.ask_all_stopped", "name", name)}
 	case begins:
 		return []texts.Text{texts.Of("sites_programs.ask_all_started", "name", name), command}
 	}
 	return nil
+}
+
+// atWork reports whether a program can have something to finish. One that is about to start again counts as well: whoever reads a
+// question must not get another one each time that a program ends and is started again.
+func atWork(found *api.ProgramStatus) bool {
+	return found != nil && found.State != api.ProgramOff && found.State != api.ProgramPaused
 }
 
 // unfinishedProgram is for a program whose record on the server is ahead of what systemd does.
@@ -1193,7 +1206,7 @@ func (s *server) prepareProgramChange(w http.ResponseWriter, r *http.Request) (d
 	}
 	if row.state() == api.ProgramPausing {
 		description += "\n" + inQuestion(texts.Of("sites_programs.ask_pausing"))
-	} else if row.present != nil && row.present.State != api.ProgramOff && row.present.State != api.ProgramPaused {
+	} else if atWork(row.present) {
 		description += "\n" + inQuestion(texts.Of("sites_programs.ask_present"))
 	}
 	if row.state() == api.ProgramPaused {
@@ -1241,7 +1254,7 @@ func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (
 	name, domain := row.Name, all.site.Spec.Domain
 	var sentences []texts.Text // about what is at work now
 	switch row.state() {
-	case api.ProgramRuns:
+	case api.ProgramRuns, api.ProgramWaits, api.ProgramBroken: // see atWork
 		sentences = append(sentences, texts.Of("sites_programs.ask_work", "n", row.StopMinutes))
 	case api.ProgramFinishing:
 		sentences = append(sentences, texts.Of("sites_programs.ask_finishes_already"))

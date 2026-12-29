@@ -42,7 +42,7 @@ func TestRedisInThePanel(t *testing.T) {
 	path := site + "/redis"
 	form := func(fields url.Values) url.Values {
 		t.Helper()
-		m := regexp.MustCompile(`name="redis_version" value="(\d+)"`).FindStringSubmatch(b.get(t, path).body)
+		m := regexp.MustCompile(`name="redis_version" value="([^"]+)"`).FindStringSubmatch(b.get(t, path).body)
 		if m == nil {
 			t.Fatal("the tab has no form")
 		}

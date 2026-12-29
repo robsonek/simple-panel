@@ -48,8 +48,8 @@
     {{with $tab.Add -}}
     <div class="below">
       <details class="fold" id="add"{{if $tab.Unfolded}} open{{end}}>
-        <summary>{{text "sites_redis.add_second"}}</summary>
-        <p>{{text "sites_redis.why_two"}}{{if $tab.WordPress}} {{text "sites_redis.why_two_wordpress"}}{{end}}</p>
+        <summary>{{if $tab.Second}}{{text "sites_redis.add_second"}}{{else}}{{text "sites_redis.add_redis"}}{{end}}</summary>
+        <p>{{if $tab.Second}}{{text "sites_redis.why_two"}}{{if $tab.WordPress}} {{text "sites_redis.why_two_wordpress"}}{{end}}{{else}}{{text "sites_redis.what_it_is"}}{{end}}</p>
         {{template "redis-add" (args "form" . "site" $site.ID "tab" $tab)}}
       </details>
     </div>
@@ -141,12 +141,14 @@
       </details>
       {{- end}}
     </div>
+    {{if not .Leaving -}}
     <form method="post" action="/sites/{{$site}}/redis/{{.Name}}/remove">
       <fieldset{{if $tab.Disabled}} disabled{{end}}>
         <input type="hidden" name="redis_version" value="{{$tab.Version}}">
         <button class="btn btn-sm">{{text "sites_redis.remove"}}<span class="visually-hidden">: {{text "sites_redis.named" "name" .Name}}</span></button>
       </fieldset>
     </form>
+    {{- end}}
   </div>
 </li>
 {{- end}}
