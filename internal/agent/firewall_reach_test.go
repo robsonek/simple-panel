@@ -1,0 +1,132 @@
+package agent
+
+import (
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall/reach"
+	"github.com/robsonek/simple-panel/internal/randomtest"
+)
+
+// The panel says before a change of the firewall who gets in afterwards. This makes changes with all kinds of rules around them
+// and looks at what the server has then: the same ones have to get in, and what the agent refuses has to be what was said.
+func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
+	randomtest.Each(t, 150, 30, func(t *testing.T, seed uint64) {
+		random := rand.New(rand.NewPCG(seed, 97))
+		one := func(all ...string) string { return all[random.IntN(len(all))] }
+		var mine []api.FirewallRule
+		for _, port := range []string{"3000", "3001", "2222"} {
+			for _, from := range []string{"", "192.0.2.7/32", "192.0.2.0/24", "2001:db8::/32"} {
+				mine = append(mine, rule(t, port, "tcp", from, ""))
+			}
+		}
+		some := func(chance int) (rules []api.FirewallRule) {
+			for _, r := range mine {
+				if random.IntN(100) < chance {
+					rules = append(rules, r)
+				}
+			}
+			return rules
+		}
+
+		s := newFirewall(t)
+		s.noIPv6, s.active, s.incoming = random.IntN(5) == 0, random.IntN(8) > 0, one("deny", "deny", "reject", "allow")
+		if random.IntN(3) == 0 { // SSH uses a port that the panel may have a rule for
+			s.sshPorts = newFirewallPorts + "listenaddress 0.0.0.0:2222\nlistenaddress [::]:2222\n"
+		}
+		s.halves = map[string]string{}
+		have := map[string]bool{}
+		for range random.IntN(7) {
+			r := mine[random.IntN(len(mine))]
+			args := ufwArgs(one("allow", "allow", "allow", "limit", "deny", "reject"), one("", "", "log"), r, "", "")
+			text := strings.Join(args[:len(args)-2], " ")
+			if r.From != nil { // as ufw prints it
+				text = args[0] + " from " + ufwSource(*r.From) + " to any port " + r.Port.String() + " proto tcp"
+			}
+			text = one(text, text, text, one("allow", "deny", "limit")+" "+one("3000", "3000:3001/tcp", "in on wg0", "from 192.0.2.0/25", "from 10.0.0.0/8 to any port 3000", "in on eth0 to any port 3001 proto tcp", "out 3000", "3000/udp"))
+			about := strings.Join(strings.Fields(text)[1:], " ")
+			if have[strings.TrimPrefix(about, "log ")] {
+				continue // ufw has one rule about the same connections
+			}
+			have[strings.TrimPrefix(about, "log ")] = true
+			comment := one("", "", " comment 'simple-panel rule'", " comment 'simple-panel rule: x'", " comment 'simple-panel: SSH'")
+			s.rules = append(s.rules, text+comment)
+			if !s.noIPv6 && !strings.Contains(text, "from ") && !strings.Contains(text, "wg0") && random.IntN(4) == 0 {
+				half, other := "4", "6"
+				if random.IntN(2) == 0 {
+					half, other = other, half
+				}
+				s.halves["ufw "+text+comment] = half
+				if fields := strings.Fields(about); len(fields) == 1 && random.IntN(2) == 0 { // somebody has something else there
+					text = one("allow", "deny", "limit") + " " + about
+					s.rules = append(s.rules, text+" comment 'mine'")
+					s.halves["ufw "+text+" comment 'mine'"] = other
+				}
+			}
+		}
+		// It prints the rules for IPv6 only after all others.
+		slices.SortStableFunc(s.rules, func(a, b string) int {
+			last := func(r string) int {
+				if text, _, _ := strings.Cut(r, " comment "); strings.Contains(r, "from 2001:") || s.halves["ufw "+r] == "6" || s.halves["ufw "+text] == "6" {
+					return 1
+				}
+				return 0
+			}
+			return last(a) - last(b)
+		})
+		before, wanted, remove := s.present(), some(20), some(40)
+		remove = slices.DeleteFunc(remove, func(r api.FirewallRule) bool { return slices.ContainsFunc(wanted, r.Same) })
+		rules := slices.Clone(s.rules)
+
+		said, change := reach.After(before, wanted, remove)
+		_, err := s.applyFirewall(t.Context(), api.FirewallApply{Rules: wanted, Remove: append([]api.FirewallRule{}, remove...)}, func(string) {})
+		if (err != nil) != (len(change.Refused) > 0) {
+			t.Errorf("refused %v, and the agent says: %v", change.Refused, err)
+		}
+		for _, r := range change.Refused {
+			// A rule that somebody has made close a port opens it again in the same change. The agent then finds that another one
+			// would not be refused any more, and says that something is left to do.
+			if err != nil && !strings.Contains(err.Error(), r.Port.String()+"/tcp") && !strings.Contains(err.Error(), "does not have the rules that it was given") {
+				t.Errorf("the agent does not refuse %s: %v", describeRule(r), err)
+			}
+		}
+		after := s.present()
+		// The rules of a port of the server itself are not in the answer. Whatever lets somebody in there stays.
+		managed := func(r api.FirewallRule) bool { return s.sshPorts != newFirewallPorts && r.Port.String() == "2222" }
+		for _, e := range before.Rules {
+			if e.Own && e.Rule != nil && e.Opens() && managed(*e.Rule) {
+				there := slices.ContainsFunc(s.stored().Rules, func(line string) bool {
+					text, _, _ := strings.Cut(line, " comment ")
+					return strings.HasSuffix(text, strings.TrimPrefix(e.Text, "ufw "+e.Action)) || strings.HasSuffix(text, strings.TrimPrefix(e.Text, "ufw "+e.Action+" log"))
+				})
+				if there == slices.ContainsFunc(change.Removed, e.Is) {
+					t.Errorf("%s, a rule for a port of the server itself, is there: %t, and removed: %v", e.Text, there, change.Removed)
+				}
+			}
+		}
+		mine = slices.DeleteFunc(mine, managed)
+		for _, r := range mine {
+			for _, span := range reach.Compare(said, after, r) {
+				if span.Before != span.After {
+					t.Errorf("port %s, from %s: %03b was said, and it is %03b", r.Port, span.First, span.Before, span.After)
+				}
+			}
+		}
+		// What was added and removed is what makes the difference: a change without any does nothing.
+		if changed := len(change.Added)+len(change.Removed) > 0; !changed {
+			for _, r := range mine {
+				for _, span := range reach.Compare(before, after, r) {
+					if span.Before != span.After {
+						t.Errorf("nothing was to change, but port %s from %s: %03b, then %03b", r.Port, span.First, span.Before, span.After)
+					}
+				}
+			}
+		}
+		if t.Failed() {
+			t.Logf("wanted %+v\nremove %+v\nbefore:\n%s\n%v\nafter:\n%s\n%v", wanted, remove, strings.Join(rules, "\n"), s.halves, strings.Join(s.rules, "\n"), s.halves)
+		}
+	})
+}

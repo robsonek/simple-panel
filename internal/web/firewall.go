@@ -152,8 +152,7 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (descrip
 	}
 	rule, ok := form.parse()
 	state, stateErr := s.firewallState(r)
-	known := stateErr == nil
-	withoutIPv6 := known && state.Installed && !state.IPv6
+	withoutIPv6 := stateErr == nil && state.Installed && !state.IPv6
 	if ok {
 		if problem := portProblem(state, list, rule); problem != nil {
 			form.Errors["port"], ok = problem, false
@@ -165,50 +164,7 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (descrip
 	if !ok {
 		return "", false, s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, nil, form)
 	}
-	var first []texts.Text
-	if rule.From != nil {
-		first = append(first, texts.Of("firewall.ask_open_to", "port", portName(rule), "from", networkName(*rule.From)))
-	} else {
-		first = append(first, texts.Of("firewall.ask_open_to_all", "port", portName(rule)))
-		if withoutIPv6 {
-			first = append(first, texts.Of("firewall.ask_without_ipv6"))
-		}
-	}
-	if everybody := (api.FirewallRule{Port: rule.Port, Proto: rule.Proto}); rule.From != nil {
-		if i := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Opens() && e.Overlaps(everybody) && !e.Is(rule) }); i >= 0 {
-			first = append(first, texts.Of("firewall.ask_open_others", "rule", state.Rules[i].Text))
-		}
-	}
-	if slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Left && e.Is(rule) }) {
-		first = append(first, texts.Of("firewall.ask_left"))
-	}
-	if by, _ := api.ClosedBy(state.Rules, rule); by >= 0 {
-		first = append(first, texts.Of("firewall.ask_maybe_closed", "rule", state.Rules[by].Text))
-	}
-	lines := []string{inQuestion(append(first, serviceOn(state, known, rule))...)}
-	switch {
-	case !known:
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_not_known", "problem", aboutAgent(stateErr))))
-	case !state.Installed:
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_open_none")))
-	case !state.Active:
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_open_off")))
-	case letsInAll(state):
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_open_no_policy")))
-	}
-	return strings.Join(append(lines, alongWith(state, known, list, &rule)...), "\n"), true, nil
-}
-
-// alongWith are the lines of a question about what the job brings besides what the question is about, see comesAlong.
-func alongWith(state api.FirewallStatus, known bool, list store.FirewallRules, except *api.FirewallRule) (lines []string) {
-	opens, closes := comesAlong(state, known, list, except)
-	if len(opens) > 0 {
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_also_opens", "ports", opens)))
-	}
-	if len(closes) > 0 {
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_also_closes", "ports", closes)))
-	}
-	return lines
+	return openingQuestion(state, stateErr, list, rule), true, nil
 }
 
 // portProblem says why a rule cannot be added, or returns nil.
@@ -278,68 +234,6 @@ func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (descrip
 	return closingQuestion(state, err, list, rule.FirewallRule), true, nil
 }
 
-// closingQuestion says what it means to delete a rule of the panel.
-func closingQuestion(state api.FirewallStatus, problem error, list store.FirewallRules, rule api.FirewallRule) string {
-	known := problem == nil
-	stays, lacks := stillOpen(state, list, rule), false
-	if pending, _ := splitApply(list.Applied); known && state.Installed && pending == nil {
-		lacks = !slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && !e.Left && e.Is(rule) })
-	}
-	closes := !known || stays == nil && !lacks
-	var first []texts.Text
-	switch {
-	case closes && rule.From == nil:
-		first = append(first, texts.Of("firewall.ask_close_to_all", "port", portName(rule)))
-	case closes:
-		first = append(first, texts.Of("firewall.ask_close_to", "port", portName(rule), "from", networkName(*rule.From)))
-	case rule.From == nil:
-		first = append(first, texts.Of("firewall.ask_delete_to_all", "port", portName(rule)))
-	default:
-		first = append(first, texts.Of("firewall.ask_delete_to", "port", portName(rule), "from", networkName(*rule.From)))
-	}
-	switch {
-	case !known:
-		first = append(first, texts.Of("firewall.ask_not_known", "problem", aboutAgent(problem)))
-	case stays != nil:
-		first = append(first, stays)
-	case lacks:
-		first = append(first, texts.Of("firewall.ask_close_lacks"))
-	}
-	lines := []string{inQuestion(append(first, serviceOn(state, known, rule))...)}
-	if closes {
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_close_lockout")))
-	}
-	return strings.Join(append(lines, alongWith(state, known, list, &rule)...), "\n")
-}
-
-// stillOpen says why at least some can reach a port after a rule of the panel is gone, or returns nil. The agent looks at
-// the same afterwards, see sayStillOpen there.
-func stillOpen(state api.FirewallStatus, list store.FirewallRules, rule api.FirewallRule) texts.Text {
-	if fixed, ok := fixedPortOf(state, rule); ok {
-		return texts.Of("firewall.stays_fixed", "purpose", purposeOf(fixed))
-	}
-	switch {
-	case !state.Installed:
-		return texts.Of("firewall.stays_none")
-	case !state.Active:
-		return texts.Of("firewall.stays_off")
-	}
-	goes := func(e api.FirewallEntry) bool {
-		return e.Own && !e.Left && (e.Is(rule) || slices.ContainsFunc(list.Closing, e.Is))
-	}
-	others := slices.DeleteFunc(slices.Clone(state.Rules), goes)
-	if _, certain := api.ClosedBy(others, rule); certain {
-		return nil
-	}
-	if i := slices.IndexFunc(others, func(e api.FirewallEntry) bool { return e.Opens() && e.Overlaps(rule) }); i >= 0 {
-		return texts.Of("firewall.stays_by_rule", "rule", others[i].Text)
-	}
-	if letsInAll(state) {
-		return texts.Of("firewall.stays_no_policy")
-	}
-	return nil
-}
-
 func (s *server) closePort(w http.ResponseWriter, r *http.Request) error {
 	list, rule, ok, err := s.ruleToClose(w, r)
 	if !ok {
@@ -357,16 +251,7 @@ func (s *server) prepareFirewall(w http.ResponseWriter, r *http.Request) (descri
 		return "", false, err
 	}
 	state, err := s.firewallState(r)
-	known := err == nil
-	lines := []string{inQuestion(texts.Of("firewall.ask_apply"))}
-	along := alongWith(state, known, list, nil)
-	switch {
-	case !known:
-		lines[0] = inQuestion(texts.Of("firewall.ask_apply"), texts.Of("firewall.ask_not_known", "problem", aboutAgent(err)))
-	case len(along) == 0:
-		lines[0] = inQuestion(texts.Of("firewall.ask_apply"), texts.Of("firewall.ask_apply_nothing"))
-	}
-	return strings.Join(append(lines, along...), "\n"), true, nil
+	return applyQuestion(state, err, list), true, nil
 }
 
 func (s *server) applyFirewall(w http.ResponseWriter, r *http.Request) error {

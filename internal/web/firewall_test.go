@@ -299,7 +299,7 @@ func TestDeleteAFirewallRule(t *testing.T) {
 		t.Errorf("an old page: %d", res.StatusCode)
 	}
 	res := p.change(p.get("/firewall"), path)
-	if wantText(t, "the question", res, "This closes port 3000/tcp to everybody. node listens on this port."); len(p.rules().Rules) != 2 {
+	if wantText(t, "the question", res, "This closes port 3000/tcp to everybody. A program called node listens on this port."); len(p.rules().Rules) != 2 {
 		t.Error("the rule is gone before anybody has confirmed that")
 	}
 	if res := p.agree(res); res.StatusCode != 303 || len(p.rules().Rules) != 1 || p.rules().Apply.Title != "Close port 3000/tcp to everybody" {
@@ -382,7 +382,7 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 
 	p.state.Rules = inOrder(serverRule(t, "ufw deny in on eth0", false), own)
 	wantText(t, "a rule that says too much", p.get("/firewall"), "3005/tcp Not certain", "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
-	wantText(t, "the question", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
+	wantText(t, "the question", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "It is not certain whether another rule keeps the port closed: ufw deny in on eth0")
 	// IPv6 has an order of its own.
 	p.state.IPv6 = true
 	p.add("port", "3006", "source", "2001:db8::7")

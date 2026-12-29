@@ -26,7 +26,7 @@ You only need this for a program of your own that others are to reach directly. 
 
 Open ports are found within minutes. If everybody can connect, the program behind it has to keep strangers out by itself.
 
-**Delete** beside the port closes it again. Before that, the panel says who listens there, and whether the port stays open because of another rule. Whoever is connected already can go on until that connection ends.
+**Delete** beside the port closes it again. Before that, the panel says who listens there and who still gets in because of another rule. Whoever is connected already can go on until that connection ends.
 
 If you reach the server only through a port that you have opened, for example that of a VPN, do not close it: you would lock yourself out.
 
