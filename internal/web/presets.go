@@ -2,7 +2,6 @@ package web
 
 import (
 	"fmt"
-	"html/template"
 	"path"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -19,29 +18,31 @@ const fillField = "fill"
 
 // cronJobPreset is a cron job.
 type cronJobPreset struct {
-	Key, Name string
-	About     template.HTML // what somebody should know who uses it
-	of        string        // api.PHPSpec.Preset
-	schedule  string        // one of cronPresets
-	overlap   bool
-	command   func(publicDir string) string
+	Key      string
+	Button   texts.Text // what fills the form with it; the documentation names it
+	Filled   texts.Text // what the form says then
+	About    texts.Text // what somebody should know who uses it
+	of       string     // api.PHPSpec.Preset
+	schedule string     // one of cronPresets
+	overlap  bool
+	command  func(publicDir string) string
 }
 
 var cronJobPresets = []cronJobPreset{
 	{
-		Key: "laravel-scheduler", Name: "Laravel scheduler", of: api.PresetLaravel, schedule: "* * * * *", overlap: true,
-		About:   "The scheduler of Laravel looks every minute for the tasks of the project that are due. A task that must not run twice at the same time says so in the project, with <code>withoutOverlapping()</code>.",
+		Key: "laravel-scheduler", of: api.PresetLaravel, schedule: "* * * * *", overlap: true,
+		Button: texts.Of("sites_cron.fill_laravel"), Filled: texts.Of("sites_cron.filled_laravel"), About: texts.Of("sites_cron.about_laravel"),
 		command: func(dir string) string { return "php " + artisan(dir) + " schedule:run" },
 	},
 	{
-		Key: "wordpress-cron", Name: "WordPress cron", of: api.PresetWordPress, schedule: "*/5 * * * *",
-		About:   "WordPress does what is due only when somebody opens a page. To have only this job do it, and in time, put the line <code>define('DISABLE_WP_CRON', true);</code> into <code>wp-config.php</code>, above the comment that says to stop editing.",
+		Key: "wordpress-cron", of: api.PresetWordPress, schedule: "*/5 * * * *",
+		Button: texts.Of("sites_cron.fill_wordpress"), Filled: texts.Of("sites_cron.filled_wordpress"), About: texts.Of("sites_cron.about_wordpress"),
 		command: func(dir string) string { return "php " + path.Join(dir, "wp-cron.php") },
 	},
 }
 
 func (p cronJobPreset) form(site store.Site) cronForm {
-	return cronForm{Filled: p.Name, Preset: p.schedule, Command: p.command(site.Spec.PublicDir.String()), Enabled: true, Overlap: p.overlap}
+	return cronForm{Filled: &p, Preset: p.schedule, Command: p.command(site.Spec.PublicDir.String()), Enabled: true, Overlap: p.overlap}
 }
 
 // cronJobPresetsOf returns the presets that a site can use.

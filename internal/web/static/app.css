@@ -381,6 +381,14 @@ fieldset + fieldset:not([hidden]) {
 	overflow-wrap: anywhere;
 }
 
+/* What somebody has written is shown as it is: two spaces within the quotes of a command are not one. */
+:not(pre) > code,
+p.question,
+.question > li,
+.audit-table td {
+	white-space: pre-wrap;
+}
+
 /* Sites */
 
 .tabs {
@@ -613,6 +621,13 @@ fieldset + fieldset:not([hidden]) {
 	.row-line > .fact {
 		grid-column: 1 / -1;
 		grid-row: 2;
+	}
+}
+
+/* A command needs more room than a name. */
+@media (min-width: 576px) {
+	.cron-rows .row-line {
+		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
 	}
 }
 

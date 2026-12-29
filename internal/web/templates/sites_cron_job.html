@@ -6,12 +6,11 @@
 <fieldset{{if .Tab.Locked}} disabled{{end}}>
   <input type="hidden" name="cron_version" value="{{.Tab.Version}}">
   <section class="card-body">
-    <h2>Edit a cron job</h2>
+    <h2>{{text "sites_cron.edit_title"}}</h2>
     {{template "cron-fields" .Tab.Form}}
-    <p>Commands are visible to all administrators, so secrets belong in files of the site. A change of the command or the schedule does not stop a run that is going on. You confirm the next step with a code.</p>
     <div class="btn-list">
-      <button class="btn btn-primary">Continue</button>
-      <a class="btn" href="/sites/{{.ID}}/cron">Cancel</a>
+      <button class="btn btn-primary">{{text "sites_cron.continue"}}</button>
+      <a class="btn" href="/sites/{{.ID}}/cron">{{text "sites_cron.cancel"}}</a>
     </div>
   </section>
 </fieldset>

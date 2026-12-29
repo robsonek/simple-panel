@@ -716,9 +716,9 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 			h.warn(warning{Key: "cron-stopped", Site: name, Names: number, Kind: "danger", Title: title("has a problem"), Text: sentenceEnd(state.Problem)})
 		}
 		if job.Result == status.CronFailed {
-			run := describeRun(*state, wanted.Command, time.UTC)
+			outcome, notes := describeRun(*state, wanted.Command, time.UTC).inReport()
 			h.warn(warning{Key: "cron-failed", Site: name, Names: number, Kind: "danger", Title: title("has failed"),
-				Text: strings.TrimSpace("The last run: " + texts.InEnglish(run.Outcome.Label) + ". Its output is on the tab Cron of the site. " + run.Note)})
+				Text: strings.TrimSpace("The last run: " + outcome + ". Its output is on the tab Cron of the site. " + notes)})
 		}
 	}
 }
