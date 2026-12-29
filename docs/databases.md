@@ -71,5 +71,5 @@ Unfold **Delete a database** below the list, choose it, enter its name, and choo
 - **"Too many connections":** the tab says how many connections each user can have at once. The databases of a site share what one site can have, so it is less with many databases. PHP usually needs one for each request at the same time.
 - **MariaDB does not answer:** the page **Server** says whether it runs, and can start it. If it runs, it may only be busy: load the tab again after a minute.
 - **The database has the mark "Not complete":** its creation was cut off, or the panel could not note that it was done. **New password** finishes it.
-- **The database has the mark "Not deleted":** its last deletion has not succeeded. Its user can be gone already, and then programs get "Access denied". Delete it again, or keep it: **New password** brings the user back.
+- **The database has the mark "Not deleted":** its last deletion failed or was interrupted. Its user can be gone already, and then programs get "Access denied". Delete it again, or keep it: **New password** brings the user back.
 - **The database has the mark "Missing":** MariaDB does not have it any more, for example because the site has deleted it. Its data comes back from a backup. **New password** creates it again, but empty.

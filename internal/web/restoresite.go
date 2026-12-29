@@ -370,8 +370,8 @@ func awaitsSettings(site store.Site) bool {
 // withoutSettings says why nothing about a site can be changed that has come back from a backup, but
 // whose settings here are still those from before.
 func withoutSettings(ctx context.Context, domain ident.Domain) texts.Text {
-	if name := nameInTheWay(ctx, domain); name != nil {
-		return texts.Of("site_blocks.no_settings_name", "name", name)
+	if taken := nameInTheWay(ctx, domain); taken != nil {
+		return texts.Sentences(texts.Of("site_blocks.no_settings_name", "name", ownerOf(taken)), whatHelps(taken))
 	}
 	return texts.Of("site_blocks.no_settings")
 }
@@ -379,21 +379,33 @@ func withoutSettings(ctx context.Context, domain ident.Domain) texts.Text {
 // notTaken says why the panel shows settings for a site that was to be created which are not those
 // of the server, or returns nil. Nothing can be applied then: the agent refuses it.
 func notTaken(ctx context.Context, site store.Site) texts.Text {
-	name := nameInTheWay(ctx, site.Spec.Domain)
-	if !notCreated(site) || name == nil {
+	taken := nameInTheWay(ctx, site.Spec.Domain)
+	if !notCreated(site) || taken == nil {
 		return nil
 	}
-	return texts.Of("site_blocks.not_taken", "name", name)
+	return texts.Sentences(texts.Of("site_blocks.not_taken", "name", ownerOf(taken)), whatHelps(taken))
 }
 
 // nameInTheWay says which name has kept importSites from taking over the settings of a site, and to whom it belongs, or
 // returns nil.
-func nameInTheWay(ctx context.Context, domain ident.Domain) texts.Text {
+func nameInTheWay(ctx context.Context, domain ident.Domain) *store.ErrDomainTaken {
 	var taken *store.ErrDomainTaken
 	if v, ok := ctx.Value(visitKey{}).(*visit); !ok || !errors.As(v.notTakenOver[domain], &taken) {
 		return nil
 	}
-	return ownerOf(taken)
+	return taken
+}
+
+// whatHelps says what frees the name that another site has. It names that site: whoever deletes the one that he looks at loses
+// what he has just brought back.
+func whatHelps(taken *store.ErrDomainTaken) texts.Text {
+	switch {
+	case taken.Restoring:
+		return texts.Of("site_blocks.name_wait")
+	case taken.Given:
+		return texts.Of("site_blocks.name_let_go", "site", taken.Owner)
+	}
+	return texts.Of("site_blocks.name_take_away", "site", taken.Owner)
 }
 
 // ownerOf says why a site cannot have a name: who has it.

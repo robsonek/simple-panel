@@ -33,7 +33,7 @@
 {{- end}}
 {{range $tab.Bars -}}
 <div class="alert alert-danger notice" role="alert">
-  <p class="notice-text mb-0"><strong>{{say .Title}}.</strong> {{say .Text}}</p>
+  <p class="notice-text mb-0"><strong>{{text "common.title" "what" .Title}}</strong> {{say .Text}}</p>
   {{if .Path}}<a class="btn" href="{{.Path}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
 </div>
 {{end -}}

@@ -120,7 +120,7 @@ func TestADeletionThatWaitsLetsPeopleIn(t *testing.T) {
 		t.Errorf("calm: %s / %s", waiting.text(), failed.text())
 	}
 	wantText(t, "to apply it again", p.submit(path+"/apply", failed.form(path+"/apply")),
-		"Deleted as well: "+printOla+", because its deletion has not succeeded yet. Its name is \"Ola\". All open SSH sessions of the site end.")
+		"Deleted as well: "+printOla+", because its deletion is not finished yet. Its name is \"Ola\". All open SSH sessions of the site end.")
 	// Another key brings that along as well.
 	wantText(t, "another key", p.change(failed, path, "public_key", keyOfJan, "key_name", "Jan"), "Its name is \"Jan\".", "Deleted as well: "+printOla+",")
 	// This one lets it in again, so the job takes it out of what goes.
@@ -480,10 +480,10 @@ func TestWhatItDoesToApplyTheKeysAgain(t *testing.T) {
 		"a key":                      {key: true, wants: []string{goesOn}},
 		"no key":                     {wants: []string{ends}},
 		"only one there":             {there: []api.PresentKey{other}, wants: []string{stays, goesOn}},
-		"one goes":                   {key: true, failed: true, there: []api.PresentKey{robot}, wants: []string{goes + `SHA256:9, because its deletion has not succeeded yet. Its name is "robot". All open SSH sessions of the site end.`}},
+		"one goes":                   {key: true, failed: true, there: []api.PresentKey{robot}, wants: []string{goes + `SHA256:9, because its deletion is not finished yet. Its name is "robot". All open SSH sessions of the site end.`}},
 		"one goes, another stays":    {failed: true, there: []api.PresentKey{robot, other}, wants: []string{stays, goes}},
 		"the last one goes":          {failed: true, there: []api.PresentKey{robot}, wants: []string{goes}},
-		"its line is gone":           {key: true, failed: true, wants: []string{"Finished as well: the deletion of the key SHA256:9, which has not succeeded yet. All open SSH sessions of the site end."}},
+		"its line is gone":           {key: true, failed: true, wants: []string{"Finished as well: the deletion of the key SHA256:9, which is not finished yet. All open SSH sessions of the site end."}},
 		"one that was removed there": {key: true, there: []api.PresentKey{}, wants: []string{"Let in as well: " + printOla, goesOn}, code: true},
 	} {
 		p := newSSHPanel(t)

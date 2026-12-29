@@ -40,7 +40,7 @@
   "until": "Valid until",
   "fingerprint": "SHA-256",
   "to_https": "Visitors who use http are sent to https.",
-  "http_too": "For visitors, http works as well as https. They are only led from one to the other once a trusted certificate covers every name.",
+  "http_too": "Visitors can use both http and https. They are only led from http to https once a trusted certificate covers every name.",
   "disabled": "The site is disabled, so it answers every request with status 503.",
 
   "lets_encrypt": "Let's Encrypt",

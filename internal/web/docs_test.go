@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -234,6 +236,41 @@ func TestTheWarningOfAnOldTranslationStaysInView(t *testing.T) {
 		if !strings.Contains(string(rule[1]), want) {
 			t.Errorf("the warning has no %q, so it scrolls out of view or covers the heading that a link leads to", want)
 		}
+	}
+}
+
+// An unfinished language can lack the title of a chapter, and a screen reader has to know that it reads English then.
+func TestAnEnglishChapterIsMarked(t *testing.T) {
+	files := fstest.MapFS{"pl/docs.json": {Data: []byte(`{"chapter_sites": "Witryny"}`)}}
+	paths, err := filepath.Glob("texts/en/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["en/"+filepath.Base(path)] = &fstest.MapFile{Data: content}
+	}
+	files["pl/language.json"] = files["en/language.json"]
+	notes, err := texts.Translated(files, "pl", func(string, bool) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["pl/translated.json"] = &fstest.MapFile{Data: notes}
+	language, err := texts.Open(files, "pl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := signedIn(t)
+	p.speaks(texts.English(), language)
+	const marked = `<h2><span lang="en" dir="ltr">Backups</span></h2>`
+	if page := p.get("/docs", "Accept-Language", "pl").body; !strings.Contains(page, "<h2>Witryny</h2>") || !strings.Contains(page, marked) {
+		t.Errorf("the chapters: %s", page)
+	}
+	if page := p.get("/docs").body; !strings.Contains(page, "<h2>Backups</h2>") {
+		t.Errorf("the chapters in English: %s", page)
 	}
 }
 

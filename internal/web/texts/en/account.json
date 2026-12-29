@@ -52,7 +52,7 @@
   "remove": "Remove",
   "add_passkey": "Add a passkey",
   "browser_cannot": "This browser cannot make passkeys. That needs JavaScript and a recent browser.",
-  "passkey_gives": "Whoever can unlock the device or the password manager that keeps the passkey can sign in without your password and confirm almost everything without a code, until you remove it. So this takes both, and no other passkey for them.",
+  "passkey_gives": "Whoever can unlock the device or the password manager that keeps the passkey can sign in without your password and confirm almost everything without a code, until you remove it. So this takes your password and a code. Another passkey does not replace them.",
   "passkey_name": "Name",
   "passkey_name_hint": "So that you know it again, such as the device or the password manager that will keep it.",
   "at_address": "Passkeys belong to a domain, and you have opened the panel at its IP address. Open it at its domain. If it has none yet, [give it one](domain).",

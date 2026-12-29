@@ -67,18 +67,18 @@ func TestTheQuestionBeforeAPortIsClosedSaysWhoIsShutOut(t *testing.T) {
 		"a network that is let in": {ruled(t, mine, "allow from 10.0.0.0/8"), listed(), everybody, []string{closes + ", except whom another rule lets in: ufw allow from 10.0.0.0/8."}, true},
 		"the VPN itself": {ruled(t, "+allow 51820/udp", "allow in on wg0"), listed(), vpn,
 			[]string{"This closes port 51820/udp to everybody. It is not certain whether another rule still lets somebody in: ufw allow in on wg0."}, true},
-		"an interface and a range":     {ruled(t, mine, "allow in on wg0", "allow 2990:3010/tcp"), listed(), everybody, []string{"The port stays open to them, because of another rule: ufw allow 2990:3010/tcp."}, false},
+		"an interface and a range":     {ruled(t, mine, "allow in on wg0", "allow 2990:3010/tcp"), listed(), everybody, []string{"The port stays open to those whom this rule is for, because of another rule: ufw allow 2990:3010/tcp."}, false},
 		"one half":                     {ruled(t, mine, "allow 2990:3010/tcp"), listed(), everybody, []string{closes + ", except whom another rule lets in: ufw allow 2990:3010/tcp (only for IPv4)."}, true},
 		"the other address stays":      {ruled(t, ofOne, ofOther), listed(other), one, []string{"This closes port 3000/tcp to 192.0.2.7. "}, true},
-		"the job opens it again":       {ruled(t, ofOne), listed(everybody), one, []string{"The port stays open to them, because of another rule: 3000/tcp to everybody.", "gets them as well: 3000/tcp to everybody."}, false},
+		"the job opens it again":       {ruled(t, ofOne), listed(everybody), one, []string{"The port stays open to those whom this rule is for, because of another rule: 3000/tcp to everybody.", "gets them as well: 3000/tcp to everybody."}, false},
 		"the job brings back the rest": {ruled(t, mine), listed(other), everybody, []string{closes + ", except whom another rule lets in: 3000/tcp to 192.0.2.8.", "gets them as well: 3000/tcp to 192.0.2.8."}, true},
-		"half a rule of the list":      {ruled(t, "+allow 3000/tcp", ofOne), listed(everybody), one, []string{"The port stays open to them, because of another rule: 3000/tcp to everybody."}, false},
+		"half a rule of the list":      {ruled(t, "+allow 3000/tcp", ofOne), listed(everybody), one, []string{"The port stays open to those whom this rule is for, because of another rule: 3000/tcp to everybody."}, false},
 		"used by SSH now":              {withSSH(ruled(t, ofOne)), listed(), one, []string{"This deletes the rule of the panel that opens port 3000/tcp to 192.0.2.7. The port stays as it is, because this server itself uses it (SSH)."}, false},
 		"before a limit": {ruled(t, ofOne, "limit 2990:3010/tcp"), listed(), one,
-			[]string{"The port stays open to them, because of another rule: ufw limit 2990:3010/tcp.", "Some get in less often afterwards, because another rule limits how often one can connect: ufw limit 2990:3010/tcp."}, false},
+			[]string{"The port stays open to those whom this rule is for, because of another rule: ufw limit 2990:3010/tcp.", "Some get in less often afterwards, because another rule limits how often one can connect: ufw limit 2990:3010/tcp."}, false},
 		"changed to deny":                {ruled(t, "+deny 3000/tcp"), listed(), everybody, []string{"Somebody has changed that rule on the server, so that it lets nobody in. It stays there"}, false},
 		"changed to deny, before others": {ruled(t, "+deny 3000/tcp", "allow 2990:3010/tcp"), listed(), everybody, []string{"so this changes nothing about who gets in."}, false},
-		"closed already":                 {ruled(t, "deny 3000", mine), listed(), everybody, []string{"Another rule keeps the port closed to them already: ufw deny 3000."}, false},
+		"closed already":                 {ruled(t, "deny 3000", mine), listed(), everybody, []string{"Another rule already keeps the port closed to those whom this one is for: ufw deny 3000."}, false},
 		"perhaps closed":                 {ruled(t, "deny in on eth0", mine), listed(), everybody, []string{closes + "."}, true},
 		"a limited one":                  {ruled(t, "+limit 3000/tcp"), listed(), everybody, []string{closes + "."}, true},
 		"a limit goes along":             {ruled(t, mine, "+limit from 192.0.2.8 to any port 3000 proto tcp"), listed(other), everybody, []string{"This takes that limit away: 3000/tcp to 192.0.2.8."}, true},
@@ -113,7 +113,7 @@ func TestTheQuestionBeforeAPortIsClosedSaysWhoIsShutOut(t *testing.T) {
 	// While the change that brings a rule waits, nobody can say that it is not there.
 	waiting := listed()
 	waiting.Apply = &store.Job{Status: store.JobQueued, NewJob: store.NewJob{Payload: []byte(`{"Rules":[],"Remove":[{"Port":"3001","Proto":"tcp","From":"192.0.2.8/32","Note":""}]}`)}}
-	if got := inQuestion(closingQuestion(ruled(t, "+allow from 192.0.2.8 to any port 3001 proto tcp"), nil, waiting, *everybody)); !strings.Contains(got, "The change that brings it to the server still waits.") || !strings.Contains(got, "does it as well: 3001/tcp to 192.0.2.8.") || !strings.Contains(got, saysLockout) {
+	if got := inQuestion(closingQuestion(ruled(t, "+allow from 192.0.2.8 to any port 3001 proto tcp"), nil, waiting, *everybody)); !strings.Contains(got, "The change that brings this rule to the server still waits.") || !strings.Contains(got, "does it as well: 3001/tcp to 192.0.2.8.") || !strings.Contains(got, saysLockout) {
 		t.Errorf("a change waits: %s", got)
 	}
 }
@@ -141,7 +141,7 @@ func TestTheQuestionsBeforeRulesAreAddedOrApplied(t *testing.T) {
 		"open, a deny is no way":  {open1(ruled(t, "deny 3000:3001/udp", "deny from 10.0.0.0/8"), nil, listed()), []string{saysNoOther}, []string{"Others", "others"}},
 		"open, behind a limit":    {open1(ruled(t, "limit 2990:3010/tcp"), nil, listed()), []string{"Another rule limits how often one can connect there: ufw limit 2990:3010/tcp."}, []string{saysNoOther, "less often"}},
 		"open, policy not known":  {open1(odd, nil, listed()), []string{"This opens port 3000/tcp to 192.0.2.7. ", "It is not certain what the firewall does with connections"}, []string{saysNoOther}},
-		"open, no answer":         {open1(none, silent, listed()), []string{"This opens port 3000/tcp to 192.0.2.7. ", "Rules of your list that the server lacks come with it."}, []string{saysNoOther, saysLockout}},
+		"open, no answer":         {open1(none, silent, listed()), []string{"This opens port 3000/tcp to 192.0.2.7. ", "If the server lacks rules of your list, they come with it."}, []string{saysNoOther, saysLockout}},
 		"open, and one goes":      {open1(ruled(t, "+allow 3005/tcp"), nil, closing), []string{"this does it as well: 3005/tcp to everybody.", saysLockout}, nil},
 		"open what was to go":     {inQuestion(openingQuestion(none, silent, closing, *portRule("3005", "tcp", ""))), []string{"This opens port 3005/tcp to everybody"}, []string{saysLockout, "3005/tcp to everybody."}},
 		"apply, nothing to do":    {inQuestion(applyQuestion(ruled(t, "+allow 3000/tcp"), nil, listed(everybody))), []string{saysAllDone}, []string{saysLockout}},
@@ -151,7 +151,7 @@ func TestTheQuestionsBeforeRulesAreAddedOrApplied(t *testing.T) {
 		"apply, policy not known": {inQuestion(applyQuestion(odd, nil, listed(one))), []string{"It is not certain what the firewall does with connections"}, []string{saysAllDone}},
 		"apply, always refused":   {inQuestion(applyQuestion(withoutIPv6, nil, listed(portRule("3002", "tcp", "2001:db8::7/128")))), []string{"The server refuses these rules of your list, so the job ends with an error, after everything else: 3002/tcp to 2001:db8::7."}, []string{saysAllDone}},
 		"apply, limited":          {inQuestion(applyQuestion(ruled(t, "+limit 3000/tcp"), nil, listed(everybody))), []string{"This takes that limit away: 3000/tcp to everybody."}, []string{saysAllDone, saysLockout}},
-		"apply, no answer":        {inQuestion(applyQuestion(none, silent, closing)), []string{"Which ones is not known now.", "as well: 3005/tcp to everybody.", saysLockout}, []string{saysAllDone}},
+		"apply, no answer":        {inQuestion(applyQuestion(none, silent, closing)), []string{"Whether it lacks any is not known now.", "as well: 3005/tcp to everybody.", saysLockout}, []string{saysAllDone}},
 	} {
 		for _, want := range tt.says {
 			if !strings.Contains(tt.got, want) {
@@ -696,7 +696,7 @@ func TestClosingTakesNoCodeWhateverOthersHave(t *testing.T) {
 // The rule that goes can have a limit from somebody on the server, and another one behind it lets everybody in without. That is
 // also so for a closing that comes along, and it is all the same what the limit was before the question.
 func TestWhoeverTakesALimitAwayNeedsACode(t *testing.T) {
-	const says = "limited on the server how often one can connect by a rule that goes: 3000/tcp to everybody."
+	const says = "limited on the server how often one can connect, with a rule that goes: 3000/tcp to everybody."
 	limit, allow := "ufw limit 3000/tcp", "ufw allow 3000/tcp"
 	for name, tt := range map[string]struct {
 		own, behind, incoming string

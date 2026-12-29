@@ -122,8 +122,8 @@
 <div class="alert alert-{{if .Now.Waits}}info{{else}}warning{{end}}" role="status">
   <p>{{text "sites_network.differs"}}</p>
   <ul>
-    <li>{{text "sites_network.differs_server"}} {{range $i, $one := .Here}}{{if $i}}; {{end}}{{say $one}}{{end}}.</li>
-    <li>{{text "sites_network.differs_panel"}} {{range $i, $one := .Wanted}}{{if $i}}; {{end}}{{say $one}}{{end}}.</li>
+    <li>{{text "sites_network.differs_server" "settings" (semicolons .Here)}}</li>
+    <li>{{text "sites_network.differs_panel" "settings" (semicolons .Wanted)}}</li>
   </ul>
   <p class="mb-0">{{if .Now.Waits}}{{text "sites_network.differs_waits"}}{{else if .Now.Stays}}{{if .Site.Spec.Enabled}}{{text "sites_network.differs_stays"}}{{else}}{{text "sites_network.differs_off"}}{{end}}{{if .Settled}} {{text "sites_network.differs_apply" "overview" .Overview}}{{end}}{{end}}</p>
 </div>
