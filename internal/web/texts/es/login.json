@@ -1,0 +1,13 @@
+{
+  "title": "Iniciar sesión",
+  "with_passkey": "Iniciar sesión con una llave de acceso",
+  "login": "Usuario",
+  "password": "Contraseña",
+  "code_hint": "De tu aplicación de autenticación, o uno de tus códigos de recuperación.",
+  "sign_in": "Iniciar sesión",
+  "passkeys_elsewhere": "Las llaves de acceso solo funcionan en el dominio del panel en el que se crearon, y no aquí.",
+  "wrong": "Usuario, contraseña o código incorrectos.",
+  "passkey_refused": "El panel no acepta esta llave de acceso. Si se quitó de tu cuenta, elimínala también en tu gestor de contraseñas.",
+  "refused": "{reason} Tras cinco fallos en diez minutos, el servidor puede cerrar el panel a tu dirección durante una hora. SSH sigue abierto.",
+  "too_many": "Esto no se comprobó, porque antes fallaron demasiados intentos. Vuelve a intentarlo en 15 minutos. Si el panel deja de responderte, volverá a responder a tu dirección en menos de una hora."
+}
