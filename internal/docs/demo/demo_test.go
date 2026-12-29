@@ -336,7 +336,7 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 	}
 	for name, words := range map[string]string{
 		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "server-disk.html": "61.0 GB of 157.0 GB used, 88.0 GB left", "sites-3.html": "2.5 GB in 44,718 files and directories", "sites.html": "autumn.example.com PHP application PHP 8.4 Disk: 1.1 GB Disabled",
-		"jobs-34.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
+		"jobs-34.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon", "sites-3-php.html": "PHP of this site runs with what is saved here.",
 		"sites-5-cron.html": "2 runs", "sites-5-cron-fill-laravel-scheduler.html": "The form is filled for the Laravel scheduler",
 		"sites-5-programs-fill-queue.html": "The form is filled for a queue worker", "sites-5-programs.html": "php current/artisan horizon",
 		"backups.html": "old.example.com last backup 11 Dec 2026", noticePage: "This is a demo, so nothing happens.",
