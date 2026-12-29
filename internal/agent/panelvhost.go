@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"net/netip"
 	"os"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -28,6 +29,8 @@ const (
 type PanelHost struct {
 	Domain ident.Domain // or unset
 	NoGate bool         // nginx asks for no password
+	// Ungated are the addresses that it does not ask for one.
+	Ungated []netip.Prefix
 }
 
 // PanelVhostConf returns the content of PanelVhost.
@@ -35,6 +38,7 @@ func PanelVhostConf(host PanelHost) []byte {
 	return render("panel.conf", map[string]any{
 		"Domain":           host.Domain.String(),
 		"Gate":             !host.NoGate,
+		"Ungated":          host.Ungated,
 		"Certificate":      PanelCertificate,
 		"AccessLog":        panelAccessLog,
 		"GateLog":          PanelGateLog,
@@ -46,7 +50,7 @@ func PanelVhostConf(host PanelHost) []byte {
 }
 
 func panelVhostFile(setup panelSetup) file {
-	return file{path: PanelVhost, data: PanelVhostConf(PanelHost{setup.Domain, setup.NoGate}), mode: 0o644}
+	return file{path: PanelVhost, data: PanelVhostConf(PanelHost{Domain: setup.Domain, NoGate: setup.NoGate, Ungated: setup.Ungated}), mode: 0o644}
 }
 
 // uploadsBlocked says why the panel must not be sent a private key now, or returns

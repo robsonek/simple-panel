@@ -90,7 +90,7 @@ func (s *Setup) panel(ctx context.Context) error {
 }
 
 func (s *Setup) panelHost() []byte {
-	return agent.PanelVhostConf(agent.PanelHost{Domain: s.record.Domain, NoGate: s.record.NoGate})
+	return agent.PanelVhostConf(agent.PanelHost{Domain: s.record.Domain, NoGate: s.record.NoGate, Ungated: s.record.Ungated})
 }
 
 // repairPanelHost puts the virtual host of the panel and its certificate back, if an

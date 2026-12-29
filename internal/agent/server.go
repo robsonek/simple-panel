@@ -435,7 +435,8 @@ type panelSetup struct {
 	Email  string       // for Let's Encrypt
 	// NoGate: nginx asks for no password in front of the panel. It is not in the records of earlier
 	// versions, which always had one.
-	NoGate bool
+	NoGate  bool
+	Ungated Ungated // the addresses that it leaves out
 	// Finished: the setup has done everything at least once.
 	Finished bool
 }

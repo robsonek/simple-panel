@@ -130,6 +130,9 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	if jails, err := os.ReadFile(s.at(jailConf)); err == nil && strings.Count(string(jails), "\nport = "+panelPort+"\n") < 2 {
 		closed = "the panel and SSH for an hour, until \"sudo simple-panel setup\" has been run again, which leaves SSH open."
 	}
+	if n := len(s.record.Ungated); n > 0 {
+		fmt.Fprintf(&b, "These are not asked for it:\n%s", list(s.record.Ungated))
+	}
 	b.WriteString("To ask for no password in front of the panel: sudo simple-panel access off\n" +
 		"Reload every open page of the panel, and enter the new password there: until then, the browser can go on sending the previous one.\n" +
 		"After 5 wrong passwords within 10 minutes, an address cannot reach " + closed + " To end that sooner: sudo fail2ban-client unban ADDRESS\n")
@@ -143,10 +146,10 @@ func (s *Setup) RemoveGate(ctx context.Context) error {
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
-	users := strings.Join(s.gateUsers(), " ")
+	users, except := strings.Join(s.gateUsers(), " "), len(s.record.Ungated)
 	err := s.exclusively(ctx, s.run, func() error {
 		next := *s.record
-		next.NoGate = true
+		next.NoGate, next.Ungated = true, nil
 		// Also if the record says so already: nginx may do something else.
 		used, err := s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil })
 		if err != nil {
@@ -169,6 +172,9 @@ func (s *Setup) RemoveGate(ctx context.Context) error {
 	}
 	fmt.Fprintln(s.out, "The server asks for no password in front of the panel any more. Everybody who can reach the panel sees its sign-in, "+
 		"which asks for a password and a code, or for a passkey.\nTo let only some addresses in: sudo simple-panel access allow ADDRESS\nTo ask for a password again: sudo simple-panel access reset")
+	if except > 0 {
+		fmt.Fprintln(s.out, "The list of addresses that were not asked for it is gone as well.")
+	}
 	return nil
 }
 

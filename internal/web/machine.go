@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
@@ -214,6 +216,21 @@ type machineView struct {
 	Email      string // of the form
 	EmailError texts.Text
 	Gate       gateForm
+	Address    string // of the user, and for IPv6 his network, because the rest of the address changes
+}
+
+// usualNetwork returns what belongs to one visitor: his address, or the /64 of IPv6 in which it changes. It is "" for one
+// whose address the panel does not see, behind the proxy of Cloudflare or a tunnel to this server.
+func usualNetwork(addr netip.Addr) string {
+	if addr.Unmap().IsLoopback() || cloudflare.BuiltIn().Contains(addr) {
+		return ""
+	}
+	if addr = addr.Unmap(); addr.Is6() {
+		if network, err := addr.Prefix(64); err == nil {
+			return network.String()
+		}
+	}
+	return addr.String()
 }
 
 func (s *server) serverPage(w http.ResponseWriter, r *http.Request) error {
@@ -234,7 +251,7 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	if err != nil {
 		return err
 	}
-	view.health, view.Jobs = h, jobs
+	view.health, view.Jobs, view.Address = h, jobs, usualNetwork(visitOf(r).addr)
 	view.Services, view.PHP = h.serviceRows()
 	view.Advised = len(h.doubtsAboutAdvice()) == 0
 	view.OldUnknown = h.Services != nil && h.Services.OldUnknown

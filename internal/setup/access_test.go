@@ -194,6 +194,25 @@ func TestRootTurnsTheGateOnAndOff(t *testing.T) {
 	h.gateIs(false)
 }
 
+// The addresses that the panel has left out stay with another password, and go with the password.
+func TestCommandsOfRootKnowTheAddressesThatAreNotAsked(t *testing.T) {
+	h := ready(t)
+	h.withGate()
+	next := *h.record
+	next.Ungated = agent.Ungated(must(ParseNetworks([]string{"192.0.2.7", "2001:db8:1:2::/64"})))
+	if err := h.save(next); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSetup(answers())
+	golden(t, "panel-ungated.conf", []byte(h.read(panelConf)))
+	if err := h.ResetGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "These are not asked for it:\n  192.0.2.7/32\n  2001:db8:1:2::/64\n") || !strings.Contains(h.loaded["nginx.service"], "192.0.2.7/32 off;") {
+		t.Errorf("%v\n%s", err, h.out)
+	}
+	if err := h.RemoveGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "The list of addresses that were not asked for it is gone") || strings.Contains(h.read(agentSetupPath), "192.0.2.7") || strings.Contains(h.read(panelConf), "$panel_asks") {
+		t.Errorf("%v\n%s", err, h.read(panelConf))
+	}
+}
+
 // Root's commands lead out of every state: they write the virtual host whatever the record says, and name what they replace.
 func TestRootRepairsWhatNginxAsksFor(t *testing.T) {
 	off := func(h *host) error { return h.RemoveGate(t.Context()) }
@@ -277,6 +296,20 @@ func TestASetupThatNeverEndedKeepsTheGate(t *testing.T) {
 		if c.gate && h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" {
 			t.Errorf("%s: the new password was not shown:\n%s", name, h.out)
 		}
+	}
+}
+
+func TestASetupThatNeverEndedKeepsTheAddresses(t *testing.T) {
+	h := ready(t)
+	h.withGate()
+	next := *h.record
+	next.Ungated, next.Finished = agent.Ungated(must(ParseNetworks([]string{"192.0.2.7"}))), false
+	if err := h.save(next); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSetup(answers())
+	if !strings.Contains(h.read(agentSetupPath), `"192.0.2.7/32"`) || !strings.Contains(h.loaded["nginx.service"], "192.0.2.7/32 off;") {
+		t.Errorf("they are gone:\n%s", h.read(agentSetupPath))
 	}
 }
 

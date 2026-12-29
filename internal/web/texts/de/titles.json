@@ -29,6 +29,7 @@
   "updates_on": "Automatische Updates für {source} einschalten",
   "email": "E-Mail-Adresse für Let's Encrypt in {email} ändern",
   "gate": "Passwort vor dem Panel festlegen, mit dem Benutzernamen {user}",
+  "gate_except": "Ändern, wer nach dem Passwort vor dem Panel gefragt wird, mit dem Benutzernamen {user}",
   "gate_off": "Passwort vor dem Panel entfernen",
   "file_write": "{path} neu schreiben",
   "reboot": "Server neu starten",

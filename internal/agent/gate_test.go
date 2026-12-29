@@ -3,7 +3,9 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -291,6 +293,9 @@ func TestWhatTheGateSaysAtTheEnd(t *testing.T) {
 	if got := said(gateAuth("team", "b")); !strings.Contains(got, "asks for the new password now") {
 		t.Errorf("another password: %q", got)
 	}
+	if got := said(&api.BasicAuth{User: "anna"}); !strings.Contains(got, "still the one from before") {
+		t.Errorf("another name: %q", got)
+	}
 	// Its file harms nobody any more, so that it cannot be deleted is only worth a line in the log.
 	if err := errors.Join(os.Remove(s.at(PanelPasswords)), os.MkdirAll(s.at(PanelPasswords+"/x"), 0o700)); err != nil {
 		t.Fatal(err)
@@ -318,4 +323,86 @@ func TestWhatTheGateRefuses(t *testing.T) {
 	}
 	s.write(SetupPath, `{}`)
 	wantError(t, s.gate(nil), rpc.CodeConflict, "not set up yet")
+}
+
+func TestSomeAddressesAreNotAskedForThePassword(t *testing.T) {
+	s := installed(t)
+	s.write(SetupPath, `{"Domain": "panel.example", "NoGate": true, "Finished": true}`)
+	change := func(auth *api.BasicAuth, except ...string) error {
+		t.Helper()
+		req := api.PanelGate{Auth: auth, Off: auth == nil}
+		for _, network := range except {
+			req.Except = append(req.Except, netip.MustParsePrefix(network))
+		}
+		_, err := s.changeGate(t.Context(), req, func(string) {})
+		return err
+	}
+	want := func(when string, geo string, except ...string) {
+		t.Helper()
+		conf := s.read(PanelVhost)
+		if geo == "" && (strings.Contains(conf, "$panel_asks") || !strings.Contains(conf, "auth_basic \"simple-panel\";")) ||
+			geo != "" && (!strings.Contains(conf, "geo $panel_asks {\n    default \"simple-panel\";\n"+geo+"}\n") || !strings.Contains(conf, "auth_basic $panel_asks;")) {
+			t.Errorf("%s:\n%s", when, conf)
+		}
+		var got []string
+		for _, network := range s.gateNow().Except {
+			got = append(got, network.String())
+		}
+		if !slices.Equal(got, except) || s.gateNow().Unclear {
+			t.Errorf("%s: the page says %+v, want %q", when, s.gateNow(), except)
+		}
+	}
+	keep := &api.BasicAuth{User: "team"}
+	wantError(t, change(keep), rpc.CodeInvalid, "no password yet")
+	if err := change(gateAuth("team", "a"), "192.0.2.7/32", "2001:db8:1:2::/64"); err != nil {
+		t.Fatal(err)
+	}
+	want("turned on with a list", "    192.0.2.7/32 off;\n    2001:db8:1:2::/64 off;\n", "192.0.2.7/32", "2001:db8:1:2::/64")
+	password := s.read(PanelPasswords)
+	if err := change(keep, "198.51.100.0/24"); err != nil || s.read(PanelPasswords) != password {
+		t.Errorf("another list with the same password: %v", err)
+	}
+	want("another list", "    198.51.100.0/24 off;\n", "198.51.100.0/24")
+	if err := change(&api.BasicAuth{User: "anna"}); err != nil || s.read(PanelPasswords) != strings.Replace(password, "team:", "anna:", 1) {
+		t.Errorf("another name with the same password: %v", err)
+	}
+	want("an empty list", "")
+	before := s.read(PanelVhost)
+	for name, except := range map[string][]string{
+		"everybody": {"0.0.0.0/0"}, "two halves": {"::/1", "8000::/1"}, "all of IPv4": {"192.0.2.7/32", "0.0.0.0/1", "128.0.0.0/1"},
+	} {
+		if err := change(keep, except...); err == nil || !strings.Contains(err.Error(), "would be left out") || s.read(PanelVhost) != before {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	wantError(t, change(nil, "192.0.2.7/32"), rpc.CodeInvalid, "there is no password")
+	s.write(PanelPasswords, "anna:x\nbob:y\n")
+	wantError(t, change(&api.BasicAuth{User: "anna"}, "192.0.2.7/32"), rpc.CodeConflict, "more than one")
+
+	// Without a password, there is nothing that somebody could be left out of.
+	if err := change(gateAuth("team", "a"), "192.0.2.7/32"); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(nil); err != nil || strings.Contains(s.read(PanelVhost), "$panel_asks") || strings.Contains(s.read(SetupPath), "192.0.2.7") {
+		t.Errorf("turned off: %v", err)
+	}
+}
+
+// Whatever is wrong with the list, everybody is asked, and the rest of the record counts.
+func TestADamagedListLeavesNobodyOut(t *testing.T) {
+	for name, list := range map[string]string{
+		"no list": `"192.0.2.7"`, "no address": `["192.0.2.7/32", "x"]`, "everybody": `["0.0.0.0/0"]`, "two halves": `["0.0.0.0/1", "128.0.0.0/1"]`,
+		"a line of nginx": `["192.0.2.7/32; } evil {"]`, "null": `null`, "empty": `[]`, "not a network": `["192.0.2.7/24"]`,
+		"the server itself": `["192.0.2.7/32", "127.0.0.1/32"]`, "Cloudflare": `["2606:4700::/32"]`,
+	} {
+		s := installed(t)
+		s.write(PanelPasswords, "team:x\n")
+		s.write(SetupPath, `{"Domain": "panel.example", "Ungated": `+list+`, "Finished": true}`)
+		if !s.RenewFiles(t.Context()) {
+			t.Errorf("%s: %+v", name, s.renewal)
+		}
+		if conf := s.read(PanelVhost); strings.Contains(conf, "$panel_asks") || !strings.Contains(conf, "auth_basic \"simple-panel\";") || !strings.Contains(conf, "server_name panel.example;") {
+			t.Errorf("%s:\n%s", name, conf)
+		}
+	}
 }

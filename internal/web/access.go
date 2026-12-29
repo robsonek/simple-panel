@@ -88,6 +88,20 @@ func blockedNames(networks []netip.Prefix) []string {
 	return names
 }
 
+// parseNetworks reads a field with addresses and networks, each once, until the first that is wrong.
+func parseNetworks(typed string) (networks []netip.Prefix, wrong string, err error) {
+	for word := range strings.FieldsFuncSeq(typed, func(r rune) bool { return unicode.IsSpace(r) || r == ',' || r == ';' }) {
+		network, err := ident.ParseNetwork(word)
+		if err != nil {
+			return networks, word, err
+		}
+		if !slices.Contains(networks, network) {
+			networks = append(networks, network)
+		}
+	}
+	return networks, "", nil
+}
+
 // fill writes the form into the settings of a site. If a field is wrong, it returns
 // false and notes in Errors what is wrong with it. The password is not part of the
 // form and stays as it is.
@@ -124,18 +138,11 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 		access.Redirects = append(access.Redirects, api.Redirect{From: words[0], To: words[1], Code: code})
 		lines = append(lines, number)
 	}
-	for word := range strings.FieldsFuncSeq(f.Blocked, func(r rune) bool { return unicode.IsSpace(r) || r == ',' || r == ';' }) {
-		network, err := ident.ParseNetwork(word)
-		if err != nil {
-			f.Errors[api.FieldBlocked] = ruleText(err)
-			if errors.Is(err, ident.ErrEverybody) {
-				f.Errors[api.FieldBlocked] = texts.Of("sites_access.blocks_all", "network", word)
-			}
-			break
-		}
-		if !slices.Contains(access.BlockedIPs, network) {
-			access.BlockedIPs = append(access.BlockedIPs, network)
-		}
+	blocked, wrong, err := parseNetworks(f.Blocked)
+	if access.BlockedIPs = blocked; errors.Is(err, ident.ErrEverybody) {
+		f.Errors[api.FieldBlocked] = texts.Of("sites_access.blocks_all", "network", wrong)
+	} else if err != nil {
+		f.Errors[api.FieldBlocked] = ruleText(err)
 	}
 	// One field may be wrong in a way that hides nothing of the other.
 	names := append([]ident.Domain{spec.Domain}, spec.Aliases...)
