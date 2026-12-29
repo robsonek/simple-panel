@@ -2,9 +2,11 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -23,7 +25,7 @@ import (
 // but the site can change that, so nothing here relies on it.
 
 const (
-	redisVersionField = "redis_version" // see store.Applied.Version
+	redisVersionField = "redis_version" // see redisVersion
 
 	// fullRedis is how many percent of its memory an instance that refuses new data can use before the
 	// panel warns.
@@ -105,6 +107,7 @@ type redisRow struct {
 	Form              redisForm
 	Unfolded          bool   // somebody has sent the form, which comes back
 	Going             bool   // its removal has not succeeded so far
+	Leaving           bool   // it is being removed
 	Socket            string // of one that only the server has, which is not among the lines for the applications
 
 	// What the agent has told.
@@ -157,6 +160,7 @@ func (r *redisRow) tell(found *api.RedisInstanceStatus, view redisView) {
 	}
 	differs := found.RedisInstance != r.RedisInstance
 	switch {
+	case r.Leaving:
 	case r.Going:
 		note(texts.Of("sites_redis.still_there"))
 	case differs && changes:
@@ -206,7 +210,7 @@ func (r *redisRow) label(found *api.RedisInstanceStatus, view redisView) statusL
 		return statusLabel{texts.Of("sites_redis.does_not_run"), red}
 	case found.Refusing:
 		return statusLabel{texts.Of("sites_redis.takes_nothing"), red}
-	case r.Going && changes:
+	case r.Leaving:
 		return statusLabel{texts.Of("sites_redis.being_removed"), blue}
 	case r.Going:
 		return statusLabel{texts.Of("sites_redis.not_removed"), orange}
@@ -323,7 +327,8 @@ func redisHas(instance api.RedisInstance) string {
 
 // redisLoses says what is lost if an instance gets these settings, or returns nil. One that refuses new data can have a queue
 // and sessions, so whoever makes it one that removes data is asked. found is what the server has of it, or nil, and silent
-// says that nobody knows that.
+// says that nobody knows that. It has nothing in it that changes while the Redis is at work, such as how much is in use: a
+// question that is another one at the time of the answer can never be confirmed.
 func redisLoses(site store.Site, wanted api.RedisInstance, found *api.RedisInstanceStatus, silent bool) texts.Text {
 	name, domain, memory := wanted.Name, site.Spec.Domain, wanted.MemoryMB
 	switch {
@@ -333,10 +338,15 @@ func redisLoses(site store.Site, wanted api.RedisInstance, found *api.RedisInsta
 		return texts.Of("sites_redis.asks_loses_unknown", "name", name, "site", domain, "memory", memory)
 	case found == nil || !found.Refuse:
 		return nil
-	case !answers(*found):
-		return texts.Of("sites_redis.asks_loses_unsure", "name", name, "site", domain, "memory", memory)
-	case found.UsedBytes > int64(memory)<<20:
-		return texts.Of("sites_redis.asks_loses_now", "name", name, "site", domain, "used", humanSize(found.UsedBytes), "memory", memory)
+	}
+	room := int64(found.MemoryMB) << 20
+	if answers(*found) { // the site can have given it another limit, or none
+		if room = max(room, found.LimitBytes); found.LimitBytes <= 0 {
+			room = math.MaxInt64
+		}
+	}
+	if int64(memory)<<20 < room {
+		return texts.Of("sites_redis.asks_loses_now", "name", name, "site", domain, "memory", memory)
 	}
 	return texts.Of("sites_redis.asks_loses", "name", name, "site", domain)
 }
@@ -542,7 +552,7 @@ func wordPressLines(removes, refuses string) readyLines {
 type redisTab struct {
 	Instances []redisRow
 	Unlisted  []redisRow // that the server has and the list has not
-	Version   int64
+	Version   string     // see redisVersion
 
 	Add       *redisForm // for a new one, nil if there can be none now
 	Second    bool       // that would be the second one
@@ -575,6 +585,28 @@ func (s *server) redisSiteOf(r *http.Request) (store.Site, store.RedisList, erro
 	return site, list, err
 }
 
+// redisVersion tells what a page has shown from what is there when its form arrives: the list of the panel, and the settings
+// that the server has. Somebody can have put another Redis there past the panel.
+func redisVersion(list store.RedisList, state api.RedisStatus, silent error) string {
+	settings := make([]api.RedisInstance, 0, len(state.Instances))
+	for _, one := range state.Instances {
+		settings = append(settings, one.RedisInstance)
+	}
+	data, err := json.Marshal(settings)
+	if silent != nil || err != nil {
+		return fmt.Sprint(list.Version())
+	}
+	return fmt.Sprintf("%d-%x", list.Version(), sha256.Sum256(data))
+}
+
+// sameRedis compares two of them. If the server did not answer one time, only the list of the panel counts: the forms can be
+// used then as well, and the agent looks at each request itself.
+func sameRedis(shown, now string) bool {
+	list, server, _ := strings.Cut(shown, "-")
+	listNow, serverNow, _ := strings.Cut(now, "-")
+	return list == listNow && (server == "" || serverNow == "" || server == serverNow)
+}
+
 func (s *server) redisStatusOf(ctx context.Context, domain ident.Domain) (api.RedisStatus, error) {
 	return callAgent[api.RedisStatus](ctx, s, api.OpRedisStatus, api.SiteRef{Domain: domain})
 }
@@ -591,7 +623,7 @@ func (s *server) mostRedis(ctx context.Context) int {
 // renderRedis shows the tab. typed is a form that somebody has sent, which is shown again as it was, or
 // nil.
 func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.RedisList, notice texts.Text, typed *redisForm) error {
-	tab := redisTab{Version: list.Version()}
+	tab := redisTab{}
 	if reason := s.listLock(r, site, "Redis"); reason != "" {
 		tab.Locked = reason
 	}
@@ -604,6 +636,7 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 		tab.Wait = fmt.Sprintf("/sites/%d/redis/wait?job=%d", site.ID, tab.Pending.ID)
 	}
 	state, err := s.redisStatusOf(r.Context(), site.Spec.Domain)
+	tab.Version = redisVersion(list, state, err)
 	view := redisView{silent: err != nil, settled: siteAtRest(site), pending: tab.Pending}
 	switch {
 	case err != nil && len(list.Instances) > 0:
@@ -636,17 +669,23 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 		tab.tell(&row, found, view)
 		tab.Instances = append(tab.Instances, row)
 	}
+	var leaving []redisRow // which the job that waits removes
 	for i, one := range state.Instances {
 		if slices.ContainsFunc(list.Instances, func(instance api.RedisInstance) bool { return instance.Name == one.Name }) {
 			continue
 		}
 		taken = append(taken, one.Name)
-		if going := slices.Contains(list.Going, one.Name); view.settled && !(going && view.changes(one.Name)) {
-			row := redisRowOf(one.RedisInstance)
-			row.Going, row.Socket = going, api.RedisSocket(site.Spec.User, one.Name)
-			tab.tell(&row, &state.Instances[i], view)
-			tab.Unlisted = append(tab.Unlisted, row)
+		row := redisRowOf(one.RedisInstance)
+		row.Going = slices.Contains(list.Going, one.Name)
+		if row.Leaving = row.Going && view.changes(one.Name); !row.Leaving && !view.settled {
+			continue
 		}
+		if tab.tell(&row, &state.Instances[i], view); row.Leaving {
+			leaving = append(leaving, row)
+			continue
+		}
+		row.Socket = api.RedisSocket(site.Spec.User, one.Name)
+		tab.Unlisted = append(tab.Unlisted, row)
 	}
 	tab.HasAll = !view.silent && len(redisChanges(site, list, state)) == 0
 	if tab.Pending == nil && r.Method == http.MethodGet && slices.ContainsFunc(state.Instances, redisStarts) {
@@ -654,6 +693,7 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 	}
 	most := s.mostRedis(r.Context())
 	tab.propose(taken, most)
+	tab.Instances = append(tab.Instances, leaving...)
 	if tab.keep(typed) && notice == redisChanged {
 		notice = texts.Of("sites_redis.changed_typed")
 	}
@@ -758,18 +798,11 @@ func (s *server) siteRedisPage(w http.ResponseWriter, r *http.Request) error {
 
 // refuseRedisForm answers a form that cannot be used now. It returns false if it can.
 func (s *server) refuseRedisForm(w http.ResponseWriter, r *http.Request, site store.Site, list store.RedisList, typed *redisForm) (refused bool, err error) {
-	version, err := strconv.ParseInt(r.PostForm.Get(redisVersionField), 10, 64)
+	state, silent := s.redisStatusOf(r.Context(), site.Spec.Domain)
 	switch {
-	case err != nil || version != list.Version():
+	case !sameRedis(r.PostForm.Get(redisVersionField), redisVersion(list, state, silent)):
 		return true, s.renderRedis(w, r, http.StatusConflict, site, list, redisChanged, typed)
-	case s.listLock(r, site, "Redis") != "":
-		return true, s.renderRedis(w, r, http.StatusConflict, site, list, nil, typed)
-	}
-	if len(list.Adding) == 0 {
-		return false, nil
-	}
-	_, unknown := s.redisStatusOf(r.Context(), site.Spec.Domain)
-	if redisLock(list, unknown == nil) == nil {
+	case s.listLock(r, site, "Redis") == "" && redisLock(list, silent == nil) == nil:
 		return false, nil
 	}
 	return true, s.renderRedis(w, r, http.StatusConflict, site, list, nil, typed)
@@ -892,6 +925,7 @@ func (s *server) prepareRedisChange(w http.ResponseWriter, r *http.Request) (des
 	if !ok || change.loses == nil {
 		return "", ok, err
 	}
+	visitOf(r).redisLoses = true
 	return inQuestion(change.loses), true, nil
 }
 
@@ -900,6 +934,9 @@ func (s *server) setRedis(w http.ResponseWriter, r *http.Request, what redisSett
 	change, ok, err := s.wantedRedis(w, r)
 	if !ok {
 		return err
+	}
+	if change.loses != nil && !visitOf(r).redisLoses { // since a moment ago
+		return s.renderRedis(w, r, http.StatusConflict, change.site, change.list, redisChanged, &change.form)
 	}
 	site, instance := change.site, change.wanted
 	id, err := what.store(r.Context(), site.ID, change.list.Version(), instance, what.title+site.Spec.Domain.String(), visitOf(r).session.UserID, time.Now())

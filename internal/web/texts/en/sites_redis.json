@@ -125,8 +125,7 @@
   "note_which": "Each Redis has a socket of its own. These lines are for Redis {name}.",
 
   "asks_loses": "Redis {name} of {site} keeps all that it has now. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost.",
-  "asks_loses_now": "Redis {name} of {site} has {used} in use, and only {memory} MB of that fit from then on. The rest goes at once, first what was used least recently: jobs that wait in it and sessions are lost with it. After that, it goes on removing like that once it is full.",
-  "asks_loses_unsure": "Redis {name} of {site} does not say right now how much it has. What does not fit into {memory} MB goes at once. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost.",
+  "asks_loses_now": "Redis {name} of {site} has less room from then on: {memory} MB. Whatever it has in use beyond that goes at once, first what was used least recently: jobs that wait in it and sessions are lost with it. The tab Redis says how much it has in use. After that, it goes on removing like that once it is full.",
   "asks_loses_unknown": "The server does not say right now what Redis {name} of {site} has. What does not fit into {memory} MB goes at once. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost.",
   "asks_apply": "This gives the server the Redis of {site} as the panel lists it.",
   "asks_new": "Redis {name} is set up, without any data.",
