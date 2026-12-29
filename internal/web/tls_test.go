@@ -1,13 +1,16 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -107,7 +110,7 @@ func TestCertificateTabTellsTheState(t *testing.T) {
 		"wrong DNS": {
 			api.TLSState{Mode: api.TLSLetsEncrypt, Certificate: p.certificate(api.TLSSelfSigned, 3000*day, "a.example"), Checked: p.time, Names: []api.TLSName{
 				{Name: "a.example", Problem: "a.example points to 203.0.113.5, this server is 198.51.100.7", Advice: "Change the A record."}, {Name: "www.a.example", Warning: "www.a.example is behind Cloudflare"}}},
-			[]string{"There is no certificate from Let's Encrypt yet", "a.example points to 203.0.113.5, this server is 198.51.100.7", "Change the A record.", "www.a.example is behind Cloudflare", "23 Dec 2026, 10:0", "every 15 minutes"}, "Valid The",
+			[]string{"No certificate from Let's Encrypt yet", "a.example points to 203.0.113.5, this server is 198.51.100.7", "Change the A record.", "www.a.example is behind Cloudflare", "23 Dec 2026, 10:0", "every 15 minutes"}, "Valid The",
 		},
 		"failed order": {
 			api.TLSState{Mode: api.TLSLetsEncrypt, Certificate: p.certificate(api.TLSSelfSigned, 3000*day, "a.example"), Checked: p.time, Error: "Let's Encrypt could not connect.", Next: p.time.Add(2 * time.Hour), Names: []api.TLSName{{Name: "a.example"}}},
@@ -131,7 +134,7 @@ func TestCertificateTabTellsTheState(t *testing.T) {
 		},
 		"own, soon over": {
 			api.TLSState{Mode: api.TLSCustom, Certificate: p.certificate(api.TLSCustom, 5*day, "a.example"), Warnings: []string{"The certificate is not for www.a.example"}, Names: covered[:1]},
-			[]string{"Incomplete Your certificate does not cover all names", "expires on 28 Dec 2026", "not for www.a.example"}, "Check and order now",
+			[]string{"Incomplete The certificate is not for www.a.example", "expires on 28 Dec 2026"}, "Check and order now",
 		},
 		"self-signed by choice": {
 			api.TLSState{Mode: api.TLSSelfSigned, Certificate: p.certificate(api.TLSSelfSigned, 3000*day, "a.example"), Names: covered},
@@ -144,10 +147,6 @@ func TestCertificateTabTellsTheState(t *testing.T) {
 		wantText(t, name, res, tt.want...)
 		if strings.Contains(res.text(), tt.not) {
 			t.Errorf("%s: %q has %q", name, res.text(), tt.not)
-		}
-		// The overview says the same in one sentence.
-		if summary := p.get(sitePath(site) + "/tls/summary"); summary.StatusCode != 200 || !strings.Contains(res.text(), strings.TrimSuffix(summary.text(), " Show the certificate")) {
-			t.Errorf("%s: summary %q", name, summary.text())
 		}
 	}
 	p.stateErr = errors.New("gone")
@@ -541,13 +540,13 @@ func TestAValidCertificateHasNoDoubt(t *testing.T) {
 				}, "Incomplete"},
 			},
 			"Checked": none,
-			"Error":   about("Renewal not certain", func(_ *tlsPanel, state *api.TLSState) { state.Error = "no" }),
+			"Error":   about("Order failed The last order from Let's Encrypt has failed.", func(_ *tlsPanel, state *api.TLSState) { state.Error = "no" }),
 			"Next":    none,
 		},
 		reflect.TypeFor[api.TLSName](): {
 			"Name":    none,
 			"Covered": about("Incomplete", func(_ *tlsPanel, state *api.TLSState) { state.Names[1].Covered = false }),
-			"Problem": about("Renewal not certain", func(_ *tlsPanel, state *api.TLSState) { state.Names[1].Problem = "www.a.example leads away" }),
+			"Problem": about("Not possible for each name Something is in the way", func(_ *tlsPanel, state *api.TLSState) { state.Names[1].Problem = "www.a.example leads away" }),
 			"Advice":  none, "Warning": none,
 		},
 		reflect.TypeFor[api.Certificate](): {
@@ -658,10 +657,10 @@ func TestWhatIsUnfoldedOnTheCertificateTab(t *testing.T) {
 	p.state = p.inOrder(api.TLSCustom)
 	want("not stored", p.get(tab), "mode")
 	p.state.UploadsBlocked = "nginx has old settings."
-	wantText(t, "blocked", p.get(tab), "Upload your own certificate Not possible now Upload nginx has old settings.")
+	wantText(t, "blocked", p.get(tab), "Upload your own certificate Not possible now One is on the server, valid until 13 Mar 2027, 10:01 UTC . A new one replaces it. Upload nginx has old settings.")
 	p.state = p.inOrder(api.TLSSelfSigned)
 	p.state.Uploaded = p.certificate(api.TLSCustom, -time.Hour)
-	wantText(t, "others", p.get(tab), "The site uses Let's Encrypt. The server still has: Self-signed Change", "One is on the server, but it expired on 23 Dec 2026, 09:01 UTC .")
+	wantText(t, "others", p.get(tab), "Chosen Let's Encrypt. The server still has: Self-signed Change", "One is on the server, but it expired on 23 Dec 2026, 09:01 UTC .")
 }
 
 // The tab in a language that has only files, in each state and after each form.
@@ -736,98 +735,233 @@ func TestTheCertificateTabInAnotherLanguage(t *testing.T) {
 	}
 }
 
-// Several things can be wrong at once. The worst one has the label, a name that is missing hides no date and no date hides
-// the name, and the overview says the same.
+// What the tab and the overview say about a certificate, with the dates of the test below.
+const (
+	tlsExpired    = "Expired The certificate expired on %s, so browsers warn about https."
+	tlsWarned     = "Browsers warn The certificate is self-signed, so browsers warn about it."
+	tlsIncomplete = "Incomplete The certificate is not for www.a.example, so browsers warn there."
+	tlsOwnEnds    = "Expires soon Your certificate expires on %s. Upload a new one before that."
+	tlsEnds       = "Expires soon The certificate expires on %s and was not renewed yet, although it should have been."
+	tlsLate       = "Not renewed yet The certificate expires on %s and was not renewed yet, although it should have been."
+	tlsFailed     = "Order failed The last order from Let's Encrypt has failed."
+	tlsInTheWay   = "Not possible for each name Something is in the way of a name, so it gets no new certificate from Let's Encrypt at present."
+	tlsOwnUntil   = "It is valid until %s, and nobody renews it but you."
+	tlsUntil      = "It is valid until %s."
+	tlsOwnValid   = "Valid Your certificate covers all names of the site and is valid until %s. Nobody renews it but you."
+	tlsValid      = "Valid The certificate from Let's Encrypt covers all names of the site and is valid until %s. It is to be renewed by itself about a month before."
+)
+
+// All that is wrong is said, the worst first, on the tab and on the overview.
 func TestWhatIsWrongWithACertificateTogether(t *testing.T) {
 	const day = 24 * time.Hour
-	const names = "does not cover all names of the site"
-	for _, source := range []string{api.TLSLetsEncrypt, api.TLSCustom} {
-		for left, end := range map[time.Duration]string{-day: "over", 0: "over", day: "soon", 20 * day: "late", 80 * day: ""} {
-			for _, missing := range []bool{false, true} {
-				for _, more := range []string{"", "warning", "failed"} {
-					p := newTLSPanel(t)
-					tab := sitePath(p.staticSite("a.example")) + "/tls"
-					p.state = p.inOrder(source)
-					p.state.Certificate.NotBefore, p.state.Certificate.NotAfter = p.time.Add(left-90*day), p.time.Add(left)
-					p.state.Names[1].Covered = !missing
-					if more == "warning" {
-						p.state.Warnings = []string{"The issuer is odd."}
-					} else if more == "failed" {
-						p.state.Error = "Let's Encrypt says no."
+	labels := regexp.MustCompile(`^(Expired|Browsers warn|Incomplete|Expires soon|Not renewed yet|Order failed|Not possible for each name|Valid) `)
+	p := newTLSPanel(t)
+	tab := sitePath(p.staticSite("a.example")) + "/tls"
+	for _, own := range []bool{false, true} {
+		for _, left := range []time.Duration{-day, 0, day, 20 * day, 80 * day} {
+			for mask := range 16 {
+				missing, warned, failed, inTheWay := mask&1 > 0, mask&2 > 0, mask&4 > 0, mask&8 > 0
+				source := api.TLSLetsEncrypt
+				if own {
+					source = api.TLSCustom
+				}
+				p.state = p.inOrder(source)
+				p.state.Certificate.NotBefore, p.state.Certificate.NotAfter = p.time.Add(left-90*day), p.time.Add(left)
+				if missing {
+					p.state.Names[1].Covered = false
+					if own {
+						p.state.Warnings = append(p.state.Warnings, "The certificate is not for www.a.example, so visitors who use https there see a warning.")
 					}
-					own := source == api.TLSCustom
-					label := "Valid"
-					switch {
-					case end == "over":
-						label = "Expired"
-					case missing:
-						label = "Incomplete"
-					case end == "soon":
-						label = "Expires soon"
-					case own && more == "warning":
-						label = "Valid, with a warning"
-					case own:
-					case end == "late":
-						label = "Not renewed yet"
-					case more != "":
-						label = "Renewal not certain"
+				}
+				if warned {
+					p.state.Warnings = append(p.state.Warnings, "The certificate is self-signed, so browsers warn about it.")
+				}
+				if failed {
+					p.state.Error = "no"
+				}
+				if inTheWay {
+					p.state.Names[0].Problem = "x"
+				}
+				over, soon, late := left <= 0, left == day, left == 20*day
+				var wants []string
+				for _, one := range []struct {
+					is   bool
+					says string
+				}{
+					{over, tlsExpired}, {warned, tlsWarned}, {missing, tlsIncomplete}, {soon && own, tlsOwnEnds}, {soon && !own, tlsEnds}, {late && !own, tlsLate},
+					{failed && !own, tlsFailed}, {inTheWay && !own, tlsInTheWay},
+				} {
+					if one.is {
+						wants = append(wants, one.says)
 					}
-					text, summary := p.get(tab).text(), p.get(tab+"/summary").text()
-					where := fmt.Sprintf("%s, %q, a name is missing: %v, %q", source, end, missing, more)
-					if !strings.Contains(text, "Certificate in use "+label+" The ") && !strings.Contains(text, "Certificate in use "+label+" Your ") {
-						t.Errorf("%s: want %q: %s", where, label, text)
-					}
-					for want, there := range map[string]bool{
-						names: missing && end != "over", "covers all names": label == "Valid",
-						"some browsers may warn about it": own && more == "warning" && !missing && end != "over",
-						"although it should have been":    !own && (end == "soon" || end == "late"), "Upload a new one": own && end == "soon",
-						p.time.Add(left).Format("2 Jan 2006"): true,
-					} {
-						if strings.Contains(summary, want) != there {
-							t.Errorf("%s: the overview, %q is there: %v: %s", where, want, !there, summary)
-						}
-					}
-					if strings.Contains(text, "The issuer is odd.") != (more == "warning") || !own && strings.Contains(text, "The last order failed. Let's Encrypt says no.") != (more == "failed") {
-						t.Errorf("%s: the reason: %s", where, text)
-					}
+				}
+				switch {
+				case len(wants) == 0 && own:
+					wants = []string{tlsOwnValid}
+				case len(wants) == 0:
+					wants = []string{tlsValid}
+				case own && !over && !soon:
+					wants = append(wants, tlsOwnUntil)
+				case !own && !over && !soon && !late:
+					wants = append(wants, tlsUntil)
+				}
+				until, overview := p.time.Add(left).Format("2 Jan 2006, 15:04 UTC"), []string{}
+				for i, want := range wants {
+					wants[i] = strings.ReplaceAll(want, "%s", until)
+					overview = append(overview, labels.ReplaceAllString(wants[i], ""))
+				}
+				// What follows a time or a link on a page is a text of its own.
+				even := func(text string) string { return strings.NewReplacer(" .", ".", " ,", ",").Replace(text) }
+				text := even(p.get(tab).text())
+				_, text, _ = strings.Cut(text, "Certificate in use ")
+				text, _, _ = strings.Cut(text, " Names a.example")
+				where := fmt.Sprintf("own %v, left %s, missing %v, warned %v, failed %v, in the way %v", own, left, missing, warned, failed, inTheWay)
+				if want := strings.Join(wants, " "); text != want {
+					t.Errorf("%s:\n%s\nwant\n%s", where, text, want)
+				}
+				if got, want := even(p.get(tab+"/summary").text()), strings.Join(overview, " ")+" Show the certificate"; got != want {
+					t.Errorf("%s: the overview says\n%s\nwant\n%s", where, got, want)
 				}
 			}
 		}
 	}
 }
 
-func TestWhyThereIsNoCertificateYet(t *testing.T) {
+func TestCertificatesThatAreNotFromOutside(t *testing.T) {
 	p := newTLSPanel(t)
 	tab := sitePath(p.staticSite("a.example")) + "/tls"
-	waits := p.inOrder(api.TLSLetsEncrypt)
-	waits.Certificate.Source, waits.Redirect = api.TLSSelfSigned, false
-	for i := range waits.Names {
-		waits.Names[i].Covered = false
-	}
-	const now, later = "the panel checks them every 15 minutes and orders a certificate by itself. Check and order now", "but because of the failure not before 23 Dec 2026, 11:01 UTC . Check and order now"
-	const stalled = "The panel should look every 15 minutes and order a certificate by itself, but has not for longer than that."
+	const waits = "Self-signed No certificate from Let's Encrypt yet, so browsers warn about https. The site works over http meanwhile."
+	const missing = "Missing The certificate is missing or cannot be read, so browsers refuse the site."
+	const foreign = "Another certificate The site uses a certificate that somebody has put into its nginx file by hand."
 	for name, tt := range map[string]struct {
 		change func(state *api.TLSState)
-		why    string // the sentence of the overview as well
-		when   string
+		want   string
 	}{
-		"waits":                     {func(*api.TLSState) {}, "No certificate from Let's Encrypt yet, so browsers warn", now},
-		"no DNS":                    {func(s *api.TLSState) { s.Names[1].Problem = "x" }, "because something is in the way of a name", now},
-		"failed":                    {func(s *api.TLSState) { s.Error, s.Next = "x", p.time.Add(time.Hour) }, "because the last order failed", later},
-		"both":                      {func(s *api.TLSState) { s.Error, s.Names[1].Problem = "x", "x" }, "because the last order failed", now},
-		"stalled":                   {func(s *api.TLSState) { s.Checked = p.time.Add(-3 * time.Hour) }, "No certificate from Let's Encrypt yet", stalled},
-		"has just waited for a day": {func(s *api.TLSState) { s.Error, s.Checked = "x", p.time.Add(-24*time.Hour) }, "because the last order failed", now},
-		"failed and stalled":        {func(s *api.TLSState) { s.Error, s.Checked = "x", p.time.Add(-27*time.Hour) }, "because the last order failed", stalled},
-		"waits for longer on purpose": {func(s *api.TLSState) {
-			s.Error, s.Checked, s.Next = "x", p.time.Add(-27*time.Hour), p.time.Add(time.Hour)
-		}, "because the last order failed", later},
+		"waits":         {func(s *api.TLSState) { s.Certificate.Source = api.TLSSelfSigned }, waits},
+		"failed":        {func(s *api.TLSState) { s.Certificate.Source, s.Error = api.TLSSelfSigned, "x" }, waits + " " + tlsFailed},
+		"no DNS":        {func(s *api.TLSState) { s.Certificate.Source, s.Names[1].Problem = api.TLSSelfSigned, "x" }, waits + " " + tlsInTheWay},
+		"both":          {func(s *api.TLSState) { s.Certificate.Source, s.Error, s.Names[1].Problem = api.TLSSelfSigned, "x", "x" }, waits + " " + tlsFailed + " " + tlsInTheWay},
+		"chosen":        {func(s *api.TLSState) { s.Mode, s.Certificate.Source = api.TLSSelfSigned, api.TLSSelfSigned }, "Self-signed The site has a self-signed certificate, so browsers warn about https."},
+		"from before":   {func(s *api.TLSState) { s.Mode, s.Certificate.Source = "", api.TLSSelfSigned }, "Self-signed The site has a self-signed certificate, so browsers warn about https."},
+		"own is gone":   {func(s *api.TLSState) { s.Mode, s.Certificate.Source = api.TLSCustom, api.TLSSelfSigned }, "Self-signed The site does not have your certificate, but one that the server has made itself"},
+		"unreadable":    {func(s *api.TLSState) { s.Certificate = nil }, missing},
+		"and failed":    {func(s *api.TLSState) { s.Certificate, s.Error = nil, "x" }, missing + " " + tlsFailed},
+		"no mode":       {func(s *api.TLSState) { s.Certificate, s.Mode = nil, "" }, missing},
+		"not there":     {func(s *api.TLSState) { *s = api.TLSState{} }, "Not known The site does not exist on the server, so it has no certificate."},
+		"by hand":       {func(s *api.TLSState) { s.Foreign = true }, foreign},
+		"by hand alone": {func(s *api.TLSState) { s.Foreign, s.Certificate = true, nil }, foreign},
 	} {
-		p.state = waits
-		cert := *waits.Certificate
-		p.state.Certificate, p.state.Names = &cert, slices.Clone(waits.Names)
+		p.state = p.inOrder(api.TLSLetsEncrypt)
 		tt.change(&p.state)
-		wantText(t, name, p.get(tab), "Certificate in use Self-signed", tt.why, tt.when)
-		wantText(t, name, p.get(tab+"/summary"), tt.why)
+		wantText(t, name, p.get(tab), "Certificate in use "+tt.want)
+		if text := p.get(tab).text(); strings.Contains(text, "in use Valid") || strings.Contains(tt.want, foreign) && strings.Contains(text, "refuse the site") {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+}
+
+// When the names are looked at again. The agent only does that as long as one is missing.
+func TestWhenTheNamesAreChecked(t *testing.T) {
+	const soon = "As long as one is missing, the panel checks them every 15 minutes and orders a certificate by itself. Check and order now"
+	const stalled = "The panel should look every 15 minutes and order a certificate by itself, but has not for longer than that."
+	const later = "but because of the failure not before"
+	for name, tt := range map[string]struct {
+		age, checked, next time.Duration // of the site, of the last check, and until the next one
+		failed             bool
+		want               string
+	}{
+		"just now":                     {day, time.Minute, 0, false, soon},
+		"for hours":                    {day, 3 * time.Hour, 0, false, stalled},
+		"after a change of the site":   {time.Hour, 90 * day, 0, false, soon},
+		"has just waited for a day":    {3 * day, 24 * time.Hour, 0, true, soon},
+		"failed, for longer than that": {3 * day, 27 * time.Hour, 0, true, stalled},
+		"waits on purpose":             {3 * day, 27 * time.Hour, time.Hour, true, later},
+	} {
+		p := newTLSPanel(t)
+		now := p.time
+		p.time = now.Add(-tt.age)
+		tab := sitePath(p.staticSite("a.example")) + "/tls"
+		p.time = now
+		p.state = p.inOrder(api.TLSLetsEncrypt)
+		p.state.Names[1].Covered, p.state.Checked = false, p.time.Add(-tt.checked)
+		if tt.next > 0 {
+			p.state.Next = p.time.Add(tt.next)
+		}
+		if tt.failed {
+			p.state.Error = "x"
+		}
+		wantText(t, name, p.get(tab), tt.want)
+		if tt.want == stalled {
+			p.otherChange(p.site())
+			if text := p.get(tab).text(); strings.Contains(text, stalled) || !strings.Contains(text, "As long as one is missing") {
+				t.Errorf("%s, while a job runs: %s", name, text)
+			}
+		}
+	}
+}
+
+// A name that only the panel has is named, although all of those on the server are covered.
+func TestANameThatTheServerDoesNotHaveYet(t *testing.T) {
+	p := newTLSPanel(t)
+	site := p.staticSite("a.example")
+	tab := sitePath(site) + "/tls"
+	p.state = p.inOrder(api.TLSLetsEncrypt)
+	p.state.Names = p.state.Names[:1]
+	wantText(t, "the tab", p.get(tab), "Certificate in use "+tlsIncomplete, "a.example In the certificate www.a.example Not on the server yet The names were last checked on")
+	wantText(t, "the overview", p.get(tab+"/summary"), "The certificate is not for www.a.example, so browsers warn there.")
+}
+
+func TestTheColorsOfACertificate(t *testing.T) {
+	p := newTLSPanel(t)
+	for class, change := range map[string]func(state *api.TLSState){
+		"status-green":     func(*api.TLSState) {},
+		"status-red":       func(s *api.TLSState) { s.Certificate.NotAfter = p.time },
+		"status-orange":    func(s *api.TLSState) { s.Names[0].Covered = false },
+		"status-secondary": func(s *api.TLSState) { *s = api.TLSState{} },
+	} {
+		state := p.inOrder(api.TLSLetsEncrypt)
+		change(&state)
+		if states := tlsStates(state, nil, []string{"a.example"}, p.time); states[0].Class != class {
+			t.Errorf("%+v, want %s", states, class)
+		}
+	}
+}
+
+// The row is about the settings, and says it if the server has something else.
+func TestWhatIsChosenAndWhatTheServerHas(t *testing.T) {
+	p := newTLSPanel(t)
+	tab := sitePath(p.staticSite("a.example")) + "/tls"
+	p.state = p.inOrder(api.TLSCustom)
+	wantText(t, "not stored", p.get(tab), "Chosen Let's Encrypt. The server still has: Your own certificate Change")
+	p.state.Uploaded = p.certificate(api.TLSCustom, -time.Hour)
+	p.state.UploadsBlocked = "nginx has old settings."
+	wantText(t, "blocked", p.get(tab), "Upload your own certificate Not possible now One is on the server, but it expired on 23 Dec 2026, 09:01 UTC . Upload nginx has old settings.")
+	p.stateErr = errors.New("gone")
+	page := p.get(tab)
+	wantText(t, "no answer", page, "Chosen Let's Encrypt Change", "Upload your own certificate Not possible now Upload")
+	if strings.Contains(page.text(), "None yet") {
+		t.Error("nobody knows whether there is one")
+	}
+}
+
+// The key goes to the agent and is in nothing that a page could be made from afterwards.
+func TestTheKeyIsTakenOutOfTheForm(t *testing.T) {
+	p := newTLSPanel(t)
+	site := p.staticSite("a.example")
+	action := sitePath(site) + "/tls/upload"
+	form := p.get(strings.TrimSuffix(action, "/upload")).form(action)
+	form.Set("certificate", "CERTIFICATE")
+	form.Set("key", secretKey)
+	r := httptest.NewRequest("POST", action, nil)
+	r.PostForm = form
+	r.SetPathValue("id", fmt.Sprint(site.ID))
+	p.refusal = rpc.Conflict("no")
+	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: p.session()}))
+	if err := p.uploadCertificate(httptest.NewRecorder(), r); err != nil || len(p.uploads) != 1 || p.uploads[0].Key != secretKey {
+		t.Fatalf("%v, %d uploads", err, len(p.uploads))
+	}
+	if r.PostForm.Has("key") {
+		t.Error("the form still has the key")
 	}
 }
 

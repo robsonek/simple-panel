@@ -10,12 +10,19 @@ Until then, the site has a certificate that the server has made itself, about wh
 
 ## What the tab says
 
+If several things are so at once, all of them stand there, the worst first. The overview of the site says the same.
+
 - **Valid:** the certificate covers all names of the site, and the panel knows of nothing that is in the way of its renewal.
 - **Self-signed:** the server has made it itself, so browsers warn. The one from Let's Encrypt has not come yet, or you have chosen it like that.
-- **Incomplete:** a name of the site is not in the certificate, so browsers warn about that name.
-- **Not renewed yet** and **Renewal not certain:** the site works, but the next certificate has not come in time, or something is in the way of it. **Check and order now** looks at it again and says what it is.
-- **Expires soon,** with 14 days left or less, and **Expired:** a certificate of your own has to be uploaded again. One from Let's Encrypt should have been renewed long before, so look at what the tab says below **Let's Encrypt**.
-- **Another certificate:** somebody has changed the nginx file of the site by hand. The panel looks after that certificate no more.
+- **Incomplete:** some names of the site are not in the certificate, so browsers warn there. The tab says which.
+- **Browsers warn:** this is about a certificate that you have uploaded, and the reason stands beside it, for example that the certificate of its issuer is missing.
+- **Order failed** and **Not possible for each name:** what is in the way stands below **Let's Encrypt**.
+- **Expires soon,** with less than 14 days left, and **Expired:** upload a certificate of your own again. One from Let's Encrypt should have been renewed long before.
+- **Not renewed yet:** a certificate from Let's Encrypt is renewed about 30 days before its end, and this one was not. The panel orders a new one itself about 22 days before the end, and then the tab says if that fails. If you do not want to wait, look for the reason on the server: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
+- **Missing:** the certificate is not there or cannot be read. **Apply the settings again** on the overview, if it is there, repairs that.
+- **Not valid yet:** the certificate counts from a later time on, or the clock of the server is wrong.
+- **Another certificate:** somebody has changed the nginx file of the site by hand. The panel does not look after that certificate.
+- **Not known:** the server does not answer, or does not have the site.
 
 ## If no certificate comes
 
@@ -30,7 +37,7 @@ After a failed order, the panel waits longer before it tries again. The tab says
 
 ## Another certificate
 
-Choose **Change** beside **The site uses**, and then one of these:
+Choose **Change** beside **Chosen**, and then one of these:
 
 - **Let's Encrypt:** free and trusted by all browsers. New sites have it.
 - **Your own certificate:** one that you have from somewhere else. Choose **Upload** beside **Upload your own certificate**, and paste it together with its intermediate certificates and its private key, and then choose **Upload and use**. Nobody renews it but you, and the panel warns 14 days before it expires.

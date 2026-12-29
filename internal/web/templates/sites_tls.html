@@ -11,9 +11,8 @@
 <section class="card form-card mb-3" aria-labelledby="certificate-title">
   <div class="card-body">
     <h2 id="certificate-title">{{text "sites_tls.title"}}</h2>
-    {{template "status-label" $tab.Summary}}
-    <p class="message">{{say $tab.Summary.Text}}</p>
-    {{range $tab.State.Warnings}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+    <div class="mb-3">{{template "states" $tab.Now}}</div>
+    {{if $tab.State.Foreign}}{{range $tab.State.Warnings}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}{{end}}
     {{with $tab.State.Certificate -}}
     <dl class="facts mb-2">
       <div><dt>{{text "sites_tls.names"}}</dt><dd>{{range $i, $name := .Names}}{{if $i}}, {{end}}{{$name}}{{end}}</dd></div>
@@ -62,12 +61,12 @@
     <ul class="rows">
       <li>
         <details class="fold-row" id="mode"{{if or $tab.Choosing $tab.Unstored}} open{{end}}>
-          <summary><span class="row-line"><span>{{text "sites_tls.site_uses"}}</span> <span class="fact">{{say $tab.Chosen}}</span> <span class="btn btn-sm">{{text "sites_tls.change"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "sites_tls.chosen"}}</span> <span class="fact">{{say $tab.Chosen}}</span> <span class="btn btn-sm">{{text "sites_tls.change"}}</span></span></summary>
           <form method="post" action="/sites/{{.ID}}/tls/mode">
           <fieldset{{if $disabled}} disabled{{end}}>
             {{template "site-version" .}}
             <fieldset class="mb-3 choices"{{if $tab.Errors.mode}} aria-describedby="mode-error"{{end}}>
-              <legend class="visually-hidden">{{text "sites_tls.site_uses"}}</legend>
+              <legend class="visually-hidden">{{text "sites_tls.which"}}</legend>
               {{range $tab.Modes -}}
               <label class="form-check" for="mode-{{.Value}}">
                 <input class="form-check-input" type="radio" id="mode-{{.Value}}" name="mode" value="{{.Value}}"{{if eq .Value $tab.Mode}} checked{{end}}>
@@ -84,7 +83,7 @@
       </li>
       <li>
         <details class="fold-row" id="upload"{{if $tab.Uploading}} open{{end}}>
-          <summary><span class="row-line"><span>{{text "sites_tls.upload"}}</span> <span class="fact">{{if $tab.Blocked}}{{template "status-label" (args "Label" (text "sites_tls.upload_blocked") "Class" "status-orange")}}{{else}}{{say $tab.Present}}{{end}}</span> <span class="btn btn-sm">{{text "sites_tls.upload_row"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "sites_tls.upload"}}</span> <span class="fact">{{if $tab.Blocked}}{{template "status-label" (args "Label" (text "sites_tls.upload_blocked") "Class" "status-orange")}} {{end}}{{with $tab.Present}}{{say .}}{{end}}</span> <span class="btn btn-sm">{{text "sites_tls.upload_row"}}</span></span></summary>
           {{with $tab.Blocked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
           <form method="post" action="/sites/{{.ID}}/tls/upload" autocomplete="off">
           <fieldset{{if or $disabled $tab.Blocked}} disabled{{end}}>

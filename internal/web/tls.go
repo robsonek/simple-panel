@@ -62,89 +62,97 @@ func modeOf(spec api.SiteSpec) string {
 	return spec.TLS.Mode
 }
 
-// tlsSummary is the state of a certificate in one or two sentences.
-type tlsSummary struct {
-	statusLabel
-	Text texts.Text
-	Site int64 // for a link to the tab
-}
-
-// summarizeTLS says how the certificate of a site is. "Valid" needs that the server has told so, that it covers each of the
-// names, is in its time and not about to end, and that nothing is known that speaks against it or its renewal.
-func summarizeTLS(state api.TLSState, err error, names []string, now time.Time) tlsSummary {
-	summary := func(label texts.Text, class string, text texts.Text) tlsSummary {
-		return tlsSummary{statusLabel: statusLabel{label, class}, Text: text}
+// tlsStates returns everything that is known to be wrong with the certificate of a site or with its renewal, what is worst
+// first, so that nothing that is also true hides it. The tab and the overview say it with these words. "Valid" is what is
+// left if there is nothing: the server has told so, each of the names is covered, those of the server and those that the
+// panel has, and the time is right. The last one can have no label: it says until when a certificate is valid nevertheless.
+func tlsStates(state api.TLSState, err error, names []string, now time.Time) (states []tabState) {
+	const quiet, good, doubt, bad = "status-secondary", "status-green", "status-orange", "status-red"
+	add := func(is bool, label texts.Text, class string, text texts.Text) {
+		if is {
+			states = append(states, tabState{statusLabel{label, class}, text})
+		}
 	}
-	const unknown, good, doubt, bad = "status-secondary", "status-green", "status-orange", "status-red"
-	cert := state.Certificate
+	cert, ordered := state.Certificate, state.Mode == api.TLSLetsEncrypt
 	switch {
 	case err != nil:
-		return summary(texts.Of("sites_tls.not_known"), unknown, texts.Of("sites_tls.no_answer", "reason", aboutAgent(err)))
-	case cert == nil && state.Mode == "":
-		return summary(texts.Of("sites_tls.not_known"), unknown, texts.Of("sites_tls.not_there"))
-	case state.Foreign:
-		return summary(texts.Of("sites_tls.foreign"), doubt, texts.Of("sites_tls.foreign_why"))
-	case cert == nil:
-		return summary(texts.Of("sites_tls.missing"), bad, texts.Of("sites_tls.unreadable"))
-	case cert.Source == api.TLSSelfSigned:
+		add(true, texts.Of("sites_tls.not_known"), quiet, texts.Of("sites_tls.no_answer", "reason", aboutAgent(err)))
+		return states
+	case cert == nil && len(state.Names) == 0: // the server has at least one name of each of its sites
+		add(true, texts.Of("sites_tls.not_known"), quiet, texts.Of("sites_tls.not_there"))
+		return states
+	case state.Foreign: // what is known about the other one does not matter
+		add(true, texts.Of("sites_tls.foreign"), doubt, texts.Of("sites_tls.foreign_why"))
+		return states
+	}
+	failed := ordered && state.Error != ""
+	inTheWay := ordered && slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Problem != "" })
+	addOrders := func() {
+		add(failed, texts.Of("sites_tls.failed"), doubt, texts.Of("sites_tls.order_has_failed"))
+		add(inTheWay, texts.Of("sites_tls.in_the_way"), doubt, texts.Of("sites_tls.name_in_the_way"))
+	}
+	if cert == nil {
+		add(true, texts.Of("sites_tls.missing"), bad, texts.Of("sites_tls.unreadable"))
+		addOrders()
+		return states
+	}
+	if cert.Source == api.TLSSelfSigned {
 		label := texts.Of("sites_tls.self_signed")
-		switch {
-		case state.Mode == api.TLSLetsEncrypt && state.Error != "":
-			return summary(label, doubt, texts.Of("sites_tls.order_failed_here"))
-		case state.Mode == api.TLSLetsEncrypt && slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Problem != "" }):
-			return summary(label, doubt, texts.Of("sites_tls.name_in_the_way"))
-		case state.Mode == api.TLSLetsEncrypt:
-			return summary(label, doubt, texts.Of("sites_tls.waits_for_order"))
-		case state.Mode == api.TLSCustom:
-			return summary(label, doubt, texts.Of("sites_tls.self_signed_not_own"))
+		add(ordered, label, doubt, texts.Of("sites_tls.waits_for_order"))
+		add(state.Mode == api.TLSCustom, label, doubt, texts.Of("sites_tls.self_signed_not_own"))
+		add(!ordered && state.Mode != api.TLSCustom, label, quiet, texts.Of("sites_tls.self_signed_chosen"))
+		addOrders()
+		return states
+	}
+
+	own, over, early, left := cert.Source == api.TLSCustom, !now.Before(cert.NotAfter), now.Before(cert.NotBefore), cert.NotAfter.Sub(now)
+	missing := uncoveredNames(state, names)
+	add(over, texts.Of("sites_tls.expired"), bad, texts.Of("sites_tls.expired_at", "time", cert.NotAfter))
+	add(early, texts.Of("sites_tls.too_early"), bad, texts.Of("sites_tls.valid_from", "time", cert.NotBefore))
+	for _, warning := range state.Warnings {
+		// Its first one is about names, which the next state says, also of those that only the panel has.
+		if len(missing) == 0 || !strings.HasPrefix(warning, "The certificate is not for ") {
+			add(true, texts.Of("sites_tls.warned"), doubt, texts.Verbatim(sentenceEnd(oneLine(warning))))
 		}
-		return summary(label, unknown, texts.Of("sites_tls.self_signed_chosen"))
-	case !now.Before(cert.NotAfter):
-		return summary(texts.Of("sites_tls.expired"), bad, texts.Of("sites_tls.expired_at", "time", cert.NotAfter))
-	case now.Before(cert.NotBefore):
-		return summary(texts.Of("sites_tls.too_early"), bad, texts.Of("sites_tls.valid_from", "time", cert.NotBefore))
 	}
-	left, own, all := cert.NotAfter.Sub(now), cert.Source == api.TLSCustom, coversAll(state, names)
-	soon := left < expiresSoon
+	add(len(missing) > 0, texts.Of("sites_tls.incomplete"), doubt, texts.Of("sites_tls.not_for", "names", atMost(missing)))
 	// certbot renews once a third of the time is left, and tries twice a day.
-	late := soon || left < cert.NotAfter.Sub(cert.NotBefore)/3-renewalPatience
-	// A name that is missing is wrong today, and the end only later. Neither hides the other.
-	switch incomplete := texts.Of("sites_tls.incomplete"); {
-	case !all && own && soon:
-		return summary(incomplete, doubt, texts.Of("sites_tls.own_incomplete_ends", "time", cert.NotAfter))
-	case !all && own:
-		return summary(incomplete, doubt, texts.Of("sites_tls.own_incomplete", "time", cert.NotAfter))
-	case !all && late:
-		return summary(incomplete, doubt, texts.Of("sites_tls.order_incomplete_late", "time", cert.NotAfter))
-	case !all:
-		return summary(incomplete, doubt, texts.Of("sites_tls.order_incomplete", "time", cert.NotAfter))
-	case soon && own && len(state.Warnings) > 0:
-		return summary(texts.Of("sites_tls.expires_soon"), doubt, texts.Of("sites_tls.own_warned_ends", "time", cert.NotAfter))
-	case soon && own:
-		return summary(texts.Of("sites_tls.expires_soon"), doubt, texts.Of("sites_tls.own_ends", "time", cert.NotAfter))
-	case soon:
-		return summary(texts.Of("sites_tls.expires_soon"), doubt, texts.Of("sites_tls.not_renewed", "time", cert.NotAfter))
-	case own && len(state.Warnings) > 0:
-		return summary(texts.Of("sites_tls.with_warning"), doubt, texts.Of("sites_tls.own_warned", "time", cert.NotAfter))
+	soon, late := left < expiresSoon, left < cert.NotAfter.Sub(cert.NotBefore)/3-renewalPatience
+	add(!over && soon && own, texts.Of("sites_tls.expires_soon"), doubt, texts.Of("sites_tls.own_ends", "time", cert.NotAfter))
+	add(!over && soon && !own, texts.Of("sites_tls.expires_soon"), doubt, texts.Of("sites_tls.not_renewed", "time", cert.NotAfter))
+	add(!over && !soon && late && !own, texts.Of("sites_tls.overdue"), doubt, texts.Of("sites_tls.not_renewed", "time", cert.NotAfter))
+	addOrders()
+	switch {
+	case len(states) == 0 && own:
+		add(true, texts.Of("sites_tls.valid"), good, texts.Of("sites_tls.own_valid", "time", cert.NotAfter))
+	case len(states) == 0:
+		add(true, texts.Of("sites_tls.valid"), good, texts.Of("sites_tls.order_valid", "time", cert.NotAfter))
+	case over || soon: // that has the time already
 	case own:
-		return summary(texts.Of("sites_tls.valid"), good, texts.Of("sites_tls.own_valid", "time", cert.NotAfter))
-	case late:
-		return summary(texts.Of("sites_tls.overdue"), doubt, texts.Of("sites_tls.not_renewed", "time", cert.NotAfter))
-	case state.Error != "" || len(state.Warnings) > 0 || slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Problem != "" }):
-		return summary(texts.Of("sites_tls.renewal_in_doubt"), doubt, texts.Of("sites_tls.may_not_renew", "time", cert.NotAfter))
+		add(true, nil, "", texts.Of("sites_tls.own_until", "time", cert.NotAfter))
+	case !late:
+		add(true, nil, "", texts.Of("sites_tls.order_until", "time", cert.NotAfter))
 	}
-	return summary(texts.Of("sites_tls.valid"), good, texts.Of("sites_tls.order_valid", "time", cert.NotAfter))
+	return states
 }
 
-// coversAll reports whether the certificate is for all names that the server has for the site, and for those of the panel.
-func coversAll(state api.TLSState, names []string) bool {
+// uncoveredNames returns the names for which the certificate is not, of those that the server has for the site and of those
+// of the panel.
+func uncoveredNames(state api.TLSState, names []string) (missing []texts.Text) {
 	covered := func(name string) bool {
 		return slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Name == name && n.Covered })
 	}
 	for _, n := range state.Names {
-		names = append(slices.Clip(names), n.Name)
+		if !slices.Contains(names, n.Name) {
+			names = append(slices.Clip(names), n.Name)
+		}
 	}
-	return !slices.ContainsFunc(names, func(name string) bool { return !covered(name) })
+	for _, name := range names {
+		if !covered(name) {
+			missing = append(missing, texts.Verbatim(name))
+		}
+	}
+	return missing
 }
 
 // namesOfSite returns all names of a site, the domain first.
@@ -163,8 +171,9 @@ type tlsNameRow struct {
 	Notes []string // from the agent
 }
 
-// nameRows says how each name does with Let's Encrypt, or returns nil if there is nothing to say about any of them.
-func nameRows(state api.TLSState) (rows []tlsNameRow) {
+// nameRows says how each name does with Let's Encrypt, or returns nil if there is nothing to say about any of them. names
+// are those of the panel, of which the server can lack some until a job has succeeded.
+func nameRows(state api.TLSState, names []string) (rows []tlsNameRow) {
 	inOrder := true
 	for _, n := range state.Names {
 		row := tlsNameRow{Name: n.Name}
@@ -186,6 +195,12 @@ func nameRows(state api.TLSState) (rows []tlsNameRow) {
 		inOrder = inOrder && n.Covered && len(row.Notes) == 0
 		rows = append(rows, row)
 	}
+	for _, name := range names {
+		if !slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Name == name }) {
+			inOrder = false
+			rows = append(rows, tlsNameRow{Name: name, statusLabel: statusLabel{texts.Of("sites_tls.only_here"), "status-orange"}})
+		}
+	}
 	if inOrder {
 		return nil
 	}
@@ -194,7 +209,7 @@ func nameRows(state api.TLSState) (rows []tlsNameRow) {
 
 // tlsTab is the data of the Certificate tab.
 type tlsTab struct {
-	Summary   tlsSummary
+	Now       []tabState // about the certificate, the worst first
 	State     api.TLSState
 	Names     []tlsNameRow
 	Orders    bool // a name is missing, so the agent goes on ordering
@@ -205,7 +220,7 @@ type tlsTab struct {
 	Modes     []tlsMode
 	Choosing  bool                  // the form for the mode comes back
 	Uploading bool                  // the form for an upload comes back
-	Present   texts.Text            // what was uploaded before
+	Present   texts.Text            // what was uploaded before, nil if that is not known
 	Errors    map[string]texts.Text // by field
 	Typed     string                // the certificate of an upload that was refused
 	CodeError string                // of the code in that form
@@ -238,14 +253,17 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 			cert.Names[i] = oneLine(name)
 		}
 	}
-	tab.State, tab.Summary = state, summarizeTLS(state, err, namesOfSite(site.Spec), s.now())
-	tab.Names, tab.Modes = nameRows(state), tlsModes
+	names := namesOfSite(site.Spec)
+	tab.State, tab.Now = state, tlsStates(state, err, names, s.now())
+	tab.Names, tab.Modes = nameRows(state, names), tlsModes
 	tab.Orders = slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return !n.Covered })
 	pause := checksPause
 	if state.Error != "" { // it waits for up to a day then, and says until when only as long as that is ahead
 		pause += day
 	}
-	tab.Stalled = state.Next.IsZero() && !state.Checked.IsZero() && s.now().Sub(state.Checked) > pause
+	// It only looks while a name is missing, so after a change of the site it can have been long ago.
+	changing := site.Status() == store.SiteWorking || s.now().Sub(site.Job.FinishedAt) < checksPause
+	tab.Stalled = !changing && state.Next.IsZero() && !state.Checked.IsZero() && s.now().Sub(state.Checked) > pause
 	switch {
 	case err != nil:
 		// Perhaps nothing may be sent, and nothing could be done with it anyway.
@@ -254,6 +272,7 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 		tab.Blocked = texts.Verbatim(state.UploadsBlocked)
 	}
 	switch up := state.Uploaded; {
+	case err != nil: // then nobody knows
 	case up == nil:
 		tab.Present = texts.Of("sites_tls.upload_none")
 	case !s.now().Before(up.NotAfter):
@@ -263,7 +282,7 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 	}
 	// After an upload whose outcome was unknown or could not be stored.
 	tab.Unstored = err == nil && state.Mode == api.TLSCustom && modeOf(site.Spec) != api.TLSCustom && site.Status() != store.SiteWorking
-	if tab.Chosen = modeName(modeOf(site.Spec)); err == nil && !tab.Unstored && state.Mode != "" && state.Mode != modeOf(site.Spec) {
+	if tab.Chosen = modeName(modeOf(site.Spec)); err == nil && state.Mode != "" && state.Mode != modeOf(site.Spec) {
 		tab.Chosen = texts.Of("sites_tls.server_differs", "mode", tab.Chosen, "other", modeName(state.Mode))
 	}
 	switch {
@@ -293,9 +312,11 @@ func (s *server) siteTLSSummary(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
-	summary := summarizeTLS(state, err, namesOfSite(site.Spec), s.now())
-	summary.Site = site.ID
-	return s.renderBlock(w, "sites_show", "tls-summary", summary)
+	view := struct {
+		States []tabState
+		Site   int64
+	}{tlsStates(state, err, namesOfSite(site.Spec), s.now()), site.ID}
+	return s.renderBlock(w, "sites_show", "tls-summary", view)
 }
 
 // orderCertificate has the agent look at the DNS and order a certificate if it can.
