@@ -117,6 +117,7 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"readField":      func() string { return readField },
 		"passkeyField":   func() string { return confirmPasskeyField },
 		"question":       questionParts,
+		"inQuotes":       inQuotes,
 	}).ParseFS(files, sharedTemplates...))
 
 	all := pages{}

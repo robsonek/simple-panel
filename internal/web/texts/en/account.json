@@ -4,7 +4,7 @@
   "passkey_added": "The passkey was added. Try it: sign out, and sign in with it.",
   "passkey_removed": "The passkey was removed. Whoever had signed in with it somewhere else is signed out. Delete it in your password manager as well, or it goes on offering it. If you have lost the device, [change your password](password) too: that ends the sessions that were opened with a code.",
   "copied": "**There may be a copy of your passkey \"{name}\".** On {time}, it signed without counting up. Remove it, and add another one with another key.",
-  "no_codes": "**You have no recovery codes left.** If you lose your authenticator app as well, nobody but root can give you a new one. To get new codes, run this on the server and open the link: `sudo simple-panel user reset {login}`. It also replaces your password and the entry in the app, and removes your passkeys.",
+  "no_codes": "**You have no recovery codes left.** If you lose your authenticator app as well, only root can let you in again, unless you have a passkey. To get new codes, run this on the server and open the link: `sudo simple-panel user reset {login}`. It also replaces your password and the entry in the app, removes your passkeys and signs you out everywhere.",
 
   "you": "Your account",
   "login": "Login",
