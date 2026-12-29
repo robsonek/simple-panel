@@ -5,7 +5,7 @@
 {{range .Bars -}}
 <div class="alert alert-{{.Kind}} notice" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
   <div class="notice-text">
-    <p class="mb-0"><strong>{{.Title}}.</strong> {{say .Text}}</p>
+    <p class="mb-0"><strong>{{.Title}}.</strong>{{with .Text}} {{say .}}{{end}}</p>
     {{if .Grown}}<p class="mb-0 mt-2"><strong>{{text "server_disk.growing"}}</strong>{{range $i, $one := .Grown}}{{if $i}},{{end}} {{if .Path}}<a href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}} ({{say .By}}){{end}}{{with .MoreGrown}} {{text "server_disk.more_grown" "n" .}}{{end}}.{{if .Disable}} {{text "server_disk.disable"}}{{end}}</p>{{end}}
     {{if .Open}}<p class="mb-0 mt-2">{{text "server_disk.open"}}</p>{{end}}
     {{if .Unsure}}<p class="mb-0 mt-2">{{if .MoreUnsure}}{{text "server_disk.unsure_and_more" "names" .Unsure "n" .MoreUnsure}}{{else}}{{text "server_disk.unsure" "names" .Unsure}}{{end}}</p>{{end}}

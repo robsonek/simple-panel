@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,7 +30,8 @@ type diskView struct {
 type diskBar struct {
 	Kind  string // danger or warning
 	Title string
-	Text  texts.Text // how much the list below explains, and the way to what makes room
+	Text  texts.Text // how much the list below explains, and the way to what makes room, or nil if another bar says it
+	disk  string     // the path
 	More  string     // the whole text of the warning, folded
 
 	// Who fills the disk, as far as that is known. This is never folded: it need not be one of the largest.
@@ -223,7 +225,7 @@ func (h *health) whoFills(bar *diskBar, g *api.Growing) {
 // barsAbout are the warnings about disks, the dangerous first.
 func (h *health) barsAbout(disks []oneDisk) (bars []diskBar) {
 	for _, w := range h.Warnings {
-		bar := diskBar{Kind: w.Kind, Title: w.Title, More: w.Text, Text: seeRoom}
+		bar := diskBar{Kind: w.Kind, Title: w.Title, More: w.Text, Text: seeRoom, disk: strings.Join(w.Names, " ")}
 		at := slices.IndexFunc(disks, func(d oneDisk) bool { return slices.Contains(w.Names, d.Path) })
 		if at >= 0 {
 			bar.Text = disks[at].explained()
@@ -240,6 +242,11 @@ func (h *health) barsAbout(disks []oneDisk) (bars []diskBar) {
 		bars = append(bars, bar)
 	}
 	slices.SortStableFunc(bars, func(x, y diskBar) int { return cmp.Compare(x.Kind, y.Kind) }) // danger, then warning
+	for i, bar := range bars {
+		if slices.ContainsFunc(bars[:i], func(before diskBar) bool { return before.disk == bar.disk }) { // one is full, and fills
+			bars[i].Text, bars[i].BackupsHere = nil, false
+		}
+	}
 	return bars
 }
 

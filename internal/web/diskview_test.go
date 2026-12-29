@@ -286,6 +286,13 @@ func TestWhoFillsADiskIsNeverFolded(t *testing.T) {
 			t.Errorf("%s: no way to turn it off: %s", name, page.body)
 		}
 	}
+	// A disk that is full and fills has two bars, and what is the same for both is said once.
+	p.status.Disks[0].Percent = 96
+	bars := p.get("/server/disk").alerts("danger")
+	if len(bars) != 2 || !strings.Contains(bars[0], "does not explain") || !strings.Contains(bars[0], atOnce) || strings.Contains(bars[1], "does not explain") || strings.Contains(bars[1], atOnce) || !strings.Contains(bars[1], "has grown") {
+		t.Errorf("full, and fills: %q", bars)
+	}
+	p.status.Disks[0].Percent = 80
 	// Two disks at a time: each bar has its own.
 	p.usage = func(u *api.DiskUsage) {
 		grows := func(name string) *api.Growing {
@@ -294,7 +301,7 @@ func TestWhoFillsADiskIsNeverFolded(t *testing.T) {
 		u.Disks[0].Growing = grows("m.example")
 		u.Disks = append(u.Disks, api.DiskUse{Disk: api.Disk{Path: "/x"}, Holds: []string{}, Growing: grows("l.example")})
 	}
-	bars := p.get("/server/disk").alerts("danger")
+	bars = p.get("/server/disk").alerts("danger")
 	if len(bars) != 2 || !strings.Contains(bars[0], "m.example") || strings.Contains(bars[0], "l.example") || !strings.Contains(bars[1], "l.example") || strings.Contains(bars[1], "m.example") {
 		t.Errorf("%q", bars)
 	}
