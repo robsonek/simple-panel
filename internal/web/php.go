@@ -34,7 +34,7 @@ func unsupported(v ident.PHPVersion, now time.Time) string {
 
 // refusedPHP is an answer to a form of the page PHP that cannot be done.
 func refusedPHP(status int, why texts.Text) error {
-	return &statusError{status, texts.InEnglish(why)}
+	return &statusError{status, why} // the page of the error writes it in its language
 }
 
 // versionToChange returns the version that the form of the PHP page names, and
