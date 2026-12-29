@@ -40,7 +40,7 @@
   "many_program_paused": {"one": "Des programmes de {n} site sont en pause", "many": "Des programmes de {n} de sites sont en pause", "other": "Des programmes de {n} sites sont en pause"},
   "many_program_differ": {"one": "Des programmes de {n} site ne sont pas comme dans le panneau", "many": "Des programmes de {n} de sites ne sont pas comme dans le panneau", "other": "Des programmes de {n} sites ne sont pas comme dans le panneau"},
   "many_updates_off": "Mises à jour automatiques inhabituelles pour {names}",
-  "many_repository": "Problème avec les dépôts de {names}",
+  "many_repository": "Problème avec les dépôts : {names}",
 
   "advice": {"one": "**{n} recommandation :** {first}", "many": "**{n} de recommandations,** d’abord : {first}", "other": "**{n} recommandations,** d’abord : {first}"},
 
