@@ -507,7 +507,6 @@ p.question,
 
 /* One click selects a value to copy. */
 .copyable {
-	font-size: 1rem;
 	overflow-wrap: anywhere;
 	user-select: all;
 }
@@ -615,6 +614,11 @@ p.question,
 .row-line > .fact {
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+
+/* How it is can have several lines, often with a label. */
+.row-line > .fact > div + div {
+	margin-top: 0.5rem;
 }
 
 .row-line form {
