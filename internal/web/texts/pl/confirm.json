@@ -1,7 +1,7 @@
 {
   "enter_code": "Aby to potwierdzić, wpisz nowy kod.",
-  "changed": "Skutki są już inne niż w opisie, który był tu wcześniej. Przeczytaj go jeszcze raz i dopiero wtedy potwierdź.",
-  "changed_code_unused": "Skutki są już inne niż w opisie, który był tu wcześniej. Przeczytaj go jeszcze raz i dopiero wtedy potwierdź. Twój kod nie został zużyty.",
+  "changed": "Skutki są już inne niż w opisie, który był tu wcześniej. Przeczytaj nowy opis i dopiero wtedy potwierdź.",
+  "changed_code_unused": "Skutki są już inne niż w opisie, który był tu wcześniej. Przeczytaj nowy opis i dopiero wtedy potwierdź. Twój kod nie został zużyty.",
   "passkey_refused": "Panel nie przyjmuje tutaj tego klucza dostępu. Spróbuj jeszcze raz albo wpisz kod.",
   "wrong_code": "Błędny kod. Każdy kod działa raz, więc jeśli ten był przed chwilą użyty, poczekaj na nowy.",
   "needs_none": "Coś się zmieniło i to już nie wymaga potwierdzenia. Wróć na poprzednią stronę i zrób to jeszcze raz.",
