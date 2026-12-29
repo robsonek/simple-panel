@@ -5,6 +5,8 @@ import (
 	"html/template"
 	"log/slog"
 	"net/netip"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -576,6 +578,39 @@ func TestAFinishedLanguageHasEveryText(t *testing.T) {
 	for tag, l := range languages {
 		if lacks := l.Lacks(); l.Finished && len(lacks) > 0 {
 			t.Errorf("%s says that it is finished, and lacks %q", tag, lacks)
+		}
+	}
+}
+
+// notes.json says to whoever translates where a text stands and what its values are, where nobody can see that from the text.
+func TestTheNotesForTranslators(t *testing.T) {
+	content, err := os.ReadFile("notes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := readFile(content)
+	if err != nil || len(notes) < 100 {
+		t.Fatalf("%d notes, %v", len(notes), err)
+	}
+	texts := English().entries
+	named := regexp.MustCompile(`\b[a-z_]+\.[a-z][a-z0-9_]*`)
+	for key, note := range notes {
+		words := note[""]
+		if texts[key] == nil {
+			t.Errorf("there is a note about %s, and no such text", key)
+		}
+		if len(note) != 1 || !strings.HasSuffix(words, ".") {
+			t.Errorf("%s: %q is no sentence", key, words)
+		}
+		for _, other := range named.FindAllString(words, -1) {
+			if file, name, _ := strings.Cut(other, "."); texts[other] == nil && name != "json" && file != "nginx" {
+				t.Errorf("%s: the note names the text %s, which is not there", key, other)
+			}
+		}
+		for _, value := range regexp.MustCompile(`^\{(\w+)\}`).FindAllStringSubmatch(words, -1) {
+			if e := texts[key]; e != nil && !slices.Contains(e.names, value[1]) {
+				t.Errorf("%s: the note begins with a value that the text does not have: %s", key, value[1])
+			}
 		}
 	}
 }

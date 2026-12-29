@@ -39,7 +39,7 @@
           <dl class="facts mb-0">
             <div><dt>{{text "backups.address"}}</dt><dd>{{with .Address}}<code>{{.}}</code>{{else}}{{text "backups.not_known_word"}}{{end}}</dd></div>
             <div><dt>{{text "backups.last_run"}}</dt><dd>{{if .LastRun.IsZero}}{{text "backups.none_yet"}}{{else}}{{template "time" .LastRun}}{{end}}</dd></div>
-            <div><dt>{{text "backups.last_check"}}</dt><dd>{{if .CheckError}}{{text "backups.failed"}}{{else if .Checked.IsZero}}{{text "backups.checked_with_next"}}{{else}}{{template "time" .Checked}}{{end}}</dd></div>
+            <div><dt>{{text "backups.last_check"}}</dt><dd>{{if .CheckError}}{{text "backups.last_check_failed"}}{{else if .Checked.IsZero}}{{text "backups.checked_with_next"}}{{else}}{{template "time" .Checked}}{{end}}</dd></div>
           </dl>
         </details>
         {{with .Says}}<p class="mb-0 mt-1">{{range $i, $says := .}}{{if $i}} {{end}}{{say $says}}{{end}}</p>{{end}}

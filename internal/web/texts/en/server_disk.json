@@ -24,7 +24,7 @@
   "not_known": "Not known",
   "used": "**{used}** used, {free} left",
   "used_then": "**{used}** used, {free} left at {time}. How full it is right now is not known.",
-  "files": "**{files} of {most} files** that are possible. The files are nearer to their limit than the space.",
+  "files": {"one": "**{files} of {n} file** that is possible. The files are nearer to their limit than the space.", "other": "**{files} of {n} files** that are possible. The files are nearer to their limit than the space."},
   "not_looked": "What is on it is not known yet. The panel looks every ten minutes.",
   "nobody_knows": "What is on it is not known.",
 
@@ -56,6 +56,7 @@
 
   "backups": "Backups on this server",
   "mariadb": "MariaDB itself",
+  "mariadb_in_text": "MariaDB itself",
   "without_databases": "without the databases of the sites",
   "too_much": "It is too much to count all of it.",
   "not_counted_why": "It could not be counted. The reason is in the log of the agent.",

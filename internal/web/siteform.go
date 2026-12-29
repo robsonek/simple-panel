@@ -133,7 +133,7 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 		case err != nil:
 			refuse("domain", ruleOf(err))
 		case len(domain.String()) > api.MaxSiteDomain:
-			refuse("domain", texts.Of("site_blocks.domain_too_long", "most", api.MaxSiteDomain))
+			refuse("domain", texts.Of("site_blocks.domain_too_long", "n", api.MaxSiteDomain))
 		}
 		spec.Domain, spec.User = domain, ident.DeriveSiteUser(domain)
 	}
@@ -279,7 +279,7 @@ func (f *siteForm) fillAliases(spec *api.SiteSpec) (why texts.Text) {
 		}
 	}
 	if len(spec.Aliases) > api.MaxAliases {
-		return texts.Of("site_blocks.too_many_names", "most", api.MaxAliases)
+		return texts.Of("site_blocks.too_many_names", "n", api.MaxAliases)
 	}
 	return nil
 }

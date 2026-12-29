@@ -709,7 +709,10 @@ func wordsOf(all []texts.Text) (words []string) {
 
 // inQuestion writes texts in English as a line of a question.
 func inQuestion(sentences ...texts.Text) string {
-	return texts.InEnglish(texts.Sentences(sentences...))
+	if says := texts.Sentences(sentences...); says != nil {
+		return texts.InEnglish(says)
+	}
+	return ""
 }
 
 func networkInShort(spec api.NetworkSpec) string { return inQuestion(networkSettings(spec)) }

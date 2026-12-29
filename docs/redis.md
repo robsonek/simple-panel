@@ -19,7 +19,7 @@ The choice under **When it is full** decides what a Redis is good for:
 | | **Remove what was used least recently** | **Refuse new data** |
 |---|---|---|
 | For | a cache | a queue and sessions |
-| When it is full | old entries make room for new ones | it takes nothing new, and pages that add a job or use a session show an error |
+| When it is full | old entries make room for new ones | it takes nothing new, and pages that put a job into a queue or use a session show an error |
 | If the server crashes | what came within the last minutes can be lost | at most the last second is lost |
 
 One Redis cannot do both. If a site has its cache and its queue in the same one, either jobs and sessions disappear when the memory is full, or a large cache keeps new jobs out. So a site that wants both has two, which are called main and second. WordPress needs only one, for its cache.
@@ -36,7 +36,7 @@ A cache that is full is nothing bad: the tab then says how many entries were rem
 
 - **"Running":** all is well, also if a cache is full and removes old entries.
 - **"Almost full":** see [How much memory](#how-much-memory).
-- **"Takes no new data":** it is full, or cannot write to the disk. Pages that add a job or use a session show an error until that is solved. The top of the tab says what to do.
+- **"Takes no new data":** it is full, or cannot write to the disk. Pages that put a job into a queue or use a session show an error until that is solved. The top of the tab says what to do.
 - **"Not in order":** it runs, but the last copy of its data to the disk has failed, see [If something does not work](#if-something-does-not-work).
 - **"Other settings":** it runs, but not with the settings that the panel lists, or the site has changed them itself. The line says how it is on the server.
 - **"Being changed", "Being removed" or "Not known":** a job is still at it, or the site was put back and its settings are not there yet. The page shows once that has ended.

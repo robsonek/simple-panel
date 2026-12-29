@@ -485,7 +485,7 @@ func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
 			}
 			partly = partly || port.Only != ""
 			row := fixedRow(*h.Firewall, port)
-			line := texts.Of("dashboard.port_closed", "port", row.Name, "purpose", purposeOf(port), "state", row.State.Label.(texts.Text))
+			line := texts.Of("dashboard.port_closed", "port", row.Name, "purpose", purposeInText(port), "state", row.State.Label.(texts.Text))
 			closed = append(closed, texts.Sentences(slices.Concat([]texts.Text{line}, row.Says)...))
 		}
 	}

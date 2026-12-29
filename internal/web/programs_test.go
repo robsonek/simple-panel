@@ -511,7 +511,7 @@ func TestProgramFormErrors(t *testing.T) {
 		{path, strings.Repeat("a", 32), "x", "10", "name", badName},
 		{path, "queue", "x", "10", "name", "This site has a program with this name already."},
 		{path, "bot", "", "10", "command", "Enter a command."},
-		{path, "bot", "a\tb", "10", "command", "Use one line of at most 4096 bytes, without tabs or other control characters. Put longer ones into a script of the site."},
+		{path, "bot", "a\tb", "10", "command", "Use one line of at most 4,096 bytes, without tabs or other control characters. Put longer ones into a script of the site."},
 		{path, "bot", "x", "", "minutes", badMinutes},
 		{path, "bot", "x", "0", "minutes", badMinutes},
 		{path, "bot", "x", "181", "minutes", badMinutes},
@@ -994,7 +994,7 @@ func TestStatesOfPrograms(t *testing.T) {
 		} else if starts {
 			wantText(t, name, res, "This starts the program queue of a.example again.", "Command: php worker")
 			ends := map[string]string{api.ProgramPaused: "It is paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pause.",
-				api.ProgramPausing: "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends that. For what it is doing it had no limit until now, and has 10 minutes from then on: what is not done by then is cut off."}
+				api.ProgramPausing: "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pausing. For what it is doing it had no limit until now, and has 10 minutes from then on: what is not done by then is cut off."}
 			for state, says := range ends {
 				if strings.Contains(res.text(), says) != (state == one.State) {
 					t.Errorf("%s: %s", name, res.text())
@@ -1326,7 +1326,7 @@ func TestTheQuestionOfARestartNamesTheWork(t *testing.T) {
 		says   string // the end of the question
 	}{
 		"runs":                       {func(*api.ProgramStatus) {}, false, "This restarts the program queue of a.example. " + minutes + cut},
-		"not known if paused":        {func(one *api.ProgramStatus) { one.PauseUnknown = true }, false, minutes + cut + " It is not known whether the site has paused it. If it has, this ends the pause."},
+		"not known if paused":        {func(one *api.ProgramStatus) { one.PauseUnknown = true }, false, minutes + cut + " It is not known whether the site has paused it. If it has, a restart ends the pause."},
 		"runs, change not finished":  {func(one *api.ProgramStatus) { one.Unfinished = true }, true, "Time to finish its work: 10 minutes. " + minutes + cut},
 		"ends, change not finished":  {func(one *api.ProgramStatus) { one.State, one.Unfinished = api.ProgramFinishing, true }, true, "It is finishing its work already, and starts again after that."},
 		"waits, change not finished": {func(one *api.ProgramStatus) { one.State, one.Unfinished = api.ProgramWaits, true }, true, minutes + cut}, // it can run again by the time of the answer

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -79,9 +78,9 @@ const mostSites = 5
 
 func someSites(names []string) texts.Text {
 	if more := len(names) - mostSites; more > 0 {
-		return texts.Of("advice.and_more", "names", strings.Join(names[:mostSites], ", "), "n", more)
+		return texts.Of("advice.and_more", "names", texts.Commas(asTheyAre(names[:mostSites])), "n", more)
 	}
-	return texts.Verbatim(strings.Join(names, ", "))
+	return texts.Commas(asTheyAre(names))
 }
 
 // phpRow is a version on the page.

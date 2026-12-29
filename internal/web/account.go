@@ -37,9 +37,9 @@ func (f accountForm) CodesLeft() texts.Text {
 	case f.Codes == 0:
 		return texts.Of("account.codes_none")
 	case f.FewCodes():
-		return texts.Of("account.codes_few", "number", f.Codes)
+		return texts.Of("account.codes_few", "n", f.Codes)
 	}
-	return texts.Of("account.codes_left", "number", f.Codes)
+	return texts.Of("account.codes_left", "n", f.Codes)
 }
 
 // renderAccount shows the page with all accounts of the panel.

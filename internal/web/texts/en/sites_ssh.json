@@ -1,6 +1,6 @@
 {
   "unknown": "{reason} So it is not known who can log in to this site.",
-  "job_failed": "**{title}: this job has failed.**",
+  "job_failed": "**{title}: this job failed.**",
   "job_cut_off": "**{title}: this job was cut off.**",
   "maybe_earlier": "The server may still let in earlier keys.",
   "missing": "The server does not have all SSH keys that the panel lists.",
@@ -36,7 +36,7 @@
   "added": "added {time}",
   "delete": "Delete",
 
-  "full": "This site has {most} keys, the most it can have. Delete one to add another.",
+  "full": {"one": "This site has {n} key, the most it can have. Delete one to add another.", "other": "This site has {n} keys, the most it can have. Delete one to add another."},
   "add": "Add a key",
   "public_key": "Public key",
   "public_key_hint": "The line from a file such as `~/.ssh/id_ed25519.pub` on the computer of whoever is to get in. [How to make one](how)",
@@ -44,7 +44,7 @@
   "name_hint": "Whose key it is, or of which computer. If this is empty, the comment at the end of the key is used.",
 
   "changed_meanwhile": "The SSH keys of this site were changed meanwhile, so nothing was done. What you typed is still in the form.",
-  "no_more": "This site has {most} keys, the most it can have, so nothing was added.",
+  "no_more": {"one": "This site has {n} key, the most it can have, so nothing was added.", "other": "This site has {n} keys, the most it can have, so nothing was added."},
   "private_key": "This was a private key. It must never leave your computer: anybody who has it can log in as you. Paste the public key, from the file that ends in .pub.",
   "key_missing": "Paste a public key.",
   "key_twice": "The site has this key already, with the name {name}.",

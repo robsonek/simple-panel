@@ -116,7 +116,7 @@ func TestADeletionThatWaitsLetsPeopleIn(t *testing.T) {
 	wantText(t, "waiting", waiting, "a key that you have deleted can still let somebody in", "Whoever gets in with one of these keys", "Ola Only on the server "+printOla)
 	p.finish(store.JobFailed, "no")
 	failed := p.get(path)
-	wantText(t, "failed", failed, "this job has failed", "Only on the server", printOla)
+	wantText(t, "failed", failed, "this job failed", "Only on the server", printOla)
 	if strings.Contains(waiting.text()+failed.text(), calmNobody) {
 		t.Errorf("calm: %s / %s", waiting.text(), failed.text())
 	}
@@ -390,7 +390,7 @@ func TestTheTabSSHWithSeveralTroubles(t *testing.T) {
 			p.keysState.Closed, p.keysState.Keys = false, append(p.keysState.Keys, api.PresentKey{ID: "SHA256:1", Name: "robot"})
 		},
 			"The panel does not know one of these keys"},
-		{func(p *sshPanel, site store.Site) { p.applyRobot(site); p.finish(store.JobFailed, "it broke") }, "Robot: this job has failed. it broke"},
+		{func(p *sshPanel, site store.Site) { p.applyRobot(site); p.finish(store.JobFailed, "it broke") }, "Robot: this job failed. it broke"},
 		{func(p *sshPanel, _ store.Site) { p.onServer(func() { p.ssh.OtherPort = true }) }, "It is not known at which port SSH can be reached now."},
 	}
 	for which := range 1 << len(bad) {

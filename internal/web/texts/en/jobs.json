@@ -7,6 +7,6 @@
   "added": "Added",
   "panel": "panel",
   "no_agent": "The panel cannot reach its agent, the service that makes the changes on this server, so no job begins. If this takes more than a minute, look at the service on the server:",
-  "only_the_last": "Only the last {most} jobs are listed.",
+  "only_the_last": {"one": "Only the last {n} job is listed.", "other": "Only the last {n} jobs are listed."},
   "none": "**No jobs yet.** Every change of this server runs as a job, and is listed here."
 }

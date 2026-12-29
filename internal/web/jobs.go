@@ -181,7 +181,7 @@ func whyItWaits(wait jobs.Wait) texts.Text {
 	case jobs.OneChange:
 		return texts.Of("job.one_change")
 	case jobs.EnoughLongOnes:
-		return texts.Of("job.enough_long_ones", "most", jobs.MaxLong)
+		return texts.Of("job.enough_long_ones", "n", jobs.MaxLong)
 	}
 	return nil
 }

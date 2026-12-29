@@ -105,7 +105,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{/* The two fields for a new password. Argument: the errors by field. */}}
 {{define "new-password" -}}
 {{template "field" (args "name" "password" "label" (text "common.new_password") "password" true "minlength" minPassword "maxlength" 1024 "autocomplete" "new-password"
-  "error" .password "hint" (text "common.password_least" "least" minPassword))}}
+  "error" .password "hint" (text "common.password_least" "n" minPassword))}}
 {{template "field" (args "name" "password2" "label" (text "common.repeat_password") "password" true "autocomplete" "new-password" "error" .password2)}}
 {{- end}}
 

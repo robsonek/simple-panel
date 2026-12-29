@@ -509,7 +509,7 @@ func TestDeletingASiteListsItsDatabases(t *testing.T) {
 		t.Errorf("without databases: %s", page.text())
 	}
 	p.has("a.example", "shop", "blog", "wiki")
-	const want = "its system user and its databases shop, blog and wiki with their users. It has 0 cron jobs and 0 SSH keys, which go as well, and so do its certificates. There are no backups"
+	const want = "its system user and its databases shop, blog and wiki with their users. Its certificates go as well. There are no backups"
 	wantText(t, "the question", p.deletion(site), want)
 
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
@@ -584,7 +584,7 @@ func TestTheTabTellsTheConnections(t *testing.T) {
 		t.Errorf("one more changes nothing: %s", page.text())
 	}
 	p.next = 66
-	wantText(t, "before the third", p.get(path), "With one more database, each user of a database here can only have 66 connections at once, instead of 75.")
+	wantText(t, "before the third", p.get(path), "With one more database, each user of a database here can only have 66 connections at once. Now it is 75.")
 }
 
 // change is for what the agent says about the only database of a.example.
@@ -614,7 +614,7 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 			"Databases":       {func(p *dbPanel) { p.list["a.example"] = nil }, "This site has no database."},
 			"Silent":          {func(p *dbPanel) { p.silent = true }, "MariaDB does not answer, so it is not known"},
 			"Connections":     {func(p *dbPanel) { p.connections = 1 }, "Each user can have 1 connection at once."},
-			"NextConnections": {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once, instead of 2."},
+			"NextConnections": {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once. Now it is 2."},
 		},
 		reflect.TypeFor[api.Database](): {
 			"Name": {}, "User": {}, "ID": {}, "Passwords": {},
@@ -869,7 +869,7 @@ func TestAsManyDatabasesAsASiteCanHave(t *testing.T) {
 func TestTheQuestionBeforeANewDatabasePassword(t *testing.T) {
 	const usual = "This gives the user shop_u of the database shop of a.example a new password, which the next page shows once. Whoever has it can read and change everything in the database. Programs with the present password are cut off until they get the new one."
 	const silent = " MariaDB does not answer right now, so it is not known whether it still has this database. If not, this creates it again, empty."
-	const empty = "This creates the database shop of a.example, empty, because MariaDB does not have it completely. Its user shop_u gets a new password, which the next page shows once."
+	const empty = "This creates the database shop of a.example, empty, because MariaDB does not have it, or not completely. Its user shop_u gets a new password, which the next page shows once."
 	for name, tt := range map[string]struct {
 		change func(p *dbPanel)
 		want   string

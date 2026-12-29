@@ -93,11 +93,11 @@
 {{define "php-extensions" -}}
 <details class="fold mt-1" id="extensions-{{.Version}}">
   <summary>{{if .Careful}}{{template "warning-dot"}} {{end}}{{say .Summary}}<span class="visually-hidden">: {{text "php.version" "version" .Version}}</span></summary>
-  {{if or .Present .ByOthers .Always}}<h3 class="rows-title">{{text "php.installed"}}</h3>{{end}}
+  {{if or .Present .ByOthers .Always}}<h3 class="rows-title">{{text "php.installed_extensions"}}</h3>{{end}}
   {{if .Present}}{{template "php-extension-rows" (args "rows" .Present "version" .Version "fixed" .Fixed)}}{{end}}
   {{with .ByOthers}}<p class="mb-2">{{text "php.by_others" "names" .}}</p>{{end}}
   {{with .Always}}<p class="mb-2">{{text "php.come_with_it" "names" .}}</p>{{end}}
-  {{if .Missing}}<h3 class="rows-title mt-4">{{if .Fixed}}{{text "php.not_installed"}}{{else}}{{text "php.can_be_added"}}{{end}}</h3>
+  {{if .Missing}}<h3 class="rows-title mt-4">{{if .Fixed}}{{text "php.missing_extensions"}}{{else}}{{text "php.can_be_added"}}{{end}}</h3>
   {{template "php-extension-rows" (args "rows" .Missing "version" .Version "fixed" .Fixed)}}{{end}}
   <p class="mb-0">{{text "php.more" "help" (docs "php.md#extensions")}}</p>
 </details>

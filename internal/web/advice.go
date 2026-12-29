@@ -196,9 +196,9 @@ func accountsIn(names []string) (list texts.Text, state string) {
 	const most = 10
 	state = fmt.Sprintf("%.16x", sha256.Sum256([]byte(strings.Join(names, ", "))))
 	if more := len(names) - most; more > 0 {
-		return texts.Of("advice.and_more", "names", strings.Join(names[:most], ", "), "n", more), state
+		return texts.Of("advice.and_more", "names", texts.Commas(asTheyAre(names[:most])), "n", more), state
 	}
-	return texts.Verbatim(strings.Join(names, ", ")), state
+	return texts.Commas(asTheyAre(names)), state
 }
 
 // adviceAboutPeople has no command: whose files belong to an account, only its owner knows. doubt says why it is

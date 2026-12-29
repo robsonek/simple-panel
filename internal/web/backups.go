@@ -183,7 +183,7 @@ func (s *server) prepareSchedule(w http.ResponseWriter, r *http.Request) (descri
 	if !ok {
 		return nil, false, err
 	}
-	every, loss := intervalName(schedule.Hours), texts.Of("backups.ask_loss", "hours", schedule.Hours)
+	every, loss := intervalName(schedule.Hours), texts.Of("backups.ask_loss", "n", schedule.Hours)
 	list, err := s.backupList(r.Context(), nil)
 	switch {
 	case err != nil:

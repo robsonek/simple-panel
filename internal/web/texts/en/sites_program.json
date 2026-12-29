@@ -11,6 +11,7 @@
   "output_unknown": "It could not be read.",
   "output_none": "There is none, because the server does not have this program.",
   "change": "Change",
+  "change_title": "Change",
   "settings": "Settings",
   "settings_on": {
     "one": "Switched on, with {n} minute to finish its work",

@@ -28,7 +28,7 @@
     {{- else -}}
     <div{{if .Mapped}} class="mb-3"{{end}}>
       <p class="mb-0">{{if .Looked.IsZero}}{{text "server_disk.used" "used" (usedOf .Used .Total) "free" (bytes .Free)}}{{else}}{{text "server_disk.used_then" "used" (usedOf .Used .Total) "free" (bytes .Free) "time" .Looked}}{{end}}</p>
-      {{if and .ByFiles .MostFiles}}<p class="mb-0">{{text "server_disk.files" "files" (number .Files) "most" (number .MostFiles)}}</p>{{end}}
+      {{if and .ByFiles .MostFiles}}<p class="mb-0">{{text "server_disk.files" "files" (number .Files) "n" .MostFiles}}</p>{{end}}
       {{if not .Mapped}}<p class="mb-0">{{if .Asked}}{{text "server_disk.not_looked"}}{{else}}{{text "server_disk.nobody_knows"}}{{end}}</p>{{end}}
     </div>
     {{if .Mapped -}}
