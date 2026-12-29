@@ -502,12 +502,12 @@ const (
 )
 
 // forgetFailure ends the last failure in a record, because the certificate covers every
-// name now: that which made the order fail is gone. The attempts still count for the limits.
+// name now: that which made the order fail is gone.
 func (a *Agent) forgetFailure(c certified, r *certificateRecord) error {
 	if r.Error == "" && r.Failures == 0 {
 		return nil
 	}
-	r.Error, r.Failures = "", 0
+	r.succeeded()
 	return a.saveRecord(c.domain, r)
 }
 
@@ -574,16 +574,6 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		}
 		return false, "", err
 	}
-	if until := blockedUntil(r.recent(a.now()), maxFailures); !until.IsZero() {
-		return false, fmt.Sprintf("%d orders have failed within an hour. The next one is possible at %s. The last one: %s", maxFailures, until.UTC().Format("2 Jan 2006, 15:04 UTC"), r.Error), nil
-	}
-	all, err := a.serverAttempts()
-	if err != nil {
-		return false, "", err
-	}
-	if until := blockedUntil(all, maxServerFailures); !until.IsZero() {
-		return false, fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s.", maxServerFailures, until.UTC().Format("2 Jan 2006, 15:04 UTC")), nil
-	}
 	if until := r.nextByItself(a.now()); when == byItself && !until.IsZero() {
 		return false, "The last order failed. The next one is at " + until.UTC().Format("2 Jan 2006, 15:04 UTC") + ".", nil
 	}
@@ -600,8 +590,10 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	p("Ordering a certificate from Let's Encrypt for " + strings.Join(names, ", "))
 	// It counts from now on: the agent may be killed before it knows the end.
 	before := *r
-	r.Attempts = append(r.recent(a.now()), a.now())
-	r.Failures++
+	r.Tried = a.now()
+	if when == byItself || r.Failures == 0 {
+		r.Failures++ // whoever tries again and again does not have the agent wait longer for that
+	}
 	r.Error = "The order was cut off."
 	if err := a.saveRecord(c.domain, r); err != nil {
 		return false, "", err
@@ -611,14 +603,14 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	var failure *orderError
 	switch {
 	case err == nil:
-		r.Attempts, r.Failures, r.Error = before.Attempts, 0, ""
+		r.succeeded()
 		maps.DeleteFunc(r.Refused, func(name string, _ refusedName) bool {
 			return slices.Contains(names, name) || !slices.Contains(c.names, name)
 		})
 	case errors.As(err, &failure) && failure.free:
-		r.Attempts, r.Failures, r.Error = before.Attempts, before.Failures, before.Error
+		r.Tried, r.Failures, r.Error = before.Tried, before.Failures, before.Error
 	case errors.As(err, &failure):
-		r.Error = failure.message
+		r.Error, r.Until = failure.message, failure.until
 		// If the domain itself is refused, the aliases hardly are the reason.
 		if _, main := failure.names[c.names[0]]; !main {
 			for name, reason := range failure.names {
@@ -1056,7 +1048,7 @@ func (a *Agent) keepCertificate(ctx context.Context, domain ident.Domain) (compl
 
 // sweep deletes what is left of sites that are gone, and of the previous domain of
 // the panel: certificates of certbot, which it would try to renew for ever, and
-// records whose attempts no longer count.
+// records.
 func (a *Agent) sweep(ctx context.Context) error {
 	domains, err := a.recordedDomains()
 	if err != nil {
@@ -1116,11 +1108,7 @@ func (a *Agent) abandoned(domain ident.Domain) (bool, error) {
 	if own, err := a.ownLineage(domain); err != nil || own {
 		return own, err
 	}
-	if ok, err := a.exists(recordPath(domain)); err != nil || !ok {
-		return false, err
-	}
-	r, err := a.loadRecord(domain)
-	return err != nil || len(r.recent(a.now())) == 0, nil //nolint:nilerr // what cannot be read counts for nothing
+	return a.exists(recordPath(domain))
 }
 
 // ownLineage reports whether certbot has a certificate that the panel has ordered.
@@ -1129,26 +1117,15 @@ func (a *Agent) ownLineage(domain ident.Domain) (bool, error) {
 	return l.exists && l.webroot == acmeDir, err
 }
 
-// forgetCertificate deletes what certbot and the agent have about a domain. Only
-// the attempts stay as long as they count, or a site that is deleted and created
-// again would start at zero. The caller has changeLock.
+// forgetCertificate deletes what certbot and the agent have about a domain. The
+// caller has changeLock.
 func (a *Agent) forgetCertificate(ctx context.Context, domain ident.Domain) error {
 	release, err := a.acquireWithin(ctx, certbotLock, time.Second)
 	if err != nil {
 		return errors.New("certbot is at work")
 	}
 	defer release()
-	r, err := a.loadRecord(domain)
-	if err != nil {
-		slog.Warn("certificates: the record of a site cannot be read and is deleted", "domain", domain.String(), "error", err)
-		r = new(certificateRecord)
-	}
-	if attempts := r.recent(a.now()); len(attempts) > 0 {
-		err = a.saveRecord(domain, &certificateRecord{Attempts: attempts, Error: r.Error})
-	} else {
-		err = a.remove(recordPath(domain))
-	}
-	if err != nil {
+	if err := a.remove(recordPath(domain)); err != nil {
 		return err
 	}
 	return a.deleteLineage(ctx, domain)
