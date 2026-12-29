@@ -4,7 +4,7 @@
   "kind": "Kind",
   "change": "Change",
   "change_kind": "what the site is",
-  "old_php": "{version} has had no security fixes since {day}. Choose a newer one.",
+  "old_php": "{version} has been at its end of life since {day}. Choose a newer one.",
   "availability": "Availability",
   "enabled": "The site is enabled",
   "off_only": "You can still turn the site off.",

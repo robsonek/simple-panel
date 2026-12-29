@@ -2,7 +2,7 @@
 
 The PHP of all sites comes from [packages.sury.org](https://packages.sury.org/php/), because that has several versions next to each other. Debian 13 itself has only PHP 8.4, which gets security updates from Debian. This page describes how to change to that one if Sury stops working for good.
 
-**Only a site that runs with PHP 8.4 can take this way.** A new server and a new site begin with PHP 8.5, which Debian 13 does not have, so such a site has to go back to 8.4 first, and its code has to work with that. If this way out matters to you for a site, choose 8.4 for it now, while everything works: install 8.4 on the page **PHP** if it is not there, and choose it when you add the site, or under **Settings**. PHP 8.4 gets fixes until the end of 2028.
+**Only a site that runs with PHP 8.4 can take this way.** A new server and a new site begin with PHP 8.5, which Debian 13 does not have, so such a site has to go back to 8.4 first, and its code has to work with that. If this way out matters to you for a site, choose 8.4 for it now, while everything works: install 8.4 on the page **PHP** if it is not there, and choose it when you add the site, or under **Settings**. PHP itself supports 8.4 until the end of 2028, and Debian takes care of its own package for as long as it supports Debian 13.
 
 **First of all: nothing breaks if Sury cannot be reached.** The PHP that is installed goes on working. It only gets no updates, and no other version can be installed. The page **Server** says so. Wait for some days before you do any of this.
 

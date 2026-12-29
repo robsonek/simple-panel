@@ -577,8 +577,8 @@ func TestWhatAnotherVersionOfPHPInterrupts(t *testing.T) {
 func TestTheSettingsSayThatAVersionIsOld(t *testing.T) {
 	p := phpPanel(t)
 	old, fine := p.activeSite("old.example", "php", "8.1"), p.activeSite("fine.example", "php", "8.4")
-	const says = "PHP 8.1 has had no security fixes since 31 Dec 2025. Choose a newer one."
-	if wantText(t, "old", p.get(sitePath(old)+"/settings"), says); strings.Contains(p.get(sitePath(fine)+"/settings").text(), "no security fixes") {
+	const says = "PHP 8.1 has been at its end of life since 31 Dec 2025. Choose a newer one."
+	if wantText(t, "old", p.get(sitePath(old)+"/settings"), says); strings.Contains(p.get(sitePath(fine)+"/settings").text(), "end of life") {
 		t.Error("a version with fixes is said to have none")
 	}
 }

@@ -48,7 +48,7 @@ var Keys = map[string]string{
 	"site-failed":      "the last change of a site failed or was interrupted",
 	"site-differs":     "a site is not as the panel has left it",
 	"site-attention":   "something else about a site needs somebody",
-	"php-old":          "a site runs a version of PHP that gets no security updates any more",
+	"php-old":          "a site runs a version of PHP that is at its end of life",
 	"cron-failed":      "the last run of a cron job has failed",
 	"cron-stopped":     "no cron job of a site starts at its time, systemd reports a problem with one, or one was due and no run is recorded",
 	"redis-down":       "an instance of Redis does not run",

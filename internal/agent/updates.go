@@ -95,10 +95,12 @@ type packageManager struct {
 	outdated      func(apt.Repo) (bool, error)
 	candidates    func(context.Context, sysrun.Runner, apt.Repo, ...string) error
 	removeRepo    func(apt.Repo) error
+	found         func(context.Context, sysrun.Runner, ...string) (map[string]apt.Candidate, error)
+	built         func(context.Context, apt.Candidate) (time.Time, error)
 }
 
 func realPackages() packageManager {
-	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Unmet, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo, apt.Repo.Outdated, apt.CheckCandidates, apt.RemoveRepo}
+	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Unmet, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo, apt.Repo.Outdated, apt.CheckCandidates, apt.RemoveRepo, apt.Candidates, apt.Sury.Built}
 }
 
 // updatesRecord is what the agent remembers about the lists of packages.
@@ -114,6 +116,8 @@ type updatesRecord struct {
 	Keys        time.Time // when the keys were last looked at
 	KeyProblems []api.SourceProblem
 	OldKeys     map[string]apt.Key // those that end soon, by repository
+
+	PHP map[string]phpBuild `json:",omitempty"` // by version, see noteBuilds
 }
 
 // updatesRun is an installation, in updatesRunFile.
@@ -238,6 +242,8 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 			slog.Info("looking for updates later, because another program reads the lists of packages")
 		} else if err != nil {
 			return err
+		} else {
+			a.noteBuilds(ctx)
 		}
 	}
 	// So that the first page after a change does not wait for apt.
@@ -287,6 +293,7 @@ func (a *Agent) lookForUpdates(ctx context.Context, _ struct{}, p rpc.Progress) 
 	} else if err != nil {
 		return none, err
 	}
+	a.noteBuilds(ctx)
 	record, err := a.loadUpdates()
 	if err != nil {
 		return none, err

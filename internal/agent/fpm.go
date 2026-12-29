@@ -569,6 +569,7 @@ func (a *Agent) listPHP(ctx context.Context, _ struct{}, _ rpc.Progress) (api.PH
 			list.Versions = append(list.Versions, v)
 		}
 	}
+	list.Packages = a.phpPackages(ctx, list.Versions)
 	// The list is of use without knowing this.
 	states, err := a.phpStates(ctx)
 	if err != nil {

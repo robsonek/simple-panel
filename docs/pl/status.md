@@ -180,7 +180,7 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `site-failed` | Ostatnia zmiana witryny się nie udała albo została przerwana |
 | `site-differs` | Witryna nie jest taka, jak zostawił ją panel |
 | `site-attention` | Coś innego w witrynie wymaga uwagi |
-| `php-old` | Witryna działa na wersji PHP, która nie dostaje już aktualizacji bezpieczeństwa |
+| `php-old` | Witryna działa na wersji PHP po końcu wsparcia (End of life) |
 | `cron-failed` | Ostatnie uruchomienie zadania crona się nie udało |
 | `cron-stopped` | Żadne zadanie crona witryny nie uruchamia się o swojej porze, systemd zgłasza problem z którymś z nich albo któreś miało się uruchomić, a nie ma zapisu żadnego uruchomienia |
 | `redis-down` | Redis witryny nie działa |

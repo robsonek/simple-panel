@@ -443,6 +443,15 @@ func httpsOnly(req *http.Request, via []*http.Request) error {
 // download returns a small file from an HTTPS server. The client must have
 // httpsOnly as its redirect policy.
 func download(ctx context.Context, client *http.Client, address string) ([]byte, error) {
+	data, err := downloadStart(ctx, client, address, maxKey+1)
+	if err == nil && len(data) > maxKey {
+		return nil, fmt.Errorf("download %s: larger than %d bytes", address, maxKey)
+	}
+	return data, err
+}
+
+// downloadStart returns no more than the first bytes of a file.
+func downloadStart(ctx context.Context, client *http.Client, address string, most int64) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
@@ -452,20 +461,20 @@ func download(ctx context.Context, client *http.Client, address string) ([]byte,
 	if req.URL.Scheme != "https" {
 		return nil, fmt.Errorf("%s is not an HTTPS address", address)
 	}
+	if most <= maxKey { // somebody wants a part. A server that knows no ranges sends all of it, which nobody reads
+		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", most-1))
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return nil, fmt.Errorf("download %s: %s", address, resp.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxKey+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, most))
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", address, err)
-	}
-	if len(data) > maxKey {
-		return nil, fmt.Errorf("download %s: larger than %d bytes", address, maxKey)
 	}
 	return data, nil
 }

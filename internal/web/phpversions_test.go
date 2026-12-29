@@ -78,7 +78,7 @@ func TestWhatIsWrongWithPHPIsSaid(t *testing.T) {
 		},
 		"Extensions": {
 			{func(l *api.PHPList) { l.Extensions, l.Outdated, l.Broken = nil, nil, nil }, "It is not known which extensions there are, and whether a version is complete."},
-			{func(l *api.PHPList) { delete(l.Extensions, "8.5") }, "PHP 8.5 Security fixes until 31 Dec 2029 , No sites Warning: Its extensions are not known."},
+			{func(l *api.PHPList) { delete(l.Extensions, "8.5") }, "PHP 8.5 Security support until 31 Dec 2029 , No sites Warning: Its extensions are not known."},
 		},
 		"Outdated": {
 			{func(l *api.PHPList) { l.Outdated = nil }, "It is not known whether all sites use the extensions of their PHP."},
@@ -107,7 +107,7 @@ func TestWhatIsWrongWithPHPIsSaid(t *testing.T) {
 		}
 	}
 	for field := range reflect.TypeFor[api.PHPList]().Fields() {
-		if !slices.Contains([]string{"Versions", "Broken", "Extensions", "Outdated", "Ghostscript", "GhostscriptKnown"}, field.Name) {
+		if !slices.Contains([]string{"Versions", "Broken", "Extensions", "Outdated", "Ghostscript", "GhostscriptKnown", "Packages"}, field.Name) {
 			t.Errorf("what does the page say if %s is bad?", field.Name)
 		}
 	}
@@ -117,7 +117,7 @@ func TestWhatIsWrongWithPHPIsSaid(t *testing.T) {
 func TestAllStatesOfAVersionTogether(t *testing.T) {
 	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	site := store.Site{Spec: api.SiteSpec{Domain: domain("a.example")}}
-	for v, support := range map[string]string{"8.5": "", "8.2": "Support ends soon", "8.1": "Not supported any more"} {
+	for v, support := range map[string]string{"8.5": "", "8.2": "Support ends soon", "8.1": "End of life since 31 Dec 2025"} {
 		for mask := range 8 {
 			there, broken, used := mask&1 > 0, mask&2 > 0, mask&4 > 0
 			for doing, job := range map[string]*phpJob{"": nil, "A job waits": {Job: store.Job{Status: store.JobQueued}}, "Installing": {Job: store.Job{Status: store.JobRunning, NewJob: store.NewJob{Op: api.OpPHPInstall}}},
@@ -196,7 +196,7 @@ func TestAllStatesOfAVersionTogether(t *testing.T) {
 // The last day with fixes is no day without them.
 func TestTheLastDayOfAVersion(t *testing.T) {
 	last := version("8.4").EOL()
-	for now, want := range map[time.Time]string{last.Add(-time.Second): "Support ends soon", last: "Support ends soon", last.Add(24*time.Hour - time.Second): "Support ends soon", last.Add(24 * time.Hour): "Not supported any more"} {
+	for now, want := range map[time.Time]string{last.Add(-time.Second): "Support ends soon", last: "Support ends soon", last.Add(24*time.Hour - time.Second): "Support ends soon", last.Add(24 * time.Hour): "End of life since 31 Dec 2028"} {
 		if row := phpRowOf(version("8.4"), *fullPHP(), nil, nil, now); len(row.Labels) != 1 || texts.InEnglish(row.Labels[0].Label) != want {
 			t.Errorf("%s: %+v, want %s", now, row.Labels, want)
 		}
@@ -316,7 +316,7 @@ func TestManySitesOfAVersion(t *testing.T) {
 		p.activeSite(string(rune('a'+i))+".example", "php", "8.4")
 	}
 	row := p.get("/php").element("php-8.4")
-	if text := row.outsideFolds(); !strings.Contains(text, "Security fixes until 31 Dec 2028 6 sites 1 extension that is always there") || !strings.Contains(row.text(), "f.example") || !strings.Contains(row.body, `<a href="/sites/6">f.example</a>`) {
+	if text := row.outsideFolds(); !strings.Contains(text, "Security support until 31 Dec 2028 6 sites 1 extension that is always there") || !strings.Contains(row.text(), "f.example") || !strings.Contains(row.body, `<a href="/sites/6">f.example</a>`) {
 		t.Errorf("six: %s", row.body)
 	}
 	p.mu.Lock()
@@ -391,12 +391,29 @@ func TestTheWaysOfThePagePHP(t *testing.T) {
 	list.Versions = nil
 	p.mu.Unlock()
 	p.finish(store.JobSucceeded, "")
-	if text := p.get("/php").outsideFolds(); strings.Contains(text, "PHP 7.4") || !strings.Contains(text, "3 versions without security fixes") {
+	if text := p.get("/php").outsideFolds(); strings.Contains(text, "PHP 7.4") || !strings.Contains(text, "3 versions at their end of life") {
 		t.Errorf("%s", text)
 	}
 	p.post("/php/install", "php", "7.4")
-	if text := p.get("/php").outsideFolds(); !strings.Contains(text, "PHP 7.4 A job waits") || !strings.Contains(text, "2 versions without security fixes") {
+	if text := p.get("/php").outsideFolds(); !strings.Contains(text, "PHP 7.4 A job waits") || !strings.Contains(text, "2 versions at their end of life") {
 		t.Errorf("%s", text)
+	}
+}
+
+// The sentence about the maintainer of the packages is for a server that has some of these versions to offer. One without the
+// repository of PHP has none.
+func TestWhoCarriesFixesOverIsOnlySaidWithSuchPackages(t *testing.T) {
+	const says = "The maintainer of the packages still carries security fixes over"
+	list := fullPHP()
+	p := phpServer(t, list)
+	for v, want := range map[string]bool{"8.4": false, "8.3": false, "7.4": true} {
+		p.mu.Lock()
+		list.Packages = map[string]api.PHPPackage{v: {Version: v + ".9"}}
+		p.mu.Unlock()
+		text := p.get("/php").text()
+		if strings.Contains(text, says) != want || !strings.Contains(text, "PHP itself no longer supports them.") || !strings.Contains(text, v+".9") {
+			t.Errorf("with a package of %s: %q", v, text)
+		}
 	}
 }
 
@@ -437,7 +454,7 @@ func TestThePHPPageInAnotherLanguage(t *testing.T) {
 	onServer(func() {
 		list.Broken, list.Versions = []ident.PHPVersion{version("8.4"), version("8.3")}, []ident.PHPVersion{version("8.4"), version("8.1"), version("8.2")}
 	})
-	look("broken and lacking", "ｉｓ ｎｏｔ ｃｏｍｐｌｅｔｅ", "ｉｓ ｎｏｔ ｏｎ ｔｈｉｓ ｓｅｒｖｅｒ", "Ｎｏｔ ｓｕｐｐｏｒｔｅｄ ａｎｙ ｍｏｒｅ")
+	look("broken and lacking", "ｉｓ ｎｏｔ ｃｏｍｐｌｅｔｅ", "ｉｓ ｎｏｔ ｏｎ ｔｈｉｓ ｓｅｒｖｅｒ", "Ｅｎｄ ｏｆ ｌｉｆｅ ｓｉｎｃｅ")
 	onServer(func() { list.Versions = append(list.Versions, version("8.5")); list.Outdated = nil })
 	for _, post := range [][]string{{"/php/install", "php", "8.3"}, {"/php/extensions/add", "php", "8.5", "extension", "soap"}} {
 		res := p.post(post[0], post[1:]...)
