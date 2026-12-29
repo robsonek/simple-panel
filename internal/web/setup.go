@@ -65,7 +65,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 	codes, account, err := s.Auth.RedeemSetupToken(ctx, r.PathValue("token"), form.Login, password, r.PostForm.Get("code"))
 	if err == nil {
 		s.audit(r, actor(account), action, actor(account), resultOK)
-		return s.render(w, r, http.StatusOK, "recovery", "Save your recovery codes", codes)
+		return s.render(w, r, http.StatusOK, "recovery", texts.Of("recovery.title"), codes)
 	}
 	fields := map[error]string{
 		auth.ErrInvalidLogin: "login", auth.ErrLoginTaken: "login",
@@ -88,7 +88,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 
 func setupError(err error) error {
 	if errors.Is(err, auth.ErrSetupToken) {
-		return &statusError{http.StatusNotFound, "This link is no longer valid. A link works once, for 30 minutes. Create a new one on the server."}
+		return &statusError{http.StatusNotFound, texts.Of("setup.link_gone")}
 	}
 	return err
 }
@@ -115,9 +115,9 @@ func (s *server) renderSetup(w http.ResponseWriter, r *http.Request, status int,
 	}
 	form.QR = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()))
 
-	title := "Create your account"
+	title := texts.Of("setup.title")
 	if form.Reset {
-		title = "Reset your account"
+		title = texts.Of("setup.title_reset")
 	}
 	return s.render(w, r, status, "setup", title, form)
 }

@@ -30,7 +30,7 @@ func (s *server) renderLogin(w http.ResponseWriter, r *http.Request, status int,
 	if form.Passkeys, form.Elsewhere, err = s.Auth.PasskeysWork(r.Context(), placeOf(r)); err != nil {
 		return err
 	}
-	return s.render(w, r, status, "login", "Sign in", form)
+	return s.render(w, r, status, "login", texts.Of("login.title"), form)
 }
 
 func (s *server) loginPage(w http.ResponseWriter, r *http.Request) error {
