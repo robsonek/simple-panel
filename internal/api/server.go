@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
@@ -127,6 +128,9 @@ func CheckGateExcept(networks []netip.Prefix) error {
 	for _, network := range networks {
 		if network.Overlaps(loopback4) || network.Overlaps(loopback6) { // from there, only sites could come
 			return ident.Rule("%s has addresses of this server itself in it, 127.0.0.1 or ::1. Nobody opens the panel from there", network)
+		}
+		if slices.ContainsFunc(cloudflare.BuiltIn(), network.Overlaps) {
+			return ident.Rule("%s has addresses of Cloudflare in it, so nobody who comes through its proxy would be asked", network)
 		}
 	}
 	return nil

@@ -150,6 +150,7 @@
   "gate_hint": "Almeno 12 caratteri. In seguito non può essere mostrata.",
   "ask_gate": "Verrà impostata la password davanti al pannello, con il nome utente {user}.",
   "gate_except": "A questi indirizzi non viene chiesta",
+  "gate_except_unseen": "Indirizzi e intervalli come `192.0.2.7`, `198.51.100.0/24` o `2001:db8::/32`, separati da spazi o da righe. Dietro il proxy di Cloudflare o attraverso un tunnel il pannello non vede il tuo indirizzo, quindi lì non funziona.",
   "gate_not_asked": {"one": "A {n} indirizzo o intervallo non viene chiesta.", "many": "A {n} indirizzi e intervalli non viene chiesta.", "other": "A {n} indirizzi e intervalli non viene chiesta."},
   "gate_keep_hint": "Almeno 12 caratteri. Lascia vuoto per mantenere quella attuale, che non può essere mostrata.",
   "ask_gate_except": "Da questi indirizzi la password davanti al pannello non verrà più chiesta a nessuno: {addresses}.",

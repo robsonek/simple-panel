@@ -34,10 +34,6 @@ server {
     # name as the client sent it, even with line breaks.
     error_log /dev/null;
 
-    # The visitor of a request that comes from Cloudflare. Whatever goes by an address below,
-    # in the logs and in the panel, goes by his. Nobody else is believed.
-    include /etc/simple-panel/nginx/cloudflare-trust.conf;
-
     default_type text/plain;
     if ($panel_name = 0) {
         return 421 "This is not the address of the panel.\n";

@@ -158,6 +158,7 @@
   "gate_hint": "Au moins 12 caractères. Il ne pourra pas être affiché plus tard.",
   "ask_gate": "Cela définit le mot de passe devant le panneau, avec le nom d’utilisateur {user}.",
   "gate_except": "Il n’est pas demandé à ces adresses",
+  "gate_except_unseen": "Des adresses et des plages comme `192.0.2.7`, `198.51.100.0/24` ou `2001:db8::/32`, séparées par des espaces ou des retours à la ligne. Derrière le proxy de Cloudflare ou à travers un tunnel, le panneau ne voit pas votre adresse, donc cela n’y fonctionne pas.",
   "gate_not_asked": {"one": "Il n’est pas demandé à {n} adresse ou plage.", "many": "Il n’est pas demandé à {n} adresses et plages.", "other": "Il n’est pas demandé à {n} adresses et plages."},
   "gate_keep_hint": "Au moins 12 caractères. Laissez vide pour garder l’actuel, qui ne peut pas être affiché.",
   "ask_gate_except": "Depuis ces adresses, le mot de passe devant le panneau n’est plus demandé à personne : {addresses}.",

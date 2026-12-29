@@ -537,42 +537,12 @@ func checkGateExcept(t *testing.T, b *browser) {
 	a := b.post(t, "/server/gate", form)
 	look("two addresses", map[*browser]int{first: 200, second: 200, other: 401, other6: 200})
 	b.jobSucceeds(t, "more addresses", a) // whose password still counts
-
-	// Behind Cloudflare, the visitor counts and not its address. Only Cloudflare is believed about that.
-	claims := func(when string, want int, headers ...string) {
-		t.Helper()
-		eventually(t, fmt.Sprintf("%s: the status %d", when, want), func() bool {
-			a, err := other.try("GET", "/login", nil, headers...)
-			return err == nil && a.status == want
-		})
-	}
-	claims("somebody claims to come from the first address", 401, "CF-Connecting-IP", clientIP(11), "X-Real-IP", clientIP(11), "X-Forwarded-For", clientIP(11))
-	const trust = "/etc/simple-panel/nginx/cloudflare-trust.conf"
-	present, err := os.ReadFile(trust)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reread := func(content string) {
-		t.Helper()
-		if err := os.WriteFile(trust, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
+	// Only the connection counts, whatever somebody says about himself.
+	for _, header := range []string{"CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For"} {
+		if a := other.get(t, "/login", header, clientIP(11)); a.status != 401 {
+			t.Errorf("with a %s of somebody who is not asked: %d", header, a.status)
 		}
-		mustRun(t, "nginx", "reload")
 	}
-	reread("set_real_ip_from " + clientIP(14) + ";\n" + string(present)) // as if Cloudflare had it
-	claims("Cloudflare says that he comes from the first address", 200, "CF-Connecting-IP", clientIP(11))
-	claims("Cloudflare says that he comes from another one", 401, "CF-Connecting-IP", "192.0.2.99")
-	mustRun(t, "access", "allow", clientIP(2), "192.0.2.99")
-	claims("others cannot reach the panel", 403, "CF-Connecting-IP", clientIP(11))
-	claims("he can", 401, "CF-Connecting-IP", "192.0.2.99")
-	mustRun(t, "access", "allow", "--any")
-	log, err := os.ReadFile("/var/log/simple-panel/nginx/panel-access.log")
-	if err != nil || !strings.Contains(string(log), "\n192.0.2.99 [") {
-		t.Errorf("the log does not have the visitor: %v", err)
-	}
-	reread(string(present))
-	claims("Cloudflare has another address again", 401, "CF-Connecting-IP", clientIP(11))
-
 	other.gate = b.gate
 	look("with the password", map[*browser]int{other: 200})
 }

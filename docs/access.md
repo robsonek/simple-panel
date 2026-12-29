@@ -191,7 +191,7 @@ If you often come from the same addresses, for example at home and in the office
 
 This list has nothing to do with `sudo simple-panel access allow`, which lets only some addresses reach the panel at all.
 
-If the name of the panel goes through the proxy of Cloudflare, the address of the visitor counts for both, and not that of Cloudflare. Cloudflare can then read all that you send to the panel, also your password.
+If the name of the panel is at Cloudflare, leave its proxy off ("DNS only"): the panel only sees the addresses of Cloudflare behind it, so neither works, and the wrong passwords of strangers can block you.
 
 A server that had the password before version 0.7 keeps it until you remove it.
 

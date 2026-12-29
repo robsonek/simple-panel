@@ -158,6 +158,7 @@
   "gate_hint": "Co najmniej 12 znaków. Później nie będzie można go wyświetlić.",
   "ask_gate": "To ustawia hasło przed panelem, z nazwą użytkownika {user}.",
   "gate_except": "Te adresy nie są o nie pytane",
+  "gate_except_unseen": "Adresy i zakresy, na przykład `192.0.2.7`, `198.51.100.0/24` lub `2001:db8::/32`, oddzielone spacjami albo w osobnych wierszach. Za proxy Cloudflare albo przez tunel panel nie widzi Twojego adresu, więc tam to nie działa.",
   "gate_not_asked": {"one": "{n} adres lub zakres nie jest o nie pytany.", "few": "{n} adresy lub zakresy nie są o nie pytane.", "many": "{n} adresów lub zakresów nie jest o nie pytanych.", "other": "{n} adresu lub zakresu nie jest o nie pytane."},
   "gate_keep_hint": "Co najmniej 12 znaków. Zostaw puste, aby zachować obecne, którego nie można wyświetlić.",
   "ask_gate_except": "Z tych adresów nikt nie będzie już pytany o hasło przed panelem: {addresses}.",

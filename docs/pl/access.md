@@ -189,7 +189,7 @@ Jeśli często łączysz się z tych samych adresów, na przykład z domu i z bi
 
 Ta lista nie ma nic wspólnego z `sudo simple-panel access allow`, które w ogóle dopuszcza do panelu tylko niektóre adresy.
 
-Jeśli nazwa panelu przechodzi przez proxy Cloudflare, w obu przypadkach liczy się adres odwiedzającego, a nie adres Cloudflare. Cloudflare może wtedy odczytać wszystko, co wysyłasz do panelu, także Twoje hasło.
+Jeśli nazwa panelu jest w Cloudflare, zostaw proxy wyłączone („DNS only”): panel widzi za nim tylko adresy Cloudflare, więc jedno i drugie nie działa, a błędne hasła obcych mogą zablokować także Ciebie.
 
 Jeśli ktoś ręcznie zmienił plik nginx dla panelu, panel niczego tu nie zmienia i o tym mówi. Oba polecenia zapisują ten plik od nowa i podają jego nazwę.
 

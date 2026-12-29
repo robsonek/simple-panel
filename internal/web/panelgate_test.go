@@ -147,6 +147,8 @@ func TestAddressesThatAreNotAskedForThePassword(t *testing.T) {
 		"the server":      {"127.0.0.1", "Nobody opens the panel from there."},
 		"it within more":  {"192.0.2.7 0.0.0.0/1", "0.0.0.0/1 has addresses of this server itself in it"},
 		"the server, v6":  {"::/16", "Nobody opens the panel from there."},
+		"Cloudflare":      {"104.16.0.1", "104.16.0.1/32 has addresses of Cloudflare in it, so nobody who comes through its proxy would be asked."},
+		"more than that":  {"192.0.2.7 2606::/16", "2606::/16 has addresses of Cloudflare in it"},
 		"two halves":      {"::/1, 8000::/1", "Everybody with an IPv6 address would be left out."},
 		"far too many":    {manyAddresses(501), "At most 500 addresses and networks can be left out."},
 		"a line of nginx": {"192.0.2.7;}", "Invalid address"},
@@ -290,12 +292,14 @@ func TestTheListOfTheGateIsNotLostOnTheWay(t *testing.T) {
 func TestTheFormOfTheGateSuggestsWhereSomebodyIs(t *testing.T) {
 	p := newServerPanel(t)
 	p.settings.Access = &api.PanelAccess{}
+	const unseen = "The panel does not see your address behind the proxy of Cloudflare or through a tunnel, so this does not work there."
 	for address, want := range map[string]string{
 		"2001:db8:1:2:3:4:5:6": "You are using 2001:db8:1:2::/64 now.", "192.0.2.7": "You are using 192.0.2.7 now.",
+		"127.0.0.1": unseen, "::1": unseen, "104.16.0.1": unseen, "2606:4700::1": unseen,
 	} {
 		r := httptest.NewRequestWithContext(t.Context(), "GET", "/server", nil)
 		r.RemoteAddr = netip.AddrPortFrom(netip.MustParseAddr(address), 1234).String()
-		if text := p.send(r).text(); !strings.Contains(text, want) {
+		if text := p.send(r).text(); !strings.Contains(text, want) || strings.Contains(text, "You are using") != strings.Contains(want, "You are using") {
 			t.Errorf("%s: no %q", address, want)
 		}
 	}

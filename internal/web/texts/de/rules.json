@@ -69,6 +69,7 @@
   "many_left_out": {"one": "Höchstens {n} Adresse oder Netzwerk kann ausgenommen werden.", "other": "Höchstens {n} Adressen und Netzwerke können ausgenommen werden."},
   "gate_for_nobody": "Alle mit einer {kind}-Adresse wären ausgenommen. Entfernen Sie stattdessen das Passwort.",
   "gate_for_itself": "In {network} sind Adressen dieses Servers selbst enthalten, `127.0.0.1` oder `::1`. Von dort öffnet niemand das Panel.",
+  "gate_for_cloudflare": "In {network} sind Adressen von Cloudflare enthalten, also würde niemand gefragt, der über dessen Proxy kommt.",
   "given_twice": "{what} ist zweimal angegeben.",
   "covers_all": "Zusammen umfassen diese jede {kind}-Adresse, also könnte niemand mit einer solchen die Website öffnen.",
   "old_begins": "Der alte Pfad muss mit / beginnen.",

@@ -69,6 +69,7 @@
   "many_left_out": {"one": "Au plus {n} adresse ou réseau peut être dispensé.", "many": "Au plus {n} adresses et réseaux peuvent être dispensés.", "other": "Au plus {n} adresses et réseaux peuvent être dispensés."},
   "gate_for_nobody": "Quiconque a une adresse {kind} serait dispensé. Retirez plutôt le mot de passe.",
   "gate_for_itself": "{network} contient des adresses de ce serveur lui-même, `127.0.0.1` ou `::1`. Personne n’ouvre le panneau depuis là.",
+  "gate_for_cloudflare": "{network} contient des adresses de Cloudflare, donc il ne serait demandé à personne qui passe par son proxy.",
   "given_twice": "{what} est indiqué deux fois.",
   "covers_all": "Ensemble, ces entrées couvrent toutes les adresses {kind} : personne avec une telle adresse ne pourrait ouvrir le site.",
   "old_begins": "L’ancien chemin doit commencer par /.",
