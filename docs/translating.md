@@ -1,0 +1,85 @@
+# Translating the panel
+
+This page is for people who want to have the panel in another language. You need no knowledge of Go, but [Go itself](https://go.dev/doc/install), git and an editor. The panel offers a language only when all of it is translated, so begin only if you want to finish it, or with somebody else.
+
+## Adding a language
+
+1. Open an issue at GitHub that says which language you begin with, so that nobody else does the same work.
+2. Run `make language TAG=de` with the tag of your language. That makes the directory `internal/web/texts/de` with the file `language.json`. If the command says that there is no rule for the language, see [Plurals](#plurals).
+3. Fill in `language.json`, see [Names, dates and lists](#names-dates-and-lists).
+4. Translate the files in `internal/web/texts/en` one by one, into files of the same name in the directory of your language. `common.json`, `layout.json` and `login.json` are a good beginning, because their words are on many pages. The names on the left stay as they are, and so does the order.
+5. Run `make language TAG=de` again as often as you like. It names what is missing and what is wrong, and says how much is done.
+6. Look at the pages, see [Looking at the result](#looking-at-the-result).
+7. Send what you have as a pull request. That is the only way in: every translation is read before it becomes part of the program. A part of a language is welcome as well, because nobody sees it as long as `finished` is `no`.
+
+The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosing-language-tags): `de`, or `pt-BR` if the language of one country is meant, and `zh-Hans`, `zh-Hant`, `sr-Latn` or `sr-Cyrl` if it is written in two scripts. A browser that asks for `de-AT` gets `de`, and one that asks for `zh-TW` gets `zh-Hant`.
+
+## What a text can have
+
+| In the file | On the page |
+|---|---|
+| `{site}` | A value, such as the name of a site. It keeps its name, and can stand elsewhere in the sentence. |
+| `**never**` | Bold text. |
+| `` `sudo reboot` `` | A command, a path or a setting. It is never translated. |
+| `[the page Jobs](jobs)` | A link. Translate the words between `[` and `]`, and keep what is between `(` and `)`. |
+
+A translation has the same values, links and commands as the English text, or `make language` says what differs. There is no HTML, and no text begins or ends with a space. Bold text can be left out or added.
+
+Translate the meaning and not the words, and write as briefly as the English text does. Questions before something is changed or deleted need the most care: somebody confirms exactly what they say. If the English text is unclear or wrong, say so in an issue.
+
+## Plurals
+
+A text that depends on a number has a form for each kind of number that the language knows. English has two:
+
+```json
+"backups": {"one": "{n} backup", "other": "{n} backups"}
+```
+
+Your language can have others, by the [rules of Unicode](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html), and `make language` names them. Polish has four, for 1, 2, 5 and fractions:
+
+```json
+"backups": {"one": "{n} kopia", "few": "{n} kopie", "many": "{n} kopii", "other": "{n} kopii"}
+```
+
+Write all of them, also one that is only for fractions, and one that looks like another. `{n}` may be missing in a form for one single number ("a backup"), or in all forms.
+
+The rules are in `internal/web/texts/plurals.go`. If yours is not there, add it, with the examples of Unicode in `plurals_test.go`, or ask for it in an issue.
+
+## Names, dates and lists
+
+`language.json` is the only file that has to be complete from the beginning.
+
+| Name | What it is |
+|---|---|
+| `name` | How the language calls itself: "Deutsch", not "German". |
+| `direction` | `ltr`, or `rtl` if it is written from right to left. |
+| `finished` | `no` until the whole language is there and somebody has looked at it, and then `yes`. |
+| `months` | Twelve months, separated by spaces, short and in the form that they have in a date. If your language writes them as numbers, `1 2 3 4 5 6 7 8 9 10 11 12`. |
+| `day`, `time`, `lately` | The forms of a date, in any order: `{year}年{month}月{day}日`. In `time`, keep the word UTC: the browser writes its own time zone there. |
+| `and` | The end of a list: "a, b and c". |
+| `comma`, `semicolon` | What stands between the other things of a list. |
+| `sentences` | What stands between two sentences, which is a space in most languages. |
+| `thousands` | The sign in 1,240: a comma, a point, an apostrophe or a space at which no line ends (`\u00a0`, or the narrow `\u202f`). |
+
+Digits are 0 to 9 in every language.
+
+## What stays English
+
+These are not in the files, and a page in another language marks them for screen readers: messages of the server, the names and logs of jobs, commands, the audit log, mails, `simple-panel status` and this documentation. The names of programs such as nginx or MariaDB stay as well.
+
+## Looking at the result
+
+`make docs DEMO_LANGUAGE=de OUT=/tmp/de` makes a demo of the panel in your language, also when it is not finished. Open `/tmp/de/docs/demo/index.html` in a browser. What is missing is English there. The frame of the demo itself is always English.
+
+A panel on a server of your own shows the language with this. Build and install the package as the [README](../README.md) says, run `sudo systemctl edit simple-panel`, add these lines, and then run `sudo systemctl restart simple-panel`:
+
+```ini
+[Service]
+Environment=SIMPLE_PANEL_UNFINISHED_LANGUAGES=de
+```
+
+The language is then in the list on the page **Account**, as "not finished", and every browser that asks for it gets it.
+
+## When the panel changes
+
+A new text of the panel is missing in every translation at first. A test then fails for each language that is finished, so whoever adds the text adds it there as well, or asks for help in the pull request.

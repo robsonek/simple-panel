@@ -16,6 +16,11 @@ func (s *Service) Accounts(ctx context.Context) ([]store.Account, []store.Invita
 	return s.store.Accounts(ctx, now, now.Add(-sessionLife), now.Add(-sessionIdle))
 }
 
+// SetLanguage has all sessions of the account of a session, also later ones, in a language. The tag "" is for that of the browser.
+func (s *Service) SetLanguage(ctx context.Context, session *Session, tag string) error {
+	return s.store.SetLanguage(ctx, session.UserID, tag)
+}
+
 // DeleteAccount deletes an account, which ends its sessions at once, and the links for it. actor
 // is for the audit log. existed is false if there was only a link for a new account. waiting is
 // the number of jobs that the account has asked for and that are done nevertheless. The error

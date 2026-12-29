@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -319,4 +321,159 @@ func TestTwoLanguagesAtTheSameTime(t *testing.T) {
 		})
 	}
 	all.Wait()
+}
+
+// accountIn returns what a page of the panel is in for the account that is signed in, whatever the browser wants.
+func (p *panel) accountIn(accept string) string {
+	return p.get("/account", "Accept-Language", accept).language()
+}
+
+func TestTheLanguageOfAnAccount(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	choose := func(tag string) response { return p.post("/account/language", "language", tag) }
+	page := p.get("/account", "Accept-Language", "fr")
+	if row := page.rowOf("Language"); row != "As the browser Change" {
+		t.Errorf("before anybody has chosen: %q", row)
+	}
+	var tags []string
+	for n := range page.nodes() {
+		if n.Data == "option" {
+			tags = append(tags, attr(n, "value"))
+		}
+		if n.Data == "select" && has(n, "required") {
+			t.Error("a browser does not send the choice that has no value")
+		}
+	}
+	if !slices.Equal(tags, []string{"", "en", other.Tag}) {
+		t.Errorf("to choose from: %q", tags)
+	}
+
+	res := choose(other.Tag)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	said := p.get(res.Header.Get("Location"))
+	wantText(t, "after the choice", said, "Ｌａｎｇｕａｇｅ ｃｈａｎｇｅｄ.", other.Name+" (ｎｏｔ ｆｉｎｉｓｈｅｄ)")
+	p.wantAudit("admin | account.language | admin | " + clientIP + " | ok")
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("the choice counts more than the browser, and the page is in %q", got)
+	}
+	if got := p.get("/nothing", "Accept-Language", "en").language(); got != other.Tag {
+		t.Errorf("an error is in %q", got)
+	}
+
+	// It belongs to the account: another one has its own at the same time, and it is there after the next sign-in.
+	mine := p.cookie
+	totp := p.totp
+	p.account("bob")
+	p.signIn()
+	bobs := p.cookie
+	if got := p.accountIn(""); got != "en" {
+		t.Errorf("another account has %q", got)
+	}
+	p.cookie = mine
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("the first account has %q", got)
+	}
+	p.login, p.totp = "admin", totp
+	p.signIn()
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("after the next sign-in: %q", got)
+	}
+	p.post("/logout")
+	if got := p.get("/login", "Accept-Language", "en").language(); got != "en" {
+		t.Errorf("whoever has signed out gets the language of the browser, and not %q", got)
+	}
+
+	p.cookie = bobs
+	for name, res := range map[string]response{"unknown": choose("xx"), "a kind of it": choose("EN"), "none": p.post("/account/language")} {
+		if res.StatusCode != http.StatusUnprocessableEntity || res.errorAt("language") != "The panel does not have this language. Choose another one." {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+	choose("en")
+	if got := p.accountIn(other.Tag); got != "en" {
+		t.Errorf("English for a browser that wants another one: %q", got)
+	}
+	choose("")
+	if got := p.accountIn(other.Tag); got != other.Tag {
+		t.Errorf("as the browser: %q", got)
+	}
+}
+
+// The link of root for lost access takes everything else, but the language stays that of the account.
+func TestAResetKeepsTheLanguage(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	p.post("/account/language", "language", other.Tag)
+	token, err := p.Auth.CreateSetupToken(t.Context(), "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := p.Auth.PendingSetup(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.totp = pending.TOTP
+	if _, _, err := p.Auth.RedeemSetupToken(t.Context(), token, "admin", goodPassword, p.code()); err != nil {
+		t.Fatal(err)
+	}
+	p.signIn()
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("after a reset: %q", got)
+	}
+}
+
+// A version of the panel can lack a language that somebody has chosen in another one.
+func TestAChosenLanguageThatIsGone(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	p.post("/account/language", "language", other.Tag)
+	languages := p.languages
+	p.speaks(texts.English())
+	page := p.get("/account")
+	if page.StatusCode != 200 || page.language() != "en" || page.rowOf("Language") != "" {
+		t.Errorf("only English is left: %d in %q, with the row %q", page.StatusCode, page.language(), page.rowOf("Language"))
+	}
+	p.languages = append(p.languages, offer{texts.About{Tag: "yy", Name: "Y", Finished: true}, languages[1].ready})
+	if row := p.get("/account").rowOf("Language"); row != "As the browser Change" {
+		t.Errorf("others are left: %q", row)
+	}
+	p.languages = languages
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("it is back: %q", got)
+	}
+}
+
+// From right to left, but for what is the same everywhere.
+func TestALanguageFromRightToLeft(t *testing.T) {
+	p := signedIn(t)
+	other, err := makeUpLanguage("rtl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.speaks(texts.English(), other)
+	p.createSite("domain", "a.example", "kind", "static")
+	p.finish(store.JobSucceeded, "")
+	path := sitePath(p.site()) + "/settings"
+	page := p.get(path, "Accept-Language", other.Tag)
+	if !strings.Contains(page.body, `<html lang="pl-test" dir="rtl">`) {
+		t.Errorf("the page: %.200s", page.body)
+	}
+	if docs := p.get("/docs", "Accept-Language", other.Tag); !strings.Contains(docs.body, "<bdi>"+testVersion+"</bdi>") {
+		t.Error("a value has no direction of its own")
+	}
+	typed := 0
+	for n := range page.nodes() {
+		if attr(n, "type") == "text" || n.Data == "textarea" {
+			if typed++; attr(n, "dir") != "auto" {
+				t.Errorf("the field %s has the direction %q", attr(n, "name"), attr(n, "dir"))
+			}
+		}
+	}
+	if english := p.get(path); typed == 0 || strings.Contains(english.body, "dir=") && !strings.Contains(english.body, `lang="en" dir="ltr"`) || strings.Contains(english.body, "<bdi>") {
+		t.Errorf("%d fields; the English page: %.200s", typed, english.body)
+	}
+	p.cookie = nil
+	if again := p.get("/", "Accept-Language", other.Tag, "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate"); !strings.Contains(again.body, `<html lang="pl-test" dir="rtl">`) {
+		t.Errorf("the page that loads once more: %.200s", again.body)
+	}
 }

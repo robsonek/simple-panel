@@ -477,11 +477,13 @@ func anotherLanguage(t *testing.T) *texts.Language {
 }
 
 // madeUpLanguage makes it once: hundreds of states are looked at in it, some of them at the same time.
-var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) {
+var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) { return makeUpLanguage("ltr") })
+
+func makeUpLanguage(direction string) (*texts.Language, error) {
 	outside := regexp.MustCompile("\\{[^}]*\\}|`[^`]*`|\\]\\([^)]*\\)|[A-Za-z]+")
 	wide := func(text string) string {
 		return outside.ReplaceAllStringFunc(text, func(found string) string {
-			if strings.ContainsAny(found[:1], "{`]") {
+			if strings.ContainsAny(found[:1], "{`]") || found == "UTC" { // in place of which a browser writes its own time zone
 				return found
 			}
 			return strings.Map(func(r rune) rune { return r + 'Ａ' - 'A' }, found)
@@ -511,7 +513,7 @@ var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) {
 			}
 		}
 		if filepath.Base(path) == "language.json" { // whatever is written past the files looks as in English
-			page["direction"], page["finished"] = "ltr", "no" // which are no words
+			page["direction"], page["finished"] = direction, "no" // which are no words
 			for name, text := range map[string]string{"thousands": "\u00a0", "thousands_from": "10000", "decimal": ",", "size": "{number}\u00a0{unit}", "percent": "{number}\u00a0%", "quoted": "„{words}”"} {
 				page[name] = text
 			}
@@ -527,10 +529,10 @@ var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) {
 		return nil, err
 	}
 	return languages["pl-test"], nil
-})
+}
 
 // properNames are the same in every language.
-var properNames = []string{"simple-panel", "WordPress", "Laravel"}
+var properNames = []string{"simple-panel", "UTC", "WordPress", "Laravel"}
 
 // englishOn returns the words of a page in anotherLanguage that are not from the files. values are what else may be
 // there, such as the name of a site. The frame of the page is not looked at, and code never.

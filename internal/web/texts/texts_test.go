@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-const ownTexts = `{"name": "English", "direction": "ltr", "finished": "yes", "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "thousands": ",", "thousands_from": "1000", "decimal": ".", "size": "{number} {unit}", "size_units": "B KB MB GB TB", "size_unknown": "Unknown", "percent": "{number}%", "quoted": "\"{words}\""}`
+const ownTexts = `{"name": "English", "direction": "ltr", "finished": "yes", "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "comma": "{list}, {next}", "semicolon": "{list}; {next}", "sentences": "{sentence} {next}", "thousands": ",", "thousands_from": "1000", "decimal": ".", "size": "{number} {unit}", "size_units": "B KB MB GB TB", "size_unknown": "Unknown", "percent": "{number}%", "quoted": "\"{words}\""}`
 
-const polishTexts = `{"name": "Polski", "direction": "ltr", "finished": "no", "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "thousands": "\u00a0", "thousands_from": "10000", "decimal": ",", "size": "{number}\u00a0{unit}", "size_units": "B KB MB GB TB", "size_unknown": "Nieznany", "percent": "{number}%", "quoted": "„{words}”"}`
+const polishTexts = `{"name": "Polski", "direction": "ltr", "finished": "no", "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "comma": "{list}, {next}", "semicolon": "{list}; {next}", "sentences": "{sentence} {next}", "thousands": "\u00a0", "thousands_from": "10000", "decimal": ",", "size": "{number}\u00a0{unit}", "size_units": "B KB MB GB TB", "size_unknown": "Nieznany", "percent": "{number}%", "quoted": "„{words}”"}`
 
 // with makes the files of languages, each with the page p.
 func with(pages map[string]string) fstest.MapFS {
@@ -331,12 +331,17 @@ func TestTheTextsForDatesAndNumbers(t *testing.T) {
 		`thousands is "0"`:                                    {`"thousands": ","`, `"thousands": "0"`},
 		"nothing uses language.weeks":                         {`"thousands": ","`, `"thousands": ",", "weeks": "x"`},
 		"language.thousands is missing":                       {`, "thousands": ","`, ""},
-		"language.day needs each":                             {`"day": "{day} `, `"day": "{day} {day} `},
-		"language.and cannot have bold text":                  {`{list} and {last}`, `{list} and **{last}**`},
-		"language.and needs each":                             {`{list} and {last}`, `{list} and {list}`},
+		"language.months are not twelve":                      {`"Jan `, `"1 `},
+		"language.time does not say UTC":                      {`{clock} UTC`, `{clock}`},
+		"language.comma is what":                              {`"{list}, {next}"`, `"{next}, {list}"`},
+		"language.semicolon is what":                          {`"{list}; {next}"`, `"{list}; {next}."`},
+		"language.sentences is what":                          {`"{sentence} {next}"`, `"– {sentence}{next}"`},
 		"language.name is missing":                            {`"name": "English", `, ""},
 		`language.direction is "left"`:                        {`"ltr"`, `"left"`},
 		`language.finished is "soon"`:                         {`"yes"`, `"soon"`},
+		"language.day needs each":                             {`"day": "{day} `, `"day": "{day} {day} `},
+		"language.and cannot have bold text":                  {`{list} and {last}`, `{list} and **{last}**`},
+		"language.and needs each":                             {`{list} and {last}`, `{list} and {list}`},
 		"language.day cannot have bold text, code or a link":  {`"day": "{day} `, `"day": "[day](day) `},
 		"language.day cannot have bold text, code or a link ": {`"day": "{day} `, "\"day\": \"`{day}` "},
 		"language.time cannot have bold text, code or a link": {`{year}, {clock} UTC`, `[{year}](clock) UTC`},
@@ -394,8 +399,8 @@ func TestTheOwnTextsHaveNoForms(t *testing.T) {
 // The rules are for what is known to go wrong. What else cannot be written is found by writing it.
 func TestTheOwnTextsAreWrittenOnce(t *testing.T) {
 	for key := range own {
-		if slices.Contains([]string{"language.name", "language.direction", "language.finished"}, key) {
-			continue // see About: no page writes them as a text
+		if slices.Contains([]string{"language.name", "language.direction", "language.finished", "language.comma", "language.semicolon", "language.sentences"}, key) {
+			continue // no page writes them as a text
 		}
 		l := load(t, map[string]string{"en": `{}`})["en"]
 		l.entries[key].names = append(slices.Clone(l.entries[key].names), "x") // which nobody gives it
@@ -612,5 +617,41 @@ func TestTheNotesForTranslators(t *testing.T) {
 				t.Errorf("%s: the note begins with a value that the text does not have: %s", key, value[1])
 			}
 		}
+	}
+}
+
+// Some languages have no space between sentences, no word before the last of a list, and the year first.
+func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
+	files := with(map[string]string{"en": `{"a": "Of {what}.", "b": "Run ` + "`ls {what}`" + `."}`})
+	files["ja/language.json"] = &fstest.MapFile{Data: []byte(`{"name": "日本語", "direction": "ltr", "finished": "no", "months": "1 2 3 4 5 6 7 8 9 10 11 12", "day": "{year}年{month}月{day}日", "time": "{year}年{month}月{day}日 {clock} UTC", "lately": "{month}月{day}日 {clock}", "and": "{list}、{last}", "comma": "{list}、{next}", "semicolon": "{list}；{next}", "sentences": "{sentence}{next}", "thousands": ",", "thousands_from": "1000", "decimal": ".", "size": "{number} {unit}", "size_units": "B KB MB GB TB", "size_unknown": "?", "percent": "{number}%", "quoted": "「{words}」"}`)}
+	files["ja/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "{what}の。"}`)}
+	files["he/language.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("ltr", "rtl", "Polski", "עברית").Replace(polishTexts))}
+	files["he/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "של {what}."}`)}
+	languages, err := Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 3, 1, 5, 0, 0, time.UTC)
+	of := func(what any) Text { return Of("p.a", "what", what) }
+	for _, tt := range []struct {
+		tag  string
+		text Text
+		want string
+	}{
+		{"ja", Sentences(of(Day(at)), of(at)), `2026年12月3日の。<time datetime="2026-12-03T01:05:00Z">2026年12月3日 01:05 UTC</time>の。`},
+		{"ja", of([]string{"a", "b", "c"}), "a、b、cの。"},
+		{"ja", Lines(Commas([]Text{Verbatim("a"), Verbatim("b")}), Semicolons([]Text{Verbatim("a"), Verbatim("b")})), "a、b\na；b"},
+		{"ja", Of("p.b", "what", []string{"a", "b", "c"}), "Run <code>ls a, b and c</code>."}, // English as a whole
+		{"he", of("/var/www"), "של <bdi>/var/www</bdi>."},
+		{"he", of([]string{"a.example", "b.example"}), "של <bdi>a.example</bdi> i <bdi>b.example</bdi>."},
+		{"he", of(Verbatim("192.0.2.1:80")), "של <bdi>192.0.2.1:80</bdi>."},
+		{"he", of(of(Lately(at))), "של של 3 gru, 01:05.."},
+	} {
+		if got, err := languages[tt.tag].HTML(tt.text); string(got) != tt.want || err != nil {
+			t.Errorf("%s: %s, %v, want %s", tt.tag, got, err, tt.want)
+		}
+	}
+	if got, err := languages["he"].Plain(of("/var/www")); got != "של /var/www." || err != nil {
+		t.Errorf("without tags: %s, %v", got, err)
 	}
 }

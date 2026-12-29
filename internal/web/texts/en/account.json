@@ -29,6 +29,14 @@
   "wrong": "Wrong current password or code. Each code works once, so wait for a new one if you have just used it.",
   "wrong_with_passkey": "Wrong current password, or the panel does not accept this passkey here.",
 
+  "language": "Language",
+  "language_changed": "Language changed.",
+  "as_the_browser": "As the browser",
+  "unfinished_language": "{name} (not finished)",
+  "language_hint": "Messages of the server, the names of jobs, mails and the documentation stay English.",
+  "save_language": "Save",
+  "no_such_language": "The panel does not have this language. Choose another one.",
+
   "passkeys": "Your passkeys",
   "no_passkey": "None yet. With one you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code. [More about passkeys](more)",
   "unknown_passkey": "If you do not know one of these, remove it, and [read what else to do](what). A new password does not remove passkeys.",

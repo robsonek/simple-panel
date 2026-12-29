@@ -13,7 +13,7 @@ export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" {print $$2}' go.mod)
 export GOENV := off
 unexport GOPROXY GOSUMDB GONOSUMDB GONOSUMCHECK GOPRIVATE GONOPROXY GOINSECURE
 
-.PHONY: check fmt-check vet lint test race random browser-test vulncheck shellcheck actionlint verify-frontend deb docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet lint test race random browser-test vulncheck shellcheck actionlint verify-frontend deb docs language vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet lint test vulncheck shellcheck actionlint verify-frontend
 
@@ -88,6 +88,11 @@ deb:
 # VERSION is what the documentation says that it is about, which only a release gives.
 docs:
 	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg -demo-language '$(or $(DEMO_LANGUAGE),en)' '$(or $(OUT),dist/docs)'
+
+# For whoever translates the panel: TAG=de makes the directory of a language, or says what one that is there lacks and what is
+# wrong with it. See docs/translating.md.
+language:
+	go run ./internal/web/texts/translate '$(TAG)'
 
 vm-base:
 	test/vm/run.sh base

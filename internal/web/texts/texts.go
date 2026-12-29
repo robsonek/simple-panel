@@ -146,10 +146,10 @@ func OnlyEnglish(words string) Text {
 
 // Sentences has texts one after the other, each of them a sentence or more. It is for what only some of the time has to
 // be said as well, such as what helps, and never for pieces of a sentence. What is nil or empty is left out.
-func Sentences(all ...Text) Text { return join(" ", all) }
+func Sentences(all ...Text) Text { return join(sentences, all) }
 
 // Lines is Sentences with each text on a line of its own.
-func Lines(all ...Text) Text { return join("\n", all) }
+func Lines(all ...Text) Text { return join(lines, all) }
 
 // Point is Sentences for one point of a list within Lines, such as the question before a code: "- Stays: its settings." What
 // is before its first colon is its title.
@@ -170,12 +170,22 @@ func List(names []string) Text { return item{names} }
 
 // Commas has texts as "a, b, c", for a sentence that goes on with how many others there are. Semicolons is for those that
 // have commas.
-func Commas(all []Text) Text { return join(", ", all) }
+func Commas(all []Text) Text { return join(comma, all) }
 
 // Semicolons has texts as "a; b".
-func Semicolons(all []Text) Text { return join("; ", all) }
+func Semicolons(all []Text) Text { return join(semicolon, all) }
 
-func join(between string, all []Text) Text {
+// separator is what stands between several texts. What it looks like is in language.json.
+type separator int
+
+const (
+	sentences separator = iota
+	lines
+	comma
+	semicolon
+)
+
+func join(between separator, all []Text) Text {
 	some := make([]Text, 0, len(all))
 	for _, one := range all {
 		if one != nil && one != verbatim("") {
@@ -193,7 +203,7 @@ func join(between string, all []Text) Text {
 
 // joined are several texts.
 type joined struct {
-	between string
+	between separator
 	parts   []Text
 }
 
@@ -228,7 +238,7 @@ func inEnglish(english *Language, shown any, test bool) string {
 		for i, one := range several.parts {
 			words[i] = inEnglish(english, one, test)
 		}
-		return strings.Join(words, several.between)
+		return strings.Join(words, english.between[several.between])
 	}
 	words, err := english.Plain(shown)
 	if err == nil {
@@ -250,6 +260,7 @@ type Language struct {
 	About
 	entries map[string]*entry
 	lacks   []string
+	between map[separator]string
 }
 
 // Lacks returns the keys of the texts that are English because the language does not have them.
@@ -334,8 +345,7 @@ func (w *writer) words(words string) {
 func (w *writer) text(t Text) error {
 	switch t := t.(type) {
 	case verbatim:
-		w.words(string(t))
-		return nil
+		return w.apart("", string(t))
 	case onlyEnglish:
 		begin, end := "", ""
 		if w.html && w.language.Tag != source {
@@ -348,7 +358,7 @@ func (w *writer) text(t Text) error {
 	case commas:
 		for i, one := range t {
 			if i > 0 {
-				w.words(", ")
+				w.words(w.language.between[comma])
 			}
 			if err := w.text(one); err != nil {
 				return err
@@ -358,7 +368,7 @@ func (w *writer) text(t Text) error {
 	case *joined:
 		for i, one := range t.parts {
 			if i > 0 {
-				w.words(t.between)
+				w.words(w.language.between[t.between])
 			}
 			if err := w.text(one); err != nil {
 				return err
@@ -366,7 +376,7 @@ func (w *writer) text(t Text) error {
 		}
 		return nil
 	case item:
-		return w.value("", t.value)
+		return w.apart("", t.value)
 	case maker:
 		return t.write(w)
 	case *keyed:
@@ -434,7 +444,7 @@ func (w *writer) parts(parts []part, values map[string]any) error {
 			w.words(p.text)
 			continue
 		case value:
-			if err := w.value(p.text, values[p.text]); err != nil {
+			if err := w.apart(p.text, values[p.text]); err != nil {
 				return err
 			}
 			continue
@@ -470,6 +480,22 @@ func linkTarget(value any) (string, error) {
 		return "", errors.New("this is no address for a link") // which is not for the log
 	}
 	return target, nil
+}
+
+// apart is value for one that stands in a sentence. Where that is written from right to left, a domain, a path or an address
+// would be torn into pieces, so it has a direction of its own.
+func (w *writer) apart(name string, value any) error {
+	switch value.(type) {
+	case Text, time.Time, Day, Lately: // which are of the language themselves
+		return w.value(name, value)
+	}
+	if !w.html || w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice {
+		return w.value(name, value)
+	}
+	w.WriteString("<bdi>")
+	err := w.value(name, value)
+	w.WriteString("</bdi>")
+	return err
 }
 
 func (w *writer) value(name string, value any) error {
