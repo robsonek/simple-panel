@@ -63,7 +63,7 @@ type page struct {
 
 // pagesWithPasskey can have the block "confirm-passkey", which has to know whether the user has a passkey here. That is asked of the
 // database before the page is written, see pageTemplates, and for no other page.
-var pagesWithPasskey = []string{"account", "confirm", "sites_access", "sites_tls"}
+var pagesWithPasskey = []string{"account", "confirm", "server", "sites_access", "sites_tls"}
 
 // HasPasskey says whether the user can confirm something with a passkey here. If nobody knows, that is an error of the page, but only if
 // it comes to a field for a code.
