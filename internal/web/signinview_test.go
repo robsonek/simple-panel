@@ -59,7 +59,7 @@ func TestTheWaysInInAnotherLanguage(t *testing.T) {
 		look(what, fresh.post(link, fields...), 422)
 	}
 	fresh.authTimeout = time.Nanosecond
-	look("a busy server", fresh.post(link, "login", "admin", "password", goodPassword, "password2", goodPassword, "code", fresh.code()), http.StatusServiceUnavailable)
+	look("a busy server", fresh.post(link, "login", "admin", "password", goodPassword, "password2", goodPassword, "code", fresh.code()), http.StatusServiceUnavailable, "Ｔｈｅ ｓｅｒｖｅｒ ｉｓ ｂｕｓｙ.")
 	fresh.authTimeout = time.Minute
 	look("the codes", fresh.setup(link, "admin"), 200, "Ｃｏｐｙ ａｌｌ ｃｏｄｅｓ")
 	look("a reset", fresh.get(fresh.setupLink("admin")), 200, "Ｒｅｓｅｔ ｙｏｕｒ ａｃｃｏｕｎｔ")
@@ -96,6 +96,11 @@ func TestAResetSaysAllThatItTakes(t *testing.T) {
 	mine := p.cookie
 	link := p.setupLink("admin")
 	wantText(t, "reset", p.get(link), "Reset account", "replaces the password, the entry in the authenticator app and the recovery codes of admin , removes its passkeys and signs the account out everywhere")
+	for n := range p.get(link).nodes() {
+		if attr(n, "name") == "login" && (attr(n, "value") != "admin" || !has(n, "readonly")) {
+			t.Error("somebody can change the login of the account that he resets")
+		}
+	}
 	before := p.recovery[0]
 	res := p.setup(link, "admin")
 	if res.StatusCode != http.StatusOK || strings.Contains(res.text(), before) {
@@ -126,8 +131,9 @@ func TestSecretsStayOnTheirPage(t *testing.T) {
 	form := p.get(link)
 	wantText(t, "setup", form, "Create account")
 	codes := p.setup(link, "admin")
-	secrets := append(recoveryCode.FindAllString(codes.text(), -1), p.totp.Text(), strings.TrimPrefix(link, "/setup/"))
-	if len(secrets) != 12 {
+	// The page shows the secret in groups, and an app has it in one piece.
+	secrets := append(recoveryCode.FindAllString(codes.text(), -1), p.totp.Text(), groups(p.totp.Text()), strings.TrimPrefix(link, "/setup/"))
+	if len(secrets) != 13 || !strings.Contains(form.text(), groups(p.totp.Text())) {
 		t.Fatalf("%d secrets", len(secrets))
 	}
 	for name, page := range map[string]response{"the form": form, "the codes": codes} {
@@ -144,9 +150,18 @@ func TestSecretsStayOnTheirPage(t *testing.T) {
 	}
 	b := &passkeytest.Browser{Origin: panelOrigin}
 	p.login, p.password = "admin", goodPassword
+	for _, secret := range secrets { // people type them into the wrong field
+		if res := p.post("/login", "login", secret, "password", "x", "code", "0"); p.cookie != nil {
+			t.Fatalf("%d", res.StatusCode)
+		}
+		p.time = p.time.Add(16 * time.Minute)
+	}
 	p.signIn()
 	p.addPasskey(b, "iPhone")
-	later := p.get("/account").body + p.get("/login").body + p.get("/server/audit").body + strings.Join(p.audited(), "\n") + p.log.String()
+	later := p.get("/account").body + p.get("/login").body + p.get("/server/audit").body + strings.Join(p.audited(), "\n") + p.log.String() + p.failures.String()
+	if p.failures.String() == "" {
+		t.Error("no failure is recorded, so nothing was looked at")
+	}
 	for _, secret := range append(secrets, p.password) {
 		if strings.Contains(later, secret) {
 			t.Errorf("%q is somewhere else as well", secret)
