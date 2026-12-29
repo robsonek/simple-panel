@@ -283,11 +283,12 @@ func inEnglish(english *Language, shown any, test bool) string {
 // Language writes texts.
 type Language struct {
 	About
-	entries           map[string]*entry
-	lacks             []string
-	notes             map[string]string // of notesFile
-	outdated, unnoted []string
-	between           map[separator]string
+	entries                 map[string]*entry
+	lacks                   []string
+	notes                   map[string]string // of notesFile
+	gone, outdated, unnoted []string
+	aside                   map[string]*entry // the translations of outdated and unnoted, which no page shows
+	between                 map[separator]string
 }
 
 // Lacks returns the keys of the texts that are English because the language does not have them.
@@ -519,7 +520,8 @@ func linkTarget(value any) (string, error) {
 		return "", fmt.Errorf("a %T is no address", value)
 	}
 	inPanel := strings.HasPrefix(target, "/") && !strings.HasPrefix(target, "//") && !strings.ContainsAny(target, "\\\t\r\n")
-	if !inPanel && !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "https://") && !strings.HasPrefix(target, "http://") {
+	onTheSite := strings.HasPrefix(target, "../") // of the documentation, whose pages are files
+	if !inPanel && !onTheSite && !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "https://") && !strings.HasPrefix(target, "http://") {
 		return "", errors.New("this is no address for a link") // which is not for the log
 	}
 	return target, nil

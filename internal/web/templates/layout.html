@@ -50,7 +50,7 @@
     </nav>
     <div class="header-end">
       {{/* In a new tab, because what is typed into a form would be gone after the way back. */ -}}
-      {{with .Help}}<a class="header-help" href="{{docs .}}" target="_blank" rel="noopener"{{if ne language "en"}} hreflang="en" title="{{text "layout.help_in_english"}}"{{end}}>{{text "layout.help"}}<span class="visually-hidden"> {{text "layout.help_about"}}</span></a>{{end}}
+      {{with .Help}}<a class="header-help" href="{{docs .}}" target="_blank" rel="noopener">{{text "layout.help"}}<span class="visually-hidden"> {{text "layout.help_about"}}</span></a>{{end}}
       <details class="user-menu">
         <summary class="btn btn-sm"><span class="visually-hidden">{{text "layout.signed_in_as"}} </span><span class="user-name">{{.Session.Login}}</span></summary>
         <div class="user-menu-content">

@@ -74,7 +74,7 @@ The project is young. Many reviews and tests on real Debian machines have gone i
 4. Give each database a [new password](databases.md#a-lost-password), and change all other passwords that were in the files of the site.
 5. Update the application and its plugins before you turn the site on again. Otherwise it happens again.
 
-If the site has Redis, restore the databases and not only the files: that empties it. Sessions of the time before the break-in end with that.
+If the site has Redis, restore the databases as well and not only the files: only a restore of the databases empties Redis. Sessions of the time before the break-in end with that.
 
 Other sites cannot be read from there. But if one of them has the same hole or the same passwords, look at it as well.
 

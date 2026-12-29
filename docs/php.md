@@ -80,7 +80,12 @@ To have `mail()` start another program for all sites with this version of PHP, s
 echo 'sendmail_path = "/usr/bin/msmtp -t"' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
 ```
 
-The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose **Apply the settings again** there. A site can start other versions of PHP on the command line than its own. So as soon as one version has another program there, in `/etc/php/VERSION/cli`, or in `cgi` or `phpdbg` beside it if you have installed that, the panel leaves `mail()` on the command line alone for all versions, and with Postfix it waits without end where nothing is set. Write the file for each version then. A path to `/usr/sbin/sendmail` with other options than `-t` and `-i` counts as another program too, and with Postfix it waits without end. A `sendmail_path` in a file that you give to PHP with `-c` or `PHPRC` does not count: write `php -d sendmail_path="..."` in its place. Do the same with a PHP that is not from the packages, such as one in `/usr/local`: the panel does not know its settings.
+The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose **Apply the settings again** there.
+
+- **On the command line, one version decides for all,** because a site can start other versions of PHP there than its own. As soon as one has another program in `/etc/php/VERSION/cli`, or in `cgi` or `phpdbg` beside it if you have installed that, the panel leaves `mail()` on the command line alone for all versions. Where nothing is set, it then waits for Postfix without end. So write the second file for each version.
+- **Other options than `-t` and `-i` behind `/usr/sbin/sendmail` count as another program too,** and with Postfix it waits without end.
+- **A file that you give to PHP with `-c` or `PHPRC` does not decide:** a `sendmail_path` in it does not count. Write `php -d sendmail_path="..."` in its place.
+- **A PHP that is not from the packages,** such as one in `/usr/local`, needs the same `-d`, because the panel does not know its settings.
 
 ## If PHP cannot be updated
 

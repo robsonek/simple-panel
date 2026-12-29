@@ -13,7 +13,7 @@ export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" {print $$2}' go.mod)
 export GOENV := off
 unexport GOPROXY GOSUMDB GONOSUMDB GONOSUMCHECK GOPRIVATE GONOPROXY GOINSECURE
 
-.PHONY: check fmt-check vet lint test race random browser-test vulncheck shellcheck actionlint verify-frontend deb docs language vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet lint test race random browser-test vulncheck shellcheck actionlint verify-frontend deb docs language translated-docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet lint test vulncheck shellcheck actionlint verify-frontend
 
@@ -83,17 +83,22 @@ verify-frontend:
 deb:
 	ARCH='$(ARCH)' VERSION='$(VERSION)' OUT='$(OUT)' KEYRING='$(KEYRING)' scripts/build-deb.sh
 
-# The documentation as a site, with a demo of the panel, in dist/docs unless OUT is another directory. DEMO_LANGUAGE=xx makes the
-# demo in another language, to look at all pages of a translation. What is published has the English one.
+# The documentation as a site, with a demo of the panel, in dist/docs unless OUT is another directory. UNFINISHED=de
+# adds a language that is not finished, to look at its pages and its demo in docs/de. What is published has only finished ones.
 # VERSION is what the documentation says that it is about, which only a release gives.
 docs:
-	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg -demo-language '$(or $(DEMO_LANGUAGE),en)' '$(or $(OUT),dist/docs)'
+	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg -unfinished '$(UNFINISHED)' '$(or $(OUT),dist/docs)'
 
 # For whoever translates the panel: TAG=de makes the directory of a language, or says what one that is there lacks and what is
-# wrong with it. DONE="login backups.next" notes that these texts fit the present English ones,
-# and DONE=all that those without a note do. See docs/translating.md.
+# wrong with it. DONE=login notes that the texts of this file fit the present English ones, DONE=all that
+# all do, and DONE=login.title the same of a single one, which is the only way if its English one has changed since. See docs/translating.md.
 language:
 	go run ./internal/web/texts/translate -done '$(DONE)' '$(TAG)'
+
+# The same for the documentation: what a language lacks, what is wrong, and what has changed in English since. DONE="php sites" notes
+# that these pages fit the present English ones.
+translated-docs:
+	TAG='$(TAG)' DONE='$(DONE)' scripts/translated-docs.sh
 
 vm-base:
 	test/vm/run.sh base

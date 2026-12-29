@@ -8,7 +8,7 @@ This page is for people who want to have the panel in another language. You need
 2. Run `make language TAG=de` with the tag of your language. That makes the directory `internal/web/texts/de` with the file `language.json`. If the command says that there is no rule for the language, see [Plurals](#plurals).
 3. Fill in `language.json`, see [Names, dates and lists](#names-dates-and-lists).
 4. Translate the files in `internal/web/texts/en` one by one, into files of the same name in the directory of your language. `common.json`, `layout.json` and `login.json` are a good beginning, because their words are on many pages. The names on the left stay as they are, and so does the order.
-5. When a file is done, run `make language TAG=de DONE=login`, or `DONE="login account"` for several, or `DONE=all` for everything that has no note yet. That notes in `translated.json` which English texts yours were made from. Never write into that file yourself. A text without a note is shown in English.
+5. When a file is done, run `make language TAG=de DONE=login`, or `DONE="login account"` for several, or `DONE=all`. That notes in `translated.json`, for each text of the file that has no note yet, that it was made from the English files as they are in your copy at that moment. So do it **before you take over a newer version of the panel** with `git pull` or `git merge`: an English text that has changed on the way would otherwise count as the one that you have translated. Never write into that file yourself. A text without a note is shown in English.
 6. Run `make language TAG=de` as often as you like. It names what is missing, what is wrong and what is not noted, and says how much is done.
 7. Look at the pages, see [Looking at the result](#looking-at-the-result).
 8. Send what you have as a pull request. That is the only way in: every translation is read before it becomes part of the program. A part of a language is welcome as well, because nobody sees it as long as `finished` is `no`.
@@ -77,11 +77,11 @@ Digits are 0 to 9 in every language.
 
 ## What stays English
 
-These are not in the files, and a page in another language marks them for screen readers: messages of the server, logs of jobs, commands, the audit log, mails, `simple-panel status` and this documentation. The names of programs such as nginx or MariaDB stay as well.
+These are not in the files, and a page in another language marks them for screen readers: messages of the server, logs of jobs, commands, the audit log, mails and `simple-panel status`. The pages of the documentation are English until somebody translates them, see [The documentation](#the-documentation). The names of programs such as nginx or MariaDB stay as well.
 
 ## Looking at the result
 
-`make docs DEMO_LANGUAGE=de OUT=/tmp/de` makes a demo of the panel in your language, also when it is not finished. Open `/tmp/de/docs/demo/index.html` in a browser. What is missing is English there. The frame of the demo itself is always English.
+`make docs UNFINISHED=de OUT=/tmp/de` makes the site of the documentation with your language, also when it is not finished. Open `/tmp/de/docs/de/index.html` in a browser for the pages, and `/tmp/de/docs/de/demo/index.html` for a demo of the panel. What is missing is English there.
 
 A panel on a server of your own shows the language with this. Build and install the package as the [README](../README.md) says, run `sudo systemctl edit simple-panel`, add these lines, and then run `sudo systemctl restart simple-panel`:
 
@@ -94,6 +94,41 @@ The language is then in the list on the page **Account**, as "not finished", and
 
 ## When the panel changes
 
-A new text of the panel is missing in every translation at first, and one that has changed may say something else than its translation. The panel then shows it in English, because nobody may confirm something that is not what happens. `make language TAG=de` names both. Translate them, or see that your text still fits, and then note it: `make language TAG=de DONE=backups.next`, with the name of the file and of the text, or `DONE=backups` for a whole file. `DONE=all` does not note such a text, because somebody has to have looked at it.
+A new text of the panel is missing in every translation at first, and one that has changed may say something else than its translation. The panel then shows it in English, because nobody may confirm something that is not what happens. `make language TAG=de` names both. Translate them, or see that your text still fits, and then note it: `make language TAG=de DONE=backups.next`, with the name of the file and of the text. The command then shows the English words that this counts for. `DONE=backups` and `DONE=all` leave such a text alone, because somebody has to have looked at it.
+
+A text whose name is gone from the English file is shown nowhere any more. `make language` names it: delete it, or give it the new name.
 
 A test fails for each finished language as long as one of its texts is missing or behind. So whoever changes a text changes it there as well, or asks for help in the pull request.
+
+## The documentation
+
+The pages of the documentation are in `docs/`, and those of a language in a directory there: `docs/de/backups.md` is `docs/backups.md` in German. Begin with them once the texts of the panel are translated, because the pages name its tabs, buttons and fields. `releasing.md` and this page are only in English. The panel shows the pages that there are to everybody who has it in your language, and the English one, with a line that says so, for each that is missing.
+
+1. Translate the pages one by one, under the same names. `README.md` is the overview.
+2. Run `make translated-docs TAG=de`. It says which pages are missing and what is wrong with the others.
+3. When a page is done, run `make translated-docs TAG=de DONE=backups`, with several names as `DONE="backups sites"`. That notes in `docs/de/translated.json` from which English page yours was made. Never write into that file yourself. `DONE=all` notes every page that is not noted yet.
+
+**These are the same as in the English page, in the same order:** the headings with their level, and below each heading the blocks of code, the numbered lists, and the rows and columns of tables. Comments in a block of code can be translated. Commands, paths and settings within a sentence stay as they are. If a part of your page has more or fewer paragraphs or items of a list than the English one, the command says so. That can be right, but something may be missing.
+
+**Links stay as they are,** also what stands after the `#`: `[Eine Website wiederherstellen](backups.md#restoring-a-site)`. The headings of your page get the anchors of the English ones, the first the first one and so on. So a link leads to the same place in every language. GitHub does not know that: if you look at your page there, a link with a `#` leads to the top of the other page.
+
+**Names of the panel** are bold, and written exactly as the panel has them in your language: look for the English words in `internal/web/texts/en`, and take what stands under the same name in your files. Bold text that is no name ends with a punctuation mark, or begins with a small letter. What `simple-panel status`, a mail or a command says is English in every language, so quote it in English and say what it means.
+
+Each paragraph and each item of a list is one line in the file, however long it is. There is no HTML and there are no images.
+
+### When an English page changes
+
+A change of an English page does not wait for the translations, and no test fails because of it. From then on your page counts as behind, and a line at its top says that it may be out of date, with a link to the English page. That ends when somebody has looked at it: `make translated-docs TAG=de` lists such pages and shows which words have changed. Change your page, and note it by its name: `DONE=backups`. If the change means nothing for your page, note it as well. `DONE=all` leaves such pages out, so that no change is overlooked.
+
+If your page has a command, a path, a setting, an address or a bold name that is not in the present English page or in the panel any more, or if the English page has a new command, readers get the English page until yours is noted again. Nobody is to run an old command, for example for a restore.
+
+### When an English page gets another name or goes
+
+No translation has to be changed for that. Links to the old name become plain text in the translations, and `make translated-docs TAG=de` names the file that is left over.
+
+- **The page has another name:** until somebody renames the translation too, readers get the English page. To keep the translation, run `git mv docs/de/redis.md docs/de/valkey.md` for each language, and change the name of the page in its `translated.json`. This is the only change there by hand.
+- **The page is gone:** delete the file of each language as well, now or later.
+
+### Where your pages are shown
+
+The panel has them for everybody who uses it in your language. The site of the documentation has them in `docs/de/` with the next release once `finished` in `language.json` is `yes`, together with a demo in your language. Its home page is only in English.

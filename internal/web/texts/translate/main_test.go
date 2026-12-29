@@ -58,8 +58,8 @@ func TestTranslating(t *testing.T) {
 	write("ru/a.json", `{"x": "Odin", "z": {"one": "{n} f"}, "w": "x"}`)
 	write("ru/language.json", strings.NewReplacer(`"ltr"`, `"left"`, " UTC", "").Replace(string(own)))
 	// Everything at once, and what is missing beside it.
-	for _, wrong := range []string{"ru/a.json: z: it lacks the form few", `ru: a.x has [], and the English text ["{y}"]`, "a.w: there is no such text", "language.time does not say UTC", "language.direction"} {
-		look("ru", wrong, "a.json: 1 of 2 are missing: z", "b.json: all 1")
+	for _, wrong := range []string{"ru/a.json: z: it lacks the form few", `ru: a.x has [], and the English text ["{y}"]`, "language.time does not say UTC", "language.direction"} {
+		look("ru", wrong, "a.json: 1 of 2 are missing: z", "b.json: all 1", "nothing shows them: a.w")
 	}
 	write("ru/language.json", strings.Replace(string(own), `"yes"`, `"no"`, 1))
 	write("ru/a.json", `{"x": "Odin"}`)
@@ -72,6 +72,8 @@ func TestTranslating(t *testing.T) {
 	write("en/b.json", `{"x": "Three"}`)
 	look("ru", "", "b.json: all 1 have changed in English since", `DONE="b.x"`)
 	write("ru/language.json", string(own))
-	noting("ru", "all", "", "b.json: all 1 have changed in English since", "a test fails until") // nobody has looked at it
-	noting("ru", "b.x", "", "ru has 100%")
+	for _, done := range []string{"all", "b", "b.json a"} { // nobody has looked at it
+		noting("ru", done, "", "as they are here now: 0", "b.json: all 1 have changed in English since", "a test fails until")
+	}
+	noting("ru", "b.x", "", "as they are here now: 1", `b.x was behind. In English it is now: "Three"`, "ru has 100%")
 }

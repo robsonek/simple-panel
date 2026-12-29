@@ -204,11 +204,22 @@ func wrongUses(names map[string][]string, uses []textUse) (wrong []string) {
 
 func templateFiles(t *testing.T) map[string]string {
 	t.Helper()
-	all := map[string]string{}
 	paths, err := filepath.Glob("templates/*.html")
 	if err != nil || len(paths) < 30 {
 		t.Fatal(paths, err)
 	}
+	return readTemplates(t, paths...)
+}
+
+// siteTemplates are those of the site of the documentation and of the demo there, which has the same texts. Its home page is only in English.
+func siteTemplates(t *testing.T) map[string]string {
+	t.Helper()
+	return readTemplates(t, "../docs/site/page.html", "../docs/site/header.html", "../docs/demo/frame.html")
+}
+
+func readTemplates(t *testing.T, paths ...string) map[string]string {
+	t.Helper()
+	all := map[string]string{}
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -222,6 +233,9 @@ func templateFiles(t *testing.T) map[string]string {
 func TestEveryTextIsThereAndShown(t *testing.T) {
 	var uses []textUse
 	for name, content := range templateFiles(t) {
+		uses = append(uses, usesInTemplate(t, name, content)...)
+	}
+	for name, content := range siteTemplates(t) {
 		uses = append(uses, usesInTemplate(t, name, content)...)
 	}
 	inGo := 0
@@ -414,7 +428,9 @@ func seen(content string) (found []string) {
 }
 
 func TestNoTemplateHasEnglish(t *testing.T) {
-	for name, content := range templateFiles(t) {
+	all := templateFiles(t)
+	maps.Copy(all, siteTemplates(t))
+	for name, content := range all {
 		if found := englishIn(t, name, content); len(found) > 0 {
 			t.Errorf("%s.html has texts of its own, which belong into texts/en/%s.json: %q", name, name, found)
 		}

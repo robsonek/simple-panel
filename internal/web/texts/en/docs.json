@@ -1,6 +1,34 @@
 {
   "all_pages": "All pages of the documentation",
   "documentation": "Documentation",
-  "in_english": "The documentation is in English.",
-  "for_version": "For simple-panel {version}"
+  "not_translated": "There is no up-to-date translation of this page, so it is in English.",
+  "in_english": "[Read this page in English](english)",
+  "english_pages": "These are the English pages. [Go back to your language](page)",
+  "behind": "The English page has changed since this translation was made, so steps can be missing or wrong here. [Read the English page](english)",
+  "for_version": "For simple-panel {version}",
+  "link_to": "Link to: {heading}",
+
+  "site_home": "Home",
+  "site_demo": "Demo",
+  "site_source": "Source code",
+  "site_install": "Install",
+  "site_language": "Language:",
+  "site_version": "This is about simple-panel {version}. The panel on your server has the pages for its own version: choose Documentation in its menu.",
+  "site_no_version": "This is about a version of simple-panel that is not published yet.",
+
+  "demo_title": "{title} demo",
+  "demo_message": "This is a demo, so nothing happens. [Install the panel](installation)",
+  "demo_close": "Close",
+  "demo_notice": "Nothing happens here",
+  "demo_nothing": "This is a demo, so nothing happens.",
+  "demo_made_up": "All sites, names and numbers here are made up, and there is no server behind them.",
+  "demo_install": "The panel for a server of your own is installed with one command, see [Installation](installation).",
+  "demo_dashboard": "Back to the dashboard",
+  "demo_home": "Home page",
+
+  "chapter_first_steps": "First steps",
+  "chapter_sites": "Sites",
+  "chapter_step_by_step": "Step by step",
+  "chapter_backups": "Backups",
+  "chapter_server": "The server"
 }

@@ -251,9 +251,6 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 		"an error":          {p, "GET", "/test/error", []string{mark + "Words of the program.</span>"}},
 		"a failed restore":  {restoring.panel, "GET", missingPath, []string{`<p class="message mb-0">` + mark + `the agent says no</span></p>`}},
 		"the audit log":     {p, "GET", "/server/audit", []string{`<td lang="en"><code>login</code></td>`, `<td lang="en">ok</td>`}},
-		"the documentation": {p, "GET", "/docs", []string{"Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ.", `<article class="card" lang="en" dir="ltr">`,
-			`<h2 lang="en">`, `<ul lang="en">`}},
-		"the link to it": {p, "GET", "/account", []string{`hreflang="en" title="Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ"`}},
 	} {
 		page := tt.p.do(tt.method, tt.path, nil, "Accept-Language", other.Tag)
 		for _, want := range tt.other {
@@ -261,7 +258,7 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 				t.Errorf("%s, in %q: there is no %s: %s", what, page.language(), want, page.text())
 			}
 		}
-		if page := tt.p.do(tt.method, tt.path, nil); page.language() != "en" || strings.Contains(page.body, "<span lang=") || strings.Contains(page.body, "The documentation is in English") {
+		if page := tt.p.do(tt.method, tt.path, nil); page.language() != "en" || strings.Contains(page.body, "<span lang=") {
 			t.Errorf("%s: an English page needs no mark: %s", what, page.text())
 		}
 	}

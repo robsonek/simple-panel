@@ -1,27 +1,42 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Language.Tag}}"{{if eq .Language.Direction "rtl"}} dir="rtl"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{.Page.Title}} · simple-panel</title>
-<link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
+{{with .Original}}<link rel="canonical" href="{{.}}">
+{{end -}}
+{{range $i, $one := .Everywhere}}<link rel="alternate" hreflang="{{.Tag}}" href="{{.Link}}">
+{{if eq $i 0}}<link rel="alternate" hreflang="x-default" href="{{.Link}}">
+{{end}}{{end -}}
+<link rel="icon" href="{{.Assets}}icon.svg">
+<link rel="stylesheet" href="{{.Assets}}style.css">
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to the content</a>
+<a class="skip-link" href="#main">{{text "layout.skip"}}</a>
 {{template "header" .}}
 <div class="columns">
-<p class="jump"><a href="#pages">All pages of the documentation</a></p>
+<p class="jump"><a href="#pages">{{text "docs.all_pages"}}</a></p>
 <main id="main">
-{{.Page.HTML}}</main>
+{{if .Page.Behind -}}
+{{/* Links to what the translation does not have yet lead to its beginning. The warning stays in view while somebody scrolls, because
+     most links lead into the middle of a page. */ -}}
+{{range .Page.Added}}<span id="{{.}}"></span>{{end}}
+<p class="about warning" role="note">{{text "docs.behind" "english" .English}}</p>
+{{else if .English}}<p class="about">{{text "docs.in_english" "english" .English}}</p>
+{{else if ne .Page.Language .Language.Tag}}<p class="about">{{text "docs.not_translated"}}</p>
+{{end -}}
+{{if ne .Page.Language .Language.Tag}}<div lang="{{.Page.Language}}" dir="{{.Page.Direction}}">
+{{.Page.HTML}}</div>
+{{else}}{{.Page.HTML}}{{end}}</main>
 {{- $current := .Page}}
-<nav id="pages" aria-label="Documentation">
+<nav id="pages" aria-label="{{text "docs.documentation"}}">
   {{range .Chapters -}}
   <h2>{{.Title}}</h2>
   <ul>
     {{range .Pages -}}
-    <li><a href="{{.Link}}"{{if eq .Name $current.Name}} aria-current="page"{{end}}>{{.Title}}</a>
+    <li{{if ne .Language $.Language.Tag}} lang="{{.Language}}" dir="{{.Direction}}"{{end}}><a href="{{.Link}}"{{if eq .Name $current.Name}} aria-current="page"{{end}}>{{.Title}}</a>
       {{- if and (eq .Name $current.Name) .Sections}}
       <ul>
         {{range .Sections}}<li><a href="#{{.Anchor}}">{{.Title}}</a></li>
@@ -34,7 +49,7 @@
 </nav>
 </div>
 <footer><div>
-  <p>{{with .Version}}This is about simple-panel {{.}}. The panel on your server has the pages for its own version: choose Documentation in its menu.{{else}}This is about a version of simple-panel that is not published yet.{{end}}</p>
+  <p>{{with .Version}}{{text "docs.site_version" "version" .}}{{else}}{{text "docs.site_no_version"}}{{end}}</p>
 </div></footer>
 </body>
 </html>
