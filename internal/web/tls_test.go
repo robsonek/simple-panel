@@ -848,7 +848,7 @@ func TestCertificatesThatAreNotFromOutside(t *testing.T) {
 		"and failed":    {func(s *api.TLSState) { s.Certificate, s.Error = nil, "x" }, missing + " " + tlsFailed},
 		"no mode":       {func(s *api.TLSState) { s.Certificate, s.Mode = nil, "" }, missing},
 		"not there":     {func(s *api.TLSState) { *s = api.TLSState{} }, "Not known The site does not exist on the server, so it has no certificate."},
-		"by hand":       {func(s *api.TLSState) { s.Foreign = true }, foreign},
+		"by hand":       {func(s *api.TLSState) { s.Foreign, s.Warnings = true, []string{"The file names /etc/ssl/x."} }, foreign + " The panel does not know until when it is valid, or for which names. The file names /etc/ssl/x."},
 		"by hand alone": {func(s *api.TLSState) { s.Foreign, s.Certificate = true, nil }, foreign},
 	} {
 		p.state = p.inOrder(api.TLSLetsEncrypt)
@@ -923,6 +923,14 @@ func TestTheColorsOfACertificate(t *testing.T) {
 		change(&state)
 		if states := tlsStates(state, nil, []string{"a.example"}, p.time); states[0].Class != class {
 			t.Errorf("%+v, want %s", states, class)
+		}
+	}
+	// It needs somebody only if there is to be another one.
+	for mode, class := range map[string]string{api.TLSLetsEncrypt: "status-orange", api.TLSCustom: "status-orange", api.TLSSelfSigned: "status-secondary"} {
+		state := p.inOrder(api.TLSSelfSigned)
+		state.Mode = mode
+		if states := tlsStates(state, nil, []string{"a.example"}, p.time); len(states) != 1 || states[0].Class != class {
+			t.Errorf("%s: %+v, want %s", mode, states, class)
 		}
 	}
 }
