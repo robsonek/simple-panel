@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -52,12 +53,11 @@ func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress
 	if !setup.Finished {
 		return rpc.Conflict("this server is not set up yet")
 	}
-	was := setup.NoGate
 	setup.NoGate = auth == nil
 	host := panelVhostFile(setup)
 	if byHand, err := a.handmade(PanelVhost); err != nil {
 		return err
-	} else if byHand && was != setup.NoGate {
+	} else if byHand { // whatever it asks for, it need not be this password
 		return rpc.Conflict("somebody has changed " + PanelVhost + ", so the password in front of the panel was not changed. The page Server can write the file again")
 	}
 	record, err := a.setupRecord("NoGate", setup.NoGate)
@@ -76,13 +76,14 @@ func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress
 	if err != nil {
 		return err
 	}
-	open := false
 	finish := func() error {
-		if auth != nil {
-			return nil
+		if auth == nil {
+			// nginx does not read it any more, so it harms nobody if it stays.
+			if err := a.remove(PanelPasswords); err != nil {
+				slog.Warn("the password in front of the panel is not used any more, but its file is still there", "error", err)
+			}
 		}
-		open = true
-		return a.remove(PanelPasswords)
+		return nil
 	}
 	if !c.pending() {
 		return finish()
@@ -98,15 +99,15 @@ func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress
 		}
 		return a.reloadNginx(ctx)
 	}, finish)
-	if err != nil && open {
-		return rpc.Failed("nginx asks for no password in front of the panel any more, but "+PanelPasswords+" is still there: "+plain(err), err)
-	}
 	if err != nil {
 		return rpc.Failed("the password in front of the panel was not changed: "+plain(err), err)
 	}
-	if auth == nil {
+	switch {
+	case !unit.running():
+		p("This is saved, but nginx does not run now, so nobody can reach the panel")
+	case auth == nil:
 		p("nginx asks for no password in front of the panel any more")
-	} else {
+	default:
 		p("nginx asks for the new password now, also in pages that are open")
 	}
 	return nil

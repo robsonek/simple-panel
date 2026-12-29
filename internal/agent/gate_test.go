@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -15,7 +17,7 @@ func gateAuth(user, letter string) *api.BasicAuth {
 
 func (s *server) gate(auth *api.BasicAuth) error {
 	s.t.Helper()
-	_, err := s.changeGate(s.t.Context(), api.PanelGate{Auth: auth}, func(string) {})
+	_, err := s.changeGate(s.t.Context(), api.PanelGate{Auth: auth, Off: auth == nil}, func(string) {})
 	return err
 }
 
@@ -134,61 +136,113 @@ func TestAGateThatFailsStaysAsItWas(t *testing.T) {
 	}
 }
 
-// The server can lose its power after each file. When the agent starts, it makes the virtual host from the record, so the two
-// never contradict each other for long, and nginx never asks for a password that is not there.
-func TestAGateThatWasCutOff(t *testing.T) {
-	record := func(noGate bool) string {
-		if noGate {
-			return `{"NoGate": true, "Finished": true}`
+// The server can lose its power before each file and each program. nginx must never ask for a password that is not there, and
+// when the agent starts, the record and the virtual host must say the same again.
+func TestAGateThatIsCutOff(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		for cut := 1; ; cut++ {
+			s := installed(t)
+			next, now := gateAuth("team", "a"), "off"
+			if on {
+				s.write(SetupPath, `{"NoGate": true, "Finished": true}`)
+			} else {
+				s.write(PanelPasswords, "panel:x\n")
+				next, now = nil, "on"
+			}
+			if !s.RenewFiles(t.Context()) {
+				t.Fatalf("%+v", s.renewal)
+			}
+			moments, owner := 0, s.owner
+			reloaded := false
+			moment := func() {
+				if moments++; moments == cut {
+					panic("the power is gone")
+				}
+			}
+			s.owner = func(uid, gid int) (int, int) { moment(); return owner(uid, gid) }
+			s.before = func(line string) {
+				if strings.Contains(line, "systemctl show") {
+					return
+				}
+				moment()
+				reloaded = reloaded || strings.Contains(line, "reload-or-restart nginx")
+			}
+			finished := func() (finished bool) {
+				defer func() { finished = finished || recover() == nil }()
+				if err := s.gate(next); err != nil {
+					t.Error(err)
+				}
+				return true
+			}()
+			s.owner, s.before = owner, nil
+			when := fmt.Sprintf("it was %s, cut off at moment %d", now, cut)
+			password, err := s.exists(PanelPasswords)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if asks := strings.Contains(s.read(PanelVhost), asksForPassword); !password && (asks || !on && !reloaded) {
+				t.Errorf("%s: nginx asks for a password that is not there", when)
+			}
+			if !s.RenewFiles(t.Context()) {
+				t.Errorf("%s: %+v", when, s.renewal)
+			}
+			if after := s.gateNow(); after.Unclear || after.Gate != strings.Contains(s.read(PanelVhost), asksForPassword) {
+				t.Errorf("%s: %+v after the start", when, after)
+			}
+			if err := s.gate(next); err != nil { // the job once more
+				t.Errorf("%s: %v", when, err)
+			}
+			if on {
+				s.wantGate(when, "team")
+			} else {
+				s.wantGate(when)
+			}
+			if finished {
+				if cut < 6 {
+					t.Errorf("it was %s, and there are only %d moments", now, cut-1)
+				}
+				break
+			}
 		}
-		return `{"NoGate": false, "Finished": true}`
-	}
-	for name, c := range map[string]struct {
-		cut  func(*server)
-		on   bool
-		want string
-	}{
-		"on, after the password": {func(s *server) { s.write(PanelPasswords, "team:x\n") }, true, ""},
-		"on, after the record": {func(s *server) {
-			s.write(PanelPasswords, "team:x\n")
-			s.write(SetupPath, record(false))
-		}, true, "team"},
-		"off, after the record": {func(s *server) { s.write(SetupPath, record(true)) }, false, ""},
-	} {
-		s := installed(t)
-		s.write(SetupPath, record(c.on))
-		if !c.on {
-			s.write(PanelPasswords, "team:x\n")
-		}
-		if !s.RenewFiles(t.Context()) {
-			t.Fatalf("%+v", s.renewal)
-		}
-		if err := s.mark(nginxMarker, markApply); err != nil {
-			t.Fatal(err)
-		}
-		c.cut(s)
-		if !s.gateNow().Unclear {
-			t.Errorf("%s: it counts as certain", name)
-		}
-		if !s.RenewFiles(t.Context()) {
-			t.Errorf("%s: %+v", name, s.renewal)
-		}
-		s.wantGate(name, strings.Fields(c.want)...)
 	}
 }
 
 func TestTheGateLeavesTheWorkOfSomebodyAlone(t *testing.T) {
 	s := installed(t)
 	s.write(PanelPasswords, "panel:x\n")
-	mine := s.read(PanelVhost) + "# mine\n"
+	mine := strings.Replace(s.read(PanelVhost), asksForPassword, "\n", 1) // as somebody did it before there was a switch
 	s.write(PanelVhost, mine)
-	wantError(t, s.gate(nil), rpc.CodeConflict, "somebody has changed "+PanelVhost)
-	if s.read(PanelVhost) != mine || s.read(PanelPasswords) != "panel:x\n" || !s.gateNow().Gate || !s.gateNow().Unclear {
-		t.Errorf("something was changed: %+v", s.gateNow())
+	for name, auth := range map[string]*api.BasicAuth{"none": nil, "another": gateAuth("team", "a")} {
+		wantError(t, s.gate(auth), rpc.CodeConflict, "somebody has changed "+PanelVhost)
+		if s.read(PanelVhost) != mine || s.read(PanelPasswords) != "panel:x\n" || !s.gateNow().Gate || !s.gateNow().Unclear {
+			t.Errorf("%s: something was changed: %+v", name, s.gateNow())
+		}
 	}
-	// Another password needs no other virtual host.
-	if err := s.gate(gateAuth("team", "a")); err != nil || s.read(PanelVhost) != mine || !strings.HasPrefix(s.read(PanelPasswords), "team:") {
-		t.Errorf("another password: %v", err)
+}
+
+func TestWhatTheGateSaysAtTheEnd(t *testing.T) {
+	s := installed(t)
+	said := func(auth *api.BasicAuth) string {
+		var last string
+		if _, err := s.changeGate(t.Context(), api.PanelGate{Auth: auth, Off: auth == nil}, func(message string) { last = message }); err != nil {
+			t.Fatal(err)
+		}
+		return last
+	}
+	s.running["nginx.service"] = false
+	if got := said(gateAuth("team", "a")); !strings.Contains(got, "nginx does not run now") {
+		t.Errorf("nginx is stopped: %q", got)
+	}
+	s.running["nginx.service"] = true
+	if got := said(gateAuth("team", "b")); !strings.Contains(got, "asks for the new password now") {
+		t.Errorf("another password: %q", got)
+	}
+	// Its file harms nobody any more, so that it cannot be deleted is only worth a line in the log.
+	if err := errors.Join(os.Remove(s.at(PanelPasswords)), os.MkdirAll(s.at(PanelPasswords+"/x"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if got := said(nil); !strings.Contains(got, "asks for no password") || s.gateNow().Gate {
+		t.Errorf("its file stays: %q", got)
 	}
 }
 
@@ -201,6 +255,11 @@ func TestWhatTheGateRefuses(t *testing.T) {
 		wantError(t, err, rpc.CodeInvalid, "")
 		if strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s: the error has what was sent: %v", name, err)
+		}
+	}
+	for name, req := range map[string]api.PanelGate{"nothing": {}, "both": {Auth: gateAuth("team", "a"), Off: true}} {
+		if _, err := s.changeGate(t.Context(), req, func(string) {}); err == nil || !strings.Contains(err.Error(), "say either") || s.gateNow().Gate != true {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 	s.write(SetupPath, `{}`)

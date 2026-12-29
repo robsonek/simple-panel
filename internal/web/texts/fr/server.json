@@ -153,7 +153,6 @@
   "gate_unclear": "Il n’est pas certain que nginx le fasse en ce moment : quelqu’un a modifié son fichier, ou une modification a été interrompue.",
   "gate_then": "Désormais, personne ne voit la page de connexion sans ce nom d’utilisateur et ce mot de passe. Tous ceux qui ont un compte en ont besoin.",
   "gate_hint": "Au moins 12 caractères. Il ne pourra pas être affiché plus tard.",
-  "gate_changing": "Ce mot de passe est déjà en cours de modification. Réessayez quand ce sera terminé.",
   "ask_gate": "Cela définit le mot de passe devant le panneau, avec le nom d’utilisateur {user}.",
   "ask_gate_off": "Cela retire le mot de passe devant le panneau. Quiconque peut atteindre le panneau voit alors sa page de connexion, qui demande toujours un mot de passe et un code, ou une clé d’accès.",
   "notifications": "Notifications",

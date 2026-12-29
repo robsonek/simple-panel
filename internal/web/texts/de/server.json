@@ -145,7 +145,6 @@
   "gate_unclear": "Es ist nicht sicher, dass nginx das gerade tut: Jemand hat seine Datei geändert, oder eine Änderung wurde unterbrochen.",
   "gate_then": "Danach sieht niemand mehr die Anmeldung ohne diesen Benutzernamen und dieses Passwort. Alle, die ein Konto haben, brauchen sie.",
   "gate_hint": "Mindestens 12 Zeichen. Es kann später nicht angezeigt werden.",
-  "gate_changing": "Dieses Passwort wird bereits geändert. Versuchen Sie es noch einmal, sobald das beendet ist.",
   "ask_gate": "Das legt das Passwort vor dem Panel fest, mit dem Benutzernamen {user}.",
   "ask_gate_off": "Das entfernt das Passwort vor dem Panel. Alle, die das Panel erreichen können, sehen dann seine Anmeldung, die weiterhin nach einem Passwort und einem Code oder nach einem Passkey fragt.",
   "notifications": "Benachrichtigungen",

@@ -145,7 +145,6 @@
   "gate_unclear": "No es seguro que nginx lo haga ahora: alguien ha cambiado su archivo o se interrumpió un cambio.",
   "gate_then": "A partir de entonces, nadie ve la página para iniciar sesión sin este nombre de usuario y esta contraseña. Los necesitan todos los que tienen una cuenta.",
   "gate_hint": "Al menos 12 caracteres. Después no se puede mostrar.",
-  "gate_changing": "Ya se está cambiando esta contraseña. Vuelve a intentarlo cuando eso termine.",
   "ask_gate": "Esto establece la contraseña antes del panel, con el nombre de usuario {user}.",
   "ask_gate_off": "Esto quita la contraseña antes del panel. Todo el que pueda llegar al panel ve entonces la página para iniciar sesión, que sigue pidiendo una contraseña y un código, o una llave de acceso.",
   "notifications": "Notificaciones",

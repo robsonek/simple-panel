@@ -145,7 +145,6 @@
   "gate_unclear": "Non è certo che nginx lo faccia in questo momento: qualcuno ha modificato il suo file oppure una modifica è stata interrotta.",
   "gate_then": "Dopo questa modifica nessuno vede la pagina di accesso senza questo nome utente e questa password. Servono a chiunque abbia un account.",
   "gate_hint": "Almeno 12 caratteri. In seguito non può essere mostrata.",
-  "gate_changing": "È già in corso una modifica di questa password. Riprova quando sarà terminata.",
   "ask_gate": "Verrà impostata la password davanti al pannello, con il nome utente {user}.",
   "ask_gate_off": "Verrà rimossa la password davanti al pannello. Chiunque possa raggiungere il pannello vedrà la sua pagina di accesso, che continua a chiedere una password e un codice, oppure una passkey.",
   "notifications": "Notifiche",

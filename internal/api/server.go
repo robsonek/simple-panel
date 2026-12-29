@@ -66,14 +66,19 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 // agent does them next to all others, see rpc.HandleLong.
 var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail, OpRedisApply, OpProgramsApply}
 
-// PanelGate is the user name and password that nginx asks for in front of the panel.
+// PanelGate is the user name and password that nginx asks for in front of the panel. That it asks
+// for none is said with Off: a request that lacks something must never open the sign-in.
 type PanelGate struct {
-	Auth *BasicAuth // nil if it asks for none
+	Auth *BasicAuth `json:",omitempty"`
+	Off  bool       `json:",omitempty"`
 }
 
 // Check returns what is wrong with it, or nil.
 func (g PanelGate) Check() error {
-	if g.Auth == nil {
+	if g.Off != (g.Auth == nil) {
+		return errors.New("say either the password in front of the panel, or that there is none")
+	}
+	if g.Off {
 		return nil
 	}
 	return g.Auth.check()

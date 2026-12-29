@@ -25,7 +25,7 @@
   "dark_theme": "Dunkles Design",
   "copied": "Kopiert",
   "not_copied": "Kopieren fehlgeschlagen, markieren Sie stattdessen den Text",
-  "gate_changed": "Diese Seite aktualisiert sich nicht mehr, weil das Passwort, das der Server vor dem Panel verlangt, nicht angenommen wurde. Möglicherweise wurde es geändert. Laden Sie die Seite neu und geben Sie das aktuelle ein.",
+  "gate_changed": "Diese Seite aktualisiert sich nicht mehr, weil das Passwort, das der Server vor dem Panel verlangt, nicht angenommen wurde. Es ist neu oder wurde geändert. Laden Sie die Seite neu und geben Sie das aktuelle ein.",
   "signed_out": "Diese Seite aktualisiert sich nicht mehr, weil Sie abgemeldet wurden. Das geschieht eine Stunde, nachdem zuletzt eine Seite geöffnet wurde. Laden Sie die Seite neu, um sich wieder anzumelden.",
   "log_idle": "Angehalten, weil diese Seite seit einer halben Stunde nicht benutzt wurde.",
   "log_paused": "Pausiert, während Sie lesen. Am Ende des Textes geht es weiter.",

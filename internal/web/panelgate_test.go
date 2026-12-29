@@ -85,11 +85,6 @@ func TestThePasswordInFrontOfThePanel(t *testing.T) {
 	if all := strings.Join(p.audited(), "\n") + p.log.String(); strings.Contains(all, gatePassword) || strings.Contains(all, gateHash) || !strings.Contains(all, "panel.gate") {
 		t.Errorf("the logs: %s", all)
 	}
-	for _, path := range []string{"/server/gate", "/server/gate/remove"} {
-		if res := p.post(path, "user", "team", "password", gatePassword, codeField, p.code()); res.StatusCode != 409 {
-			t.Errorf("%s while it is being changed: %d", path, res.StatusCode)
-		}
-	}
 	p.finish(store.JobSucceeded, "")
 
 	p.settings.Access = &api.PanelAccess{Gate: true, Users: []string{"team", "anna"}, Unclear: true}
@@ -101,7 +96,7 @@ func TestThePasswordInFrontOfThePanel(t *testing.T) {
 	if res := p.confirm(question); res.StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
-	if job, payload := p.lastJob(); job.Op != api.OpPanelGate || payload != `{"Auth":null}` || job.Title != "Remove the password in front of the panel" {
+	if job, payload := p.lastJob(); job.Op != api.OpPanelGate || payload != `{"Off":true}` || job.Title != "Remove the password in front of the panel" {
 		t.Errorf("%+v %s", job, payload)
 	}
 }
