@@ -338,6 +338,8 @@ func TestBrokenFiles(t *testing.T) {
 		"a sign that ":              "{\"a\": \"x \u200cy\"}",
 		"a sign that  ":             "{\"a\": \"x\u200c\"}",
 		"a sign that   ":            "{\"a\": \"x\u200d\u200dy\"}",
+		"a sign that    ":           "{\"a\": \"{x}\u200c{y}\"}",
+		"a sign that     ":          "{\"a\": \"{x}\u200c, y\"}",
 		"it has two spaces":         `{"a": "x  y"}`,
 		"have different values":     `{"a": {"one": "{x}", "other": "{y}"}}`,
 		`the form "one" is no`:      `{"a": {"one": 1}}`,
@@ -573,8 +575,7 @@ func TestTranslations(t *testing.T) {
 		`{"t": "**Zostaje:**wszystko: tu."}`:  "no space behind the title",
 		`{"t": "**Zostaje: tu:** wszystko."}`: "with a colon within",
 		`{"u": {"one": "**{n}:** x", "few": "**{n}:** x", "many": "{n}: x", "other": "**{n}:** x"}}`: "p.u lacks the title",
-		`{"x": "Nowy"}`: "no such text in English",
-		`{"b": "{x}"}`:  "p.b has",
+		`{"b": "{x}"}`: "p.b has",
 		`{"a": "Run ` + "`dir {dir}`" + ` on [x](page)."}`:                                                           "p.a has",
 		`{"a": "Run ` + "`ls {dir}`" + ` on the page."}`:                                                             "p.a has",
 		`{"b": {"one": "x", "few": "x", "many": "x", "other": "x"}}`:                                                 "the English text gets none",
@@ -655,23 +656,61 @@ func TestChoices(t *testing.T) {
 	}
 }
 
-// Whoever chooses a finished language has no English on his pages.
+// Whoever chooses a finished language has no English on his pages, and reads nothing that was true before.
 func TestAFinishedLanguageHasEveryText(t *testing.T) {
 	languages, err := Load(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for tag, l := range languages {
-		if !l.Finished {
-			continue
-		}
-		if lacks := l.Lacks(); len(lacks) > 0 {
-			t.Errorf("%s says that it is finished, and lacks %q", tag, lacks)
-		}
-		if old := slices.Concat(l.Outdated(), l.Unnoted()); len(old) > 0 {
-			t.Errorf("%s says that it is finished, and these were not made from the present English texts: %q. Translate them again, and then note them with: make language TAG=%[1]s DONE=\"%s\"", tag, old, strings.Join(old, " "))
+	for _, l := range languages {
+		if wrong := unfinished(l); l.Finished && wrong != "" {
+			t.Errorf("%s says that it is finished: %s. See: make language TAG=%[1]s", l.Tag, wrong)
 		}
 	}
+
+	pages := map[string]string{"en": `{"a": "It goes.", "b": {"one": "{n} file", "other": "{n} files"}}`,
+		"pl": `{"a": "Znika.", "b": {"one": "{n} plik", "few": "{n} pliki", "many": "{n} plików", "other": "{n} pliku"}}`}
+	for want, change := range map[string]func(files fstest.MapFS){
+		"": func(fstest.MapFS) {},
+		"these are missing: p.c": func(files fstest.MapFS) {
+			files["en/p.json"].Data = []byte(strings.Replace(pages["en"], "{", `{"c": "New", `, 1))
+		},
+		"these are behind: p.a": func(files fstest.MapFS) {
+			files["en/p.json"].Data = []byte(strings.Replace(pages["en"], "goes", "goes for ever", 1))
+		},
+		"these are behind: p.b": func(files fstest.MapFS) {
+			files["en/p.json"].Data = []byte(strings.Replace(pages["en"], "{n} files", "{n} backups", 1))
+		},
+		"these are not noted: p.a p.b": func(files fstest.MapFS) { delete(files, "pl/"+notesFile) },
+		"English has none of these: p.a, these are missing: p.x": func(files fstest.MapFS) {
+			files["en/p.json"].Data = []byte(strings.Replace(pages["en"], `"a"`, `"x"`, 1))
+		},
+	} {
+		files := with(pages)
+		files["pl/"+ownFile].Data = []byte(strings.Replace(polishTexts, `"no"`, `"yes"`, 1))
+		change(files)
+		languages, err := Load(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := unfinished(languages["pl"]); got != want || !languages["pl"].Finished {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// unfinished says what a language must not have if it is finished, or "".
+func unfinished(l *Language) string {
+	var wrong []string
+	for _, one := range []struct {
+		what string
+		keys []string
+	}{{"English has none of these: ", l.Gone()}, {"these are missing: ", l.Lacks()}, {"these are behind: ", l.Outdated()}, {"these are not noted: ", l.Unnoted()}} {
+		if len(one.keys) > 0 {
+			wrong = append(wrong, one.what+strings.Join(one.keys, " "))
+		}
+	}
+	return strings.Join(wrong, ", ")
 }
 
 // notes.json says to whoever translates where a text stands and what its values are, where nobody can see that from the text.

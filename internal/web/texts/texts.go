@@ -283,12 +283,12 @@ func inEnglish(english *Language, shown any, test bool) string {
 // Language writes texts.
 type Language struct {
 	About
-	entries           map[string]*entry
-	lacks             []string
-	notes             map[string]string // of notesFile
-	outdated, unnoted []string
-	aside             map[string]*entry // the translations of both, which no page shows
-	between           map[separator]string
+	entries                 map[string]*entry
+	lacks                   []string
+	notes                   map[string]string // of notesFile
+	gone, outdated, unnoted []string
+	aside                   map[string]*entry // the translations of outdated and unnoted, which no page shows
+	between                 map[separator]string
 }
 
 // Lacks returns the keys of the texts that are English because the language does not have them.
