@@ -270,3 +270,35 @@ func TestWorkflowFaultsAreFound(t *testing.T) {
 		t.Error("a workflow that nobody knows")
 	}
 }
+
+// Nobody would miss a part of the race tests that CI does not run.
+func TestCIRunsEveryPartOfTheRaceTests(t *testing.T) {
+	ci, err := os.ReadFile("../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	makefile, err := os.ReadFile("../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w struct {
+		Jobs map[string]struct {
+			Strategy struct{ Matrix struct{ Part []string } }
+		}
+	}
+	if err := yaml.Unmarshal(ci, &w); err != nil {
+		t.Fatal(err)
+	}
+	var parts []string
+	for _, match := range regexp.MustCompile(`(?m)^RACE_(\S+) =`).FindAllStringSubmatch(string(makefile), -1) {
+		if match[1] != "all" {
+			parts = append(parts, match[1])
+		}
+	}
+	run := w.Jobs["race"].Strategy.Matrix.Part
+	slices.Sort(parts)
+	slices.Sort(run)
+	if len(parts) == 0 || !slices.Equal(run, parts) {
+		t.Errorf("CI runs the parts %q, and the Makefile has %q", run, parts)
+	}
+}
