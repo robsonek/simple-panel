@@ -97,6 +97,13 @@ func TestPHPExtensions(t *testing.T) {
 	}
 	wantPage(t, "page PHP", b.get(t, "/php"), "Remove imagick")
 	checkHealthy(t, one)
+	// What the tab PHP says if all is well has to come true on a real server, and what it says if PHP does not run.
+	wantPage(t, "tab PHP", b.get(t, "/sites/1/php"), "PHP of this site runs with what is saved here.")
+	output(t, "/usr/bin/systemctl", "stop", units[0])
+	wantPage(t, "tab PHP", b.get(t, "/sites/1/php"), "PHP of this site does not run, so the site shows only errors.")
+	output(t, "/usr/bin/systemctl", "start", units[0])
+	mainPIDs(t, units...)
+	wantPage(t, "tab PHP", b.get(t, "/sites/1/php"), "PHP of this site runs with what is saved here.")
 
 	// One that PHP cannot load goes again, and no site is restarted.
 	module := phpModule(t, "8.4", "gmp")

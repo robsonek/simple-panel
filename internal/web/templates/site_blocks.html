@@ -3,6 +3,9 @@
 {{/* The status of a site. Argument: a store.SiteStatus. */}}
 {{define "site-status"}}{{template "status-label" (siteStatus .)}}{{end}}
 
+{{/* What is known about something, one below the other. Argument: a list of tabState. */}}
+{{define "states"}}{{range .}}<div>{{if .Label}}{{template "status-label" .}} {{end}}{{say .Text}}</div>{{end}}{{end}}
+
 {{/* Loads the page again when a job has ended. Argument: the result of waitURL. */}}
 {{define "site-wait"}}{{with .}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}{{end}}
 

@@ -85,7 +85,17 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 	case api.OpTLSList:
 		return certificates(sites), nil
 	case api.OpSiteList:
-		return api.SiteList{}, nil // none that the panel does not know
+		var query api.SiteListQuery
+		list := api.SiteList{Sites: []api.SiteRecord{}}
+		if err := json.Unmarshal(req, &query); err != nil {
+			return nil, err
+		}
+		for _, site := range sites {
+			if !slices.Contains(query.Except, site.Spec.Domain) {
+				list.Sites = append(list.Sites, api.SiteRecord{Spec: site.Spec})
+			}
+		}
+		return list, nil
 	case api.OpSiteCheck:
 		check := api.SiteCheck{Sites: []api.CheckedSite{}}
 		for _, site := range sites {
