@@ -53,6 +53,17 @@
           </form>
         </details>
       </li>
+      {{if .Languages -}}
+      <li id="change-language">
+        <details class="fold-row"{{if .LanguageError}} open{{end}}>
+          <summary><span class="row-line"><span>{{text "account.language"}}</span> <span class="fact">{{say .Language}}</span> <span class="btn btn-sm">{{text "account.change"}}</span></span></summary>
+          <form method="post" action="/account/language">
+            {{template "select" (args "name" "language" "label" (text "account.language") "options" .Languages "error" .LanguageError "optional" true "hint" (text "account.language_hint"))}}
+            <button class="btn btn-primary">{{text "account.save_language"}}</button>
+          </form>
+        </details>
+      </li>
+      {{- end}}
     </ul>
   </div>
 </section>

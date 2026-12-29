@@ -77,8 +77,11 @@ func (s *server) speak(r *http.Request) {
 }
 
 func (s *server) languageFor(r *http.Request) *spoken {
-	wanted := ""
-	if visitOf(r).session != nil && r.Method == http.MethodGet && r.Header.Get("HX-Request") != "" && s.offered(r.Header.Get(pageLanguage)) {
+	session, wanted := visitOf(r).session, ""
+	if session != nil {
+		wanted = session.Language // "" leaves it to the browser
+	}
+	if session != nil && r.Method == http.MethodGet && r.Header.Get("HX-Request") != "" && s.offered(r.Header.Get(pageLanguage)) {
 		// Somebody may have chosen another one in another tab since the page was loaded, and it would be in two languages.
 		wanted = r.Header.Get(pageLanguage)
 	}

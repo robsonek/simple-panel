@@ -1,17 +1,23 @@
 package web
 
 import (
+	"context"
+	"crypto/rand"
 	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -411,4 +417,221 @@ func TestTwoLanguagesAtTheSameTime(t *testing.T) {
 		})
 	}
 	all.Wait()
+}
+
+// accountIn returns what a page of the panel is in for the account that is signed in, whatever the browser wants.
+func (p *panel) accountIn(accept string) string {
+	return p.get("/account", "Accept-Language", accept).language()
+}
+
+func TestTheLanguageOfAnAccount(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	choose := func(tag string) response { return p.post("/account/language", "language", tag) }
+	page := p.get("/account", "Accept-Language", "fr")
+	if row := page.rowOf("Language"); row != "As the browser Change" {
+		t.Errorf("before anybody has chosen: %q", row)
+	}
+	var tags []string
+	for n := range page.nodes() {
+		if n.Data == "option" {
+			tags = append(tags, attr(n, "value"))
+		}
+		if n.Data == "select" && has(n, "required") {
+			t.Error("a browser does not send the choice that has no value")
+		}
+	}
+	if !slices.Equal(tags, []string{"", "en", other.Tag}) {
+		t.Errorf("to choose from: %q", tags)
+	}
+
+	res := choose(other.Tag)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	said := p.get(res.Header.Get("Location"))
+	wantText(t, "after the choice", said, "Ｌａｎｇｕａｇｅ ｃｈａｎｇｅｄ.", other.Name+" (ｎｏｔ ｆｉｎｉｓｈｅｄ)")
+	p.wantAudit("admin | account.language | admin: pl-test | " + clientIP + " | ok")
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("the choice counts more than the browser, and the page is in %q", got)
+	}
+	if got := p.get("/nothing", "Accept-Language", "en").language(); got != other.Tag {
+		t.Errorf("an error is in %q", got)
+	}
+
+	// It belongs to the account: another one has its own at the same time, and it is there after the next sign-in.
+	mine := p.cookie
+	totp := p.totp
+	p.account("bob")
+	p.signIn()
+	bobs := p.cookie
+	if got := p.accountIn(""); got != "en" {
+		t.Errorf("another account has %q", got)
+	}
+	p.cookie = mine
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("the first account has %q", got)
+	}
+	p.login, p.totp = "admin", totp
+	p.signIn()
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("after the next sign-in: %q", got)
+	}
+	p.post("/logout")
+	if got := p.get("/login", "Accept-Language", "en").language(); got != "en" {
+		t.Errorf("whoever has signed out gets the language of the browser, and not %q", got)
+	}
+
+	p.cookie = bobs
+	for name, res := range map[string]response{"unknown": choose("xx"), "a kind of it": choose("EN"), "none": p.post("/account/language")} {
+		if res.StatusCode != http.StatusUnprocessableEntity || res.errorAt("language") != "The panel does not have this language. Choose another one." {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+	choose("en")
+	if got := p.accountIn(other.Tag); got != "en" {
+		t.Errorf("English for a browser that wants another one: %q", got)
+	}
+	choose("")
+	p.wantAudit("bob | account.language | bob: as the browser | " + clientIP + " | ok")
+	if got := p.accountIn(other.Tag); got != other.Tag {
+		t.Errorf("as the browser: %q", got)
+	}
+}
+
+// Whoever has a session and no code must not keep the owner from confirming anything by changing the language again and again.
+func TestTheLanguageDoesNotChangeAllTheTime(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	p.now = func() time.Time { return p.time }
+	choose := func(tag string) int { return p.post("/account/language", "language", tag).StatusCode }
+	for i := range 20 { // the same again is no change
+		if status := choose(""); status != http.StatusSeeOther {
+			t.Fatalf("%d: %d", i, status)
+		}
+	}
+	tags, first := []string{other.Tag, "en"}, p.time
+	for i := range maxLanguageChanges {
+		if status := choose(tags[i%2]); status != http.StatusSeeOther {
+			t.Fatalf("change %d: %d", i, status)
+		}
+		p.time = p.time.Add(time.Minute)
+	}
+	before := len(p.audited())
+	for range 3 {
+		res := p.post("/account/language", "language", "en")
+		if res.StatusCode != http.StatusTooManyRequests || res.language() != other.Tag || !strings.Contains(res.errorAt("language"), "ｆｉｖｅ ｔｉｍｅｓ") {
+			t.Errorf("one more: %d in %q: %s", res.StatusCode, res.language(), res.errorAt("language"))
+		}
+	}
+	if got := len(p.audited()); got != before {
+		t.Errorf("%d entries in the audit log for what was not done", got-before)
+	}
+	mine := p.cookie
+	p.account("bob")
+	p.signIn()
+	if status := choose(other.Tag); status != http.StatusSeeOther {
+		t.Errorf("another account: %d", status)
+	}
+	p.cookie, p.time = mine, first.Add(languageChangePeriod)
+	if status := choose("en"); status != http.StatusSeeOther {
+		t.Errorf("ten minutes after the first one: %d", status)
+	}
+	if status := choose(other.Tag); status != http.StatusTooManyRequests {
+		t.Errorf("and one more at once: %d", status)
+	}
+}
+
+// Only what was stored counts, and several requests at the same time store no more than the limit.
+func TestAChangeOfTheLanguageThatFails(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	p.now = func() time.Time { return p.time }
+	send := func(ctx context.Context, tag string) int {
+		r := httptest.NewRequestWithContext(ctx, "POST", "/account/language", strings.NewReader(url.Values{"language": {tag}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.AddCookie(p.cookie)
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+		return w.Code
+	}
+	session := p.session()
+	broken, err := store.Open(filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken.Close()
+	usual := p.Auth
+	for range 2 * maxLanguageChanges {
+		// The session is known, and then nothing can be stored.
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/account/language", nil)
+		r.PostForm = url.Values{"language": {other.Tag}}
+		r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: session, spoken: p.languages[0].ready()}))
+		p.Auth = auth.NewWeak(broken, p.now, rand.Reader)
+		if err := p.changeLanguage(httptest.NewRecorder(), r); err == nil {
+			t.Fatal("it was stored in a database that is closed")
+		}
+	}
+	p.Auth = usual
+	if left := len(p.languageChanges.times[session.UserID]); left != 0 {
+		t.Errorf("%d changes count that were not stored", left)
+	}
+
+	codes := make([]int, 4*maxLanguageChanges)
+	var all sync.WaitGroup
+	for i := range codes {
+		all.Go(func() { codes[i] = send(t.Context(), other.Tag) })
+	}
+	all.Wait()
+	stored := 0
+	for _, entry := range p.audited() {
+		if strings.Contains(entry, "account.language") {
+			stored++
+		}
+	}
+	if stored < 1 || stored > maxLanguageChanges || len(p.languageChanges.times[session.UserID]) != stored {
+		t.Errorf("%d were stored at the same time, and %d count: %v", stored, len(p.languageChanges.times[session.UserID]), codes)
+	}
+}
+
+// The link of root for lost access takes everything else, but the language stays that of the account.
+func TestAResetKeepsTheLanguage(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	p.post("/account/language", "language", other.Tag)
+	token, err := p.Auth.CreateSetupToken(t.Context(), "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := p.Auth.PendingSetup(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.totp = pending.TOTP
+	if _, _, err := p.Auth.RedeemSetupToken(t.Context(), token, "admin", goodPassword, p.code()); err != nil {
+		t.Fatal(err)
+	}
+	p.signIn()
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("after a reset: %q", got)
+	}
+}
+
+// A version of the panel can lack a language that somebody has chosen in another one.
+func TestAChosenLanguageThatIsGone(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	p.post("/account/language", "language", other.Tag)
+	languages := p.languages
+	p.speaks(texts.English())
+	page := p.get("/account")
+	if page.StatusCode != 200 || page.language() != "en" || page.rowOf("Language") != "" {
+		t.Errorf("only English is left: %d in %q, with the row %q", page.StatusCode, page.language(), page.rowOf("Language"))
+	}
+	p.languages = append(p.languages, offer{texts.About{Tag: "yy", Name: "Y", Finished: true}, languages[1].ready})
+	if row := p.get("/account").rowOf("Language"); row != "As the browser Change" {
+		t.Errorf("others are left: %q", row)
+	}
+	if got := p.accountIn("yy, en;q=0.5"); got != other.Tag { // which the one with this tag returns
+		t.Errorf("the browser wants one that is there: %q", got)
+	}
+	p.languages = languages
+	if got := p.accountIn("en"); got != other.Tag {
+		t.Errorf("it is back: %q", got)
+	}
 }
