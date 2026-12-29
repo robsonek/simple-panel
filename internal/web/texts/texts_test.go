@@ -262,6 +262,14 @@ func TestSeveralTexts(t *testing.T) {
 			t.Errorf("%#v is there", none)
 		}
 	}
+	for want, text := range map[string]Text{"Two.": Else(Of("p.gone"), b), "One 1.": Else(Of("p.a", "x", 1), b)} {
+		if got, err := l.Plain(text); got != want || err != nil {
+			t.Errorf("%q, %v, want %q", got, err, want)
+		}
+	}
+	if got, err := l.HTML(Else(Of("p.a", "x", Of("p.gone")), Verbatim("<i>"))); got != "&lt;i&gt;" || err != nil {
+		t.Errorf("%q, %v", got, err)
+	}
 	// One that cannot be written is no reason to say nothing.
 	broken := Lines(a, Sentences(b, Of("p.c")), b)
 	if _, err := l.Plain(broken); err == nil {
