@@ -51,6 +51,7 @@ func TestTranslatingTheDocumentation(t *testing.T) {
 	notes := filepath.Join(dir, "docs/pl/translated.json")
 	run("en", "", "cannot be translated to")
 	run("../pl", "", "cannot be translated to")
+	run("zh-TW", "", "take TAG=zh-Hant")
 	run("pl", "", "the panel needs this language first")
 
 	own, err := os.ReadFile("../../web/texts/en/language.json")
