@@ -60,7 +60,9 @@ func (r response) open() (ids []string) {
 }
 
 func TestTheAccountSaysHowManyRecoveryCodesAreLeft(t *testing.T) {
-	p := signedIn(t)
+	p := signedIn(t) // whose ten codes are not mixed up with those of bob
+	p.account("bob")
+	p.signIn()
 	other := p.recovery
 	const none = "You have no recovery codes left."
 	for _, step := range []struct {
@@ -77,7 +79,7 @@ func TestTheAccountSaysHowManyRecoveryCodesAreLeft(t *testing.T) {
 	}
 	p.useRecoveryCodes(1)
 	page := p.get("/account")
-	wantText(t, "none", page, none, "sudo simple-panel user reset admin", "removes your passkeys")
+	wantText(t, "none", page, none, "sudo simple-panel user reset bob", "removes your passkeys")
 	if row := page.rowOf("Recovery codes"); row != "None left How to get new ones" {
 		t.Errorf("none left: %q", row)
 	}
@@ -85,12 +87,6 @@ func TestTheAccountSaysHowManyRecoveryCodesAreLeft(t *testing.T) {
 		if strings.Contains(page.body, code) {
 			t.Error("the page has a code")
 		}
-	}
-	// Those of somebody else are not mixed up with one's own.
-	p.account("bob")
-	p.signIn()
-	if page := p.get("/account"); !strings.HasPrefix(page.rowOf("Recovery codes"), "10 left") || strings.Contains(page.text(), none) {
-		t.Errorf("bob: %s", page.text())
 	}
 }
 
@@ -130,13 +126,13 @@ func TestTheFormsOfTheAccountUnfoldWhenTheyComeBack(t *testing.T) {
 		fields []string
 		want   string
 	}{
-		"no code":             {"/account/password", nil, "change-password"},
-		"two passwords":       {"/account/password", []string{"password", "a", "password2", "b"}, "change-password"},
-		"a wrong password":    {"/account/password", []string{"password", goodPassword, "password2", goodPassword, "code", "000000"}, "change-password"},
-		"no name":             {"/account/passkeys", nil, "add-passkey"},
-		"no password":         {"/account/passkeys", []string{"name", "Laptop"}, "add-passkey"},
-		"a passkey for it":    {"/account/passkeys", []string{confirmPasskeyField, "x"}, "add-passkey"},
-		"the name is a taken": {"/account/passkeys", []string{"name", "iPhone"}, "add-passkey"},
+		"no code":           {"/account/password", nil, "change-password"},
+		"two passwords":     {"/account/password", []string{"password", "a", "password2", "b"}, "change-password"},
+		"a wrong password":  {"/account/password", []string{"password", goodPassword, "password2", goodPassword, "code", "000000"}, "change-password"},
+		"no name":           {"/account/passkeys", nil, "add-passkey"},
+		"no password":       {"/account/passkeys", []string{"name", "Laptop"}, "add-passkey"},
+		"a passkey for it":  {"/account/passkeys", []string{confirmPasskeyField, "x"}, "add-passkey"},
+		"the name is taken": {"/account/passkeys", []string{"name", "iPhone"}, "add-passkey"},
 	} {
 		if ids := p.post(tt.path, tt.fields...).open(); !slices.Equal(ids, []string{tt.want}) {
 			t.Errorf("%s: unfolded %q, want %s", name, ids, tt.want)
@@ -152,6 +148,54 @@ func TestTheFormsOfTheAccountUnfoldWhenTheyComeBack(t *testing.T) {
 	}
 	if page := p.get("/account?passkey-removed"); !strings.Contains(page.body, `<a href="#change-password">change your password</a>`) {
 		t.Error("no way to the password")
+	}
+}
+
+// What is wrong with the account stands above everything, with what mends it, and is no reason why a form was refused.
+func TestWhatIsWrongWithTheAccountIsOnTop(t *testing.T) {
+	p, b := withPasskey(t)
+	p.addPasskey(&passkeytest.Browser{Origin: panelOrigin}, "Key")
+	mine := p.cookie
+	b.Counts = true
+	copied := b.Copy()
+	p.signInWithPasskey(b)
+	p.signInWithPasskey(copied)
+	p.cookie = mine
+	p.useRecoveryCodes(10)
+	page := p.get("/account")
+	var alerts []*html.Node
+	for n := range page.nodes() {
+		if n.Data == "div" && strings.HasPrefix(attr(n, "class"), "alert ") {
+			alerts = append(alerts, n)
+		}
+	}
+	if len(alerts) != 2 || !strings.Contains(textOf(alerts[0]), `your passkey "iPhone"`) || !strings.Contains(textOf(alerts[1]), "no recovery codes left") {
+		t.Fatalf("%d alerts: %s", len(alerts), page.text())
+	}
+	actions := map[string]int{}
+	for form := range page.forms("/remove") {
+		actions[attr(form, "action")]++
+	}
+	for form := range alerts[0].Descendants() {
+		if form.Data == "form" {
+			actions["on top"]++
+			if actions[attr(form, "action")] != 2 {
+				t.Errorf("the button on top removes %s", attr(form, "action"))
+			}
+		}
+	}
+	if len(actions) != 3 || actions["on top"] != 1 {
+		t.Errorf("buttons: %v", actions)
+	}
+	// The script shows all that has this mark if a form was refused.
+	reasons := 0
+	for n := range p.post("/account/password", "current", "x", "password", goodPassword, "password2", goodPassword, "code", "0").nodes() {
+		if has(n, "data-reason") {
+			reasons++
+		}
+	}
+	if reasons != 1 {
+		t.Errorf("%d reasons for the script", reasons)
 	}
 }
 
