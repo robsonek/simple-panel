@@ -1,0 +1,29 @@
+{
+  "title": "Witryny",
+  "add": "Dodaj witrynę",
+  "unchecked": "Nie udało się sprawdzić, czy te witryny są kompletne na serwerze: agent panelu nie odpowiedział.",
+  "table": "Witryny na tym serwerze, według domen",
+  "domain": "Domena",
+  "kind": "Rodzaj",
+  "php": "PHP",
+  "size": "Miejsce na dysku",
+  "state": "Stan",
+  "requested": "{setting} (zlecone)",
+  "no_fixes": "bez poprawek bezpieczeństwa",
+  "size_on_phone": "Dysk:",
+  "size_unknown": "nie wiadomo",
+  "size_uncounted": "jeszcze nie policzono",
+  "size_at_least": "co najmniej {size}",
+  "size_on": "{size}, {day}",
+  "size_at_least_on": "co najmniej {size}, {day}",
+  "compare": "Strona [Miejsce na dysku](disk) pokazuje, z czego składa się każda witryna, od największej.",
+  "none": "**Nie ma jeszcze żadnej witryny.**",
+  "what_it_gets": "Witryna dostaje własnego użytkownika systemowego i katalog, a jeśli potrzebuje, także własny proces PHP.",
+  "add_first": "Dodaj pierwszą witrynę",
+  "unlisted": {
+    "one": "Na serwerze jest też witryna, której panel nie zna. Działa jak dotąd. Zwykle panel sam przejmuje taką witrynę, chyba że trwa jeszcze jakaś operacja, jej ostatnia zmiana została przerwana albo inna witryna ma jedną z jej nazw. Gdy wszystkie operacje się zakończą, załaduj tę stronę ponownie. Jeśli witryna nadal tu jest, dodaj witrynę o tej samej domenie: zanim panel cokolwiek zrobi, powie, co to zmieni.",
+    "few": "Na serwerze są też witryny, których panel nie zna. Działają jak dotąd. Zwykle panel sam przejmuje taką witrynę, chyba że trwa jeszcze jakaś operacja, jej ostatnia zmiana została przerwana albo inna witryna ma jedną z jej nazw. Gdy wszystkie operacje się zakończą, załaduj tę stronę ponownie. Jeśli witryna nadal tu jest, dodaj witrynę o tej samej domenie: zanim panel cokolwiek zrobi, powie, co to zmieni.",
+    "many": "Na serwerze są też witryny, których panel nie zna. Działają jak dotąd. Zwykle panel sam przejmuje taką witrynę, chyba że trwa jeszcze jakaś operacja, jej ostatnia zmiana została przerwana albo inna witryna ma jedną z jej nazw. Gdy wszystkie operacje się zakończą, załaduj tę stronę ponownie. Jeśli witryna nadal tu jest, dodaj witrynę o tej samej domenie: zanim panel cokolwiek zrobi, powie, co to zmieni.",
+    "other": "Na serwerze są też witryny, których panel nie zna. Działają jak dotąd. Zwykle panel sam przejmuje taką witrynę, chyba że trwa jeszcze jakaś operacja, jej ostatnia zmiana została przerwana albo inna witryna ma jedną z jej nazw. Gdy wszystkie operacje się zakończą, załaduj tę stronę ponownie. Jeśli witryna nadal tu jest, dodaj witrynę o tej samej domenie: zanim panel cokolwiek zrobi, powie, co to zmieni."
+  }
+}

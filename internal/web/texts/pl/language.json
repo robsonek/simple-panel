@@ -1,0 +1,8 @@
+{
+  "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru",
+  "day": "{day} {month} {year}",
+  "time": "{day} {month} {year}, {clock} UTC",
+  "lately": "{day} {month}, {clock}",
+  "and": "{list} i {last}",
+  "thousands": " "
+}

@@ -1,0 +1,8 @@
+{
+  "title": "Zapisz swoje kody odzyskiwania",
+  "what_for": "Twoje konto jest gotowe. Jeśli stracisz aplikację uwierzytelniającą, zalogujesz się dzięki tym kodom: każdy działa raz, zamiast kodu z aplikacji.",
+  "only_now": "**Zobaczysz je tylko teraz.** Zapisz je w menedżerze haseł albo wydrukuj, zanim opuścisz tę stronę.",
+  "copy": "Kopiuj wszystkie kody",
+  "next_code": "**Zanim się zalogujesz:** wpisanego przed chwilą kodu nie można użyć drugi raz. Poczekaj, aż aplikacja pokaże następny, najwyżej 30 sekund.",
+  "done": "Kody są zapisane, przejdź do logowania"
+}
