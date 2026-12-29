@@ -30,7 +30,7 @@ curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 
 The first line installs `curl`, which a small Debian does not have. If the server says that `sudo` is not found, become root with `su -`, and take the commands for root.
 
-It asks for the domain of the panel, an e-mail address for Let's Encrypt and your public SSH key. Then it installs the web server, PHP, the database, the firewall and everything else.
+It asks three questions: for the domain of the panel, which you leave empty if you have none, for an e-mail address for Let's Encrypt, and for your public SSH key. Then it installs the web server, PHP, the database, the firewall and everything else.
 
 **If it is interrupted, run the last command again.** It goes on and repairs what is missing.
 

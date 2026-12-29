@@ -57,7 +57,7 @@ The panel has opened those under **Not in your list**, but does not know them an
 
 ## Rules that the panel has not made
 
-If you have used `ufw` on the server, these rules are under **Other rules**. The panel leaves them alone. Each one that lets somebody in is there with who gets in. Do not use another firewall next to it, such as firewalld or a file of nftables: they remove the rules of each other.
+If you have used `ufw` on the server, these rules are under **Other rules**. The panel leaves them alone. Each one that lets somebody in is there with who gets in. Do not use another firewall next to `ufw`, such as firewalld or a file of nftables: they remove the rules of each other.
 
 The panel looks at the rules of `ufw` for connections to this server. It does not see:
 
