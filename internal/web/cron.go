@@ -496,7 +496,11 @@ func (s *server) prepareCronApply(w http.ResponseWriter, r *http.Request) (descr
 	if len(brings.Lines) == 0 { // it has answered then
 		brings.Lines = []string{inQuestion(texts.Of("sites_cron.ask_apply_nothing"))}
 	}
-	return strings.Join(append([]string{inQuestion(texts.Of("sites_cron.ask_apply"))}, brings.Lines...), "\n"), true, nil
+	what := texts.Of("sites_cron.ask_apply")
+	if brings.Goes {
+		what = texts.Of("sites_cron.ask_apply_goes")
+	}
+	return strings.Join(slices.Concat([]string{inQuestion(what)}, brings.ofSite(site), brings.Lines), "\n"), true, nil
 }
 
 // applyCronJobs runs after prepareCronApply.
