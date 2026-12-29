@@ -1063,7 +1063,7 @@ func TestTheDashboardAsksAboutTheRedisOfAllSites(t *testing.T) {
 	}
 	p.onServer(running(mainRedis, 100, true, 90))
 	clear(asked)
-	if got := strings.Count(p.get("/").body, ": Redis main is 90% full</strong>"); got != sites-1 || len(asked) != sites-1 || asked[`{"Domain":"s0.example"}`] != 0 {
+	if got := strings.Count(strings.Join(shownOn(p.get("/")), "|"), ": Redis main is 90% full"); got != sites-1 || len(asked) != sites-1 || asked[`{"Domain":"s0.example"}`] != 0 {
 		t.Errorf("%d warnings, asked %v", got, asked)
 	}
 	p.answers(false)
@@ -1545,9 +1545,13 @@ func TestRedisOfASiteWhoseJobRuns(t *testing.T) {
 	if row := p.overviewRow(site, "Redis"); row != "Not on the server : main" {
 		t.Errorf("the overview says %q", row)
 	}
-	for what, page := range map[string]response{"the tab": p.get(path), "the dashboard": p.get("/")} {
-		for _, text := range []string{"is not on the server", "Only on the server", "95% full", "status-red"} {
-			if strings.Contains(page.text(), text) || strings.Contains(page.body, text) {
+	home := p.get("/")
+	if about := strings.Join(shownOn(home), "|"); strings.Contains(about, "Redis") {
+		t.Errorf("the dashboard warns: %s", about)
+	}
+	for what, page := range map[string]response{"the tab": p.get(path), "the dashboard": home} {
+		for _, text := range []string{"is not on the server", "Only on the server", "95% full"} {
+			if strings.Contains(page.text(), text) || what == "the tab" && strings.Contains(page.body, "status-red") {
 				t.Errorf("%s says %q", what, text)
 			}
 		}

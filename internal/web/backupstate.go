@@ -85,8 +85,12 @@ func (c placeCondition) whatIsWrong(limit time.Duration) texts.Text {
 // placeState is something that is not as it should be in a place. The page writes the word of each of them.
 type placeState struct {
 	statusLabel
-	Bar  texts.Text   // its title on top of the page if it is dangerous, or nil
-	Says []texts.Text // sentences, if the word is not enough
+	Bar    texts.Text   // its title on top of the page if it is dangerous, or nil
+	Says   []texts.Text // sentences, if the word is not enough
+	Damage bool         // it is about what is there, and not about new backups
+
+	ByItself bool // it is over soon, because a new backup runs or is about to
+	OfSites  bool // it is about single sites, which have words of their own
 }
 
 // placeStates returns why it is not certain that all is saved in a place and can be had back. "In order" is only true
@@ -121,20 +125,20 @@ func (h *health) placeStates(p api.BackupPlace, now time.Time) (states []placeSt
 	if own.Error != "" && len(last.Says) > 0 {
 		last.Says = append(last.Says, texts.Of("backups.last_attempt_failed", "reason", oneReason(own.Error)))
 	} else if own.Error != "" {
-		last.Says = append(last.Says, oneReason(own.Error))
+		last.Says = append(last.Says, oneReason(capital(own.Error)))
 	}
 	add(last.Bar != nil, last)
 
-	add(p.CheckError != "", placeState{statusLabel{texts.Of("backups.damaged"), "status-red"}, texts.Of("backups.bar_damaged", "place", title),
-		[]texts.Text{texts.Of("backups.check_failed", "reason", oneReason(p.CheckError))}})
+	add(p.CheckError != "", placeState{statusLabel: statusLabel{texts.Of("backups.damaged"), "status-red"}, Bar: texts.Of("backups.bar_damaged", "place", title),
+		Says: []texts.Text{texts.Of("backups.check_failed", "reason", oneReason(p.CheckError))}, Damage: true})
 	soon := texts.Of("backups.new_one_soon")
 	if h.Backups.Running {
 		soon = texts.Of("backups.new_one_runs")
 	}
-	add(condition == placeCatchesUp, placeState{statusLabel{texts.Of("backups.too_old"), "status-orange"}, nil, []texts.Text{soon}})
-	add(!p.CutOff.IsZero(), placeState{statusLabel{texts.Of("backups.cut_off"), "status-orange"}, nil, []texts.Text{texts.Of("backups.was_cut_off", "time", p.CutOff)}})
-	add(p.CutOffUnknown, placeState{statusLabel{texts.Of("backups.next_not_known"), "status-orange"}, nil, []texts.Text{texts.Of("backups.cut_off_not_known")}})
-	add(condition == placeNotKnown, placeState{statusLabel{texts.Of("backups.next_not_known"), "status-orange"}, nil, []texts.Text{texts.Of("backups.overdue_not_known")}})
+	add(condition == placeCatchesUp, placeState{statusLabel: statusLabel{texts.Of("backups.too_old"), "status-orange"}, Says: []texts.Text{soon}, ByItself: true})
+	add(!p.CutOff.IsZero(), placeState{statusLabel: statusLabel{texts.Of("backups.cut_off"), "status-orange"}, Says: []texts.Text{texts.Of("backups.was_cut_off", "time", p.CutOff)}})
+	add(p.CutOffUnknown, placeState{statusLabel: statusLabel{texts.Of("backups.next_not_known"), "status-orange"}, Says: []texts.Text{texts.Of("backups.cut_off_not_known")}})
+	add(condition == placeNotKnown, placeState{statusLabel: statusLabel{texts.Of("backups.next_not_known"), "status-orange"}, Says: []texts.Text{texts.Of("backups.overdue_not_known")}})
 	waits := texts.Of("backups.not_used_yet")
 	if len(knownSites(p)) > 0 || slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return slices.Contains(d.Places, p.Name) }) {
 		waits = texts.Of("backups.no_new_yet") // it has some of an earlier server, or of single sites
@@ -145,12 +149,12 @@ func (h *health) placeStates(p api.BackupPlace, now time.Time) (states []placeSt
 	}
 	add(condition == placeNew, first)
 	// p.Error can still name a site that was saved by itself since the last run, so only the sites count.
-	add(h.someTroubled(p, now), placeState{statusLabel{texts.Of("backups.not_complete"), "status-orange"}, nil, nil})
-	add(clockIsWrong(p, now), placeState{statusLabel{texts.Of("backups.not_certain"), "status-orange"}, nil, nil})
-	add(p.Address == "", placeState{statusLabel{texts.Of("backups.address_not_known"), "status-orange"}, nil, nil})
-	add(p.ExpiryError != "" || p.AsksRetention, placeState{statusLabel{texts.Of("backups.old_ones_stay"), "status-orange"}, nil, nil})
-	add(!p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld, placeState{statusLabel{texts.Of("backups.not_checked"), "status-orange"}, nil, nil})
-	add(len(h.neverSaved(p)) > 0, placeState{statusLabel{texts.Of("backups.not_all_yet"), "status-secondary"}, nil, nil})
+	add(h.someTroubled(p, now), placeState{statusLabel: statusLabel{texts.Of("backups.not_complete"), "status-orange"}, OfSites: true})
+	add(clockIsWrong(p, now), placeState{statusLabel: statusLabel{texts.Of("backups.not_certain"), "status-orange"}})
+	add(p.Address == "", placeState{statusLabel: statusLabel{texts.Of("backups.address_not_known"), "status-orange"}})
+	add(p.ExpiryError != "" || p.AsksRetention, placeState{statusLabel: statusLabel{texts.Of("backups.old_ones_stay"), "status-orange"}})
+	add(!p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld, placeState{statusLabel: statusLabel{texts.Of("backups.not_checked"), "status-orange"}})
+	add(len(h.neverSaved(p)) > 0, placeState{statusLabel: statusLabel{texts.Of("backups.not_all_yet"), "status-secondary"}})
 	return states
 }
 

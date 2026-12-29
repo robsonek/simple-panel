@@ -29,7 +29,7 @@ The port is 587 unless you give another one with `--smtp-port`. The mails are fr
 
 ## What you get
 
-A mail names what is new, in the same words as the dashboard, with the command that helps if there is one. The program that sends the mails knows these commands itself and takes none from anybody else; if it does not know one, the mail says that the dashboard has it. Below that is what is over, and what is still there from an earlier mail.
+A mail names what is new, mostly in the same words as the dashboard, with the command that helps if there is one. The program that sends the mails knows these commands itself and takes none from anybody else; if it does not know one, the mail says that the dashboard has it. Below that is what is over, and what is still there from an earlier mail.
 
 - **Urgent problems come after five to ten minutes,** such as MariaDB that does not run. These are the red ones on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.
 - **Warnings come after half an hour.** These are the yellow ones, such as an update for which the server has to be restarted.

@@ -104,7 +104,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 	h.withoutAgent(r.Server.Agent)
 	if h.Server == nil { // which has more than the disks, that the dashboard names
 		h.cannotCheck(texts.Of("unchecked.load_and_memory"), notTold)
-		h.cannotCheck(texts.Of("unchecked.ssh"), notTold, append(slices.Clone(aboutSSH), "ssh-sites")...)
+		h.sshTroubles()
 	}
 	h.fillServer(r.Server)
 	h.addTo(&r)
@@ -146,22 +146,7 @@ func (s *server) agentState(ctx context.Context, h *health) string {
 func (h *health) addTo(r *status.Report) {
 	warnings := h.Warnings
 	if h.Server != nil && r.About == status.AboutServer {
-		ssh := h.Server.SSH
-		if ssh.Broken {
-			broken := warning{Key: "ssh-config", Kind: "warning", Title: texts.Of("warnings.ssh_unknown"), Text: texts.Of("warnings.ssh_broken")}
-			warnings = slices.Concat([]warning{broken}, sshWarnings(ssh), warnings)
-			h.skip("", "who can log in over SSH", "The SSH server cannot read its configuration.", aboutSSH...)
-		} else {
-			warnings = append(sshWarnings(ssh), warnings...)
-			if ssh.Unclear && len(ssh.Exceptions) == 0 {
-				h.cannotCheck(texts.Of("unchecked.ssh"), inAgentLog, aboutSSH...)
-			} else if ssh.Unclear {
-				h.skip("", "who can log in over SSH", "Not all of it is known.", aboutSSH...)
-			}
-		}
-		if ssh.ShutOutUnknown {
-			h.cannotCheck(texts.Of("unchecked.ssh_of_sites"), inAgentLog, "ssh-sites")
-		}
+		warnings = append(h.sshTroubles(), warnings...)
 	}
 	slices.SortStableFunc(warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	for _, w := range warnings {
@@ -174,6 +159,28 @@ func (h *health) addTo(r *status.Report) {
 			r.Unknown = append(r.Unknown, status.Missing{Site: unknown.Sites[i], What: texts.InEnglish(what), Reason: reason, Keys: unknown.Keys[i]})
 		}
 	}
+}
+
+// sshTroubles returns the warnings about SSH, and notes what is not known about it.
+func (h *health) sshTroubles() (warnings []warning) {
+	if h.Server == nil {
+		h.cannotCheck(texts.Of("unchecked.ssh"), notTold, append(slices.Clone(aboutSSH), "ssh-sites")...)
+		return nil
+	}
+	ssh := h.Server.SSH
+	switch {
+	case ssh.Broken:
+		warnings = append(warnings, warning{Key: "ssh-config", Kind: "warning", Title: texts.Of("warnings.ssh_unknown"), Text: texts.Of("warnings.ssh_broken")})
+		h.skip("", "who can log in over SSH", "The SSH server cannot read its configuration.", aboutSSH...)
+	case ssh.Unclear && len(ssh.Exceptions) == 0:
+		h.cannotCheck(texts.Of("unchecked.ssh"), inAgentLog, aboutSSH...)
+	case ssh.Unclear:
+		h.skip("", "who can log in over SSH", "Not all of it is known.", aboutSSH...)
+	}
+	if ssh.ShutOutUnknown {
+		h.cannotCheck(texts.Of("unchecked.ssh_of_sites"), inAgentLog, "ssh-sites")
+	}
+	return append(warnings, sshWarnings(ssh)...)
 }
 
 func known(t time.Time) *time.Time {

@@ -137,7 +137,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"ServiceRef": noDoubt("it only says which one it is"),
 		"State": {
 			inPHP(func(s *api.ServiceState) { s.State = api.ServiceStopped }, "PHP of a.example Stopped"),
-			inPHP(func(s *api.ServiceState) { s.State = "something new" }, "PHP of a.example Not installed"),
+			inPHP(func(s *api.ServiceState) { s.State = "something new" }, "PHP of a.example Not known"),
 		},
 		"Since":    noDoubt("a row without it only says less"),
 		"Disabled": {inPHP(func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off It does not start again with the server: after the next restart, the site shows only errors.")},

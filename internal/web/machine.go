@@ -157,11 +157,13 @@ func (h *health) serviceRows() (rows, php []serviceRow) {
 			row.statusLabel = statusLabel{texts.Of("server.failed"), "status-red"}
 		case api.ServiceOff:
 			row.statusLabel = statusLabel{texts.Of("server.turned_off"), "status-orange"}
-		default:
+		case api.ServiceMissing:
 			row.statusLabel, row.Can = statusLabel{texts.Of("server.not_installed"), "status-red"}, false
 			if service.Instead != "" {
 				row.statusLabel, row.Install = statusLabel{texts.Of("server.replaced", "package", service.Instead), "status-orange"}, "sudo apt-get install cron"
 			}
+		default: // of a later agent
+			row.statusLabel, row.Can = statusLabel{texts.Of("server.not_known"), "status-orange"}, false
 		}
 		if service.Site == nil {
 			rows = append(rows, row)

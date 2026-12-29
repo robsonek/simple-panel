@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -130,22 +132,107 @@ func (p *serverPanel) wantKeysOfUnknown() {
 	}
 }
 
+// shownOn returns "LEVEL TITLE" for each warning of the dashboard. Several that are alike are one bar or row, which has each of
+// them in it.
+func shownOn(home response) (all []string) {
+	titles := func(of *html.Node) (first string, each []string) {
+		for n := range of.Descendants() {
+			switch {
+			case n.Data == "strong" && n.Parent.Parent.Data == "li":
+				each = append(each, strings.TrimSuffix(textOf(n), "."))
+			case first == "" && (n.Data == "strong" || n.Data == "summary"):
+				first = strings.TrimSuffix(strings.TrimPrefix(textOf(n), "Warning: "), ".")
+			}
+		}
+		return first, each
+	}
+	for n := range home.nodes() {
+		classes := strings.Fields(attr(n, "class"))
+		var level string
+		switch {
+		case slices.Contains(classes, "alert-danger") && slices.Contains(classes, "notice"):
+			level = status.Danger
+		case slices.Contains(classes, "fold-line"):
+			level = status.Warning
+		default:
+			continue
+		}
+		first, each := titles(n)
+		if len(each) == 0 {
+			each = []string{first}
+		}
+		for _, title := range each {
+			all = append(all, level+" "+title)
+		}
+	}
+	return all
+}
+
+// otherWords are what the bars of the dashboard say in place of the title or the text of a report, as the pages do to which
+// they lead. "" is for a problem that another bar has in it.
+func (p *serverPanel) otherWords(r status.Report, problem status.Problem) (title, text string) {
+	title, text = problem.Title, problem.Text
+	has := func(key string) bool {
+		return slices.ContainsFunc(r.Problems, func(other status.Problem) bool { return other.Key == key })
+	}
+	place := map[string]string{"local": "On this server", "remote": "Remote"}[strings.Join(problem.Names[:min(len(problem.Names), 1)], "")]
+	if problem.Level != status.Danger {
+		return title, text
+	}
+	_, reason, _ := strings.Cut(text, ": ")
+	switch problem.Key {
+	case "service-down":
+		php := slices.DeleteFunc(slices.Clone(r.Problems), func(other status.Problem) bool { return other.Key != "service-down" || other.Site == "" })
+		if !strings.Contains(title, "does not come to the end") && (problem.Site == "" || len(php) == 1) {
+			text = "until it runs again."
+		}
+	case "packages-broken":
+		text = "Finish the installation"
+	case "updates-failed":
+		if text = "Nothing of it is left to finish"; has("packages-broken") {
+			title = ""
+		} else if len(p.updates.Pending) > 0 {
+			text = problem.Text
+		}
+	case "backup-old":
+		if title = place + ": no recent backup"; !strings.Contains(text, "is more than") {
+			title = place + ": no complete backup"
+		}
+		text = reason
+	case "backup-damaged":
+		title, text = place+": backups may be damaged", reason
+	case "backup-failed":
+		if place != "" {
+			title, text = place+": the last backup did not succeed", capital(reason)
+		}
+	}
+	return title, text
+}
+
+// notesOnly are what the dashboard has besides the problems of a report.
+var notesOnly = []string{"danger The firewall is not as in the panel", "warning Something about the backups is not as usual"}
+
 // wantSameReport compares what the command says with the dashboard: the same problems with the same words, and no
 // silence about what is not known.
 func (p *serverPanel) wantSameReport(page response) {
 	p.t.Helper()
 	r := p.serverReport()
-	onPage, inReport := warningsOn(page), []string(nil)
+	inReport := []string(nil)
+	onPage := slices.DeleteFunc(shownOn(page), func(shown string) bool { return slices.Contains(notesOnly, shown) }) // see TestTheNotesOfTheDashboard
+	notes := len(onPage) < len(shownOn(page))
 	for _, problem := range r.Problems {
-		inReport = append(inReport, problem.Level+" "+problem.Title)
+		title, text := p.otherWords(r, problem)
+		if title != "" {
+			inReport = append(inReport, problem.Level+" "+title)
+		}
 		if status.Keys[problem.Key] == "" {
 			p.t.Errorf("%q has the key %q, which nobody knows", problem.Title, problem.Key)
 		}
 		if inMail := problem.Key != notify.KeyFailed && problem.Key != notify.KeyStopped && problem.Key != "packages-stuck"; inMail && notify.CommandFor(problem.Key, problem.Command) != problem.Command {
 			p.t.Errorf("no mail about %s has the command %q, see commands in package notify", problem.Key, problem.Command)
 		}
-		if problem.Text == "" || !page.hasText(problem.Text) || !page.hasText(problem.Command) {
-			p.t.Errorf("the page does not say %q %q", problem.Text, problem.Command)
+		if problem.Text == "" || title != "" && !page.hasText(text) || !page.hasText(problem.Command) {
+			p.t.Errorf("the page does not say %q %q", text, problem.Command)
 		}
 	}
 	slices.Sort(onPage)
@@ -153,12 +240,12 @@ func (p *serverPanel) wantSameReport(page response) {
 	if !slices.Equal(onPage, inReport) {
 		p.t.Errorf("the dashboard says\n%q, and the command\n%q", onPage, inReport)
 	}
-	unknown := strings.Contains(page.text(), "could not be checked") || strings.Contains(page.text(), "SSH state unknown") || strings.Contains(page.text(), "The panel cannot tell whether")
+	unknown := strings.Contains(page.text(), "could not be checked") || strings.Contains(page.text(), "hardly anything else is known")
 	if unknown != (len(r.Unknown) > 0) {
 		p.t.Errorf("the dashboard cannot check something: %v, and the command: %+v", unknown, r.Unknown)
 	}
 	calm := strings.Contains(page.text(), "is in order") || strings.Contains(page.text(), "Nothing needs you")
-	if calm != (r.ExitCode() == 0) {
+	if calm != (r.ExitCode() == 0 && !notes) {
 		p.t.Errorf("all is well on the dashboard: %v, exit code %d", calm, r.ExitCode())
 	}
 	p.wantKeysOfUnknown()

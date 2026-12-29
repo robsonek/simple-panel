@@ -10,7 +10,7 @@ Run this on the server:
 sudo simple-panel status
 ```
 
-It begins with everything that the **Dashboard** warns about, in the same words, and with what it could not find out. Below that are the server, and one line for each site.
+It begins with everything that the **Dashboard** warns about, mostly in the same words, and with what it could not find out. Two things are only on the dashboard, because nobody has to be woken up for them: that something about the backups is not as usual although they go on, such as a check that is overdue, and that a change of the firewall did not succeed. Below that are the server, and one line for each site.
 
 For more about one site, put its domain behind it. That also names cron jobs and backups of this site that have failed, and how the server is not as the panel has left it:
 

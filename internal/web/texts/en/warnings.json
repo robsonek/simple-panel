@@ -8,6 +8,7 @@
   "go_to_redis": "Go to its Redis",
   "go_to_programs": "Go to its programs",
   "go_to_program": "Go to the program",
+  "go_to_ssh": "Go to SSH",
   "restore_site": "Restore the site",
   "show_disk": "Show what is on it",
   "of_site": "{site}: {what}",

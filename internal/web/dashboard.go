@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,8 +19,8 @@ import (
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
-// The dashboard is the first page after the login. It says what needs somebody, and where that
-// can be solved. The warnings about SSH are not here, because every page has them.
+// What needs somebody, and where that can be solved, for the dashboard, the page of the server, "simple-panel status" and the
+// mails. The warnings about SSH are in ssh.go, because every page has them.
 
 const (
 	// soonExpired is how long before its end a certificate is warned about. Let's Encrypt
@@ -459,6 +458,7 @@ func (h *health) aboutServices(now time.Time) {
 			}
 			w.Key, w.Kind, w.Title, w.Text = "service-down", "danger", texts.Of("warnings.service_hangs", "service", name), without
 		default:
+			h.cannotCheckAt(w.Site, texts.Of("unchecked.service", "service", name), texts.Of("unchecked.service_strange"), aboutServices...)
 			continue
 		}
 		h.warn(w)
@@ -1347,46 +1347,4 @@ func repositoryUnread(u *api.UpdatesList, name string) texts.Text {
 		}
 	}
 	return texts.Of("warnings.unknown_repository_unread", "name", name)
-}
-
-// dashboard is the data of the page.
-type dashboard struct {
-	*health
-	Calm   bool // nothing needs anybody, not even SSH, and everything was checked
-	Jobs   []store.Job
-	Backup time.Time // the last complete one, zero if there is none or it is not known
-
-	Advised string // how much advice there is besides the warnings, or ""
-}
-
-const shownJobs = 5
-
-func (s *server) home(w http.ResponseWriter, r *http.Request) error {
-	s.importSites(r)
-	h, err := s.pageHealth(r.Context())
-	if err != nil {
-		return err
-	}
-	for _, unknown := range h.NotKnown { // the page of the server has these in the card about them
-		for i, what := range unknown.What {
-			h.cannotCheck(what, unknown.Reason, unknown.Keys[i]...)
-		}
-	}
-	view := dashboard{health: h, Advised: h.advised(), Calm: len(h.Warnings) == 0 && len(h.Unchecked) == 0 && h.Server != nil && !sshNeedsAttention(h.Server.SSH)}
-	if view.Jobs, err = s.Store.RecentJobs(r.Context(), shownJobs); err != nil {
-		return err
-	}
-	if h.Backups != nil {
-		for _, place := range h.Backups.Places {
-			if last := itself(place).LastSuccess; last.After(view.Backup) {
-				view.Backup = last
-			}
-		}
-	}
-	return s.render(w, r, http.StatusOK, "dashboard", "Dashboard", view)
-}
-
-// sshNeedsAttention reports whether the layout shows a warning about SSH.
-func sshNeedsAttention(ssh api.SSHStatus) bool {
-	return ssh.Passwords || ssh.Root || len(ssh.Exceptions) > 0 || ssh.Unclear || ssh.Stale || ssh.Broken || ssh.Down || len(ssh.ShutOut) > 0 || ssh.ShutOutUnknown
 }

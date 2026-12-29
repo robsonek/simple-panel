@@ -698,6 +698,27 @@ fieldset + fieldset:not([hidden]) {
 	}
 }
 
+/* A row that unfolds beside its button, which stays at the right. */
+.fold-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.25rem 1rem;
+
+	> details {
+		flex: 1 1 16rem;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+}
+
+/* How many of the sites are how. */
+.counts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.5rem;
+}
+
 /* .facts in as many columns as there is room for. */
 .facts-wide {
 	display: grid;

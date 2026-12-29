@@ -19,6 +19,8 @@
   "load_and_memory": "the load, the memory, and whether the server has to be restarted",
   "since_when": "since when the server runs",
   "services": "the services",
+  "service": "how {service} runs",
+  "service_strange": "The agent gives an answer that the panel does not know.",
   "old_programs": "which services still run the program from before an update",
   "nginx": "the configuration of nginx",
   "network": "the rules for what sites reach in the network",
