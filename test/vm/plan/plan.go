@@ -15,7 +15,7 @@ import (
 type Test struct {
 	Name string
 	Base string // what run.sh clones for it: clean or web
-	// Seconds is how long it takes, from durations.txt. Known is false for a test that is not there yet.
+	// Seconds is how long it takes with its VM, from durations.txt. Known is false for a test that is not there yet.
 	Seconds int
 	Known   bool
 }
@@ -78,12 +78,8 @@ func durations(path string) (map[string]int, error) {
 	return seconds, lines.Err()
 }
 
-// atOnce is how many VMs run.sh has at a time in a share, and around is what each of them takes besides the test: to clone and to
-// start it.
-const (
-	atOnce = 2
-	around = 40
-)
+// atOnce is how many VMs run.sh has at a time in a share.
+const atOnce = 2
 
 // Shares divides the tests among n computers so that all of them take about as long. Each test is in exactly one share.
 func Shares(tests []Test, n int) [][]Test {
@@ -110,7 +106,7 @@ func longestFirst(a, b Test) int {
 func Takes(share []Test) (seconds int) {
 	for _, base := range []string{"clean", "web"} {
 		for batch := range slices.Chunk(Of(share, base), atOnce) {
-			seconds += batch[0].Seconds + around
+			seconds += batch[0].Seconds
 		}
 	}
 	return seconds
