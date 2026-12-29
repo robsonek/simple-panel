@@ -10,6 +10,7 @@
   "confirm_with_passkey": "Confirm with a passkey",
   "continue": "Continue",
   "copy_command": "Copy the command",
+  "job_goes_on": "this job has not ended yet.",
   "kind_php": "PHP application",
   "kind_proxy": "Reverse proxy",
   "kind_static": "Static files",
