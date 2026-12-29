@@ -13,6 +13,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // unknownActor stands for somebody who did not prove to have an account. No
@@ -172,5 +173,5 @@ func (s *server) auditPage(w http.ResponseWriter, r *http.Request) error {
 			view.Rows[i].Job = 0
 		}
 	}
-	return s.render(w, r, http.StatusOK, "audit", "Audit log", view)
+	return s.render(w, r, http.StatusOK, "audit", texts.Of("audit.title"), view)
 }

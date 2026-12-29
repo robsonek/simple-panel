@@ -1,0 +1,26 @@
+{
+  "title": "Logs",
+  "log": "Log",
+  "requests": "Requests",
+  "nginx": "Errors of nginx",
+  "php": "PHP",
+  "cron": "Cron jobs, last run",
+  "contains": "Only lines with this text",
+  "contains_hint": "Upper and lower case differ.",
+  "too_long": "Enter at most {most} characters.",
+  "how_many": "Lines",
+  "refresh": "Refresh",
+  "older": "The newest line is the last one. Older ones are in `{dir}`, for the user of this site over [SFTP](ssh).",
+
+  "refreshes": "Refresh every 5 seconds",
+  "text_of_log": "Text of the log",
+  "job": "Job {number}",
+  "not_read": "{reason} The log could not be read.",
+  "not_all": "Not all of the log was searched, because that would take too long.",
+  "older_left_out": "Older lines were left out, because this is as much as fits on a page.",
+  "lines": {"one": "{n} line", "other": "{n} lines"},
+  "no_match": "No line contains this text.",
+  "no_match_there": "No line of the part that was searched contains this text.",
+  "empty": "The log is empty.",
+  "nothing_there": "There is nothing in that part."
+}

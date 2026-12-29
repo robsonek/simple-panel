@@ -132,7 +132,7 @@ func TestLogQueryOfAPage(t *testing.T) {
 	if res := p.get(path + "?contains=" + url.QueryEscape(strings.Repeat("ż", 200))); res.StatusCode != 200 {
 		t.Errorf("the longest filter: %d", res.StatusCode)
 	}
-	wantText(t, "hint", p.get(path), "stand for control characters")
+	wantText(t, "hint", p.get(path), "Upper and lower case differ.")
 }
 
 func TestLogTextIsHarmless(t *testing.T) {
@@ -190,7 +190,7 @@ func TestLogNotes(t *testing.T) {
 	wantText(t, "empty", p.get(path), "The log is empty")
 	wantText(t, "no match", p.get(path+"?contains=x"), "No line contains this text")
 	p.onServer(func() { p.tail = logText("x\n"); p.tail.Partial, p.tail.Shortened = true, true })
-	wantText(t, "limits", p.get(path), "1 line", "Only the end of the log was searched", "Older lines were left out")
+	wantText(t, "limits", p.get(path), "1 line", "Not all of the log was searched", "Older lines were left out")
 
 	p.onServer(func() { p.err = rpc.Conflict("there is no site a.example on this server") })
 	failed := p.get(path + "/view")

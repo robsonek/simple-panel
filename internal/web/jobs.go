@@ -13,16 +13,22 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const recentJobs = 50
 
 func (s *server) jobs(w http.ResponseWriter, r *http.Request) error {
-	jobs, err := s.Store.RecentJobs(r.Context(), recentJobs)
+	list, err := s.Store.RecentJobs(r.Context(), recentJobs)
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, "jobs", "Jobs", jobs)
+	waits := slices.ContainsFunc(list, func(job store.Job) bool { return job.Status == store.JobQueued })
+	return s.render(w, r, http.StatusOK, "jobs", texts.Of("jobs.title"), struct {
+		Jobs    []store.Job
+		NoAgent bool // some wait, and nobody can begin them
+		Most    int  // how many are listed, if there can be more, or 0
+	}{list, waits && s.Queue.WaitingForAgent(), len(list) / recentJobs * recentJobs})
 }
 
 // jobView is a job as the "job-progress" block shows it.
@@ -31,6 +37,7 @@ type jobView struct {
 	Log      []store.LogLine
 	NoAgent  bool       // the job is waiting for the agent
 	Wait     *jobs.Wait // what else it is waiting for, if anything
+	Why      texts.Text // it does that
 	Result   resultPage // once it has ended
 	Seen     string     // changes whenever there is something new to show
 	Fragment bool       // the block replaces an earlier one
@@ -49,12 +56,15 @@ func (v jobView) AddsExtension() bool { return v.Op == api.OpPHPExtensionAdd }
 func (v jobView) RestoresSite() bool { return v.Op == api.OpSiteRestore }
 
 // resultPage is the page that shows what became of a job. It is empty if there is none.
-type resultPage struct{ Path, Label string }
+type resultPage struct {
+	Path  string
+	Label texts.Text
+}
 
 // menuPage returns a page of the main menu.
 func menuPage(path string) resultPage {
 	i := slices.IndexFunc(menu, func(entry menuEntry) bool { return entry.Path == path })
-	return resultPage{path, "Go to the page " + menu[i].Label}
+	return resultPage{path, texts.Of("job.go_to_page", "page", menu[i].Label)}
 }
 
 // siteJobTabs are the tabs that show the result of a job about a site.
@@ -101,7 +111,7 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 		case job.Status == store.JobSucceeded:
 			tab = ""
 		case site == nil && about.Site != nil:
-			return resultPage{restorePath(*about.Site), "Go to the backups of " + about.Site.String()}, nil
+			return resultPage{restorePath(*about.Site), texts.Of("job.go_to_backups", "domain", *about.Site)}, nil
 		}
 	}
 	switch {
@@ -113,10 +123,10 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 	if page, err := s.ownResult(ctx, *site, job); err != nil || page != none {
 		return page, err
 	}
-	page := resultPage{fmt.Sprintf("/sites/%d%s", site.ID, tab), "Go to " + site.Spec.Domain.String()}
+	page := resultPage{fmt.Sprintf("/sites/%d%s", site.ID, tab), texts.Of("job.go_to_site", "domain", site.Spec.Domain)}
 	for _, t := range siteTabs {
 		if t.Path == tab && tab != "" {
-			page.Label = "Go to the tab " + t.Label + " of " + site.Spec.Domain.String()
+			page.Label = texts.Of("job.go_to_tab", "tab", t.Label, "domain", site.Spec.Domain)
 		}
 	}
 	return page, nil
@@ -136,7 +146,7 @@ func (s *server) ownResult(ctx context.Context, site store.Site, job store.Job) 
 		if err != nil || job.Status != store.JobSucceeded || !slices.ContainsFunc(list.Jobs, func(one api.CronJob) bool { return one.ID == ref.ID }) {
 			return none, err
 		}
-		return resultPage{fmt.Sprintf("/sites/%d/cron/%d/output", site.ID, ref.ID), "Show the output"}, nil
+		return resultPage{fmt.Sprintf("/sites/%d/cron/%d/output", site.ID, ref.ID), texts.Of("job.show_output")}, nil
 	case api.OpProgramRestart:
 		var ref struct{ Name ident.ProgramName }
 		if err := json.Unmarshal(job.Payload, &ref); err != nil {
@@ -146,9 +156,34 @@ func (s *server) ownResult(ctx context.Context, site store.Site, job store.Job) 
 		if err != nil || !slices.ContainsFunc(list.Programs, func(one api.Program) bool { return one.Name == ref.Name }) {
 			return none, err // the tab also has those that are only on the server
 		}
-		return resultPage{fmt.Sprintf("/sites/%d/program/%s", site.ID, ref.Name), "Go to the program " + ref.Name.String()}, nil
+		return resultPage{fmt.Sprintf("/sites/%d/program/%s", site.ID, ref.Name), texts.Of("job.go_to_program", "name", ref.Name)}, nil
 	}
 	return none, nil
+}
+
+// whyItWaits is the reason in words, or nil if it has none for that.
+func whyItWaits(wait jobs.Wait) texts.Text {
+	switch wait.Why {
+	case jobs.SameSite:
+		return texts.Of("job.same_site", "domain", wait.About)
+	case jobs.SameVersion:
+		return texts.Of("job.same_version", "version", wait.About)
+	case jobs.RunsAlone:
+		return texts.Of("job.runs_alone")
+	case jobs.StopsDatabases:
+		return texts.Of("job.stops_databases")
+	case jobs.OnePackageJob:
+		return texts.Of("job.one_package_job")
+	case jobs.PHPIsUpdated:
+		return texts.Of("job.php_is_updated")
+	case jobs.SameEmail:
+		return texts.Of("job.same_email")
+	case jobs.OneChange:
+		return texts.Of("job.one_change")
+	case jobs.EnoughLongOnes:
+		return texts.Of("job.enough_long_ones", "most", jobs.MaxLong)
+	}
+	return nil
 }
 
 func (s *server) jobView(r *http.Request) (jobView, error) {
@@ -175,7 +210,7 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 			return jobView{}, err
 		}
 		if ok {
-			view.Wait = &wait
+			view.Wait, view.Why = &wait, whyItWaits(wait)
 			view.Seen += fmt.Sprintf("-%d", wait.For.ID)
 		}
 	}
@@ -187,7 +222,7 @@ func (s *server) jobPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, "job", view.Title, view)
+	return s.render(w, r, http.StatusOK, "job", texts.Verbatim(view.Title), view)
 }
 
 // jobProgress returns the part of the job page that changes, or no content if

@@ -19,7 +19,9 @@ If there is nothing, look at **Errors of nginx**, and at the log of the applicat
 
 What a [program that runs all the time](programs.md#the-output) writes is on its own page, which the tab **Programs** leads to.
 
-**Only lines with this text** shows the lines with an address or a path, for example. Upper and lower case differ.
+**Only lines with this text** shows the lines with an address or a path, for example. Upper and lower case differ. Signs such as ␛ stand for control characters, and cannot be looked for.
+
+If a log is very long, or has more lines than fit on the page, it says below the text that not all of it was searched, or that older lines were left out.
 
 ## Older logs
 
