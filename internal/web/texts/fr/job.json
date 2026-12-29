@@ -33,7 +33,7 @@
 
   "go_to_page": "Aller à la page {page}",
   "go_to_site": "Aller à {domain}",
-  "go_to_tab": "Aller à l’onglet {tab} de {domain}",
+  "go_to_tab": "Onglet {tab} de {domain}",
   "go_to_backups": "Aller aux sauvegardes de {domain}",
   "go_to_program": "Aller au programme {name}",
   "show_output": "Afficher la sortie"

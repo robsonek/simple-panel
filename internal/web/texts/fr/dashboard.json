@@ -55,7 +55,7 @@
 
   "this_server": "Ce serveur",
   "load_and_disks": "Charge, disques",
-  "load_before": "{load} sur 15 minutes",
+  "load_before": "{load} en moyenne sur 15 min",
   "disk_used": "{percent} de {total} utilisés",
   "firewall": "Pare-feu",
   "firewall_look": "{state}, mais [quelque chose est inhabituel](firewall)",
