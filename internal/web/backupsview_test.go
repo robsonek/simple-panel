@@ -661,23 +661,29 @@ func TestASiteIsNotSavedBecauseSomethingIsMissing(t *testing.T) {
 		change func(at *api.BackupPlace)
 		says   string
 	}{
-		"LastSuccess":        {func(at *api.BackupPlace) { at.Site.LastSuccess = timeOfTests.Add(-49 * time.Hour) }, "Remote Too old Its last backup there is from 21 Dec 2026, 09:01 UTC ."},
-		"LastSaved":          {func(at *api.BackupPlace) { at.Site.LastSaved = timeOfTests.Add(time.Hour) }, "Remote Time not certain"},
-		"Error":              {func(at *api.BackupPlace) { at.Site.Error, at.Site.LastSuccess = "too slow", time.Time{} }, "Remote Failed too slow. There is no backup of it there."},
-		"Lacks":              {func(at *api.BackupPlace) { at.Site.Error, at.Site.Lacks = "shop is gone", []string{"shop"} }, "Remote Lacks a database shop is gone. Its last backup there, which has everything else, is from"},
-		"Note":               {func(at *api.BackupPlace) { at.Site.Note = "2 files" }, "Remote Lacks files 2 files. Its last backup"},
-		"no record":          {func(at *api.BackupPlace) { at.Site = nil }, "Remote No backup yet"},
-		"LastBegan":          {func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(-7 * time.Hour) }, "Remote Left out The last backup of everything left it out"},
-		"nothing":            {func(at *api.BackupPlace) { at.Own = &api.PlaceItself{Error: "no route", Whole: true} }, "Remote Failed The last backup of everything could save nothing there: no route. Its last backup"},
-		"created later":      {func(at *api.BackupPlace) { at.Site, at.CutOff = nil, timeOfTests.Add(-time.Hour) }, "Remote No backup yet The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off, for example"},
-		"before 0.5":         {func(at *api.BackupPlace) { at.Error = "no route" }, "Remote Not known The last backup of everything did not succeed there: no route. Its last backup"},
-		"closed, before 0.5": {func(at *api.BackupPlace) { at.Error, at.Site.Error = "a.example: a table", "a table" }, "Remote Failed a table. Its last backup"},
-		"cut off":            {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-time.Hour) }, "Remote Cut off The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off before this site was saved. Its last"},
-		"a check":            {func(at *api.BackupPlace) { at.CheckError = "x" }, "Remote Maybe damaged"},
+		"LastSuccess":                {func(at *api.BackupPlace) { at.Site.LastSuccess = timeOfTests.Add(-49 * time.Hour) }, "Remote Too old Its last backup there is from 21 Dec 2026, 09:01 UTC ."},
+		"LastSaved":                  {func(at *api.BackupPlace) { at.Site.LastSaved = timeOfTests.Add(time.Hour) }, "Remote Time not certain"},
+		"Error":                      {func(at *api.BackupPlace) { at.Site.Error, at.Site.LastSuccess = "too slow", time.Time{} }, "Remote Failed too slow. There is no backup of it there."},
+		"Lacks":                      {func(at *api.BackupPlace) { at.Site.Error, at.Site.Lacks = "shop is gone", []string{"shop"} }, "Remote Lacks a database shop is gone. Its last backup there, which has everything else, is from"},
+		"Note":                       {func(at *api.BackupPlace) { at.Site.Note = "2 files" }, "Remote Lacks files 2 files. Its last backup"},
+		"no record":                  {func(at *api.BackupPlace) { at.Site = nil }, "Remote No backup yet"},
+		"LastBegan":                  {func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(-7 * time.Hour) }, "Remote Left out The last backup of everything left it out"},
+		"nothing":                    {func(at *api.BackupPlace) { at.Own = &api.PlaceItself{Error: "no route", Whole: true} }, "Remote Failed The last backup of everything could save nothing there: no route. Its last backup"},
+		"CutOffUnknown":              {func(at *api.BackupPlace) { at.CutOffUnknown = true }, "Remote Not known Whether the last backup of everything was cut off is not known."},
+		"cut off, at a time to come": {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(time.Hour) }, "Remote Time not certain Its last backup there is from 23 Dec 2026, 02:01 UTC . The backup of everything that began at 23 Dec 2026, 11:01 UTC was cut off, for example"},
+		"created later":              {func(at *api.BackupPlace) { at.Site, at.CutOff = nil, timeOfTests.Add(-time.Hour) }, "Remote No backup yet The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off, for example"},
+		"before 0.5":                 {func(at *api.BackupPlace) { at.Error = "no route" }, "Remote Not known The last backup of everything did not succeed there: no route. Its last backup"},
+		"closed, before 0.5":         {func(at *api.BackupPlace) { at.Error, at.Site.Error = "a.example: a table", "a table" }, "Remote Failed a table. Its last backup"},
+		"cut off":                    {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-time.Hour) }, "Remote Cut off The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off before this site was saved. Its last"},
+		"a check":                    {func(at *api.BackupPlace) { at.CheckError = "x" }, "Remote Maybe damaged"},
 	}
+	red := []string{"nothing", "a check"} // as on the page Backups: it is so for the whole place
 	for name, tt := range bad {
 		page := state(tt.change)
 		wantText(t, name, page, tt.says)
+		if slices.Contains(red, name) != strings.Contains(page.body, "status-red") {
+			t.Errorf("%s: the colour: %s", name, page.body)
+		}
 		if strings.Contains(page.text(), "Remote Saved") {
 			t.Errorf("%s: it is called saved", name)
 		}
@@ -691,6 +697,15 @@ func TestASiteIsNotSavedBecauseSomethingIsMissing(t *testing.T) {
 		p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupRemote, ID: snapID, Time: timeOfTests.Add(-time.Hour)}}
 	})
 	wantText(t, "a backup that the place knows nothing about", state(func(at *api.BackupPlace) { at.Site = nil }), "Remote No new one yet There is an earlier backup of it there, from 23 Dec 2026, 09:01 UTC .")
+}
+
+// A site that somebody has saved after the run that was cut off is saved, and the tab names that run nevertheless.
+func TestASiteThatWasSavedAfterACutOffRun(t *testing.T) {
+	p := newBackupPanel(t)
+	path := sitePath(p.activeSite("a.example")) + "/backups"
+	at := &p.list.Places[1]
+	at.CutOff, at.Site = timeOfTests.Add(-9*time.Hour), &api.BackupSite{Domain: domain("a.example"), LastSuccess: timeOfTests.Add(-8 * time.Hour)}
+	wantText(t, "saved since", p.get(path), "Remote Saved Its last backup there is from 23 Dec 2026, 02:01 UTC . The backup of everything that began at 23 Dec 2026, 01:01 UTC was cut off, for example")
 }
 
 // The tab says nothing that the page Backups does not, whatever comes together.
