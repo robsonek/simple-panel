@@ -78,9 +78,14 @@ func (s *server) languageOptions(setting string) []option {
 
 const (
 	// Each change of the language has the questions that are open asked again. Somebody with a session alone could keep the owner
-	// of the account from confirming anything by going on with that, so an account can change it only so often.
-	maxLanguageChanges   = 5
+	// of the account from confirming anything by going on with that, so an account can change it only so often. Looking through
+	// all languages of the list stays below that.
+	maxLanguageChanges   = 60
 	languageChangePeriod = 10 * time.Minute
+
+	// Nobody may be stuck in a language that he cannot read, so the ways back, to English and to that of the browser, are open after
+	// that too. This limit is only against a script: whoever meets it has one of these two already.
+	maxLanguageReturns = 600
 )
 
 // languageChanges has the times of the last changes of each account, by its ID, and of those that are being stored.
@@ -91,11 +96,15 @@ type languageChanges struct {
 
 // begin takes a place for a change that is about to be stored, so that several at the same time do not get past the limit, unless
 // there were too many. Whoever could not store it calls undo, and it does not count.
-func (c *languageChanges) begin(account int64, now time.Time) (undo func(), ok bool) {
+func (c *languageChanges) begin(account int64, tag string, now time.Time) (undo func(), ok bool) {
+	limit := maxLanguageChanges
+	if tag == "" || tag == texts.English().Tag {
+		limit = maxLanguageReturns
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	recent := slices.DeleteFunc(slices.Clone(c.times[account]), func(at time.Time) bool { return now.Sub(at) >= languageChangePeriod })
-	if len(recent) >= maxLanguageChanges {
+	if len(recent) >= limit {
 		return nil, false
 	}
 	if c.times == nil {
@@ -119,7 +128,7 @@ func (s *server) changeLanguage(w http.ResponseWriter, r *http.Request) error {
 		return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{LanguageError: texts.Of("account.no_such_language")})
 	}
 	if tag != session.Language {
-		undo, ok := s.languageChanges.begin(session.UserID, s.now())
+		undo, ok := s.languageChanges.begin(session.UserID, tag, s.now())
 		if !ok {
 			return s.renderAccount(w, r, http.StatusTooManyRequests, accountForm{LanguageError: texts.Of("account.language_too_often")})
 		}

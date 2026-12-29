@@ -29,7 +29,7 @@
   "as_the_browser": "El del navegador",
   "unfinished_language": "{name} (sin terminar)",
   "language_hint": "Los mensajes del servidor, los registros de las operaciones y los correos siguen en inglés.",
-  "language_too_often": "Esta cuenta cambió de idioma cinco veces en diez minutos. Vuelve a intentarlo más tarde.",
+  "language_too_often": "Esta cuenta cambió de idioma muchas veces en pocos minutos. Vuelve a intentarlo más tarde o elige «English».",
   "save_language": "Guardar",
   "no_such_language": "El panel no tiene este idioma. Elige otro.",
   "passkeys": "Tus llaves de acceso",

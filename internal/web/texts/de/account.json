@@ -29,7 +29,7 @@
   "as_the_browser": "Wie im Browser",
   "unfinished_language": "{name} (nicht fertig)",
   "language_hint": "Meldungen des Servers, Logs von Vorgängen und E-Mails bleiben auf Englisch.",
-  "language_too_often": "Dieses Konto hat seine Sprache innerhalb von zehn Minuten fünfmal geändert. Versuchen Sie es später noch einmal.",
+  "language_too_often": "Dieses Konto hat seine Sprache innerhalb weniger Minuten sehr oft geändert. Versuchen Sie es später noch einmal, oder wählen Sie „English“.",
   "save_language": "Speichern",
   "no_such_language": "Diese Sprache gibt es im Panel nicht. Wählen Sie eine andere.",
   "passkeys": "Ihre Passkeys",

@@ -35,7 +35,7 @@
   "as_the_browser": "O mesmo do navegador",
   "unfinished_language": "{name} (tradução incompleta)",
   "language_hint": "Mensagens do servidor, logs de operações e e-mails continuam em inglês.",
-  "language_too_often": "Esta conta mudou de idioma cinco vezes em dez minutos. Tente novamente mais tarde.",
+  "language_too_often": "Esta conta mudou de idioma muitas vezes em poucos minutos. Tente novamente mais tarde ou escolha “English”.",
   "save_language": "Salvar",
   "no_such_language": "O painel não tem este idioma. Escolha outro.",
 

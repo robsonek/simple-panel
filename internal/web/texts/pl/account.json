@@ -36,7 +36,7 @@
   "as_the_browser": "Jak w przeglądarce",
   "unfinished_language": "{name} (nieukończony)",
   "language_hint": "Komunikaty serwera, logi operacji i maile pozostają po angielsku.",
-  "language_too_often": "Język tego konta zmieniono pięć razy w ciągu dziesięciu minut. Spróbuj ponownie później.",
+  "language_too_often": "Język tego konta zmieniono bardzo wiele razy w ciągu kilku minut. Spróbuj ponownie później albo wybierz „English”.",
   "save_language": "Zapisz",
   "no_such_language": "Panel nie ma tego języka. Wybierz inny.",
 

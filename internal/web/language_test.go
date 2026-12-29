@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -499,29 +500,44 @@ func TestTheLanguageOfAnAccount(t *testing.T) {
 // Whoever has a session and no code must not keep the owner from confirming anything by changing the language again and again.
 func TestTheLanguageDoesNotChangeAllTheTime(t *testing.T) {
 	p, other := inTwoLanguages(t)
+	third, err := makeUpLanguage("rtl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	third.Tag = "xx"
+	p.speaks(texts.English(), other, third)
 	p.now = func() time.Time { return p.time }
 	choose := func(tag string) int { return p.post("/account/language", "language", tag).StatusCode }
-	for i := range 20 { // the same again is no change
+	for i := range maxLanguageChanges + 1 { // the same again is no change
 		if status := choose(""); status != http.StatusSeeOther {
 			t.Fatalf("%d: %d", i, status)
 		}
 	}
-	tags, first := []string{other.Tag, "en"}, p.time
+	tags, first := []string{"xx", "en", other.Tag}, p.time
 	for i := range maxLanguageChanges {
-		if status := choose(tags[i%2]); status != http.StatusSeeOther {
+		if status := choose(tags[i%3]); status != http.StatusSeeOther {
 			t.Fatalf("change %d: %d", i, status)
 		}
-		p.time = p.time.Add(time.Minute)
+		p.time = p.time.Add(time.Second)
 	}
 	before := len(p.audited())
 	for range 3 {
-		res := p.post("/account/language", "language", "en")
-		if res.StatusCode != http.StatusTooManyRequests || res.language() != other.Tag || !strings.Contains(res.errorAt("language"), "ｆｉｖｅ ｔｉｍｅｓ") {
+		res := p.post("/account/language", "language", "xx")
+		if res.StatusCode != http.StatusTooManyRequests || res.language() != other.Tag || !strings.Contains(res.errorAt("language"), "ｃｈｏｏｓｅ Ｅｎｇｌｉｓｈ") {
 			t.Errorf("one more: %d in %q: %s", res.StatusCode, res.language(), res.errorAt("language"))
 		}
 	}
 	if got := len(p.audited()); got != before {
 		t.Errorf("%d entries in the audit log for what was not done", got-before)
+	}
+	// Whoever cannot read the language that he has got gets out of it.
+	for _, tag := range []string{"en", "", "en", ""} {
+		if status := choose(tag); status != http.StatusSeeOther {
+			t.Errorf("back to %q: %d", tag, status)
+		}
+	}
+	if status := choose(other.Tag); status != http.StatusTooManyRequests {
+		t.Errorf("into another one after that: %d", status)
 	}
 	mine := p.cookie
 	p.account("bob")
@@ -529,16 +545,38 @@ func TestTheLanguageDoesNotChangeAllTheTime(t *testing.T) {
 	if status := choose(other.Tag); status != http.StatusSeeOther {
 		t.Errorf("another account: %d", status)
 	}
-	p.cookie, p.time = mine, first.Add(languageChangePeriod)
-	if status := choose("en"); status != http.StatusSeeOther {
-		t.Errorf("ten minutes after the first one: %d", status)
-	}
-	if status := choose(other.Tag); status != http.StatusTooManyRequests {
-		t.Errorf("and one more at once: %d", status)
+	p.cookie, p.time = mine, first.Add(languageChangePeriod+5*time.Second) // the ways back count as well
+	if status := choose(other.Tag); status != http.StatusSeeOther {
+		t.Errorf("ten minutes after the first ones: %d", status)
 	}
 }
 
-// Only what was stored counts, and several requests at the same time store no more than the limit.
+// Requests at the same time do not get past the limit, and neither does a script that only goes back and forth between the ways out.
+func TestTheLimitOfTheLanguage(t *testing.T) {
+	var c languageChanges
+	now := time.Now()
+	take := func(tag string, times int) int {
+		var all sync.WaitGroup
+		var ok atomic.Int64
+		for range times {
+			all.Go(func() {
+				if _, is := c.begin(1, tag, now); is {
+					ok.Add(1)
+				}
+			})
+		}
+		all.Wait()
+		return int(ok.Load())
+	}
+	if got := take("pl", 2*maxLanguageChanges); got != maxLanguageChanges {
+		t.Errorf("%d changes, want %d", got, maxLanguageChanges)
+	}
+	if got := take("en", maxLanguageReturns) + take("", maxLanguageReturns); got != maxLanguageReturns-maxLanguageChanges {
+		t.Errorf("%d ways back, want %d", got, maxLanguageReturns-maxLanguageChanges)
+	}
+}
+
+// Only what was stored counts.
 func TestAChangeOfTheLanguageThatFails(t *testing.T) {
 	p, other := inTwoLanguages(t)
 	p.now = func() time.Time { return p.time }
@@ -557,7 +595,7 @@ func TestAChangeOfTheLanguageThatFails(t *testing.T) {
 	}
 	broken.Close()
 	usual := p.Auth
-	for range 2 * maxLanguageChanges {
+	for range 3 {
 		// The session is known, and then nothing can be stored.
 		r := httptest.NewRequestWithContext(t.Context(), "POST", "/account/language", nil)
 		r.PostForm = url.Values{"language": {other.Tag}}
@@ -572,7 +610,7 @@ func TestAChangeOfTheLanguageThatFails(t *testing.T) {
 		t.Errorf("%d changes count that were not stored", left)
 	}
 
-	codes := make([]int, 4*maxLanguageChanges)
+	codes := make([]int, 20)
 	var all sync.WaitGroup
 	for i := range codes {
 		all.Go(func() { codes[i] = send(t.Context(), other.Tag) })
@@ -584,7 +622,7 @@ func TestAChangeOfTheLanguageThatFails(t *testing.T) {
 			stored++
 		}
 	}
-	if stored < 1 || stored > maxLanguageChanges || len(p.languageChanges.times[session.UserID]) != stored {
+	if stored < 1 || stored > len(codes) || len(p.languageChanges.times[session.UserID]) != stored {
 		t.Errorf("%d were stored at the same time, and %d count: %v", stored, len(p.languageChanges.times[session.UserID]), codes)
 	}
 }
