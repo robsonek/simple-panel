@@ -456,14 +456,20 @@ func TestTheButtonsOnTheDashboard(t *testing.T) {
 
 // Every way from the dashboard to a part of a page ends there.
 func TestTheWaysFromTheDashboard(t *testing.T) {
-	for _, tt := range serverTroubles() {
+	cutOff := serverTrouble{name: "cut off, and something is left", change: func(p *serverPanel, _ store.Site) {
+		p.updates.Last, p.updates.Pending = &api.UpdatesRun{Began: p.time}, []api.Update{{Name: "a", From: "1", To: "2", Source: api.SourceDebian}}
+	}}
+	for _, tt := range append(serverTroubles(), cutOff) {
 		p := newServerPanel(t)
 		p.settings.SwapMB, p.settings.FreeMB = 0, 20000
 		tt.change(p, p.activeSite("a.example"))
 		for n := range p.get("/").nodes() {
 			path, id, some := strings.Cut(attr(n, "href"), "#")
-			if n.Data != "a" || !some || path == "" {
+			if n.Data != "a" || !some || id == "main" {
 				continue
+			}
+			if path == "" { // on the dashboard itself
+				path = "/"
 			}
 			if page := p.get(path); page.StatusCode != 200 || !strings.Contains(page.body, `id="`+id+`"`) {
 				t.Errorf("%s: %s has no %s: %d", tt.name, path, id, page.StatusCode)
