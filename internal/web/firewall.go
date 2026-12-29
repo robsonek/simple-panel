@@ -37,6 +37,9 @@ func readFirewallForm(values url.Values) firewallForm {
 	}
 }
 
+// typed reports whether somebody has filled in something.
+func (f firewallForm) typed() bool { return f.Port != "" || f.Source != "" || f.Note != "" }
+
 // Protocols returns the choices.
 func (f firewallForm) Protocols() []option {
 	return []option{{"tcp", "TCP", f.Proto != "udp"}, {"udp", "UDP", f.Proto == "udp"}}
@@ -101,108 +104,18 @@ func serviceOn(state api.FirewallStatus, known bool, rule api.FirewallRule) text
 	return texts.Of("firewall.listens", "program", service.Program)
 }
 
-// firewallRow is a rule of the panel.
-type firewallRow struct {
-	store.FirewallRule
-	Name    string // the port
-	From    string // who can connect, "" for everybody
-	ownPort        // its Label is nil if it is not known
-	Service texts.Text
-}
-
-// firewallView is the data of the page.
-type firewallView struct {
-	Unknown string // why nothing is known about the server
-	State   api.FirewallStatus
-	Rows    []firewallRow
-	Extra   []extraRule // rules of the panel that the server has and the list has not
-	Closing []string    // rules that the next change deletes, see store.FirewallRules
-	Left    []leftPort
-	Others  []texts.Text // rules that the panel has not made
-	Version int64
-	Form    firewallForm
-	Notice  texts.Text
-	Full    bool       // no more rules can be added
-	Pending *store.Job // that applies the rules and has not ended
-	Failed  *store.Job // the one that applied them last, if it did not succeed
-	Reapply bool       // applying the rules again would help
-	Wait    string     // to poll while Pending
-}
-
-// extraRule is one that nobody has asked the present panel for.
-type extraRule struct {
-	Text                texts.Text
-	Name, From          string
-	Port, Proto, Source string // to delete it; empty if somebody has changed it, so that it cannot be
-}
-
-func newExtraRule(e api.FirewallEntry) extraRule {
-	extra := extraRule{Text: entryName(e)}
-	if e.Rule != nil && e.Opens() {
-		extra.Name, extra.From = portName(*e.Rule), sourceName(*e.Rule)
-		extra.Port, extra.Proto = e.Rule.Port.String(), e.Rule.Proto
-		if e.Rule.From != nil {
-			extra.Source = e.Rule.From.String()
-		}
-	}
-	return extra
-}
-
-// leftPort is one that SSH has used before and that is still open.
-type leftPort struct {
-	Name, From string
-	Close      string // the command that closes it
-}
-
 func (s *server) firewallState(r *http.Request) (api.FirewallStatus, error) {
 	return callAgent[api.FirewallStatus](r.Context(), s, api.OpFirewallStatus, struct{}{})
 }
 
 func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status int, list store.FirewallRules, notice texts.Text, form firewallForm) error {
-	view := firewallView{Version: list.Version(), Form: form, Notice: notice, Full: len(list.Rules) >= api.MaxFirewallRules}
-	view.Pending, view.Failed = splitApply(list.Applied)
-	view.Reapply = view.Failed != nil
+	state, err := s.firewallState(r)
+	view := newFirewallView(state, err, list)
+	view.Form, view.Notice = form, notice
 	if view.Pending != nil && r.Method == http.MethodGet {
 		view.Wait = fmt.Sprintf("/firewall/wait?job=%d", view.Pending.ID)
 	}
-	state, err := s.firewallState(r)
-	view.State = state
-	if err != nil {
-		view.Unknown = agentProblem(err) + " It is therefore not known what the firewall really does."
-	}
-	// While the rules are being applied, a difference is only a matter of time.
-	compare := err == nil && state.Installed && view.Pending == nil
-	for _, rule := range list.Rules {
-		row := firewallRow{FirewallRule: rule, Name: portName(rule.FirewallRule), Service: serviceOn(state, err == nil, rule.FirewallRule)}
-		if rule.From != nil {
-			row.From = sourceName(rule.FirewallRule)
-		}
-		if compare {
-			row.ownPort = compareRule(state, rule.FirewallRule)
-			view.Reapply = view.Reapply || row.Lacking
-		}
-		view.Rows = append(view.Rows, row)
-	}
-	for _, e := range state.Rules {
-		inList := slices.ContainsFunc(list.Rules, func(rule store.FirewallRule) bool { return e.Is(rule.FirewallRule) })
-		switch {
-		case e.Left:
-			if !inList {
-				port := leftPort{Name: portName(*e.Rule), From: "Everybody", Close: "ufw delete " + strings.TrimPrefix(e.Text, "ufw ")}
-				if e.Rule.From != nil {
-					port.From = networkName(*e.Rule.From)
-				}
-				view.Left = append(view.Left, port)
-			}
-		case !e.Own:
-			view.Others = append(view.Others, entryName(e))
-		case compare && !inList && slices.ContainsFunc(list.Closing, e.Is) && e.Opens():
-			view.Closing = append(view.Closing, portName(*e.Rule)+" to "+sourceName(*e.Rule))
-		case compare && !inList:
-			view.Extra = append(view.Extra, newExtraRule(e))
-		}
-	}
-	return s.render(w, r, status, "firewall", "Firewall", view)
+	return s.render(w, r, status, "firewall", texts.Of("firewall.title"), view)
 }
 
 func (s *server) firewallPage(w http.ResponseWriter, r *http.Request) error {

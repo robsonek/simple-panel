@@ -31,7 +31,7 @@ import (
 
 // notMoved are the templates that still have English in them. Whoever moves the texts of a page into the files takes
 // it off, and nothing is ever added: a new page has its texts in the files from the start.
-var notMoved = strings.Fields(`account account_passkey audit blocks confirm dashboard docs error firewall job jobs
+var notMoved = strings.Fields(`account account_passkey audit blocks confirm dashboard docs error job jobs
 	layout login php recovery server_disk setup site_blocks sites_access sites_cron sites_cron_job sites_cron_output
 	sites_logs sites_new sites_program sites_programs sites_redis sites_settings sites_show
 	sites_ssh`)

@@ -110,7 +110,7 @@ func portRule(port, proto, from string) *api.FirewallRule {
 func TestOpenAPort(t *testing.T) {
 	p := newFirewallPanel(t)
 	page := p.get("/firewall")
-	wantText(t, "the page", page, "Firewall", "22/tcp", "SSH", "443/udp", "The panel has opened no other ports")
+	wantText(t, "the page", page, "Firewall", "22/tcp", "SSH", "443/udp", "There are no ports in your list.")
 
 	res := p.change(page, "/firewall", "port", " 3000 ", "note", "Żółw's app")
 	if res.StatusCode != 200 || len(p.rules().Rules) > 0 {
@@ -133,7 +133,7 @@ func TestOpenAPort(t *testing.T) {
 		t.Errorf("leads to %s", res.Header.Get("Location"))
 	}
 	page = p.get("/firewall")
-	wantText(t, "while the job waits", page, "is being applied")
+	wantText(t, "while the job waits", page, "The last change of the rules is not on the server yet.")
 	if !strings.Contains(page.body, "/firewall/wait?job=") {
 		t.Error("the page does not reload itself")
 	}
@@ -159,7 +159,7 @@ func TestOpenAPort(t *testing.T) {
 		serverRule(t, "ufw deny 25", false),
 	}
 	page = p.get("/firewall")
-	wantText(t, "two rules", page, "3000/tcp", "Żółw's app", "This rule lets in everybody on the internet.", "This rule lets in only 192.0.2.0/24.", "Nothing listens on this port", "ufw deny 25")
+	wantText(t, "two rules", page, "3000/tcp", "Żółw's app", "Open Everybody on the internet , node listens", "Open Only 192.0.2.0/24 , nothing listens there right now", "1 rule that lets nobody in ufw deny 25")
 	if strings.Contains(page.text(), "Not on the server") || strings.Contains(page.text(), "Apply the rules again") {
 		t.Errorf("something seems to be missing: %s", page.text())
 	}
@@ -245,7 +245,7 @@ func TestAnOldPortOfSSH(t *testing.T) {
 	left.Left = true
 	p.state.Rules = inOrder(left)
 	page := p.get("/firewall")
-	wantText(t, "the page", page, "22/tcp Left over from SSH Open", "Everybody can still connect. To close it, run sudo ufw delete allow 22/tcp")
+	wantText(t, "the page", page, "22/tcp Open Left over from SSH , Everybody on the internet SSH does not use this port any more. To close it, run sudo ufw delete allow 22/tcp")
 	if strings.Contains(page.text(), "Somebody made these") {
 		t.Error("the rule is shown as that of somebody else")
 	}
@@ -269,7 +269,7 @@ func TestAnOldPortOfSSH(t *testing.T) {
 	some := serverRule(t, "ufw allow from 192.0.2.0/24 to any port 23 proto tcp", false)
 	some.Left = true
 	p.state.Rules = inOrder(some)
-	wantText(t, "for some", p.get("/firewall"), "23/tcp Left over from SSH Open", "192.0.2.0/24 can still connect")
+	wantText(t, "for some", p.get("/firewall"), "23/tcp Open Left over from SSH , Only 192.0.2.0/24")
 }
 
 func TestDescriptionsOfPorts(t *testing.T) {
@@ -324,7 +324,7 @@ func TestFirewallPageTellsTheTruth(t *testing.T) {
 	}
 	p.state.Fixed[0].Open = false
 	page := p.get("/firewall")
-	wantText(t, "changed by hand", page, "Not on the server", "Opened by a rule that the panel has not made", "ufw allow 3009/tcp", "Not open to everybody", "Apply the rules again")
+	wantText(t, "changed by hand", page, "3000/tcp Not on the server", "3001/tcp Open", "Opened by a rule that the panel has not made: ufw allow 3001/tcp", "3009/tcp Open", "22/tcp Not open to everybody", "Apply the rules again")
 	if res := p.agree(p.change(page, "/firewall/apply")); res.StatusCode != 303 || p.rules().Apply.Title != "Apply the firewall rules" {
 		t.Errorf("apply: %d %+v", res.StatusCode, p.rules().Apply)
 	}
@@ -334,12 +334,12 @@ func TestFirewallPageTellsTheTruth(t *testing.T) {
 	p.state.Incoming = "allow"
 	wantText(t, "another policy", p.get("/firewall"), "lets in every connection that no rule is about")
 	p.state.Active = false
-	wantText(t, "off", p.get("/firewall"), "The firewall is off, so every port of this server can be reached", "sudo simple-panel setup")
+	wantText(t, "off", p.get("/firewall"), "The firewall is off. Every port of this server can be reached", "sudo simple-panel setup")
 	p.state = api.FirewallStatus{}
 	wantText(t, "not installed", p.get("/firewall"), "This server has no firewall")
 	p.stateErr = errors.New("broken")
 	page = p.get("/firewall")
-	wantText(t, "no agent", page, "It is therefore not known what the firewall really does", "3000/tcp")
+	wantText(t, "no agent", page, "So it is not known what the firewall lets in", "State Not known", "3000/tcp")
 	if strings.Contains(page.text(), "Not on the server") {
 		t.Error("the page claims to know something")
 	}
@@ -399,30 +399,30 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 	p.state.Rules = inOrder(half(own, "IPv4"), half(serverRule(t, "ufw allow 3005/tcp", false), "IPv6"))
 	wantText(t, "the owner has opened the other half", p.get("/firewall"), "3005/tcp Open", "ufw allow 3005/tcp (only for IPv6)")
 	p.state.Fixed[0].Open, p.state.Fixed[0].Only = false, "IPv4"
-	wantText(t, "half a port of the server", p.get("/firewall"), "SSH Only for IPv4")
+	wantText(t, "half a port of the server", p.get("/firewall"), "22/tcp Only for IPv4 SSH")
 	wantText(t, "half a port of the server", p.get("/firewall"), "Run sudo simple-panel setup to open it for all")
 	const advice = "simple-panel setup to open it"
 	p.state.Fixed[0].Closed = "ufw deny 22/tcp"
 	page = p.get("/firewall")
-	wantText(t, "a rule closes the other half", page, "SSH Only for IPv4 because of the rule ufw deny 22/tcp . The setup leaves that as it is")
+	wantText(t, "a rule closes the other half", page, "22/tcp Only for IPv4 SSH Because of the rule ufw deny 22/tcp . The setup leaves that as it is")
 	if strings.Contains(page.text(), advice) {
 		t.Error("the page asks for the setup, which leaves the rule")
 	}
 	p.state.Fixed[0].Closed, p.state.Fixed[0].Alone = "", true
 	page = p.get("/firewall")
-	wantText(t, "an SSH server that the setup leaves alone", page, "SSH Only for IPv4 The setup leaves this SSH server and its port as they are")
+	wantText(t, "an SSH server that the setup leaves alone", page, "22/tcp Only for IPv4 SSH The setup leaves this SSH server and its port as they are")
 	if strings.Contains(page.text(), advice) {
 		t.Error("the page asks for the setup, which leaves SSH alone")
 	}
 	p.state.Fixed[0].Alone = false
 	p.state.Fixed[0].Only, p.state.Fixed[0].Limited = "", "Only some addresses can reach SSH at port 22"
-	wantText(t, "a limited port of the server", p.get("/firewall"), "SSH Only for some Only some addresses can reach SSH at port 22. The setup leaves that as it is")
+	wantText(t, "a limited port of the server", p.get("/firewall"), "22/tcp Only for some SSH Only some addresses can reach SSH at port 22. The setup leaves that as it is")
 	p.state.Fixed[0].Limited, p.state.Fixed[0].Closed = "", "ufw deny 22"
-	wantText(t, "a closed port of the server", p.get("/firewall"), "SSH Closed by the rule ufw deny 22")
+	wantText(t, "a closed port of the server", p.get("/firewall"), "22/tcp Closed SSH Because of the rule ufw deny 22")
 	p.state.Fixed[0].Open, p.state.Fixed[0].Closed = true, ""
 
 	p.state.Fixed[0].Unclear = "ufw deny in on eth0"
-	wantText(t, "a port of the server", p.get("/firewall"), "SSH Not certain")
+	wantText(t, "a port of the server", p.get("/firewall"), "22/tcp Not certain SSH")
 }
 
 func TestTheFirewallPageDoesNotKeepTheSessionAlive(t *testing.T) {
@@ -436,7 +436,7 @@ func TestRulesThatAreNotInTheListAreDeletedOneByOne(t *testing.T) {
 	p := newFirewallPanel(t)
 	p.state.Rules = inOrder(serverRule(t, "ufw allow 5432/tcp", true), serverRule(t, "ufw allow from 192.0.2.0/24 to any port 9000 proto tcp", true))
 	page := p.get("/firewall")
-	wantText(t, "firewall", page, "Not in your list", "5432/tcp", "Open to everybody", "9000/tcp", "192.0.2.0/24")
+	wantText(t, "firewall", page, "Not in your list", "5432/tcp Open Everybody on the internet", "9000/tcp Open Only 192.0.2.0/24")
 	if strings.Contains(page.body, "Apply the rules again") {
 		t.Error("the page offers to apply the rules, which would not change these")
 	}
@@ -458,7 +458,7 @@ func TestAnUnlistedRuleThatClosesIsLeftAlone(t *testing.T) {
 	p := newFirewallPanel(t)
 	p.state.Rules = inOrder(serverRule(t, "ufw deny 5432/tcp", true))
 	page := p.get("/firewall")
-	if wantText(t, "firewall", page, "ufw deny 5432/tcp", "Somebody has changed this rule"); strings.Contains(page.text(), "Open to") || strings.Contains(page.body, "/firewall/unlisted/delete") {
+	if wantText(t, "firewall", page, "ufw deny 5432/tcp", "Somebody has changed this rule"); strings.Contains(page.text(), "Everybody on the internet , nothing") || strings.Contains(page.body, "/firewall/unlisted/delete") {
 		t.Errorf("%s", page.text())
 	}
 	if res := p.post("/firewall/unlisted/delete", "firewall_version", fmt.Sprint(p.rules().Version()), "port", "5432", "proto", "tcp"); res.StatusCode != 409 {

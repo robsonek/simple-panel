@@ -1,141 +1,156 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
+<h1>{{say .Title}}</h1>
 {{with .Data -}}
 {{$view := . -}}
-{{with .Wait}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}
+{{template "site-wait" .Wait}}
 {{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
-{{if .Unknown}}{{template "alert" (args "kind" "warning" "text" .Unknown)}}
-{{- else if not .State.Installed -}}
-<div class="alert alert-danger" role="alert">
-  <p class="mb-1">This server has no firewall, so every port of it can be reached. To install and turn on the one that the panel uses, run:</p>
-  <code>sudo simple-panel setup</code>
-</div>
-{{- else if not .State.Active -}}
-<div class="alert alert-danger" role="alert">
-  <p class="mb-1">The firewall is off, so every port of this server can be reached, whatever the rules below say. To turn it on, run:</p>
-  <code>sudo simple-panel setup</code>
-</div>
-{{- else if eq .State.Incoming "allow" -}}
-<div class="alert alert-danger" role="alert">
-  <p class="mb-1">The firewall lets in every connection that no rule is about, also at the ports that the rules below open only to some. To open what the server needs and close the rest, run:</p>
-  <code>sudo simple-panel setup</code>
+{{with .Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{if .Off -}}
+<div class="alert alert-danger notice" role="alert">
+  <div class="notice-text">
+    {{if not .State.Installed -}}
+    <p class="mb-0">{{text "firewall.no_firewall"}} {{text "firewall.no_firewall_do"}}</p>
+    <code>sudo simple-panel setup</code>
+    {{- else if not .State.Active -}}
+    <p class="mb-0">{{text "firewall.is_off"}} {{text "firewall.is_off_do"}}</p>
+    <code>sudo simple-panel setup</code>
+    {{- else -}}
+    <p class="mb-0">{{text "firewall.no_policy"}} {{text "firewall.no_policy_do"}}</p>
+    <code>sudo simple-panel setup</code>
+    {{- end}}
+  </div>
 </div>
 {{- end}}
-{{with .Pending -}}
-<div class="alert alert-info" role="status">The last change of the rules is being applied. <a href="/jobs/{{.ID}}">Show progress</a></div>
-{{- end}}
-{{if .Reapply -}}
-<div class="alert alert-danger" role="alert">
-  {{with .Failed -}}
-  <p><strong>{{.Title}}: this job {{if eq .Status "interrupted"}}was cut off{{else}}failed{{end}}.</strong> The firewall may still have earlier rules than the ones below.</p>
-  {{with .Message}}<p class="message">{{.}}</p>{{end}}
-  {{with $view.Closing}}<p>The next change of the firewall, whatever it is about, also closes: {{join .}}.</p>{{end}}
-  {{- else -}}
-  <p>Some of the rules below are not on the server.</p>
-  {{- end}}
+{{if .Off}}{{with .Containers -}}
+<div class="alert alert-warning notice" role="status"><p class="notice-text mb-0">{{say .}}</p></div>
+{{- end}}{{end}}
+{{if or .Failed .Lacking -}}
+<div class="alert alert-danger notice" role="alert">
+  <div class="notice-text">
+    {{with .Failed -}}
+    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "firewall.job_cut_off" "title" .Title}}{{else}}{{text "firewall.job_failed" "title" .Title}}{{end}}</p>
+    {{with .Message}}<p class="mb-0 multiline">{{.}}</p>{{end}}
+    {{with $view.Closing}}<p class="mb-0">{{text "firewall.next_also_closes" "ports" .}}</p>{{end}}
+    {{- else -}}
+    <p class="mb-0">{{text "firewall.ports_lacking"}}</p>
+    {{- end}}
+  </div>
   <form method="post" action="/firewall/apply">
     <input type="hidden" name="firewall_version" value="{{.Version}}">
-    <button class="btn">Apply the rules again</button>
+    <button class="btn">{{text "firewall.apply"}}</button>
   </form>
 </div>
 {{- end}}
+{{with .Pending -}}
+<div class="alert alert-info notice" role="status">
+  <p class="notice-text mb-0">{{text "firewall.waits"}}{{with $view.Closing}} {{text "firewall.waits_closes" "ports" .}}{{end}}</p>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "firewall.show_progress"}}</a>
+</div>
+{{- end}}
+<section class="card form-card mb-3" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">{{text "firewall.state"}}</h2>
+    <div>
+      <p class="mb-0">{{template "status-label" .Now}}{{if not (or .Off .Unknown)}} {{if .Calm}}{{text "firewall.calm"}}{{else if .On}}{{text "firewall.refuses"}}{{end}}{{end}}</p>
+      {{if not (or .Off .Unknown)}}{{if .Doubts -}}
+      <ul class="mt-2 mb-0">{{range .Doubts}}<li>{{say .}}</li>{{end}}</ul>
+      {{- end}}{{end}}
+      {{if and .On (not .State.IPv6)}}<p class="quiet mt-2 mb-0">{{text "firewall.no_ipv6"}}</p>{{end}}
+    </div>
+  </div>
+</section>
 <section class="card form-card mb-3" aria-labelledby="own-title">
   <div class="card-body">
-    <h2 id="own-title">Your ports</h2>
-    <p class="mb-0">{{if .Rows}}Ports that you have opened for programs of your own.{{else if .Extra}}There is no rule in your list.{{else}}The panel has opened no other ports than those of the server itself.{{end}}</p>
-  </div>
-  {{if .Rows -}}
-  <ul class="entries">
-    {{range .Rows -}}
-    <li>
-      <strong class="entry-title">{{.Name}}</strong>{{if .State.Label}} {{template "status-label" .State}}{{end}}
-      {{with .Note}}<p class="mb-0">{{.}}</p>{{end}}
-      <p class="mb-0">{{if .From}}This rule lets in only {{.From}}.{{else}}<strong>This rule lets in everybody on the internet.</strong>{{end}} {{say .Service}}</p>
-      {{range .Says}}<p class="mb-0">{{say .}}</p>{{end}}
-      <div class="entry-actions">
-        <form method="post" action="/firewall/{{.ID}}/delete">
-          <input type="hidden" name="firewall_version" value="{{$view.Version}}">
-          <button class="btn btn-sm">Delete<span class="visually-hidden">: port {{.Name}}{{with .From}} for {{.}}{{end}}</span></button>
+    <h2 id="own-title">{{text "firewall.your_ports"}}</h2>
+    {{if .Ports}}{{template "ports" (args "rows" .Ports "version" .Version)}}{{else}}<p class="quiet">{{text "firewall.no_ports"}}</p>{{end}}
+    {{if .Full}}<p class="below">{{text "firewall.full"}}</p>{{end}}
+    {{if or (not .Full) .Unfolded -}}
+    <div class="below">
+      <details class="fold" id="open"{{if .Unfolded}} open{{end}}>
+        <summary>{{text "firewall.open_a_port"}}</summary>
+        <form method="post" action="/firewall">
+          <input type="hidden" name="firewall_version" value="{{.Version}}">
+          <p>{{text "firewall.form_for"}}</p>
+          <div class="two mb-3">
+            {{template "field" (args "name" "port" "label" (text "firewall.field_port") "value" .Form.Port "maxlength" 5 "numeric" true "autocomplete" "off" "error" .Form.Errors.port)}}
+            {{template "select" (args "name" "proto" "label" (text "firewall.field_proto") "options" .Form.Protocols "error" .Form.Errors.proto)}}
+            {{template "field" (args "name" "source" "label" (text "firewall.field_source") "value" .Form.Source "placeholder" "192.0.2.7" "autocomplete" "off" "optional" true "error" .Form.Errors.source "hint" (text "firewall.source_hint"))}}
+            {{template "field" (args "name" "note" "label" (text "firewall.field_note") "value" .Form.Note "maxlength" 100 "autocomplete" "off" "optional" true "error" .Form.Errors.note)}}
+          </div>
+          <button class="btn btn-primary">{{text "firewall.continue"}}</button>
         </form>
-      </div>
-    </li>
-    {{end -}}
-  </ul>
-  {{- end}}
+      </details>
+    </div>
+    {{- end}}
+  </div>
 </section>
 {{with .Extra -}}
 <section class="card form-card mb-3" aria-labelledby="extra-title">
   <div class="card-body">
-    <h2 id="extra-title">Not in your list</h2>
-    <p class="mb-0">The panel has made these rules, but does not know them any more, for example because it was installed again. They stay until you decide. To keep one, open the port below: it is then in your list. If nobody needs it, delete it.</p>
+    <h2 id="extra-title">{{text "firewall.not_in_list"}}</h2>
+    <p>{{text "firewall.extra_what"}}</p>
+    {{template "ports" (args "rows" . "version" $view.Version)}}
   </div>
-  <ul class="entries">
-    {{range . -}}
-    <li>
-      <strong class="entry-title">{{if .Name}}{{.Name}}{{else}}{{say .Text}}{{end}}</strong>
-      {{if .Name -}}
-      <p class="mb-0">Open to {{.From}} by the rule <code>{{say .Text}}</code></p>
-      <div class="entry-actions">
-        <form method="post" action="/firewall/unlisted/delete">
-          <input type="hidden" name="firewall_version" value="{{$view.Version}}">
-          <input type="hidden" name="port" value="{{.Port}}">
-          <input type="hidden" name="proto" value="{{.Proto}}">
-          <input type="hidden" name="source" value="{{.Source}}">
-          <button class="btn btn-sm">Delete<span class="visually-hidden">: port {{.Name}} for {{.From}}</span></button>
-        </form>
-      </div>
-      {{- else -}}
-      <p class="mb-0">Somebody has changed this rule on the server, so the panel leaves it alone.</p>
-      {{- end}}
-    </li>
-    {{end -}}
-  </ul>
 </section>
 {{- end}}
-{{if .Full -}}
-<div class="form-card">{{template "alert" (args "kind" "info" "text" "There are 100 rules, the most there can be. Delete one to add another.")}}</div>
-{{- end}}
-{{if or (not .Full) .Form.Port -}}
-<form class="card form-card mb-3" method="post" action="/firewall">
-  <input type="hidden" name="firewall_version" value="{{.Version}}">
-  <section class="card-body">
-    <h2>Open a port</h2>
-    <p>Websites need nothing here, and neither do databases that you reach over SSH. You confirm the next step with a code.</p>
-    {{template "field" (args "name" "port" "label" "Port" "value" .Form.Port "maxlength" 5 "numeric" true "autocomplete" "off" "error" .Form.Errors.port)}}
-    {{template "select" (args "name" "proto" "label" "Protocol" "options" .Form.Protocols "error" .Form.Errors.proto
-      "hint" "Most programs use TCP.")}}
-    {{template "field" (args "name" "source" "label" "Only for (optional)" "value" .Form.Source "autocomplete" "off" "optional" true "error" .Form.Errors.source
-      "hint" "An address or range such as 192.0.2.7 or 2001:db8::/32. If this is empty, everybody on the internet can connect.")}}
-    {{template "field" (args "name" "note" "label" "Note (optional)" "value" .Form.Note "maxlength" 100 "autocomplete" "off" "optional" true "error" .Form.Errors.note
-      "hint" "What the port is for.")}}
-    <div><button class="btn btn-primary">Continue</button></div>
-  </section>
-</form>
-{{- end}}
-{{if .State.Fixed -}}
+{{with .Fixed -}}
 <section class="card form-card mb-3" aria-labelledby="fixed-title">
   <div class="card-body">
-    <h2 id="fixed-title">Ports of the server</h2>
-    <p>The server and the panel need these. The panel cannot close them.</p>
-    <dl class="facts">
-      {{range .State.Fixed -}}
-      <div><dt>{{.Port}}/{{.Proto}}</dt><dd>{{.Purpose}} {{if and .Open .Unclear}}{{template "status-label" (args "Label" "Not certain" "Class" "status-orange")}} because of <code>{{.Unclear}}</code>{{else if .Open}}{{template "status-label" (args "Label" "Open" "Class" "status-green")}}{{else if .Only}}{{template "status-label" (args "Label" (printf "Only for %s" .Only) "Class" "status-orange")}} {{if .Closed}}because of the rule <code>{{.Closed}}</code>. The setup leaves that as it is.{{else if .Alone}}The setup leaves this SSH server and its port as they are.{{else}}Run <code>sudo simple-panel setup</code> to open it for all.{{end}}{{else if .Limited}}{{template "status-label" (args "Label" "Only for some" "Class" "status-orange")}} {{.Limited}}. The setup leaves that as it is.{{else if .Closed}}{{template "status-label" (args "Label" "Closed" "Class" "status-orange")}} by the rule <code>{{.Closed}}</code>. The setup leaves that as it is.{{else}}{{template "status-label" (args "Label" "Not open to everybody" "Class" "status-orange")}}{{end}}</dd></div>
-      {{end -}}
-      {{range .Left -}}
-      <div><dt>{{.Name}}</dt><dd>Left over from SSH {{template "status-label" (args "Label" "Open" "Class" "status-orange")}} SSH does not use this port any more. {{.From}} can still connect. To close it, run <code>sudo {{.Close}}</code></dd></div>
-      {{end -}}
-    </dl>
+    <h2 id="fixed-title">{{text "firewall.ports_of_server"}}</h2>
+    <p>{{text "firewall.fixed_what"}}</p>
+    {{template "ports" (args "rows" .)}}
+    <p class="quiet mt-3">{{text "firewall.blocked" "help" (docs "access.md#lost-access")}}</p>
   </div>
 </section>
 {{- end}}
-{{if .Others -}}
+{{if or .Opening .Rest -}}
 <section class="card form-card" aria-labelledby="others-title">
   <div class="card-body">
-    <h2 id="others-title">Other rules</h2>
-    <p>Somebody made these on the server. The panel leaves them alone.</p>
-    <ul class="drift mt-0">{{range .Others}}<li><code>{{say .}}</code></li>{{end}}</ul>
+    <h2 id="others-title">{{text "firewall.other_rules"}}</h2>
+    <p>{{text "firewall.others_what"}}</p>
+    {{with .Opening}}<div class="mb-3">{{template "ports" (args "rows" .)}}</div>{{end}}
+    {{with .Rest -}}
+    <details class="fold">
+      <summary>{{text "firewall.rest" "n" (len .)}}</summary>
+      <ul class="drift mt-0">{{range .}}<li><code>{{say .}}</code></li>{{end}}</ul>
+    </details>
+    {{- end}}
   </div>
 </section>
 {{- end}}
 {{- end}}
+{{- end}}
+
+{{/* A list of portRow. Arguments: rows, and version for those that can be deleted. */}}
+{{define "ports" -}}
+{{$version := .version -}}
+<ul class="rows">
+  {{range .rows -}}
+  <li>
+    <div class="row-line">
+      <span>{{if .Code}}<code>{{say .Name}}</code>{{else}}{{say .Name}}{{end}}</span>
+      <div class="fact">
+        {{if .State.Label}}{{template "status-label" .State}} {{end}}
+        {{- range $i, $fact := .Facts}}{{if $i}}{{template "dot"}}{{end}}<span>{{say $fact}}</span>{{end}}
+        {{- with .Note}} <div class="quiet">{{.}}</div>{{end}}
+        {{- range .Says}} <div>{{say .}}</div>{{end}}
+      </div>
+      {{if .Rule -}}
+      <form method="post" action="/firewall/{{.Rule}}/delete">
+        <input type="hidden" name="firewall_version" value="{{$version}}">
+        <button class="btn btn-sm">{{text "firewall.delete"}}<span class="visually-hidden">: {{say .Title}}</span></button>
+      </form>
+      {{- else if .Delete -}}
+      <form method="post" action="/firewall/unlisted/delete">
+        <input type="hidden" name="firewall_version" value="{{$version}}">
+        <input type="hidden" name="port" value="{{.Delete.Port}}">
+        <input type="hidden" name="proto" value="{{.Delete.Proto}}">
+        <input type="hidden" name="source" value="{{.Delete.Source}}">
+        <button class="btn btn-sm">{{text "firewall.delete"}}<span class="visually-hidden">: {{say .Title}}</span></button>
+      </form>
+      {{- end}}
+    </div>
+  </li>
+  {{end -}}
+</ul>
 {{- end}}
