@@ -1,0 +1,23 @@
+{
+  "all": "Todos los programas de este sitio",
+  "title": "Programa {name}",
+  "title_unlisted": "Programa {name}, solo en el servidor",
+  "not_deleted": "Había que eliminarlo, pero no se logró, así que puede que siga en marcha. Elimínalo de nuevo.",
+  "unlisted": "Este programa no aparece en el panel, por ejemplo porque el panel se instaló de nuevo. Incorpóralo abajo para cambiarlo aquí, o elimínalo.",
+  "differs_form": "Los ajustes de abajo son los del servidor, y al guardar se conservan. **Aplicar todos los programas de nuevo** recupera los del panel.",
+  "restart": "Reiniciar",
+  "output": "Salida",
+  "output_file": "La línea más reciente es la última. El servidor conserva los últimos 10 a 20 MB en `{file}`. El usuario de este sitio puede leerlo por [SFTP](ssh).",
+  "output_unknown": "No se pudo leer.",
+  "output_none": "No hay ninguna, porque el servidor no tiene este programa.",
+  "change": "Cambiar",
+  "change_title": "Cambiar",
+  "settings": "Ajustes",
+  "settings_on": {"one": "Activado, con {n} minuto para terminar su trabajo", "many": "Activado, con {n} de minutos para terminar su trabajo", "other": "Activado, con {n} minutos para terminar su trabajo"},
+  "settings_off": {"one": "Desactivado, con {n} minuto para terminar su trabajo", "many": "Desactivado, con {n} de minutos para terminar su trabajo", "other": "Desactivado, con {n} minutos para terminar su trabajo"},
+  "take_over": "Incorporar",
+  "save": "Guardar",
+  "save_hint": "Si con esto se inicia un comando que ahora no está en marcha, el paso siguiente se confirma con un código.",
+  "delete": "Eliminar",
+  "delete_what": "Con su registro"
+}
