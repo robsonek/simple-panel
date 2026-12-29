@@ -97,7 +97,8 @@ func TestReleaseIsMadeOfOneCommit(t *testing.T) {
 	c.write(".gitignore", "/dist/\n", 0o644)
 	c.write("code", "the release", 0o644)
 	// Every run of make sees the code and then changes it, with and without a commit.
-	c.program("make", stub+`[ "${UNFINISHED-not set}" = "" ] || { echo "make $1 gets the language ${UNFINISHED-not set}"; exit 1; }
+	c.program("make", stub+`[ -z "$MAKEFLAGS$GOFLAGS" ] || { echo "make $1 gets the flags $MAKEFLAGS $GOFLAGS"; exit 1; }
+[ "${UNFINISHED-not set}" = "" ] || { echo "make $1 gets the language ${UNFINISHED-not set}"; exit 1; }
 cat code >>"$dir/seen"
 echo >>"$dir/seen"
 echo "after $1" >'`+c.dir+`/code'
@@ -112,6 +113,7 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 	c.git("commit", "-qm", "x")
 	c.git("tag", "v1.2.0")
 	c.env["UNFINISHED"] = "de" // as for somebody who translates
+	c.env["MAKEFLAGS"], c.env["GOFLAGS"] = "-i", "-mod=mod"
 	out, err := c.run("release.sh", "--without-github", "1.2.0")
 	if err != nil || !strings.Contains(out, "SP_DOCS_DIR="+filepath.Join(c.dir, "dist/release/1.2.0/docs")+" scripts/upload-docs.sh ") {
 		t.Fatalf("%v\n%s", err, out)

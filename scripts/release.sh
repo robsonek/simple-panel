@@ -62,6 +62,8 @@ source scripts/lock.sh
 # A language that is not finished is never published, also if whoever releases has looked at one here: make takes its
 # variables from the environment.
 export UNFINISHED=
+# With "-i", make would find that all is well.
+unset MAKEFLAGS MFLAGS GNUMAKEFLAGS GOFLAGS
 out=${SP_REPO_DIR:-dist/repo}
 [[ $out == /* ]] || out=$PWD/$out
 out=${out%/}
@@ -71,8 +73,8 @@ changes=$(git status --porcelain)
 $changes"
 work=
 trap 'rm -rf "$work"; unlock_repository' EXIT
-# Until the end, so that what is found out about the published versions stays true.
-lock_repository "$out"
+# Until the end, so that what is found out about the published versions stays true. A question keeps nobody from an upload.
+[ -n "$only_check" ] || lock_repository "$out"
 for deb in "$out"/pool/main/s/simple-panel/simple-panel_"$debian"_*.deb; do
 	[ ! -e "$deb" ] || die "$version is already in the repository; publish a higher version"
 done
@@ -167,7 +169,7 @@ if [ -z "$newest" ]; then
 fi
 
 if [ -z "$here" ]; then
-	scripts/github-tests.sh "$head" "$newest" || die "nothing was built or signed"
+	scripts/github-tests.sh "$head" "$newest" "$version" || die "nothing was built or signed"
 fi
 # The tests can be some days old, and this list changes every day.
 make vulncheck || die "make vulncheck failed. Nothing was built or signed."
@@ -216,7 +218,7 @@ if [ -n "$here" ]; then
 	}
 	rmdir "$packages/vm" 2>/dev/null || true
 fi
-make docs "VERSION=$version" "OUT=$packages/docs" DEMO_LANGUAGE=en
+make docs "VERSION=$version" "OUT=$packages/docs"
 SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 
 cat <<MSG

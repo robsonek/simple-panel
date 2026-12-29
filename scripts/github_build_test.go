@@ -44,6 +44,7 @@ case "$1 $2" in
 		id=${3#*/runs/}
 		jq -r "$(option --jq "$@")" "$dir/github/jobs-${id%%/*}"
 		;;
+	"repos/$(at repo)/actions/runs/22/artifacts?per_page=100") jq -r "$(option --jq "$@")" "$dir/github/artifacts" ;;
 	*) echo "not expected: $*" >&2; exit 1 ;;
 	esac
 	;;
@@ -166,7 +167,9 @@ done
 	g.jobs("21", "check", "arm64", "race (agent)", "race (web-1)", "vulncheck: skipped")
 	g.jobs("22", "base", "test (1)", "test (2)", "result")
 	g["shares-22/share-1/results-1.txt"], g["shares-22/share-2/results-2.txt"] = "TestA ok 12\n", "TestB ok 34\n"
-	g["shares-22/share-1/upgraded-from-1.txt"], g["shares-22/share-2/upgraded-from-2.txt"] = "1.1.0\n", "1.1.0\n"
+	from := "1.1.0 " + c.git("rev-parse", "v1.1.0^{commit}")
+	g["shares-22/share-1/upgraded-from-1.txt"], g["shares-22/share-2/upgraded-from-2.txt"] = from, from
+	g["artifacts"] = `{"artifacts": [{"name": "base", "expired": true}, {"name": "share-1", "expired": false}, {"name": "share-2", "expired": false}]}`
 	return c, g
 }
 
@@ -244,7 +247,7 @@ func TestReleaseStopsUnlessGitHubHasBuiltTheSame(t *testing.T) {
 		}, "not built"},
 		"an old gh":              {func(_ *checkout, g github) { g["version"] = "gh version 2.101.0 (2026-09-10)\n" }, "2.102.0"},
 		"a gh without a version": {func(_ *checkout, g github) { g["version"] = "gh version DEV\n" }, "2.102.0"},
-		"no packages any more":   {func(c *checkout, _ github) { c.fail("gh", "run download") }, "download"},
+		"no packages any more":   {func(c *checkout, _ github) { c.fail("gh", "--name packages") }, "download"},
 		"one package only":       {func(_ *checkout, g github) { delete(g, "packages/simple-panel_1.2.0_arm64.deb") }, "arm64"},
 		"no attestation":         {func(_ *checkout, g github) { g["attested"] = "" }, "attestation"},
 		"an attestation for other packages": {func(_ *checkout, g github) {

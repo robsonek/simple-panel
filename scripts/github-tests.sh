@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Makes sure that GitHub has tested a commit, before release.sh signs what is built from it:
 #
-#   scripts/github-tests.sh COMMIT NEWEST
+#   scripts/github-tests.sh COMMIT NEWEST VERSION
 #
-# NEWEST is the release that servers have, from which the tests must have upgraded one. It runs in a clone that has
-# COMMIT checked out: from its source it knows which tests there are.
+# NEWEST is the release that servers have, from which the tests must have upgraded one, and VERSION the one that COMMIT is
+# to become. Its own clone must have COMMIT checked out: from the source it knows which tests there are.
 #
 # Two workflows have to be green for just this commit, no matter in which branch:
 #
@@ -26,26 +26,29 @@ die() {
 	exit 1
 }
 
-[ $# -eq 2 ] || die "usage: github-tests.sh COMMIT NEWEST"
+[ $# -eq 3 ] || die "usage: github-tests.sh COMMIT NEWEST VERSION"
 commit=$1
 newest=$2
+branch=vm/$3
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "not a full commit: $commit"
 [[ $newest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "there is no earlier release that the tests at GitHub could upgrade from. Run them on this computer: --tests-here"
-[ "$(git rev-parse HEAD)" = "$commit" ] || die "this is not $commit"
+cd "$(dirname "$0")/.."
+[ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain)" ] || die "this is not $commit, or something is changed"
 # shellcheck source=scripts/github.sh
-source "$(dirname "$0")/github.sh"
+source scripts/github.sh
 
-# How long it waits for runs that go on: a minute each time. All tests take about half an hour.
+# How long it waits for runs that go on: a minute each time. All tests take half an hour to an hour.
 most=120
+again="gh workflow run vm.yml --repo $repo --ref $branch -f newest=$newest"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# runs_of WORKFLOW EVENTS prints the runs of a workflow for this commit, the newest first: number, status, conclusion and
-# how often it was started. Those of a fork have the same commit as well.
+# runs_of WORKFLOW EVENTS prints the runs of a workflow for this commit, the newest first: number, status, conclusion, how
+# often it was started, and branch. Those of a fork have the same commit as well.
 runs_of() {
 	gh api --paginate "repos/$repo/actions/runs?head_sha=$commit&per_page=100" --jq ".workflow_runs[] |
 		select(.path == \".github/workflows/$1\" and .head_sha == \"$commit\" and .head_repository.id == .repository.id) |
-		select(.event | IN($2)) | \"\(.id) \(.status) \(.conclusion) \(.run_attempt)\""
+		select(.event | IN($2)) | \"\(.id) \(.status) \(.conclusion) \(.run_attempt) \(.head_branch)\""
 }
 
 # jobs_of RUN prints the jobs of the last start of a run: conclusion, computer and name. If only what had failed was
@@ -92,7 +95,9 @@ vm_lacks() {
 	rm -rf "$dir"
 	mkdir -p "$dir/shares" "$dir/results"
 	gh run download "$1" --repo "$repo" --pattern 'share-*' --dir "$dir/shares" >/dev/null || {
-		echo "its results cannot be downloaded. GitHub keeps them for 14 days"
+		said=$(gh api --paginate "repos/$repo/actions/runs/$1/artifacts?per_page=100" --jq '.artifacts[] | select(.name | startswith("share-")) | .expired') || return
+		grep -qx false <<<"$said" && return 1 # they are there
+		echo "GitHub does not have its results any more"
 		return
 	}
 	while IFS= read -r file; do
@@ -103,56 +108,87 @@ vm_lacks() {
 		return
 	}
 	said=$(find "$dir/shares" -type f -name 'upgraded-from-*.txt' -exec cat {} + | sort -u)
-	[ "$said" = "$newest" ] ||
-		echo "it has tried the upgrade from ${said:-an unknown version}, and servers have $newest. Start it with that: gh workflow run vm.yml --repo $repo --ref BRANCH -f newest=$newest"
+	[ "$said" = "$newest $(git rev-parse "refs/tags/v$newest^{commit}")" ] ||
+		echo "it has tried the upgrade from ${said:-an unknown version}, and servers have $newest"
 }
 
-# green WORKFLOW EVENTS LACKS WHAT waits until a run has everything, or tells why none has.
-green() {
-	local try runs id status conclusion attempt lacks goes failures=0 reasons said=
-	for ((try = 0; try < most; try++)); do
-		if ! runs=$(runs_of "$1" "$2"); then
-			failures=$((failures + 1))
-			[ "$failures" -lt 5 ] || die "GitHub does not answer, so nobody knows whether $commit was tested. Try it again later. If this release has to do without GitHub: release.sh --without-github, which runs the tests on this computer, see docs/releasing.md."
+# look WORKFLOW sets what there is for this commit: a run that has everything (green), one that goes on
+# (goes), why others do not count (reasons), and what to do if there is nothing else (todo).
+look() {
+	local events='"push"' runs id status conclusion attempt ref url lacks repeat=
+	green='' goes='' reasons='' todo="git push origin $commit:refs/heads/$branch"
+	if [ "$1" = vm.yml ]; then
+		events='"push", "workflow_dispatch"'
+		# The push takes the highest tag, also if that version was given up. The second start ends the first one.
+		[ "$(test/vm/run.sh newest)" = "$newest" ] || todo="$todo
+  $again"
+	fi
+	runs=$(runs_of "$1" "$events") || return
+	while read -r id status conclusion attempt ref; do
+		[ -n "$id" ] || continue
+		url=https://github.com/$repo/actions/runs/$id
+		if [ "$status" != completed ]; then
+			goes=$url
+			continue
+		fi
+		if [ "$conclusion" != success ]; then
+			reasons="$reasons
+  $url has ended with: $conclusion"
+			[ "$ref" != "$branch" ] || repeat=${repeat:-gh run rerun $id --repo $repo --failed}
+			continue
+		fi
+		[ -z "$green" ] || continue
+		# What a run that has ended lacks does not change while another one goes on.
+		if [ ! -e "$work/$id-$attempt" ]; then
+			if [ "$1" = ci.yml ]; then ci_lacks "$id"; else vm_lacks "$id"; fi >"$work/new" || return
+			mv "$work/new" "$work/$id-$attempt"
+		fi
+		lacks=$(cat "$work/$id-$attempt")
+		if [ -n "$lacks" ]; then
+			reasons="$reasons
+  $url: $lacks"
+			[ "$ref" != "$branch" ] || [ "$1" != vm.yml ] || repeat=${repeat:-$again}
+			continue
+		fi
+		green=$url
+		[ "$attempt" = 1 ] || reasons="$reasons
+  $url/attempts/1 was not green"
+	done <<<"$runs"
+	# If the branch has this commit already, a push starts nothing.
+	todo=${repeat:-$todo}
+}
+
+# missing WHAT ends it, if no run has everything and none goes on. It says once that there is one.
+missing() {
+	[ -n "$green$goes" ] || die "GitHub has not run $1 for $commit.${reasons:+ These runs do not count:$reasons}
+This starts what is missing:
+  $todo"
+	[ -n "$green" ] || case $said in *"$goes"*) ;; *) echo "Waiting for $goes" ;; esac
+	said=$said$goes
+}
+
+said='' failures=0
+for ((try = 0; try < most; try++)); do
+	if look ci.yml; then
+		missing '"make check" and the race tests'
+		ci=$green others=$reasons waits=$goes
+		if look vm.yml; then
+			missing "all tests on virtual machines"
+			failures=0
+			if [ -n "$ci" ] && [ -n "$green" ]; then
+				echo "GitHub has tested $commit:
+  $ci
+  $green"
+				[ -z "$others$reasons" ] || echo "WARNING: not everything was green at once. Look at why:$others$reasons" >&2
+				exit 0
+			fi
+			[ -n "$ci" ] || goes=$waits
 			sleep 60
 			continue
 		fi
-		failures=0 goes='' reasons=''
-		while read -r id status conclusion attempt; do
-			[ -n "$id" ] || continue
-			url=https://github.com/$repo/actions/runs/$id
-			if [ "$status" != completed ]; then
-				goes=$url
-				continue
-			fi
-			if [ "$conclusion" != success ]; then
-				reasons="$reasons
-  $url has ended with: $conclusion"
-				continue
-			fi
-			# What a run that has ended lacks does not change while another one goes on.
-			[ -e "$work/$id-$attempt" ] || "$3" "$id" >"$work/new" || die "GitHub does not tell what it has done in $url. Try it again later"
-			[ -e "$work/$id-$attempt" ] || mv "$work/new" "$work/$id-$attempt"
-			lacks=$(cat "$work/$id-$attempt")
-			if [ -n "$lacks" ]; then
-				reasons="$reasons
-  $url: $lacks"
-				continue
-			fi
-			echo "GitHub has run $4 for $commit: $url"
-			[ "$attempt" = 1 ] || echo "WARNING: it was green only at attempt $attempt. Look at what had failed before: $url/attempts/1" >&2
-			[ -z "$reasons" ] || echo "WARNING: there are other runs for this commit that do not count:$reasons" >&2
-			return
-		done <<<"$runs"
-		[ -n "$goes" ] || die "GitHub has not run $4 for $commit.${reasons:+ These do not count:$reasons}
-$5"
-		[ -n "$said" ] || echo "Waiting for $goes, for up to $((most / 60)) hours."
-		said=1
-		sleep 60
-	done
-	die "$goes still runs after $((most / 60)) hours. Look at it there, and run this again"
-}
-
-green ci.yml '"push"' ci_lacks '"make check" and the race tests' "It does that after each push, with the race tests and those on arm64. If it has failed because of GitHub, repeat what has failed there. If it has not run at all, push the commit to a branch of its own."
-green vm.yml '"push", "workflow_dispatch"' vm_lacks "all tests on virtual machines" "Start them, which takes about half an hour, and run this again. The commit has to be the last one of a branch, which this makes sure of:
-  git push https://github.com/$repo.git $commit:refs/heads/vm/${commit:0:12}"
+	fi
+	failures=$((failures + 1))
+	[ "$failures" -lt 5 ] || die "GitHub does not answer, so nobody knows whether $commit was tested. Try it again later. If this release has to do without GitHub: release.sh --without-github, which runs the tests on this computer, see docs/releasing.md."
+	sleep 60
+done
+die "$goes still runs after $((most / 60)) hours. Look at it there, and run this again"

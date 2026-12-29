@@ -21,6 +21,7 @@ type testRun struct {
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	Attempt    int    `json:"run_attempt"`
+	Branch     string `json:"head_branch"`
 	Commit     string `json:"head_sha"`
 	Repository struct {
 		ID int `json:"id"`
@@ -31,8 +32,8 @@ type testRun struct {
 }
 
 var (
-	ciRun = testRun{ID: 21, Path: ".github/workflows/ci.yml", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1}
-	vmRun = testRun{ID: 22, Path: ".github/workflows/vm.yml", Event: "workflow_dispatch", Status: "completed", Conclusion: "success", Attempt: 1}
+	ciRun = testRun{ID: 21, Path: ".github/workflows/ci.yml", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, Branch: "vm/1.2.0"}
+	vmRun = testRun{ID: 22, Path: ".github/workflows/vm.yml", Event: "workflow_dispatch", Status: "completed", Conclusion: "success", Attempt: 1, Branch: "vm/1.2.0"}
 )
 
 // but returns a run with something else.
@@ -130,15 +131,40 @@ func TestReleaseStopsUnlessGitHubHasTestedTheCommit(t *testing.T) {
 		}
 	}
 	const noVM, noCI = "GitHub has not run all tests on virtual machines", `GitHub has not run "make check"`
+	push := "\n  git push origin HEAD:refs/heads/vm/1.2.0\n" // with the commit in place of HEAD
+	again := func(id string) string { return "\n  gh run rerun " + id + " --repo " + testRepo + " --failed\n" }
+	const anew = "\n  gh workflow run vm.yml --repo " + testRepo + " --ref vm/1.2.0 -f newest=1.1.0\n"
 	for name, r := range map[string]struct {
 		broken func(*checkout, github)
 		want   string
 	}{
 		"GitHub does not answer":   {func(c *checkout, _ github) { c.fail("gh", "actions/runs?head_sha") }, "--without-github"},
-		"it does not say the jobs": {func(c *checkout, _ github) { c.fail("gh", "/jobs?") }, "does not tell"},
-		"no run at all":            {func(c *checkout, g github) { g.tested(c.head()) }, noCI},
-		"no VM tests":              {func(c *checkout, g github) { g.tested(c.head(), ciRun) }, "git push https://github.com/" + testRepo + ".git "},
-		"no CI":                    {func(c *checkout, g github) { g.tested(c.head(), vmRun) }, noCI},
+		"it does not say the jobs": {func(c *checkout, _ github) { c.fail("gh", "/jobs?") }, "GitHub does not answer"},
+		"it does not give the results": {func(c *checkout, g github) {
+			delete(g, "shares-22/share-1/results-1.txt")
+			delete(g, "shares-22/share-1/upgraded-from-1.txt")
+			delete(g, "shares-22/share-2/results-2.txt")
+			delete(g, "shares-22/share-2/upgraded-from-2.txt")
+		}, "GitHub does not answer"},
+		"no run at all": {func(c *checkout, g github) { g.tested(c.head()) }, push},
+		"no VM tests":   {func(c *checkout, g github) { g.tested(c.head(), ciRun) }, push},
+		"no VM tests, and CI goes on": {func(c *checkout, g github) {
+			g.tested(c.head(), ciRun.but(func(r *testRun) { r.Status, r.Conclusion = "in_progress", "" }))
+		}, noVM},
+		"no VM tests, and a version was given up": {func(c *checkout, g github) {
+			g.tested(c.head(), ciRun)
+			c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.0.0_amd64.deb", "x", 0o644)
+			c.git("tag", "v1.0.0", "v1.1.0")
+		}, push[:len(push)-1] + strings.ReplaceAll(anew, "1.1.0", "1.0.0")},
+		// A merge ends the CI of the commit before it on main, where a repeated one would end the next.
+		"CI on main was cancelled":       {runs(func(ci, _ *testRun) []testRun { ci.Conclusion, ci.Branch = "cancelled", "main"; return nil }), push},
+		"CI of the branch was cancelled": {runs(func(ci, _ *testRun) []testRun { ci.Conclusion = "cancelled"; return nil }), again("21")},
+		"the VM tests of the branch have failed twice": {runs(func(_, vm *testRun) []testRun {
+			vm.Conclusion = "failure"
+			return []testRun{vm.but(func(r *testRun) { r.ID = 20 })}
+		}), again("22")},
+		"few tests": {func(_ *checkout, g github) { delete(g, "shares-22/share-2/results-2.txt") }, anew},
+		"no CI":     {func(c *checkout, g github) { g.tested(c.head(), vmRun) }, noCI},
 		// GitHub filters by itself, but nothing else may count if it did not.
 		"another commit": {runs(func(_, vm *testRun) []testRun { vm.Commit = other; return nil }), noVM},
 		"a copy of a job elsewhere": {func(_ *checkout, g github) {
@@ -190,8 +216,12 @@ func TestReleaseStopsUnlessGitHubHasTestedTheCommit(t *testing.T) {
 		"a test with two results": {func(_ *checkout, g github) { g["shares-22/share-2/results-2.txt"] = "TestB FAIL 3\nTestB ok 3\n" }, "have not passed: TestB"},
 		"no results any more": {func(_ *checkout, g github) {
 			maps.DeleteFunc(g, func(name, _ string) bool { return strings.HasPrefix(name, "shares-") })
-		}, "14 days"},
+			g["artifacts"] = strings.ReplaceAll(g["artifacts"], "false", "true")
+		}, "GitHub does not have its results any more"},
 		"an upgrade from another release": {func(_ *checkout, g github) { g["shares-22/share-2/upgraded-from-2.txt"] = "1.0.0\n" }, "servers have 1.1.0"},
+		"an upgrade from a tag that was moved": {func(c *checkout, g github) {
+			g["shares-22/share-2/upgraded-from-2.txt"] = "1.1.0 " + c.head() + "\n"
+		}, "servers have 1.1.0"},
 		"nobody knows from which": {func(_ *checkout, g github) {
 			delete(g, "shares-22/share-1/upgraded-from-1.txt")
 			delete(g, "shares-22/share-2/upgraded-from-2.txt")
@@ -205,7 +235,7 @@ func TestReleaseStopsUnlessGitHubHasTestedTheCommit(t *testing.T) {
 			c.github(g)
 			for _, args := range [][]string{{"1.2.0"}, {"--check", "1.2.0"}} {
 				out, err := c.run("release.sh", args...)
-				if err == nil || !strings.Contains(out, r.want) || strings.Contains(out, "could become") {
+				if err == nil || !strings.Contains(out, strings.ReplaceAll(r.want, "HEAD", c.head())) || strings.Contains(out, "could become") {
 					t.Errorf("%v: %v, want %q:\n%s", args, err, r.want, out)
 				}
 			}
@@ -243,10 +273,11 @@ func TestTheJobsThatAReleaseWantsAreInCI(t *testing.T) {
 // Each commit can have several runs: the tag has one of its own, and somebody starts what has failed again.
 func TestReleaseTakesOneRunThatIsWhole(t *testing.T) {
 	failed := vmRun.but(func(r *testRun) { r.ID, r.Conclusion = 23, "failure" })
+	before := vmRun.but(func(r *testRun) { r.ID, r.Conclusion = 20, "failure" })
 	few := vmRun.but(func(r *testRun) { r.ID = 24 })
 	tagRun := ciRun.but(func(r *testRun) { r.ID, r.Status, r.Conclusion = 25, "in_progress", "" })
 	c, g := tagged(t)
-	g.tested(c.head(), tagRun, few, failed, vmRun, ciRun)
+	g.tested(c.head(), tagRun, few, failed, vmRun, ciRun, before)
 	g.jobs("24", "base", "test (1)", "result")
 	g["shares-24/share-1/results-1.txt"] = "TestA ok 12\n"
 	c.github(g)
@@ -255,14 +286,18 @@ func TestReleaseTakesOneRunThatIsWhole(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	// Whoever signs should know of the others.
-	for _, want := range []string{"for " + c.head() + ": https://github.com/" + testRepo + "/actions/runs/22", "WARNING: there are other runs", "runs/23 has ended with: failure", "runs/24: not all tests"} {
+	for _, want := range []string{"GitHub has tested " + c.head(), "/actions/runs/22\n", "WARNING: not everything was green at once", "runs/23 has ended with: failure", "runs/24: not all tests", "runs/20 has ended with: failure"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("it does not say %q:\n%s", want, out)
 		}
 	}
 	// It knows the tests from the source, so that has to be the one of the commit.
-	if out, err := c.run("github-tests.sh", strings.Repeat("ab", 20), "1.1.0"); err == nil || !strings.Contains(out, "this is not abab") {
+	if out, err := c.run("github-tests.sh", strings.Repeat("ab", 20), "1.1.0", "1.2.0"); err == nil || !strings.Contains(out, "this is not abab") {
 		t.Errorf("another source: %v\n%s", err, out)
+	}
+	c.write("code", "changed", 0o644)
+	if out, err := c.run("github-tests.sh", c.head(), "1.1.0", "1.2.0"); err == nil || !strings.Contains(out, "something is changed") {
+		t.Errorf("a changed source: %v\n%s", err, out)
 	}
 	if strings.Contains(c.log(), "sleep") {
 		t.Error("it waits, although one run has everything")
@@ -272,7 +307,7 @@ func TestReleaseTakesOneRunThatIsWhole(t *testing.T) {
 	g.tested(c.head(), ciRun.but(func(r *testRun) { r.Attempt = 2 }), vmRun.but(func(r *testRun) { r.Attempt = 3 }))
 	g.repeated(func(_, _ map[string]any) {})
 	c.github(g)
-	if out, err := c.run("release.sh", "1.2.0"); err != nil || !strings.Contains(out, "only at attempt 3") || !strings.Contains(out, "/actions/runs/22/attempts/1") {
+	if out, err := c.run("release.sh", "1.2.0"); err != nil || !strings.Contains(out, "/actions/runs/21/attempts/1 was not green") || !strings.Contains(out, "/actions/runs/22/attempts/1 was not green") {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
@@ -310,7 +345,14 @@ func TestReleaseCheckBeforeTheTag(t *testing.T) {
 	c.git("tag", "-d", "v1.2.0")
 	c.github(g)
 	before := c.files(".")
+	// Somebody uploads meanwhile.
+	if err := os.MkdirAll(filepath.Join(c.dir, "dist/repo.lock"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	out, err := c.run("release.sh", "--check", "1.2.0")
+	if err := os.Remove(filepath.Join(c.dir, "dist/repo.lock")); err != nil {
+		t.Error(err)
+	}
 	if err != nil || !strings.Contains(out, "could become 1.2.0") || !strings.Contains(out, "git tag -a v1.2.0") {
 		t.Errorf("%v\n%s", err, out)
 	}

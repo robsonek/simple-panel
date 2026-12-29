@@ -267,6 +267,7 @@ printf '%s ' "$SP_VM_NEWEST" >>"$FAKE_DIR/newest"
 mkdir -p "$SP_VM_OUT/1" && echo why >"$SP_VM_OUT/1/$BASE.log" && echo large >"$SP_VM_OUT/1/vm.test"
 exit "$STATUS"
 `)
+		write("bin/git", "#!/bin/sh\n[ \"$*\" = 'rev-parse -q --verify refs/tags/v1.1.0^{commit}' ] && echo its commit\n")
 		write("bin/go", "#!/bin/sh\nprintf 'clean ^TestA$\\nweb ^TestB$\\n'\n")
 		out := filepath.Join(dir, "out")
 		cmd := exec.Command(filepath.Join(dir, "repo/test/vm/github.sh"), "run", out)
@@ -282,7 +283,7 @@ exit "$STATUS"
 			t.Error(err)
 		}
 		// What the tests upgrade from is what scripts/github-tests.sh reads.
-		if data, err := os.ReadFile(filepath.Join(out, "upgraded-from-1.txt")); err != nil || string(data) != "1.1.0\n" {
+		if data, err := os.ReadFile(filepath.Join(out, "upgraded-from-1.txt")); err != nil || string(data) != "1.1.0 its commit\n" {
 			t.Errorf("upgraded from %q, %v", data, err)
 		}
 		if data, err := os.ReadFile(filepath.Join(dir, "newest")); err != nil || strings.Trim(string(data), "1.0 ") != "" || !strings.HasPrefix(string(data), "1.1.0 ") {
