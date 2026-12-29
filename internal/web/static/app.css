@@ -1157,14 +1157,15 @@ p.question,
 	padding-block: 0.5rem;
 	background: color-mix(in srgb, var(--tblr-warning) 12%, var(--tblr-bg-surface));
 
+	/* Enough for a line more than English has, which other languages need. */
 	~ article [id] {
-		scroll-margin-top: 3.5rem;
+		scroll-margin-top: 6rem;
 	}
 }
 
 @media (max-width: 575.98px) {
 	.docs-behind ~ article [id] {
-		scroll-margin-top: 6rem;
+		scroll-margin-top: 10rem;
 	}
 }
 

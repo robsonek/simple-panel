@@ -152,14 +152,18 @@ func TestAnEnglishPageThatIsGone(t *testing.T) {
 
 // Whoever follows a translation runs what the English page says now, or reads that page.
 func TestCommandsThatHaveChangedAreNeverShown(t *testing.T) {
-	const english, polishPage = "# A\n\nRun `ufw allow 22`, see [it](https://example.com/x) in `/etc`.\n\n```sh\nls -l # all\n```\n", "# Ą\n\nUruchom `ufw allow 22`, zobacz [to](https://example.com/x) w `/etc`.\n\n```sh\nls -l # wszystko\n```\n"
+	const english, polishPage = "# A\n\nChoose **Cancel** in **Zebra**. Run `ufw allow 22`, see [it](https://example.com/x) in `/etc`.\n\n```sh\nls -l # all\n```\n", "# Ą\n\nWybierz **Anuluj** w **Zebra**. Uruchom `ufw allow 22`, zobacz [to](https://example.com/x) w `/etc`.\n\n```sh\nls -l # wszystko\n```\n"
 	for name, tt := range map[string]struct {
 		change, to  string
 		translation bool // and not the English page
 		inEnglish   bool // is the change in the page that is changed: the English one, or the other
 	}{
 		"another sentence":            {"See", "Look at", true, true},
-		"another setting":             {"`/etc`", "`/usr`", true, true},
+		"one more setting":            {"See", "In `/usr`, see", true, true},
+		"one more name":               {"See", "Choose **Sign in** and see", true, true},
+		"another setting":             {"`/etc`", "`/usr`", false, true},
+		"a name that is gone":         {"**Zebra**", "**Yak**", false, true},
+		"a name that never was":       {"**Anuluj**", "**Anulować**", false, false},
 		"another comment":             {"# all", "# all of them", true, true},
 		"another command in a block":  {"ls -l", "ls -la", false, true},
 		"one more command in a block": {"ls -l", "cd /\nls -l", false, true},
@@ -177,7 +181,7 @@ func TestCommandsThatHaveChangedAreNeverShown(t *testing.T) {
 			after := strings.ReplaceAll(before, from, to)
 			files[file] = &fstest.MapFile{Data: []byte(after)}
 		}
-		change("a.md", "\n\nRun", "\n\nThis is new. See\n\nRun") // it is behind in any case
+		change("a.md", "\n\nChoose", "\n\nThis is new. See\n\nChoose") // it is behind in any case
 		if tt.inEnglish {
 			change("a.md", tt.change, tt.to)
 		} else {
