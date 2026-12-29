@@ -68,11 +68,11 @@ Such an installation gets updates of everything except the panel itself: for a n
 
 Tests that change a whole server run in disposable virtual machines with [Lima](https://lima-vm.io) (`make vm-base vm-base-web`, then `make vm-test RUN=TestName`). The machines have the processor of your computer: arm64 on a Mac, amd64 or arm64 (not tried) on Linux. On Linux, Lima needs QEMU and KVM: on Debian the packages `qemu-system-x86` (`qemu-system-arm` on arm64), `qemu-utils` and `ovmf` (`qemu-efi-aarch64`), and your user in the group `kvm`.
 
-All of these tests run at GitHub with `gh workflow run vm.yml`, or in a fork by a push to a branch `vm/NAME`. It takes about half an hour.
+All of these tests run at GitHub with `gh workflow run vm.yml`, or in a fork by a push to a branch `vm/NAME`. It takes about half an hour. A release is only signed if they are green for its commit, see [the tests before a release](docs/releasing.md#the-tests-before-a-release).
 
-Before a release, run `make vm-release-security JOBS=2`. It needs Lima, Docker and GnuPG, and tests a fresh installation, the isolation of sites, the privileges of services, recovery on another machine, and the upgrade from the newest release. The release script runs it again before it signs. See [the release checks](docs/releasing.md#security-checks-before-signing).
+To run the most important ones on your computer, use `make vm-release-security JOBS=2`. It needs Lima, Docker and GnuPG, and tests a fresh installation, the isolation of sites, the privileges of services, recovery on another machine, and the upgrade from the newest release.
 
-The other lists go deeper into one subject each, and nothing runs them for you. Run `make vm-security JOBS=2` to check the agent's socket, site isolation, resource limits and the effects of a crash or restore on another site. This also checks reusing a domain after deletion and MariaDB grants after a restore. It uses the same Lima bases as `make vm-test`.
+The other lists go deeper into one subject each, and GitHub runs all of them. Run `make vm-security JOBS=2` to check the agent's socket, site isolation, resource limits and the effects of a crash or restore on another site. This also checks reusing a domain after deletion and MariaDB grants after a restore. It uses the same Lima bases as `make vm-test`.
 
 Run `make vm-panel-security JOBS=2` to check installation and upgrades, firewall rules across a reboot, sign-in through nginx, account recovery and certificate renewal for the panel and sites. This also needs Docker and GnuPG. It uses temporary signing keys, a local package repository and a test certificate authority.
 

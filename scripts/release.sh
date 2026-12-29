@@ -208,7 +208,7 @@ if [ -n "$here" ]; then
 	guests vm-release-security JOBS=2 || {
 		logs=
 		[ ! -d "$packages/vm" ] || logs=" The logs are in $packages/vm until this version is built again."
-		die "make vm-release-security failed. Nothing was signed.$logs See \"Security checks before signing\" in docs/releasing.md."
+		die "make vm-release-security failed. Nothing was signed.$logs See \"Running the tests on your computer\" in docs/releasing.md."
 	}
 	rmdir "$packages/vm" 2>/dev/null || true
 fi
