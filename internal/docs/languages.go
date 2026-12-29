@@ -222,7 +222,7 @@ func (p *Progress) compare(t *translations, names *panelNames, english *Page) {
 // add takes the mistakes out of an error of load. It returns the error if it is about something else.
 func (p *Progress) add(err error) error {
 	all := []error{err}
-	if several, ok := err.(interface{ Unwrap() []error }); ok { //nolint:errorlint // load has joined them itself
+	if several, ok := err.(interface{ Unwrap() []error }); ok { // load has joined them itself
 		all = several.Unwrap()
 	}
 	for _, one := range all {
