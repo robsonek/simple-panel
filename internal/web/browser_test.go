@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // TestPasskeysInARealBrowser goes through everything with passkeys in Chrome, whose authenticator is one
@@ -34,7 +36,7 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 		return nil
 	}
 	p.handle("POST /test/question", keep, destructive("Keep the text"))
-	p.handle("POST /test/form", keep, destructive("Keep the text"), inForm(func(w http.ResponseWriter, _ *http.Request, status int, _ string) error {
+	p.handle("POST /test/form", keep, destructive("Keep the text"), inForm(func(w http.ResponseWriter, _ *http.Request, status int, _ texts.Text) error {
 		w.WriteHeader(status)
 		return nil
 	}))
@@ -59,7 +61,7 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	c.wait(`location.pathname === "/"`)
 
 	// Add one.
-	c.open(panelOrigin + "/account")
+	c.open(panelOrigin + "/account#add-passkey") // which unfolds the form
 	c.fill("name", "Chrome")
 	c.eval(fmt.Sprintf(`(() => {
 		const { current, code } = document.querySelector("form[action='/account/passkeys']").elements;

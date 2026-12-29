@@ -20,6 +20,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -94,7 +95,7 @@ func (r response) shows(button string) bool {
 func TestAPasskeySignsIn(t *testing.T) {
 	p, b := withPasskey(t)
 	p.wantAudit("admin | passkey.add | iPhone | " + clientIP + " | ok")
-	wantText(t, "account", p.get("/account?passkey-added"), "The passkey was added", "iPhone", "On one device", "Never", "1 passkey.")
+	wantText(t, "account", p.get("/account?passkey-added"), "The passkey was added", "iPhone", "On one device", "never used", "1 passkey ,")
 	p.cookie = nil
 	if page := p.get("/login"); !page.shows("login") || strings.Contains(page.text(), "Passkeys only work") {
 		t.Errorf("no button for the sign-in: %s", page.text())
@@ -103,7 +104,7 @@ func TestAPasskeySignsIn(t *testing.T) {
 		t.Fatalf("sign-in: %d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("admin | login | admin | " + clientIP + " | ok, with the passkey iPhone")
-	if page := p.get("/account"); page.StatusCode != http.StatusOK || strings.Contains(page.text(), "Never") {
+	if page := p.get("/account"); page.StatusCode != http.StatusOK || strings.Contains(page.text(), "never used") || !strings.Contains(page.text(), "last used 23 Dec 2026") {
 		t.Errorf("account: %d %s", page.StatusCode, page.text())
 	}
 	if p.failures.String() != "" {
@@ -176,7 +177,7 @@ func TestAnOldAnswerIsNoFailure(t *testing.T) {
 
 func TestTheOwnerSeesThatThereMayBeACopy(t *testing.T) {
 	p, b := withPasskey(t)
-	if strings.Contains(p.get("/account").text(), "copy") {
+	if strings.Contains(p.get("/account").text(), "a copy") {
 		t.Error("the page speaks of a copy")
 	}
 	mine := p.cookie
@@ -185,7 +186,7 @@ func TestTheOwnerSeesThatThereMayBeACopy(t *testing.T) {
 	p.signInWithPasskey(b)
 	p.signInWithPasskey(copied)
 	p.cookie = mine
-	wantText(t, "account", p.get("/account"), "There may be a copy", "it signed without counting up")
+	wantText(t, "account", p.get("/account"), "There may be a copy of your passkey \"iPhone\".", "it signed without counting up", "iPhone There may be a copy On one device")
 }
 
 func TestAPasskeyThatWasCopied(t *testing.T) {
@@ -247,7 +248,7 @@ func TestAddingAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	p := signedIn(t)
 	p.at(panelHost)
 	b := &passkeytest.Browser{Origin: panelOrigin}
-	wantText(t, "account", p.get("/account"), "takes no other passkey for them")
+	wantText(t, "account", p.get("/account"), "So this takes both, and no other passkey for them.")
 	for name, fields := range map[string][]string{
 		"nothing": {}, "no password": {"code", p.code()}, "a wrong code": {"current", p.password, "code", "000000"}, "no code": {"current", p.password},
 	} {
@@ -399,7 +400,7 @@ func TestAPasskeyThatThePanelCannotUse(t *testing.T) {
 	if res.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("%d", res.StatusCode)
 	}
-	wantText(t, "account", res, "No passkey was added: the browser has not sent a passkey that the panel can use. Your device may have kept one")
+	wantText(t, "account", res, "No passkey was added. The browser has not sent a passkey that the panel can use. Your device may have kept one")
 	p.wantAudit("admin | passkey.add | Key | " + clientIP + " | refused")
 }
 
@@ -409,7 +410,7 @@ func TestPasskeysOfOthersAreOutOfReach(t *testing.T) {
 	p.account("bob")
 	p.signIn()
 	page := p.get("/account")
-	if strings.Contains(page.text(), "iPhone") || !strings.Contains(page.text(), "1 passkey.") {
+	if strings.Contains(page.text(), "iPhone") || !strings.Contains(page.text(), "1 passkey ,") {
 		t.Errorf("account of bob: %s", page.text())
 	}
 	if res := p.post(id, codeField, p.code()); res.StatusCode != http.StatusNotFound {
@@ -647,7 +648,7 @@ func TestAskingForAConfirmationDoesNothing(t *testing.T) {
 	for path, option := range map[string]routeOption{
 		"/test/plain":   func(*route) {},
 		"/test/nothing": prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "", true, nil }),
-		"/test/form": inForm(func(w http.ResponseWriter, _ *http.Request, status int, _ string) error {
+		"/test/form": inForm(func(w http.ResponseWriter, _ *http.Request, status int, _ texts.Text) error {
 			w.WriteHeader(status)
 			return nil
 		}),
@@ -749,9 +750,9 @@ func TestAPasskeyConfirmsAFormWithASecret(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}, destructive("Set the password"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "Sets the password.", true, nil }),
-		inForm(func(w http.ResponseWriter, _ *http.Request, status int, message string) error {
+		inForm(func(w http.ResponseWriter, _ *http.Request, status int, message texts.Text) error {
 			w.WriteHeader(status)
-			_, err := w.Write([]byte(message))
+			_, err := w.Write([]byte(texts.InEnglish(message)))
 			return err
 		}))
 	form := url.Values{"password": {"the secret"}}

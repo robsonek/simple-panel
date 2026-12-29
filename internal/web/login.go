@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // LoginFailedFormat is the line that is logged for each login with wrong credentials, with
@@ -13,15 +14,10 @@ import (
 // with something else, and this one contains nothing that the client chose.
 const LoginFailedFormat = "%s login failed"
 
-// banNote says what the jails of the setup do with those lines, unless the owner has
-// changed them. See internal/setup/templates/fail2ban-jails.conf.tmpl.
-const banNote = " After five failures within ten minutes, the server can close the panel to your address for an hour. SSH stays open."
-
-const tooManyLogins = "This was not checked, because too many attempts have failed before it. Try again in 15 minutes. If the panel stops answering you, it answers your address again within an hour."
-
 type loginForm struct {
-	Login, Error string
-	PasskeyError string
+	Login        string
+	Error        texts.Text
+	PasskeyError texts.Text
 
 	Passkeys  bool // there are some for the domain at which the panel is open
 	Elsewhere bool // there are only some for another one
@@ -59,17 +55,18 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	addr := visitOf(r).addr
 	cookie, account, err := s.Auth.Login(ctx, typed, r.PostForm.Get("password"), r.PostForm.Get("code"), addr)
 	if err != nil {
-		status, message, result, ok := refusal(ctx, err, "Wrong login, password or code.")
+		status, message, result, ok := refusal(ctx, err, texts.Of("login.wrong"))
 		if !ok {
 			return err
 		}
-		// What was not checked says nothing about who sent it.
+		// What was not checked says nothing about who sent it. The text login.refused says what the jails of the setup do with
+		// the lines, unless the owner has changed them. See internal/setup/templates/fail2ban-jails.conf.tmpl.
 		switch result {
 		case resultInvalid:
 			s.failedLogins.Printf(LoginFailedFormat, addr)
-			message += banNote
+			message = texts.Of("login.refused", "reason", message)
 		case resultTooMany:
-			message = tooManyLogins
+			message = texts.Of("login.too_many")
 		}
 		s.audit(r, actor(account), "login", actor(account), result)
 		return s.renderLogin(w, r, status, loginForm{Login: typed, Error: message})
