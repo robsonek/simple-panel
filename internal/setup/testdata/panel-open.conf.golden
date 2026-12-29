@@ -59,7 +59,6 @@ server {
     # requests, so nobody can fill the memory with forms that belong to nobody. This also
     # keeps forms out of temporary files: one can have the private key of a certificate.
     proxy_request_buffering off;
-    client_body_buffer_size 16k;
 
     # Written by "simple-panel access allow". It comes before the password. The
     # brackets make this a pattern, which may match nothing; it matches only this
