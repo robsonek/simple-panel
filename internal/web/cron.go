@@ -286,12 +286,12 @@ func (s *server) newCronJob(w http.ResponseWriter, r *http.Request) (site store.
 }
 
 // prepareNewCronJob checks everything about a new job except the code.
-func (s *server) prepareNewCronJob(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareNewCronJob(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, job, ok, err := s.newCronJob(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
-	return s.cronQuestion(r.Context(), site, list, nil, &job, inQuestion(texts.Of("sites_cron.ask_add", "site", site.Spec.Domain, "user", site.Spec.User)), jobInQuestion(job)), true, nil
+	return s.cronQuestion(r.Context(), site, list, nil, &job, texts.Of("sites_cron.ask_add", "site", site.Spec.Domain, "user", site.Spec.User), jobInQuestion(job)), true, nil
 }
 
 // createCronJob runs after prepareNewCronJob and with a valid code.
@@ -305,23 +305,23 @@ func (s *server) createCronJob(w http.ResponseWriter, r *http.Request) error {
 }
 
 // prepareCronApply checks everything about bringing the jobs to the server again.
-func (s *server) prepareCronApply(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareCronApply(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, err := s.cronSiteOf(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if refused, err := s.refuseCronForm(w, r, site, list); refused || err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	brings := s.cronBrings(r.Context(), site, list, 0)
 	if len(brings.Lines) == 0 { // it has answered then
-		brings.Lines = []string{inQuestion(texts.Of("sites_cron.ask_apply_nothing"))}
+		brings.Lines = []texts.Text{texts.Of("sites_cron.ask_apply_nothing")}
 	}
 	what := texts.Of("sites_cron.ask_apply")
 	if brings.Goes {
 		what = texts.Of("sites_cron.ask_apply_goes")
 	}
-	return strings.Join(slices.Concat([]string{inQuestion(what)}, brings.ofSite(site), brings.Lines), "\n"), true, nil
+	return texts.Lines(slices.Concat([]texts.Text{what}, brings.ofSite(site), brings.Lines)...), true, nil
 }
 
 // applyCronJobs runs after prepareCronApply.
@@ -386,13 +386,13 @@ func (s *server) changedCronJob(w http.ResponseWriter, r *http.Request) (site st
 }
 
 // prepareCronChange checks everything about a change except the code.
-func (s *server) prepareCronChange(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareCronChange(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, before, job, ok, err := s.changedCronJob(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
-	return s.cronQuestion(r.Context(), site, list, &before, &job, inQuestion(texts.Of("sites_cron.ask_change", "site", site.Spec.Domain, "user", site.Spec.User)), jobInQuestion(job),
-		inQuestion(texts.Of("sites_cron.ask_until_now")), jobInQuestion(before)), true, nil
+	return s.cronQuestion(r.Context(), site, list, &before, &job, texts.Of("sites_cron.ask_change", "site", site.Spec.Domain, "user", site.Spec.User), jobInQuestion(job),
+		texts.Of("sites_cron.ask_until_now"), jobInQuestion(before)), true, nil
 }
 
 // changeCronJob runs after prepareCronChange and with a valid code.
@@ -406,14 +406,14 @@ func (s *server) changeCronJob(w http.ResponseWriter, r *http.Request) error {
 }
 
 // prepareEnabling asks for a code if a job is to be enabled, and not if it is to be disabled.
-func (s *server) prepareEnabling(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareEnabling(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, job, ok, err := s.cronAction(w, r)
 	if !ok || r.PostForm.Get("enable") != "on" {
-		return "", ok, err
+		return nil, ok, err
 	}
 	before := job
 	job.Enabled = true
-	return s.cronQuestion(r.Context(), site, list, &before, &job, inQuestion(texts.Of("sites_cron.ask_enable", "site", site.Spec.Domain, "user", site.Spec.User)), jobInQuestion(job)), true, nil
+	return s.cronQuestion(r.Context(), site, list, &before, &job, texts.Of("sites_cron.ask_enable", "site", site.Spec.Domain, "user", site.Spec.User), jobInQuestion(job)), true, nil
 }
 
 // enableCronJob runs after prepareEnabling. It also disables a job.
@@ -432,16 +432,15 @@ func (s *server) enableCronJob(w http.ResponseWriter, r *http.Request) error {
 }
 
 // prepareCronRun checks everything about a start except the code.
-func (s *server) prepareCronRun(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareCronRun(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, job, ok, err := s.cronAction(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	if !site.Spec.Enabled {
-		return "", false, s.renderCron(w, r, http.StatusConflict, site, list, texts.Of("sites_cron.not_started_disabled"), cronForm{Enabled: true})
+		return nil, false, s.renderCron(w, r, http.StatusConflict, site, list, texts.Of("sites_cron.not_started_disabled"), cronForm{Enabled: true})
 	}
-	return inQuestion(texts.Of("sites_cron.ask_run", "site", site.Spec.Domain, "user", site.Spec.User)) + "\n" +
-		inQuestion(texts.Of("sites_cron.ask_command", "command", shownCommand(job.Command))), true, nil
+	return texts.Lines(texts.Of("sites_cron.ask_run", "site", site.Spec.Domain, "user", site.Spec.User), texts.Of("sites_cron.ask_command", "command", shownCommand(job.Command))), true, nil
 }
 
 // runCronJob runs after prepareCronRun and with a valid code.
@@ -502,16 +501,16 @@ func (s *server) jobOnServer(r *http.Request, site store.Site) (api.CronJob, err
 }
 
 // prepareCronDeletion checks everything about a deletion except the code.
-func (s *server) prepareCronDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareCronDeletion(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, job, unlisted, ok, err := s.jobToDelete(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	what := texts.Of("sites_cron.ask_delete", "site", site.Spec.Domain)
 	if unlisted {
 		what = texts.Of("sites_cron.ask_delete_unlisted", "site", site.Spec.Domain)
 	}
-	return s.cronQuestion(r.Context(), site, list, &job, nil, inQuestion(what), jobInQuestion(job)), true, nil
+	return s.cronQuestion(r.Context(), site, list, &job, nil, what, jobInQuestion(job)), true, nil
 }
 
 // deleteCronJob runs after prepareCronDeletion and with a valid code.

@@ -42,7 +42,7 @@ func TestAQuestionInAnotherLanguage(t *testing.T) {
 		done++
 		w.WriteHeader(http.StatusNoContent)
 		return nil
-	}, destructive("Delete the site"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return question, true, nil }))
+	}, destructive("Delete the site"), prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) { return texts.Verbatim(question), true, nil }))
 	shown := func(page response) string {
 		for n := range page.nodes() {
 			if attr(n, "class") == "question" {

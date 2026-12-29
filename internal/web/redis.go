@@ -269,22 +269,22 @@ func (r *redisRow) bar(found api.RedisInstanceStatus) *bar {
 }
 
 // redisChanges says what it does to apply the whole list, a line for each instance, and nothing if the server has all.
-func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) (changes []string) {
+func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) (changes []texts.Text) {
 	for _, wanted := range list.Instances {
 		switch found := findRedis(state.Instances, wanted.Name); {
 		case found == nil:
-			changes = append(changes, inQuestion(texts.Of("sites_redis.asks_new", "name", wanted.Name)))
+			changes = append(changes, texts.Of("sites_redis.asks_new", "name", wanted.Name))
 		case found.RedisInstance != wanted:
 			change := []texts.Text{texts.Of("sites_redis.asks_changed", "name", wanted.Name, "wanted", redisGets(wanted), "present", redisGets(found.RedisInstance))}
 			if lost := redisLoses(site, wanted, found, false); lost != nil {
 				change = append(change, lost)
 			}
-			changes = append(changes, inQuestion(change...))
+			changes = append(changes, texts.Sentences(change...))
 		}
 	}
 	for _, name := range list.Going {
 		if findRedis(state.Instances, name) != nil {
-			changes = append(changes, inQuestion(texts.Of("sites_redis.asks_gone", "name", name)))
+			changes = append(changes, texts.Of("sites_redis.asks_gone", "name", name))
 		}
 	}
 	return changes
@@ -864,7 +864,7 @@ type redisChange struct {
 	list   store.RedisList
 	form   redisForm
 	wanted api.RedisInstance
-	asks   string // what redisLoses says, or ""
+	asks   texts.Text // what redisLoses says, or ""
 }
 
 // wantedRedis reads a form with settings, which is for a new instance unless the path names one or somebody takes one
@@ -899,13 +899,13 @@ func (s *server) wantedRedis(w http.ResponseWriter, r *http.Request) (change red
 	}
 	// A new one is refused by the agent if there is one that nobody has seen.
 	if loses := redisLoses(change.site, change.wanted, present, listed && silent != nil); loses != nil {
-		change.asks = inQuestion(loses)
+		change.asks = loses
 	}
 	return change, true, nil
 }
 
 // prepareRedisChange asks before a queue becomes a cache, and otherwise nothing.
-func (s *server) prepareRedisChange(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRedisChange(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	change, ok, err := s.wantedRedis(w, r)
 	return change.asks, ok, err
 }
@@ -927,28 +927,28 @@ func (s *server) setRedis(w http.ResponseWriter, r *http.Request, what redisSett
 	return s.redisQueued(w, r, fmt.Sprintf("%s Redis %s%s%s", site.Spec.Domain, instance.Name, what.did, redisWords(instance)), id, err, &change.form)
 }
 
-// redisToApply reads what is to be applied again, and the question about what that changes, or "" if the server has all and only
+// redisToApply reads what is to be applied again, and the question about what that changes, or nil if the server has all and only
 // what was cut off has to be finished. ok is false if it has answered. It is about all instances, so nobody has chosen what
 // becomes of each of them.
-func (s *server) redisToApply(w http.ResponseWriter, r *http.Request) (site store.Site, list store.RedisList, asks string, ok bool, err error) {
+func (s *server) redisToApply(w http.ResponseWriter, r *http.Request) (site store.Site, list store.RedisList, asks texts.Text, ok bool, err error) {
 	if site, list, err = s.redisSiteOf(r); err != nil {
 		return
 	}
 	if refused, err := s.refuseRedisForm(w, r, site, list, nil); refused || err != nil {
-		return site, list, "", false, err
+		return site, list, nil, false, err
 	}
 	state, silent := s.redisStatusOf(r.Context(), site.Spec.Domain)
 	if silent != nil {
-		return site, list, "", false, s.renderRedis(w, r, http.StatusConflict, site, list, texts.Of("sites_redis.no_answer"), nil)
+		return site, list, nil, false, s.renderRedis(w, r, http.StatusConflict, site, list, texts.Of("sites_redis.no_answer"), nil)
 	}
 	if changes := redisChanges(site, list, state); len(changes) > 0 {
-		asks = inQuestion(texts.Of("sites_redis.asks_apply", "site", site.Spec.Domain)) + "\n" + strings.Join(changes, "\n")
+		asks = texts.Lines(append([]texts.Text{texts.Of("sites_redis.asks_apply", "site", site.Spec.Domain)}, changes...)...)
 	}
 	return site, list, asks, true, nil
 }
 
 // prepareRedisApplication returns the question of redisToApply.
-func (s *server) prepareRedisApplication(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRedisApplication(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	_, _, description, ok, err = s.redisToApply(w, r)
 	return description, ok, err
 }
@@ -996,7 +996,7 @@ func (s *server) redisToRemove(w http.ResponseWriter, r *http.Request) (site sto
 }
 
 // redisRemoval is the question about a removal.
-func redisRemoval(site store.Site, instance api.RedisInstance, unknown bool) string {
+func redisRemoval(site store.Site, instance api.RedisInstance, unknown bool) texts.Text {
 	means := texts.Of("sites_redis.asks_remove_cache")
 	switch {
 	case instance.Refuse:
@@ -1004,14 +1004,14 @@ func redisRemoval(site store.Site, instance api.RedisInstance, unknown bool) str
 	case unknown:
 		means = texts.Of("sites_redis.asks_remove_unknown")
 	}
-	return inQuestion(texts.Of("sites_redis.asks_remove", "name", instance.Name, "site", site.Spec.Domain), means) + "\n" + inQuestion(texts.Of("sites_redis.asks_remove_lines"))
+	return texts.Lines(texts.Sentences(texts.Of("sites_redis.asks_remove", "name", instance.Name, "site", site.Spec.Domain), means), texts.Of("sites_redis.asks_remove_lines"))
 }
 
 // prepareRedisRemoval checks everything about a removal except the code.
-func (s *server) prepareRedisRemoval(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRedisRemoval(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, _, instance, unknown, ok, err := s.redisToRemove(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	return redisRemoval(site, instance, unknown), true, nil
 }

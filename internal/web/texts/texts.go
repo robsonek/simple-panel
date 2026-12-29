@@ -151,6 +151,20 @@ func Sentences(all ...Text) Text { return join(" ", all) }
 // Lines is Sentences with each text on a line of its own.
 func Lines(all ...Text) Text { return join("\n", all) }
 
+// Point is Sentences for one point of a list within Lines, such as the question before a code: "- Stays: its settings." What
+// is before its first colon is its title.
+func Point(all ...Text) Text { return point{Sentences(all...)} }
+
+type point struct{ of Text }
+
+func (point) String() string { return unwritten("a point of a list") }
+func (point) text()          {}
+
+func (p point) write(w *writer) error {
+	w.words("- ")
+	return w.text(p.of)
+}
+
 // List has names, as "a, b and c".
 func List(names []string) Text { return item{names} }
 

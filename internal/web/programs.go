@@ -256,15 +256,6 @@ func commandOf(program api.Program) texts.Text {
 	return texts.Of("sites_programs.setting_command", "command", visible([]byte(program.Command)))
 }
 
-// inLines has each text on a line of a question.
-func inLines(all []texts.Text) string {
-	lines := make([]string, len(all))
-	for i, one := range all {
-		lines[i] = inQuestion(one)
-	}
-	return strings.Join(lines, "\n")
-}
-
 // asWanted reports whether the server has a program as the panel wants it.
 func asWanted(wanted api.Program, found *api.ProgramStatus) bool {
 	return found != nil && found.Program == wanted && !found.Unfinished
@@ -671,7 +662,7 @@ func (f *programForm) fill(program *api.Program) bool {
 }
 
 // programWords says what a program is, for a question.
-func programWords(program api.Program) string {
+func programWords(program api.Program) texts.Text {
 	settings := []texts.Text{texts.Of("sites_programs.setting_minutes", "n", program.StopMinutes)}
 	if program.Apart {
 		settings = append(settings, texts.Of("sites_programs.apart"))
@@ -679,7 +670,7 @@ func programWords(program api.Program) string {
 	if !program.Enabled {
 		settings = append(settings, texts.Of("sites_programs.setting_off"))
 	}
-	return inQuestion(commandOf(program)) + "\n" + inQuestion(settings...)
+	return texts.Lines(commandOf(program), texts.Sentences(settings...))
 }
 
 // runsAs says in a question who a program is.
@@ -1018,16 +1009,16 @@ func (s *server) newProgram(w http.ResponseWriter, r *http.Request) (all sitePro
 }
 
 // prepareNewProgram checks everything about a new program except the code.
-func (s *server) prepareNewProgram(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareNewProgram(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	all, program, ok, err := s.newProgram(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	return additionQuestion(all.site, program), true, nil
 }
 
-func additionQuestion(site store.Site, program api.Program) string {
-	return inQuestion(texts.Of("sites_programs.ask_add", "name", program.Name, "site", site.Spec.Domain), runsAndReads(program, site)) + "\n" + programWords(program)
+func additionQuestion(site store.Site, program api.Program) texts.Text {
+	return texts.Lines(texts.Sentences(texts.Of("sites_programs.ask_add", "name", program.Name, "site", site.Spec.Domain), runsAndReads(program, site)), programWords(program))
 }
 
 // createProgram runs after prepareNewProgram and with a valid code.
@@ -1096,26 +1087,26 @@ func (s *server) starting(all sitePrograms) bool {
 }
 
 // prepareApplication says what it changes to apply all programs again, unless that is nothing.
-func (s *server) prepareApplication(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareApplication(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	all, err := s.programsOfSite(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if notice, ok := s.refusePrograms(r, all, false); !ok {
-		return "", false, s.renderPrograms(w, r, http.StatusConflict, all, notice, newProgramForm())
+		return nil, false, s.renderPrograms(w, r, http.StatusConflict, all, notice, newProgramForm())
 	}
 	description = all.applicationQuestion()
-	visitOf(r).needsCode = description != "" && s.starting(all)
+	visitOf(r).needsCode = description != nil && s.starting(all)
 	return description, true, nil
 }
 
-// applicationQuestion says what it changes to apply all programs again, or returns "".
-func (all sitePrograms) applicationQuestion() string {
+// applicationQuestion says what it changes to apply all programs again, or returns nil.
+func (all sitePrograms) applicationQuestion() texts.Text {
 	changes := all.changes()
 	if len(changes) == 0 {
-		return ""
+		return nil
 	}
-	return inQuestion(texts.Of("sites_programs.ask_apply", "site", all.site.Spec.Domain, "user", all.site.Spec.User)) + "\n" + inLines(changes)
+	return texts.Lines(append([]texts.Text{texts.Of("sites_programs.ask_apply", "site", all.site.Spec.Domain, "user", all.site.Spec.User)}, changes...)...)
 }
 
 // applyPrograms runs after prepareApplication. It has the agent set up all programs as the panel lists them.
@@ -1174,18 +1165,18 @@ func (s *server) changedProgram(w http.ResponseWriter, r *http.Request) (all sit
 
 // prepareProgramChange asks for a code if the change starts something. To give a program another time, or to
 // switch it off, needs none.
-func (s *server) prepareProgramChange(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareProgramChange(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	all, row, program, ok, err := s.changedProgram(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	return row.changeQuestion(all, program), true, nil
 }
 
-// changeQuestion is what a code confirms before a program gets these settings, or "" if that needs none.
-func (row programRow) changeQuestion(all sitePrograms, program api.Program) string {
+// changeQuestion is what a code confirms before a program gets these settings, or nil if that needs none.
+func (row programRow) changeQuestion(all sitePrograms, program api.Program) texts.Text {
 	if !row.needsCode(program, all.site) {
-		return ""
+		return nil
 	}
 	name, domain := program.Name, all.site.Spec.Domain
 	does := texts.Of("sites_programs.ask_change", "name", name, "site", domain)
@@ -1201,22 +1192,22 @@ func (row programRow) changeQuestion(all sitePrograms, program api.Program) stri
 	case program.Command == row.Command:
 		does = texts.Of("sites_programs.ask_start_again", "name", name, "site", domain)
 	}
-	description := inQuestion(does, runsAs(program, all.site), texts.Of("sites_programs.ask_from_then_on")) + "\n" + programWords(program)
+	lines := []texts.Text{texts.Sentences(does, runsAs(program, all.site), texts.Of("sites_programs.ask_from_then_on")), programWords(program)}
 	if row.present != nil {
-		description += "\n" + inQuestion(texts.Of("sites_programs.ask_until_now")) + "\n" + programWords(row.Program)
+		lines = append(lines, texts.Of("sites_programs.ask_until_now"), programWords(row.Program))
 	}
 	if row.present != nil && row.present.Unfinished {
-		description += "\n" + inQuestion(unfinishedProgram)
+		lines = append(lines, unfinishedProgram)
 	}
 	if row.state() == api.ProgramPausing {
-		description += "\n" + inQuestion(texts.Of("sites_programs.ask_pausing"))
+		lines = append(lines, texts.Of("sites_programs.ask_pausing"))
 	} else if atWork(row.present) {
-		description += "\n" + inQuestion(texts.Of("sites_programs.ask_present"))
+		lines = append(lines, texts.Of("sites_programs.ask_present"))
 	}
 	if row.state() == api.ProgramPaused {
-		description += "\n" + inQuestion(texts.Of("sites_programs.ask_paused"))
+		lines = append(lines, texts.Of("sites_programs.ask_paused"))
 	}
-	return description
+	return texts.Lines(lines...)
 }
 
 // changeProgram runs after prepareProgramChange. It also takes over a program that only the server has.
@@ -1250,18 +1241,18 @@ func (row programRow) begins(site store.Site) bool {
 }
 
 // prepareProgramRestart asks what restartQuestion says.
-func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	all, row, ok, err := s.programAction(w, r)
 	if !ok || !row.CanRestart() {
-		return "", ok, err
+		return nil, ok, err
 	}
 	visitOf(r).needsCode = row.begins(all.site)
 	return row.restartQuestion(all.site), true, nil
 }
 
-// restartQuestion says what a restart cuts off, or what it starts. It is "" for a program that waits for its next start, or that
+// restartQuestion says what a restart cuts off, or what it starts. It is nil for a program that waits for its next start, or that
 // finishes its work already: that loses nothing by it.
-func (row programRow) restartQuestion(site store.Site) string {
+func (row programRow) restartQuestion(site store.Site) texts.Text {
 	begins, name, domain := row.begins(site), row.Name, site.Spec.Domain
 	var sentences []texts.Text // about what is at work now
 	switch row.state() {
@@ -1279,15 +1270,11 @@ func (row programRow) restartQuestion(site store.Site) string {
 	}
 	switch {
 	case !begins && row.state() != api.ProgramRuns:
-		return ""
+		return nil
 	case !begins:
-		return inQuestion(append([]texts.Text{texts.Of("sites_programs.ask_restart", "name", name, "site", domain)}, sentences...)...)
+		return texts.Sentences(append([]texts.Text{texts.Of("sites_programs.ask_restart", "name", name, "site", domain)}, sentences...)...)
 	}
-	description := inQuestion(texts.Of("sites_programs.ask_start_again", "name", name, "site", domain), runsAs(row.Program, site)) + "\n" + programWords(row.Program)
-	if len(sentences) > 0 {
-		description += "\n" + inQuestion(sentences...)
-	}
-	return description
+	return texts.Lines(texts.Sentences(texts.Of("sites_programs.ask_start_again", "name", name, "site", domain), runsAs(row.Program, site)), programWords(row.Program), texts.Sentences(sentences...))
 }
 
 // restartProgram runs after prepareProgramRestart.
@@ -1308,15 +1295,15 @@ func (s *server) restartProgram(w http.ResponseWriter, r *http.Request) error {
 }
 
 // prepareProgramDeletion checks everything about a deletion except the code.
-func (s *server) prepareProgramDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareProgramDeletion(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	all, row, ok, err := s.programAction(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	return row.deletionQuestion(all), true, nil
 }
 
-func (row programRow) deletionQuestion(all sitePrograms) string {
+func (row programRow) deletionQuestion(all sitePrograms) texts.Text {
 	name, domain, grace := row.Name, all.site.Spec.Domain, int(api.ProgramGrace.Seconds())
 	goes := []texts.Text{texts.Of("sites_programs.ask_delete", "name", name, "site", domain)}
 	if row.Unlisted && !row.Going {
@@ -1340,15 +1327,14 @@ func (row programRow) deletionQuestion(all sitePrograms) string {
 	default:
 		goes = append(goes, texts.Of("sites_programs.ask_seconds", "seconds", grace), texts.Of("sites_programs.ask_switch_off_first"))
 	}
-	what := inQuestion(goes...)
-	what += "\n" + programWords(row.Program)
+	lines := []texts.Text{texts.Sentences(goes...), programWords(row.Program)}
 	if row.present != nil && row.present.Unfinished {
-		what += "\n" + inQuestion(unfinishedProgram)
+		lines = append(lines, unfinishedProgram)
 	}
 	if row.Differs != nil {
-		what += "\n" + inQuestion(texts.Of("sites_programs.differs")) + "\n" + inLines(row.Differs)
+		lines = append(append(lines, texts.Of("sites_programs.differs")), row.Differs...)
 	}
-	return what
+	return texts.Lines(lines...)
 }
 
 // deleteProgram runs after prepareProgramDeletion and with a valid code.

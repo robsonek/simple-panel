@@ -996,10 +996,10 @@ func TestAFormThatWasNotAskedAboutDoesNothing(t *testing.T) {
 	p := newNetworkPanel(t)
 	p.post(sitePath(p.site())+"/apply", "version", p.version())
 	r := httptest.NewRequest("POST", "/", nil)
-	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: p.session()}))
+	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: p.session(), spoken: p.languages[0].ready()}))
 	r.SetPathValue("id", fmt.Sprint(p.site().ID))
 	r.PostForm = url.Values{"version": {p.version()}}
-	if description, ok, err := p.prepareSettings(httptest.NewRecorder(), r); description != "" || !ok || err != nil {
+	if description, ok, err := p.prepareSettings(httptest.NewRecorder(), r); description != nil || !ok || err != nil {
 		t.Fatal(description, ok, err)
 	}
 	p.done() // now it could be used
@@ -1487,8 +1487,8 @@ func TestAQuestionThatCannotBeWrittenIsNotAsked(t *testing.T) {
 	p := newNetworkPanel(t)
 	done := false
 	p.handle("POST /test/question", func(http.ResponseWriter, *http.Request) error { done = true; return nil }, destructive("Do it"),
-		prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
-			return point(texts.Of("sites_network.ask_open_here")) + "\n" + point(texts.Of("sites_network.ask_port")), true, nil // without its values
+		prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
+			return texts.Lines(texts.Point(texts.Of("sites_network.ask_open_here")), texts.Point(texts.Of("sites_network.ask_port"))), true, nil // without its values
 		}))
 	// InEnglish ends a request like this only in tests. In the program it says in place of the line that a text is missing.
 	for _, file := range []string{"network.go", "networknotes.go"} {

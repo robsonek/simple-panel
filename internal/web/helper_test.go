@@ -698,3 +698,8 @@ func wordsOf(all []texts.Text) (words []string) {
 	}
 	return words
 }
+
+// inQuestion writes texts in English as a line of a question.
+func inQuestion(sentences ...texts.Text) string { return texts.InEnglish(texts.Sentences(sentences...)) }
+
+func networkInShort(spec api.NetworkSpec) string { return inQuestion(networkSettings(spec)) }

@@ -109,7 +109,13 @@ func (row *overviewRow) among(how howBad, label statusLabel, name texts.Text) {
 	row.Lines = append(row.Lines, overviewLine{statusLabel: label, Bad: how, Of: []texts.Text{name}})
 }
 
+// saysTheSame compares two texts by their words. Those are always English ones, so that no language makes two of one or one of two.
 func saysTheSame(a, b texts.Text) bool { return texts.InEnglish(a) == texts.InEnglish(b) }
+
+// isSaid reports whether one of the lines says this.
+func isSaid(lines []texts.Text, one texts.Text) bool {
+	return slices.ContainsFunc(lines, func(line texts.Text) bool { return saysTheSame(line, one) })
+}
 
 // lastJob says that the job which was to apply a list of the site has not succeeded, as the tab does.
 func (row *overviewRow) lastJob(failed *store.Job) {

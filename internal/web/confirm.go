@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -96,13 +97,16 @@ func actionTitle(name string) texts.Text {
 // answered with a page that asks for the code, or returns an error. For a route that only asks,
 // whoever has read the question has confirmed it.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
-	var description string
+	description := "" // the question as the user reads it: this is what a code or a passkey confirms
 	if rt.prepare != nil {
-		var ok bool
-		if description, ok, err = rt.prepare(w, r); !ok || err != nil {
+		question, ok, err := rt.prepare(w, r)
+		if !ok || err != nil {
 			return false, err
 		}
-		visitOf(r).question = description // below, no other one is ever confirmed
+		if description, err = inWords(r, question); err != nil {
+			return false, err // nobody confirms a question that lacks a line
+		}
+		visitOf(r).question = question // below, no other one is ever confirmed
 	}
 	code, signed := r.PostForm.Get(codeField), r.PostForm.Get(confirmPasskeyField)
 	back := localPath(r.PostForm.Get(backField))
@@ -272,33 +276,57 @@ func signedRequest(r *http.Request, what, description string) []string {
 
 var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
+// inWords writes a question in the language of the request. nil is none, and "".
+func inWords(r *http.Request, question texts.Text) (string, error) {
+	if question == nil {
+		return "", nil
+	}
+	return languageOf(r).Plain(question)
+}
+
+// readID is questionID for a form that says itself what it does, or "" if that cannot be written: then nobody has read it.
+func readID(r *http.Request, question texts.Text) string {
+	words, err := inWords(r, question)
+	if err != nil || words == "" {
+		return ""
+	}
+	return questionID(languageOf(r), words)
+}
+
 // questionPart is a paragraph of a question, or a list.
 type questionPart struct {
 	Text   string
 	Points []questionPoint
 }
 
+// questionPoint is a point of a list. Title has its colon, or is "".
 type questionPoint struct{ Title, Text string }
 
-// questionParts splits a question into its lines. Those that begin with "- " and a title are the
-// points of a list: "- Stays: its settings."
+// questionParts splits a question into its lines. Those that begin with "- ", see texts.Point, are the points of a list, and what
+// is before the first colon is the title of one: "- Stays: its settings." Some languages have a colon of their own, without a
+// space behind it.
 func questionParts(description string) []questionPart {
 	var parts []questionPart
 	for line := range strings.FieldsFuncSeq(description, func(r rune) bool { return r == '\n' }) {
-		point, isPoint := strings.CutPrefix(line, "- ")
-		title, text, titled := strings.Cut(point, ": ")
-		if !isPoint || !titled {
+		text, isPoint := strings.CutPrefix(line, "- ")
+		if !isPoint {
 			parts = append(parts, questionPart{Text: line})
 			continue
 		}
 		if len(parts) == 0 || parts[len(parts)-1].Points == nil {
 			parts = append(parts, questionPart{})
 		}
+		title := ""
+		if end := afterColon.FindStringIndex(text); end != nil {
+			title, text = strings.TrimSpace(text[:end[1]]), text[end[1]:]
+		}
 		last := &parts[len(parts)-1]
 		last.Points = append(last.Points, questionPoint{title, text})
 	}
 	return parts
 }
+
+var afterColon = regexp.MustCompile(`: |：`)
 
 // questionID tells a question from any other one. The text itself can be too long to be sent
 // back together with the form that it is about. The same question in another language is another one, also if a translation

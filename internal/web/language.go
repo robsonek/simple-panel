@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -99,6 +100,11 @@ func (s *server) tags() []string {
 
 // languageOf returns the language in which a request is answered. It is never nil, and stays the same until the request ends.
 func languageOf(r *http.Request) *texts.Language { return visitOf(r).spoken.Language }
+
+// languageIn is languageOf by the context of the request.
+func languageIn(ctx context.Context) *texts.Language {
+	return ctx.Value(visitKey{}).(*visit).spoken.Language
+}
 
 // accepted returns which of the languages that are offered the header Accept-Language wants most, or "" if it wants none of
 // them. The order counts only between languages with the same q.

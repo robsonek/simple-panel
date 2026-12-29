@@ -471,7 +471,7 @@ func TestAPasskeyConfirms(t *testing.T) {
 		done = append(done, r.PostForm)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
-	}, destructive("Delete the site"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return question, true, nil }))
+	}, destructive("Delete the site"), prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) { return texts.Verbatim(question), true, nil }))
 	const action = "/test/7/delete?all=yes"
 	page := p.post(action, "keep", "files", "keep", "database", "text", "one\r\ntwo")
 	if !page.isQuestion() || !page.shows("confirm") {
@@ -561,7 +561,7 @@ func TestAQuestionBringsWhatIsToBeSigned(t *testing.T) {
 		done++
 		w.WriteHeader(http.StatusNoContent)
 		return nil
-	}, destructive("Delete it"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "It deletes it.", true, nil }))
+	}, destructive("Delete it"), prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) { return texts.Verbatim("It deletes it."), true, nil }))
 	sign := func(page response) url.Values {
 		t.Helper()
 		answer, err := b.Get(page.options(t))
@@ -659,7 +659,7 @@ func TestAskingForAConfirmationDoesNothing(t *testing.T) {
 	done := false
 	for path, option := range map[string]routeOption{
 		"/test/plain":   func(*route) {},
-		"/test/nothing": prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "", true, nil }),
+		"/test/nothing": prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) { return texts.Verbatim(""), true, nil }),
 		"/test/form": inForm(func(w http.ResponseWriter, _ *http.Request, status int, _ texts.Text) error {
 			w.WriteHeader(status)
 			return nil
@@ -761,7 +761,7 @@ func TestAPasskeyConfirmsAFormWithASecret(t *testing.T) {
 		got = r.PostForm.Get("password")
 		w.WriteHeader(http.StatusNoContent)
 		return nil
-	}, destructive("Set the password"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "Sets the password.", true, nil }),
+	}, destructive("Set the password"), prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) { return texts.Verbatim("Sets the password."), true, nil }),
 		inForm(func(w http.ResponseWriter, _ *http.Request, status int, message texts.Text) error {
 			w.WriteHeader(status)
 			_, err := w.Write([]byte(texts.InEnglish(message)))
@@ -1066,7 +1066,7 @@ func TestAPasskeyAtTheTabNetwork(t *testing.T) {
 	}
 	unchanged("other ticks")
 	action, form = p.signQuestion(b, question)
-	form.Set(reachedField, "something else")
+	form.Set(reachedField, "en something else")
 	if res := p.submit(action, form); res.StatusCode == http.StatusSeeOther {
 		t.Error("the signature counts for another question")
 	}

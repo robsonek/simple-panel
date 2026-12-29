@@ -2064,9 +2064,9 @@ func TestQuestionsNameTheProgramsOfASite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return restoreQuestion(site, api.BackupRestore{Files: true}, siteBackup{BackupSnapshot: api.BackupSnapshot{ID: snapID, Time: p.time}}, hasRedis{}, programs)
+		return inQuestion(restoreQuestion(site, api.BackupRestore{Files: true}, siteBackup{BackupSnapshot: api.BackupSnapshot{ID: snapID, Time: p.time}}, hasRedis{}, programs))
 	}
-	deletion := func() string { return p.deletionOf(t.Context(), site) }
+	deletion := func() string { return inQuestion(p.deletionOf(t.Context(), site)) }
 	const cutOff, goes = "- Cut off: what its programs do not finish within 30 seconds.", "Its programs go as well, and what they do not finish within 30 seconds is cut off."
 	if strings.Contains(restore(), "Cut off") || strings.Contains(deletion(), "rograms") {
 		t.Errorf("without any: %s\n%s", restore(), deletion())
@@ -2514,7 +2514,7 @@ func TestQuestionsNameAProgramThatStillGoes(t *testing.T) {
 	if has, err := p.hasPrograms(t.Context(), site); err != nil || !has.some {
 		t.Errorf("%+v, %v", has, err)
 	}
-	if text := p.deletionOf(t.Context(), site); !strings.Contains(text, "Its programs go as well") {
+	if text := inQuestion(p.deletionOf(t.Context(), site)); !strings.Contains(text, "Its programs go as well") {
 		t.Errorf("the deletion of the site: %s", text)
 	}
 }

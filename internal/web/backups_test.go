@@ -386,7 +386,7 @@ func TestRestoreABackup(t *testing.T) {
 		redis    hasRedis
 		programs hasPrograms
 	}{135: {}, 150: {redis: hasRedis{Names: ident.RedisNames()}}, 165: {hasRedis{Names: ident.RedisNames()}, hasPrograms{some: true}}} {
-		if words := len(strings.Fields(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0]), has.redis, has.programs))); points != 4 || words > most {
+		if words := len(strings.Fields(inQuestion(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0]), has.redis, has.programs)))); points != 4 || words > most {
 			t.Errorf("nobody reads %d points with %d words", points, words)
 		}
 	}

@@ -166,7 +166,7 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
-	question := prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "It goes.", true, nil })
+	question := prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) { return texts.Verbatim("It goes."), true, nil })
 	p.handle("POST /test/delete", act, destructive("Delete the site"), question)
 	p.handle("POST /test/close", act, asks("Close the port"), question)
 	in := func(tag, path string, form url.Values) response {

@@ -277,21 +277,21 @@ func (s *server) newSSHKey(w http.ResponseWriter, r *http.Request) (site store.S
 }
 
 // prepareNewKey checks everything about a new key except the code.
-func (s *server) prepareNewKey(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareNewKey(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, key, ok, err := s.newSSHKey(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	print := key.Key.Fingerprint()
-	lines := []string{
-		inQuestion(texts.Of("sites_ssh.ask_add", "name", texts.Quoted(key.Name), "kind", keyKind(key.Key), "fingerprint", print, "site", site.Spec.Domain, "user", site.Spec.User)),
-		inQuestion(texts.Of("sites_ssh.ask_add_can"), texts.Of("sites_ssh.ask_add_until")),
+	lines := []texts.Text{
+		texts.Of("sites_ssh.ask_add", "name", texts.Quoted(key.Name), "kind", keyKind(key.Key), "fingerprint", print, "site", site.Spec.Domain, "user", site.Spec.User),
+		texts.Sentences(texts.Of("sites_ssh.ask_add_can"), texts.Of("sites_ssh.ask_add_until")),
 	}
 	if !site.Spec.Enabled {
-		lines = append(lines, inQuestion(texts.Of("sites_ssh.ask_add_disabled")))
+		lines = append(lines, texts.Of("sites_ssh.ask_add_disabled"))
 	}
 	along, _ := s.askSSH(r.Context(), site, list).alongside(list, print)
-	return strings.Join(append(lines, along...), "\n"), true, nil
+	return texts.Lines(append(lines, along...)...), true, nil
 }
 
 // addSSHKey runs after prepareNewKey and with a valid code.
@@ -306,13 +306,13 @@ func (s *server) addSSHKey(w http.ResponseWriter, r *http.Request) error {
 
 // prepareSSHKeys says what it does to apply the keys again, which can let somebody in and end sessions. It takes a code if a key
 // gets in that the server does not have now, or if nobody can say.
-func (s *server) prepareSSHKeys(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareSSHKeys(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, err := s.sshSiteOf(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if refused, err := s.refuseSSHForm(w, r, site, list); refused || err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	question, letsIn := s.askSSH(r.Context(), site, list).applyQuestion(site, list)
 	visitOf(r).needsCode = letsIn
@@ -349,15 +349,15 @@ func (s *server) sshKeyAction(w http.ResponseWriter, r *http.Request) (site stor
 }
 
 // prepareKeyDeletion checks everything about a deletion except the code.
-func (s *server) prepareKeyDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareKeyDeletion(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, key, ok, err := s.sshKeyAction(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	print := key.Key.Fingerprint()
-	line := inQuestion(texts.Of("sites_ssh.ask_delete", "name", texts.Quoted(key.Name), "fingerprint", print, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
+	line := texts.Sentences(texts.Of("sites_ssh.ask_delete", "name", texts.Quoted(key.Name), "fingerprint", print, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
 	along, _ := s.askSSH(r.Context(), site, list).alongside(list, print)
-	return strings.Join(append([]string{line}, along...), "\n"), true, nil
+	return texts.Lines(append([]texts.Text{line}, along...)...), true, nil
 }
 
 // deleteSSHKey runs after prepareKeyDeletion and with a valid code.
@@ -392,14 +392,14 @@ func (s *server) unlistedKeyOn(w http.ResponseWriter, r *http.Request) (site sto
 }
 
 // prepareUnlistedKeyDeletion checks everything about a deletion except the code.
-func (s *server) prepareUnlistedKeyDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareUnlistedKeyDeletion(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, key, answer, ok, err := s.unlistedKeyOn(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
-	line := inQuestion(texts.Of("sites_ssh.ask_delete_unlisted", "name", key.quoted(), "fingerprint", key.ID, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
+	line := texts.Sentences(texts.Of("sites_ssh.ask_delete_unlisted", "name", key.quoted(), "fingerprint", key.ID, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
 	along, _ := answer.alongside(list, r.PostForm.Get("key"))
-	return strings.Join(append([]string{line}, along...), "\n"), true, nil
+	return texts.Lines(append([]texts.Text{line}, along...)...), true, nil
 }
 
 // deleteUnlistedKey runs after prepareUnlistedKeyDeletion and with a valid code.

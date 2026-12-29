@@ -258,7 +258,7 @@ type accessTab struct {
 	PasswordError map[string]texts.Text // by field of that form
 	CodeError     texts.Text            // of the code in that form
 	PasswordTyped bool                  // that form comes back
-	PasswordOpens []string              // what its job also opens
+	PasswordOpens []texts.Text          // what its job also opens
 	PasswordRead  string                // says that this was read, see questionID
 
 	Address string     // of the user
@@ -435,10 +435,10 @@ func (s *server) newAccess(w http.ResponseWriter, r *http.Request) (site store.S
 
 // prepareAccess checks everything about new settings except the code, which is only needed for
 // some of them.
-func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, tab, after, ok, err := s.newAccess(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	// Asked once: the form that asks has the kinds of what it asks about.
 	tab.Warnings = s.accessWarnings(r, site, after)
@@ -448,19 +448,19 @@ func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (descript
 		asks = asks || !slices.Contains(accepted, warning.Kind)
 	}
 	if asks {
-		return "", false, s.renderAccess(w, r, http.StatusOK, site, texts.Of("sites_access.read_first"), tab)
+		return nil, false, s.renderAccess(w, r, http.StatusOK, site, texts.Of("sites_access.read_first"), tab)
 	}
 	before := site.Spec.Access
 	opens := accessOpens(site.Spec.Domain, before, after)
 	opens = append(opens, s.opensOnServer(r.Context(), site, withAccess(site.Spec, after), opens)...)
 	if len(opens) == 0 {
-		return "", true, nil
+		return nil, true, nil
 	}
-	lines := append([]string{inQuestion(texts.Of("sites_access.ask_change", "site", site.Spec.Domain))}, opens...)
+	lines := append([]texts.Text{texts.Of("sites_access.ask_change", "site", site.Spec.Domain)}, opens...)
 	if rest := accessRest(before, after); len(rest) > 0 {
-		lines = append(append(lines, inQuestion(texts.Of("sites_access.ask_also"))), rest...)
+		lines = append(append(lines, texts.Of("sites_access.ask_also")), rest...)
 	}
-	return strings.Join(lines, "\n"), true, nil
+	return texts.Lines(lines...), true, nil
 }
 
 // changeAccess runs after prepareAccess.
@@ -516,25 +516,25 @@ func withAccess(spec api.SiteSpec, access api.AccessSpec) api.SiteSpec {
 
 // say has the form for the password show what else it opens, and send that this was read. It needs that each time that it comes
 // back, or whoever has read it already would have to do so again.
-func (tab *accessTab) say(r *http.Request, opens []string, description string) {
+func (tab *accessTab) say(r *http.Request, opens []texts.Text, description texts.Text) {
 	if len(opens) > 0 {
-		tab.PasswordOpens, tab.PasswordRead = opens, questionID(languageOf(r), description)
+		tab.PasswordOpens, tab.PasswordRead = opens, readID(r, description)
 	}
 }
 
 // passwordOpens says what else the job of a new password opens, and with what the form says that this was read.
-func (s *server) passwordOpens(ctx context.Context, site store.Site) (opens []string, description string) {
+func (s *server) passwordOpens(ctx context.Context, site store.Site) (opens []texts.Text, description texts.Text) {
 	opens = s.opensBesidesPassword(ctx, site, site.Spec)
-	return opens, strings.Join(append([]string{inQuestion(texts.Of("sites_access.ask_password", "site", site.Spec.Domain))}, opens...), "\n")
+	return opens, texts.Lines(append([]texts.Text{texts.Of("sites_access.ask_password", "site", site.Spec.Domain)}, opens...)...)
 }
 
 // prepareSitePassword checks everything about a new password except the code. The form itself
 // says what happens. If the job opens something else, the form comes back with that, and never leads elsewhere: whoever wants a
 // password must not open the site first.
-func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, tab, _, ok, err := s.newSitePassword(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	opens, description := s.passwordOpens(r.Context(), site)
 	switch {
@@ -542,11 +542,11 @@ func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (de
 		return description, true, nil
 	case r.PostForm.Get(confirmPasskeyField) == beginPasskey: // the script sends the form then
 		askBrowser(w, []byte(`{"ask":true}`))
-		return "", false, nil
+		return nil, false, nil
 	}
 	tab.say(r, opens, description)
 	tab.PasswordError["password"] = passwordAgain
-	return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
+	return nil, false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
 }
 
 // askSitePasswordAgain shows the form again if the code is missing or wrong.
@@ -616,10 +616,10 @@ func (s *server) protectedSite(w http.ResponseWriter, r *http.Request) (site sto
 }
 
 // preparePasswordRemoval checks everything about a removal except the code.
-func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, _, ok, err := s.protectedSite(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	auth, after := site.Spec.Access.BasicAuth, site.Spec
 	after.Access.BasicAuth = nil
@@ -627,8 +627,8 @@ func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) 
 	if record, err := s.recordOf(r.Context(), site); err == nil && record != nil && record.Access.BasicAuth != nil && *record.Access.BasicAuth == *auth && record.Enabled {
 		first = texts.Of("sites_access.ask_remove_now", "site", site.Spec.Domain, "user", auth.User)
 	}
-	lines := append([]string{inQuestion(first, texts.Of("sites_access.ask_remove_opens"))}, s.opensBesidesPassword(r.Context(), site, after)...)
-	return strings.Join(lines, "\n"), true, nil
+	lines := append([]texts.Text{texts.Sentences(first, texts.Of("sites_access.ask_remove_opens"))}, s.opensBesidesPassword(r.Context(), site, after)...)
+	return texts.Lines(lines...), true, nil
 }
 
 // removeSitePassword runs after preparePasswordRemoval and with a valid code.
