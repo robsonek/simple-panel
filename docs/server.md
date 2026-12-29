@@ -41,7 +41,7 @@ A site can keep files from being counted, for example in a directory that it has
 
 ## What takes space on the disk
 
-The page **Disk space** lists the sites with what each takes, the largest first, and below them the backups on this server, MariaDB itself and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
+The page **Disk space** lists the sites with what each takes, the largest first, and below them the backups on this server, MariaDB itself and everything else. From the eleventh site on they are in one line that unfolds. It says how much they take together, and has an orange dot if one of these numbers is old or not complete. A disk that is nearer to its largest number of files than to its size shows these numbers first, and those with the most files. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
 
 - **Files:** everything in the directory of the site, with sessions and temporary files of PHP. Temporary files that its services have elsewhere are named apart.
 - **Databases:** the files of MariaDB. They stay as large as they were when rows are deleted, so the tab **Databases** can show less.
