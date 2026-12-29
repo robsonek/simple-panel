@@ -11,7 +11,7 @@
       <div id="site-www" hx-get="/sites/new/www" hx-trigger="input changed delay:300ms from:#domain" hx-include="#domain, [name=www]" hx-sync="this:replace">
         {{template "site-www" .}}
       </div>
-      <details class="fold"{{if or .Aliases .Errors.aliases}} open{{end}}>
+      <details class="fold" data-as-loaded{{if or .Aliases .Errors.aliases}} open{{end}}>
         <summary>{{text "site_blocks.field_aliases"}}</summary>
         {{template "field" (args "name" "aliases" "label" (text "site_blocks.field_aliases") "value" .Aliases "rows" 2 "optional" true "error" .Errors.aliases "hint" (text "site_blocks.aliases_hint"))}}
       </details>
@@ -23,7 +23,7 @@
       {{template "site-kind" .}}
       {{template "site-target" .}}
       <fieldset data-kinds="php wordpress laravel static">
-      <details class="fold"{{if .FilesOpen}} open{{end}}>
+      <details class="fold" data-as-loaded{{if .FilesOpen}} open{{end}}>
         {{/* The script shows the one of the kind that is chosen. */ -}}
         <summary>{{range .FilesLines}}<span data-kinds="{{.Kinds}}"{{if not .Chosen}} hidden{{end}}>{{say .Says}}</span>{{end}}</summary>
         {{template "site-files" .}}

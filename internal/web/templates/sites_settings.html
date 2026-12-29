@@ -6,9 +6,11 @@
 {{$tab := .Tab -}}
 {{$form := $tab.Form -}}
 {{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{if $tab.OffOnly}}<p class="form-card">{{text "sites_settings.off_only"}}</p>{{end}}
 <form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/settings">
-<fieldset{{if or (and $busy (not $tab.Resend)) $tab.Locked}} disabled{{end}}>
+<fieldset{{if or (and $busy (not $tab.Resend)) (and $tab.Locked (not $tab.OffOnly))}} disabled{{end}}>
   {{template "site-version" .}}
+  {{- if not $tab.OffOnly}}
   <section class="card-body">
     <h2>{{text "sites_settings.names"}}</h2>
     {{template "field" (args "name" "aliases" "label" (text "site_blocks.field_aliases") "value" $form.Aliases "rows" 2 "optional" true "error" $form.Errors.aliases "hint" (text "site_blocks.aliases_hint"))}}
@@ -38,9 +40,10 @@
       {{template "site-target" $form}}
     </div>
   </section>
+  {{- end}}
   <section class="card-body">
     <h2>{{text "sites_settings.availability"}}</h2>
-    {{template "checkbox" (args "name" "enabled" "label" (text "sites_settings.enabled") "checked" $form.Enabled "optional" true "error" $form.Errors.enabled)}}
+    {{template "checkbox" (args "name" "enabled" "label" (text "sites_settings.enabled") "checked" $form.Enabled "optional" true "error" $form.Errors.enabled "hint" ($tab.Off .Site))}}
     <div><button class="btn btn-primary">{{text "sites_settings.save"}}</button></div>
   </section>
 </fieldset>

@@ -321,7 +321,7 @@ func TestThePanelTakesOverTheSettingsOfARestoredSite(t *testing.T) {
 			for _, tab := range []string{"settings", "php", "tls", "access", "databases", "cron", "ssh", "backups"} {
 				wantText(t, tab, p.get(path+"/"+tab), "the panel does not have its settings from the backup yet")
 			}
-			wantText(t, "server", p.get(path+"/server"), "Restored", "the panel does not have its settings from the backup yet")
+			wantText(t, "server", p.get(path+"/server"), "This site was restored, but the panel does not have its settings from the backup yet")
 			if text := p.get(path + "/server").text(); strings.Contains(text, "Apply the settings again") {
 				t.Errorf("offers the earlier settings: %s", text)
 			}

@@ -42,10 +42,20 @@ If the target has `https`, its certificate has to be valid. Turn on **Accept any
 
 The tab **Overview** says at a glance whether the site is well. **On the server** has a word for the site as a whole, and below it a row for each tab with what that tab says. A row leads to its tab, which has the details and the buttons.
 
+The word is always the worst that is true of the site and of its tabs, and the sentences beside it name the tabs.
+
 - **"In order":** the server matches the settings, and nothing on any tab needs you.
-- **"Needs a look" and "Something is wrong":** the settings are in place, but a tab has something for you. The sentence beside the word names the tabs. "Something is wrong" is the worse one, for example for a cron job that has failed or a program that does not run.
-- **"Not certain":** the server could not say how something is. The sentence names what.
+- **"In order, with a warning":** the same, but the server has something to tell about the site, which stands below.
+- **"Disabled":** the site is turned off, as you wanted, and nothing else needs you.
+- **"Something is wrong":** something does not work, for example a cron job that has failed or a program that does not run.
+- **"Needs a look":** nothing is broken as far as is known, but a tab has something for you, such as a certificate that ends soon.
+- **"Not certain":** the server could not say how something is.
+- **"Not all was told in time":** the server was busy and has not answered everything within some seconds. That is no trouble of the site. Load the page again in a moment.
 - **"Not all is ready yet":** something is under way or still to come, such as the first backup of a new site.
+- **"Not known":** the server has not answered about the site itself. What the panel knows without it still stands there.
+- **"Needs attention" and "Not complete":** a change of the site was cut off or has not come to its end. The page says what to do.
+- **"Missing":** the server does not have the site. The page says how to have it back.
+- **"Restored" and "Not taken over":** the panel does not have the settings of the site yet, and says why.
 - **"Changed":** somebody has changed files of the site on the server, or it has other settings there than in the panel. The page says which, and **Apply the settings again** puts it right.
 - **"As before the job":** the last job did not succeed. What that means for the site stands beside it.
 
@@ -59,13 +69,15 @@ If somebody has changed files of the site's configuration by hand, the panel sho
 
 ## Changing a site
 
-The tab **Settings** changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. **Change** beside the kind has the other kinds. After **Save and apply**, a page says what the change interrupts and what it opens, and asks for a code if it opens something. The new configuration is tested first, and if the server refuses it, the site goes on as before.
+The tab **Settings** changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. **Change** beside the kind has the other kinds. After **Save and apply**, a page says what the change interrupts and what it opens, and asks for a code if it opens something. Another PHP version also restarts the [programs](programs.md) of the site, except those that have nothing to do with its code. The new configuration is tested first, and if the server refuses it, the site goes on as before.
 
 ### Turning a site off
 
-Take away the tick at **The site is enabled** and choose **Save and apply**. The next page says what stops, and needs no code. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
+Take away the tick at **The site is enabled** and choose **Save and apply**. If you change nothing else, this happens at once, without a question and without a code, also if the server agent does not answer right now: then it happens as soon as the agent answers again. If you change other things as well, the next page asks about all of it. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
 
 Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab **SSH** as well.
+
+Turning the site on again needs a code. The page that asks for it says what the site is, which names it has, who can open it, and what it reaches in the network.
 
 ### Deleting a site
 
