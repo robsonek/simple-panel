@@ -38,7 +38,7 @@ What changes while a backup runs is in it as it was when its turn came. The file
 |---|---|---|
 | Place | `/var/backups/simple-panel` | S3 or SFTP, added by you |
 | Set up | by the setup | `sudo simple-panel backup setup` |
-| How often | every day at about 2 o'clock; the panel offers every 1, 6, 12 or 24 hours | together with the local one |
+| How often | every day at about 2 o'clock; every 1, 6, 12 or 24 hours with **Change** beside **Next backup** | together with the local one |
 | Kept for | 14 days, and longer if you say so | the same, or for another time, unless you chose `--append-only` |
 
 If one place fails, the other one goes on. The **Dashboard** and **Backups** pages show which place failed, warn if there is no remote place and report damage found by the weekly check.
@@ -58,7 +58,7 @@ Under **State**, each place has a word that says how it is. If several are true,
 - **Time not certain**: something there has a time in the future, so the clock of the server is wrong now or was wrong then. Until that is clear, nobody can say how old the backups are.
 - **Address not known**: the settings of the remote place cannot be read. `sudo simple-panel backup setup` makes new ones.
 - **Not used yet** or **No new one yet**: the first backup of everything is still to come.
-- **Not known**: the same, but the server does not tell since when it runs, so nobody can say whether one is overdue.
+- **Not known**: the server does not tell whether the last backup of everything was cut off, or since when it runs, so nobody can say whether one is overdue.
 
 **Recovery key**, further down, has the command that shows the key as long as the server works, in case nobody has written it down.
 
@@ -224,7 +224,7 @@ If the copy is to have remote backups as well, run `sudo simple-panel backup set
 
 ## Restoring a site
 
-In the panel, open the site, then **Backups**. Choose a backup and whether you want the files, the databases or both. The panel first makes a backup of the present state, so you can go back. The site works while the backup is fetched and is off only for a moment at the end. If anything fails, the site stays as it was.
+In the panel, open the site, then **Backups**. Choose a backup and whether you want the files, the databases or both, then **Continue**, and confirm it with a code. The panel first makes a backup of the present state, so you can go back. The site works while the backup is fetched and is off only for a moment at the end. If anything fails, the site stays as it was.
 
 **What changes in the site after that backup has begun, until the site is stopped at the end, is lost**, as far as it is in what you restore: new orders, registrations and uploads are neither in the backup of the present state nor in the restored site. With a large site or a slow line, that can be an hour. If that matters, disable the site under **Settings** before you restore it, and enable it again afterwards. Its visitors then get an error, and its PHP, cron jobs and programs stop, so nothing changes any more. Only an open SSH session, an SSH key or a program that you run outside of the panel still can.
 

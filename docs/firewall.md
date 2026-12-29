@@ -24,6 +24,8 @@ You only need this for a program of your own that others are to reach directly. 
 3. Write under **Note (optional)** what the port is for.
 4. Choose **Continue**, and confirm it with a code.
 
+The list then says beside each port who gets in and what listens there. **Open** in green is as you wanted it. In orange, something is different, for example because another rule of `ufw` closes the port or lets others in as well. In red, more people get in than you have said, because the firewall lets in whatever no rule is about.
+
 Open ports are found within minutes. If everybody can connect, the program behind it has to keep strangers out by itself.
 
 **Delete** beside the port closes it again. Before that, the panel says who listens there and who still gets in because of another rule. It asks for a code only if the same change opens something else or takes a limit away, see [below](#a-code-when-something-opens). Whoever is connected already can go on until that connection ends.
