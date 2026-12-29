@@ -5,7 +5,7 @@
 <form class="card card-body mb-3" method="post" action="/login/passkey" data-passkeys hidden>
   <input type="hidden" name="passkey">
   <button type="button" class="btn w-100" data-passkey="login">Sign in with a passkey</button>
-  <p class="field-error" role="alert" data-passkey-error{{if not .Data.PasskeyError}} hidden{{end}}>{{.Data.PasskeyError}}</p>
+  <p class="field-error" role="alert" data-passkey-error{{if not .Data.PasskeyError}} hidden{{end}}>{{with .Data.PasskeyError}}{{say .}}{{end}}</p>
 </form>
 {{- else}}{{with .Data.PasskeyError}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}{{end}}
 <form class="card card-body" method="post" action="/login">

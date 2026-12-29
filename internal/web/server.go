@@ -313,7 +313,7 @@ func prepared(p prepare) routeOption {
 
 // askAgain shows the form of a request again whose code is missing or wrong, with all that was
 // typed except secrets.
-type askAgain func(w http.ResponseWriter, r *http.Request, status int, codeError string) error
+type askAgain func(w http.ResponseWriter, r *http.Request, status int, codeError texts.Text) error
 
 // inForm is for a form that has a secret and a field for the code, and says itself what
 // happens. There is no confirmation page, which could not repeat the secret.

@@ -7,17 +7,39 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
+// fewCodes is how many recovery codes an account can have left before its owner should get new ones.
+const fewCodes = 3
+
 type accountForm struct {
-	Changed bool              // the password has just been changed
-	Error   string            // about the form as a whole
-	Errors  map[string]string // by field
+	Note   texts.Text            // what has just been done
+	Error  texts.Text            // about the form for the password as a whole
+	Errors map[string]texts.Text // by its fields
+
+	OtherSessions int // of whoever looks at the page, besides this one
+	Codes         int // recovery codes that he has left
 
 	Passkeys passkeyList
 
 	Accounts []store.Account
 	Links    []store.Invitation
+}
+
+// PasswordOpen reports whether the form for the password is unfolded: it has come back.
+func (f accountForm) PasswordOpen() bool { return f.Error != nil || len(f.Errors) > 0 }
+
+func (f accountForm) FewCodes() bool { return f.Codes <= fewCodes }
+
+func (f accountForm) CodesLeft() texts.Text {
+	switch {
+	case f.Codes == 0:
+		return texts.Of("account.codes_none")
+	case f.FewCodes():
+		return texts.Of("account.codes_few", "number", f.Codes)
+	}
+	return texts.Of("account.codes_left", "number", f.Codes)
 }
 
 // renderAccount shows the page with all accounts of the panel.
@@ -26,19 +48,31 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	if form.Accounts, form.Links, err = s.Auth.Accounts(r.Context()); err != nil {
 		return err
 	}
-	form.Passkeys.Domain = placeOf(r).Domain()
-	if form.Passkeys.Rows, err = s.Auth.Passkeys(r.Context(), visitOf(r).session); err != nil {
+	session := visitOf(r).session
+	for _, account := range form.Accounts {
+		if account.Login == session.Login {
+			form.OtherSessions = max(account.Sessions-1, 0) // this one can have ended meanwhile
+		}
+	}
+	if form.Codes, err = s.Auth.RecoveryCodes(r.Context(), session); err != nil {
 		return err
 	}
-	return s.render(w, r, status, "account", "Account", form)
+	form.Passkeys.Domain = placeOf(r).Domain()
+	if form.Passkeys.Rows, err = s.Auth.Passkeys(r.Context(), session); err != nil {
+		return err
+	}
+	return s.render(w, r, status, "account", texts.Of("account.title"), form)
 }
 
 func (s *server) accountPage(w http.ResponseWriter, r *http.Request) error {
-	form := accountForm{Changed: r.Form.Has("changed")}
-	for query, note := range passkeyNotes {
-		if r.Form.Has(query) {
-			form.Passkeys.Note = note
-		}
+	var form accountForm
+	switch {
+	case r.Form.Has("changed"):
+		form.Note = texts.Of("account.changed")
+	case r.Form.Has("passkey-added"):
+		form.Note = texts.Of("account.passkey_added")
+	case r.Form.Has("passkey-removed"):
+		form.Note = texts.Of("account.passkey_removed", "password", "#change-password")
 	}
 	return s.renderAccount(w, r, http.StatusOK, form)
 }
@@ -49,7 +83,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	}
 	next := r.PostForm.Get("password")
 	if next != r.PostForm.Get("password2") {
-		return again(http.StatusUnprocessableEntity, accountForm{Errors: map[string]string{"password2": passwordsDiffer}})
+		return again(http.StatusUnprocessableEntity, accountForm{Errors: map[string]texts.Text{"password2": texts.Of("common.passwords_differ")}})
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.authTimeout)
 	defer cancel()
@@ -67,7 +101,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	switch {
 	case signed == askQuestion || code == "" && signed == "":
 		// Nobody has tried to guess anything.
-		return again(http.StatusUnprocessableEntity, accountForm{Error: "Enter a new code to confirm this."})
+		return again(http.StatusUnprocessableEntity, accountForm{Error: texts.Of("common.code_missing")})
 	case code == "":
 		var name string
 		cookie, name, err = s.Auth.ChangePasswordWithPasskey(ctx, session, current, next, passkeyAnswer(r, what, "", signed))
@@ -76,12 +110,12 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		cookie, err = s.Auth.ChangePassword(ctx, session, current, next, code)
 	}
 	if errors.Is(err, auth.ErrPasswordLength) {
-		return again(http.StatusUnprocessableEntity, accountForm{Errors: map[string]string{"password": sentence(err)}})
+		return again(http.StatusUnprocessableEntity, accountForm{Errors: map[string]texts.Text{"password": aboutAuth(err)}})
 	}
 	if err != nil {
-		wrong := "Wrong current password or code. Each code works once, so wait for a new one if you have just used it."
+		wrong := texts.Of("account.wrong")
 		if code == "" {
-			wrong = "Wrong current password, or the panel does not accept this passkey here."
+			wrong = texts.Of("account.wrong_with_passkey")
 		}
 		status, message, result, ok := passkeyRefusal(ctx, err, wrong)
 		if !ok {
