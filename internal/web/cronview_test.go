@@ -655,13 +655,20 @@ func TestTheTabCronWhileTheSiteIsNotAsThePanelHasIt(t *testing.T) {
 	wantText(t, "waits", p.get(path), why, "Every day at 02:30 , not while the site is disabled")
 	p.cronState.Drift = []string{"x was changed"}
 	p.cronState.Jobs[0].Command = "other"
+	for n := range p.get(path).forms("/run") {
+		for child := range n.Descendants() {
+			if child.Data == "fieldset" && !has(child, "disabled") {
+				t.Error("a job of a site that is disabled on the server can be started")
+			}
+		}
+	}
 	wantText(t, "waits, and more", p.get(path), "Some of these jobs are not on the server as they are here.", "x was changed", "Apply the cron jobs again", "Command: other")
 	p.finish(store.JobFailed, "no")
 	p.cronState.Drift = nil
 	wantText(t, "has failed", p.get(path), why)
 }
 
-func TestTheOutputOfARunThatEndsMeanwhile(t *testing.T) {
+func TestTheOutputOfACronJobThatEndsMeanwhile(t *testing.T) {
 	p, path := calmCron(t)
 	job := fmt.Sprintf("%s/%d", path, p.cronState.Jobs[0].ID)
 	const ended = "The run has ended meanwhile. Load the list again to see the job as it is now."
