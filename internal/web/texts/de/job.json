@@ -15,7 +15,7 @@
   "ended": "Beendet",
   "has_ended": "Vorgang beendet: {status}.",
   "log": "Log",
-  "time_zone": "Zeitzone",
+  "time_zone": "Zeitzone:",
   "utc": "UTC",
   "nothing_yet": "Noch nichts.",
   "nothing_logged": "Es wurde nichts protokolliert.",

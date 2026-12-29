@@ -28,7 +28,7 @@
   "running_send_again": "Eine Wiederherstellung dieser Website läuft, deshalb ist nichts geschehen. Senden Sie das Formular noch einmal, sobald sie beendet ist.",
   "running_load_again": "Eine Wiederherstellung dieser Website läuft, deshalb ist nichts geschehen. Laden Sie diese Seite noch einmal, sobald sie beendet ist.",
   "name_taken": "{name} gehört bereits zur Website {site}. Es wurde nichts wiederhergestellt.",
-  "name_given_up": "{name} gehört noch zur Website {site}, bis eine Änderung dieser Website ohne diesen Namen gelungen ist. Es wurde nichts wiederhergestellt.",
+  "name_given_up": "{name} gehört noch zur Website {site}, bis eine Änderung gelungen ist, die ihr diesen Namen wegnimmt. Es wurde nichts wiederhergestellt.",
   "name_being_restored": "{name} wird gerade aus einem Backup wiederhergestellt. Bis das beendet ist, kann keine andere Website diesen Namen haben. Es wurde nichts wiederhergestellt.",
   "ask": "Das holt {site} aus dem Backup vom {backup} zurück.",
   "ask_comes_back": "**Kommt zurück:** ihre Dateien, Datenbanken mit deren Passwörtern, Einstellungen und Zertifikate, so wie sie damals waren.",

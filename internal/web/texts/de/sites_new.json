@@ -28,7 +28,7 @@
   "ask_keeps_programs": "Falls sie Programme hat, laufen diese weiter, und der Tab Programme bietet an, sie zu übernehmen.",
   "ask_replaced": "Die Einstellungen der Website, zum Beispiel Art, öffentliches Verzeichnis, PHP-Version, weitere Namen, Weiterleitungen, Passwort und Zertifikat, werden durch die in diesem Formular ersetzt. Was im Formular nicht vorkommt, bekommt den Wert, den eine neue Website hat.",
   "ask_maybe_backups": "{reason} Deshalb ist nicht bekannt, ob es Backups einer Website {site} gibt, zum Beispiel von einem verlorenen Server. Falls ja, treten die der neuen Website Tag für Tag an ihre Stelle.",
-  "ask_backups": "Es gibt Backups einer Website {site}, die nicht mehr auf diesem Server ist, das letzte vom {time}. Damit wird eine neue Website ohne deren Dateien und Datenbanken erstellt, und die Backups der neuen Website treten Tag für Tag an die Stelle der alten.",
+  "ask_backups": "Es gibt Backups einer Website {site}, die nicht mehr auf diesem Server ist, das letzte vom {time}. Damit wird eine neue Website ohne die Dateien und Datenbanken der alten erstellt, und die Backups der neuen Website treten Tag für Tag an die Stelle der alten.",
   "ask_backups_instead": "Um die alte Website zurückzubekommen, erstellen Sie sie nicht hier, sondern stellen Sie sie auf der Seite Backups wieder her.",
   "ask_network_stays": "Was sie im Netzwerk erreicht, bleibt: {network}",
   "ask_not_closable": "{why} Bis das repariert ist, lässt sich die Website nicht übernehmen.",

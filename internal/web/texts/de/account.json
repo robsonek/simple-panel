@@ -46,7 +46,7 @@
   "remove": "Entfernen",
   "add_passkey": "Passkey hinzufügen",
   "browser_cannot": "Dieser Browser kann keine Passkeys erstellen. Dafür sind JavaScript und ein aktueller Browser nötig.",
-  "passkey_gives": "Wer das Gerät oder den Passwortmanager entsperren kann, in dem der Passkey liegt, kann sich ohne Ihr Passwort anmelden und fast alles ohne Code bestätigen, bis Sie ihn entfernen. Darum sind hier Passwort und Code nötig, und ein anderer Passkey ersetzt sie nicht.",
+  "passkey_gives": "Wer das Gerät oder den Passwortmanager entsperren kann, in dem der Passkey liegt, kann sich ohne Ihr Passwort anmelden und fast alles ohne Code bestätigen, bis Sie ihn entfernen. Darum sind hier Ihr Passwort und ein Code nötig. Ein anderer Passkey ersetzt sie nicht.",
   "passkey_name": "Name",
   "passkey_name_hint": "Damit Sie ihn wiedererkennen, zum Beispiel das Gerät oder der Passwortmanager, in dem er liegen wird.",
   "at_address": "Passkeys gehören zu einer Domain, und Sie haben das Panel unter seiner IP-Adresse geöffnet. Öffnen Sie es unter seiner Domain. Falls es noch keine hat, [geben Sie ihm eine](domain).",

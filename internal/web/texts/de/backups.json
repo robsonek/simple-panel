@@ -42,7 +42,7 @@
   "last_of_place": "letztes Backup {time}",
   "last_good": "das letzte erfolgreiche: {time}",
   "none_succeeded": "noch keines erfolgreich",
-  "not_saved_yet": {"one": "Dort ist seit der Erstellung oder Wiederherstellung nichts verzeichnet: {names}.", "other": "Dort ist seit der Erstellung oder Wiederherstellung nichts verzeichnet: {names}."},
+  "not_saved_yet": {"one": "Dort ist seit der Erstellung oder Wiederherstellung kein Backup verzeichnet: {names}.", "other": "Dort ist seit der Erstellung oder Wiederherstellung kein Backup verzeichnet: {names}."},
   "new_one_runs": "Ein neues Gesamtbackup läuft gerade.",
   "new_one_soon": "Ein neues Gesamtbackup beginnt innerhalb der nächsten Stunde.",
   "was_cut_off": "Das Gesamtbackup, das am {time} begann, wurde abgebrochen, zum Beispiel weil der Server neu gestartet wurde.",

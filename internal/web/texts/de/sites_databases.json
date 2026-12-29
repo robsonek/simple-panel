@@ -21,7 +21,7 @@
   "missing": "Fehlt",
   "why_missing": "In MariaDB gibt es sie nicht mehr. **Neues Passwort** erstellt sie noch einmal, leer. Mit ihren Daten kommt sie aus einem [Backup](backups) zurück.",
   "not_deleted": "Nicht gelöscht",
-  "why_not_deleted": "[Die letzte Löschung](job) ist nicht gelungen. Möglicherweise fehlt ihr Benutzer, und dann werden Programme abgewiesen. Löschen Sie sie noch einmal, oder wählen Sie **Neues Passwort**, um sie zu behalten.",
+  "why_not_deleted": "[Die letzte Löschung](job) ist fehlgeschlagen oder wurde unterbrochen. Möglicherweise fehlt ihr Benutzer, und dann werden Programme abgewiesen. Löschen Sie sie noch einmal, oder wählen Sie **Neues Passwort**, um sie zu behalten.",
   "new_password": "Neues Passwort",
   "application_needs": "Eine Anwendung dieser Website braucht den Namen, den Benutzer und dessen Passwort sowie:",
   "connections": {"one": "Jeder Benutzer kann {n} Verbindung gleichzeitig haben.", "other": "Jeder Benutzer kann {n} Verbindungen gleichzeitig haben."},

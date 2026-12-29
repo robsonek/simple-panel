@@ -53,10 +53,10 @@
   "ask_missing": "**Gibt danach auch Zugang:** {fingerprint}. Dieser Schlüssel ist im Panel und fehlt zurzeit auf dem Server. Sein Name ist {name}.",
   "ask_not_known": "**Nicht bekannt:** welche Schlüssel der Server zurzeit hereinlässt. Danach lässt er alle herein, die im Panel sind.",
   "ask_lets_in": "**Gibt danach Zugang:** {fingerprint}. Sein Name ist {name}.",
-  "ask_unfinished": "**Wird auch gelöscht:** {fingerprint}, weil seine Löschung noch nicht gelungen ist. Sein Name ist {name}. Alle offenen SSH-Sitzungen der Website enden.",
-  "ask_unfinished_gone": "**Wird auch abgeschlossen:** die Löschung des Schlüssels {fingerprint}, die noch nicht gelungen ist. Alle offenen SSH-Sitzungen der Website enden.",
+  "ask_unfinished": "**Wird auch gelöscht:** {fingerprint}, weil seine Löschung noch nicht abgeschlossen ist. Sein Name ist {name}. Alle offenen SSH-Sitzungen der Website enden.",
+  "ask_unfinished_gone": "**Wird auch abgeschlossen:** die Löschung des Schlüssels {fingerprint}, die noch nicht beendet ist. Alle offenen SSH-Sitzungen der Website enden.",
   "ask_stays": {"one": "**Gibt weiterhin Zugang:** ein Schlüssel, den es nur auf dem Server gibt.", "other": "**Geben weiterhin Zugang:** {n} Schlüssel, die es nur auf dem Server gibt."},
   "ask_ends": "**Enden:** alle offenen SSH-Sitzungen der Website, weil sie keinen Schlüssel hat.",
   "ask_ends_maybe": "**Enden:** alle offenen SSH-Sitzungen der Website, falls es auf dem Server keinen Schlüssel für sie gibt, den das Panel nicht kennt.",
-  "ask_goes_on": "**Offene SSH-Sitzungen:** Diese laufen weiter, es sei denn, es gibt noch Sitzungen eines entfernten Schlüssels, oder es steht nicht fest, dass der Server die Websites voneinander trennt."
+  "ask_goes_on": "**Offene SSH-Sitzungen:** Diese laufen weiter, es sei denn, es sind noch Sitzungen eines entfernten Schlüssels offen, oder es steht nicht fest, dass der Server die Websites voneinander trennt."
 }
