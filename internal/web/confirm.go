@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -97,17 +96,18 @@ func actionTitle(name string) texts.Text {
 // answered with a page that asks for the code, or returns an error. For a route that only asks,
 // whoever has read the question has confirmed it.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
-	description := "" // the question as the user reads it: this is what a code or a passkey confirms
+	var words texts.Question // as the user reads them
 	if rt.prepare != nil {
 		question, ok, err := rt.prepare(w, r)
 		if !ok || err != nil {
 			return false, err
 		}
-		if description, err = inWords(r, question); err != nil {
+		if words, err = languageOf(r).Question(question); err != nil {
 			return false, err // nobody confirms a question that lacks a line
 		}
 		visitOf(r).question = question // below, no other one is ever confirmed
 	}
+	description := words.String() // this is what a code or a passkey confirms
 	code, signed := r.PostForm.Get(codeField), r.PostForm.Get(confirmPasskeyField)
 	back := localPath(r.PostForm.Get(backField))
 	asked, read := r.PostForm.Has(readField), r.PostForm.Get(readField)
@@ -179,14 +179,15 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 	destroys := slices.ContainsFunc([]string{"Delete ", "Remove ", "Restore "}, func(verb string) bool { return strings.HasPrefix(rt.destructive, verb) })
 	return false, s.render(w, r, status, "confirm", actionTitle(what),
-		question{r.URL.RequestURI(), description, message, back, questionID(languageOf(r), description), r.PostForm, !onlyAsks, destroys, options})
+		question{r.URL.RequestURI(), words, message, back, questionID(languageOf(r), description), r.PostForm, !onlyAsks, destroys, options})
 }
 
 // question is the data of the page that asks for a code, or only whether somebody means it.
 type question struct {
-	Action, Description string
-	CodeError           texts.Text
-	Back                string
+	Action    string
+	Asked     texts.Question
+	CodeError texts.Text
+	Back      string
 
 	Read      string
 	Fields    url.Values
@@ -276,57 +277,36 @@ func signedRequest(r *http.Request, what, description string) []string {
 
 var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
-// inWords writes a question in the language of the request. nil is none, and "".
-func inWords(r *http.Request, question texts.Text) (string, error) {
-	if question == nil {
-		return "", nil
-	}
-	return languageOf(r).Plain(question)
-}
-
 // readID is questionID for a form that says itself what it does, or "" if that cannot be written: then nobody has read it.
 func readID(r *http.Request, question texts.Text) string {
-	words, err := inWords(r, question)
-	if err != nil || words == "" {
+	asked, err := languageOf(r).Question(question)
+	if err != nil || len(asked) == 0 {
 		return ""
 	}
-	return questionID(languageOf(r), words)
+	return questionID(languageOf(r), asked.String())
 }
 
 // questionPart is a paragraph of a question, or a list.
 type questionPart struct {
 	Text   string
-	Points []questionPoint
+	Points texts.Question
 }
 
-// questionPoint is a point of a list. Title has its colon, or is "".
-type questionPoint struct{ Title, Text string }
-
-// questionParts splits a question into its lines. Those that begin with "- ", see texts.Point, are the points of a list, and what
-// is before the first colon is the title of one: "- Stays: its settings." Some languages have a colon of their own, without a
-// space behind it.
-func questionParts(description string) []questionPart {
-	var parts []questionPart
-	for line := range strings.FieldsFuncSeq(description, func(r rune) bool { return r == '\n' }) {
-		text, isPoint := strings.CutPrefix(line, "- ")
-		if !isPoint {
-			parts = append(parts, questionPart{Text: line})
+// questionParts puts the points of a question that follow each other into one list.
+func questionParts(asked texts.Question) (parts []questionPart) {
+	for _, line := range asked {
+		if !line.Point {
+			parts = append(parts, questionPart{Text: line.Text})
 			continue
 		}
 		if len(parts) == 0 || parts[len(parts)-1].Points == nil {
 			parts = append(parts, questionPart{})
 		}
-		title := ""
-		if end := afterColon.FindStringIndex(text); end != nil {
-			title, text = strings.TrimSpace(text[:end[1]]), text[end[1]:]
-		}
 		last := &parts[len(parts)-1]
-		last.Points = append(last.Points, questionPoint{title, text})
+		last.Points = append(last.Points, line)
 	}
 	return parts
 }
-
-var afterColon = regexp.MustCompile(`: |：`)
 
 // questionID tells a question from any other one. The text itself can be too long to be sent
 // back together with the form that it is about. The same question in another language is another one, also if a translation

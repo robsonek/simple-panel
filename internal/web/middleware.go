@@ -61,7 +61,7 @@ type visit struct {
 
 type visitKey struct{}
 
-// confirms reports whether somebody has confirmed what a request does, by the question that belongs to it now, or "" if there
+// confirms reports whether somebody has confirmed what a request does, by the question that belongs to it now, or nil if there
 // is nothing to ask. The server can have changed since prepare has looked at it, and an answer is only for what it was about.
 func (v *visit) confirms(question texts.Text) bool {
 	return question == nil || v.question != nil && saysTheSame(question, v.question)

@@ -3,7 +3,7 @@
 <div class="narrow">
 {{with .Data -}}
 <form class="card card-body" method="post" action="{{.Action}}">
-  {{range question .Description -}}
+  {{range question .Asked -}}
   {{if .Points -}}
   <ul class="question">
     {{range .Points}}<li>{{with .Title}}<strong>{{.}}</strong> {{end}}{{.Text}}</li>

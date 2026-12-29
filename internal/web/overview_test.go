@@ -313,7 +313,7 @@ func (p *calmSite) wantNoCalmerRows(state string) {
 func TestTheOverviewIsNeverCalmerThanATab(t *testing.T) {
 	troubles := troublesOfTabs()
 	p := newCalmSite(t)
-	wantText(t, "all is well", p.get(sitePath(p.site)+"/server"), "In order The server matches the settings. PHP In force Certificate Valid Access Open to everybody Databases 1 database Redis Running : main Cron 1 cron job Programs Running : queue SSH 1 key Network Closed Backups Saved : On this server Saved : Remote Disk space 3.0 GB")
+	wantText(t, "all is well", p.get(sitePath(p.site)+"/server"), "In order The server matches the settings. PHP Settings in force Certificate Valid Access Open to everybody Databases 1 database Redis Running : main Cron 1 cron job Programs Running : queue SSH 1 key Network Closed Backups Saved : On this server Saved : Remote Disk space 3.0 GB")
 	p.wantNoCalmerRows("all is well")
 	for name, cause := range troubles {
 		p := newCalmSite(t)
