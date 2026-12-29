@@ -25,7 +25,7 @@
   "dark_theme": "Tema oscuro",
   "copied": "Copiado",
   "not_copied": "No se pudo copiar; selecciona el texto",
-  "gate_changed": "Esta página ya no se actualiza sola, porque no se aceptó la contraseña que el servidor pide antes del panel. Puede que haya cambiado. Vuelve a cargar la página y escribe la actual.",
+  "gate_changed": "Esta página ya no se actualiza sola, porque no se aceptó la contraseña que el servidor pide antes del panel. Es nueva o ha cambiado. Vuelve a cargar la página y escribe la actual.",
   "signed_out": "Esta página ya no se actualiza sola, porque se cerró tu sesión. Eso ocurre una hora después de abrir la última página. Vuelve a cargar la página para iniciar sesión otra vez.",
   "log_idle": "Detenido, porque nadie ha usado esta página en media hora.",
   "log_paused": "En pausa mientras lees. Continúa al llegar al final del texto.",

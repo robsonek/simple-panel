@@ -27,7 +27,7 @@
   "dark_theme": "Ciemny motyw",
   "copied": "Skopiowano",
   "not_copied": "Nie udało się skopiować, zaznacz tekst",
-  "gate_changed": "Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. Mogło zostać zmienione. Załaduj stronę ponownie i wpisz aktualne.",
+  "gate_changed": "Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne.",
   "signed_out": "Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować.",
   "log_idle": "Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony.",
   "log_paused": "Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu.",

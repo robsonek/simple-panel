@@ -267,6 +267,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpUpdatesMode, exclusively(a, a.setUpdatesMode))
 	rpc.HandleRead(s, api.OpFileList, a.listFiles)
 	rpc.HandleLong(s, api.OpTLSEmail, a.changeEmail)
+	rpc.Handle(s, api.OpPanelGate, a.changeGate)
 	rpc.Handle(s, api.OpFilesRepair, a.repairFiles)
 	rpc.Handle(s, api.OpFirewallApply, exclusively(a, a.applyFirewall))
 	rpc.HandleRead(s, api.OpFirewallStatus, a.firewallStatus)
