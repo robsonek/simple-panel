@@ -111,7 +111,7 @@
   "ask_remove": "Cela retire le mot de passe de {site}, dont le nom d’utilisateur est {user}.",
   "ask_remove_now": "Cela retire le mot de passe de {site}, que les visiteurs doivent saisir maintenant avec le nom d’utilisateur {user}.",
   "ask_remove_opens": "Tout le monde sur internet peut alors accéder au site, dans la mesure où ses autres paramètres d’accès le permettent.",
-  "opens_password": "Plus aucun mot de passe n’est demandé. Jusqu’à maintenant, les visiteurs doivent en saisir un, avec le nom d’utilisateur {user}.",
+  "opens_password": "Plus aucun mot de passe n’est demandé. Jusqu’à maintenant, les visiteurs devaient en saisir un, avec le nom d’utilisateur {user}.",
   "opens_other_password": "Les visiteurs entrent avec un autre nom d’utilisateur ou un autre mot de passe que maintenant. Le nom d’utilisateur est alors {user}.",
   "opens_cloudflare": "Tout le monde peut joindre le site directement, sans passer par Cloudflare ni par les règles définies là-bas.",
   "opens_blocked": "Ces adresses ne sont plus bloquées : {addresses}.",

@@ -104,7 +104,7 @@
   "ask_remove": "Esto quita la contraseña de {site} con el nombre de usuario {user}.",
   "ask_remove_now": "Esto quita la contraseña de {site}, que ahora los visitantes tienen que escribir junto con el nombre de usuario {user}.",
   "ask_remove_opens": "Entonces todos en internet pueden abrir el sitio, hasta donde lo permitan sus demás ajustes de acceso.",
-  "opens_password": "Ya no se le pide una contraseña a nadie. Hasta ahora, los visitantes tienen que escribir una, con el nombre de usuario {user}.",
+  "opens_password": "Ya no se le pide una contraseña a nadie. Hasta ahora, los visitantes tenían que escribir una, con el nombre de usuario {user}.",
   "opens_other_password": "Los visitantes entran entonces con un nombre de usuario o una contraseña distintos de los actuales; el nombre de usuario es {user}.",
   "opens_cloudflare": "Todos pueden llegar al sitio directamente, sin pasar por Cloudflare ni por las reglas de allí.",
   "opens_blocked": "Dejan de estar bloqueadas: {addresses}.",
