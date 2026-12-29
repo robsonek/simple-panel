@@ -753,32 +753,38 @@ const reachedField = "reached_lately"
 // reachedLately says in one line for a question what the site has reached and loses.
 func (s *server) reachedLately(ctx context.Context, site store.Site, kept api.NetworkSpec, form url.Values) texts.Text {
 	was := asItWasAsked(ctx, form, reachedField)
-	if was == nil {
-		was = noteForAnswer(ctx, form, reachedField, s.askReached(ctx, site, kept))
+	if was == "" {
+		says := s.askReached(ctx, site, kept)
+		if was = noteForAnswer(ctx, form, reachedField, says); was == "" {
+			return texts.Point(says)
+		}
 	}
-	return texts.Point(was)
+	// The titles that askReached can have.
+	return texts.Point(texts.Said(was, texts.Of("sites_network.ask_reached_nothing"), texts.Of("sites_network.ask_reached_not_certain"),
+		texts.Of("sites_network.ask_reached_lost", "names", ""), texts.Of("sites_network.ask_reached_not_known")))
 }
 
-// asItWasAsked returns what a question has said, from the field of the form that confirms it, or nil if there is none. If that was
-// in another language, it is worth nothing: the question is asked again then.
-func asItWasAsked(ctx context.Context, form url.Values, field string) texts.Text {
+// asItWasAsked returns what a question has said, from the field of the form that confirms it, or "" if there is nothing. If that
+// was in another language, it is worth nothing: the question is asked again then.
+func asItWasAsked(ctx context.Context, form url.Values, field string) string {
 	tag, words, _ := strings.Cut(form.Get(field), " ")
-	if words = oneLine(words); words == "" || tag != languageIn(ctx).Tag {
-		return nil
+	if tag != languageIn(ctx).Tag {
+		return ""
 	}
-	return texts.Verbatim(words)
+	return oneLine(words)
 }
 
-// noteForAnswer writes what a question says into a field of its form, with the language before it, and returns it as
-// asItWasAsked will. What cannot be written stays what it is, and the question says so.
-func noteForAnswer(ctx context.Context, form url.Values, field string, says texts.Text) texts.Text {
+// noteForAnswer writes what a question says into a field of its form, with the language before it, and returns the words as
+// asItWasAsked will. If they cannot be written it is "": whoever asks then has to put says itself into the question, which is not
+// asked because of that.
+func noteForAnswer(ctx context.Context, form url.Values, field string, says texts.Text) string {
 	language := languageIn(ctx)
 	words, err := language.Plain(says)
 	if err != nil {
-		return says
+		return ""
 	}
 	form.Set(field, language.Tag+" "+words)
-	return texts.Verbatim(oneLine(words))
+	return oneLine(words)
 }
 
 func (s *server) askReached(ctx context.Context, site store.Site, kept api.NetworkSpec) texts.Text {
@@ -857,8 +863,8 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 		}
 		return append(lines, texts.Point(texts.Of("backups_restore.ask_network_unknown", "why", reason)))
 	}
-	if reason := asItWasAsked(ctx, form, unreadField); reason != nil {
-		return unread(reason)
+	if reason := asItWasAsked(ctx, form, unreadField); reason != "" {
+		return unread(texts.Verbatim(reason))
 	}
 	backup, err := callAgentWithin[api.BackupNetwork](ctx, s, s.backupTimeout, api.OpBackupNetwork, want.SiteRestore)
 	if err != nil {
@@ -866,7 +872,10 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 		if errors.Is(err, context.DeadlineExceeded) {
 			reason = texts.Of("backups_restore.not_read_in_time")
 		}
-		return unread(noteForAnswer(ctx, form, unreadField, reason))
+		if words := noteForAnswer(ctx, form, unreadField, reason); words != "" {
+			reason = texts.Verbatim(words)
+		}
+		return unread(reason)
 	}
 	network := backup.Network
 	then := api.SiteSpec{Domain: want.Site, Network: network, Proxy: backup.Target}

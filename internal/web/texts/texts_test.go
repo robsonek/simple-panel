@@ -532,6 +532,7 @@ func TestTranslations(t *testing.T) {
 		`{"t": "Zostaje: ustawienia."}`:       "p.t: it lacks the title",
 		`{"t": "**Zostaje** wszystko."}`:      "p.t: it lacks the title",
 		`{"t": "Tu **Zostaje:** wszystko."}`:  "p.t: it lacks the title",
+		`{"t": "**Zostaje:**wszystko: tu."}`:  "no space behind the title",
 		`{"t": "**Zostaje: tu:** wszystko."}`: "has a colon within",
 		`{"u": {"one": "**{n}:** x", "few": "**{n}:** x", "many": "{n}: x", "other": "**{n}:** x"}}`: "p.u: it lacks the title",
 		`{"x": "Nowy"}`: "no such text in English",

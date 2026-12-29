@@ -249,12 +249,15 @@ func (e *entry) titledAs(english *entry) error {
 		}
 	}
 	for _, form := range e.forms {
-		words, is := title(form)
+		found, is := title(form)
 		if !is {
 			return errors.New("it lacks the title with which the English text begins: bold, with a colon at its end")
 		}
-		if strings.ContainsAny(strings.TrimRight(words, ":\uff1a"), ":\uff1a") {
-			return fmt.Errorf("the title %q has a colon within", words)
+		if after := form[1:]; strings.HasSuffix(found, ":") && len(after) > 0 && (after[0].kind != words || !strings.HasPrefix(after[0].text, " ")) {
+			return fmt.Errorf("there is no space behind the title %q", found)
+		}
+		if strings.ContainsAny(strings.TrimRight(found, ":\uff1a"), ":\uff1a") {
+			return fmt.Errorf("the title %q has a colon within", found)
 		}
 	}
 	return nil

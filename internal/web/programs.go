@@ -253,7 +253,7 @@ func settingsBesides(program, other api.Program) (settings []texts.Text) {
 }
 
 func commandOf(program api.Program) texts.Text {
-	return texts.Of("sites_programs.setting_command", "command", visible([]byte(program.Command)))
+	return texts.Of("sites_programs.setting_command", "command", shownCommand(program.Command))
 }
 
 // asWanted reports whether the server has a program as the panel wants it.
