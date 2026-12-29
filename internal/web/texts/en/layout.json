@@ -14,6 +14,11 @@
   "signed_in_as": "Signed in as",
   "other_theme": "Other theme",
   "menu": "Menu",
+  "license": "License, in a new tab",
+  "report_problem": "Report a problem",
+  "project_page": "Project page",
+  "new_tab": "in a new tab",
+  "version": "Version {version}",
 
   "one_moment": "One moment",
   "loads_again": "This page loads once more by itself.",

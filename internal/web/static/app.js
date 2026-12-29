@@ -92,6 +92,14 @@
 		}
 	});
 
+	// The end of the page stays in view, and a browser takes what stands behind it for visible: it does not scroll there.
+	document.addEventListener("focusin", ({ target }) => {
+		const end = document.querySelector(".site-footer");
+		if (end && !end.contains(target) && target.matches(":focus-visible") && target.getBoundingClientRect().bottom > end.getBoundingClientRect().top) {
+			target.scrollIntoView({ block: "nearest" }); // above it, see scroll-padding-bottom
+		}
+	});
+
 	// The menu of a narrow window, and that of the user. Both close when somebody turns to
 	// something else.
 	const closeMenus = (except) => {

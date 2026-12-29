@@ -54,6 +54,7 @@ type page struct {
 	SSH     []warning     // about who can log in to the server
 	NoSSH   []texts.Text  // what is not known about that, and why
 	Help    string        // the place in the documentation about this page, or ""
+	Version string        // of the panel, only with a session
 	Data    any
 
 	hasPasskey func() (bool, error)
@@ -226,6 +227,9 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 	if p.Session != nil && name != "dashboard" { // which has this among its own warnings, by how bad it is
 		ssh, unknown := s.sshStatus(r.Context())
 		p.SSH, p.NoSSH = sshWarnings(ssh), sshUnknown(ssh, unknown)
+	}
+	if p.Session != nil {
+		p.Version = s.Version
 	}
 	return s.execute(w, r, status, name, "layout", p)
 }

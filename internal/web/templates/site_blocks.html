@@ -123,6 +123,8 @@
   {{with .Trouble}}{{template "status-label" .}}{{else}}{{if and .Unchecked (eq .Status "active")}}{{template "status-label" (args "Label" (text "site_blocks.not_checked") "Class" "status-secondary")}}{{else}}{{template "site-status" .Status}}{{end}}{{end}}
 </div>
 <nav class="tabs" aria-label="{{text "site_blocks.tabs"}}">
+  {{/* On a phone the tabs are a list that this unfolds. They stand behind it and not in it, so the wide row needs no second one. */ -}}
+  {{with .Place}}<details><summary>{{say .Label}} <span class="quiet">{{text "site_blocks.tab_place" "place" .Place "n" .N}}</span></summary></details>{{end}}
   {{range siteTabs -}}
   {{if or (not .OnlyPHP) $.Spec.PHP}}<a href="/sites/{{$.ID}}{{.Path}}"{{if eq .Page $.Page}} aria-current="page"{{end}}>{{say .Label}}</a>{{end}}
   {{end -}}

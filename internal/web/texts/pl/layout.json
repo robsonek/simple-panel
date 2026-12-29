@@ -14,6 +14,11 @@
   "signed_in_as": "Zalogowane konto:",
   "other_theme": "Inny motyw",
   "menu": "Menu",
+  "license": "Licencja, w nowej karcie",
+  "report_problem": "Zgłoś problem",
+  "project_page": "Strona projektu",
+  "new_tab": "w nowej karcie",
+  "version": "Wersja {version}",
 
   "one_moment": "Chwileczkę",
   "loads_again": "Ta strona sama załaduje się jeszcze raz.",

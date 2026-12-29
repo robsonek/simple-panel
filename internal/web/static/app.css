@@ -51,7 +51,14 @@ h2 {
 /* Layout */
 
 body {
+	display: flex;
+	flex-direction: column;
 	min-height: 100vh;
+	min-height: 100dvh;
+}
+
+main {
+	flex: 1 0 auto;
 }
 
 .skip-link {
@@ -257,6 +264,46 @@ body {
 	padding-top: 3rem;
 }
 
+/* The end of the page. */
+.site-footer {
+	border-top: 1px solid var(--tblr-border-color);
+	background: var(--tblr-bg-surface);
+	color: var(--tblr-secondary);
+	font-size: 0.8125rem;
+
+	> div {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1.25rem;
+		padding-block: 0.5rem;
+	}
+
+	a {
+		color: inherit;
+	}
+
+	a:hover {
+		color: var(--tblr-body-color);
+	}
+
+	span:last-child:not(.visually-hidden) {
+		margin-inline-start: auto;
+	}
+}
+
+/* Where there is room for it, it stays in view. What has the focus, or is the target of a link, comes to stand above it. */
+@media (min-width: 768px) and (min-height: 30rem) {
+	html {
+		scroll-padding-bottom: 3.5rem;
+	}
+
+	.site-footer {
+		position: sticky;
+		z-index: 5;
+		bottom: 0;
+	}
+}
+
 /* On a wide screen the heading of a section stands on the left, and what
    belongs to it fills the rest of the card. Sections without a heading line up
    with the others of their card. A card without any heading keeps its whole
@@ -421,6 +468,87 @@ p.question,
 .tabs a[aria-current] {
 	border-bottom-color: var(--tblr-primary);
 	color: var(--tblr-body-color);
+}
+
+.tabs > details {
+	display: none;
+}
+
+/* On a phone, a list in two columns that is folded. */
+@media (max-width: 767.98px) {
+	.tabs {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		border: 1px solid var(--tblr-border-color);
+		border-radius: var(--tblr-border-radius);
+		background: var(--tblr-bg-surface);
+	}
+
+	.tabs > details {
+		display: block;
+		grid-column: 1 / -1;
+	}
+
+	.tabs > details[open] {
+		margin-bottom: 0.375rem;
+		border-bottom: 1px solid var(--tblr-border-color);
+	}
+
+	.tabs > details:not([open]) ~ a {
+		display: none;
+	}
+
+	.tabs summary {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.75rem 0.875rem;
+		font-weight: 600;
+		list-style: none;
+	}
+
+	.tabs summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.tabs summary::after {
+		content: "";
+		width: 0.5rem;
+		height: 0.5rem;
+		margin: -0.25rem 0.25rem 0;
+		margin-inline-start: auto;
+		border: solid currentcolor;
+		border-width: 0 2px 2px 0;
+		transform: rotate(45deg);
+	}
+
+	.tabs > details[open] > summary::after {
+		margin-top: 0.25rem;
+		transform: rotate(225deg);
+	}
+
+	.tabs .quiet {
+		font-weight: 400;
+	}
+
+	.tabs a {
+		margin: 0 0.375rem;
+		padding: 0.75rem 0.5rem;
+		border: 0;
+		border-radius: var(--tblr-border-radius);
+		color: var(--tblr-body-color);
+		overflow-wrap: anywhere;
+	}
+
+	.tabs a:last-child {
+		margin-bottom: 0.375rem;
+	}
+
+	.tabs a[aria-current] {
+		background: var(--tblr-primary-lt);
+		color: var(--tblr-link-color);
+		font-weight: 600;
+	}
 }
 
 .alert .message {

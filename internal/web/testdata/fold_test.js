@@ -24,7 +24,7 @@ const lead = (hash, elements) => {
 	const location = { hash };
 	const document = {
 		documentElement: { dataset: {} }, currentScript: { dataset: words }, addEventListener: listen,
-		getElementById: (id) => elements[id] ?? null, querySelectorAll: () => [], querySelector: () => null,
+		getElementById: (id) => elements[id] ?? null, querySelectorAll: () => [], querySelector: () => elements.end ?? null,
 	};
 	vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {
 		document, location, window: { addEventListener: listen }, matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -32,6 +32,7 @@ const lead = (hash, elements) => {
 		localStorage: { getItem: () => null }, Intl, Date, NodeFilter: { SHOW_TEXT: 4 },
 	});
 	listeners.DOMContentLoaded[1](); // the first one is about the theme
+	lead.focus = (target) => listeners.focusin.forEach((listener) => listener({ target }));
 	lead.toggle = (target) => listeners.toggle.forEach((listener) => listener({ target }));
 	return (next, onLink) => {
 		if (onLink) {
@@ -80,3 +81,17 @@ for (let times = 1; times <= 2; times++) {
 	assert.strictEqual(place.childNodes.join(), "a link", "it is gone");
 	assert.strictEqual(place.events.at(-1), "htmx:abort", "an answer on its way does not come any more");
 }
+
+// The end of the page stays in view. What gets the focus of the keyboard behind it comes to stand above it, and nothing else moves.
+const end = { inside: null, contains(target) { return target === this.inside; }, getBoundingClientRect: () => ({ top: 700 }) };
+lead("", { end });
+for (const [bottom, visibly, inside, scrolled, why] of [
+	[720, true, false, 1, "behind the end"], [700, true, false, 0, "just above it"], [720, false, false, 0, "a click"], [720, true, true, 0, "a link of the end itself"],
+]) {
+	const field = element("input", { matches: (selector) => selector === ":focus-visible" && visibly, getBoundingClientRect: () => ({ bottom }) });
+	end.inside = inside ? field : null;
+	lead.focus(field);
+	assert.strictEqual(field.scrolled, scrolled, why);
+}
+lead("", {});
+lead.focus(element("input", { matches: () => true })); // a page without it
