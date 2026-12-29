@@ -750,6 +750,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /firewall/unlisted/delete":          sometimes, // the same
 		"POST /firewall/{rule}/delete":            sometimes, // the same, because the job brings the whole list
 		"POST /account/password":                  never,     // asks for the password and a code itself
+		"POST /account/language":                  never,     // the same words in another language
 		"POST /account/passkeys":                  never,     // asks for the password and a code itself, and never takes a passkey
 		"POST /account/passkeys/new":              never,     // only takes the answer to what the one above has sent after the code
 		"POST /account/passkeys/{id}/remove":      always,

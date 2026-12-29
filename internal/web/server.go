@@ -59,12 +59,13 @@ func New(d Deps) (handler http.Handler, finish func()) {
 
 type server struct {
 	Deps
-	failedLogins *log.Logger
-	refusals     *refusals
-	said         saidOnce      // what the next page of a session says, see sayOnce
-	authTimeout  time.Duration // for a request that checks or sets a password
-	agentTimeout time.Duration // for a page that asks the agent something
-	agentRoom    chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
+	failedLogins    *log.Logger
+	refusals        *refusals
+	languageChanges languageChanges
+	said            saidOnce      // what the next page of a session says, see sayOnce
+	authTimeout     time.Duration // for a request that checks or sets a password
+	agentTimeout    time.Duration // for a page that asks the agent something
+	agentRoom       chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
 	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
 	networkTimeout  time.Duration // for what a site reaches, which no page waits for
@@ -241,6 +242,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /docs/{name}", s.docsPage)
 	s.handle("GET /account", s.accountPage)
 	s.handle("POST /account/password", s.changePassword)
+	s.handle("POST /account/language", s.changeLanguage)
 	s.handle("POST /account/passkeys", s.addPasskey)
 	s.handle("POST /account/passkeys/new", s.createPasskey)
 	s.handle("POST /account/passkeys/{id}/remove", s.removePasskey, destructive("Remove the passkey"), prepared(s.preparePasskeyRemoval))
