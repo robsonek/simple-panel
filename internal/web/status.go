@@ -485,7 +485,8 @@ func (f *siteFacts) cronJobs() []status.CronJob {
 	for _, wanted := range f.jobs.Jobs {
 		job := status.CronJob{ID: wanted.ID, Schedule: wanted.Schedule.String(), Enabled: wanted.Enabled, Result: status.CronNever}
 		if state := f.cronJob(wanted.ID); state != nil {
-			job.Result, job.Next = cronResults[describeRun(*state, wanted.Command, time.UTC).Outcome.Class], known(state.Next)
+			job.Result, job.Next = describeRun(*state, wanted.Command, time.UTC).Result, known(state.Next)
+			job.Certain = state.Looked && state.Problem == "" && state.Missed.IsZero() && state.Before.IsZero()
 			if last := state.Last; last != nil {
 				job.Started, job.Ended = known(last.Start), known(last.End)
 				if !last.End.IsZero() && last.Error == "" && last.Signal == 0 {
@@ -710,10 +711,20 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 		if state == nil || !wanted.Enabled {
 			continue
 		}
+		if !state.Looked && job.Result != status.CronRunning {
+			h.skip(name, "whether the cron job "+job.Schedule+" of "+name+" has missed a start", "The last run was cut off, or cron does not run, or the server does not say it.", "cron-stopped")
+		}
+		if !state.Before.IsZero() && state.Missed.IsZero() && job.Result != status.CronFailed && job.Result != status.CronRunning {
+			h.skip(name, "whether the cron job "+job.Schedule+" of "+name+" has missed a start",
+				"It was due again at "+cronTime(state.Before, time.UTC)+", and no run is recorded. Cron was started or the jobs were written after that, so it is not known why.", "cron-stopped")
+		}
 		title := func(what string) string { return "The cron job " + job.Schedule + " of " + name + " " + what }
 		number := []string{strconv.FormatInt(job.ID, 10)}
 		if state.Problem != "" {
 			h.warn(warning{Key: "cron-stopped", Site: name, Names: number, Kind: "danger", Title: title("has a problem"), Text: sentenceEnd(state.Problem)})
+		} else if !state.Missed.IsZero() {
+			h.warn(warning{Key: "cron-stopped", Site: name, Names: number, Kind: "warning", Title: title("has not run when it was due"),
+				Text: "It was due at " + cronTime(state.Missed, time.UTC) + " and again after that, and no run is recorded. Look at the tab Cron of the site."})
 		}
 		if job.Result == status.CronFailed {
 			outcome, notes := describeRun(*state, wanted.Command, time.UTC).inReport()
