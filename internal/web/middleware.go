@@ -48,11 +48,17 @@ type visit struct {
 	// network is what a new site gets, as prepareCreation has decided: open only if the question says so.
 	network *api.NetworkSpec
 
-	asked     bool // what the settings open on the server, see opensOnServer
+	asked    bool   // what the settings open on the server, see opensOnServer
+	question string // what somebody has confirmed, or "" if he was asked nothing, see confirms
+
 	needsCode bool // although the route only asks, see networkChange.Opens
 }
 
 type visitKey struct{}
+
+// confirms reports whether somebody has confirmed what a request does, by the question that belongs to it now, or "" if there
+// is nothing to ask. The server can have changed since prepare has looked at it, and an answer is only for what it was about.
+func (v *visit) confirms(question string) bool { return question == "" || question == v.question }
 
 func visitOf(r *http.Request) *visit { return r.Context().Value(visitKey{}).(*visit) }
 
