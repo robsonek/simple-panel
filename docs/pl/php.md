@@ -33,9 +33,9 @@ Zakładka **PHP** witryny ma te limity:
 
 **Na serwerze**, na górze zakładki, mówi, czy to właśnie obowiązuje. Jeśli pasuje kilka naraz, najgorszy jest na początku:
 
-- **Obowiązują:** PHP witryny działa z tym, co jest zapisane.
-- **Jeszcze nie:** operacja, która wprowadza zmianę na serwer, jeszcze się nie zakończyła. Jeśli do tego czasu serwer ma inne wartości, zakładka je wymienia.
-- **Obowiązują inne:** serwer ma inną wersję albo inne limity, a zakładka je wymienia. Dzieje się tak na przykład po przywróceniu na serwerze. Ustawienia z panelu można ponownie zastosować na zakładce Przegląd tej witryny.
+- **Ustawienia obowiązują:** PHP witryny działa z tym, co jest zapisane.
+- **Ustawienia jeszcze nie obowiązują:** operacja, która wprowadza zmianę na serwer, jeszcze się nie zakończyła. Jeśli do tego czasu serwer ma inne wartości, zakładka je wymienia.
+- **Obowiązują inne ustawienia:** serwer ma inną wersję albo inne limity, a zakładka je wymienia. Dzieje się tak na przykład po przywróceniu na serwerze. Ustawienia z panelu można ponownie zastosować na zakładce Przegląd tej witryny.
 - **Nie działa:** witryna pokazuje tylko błędy. Jej PHP można uruchomić na stronie **Serwer**.
 - **Nie ma pewności:** ostatnia operacja się nie udała, ktoś zmienił coś w tej witrynie na serwerze albo witryna wymaga Twojej uwagi. Co to jest, mówi zakładka Przegląd.
 

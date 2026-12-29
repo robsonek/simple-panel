@@ -1,0 +1,98 @@
+{
+  "README.md": {
+    "english": "2582fcdf7681c4027263bc18527405661c448132",
+    "anchors": "overview where-to-begin if-something-is-wrong-now what-the-panel-does-not-do words-that-these-pages-use"
+  },
+  "access.md": {
+    "english": "eea9827da5d057400cd2bb4effd0e005fe15c85a",
+    "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key letting-only-some-addresses-in another-domain-or-e-mail-address commands-on-the-server what-php-reports"
+  },
+  "backups.md": {
+    "english": "34c99a77c515fce28ac980d1f79b661966365f22",
+    "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full"
+  },
+  "certificates.md": {
+    "english": "792e27006dd2aad1d56633396fe1e6e5cab3e39e",
+    "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate the-kind-of-key the-certificate-of-the-panel"
+  },
+  "cron.md": {
+    "english": "8046e5b60d4ef4a203b55f892647cccab202a84d",
+    "anchors": "cron-jobs adding-a-cron-job writing-a-schedule what-happened if-a-job-does-not-start runs-that-overlap changing-and-stopping-jobs"
+  },
+  "databases.md": {
+    "english": "384d644e9d937735e9e0208c6b3ea25f203617e7",
+    "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer other-databases deleting-a-database if-a-database-does-not-work"
+  },
+  "deployment.md": {
+    "english": "5335a88eab05e3d27cec8adacd83bae4d30a3998",
+    "anchors": "deployments preparing-the-site if-the-site-is-in-use-already preparing-the-project deploying going-back why-the-reload-comes-last a-complete-example-for-laravel a-deployment-that-has-to-stop-the-queue for-another-project if-a-deployment-does-not-work"
+  },
+  "firewall.md": {
+    "english": "e9d70da20d490416630e69653c8464a449baa5c8",
+    "anchors": "firewall ports-that-are-open opening-a-port if-a-port-cannot-be-reached a-code-when-something-opens ports-that-are-not-in-your-list rules-that-the-panel-has-not-made"
+  },
+  "installation.md": {
+    "english": "7c14b95a3499f39f7e196b76685852cc23dd778f",
+    "anchors": "installation what-you-need installing what-to-save-at-the-end creating-your-account two-steps-that-make-the-server-safe installing-from-a-script checking-what-you-install where-a-package-comes-from running-the-setup-again"
+  },
+  "laravel.md": {
+    "english": "713a89b8ba5b8719d0149d4d02c1475ca53bf158",
+    "anchors": "laravel from-an-empty-site-to-laravel if-a-cron-job-does-the-queue-so-far a-cache-a-queue-and-sessions-in-redis without-redis-again horizon mails pdf-files-with-a-browser jobs-that-take-long a-new-version-of-the-project if-something-does-not-work"
+  },
+  "logs.md": {
+    "english": "0786d827a932cc60ad1822d5b3fcc9917992eb2c",
+    "anchors": "logs finding-the-reason-of-an-error the-logs-of-a-site older-logs"
+  },
+  "notifications.md": {
+    "english": "5edb7303fef76e75da5d023b163b99b092750441",
+    "anchors": "notifications-by-mail setting-them-up from-a-script what-you-get if-the-server-is-down looking-testing-and-changing if-no-mail-comes what-is-in-a-mail"
+  },
+  "own-settings.md": {
+    "english": "d563fe6655be55f676456d990eb64d23edf4702f",
+    "anchors": "settings-of-your-own directives-for-nginx files-that-the-panel-writes how-long-wrong-passwords-block-an-address rules-of-nftables programs-of-your-own accounts-for-people"
+  },
+  "php-without-sury.md": {
+    "english": "1f8bc18eca275de837ccd7e50377c94fc88a6634",
+    "anchors": "php-without-sury what-you-need-to-know-before the-change if-php-84-is-not-installed"
+  },
+  "php.md": {
+    "english": "5ede38cb8287184c82bd7f18cdcc67579c943c10",
+    "anchors": "php changing-the-version-of-a-site limits-of-a-site extensions mails if-php-cannot-be-updated"
+  },
+  "programs.md": {
+    "english": "389da5eaa7d455ddecdf2e405caf231c70c8c6c7",
+    "anchors": "programs-that-run-all-the-time adding-a-program new-code a-program-that-deployments-leave-alone pausing-a-program-from-the-site finishing-the-work which-commands-can-do-that what-the-states-mean the-output changing-and-deleting if-the-panel-and-the-server-differ backups on-the-server if-something-does-not-work"
+  },
+  "recovery.md": {
+    "english": "ae591a784f3f644540256331502971f34a453066",
+    "anchors": "recovery only-the-remote-storage only-the-old-disk one-site-is-broken after-a-recovery good-to-know reading-a-backup-without-the-panel what-has-been-tried"
+  },
+  "redis.md": {
+    "english": "a3c844854860834cd2c0cd81a1c3a6d45070541b",
+    "anchors": "redis adding-redis one-or-two how-much-memory what-the-states-mean updates backups-and-restores removing-it looking-into-it a-redis-of-your-own if-something-does-not-work"
+  },
+  "security.md": {
+    "english": "7dbe62752f5d223f05a31facda6c2d31fd4bcc25",
+    "anchors": "security what-is-up-to-you what-protects-the-server what-a-site-cannot-do its-programs its-redis what-remains if-somebody-has-broken-into-a-site reporting-a-security-problem"
+  },
+  "server.md": {
+    "english": "030a5f6ac943a10e531291b3e7e8639af08a2d2a",
+    "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-fills what-takes-space-on-the-disk jobs restarting-services restarting-the-server recommendations sites-that-reach-everything the-rules-for-the-network the-clock swap the-memory-of-mariadb memory-for-redis the-numbers-of-accounts notifications-by-mail the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open"
+  },
+  "sites.md": {
+    "english": "f0f820721cf0fffb12e5d420437b15d514d59cf0",
+    "anchors": "sites adding-a-site the-kinds-of-sites the-public-directory a-reverse-proxy the-overview-of-a-site changing-a-site turning-a-site-off deleting-a-site who-can-open-a-site redirects a-password-for-the-site blocked-addresses cloudflare http3 what-a-site-reaches an-application-that-needs-more closing-the-network if-something-is-refused what-the-tab-says if-a-site-does-not-work"
+  },
+  "ssh.md": {
+    "english": "46d176196c7862b5f7d74e121ad922013bef1a59",
+    "anchors": "ssh-and-sftp letting-somebody-in connecting what-a-session-can-do taking-access-away two-kinds-of-logins if-you-cannot-connect nobody-gets-into-any-site"
+  },
+  "status.md": {
+    "english": "8e158a23cc0b216b271eebcfd8bcde7d925874f7",
+    "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems"
+  },
+  "wordpress.md": {
+    "english": "0834f8f40d84227e0afd12f114a38f2d9546a121",
+    "anchors": "wordpress from-an-empty-site-to-wordpress moving-a-site-that-exists mails a-faster-site-with-redis images-and-pdf-files if-something-does-not-work"
+  }
+}
