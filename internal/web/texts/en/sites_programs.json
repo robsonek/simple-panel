@@ -156,5 +156,6 @@
     "other": "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends that. For what it is doing it had no limit until now, and has {n} minutes from then on: what is not done by then is cut off."
   },
   "ask_pause_unknown": "It is not known whether the site has paused it. If it has, this ends the pause.",
+  "ask_present": "The present one may first finish what it is doing. What is not done within its time is cut off.",
   "ask_pausing": "It is being paused with the command \"simple-panel program stop\". The present one may first finish what it is doing, but no longer without a limit: what is not done within its time is cut off. The new one starts only once the site ends the pause, or once somebody restarts it here."
 }

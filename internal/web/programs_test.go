@@ -1290,6 +1290,11 @@ func TestWhatThePanelKnowsAboutAProgram(t *testing.T) {
 			restored(p, site)
 			p.tell(func() { p.state[0].Unfinished = true })
 		}, []string{"Change not finished , Running", "The last change of this program was not finished."}, "queue Change not finished , Running"},
+		"a change on its way": {func(p *programsPanel, site store.Site) {
+			own := pageOf(site, "queue")
+			p.confirmed(p.get(own), own, "command", "other")
+			p.tell(func() { p.state[0].Command, p.state[0].Unfinished = "other", true }) // as the agent notes it before it restarts the program
+		}, []string{"Being changed , Running , since"}, "queue Being changed , Running"},
 		"the same after a restore": {restored, []string{"Running , since"}, "queue Running"},
 	} {
 		p := newProgramsPanel(t)
@@ -1298,6 +1303,9 @@ func TestWhatThePanelKnowsAboutAProgram(t *testing.T) {
 		tt.change(p, site)
 		own := p.get(pageOf(site, "queue"))
 		wantText(t, name, own, tt.says...)
+		if name == "a change on its way" && strings.Contains(own.text()+p.get(path).text(), "was not finished") {
+			t.Errorf("%s: %s", name, own.text())
+		}
 		if calm := strings.Contains(own.body, "status-green"); calm != (name == "the same after a restore") {
 			t.Errorf("%s: calm: %t", name, calm)
 		}
@@ -1319,7 +1327,7 @@ func TestTheQuestionOfARestartNamesTheWork(t *testing.T) {
 		"not known if paused":        {func(one *api.ProgramStatus) { one.PauseUnknown = true }, false, minutes + cut + " It is not known whether the site has paused it. If it has, this ends the pause."},
 		"runs, change not finished":  {func(one *api.ProgramStatus) { one.Unfinished = true }, true, "Time to finish its work: 10 minutes. " + minutes + cut},
 		"ends, change not finished":  {func(one *api.ProgramStatus) { one.State, one.Unfinished = api.ProgramFinishing, true }, true, "It is finishing its work already, and starts again after that."},
-		"waits, change not finished": {func(one *api.ProgramStatus) { one.State, one.Unfinished = api.ProgramWaits, true }, true, "Time to finish its work: 10 minutes."},
+		"waits, change not finished": {func(one *api.ProgramStatus) { one.State, one.Unfinished = api.ProgramWaits, true }, true, minutes + cut}, // it can run again by the time of the answer
 		"is paused":                  {func(one *api.ProgramStatus) { one.State = api.ProgramPaused }, true, "maybe by a deployment that is still at work. This ends the pause."},
 		"is being paused":            {func(one *api.ProgramStatus) { one.State = api.ProgramPausing }, true, "For what it is doing it had no limit until now, and has 10 minutes from then on: what is not done by then is cut off."},
 	} {
@@ -1332,6 +1340,40 @@ func TestTheQuestionOfARestartNamesTheWork(t *testing.T) {
 		text = strings.TrimSuffix(text, " Restart the program Cancel")
 		if !strings.HasSuffix(text, tt.says) || question.inputs().Has(codeField) != tt.code {
 			t.Errorf("%s: a code %t: %s", name, !tt.code, text)
+		}
+	}
+}
+
+// To apply all again is about programs at work as well. What it says does not change with every end and start of one that ends
+// again and again.
+func TestTheQuestionForAllProgramsNamesTheWork(t *testing.T) {
+	const cut = "The present one may first finish what it is doing. What is not done within its time is cut off."
+	for name, tt := range map[string]struct {
+		change func(one *api.ProgramStatus)
+		says   bool
+	}{
+		"another command":            {func(one *api.ProgramStatus) { one.Command = "x" }, true},
+		"another command, waits":     {func(one *api.ProgramStatus) { one.Command, one.State = "x", api.ProgramWaits }, true},
+		"another command, stopped":   {func(one *api.ProgramStatus) { one.Command, one.State = "x", api.ProgramOff }, false},
+		"another command, paused":    {func(one *api.ProgramStatus) { one.Command, one.State = "x", api.ProgramPaused }, false},
+		"another time":               {func(one *api.ProgramStatus) { one.StopMinutes = 99 }, false},
+		"not finished":               {func(one *api.ProgramStatus) { one.Unfinished = true }, true},
+		"not finished, and stopped":  {func(one *api.ProgramStatus) { one.Unfinished, one.State = true, api.ProgramOff }, false},
+		"still on, to be turned off": {nil, true},
+	} {
+		p := newProgramsPanel(t)
+		site, path := p.open()
+		p.add(site, "queue", "php worker")
+		if tt.change == nil {
+			own := pageOf(site, "queue")
+			p.change(p.get(own), own, "enabled", "-")
+			p.finish(store.JobFailed, "x")
+		} else {
+			p.tell(func() { tt.change(&p.state[0]) })
+		}
+		question := p.change(p.get(path), path+"/apply")
+		if !question.isQuestion() || strings.Contains(question.text(), cut) != tt.says {
+			t.Errorf("%s: %s", name, question.text())
 		}
 	}
 }
