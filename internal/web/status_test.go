@@ -481,6 +481,25 @@ func TestTroublesOfASite(t *testing.T) {
 	}
 }
 
+// How a program has ended is said in the language of the page, also by a signal that has no name here.
+func TestHowABrokenProgramHasEnded(t *testing.T) {
+	const begin, end = "It ends with an error right after each start, or cannot be started. The last end was ", ". Its page shows what it has written."
+	for want, last := range map[string]api.ProgramEnd{
+		"with SIGKILL, which happens when it takes too much memory": {Signal: 9}, "with SIGSEGV": {Signal: 11}, "with signal 8": {Signal: 8},
+		"with exit code 3": {ExitCode: 3}, "with exit code 127 (command not found)": {ExitCode: 127},
+	} {
+		p := newFullSitePanel(t)
+		p.programs[0].State, p.programs[0].LastEnd = api.ProgramBroken, &last
+		if r := p.serverReport(); len(r.Problems) != 1 || r.Problems[0].Text != begin+want+end {
+			t.Errorf("%s: %+v", want, r.Problems)
+		}
+		other, err := anotherLanguage(t).HTML(lastEnd(last))
+		if found := englishOn(response{body: string(other)}, "SIGKILL", "SIGSEGV"); err != nil || len(found) > 0 {
+			t.Errorf("%s: %v, in English: %q", want, err, found)
+		}
+	}
+}
+
 // A job that has never left a record is not said to have run, whatever else is said about it.
 func TestTheResultsOfCronJobsInTheReport(t *testing.T) {
 	for name, tt := range map[string]struct {

@@ -1466,8 +1466,10 @@ func lastEnd(end api.ProgramEnd) texts.Text {
 	switch {
 	case end.Signal == 9:
 		return texts.Of("warnings.program_killed")
+	case end.Signal != 0 && signalNames[end.Signal] == "":
+		return texts.Of("warnings.program_signal_number", "number", end.Signal)
 	case end.Signal != 0:
-		return texts.Of("warnings.program_signal", "signal", signalName(end.Signal))
+		return texts.Of("warnings.program_signal", "signal", signalNames[end.Signal])
 	}
 	return texts.Of("warnings.program_ends", "how", howItEnded(end))
 }
