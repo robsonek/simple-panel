@@ -138,6 +138,9 @@ id="{{or .id .name}}" name="{{.name}}"
 
 {{define "warning-dot"}}<span class="status-orange"><span class="status-dot" aria-hidden="true"></span><span class="visually-hidden">{{text "common.warning"}}</span></span>{{end}}
 
+{{/* The same for what does not work. */}}
+{{define "danger-dot"}}<span class="status-red"><span class="status-dot" aria-hidden="true"></span><span class="visually-hidden">{{text "common.danger"}}</span></span>{{end}}
+
 {{/* The button that copies a command, which stands before it as <code class="cron-command" id="...">. id: that ID */}}
 {{define "copy"}}<button type="button" class="btn btn-sm" data-copy="{{.id}}" data-js hidden aria-describedby="{{.id}}">{{text "common.copy_command"}}</button>{{end}}
 

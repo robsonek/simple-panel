@@ -310,6 +310,16 @@ func (s *Store) SiteJobs(ctx context.Context, domain ident.Domain, limit int) ([
 	return jobs, nil
 }
 
+// SiteAppliedAfter reports whether a job that applies the settings of a site has succeeded after this time.
+func (s *Store) SiteAppliedAfter(ctx context.Context, domain ident.Domain, at time.Time) (applied bool, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE op = ? AND status = 'succeeded' AND finished_at > ? AND json_extract(payload, '$.Domain') = ?)",
+		api.OpSiteApply, millis(at), domain.String()).Scan(&applied)
+	if err != nil {
+		return false, fmt.Errorf("find the jobs of %s that have succeeded: %w", domain, err)
+	}
+	return applied, nil
+}
+
 // RecentJobs returns up to limit jobs, the newest first.
 func (s *Store) RecentJobs(ctx context.Context, limit int) ([]Job, error) {
 	jobs, err := s.queryJobs(ctx, selectJob+" ORDER BY jobs.id DESC LIMIT ?", limit)

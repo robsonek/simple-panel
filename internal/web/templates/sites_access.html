@@ -110,6 +110,7 @@
 {{if .Files.Files}}{{template "changed-by-hand" .Files}}{{end}}
 {{range .Doubts}}<div class="alert alert-warning" role="status">{{say .}}</div>{{end}}
 {{range .Warnings}}<div class="alert alert-warning" role="status">{{say .}}</div>{{end}}
+{{range .Unsure}}<div class="alert alert-warning" role="status">{{say .}}</div>{{end}}
 {{with .Other}}<div class="alert alert-{{if $.Waits}}info{{else}}warning{{end}}" role="status">{{text "sites_access.differs" "settings" .}} {{if $.Waits}}{{text "sites_access.differs_waits"}}{{else}}{{text "sites_access.differs_stays"}}{{end}}</div>{{end}}
 {{template "status-label" .}}
 <p class="message mb-0">{{say .Text}}</p>

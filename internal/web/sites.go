@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -189,8 +191,7 @@ func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op, title strin
 		if err != nil {
 			return err
 		}
-		return s.renderOverview(w, r, http.StatusConflict, now,
-			"This site was changed meanwhile, so nothing was done. Look at it as it is now before you try again.")
+		return s.renderOverview(w, r, http.StatusConflict, now, texts.Of("sites_show.site_changed"))
 	case err != nil:
 		s.audit(r, visitOf(r).session.Login, op, title, "not queued")
 		return err
@@ -589,32 +590,18 @@ func (s *server) unlistedSites(w http.ResponseWriter, r *http.Request) error {
 	return s.renderBlock(w, "sites_list", "unlisted-sites", unlisted)
 }
 
-func (s *server) sitePage(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	return s.renderOverview(w, r, http.StatusOK, site, "")
-}
-
-func (s *server) renderOverview(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string) error {
-	return s.renderSite(w, r, status, "sites_show", site, notice, struct{ Dir, Public, Logs string }{
-		Dir:    path.Join(api.WebDir, site.Spec.Domain.String()),
-		Public: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()),
-		Logs:   path.Join(api.SiteLogDir, site.Spec.Domain.String()),
-	})
-}
-
-// serverState is how a site looks on the server, for the "server-state" block.
+// serverState is how a site looks on the server, for the "server-state" block. Its Redis, its programs and whatever else has
+// a tab of its own are not among that, see siteOverview.
 type serverState struct {
-	Label, Class string // as for the status of a job
-	Text         string
-	Drift        []string
-	Warnings     []string    // see api.SiteState
-	Repair       *store.Site // to apply again, nil if that would not help
-	ByHand       bool        // Repair replaces what somebody has changed
-	Next         *nextSteps  // of a site without files, else nil
-	Missing      *missingSite
+	statusLabel
+	Text     []texts.Text // sentences
+	Others   bool         // the server has other settings than the panel
+	Drift    []string
+	Warnings []string    // see api.SiteState
+	Repair   *store.Site // to apply again, nil if that would not help
+	ByHand   bool        // Repair replaces what somebody has changed
+	Next     *nextSteps  // of a site without files, else nil
+	Missing  *missingSite
 }
 
 // missingSite is one that the server does not have any more.
@@ -656,92 +643,67 @@ func siteSettled(site store.Site) bool {
 	return site.Status() == store.SiteActive || site.Status() == store.SiteDisabled
 }
 
-// describeState says how a site is on the server, from what the agent has answered. Its Redis and its programs are
-// not among that.
+func nextStepsOf(site store.Site) *nextSteps {
+	next := &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil, Closed: site.Spec.Network.Closed && site.Spec.PHP != nil}
+	if next.Laravel = site.Spec.PHP != nil && site.Spec.PHP.Preset == api.PresetLaravel && site.Spec.PublicDir.String() != ""; next.Laravel {
+		next.Dir = path.Dir(next.Dir)
+	}
+	return next
+}
+
+// describeState says how a site is on the server, from what the agent has answered. The status report goes by it as well.
 func (s *server) describeState(ctx context.Context, site store.Site, state api.SiteState, err error) serverState {
-	view := serverState{Class: "status-orange", Repair: &site}
-	settled := siteSettled(site)
+	const red, orange, green, blue, gray = "status-red", "status-orange", "status-green", "status-blue", "status-secondary"
+	view := serverState{}
+	is := func(label texts.Text, class string, says ...texts.Text) {
+		view.statusLabel, view.Text = statusLabel{label, class}, says
+	}
+	changed, before, settled := texts.Of("sites_show.changed"), texts.Of("sites_show.as_before"), siteSettled(site)
 	switch {
 	case err != nil:
-		view = serverState{Label: "Unknown", Class: "status-secondary", Text: agentProblem(err)}
+		is(texts.Of("sites_show.not_known"), gray, aboutAgent(err))
 	case state.Busy:
-		view = serverState{Label: "Working", Class: "status-blue", Text: "The site is being changed right now."}
+		is(texts.Of("common.site_working"), blue, texts.Of("sites_show.busy"))
 	case state.Attention != "":
-		view.Label, view.Text = "Needs attention", state.Attention
+		is(texts.Of("common.site_attention"), orange, texts.Verbatim(state.Attention))
+		view.Repair = &site
 	case !state.Exists:
-		view = serverState{Label: "Missing", Class: "status-orange", Text: "The site does not exist on the server."}
+		is(texts.Of("sites_show.missing"), orange, texts.Of("sites_show.not_there"))
 		if site.Creating() {
 			break // the header says what to do
 		}
 		// Whatever would apply the settings creates an empty site, see lockReason.
-		view.Class, view.Missing = "status-red", &missingSite{Site: site}
+		view.Class, view.Missing = red, &missingSite{Site: site}
 		switch last, err := s.backupOfMissing(ctx, site.Spec.Domain); {
 		case err != nil:
-			view.Text += " It is not known whether there are backups of it, from which it could be restored: " + agentProblem(err)
+			view.Text = append(view.Text, texts.Of("sites_show.backups_not_known", "reason", aboutAgent(err)))
 		case last.IsZero():
-			view.Text += " There is no backup of it, so it cannot be restored."
+			view.Text = append(view.Text, texts.Of("sites_show.no_backup"))
 		default:
-			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. One of them brings it back with its files, databases, settings, cron jobs, programs and SSH keys.", backupTime(last))
-			view.Missing.Backups = true
+			view.Text, view.Missing.Backups = append(view.Text, texts.Of("sites_show.some_backups", "time", last)), true
 		}
 	case notTaken(ctx, site) != nil:
-		view = serverState{Label: "Not taken over", Class: "status-orange", Text: texts.InEnglish(notTaken(ctx, site))}
+		is(texts.Of("sites_show.not_taken"), orange, notTaken(ctx, site))
 	case awaitsSettings(site):
-		view = serverState{Label: "Restored", Class: "status-orange", Text: texts.InEnglish(withoutSettings(ctx, site.Spec.Domain))}
+		is(texts.Of("sites_show.restored"), orange, withoutSettings(ctx, site.Spec.Domain))
 	case len(state.Drift) > 0:
-		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
+		is(changed, orange, texts.Of("sites_show.drift"))
+		view.Drift, view.Repair = state.Drift, &site
 	// Somebody may have deleted the site on the server and restored an older backup of it.
 	case settled && state.Applied != "" && state.Applied != site.Spec.Fingerprint():
-		view.Label, view.Text = "Changed", "The server has other settings for this site than the panel, most likely because somebody has restored it on the server. So what the panel shows here and under Settings, PHP, Certificate, Access and Network is not in force. Apply the settings again to use those of the panel."
+		is(changed, orange, texts.Of("sites_show.other_settings"))
+		view.Others, view.Repair = true, &site
 	case site.Job.Status == store.JobInterrupted:
 		// The agent knows only what it applied last, not the present settings.
-		view = serverState{Label: "In order", Class: "status-green", Text: "The site is complete. It may or may not have the changes of the job that was cut off."}
+		is(before, gray, texts.Of("sites_show.maybe_changed"))
 	case !settled && site.Job.Op == api.OpSiteApply && state.Applied != "" && state.Applied == site.Spec.Fingerprint():
-		view = serverState{Label: "Not complete", Class: "status-orange", Text: "The server has the settings that the panel shows, but the job has failed. The job says what is missing."}
+		is(texts.Of("sites_show.not_complete"), orange, texts.Of("sites_show.end_failed"))
 	case !settled:
-		view = serverState{Label: "In order", Class: "status-green", Text: "The site still is as it was before the job that failed."}
+		is(before, gray, texts.Of("sites_show.unchanged"))
 	default:
-		view = serverState{Label: "In order", Class: "status-green", Text: "The server matches the settings."}
+		is(texts.Of("sites_show.in_order"), green, texts.Of("sites_show.matches"))
 	}
 	return view
-}
-
-// siteOnServer asks the agent about a site. The overview loads it separately,
-// because the agent may take its time.
-func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	settled := siteSettled(site)
-	view := s.describeState(r.Context(), site, state, err)
-	if !settled {
-		view.Repair = nil // the header says what to do
-	}
-	view.ByHand = view.Repair != nil && len(state.ByHand) > 0
-	if view.Warnings = state.Warnings; err == nil && state.Exists && !state.Busy { // meanwhile everything can be different
-		warnings, differences := s.redisNotes(r.Context(), site)
-		more, others := s.programNotes(r.Context(), site)
-		warnings, differences = append(warnings, more...), append(differences, others...)
-		view.Warnings = append(view.Warnings, warnings...)
-		if len(differences) > 0 && view.Class == "status-green" {
-			// To apply the site again would not change that.
-			view = serverState{Label: "Changed", Class: "status-orange", Text: "This is not as the panel shows it:", Drift: differences, Warnings: view.Warnings}
-		} else {
-			view.Warnings = append(view.Warnings, differences...)
-		}
-	}
-	if len(view.Warnings) > 0 && view.Class == "status-green" {
-		view.Label, view.Class = view.Label+", with a warning", "status-orange"
-	}
-	if err == nil && state.Empty && state.Exists && state.Attention == "" && settled {
-		view.Next = &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil, Closed: site.Spec.Network.Closed && site.Spec.PHP != nil}
-		if view.Next.Laravel = site.Spec.PHP != nil && site.Spec.PHP.Preset == api.PresetLaravel && site.Spec.PublicDir.String() != ""; view.Next.Laravel {
-			view.Next.Dir = path.Dir(view.Next.Dir)
-		}
-	}
-	return s.renderBlock(w, "sites_show", "server-state", view)
 }
 
 type changedFiles struct {
@@ -762,7 +724,7 @@ func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		view.Problem = aboutAgent(err)
 	}
-	return s.renderBlock(w, "sites_settings", "changed-by-hand", view)
+	return s.renderBlock(w, "sites_show", "changed-by-hand", view)
 }
 
 func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error {
@@ -1002,10 +964,10 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 		return "", false, &statusError{http.StatusServiceUnavailable, "It is not known right now whether the server has this site, so nothing was done. Try again in a moment."}
 	}
 	if trouble := troubles[site.ID]; trouble == nil || !trouble.Missing {
-		return "", false, s.renderOverview(w, r, http.StatusConflict, site, "The server has this site, so it was not created anew.")
+		return "", false, s.renderOverview(w, r, http.StatusConflict, site, texts.Of("sites_show.site_is_there"))
 	}
 	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
-		return "", false, s.renderOverview(w, r, http.StatusConflict, site, texts.InEnglish(restoreGoesOnNotice))
+		return "", false, s.renderOverview(w, r, http.StatusConflict, site, restoreGoesOnNotice)
 	}
 	listed := []string{"cron jobs", "SSH keys"}
 	if redis, err := s.Store.Redis(r.Context(), site.ID); err != nil {
@@ -1215,6 +1177,99 @@ func (s *server) acceptTarget(ctx context.Context, form *siteForm, spec api.Site
 	return false
 }
 
+// heard are the answers of the agent to one page of which several parts need the same, so that no part says something else than
+// another one because the server has changed between two questions.
+type heard struct {
+	ctx context.Context // that of the page: a question goes on although the part that has asked first has given up
+
+	mu       sync.Mutex
+	all      map[string]func() (json.RawMessage, error)
+	answered bool     // at least once, also with an error
+	took     []string // how long each question took, see timing
+}
+
+type heardKey struct{}
+
+// askingOnce makes callAgent ask each question only once, with the limits of the overview. It is only for a page that changes
+// nothing.
+func askingOnce(ctx context.Context) (context.Context, *heard) {
+	all := &heard{ctx: ctx, all: map[string]func() (json.RawMessage, error){}}
+	return context.WithValue(ctx, heardKey{}, all), all
+}
+
+// timing has how long each question took, as the header Server-Timing has it: a browser shows that beside the request.
+func (h *heard) timing() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return strings.Join(h.took, ", ")
+}
+
+func (h *heard) ask(s *server, op string, req any) (json.RawMessage, error) {
+	limit := s.agentTimeout
+	if longer, ok := s.overviewLimits[op]; ok {
+		limit = longer
+	}
+	ctx, cancel := context.WithTimeout(h.ctx, limit)
+	defer cancel()
+	began := time.Now()
+	answer, err := rpc.Call[any, json.RawMessage](ctx, s.Agent, op, req, nil)
+	var reported *rpc.Error
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.answered = h.answered || err == nil || errors.As(err, &reported)
+	h.took = append(h.took, fmt.Sprintf("%s;dur=%.1f", op, time.Since(began).Seconds()*1000))
+	return answer, err
+}
+
+// unheard notes for a part of a page why it has not got all answers.
+type unheard struct{ late, failed atomic.Bool }
+
+type unheardKey struct{}
+
+// note is called by several goroutines at once, so it never takes back what another one has found.
+func (u *unheard) note(err error) {
+	if isLateAnswer(err) {
+		u.late.Store(true)
+	} else {
+		u.failed.Store(true)
+	}
+}
+
+// onlyLate reports whether all that is missing was only not told in time: nothing has failed.
+func (u *unheard) onlyLate() bool { return u.late.Load() && !u.failed.Load() }
+
+// isLateAnswer reports whether the agent was there, and only took longer than a page waits.
+func isLateAnswer(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, rpc.ErrNotConnected)
+}
+
+func askOnce[Resp any](ctx context.Context, s *server, op string, req any) (resp Resp, err error) {
+	known, ok := ctx.Value(heardKey{}).(*heard)
+	if !ok {
+		return rpc.Call[any, Resp](ctx, s.Agent, op, req, nil)
+	}
+	question, err := json.Marshal(req)
+	if err != nil {
+		return resp, err
+	}
+	known.mu.Lock()
+	ask, ok := known.all[op+" "+string(question)]
+	if !ok {
+		ask = sync.OnceValues(func() (json.RawMessage, error) { return known.ask(s, op, req) })
+		known.all[op+" "+string(question)] = ask
+	}
+	known.mu.Unlock()
+	answer, err := ask()
+	if part, ok := ctx.Value(unheardKey{}).(*unheard); ok && err != nil {
+		part.note(err)
+	}
+	if err != nil {
+		return resp, err
+	}
+	err = json.Unmarshal(answer, &resp) // each part gets one of its own, which it can change
+	return resp, err
+}
+
 // callAgent asks the agent something for a page, which must not wait for long.
 func callAgent[Resp any](ctx context.Context, s *server, op string, req any) (Resp, error) {
 	return callAgentWithin[Resp](ctx, s, s.agentTimeout, op, req)
@@ -1232,7 +1287,7 @@ func callAgentWithin[Resp any](ctx context.Context, s *server, limit time.Durati
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	resp, err := rpc.Call[any, Resp](ctx, s.Agent, op, req, nil)
+	resp, err := askOnce[Resp](ctx, s, op, req)
 	if err != nil {
 		s.Log.Warn("no answer from the agent for a page", "op", op, "error", err)
 	}
@@ -1247,6 +1302,9 @@ func aboutAgent(err error) texts.Text {
 	var reported *rpc.Error
 	if errors.As(err, &reported) {
 		return texts.Of("common.agent_could_not_check")
+	}
+	if isLateAnswer(err) {
+		return texts.Of("common.agent_late")
 	}
 	return texts.Of("common.agent_not_reached")
 }

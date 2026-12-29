@@ -522,31 +522,6 @@ func (s *server) siteNetworkPage(w http.ResponseWriter, r *http.Request) error {
 	return s.renderNetwork(w, r, http.StatusOK, site, nil, networkTab{})
 }
 
-// networkLine is what the overview says about the network of a site.
-type networkLine struct {
-	Site int64
-	networkNow
-	Refused *networkRefusal // the newest one, nil if there is none
-}
-
-// siteNetworkLine is a part of the overview that is loaded separately.
-func (s *server) siteNetworkLine(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	now, answer := s.networkOf(r.Context(), site)
-	return s.renderBlock(w, "sites_show", "network-line", networkLine{site.ID, now, newestRefusal(answer)})
-}
-
-// Exceptions says how many count now.
-func (n networkNow) Exceptions() string {
-	if !n.Closed || len(n.Network.Texts()) == 0 {
-		return ""
-	}
-	return counted(len(n.Network.Texts()), "exception")
-}
-
 // networkChange is what a form of the tab does.
 type networkChange struct {
 	Title string // of the job

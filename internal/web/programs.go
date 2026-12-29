@@ -1520,37 +1520,6 @@ func (all sitePrograms) pausesUnknown() (names []string) {
 	return names
 }
 
-// programNotes are for the overview of a site: warnings about its programs, and how those of the server are
-// not what the panel wants. That one does not run is among what the agent says about the site.
-func (s *server) programNotes(ctx context.Context, site store.Site) (warnings, differences []string) {
-	const unknown = "It is not known right now how the programs of this site are."
-	all := sitePrograms{site: site}
-	if site.Spec.PHP == nil || site.Status() == store.SiteWorking {
-		return nil, nil
-	}
-	var err error
-	if all.list, err = s.Store.Programs(ctx, site.ID); err != nil {
-		s.Log.Error("cannot read which programs a site has", "site", site.Spec.Domain.String(), "error", err)
-		return []string{unknown}, nil
-	}
-	if all.ask(ctx, s); all.silent != nil { // also if the panel lists none, because the server can have some
-		return []string{unknown}, nil
-	}
-	for _, name := range all.pausesUnknown() {
-		warnings = append(warnings, "It is not known right now whether the program "+name+" is paused. "+unknownPause)
-	}
-	troubles, others := all.troubles()
-	for _, one := range troubles {
-		if one.troubleKind == programsBroken || one.troubleKind == programsPaused {
-			warnings = append(warnings, one.title()+". "+one.words())
-		}
-	}
-	for _, one := range others {
-		differences = append(differences, one.title()+". "+one.words())
-	}
-	return warnings, differences
-}
-
 // askPrograms returns the questions about the programs of all sites that have any, for the dashboard.
 func (s *server) askPrograms(h *health, sites map[int64]store.ProgramList) (questions []siteQuestion) {
 	h.Programs = make([]sitePrograms, 0, len(sites))

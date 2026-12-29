@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -330,13 +329,13 @@ func TestThePageAboutTheDisk(t *testing.T) {
 	if !strings.Contains(list.body, `href="/server/disk"`) || !strings.Contains(p.get("/").body, `href="/server/disk"`) || !strings.Contains(p.get("/server").body, `href="/server/disk"`) {
 		t.Error("nothing leads to the page")
 	}
-	wantText(t, "a site", p.get(sitePath(small)+"/disk"), "3.0 GB in 1,005 files and directories: files 2.0 GB, databases 1.0 GB. Counted")
-	wantText(t, "a site with a closed directory", p.get(sitePath(large)+"/disk"), "At least 8.0 GB", "4 directories or files could not be looked at")
-	wantText(t, "a new site", p.get(sitePath(fresh)+"/disk"), "Not counted yet.")
+	p.wantRow(small, "Disk space", "3.0 GB, counted on")
+	p.wantRow(large, "Disk space", "At least 8.0 GB, counted on") // the page says what is missing
+	p.wantRow(fresh, "Disk space", "Not counted yet.")
 
 	p.silent[api.OpDiskUsage] = true
 	wantText(t, "without an answer", p.get("/server/disk"), "what is on the disks. ", "Disk / 60.0 of 100.0 GB used, 35.0 GB left What is on it is not known. Disk")
-	wantText(t, "without an answer", p.get(sitePath(small)+"/disk"), "Not known.")
+	p.wantRow(small, "Disk space", "So it is not known how much the site takes.")
 	p.silent = map[string]bool{api.OpServerStatus: true}
 	wantText(t, "without how full they are", p.get("/server/disk"), "how full the disks are right now. ", "50.0 of 100.0 GB used, 93.0 GB left at 23 Dec 2026, 09:56 UTC . How full it is right now is not known.")
 }
@@ -456,18 +455,17 @@ func TestTheSizeOnTheOverview(t *testing.T) {
 		want   string
 		not    string
 	}{
-		"counted":                {func(*api.DiskUsage) {}, "3.0 GB in 1,005 files and directories: files 2.0 GB, databases 1.0 GB. Counted", "within some minutes"},
+		"counted":                {func(*api.DiskUsage) {}, "3.0 GB, counted on", "within some minutes"},
 		"new":                    {func(u *api.DiskUsage) { u.Sites[0].Last = nil }, "Not counted yet. The server counts a new site within some minutes.", "Not known"},
-		"failed":                 {func(u *api.DiskUsage) { u.Sites[0].Last, u.Sites[0].Failed = nil, "no memory" }, "Not known. The last count did not succeed: no memory.", "within some minutes"},
+		"failed":                 {func(u *api.DiskUsage) { u.Sites[0].Last, u.Sites[0].Failed = nil, "no memory" }, "Not known, because it could not be counted.", "within some minutes"},
 		"not on the server":      {func(u *api.DiskUsage) { u.Sites = nil }, "Not known. The server does not have this site, or not yet.", "within some minutes"},
-		"with a disk for itself": {func(u *api.DiskUsage) { u.Sites[0].Last.OwnDisk = true }, "3.0 GB in 1,005 files", "disk of its own"},
+		"with a disk for itself": {func(u *api.DiskUsage) { u.Sites[0].Last.OwnDisk = true }, "3.0 GB, counted on", "disk of its own"},
 	} {
 		p := newServerPanel(t)
 		site := p.activeSite("a.example")
 		p.usage = tt.change
-		page := p.get(fmt.Sprintf("/sites/%d/disk", site.ID))
-		if wantText(t, name, page, tt.want); strings.Contains(page.text(), tt.not) {
-			t.Errorf("%s: %s", name, page.text())
+		if row := p.overviewRow(site, "Disk space"); !strings.Contains(row, tt.want) || strings.Contains(row, tt.not) {
+			t.Errorf("%s: %s", name, row)
 		}
 	}
 }

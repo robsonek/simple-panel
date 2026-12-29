@@ -114,6 +114,8 @@ func newServerPanel(t *testing.T) *serverPanel {
 			return usageFor(req)
 		case api.OpDiskUsage:
 			return p.diskUsage(req)
+		case api.OpSiteStatus:
+			return p.siteState(req), nil
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		}

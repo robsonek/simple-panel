@@ -40,11 +40,28 @@ If the target has `https`, its certificate has to be valid. Turn on **Accept any
 
 ## The overview of a site
 
-The tab **Overview** shows the addresses, the certificate and the directories of the site. It also compares the site with what is really on the server. If something is different, it says what, and **Apply the settings again** puts it right.
+The tab **Overview** says at a glance whether the site is well. **On the server** has a word for the site as a whole, and below it a row for each tab with what that tab says. A row leads to its tab, which has the details and the buttons.
 
-For PHP sites this includes the socket through which nginx sends requests to PHP. If the socket is missing or its permissions have changed, applying the settings again restarts PHP for that site and creates the socket again. If another file is in its place or the directory has unexpected permissions, the panel stops and asks you to check it on the server.
+The word is always the worst that is true of the site and of its tabs, and the sentences beside it name the tabs.
 
-Under **Disk space** it says how much the site takes, see [What takes space on the disk](server.md#what-takes-space-on-the-disk).
+- **"In order":** the server matches the settings, and nothing on any tab needs you.
+- **"In order, with a warning":** the same, but the server has something to tell about the site, which stands below.
+- **"Disabled":** the site is turned off, as you wanted, and nothing else needs you.
+- **"Something is wrong":** something does not work, for example a cron job that has failed or a program that does not run.
+- **"Needs a look":** nothing is broken as far as is known, but a tab has something for you, such as a certificate that ends soon.
+- **"Not certain":** the server could not say how something is.
+- **"Not all was told in time":** the server was busy and has not answered everything within some seconds. That is no trouble of the site. Load the page again in a moment. If only the disk space was not told in time, its row alone says so.
+- **"Not all is ready yet":** something is under way or still to come, such as the first backup of a new site.
+- **"Not known":** the server has not answered about the site itself. What the panel knows without it still stands there.
+- **"Needs attention" and "Not complete":** a change of the site was cut off or has not come to its end. The page says what to do.
+- **"Missing":** the server does not have the site. The page says how to have it back.
+- **"Restored" and "Not taken over":** the panel does not have the settings of the site yet, and says why.
+- **"Changed":** somebody has changed files of the site on the server, or it has other settings there than in the panel. The page says which, and **Apply the settings again** puts it right.
+- **"As before the job":** the last job did not succeed. What that means for the site stands beside it.
+
+For PHP sites, the panel also looks at the socket through which nginx sends requests to PHP. If the socket is missing or its permissions have changed, applying the settings again restarts PHP for that site and creates the socket again. If another file is in its place or the directory has unexpected permissions, the panel stops and asks you to check it on the server.
+
+**Disk space** says how much the site takes, see [What takes space on the disk](server.md#what-takes-space-on-the-disk). Further down are the addresses, the public directory, and the directories and the user of the site. While a job of the site has not ended, the page waits for it before it asks the server.
 
 In an SSH session of the site, `simple-panel status` shows how it is without the panel, see [Your own site](status.md#your-own-site).
 
