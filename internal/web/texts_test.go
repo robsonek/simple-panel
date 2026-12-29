@@ -481,7 +481,9 @@ var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) { return ma
 
 func makeUpLanguage(direction string) (*texts.Language, error) {
 	outside := regexp.MustCompile("\\{[^}]*\\}|`[^`]*`|\\]\\([^)]*\\)|[A-Za-z]+")
+	title := regexp.MustCompile(`:\*\*`)
 	wide := func(text string) string {
+		text = title.ReplaceAllString(text, "\u00a0:**") // as French writes it
 		return outside.ReplaceAllStringFunc(text, func(found string) string {
 			if strings.ContainsAny(found[:1], "{`]") || found == "UTC" { // in place of which a browser writes its own time zone
 				return found
