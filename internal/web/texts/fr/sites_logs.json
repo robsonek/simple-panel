@@ -1,0 +1,28 @@
+{
+  "title": "Journaux",
+  "log": "Journal",
+  "requests": "Requêtes",
+  "nginx": "Erreurs de nginx",
+  "php": "PHP",
+  "cron": "Tâches cron, dernière exécution",
+  "contains": "Seulement les lignes avec ce texte",
+  "contains_hint": "Les majuscules et les minuscules comptent.",
+  "too_long": {"one": "Saisissez au plus {n} caractère.", "many": "Saisissez au plus {n} de caractères.", "other": "Saisissez au plus {n} caractères."},
+  "how_many": "Lignes",
+  "refresh": "Actualiser",
+  "older": "La ligne la plus récente est la dernière. Parmi les fichiers plus anciens, seul le plus récent est parcouru ici. Tous sont dans `{dir}`, accessibles à l’utilisateur de ce site par [SFTP](ssh).",
+
+  "refreshes": "Actualiser toutes les 5 secondes",
+  "text_of_log": "Texte du journal",
+  "job": "Tâche {number}",
+  "not_read": "{reason} Le journal n’a pas pu être lu.",
+  "not_all": "Le journal n’a pas été parcouru en entier, car cela prendrait trop de temps.",
+  "older_left_out": "Les lignes plus anciennes sont omises, car seule la fin d’un long journal est affichée.",
+  "unreadable": "On ne sait pas si tout le journal a pu être lu, ceci n’est donc peut-être pas tout.",
+  "signs": "Des signes comme ␛ représentent des caractères de contrôle, qui ne peuvent pas être recherchés.",
+  "lines": {"one": "{n} ligne", "many": "{n} de lignes", "other": "{n} lignes"},
+  "no_match": "Aucune ligne ne contient ce texte.",
+  "no_match_there": "Aucune ligne de la partie parcourue ne contient ce texte.",
+  "empty": "Le journal est vide.",
+  "nothing_there": "Il n’y a rien dans cette partie."
+}
