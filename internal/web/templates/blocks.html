@@ -69,7 +69,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{/* The field for the code that confirms a destructive operation. Argument: the
      error, or "". */}}
 {{define "code-field" -}}
-{{template "field" (args "name" codeField "label" "Authentication code" "error" . "code" true "autocomplete" "one-time-code" "autofocus" true
+{{template "field" (args "name" codeField "label" (text "common.authentication_code") "error" . "code" true "autocomplete" "one-time-code" "autofocus" true
   "hint" codeHint)}}
 {{- end}}
 
@@ -138,11 +138,11 @@ id="{{or .id .name}}" name="{{.name}}"
 
 {{define "warning-dot"}}<span class="status-orange"><span class="status-dot" aria-hidden="true"></span><span class="visually-hidden">{{text "common.warning"}}</span></span>{{end}}
 
-{{/* Between two things that are texts of their own. */}}
-{{define "dot"}}<span class="visually-hidden">, </span><span class="dot"></span> {{end}}
-
 {{/* The button that copies a command, which stands before it as <code class="cron-command" id="...">. id: that ID */}}
 {{define "copy"}}<button type="button" class="btn btn-sm" data-copy="{{.id}}" data-js hidden aria-describedby="{{.id}}">{{text "common.copy_command"}}</button>{{end}}
+
+{{/* Between two things that are texts of their own. */}}
+{{define "dot"}}<span class="visually-hidden">, </span><span class="dot"></span> {{end}}
 
 {{/* What nobody could look at, in one line. Argument: a list of unchecked. */}}
 {{define "unknown" -}}

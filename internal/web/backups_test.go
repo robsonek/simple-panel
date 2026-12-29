@@ -594,7 +594,7 @@ func TestHowLongBackupsAreKept(t *testing.T) {
 	wantText(t, "weeks", p.get("/backups"), "How long they are kept On this server: 14 days Remote: 14 days, then one of each week or month: 8 weeks and 1 month", until(14), "backup retention --days 14")
 	const beyond = "or longer stays the newest one of each of the last 8 weeks that have one and of the latest month that has one (remote)"
 	wantText(t, "weeks", p.get(tab), "How long they are kept On this server: 14 days Remote: 14 days, then one of each week or month: 8 weeks and 1 month")
-	wantText(t, "weeks", p.get(databases), "as long as that is kept (14 days; f"+beyond+")")
+	wantText(t, "weeks", p.databaseQuestion(databases), "as long as that is kept (14 days; f"+beyond+")")
 	wantText(t, "weeks", p.get(settings), "The backup is kept for 14 days. After that, all earlier backups of a.example are deleted together with it, also those of weeks and months and of a server that was lost.")
 
 	p.change(func() { p.list.Places[0].Keep.Days = 7 })
@@ -611,24 +611,32 @@ func TestHowLongBackupsAreKept(t *testing.T) {
 	wantText(t, "only in one place", p.get("/backups"), until(7))
 }
 
+// databaseQuestion asks for the deletion of the first database on the tab.
+func (p *backupPanel) databaseQuestion(tab string) response {
+	form := p.get(tab).form(tab + "/delete")
+	name, _, _ := strings.Cut(form.Get("database"), " ")
+	form.Set("confirm_name", name)
+	return p.submit(tab+"/delete", form)
+}
+
 func TestDeletionTextsAreTrue(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")
 	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour)}}
 	settings, databases := sitePath(site)+"/settings", sitePath(site)+"/databases"
 	wantText(t, "site", p.get(settings), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "After that, all earlier backups of a.example are deleted together with it", "Until then, the page Backups can bring the site back")
-	wantText(t, "database", p.get(databases), "at the last backup of the site, from "+backupTime(p.list.Snapshots[0].Time))
-	for _, path := range []string{settings, databases} {
-		if text := p.get(path).text(); strings.Contains(text, "cannot be undone") {
-			t.Errorf("%s: %s", path, text)
+	wantText(t, "database", p.databaseQuestion(databases), "at the last backup of the site, from "+backupTime(p.list.Snapshots[0].Time))
+	for name, page := range map[string]response{"site": p.get(settings), "database": p.databaseQuestion(databases)} {
+		if text := page.text(); strings.Contains(text, "cannot be undone") {
+			t.Errorf("%s: %s", name, text)
 		}
 	}
 	p.change(func() { p.list.Places[1].KeepsAll = true })
 	wantText(t, "append-only", p.get(settings), "at least 14 days", "In the remote place, this server deletes nothing")
-	wantText(t, "append-only", p.get(databases), "at least 14 days")
+	wantText(t, "append-only", p.databaseQuestion(databases), "at least 14 days")
 	wantText(t, "append-only", p.get(sitePath(site)+"/backups"), "On this server: 14 days Remote: as long as")
 	p.change(func() { p.list.Snapshots = nil })
-	wantText(t, "a database without a backup", p.get(databases), "There is no backup of this site, so this cannot be undone")
+	wantText(t, "a database without a backup", p.databaseQuestion(databases), "There is no backup of this site, so this cannot be undone")
 	p.change(func() { p.list = api.BackupList{} })
 	wantText(t, "without backups", p.get(settings), "sudo simple-panel setup")
 }

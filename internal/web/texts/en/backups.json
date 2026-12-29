@@ -88,6 +88,8 @@
   "nothing_saved": "The last backup of everything could save nothing there: {reason}",
   "cut_off_before": "The backup of everything that began at {time} was cut off before this site was saved.",
   "was_left_out": "The last backup of everything left it out, most likely because something else was at work with it.",
+  "site_too_old": "There is no recent one of it there.",
+  "site_time_ahead": "One of its times is in the future, so nobody can say how old its backups are.",
   "site_none": "There is no backup of it there.",
   "site_earlier": "There is an earlier backup of it there, from {time}.",
   "site_last": "Its last backup there is from {time}.",
@@ -101,7 +103,7 @@
   "last_over": "last backup {time}, can be deleted at any time",
   "last_stays": "last backup {time}, kept until root deletes it",
   "restore": "Restore",
-  "more_deleted": {"one": "{n} more site", "other": "{n} more sites"},
+  "more_sites": {"one": "{n} more site", "other": "{n} more sites"},
 
   "only_root": "Only on the server",
   "why_only_root": "Run these there over SSH. The panel cannot, so that nobody who gets into it can harm the backups.",

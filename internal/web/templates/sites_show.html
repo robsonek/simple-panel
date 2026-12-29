@@ -55,9 +55,9 @@
 {{- end}}
 {{- end}}
 
-{{/* The certificate in one sentence. Argument: a tlsSummary. */}}
+{{/* The certificate in one sentence. Arguments: States, a list of tabState, and Site. */}}
 {{define "tls-summary" -}}
-<p class="mb-0">{{.Text}} <a href="/sites/{{.Site}}/tls">Show the certificate</a></p>
+<p class="mb-0">{{range .States}}{{say .Text}} {{end}}<a href="/sites/{{.Site}}/tls">Show the certificate</a></p>
 {{- end}}
 
 {{/* What the site takes of the disk. Argument: its Space, and a Problem if that is not known. */}}
