@@ -84,9 +84,6 @@ func (a *Agent) networkInBackup(ctx context.Context, req api.SiteRestore) (reach
 	if err := ctx.Err(); err != nil {
 		return reach, err // whoever has asked did not wait
 	}
-	if err := a.oncePer("a backup was read to show its settings", maxBackupReads, ". To bring the site back without that, run on the server: sudo simple-panel backup restore --site "+req.Site.String()); err != nil {
-		return reach, err
-	}
 	command := a.commandIn(readingUnit, true, []string{"RuntimeMaxSec=" + fmt.Sprint(int(api.BackupNetworkWait/time.Second)), "OOMScoreAdjust=600"},
 		"backup", "network", "--site="+req.Site.String(), "--from="+req.Place, "--snapshot="+req.Snapshot)
 	res, err := a.run.Run(ctx, command)

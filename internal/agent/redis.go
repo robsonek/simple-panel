@@ -1168,13 +1168,6 @@ func (a *Agent) applyRedis(ctx context.Context, req api.RedisApply, p rpc.Progre
 		if _, _, _, _, err := a.siteForRedis(ctx, req); err != nil {
 			return none, err
 		}
-		if states, err := a.lookAtRedis(ctx); err != nil {
-			return none, err
-		} else if !states.complete() {
-			if err := a.oncePer("an installation of Redis was begun", maxPHP, ""); err != nil {
-				return none, err
-			}
-		}
 		if err := a.installRedis(ctx, p); err != nil {
 			return none, err
 		}

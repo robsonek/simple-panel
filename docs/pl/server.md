@@ -99,8 +99,6 @@ Niektóre aktualizacje zaczynają działać dopiero po ponownym uruchomieniu ser
 
 Jeśli witryna ma [programy](programs.md), które właśnie pracują, może to potrwać nawet dziesięć minut dłużej: mogą najpierw dokończyć swoją pracę, a do tego czasu ich bazy danych i Redis działają. Nie odcinaj w tym czasie zasilania. Wielu dostawców robi właśnie to, gdy uruchamiasz serwer ponownie na ich stronie.
 
-Panel może to zrobić dopiero wtedy, gdy serwer działa od 15 minut, żeby zawsze był czas na zalogowanie się przez SSH. Na serwerze `sudo systemctl reboot` działa w każdej chwili.
-
 ## Zalecenia
 
 Niektóre ustawienia serwera nie należą do panelu, ale witryny od nich zależą. Jeśli któreś jest złe, strona **Serwer** mówi o tym w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie, które to poprawia. Panel nie zmienia tych ustawień sam. Tylko [zalecenie o otwartych witrynach](#sites-that-reach-everything) realizuje się w panelu i nie ma ono polecenia.

@@ -591,11 +591,9 @@ func TestRebootServer(t *testing.T) {
 		change     func(*sshServer)
 		code, says string
 	}{
-		"no boot":             {"", func(*sshServer) {}, rpc.CodeInvalid, "which start"},
-		"packages":            {"one", func(s *sshServer) { s.held[packageLocks[1]] = true }, rpc.CodeConflict, "packages are being installed"},
-		"a backup":            {"one", func(s *sshServer) { s.running[backupService] = true }, rpc.CodeConflict, "a backup is running"},
-		"it has just started": {"one", func(s *sshServer) { s.write("/proc/uptime", "899.99 1.00\n") }, rpc.CodeConflict, "sudo systemctl reboot"},
-		"no uptime":           {"one", func(s *sshServer) { s.write("/proc/uptime", "x\n") }, rpc.CodeFailed, "how long"},
+		"no boot":  {"", func(*sshServer) {}, rpc.CodeInvalid, "which start"},
+		"packages": {"one", func(s *sshServer) { s.held[packageLocks[1]] = true }, rpc.CodeConflict, "packages are being installed"},
+		"a backup": {"one", func(s *sshServer) { s.running[backupService] = true }, rpc.CodeConflict, "a backup is running"},
 		"half a kernel": {"one", func(s *sshServer) {
 			s.dpkg = "installed nginx\nunpacked linux-image-6.12\nconfig-files old\n"
 		}, rpc.CodeConflict, "linux-image-6.12"},

@@ -633,10 +633,9 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 			return none, err
 		}
 	}
-	// Whoever could start any number would keep the server busy and fill the disk. Restores,
-	// which make a backup too, have a limit of their own that is higher: somebody who looks
-	// for the right one needs several. Whoever has taken over the web process can fill the disk with the files of a
-	// site as well; what is in the repository stays in both cases.
+	// Whoever could start any number would keep the server busy and fill the disk. Whoever has taken
+	// over the web process can fill the disk with the files of a site as well; what is in the repository
+	// stays in both cases.
 	err := a.changeBackupState(func(s *backupState) error {
 		s.Manual = slices.DeleteFunc(s.Manual, func(t time.Time) bool { return a.now().Sub(t) >= time.Hour })
 		if len(s.Manual) >= api.MaxManualBackups {
@@ -755,9 +754,6 @@ func (a *Agent) startRestore(ctx context.Context, site ident.Domain, args []stri
 	err = check()
 	release() // the command takes them itself
 	if err != nil {
-		return err
-	}
-	if err := a.oncePer("a restore was started", maxRestores, ". Until then, run on the server: sudo simple-panel backup restore --site "+site.String()); err != nil {
 		return err
 	}
 	err = a.startCommand(ctx, backupUnit("restore", site), true, p, nil, append([]string{"backup", "restore", "--no-wait", "--site=" + site.String()}, args...)...)

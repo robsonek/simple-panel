@@ -234,12 +234,7 @@ func (a *Agent) restartMariaDB(ctx context.Context, p rpc.Progress) error {
 // restartUnit restarts a unit, or starts it, because somebody has asked for it, and makes sure
 // that it stays up.
 func (a *Agent) restartUnit(ctx context.Context, unit string, limit time.Duration, p rpc.Progress) error {
-	return a.restartCounted(ctx, unit, limit, true, p)
-}
-
-// restartCounted is restartUnit, which only counts for the limit if counts is true.
-func (a *Agent) restartCounted(ctx context.Context, unit string, limit time.Duration, counts bool, p rpc.Progress) error {
-	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState", []string{unit})
+	shown, err := a.showUnits(ctx, "Id,LoadState", []string{unit})
 	if err != nil {
 		return rpc.Failed("systemd does not answer", err)
 	}
@@ -248,12 +243,6 @@ func (a *Agent) restartCounted(ctx context.Context, unit string, limit time.Dura
 		return rpc.Conflict(fmt.Sprintf("somebody has turned %s off for good. To turn it on, run on the server: sudo systemctl unmask %s", unit, unit))
 	case "not-found":
 		return rpc.Conflict(unit + " is not on this server")
-	}
-	// One that does not run can always be started, also if systemd tries that again and again.
-	if active := shown[unit]["ActiveState"]; counts && (active == "active" || active == "reloading") {
-		if err := a.oncePer(unit+" was restarted", maxRestarts, ". Until then, run on the server: sudo systemctl restart "+unit); err != nil {
-			return err
-		}
 	}
 	p("Restarting " + unit)
 	began := time.Now()

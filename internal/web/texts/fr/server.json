@@ -44,7 +44,6 @@
   "what_is_on_it": "ce qui s’y trouve",
   "restart_server": "Redémarrer le serveur",
   "no_restart": "Le serveur ne peut pas être redémarré ici pour le moment.",
-  "restart_again": "Le serveur pourra de nouveau être redémarré ici le {time}.",
 
   "services": "Services",
   "running": "En marche",
@@ -174,7 +173,6 @@
   "writing_already": "Un fichier est déjà en cours d’écriture. Réessayez quand ce sera terminé.",
   "no_answer_not_restarted": "{problem} Le serveur n’a donc pas été redémarré.",
   "has_restarted": "Le serveur a redémarré depuis que vous avez ouvert cette page, il n’a donc pas été redémarré encore une fois.",
-  "has_just_started": "Le serveur vient seulement de démarrer, il n’a donc pas été redémarré. Le panneau pourra de nouveau le faire le {time}. D’ici là, lancez sur le serveur : `sudo systemctl reboot`",
   "server_restarting_already": "Le serveur est déjà en cours de redémarrage.",
   "ask_restart_nginx": "Cela redémarre nginx. Tous les sites et ce panneau sont inaccessibles un instant, et les téléchargements en cours sont interrompus.",
   "ask_restart_mariadb": "Cela redémarre MariaDB. Toutes les bases de données sont absentes quelques secondes, plus longtemps sur un serveur chargé. D’ici là, les sites qui en ont besoin affichent des erreurs.",

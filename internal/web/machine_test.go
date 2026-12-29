@@ -589,14 +589,12 @@ func TestRestartingTheServerNeedsACode(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 
-	// So that there is time to log in over SSH, see api.RebootAfter.
-	p.status.Started = p.time.Add(-api.RebootAfter + time.Minute)
-	early := p.get("/server")
-	wantText(t, "just started", early, "The server can be restarted here again at")
-	if res := p.submit("/server/reboot", page.form("/server/reboot")); strings.Contains(early.body, `action="/server/reboot"`) || res.StatusCode != 409 || !strings.Contains(res.text(), "sudo systemctl reboot") {
-		t.Errorf("just started: %d %s", res.StatusCode, res.text())
+	// Also right after its last start.
+	p.status.Started = p.time.Add(-time.Second)
+	if early := p.get("/server"); !strings.Contains(early.body, `action="/server/reboot"`) {
+		t.Errorf("just started: %s", early.text())
 	}
-	p.status.Started = p.time.Add(-api.RebootAfter)
+	wantText(t, "just started", p.submit("/server/reboot", page.form("/server/reboot")), "This restarts the server")
 
 	// The page is from before a restart.
 	p.status.Boot, p.status.Reboot = "two", nil
