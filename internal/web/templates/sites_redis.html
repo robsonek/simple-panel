@@ -17,7 +17,7 @@
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">
     {{with $tab.Failed -}}
-    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "sites_redis.job_cut_off" "title" .Title}}{{else}}{{text "sites_redis.job_failed" "title" .Title}}{{end}}</p>
+    <p class="mb-0">{{if eq .Status "interrupted"}}{{if $tab.HasAll}}{{text "sites_redis.job_cut_off_all" "title" .Title}}{{else}}{{text "sites_redis.job_cut_off" "title" .Title}}{{end}}{{else}}{{if $tab.HasAll}}{{text "sites_redis.job_failed_all" "title" .Title}}{{else}}{{text "sites_redis.job_failed" "title" .Title}}{{end}}{{end}}</p>
     {{with .Message}}<p class="mb-0 multiline">{{.}}</p>{{end}}
     {{- else -}}
     <p class="mb-0">{{text "sites_redis.not_as_listed"}}</p>
@@ -79,7 +79,7 @@
           <summary>{{say .For}}</summary>
           {{with .Careful}}<div class="alert alert-warning" role="status">{{say .}}</div>{{end}}
           {{range .Sockets -}}
-          <div class="socket mb-3"><span>{{text "sites_redis.socket_of" "name" .Name}}</span> <code id="socket-{{.Name}}">{{.Socket}}</code> <button type="button" class="btn btn-sm" data-copy="socket-{{.Name}}" data-js hidden>{{text "sites_redis.copy"}}<span class="visually-hidden">: {{text "sites_redis.socket_of" "name" .Name}}</span></button></div>
+          <div class="mb-3">{{template "redis-socket" .}}</div>
           {{end -}}
           {{range .Lines -}}
           <div class="ready-lines">
@@ -125,6 +125,7 @@
       {{end -}}
       {{if and $unlisted (not .Going)}}<div>{{text "sites_redis.unlisted"}}</div>{{end}}
       {{if .Evicted}}<div class="quiet">{{text "sites_redis.evicted" "n" .Evicted}}</div>{{end}}
+      {{if .Socket}}<div class="mt-2">{{template "redis-socket" .}}</div>{{end}}
       {{if not .Going -}}
       <details class="fold mt-2" id="settings-{{.Name}}"{{if .Unfolded}} open{{end}}>
         <summary>{{if $unlisted}}{{text "sites_redis.take_it_over"}}{{else if .Refuse}}{{text "sites_redis.settings_refuse" "memory" .MemoryMB}}{{else}}{{text "sites_redis.settings_remove" "memory" .MemoryMB}}{{end}}<span class="visually-hidden">: {{text "sites_redis.named" "name" .Name}}</span></summary>
@@ -149,6 +150,11 @@
   </div>
 </li>
 {{- end}}
+{{- end}}
+
+{{/* Argument: what has the Name and the Socket of an instance. */}}
+{{define "redis-socket" -}}
+<div class="socket"><span>{{text "sites_redis.socket_of" "name" .Name}}</span> <code id="socket-{{.Name}}">{{.Socket}}</code> <button type="button" class="btn btn-sm" data-copy="socket-{{.Name}}" data-js hidden>{{text "sites_redis.copy"}}<span class="visually-hidden">: {{text "sites_redis.socket_of" "name" .Name}}</span></button></div>
 {{- end}}
 
 {{/* The form for a new instance. Arguments: form, a redisForm, site, the ID of the site, and tab, the redisTab. */}}
