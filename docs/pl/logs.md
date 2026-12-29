@@ -17,7 +17,7 @@ Jeśli nic tam nie ma, zajrzyj do logu **Błędy nginx** i do logu samej aplikac
 - **PHP:** błędy i ostrzeżenia PHP.
 - **Zadania crona, ostatnie uruchomienie:** to, co wypisało ostatnie uruchomienie każdego zadania crona.
 
-To, co wypisuje [program działający bez przerwy](programs.md#the-output), jest na jego własnej stronie, do której prowadzi zakładka **Programy**.
+To, co wypisuje [program, który działa cały czas](programs.md#the-output), jest na jego własnej stronie, do której prowadzi zakładka **Programy**.
 
 **Tylko wiersze z tym tekstem** pokazuje na przykład wiersze z danym adresem albo ścieżką. Wielkość liter ma znaczenie. Znaki takie jak ␛ zastępują znaki sterujące, których nie da się wyszukać.
 

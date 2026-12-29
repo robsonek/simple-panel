@@ -8,7 +8,7 @@ Instalacja trwa kilka minut. Na jej końcu dostajesz adres panelu i link, przez 
 - **Dostęp przez SSH,** jako root albo jako użytkownik z `sudo`.
 - **Twój publiczny klucz SSH.** To wiersz w pliku takim jak `~/.ssh/id_ed25519.pub` na Twoim komputerze. Jeśli go nie masz, utworzy go tam polecenie `ssh-keygen -t ed25519`.
 - **Miejsce na witryny,** na dysku, na którym jest `/var/www`. Jeśli ma to być inny dysk, zamontuj go właśnie tam: panel nie przyjmuje dowiązania w miejscu `/var/www`. Jeśli montujesz tam tylko katalog z jakiegoś dysku, umieść ten katalog w takim, do którego wejdzie tylko root (`chmod 700`), bo przez jego drugą ścieżkę witryny mogłyby dostać się do siebie nawzajem.
-- **Domena dla panelu,** jeśli ją masz, której DNS prowadzi do serwera. Jest tylko dla panelu i nigdy nie może być witryną, więc wybierz nazwę taką jak `panel.example.com`, a nie `example.com`. Bez domeny panel działa pod adresem IP serwera, z własnym certyfikatem, przed którym przeglądarki ostrzegają.
+- **Domena dla panelu,** jeśli ją masz. Jej DNS musi prowadzić do serwera. Jest tylko dla panelu i nigdy nie może być witryną, więc wybierz nazwę taką jak `panel.example.com`, a nie `example.com`. Bez domeny panel działa pod adresem IP serwera, z własnym certyfikatem, przed którym przeglądarki ostrzegają.
 
 Jeśli Twój dostawca ma własną zaporę, otwórz w niej porty 22, 80, 443 i 8443 dla TCP, a jeśli chcesz mieć HTTP/3, to także 443 dla UDP.
 
@@ -33,8 +33,8 @@ Pierwszy wiersz instaluje `curl`, którego mały Debian nie ma. Jeśli serwer od
 Instalator zadaje trzy pytania. Odpowiedź wpisujesz po znaku `>` i zatwierdzasz klawiszem Enter. Jeśli odpowiedź jest niepoprawna, instalator podaje powód i czeka na następną.
 
 - **„Domain of the panel, for example panel.example.com. No site can have this domain, so do not enter one that is to have a site, such as example.com. Leave it empty to use the address of the server.”:** pytanie o domenę panelu. Wpisz nazwę taką jak `panel.example.com`, ale nie domenę, pod którą ma działać witryna. Jeśli nie masz domeny dla panelu, naciśnij tylko Enter: panel będzie działać pod adresem IP serwera.
-- **„E-mail address, for messages of Let's Encrypt about certificates.”:** wpisz swój adres e-mail. Jest dla Let's Encrypt, na wiadomości o certyfikatach.
-- **„Your public SSH key, the line in a file such as ~/.ssh/id_ed25519.pub on your computer.”:** wklej swój publiczny klucz SSH, cały wiersz z pliku na swoim komputerze. Musi to być plik z końcówką `.pub`: klucza prywatnego nie wklejaj nigdzie.
+- **„E-mail address, for messages of Let's Encrypt about certificates.”:** wpisz swój adres e-mail. Jest dla Let's Encrypt, na maile o certyfikatach.
+- **„Your public SSH key, the line in a file such as ~/.ssh/id_ed25519.pub on your computer.”:** wklej swój publiczny klucz SSH, cały wiersz z pliku na swoim komputerze. Musi to być plik z końcówką `.pub`: swojego prywatnego klucza SSH nie wklejaj nigdzie.
 
 Potem instaluje serwer WWW, PHP, bazę danych, zaporę i całą resztę.
 
@@ -80,7 +80,7 @@ Jak logować się od tej pory, mówi strona [Logowanie i dostęp](access.md).
 
    Zobacz [Zdalne miejsce na S3](backups.md#a-remote-place-on-s3) albo [Zdalne miejsce przez SFTP](backups.md#a-remote-place-over-sftp).
 
-Potem ustaw, żeby serwer [wysyłał Ci wiadomość](notifications.md), gdy coś wymaga Twojej uwagi. Dowiesz się o tym wtedy bez zaglądania do panelu.
+Potem ustaw, żeby serwer [wysyłał Ci maila](notifications.md), gdy coś wymaga Twojej uwagi. Dowiesz się o tym wtedy bez zaglądania do panelu.
 
 ## Instalowanie ze skryptu
 

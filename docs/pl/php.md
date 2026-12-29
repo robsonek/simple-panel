@@ -63,11 +63,11 @@ sudo apt install php8.5-yaml
 
 Potem uruchom ponownie PHP witryn, które go potrzebują, na stronie **Serwer** pod **Usługi**. Takie rozszerzenie aktualizuje się razem z PHP.
 
-## Wiadomości e-mail
+## Maile
 
-Panel nie ma serwera poczty. Niech każda witryna wysyła wiadomości przez SMTP, przez serwer Twojego dostawcy poczty: WordPress potrzebuje do tego wtyczki, a Laravel ustawień `MAIL_...` w swoim pliku `.env`.
+Panel nie ma serwera poczty. Niech każda witryna wysyła maile przez SMTP, przez serwer Twojego dostawcy poczty: WordPress potrzebuje do tego wtyczki, a Laravel ustawień `MAIL_...` w swoim pliku `.env`.
 
-Funkcja `mail()` w PHP, której wiele aplikacji używa, jeśli nie ustawiono nic innego, potrzebuje programu na serwerze. W witrynie od razu kończy się błędem, jeśli takiego programu nie ma albo jeśli jest zainstalowany Postfix lub inny serwer poczty, który przyjmuje wiadomości tylko od programów z większymi uprawnieniami, niż może mieć witryna. W [logu PHP](logs.md) jest wtedy „mail() has sent nothing” z powodem, także jeśli wywołało ją zadanie crona, [program](programs.md) albo sesja SSH. Działa program, który sam wysyła przez SMTP, taki jak `msmtp-mta`.
+Funkcja `mail()` w PHP, której wiele aplikacji używa, jeśli nie ustawiono nic innego, potrzebuje programu na serwerze. W witrynie od razu kończy się błędem, jeśli takiego programu nie ma albo jeśli jest zainstalowany Postfix lub inny serwer poczty, który przyjmuje maile tylko od programów z większymi uprawnieniami, niż może mieć witryna. W [logu PHP](logs.md) jest wtedy „mail() has sent nothing” z powodem, także jeśli wywołało ją zadanie crona, [program](programs.md) albo sesja SSH. Działa program, który sam wysyła przez SMTP, taki jak `msmtp-mta`.
 
 - **`mail()` blokowało procesy PHP przed aktualizacją do wersji 0.5:** uruchom raz ponownie PHP tej witryny, na stronie **Serwer** pod **Usługi**. To kończy wszystko, co tam jeszcze czeka. Program witryny, który już działa, też trzeba uruchomić ponownie. Dla zadania crona, które jeszcze trwa, wybierz **Zatrzymaj**: czekałoby bez końca, a jego następne uruchomienia są w tym czasie pomijane. Sesja SSH czeka, dopóki ktoś jej nie zamknie.
 - **Aplikacja sama uruchamia `/usr/sbin/sendmail`,** na przykład Laravel z `MAIL_MAILER=sendmail`: może czekać na Postfiksa bez końca. Tu też użyj SMTP.

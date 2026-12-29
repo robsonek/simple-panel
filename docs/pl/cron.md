@@ -1,6 +1,6 @@
 # Zadania crona
 
-Zadanie crona to polecenie, które serwer sam wykonuje dla witryny, na przykład co pięć minut albo co noc. Do czegoś, co ma działać bez przerwy, jak worker kolejki, użyj [programu](programs.md).
+Zadanie crona to polecenie, które serwer sam wykonuje dla witryny, na przykład co pięć minut albo co noc. Do czegoś, co ma działać cały czas, jak worker kolejki, użyj [programu](programs.md).
 
 ## Dodawanie zadania crona
 

@@ -54,14 +54,14 @@ Jeśli witryna ma inny katalog publiczny niż `public`, użyj go w poleceniach.
 
 Aby obejrzeć witrynę przed zmianą DNS, dodaj jej nazwę do pliku `hosts` na swoim komputerze, z adresem nowego serwera.
 
-## Wiadomości e-mail
+## Maile
 
-**WordPress potrzebuje tutaj wtyczki do wysyłania wiadomości.** Sam przekazuje je programowi serwera, `sendmail`, który w witrynie nie działa, niezależnie od tego, z czym witryna może łączyć się w sieci. Zwykle zauważa to najpierw ktoś, kto zapomniał hasła. WordPress mówi wtedy, że wiadomości nie udało się wysłać: „The email could not be sent. Your site may not be correctly configured to send emails.” W [logu PHP](logs.md) jest wtedy „mail() has sent nothing”, także jeśli na serwerze jest zainstalowany serwer poczty taki jak Postfix, zobacz [Wiadomości e-mail](php.md#mails).
+**WordPress potrzebuje tutaj wtyczki do wysyłania maili.** Sam przekazuje je programowi serwera, `sendmail`, który w witrynie nie działa, niezależnie od tego, z czym witryna może łączyć się w sieci. Zwykle zauważa to najpierw ktoś, kto zapomniał hasła. WordPress mówi wtedy, że maila nie udało się wysłać: „The email could not be sent. Your site may not be correctly configured to send emails.” W [logu PHP](logs.md) jest wtedy „mail() has sent nothing”, także jeśli na serwerze jest zainstalowany serwer poczty taki jak Postfix, zobacz [Maile](php.md#mails).
 
-Zainstaluj wtyczkę, która wysyła wiadomości przez SMTP, i wyślij z niej wiadomość testową:
+Zainstaluj wtyczkę, która wysyła maile przez SMTP, i wyślij z niej testowego maila:
 
 - **Z dostawcą poczty:** wpisz serwer, port, użytkownika i hasło, które od niego masz. Witryna łączy się z nim przez internet, więc nie trzeba na nic zezwalać.
-- **Z serwerem poczty na tym serwerze:** wpisz `127.0.0.1` i port 25, bez szyfrowania, i wyłącz to, co wtyczka nazywa „Auto TLS” albo podobnie. Nowa witryna na początku nie może połączyć się z tym portem, zobacz [Z czym witryna może się łączyć](sites.md#what-a-site-reaches): otwórz zakładkę **Sieć** tej witryny, rozwiń **Zezwól na coś jeszcze**, wpisz 25 jako **Port tego serwera** i potwierdź to kodem.
+- **Z serwerem poczty na tym serwerze:** wpisz `127.0.0.1` i port 25, bez szyfrowania, i wyłącz to, co wtyczka nazywa „Auto TLS” albo podobnie. Nowa witryna na początku nie może połączyć się z tym portem, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches): otwórz zakładkę **Sieć** tej witryny, rozwiń **Zezwól na coś jeszcze**, wpisz 25 jako **Port tego serwera** i potwierdź to kodem.
 
 Jeśli wtyczka mówi „Could not connect to SMTP host. Failed to connect to server”, port nie jest jeszcze dozwolony albo nie nasłuchuje na nim żaden serwer poczty. Jeśli mówi coś o certyfikacie albo o `stream_socket_enable_crypto`, „Auto TLS” jest nadal włączone.
 
@@ -90,7 +90,7 @@ WordPress zaleca rozszerzenie imagick, które nie jest zainstalowane, ale dział
 - **WordPress pyta o dane FTP.** Pliki należą do innego użytkownika niż użytkownik witryny. Kopiuj je loginem z zakładki **SSH**, a nie jako administrator serwera.
 - **Przesyłany plik jest za duży.** Limit to **Największy przesyłany plik (MB)** na zakładce **PHP**.
 - **404 albo 403 od nginx.** Katalog publiczny witryny jest pusty albo pliki są w innym, na przykład w `public/wordpress`.
-- **Wiadomości nie dochodzą.** Zobacz [Wiadomości e-mail](#mails).
+- **Maile nie dochodzą.** Zobacz [Maile](#mails).
 - **„cURL error 7: Failed to connect to ... port ...: Could not connect to server”.** Wtyczka potrzebuje innej usługi na tym serwerze albo w sieci prywatnej, a nowa witryna nie może się z nią połączyć. Zakładka **Sieć** pokazuje ją pod **Ostatnio odrzucone** i tam na nią zezwalasz, zobacz [Jeśli coś jest odrzucane](sites.md#if-something-is-refused). Sam WordPress niczego tam nie potrzebuje: aktualizacje, wtyczki i testy w Site Health działają bez zmian.
 - **Wtyczka chce zmienić `.htaccess`.** Taki plik nie ma tu żadnego działania. Jeśli wtyczka proponuje dyrektywy dla nginx, zobacz [Dyrektywy dla nginx](own-settings.md#directives-for-nginx).
 - Wszystko inne jest w logu, zobacz [Logi](logs.md).
