@@ -36,7 +36,7 @@
 <script src="{{static "vendor/htmx/htmx.min.js"}}" defer></script>
 </head>
 {{/* What this page loads later comes in its language, whatever somebody has chosen in another tab meanwhile. */ -}}
-<body hx-headers='{"Page-Language":"{{language}}"}'>
+<body{{if .Session}} hx-headers='{"Page-Language":"{{language}}"}'{{end}}>
 {{- $page := .}}
 <a class="skip-link" href="#main">{{text "layout.skip"}}</a>
 {{if .Session -}}
