@@ -533,6 +533,53 @@ func TestFirewallLeavesTheLogOfEachHalf(t *testing.T) {
 	s.wantAdded("a port of SSH", "allow log"+left, "allow log-all"+left)
 }
 
+// SSH moves to a port on which somebody has put a limit. The limit stays, whoever changes something else.
+func TestFirewallLeavesALimitOnThePortOfSSH(t *testing.T) {
+	const limited = "limit 3000/tcp comment 'simple-panel rule'"
+	for _, remove := range [][]api.FirewallRule{{}, {rule(t, "3000", "tcp", "", "")}} {
+		s := newFirewall(t)
+		s.rules = append(s.rules, limited)
+		s.sshPorts += "listenaddress 0.0.0.0:3000\nlistenaddress [::]:3000\n"
+		log := ""
+		if _, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: remove}, func(m string) { log += m + "\n" }); err != nil || !strings.Contains(log, "Port 3000/tcp for everybody stays open with its limit") {
+			t.Errorf("%v %s", err, log)
+		}
+		s.wantAdded("a limit", limited)
+	}
+}
+
+// A rule that the panel took for there when somebody asked is not added: he was not told that it opens a port. Everything else is done.
+func TestFirewallAddsNothingThatNobodyHasConfirmed(t *testing.T) {
+	const mine = " 3000/tcp comment 'simple-panel rule'"
+	app, mail := rule(t, "3000", "tcp", "", ""), rule(t, "25", "tcp", "", "")
+	for name, tt := range map[string]struct {
+		rules  []string
+		halves map[string]string
+		fails  bool
+	}{
+		"there":              {[]string{"allow" + mine}, nil, false},
+		"with another note":  {[]string{"allow 3000/tcp comment 'simple-panel rule: old'"}, nil, false},
+		"gone":               {nil, nil, true},
+		"closed":             {[]string{"deny" + mine}, nil, true},
+		"limited":            {[]string{"limit" + mine}, nil, true},
+		"half of it is gone": {[]string{"allow" + mine}, map[string]string{"ufw allow" + mine: "4"}, true},
+		"left by SSH":        {[]string{"allow 3000/tcp comment 'simple-panel: SSH'"}, nil, true},
+	} {
+		s := newFirewall(t)
+		s.rules, s.halves = append(s.rules, tt.rules...), tt.halves
+		_, err := s.applyFirewall(t.Context(), api.FirewallApply{Rules: []api.FirewallRule{app, mail}, Remove: []api.FirewallRule{}, Kept: []api.FirewallRule{app}}, func(string) {})
+		if (err != nil) != tt.fails || err != nil && !strings.Contains(err.Error(), "The firewall no longer has the rule for port 3000/tcp for everybody as the panel has it. Nobody has confirmed to open that again") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !slices.Contains(s.rules, "allow 25/tcp comment 'simple-panel rule'") {
+			t.Errorf("%s: the other one is missing: %q", name, s.rules)
+		}
+		if tt.fails != !(slices.Contains(s.rules, "allow"+mine) && len(s.halves) == 0) {
+			t.Errorf("%s: %q %q", name, s.rules, s.halves)
+		}
+	}
+}
+
 func (s *firewallServer) present() api.FirewallStatus {
 	s.t.Helper()
 	status, err := s.firewallStatus(s.t.Context(), struct{}{}, nil)
