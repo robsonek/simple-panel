@@ -655,6 +655,13 @@ p.question,
 	}
 }
 
+/* The title of a job is a sentence. Its state, time and account need one line. */
+@media (min-width: 768px) {
+	.job-rows .row-line {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+	}
+}
+
 /* What is good to know and asks for nothing. */
 .quiet {
 	color: var(--tblr-secondary);
