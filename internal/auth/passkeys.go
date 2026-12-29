@@ -234,8 +234,11 @@ func (s *Service) PasskeyLogin(ctx context.Context, at Place, answer string, add
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, "", "", err
 	}
-	if !known || p.Domain != at.domain {
-		refused("no account has it for this domain")
+	if !known { // no line in the log: anybody can send these without end
+		return nil, "", "", ErrInvalidCredentials
+	}
+	if p.Domain != at.domain {
+		refused("it is for another domain")
 		return nil, u.Login, p.Name, ErrInvalidCredentials
 	}
 	use, err := s.verify(ctx, rp, passkeyUser{handle, u.Login, []store.Passkey{p}}, challenge{purpose: forLogin, ceremony: *ceremony}, signed)

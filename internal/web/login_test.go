@@ -111,6 +111,9 @@ func TestRepeatedRefusalsShareAnEntry(t *testing.T) {
 	for range 50 {
 		from("203.0.113.1", "admin", tooLong, "000000")
 	}
+	if p.failures.String() != "" { // or they would fill the log
+		t.Errorf("failed logins logged that were not checked: %q", p.failures)
+	}
 	first := "admin | login | admin | 203.0.113.1 | invalid credentials"
 	if got := p.audited(); len(got) != sameRefusals || got[len(got)-1] != first {
 		t.Fatalf("%d entries: %q", len(got), got)

@@ -167,6 +167,10 @@ func TestAnUnknownPasskey(t *testing.T) {
 		t.Errorf("sign-in: %d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("(unknown) | login | (unknown) | " + clientIP + " | invalid credentials")
+	// Nothing limits these, so they leave no line in the log.
+	if p.failures.String() != "" || strings.Contains(p.log.String(), "refused") {
+		t.Errorf("logged: %q, %q", p.failures, p.log)
+	}
 }
 
 // What comes too late says nothing about who has sent it, and must not lock him out.

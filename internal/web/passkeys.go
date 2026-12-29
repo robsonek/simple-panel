@@ -53,7 +53,9 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 	}
 	switch result {
 	case resultInvalid, resultPasskeyCount:
-		s.failedLogins.Printf(LoginFailedFormat, addr) // it does not have to wait for that, see auth.PasskeyLogin
+		if account != "" { // one that nobody has is no guess, and strangers can send it without end
+			s.failedLogins.Printf(LoginFailedFormat, addr)
+		}
 	}
 	if result != "" {
 		s.audit(r, actor(account), "login", actor(account), result)
