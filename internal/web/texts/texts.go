@@ -170,10 +170,18 @@ func List(names []string) Text { return item{names} }
 
 // Commas has texts as "a, b, c", for a sentence that goes on with how many others there are. Semicolons is for those that
 // have commas.
-func Commas(all []Text) Text { return join(comma, all) }
+func Commas(all []Text) Text { return orNothing(join(comma, all)) }
 
 // Semicolons has texts as "a; b".
-func Semicolons(all []Text) Text { return join(semicolon, all) }
+func Semicolons(all []Text) Text { return orNothing(join(semicolon, all)) }
+
+// orNothing is for a list that is a value: one that is empty, because it can come from outside, leaves its place empty.
+func orNothing(list Text) Text {
+	if list == nil {
+		return verbatim("")
+	}
+	return list
+}
 
 // separator is what stands between several texts. What it looks like is in language.json.
 type separator int
@@ -336,9 +344,13 @@ type writer struct {
 	strings.Builder
 	language *Language
 	html     bool
+	question bool // no value can begin a line, see Question
 }
 
 func (w *writer) words(words string) {
+	if w.question {
+		words = inOneLine(words)
+	}
 	if w.html {
 		words = template.HTMLEscapeString(words)
 	}
@@ -391,22 +403,9 @@ func (w *writer) text(t Text) error {
 }
 
 func (w *writer) keyed(k *keyed) error {
-	e := w.language.entries[k.key]
-	if e == nil {
-		return fmt.Errorf("texts: there is no text %q", k.key)
-	}
-	values, err := e.values(k.pairs)
+	e, parts, values, err := w.find(k)
 	if err != nil {
-		return fmt.Errorf("texts: %s: %w", k.key, err)
-	}
-	form := ""
-	if e.plural != nil {
-		_, size, _ := integer(values["n"]) // values has looked at it
-		form = e.plural.of(size)
-	}
-	parts, ok := e.forms[form]
-	if !ok {
-		return fmt.Errorf("texts: %s has no form %s", k.key, form)
+		return err
 	}
 	// What a translation lacks is English, with all that is in it.
 	defer func(l *Language) { w.language = l }(w.language)
@@ -415,6 +414,26 @@ func (w *writer) keyed(k *keyed) error {
 		return fmt.Errorf("texts: %s: %w", k.key, err)
 	}
 	return nil
+}
+
+// find returns the text with a key, in the form for its number.
+func (w *writer) find(k *keyed) (e *entry, parts []part, values map[string]any, err error) {
+	if e = w.language.entries[k.key]; e == nil {
+		return nil, nil, nil, fmt.Errorf("texts: there is no text %q", k.key)
+	}
+	if values, err = e.values(k.pairs); err != nil {
+		return nil, nil, nil, fmt.Errorf("texts: %s: %w", k.key, err)
+	}
+	form := ""
+	if e.plural != nil {
+		_, size, _ := integer(values["n"]) // values has looked at it
+		form = e.plural.of(size)
+	}
+	parts, ok := e.forms[form]
+	if !ok {
+		return nil, nil, nil, fmt.Errorf("texts: %s has no form %s", k.key, form)
+	}
+	return e, parts, values, nil
 }
 
 // values returns the values by their names. There have to be exactly those that the text takes.

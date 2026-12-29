@@ -636,7 +636,7 @@ func TestSitesThatHaveNotStartedAgain(t *testing.T) {
 
 // What the tab says about PHP on the server.
 const (
-	phpInForce    = "In force PHP of this site runs with what is saved here."
+	phpInForce    = "Settings in force PHP of this site runs with what is saved here."
 	phpMissing    = "Missing The server does not have this site."
 	phpDown       = "Does not run PHP of this site does not run, so the site shows only errors. The page Server can start it."
 	phpFailed     = "Not certain The last job of this site did not succeed."
@@ -645,12 +645,12 @@ const (
 	phpNotRunning = "Not certain The server does not say that PHP of this site runs."
 	phpOtherJob   = "Not certain A job of this site has not ended yet, and it is about something else than its settings."
 	phpOff        = "Turned off The site is disabled, so its PHP does not run."
-	phpWaits      = "Not yet A job of this site has not ended yet. What was saved counts once it has."
-	phpOthers     = "Others are in force The server still has: Processes: 7."
+	phpWaits      = "Settings not in force yet A job of this site has not ended yet. What was saved counts once it has."
+	phpOthers     = "Other settings in force The server still has: Processes: 7."
 	phpApply      = " The overview of the site applies the settings of the panel again."
 )
 
-// Everything that is known is said, the worst first, and "In force" is only there if there is nothing.
+// Everything that is known is said, the worst first, and "Settings in force" is only there if there is nothing.
 func TestWhetherTheLimitsAreInForce(t *testing.T) {
 	p := phpPanel(t)
 	site := p.activeSite("a.example", "php", "8.4")
@@ -736,9 +736,9 @@ func TestWhetherTheLimitsAreInForce(t *testing.T) {
 	look("without PHP", func() { record.PHP = nil }, "None yet The site has no PHP on the server yet. Its overview applies the settings of the panel.")
 	look("more than one", func() {
 		record.PHP.Version, record.PHP.MemoryMB, record.PHP.MaxChildren = version("8.3"), 128, 7
-	}, "Others are in force The server still has: PHP 8.3, Memory limit (MB): 128 and Processes: 7."+phpApply)
+	}, "Other settings in force The server still has: PHP 8.3, Memory limit (MB): 128 and Processes: 7."+phpApply)
 	for _, limit := range phpLimits {
-		look(limit.name, func() { *limit.value(record.PHP)-- }, fmt.Sprintf("Others are in force The server still has: %s: %d.%s", texts.InEnglish(limit.label), *limit.value(site.Spec.PHP)-1, phpApply))
+		look(limit.name, func() { *limit.value(record.PHP)-- }, fmt.Sprintf("Other settings in force The server still has: %s: %d.%s", texts.InEnglish(limit.label), *limit.value(site.Spec.PHP)-1, phpApply))
 	}
 
 	form := p.get(path).form(path)
@@ -746,7 +746,7 @@ func TestWhetherTheLimitsAreInForce(t *testing.T) {
 	if res := p.submit(path, form); res.StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
-	look("waits for a change", func() {}, "Others are in force The server still has: Largest upload (MB): 64.", phpWaits)
+	look("waits for a change", func() {}, "Other settings in force The server still has: Largest upload (MB): 64.", phpWaits)
 	site = p.site()
 	look("waits", func() {}, phpWaits)
 	look("waits, no list", func() { fails = []string{api.OpSiteList} }, phpNotKnown, phpWaits)

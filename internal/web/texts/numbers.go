@@ -53,7 +53,7 @@ func Count(n int64) Text { return count(n) }
 func Percent(n int) Text { return percent(n) }
 
 // Quoted writes a name in quotation marks. Somebody else can have chosen it, and must not end it there and go on with words of
-// his own. So every mark that some language has for that is another sign in the name, and so is every sign that nobody sees.
+// his own. So only what is certainly no such mark in any language stays in the name, see plainName.
 func Quoted(name string) Text { return quoted{verbatim(name)} }
 
 // QuotedText is Quoted for a name that can be a text, such as what stands for one that is missing.
@@ -125,16 +125,65 @@ func (q quoted) write(w *writer) error {
 	if err != nil {
 		return err
 	}
-	name := strings.Map(func(r rune) rune {
+	if own, ok := q.name.(*keyed); !ok || len(own.pairs) > 0 { // the words of a file are those of the panel
+		words = plainName(words)
+	}
+	return w.text(Of("language.quoted", "words", words))
+}
+
+// inName stands in a quoted name for each sign that is not allowed there. However many of them follow each other, nobody takes
+// them for a quotation mark.
+const inName = '·'
+
+// mostMarks is how many combining marks a letter can have. No language needs more, and many of them cover what is above and below.
+const mostMarks = 4
+
+// plainName returns a name with nothing in it that could be read as the end of a quotation. It knows what is allowed and not what
+// is forbidden, because Unicode has more signs that look like such a mark than any list: letters, digits, combining marks on a
+// letter, single spaces, and the punctuation of ASCII but for the quotation marks. Some of these would be a mark if they stood
+// twice, as ,, is in German or << in French, so they do not.
+func plainName(name string) string {
+	var plain strings.Builder
+	var last rune
+	marks := 0 // how many can still follow, none without a letter before
+	for _, r := range strings.TrimSpace(name) {
 		switch {
-		case unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf):
-			return '\''
-		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp): // such as one that turns the direction of the text
-			return unicode.ReplacementChar
+		case unicode.IsLetter(r) && !strangeLetter(r):
+			marks = mostMarks
+		case marks > 0 && unicode.IsMark(r) && !strangeMark(r):
+			marks--
+		case unicode.IsDigit(r):
+			marks = 0
+		case r == ' ' && last == ' ':
+			continue // many of them would push what follows out of sight
+		case r == last && strings.ContainsRune(",<>", r), !strings.ContainsRune(" !#$%&()*+,-./:;<=>?@[\\]^_{|}~", r):
+			r, marks = inName, 0
+		default:
+			marks = 0
 		}
-		return r
-	}, words)
-	return w.text(Of("language.quoted", "words", name))
+		plain.WriteRune(r)
+		last = r
+	}
+	return plain.String()
+}
+
+// strangeLetter finds those that Unicode calls letters and that nobody sees, or that look like a quotation mark.
+func strangeLetter(r rune) bool {
+	switch {
+	case unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r): // such as the Hangul fillers, which are blank
+		return true
+	case unicode.Is(unicode.Lm, r): // most are small signs such as U+02BA, but words of some languages have these
+		return !strings.ContainsRune("\u3005\u30fc\uff70\u0e46\u0640", r)
+	case unicode.Is(unicode.Canadian_Aboriginal, r), unicode.Is(unicode.Runic, r), unicode.Is(unicode.Lisu, r), unicode.Is(unicode.Miao, r): // strokes
+		return true
+	}
+	// Strokes and points as well: the saltillo, the ligatures of Yiddish, and some of Han and Hangul.
+	return slices.Contains([]rune{0xa78b, 0xa78c, 0x05ef, 0x05f0, 0x05f1, 0x05f2, 0x4e36, 0x4e37, 0x119e, 0x11a2, 0x318d}, r)
+}
+
+// strangeMark finds the marks that nobody sees, and those that stand beside a letter as a comma or an apostrophe does.
+func strangeMark(r rune) bool {
+	return unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) || r >= 0x0312 && r <= 0x0315
 }
 
 // count writes a whole number with the signs for thousands.
@@ -158,6 +207,12 @@ func (w *writer) count(negative bool, size uint64) error {
 	}
 	w.words(digits)
 	return nil
+}
+
+// isQuotationMark reports whether that is all that stands on one side of a name. No name has one of these marks, see plainName.
+func isQuotationMark(side string) bool {
+	mark := []rune(strings.Trim(side, "\u00a0\u202f"))
+	return len(mark) == 1 && unicode.In(mark[0], unicode.Quotation_Mark, unicode.Pi, unicode.Pf)
 }
 
 // thousandsFrom are the numbers from which on a language writes signs between the thousands: some write 1000 without one and
@@ -194,8 +249,9 @@ func (l *Language) checkNumbers() error {
 	if units := strings.Fields(word("size_units")); len(units) != sizeUnits || len(slices.Compact(slices.Sorted(slices.Values(units)))) != sizeUnits {
 		return fmt.Errorf("%s: language.size_units are not %d different words, for a byte and the four larger units", l.Tag, sizeUnits)
 	}
-	if around := l.entries["language.quoted"].forms[""]; len(around) != 3 || around[1].kind != value {
-		return fmt.Errorf("%s: language.quoted has no sign on each side of {words}", l.Tag)
+	around := l.entries["language.quoted"].forms[""]
+	if len(around) != 3 || !isQuotationMark(around[0].text) || !isQuotationMark(around[2].text) {
+		return fmt.Errorf("%s: language.quoted is a quotation mark, {words} and another one, with nothing else but a space at which no line ends", l.Tag)
 	}
 	return nil
 }

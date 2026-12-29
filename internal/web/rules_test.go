@@ -87,7 +87,10 @@ func TestEveryRuleHasAText(t *testing.T) {
 			}
 		}
 	}
-	// In English a page says what the error does.
+	// In English a page says what the error does, but for the sign between thousands, which only pages have.
+	page := func(err error) string {
+		return strings.ReplaceAll(texts.InEnglish(ruleText(err)), "4,09", "409")
+	}
 	values := func(rule string) (all []any) {
 		for at := 0; ; at++ {
 			i := strings.IndexByte(rule, '%')
@@ -96,7 +99,7 @@ func TestEveryRuleHasAText(t *testing.T) {
 			}
 			switch rule[i+1] {
 			case 'd':
-				all = append(all, 7+at)
+				all = append(all, 4096+at)
 			case 's':
 				all = append(all, "x")
 			}
@@ -105,14 +108,14 @@ func TestEveryRuleHasAText(t *testing.T) {
 	}
 	for rule := range brokenRules {
 		err := ident.Rule(rule, values(rule)...)
-		if got, want := texts.InEnglish(ruleText(err)), sentence(err); !strings.EqualFold(got, want) {
+		if got, want := page(err), sentence(err); !strings.EqualFold(got, want) {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}
 	for what := range invalidInputs {
 		for rule := range reasons {
 			err := &ident.Invalid{What: what, Input: `"y"`, Reason: &ident.Broken{Rule: rule, Values: values(rule)}}
-			if got, want := texts.InEnglish(ruleText(err)), sentence(err); got != want {
+			if got, want := page(err), sentence(err); got != want {
 				t.Errorf("%q, want %q", got, want)
 			}
 		}

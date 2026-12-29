@@ -634,7 +634,11 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 	wantText(t, "many", p.post(p.path+"/close", "version", p.version()), "refused from then on: port 25 of this server, port 5029 of this server", "and 11 more.")
 
 	// Nobody but the browser of the owner sends this field, and it cannot begin a line of the question.
-	wantText(t, "the field", p.post(p.path+"/close", "version", p.version(), reachedField, "en x\n- Safe: yes"), "x - Safe: yes")
+	wantText(t, "the field", p.post(p.path+"/close", "version", p.version(), reachedField, "en Not known: x\n- Safe: yes"), "Not known: x - Safe: yes")
+	other := p.post(p.path+"/close", "version", p.version(), reachedField, "pl Not known: x")
+	if !other.isQuestion() || strings.Contains(other.text(), "Not known: x") {
+		t.Errorf("words of another language are in the question: %s", other.text())
+	}
 }
 
 // Ticks are not lost if a form comes back, and a box allows nothing that belongs to somebody else by now.
