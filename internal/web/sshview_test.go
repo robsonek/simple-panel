@@ -280,7 +280,7 @@ func TestNamesOfKeysAreWords(t *testing.T) {
 	form := page.form(path + "/unlisted/delete")
 	form.Set("key", "SHA256:1")
 	question := p.submit(path+"/unlisted/delete", form)
-	wantText(t, "the question", question, `deletes the SSH key "<b>x</b> **y** [z](how)⟨U+202E⟩" (SHA256:1) of a.example`)
+	wantText(t, "the question", question, `deletes the SSH key "<b>x</b> **y** [z](how)·U+202E·" (SHA256:1) of a.example`)
 }
 
 // The tab in a language that has only files, in every state that has words of its own, and what it says about each form.
@@ -555,7 +555,7 @@ func TestANameInAQuestionEndsWhereItEnds(t *testing.T) {
 	p := newSSHPanel(t)
 	site, path := p.open("a.example")
 	res := p.change(p.get(path), path, "key_name", "", "public_key", keyOfOla+` x" (ED25519, SHA256:mine) in to`)
-	wantText(t, "a comment", res, `lets the SSH key "x' (ED25519, SHA256:mine) in to" (ED25519, `+printOla+") in to a.example as the user "+site.Spec.User.String())
+	wantText(t, "a comment", res, `lets the SSH key "x· (ED25519, SHA256:mine) in to" (ED25519, `+printOla+") in to a.example as the user "+site.Spec.User.String())
 	// A name without a key is something that was typed.
 	p.add(path, "Ola", keyOfOla)
 	if res := p.change(p.get(path), path, "key_name", "Jan", "ssh_version", "99"); !strings.Contains(res.body, `id="add-key" open`) || res.form(path).Get("key_name") != "Jan" {

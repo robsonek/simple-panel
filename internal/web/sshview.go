@@ -111,7 +111,7 @@ func (a sshAnswer) alongside(list store.SSHKeyList, about string) (lines []strin
 	}
 	// Each of them, however many: this is what somebody confirms.
 	for _, key := range keys {
-		name, print := inQuotes(key.Name), key.Key.Fingerprint()
+		name, print := texts.Quoted(key.Name), key.Key.Fingerprint()
 		switch {
 		case print == about:
 			continue
@@ -138,11 +138,7 @@ func (a sshAnswer) alongside(list store.SSHKeyList, about string) (lines []strin
 	return lines, letsIn
 }
 
-// inQuotes is a name for a question, which has it in quotation marks. Whoever has made the key can have chosen the name, and
-// must not end it there and go on with a fingerprint of his own.
-func inQuotes(name string) string { return strings.ReplaceAll(name, `"`, "'") }
-
-func (k unlistedKey) quoted() string { return inQuotes(texts.InEnglish(k.Name)) }
+func (k unlistedKey) quoted() texts.Text { return texts.QuotedText(k.Name) }
 
 // unfinishedRemovals returns the api.PresentKey.ID of what the last job was to remove, if it has not succeeded. The next one does
 // that, see Store.ApplySSHKeys, but for keys that are in the list again.

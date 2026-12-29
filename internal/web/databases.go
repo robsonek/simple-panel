@@ -13,7 +13,6 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
-	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -49,9 +48,6 @@ func freeName(base string, taken []string) string {
 	}
 	return name
 }
-
-// humanSize writes a number of bytes for people. A negative one is not known.
-func humanSize(n int64) string { return status.Size(n) }
 
 // databasesTab is the data of the Databases tab.
 type databasesTab struct {

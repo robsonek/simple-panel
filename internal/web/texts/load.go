@@ -32,18 +32,25 @@ type entry struct {
 
 // own are the texts that this package needs itself, and their values.
 var own = map[string][]string{
-	"language.months":    nil, // twelve words, as they stand in a date, or the numbers 1 to 12
-	"language.day":       {"day", "month", "year"},
-	"language.time":      {"clock", "day", "month", "year"},
-	"language.lately":    {"clock", "day", "month"},
-	"language.and":       {"last", "list"},
-	"language.comma":     {"list", "next"}, // between the others of a list
-	"language.semicolon": {"list", "next"},
-	"language.sentences": {"next", "sentence"}, // between two sentences
-	"language.thousands": nil,                  // the sign between them
-	"language.name":      nil,                  // as it calls itself
-	"language.direction": nil,                  // "ltr", or "rtl" if it is written from right to left
-	"language.finished":  nil,                  // "yes" if the panel offers it to everybody, or "no"
+	"language.months":         nil, // twelve words, as they stand in a date, or the numbers 1 to 12
+	"language.day":            {"day", "month", "year"},
+	"language.time":           {"clock", "day", "month", "year"},
+	"language.lately":         {"clock", "day", "month"},
+	"language.and":            {"last", "list"},
+	"language.thousands":      nil, // the sign between them
+	"language.thousands_from": nil, // the least number that has it, see thousandsFrom
+	"language.decimal":        nil, // the sign before a fraction
+	"language.size":           {"number", "unit"},
+	"language.size_units":     nil, // for a byte and the four larger ones
+	"language.size_unknown":   nil, // in place of a size
+	"language.percent":        {"number"},
+	"language.quoted":         {"words"},        // a name in quotation marks
+	"language.name":           nil,              // as it calls itself
+	"language.direction":      nil,              // "ltr", or "rtl" if it is written from right to left
+	"language.finished":       nil,              // "yes" if the panel offers it to everybody, or "no"
+	"language.comma":          {"list", "next"}, // between the others of a list
+	"language.semicolon":      {"list", "next"},
+	"language.sentences":      {"next", "sentence"}, // between two sentences
 }
 
 // Own reports whether this package uses a text itself.
@@ -69,7 +76,7 @@ func (l *Language) checkOwn() error {
 	if len(wrong) > 0 {
 		return errors.Join(wrong...) // the rest takes for granted that all of this is there
 	}
-	for _, check := range []func() error{l.checkMonths, l.checkTime, l.checkSeparators, l.checkThousands, l.checkAbout} {
+	for _, check := range []func() error{l.checkMonths, l.checkTime, l.checkSeparators, l.checkNumbers, l.checkAbout} {
 		if err := check(); err != nil {
 			wrong = append(wrong, fmt.Errorf("%s: %w", l.Tag, err))
 		}
@@ -141,13 +148,6 @@ func (l *Language) checkSeparators() error {
 	return nil
 }
 
-func (l *Language) checkThousands() error {
-	if sign := l.own("thousands"); !slices.Contains(thousands, sign) {
-		return fmt.Errorf("language.thousands is %q, and can be one of %q", sign, thousands)
-	}
-	return nil
-}
-
 func (l *Language) checkAbout() error {
 	l.Name, l.Direction = l.own("name"), l.own("direction")
 	if l.Direction != "ltr" && l.Direction != "rtl" {
@@ -167,7 +167,7 @@ func (l *Language) own(name string) string { return l.entries["language."+name].
 // writeOwn writes each text that this package needs once, as the pages do, so that one that cannot be written is
 // found at the start and not on a page.
 func (l *Language) writeOwn() error {
-	samples := []any{[]string{"a", "b"}, []string{"a", "b", "c"}}
+	samples := []any{[]string{"a", "b"}, []string{"a", "b", "c"}, Size(-1), Size(1), Size(3 << 30), Decimal(0.5, 2), Percent(41), Quoted("a")}
 	for month := time.January; month <= time.December; month++ {
 		at := time.Date(2026, month, 1, 15, 4, 0, 0, time.UTC)
 		samples = append(samples, at, Day(at), Lately(at))
@@ -188,10 +188,6 @@ func (l *Language) writeOwn() error {
 
 // numbers are the months of a language that writes them with their number.
 const numbers = "1 2 3 4 5 6 7 8 9 10 11 12"
-
-// thousands are the signs that are between them in some language: also a space, and a narrow one, at which
-// no line ends. Where a language writes 1000 without a sign, as Polish does, that cannot be said yet.
-var thousands = []string{",", ".", "'", "’", "\u00a0", "\u202f"}
 
 // Load reads all languages, by their tags. Its error names what is wrong in English, or if that is right, in
 // all other languages: for each text the first thing that is wrong with it. That is a text that cannot be

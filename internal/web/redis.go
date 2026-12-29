@@ -80,7 +80,7 @@ func (f *redisForm) fill(instance *api.RedisInstance, present *api.RedisInstance
 	case memory > api.RedisMemoryLimit:
 		f.Errors["memory"] = texts.Of("sites_redis.memory_limit", "most", api.RedisMemoryLimit)
 	case present != nil && refuse && (memory != present.MemoryMB || !present.Refuse) && present.UsedBytes > int64(memory)<<20:
-		f.Errors["memory"] = texts.Of("sites_redis.memory_in_use", "used", humanSize(present.UsedBytes))
+		f.Errors["memory"] = texts.Of("sites_redis.memory_in_use", "used", texts.Size(present.UsedBytes))
 	}
 	if !refuse && f.Full != redisRemoves {
 		f.Errors["full"] = texts.Of("sites_redis.choose_full")
@@ -153,9 +153,9 @@ func (r *redisRow) tell(found *api.RedisInstanceStatus, view redisView) {
 	}
 	note := func(text texts.Text) { r.Notes = append(r.Notes, text) }
 	if r.Evicted = found.Evicted; answers(*found) {
-		r.Used = texts.Of("sites_redis.used", "used", humanSize(found.UsedBytes))
+		r.Used = texts.Of("sites_redis.used", "used", texts.Size(found.UsedBytes))
 		if percent, ok := fullness(*found); ok {
-			r.Used = texts.Of("sites_redis.used_of", "used", humanSize(found.UsedBytes), "limit", humanSize(found.LimitBytes), "percent", percent)
+			r.Used = texts.Of("sites_redis.used_of", "used", texts.Size(found.UsedBytes), "limit", texts.Size(found.LimitBytes), "percent", texts.Percent(percent))
 		}
 	}
 	differs := found.RedisInstance != r.RedisInstance
@@ -175,7 +175,7 @@ func (r *redisRow) tell(found *api.RedisInstanceStatus, view redisView) {
 	case found.LimitBytes <= 0:
 		note(texts.Of("sites_redis.no_limit_by_site"))
 	case found.LimitBytes != int64(found.MemoryMB)<<20:
-		note(texts.Of("sites_redis.limit_by_site", "limit", humanSize(found.LimitBytes)))
+		note(texts.Of("sites_redis.limit_by_site", "limit", texts.Size(found.LimitBytes)))
 	default:
 		note(texts.Of("sites_redis.settings_by_site"))
 	}
@@ -375,7 +375,7 @@ func redisWarning(status api.RedisInstanceStatus) *warning {
 	case status.Refusing:
 		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: texts.Of("warnings.redis_refuses", "name", name), Text: texts.Sentences(texts.Of("warnings.redis_errors"), texts.OnlyEnglish(status.Problem))}
 	case status.Refuse && percent >= fullRedis:
-		return &warning{Key: "redis-almost", Names: names, Kind: "warning", Title: texts.Of("warnings.redis_almost", "name", name, "percent", percent),
+		return &warning{Key: "redis-almost", Names: names, Kind: "warning", Title: texts.Of("warnings.redis_almost", "name", name, "percent", texts.Percent(percent)),
 			Text: texts.Sentences(texts.Of("warnings.redis_almost_text"), texts.Of("warnings.redis_more_memory"))}
 	}
 	return nil

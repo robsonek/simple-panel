@@ -497,7 +497,7 @@ func (h *health) aboutFullDisks(now time.Time) {
 		if disk.Percent < api.FullDisk {
 			continue
 		}
-		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", disk.Percent),
+		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", texts.Percent(disk.Percent)),
 			Text: texts.Sentences(h.fullText(disk.Path), h.largestOn(disk, now))}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"

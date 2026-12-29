@@ -119,7 +119,7 @@ type onlyEnglish string
 //
 //   - strings and whole numbers, also with a type of their own, and what has a String, such as a domain,
 //   - a time.Time, which is written with the minute, a Day, and Lately,
-//   - another Text,
+//   - another Text, such as a Size or a Percent,
 //   - a list of all of these, which becomes "a, b and c".
 //
 // Everything else is an error, because it would come out as Go writes it: a time.Duration, a fraction,
@@ -364,6 +364,8 @@ func (w *writer) text(t Text) error {
 		return nil
 	case item:
 		return w.apart("", t.value)
+	case maker:
+		return t.write(w)
 	case *keyed:
 		if t != nil {
 			return w.keyed(t)
@@ -534,16 +536,10 @@ func (w *writer) value(name string, value any) error {
 		return w.list(list)
 	}
 	if negative, size, ok := integer(value); ok {
-		digits := strconv.FormatUint(size, 10)
 		if name == "n" { // others can be ports, years or the numbers of jobs
-			sign, err := w.language.Plain(Of("language.thousands"))
-			if err != nil {
-				return err
-			}
-			for at := len(digits) - 3; at > 0; at -= 3 {
-				digits = digits[:at] + sign + digits[at:]
-			}
+			return w.count(negative, size)
 		}
+		digits := strconv.FormatUint(size, 10)
 		if negative {
 			digits = "-" + digits
 		}

@@ -1,5 +1,5 @@
 {
   "title": "Create the passkey",
-  "what_happens": "The browser asks where to keep the passkey \"{name}\", and for your fingerprint, your face or the PIN of the device. You have ten minutes.",
+  "what_happens": "The browser asks where to keep the passkey {name}, and for your fingerprint, your face or the PIN of the device. You have ten minutes.",
   "create": "Create the passkey"
 }

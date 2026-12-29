@@ -236,7 +236,7 @@ func adviceAboutSwap(freeMB int, file bool) advice {
 	case freeMB < 0:
 		a.State, a.Why = "unknown-room", texts.Of("advice.swap_unknown_room")
 	default:
-		a.State, a.Why = "no-room", texts.Of("advice.swap_no_room", "free", humanSize(int64(freeMB)<<20))
+		a.State, a.Why = "no-room", texts.Of("advice.swap_no_room", "free", texts.Size(int64(freeMB)<<20))
 	}
 	return a
 }
@@ -266,7 +266,7 @@ func adviceAboutPool(memoryMB int, db api.DatabaseMemory) (a advice, ok bool) {
 	roomy, most := (db.DataMB*5+3)/4, memoryMB/4
 	step := poolSteps(roomy)
 	size := max(poolStep, min((roomy+step-1)/step*step, most/poolSteps(most)*poolSteps(most)))
-	megabytes := func(n int) string { return humanSize(int64(n) << 20) }
+	megabytes := func(n int) texts.Text { return texts.Size(int64(n) << 20) }
 	a.Key = poolAdvice
 	switch {
 	case db.DataMB*2 > db.PoolMB*3 && size*4 >= db.PoolMB*5:

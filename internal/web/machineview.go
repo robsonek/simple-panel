@@ -460,12 +460,7 @@ func updateLine(u api.Update) texts.Text {
 
 // usedOf writes "3.0 of 7.8 GB".
 func usedOf(used, total uint64) texts.Text {
-	size := func(n uint64) string { return humanSize(int64(min(n, 1<<62))) }
-	some, all := size(used), size(total)
-	number, unit, _ := strings.Cut(some, " ")
-	if strings.HasSuffix(all, " "+unit) {
-		some = number
-	}
+	some, all := texts.SizeOf(int64(min(used, 1<<62)), int64(min(total, 1<<62)))
 	return texts.Of("server.used_of", "used", some, "total", all)
 }
 

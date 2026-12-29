@@ -56,7 +56,7 @@
   "this_server": "This server",
   "load_and_disks": "Load, disks",
   "load_before": "{load} within 15 minutes",
-  "disk_used": "{percent}% of {total} used",
+  "disk_used": "{percent} of {total} used",
   "firewall": "Firewall",
   "firewall_look": "{state}, but [not all is as usual](firewall)",
   "pending": {"one": "{n} pending", "other": "{n} pending"},

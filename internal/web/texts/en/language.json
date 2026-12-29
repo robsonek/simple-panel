@@ -10,5 +10,12 @@
   "comma": "{list}, {next}",
   "semicolon": "{list}; {next}",
   "sentences": "{sentence} {next}",
-  "thousands": ","
+  "thousands": ",",
+  "thousands_from": "1000",
+  "decimal": ".",
+  "size": "{number} {unit}",
+  "size_units": "B KB MB GB TB",
+  "size_unknown": "Unknown",
+  "percent": "{number}%",
+  "quoted": "\"{words}\""
 }

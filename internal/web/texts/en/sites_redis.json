@@ -33,7 +33,7 @@
   "being_changed": "Being changed",
 
   "used": "{used} in use",
-  "used_of": "{used} of {limit} ({percent}%)",
+  "used_of": "{used} of {limit} ({percent})",
   "in_no_backup": "in no backup",
   "copy": "Copy",
   "socket_of": "Socket of Redis {name}",

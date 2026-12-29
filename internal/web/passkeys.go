@@ -198,7 +198,7 @@ func (s *server) preparePasskeyRemoval(_ http.ResponseWriter, r *http.Request) (
 	if err != nil {
 		return "", false, err
 	}
-	return inQuestion(texts.Of("account.ask_remove", "name", inQuotes(p.Name), "time", p.CreatedAt)), true, nil
+	return inQuestion(texts.Of("account.ask_remove", "name", texts.Quoted(p.Name), "time", p.CreatedAt)), true, nil
 }
 
 func (s *server) removePasskey(w http.ResponseWriter, r *http.Request) error {
