@@ -3,7 +3,7 @@ package ident
 import (
 	"archive/zip"
 	"fmt"
-	"os/exec"
+	"go/build"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,11 +14,7 @@ import (
 // zoneNames returns all zones that Go knows.
 func zoneNames(t *testing.T) (names []string) {
 	t.Helper()
-	root, err := exec.Command("go", "env", "GOROOT").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, err := zip.OpenReader(filepath.Join(strings.TrimSpace(string(root)), "lib", "time", "zoneinfo.zip"))
+	files, err := zip.OpenReader(filepath.Join(build.Default.GOROOT, "lib", "time", "zoneinfo.zip"))
 	if err != nil {
 		t.Fatal(err)
 	}
