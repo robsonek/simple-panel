@@ -81,7 +81,7 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 			t.Errorf("%s is new: does it bring the settings of the site to the server? Then it belongs into this test, and needs opensOnServer and updateSite", rt.pattern)
 		}
 	}
-	for name, tt := range map[string]struct {
+	strict := map[string]struct {
 		change func(p *networkPanel)
 		says   string
 	}{
@@ -91,7 +91,8 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 		"by hand":         {func(p *networkPanel) { p.byHand = []string{"/etc/x.conf"} }, "and this writes them again: /etc/x.conf. If he has closed something there, this opens it."},
 		"not known":       {func(p *networkPanel) { p.fails[api.OpSiteList] = errors.New("hang up") }, "So it is not known who can open the site now."},
 		"files not known": {func(p *networkPanel) { p.fails[api.OpSiteStatus] = errors.New("hang up") }, "It is not known whether somebody has changed files of this site"},
-	} {
+	}
+	for name, tt := range strict {
 		for action, form := range forms {
 			p := newPanel(action)
 			p.agentHas(func() { tt.change(p) })
@@ -111,6 +112,16 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 			if asks := page.inputs().Has(codeField) || form.itself; !asks || page.isQuestion() == form.itself {
 				t.Errorf("%s, %s: no question with a code: %d %s", name, action, page.StatusCode, page.text())
 			}
+		}
+	}
+	// Whoever turns the site off is in a hurry, and nobody sees anything of it afterwards.
+	for name, tt := range strict {
+		p := newPanel("/network/close")
+		p.set(api.NetworkSpec{Closed: true})
+		p.agentHas(func() { tt.change(p) })
+		settings := sitePath(p.site()) + "/settings"
+		if res := p.change(p.panel.get(settings), settings, "enabled", "-"); res.StatusCode != 303 || p.site().Spec.Enabled {
+			t.Errorf("%s: to disable it: %d %s", name, res.StatusCode, res.text())
 		}
 	}
 	// If nothing is closed there, none of them says so.
@@ -138,38 +149,31 @@ func TestSettingsThatNobodyHasAskedAboutAreNotStored(t *testing.T) {
 
 // senders are the functions of the panel that make a job which brings settings of a site to the server, and why they may.
 var senders = map[string]string{
-	"updateSite":      "the only one for a form, see opens.go",
-	"createSite":      "prepareCreation asks opensForVisitors about a site that the server has already",
-	"recreateSite":    "the server has nothing of the site, which prepareRecreation looks at",
-	"restoreSite":     "the server has nothing of the site, and its question is about the settings of the backup",
-	"restoreUnlisted": "the same for a site that the panel does not list",
-	"takeOverSites":   "it takes the settings of the server",
+	"server.updateSite":      "the only one for a form, see opens.go",
+	"server.createSite":      "prepareCreation asks opensForVisitors about a site that the server has already",
+	"server.recreateSite":    "the server has nothing of the site, which prepareRecreation looks at",
+	"server.restoreSite":     "the server has nothing of the site, and its question is about the settings of the backup",
+	"server.restoreUnlisted": "the same for a site that the panel does not list",
+	"server.takeOverSites":   "it takes the settings of the server",
 }
 
 func TestWhoSendsTheSettingsOfASite(t *testing.T) {
 	// The methods of the store that make such a job, themselves or through another function of it.
 	functions := functionsOf(t, "../store")
-	makes := func(f *ast.FuncDecl) (found bool) {
-		ast.Inspect(f, func(n ast.Node) bool {
-			if lit, ok := n.(*ast.CompositeLit); ok && nameOf(lit.Type) == "NewJob" {
-				ast.Inspect(lit, func(n ast.Node) bool {
-					found = found || nameOf(n) == "OpSiteApply" || nameOf(n) == "OpSiteRestore"
-					return !found
-				})
-			}
-			return !found
-		})
-		return found
-	}
 	jobs := map[string]bool{}
-	for name, f := range functions {
-		jobs[name] = makes(f)
+	for _, f := range functions {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.CompositeLit); ok && nameOf(lit.Type) == "NewJob" && mentions(lit, "OpSiteApply", "OpSiteRestore") {
+				jobs[f.Name.Name] = true
+			}
+			return true
+		})
 	}
 	for range functions { // until nothing is added: each round goes one call further
-		for name, f := range functions {
+		for _, f := range functions {
 			ast.Inspect(f, func(n ast.Node) bool {
 				if call, ok := n.(*ast.CallExpr); ok && jobs[nameOf(call.Fun)] {
-					jobs[name] = true
+					jobs[f.Name.Name] = true
 				}
 				return true
 			})
@@ -184,26 +188,12 @@ func TestWhoSendsTheSettingsOfASite(t *testing.T) {
 		t.Error("too much is found")
 	}
 	found := map[string]bool{}
-	for name, f := range functionsOf(t, ".") {
-		ast.Inspect(f, func(n ast.Node) bool {
-			switch s, ok := n.(*ast.SelectorExpr); {
-			case ok && nameOf(s.X) == "Store" && ast.IsExported(s.Sel.Name) && jobs[s.Sel.Name]:
-				found[name] = true
-			case ok && (s.Sel.Name == "OpSiteApply" || s.Sel.Name == "OpSiteRestore") && nameOf(s.X) == "api":
-				return true
-			}
-			if call, ok := n.(*ast.CallExpr); ok && (nameOf(call.Fun) == "startJob" || nameOf(call.Fun) == "CreateJob") {
-				ast.Inspect(call, func(n ast.Node) bool {
-					if nameOf(n) == "OpSiteApply" || nameOf(n) == "OpSiteRestore" {
-						t.Errorf("%s sends the settings of a site past the store of sites", name)
-					}
-					return true
-				})
-			}
-			return true
-		})
+	for _, f := range functionsOf(t, ".") {
+		if sendsSettings(f, jobs) {
+			found[fullName(f)] = true
+		}
 	}
-	for name := range found {
+	for _, name := range slices.Sorted(maps.Keys(found)) {
 		if senders[name] == "" {
 			t.Errorf("%s brings settings of a site to the server. A form has to ask opensOnServer and to store them with updateSite", name)
 		}
@@ -215,13 +205,71 @@ func TestWhoSendsTheSettingsOfASite(t *testing.T) {
 	}
 }
 
-func functionsOf(t *testing.T, dir string) map[string]*ast.FuncDecl {
+// sendsSettings reports whether a function of the panel makes such a job, with one of these methods of the store or past them.
+func sendsSettings(f *ast.FuncDecl, jobs map[string]bool) (sends bool) {
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			sends = sends || nameOf(n.X) == "Store" && ast.IsExported(n.Sel.Name) && jobs[n.Sel.Name]
+		case *ast.CallExpr:
+			sends = sends || (nameOf(n.Fun) == "startJob" || nameOf(n.Fun) == "CreateJob") && mentions(n, "OpSiteApply", "OpSiteRestore")
+		}
+		return !sends
+	})
+	return sends
+}
+
+// Several types have a method with the same name, and each of them counts.
+func TestASenderIsFoundWhateverItsName(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "x.go", `package web
+func (f *siteForm) fill() { f.s.Store.UpdateSite(nil) }
+func (f *accessForm) fill() {}
+func past(s *server) { s.startJob(nil, api.OpSiteApply) }
+func fine(s *server) { s.startJob(nil, api.OpTLSIssue) }
+`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, decl := range file.Decls {
+		if f := decl.(*ast.FuncDecl); sendsSettings(f, map[string]bool{"UpdateSite": true}) {
+			found = append(found, fullName(f))
+		}
+	}
+	if !slices.Equal(found, []string{"siteForm.fill", "past"}) {
+		t.Errorf("%q", found)
+	}
+}
+
+// mentions reports whether one of these names is somewhere in a part of the code.
+func mentions(in ast.Node, any ...string) (found bool) {
+	ast.Inspect(in, func(n ast.Node) bool {
+		if n != nil {
+			found = found || slices.Contains(any, nameOf(n))
+		}
+		return !found
+	})
+	return found
+}
+
+// fullName is the name of a function with the type that it belongs to.
+func fullName(f *ast.FuncDecl) string {
+	if f.Recv == nil {
+		return f.Name.Name
+	}
+	of := f.Recv.List[0].Type
+	if star, ok := of.(*ast.StarExpr); ok {
+		of = star.X
+	}
+	return nameOf(of) + "." + f.Name.Name
+}
+
+func functionsOf(t *testing.T, dir string) (all []*ast.FuncDecl) {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil || len(paths) == 0 {
 		t.Fatal(paths, err)
 	}
-	all := map[string]*ast.FuncDecl{}
 	for _, path := range paths {
 		if strings.HasSuffix(path, "_test.go") {
 			continue
@@ -236,7 +284,7 @@ func functionsOf(t *testing.T, dir string) map[string]*ast.FuncDecl {
 		}
 		for _, decl := range file.Decls {
 			if f, ok := decl.(*ast.FuncDecl); ok && f.Body != nil {
-				all[f.Name.Name] = f
+				all = append(all, f)
 			}
 		}
 	}
@@ -301,4 +349,39 @@ func TestTakingASiteOverSaysWhatThatOpens(t *testing.T) {
 	})
 	res := p.post("/sites", "domain", "old.example", "kind", "static")
 	wantText(t, "the question", res, "The server has a site old.example already", "Nobody is asked for a password any more. Now visitors have to enter one, with the user name eve.", "enter a new code")
+}
+
+// What the server had is forgotten once the site is off. So whoever enables it reads all that it opens, however it came to that.
+func TestAStricterServerIsNotForgottenWhenTheSiteWasDisabled(t *testing.T) {
+	p := newNetworkPanel(t, "kind", "php")
+	p.set(api.NetworkSpec{Closed: true})
+	p.agentHas(func() {
+		p.applied.Access = withPassword("eve")
+		p.applied.Access.BlockedIPs = blocking("198.51.100.0/24")
+	})
+	settings := sitePath(p.site()) + "/settings"
+	if res := p.change(p.panel.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode, res.text())
+	}
+	p.done()
+	if p.applied.Access.BasicAuth != nil || p.applied.Enabled {
+		t.Fatal("this test needs a job that brings all settings")
+	}
+	const says = "Everybody on the internet can open the site then. Nobody is asked for a password. No address is blocked."
+	enable := func() response { return p.change(p.panel.get(settings), settings, "enabled", "on") }
+	question := enable()
+	wantText(t, "to enable it", question, "It is enabled: visitors reach it again", says, "enter a new code")
+	if strings.Contains(question.text(), "other settings than the panel") {
+		t.Errorf("both have the same: %s", question.text())
+	}
+	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
+	wantText(t, "without an answer", enable(), "So it is not known who can open the site now.", says)
+	p.agentHas(func() { delete(p.fails, api.OpSiteList) })
+	if res := p.confirm(enable()); res.StatusCode != 303 {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	p.done()
+	// Only the server has it off.
+	p.agentHas(func() { p.applied.Enabled = false })
+	wantText(t, "applied again", p.post(sitePath(p.site())+"/apply", "version", p.version()), "It is enabled: visitors reach it again", says)
 }
