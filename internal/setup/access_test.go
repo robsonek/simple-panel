@@ -65,6 +65,22 @@ func TestAllowAccess(t *testing.T) {
 	}
 }
 
+// A tunnel over SSH comes from the server itself, which the panel refuses.
+func TestAllowAccessRefusesAListForNobody(t *testing.T) {
+	h := ready(t)
+	for _, list := range [][]string{{"127.0.0.1"}, {"::1", "127.0.0.0/8"}} {
+		if err := h.AllowAccess(t.Context(), must(ParseNetworks(list))); err == nil || !strings.Contains(err.Error(), "nor a tunnel over SSH") {
+			t.Errorf("%v: %v", list, err)
+		}
+		if there, err := h.exists(allowList); there || err != nil {
+			t.Errorf("%v: the list was written: %v", list, err)
+		}
+	}
+	if err := h.AllowAccess(t.Context(), must(ParseNetworks([]string{"127.0.0.1", "192.0.2.7"}))); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestTheAuditLogHasWhatRootDoes(t *testing.T) {
 	h := ready(t)
 	h.audited = nil

@@ -35,6 +35,9 @@ func ParseNetworks(args []string) ([]netip.Prefix, error) {
 
 // AllowAccess lets only these networks reach the panel, or everybody if there are none.
 func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error {
+	if len(networks) > 0 && !slices.ContainsFunc(networks, func(n netip.Prefix) bool { return !n.Addr().IsLoopback() }) {
+		return errors.New("nobody could reach the panel then: it does not answer this server itself, neither its sites nor a tunnel over SSH. Allow the address from which you open it")
+	}
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
