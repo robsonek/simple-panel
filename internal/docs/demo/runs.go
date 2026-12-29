@@ -70,7 +70,7 @@ func (a *agent) cron(site store.Site) (api.CronStatus, error) {
 
 // runOf describes a cron job that has run at all its times until now.
 func runOf(job api.CronJob) api.CronJobStatus {
-	status := api.CronJobStatus{ID: job.ID, Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled, Overlap: job.Overlap}
+	status := api.CronJobStatus{ID: job.ID, Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled, Overlap: job.Overlap, Looked: true}
 	if !job.Enabled {
 		return status
 	}
