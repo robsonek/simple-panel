@@ -419,13 +419,14 @@ func TestSitesWarnAboutAnUnsupportedPHP(t *testing.T) {
 	p := phpPanel(t)
 	old := p.activeSite("old.example", "php", "8.1")
 	soon := p.activeSite("soon.example", "php", "8.2")
+	p.wantRow(old, "PHP", "Not supported any more", "It has had no security fixes since 31 Dec 2025")
 	wantText(t, "the tab PHP", p.get(sitePath(old)+"/php"), "Not supported any more", "It has had no security fixes since 31 Dec 2025")
 	list := p.get("/sites")
 	if n := strings.Count(list.text(), "no security fixes"); n != 1 {
 		t.Errorf("%d warnings in the list: %s", n, list.text())
 	}
-	if res := p.get(sitePath(soon)); strings.Contains(res.text(), "security fixes") {
-		t.Errorf("warns too early: %s", res.text())
+	if row := p.overviewRow(soon, "PHP"); row == "" || strings.Contains(row, "Not supported") || !strings.Contains(row, "Support ends soon") {
+		t.Errorf("warns too early: %s", row)
 	}
 	// The last day of support is one with fixes.
 	p.time = time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC)

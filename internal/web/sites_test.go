@@ -482,9 +482,9 @@ func TestOverview(t *testing.T) {
 	p := sitesPanel(t)
 	site := p.activeSite("a.example", "php", "8.5", "public_dir", "web")
 	page := p.get(sitePath(site))
-	wantText(t, "overview", page, "Active", "PHP version 8.5", site.Spec.User.String(), "/var/www/a.example",
+	wantText(t, "overview", page, "Active", "PHP application, PHP 8.5", site.Spec.User.String(), "/var/www/a.example",
 		"/var/www/a.example/web", "/var/log/simple-panel/sites/a.example")
-	for _, link := range []string{"https://a.example", "https://www.a.example", "http://a.example", "http://www.a.example"} {
+	for _, link := range []string{"https://a.example", "https://www.a.example"} {
 		if !strings.Contains(page.body, `href="`+link+`"`) {
 			t.Errorf("no link to %s", link)
 		}
@@ -537,7 +537,7 @@ func TestStateOnTheServer(t *testing.T) {
 	}{
 		"in order": {api.SiteState{Exists: true}, nil, "matches the settings", false},
 		"the same": {api.SiteState{Exists: true, Applied: site.Spec.Fingerprint()}, nil, "matches the settings", false},
-		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "So what the panel shows here and under Settings, PHP, Certificate, Access and Network is not in force.", true},
+		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "So the settings that the panel shows are not in force, also those under PHP, Certificate, Access and Network.", true},
 		"busy":     {api.SiteState{Exists: true, Busy: true}, nil, "is being changed", false},
 		"missing":  {api.SiteState{}, nil, "does not exist on the server", false},
 		"drift":    {api.SiteState{Exists: true, Drift: []string{"/etc/<b> was changed"}}, nil, "/etc/<b> was changed", true},
@@ -551,13 +551,13 @@ func TestStateOnTheServer(t *testing.T) {
 				return api.BackupList{}, nil
 			}
 			if op == api.OpProgramsStatus { // the server can have some that the panel does not list
-				if state, ok := tt.state.(api.SiteState); !ok || !state.Exists || state.Busy {
-					t.Errorf("%s: asked about programs", name)
-				}
 				return api.ProgramsStatus{}, nil
 			}
-			if op != api.OpSiteStatus || string(req) != `{"Domain":"a.example"}` {
-				t.Errorf("%s: %s %s", name, op, req)
+			if op != api.OpSiteStatus {
+				return nil, nil // the rows ask something else
+			}
+			if string(req) != `{"Domain":"a.example"}` {
+				t.Errorf("%s: %s", name, req)
 			}
 			return tt.state, tt.err
 		})
@@ -701,8 +701,14 @@ func TestStateOnTheServerAfterAFailure(t *testing.T) {
 
 // All other tests give the agent another time.
 func TestHowLongAPageWaits(t *testing.T) {
-	if wait := newServer(newPanel(t).Deps).agentTimeout; wait < time.Second || wait > 5*time.Second {
+	s := newServer(newPanel(t).Deps)
+	if wait := s.agentTimeout; wait < time.Second || wait > 5*time.Second {
 		t.Errorf("a page waits for %s: the agent needs a moment, and nobody waits for long", wait)
+	}
+	for op, wait := range s.overviewLimits {
+		if wait <= s.agentTimeout || wait > 10*time.Second {
+			t.Errorf("the overview waits for %s for %s", op, wait)
+		}
 	}
 }
 
@@ -719,13 +725,14 @@ func TestPagesLoadWithoutTheAgent(t *testing.T) {
 		p.setAgent(h)
 		start := time.Now()
 		wantText(t, name, p.get("/sites"), "a.example")
-		wantText(t, name, p.get(sitePath(site)), "Active", "PHP version 8.5")
-		wantText(t, name, p.get(sitePath(site)+"/server"), "cannot reach its agent")
+		wantText(t, name, p.get(sitePath(site)), "Active", "PHP application, PHP 8.5")
+		says := map[string]string{"hangs": "The server agent did not answer in time.", "dies": "The panel cannot reach its agent"}[name]
+		wantText(t, name, p.get(sitePath(site)+"/server"), says)
 
 		form := p.get("/sites/new")
-		wantText(t, name, form, "cannot reach its agent")
+		wantText(t, name, form, says)
 		settings := p.get(sitePath(site) + "/settings")
-		wantText(t, name, settings, "cannot reach its agent")
+		wantText(t, name, settings, says)
 		if got := settings.form(sitePath(site) + "/settings").Get("php"); got != "8.5" {
 			t.Errorf("%s: the settings lose the version: %q", name, got)
 		}
@@ -1244,7 +1251,7 @@ func TestAnOldPageDoesNotRepeatOrDelete(t *testing.T) {
 	if res.StatusCode != 409 {
 		t.Errorf("apply: %d", res.StatusCode)
 	}
-	wantText(t, "apply", res, "This site was changed meanwhile", "PHP version 8.5")
+	wantText(t, "apply", res, "This site was changed meanwhile", "PHP application, PHP 8.5")
 
 	code := p.code()
 	for _, c := range []string{"", code} {
@@ -1273,7 +1280,7 @@ func TestRequestedSettingsAreNotShownAsFacts(t *testing.T) {
 	p.change(p.get(path+"/settings"), path+"/settings", "php", "8.5")
 	for _, status := range []store.JobStatus{store.JobFailed, store.JobInterrupted} {
 		p.finish(status, "message")
-		wantText(t, string(status), p.get(path), note, "Requested addresses", "Requested settings")
+		wantText(t, string(status), p.get(path), "These settings were requested.", note)
 		wantText(t, "list", p.get("/sites"), "PHP application (requested) PHP 8.5 (requested) Disk: not known Needs attention")
 		p.change(p.get(path), path+"/apply")
 	}
@@ -1446,7 +1453,7 @@ func TestOverviewShowsWarnings(t *testing.T) {
 		return nil, nil
 	})
 	block := p.get(sitePath(site) + "/server")
-	wantText(t, "server", block, "In order, with a warning", "One <thing>.", "Another.")
+	wantText(t, "server", block, "One <thing>.", "Another.")
 	if strings.Contains(block.body, "/apply") {
 		t.Error("applying the site again would not help")
 	}

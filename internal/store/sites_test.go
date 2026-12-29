@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -155,6 +156,28 @@ func TestUpdateSite(t *testing.T) {
 	}
 	if _, err := s.UpdateSite(t.Context(), 99, 0, nil, "", 0, testTime); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown site: %v", err)
+	}
+}
+
+func TestWhetherASiteWasAppliedAfterATime(t *testing.T) {
+	s := openTemp(t)
+	site := createSite(t, s, "a.example")
+	finish(t, s, JobSucceeded)
+	createSite(t, s, "b.example")
+	finish(t, s, JobFailed)
+	if _, err := s.UpdateSite(t.Context(), site.ID, version(t, s, site.ID), nil, "x", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, s, JobFailed) // which does not take back what has succeeded before
+	s.mustExec(t, "UPDATE jobs SET finished_at = ?", millis(testTime))
+	for _, tt := range []struct {
+		site  string
+		after time.Duration
+		want  bool
+	}{{"a.example", -time.Second, true}, {"a.example", 0, false}, {"b.example", -time.Second, false}, {"c.example", -time.Second, false}} {
+		if got, err := s.SiteAppliedAfter(t.Context(), domain(t, tt.site), testTime.Add(tt.after)); err != nil || got != tt.want {
+			t.Errorf("%s, %s: %t, %v", tt.site, tt.after, got, err)
+		}
 	}
 }
 

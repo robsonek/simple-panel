@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -540,29 +539,6 @@ func (h *health) diskOf(domain ident.Domain, now time.Time) *status.SiteDisk {
 	of, parts := h.spaceOf(use, everyPart, now), partsOf(use.Last)
 	return &status.SiteDisk{Counted: use.Last.Time.UTC().Truncate(time.Second), Bytes: of.Amount.Bytes, Files: of.Amount.Files, AtLeast: of.AtLeast, Old: of.Old,
 		FileBytes: parts[api.UseFiles].Bytes, DatabaseBytes: parts[api.UseDatabases].Bytes, LogBytes: parts[api.UseLogs].Bytes, RedisBytes: parts[api.UseRedis].Bytes, TemporaryBytes: parts[api.UseTemporary].Bytes}
-}
-
-// siteOnDisk is the part of the overview of a site about its size.
-func (s *server) siteOnDisk(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	view := struct {
-		Space   siteSpace
-		Problem string
-	}{}
-	usage, err := s.diskUse(r.Context(), &site.Spec.Domain)
-	if err != nil {
-		view.Problem = agentProblem(err)
-	}
-	i := slices.IndexFunc(usage.Sites, func(use api.SiteUse) bool { return use.Domain == site.Spec.Domain })
-	if i >= 0 {
-		view.Space = (&health{}).spaceOf(usage.Sites[i], everyPart, s.now())
-	} else if err == nil {
-		view.Problem = "The server does not have this site, or not yet."
-	}
-	return s.renderBlock(w, "sites_show", "site-disk", view)
 }
 
 // diskUse asks what one site takes, or what all of them do if site is nil.

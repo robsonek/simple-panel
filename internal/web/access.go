@@ -301,7 +301,7 @@ func (s *server) renderAccess(w http.ResponseWriter, r *http.Request, status int
 	tab.Address = visitOf(r).addr.String()
 	tab.AtOnce = sitePathOf(site) + "/access?now=1"
 	if r.Method == http.MethodGet && r.Form.Has("now") { // without a script, nothing is loaded afterwards
-		tab.Now = new(s.accessOf(r, site))
+		tab.Now = new(s.accessOf(r, site, false))
 	}
 	return s.renderSite(w, r, status, "sites_access", site, notice, tab)
 }

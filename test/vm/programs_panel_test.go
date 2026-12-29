@@ -142,17 +142,16 @@ func TestProgramsInThePanel(t *testing.T) {
 			t.Fatalf("%s: %s does not say %q: %s", what, address, words, b.get(t, address).body)
 		}
 	}
-	places := map[string]string{"the overview": "/server", "the dashboard": ""}
-	everywhere := func(what, words string, want bool) {
+	// The dashboard has words of its own, and the overview those of the tab, which are none of these if label is empty.
+	everywhere := func(what, words, label string) {
 		t.Helper()
-		for place, address := range places {
-			if address != "" {
-				address = site + address
-			} else {
-				address = "/"
-			}
-			if page := b.get(t, address); page.status != http.StatusOK || strings.Contains(tree.UnescapeString(page.body), words) != want {
-				t.Errorf("%s: %s says %q: %t, want %t: %s", what, place, words, !want, want, page.body)
+		if page := b.get(t, "/"); page.status != http.StatusOK || strings.Contains(tree.UnescapeString(page.body), words) != (label != "") {
+			t.Errorf("%s: the dashboard says %q: %t, want %t: %s", what, words, label == "", label != "", page.body)
+		}
+		page := b.get(t, site+"/server")
+		for _, one := range []string{"Paused", "Broken", "Does not run", "Other settings", "Change not finished", "Not on the server"} {
+			if says := strings.Contains(page.body, ">"+one+"</span>"); page.status != http.StatusOK || says != (one == label) {
+				t.Errorf("%s: the overview says %q: %t, want %q: %s", what, one, says, label, page.body)
 			}
 		}
 	}
@@ -173,7 +172,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	}
 	says("the log again", own("queue")+"/log", "worker of one", `id="state-queue" hx-swap-oob="true"`)
 	says("the states again", path+"/states", `id="state-queue" hx-swap-oob="true"`, `id="state-bot" hx-swap-oob="true"`)
-	everywhere("two that run", "The program", false)
+	everywhere("two that run", "The program", "")
 	checkHealthy(t, spec)
 
 	// A restart in the middle of a job.
@@ -223,21 +222,21 @@ func TestProgramsInThePanel(t *testing.T) {
 	}
 	says("a pause", own("queue"), ">Paused</span>", `until the site starts it again with <code>simple-panel program start queue</code>, or somebody restarts it on its page.`)
 	says("a pause", path, ">Paused</span>")
-	everywhere("a pause", "The program queue is paused", true)
+	everywhere("a pause", "The program queue is paused", "Paused")
 	put(t, spec, "jobs/waits.job", "0")
 	confirmed(send(own("queue"), own("queue")+"/restart"), own("queue")+"/restart", "This ends the pause.")
 	within(t, 20*time.Second, "it works after the pause", func() bool { return strings.Contains(done(), "waits by three\n") })
 	says("after the pause", own("queue"), ">Running</span>")
-	everywhere("after the pause", "The program queue", false)
+	everywhere("after the pause", "The program queue", "")
 
 	// One that cannot run.
 	confirmed(send(own("bot"), own("bot"), "command", "php missing.php"), own("bot"), "Command: php missing.php")
 	says("a broken one", own("bot"), ">Broken</span>", "Could not open input file: missing.php", "exit code 1", "It ends with an error right after each start")
-	everywhere("a broken one", "The program bot is broken", true)
+	everywhere("a broken one", "The program bot is broken", "Broken")
 	wantPage(t, "the way to it", b.get(t, "/"), `href="`+own("bot")+`"`, "The last end was with exit code 1.")
 	confirmed(send(own("bot"), own("bot"), "command", "php bot.php again"), own("bot"), "Command: php missing.php")
 	says("repaired", own("bot"), "bot begins: again", ">Running</span>")
-	everywhere("repaired", "The program bot", false)
+	everywhere("repaired", "The program bot", "")
 
 	// Off without a code, and on with one.
 	job(t, b, send(own("bot"), own("bot"), "enabled", "-"), "Succeeded")
@@ -245,7 +244,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	if state := property(t, programUnit(spec, "bot"), "ActiveState"); state != "inactive" {
 		t.Errorf("the bot is %s", state)
 	}
-	everywhere("switched off", "The program bot", false)
+	everywhere("switched off", "The program bot", "")
 	checkHealthy(t, spec)
 	confirmed(send(own("bot"), own("bot"), "enabled", "on"), own("bot"), "This switches the program bot of app.test on.")
 	says("switched on", own("bot"), ">Running</span>")
@@ -296,7 +295,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	// The server gets other programs past the panel, as with an older backup that root restores.
 	mustSetPrograms(t, spec, []string{"bot 30 php bot.php past", "found 1 php bot.php found"})
 	says("another one", path, "php bot.php past", ">Other settings</span>", "The panel has other settings for this program than the server:", ">Command: php bot.php again</li>", ">Time to finish its work: 1 minute.</li>", "Only on the server", ">found</a>")
-	everywhere("another one", "The program bot has other settings on the server than in the panel", true)
+	everywhere("another one", "The program bot has other settings on the server than in the panel", "Other settings")
 	bot = started("bot")
 	job(t, b, send(own("queue"), own("queue"), "minutes", "3"), "Succeeded")
 	if out := programOutput(t, spec, "bot"); out.Command != "php bot.php past" || started("bot") != bot {
@@ -311,7 +310,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	}
 	confirmed(send(path, path+"/apply"), path+"/apply", "Command: php bot.php again")
 	says("applied again", own("bot"), "bot begins: again", ">Running</span>")
-	everywhere("applied again", "The program bot", false)
+	everywhere("applied again", "The program bot", "")
 	job(t, b, send(own("found"), own("found")), "Succeeded") // taken over as it is
 	if page := b.get(t, path); strings.Contains(page.body, "Only on the server") {
 		t.Errorf("taken over: %s", page.body)

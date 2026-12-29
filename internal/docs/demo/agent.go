@@ -446,5 +446,10 @@ func backups(name string) api.BackupList {
 	list.Snapshots = slices.DeleteFunc(list.Snapshots, func(b api.BackupSnapshot) bool { return b.Time.Before(first) || b.Time.After(last) })
 	slices.SortStableFunc(list.Snapshots, func(x, y api.BackupSnapshot) int { return y.Time.Compare(x.Time) })
 	list.Newest = &list.Snapshots[0]
+	for i, place := range list.Places {
+		if at := slices.IndexFunc(list.Snapshots, func(b api.BackupSnapshot) bool { return b.Place == place.Name }); at >= 0 && name != goneSite {
+			list.Places[i].Site = &api.BackupSite{Domain: domain(name), LastSuccess: list.Snapshots[at].Time}
+		}
+	}
 	return list
 }

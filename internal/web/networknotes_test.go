@@ -80,7 +80,7 @@ func TestTheListOfRefusals(t *testing.T) {
 	if want := []string{p.path + "/allow-port", p.path + "/allow-network", p.path + "/allow-port"}; !slices.Equal(forms, want) {
 		t.Errorf("%q, want %q", forms, want)
 	}
-	wantText(t, "the overview", p.get(p.path+"/line"), "New on the list of refusals: port 25 of this server, since 26 Dec 2026, 18:02 UTC .")
+	p.wantRow(p.site(), "Network", "New on the list of refusals: port 25 of this server, since 26 Dec 2026, 18:02 UTC .")
 
 	// The button of a line asks like the form does, and names who is there.
 	jobs := p.jobs()
@@ -777,12 +777,14 @@ func TestASlowAnswerAboutTheNetwork(t *testing.T) {
 	p.agentTimeout = 60 * time.Millisecond
 	p.onAsking = func(op string) {
 		if op == api.OpSiteNetwork {
+			p.mu.Unlock() // the other answers do not wait for this one
 			time.Sleep(200 * time.Millisecond)
+			p.mu.Lock()
 		}
 	}
 	wantText(t, "the tab", p.get(p.path), "Open This site reaches everything")
-	wantText(t, "the overview", p.get(p.path+"/line"), "Open")
-	p.agentTimeout = time.Minute // for everything else in the question
+	p.wantRow(p.site(), "Network", "Not known", "So it is not known what this site reaches right now.") // the rest of the overview does not wait for it
+	p.agentTimeout = time.Minute                                                                        // for everything else in the question
 	p.set(api.NetworkSpec{Closed: true})
 	p.agentTimeout = 60 * time.Millisecond
 	question := p.change(p.panel.get(p.path), p.path+"/allow-port", "port", "3000")

@@ -681,10 +681,10 @@ func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *
 	case len(view.Drift) > 0 && owner:
 	case len(view.Drift) > 0:
 		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: "The server is not as the panel has left it", Text: "The differences are listed below. They are about the server, and count for all sites."})
-	case orange && view.Label == "Changed":
-		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: name + " has other settings on the server than in the panel", Text: view.Text})
+	case view.Others:
+		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: name + " has other settings on the server than in the panel", Text: inQuestion(view.Text...)})
 	case orange && !said && site.Status() != store.SiteWorking:
-		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: name + " needs attention", Text: view.Text})
+		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: name + " needs attention", Text: inQuestion(view.Text...)})
 	}
 	for _, text := range f.state.Warnings {
 		if owner && slices.Contains(f.state.OfServer, text) {
