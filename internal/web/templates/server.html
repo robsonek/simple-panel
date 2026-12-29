@@ -21,7 +21,7 @@
       <li id="advice-of-{{.Key}}">
         <details class="fold fold-title">
           <summary>{{say .Title}}</summary>
-          <p class="mb-2">{{say .Why}}{{range $i, $site := .Sites}}{{if $i}},{{end}} <a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>
+          <p class="mb-2">{{say .Why}}{{range $i, $site := .Sites}}{{if $i}}{{comma}}{{else}} {{end}}<a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>
           {{with .Command}}<code class="cron-command" id="command-{{$advice.Key}}">{{.}}</code>{{end}}
           <div class="entry-actions mt-0">
             {{if .Command}}<button type="button" class="btn btn-sm" data-copy="command-{{.Key}}" data-js hidden>{{text "common.copy_command"}}</button>{{end}}
@@ -287,8 +287,8 @@
         {{end -}}
       </ul>
       {{if .Days}}<p class="mb-0 mt-3">{{text "server.days_yours" "days" (join .Days)}}</p>{{end}}
-      {{if .Only}}<p class="mb-0 mt-3">{{text "server.names_only"}} {{range $i, $name := .Only}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
-      {{if .Left}}<p class="mb-0 mt-3">{{text "server.names_left"}} {{range $i, $name := .Left}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
+      {{if .Only}}<p class="mb-0 mt-3">{{text "server.names_only"}} {{range $i, $name := .Only}}{{if $i}}{{comma}}{{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
+      {{if .Left}}<p class="mb-0 mt-3">{{text "server.names_left"}} {{range $i, $name := .Left}}{{if $i}}{{comma}}{{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
     </details>
     </div>
     {{- end}}

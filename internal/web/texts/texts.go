@@ -287,6 +287,9 @@ func (l *Language) Text(key string, pairs ...any) (template.HTML, error) {
 // Plain is HTML without marks and without escaping, for the title of a page and for a mail.
 func (l *Language) Plain(shown any) (string, error) { return l.write(shown, false) }
 
+// Comma is what stands between the things of a list, for a template that makes a link of each.
+func (l *Language) Comma() string { return l.between[comma] }
+
 // Time writes a time as the pages do.
 func (l *Language) Time(t time.Time) (string, error) { return l.date("language.time", t) }
 
