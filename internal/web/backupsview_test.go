@@ -91,8 +91,13 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 		"LastSuccess": {inRemote(func(at *api.BackupPlace) { at.Own, at.LastSuccess = nil, time.Time{} }, "Remote: no complete backup. No backup of everything has succeeded here yet.")},
 		"Error":       {inRemote(func(at *api.BackupPlace) { at.Own, at.Error = nil, "no answer" }, "Remote: the last backup did not succeed. no answer.")},
 		"Since":       noDoubt("see TestAPlaceThatIsNew"),
-		"LastBegan":   {inRemote(func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(-7 * time.Hour) }, "a.example Left out Remote: The last backup of everything left it out, most likely because something else was at work with it. Its "+siteSaved)},
-		"CutOff":      {inRemote(func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-2 * time.Hour) }, "Remote Cut off last complete backup 23 Dec 2026, 02:01 UTC Show")},
+		"LastBegan": {inRemote(func(at *api.BackupPlace) {
+			at.LastBegan = at.LastRun.Add(-10 * time.Minute)
+			at.Sites[0].LastSuccess, at.Sites[0].LastSaved = at.LastRun.Add(-time.Hour), time.Time{}
+		}, "a.example Left out Remote: The last backup of everything left it out, most likely because something else was at work with it. Its last backup there is from 23 Dec 2026, 01:01 UTC ."),
+			inRemote(func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(time.Hour) }, "Remote Time not certain last complete backup")},
+		"CutOff":        {inRemote(func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-2 * time.Hour) }, "Remote Cut off last complete backup 23 Dec 2026, 02:01 UTC Show")},
+		"CutOffUnknown": {inRemote(func(at *api.BackupPlace) { at.CutOffUnknown = true }, "Whether the last backup of everything was cut off is not known.")},
 		"Checked": {
 			inRemote(func(at *api.BackupPlace) { at.Checked = time.Time{} }, "Remote Not checked"),
 			inRemote(func(at *api.BackupPlace) { at.Checked = timeOfTests.Add(-22 * 24 * time.Hour) }, "Remote Not checked"),
@@ -266,7 +271,10 @@ func eachBackupState(t *testing.T, look func(state backupState, p *serverPanel))
 	sites := map[string]part{
 		"saved":     {func(*api.BackupPlace) {}, ""},
 		"no record": {func(at *api.BackupPlace) { at.Sites = nil }, ""},
-		"left out":  {func(at *api.BackupPlace) { at.LastBegan = now.Add(-7 * hour) }, ""},
+		"left out": {func(at *api.BackupPlace) {
+			at.LastBegan = at.LastRun.Add(-10 * time.Minute)
+			at.Sites[0].LastSuccess, at.Sites[0].LastSaved = at.LastRun.Add(-hour), time.Time{}
+		}, ""},
 		"failed, older one": {func(at *api.BackupPlace) {
 			at.Sites[0].LastSuccess, at.Sites[0].LastSaved, at.Sites[0].Error = time.Time{}, time.Time{}, "a table is broken"
 		}, "a table is broken"},
@@ -524,6 +532,7 @@ func TestAPlaceThatIsNew(t *testing.T) {
 		"three days ago, but one runs":   {func() { at.Since, p.backups.Running = p.time.Add(-72*time.Hour), true }, "A new backup of everything runs now.", false},
 		"before that was recorded":       {func() { at.Since = time.Time{} }, "Remote Overdue Show", true},
 		"before that was recorded, runs": {func() { at.Since, p.backups.Running = time.Time{}, true }, "Remote Not used yet Show", false},
+		"by a clock that was ahead":      {func() { at.Since = p.time.Add(9000 * time.Hour) }, "A time there is in the future", true},
 		"with the sites of a lost server": {func() {
 			p.backups.Deleted = []api.DeletedSite{{Domain: domain("gone.example"), Last: p.time, Places: []string{api.BackupRemote}}}
 		}, "Remote No new one yet Show", false},
@@ -540,6 +549,20 @@ func TestAPlaceThatIsNew(t *testing.T) {
 		if red := strings.Contains(page.body, "alert-danger"); red != tt.danger || warns != tt.danger {
 			t.Errorf("%s: red on the page: %t, on the dashboard: %t", name, red, warns)
 		}
+	}
+}
+
+// The clock is put back during a run, for example by the first contact with the internet after a start. The run has saved
+// each site nevertheless.
+func TestAClockThatIsPutBackDuringARun(t *testing.T) {
+	p := calmBackups(t)
+	for i := range p.backups.Places {
+		p.backups.Places[i].LastBegan = p.backups.Places[i].LastRun.Add(2 * time.Hour)
+	}
+	page := p.get("/backups")
+	wantText(t, "put back", page, calmHere, calmRemote)
+	if strings.Contains(page.text(), "left it out") {
+		t.Errorf("%s", page.text())
 	}
 }
 
