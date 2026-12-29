@@ -31,7 +31,7 @@
   "ask_kind": "Nowy rodzaj to {now}, a dotychczasowy {before}. Inne pliki niż dotąd mogą być widoczne dla odwiedzających albo uruchamiane jako programy.",
   "ask_public": "Każdy może zobaczyć to, co jest w {dir}: od tej chwili to katalog publiczny.",
   "ask_files_stay": "Żaden plik witryny nie jest przy tym przenoszony ani usuwany.",
-  "ask_enabled": "Witryna zostaje włączona: odwiedzający znów ją otworzą, a jej programy i włączone zadania crona znów działają. Jeśli wyłączono ją dlatego, że ktoś się włamał, najpierw ją oczyść.",
+  "ask_enabled": "Witryna zostaje włączona: odwiedzający znów mogą ją otworzyć, a jej programy i włączone zadania crona znów działają. Jeśli wyłączono ją dlatego, że ktoś się włamał, najpierw ją oczyść.",
   "ask_names": "Od tej chwili odpowiada też pod {names}. Kto otworzy taką nazwę, zobaczy tę witrynę, także jeśli nazwa należała wcześniej do innej.",
   "ask_proxy": "Wszystkie żądania do {site}, razem z zawartymi w nich hasłami i ciasteczkami, są przekazywane do {target}. Jeśli ten adres jest na tym serwerze albo w jego sieci, odwiedzający trafiają do programu, do którego inaczej mogą nie mieć dostępu.",
   "ask_proxy_name": "Kto kontroluje DNS nazwy {name}, może skierować ją na inne adresy, także na tym serwerze i w jego sieci.",
