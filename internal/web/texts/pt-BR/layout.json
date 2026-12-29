@@ -14,6 +14,10 @@
   "signed_in_as": "Sessão de",
   "other_theme": "Outro tema",
   "menu": "Menu",
+  "report_problem": "Relatar um problema",
+  "project_page": "Página do projeto",
+  "new_tab": "em uma nova aba",
+  "version": "Versão {version}",
 
   "one_moment": "Um momento",
   "loads_again": "Esta página é recarregada automaticamente.",

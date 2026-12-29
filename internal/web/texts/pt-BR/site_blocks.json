@@ -1,6 +1,7 @@
 {
   "all_sites": "Todos os sites",
   "tabs": "Páginas deste site",
+  "tab_place": {"one": "{place} de {n} aba", "many": "{place} de {n} de abas", "other": "{place} de {n} abas"},
   "title": "{page} · {site}",
   "tab_overview": "Resumo",
   "tab_settings": "Configurações",

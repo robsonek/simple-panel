@@ -107,7 +107,7 @@ func newServer(d Deps) *server {
 	if err != nil { // which must not keep the panel from starting
 		d.Log.Error("a language of the panel is left out", "error", err)
 	}
-	s.languages = offers(s.static, choices, d.UnfinishedLanguages, d.Log)
+	s.languages = offers(choices, d.UnfinishedLanguages, d.Log)
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

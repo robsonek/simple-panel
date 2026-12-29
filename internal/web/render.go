@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -43,7 +44,6 @@ var menu = []menuEntry{
 	{"/backups", texts.Of("layout.menu_backups"), "/backups/"},
 	{"/server", texts.Of("layout.menu_server"), "/server/"},
 	{"/jobs", texts.Of("layout.menu_jobs"), "/jobs/"},
-	{"/docs", texts.Of("layout.menu_documentation"), "/docs/"},
 }
 
 // page is what the layout gets. Data is for the "content" block of the page.
@@ -54,14 +54,20 @@ type page struct {
 	SSH     []warning     // about who can log in to the server
 	NoSSH   []texts.Text  // what is not known about that, and why
 	Help    string        // the place in the documentation about this page, or ""
+	Version string        // of the panel, only with a session
 	Data    any
 
-	hasPasskey func() (bool, error)
+	hasPasskey   bool
+	passkeyError error
 }
 
-// HasPasskey says whether the user can confirm something with a passkey here. Only pages with a field
-// for a code ask.
-func (p page) HasPasskey() (bool, error) { return p.hasPasskey() }
+// pagesWithPasskey can have the block "confirm-passkey", which has to know whether the user has a passkey here. That is asked of the
+// database before the page is written, see pageTemplates, and for no other page.
+var pagesWithPasskey = []string{"account", "confirm", "sites_access", "sites_tls"}
+
+// HasPasskey says whether the user can confirm something with a passkey here. If nobody knows, that is an error of the page, but only if
+// it comes to a field for a code.
+func (p page) HasPasskey() (bool, error) { return p.hasPasskey, p.passkeyError }
 
 // PasskeyOptions is what a passkey has to sign for the question on this page, or "" if the script has
 // to ask for it.
@@ -74,10 +80,33 @@ func (p page) PasskeyOptions() string {
 // those about sites.
 var sharedTemplates = []string{"templates/layout.html", "templates/blocks.html", "templates/site_blocks.html"}
 
-// pages has a template set per file in templates/, except the shared ones. Each is made when it is first asked for, and once.
-type pages map[string]func() (*template.Template, error)
+// pages has a template set per file in templates/, except the shared ones. Each is made when it is first asked for, and once for all
+// languages: the templates of a language of its own would take more memory than all the rest of it, thirty times over.
+type pages map[string]func() (*pageTemplates, error)
 
-func (p pages) get(name string) (*template.Template, error) {
+// pageTemplates are the templates of a page. Those of html/template can neither be told the language of a page when they write it nor be
+// copied after that, so their functions look here for it.
+type pageTemplates struct {
+	set *template.Template
+
+	mu sync.Mutex // held while a page is written, which is into memory: nothing that a template does waits for anybody
+	in *texts.Language
+}
+
+// write returns a block in a language.
+func (p *pageTemplates) write(language *texts.Language, block string, data any) ([]byte, error) {
+	var b bytes.Buffer
+	err := func() error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.in = language
+		defer func() { p.in = nil }() // so whatever comes too late is an error and not in the language of somebody else
+		return p.set.ExecuteTemplate(&b, block, data)
+	}()
+	return b.Bytes(), err
+}
+
+func (p pages) get(name string) (*pageTemplates, error) {
 	made, ok := p[name]
 	if !ok {
 		return nil, fmt.Errorf("there is no page %q", name)
@@ -85,16 +114,43 @@ func (p pages) get(name string) (*template.Template, error) {
 	return made()
 }
 
-// loadPages makes the pages in one language.
-func loadPages(static *staticFiles, language *texts.Language) pages {
-	shared := template.Must(template.New("").Funcs(template.FuncMap{
-		"text":           language.Text,
-		"say":            language.HTML,  // what comes from Go, or from a page to a block
-		"plain":          language.Plain, // the same where no tag can be
-		"language":       func() string { return language.Tag },
-		"direction":      func() string { return language.Direction },
+// loadPages makes the pages.
+func loadPages(static *staticFiles) pages {
+	nowhere := func() *texts.Language { return nil } // each page has functions of its own, which know its language
+	shared := template.Must(template.New("").Funcs(functions(static, nowhere)).ParseFS(files, sharedTemplates...))
+
+	all := pages{}
+	names, err := fs.Glob(files, "templates/*.html")
+	if err != nil {
+		panic(err)
+	}
+	for _, file := range names {
+		if !slices.Contains(sharedTemplates, file) {
+			name := strings.TrimSuffix(path.Base(file), ".html")
+			all[name] = sync.OnceValues(func() (*pageTemplates, error) {
+				own, err := shared.Clone() // which several can do at the same time
+				if err != nil {
+					return nil, err
+				}
+				p := &pageTemplates{}
+				p.set, err = own.Funcs(functions(static, func() *texts.Language { return p.in })).ParseFS(files, file)
+				return p, err
+			})
+		}
+	}
+	return all
+}
+
+// functions are those that the templates have. in returns the language of the page that is being written.
+func functions(static *staticFiles, in texts.Now) template.FuncMap {
+	return template.FuncMap{
+		"text":           in.Text,
+		"say":            in.HTML,                                                      // what comes from Go, or from a page to a block
+		"plain":          func(shown any) (string, error) { return in().Plain(shown) }, // the same where no tag can be
+		"language":       func() string { return in().Tag },
+		"direction":      func() string { return in().Direction },
 		"jobTitle":       jobTitle,
-		"comma":          language.Comma, // between names of which each is a link of its own
+		"comma":          func() string { return in().Comma() }, // between names of which each is a link of its own
 		"semicolons":     texts.Semicolons,
 		"english":        texts.OnlyEnglish, // for {{say}}: what no language changes, such as a message of the agent
 		"static":         static.url,
@@ -109,19 +165,19 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"siteTabs":       func() any { return siteTabs },
 		"kindOf":         kindOf,
 		"guideOf":        guideOf,
-		"datetime":       language.Time,
+		"datetime":       func(t time.Time) (string, error) { return in().Time(t) },
 		"clock":          func(t time.Time) string { return t.UTC().Format("15:04:05") },
 		"machine":        func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"minPassword":    func() int { return auth.MinPassword },
-		"size":           func(n int64) (string, error) { return language.Plain(texts.Size(n)) },
-		"bytes":          func(n uint64) (string, error) { return language.Plain(texts.Size(int64(min(n, 1<<62)))) },
+		"size":           func(n int64) (string, error) { return in().Plain(texts.Size(n)) },
+		"bytes":          func(n uint64) (string, error) { return in().Plain(texts.Size(int64(min(n, 1<<62)))) },
 		"oneReason":      oneReason,
 		"oldest":         func(all []siteBackup) time.Time { return all[len(all)-1].Time },
-		"number":         func(n uint64) (string, error) { return language.Plain(texts.Count(int64(min(n, 1<<62)))) },
+		"number":         func(n uint64) (string, error) { return in().Plain(texts.Count(int64(min(n, 1<<62)))) },
 		"percent":        texts.Percent, // for a text, as the next two
 		"hundredths":     func(n float64) texts.Text { return texts.Decimal(n, 2) },
 		"quoted":         texts.Quoted,
-		"megabytes":      func(n int) (string, error) { return language.Plain(texts.Size(int64(n) << 20)) },
+		"megabytes":      func(n int) (string, error) { return in().Plain(texts.Size(int64(n) << 20)) },
 		"minus":          func(a, b int) int { return a - b },
 		"join":           func(parts []string) string { return strings.Join(parts, ", ") },
 		"sourceTitle":    sourceTitle,
@@ -140,27 +196,8 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"languageField":  func() string { return languageField },
 		"passkeyField":   func() string { return confirmPasskeyField },
 		"question":       questionParts,
-		"asked":          func(lines []texts.Text) (texts.Question, error) { return language.Question(texts.Lines(lines...)) },
-	}).ParseFS(files, sharedTemplates...))
-
-	all := pages{}
-	names, err := fs.Glob(files, "templates/*.html")
-	if err != nil {
-		panic(err)
+		"asked":          func(lines []texts.Text) (texts.Question, error) { return in().Question(texts.Lines(lines...)) },
 	}
-	for _, file := range names {
-		if !slices.Contains(sharedTemplates, file) {
-			name := strings.TrimSuffix(path.Base(file), ".html")
-			all[name] = sync.OnceValues(func() (*template.Template, error) {
-				own, err := shared.Clone() // which several can do at the same time
-				if err != nil {
-					return nil, err
-				}
-				return own.ParseFS(files, file)
-			})
-		}
-	}
-	return all
 }
 
 // args makes a map from pairs of a key and a value, to pass several values to a
@@ -220,13 +257,20 @@ func siteStatusOf(s store.SiteStatus) statusLabel {
 // The title is a text, or a string that is the same in every language.
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name string, title, data any) error {
 	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
-	p.hasPasskey = func() (bool, error) { return s.hasPasskey(r) }
 	if p.Session != nil {
 		p.Help = help[name]
+	}
+	if slices.Contains(pagesWithPasskey, name) {
+		p.hasPasskey, p.passkeyError = s.hasPasskey(r)
+	} else {
+		p.passkeyError = errors.New("the page is not among pagesWithPasskey")
 	}
 	if p.Session != nil && name != "dashboard" { // which has this among its own warnings, by how bad it is
 		ssh, unknown := s.sshStatus(r.Context())
 		p.SSH, p.NoSSH = sshWarnings(ssh), sshUnknown(ssh, unknown)
+	}
+	if p.Session != nil {
+		p.Version = s.Version
 	}
 	return s.execute(w, r, status, name, "layout", p)
 }
@@ -258,18 +302,18 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request, status int, nam
 }
 
 func (l *spoken) make(name, block string, data any) ([]byte, error) {
-	t, err := l.pages.get(name)
+	page, err := l.pages.get(name)
 	if err != nil {
 		return nil, err
 	}
-	var b bytes.Buffer
-	if err := t.ExecuteTemplate(&b, block, data); err != nil {
+	made, err := page.write(l.Language, block, data)
+	if err != nil {
 		return nil, err
 	}
-	if key := texts.FindUnwritten(b.Bytes()); key != "" {
+	if key := texts.FindUnwritten(made); key != "" {
 		return nil, fmt.Errorf("the page %s shows a text without {{say}}: %s", name, key)
 	}
-	return b.Bytes(), nil
+	return made, nil
 }
 
 // sentence turns the text of an error into a sentence.

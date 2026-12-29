@@ -14,6 +14,10 @@
   "signed_in_as": "Compte connecté :",
   "other_theme": "Autre thème",
   "menu": "Menu",
+  "report_problem": "Signaler un problème",
+  "project_page": "Page du projet",
+  "new_tab": "dans un nouvel onglet",
+  "version": "Version {version}",
 
   "one_moment": "Un instant",
   "loads_again": "Cette page va se recharger d’elle-même.",

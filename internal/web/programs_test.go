@@ -1339,7 +1339,7 @@ func TestTheQuestionOfARestartNamesTheWork(t *testing.T) {
 		p.tell(func() { tt.change(&p.state[0]) })
 		question := p.change(p.get(pageOf(site, "queue")), pageOf(site, "queue")+"/restart")
 		text, _, _ := strings.Cut(question.text(), " To confirm this")
-		text = strings.TrimSuffix(text, " Restart the program Cancel")
+		text, _, _ = strings.Cut(text, " Restart the program Cancel")
 		if !strings.HasSuffix(text, tt.says) || question.inputs().Has(codeField) != tt.code {
 			t.Errorf("%s: a code %t: %s", name, !tt.code, text)
 		}

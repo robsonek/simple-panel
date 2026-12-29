@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"context"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -21,25 +20,25 @@ import (
 // spoken is a language with the pages in it. The page of a request, its question and what is confirmed are all in one of them.
 type spoken struct {
 	*texts.Language
-	pages  pages
+	pages  pages             // the same for all
 	manual func() *docs.Docs // made when somebody first reads it
 }
 
-func newSpoken(static *staticFiles, language *texts.Language, log *slog.Logger) *spoken {
-	return &spoken{language, loadPages(static, language), sync.OnceValue(func() *docs.Docs { return translatedDocs(docs.Files, language, log) })}
+func newSpoken(language *texts.Language, pages pages, log *slog.Logger) *spoken {
+	return &spoken{language, pages, sync.OnceValue(func() *docs.Docs { return translatedDocs(docs.Files, language, log) })}
 }
 
 // offer is a language that somebody can have the panel in.
 type offer struct {
 	texts.About
 	// ready returns the language, or nil if something is wrong with it. That is only found out when somebody first wants it: with
-	// many languages, most are never used, and each takes some megabytes.
+	// many languages, most are never used.
 	ready func() *spoken
 }
 
 // offers returns those of the choices that are finished, and of the others those that unfinished names, which is the only way to
 // one that is not. English is always the first.
-func offers(static *staticFiles, choices []texts.Choice, unfinished []string, log *slog.Logger) (all []offer) {
+func offers(choices []texts.Choice, unfinished []string, log *slog.Logger) (all []offer) {
 	for _, tag := range unfinished {
 		if !slices.ContainsFunc(choices, func(c texts.Choice) bool { return c.Tag == tag }) {
 			log.Warn("the panel does not have this language", "tag", tag)
@@ -48,7 +47,7 @@ func offers(static *staticFiles, choices []texts.Choice, unfinished []string, lo
 	all = append(all, offer{texts.English().About, englishPages})
 	for _, c := range choices[1:] {
 		if c.Finished || slices.Contains(unfinished, c.Tag) {
-			all = append(all, offer{c.About, sync.OnceValue(func() *spoken { return makeReady(static, c, log) })})
+			all = append(all, offer{c.About, sync.OnceValue(func() *spoken { return makeReady(c, log) })})
 		}
 	}
 	englishPages()
@@ -58,20 +57,22 @@ func offers(static *staticFiles, choices []texts.Choice, unfinished []string, lo
 // englishPages has all pages from the start of the panel on, so a broken template is found then and not by a visitor. The tests have
 // hundreds of panels, and these pages once.
 var englishPages = sync.OnceValue(func() *spoken {
-	english := &spoken{texts.English(), loadPages(loadStatic(), texts.English()), documentation}
+	english := &spoken{texts.English(), loadPages(loadStatic()), documentation}
 	for name := range english.pages {
-		template.Must(english.pages.get(name))
+		if _, err := english.pages.get(name); err != nil {
+			panic(err)
+		}
 	}
 	return english
 })
 
-func makeReady(static *staticFiles, c texts.Choice, log *slog.Logger) *spoken {
+func makeReady(c texts.Choice, log *slog.Logger) *spoken {
 	language, err := c.Ready()
 	if err != nil {
 		log.Error("this language of the panel cannot be used, so its pages are in English", "language", c.Tag, "error", err)
 		return nil
 	}
-	return newSpoken(static, language, log)
+	return newSpoken(language, englishPages().pages, log)
 }
 
 // pageLanguage is a header with the language of an open page. htmx sends it when it loads a part of that page, see the layout.
