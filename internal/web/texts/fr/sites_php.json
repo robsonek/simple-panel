@@ -51,7 +51,7 @@
   "save_anyway": "Enregistrer quand même",
 
   "memory_unknown": "La mémoire de ce serveur n’a pas pu être vérifiée, on ne sait donc pas si ces limites conviennent.",
-  "too_large": {"one": "{n} processus de {size} Mo peut utiliser {need} Mo, plus que les {most} Mo qu’un site peut avoir ({percent} de la mémoire de ce serveur). Si cela arrive, des requêtes échouent.", "many": "{n} de processus de {size} Mo chacun peuvent utiliser {need} Mo, plus que les {most} Mo qu’un site peut avoir ({percent} de la mémoire de ce serveur). Si cela arrive, des requêtes échouent.", "other": "{n} processus de {size} Mo chacun peuvent utiliser {need} Mo, plus que les {most} Mo qu’un site peut avoir ({percent} de la mémoire de ce serveur). Si cela arrive, des requêtes échouent."},
+  "too_large": {"one": "{n} processus de {size} Mo peut utiliser {need} Mo, plus que les {most} Mo qu’un site peut avoir ({percent} de la mémoire de ce serveur). Si cela arrive, des requêtes échouent.", "many": "{n} de processus de {size} Mo chacun peuvent utiliser {need} Mo, plus que les {most} Mo qu’un site peut avoir ({percent} de la mémoire de ce serveur). Si cela arrive, des requêtes échouent.", "other": "{n} processus de {size} Mo chacun peuvent utiliser {need} Mo, plus que les {most} Mo qu’un site peut avoir ({percent} de la mémoire de ce serveur). Si cela arrive, des requêtes échouent."},
 
   "wrong_number": "Saisissez un nombre entier de {min} à {max}.",
   "you_had": "Votre formulaire contenait : {value}",
