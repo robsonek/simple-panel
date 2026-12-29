@@ -342,19 +342,27 @@ func (same sameRule) kind() string {
 	return ""
 }
 
-// differs reports whether a rule of the panel in one of the halves is not as it should be.
-func (same sameRule) differs(comment string) bool {
-	return slices.ContainsFunc(same.own, func(u *firewall.Rule) bool { return u.Action != "allow" || u.Comment != comment })
-}
-
-// log returns what one of the own rules has about the log, which the panel leaves as it is.
-func (same sameRule) log() string {
+// mending returns the calls of ufw that make both halves of a rule of the panel what they should be, or none if they are. One
+// call does for both, unless they log in different ways: each keeps its own, and a missing one takes that of the other.
+func (same sameRule) mending(r api.FirewallRule, comment, progress string) (steps []firewallStep) {
+	due := len(same.missing) > 0
 	for _, u := range same.own {
-		if u.Log != "" {
-			return u.Log
+		due = due || u.Action != "allow" || u.Comment != comment
+	}
+	switch {
+	case !due:
+		return nil
+	case len(same.own) == 0:
+		return []firewallStep{{ufwArgs("allow", "", r, same.kind(), comment), progress}}
+	case len(same.own) == 1 || same.own[0].Log == same.own[1].Log:
+		return []firewallStep{{ufwArgs("allow", same.own[0].Log, r, same.kind(), comment), progress}}
+	}
+	for _, u := range same.own { // no half is missing then
+		if u.Action != "allow" || u.Comment != comment {
+			steps = append(steps, firewallStep{ufwArgs("allow", u.Log, r, u.Only, comment), progress + " (" + u.Only + ")"})
 		}
 	}
-	return ""
+	return steps
 }
 
 // planFirewall returns what brings the rules of the panel from present to wanted,
@@ -400,9 +408,7 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 			p(fmt.Sprintf("Port %s is open already, by a rule that the panel has not made: %s", port, same.foreign.Text))
 		}
 		// Somebody can have changed the own rule, or deleted one half of it.
-		if comment := firewallComment(r.Note); len(same.missing) > 0 || same.differs(comment) {
-			additions = append(additions, firewallStep{ufwArgs("allow", same.log(), r, same.kind(), comment), "Opening port " + name})
-		}
+		additions = append(additions, same.mending(r, firewallComment(r.Note), "Opening port "+name)...)
 	}
 	for _, u := range present.All {
 		if !u.Own || slices.ContainsFunc(wanted, u.Is) {
@@ -419,8 +425,8 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 			if everybody, _ := accessTo(present, f).WhoGetsIn(); u.Rule.From == nil || !everybody {
 				same := findSame(present, *u.Rule)
 				kind := same.kind()
-				if slices.ContainsFunc(same.own, func(other *firewall.Rule) bool { return !other.Opens() }) {
-					kind = u.Only // the other half was changed to close the port, and stays
+				if len(same.own) > 1 {
+					kind = u.Only // the other half has its turn, or was changed to close the port, and stays
 				}
 				steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, kind, setupComment(f)),
 					fmt.Sprintf("Port %s stays open, because this server itself uses it now", describeRule(*u.Rule))})
