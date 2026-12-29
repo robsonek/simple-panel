@@ -55,7 +55,7 @@
   "too_many_at_once": "In questo momento sono in uso troppe passkey, quindi non è stato fatto nulla, e il tuo codice è ancora valido. Riprova tra cinque minuti.",
   "wrong_for_passkey": "Password o codice errati. Ogni codice funziona una sola volta, quindi se lo hai appena usato aspettane uno nuovo.",
   "not_added": "Non è stata aggiunta alcuna passkey. {reason} Il tuo dispositivo potrebbe averne comunque conservata una. La prossima che aggiungi ne prende il posto, oppure eliminala lì.",
-  "ask_remove": "Così rimuovi dal tuo account la passkey {name}, aggiunta in questa data: {time}. Nessuno potrà più usarla per accedere, e tutte le altre sessioni aperte con questa passkey termineranno. Potrai ancora accedere con la password e un codice.",
+  "ask_remove": "La passkey {name} verrà rimossa dal tuo account (aggiunta: {time}). Nessuno potrà più usarla per accedere, e tutte le altre sessioni aperte con questa passkey termineranno. Potrai ancora accedere con la password e un codice.",
   "all_accounts": "Tutti gli account di questo pannello",
   "everybody": "Chiunque sia in questo elenco può fare tutto nel pannello.",
   "this_is_you": "(tu)",

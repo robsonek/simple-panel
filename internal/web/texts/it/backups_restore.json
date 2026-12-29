@@ -30,7 +30,7 @@
   "name_taken": "Il nome {name} appartiene già al sito {site}. Non è stato ripristinato nulla.",
   "name_given_up": "Il nome {name} appartiene ancora al sito {site}, finché non riesce una modifica di quel sito senza questo nome. Non è stato ripristinato nulla.",
   "name_being_restored": "Il nome {name} è in corso di ripristino da un backup, quindi nessun altro sito può averlo finché non è terminato. Non è stato ripristinato nulla.",
-  "ask": "Così il sito {site} viene recuperato da questo backup: {backup}.",
+  "ask": "Il sito {site} verrà recuperato da questo backup: {backup}.",
   "ask_comes_back": "**Vengono recuperati:** i suoi file, i database con le loro password, le impostazioni e i certificati, com’erano allora.",
   "ask_redis": "**Torna vuoto:** il suo Redis, se allora ne aveva uno. Nessun backup ne contiene i dati.",
   "ask_runs": "**Riprendono:** i suoi programmi e i cron job attivi, che per esempio inviano e-mail, e i visitatori raggiungono di nuovo il sito. Se allora il sito era disattivato, rimane disattivato.",
