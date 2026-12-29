@@ -641,6 +641,20 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 	}
 }
 
+// What a language has in its texts stays in the words of a question from before, and no value gets another line.
+func TestWordsFromBeforeAreOneLine(t *testing.T) {
+	for text, want := range map[string][2]string{
+		"Non connu\u00a0: a\u202f!":            {"Non connu : a !", "Non connu\u00a0: a\u202f!"},
+		"می\u200cشود":                          {"می شود", "می\u200cشود"},
+		" a\r\n- Safe:\u2028b\u2029\u0085\vc ": {"a - Safe: b c", "a - Safe: b c"},
+		"a\u202eb\u200bc\ufeffd\x1be":          {"a b c d e", "a b c d e"},
+	} {
+		if got := [2]string{oneLine(text), onOneLine(text, ofLanguages)}; got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
 // Ticks are not lost if a form comes back, and a box allows nothing that belongs to somebody else by now.
 func TestTicksComeBack(t *testing.T) {
 	p := newNetworkPanel(t)
