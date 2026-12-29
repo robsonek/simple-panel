@@ -1101,7 +1101,6 @@ func TestCombinedStatesOfPrograms(t *testing.T) {
 				one.State, one.PauseUnknown = api.ProgramRuns, true
 			}
 			var says []string
-			ends := 0
 			switch { // failed and young: some errors, and the last end was without one
 			case is(failed) && is(young):
 				one.Crashes, one.LastEnd = 3, &api.ProgramEnd{At: p.time.Add(-time.Minute)}
@@ -1113,7 +1112,8 @@ func TestCombinedStatesOfPrograms(t *testing.T) {
 				one.LastEnd = &api.ProgramEnd{At: p.time.Add(-time.Minute)}
 				says = append(says, "Its last end was 23 Dec 2026,")
 			}
-			if ends = len(says); state == api.ProgramWaits && ends > 0 {
+			ends := len(says)
+			if state == api.ProgramWaits && ends > 0 {
 				label, class = "Starts again in a moment", map[bool]string{true: "orange", false: "blue"}[is(failed)]
 			}
 			if is(differs) {
