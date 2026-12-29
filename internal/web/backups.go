@@ -14,6 +14,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // The pages about backups show what the agent knows, start backups and restore one.
@@ -34,8 +35,16 @@ func backupAgeLimit(hours int) time.Duration {
 	return time.Duration(max(2*hours, 6)) * time.Hour
 }
 
-// placeNames are what the pages call the places.
-var placeNames = map[string]string{api.BackupLocal: "On this server", api.BackupRemote: "Remote"}
+// placeTitle is what the pages call a place.
+func placeTitle(name string) texts.Text {
+	if name == api.BackupRemote {
+		return texts.Of("backups.remote")
+	}
+	return texts.Of("backups.on_this_server")
+}
+
+// placeNames are the same for whatever is English.
+var placeNames = map[string]string{api.BackupLocal: texts.InEnglish(placeTitle(api.BackupLocal)), api.BackupRemote: texts.InEnglish(placeTitle(api.BackupRemote))}
 
 func (s *server) backupList(ctx context.Context, site *store.Site) (api.BackupList, error) {
 	var query api.BackupQuery
@@ -80,54 +89,16 @@ func keptBeyond(list api.BackupList) string {
 	return strings.Join(all, ", and ")
 }
 
-// backupPlace is a repository as the pages show it.
-type backupPlace struct {
-	api.BackupPlace
-	Title string
-	statusLabel
-	Stale string // since when nothing was saved, or ""
-}
-
-// itself returns how a place does apart from single sites. If that is not known yet, everything counts as its own.
-func itself(p api.BackupPlace) api.PlaceItself {
-	if p.Own != nil {
-		return *p.Own
-	}
-	return api.PlaceItself{LastSuccess: p.LastSuccess, Error: p.Error, Whole: p.Error != ""}
-}
-
-func (s *server) describePlace(p api.BackupPlace, limit time.Duration) backupPlace {
-	place, own := backupPlace{BackupPlace: p, Title: placeNames[p.Name]}, itself(p)
-	place.LastSuccess = own.LastSuccess // a single site is said below the places
-	switch {
-	case p.Error != "" && own.Error == "":
-		place.statusLabel = statusLabel{"Not complete", "status-orange"}
-	case p.Error != "":
-		place.statusLabel = statusLabel{"Failed", "status-red"}
-	case p.LastRun.IsZero():
-		place.statusLabel = statusLabel{"Not used yet", "status-secondary"}
-	default:
-		place.statusLabel = statusLabel{"In order", "status-green"}
-	}
-	switch {
-	case own.LastSuccess.IsZero() && p.LastRun.IsZero(): // it is new
-	case own.LastSuccess.IsZero():
-		place.Stale = "A complete backup was never made here."
-	case s.now().Sub(own.LastSuccess) > limit:
-		place.Stale = fmt.Sprintf("The last complete backup is more than %d hours old.", limit/time.Hour)
-	}
-	if place.Stale != "" && place.Class == "status-green" {
-		place.statusLabel = statusLabel{"Too old", "status-orange"}
-	}
-	return place
-}
-
 // deletedSite is a site that is not on the server, but has backups.
 type deletedSite struct {
 	api.DeletedSite
 	Path  string    // where it can be restored
 	Until time.Time // it can be restored; zero if its backups do not expire
+	Over  bool      // that time is
 }
+
+// Day is the last day on which it can be restored.
+func (d deletedSite) Day() texts.Day { return texts.Day(d.Until) }
 
 func describeDeleted(list api.BackupList, d api.DeletedSite) deletedSite {
 	site := deletedSite{DeletedSite: d, Path: restorePath(d.Domain)}
@@ -172,63 +143,6 @@ func (s *server) backupsLeft(ctx context.Context, domain ident.Domain) string {
 	return fmt.Sprintf("The last backup of it is from %s and %s. As long as it is there, the page Backups can bring the site back.", backupTime(site.Last), kept)
 }
 
-// backupsView is the data of the page about all backups.
-type backupsView struct {
-	Unknown   string // why nothing is known
-	List      api.BackupList
-	Days      string // for how many backups are kept, for the command that changes it, or N
-	Places    []backupPlace
-	NoRemote  bool
-	Deleted   []deletedSite
-	Intervals []option
-	Error     string // about the interval
-}
-
-func intervals(now int) []option {
-	var options []option
-	for _, hours := range api.BackupHours {
-		options = append(options, option{strconv.Itoa(hours), intervalName(hours), hours == now})
-	}
-	return options
-}
-
-func intervalName(hours int) string {
-	switch hours {
-	case 1:
-		return "every hour"
-	case 24:
-		return "every day"
-	}
-	return fmt.Sprintf("every %d hours", hours)
-}
-
-func (s *server) backupsPage(w http.ResponseWriter, r *http.Request) error {
-	return s.renderBackups(w, r, http.StatusOK, "")
-}
-
-func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status int, problem string) error {
-	view := backupsView{Error: problem}
-	list, err := s.backupList(r.Context(), nil)
-	if err != nil {
-		view.Unknown = agentProblem(err) + " The state of the backups is therefore not known."
-	}
-	view.List, view.Intervals = list, intervals(list.Hours)
-	view.Days = "N"
-	if len(list.Places) > 0 && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool {
-		return p.AsksRetention || p.Keep.Days != list.Places[0].Keep.Days
-	}) {
-		view.Days = strconv.Itoa(list.Places[0].Keep.Days)
-	}
-	for _, p := range list.Places {
-		view.Places = append(view.Places, s.describePlace(p, backupAgeLimit(list.Hours)))
-	}
-	view.NoRemote = list.Ready && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.Name == api.BackupRemote })
-	for _, d := range list.Deleted {
-		view.Deleted = append(view.Deleted, describeDeleted(list, d))
-	}
-	return s.render(w, r, status, "backups", "Backups", view)
-}
-
 func (s *server) runBackups(w http.ResponseWriter, r *http.Request) error {
 	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{}, "Back up everything")
 }
@@ -237,7 +151,7 @@ func (s *server) runBackups(w http.ResponseWriter, r *http.Request) error {
 func (s *server) chosenSchedule(w http.ResponseWriter, r *http.Request) (schedule api.BackupSchedule, ok bool, err error) {
 	schedule.Hours, err = strconv.Atoi(r.PostForm.Get("hours"))
 	if err != nil || schedule.Check() != nil {
-		return schedule, false, s.renderBackups(w, r, http.StatusUnprocessableEntity, "Choose one of these.")
+		return schedule, false, s.renderBackups(w, r, http.StatusUnprocessableEntity, texts.Of("backups.choose"))
 	}
 	return schedule, true, nil
 }
@@ -249,13 +163,13 @@ func (s *server) prepareSchedule(w http.ResponseWriter, r *http.Request) (descri
 	if !ok {
 		return "", false, err
 	}
-	loss := fmt.Sprintf("What was changed since the last backup, up to %d hours before, cannot be restored after a failure.", schedule.Hours)
+	every, loss := intervalName(schedule.Hours), texts.Of("backups.ask_loss", "hours", schedule.Hours)
 	list, err := s.backupList(r.Context(), nil)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("Everything is backed up %s from then on. %s It is therefore not known how often that happens now. %s", intervalName(schedule.Hours), agentProblem(err), loss), true, nil
+		return inQuestion(texts.Of("backups.ask_unknown", "every", every, "why", aboutAgent(err)), loss), true, nil
 	case list.Hours != 0 && schedule.Hours > list.Hours:
-		return fmt.Sprintf("Everything is backed up %s instead of %s. %s", intervalName(schedule.Hours), intervalName(list.Hours), loss), true, nil
+		return inQuestion(texts.Of("backups.ask_fewer", "every", every, "now", intervalName(list.Hours)), loss), true, nil
 	}
 	return "", true, nil
 }
@@ -266,7 +180,7 @@ func (s *server) scheduleBackups(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	return s.startJob(w, r, api.OpBackupSchedule, schedule, "Back up "+intervalName(schedule.Hours))
+	return s.startJob(w, r, api.OpBackupSchedule, schedule, "Back up "+texts.InEnglish(intervalName(schedule.Hours)))
 }
 
 // waitForBackups loads a page again once the backup that it shows has ended.
@@ -336,7 +250,7 @@ const (
 type backupsTab struct {
 	Unknown       string // why nothing is known
 	List          api.BackupList
-	Places        []backupPlace
+	Places        []sitePlace
 	Recent, Older []siteBackup
 	Choices       []option // of backups to restore
 	What          string   // is to be restored
@@ -348,6 +262,12 @@ type backupsTab struct {
 	Blocked       string          // why the forms cannot be used at present, whatever the reason
 	Runs          bool            // a backup or a restore that this page waits for
 	Missing       *missingRestore // instead of the forms if the server does not have the site
+}
+
+// sitePlace is how the backups of the site go in a place. Site is nil if there was none.
+type sitePlace struct {
+	Site  *api.BackupSite
+	Title string
 }
 
 // lastRestore is how the last restore of a site went.
@@ -389,7 +309,7 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	}
 	tab.List, tab.Kept, tab.Beyond, tab.Restored = list, keptFor(list), keptBeyond(list), describeRestore(list)
 	for _, p := range list.Places {
-		tab.Places = append(tab.Places, s.describePlace(p, backupAgeLimit(list.Hours)))
+		tab.Places = append(tab.Places, sitePlace{p.Site, placeNames[p.Name]})
 	}
 	tab.Recent, tab.Older = describeBackups(list.Snapshots)
 	chosen := r.PostForm.Get("backup")

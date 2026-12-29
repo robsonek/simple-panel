@@ -158,13 +158,15 @@ type BackupPlace struct {
 	LastBegan time.Time `json:",omitzero"`
 	// CutOff is when a later run had begun that has not come to its end, for example because the server was restarted. It is
 	// zero while one goes on.
-	CutOff      time.Time `json:",omitzero"`
-	LastSuccess time.Time // the last run in which everything was saved
-	Error       string    // why the last run was no success
-	Checked     time.Time
-	CheckError  string // what the last check found
-	ExpiryError string // why no old backup was deleted in the last run
-	KeepsAll    bool   // this server never deletes anything there
+	CutOff time.Time `json:",omitzero"`
+	// CutOffUnknown: nobody can tell whether such a run goes on.
+	CutOffUnknown bool      `json:",omitempty"`
+	LastSuccess   time.Time // the last run in which everything was saved
+	Error         string    // why the last run was no success
+	Checked       time.Time
+	CheckError    string // what the last check found
+	ExpiryError   string // why no old backup was deleted in the last run
+	KeepsAll      bool   // this server never deletes anything there
 	// Keep says which backups stay there. It means nothing if KeepsAll or AsksRetention is set.
 	Keep BackupKeep
 	// AsksRetention: nothing expires there until root says for how long to keep backups.
