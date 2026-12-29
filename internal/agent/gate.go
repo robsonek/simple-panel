@@ -117,6 +117,8 @@ func (a *Agent) setGate(ctx context.Context, req api.PanelGate, p rpc.Progress) 
 		p("This is saved, but nginx does not run now, so nobody can reach the panel")
 	case auth == nil:
 		p("nginx asks for no password in front of the panel any more")
+	case req.Auth.Hash == "":
+		p("nginx does this now. The password is still the one from before")
 	default:
 		p("nginx asks for the new password now, also in pages that are open")
 	}

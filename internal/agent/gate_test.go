@@ -243,6 +243,9 @@ func TestWhatTheGateSaysAtTheEnd(t *testing.T) {
 	if got := said(gateAuth("team", "b")); !strings.Contains(got, "asks for the new password now") {
 		t.Errorf("another password: %q", got)
 	}
+	if got := said(&api.BasicAuth{User: "anna"}); !strings.Contains(got, "still the one from before") {
+		t.Errorf("another name: %q", got)
+	}
 	// Its file harms nobody any more, so that it cannot be deleted is only worth a line in the log.
 	if err := errors.Join(os.Remove(s.at(PanelPasswords)), os.MkdirAll(s.at(PanelPasswords+"/x"), 0o700)); err != nil {
 		t.Fatal(err)
