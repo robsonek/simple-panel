@@ -72,6 +72,6 @@ func TestTranslating(t *testing.T) {
 	write("en/b.json", `{"x": "Three"}`)
 	look("ru", "", "b.json: all 1 have changed in English since", `DONE="b.x"`)
 	write("ru/language.json", string(own))
-	look("ru", "", "a test fails until")
+	noting("ru", "all", "", "b.json: all 1 have changed in English since", "a test fails until") // nobody has looked at it
 	noting("ru", "b.x", "", "ru has 100%")
 }

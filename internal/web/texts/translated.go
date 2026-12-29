@@ -48,8 +48,8 @@ func (l *Language) Outdated() []string { return l.outdated }
 func (l *Language) Unnoted() []string { return l.unnoted }
 
 // Translated returns what translated.json of a language has to be once the texts for which done is true fit the present English
-// ones. The note of every other text stays. The error names those that cannot be right as they are.
-func Translated(files fs.FS, tag string, done func(key string) bool) ([]byte, error) {
+// ones. done also gets whether a text has a note already. The note of every other text stays. The error names those that cannot be right as they are.
+func Translated(files fs.FS, tag string, done func(key string, noted bool) bool) ([]byte, error) {
 	english, err := loadEnglish(files)
 	if err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func Translated(files fs.FS, tag string, done func(key string) bool) ([]byte, er
 		want := english.entries[key]
 		switch {
 		case isOwn(key):
-		case want != nil && done(key):
+		case want != nil && done(key, l.notes[key] != ""):
 			if err := l.entries[key].fits(want); err != nil {
 				wrong = append(wrong, fmt.Errorf("%s: %s %w", tag, key, err))
 			}

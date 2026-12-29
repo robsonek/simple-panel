@@ -24,7 +24,7 @@ import (
 
 func main() {
 	dir := flag.String("dir", "internal/web/texts", "the `directory` with a directory for each language")
-	done := flag.String("done", "", "note that these `texts` fit the English ones: names of files, or of texts such as login.title, or all")
+	done := flag.String("done", "", "note that these `texts` fit the English ones: names of files, or of texts such as login.title, or all that have no note yet")
 	flag.Parse()
 	if flag.NArg() != 1 || flag.Arg(0) == "" {
 		fmt.Fprintln(os.Stderr, "usage: make language TAG=de [DONE=\"login backups.next\"]")
@@ -61,14 +61,18 @@ func run(dir, tag, done string, out io.Writer) error {
 	return wrong
 }
 
-// note writes that texts of a language fit the present English ones: some of a file, whole files, or all.
+// note writes that texts of a language fit the present English ones: some of a file, whole files, or all that have no note yet. Those
+// that have changed in English since have to be named, or "all" would hide them from everybody.
 func note(dir, tag string, names []string) error {
 	found := map[string]bool{}
-	notes, err := texts.Translated(os.DirFS(dir), tag, func(key string) bool {
+	notes, err := texts.Translated(os.DirFS(dir), tag, func(key string, noted bool) bool {
 		file, _, _ := strings.Cut(key, ".")
 		is := false
 		for _, name := range names {
-			if name == "all" || name == key || strings.TrimSuffix(name, ".json") == file {
+			switch {
+			case name == "all":
+				is, found[name] = is || !noted, true
+			case name == key || strings.TrimSuffix(name, ".json") == file:
 				is, found[name] = true, true
 			}
 		}
@@ -143,7 +147,7 @@ func report(l *texts.Language, out io.Writer) {
 		fmt.Fprintf(out, "Compare what has changed with the English files, change it if it says something else now, and note it: make language TAG=%s DONE=\"%s\"\n", l.Tag, l.Outdated()[0])
 	}
 	if len(l.Unnoted()) > 0 {
-		fmt.Fprintf(out, "Note what you have translated, by the names of the files: make language TAG=%s DONE=\"%s\", or DONE=all.\n", l.Tag, strings.SplitN(l.Unnoted()[0], ".", 2)[0])
+		fmt.Fprintf(out, "Note what you have translated, by the names of the files: make language TAG=%s DONE=\"%s\", or DONE=all, which notes only what has no note yet.\n", l.Tag, strings.SplitN(l.Unnoted()[0], ".", 2)[0])
 	}
 	switch whole := l.Percent() == 100; {
 	case l.Finished && !whole:

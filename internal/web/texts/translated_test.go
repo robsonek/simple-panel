@@ -47,21 +47,21 @@ func TestAnEnglishTextThatHasChanged(t *testing.T) {
 	look("no notes", same, nil, []string{"p.a", "p.b", "p.c"}, english("It deletes x."), english("Save"), english("2 files"))
 
 	// Some are noted, and the others stay as they are.
-	noted, err := Translated(files, "pl", func(key string) bool { return key == "p.b" })
+	noted, err := Translated(files, "pl", func(key string, _ bool) bool { return key == "p.b" })
 	if err != nil {
 		t.Fatal(err)
 	}
 	files["pl/"+notesFile] = &fstest.MapFile{Data: noted}
 	look("one is noted", same, nil, []string{"p.a", "p.c"}, english("It deletes x."), "Zapisz", english("2 files"))
 	files["en/p.json"] = &fstest.MapFile{Data: []byte(strings.Replace(pages["en"], "Save", "Store", 1))}
-	if noted, err = Translated(files, "pl", func(key string) bool { return key == "p.a" }); err != nil {
+	if noted, err = Translated(files, "pl", func(key string, _ bool) bool { return key == "p.a" }); err != nil {
 		t.Fatal(err)
 	}
 	files["pl/"+notesFile] = &fstest.MapFile{Data: noted}
 	look("another one", replaced("Save", "Store"), []string{"p.b"}, []string{"p.c"}, "To usuwa x.", english("Store"), english("2 files"))
 
 	files["en/p.json"] = &fstest.MapFile{Data: []byte(strings.Replace(pages["en"], "{what}", "{all}", 1))}
-	if _, err := Translated(files, "pl", func(string) bool { return true }); err == nil || !strings.Contains(err.Error(), "pl: p.a has") {
+	if _, err := Translated(files, "pl", func(string, bool) bool { return true }); err == nil || !strings.Contains(err.Error(), "pl: p.a has") {
 		t.Errorf("what does not fit is noted: %v", err)
 	}
 	files["pl/"+notesFile] = &fstest.MapFile{Data: []byte("{")}

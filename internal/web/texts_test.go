@@ -521,7 +521,7 @@ func makeUpLanguage(direction string) (*texts.Language, error) {
 		}
 		files["pl-test/"+filepath.Base(path)] = &fstest.MapFile{Data: made}
 	}
-	notes, err := texts.Translated(files, "pl-test", func(string) bool { return true })
+	notes, err := texts.Translated(files, "pl-test", func(string, bool) bool { return true })
 	if err != nil {
 		return nil, err
 	}

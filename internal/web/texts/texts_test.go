@@ -36,7 +36,7 @@ func note(files fstest.MapFS, tag string) {
 	if tag == source {
 		return
 	}
-	if notes, err := Translated(files, tag, func(string) bool { return true }); err == nil {
+	if notes, err := Translated(files, tag, func(string, bool) bool { return true }); err == nil {
 		files[tag+"/"+notesFile] = &fstest.MapFile{Data: notes}
 	}
 }
