@@ -196,8 +196,23 @@ func (p *networkPanel) agentHas(change func()) {
 func (p *networkPanel) done() {
 	p.t.Helper()
 	p.finish(store.JobSucceeded, "")
-	spec := p.site().Spec
-	p.agentHas(func() { p.applied = &spec })
+	spec, noWider := p.site().Spec, p.noWider()
+	p.agentHas(func() {
+		if noWider && p.applied != nil { // as the agent does
+			spec.Network, _ = spec.Network.Within(p.applied.Network)
+		}
+		p.applied = &spec
+	})
+}
+
+// noWider reports whether the last job of the only site opens nothing in its network.
+func (p *panel) noWider() bool {
+	p.t.Helper()
+	var req api.SiteApply
+	if job := p.site().Job; job.Op != api.OpSiteApply || json.Unmarshal(job.Payload, &req) != nil {
+		p.t.Fatalf("the last job is %s", job.Op)
+	}
+	return req.NoWiderNetwork
 }
 
 // agree answers a question that needs no code.
@@ -356,7 +371,7 @@ func TestExceptionsThatCoverEachOther(t *testing.T) {
 		{"10.0.0.0/8", "10.0.0.5/32", true}, {"10.0.0.0/8", "10.0.0.0/8 80", true}, {"10.0.0.0/8 80", "10.0.0.0/8", false}, {"10.0.0.0/8 80", "10.0.0.5/32 80", true},
 		{"10.0.0.0/8 80", "10.0.0.5/32 81", false}, {"10.0.0.5/32", "10.0.0.0/8", false}, {"10.0.0.0/16", "10.1.0.5/32", false}, {"fc00::/7", "10.0.0.5/32", false},
 	} {
-		if got := covers(closedExcept(nil, tt.whole).Networks[0], closedExcept(nil, tt.part).Networks[0]); got != tt.want {
+		if got := closedExcept(nil, tt.whole).Networks[0].Covers(closedExcept(nil, tt.part).Networks[0]); got != tt.want {
 			t.Errorf("%s covers %s: %t", tt.whole, tt.part, got)
 		}
 	}
@@ -1374,7 +1389,7 @@ func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
 		"PHP": {func(p *networkPanel) { p.applied.Kind, p.applied.Proxy, p.applied.PHP = api.KindPHP, nil, &php },
 			[]string{all, "It becomes Reverse proxy instead of PHP application.", "are passed on to " + sent + "."}, "Replaced:"},
 		"disabled":                 {func(p *networkPanel) { p.applied.Enabled = false }, []string{all, "It is enabled: visitors reach it again"}, others},
-		"another name":             {func(p *networkPanel) { p.applied.Aliases = []ident.Domain{domain("old.example")} }, []string{all, "Also: it does not answer for old.example any more."}, others},
+		"another name":             {func(p *networkPanel) { p.applied.Aliases = []ident.Domain{domain("old.example")} }, []string{all, "No longer its names: old.example. Whoever opens one of them does not get this site any more."}, others},
 		"something without a text": {func(p *networkPanel) { p.applied.TLS.Mode = api.TLSSelfSigned }, []string{all, others}, "Replaced:"},
 		"more exceptions": {func(p *networkPanel) {
 			p.applied.Network = closedExcept([]string{"25", "26"}, "10.0.0.9/32 80")

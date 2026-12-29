@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,5 +109,52 @@ func TestTheExampleOfASiteNetworkIsRight(t *testing.T) {
 	}
 	if got, err := json.MarshalIndent(answer, "", "  "); err != nil || string(got) != strings.TrimSpace(string(want)) {
 		t.Errorf("the example is written as (%v)\n%s", err, got)
+	}
+}
+
+func TestANetworkWithinAnotherOne(t *testing.T) {
+	closed := func(ports, networks string) NetworkSpec {
+		s := NetworkSpec{Closed: true}
+		for text := range strings.FieldsSeq(ports) {
+			port, err := ident.ParsePort(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Ports = append(s.Ports, port)
+		}
+		for text := range strings.FieldsSeq(networks) {
+			network, number, found := strings.Cut(text, "+")
+			access := NetworkAccess{Network: netip.MustParsePrefix(network)}
+			if found {
+				port, err := ident.ParsePort(number)
+				if err != nil {
+					t.Fatal(err)
+				}
+				access.Port = &port
+			}
+			s.Networks = append(s.Networks, access)
+		}
+		return s
+	}
+	for name, tt := range map[string]struct {
+		asked, limit, want NetworkSpec
+		wider              string
+	}{
+		"both open":                 {},
+		"closed, was open":          {asked: closed("25", "10.0.0.0/8"), want: closed("25", "10.0.0.0/8")},
+		"open, was closed":          {limit: closed("25", "10.0.0.0/8"), want: closed("25", "10.0.0.0/8"), wider: "everything"},
+		"a port more":               {closed("25 3000", ""), closed("25", ""), closed("25", ""), "port 3000 of this server"},
+		"a port less":               {closed("", ""), closed("25", ""), closed("", ""), ""},
+		"another port":              {closed("3000", ""), closed("25", ""), closed("", ""), "port 3000 of this server"},
+		"a network more":            {closed("", "10.0.0.0/8 192.168.1.7/32"), closed("", "192.168.1.7/32"), closed("", "192.168.1.7/32"), "10.0.0.0/8"},
+		"a part of a network":       {closed("", "10.0.0.5/32+5432"), closed("", "10.0.0.0/8"), closed("", "10.0.0.5/32+5432"), ""},
+		"a larger network":          {closed("", "10.0.0.0/8"), closed("", "10.0.0.0/16"), closed("", ""), "10.0.0.0/8"},
+		"every port, was one":       {closed("", "10.0.0.5/32"), closed("", "10.0.0.5/32+5432"), closed("", ""), "10.0.0.5"},
+		"another port of a network": {closed("", "10.0.0.5/32+80"), closed("", "10.0.0.5/32+5432"), closed("", ""), "10.0.0.5 port 80"},
+	} {
+		got, wider := tt.asked.Within(tt.limit)
+		if got.Closed != tt.want.Closed || !slices.Equal(got.Texts(), tt.want.Texts()) || strings.Join(wider, ", ") != tt.wider {
+			t.Errorf("%s: %+v without %q", name, got, wider)
+		}
 	}
 }

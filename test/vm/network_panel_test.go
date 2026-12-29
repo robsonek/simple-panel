@@ -158,6 +158,32 @@ func TestNetworkInThePanel(t *testing.T) {
 	reaches("opened with a code", true)
 	checkHealthy(t, spec)
 
+	// Turned off, it opens nothing: an SSH session would have it. Only the question before it is enabled says that.
+	setClosed(t, spec, true)
+	settings := func(enabled bool) answer {
+		t.Helper()
+		form := url.Values{"version": {versionOn(t, b.get(t, tab))}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"}}
+		if enabled {
+			form.Set("enabled", "on")
+		}
+		return b.post(t, site+"/settings", form)
+	}
+	session := func(when string, want bool) {
+		t.Helper()
+		got := output(t, "/usr/sbin/runuser", "-u", spec.User.String(), "--", "/usr/bin/python3", reachPath, "tcp 127.0.0.1 3000")
+		if strings.Contains(got, "tcp 127.0.0.1 3000: reached") != want {
+			t.Errorf("%s: %s", when, got)
+		}
+	}
+	session("closed by root", false)
+	job(t, b, settings(false), "Succeeded")
+	says("turned off", tab+"/now", "On the server: closed, without exceptions.", "In the panel: open.")
+	session("turned off", false)
+	job(t, b, b.confirm(t, site+"/settings", settings(true), "On the server, the network of the site is closed, without exceptions. This opens it"), "Succeeded")
+	reaches("enabled with a code", true)
+	session("enabled with a code", true)
+	checkHealthy(t, spec)
+
 	checkNewSites(t, b, says)
 }
 
@@ -166,7 +192,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	t.Helper()
 	const recommendation = "1 site reaches everything on this server"
 	says("an open site is a recommendation", "/", recommendation)
-	says("the form", "/sites/new", "The network of the site is closed: it reaches the internet")
+	says("the form", "/sites/new", "Its network is closed: it reaches the internet")
 	create := func(domain string) url.Values {
 		return url.Values{"domain": {domain}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"}}
 	}

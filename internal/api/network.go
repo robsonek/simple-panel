@@ -48,6 +48,9 @@ type NetworkSpec struct {
 	Ports []ident.Port `json:",omitempty"`
 	// Networks never open this server itself, also if one of its addresses is in them.
 	Networks []NetworkAccess `json:",omitempty"`
+	// NoTarget: a closed site does not reach the application that it forwards requests to, which it does otherwise. Only the
+	// agent sets that in its record, see SiteApply.NoWiderNetwork. The next request without it ends it.
+	NoTarget bool `json:",omitempty"`
 }
 
 // NetworkAccess is an exception for a private network.
@@ -79,6 +82,42 @@ func (s NetworkSpec) Texts() (texts []string) {
 	return texts
 }
 
+// Covers reports whether an exception opens all that another one opens.
+func (n NetworkAccess) Covers(part NetworkAccess) bool {
+	if n.Port != nil && (part.Port == nil || *n.Port != *part.Port) {
+		return false
+	}
+	return n.Network.Bits() <= part.Network.Bits() && n.Network.Contains(part.Network.Addr())
+}
+
+// Within returns what of these settings opens no more than others do, and names for people what it has left out. The target of
+// a proxy site is not among them: the agent looks at all of it.
+func (s NetworkSpec) Within(limit NetworkSpec) (within NetworkSpec, wider []string) {
+	switch {
+	case !limit.Closed:
+		return s, nil
+	case !s.Closed:
+		return limit, []string{"everything"}
+	}
+	within.Closed = true
+	leftOut := NetworkSpec{Closed: true}
+	for _, port := range s.Ports {
+		if slices.Contains(limit.Ports, port) {
+			within.Ports = append(within.Ports, port)
+		} else {
+			leftOut.Ports = append(leftOut.Ports, port)
+		}
+	}
+	for _, access := range s.Networks {
+		if slices.ContainsFunc(limit.Networks, func(other NetworkAccess) bool { return other.Covers(access) }) {
+			within.Networks = append(within.Networks, access)
+		} else {
+			leftOut.Networks = append(leftOut.Networks, access)
+		}
+	}
+	return within, leftOut.Texts()
+}
+
 // openable are the networks that a closed site does not reach and that an exception can open. The others are this server
 // itself, link-local ones, at which clouds hand out secrets, and what no program connects to.
 var openable = []netip.Prefix{
@@ -90,6 +129,9 @@ var openable = []netip.Prefix{
 func (s NetworkSpec) Check() error {
 	if !s.Closed && len(s.Ports)+len(s.Networks) > 0 {
 		return errors.New("a site whose network is open reaches everything, so it has no exceptions")
+	}
+	if !s.Closed && s.NoTarget {
+		return errors.New("a site whose network is open reaches everything, so also its application")
 	}
 	if len(s.Ports)+len(s.Networks) > MaxNetworkExceptions {
 		return fmt.Errorf("the network of a site can have at most %d exceptions", MaxNetworkExceptions)

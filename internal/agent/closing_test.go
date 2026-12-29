@@ -591,6 +591,87 @@ func TestTheAgentChecksTheExceptions(t *testing.T) {
 	}
 }
 
+// Whoever turns a site off is not asked about its network. SSH sessions go on, so nothing of it may open.
+func TestASiteThatIsTurnedOffGetsNoWiderNetwork(t *testing.T) {
+	const kept = "Not opened in the network: "
+	for name, tt := range map[string]struct {
+		there, asked func(api.SiteSpec) api.SiteSpec
+		want         string // see reach
+		says         string // what is not opened, or ""
+	}{
+		"open": {func(s api.SiteSpec) api.SiteSpec { return closedSpec(s, ports(t, "25"), nil) }, func(s api.SiteSpec) api.SiteSpec { return s }, "closed 25", "everything"},
+		"a port more": {func(s api.SiteSpec) api.SiteSpec { return closedSpec(s, ports(t, "25"), nil) },
+			func(s api.SiteSpec) api.SiteSpec { return closedSpec(s, ports(t, "25", "3000"), nil) }, "closed 25", "port 3000 of this server"},
+		"a network more": {func(s api.SiteSpec) api.SiteSpec { return closedSpec(s, nil, nil) },
+			func(s api.SiteSpec) api.SiteSpec {
+				return closedSpec(s, nil, networks(t, "10.0.0.0/8", "10.1.0.5 5432"))
+			}, "closed", "10.0.0.0/8, 10.1.0.5 port 5432"},
+		"a larger network": {func(s api.SiteSpec) api.SiteSpec { return closedSpec(s, nil, networks(t, "10.0.0.5 5432")) },
+			func(s api.SiteSpec) api.SiteSpec { return closedSpec(s, nil, networks(t, "10.0.0.0/8")) }, "closed", "10.0.0.0/8"},
+		"a port less": {func(s api.SiteSpec) api.SiteSpec { return closedSpec(s, ports(t, "25", "3000"), nil) },
+			func(s api.SiteSpec) api.SiteSpec { return closedSpec(s, ports(t, "25"), nil) }, "closed 25", ""},
+		"closed":    {func(s api.SiteSpec) api.SiteSpec { return s }, func(s api.SiteSpec) api.SiteSpec { return closedSpec(s, nil, nil) }, "closed", ""},
+		"both open": {func(s api.SiteSpec) api.SiteSpec { return s }, func(s api.SiteSpec) api.SiteSpec { return s }, "open", ""},
+	} {
+		n := newNetKernel(t)
+		n.mustRequest(closedSpec(phpSite(t, "other.test"), nil, nil)) // so that there always are rules
+		spec := phpSite(t, "a.test")
+		n.mustRequest(tt.there(spec))
+		n.mustEnsure()
+		request := func(asked api.SiteSpec, noWider bool) (said []string) {
+			t.Helper()
+			if _, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: asked, Existing: true, NoWiderNetwork: noWider}, func(m string) { said = append(said, m) }); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			return said
+		}
+		off := tt.asked(spec)
+		off.Enabled = false
+		off.PHP = new(*spec.PHP)
+		off.PHP.MemoryMB++
+		for range 2 { // the panel sends a request again after a restart
+			said := strings.Join(request(off, true), "|")
+			if strings.Contains(said, kept+tt.says+". ") != (tt.says != "") || tt.says == "" && strings.Contains(said, kept) {
+				t.Errorf("%s: it says %s", name, said)
+			}
+			record, err := n.loadSpec(specPath(spec.Domain))
+			if err != nil || record.Enabled || record.PHP.MemoryMB != off.PHP.MemoryMB {
+				t.Errorf("%s: the rest is not there: %+v, %v", name, record, err)
+			} else if reachOf(record) != tt.want || len(record.Network.Networks) > 0 {
+				t.Errorf("%s: the record says %s, and %s", name, reachOf(record), record.Network.Texts())
+			} else if same := record.Fingerprint() == off.Fingerprint(); same != (tt.says == "") {
+				t.Errorf("%s: the panel sees no difference: %t", name, same)
+			}
+			n.mustEnsure() // as after a start of the agent
+			if got := n.reach(20001); got != tt.want {
+				t.Errorf("%s: the site is %s", name, got)
+			}
+		}
+		// Of an earlier panel, or with a code: all of it counts.
+		request(off, false)
+		if got, want := n.reach(20001), reachOf(&off); got != want {
+			t.Errorf("%s, without the field: %s, want %s", name, got, want)
+		}
+	}
+}
+
+// What a site had cannot be told then, so nothing opens.
+func TestNothingOpensWithARecordThatCannotBeRead(t *testing.T) {
+	n := newNetKernel(t)
+	spec := phpSite(t, "a.test")
+	n.mustRequest(closedSpec(spec, nil, nil))
+	n.mustEnsure()
+	n.write(specPath(spec.Domain), "{")
+	off := spec
+	off.Enabled = false
+	if _, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: off, Existing: true, NoWiderNetwork: true}, quiet); err == nil {
+		t.Error("it was applied")
+	}
+	if n.reach(20000) != "closed" || n.read(specPath(spec.Domain)) != "{" {
+		t.Errorf("the site is %s", n.reach(20000))
+	}
+}
+
 // What has not started while a site was open, has not waited for the rules.
 func TestAClosingIsNoWaiting(t *testing.T) {
 	n := newNetKernel(t)

@@ -669,7 +669,8 @@ func (s *server) networkRow(r *http.Request, site store.Site, row *overviewRow) 
 	}
 	if answer != nil && now.Differs {
 		row.add(now.Waits, isComing, texts.Of("sites_network.differs_waits"))
-		row.add(!now.Waits, isOdd, texts.Of("sites_network.differs_stays"))
+		row.add(!now.Waits && site.Spec.Enabled, isOdd, texts.Of("sites_network.differs_stays"))
+		row.add(!now.Waits && !site.Spec.Enabled, isOdd, texts.Of("sites_network.differs_off"))
 	}
 	if refused := newestRefusal(answer); refused != nil {
 		row.add(true, isCalm, texts.Of("sites_show.refused", "what", refused.Name, "time", refused.First))

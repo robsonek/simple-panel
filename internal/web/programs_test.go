@@ -2117,7 +2117,7 @@ func TestANewBeginningNamesThePrograms(t *testing.T) {
 	})
 	question := p.post(sitePath(site)+"/recreate", "version", fmt.Sprint(site.Version()))
 	wantText(t, "the question", question, "The cron jobs, SSH keys and programs that the panel still lists")
-	wantText(t, "a deletion", p.get(sitePath(site)+"/settings"), "with 0 cron jobs, 0 SSH keys and 1 program that are listed here.")
+	wantText(t, "a deletion", p.deletion(site), "with 0 cron jobs, 0 SSH keys and 1 program that are listed here.")
 }
 
 // Redis and programs share the questions that the agent answers at once.
