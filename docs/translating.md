@@ -61,6 +61,13 @@ The rules are in `internal/web/texts/plurals.go`. If yours is not there, add it,
 | `comma`, `semicolon` | What stands between the other things of a list. |
 | `sentences` | What stands between two sentences, which is a space in most languages. |
 | `thousands` | The sign in 1,240: a comma, a point, an apostrophe or a space at which no line ends (`\u00a0`, or the narrow `\u202f`). |
+| `thousands_from` | The least number that gets this sign: `1000`, `10000` if your language writes 1240 without one, or `never`. |
+| `decimal` | The sign in 1.5: a point or a comma. |
+| `size` | A size such as 1.2 GB, of its `{number}` and its `{unit}`. If your language has a space there, take one at which no line ends. |
+| `size_units` | Five units, separated by spaces: a byte and the four larger ones, such as `o Ko Mo Go To`. |
+| `size_unknown` | What stands in place of a size that is not known. |
+| `percent` | A share: `{number}%`, or with a space at which no line ends. |
+| `quoted` | A name in quotation marks, such as `„{words}”`: one mark on each side, and at most a space at which no line ends. The other texts have no marks around these names. |
 
 Digits are 0 to 9 in every language.
 
