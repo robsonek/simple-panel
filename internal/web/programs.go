@@ -29,8 +29,8 @@ import (
 // The server can have programs otherwise than the panel: a change has failed, or root has restored the site.
 // The pages say so, and nothing is settled without a word. So a form is only accepted if the panel and the
 // server still are as its page has shown them, see sitePrograms.version, and a request has only the program
-// that the form is about. To apply all of them again is a decision of its own, and the page says what it
-// changes.
+// that the form is about. To apply all of them again is a decision of its own, and the question before it says
+// what it changes.
 
 const (
 	programsVersionField = "programs_version" // see sitePrograms.version
@@ -44,7 +44,8 @@ const (
 	youngProgram = 2 * time.Minute
 
 	// recentError is how long after an error a program is not simply "Running". One that ends every few minutes has the
-	// server start it again and again, and is never "Broken".
+	// server start it again and again, and is never "Broken". The agent only tells when the last end was: if that was
+	// without an error, and the program has ended with some before, they can be from a moment earlier.
 	recentError = time.Hour
 
 	// stopAsking is the status with which htmx asks no more.
@@ -122,7 +123,21 @@ func (all sitePrograms) listed(name ident.ProgramName) *api.Program {
 // of a restore whose settings the panel has not got yet.
 func (all sitePrograms) settled() bool {
 	pending, _ := splitApply(all.list.Applied)
-	return pending == nil && all.site.Status() != store.SiteWorking && !all.site.Restored()
+	return pending == nil && siteAtRest(all.site)
+}
+
+// changing reports whether the job that is on its way is about a program. A difference is only a matter of time then, and for
+// all others it is one as before.
+func (all sitePrograms) changing(name ident.ProgramName) bool {
+	pending, _ := splitApply(all.list.Applied)
+	if pending == nil {
+		return false
+	}
+	var job api.ProgramsApply
+	if err := json.Unmarshal(pending.Payload, &job); err != nil {
+		return true
+	}
+	return slices.Contains(job.Remove, name) || slices.ContainsFunc(job.Programs, func(one api.Program) bool { return one.Name == name })
 }
 
 // count is how many programs the site has, in the panel or on the server.
@@ -170,9 +185,9 @@ func (row programRow) OnServer() bool { return row.present != nil }
 // programRow returns a program by its name. ok is false if neither the panel nor the server has it.
 func (s *server) programRow(all sitePrograms, name ident.ProgramName) (row programRow, ok bool) {
 	wanted, present := all.listed(name), all.onServer(name)
-	pending, _ := splitApply(all.list.Applied)
+	changing := all.changing(name)
 	switch {
-	case present != nil && (wanted == nil || pending == nil):
+	case present != nil && (wanted == nil || !changing):
 		row.Program = present.Program
 	case wanted != nil:
 		row.Program = *wanted
@@ -183,28 +198,20 @@ func (s *server) programRow(all sitePrograms, name ident.ProgramName) (row progr
 	row.Shown, row.Path = visible([]byte(row.Command)), fmt.Sprintf("/sites/%d/program/%s", all.site.ID, name)
 	row.Going = slices.Contains(all.list.Going, name)
 	row.runs = present != nil && present.Enabled && all.site.Spec.Enabled
-	missing := false
-	if all.silent == nil && all.settled() {
-		missing = present == nil
-		row.Halfway = present != nil && present.Unfinished
-		if wanted != nil && present != nil && *wanted != present.Program {
-			row.Differs = settingsBesides(*wanted, present.Program)
-		}
+	settled := siteAtRest(all.site) && !changing
+	row.Halfway = present != nil && present.Unfinished
+	unlike := present != nil && !row.Going && (wanted == nil || *wanted != present.Program)
+	if settled && unlike && wanted != nil {
+		row.Differs = settingsBesides(*wanted, present.Program)
 	}
-	red, orange, grey := "status-red", "status-orange", "status-secondary"
+	const red, orange, grey = "status-red", "status-orange", "status-secondary"
 	switch {
 	case present != nil:
 		row.Facts = describeProgram(*present, all.site.Spec.Enabled, s.now())
-		// The word is about the worst: what stops it or what it has ended with counts more than its settings.
-		switch harmless := row.Facts.State.Class == runsWell || present.State == api.ProgramRuns && row.Facts.State.Class != orange; {
-		case harmless && row.Halfway:
-			row.Facts.State = statusLabel{texts.Of("sites_programs.not_finished"), orange}
-		case harmless && row.Differs != nil:
-			row.Facts.State = statusLabel{texts.Of("sites_programs.other_settings"), orange}
-		}
+		row.Facts.worst(programView{going: row.Going, halfway: row.Halfway, unlike: unlike && (wanted != nil || !settled), changing: changing, settled: settled})
 	case all.silent != nil:
 		row.Facts = programFacts{Name: name.String(), State: statusLabel{texts.Of("sites_programs.not_known"), orange}}
-	case missing:
+	case settled:
 		row.Facts = programFacts{Name: name.String(), State: statusLabel{texts.Of("sites_programs.not_on_server"), red}}
 	default:
 		row.Facts = programFacts{Name: name.String(), State: statusLabel{texts.Of("sites_programs.not_on_server"), grey}}
@@ -212,15 +219,15 @@ func (s *server) programRow(all sitePrograms, name ident.ProgramName) (row progr
 	return row, true
 }
 
-// rows returns all programs, those of the panel and those that only the server has. While something is
-// being applied, one of the latter is only a matter of time.
+// rows returns all programs, those of the panel and those that only the server has. While one of the latter
+// is being deleted, or the site is changed, that is only a matter of time.
 func (s *server) programRows(all sitePrograms) (listed, unlisted []programRow) {
 	for _, one := range all.list.Programs {
 		row, _ := s.programRow(all, one.Name)
 		listed = append(listed, row)
 	}
 	for _, one := range all.server {
-		if row, _ := s.programRow(all, one.Name); row.Unlisted && all.settled() {
+		if row, _ := s.programRow(all, one.Name); row.Unlisted && siteAtRest(all.site) && !(row.Going && all.changing(one.Name)) {
 			unlisted = append(unlisted, row)
 		}
 	}
@@ -354,23 +361,65 @@ const runsWell = "status-green"
 
 // programFacts says how a program is, for the block "program-facts".
 type programFacts struct {
-	Name    string
-	State   statusLabel
-	Since   time.Time  // or zero, also where it would only be the time of the last attempt
-	Until   time.Time  // when it has to be finished, or zero
-	Memory  string     // or ""
-	Ended   texts.Text // how it has ended without being asked, or nil
-	Usual   bool       // that is no reason to look at it now
-	Notes   []texts.Text
-	Apart   bool // see api.Program
-	Trouble *programBar
+	Name   string
+	State  statusLabel
+	Also   texts.Text   // what State would say if nothing worse was true, or nil
+	Since  time.Time    // or zero, also where it would only be the time of the last attempt
+	Until  time.Time    // when it has to be finished, or zero
+	Memory string       // or ""
+	Ended  []texts.Text // how it has ended without being asked
+	Lately bool         // with an error, as far as is known: a reason to look at it now
+	Notes  []texts.Text
+	Apart  bool // see api.Program
 
+	Trouble  *programBar
 	Replaces bool // it takes the place of the one on the page
+}
+
+// programView is what the panel knows about a program besides what the agent tells.
+type programView struct {
+	going    bool // it was to be deleted
+	halfway  bool // its last change was not finished
+	unlike   bool // the panel wants something else than the server has
+	changing bool // the job that is on its way is about it
+	settled  bool // no job changes it or its site, and the panel has the settings of the site
+}
+
+// worst gives the program the word that counts most, if something is true that the one of the agent hides. That one is said
+// beside it. What does not run at all, and what somebody has to look into, stays as it is: everything else has a sentence of
+// its own in the row.
+func (f *programFacts) worst(view programView) {
+	const orange, blue = "status-orange", "status-blue"
+	var word statusLabel
+	switch {
+	case f.State.Class == "status-red":
+		return
+	case view.going && view.changing:
+		word = statusLabel{texts.Of("sites_programs.word_being_deleted"), blue}
+	case view.going:
+		word = statusLabel{texts.Of("sites_programs.word_not_deleted"), orange}
+	case f.State.Class == orange:
+		return
+	case f.Lately:
+		word = statusLabel{texts.Of("sites_programs.ended_lately"), orange}
+	case view.halfway:
+		word = statusLabel{texts.Of("sites_programs.not_finished"), orange}
+	case view.unlike && view.changing:
+		word = statusLabel{texts.Of("sites_programs.being_changed"), blue}
+	case view.unlike && view.settled:
+		word = statusLabel{texts.Of("sites_programs.other_settings"), orange}
+	case view.unlike: // a job changes the site, or its settings are still in a backup
+		word = statusLabel{texts.Of("sites_programs.not_known"), orange}
+	default:
+		return
+	}
+	f.State, f.Also = word, f.State.Label.(texts.Text)
 }
 
 // programBar is a program that does not do its work, on top of the tab: with a button to start it, or the way to
 // what it has written.
 type programBar struct {
+	Name        string
 	Title, Text texts.Text
 	Path        string // of the page of the program
 	Restart     bool
@@ -389,7 +438,7 @@ func (s *server) programBars(all sitePrograms, state programsState) programBars 
 	bars := programBars{Version: state.Version, Closed: state.Closed()}
 	for _, one := range all.server {
 		if row, _ := s.programRow(all, one.Name); row.Facts.Trouble != nil && !row.Going {
-			row.Facts.Trouble.Path = row.Path
+			row.Facts.Trouble.Name, row.Facts.Trouble.Path = row.Name.String(), row.Path
 			bars.Bars = append(bars.Bars, *row.Facts.Trouble)
 		}
 	}
@@ -429,37 +478,35 @@ func howItEnded(end api.ProgramEnd) texts.Text {
 	return texts.Of("sites_programs.with_code", "code", end.ExitCode)
 }
 
-// endsOfProgram says how often a program has ended with an error, and how the last time.
-func endsOfProgram(status api.ProgramStatus) texts.Text {
+// endsOfProgram says how often a program has ended with an error, and how the last time. lately is whether an error can have
+// been within the last hour: nobody knows when the others were than the last end.
+func endsOfProgram(status api.ProgramStatus, now time.Time) (ends []texts.Text, lately bool) {
 	last := status.LastEnd
+	known := last != nil && !last.At.IsZero()
+	lately = (withError(last) || status.Crashes > 0) && (!known || now.Sub(last.At) < recentError)
 	switch {
-	case last != nil && last.At.IsZero():
-		last = nil
-	case last != nil && !withError(last) && status.Crashes > 0:
-		last = nil // the errors count more
-	}
-	switch {
-	case status.Crashes > 0 && last != nil:
-		return texts.Of("sites_programs.crashes_last", "n", status.Crashes, "time", last.At, "how", howItEnded(*last))
+	case known && withError(last) && status.Crashes > 0:
+		return []texts.Text{texts.Of("sites_programs.crashes_last", "n", status.Crashes, "time", last.At, "how", howItEnded(*last))}, lately
+	case status.Crashes > 0 && lately:
+		ends = append(ends, texts.Of("sites_programs.crashes_when", "n", status.Crashes))
 	case status.Crashes > 0:
-		return texts.Of("sites_programs.crashes", "n", status.Crashes)
-	case last != nil:
-		return texts.Of("sites_programs.last_end", "time", last.At, "how", howItEnded(*last))
+		ends = append(ends, texts.Of("sites_programs.crashes", "n", status.Crashes))
 	}
-	return nil
+	if known {
+		ends = append(ends, texts.Of("sites_programs.last_end", "time", last.At, "how", howItEnded(*last)))
+	}
+	return ends, lately
 }
 
 func withError(end *api.ProgramEnd) bool { return end != nil && (end.ExitCode != 0 || end.Signal != 0) }
 
-// describeProgram says how a program is. "Running" in green is only one that goes on: whatever ends and is started again
-// has another word, or it would look calm between two errors. TestCalmWordOfPrograms goes through all that the agent tells.
+// describeProgram says how a program is by what the agent tells, and worst what else counts. "Running" in green is only one
+// that goes on: whatever ends and is started again has another word, or it would look calm between two errors.
+// TestCalmWordOfPrograms goes through all that the agent tells.
 func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) programFacts {
 	const red, orange, blue, grey = "status-red", "status-orange", "status-blue", "status-secondary"
-	facts := programFacts{Name: status.Name.String(), Since: status.Since, Apart: status.Apart, Ended: endsOfProgram(status)}
-	recently := func(limit time.Duration) bool {
-		return status.LastEnd != nil && (status.LastEnd.At.IsZero() || now.Sub(status.LastEnd.At) < limit)
-	}
-	facts.Usual = !withError(status.LastEnd) || !recently(recentError)
+	facts := programFacts{Name: status.Name.String(), Since: status.Since, Apart: status.Apart}
+	facts.Ended, facts.Lately = endsOfProgram(status, now)
 	if status.MemoryBytes > 0 {
 		facts.Memory = humanSize(status.MemoryBytes)
 	}
@@ -473,9 +520,9 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) 
 		switch {
 		case status.PauseUnknown:
 			label(texts.Of("sites_programs.not_known_now"), orange, texts.Of("sites_programs.why_not_known"))
-		case withError(status.LastEnd) && recently(recentError):
+		case facts.Lately:
 			label(texts.Of("sites_programs.running_again"), orange)
-		case recently(youngProgram) && status.LastEnd.Signal == 0:
+		case status.LastEnd != nil && now.Sub(status.LastEnd.At) < youngProgram:
 			label(texts.Of("sites_programs.started_again"), blue, texts.Of("sites_programs.ended_itself"))
 		default:
 			label(texts.Of("sites_programs.running"), runsWell)
@@ -492,13 +539,15 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) 
 		switch {
 		case status.LastEnd == nil:
 			label(texts.Of("sites_programs.about_to_start"), blue)
+		case !withError(status.LastEnd) && facts.Lately:
+			label(texts.Of("sites_programs.starts_again"), orange, texts.Of("sites_programs.ended_itself"))
 		case !withError(status.LastEnd):
 			label(texts.Of("sites_programs.starts_again"), blue, texts.Of("sites_programs.ended_itself"))
 		default:
 			label(texts.Of("sites_programs.starts_again"), orange, texts.Of("sites_programs.ended_with_error"))
 		}
 	case api.ProgramBroken:
-		facts.Since, facts.Usual = time.Time{}, false
+		facts.Since, facts.Lately = time.Time{}, true
 		label(texts.Of("sites_programs.broken"), red, texts.Of("sites_programs.why_broken"))
 		if status.LastEnd == nil {
 			facts.Notes = []texts.Text{texts.Of("sites_programs.why_not_started")}
@@ -507,11 +556,13 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) 
 	default:
 		switch {
 		case wanted && status.Restoring:
+			facts.Lately = false // it stands still, and whoever starts it looks at it then
 			label(texts.Of("sites_programs.stopped_for_restore"), blue, texts.Of("sites_programs.why_restore"))
 		case wanted:
 			label(texts.Of("sites_programs.does_not_run"), red, texts.Of("sites_programs.why_stopped"))
 			facts.Trouble = &programBar{Title: texts.Of("sites_programs.is_stopped", "name", status.Name), Text: texts.Of("sites_programs.is_stopped_text"), Restart: true}
 		default:
+			facts.Lately = false
 			label(texts.Of("sites_programs.off"), grey)
 		}
 	}
@@ -683,6 +734,7 @@ type programsState struct {
 	Pending *store.Job // that applies the programs and has not ended
 	Failed  *store.Job // the one that applied them last, if it did not succeed
 	Reapply bool       // applying the programs again would help
+	HasAll  bool       // or it only finishes what was cut off, because the server has all of them
 	Wait    string     // to poll while Pending
 	Poll    string     // where the facts are loaded from again, "" if nothing changes soon
 }
@@ -709,6 +761,7 @@ func (s *server) programsState(r *http.Request, all sitePrograms) programsState 
 	state.Reapply = state.Failed != nil || slices.ContainsFunc(all.list.Programs, func(wanted api.Program) bool {
 		return all.silent == nil && all.settled() && !asWanted(wanted, all.onServer(wanted.Name))
 	})
+	state.HasAll = all.silent == nil && len(all.changes()) == 0
 	return state
 }
 
@@ -1121,10 +1174,12 @@ func (s *server) prepareProgramChange(w http.ResponseWriter, r *http.Request) (d
 	if row.present != nil && row.present.Unfinished {
 		description += "\n" + inQuestion(unfinishedProgram)
 	}
-	if row.present != nil && row.present.State != api.ProgramOff && row.present.State != api.ProgramPaused {
+	if row.state() == api.ProgramPausing {
+		description += "\n" + inQuestion(texts.Of("sites_programs.ask_pausing"))
+	} else if row.present != nil && row.present.State != api.ProgramOff && row.present.State != api.ProgramPaused {
 		description += "\nThe present one may first finish what it is doing."
 	}
-	if isPaused(row.present) {
+	if row.state() == api.ProgramPaused {
 		description += "\nIt is paused with the command \"simple-panel program stop\". So it starts only once the site ends that, or once somebody restarts it here."
 	}
 	return description, true, nil
@@ -1157,8 +1212,8 @@ func (row programRow) begins(site store.Site) bool {
 	return isPaused(row.present) || row.needsCode(row.Program, site)
 }
 
-// prepareProgramRestart says what a restart cuts off, or what it starts. One that waits for its next start has nothing to
-// lose.
+// prepareProgramRestart says what a restart cuts off, or what it starts. One that waits for its next start, or that finishes its
+// work already, loses nothing by it.
 func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	all, row, ok, err := s.programAction(w, r)
 	if !ok || !row.CanRestart() {
@@ -1166,16 +1221,30 @@ func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (
 	}
 	begins := row.begins(all.site)
 	visitOf(r).needsCode = begins
+	name, domain := row.Name, all.site.Spec.Domain
+	var sentences []texts.Text // about what is at work now
+	switch row.state() {
+	case api.ProgramRuns:
+		sentences = append(sentences, texts.Of("sites_programs.ask_work", "n", row.StopMinutes))
+	case api.ProgramFinishing:
+		sentences = append(sentences, texts.Of("sites_programs.ask_finishes_already"))
+	case api.ProgramPausing:
+		sentences = append(sentences, texts.Of("sites_programs.ask_ends_pausing", "n", row.StopMinutes))
+	case api.ProgramPaused:
+		sentences = append(sentences, texts.Of("sites_programs.ask_ends_pause"))
+	}
+	if row.present.PauseUnknown {
+		sentences = append(sentences, texts.Of("sites_programs.ask_pause_unknown"))
+	}
 	switch {
 	case !begins && row.state() != api.ProgramRuns:
 		return "", true, nil
 	case !begins:
-		return fmt.Sprintf("This restarts the program %s of %s. It may first finish what it is doing, for which it has %s. What is not done by then is cut off.",
-			row.Name, all.site.Spec.Domain, counted(row.StopMinutes, "minute")), true, nil
+		return inQuestion(append([]texts.Text{texts.Of("sites_programs.ask_restart", "name", name, "site", domain)}, sentences...)...), true, nil
 	}
-	description = fmt.Sprintf("This starts the program %s of %s again. %s.\n%s", row.Name, all.site.Spec.Domain, runsAs(row.Program, all.site), programWords(row.Program))
-	if isPaused(row.present) {
-		description += "\nIt is paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pause."
+	description = fmt.Sprintf("This starts the program %s of %s again. %s.\n%s", name, domain, runsAs(row.Program, all.site), programWords(row.Program))
+	if len(sentences) > 0 {
+		description += "\n" + inQuestion(sentences...)
 	}
 	return description, true, nil
 }
