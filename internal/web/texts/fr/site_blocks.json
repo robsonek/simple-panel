@@ -66,7 +66,7 @@
   "field_proxy": "Transmettre les requêtes à",
   "proxy_target_hint": "Schéma, hôte et port, par exemple `http://127.0.0.1:3000`. Une application sur ce serveur doit tourner comme un service à part, sur un port inférieur à 32768. [Ce qu’il lui faut](more)",
   "field_any_certificate": "Accepter n’importe quel certificat",
-  "any_certificate_hint": "Seulement pour une cible en `https` à laquelle vous faites confiance et qui n’a pas de certificat valable, par exemple un certificat autosigné.",
+  "any_certificate_hint": "Seulement pour une cible en `https` à laquelle vous faites confiance et qui n’a pas de certificat valide, par exemple un certificat autosigné.",
   "no_versions_known": "{reason} On ne sait donc pas quelles versions de PHP sont installées.",
   "no_versions": "Aucune version de PHP n’est installée sur ce serveur.",
   "not_installed": "{version} (non installée)",
