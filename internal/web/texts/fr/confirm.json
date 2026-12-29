@@ -44,7 +44,7 @@
   "do_remove_php": "Désinstaller PHP",
   "do_remove_redis": "Retirer Redis",
   "do_remove_the_exception": "Retirer l’exception",
-  "do_remove_the_extension": "Retirer l’extension",
+  "do_remove_the_extension": "Désinstaller l’extension",
   "do_remove_the_passkey": "Supprimer la clé d’accès",
   "do_remove_the_password_of_the_site": "Retirer le mot de passe du site",
   "do_restart_the_program": "Redémarrer le programme",

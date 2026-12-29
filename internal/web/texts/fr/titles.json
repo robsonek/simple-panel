@@ -40,7 +40,7 @@
   "php_repair": "Réparer PHP {version}",
   "php_remove": "Désinstaller PHP {version}",
   "extension_add": "Ajouter l’extension {name} à PHP {version}",
-  "extension_remove": "Retirer l’extension {name} de PHP {version}",
+  "extension_remove": "Désinstaller l’extension {name} de PHP {version}",
   "php_limits": "Modifier les limites PHP de {site}",
   "program_add": "Ajouter le programme {name} à {site}",
   "program_take_over": "Reprendre le programme {name} de {site}",
