@@ -127,6 +127,12 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	if home := p.get("/"); strings.Contains(home.text(), "not as usual") || !strings.Contains(home.text(), "Remote: the last backup did not succeed. No route.") {
 		t.Errorf("failed: %s", home.text())
 	}
+	// A site of which files are missing is one thing, and that nobody gets into it over SSH is another.
+	p = calmBackups(t)
+	p.backups.Places[1].Sites[0].Note, p.status.SSH.ShutOut = "2 files", []ident.Domain{domain("a.example")}
+	if got := shownOn(p.get("/")); !slices.Equal(got, []string{"warning Nobody can log in to a.example over SSH", "warning Something about the backups is not as usual"}) {
+		t.Errorf("%q", got)
+	}
 	// A new backup that is on its way needs nobody.
 	p = calmBackups(t)
 	for i := range p.backups.Places {

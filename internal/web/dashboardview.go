@@ -180,6 +180,7 @@ func (h *health) notes(firewall firewallFact, now time.Time) []warning {
 	if h.Backups == nil || !h.Backups.Ready {
 		return notes
 	}
+	aboutSites := h.worstAbout(func(w warning) bool { return strings.HasPrefix(w.Key, "backup-") && h.namesSites(w) }) != ""
 	var odd []texts.Text
 	for _, p := range h.Backups.Places {
 		if h.worstAbout(func(w warning) bool { return strings.HasPrefix(w.Key, "backup-") && slices.Contains(w.Names, p.Name) }) != "" {
@@ -187,7 +188,7 @@ func (h *health) notes(firewall firewallFact, now time.Time) []warning {
 		}
 		var words []texts.Text
 		for _, state := range h.placeStates(p, now) {
-			if state.Class == "status-orange" && !(state.ByItself || state.OfSites && h.worstAbout(h.namesSites) != "") {
+			if state.Class == "status-orange" && !(state.ByItself || state.OfSites && aboutSites) {
 				words = append(words, state.Label.(texts.Text))
 			}
 		}
