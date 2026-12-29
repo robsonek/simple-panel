@@ -22,6 +22,10 @@ type Candidate struct {
 // Upstream is the version without what Debian adds to it, or "".
 func (c Candidate) Upstream() string { return upstream(c.Version) }
 
+// FromSury reports whether it is a package of packages.sury.org, which says so in each version. Debian has one of the same name, of
+// which that repository has no file.
+func (c Candidate) FromSury() bool { return strings.Contains(c.Version, "+debsuryorg") }
+
 // Candidates returns those of these packages that apt knows, by name.
 func Candidates(ctx context.Context, r sysrun.Runner, pkgs ...string) (map[string]Candidate, error) {
 	if err := checkPackageNames(pkgs); err != nil {

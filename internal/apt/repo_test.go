@@ -553,7 +553,7 @@ Version: 8.5.14-2
 		return sysrun.Result{Stdout: shown}, nil
 	}}
 	found, err := Candidates(t.Context(), r, "php7.4-common", "php8.0-common")
-	if err != nil || len(found) != 2 || found["php7.4-common"].Upstream() != "7.4.33" || found["php8.6-common"].Upstream() != "8.6.0~rc1" ||
+	if err != nil || len(found) != 2 || !found["php7.4-common"].FromSury() || (Candidate{Version: "8.4.16-1~deb13u1"}).FromSury() || found["php7.4-common"].Upstream() != "7.4.33" || found["php8.6-common"].Upstream() != "8.6.0~rc1" ||
 		found["php7.4-common"].File != "pool/main/p/php7.4/php7.4-common_7.4.33-44+debsuryorg13.1+1_amd64.deb" {
 		t.Errorf("%+v, %v", found, err)
 	}

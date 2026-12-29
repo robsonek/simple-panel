@@ -73,7 +73,7 @@ func (a *Agent) findBuilds(ctx context.Context) error {
 		if build.Version != c.Version {
 			build = phpBuild{Version: c.Version}
 		}
-		if build.Built.IsZero() && altered == "" {
+		if build.Built.IsZero() && altered == "" && c.FromSury() {
 			if build.Built, err = a.packages.built(ctx, c); err != nil {
 				failed = append(failed, err)
 			}

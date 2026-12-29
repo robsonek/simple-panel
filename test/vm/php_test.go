@@ -178,7 +178,7 @@ func checkDaysOfPackages(t *testing.T) {
 	t.Helper()
 	const installed, old = "php8.2-common", "php7.4-common"
 	found, err := apt.Candidates(t.Context(), sysrun.Exec{}, installed, old, "php9.9-common")
-	if err != nil || len(found) != 2 {
+	if err != nil || len(found) != 2 || !found[installed].FromSury() || !found[old].FromSury() {
 		t.Fatalf("%+v, %v", found, err)
 	}
 	list, err := call[api.PHPList](t, api.OpPHPList, struct{}{})

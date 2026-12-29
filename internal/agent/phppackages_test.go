@@ -91,7 +91,7 @@ func TestTheDayOfEachPackageOfPHP(t *testing.T) {
 	}
 	// Whoever has left the repository does not want it to be asked. What is known stays.
 	s.altered["sury"], s.built["74b"] = "/etc/apt/sources.list.d/simple-panel-sury.sources", old
-	s.found["php8.6-common"] = apt.Candidate{Version: "8.6.2-1", File: "862"}
+	s.found["php8.6-common"] = apt.Candidate{Version: "8.6.2-1+debsuryorg13.1+1", File: "862"}
 	look()
 	same("another repository", map[string]api.PHPPackage{"7.4": {Version: "7.4.33"}, "8.4": {Version: "8.4.28"}, "8.6": {Version: "8.6.2"}})
 	delete(s.altered, "sury")
@@ -106,6 +106,10 @@ func TestTheDayOfEachPackageOfPHP(t *testing.T) {
 	if err := s.tendUpdates(t.Context()); err != nil || !slices.Equal(s.askedAbout, []string{"862"}) {
 		t.Errorf("the look by itself has asked about %q, %v", s.askedAbout, err)
 	}
+	// Somebody has kept the repository, and takes this version from Debian: its file is not there.
+	s.found["php8.6-common"] = apt.Candidate{Version: "8.6.2-1~deb13u1", File: "debian"}
+	look()
+	same("a version of Debian", map[string]api.PHPPackage{"7.4": {Version: "7.4.33"}, "8.4": {Version: "8.4.28"}, "8.6": {Version: "8.6.2"}})
 	// Without the repository nothing is known of what can be installed.
 	s.found = nil
 	look()
@@ -115,7 +119,7 @@ func TestTheDayOfEachPackageOfPHP(t *testing.T) {
 // A repository that does not answer holds a look up once, and not once for each version.
 func TestARepositoryThatDoesNotSayTheDays(t *testing.T) {
 	s := newUpdates(t)
-	s.found = map[string]apt.Candidate{"php7.4-common": {Version: "7.4.33-1", File: "74"}, "php8.2-common": {Version: "8.2.37-1", File: "82"}}
+	s.found = map[string]apt.Candidate{"php7.4-common": {Version: "7.4.33-1+debsuryorg13.1+1", File: "74"}, "php8.2-common": {Version: "8.2.37-1+debsuryorg13.1+1", File: "82"}}
 	synctest.Test(t, func(t *testing.T) {
 		s.packages.built = func(ctx context.Context, _ apt.Candidate) (time.Time, error) {
 			<-ctx.Done()
@@ -127,7 +131,7 @@ func TestARepositoryThatDoesNotSayTheDays(t *testing.T) {
 			t.Errorf("it took %s", took)
 		}
 	})
-	if record, err := s.loadUpdates(); err != nil || record.PHP["7.4"].Version != "7.4.33-1" || record.PHP["8.2"].Version != "8.2.37-1" {
+	if record, err := s.loadUpdates(); err != nil || record.PHP["7.4"].Version != "7.4.33-1+debsuryorg13.1+1" || record.PHP["8.2"].Version != "8.2.37-1+debsuryorg13.1+1" {
 		t.Errorf("%+v, %v", record.PHP, err)
 	}
 }
