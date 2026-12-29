@@ -71,8 +71,8 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 		return s.renderLogin(w, r, status, loginForm{Login: typed, Error: message})
 	}
 	s.audit(r, actor(account), "login", actor(account), resultOK)
-	s.knowBrowser(w, r, account)
 	http.SetCookie(w, cookie)
+	s.knowBrowser(w, r, account)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 	return nil
 }
