@@ -547,8 +547,18 @@ func TestCronStatus(t *testing.T) {
 		t.Errorf("output of 4: %d bytes, %v", len(out.Output), err)
 	}
 	out, err = s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil)
-	if err != nil || string(out.Output) != "output of 1" || !out.Running || out.Zone == "" {
+	if err != nil || string(out.Output) != "output of 1" || !out.Running || out.Zone == "" || !out.AllRead {
 		t.Errorf("output of 1: %q %+v, %v", out.Output, out, err)
+	}
+	// Without the file there is no output. What the site has made unreadable is something else.
+	log := s.at(filepath.Join("/var/www", spec.Domain.String(), api.CronLogFile(1, 0)))
+	s.mustDo(errors.Join(os.Remove(log), os.Mkdir(log, 0o755)))
+	if out, err = s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil); err != nil || out.AllRead {
+		t.Errorf("unreadable: %+v, %v", out, err)
+	}
+	s.mustDo(os.Remove(log))
+	if out, err = s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil); err != nil || !out.AllRead || len(out.Output) > 0 {
+		t.Errorf("without the file: %+v, %v", out, err)
 	}
 	if _, err := s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 9}, nil); err == nil {
 		t.Error("output of a job that does not exist")

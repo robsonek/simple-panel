@@ -4,18 +4,17 @@
 {{$form := .Tab.Form -}}
 <section class="card" aria-labelledby="logs-title">
   <div class="card-body">
-    <h2 id="logs-title">Logs</h2>
+    <h2 id="logs-title">{{text "sites_logs.title"}}</h2>
     <form class="log-form" method="get" action="/sites/{{.ID}}/logs">
-      {{template "select" (args "name" "kind" "label" "Log" "options" $form.Kinds)}}
-      {{template "field" (args "name" "contains" "label" "Only lines with this text" "value" $form.Contains "maxlength" 200 "autocomplete" "off" "optional" true "error" $form.Errors.contains
-        "hint" "Exactly as it is in the file. Signs such as ␛ stand for control characters, which cannot be looked for.")}}
-      {{template "select" (args "name" "lines" "label" "Lines" "options" $form.LineOptions)}}
-      <div class="mb-3"><button class="btn btn-primary">Refresh</button></div>
+      {{template "select" (args "name" "kind" "label" (text "sites_logs.log") "options" $form.Kinds)}}
+      {{template "field" (args "name" "contains" "label" (text "sites_logs.contains") "value" $form.Contains "maxlength" 200 "autocomplete" "off" "optional" true "error" $form.Errors.contains "hint" (text "sites_logs.contains_hint"))}}
+      {{template "select" (args "name" "lines" "label" (text "sites_logs.how_many") "options" $form.LineOptions)}}
+      <div class="mb-3"><button class="btn btn-primary">{{text "sites_logs.refresh"}}</button></div>
     </form>
     {{if not $form.Errors.contains -}}
     {{template "log-live" (args "refresh" .Tab.Refresh "view" .Tab.View)}}
     {{- end}}
-    <p class="form-hint mt-3">The newest line is the last one. The server keeps 14 older files in <code>{{.Tab.Dir}}</code>, one for each day or 100 MB. The user of this site can read them over <a href="/sites/{{.ID}}/ssh">SFTP</a>.</p>
+    <p class="form-hint mt-3">{{text "sites_logs.older" "dir" .Tab.Dir "ssh" (printf "/sites/%d/ssh" .ID)}}</p>
   </div>
 </section>
 {{- end}}

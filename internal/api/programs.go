@@ -165,4 +165,6 @@ type ProgramEnd struct {
 type ProgramOutput struct {
 	ProgramStatus
 	Output []byte // at most ProgramOutputLimit bytes, whatever the program wrote
+	// AllRead: see LogTail. The log belongs to the site.
+	AllRead bool
 }

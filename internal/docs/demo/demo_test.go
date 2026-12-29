@@ -258,7 +258,7 @@ var shown = map[string][2]string{
 	"backups_restore":   {"backups-restore-old.example.com.html", "The server does not have this site. A backup brings all of it back"},
 	"dashboard":         {"index.html", "Last jobs"},
 	"firewall":          {"firewall.html", "Ports of the server"},
-	"job":               {"jobs-1.html", "Times are in UTC."},
+	"job":               {"jobs-1.html", "Time zone: UTC"},
 	"jobs":              {"jobs.html", "Install PHP 8.4"},
 	"php":               {"php.html", "A new version begins without the extensions"},
 	"server":            {"server.html", "Automatic updates: on for everything"},

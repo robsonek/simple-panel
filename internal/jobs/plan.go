@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -14,9 +13,9 @@ import (
 // api.LongRunning run next to them. A job waits for an earlier one if both need the same thing
 // and one of them needs it alone.
 
-// maxLong is how many jobs of api.LongRunning run at the same time. Each can need as much of
+// MaxLong is how many jobs of api.LongRunning run at the same time. Each can need as much of
 // the memory and of the disk as a restore.
-const maxLong = 4
+const MaxLong = 4
 
 // need is something that a job needs, alone or together with others.
 type need struct {
@@ -93,9 +92,28 @@ func long(job store.Job) bool {
 
 // Wait says for which other job a job waits, and why.
 type Wait struct {
-	For store.Job
-	Why string // a sentence
+	For   store.Job
+	Why   Reason
+	About string // the domain or the version that both are about, for SameSite and SameVersion
 }
+
+// Reason is why a job waits for another one. The page of the job has a sentence for each.
+type Reason string
+
+const (
+	SameSite       Reason = "site"
+	SameVersion    Reason = "version"     // of PHP
+	RunsAlone      Reason = "alone"       // one of them, such as a restart of the server
+	StopsDatabases Reason = "databases"   // which one of them needs
+	OnePackageJob  Reason = "packages"    // changes them, and no service is restarted meanwhile
+	PHPIsUpdated   Reason = "php"         // so nothing starts with it
+	SameEmail      Reason = "email"       // for Let's Encrypt
+	OneChange      Reason = "one change"  // at a time
+	EnoughLongOnes Reason = "enough long" // see MaxLong
+)
+
+// Reasons has all of them.
+var Reasons = []Reason{SameSite, SameVersion, RunsAlone, StopsDatabases, OnePackageJob, PHPIsUpdated, SameEmail, OneChange, EnoughLongOnes}
 
 // plan returns the waiting jobs that can start now, and for each of the others what it waits
 // for. unfinished are all jobs that wait or run, the oldest first.
@@ -132,7 +150,7 @@ func blockedBy(needed map[int64][]need, job store.Job, before []store.Job) (Wait
 		for _, mine := range needed[job.ID] {
 			for _, theirs := range needed[other.ID] {
 				if mine.what == theirs.what && (mine.alone || theirs.alone) {
-					return Wait{other, because(mine.what)}, true
+					return because(other, mine.what), true
 				}
 			}
 		}
@@ -144,26 +162,26 @@ func blockedBy(needed map[int64][]need, job store.Job, before []store.Job) (Wait
 func noRoom(job store.Job, running []store.Job) (Wait, bool) {
 	same := slices.DeleteFunc(slices.Clone(running), func(other store.Job) bool { return long(other) != long(job) })
 	if !long(job) && len(same) > 0 {
-		return Wait{same[0], "The server makes one change at a time."}, true
+		return Wait{For: same[0], Why: OneChange}, true
 	}
-	if long(job) && len(same) >= maxLong {
-		return Wait{same[0], fmt.Sprintf("At most %d jobs that can take long run at the same time.", maxLong)}, true
+	if long(job) && len(same) >= MaxLong {
+		return Wait{For: same[0], Why: EnoughLongOnes}, true
 	}
 	return Wait{}, false
 }
 
-func because(what string) string {
+func because(other store.Job, what string) Wait {
 	if site, ok := strings.CutPrefix(what, needSite); ok {
-		return "Both are about " + site + "."
+		return Wait{other, SameSite, site}
 	}
 	if version, ok := strings.CutPrefix(what, needVersion); ok {
-		return "Both are about PHP " + version + "."
+		return Wait{other, SameVersion, version}
 	}
-	return map[string]string{
-		needServer:    "One of them has to run alone, such as a restart of the server.",
-		needDatabases: "One of them needs MariaDB, which the other one can stop.",
-		needPackages:  "Packages can only be changed by one job, and no service is restarted meanwhile.",
-		needPHP:       "The packages of PHP are being updated.",
-		needEmail:     "Both change the e-mail address for Let's Encrypt.",
-	}[what]
+	return Wait{For: other, Why: map[string]Reason{
+		needServer:    RunsAlone,
+		needDatabases: StopsDatabases,
+		needPackages:  OnePackageJob,
+		needPHP:       PHPIsUpdated,
+		needEmail:     SameEmail,
+	}[what]}
 }

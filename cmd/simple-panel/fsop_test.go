@@ -133,7 +133,7 @@ func TestFsopWritesAndReads(t *testing.T) {
 func TestFsopReadsSeveralFiles(t *testing.T) {
 	s, root, site := newSite(t)
 	files := []string{"one", "missing", "link", "fifo", "empty", "long"}
-	if got, err := s.ReadTails(t.Context(), "d", files, 5); err != nil || len(got) != len(files) || slices.ContainsFunc(got, func(b []byte) bool { return b != nil }) {
+	if got, unread, err := s.ReadTails(t.Context(), "d", files, 5); err != nil || len(got) != len(files) || slices.Contains(unread, true) || slices.ContainsFunc(got, func(b []byte) bool { return b != nil }) {
 		t.Errorf("without the directory: %q, %v", got, err)
 	}
 	dir := filepath.Join(site, "d")
@@ -148,9 +148,13 @@ func TestFsopReadsSeveralFiles(t *testing.T) {
 	if err := errors.Join(os.Symlink("../../secret", filepath.Join(dir, "link")), syscall.Mkfifo(filepath.Join(dir, "fifo"), 0o644)); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.ReadTails(t.Context(), "d", files, 5)
+	got, unread, err := s.ReadTails(t.Context(), "d", files, 5)
 	if want := `["a\n-\n" "" "" "" "" "56789"]`; err != nil || fmt.Sprintf("%q", got) != want || got[1] != nil || got[2] != nil || got[3] != nil || got[4] == nil {
 		t.Errorf("%q, %v, want %s", got, err, want)
+	}
+	// Only a link and a pipe are there and cannot be read.
+	if want := []bool{false, false, true, true, false, false}; !slices.Equal(unread, want) {
+		t.Errorf("unread %v, want %v", unread, want)
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -158,7 +162,7 @@ func TestFsopReadsSeveralFiles(t *testing.T) {
 	if err := os.Symlink("..", dir); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.ReadTails(t.Context(), "d", []string{"secret"}, 5); err == nil {
+	if got, _, err := s.ReadTails(t.Context(), "d", []string{"secret"}, 5); err == nil {
 		t.Errorf("a directory outside: %q", got)
 	}
 }
@@ -220,6 +224,15 @@ func TestFsopHandlesOnlyRegularFiles(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
+	// What is there and cannot be read is no file that is missing.
+	if err := errors.Join(os.WriteFile(filepath.Join(site, "closed"), []byte("x"), 0), os.Symlink("nowhere", filepath.Join(site, "dangling"))); err != nil {
+		t.Fatal(err)
+	}
+	for rel, missing := range map[string]bool{"none": true, "none/x": true, "dir/x": true, "dir": false, "fifo": false, "closed": false, "dangling": false} {
+		if _, err := s.ReadTail(ctx, rel, 100); err == nil || errors.Is(err, fs.ErrNotExist) != missing {
+			t.Errorf("ReadTail(%q): %v", rel, err)
+		}
+	}
 	for _, rel := range []string{"fifo", "fifo/x", "dir", "."} {
 		if _, err := s.ReadTail(ctx, rel, 100); err == nil {
 			t.Errorf("ReadTail(%q) succeeded", rel)

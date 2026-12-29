@@ -470,6 +470,13 @@ p.question,
 	margin: 1rem 0 0;
 }
 
+/* The name of a site can be long. */
+.job-next > .btn {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
 .tls-summary {
 	margin-top: 0.75rem;
 }

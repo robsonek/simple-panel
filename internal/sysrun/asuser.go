@@ -80,8 +80,12 @@ func (s SiteFS) Remove(ctx context.Context, rel string) error {
 	return s.fsop(ctx, "remove", rel, Cmd{})
 }
 
+// NoSuchFile is the exit status of a child that was to read a file which is not there. It tells that from a file that the
+// site has made unreadable.
+const NoSuchFile = 3
+
 // ReadTail returns the last maxBytes bytes of a regular file, or all of it if
-// it is shorter.
+// it is shorter. The error is an fs.ErrNotExist if there is no such file, and only then.
 func (s SiteFS) ReadTail(ctx context.Context, rel string, maxBytes int64) ([]byte, error) {
 	if maxBytes < 0 {
 		return nil, fmt.Errorf("read-tail %q in %s: negative limit", rel, s.base)
@@ -101,42 +105,44 @@ func (s SiteFS) ReadTail(ctx context.Context, rel string, maxBytes int64) ([]byt
 }
 
 // ReadTails is ReadTail for several files of a directory, with one child for all of them. What
-// cannot be read is nil in the result, and so is everything if there is no such directory.
-func (s SiteFS) ReadTails(ctx context.Context, dir string, names []string, maxBytes int64) ([][]byte, error) {
+// cannot be read is nil in the result, and so is everything if there is no such directory. unread
+// tells those that are there from those that are not.
+func (s SiteFS) ReadTails(ctx context.Context, dir string, names []string, maxBytes int64) (contents [][]byte, unread []bool, err error) {
 	if maxBytes < 0 {
-		return nil, fmt.Errorf("read-tails %q in %s: negative limit", dir, s.base)
+		return nil, nil, fmt.Errorf("read-tails %q in %s: negative limit", dir, s.base)
 	}
 	const frame = 20 // is more than the line before the content takes
 	out := &headBuffer{limit: int64(len(names)) * (maxBytes + frame)}
-	err := s.fsop(ctx, "read-tails", dir, Cmd{
+	err = s.fsop(ctx, "read-tails", dir, Cmd{
 		Args:   append([]string{strconv.FormatInt(maxBytes, 10)}, names...),
 		Stdout: out,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	odd := fmt.Errorf("read-tails %q in %s: the answer of the child makes no sense", dir, s.base)
-	contents := make([][]byte, len(names))
+	contents, unread = make([][]byte, len(names)), make([]bool, len(names))
 	rest := out.buf.Bytes()
 	for i := range names {
 		line, after, ok := bytes.Cut(rest, []byte("\n"))
 		if !ok {
-			return nil, odd
+			return nil, nil, odd
 		}
 		rest = after
-		if string(line) == "-" {
+		if string(line) == "-" || string(line) == "?" {
+			unread[i] = string(line) == "?"
 			continue
 		}
 		size, err := strconv.ParseInt(string(line), 10, 64)
 		if err != nil || size < 0 || size > maxBytes || size > int64(len(rest)) {
-			return nil, odd
+			return nil, nil, odd
 		}
 		contents[i], rest = rest[:size:size], rest[size:]
 	}
 	if len(rest) > 0 || out.truncated {
-		return nil, odd
+		return nil, nil, odd
 	}
-	return contents, nil
+	return contents, unread, nil
 }
 
 // Empty reports whether a directory is missing or has nothing but hidden files.
@@ -176,6 +182,9 @@ func (s SiteFS) run(ctx context.Context, op, rel string, c Cmd) error {
 	}
 	err = fmt.Errorf("%s %q in %s: %w", op, rel, s.base, err)
 	var exit *ExitError
+	if op == "read-tail" && errors.As(err, &exit) && exit.Code == NoSuchFile {
+		err = fmt.Errorf("%w: %w", err, fs.ErrNotExist)
+	}
 	if errors.As(err, &exit) && exit.Stderr != "" {
 		// fsop never repeats file content, so its reason is safe to show, but
 		// only quoted, because the site user may have written it.

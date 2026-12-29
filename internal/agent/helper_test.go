@@ -3,8 +3,10 @@ package agent
 import (
 	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"iter"
 	"maps"
 	"net"
@@ -473,6 +475,9 @@ func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
 	switch c.Args[1] {
 	case "read-tail":
 		data, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: sysrun.NoSuchFile, Stderr: err.Error()}
+		}
 		if err != nil {
 			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
 		}
@@ -490,7 +495,7 @@ func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
 		for _, name := range c.Args[5:] {
 			data, err := os.ReadFile(filepath.Join(path, name))
 			if err != nil {
-				out.WriteString("-\n")
+				out.WriteString(map[bool]string{true: "-\n", false: "?\n"}[errors.Is(err, fs.ErrNotExist)])
 				continue
 			}
 			data = data[max(0, len(data)-limit):]

@@ -2,6 +2,8 @@ package sysrun_test
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -136,6 +138,19 @@ func TestSiteFSDoesNotTrustTheChild(t *testing.T) {
 	if data, err := s.ReadTail(t.Context(), "x", 3); err == nil {
 		t.Errorf("ReadTail returned %q although the child exceeded the limit", data)
 	}
+	// Only its exit status says that a file is not there, and only for this operation.
+	code := 0
+	absent := newSiteFS(t, &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
+		return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: code, Stderr: "file does not exist"}
+	}})
+	for _, code = range []int{1, sysrun.NoSuchFile} {
+		if _, err := absent.ReadTail(t.Context(), "x", 3); err == nil || errors.Is(err, fs.ErrNotExist) != (code == sysrun.NoSuchFile) {
+			t.Errorf("status %d: %v", code, err)
+		}
+		if err := absent.WriteFile(t.Context(), "x", nil, 0o640); err == nil || errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("status %d: %v", code, err)
+		}
+	}
 	err := s.WriteFile(t.Context(), "x", []byte("secret"), 0o640)
 	if err == nil {
 		t.Fatal("WriteFile succeeded")
@@ -150,25 +165,29 @@ func TestSiteFSReadsSeveralFiles(t *testing.T) {
 	answer := ""
 	fake := &sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) { return sysrun.Result{Stdout: answer}, nil }}
 	s := newSiteFS(t, fake)
+	answer = "3\na\nb?\n0\n"
+	if got, unread, err := s.ReadTails(t.Context(), "d", []string{"x", "y", "z"}, 5); err != nil || got[1] != nil || !slices.Equal(unread, []bool{false, true, false}) {
+		t.Errorf("%q, %v, %v", got, unread, err)
+	}
 	answer = "3\na\nb-\n0\n"
-	got, err := s.ReadTails(t.Context(), "d", []string{"x", "y", "z"}, 5)
-	if err != nil || len(got) != 3 || string(got[0]) != "a\nb" || got[1] != nil || got[2] == nil || len(got[2]) != 0 {
+	got, unread, err := s.ReadTails(t.Context(), "d", []string{"x", "y", "z"}, 5)
+	if err != nil || len(got) != 3 || string(got[0]) != "a\nb" || got[1] != nil || got[2] == nil || len(got[2]) != 0 || slices.Contains(unread, true) {
 		t.Errorf("%q, %v", got, err)
 	}
 	if want := []string{"fsop", "read-tails", siteDir, "d", "5", "x", "y", "z"}; !slices.Equal(fake.Calls()[0].Args, want) {
 		t.Errorf("%q, want %q", fake.Calls()[0].Args, want)
 	}
 	// The child belongs to the site.
-	for _, answer = range []string{"", "3\nabc", "3\nabc-\n", "6\nabcdef-\n-\n", "-1\n-\n-\n", "9\nabc", "-\n-\n-\n-\n", "x\n-\n-\n", strings.Repeat("-\n", 1000)} {
-		if got, err := s.ReadTails(t.Context(), "d", []string{"x", "y", "z"}, 5); err == nil {
+	for _, answer = range []string{"", "3\nabc", "3\nabc-\n", "6\nabcdef-\n-\n", "-1\n-\n-\n", "9\nabc", "-\n-\n-\n-\n", "x\n-\n-\n", "?", "??\n-\n-\n", strings.Repeat("-\n", 1000)} {
+		if got, _, err := s.ReadTails(t.Context(), "d", []string{"x", "y", "z"}, 5); err == nil {
 			t.Errorf("%.20q was understood: %q", answer, got)
 		}
 	}
 	n := len(fake.Calls())
-	if _, err := s.ReadTails(t.Context(), "../d", []string{"x"}, 5); err == nil {
+	if _, _, err := s.ReadTails(t.Context(), "../d", []string{"x"}, 5); err == nil {
 		t.Error("a directory outside")
 	}
-	if _, err := s.ReadTails(t.Context(), "d", []string{"x"}, -1); err == nil {
+	if _, _, err := s.ReadTails(t.Context(), "d", []string{"x"}, -1); err == nil {
 		t.Error("a negative limit")
 	}
 	if len(fake.Calls()) != n {

@@ -28,6 +28,7 @@ type programsPanel struct {
 	silent bool                // about programs
 	output []byte              // of each program
 	refuse error               // instead of the output
+	unread bool                // the agent says that it could not read all of the output
 }
 
 func newProgramsPanel(t *testing.T) *programsPanel {
@@ -59,7 +60,7 @@ func newProgramsPanel(t *testing.T) *programsPanel {
 			if i < 0 {
 				return nil, rpc.Conflict("the program is not on the server")
 			}
-			return api.ProgramOutput{ProgramStatus: p.state[i], Output: p.output}, nil
+			return api.ProgramOutput{ProgramStatus: p.state[i], Output: p.output, AllRead: !p.unread}, nil
 		}
 		return nil, nil
 	})
@@ -1813,6 +1814,10 @@ func TestTheOutputOfAProgramIsOnlyText(t *testing.T) {
 	}
 	if !strings.Contains(p.get(own+"/log").body, `hx-swap-oob="true"`) || strings.Contains(p.get(own).body, "hx-swap-oob") {
 		t.Error("the state does not follow the log")
+	}
+	p.tell(func() { p.output, p.unread = nil, true })
+	if page := p.get(own); !strings.Contains(page.text(), "It is not known whether all of the log could be read") || strings.Contains(page.text(), "The log is empty.") {
+		t.Errorf("unreadable: %s", page.text())
 	}
 	// The browser keeps the text that it has, and stops asking.
 	p.tell(func() { p.refuse = errors.New("no") })
