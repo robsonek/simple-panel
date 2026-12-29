@@ -100,7 +100,7 @@
       <div class="row-line">
         <span>{{.Name}}</span>
         <div class="fact">
-          {{if .There}}{{template "status-label" (args "Label" (text "php.is_there") "Class" "status-green")}} {{end}}{{say .For}}
+          {{if .There}}{{template "status-label" (args "Label" (text "php.is_there") "Class" "status-secondary")}} {{end}}{{say .For}}{{with .Risk}} {{say .}}{{end}}
           {{with .Note}}<p class="mb-0 mt-1">{{template "warning-dot"}} {{say .}}</p>{{end}}
         </div>
         {{if not .Fixed -}}

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -100,7 +99,8 @@ type phpRow struct {
 type phpExtension struct {
 	Name  string
 	For   texts.Text
-	Note  texts.Text // what is dangerous about it on this server, or nil
+	Risk  texts.Text // what is dangerous about it on every server, or nil
+	Note  texts.Text // the same on this one
 	There bool
 	Fixed bool // it cannot be changed now
 }
@@ -182,8 +182,11 @@ func phpRowOf(v ident.PHPVersion, list api.PHPList, sites []store.Site, job *php
 	for _, one := range ident.PHPExtensions() {
 		name := one.String()
 		extension := phpExtension{Name: name, For: aboutExtension[name], There: slices.Contains(has, name), Fixed: job != nil || broken}
-		if name == riskyExtension && list.Ghostscript {
-			extension.Note = texts.Of("php.reads_pdf")
+		if name == riskyExtension {
+			extension.Risk = texts.Of("php.holes")
+			if list.Ghostscript || !list.GhostscriptKnown {
+				extension.Note = aboutPDF(list)
+			}
 		}
 		row.Extensions = append(row.Extensions, extension)
 	}
@@ -217,12 +220,8 @@ func (s *server) phpPage(w http.ResponseWriter, r *http.Request) error {
 	if page.Jobs, err = s.pendingPHP(r); err != nil {
 		return err
 	}
-	jobs := url.Values{}
-	for _, job := range page.Jobs {
-		jobs.Add("job", strconv.FormatInt(job.ID, 10))
-	}
-	if len(jobs) > 0 {
-		page.Wait = "/php/wait?" + jobs.Encode()
+	if len(page.Jobs) > 0 {
+		page.Wait = "/php/wait?" + url.Values{"job": seenPHP(page.Jobs)}.Encode()
 	}
 
 	list, err := callAgent[api.PHPList](r.Context(), s, api.OpPHPList, struct{}{})
@@ -259,14 +258,24 @@ func (s *server) phpPage(w http.ResponseWriter, r *http.Request) error {
 	return s.render(w, r, http.StatusOK, "php", texts.Of("php.title"), page)
 }
 
-// waitForPHP has the PHP page loaded again once one of its jobs has ended.
+// seenPHP is what a page knows of these jobs: their numbers and whether they have begun.
+func seenPHP(pending []phpJob) []string {
+	seen := make([]string, len(pending))
+	for i, job := range pending {
+		seen[i] = fmt.Sprintf("%d-%s", job.ID, job.Status)
+	}
+	return seen
+}
+
+// waitForPHP has the PHP page loaded again once one of its jobs has begun or ended.
 func (s *server) waitForPHP(w http.ResponseWriter, r *http.Request) error {
 	pending, err := s.pendingPHP(r)
 	if err != nil {
 		return err
 	}
-	for _, id := range r.Form["job"] {
-		if !slices.ContainsFunc(pending, func(j phpJob) bool { return strconv.FormatInt(j.ID, 10) == id }) {
+	present := seenPHP(pending)
+	for _, seen := range r.Form["job"] {
+		if !slices.Contains(present, seen) {
 			w.Header().Set("HX-Refresh", "true")
 			return nil
 		}
