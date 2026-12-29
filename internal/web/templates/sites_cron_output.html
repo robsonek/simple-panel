@@ -26,11 +26,12 @@
   {{if .Several}}<p class="message">{{text "sites_cron_output.output_of_last"}}</p>{{end}}
   {{- end}}
   {{if .Truncated}}<p class="message">{{text "sites_cron_output.truncated"}}</p>{{end}}
+  {{if and .Unread .Output}}<p class="message">{{text "sites_cron_output.perhaps_not_last"}}</p>{{end}}
   {{if .Output -}}
   <pre class="cron-output" tabindex="0">
 {{.Output}}</pre>
   {{- else}}{{if not .Unknown -}}
-  <p class="message">{{if and .Run .Run.Running}}{{text "sites_cron_output.nothing_yet"}}{{else}}{{text "sites_cron_output.nothing"}}{{end}}</p>
+  <p class="message">{{if .Unread}}{{text "sites_cron_output.unreadable"}}{{else if and .Run .Run.Running}}{{text "sites_cron_output.nothing_yet"}}{{else}}{{text "sites_cron_output.nothing"}}{{end}}</p>
   {{- end}}{{end}}
   {{if and .Run .Run.Running}}<p class="message">{{text "sites_cron_output.refreshed"}}</p>{{end}}
   {{with .Ended}}<p class="message">{{text "sites_cron_output.ended" "page" .}}</p>{{end}}

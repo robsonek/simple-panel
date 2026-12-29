@@ -53,7 +53,7 @@ func TestTailLog(t *testing.T) {
 	for kind, name := range map[string]string{api.LogAccess: "access.log", api.LogError: "error.log", api.LogPHP: "php.log"} {
 		s.write(dir+name, numbered(kind, 5000))
 		tail := s.tail(api.LogQuery{Site: spec.Domain, Kind: kind, Lines: 2})
-		if got, want := text(t, tail), kind+" 4999\n"+kind+" 5000\n"; got != want || tail.Partial || tail.Shortened {
+		if got, want := text(t, tail), kind+" 4999\n"+kind+" 5000\n"; got != want || tail.Partial || tail.Shortened || !tail.AllRead {
 			t.Errorf("%s: %q, want %q, %+v", kind, got, want, tail)
 		}
 		if got := text(t, s.tail(api.LogQuery{Site: spec.Domain, Kind: kind, Lines: api.MaxLogLines})); got != numbered(kind, 5000)[strings.Index(numbered(kind, 5000), kind+" 3001\n"):] {
@@ -242,6 +242,36 @@ func TestTailCronLogs(t *testing.T) {
 	tail = s.tail(api.LogQuery{Site: spec.Domain, Kind: api.LogCron, Contains: "seven", Lines: 2})
 	if len(tail.Parts) != 1 || tail.Parts[0].Job != 7 {
 		t.Errorf("filtered: %+v", tail)
+	}
+	if !tail.AllRead || tail.Shortened {
+		t.Errorf("one job has not run yet: %+v", tail)
+	}
+	query := api.LogQuery{Site: spec.Domain, Kind: api.LogCron, Contains: "x", Lines: 2}
+	// Only the end of a long output is kept.
+	s.write("/var/www/a.test/.sp/cron/7.log", strings.Repeat("s", api.CronOutputLimit))
+	if tail := s.tail(query); !tail.Shortened || !tail.AllRead {
+		t.Errorf("a long output: %+v", tail)
+	}
+	s.write("/var/www/a.test/.sp/cron/7.log", strings.Repeat("s", api.CronOutputLimit-1))
+	if tail := s.tail(query); tail.Shortened {
+		t.Errorf("as long as it is: %+v", tail)
+	}
+	// The site puts something in the place of a file that nobody can read.
+	s.mustDo(errors.Join(os.Remove(s.at("/var/www/a.test/.sp/cron/7.log")), os.Mkdir(s.at("/var/www/a.test/.sp/cron/7.log"), 0o755)))
+	if tail := s.tail(query); tail.AllRead {
+		t.Errorf("a directory in place of a file: %+v", tail)
+	}
+	s.mustDo(os.Remove(s.at("/var/www/a.test/.sp/cron/7.log")))
+	// For a job that may overlap, the records say which output is the last.
+	overlaps := cronJob(t, 7, "@daily", "true", true)
+	overlaps.Overlap = true
+	s.mustApplyCron(spec, cronJob(t, 3, "@daily", "true", true), overlaps)
+	if tail := s.tail(query); !tail.AllRead {
+		t.Errorf("one that has not run yet: %+v", tail)
+	}
+	s.write(filepath.Join("/var/www/a.test", api.CronRunFile(7, 1)), "nonsense")
+	if tail := s.tail(query); tail.AllRead {
+		t.Errorf("a record that says nothing: %+v", tail)
 	}
 	// A site that holds the reading up.
 	old := logTime

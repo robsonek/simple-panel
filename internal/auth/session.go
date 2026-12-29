@@ -40,6 +40,13 @@ type Session struct {
 	tokenHash []byte
 }
 
+// ID tells a session from every other one, for what somebody else keeps about it. It is made of the hash of the token, so nobody
+// can sign in with it, and it is another one after ChangePassword.
+func (s *Session) ID() string { return sessionOwner(s.tokenHash) }
+
+// SessionID is the ID of the session that a cookie from ChangePassword goes on with.
+func SessionID(cookie *http.Cookie) string { return sessionOwner(tokenHash(cookie.Value)) }
+
 // newToken returns an unguessable token. Only its tokenHash may be stored.
 func newToken(random io.Reader) (string, error) {
 	raw := make([]byte, tokenSize)

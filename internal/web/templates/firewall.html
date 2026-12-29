@@ -21,6 +21,9 @@
   </div>
 </div>
 {{- end}}
+{{if .Off}}{{with .Containers -}}
+<div class="alert alert-warning notice" role="status"><p class="notice-text mb-0">{{say .}}</p></div>
+{{- end}}{{end}}
 {{if or .Failed .Lacking -}}
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">

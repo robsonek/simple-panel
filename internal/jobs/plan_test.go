@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -51,6 +52,7 @@ func TestPlan(t *testing.T) {
 		restart  = job(api.OpProgramRestart, `{"Site":"b.test","Name":"queue"}`)
 		drop     = job(api.OpDBDrop, `{"Site":"d.test","Name":"shop","ID":"x"}`)
 	)
+	seen := map[Reason]bool{}
 	for name, tt := range map[string]struct {
 		jobs []store.Job
 		want string // per job: s starts, r runs, or the number of the job that it waits for
@@ -107,9 +109,10 @@ func TestPlan(t *testing.T) {
 			}
 			if w, ok := waits[j.ID]; ok {
 				text = fmt.Sprint(w.For.ID)
-				if !strings.HasSuffix(w.Why, ".") {
-					t.Errorf("%s: job %d waits because %q", name, j.ID, w.Why)
+				if about := w.Why == SameSite || w.Why == SameVersion; !slices.Contains(Reasons, w.Why) || (w.About != "") != about {
+					t.Errorf("%s: job %d waits because %q, %q", name, j.ID, w.Why, w.About)
 				}
+				seen[w.Why] = true
 			}
 			got = append(got, text)
 		}
@@ -119,13 +122,22 @@ func TestPlan(t *testing.T) {
 	}
 
 	var many []store.Job
-	for i := range maxLong + 2 {
+	for i := range MaxLong + 2 {
 		j := job(api.OpBackupRestore, fmt.Sprintf(`{"Site":"s%d.test"}`, i))
 		j.ID = int64(i + 1)
 		many = append(many, j)
 	}
-	if start, waits := plan(many); len(start) != maxLong || len(waits) != 2 {
+	start, waits := plan(many)
+	if len(start) != MaxLong || len(waits) != 2 {
 		t.Errorf("%d start and %d wait", len(start), len(waits))
+	}
+	for _, w := range waits {
+		seen[w.Why] = true
+	}
+	for _, reason := range Reasons {
+		if !seen[reason] {
+			t.Errorf("no job waits because of %q", reason)
+		}
 	}
 }
 
@@ -145,7 +157,7 @@ func TestOtherSitesDoNotWaitForARestore(t *testing.T) {
 	if job, _ := q.job(same); job.Status != store.JobQueued {
 		t.Errorf("the job of the same site is %s", job.Status)
 	}
-	if wait, ok, err := q.WaitOf(t.Context(), same); err != nil || !ok || wait.For.ID != restore || wait.Why != "Both are about a.test." {
+	if wait, ok, err := q.WaitOf(t.Context(), same); err != nil || !ok || wait.For.ID != restore || wait.Why != SameSite || wait.About != "a.test" {
 		t.Errorf("it waits for %+v, %v, %v", wait, ok, err)
 	}
 	close(release)

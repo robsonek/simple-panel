@@ -96,6 +96,14 @@ func (s *Store) HasRecoveryCode(ctx context.Context, userID int64, hash []byte) 
 	return n > 0, nil
 }
 
+// RecoveryCodes returns how many unused recovery codes the user has.
+func (s *Store) RecoveryCodes(ctx context.Context, userID int64) (n int, err error) {
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM recovery_codes WHERE user_id = ?", userID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count recovery codes: %w", err)
+	}
+	return n, nil
+}
+
 // UseCode uses up a code of the user. It returns ErrStale if that already
 // happened, if the passkey is gone or has not counted up, or if the password or
 // the TOTP secret is no longer the one in u.

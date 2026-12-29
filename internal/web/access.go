@@ -256,7 +256,7 @@ type accessTab struct {
 
 	User          string                // of the form for the password
 	PasswordError map[string]texts.Text // by field of that form
-	CodeError     string                // of the code in that form
+	CodeError     texts.Text            // of the code in that form
 	PasswordTyped bool                  // that form comes back
 	PasswordOpens []string              // what its job also opens
 	PasswordRead  string                // says that this was read, see questionID
@@ -549,7 +549,7 @@ func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (de
 }
 
 // askSitePasswordAgain shows the form again if the code is missing or wrong.
-func (s *server) askSitePasswordAgain(w http.ResponseWriter, r *http.Request, status int, codeError string) error {
+func (s *server) askSitePasswordAgain(w http.ResponseWriter, r *http.Request, status int, codeError texts.Text) error {
 	site, err := s.siteOf(r)
 	if err != nil {
 		return err

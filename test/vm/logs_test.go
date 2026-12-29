@@ -310,12 +310,16 @@ func checkHostileLogs(t *testing.T, a api.SiteSpec, uid uint32) {
 	runNow(t, a, 1)
 	runNow(t, a, 2)
 	tail = tailLog(t, api.LogQuery{Site: a.Domain, Kind: api.LogCron, Lines: 5})
-	if len(tail.Parts) != 2 || string(tail.Parts[0].Text) != "from the job\n" || tail.Parts[1].Job != 2 {
+	if len(tail.Parts) != 2 || string(tail.Parts[0].Text) != "from the job\n" || tail.Parts[1].Job != 2 || !tail.AllRead {
 		t.Errorf("cron: %+v", tail)
 	}
 	php(t, a, "cd /var/www/a.test/.sp/cron && rm 1.log 2.log && ln -s /etc/shadow 1.log && mkfifo 2.log")
-	if tail = tailLog(t, api.LogQuery{Site: a.Domain, Kind: api.LogCron, Lines: 5}); len(tail.Parts) != 0 {
+	if tail = tailLog(t, api.LogQuery{Site: a.Domain, Kind: api.LogCron, Lines: 5}); len(tail.Parts) != 0 || tail.AllRead {
 		t.Errorf("links and pipes of a site: %+v", tail)
+	}
+	php(t, a, "cd /var/www/a.test/.sp/cron && rm 1.log 2.log")
+	if tail = tailLog(t, api.LogQuery{Site: a.Domain, Kind: api.LogCron, Lines: 5}); len(tail.Parts) != 0 || !tail.AllRead {
+		t.Errorf("without any output: %+v", tail)
 	}
 	for _, q := range []api.LogQuery{{Site: a.Domain, Kind: "../b.test/access", Lines: 1}, {Site: a.Domain, Kind: api.LogPHP, Lines: 2001}} {
 		if _, err := call[api.LogTail](t, api.OpLogsTail, q); err == nil {

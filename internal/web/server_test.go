@@ -18,6 +18,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/docs"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // path returns a path that a route answers.
@@ -90,7 +91,7 @@ func TestContradictoryRoutesPanic(t *testing.T) {
 		"asks, GET":          func() { p.handle("GET /d", nothing, asks("Close"), prepared(question)) },
 		"asks, public":       func() { p.handle("POST /e", nothing, public, asks("Close"), prepared(question)) },
 		"asks, in a form": func() {
-			again := func(http.ResponseWriter, *http.Request, int, string) error { return nil }
+			again := func(http.ResponseWriter, *http.Request, int, texts.Text) error { return nil }
 			p.handle("POST /h", nothing, asks("Close"), prepared(question), inForm(again))
 		},
 		"asks for nothing": func() { p.handle("POST /f", nothing, asks("Close")) },

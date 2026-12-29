@@ -72,6 +72,11 @@ func TestAllAccountsAreListed(t *testing.T) {
 	}
 	page := p.get("/account")
 	wantText(t, "accounts", page, "admin", "(you)", "Signed in", "anna", "Not created yet", "Only root can add", "sudo simple-panel user add LOGIN")
+	p.account("bob")
+	page = p.get("/account")
+	if admin, bob := page.rowOf("admin (you)"), page.rowOf("bob"); !strings.HasPrefix(admin, "Signed in, last seen 23 Dec 2026") || !strings.HasPrefix(bob, "Not signed in , created 23 Dec 2026") {
+		t.Errorf("admin: %q, bob: %q", admin, bob)
+	}
 	if strings.Contains(page.body, "/setup/") {
 		t.Error("the page tells the link")
 	}

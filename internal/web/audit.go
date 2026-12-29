@@ -13,6 +13,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // unknownActor stands for somebody who did not prove to have an account. No
@@ -91,16 +92,16 @@ func (s *server) showJob(w http.ResponseWriter, r *http.Request, op, title strin
 
 // refusal explains why auth did not accept somebody. It is ok only for errors
 // that are an answer to the user.
-func refusal(ctx context.Context, err error, wrong string) (status int, message, result string, ok bool) {
+func refusal(ctx context.Context, err error, wrong texts.Text) (status int, message texts.Text, result string, ok bool) {
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return http.StatusUnprocessableEntity, wrong, resultInvalid, true
 	case errors.Is(err, auth.ErrTooManyAttempts):
-		return http.StatusTooManyRequests, "Too many failed attempts. Try again in 15 minutes.", resultTooMany, true
+		return http.StatusTooManyRequests, texts.Of("common.too_many_failures"), resultTooMany, true
 	case ctx.Err() == context.DeadlineExceeded:
-		return http.StatusServiceUnavailable, "The server is busy. Try again in a moment.", resultBusy, true
+		return http.StatusServiceUnavailable, texts.Of("common.server_busy"), resultBusy, true
 	}
-	return 0, "", "", false
+	return 0, nil, "", false
 }
 
 // auditPageSize is how many entries are on a page, and maxAuditSearch how long the text to
@@ -172,5 +173,5 @@ func (s *server) auditPage(w http.ResponseWriter, r *http.Request) error {
 			view.Rows[i].Job = 0
 		}
 	}
-	return s.render(w, r, http.StatusOK, "audit", "Audit log", view)
+	return s.render(w, r, http.StatusOK, "audit", texts.Of("audit.title"), view)
 }

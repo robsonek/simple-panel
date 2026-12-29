@@ -41,7 +41,7 @@ A site can keep files from being counted, for example in a directory that it has
 
 ## What takes space on the disk
 
-The page **Disk space** lists the sites with what each takes, the largest first, and below them the backups on this server, MariaDB itself and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
+The page **Disk space** lists the sites with what each takes, the largest first, and below them the backups on this server, MariaDB itself and everything else. From the eleventh site on they are in one line that unfolds. It says how much they take together, and has an orange dot if one of these numbers is old or not complete, or if some of them have none. A disk that is nearer to its largest number of files than to its size shows these numbers first, and those with the most files. If a disk is full or fills, the top of the page says how much of what is used the list does not explain, who has grown as far as that is known, and what makes room at once. If nothing that is counted has grown, look at **Everything else**: the commands below find what is in it. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
 
 - **Files:** everything in the directory of the site, with sessions and temporary files of PHP. Temporary files that its services have elsewhere are named apart.
 - **Databases:** the files of MariaDB. They stay as large as they were when rows are deleted, so the tab **Databases** can show less.
@@ -67,11 +67,13 @@ The sites are counted every six hours, and earlier once a disk has changed a lot
 
 ## Jobs
 
-Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page **Jobs** lists the last ones.
+Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page **Jobs** lists the last 50.
 
 - **Failed:** the message says why. Most changes are taken back then, and you can try again once the reason is gone.
 - **Interrupted:** the panel was restarted meanwhile. Look at the result before you start the job again.
-- **A job waits:** another one has to end first, and the page says which.
+- **Queued:** the job has not begun. Another one has to end first, and the page says which and why, or the panel cannot reach its agent, the service that makes the changes: `sudo systemctl status simple-panel-agent` on the server says how that is.
+
+Nobody can stop a job in the panel, also not one that waits. Without JavaScript, reload the page to see how it goes on.
 
 ## Restarting services
 
@@ -251,7 +253,7 @@ See [Settings of your own](own-settings.md) for changes that stay.
 
 ## The audit log
 
-It says who has done what, from which address and with which result, in the panel and with the commands of the panel on the server. Open it with **Show** beside **Audit log**, at the end of the page **Server**. Entries stay for at least a year. What else root does on the server is not in it.
+It says who has done what, from which address and with which result, in the panel and with the commands of the panel on the server. Open it with **Show** beside **Audit log**, at the end of the page **Server**. Entries stay for at least a year. What else root does on the server is not in it. What somebody types into the wrong field, such as a password in place of a name, never gets into it.
 
 ## If the panel does not open
 

@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   check:
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork # a branch of this repository has its run from the push
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,14 +21,18 @@ jobs:
       - run: make check
 
   race:
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork # a branch of this repository has its run from the push
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [agent, web-1, web-2, rest] # every RACE_ of the Makefile but the one with all
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod # the version that the packages are built with
-      - run: make race
+      - run: make race PART=${{ matrix.part }}
 
   vulncheck:
     if: github.event_name == 'schedule'

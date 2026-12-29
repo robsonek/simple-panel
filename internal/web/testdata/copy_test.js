@@ -1,9 +1,11 @@
 // Runs app.js with its two kinds of buttons that copy something: a list, and a text as it is.
-// Called by script_test.go with the path of app.js.
+// Called by script_test.go with the path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
+
+const words = JSON.parse(process.argv[3]);
 
 const listeners = {};
 const listen = (name, listener) => (listeners[name] ??= []).push(listener);
@@ -13,7 +15,7 @@ const sources = {
 	commands: { textContent: commands, querySelectorAll: () => [] },
 };
 const document = {
-	documentElement: { dataset: {} }, addEventListener: listen,
+	documentElement: { dataset: {} }, currentScript: { dataset: words }, addEventListener: listen,
 	getElementById: (id) => sources[id] ?? null, querySelectorAll: () => [], querySelector: () => null,
 };
 let copied = null;
