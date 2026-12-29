@@ -66,6 +66,7 @@ A site with PHP can also have programs that run all the time, such as a worker o
 
 ## Rules that the code relies on
 
+- Until version 1.0, nothing is built, documented or tested only for servers with an earlier version of the panel. An update may need a step by hand or a new installation, and the notes of the release say so then. Installing updates from the panel itself has to work.
 - The agent never gets an operation such as "run this command" or "write this file". A new feature is a new typed operation.
 - Only `internal/sysrun` starts processes: absolute path plus argument list, no shell. `cron-run`, which runs as the user of the site, is the one exception.
 - Root never opens a path inside `/var/www/<domain>`, because the site could swap it for a link. `sysrun.SiteFS` does that in a child process with the rights of the site. `WriteFile` and `Txn` are for directories that only root can write. `TestWhoMaySeeTheFilesOfSites` lists everybody who names a directory of a site, with the reason.
