@@ -42,6 +42,7 @@
         <details class="fold-row"{{if .PasswordOpen}} open{{end}}>
           <summary><span class="row-line"><span>{{text "account.password"}}</span> <span class="fact quiet">{{text "account.password_does"}}</span> <span class="btn btn-sm">{{text "account.change"}}</span></span></summary>
           <form method="post" action="/account/password">
+            {{template "form-language"}}
             {{with .Error}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
             {{/* Tells password managers which entry to update. */ -}}
             <input type="text" name="username" value="{{$.Session.Login}}" autocomplete="username" readonly hidden>

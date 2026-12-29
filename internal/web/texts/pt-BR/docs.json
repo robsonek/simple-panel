@@ -13,7 +13,7 @@
   "site_source": "Código-fonte",
   "site_install": "Instalar",
   "site_language": "Idioma:",
-  "site_version": "Isto é sobre o simple-panel {version}. O painel no seu servidor tem as páginas da própria versão: escolha Documentação no menu dele.",
+  "site_version": "Isto é sobre o simple-panel {version}. O painel no seu servidor tem as páginas da própria versão: escolha Documentação no final das páginas dele.",
   "site_no_version": "Isto é sobre uma versão do simple-panel que ainda não foi publicada.",
 
   "demo_title": "{title} – demonstração",

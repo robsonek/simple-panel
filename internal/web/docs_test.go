@@ -102,7 +102,7 @@ func TestThePagesOfTheDocumentation(t *testing.T) {
 					t.Errorf("%s: the link to %s leads to nothing", page.Link, attr(n, "href"))
 				}
 			}
-			if current != 2 { // of the main menu, and of the documentation
+			if current != 1 { // of the documentation, which is not in the main menu
 				t.Errorf("%s: %d current pages in the navigation", page.Link, current)
 			}
 		}

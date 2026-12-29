@@ -31,7 +31,6 @@
   "as_the_browser": "Comme le navigateur",
   "unfinished_language": "{name} (inachevée)",
   "language_hint": "Les messages du serveur, les journaux des opérations et les e-mails restent en anglais.",
-  "language_too_often": "Ce compte a changé de langue très souvent en quelques minutes. Réessayez plus tard, ou choisissez « English ».",
   "save_language": "Enregistrer",
   "no_such_language": "Le panneau n’a pas cette langue. Choisissez-en une autre.",
 

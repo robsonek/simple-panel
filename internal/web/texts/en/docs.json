@@ -13,7 +13,7 @@
   "site_source": "Source code",
   "site_install": "Install",
   "site_language": "Language:",
-  "site_version": "This is about simple-panel {version}. The panel on your server has the pages for its own version: choose Documentation in its menu.",
+  "site_version": "This is about simple-panel {version}. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.",
   "site_no_version": "This is about a version of simple-panel that is not published yet.",
 
   "demo_title": "{title} demo",
