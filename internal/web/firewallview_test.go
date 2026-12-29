@@ -283,9 +283,9 @@ func TestTheNameOfAProgramAtAPortIsOneLine(t *testing.T) {
 
 // The page in a language that has only files, in each state, and whatever it says about a form.
 func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
-	// What the agent, package ident and the queue say stays English.
-	values := []string{"SSH", "HTTP", "IPv", "TCP", "UDP", "tcp", "udp", "node", "UTC", "Docker", "2001:db8::7", "Only for me", `Invalid port "x": enter a number from 1 to 65535`,
-		`Invalid address "x": enter an address or network such as 192.0.2.7, 192.0.2.0/24 or 2001:db8::/32`, "Open port 3001/tcp to everybody", "Refused by ufw", "ufw allow 5432/tcp", "ufw allow in on x"}
+	// What the agent and the queue say stays English.
+	values := []string{"SSH", "HTTP", "IPv", "TCP", "UDP", "tcp", "udp", "node", "UTC", "Docker", "2001:db8::7", "Only for me", "db8",
+		"Open port 3001/tcp to everybody", "Refused by ufw", "ufw allow 5432/tcp", "ufw allow in on x"}
 	states := map[string]func(*firewallPanel){
 		"all is well":  func(*firewallPanel) {},
 		"without IPv6": func(p *firewallPanel) { p.state.IPv6 = false },

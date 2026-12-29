@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -36,13 +37,15 @@ func TestEveryActionHasItsTitle(t *testing.T) {
 func TestAQuestionInAnotherLanguage(t *testing.T) {
 	p, b := withPasskey(t)
 	p.speaks(anotherLanguage(t))
-	const said = "It deletes \"a\" & <b>all</b>:  two  spaces, and **stars**."
+	const said = "Deletes \"a\" & <b>all</b>:  two  spaces, plus **stars**."
 	question, done := said, 0
 	p.handle("POST /test/delete", func(w http.ResponseWriter, _ *http.Request) error {
 		done++
 		w.WriteHeader(http.StatusNoContent)
 		return nil
-	}, destructive("Delete the site"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return question, true, nil }))
+	}, destructive("Delete the site"), prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
+		return texts.Verbatim(question), true, nil
+	}))
 	shown := func(page response) string {
 		for n := range page.nodes() {
 			if attr(n, "class") == "question" {
@@ -147,3 +150,30 @@ func TestErrorsInAnotherLanguage(t *testing.T) {
 		}
 	}
 }
+
+// smallWords are in every English sentence, and in no name, address or command of the tests.
+var smallWords = regexp.MustCompile(`\b([Tt]he|[Tt]his|[Ii]ts?|is|are|was|of|and|from|with|not|which|has|have)\b`)
+
+// englishAsked returns what is English in a question that a test sees in the made-up language, also one that a form asks itself. Each
+// such page goes through this, whichever test has loaded it: the states of all pages are gone through there.
+func englishAsked(res response) string {
+	if !strings.Contains(res.body, `lang="pl-test"`) {
+		return ""
+	}
+	for n := range res.nodes() {
+		if attr(n, "class") != "question" && !has(n, "data-question") {
+			continue
+		}
+		text := textOf(n)
+		for _, agent := range fromTheAgent {
+			text = strings.ReplaceAll(text, agent, "")
+		}
+		if smallWords.MatchString(text) {
+			return text
+		}
+	}
+	return ""
+}
+
+// fromTheAgent is what the agent of the tests says, which is English in every language.
+var fromTheAgent = []string{"It goes!", "The kernel has no nf_tables", "sp-x was changed.", "ufw deny from"}

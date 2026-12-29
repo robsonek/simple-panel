@@ -24,6 +24,10 @@ The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosi
 | `` `sudo reboot` `` | A command, a path or a setting. It is never translated. |
 | `[the page Jobs](jobs)` | A link. Translate the words between `[` and `]`, and keep what is between `(` and `)`. |
 
+A text that begins with a title, bold and with a colon at its end (`**Stays:** its settings.`), needs such a title in your language as well, with a space behind it and no other colon in it: a question shows its points by these titles.
+
+`internal/web/texts/notes.json` says for many texts where they stand and what their values are, where nobody can see that from the text: whether "Failed" is the state of a backup or of a service, and what a word within a sentence belongs to. If your language has another word for two places that share a text, say so in an issue, and it gets a second one.
+
 A translation has the same values, links and commands as the English text, or `make language` says what differs. There is no HTML, no text begins or ends with a space, and none has two spaces in a row. Signs that nobody sees are refused, but for the two that join or part letters, as Persian needs them. Bold text can be left out or added.
 
 Translate the meaning and not the words, and write as briefly as the English text does. Questions before something is changed or deleted need the most care: somebody confirms exactly what they say. If the English text is unclear or wrong, say so in an issue.
@@ -61,12 +65,19 @@ The rules are in `internal/web/texts/plurals.go`. If yours is not there, add it,
 | `comma`, `semicolon` | What stands between the other things of a list. |
 | `sentences` | What stands between two sentences, which is a space in most languages. |
 | `thousands` | The sign in 1,240: a comma, a point, an apostrophe or a space at which no line ends (`\u00a0`, or the narrow `\u202f`). |
+| `thousands_from` | The least number that gets this sign: `1000`, `10000` if your language writes 1240 without one, or `never`. |
+| `decimal` | The sign in 1.5: a point or a comma. |
+| `size` | A size such as 1.2 GB, of its `{number}` and its `{unit}`. If your language has a space there, take one at which no line ends. |
+| `size_units` | Five units, separated by spaces: a byte and the four larger ones, such as `o Ko Mo Go To`. |
+| `size_unknown` | What stands in place of a size that is not known. |
+| `percent` | A share: `{number}%`, or with a space at which no line ends. |
+| `quoted` | A name in quotation marks, such as `„{words}”`: one mark on each side, and at most a space at which no line ends. The other texts have no marks around these names. |
 
 Digits are 0 to 9 in every language.
 
 ## What stays English
 
-These are not in the files, and a page in another language marks them for screen readers: messages of the server, the names and logs of jobs, commands, the audit log, mails, `simple-panel status` and this documentation. The names of programs such as nginx or MariaDB stay as well.
+These are not in the files, and a page in another language marks them for screen readers: messages of the server, logs of jobs, commands, the audit log, mails, `simple-panel status` and this documentation. The names of programs such as nginx or MariaDB stay as well.
 
 ## Looking at the result
 

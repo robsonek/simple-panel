@@ -458,7 +458,7 @@ func TestAChangeSaysWhatItInterruptsOnTheServer(t *testing.T) {
 	}
 
 	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
-	wantText(t, "an agent that does not answer", ask("aliases", "", "enabled", "-"), "No longer its names: www.a.example.", "So it is not known what the server has now.")
+	wantText(t, "an agent that does not answer", ask("aliases", "", "enabled", "-"), "No longer its names: www.a.example.", "Not known: what the server has now.")
 }
 
 // What a site that was turned off does not reach any more is named before it is enabled, and the panel never asks for less.
@@ -649,9 +649,7 @@ func TestTheFormsOfASiteInAnotherLanguage(t *testing.T) {
 		}
 		for what, page := range pages {
 			values := []string{"shop.example", "www.shop.example", "a.example", "www.a.example", "example.com", "shop.example.com", "http", "other.example", "x.example", "/etc/x", "no", "SSH", "The kernel has no nf_tables", "index.php", "DNS", "www.new.example", "new.example", networkCommand}
-			found := slices.DeleteFunc(englishOn(page, values...), func(text string) bool { // what package ident says is English in every language
-				return strings.HasPrefix(text, "Invalid ") || strings.Contains(text, "is required") || strings.Contains(text, "is not allowed") || strings.Contains(text, "not a version")
-			})
+			found := englishOn(page, values...)
 			if len(found) > 0 {
 				t.Errorf("%s, %s, in English: %q", name, what, found)
 			}
@@ -695,7 +693,7 @@ func TestTheWayToTheDeletion(t *testing.T) {
 func TestTheQuestionBeforeADeletionNamesEverything(t *testing.T) {
 	const has = "This deletes the site shop.example with all files in /var/www/shop.example, its logs, its system user and its database shop with its user. It has 1 cron job and 1 SSH key, which go as well, and so do its certificates."
 	const redis, programs = "Its Redis goes with all of its data, which is in no backup.", "Its programs go as well, and what they do not finish within 30 seconds is cut off."
-	const any = "Its cron jobs, programs, SSH keys, Redis and certificates go as well, also a certificate that you have uploaded, whose key you cannot get back from the panel."
+	const any = "Any cron jobs, programs, SSH keys, Redis and certificates that it has go as well. You cannot get the key of a certificate that you have uploaded back from the panel."
 	for name, tt := range map[string]struct {
 		change func(p *calmSite)
 		says   string

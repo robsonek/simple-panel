@@ -26,8 +26,8 @@ const maxCronLen = 256
 type CronExpr struct{ expr string }
 
 func ParseCronExpr(s string) (CronExpr, error) {
-	fail := func(reason string) (CronExpr, error) {
-		return CronExpr{}, invalid("schedule", s, reason)
+	fail := func(reason string, values ...any) (CronExpr, error) {
+		return CronExpr{}, invalid("schedule", s, reason, values...)
 	}
 	if len(s) > maxCronLen {
 		return fail("the schedule is too long")
@@ -49,7 +49,7 @@ func ParseCronExpr(s string) (CronExpr, error) {
 	for i, field := range fields {
 		for item := range strings.SplitSeq(field, ",") {
 			if !validCronItem(item, cronFields[i].min, cronFields[i].max) {
-				return fail("field " + strconv.Itoa(i+1) + " is not a valid number, range or step")
+				return fail("field %d is not a valid number, range or step", i+1)
 			}
 		}
 	}
@@ -231,12 +231,12 @@ const MaxCronCommand = 4096
 // CheckCronCommand checks a command of a cron job: one line that bash runs. The
 // error is safe to show next to a form field.
 func CheckCronCommand(s string) error {
-	fail := func(reason string) error { return invalid("command", s, reason) }
+	fail := func(reason string, values ...any) error { return invalid("command", s, reason, values...) }
 	switch {
 	case strings.TrimSpace(s) == "":
 		return fail("it is empty")
 	case len(s) > MaxCronCommand:
-		return fail("it is longer than " + strconv.Itoa(MaxCronCommand) + " bytes; put longer ones into a script of the site")
+		return fail("it is longer than %d bytes; put longer ones into a script of the site", MaxCronCommand)
 	case hasControl(s):
 		return fail("use one line without tabs or other control characters")
 	}

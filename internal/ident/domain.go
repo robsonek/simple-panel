@@ -19,8 +19,8 @@ type Domain struct{ name string }
 // ParseDomain accepts a name as a user types it: international characters,
 // upper case, one trailing dot and surrounding spaces are normalised.
 func ParseDomain(s string) (Domain, error) {
-	fail := func(reason string) (Domain, error) {
-		return Domain{}, invalid("domain", s, reason)
+	fail := func(reason string, values ...any) (Domain, error) {
+		return Domain{}, invalid("domain", s, reason, values...)
 	}
 	in := strings.Trim(s, " ")
 	switch {

@@ -171,7 +171,7 @@ func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
 	is := ownPort{Lacking: len(change.Added) > 0}
 	if fixed, ok := fixedPortOf(state, rule); ok {
 		is.State = statusLabel{texts.Of("firewall.not_needed"), "status-orange"}
-		is.Says = []texts.Text{texts.Of("firewall.used_by_server", "purpose", purposeOf(fixed))}
+		is.Says = []texts.Text{texts.Of("firewall.used_by_server", "purpose", purposeInText(fixed))}
 	}
 	switch {
 	case !state.Installed: // the page says on top what to do
@@ -358,6 +358,19 @@ func purposeOf(port api.FixedPort) texts.Text {
 		return texts.Of("firewall.the_panel")
 	}
 	return texts.Verbatim(port.Purpose) // SSH
+}
+
+// purposeInText is purposeOf within a sentence.
+func purposeInText(port api.FixedPort) texts.Text {
+	switch port.Purpose {
+	case "Websites":
+		return texts.Of("firewall.websites_in_text")
+	case "Websites with HTTP/3":
+		return texts.Of("firewall.websites_http3_in_text")
+	case "The panel":
+		return texts.Of("firewall.the_panel_in_text")
+	}
+	return purposeOf(port)
 }
 
 // fixedRows are the ports of the server itself. Those for the same purpose about which the same is said share a row.

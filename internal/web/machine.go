@@ -48,21 +48,19 @@ func serviceName(ref api.ServiceRef) texts.Text {
 	return texts.Verbatim(serviceTitle(ref)) // a name in any language
 }
 
-// serviceEffect says what a restart of a service interrupts.
-func serviceEffect(name string) string {
-	switch name {
+// askRestart says what a restart of a service interrupts. ref is one that api.ServiceRef.Check knows.
+func askRestart(ref api.ServiceRef) texts.Text {
+	switch ref.Name {
 	case api.ServiceNginx:
-		return "All sites and this panel cannot be reached for a moment, and downloads that are running are cut off."
+		return texts.Of("server.ask_restart_nginx")
 	case api.ServiceMariaDB:
-		return "All databases are gone for some seconds, on a busy server for longer. Until then, sites that need one show errors."
+		return texts.Of("server.ask_restart_mariadb")
 	case api.ServiceFail2ban:
-		return "Sites are not affected. Addresses that are blocked stay blocked."
+		return texts.Of("server.ask_restart_fail2ban")
 	case api.ServiceCron:
-		return "Sites are not affected. Jobs that are running go on, and one that is due in this moment may be left out."
-	case api.ServicePHP:
-		return "Requests that this site is answering have up to 10 seconds to end, and new ones wait for that long."
+		return texts.Of("server.ask_restart_cron")
 	}
-	return ""
+	return texts.Of("server.ask_restart_php", "site", siteOf(ref))
 }
 
 // oldProgram says why a service still runs the program from before an update, or returns nil.
@@ -214,7 +212,8 @@ type machineView struct {
 	Wait       string     // see waitForServer
 	Notice     texts.Text // why what was sent was not done, or nil
 
-	Email, EmailError string // of the form
+	Email      string // of the form
+	EmailError texts.Text
 }
 
 func (s *server) serverPage(w http.ResponseWriter, r *http.Request) error {
@@ -241,7 +240,7 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	view.OldUnknown = h.Services != nil && h.Services.OldUnknown
 	view.Bars, view.Unknown, view.About, view.Pending = h.bars(view.Services, s.now()), h.unknownHere(), h.waiting(), h.updatesView(s.now())
 	if h.Server != nil {
-		if view.EmailError == "" {
+		if view.EmailError == nil {
 			view.Email = h.Server.Email
 		}
 		if !h.Server.Started.IsZero() {
@@ -292,7 +291,7 @@ func (s *server) chosenService(r *http.Request) (api.ServiceRef, error) {
 		ref.Site = &site.Spec.Domain
 	}
 	if ref.Check() != nil {
-		return ref, &statusError{http.StatusBadRequest, "The panel cannot restart this."}
+		return ref, &statusError{http.StatusBadRequest, texts.Of("error.no_service")}
 	}
 	return ref, nil
 }
@@ -301,40 +300,40 @@ func (s *server) chosenService(r *http.Request) (api.ServiceRef, error) {
 // interrupts nothing, and until then something is missing. What counts is how it is when somebody clicks, not what the
 // button has said. If that is not known, the panel asks. The agent only knows a restart, so one that comes back while the
 // job waits for another one is interrupted for a moment, and nobody was asked about that.
-func (s *server) prepareServiceRestart(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareServiceRestart(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	ref, err := s.chosenService(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	payload, err := json.Marshal(ref)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpServiceRestart)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if slices.ContainsFunc(pending, func(job store.Job) bool { return string(job.Payload) == string(payload) }) {
-		return "", false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.restarting_already"))
+		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.restarting_already"))
 	}
 	list, err := callAgent[api.ServiceList](r.Context(), s, api.OpServiceList, struct{}{})
 	if err == nil && slices.ContainsFunc(list.Services, func(now api.ServiceState) bool {
 		return now.Name == ref.Name && siteOf(now.ServiceRef) == siteOf(ref) && isDown(now.State)
 	}) {
-		return "", true, nil
+		return nil, true, nil
 	}
-	text := "This restarts " + strings.TrimPrefix(restartTitle(ref), "Restart ") + ". " + serviceEffect(ref.Name)
+	question := askRestart(ref)
 	if ref.Name != api.ServiceCron { // whose files nothing can test
-		text += "\nBefore that, the panel tests whether it can start again with its present files. If it cannot, it goes on as before."
+		question = texts.Lines(question, texts.Of("server.ask_restart_tested"))
 	}
-	return text, true, nil
+	return question, true, nil
 }
 
-func restartTitle(ref api.ServiceRef) string {
+func restartTitle(ref api.ServiceRef) texts.Text {
 	if ref.Site != nil {
-		return "Restart the PHP of " + ref.Site.String()
+		return texts.Of("titles.restart_php", "site", ref.Site.String())
 	}
-	return "Restart " + serviceTitle(ref)
+	return texts.Of("titles.restart_service", "service", serviceTitle(ref))
 }
 
 // restartService runs after prepareServiceRestart.
@@ -355,24 +354,24 @@ func (s *server) lookForUpdates(w http.ResponseWriter, r *http.Request) error {
 	if len(pending) > 0 {
 		return s.renderServer(w, r, http.StatusConflict, texts.Of("server.looking_already"))
 	}
-	return s.startJob(w, r, api.OpUpdatesLook, struct{}{}, "Look for updates")
+	return s.startJob(w, r, api.OpUpdatesLook, struct{}{}, texts.Of("titles.updates_look"))
 }
 
 func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 	req := api.UpdatesInstall{ID: rand.Text(), Sources: r.PostForm["source"]}
-	title := "Finish the installation of packages"
+	title := texts.Of("titles.updates_finish")
 	if len(req.Sources) > 0 || r.PostForm.Get("finish") == "" {
 		req.Listed = []api.Update{{}} // follows below
 		if req.Check() != nil {
-			return &statusError{http.StatusBadRequest, "The panel does not know what is to be updated."}
+			return &statusError{http.StatusBadRequest, texts.Of("error.no_updates")}
 		}
-		var names []string
+		var names []texts.Text
 		for _, source := range updateSources {
 			if slices.Contains(req.Sources, source.name) {
-				names = append(names, source.title)
+				names = append(names, sourceInTitle(source.name))
 			}
 		}
-		title = "Install the updates of " + texts.InEnglish(texts.List(names))
+		title = texts.Of("titles.updates_install", "sources", names)
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpUpdatesInstall)
 	if err != nil {
@@ -404,21 +403,26 @@ func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 func chosenMode(r *http.Request) (api.UpdatesMode, error) {
 	mode := api.UpdatesMode{Source: r.PostForm.Get("source"), Auto: r.PostForm.Get("mode") == "auto"}
 	if mode.Check() != nil || !mode.Auto && r.PostForm.Get("mode") != "manual" {
-		return mode, &statusError{http.StatusBadRequest, "These updates cannot be changed."}
+		return mode, &statusError{http.StatusBadRequest, texts.Of("error.no_update_mode")}
 	}
 	return mode, nil
 }
 
+// manualHosts are where the updates come from whose installation the owner can choose, but for those of the panel.
+var manualHosts = map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourceRedis: "packages.redis.io"}
+
 // prepareMode checks everything except the code. That is needed to turn automatic updates off: from
 // then on, known holes stay open until somebody comes.
-func (s *server) prepareMode(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareMode(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	mode, err := chosenMode(r)
 	if err != nil || mode.Auto {
-		return "", err == nil, err
+		return nil, err == nil, err
 	}
-	host := map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourceRedis: "packages.redis.io", api.SourcePanel: "the repository of the panel"}[mode.Source]
-	return fmt.Sprintf("This turns off the automatic updates of %s, which come from %s. Security updates wait then as well, until somebody installs them on the page Server.\n"+
-		"Until you turn them on again, the dashboard warns about it. Security updates of Debian go on as before.", originName(mode.Source), host), true, nil
+	first := texts.Of("server.ask_turn_off_panel")
+	if mode.Source != api.SourcePanel {
+		first = texts.Of("server.ask_turn_off", "source", originName(mode.Source), "host", manualHosts[mode.Source])
+	}
+	return texts.Lines(first, texts.Of("server.ask_turn_off_until")), true, nil
 }
 
 // changeUpdatesMode runs after prepareMode.
@@ -427,11 +431,11 @@ func (s *server) changeUpdatesMode(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	title := "Turn off automatic updates of %s"
+	title := texts.Of("titles.updates_off", "source", sourceInTitle(mode.Source))
 	if mode.Auto {
-		title = "Turn on automatic updates of %s"
+		title = texts.Of("titles.updates_on", "source", sourceInTitle(mode.Source))
 	}
-	return s.startJob(w, r, api.OpUpdatesMode, mode, fmt.Sprintf(title, originName(mode.Source)))
+	return s.startJob(w, r, api.OpUpdatesMode, mode, title)
 }
 
 // changeEmail needs no code: nobody gets access by the address. A wrong one can keep new
@@ -440,7 +444,7 @@ func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
 	typed := r.PostForm.Get("email")
 	email, err := ident.ParseEmail(typed)
 	if err != nil {
-		return s.renderMachine(w, r, http.StatusUnprocessableEntity, machineView{Email: typed, EmailError: sentence(err)})
+		return s.renderMachine(w, r, http.StatusUnprocessableEntity, machineView{Email: typed, EmailError: ruleText(err)})
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpTLSEmail)
 	if err != nil {
@@ -449,50 +453,54 @@ func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
 	if len(pending) > 0 {
 		return s.renderServer(w, r, http.StatusConflict, texts.Of("server.changing_email_already"))
 	}
-	return s.startJob(w, r, api.OpTLSEmail, api.TLSEmail{Email: email}, "Change the e-mail address for Let's Encrypt to "+email.String())
+	return s.startJob(w, r, api.OpTLSEmail, api.TLSEmail{Email: email}, texts.Of("titles.email", "email", email))
+}
+
+// writtenAgain says from when on a file counts that is written again, by a part of its path.
+var writtenAgain = []struct {
+	part   string
+	effect texts.Text
+}{
+	{"/etc/mysql/", texts.Of("server.ask_write_mariadb")},
+	{"/mariadb.service.d/", texts.Of("server.ask_write_mariadb")},
+	{"/etc/fail2ban/", texts.Of("server.ask_write_fail2ban")},
+	{"/nginx.service.d/", texts.Of("server.ask_write_nginx_service")},
+	{"/etc/simple-panel/nginx/", texts.Of("server.ask_write_nginx")},
+	{"/etc/sysctl.d/", texts.Of("server.ask_write_sysctl")},
+	{"simple-panel-network.service", texts.Of("server.ask_write_network")},
+	{"/nftables.service.d/", texts.Of("server.ask_write_nftables")},
+	{"/etc/modprobe.d/", texts.Of("server.ask_write_modules")},
 }
 
 // prepareRepair checks everything except the code, which is needed because the work of
 // somebody is lost.
-func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	asked := changedFile(r)
 	list, err := callAgent[api.FileList](r.Context(), s, api.OpFileList, struct{}{})
 	if err != nil {
-		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_nothing_written", "problem", aboutAgent(err)))
+		return nil, false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_nothing_written", "problem", aboutAgent(err)))
 	}
 	i := slices.IndexFunc(list.Changed, func(f api.ChangedFile) bool { return f.Path == asked.Path })
 	if i < 0 {
-		return "", false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.file_is_right"))
+		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.file_is_right"))
 	}
 	if list.Changed[i] != asked {
-		return "", false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.other_file", "path", asked.Path))
+		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.other_file", "path", asked.Path))
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpFilesRepair)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if len(pending) > 0 {
-		return "", false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.writing_already"))
+		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.writing_already"))
 	}
-	text := fmt.Sprintf("This writes %s again as this version of the panel has it. What somebody has changed in it is lost, so copy it first if you still need it.\n"+
-		"If the program that reads it has a test for its files, the panel runs that first, and the present file stays if it does not pass.", asked.Path)
-	if strings.HasPrefix(asked.Path, "/etc/mysql/") || strings.Contains(asked.Path, "/mariadb.service.d/") {
-		text += "\nIt counts from the next start of MariaDB on."
-	}
-	for part, effect := range map[string]string{
-		"/etc/fail2ban/":               "fail2ban restarts then, and keeps the addresses that it has banned.",
-		"/nginx.service.d/":            "nginx restarts then, which cuts off whoever loads something from a site at that moment.",
-		"/etc/simple-panel/nginx/":     "nginx reads it at once, without an interruption.",
-		"/etc/sysctl.d/":               "The settings count at once, unless somebody has set a stricter value.",
-		"simple-panel-network.service": "It counts from the next start of the server on. Sites and their connections go on.",
-		"/nftables.service.d/":         "It counts from the next start or reload of nftables.service on.",
-		"/etc/modprobe.d/":             "It counts when a program next asks for one of these modules. One that is loaded already stays until the server restarts.",
-	} {
-		if strings.Contains(asked.Path, part) {
-			text += "\n" + effect
+	lines := []texts.Text{texts.Of("server.ask_write", "path", asked.Path), texts.Of("server.ask_write_tested")}
+	for _, one := range writtenAgain {
+		if strings.Contains(asked.Path, one.part) {
+			lines = append(lines, one.effect)
 		}
 	}
-	return text, true, nil
+	return texts.Lines(lines...), true, nil
 }
 
 // changedFile reads which file a form is about, and which content of it somebody has seen.
@@ -503,49 +511,48 @@ func changedFile(r *http.Request) api.ChangedFile {
 // repairFile runs after prepareRepair and with a valid code.
 func (s *server) repairFile(w http.ResponseWriter, r *http.Request) error {
 	asked := changedFile(r)
-	return s.startJob(w, r, api.OpFilesRepair, api.FilesRepair{Files: []api.ChangedFile{asked}}, "Write "+asked.Path+" again")
+	return s.startJob(w, r, api.OpFilesRepair, api.FilesRepair{Files: []api.ChangedFile{asked}}, texts.Of("titles.file_write", "path", asked.Path))
 }
 
 // prepareReboot checks everything about a restart of the server except the code.
-func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	status, err := callAgent[api.ServerStatus](r.Context(), s, api.OpServerStatus, struct{}{})
 	if err != nil || status.Boot == "" {
 		if err == nil {
 			err = errors.New("no boot ID")
 		}
-		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_not_restarted", "problem", aboutAgent(err)))
+		return nil, false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_not_restarted", "problem", aboutAgent(err)))
 	}
 	if status.Boot != r.PostForm.Get("boot") {
-		return "", false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.has_restarted"))
+		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.has_restarted"))
 	}
 	if at := status.Started.Add(api.RebootAfter); s.now().Before(at) {
-		return "", false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.has_just_started", "time", at))
+		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.has_just_started", "time", at))
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpServerReboot)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if len(pending) > 0 {
-		return "", false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.server_restarting_already"))
+		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.server_restarting_already"))
 	}
-	text := "This restarts the server. For a minute or two all sites, their databases and this panel cannot be reached. Cron jobs and SSH sessions that are running are cut off.\n" +
-		"Jobs of the panel that are waiting come first. If packages are being installed or only half installed, or a backup or a restore is running, the server is not restarted."
+	lines := []texts.Text{texts.Of("server.ask_reboot"), texts.Of("server.ask_reboot_waits")}
 	programs, err := s.Store.SitesWithPrograms(r.Context())
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if len(programs) > 0 {
-		text += fmt.Sprintf("\nPrograms of sites that run all the time may first finish what they are doing, for up to %d minutes. It can take that much longer.", api.ShutdownMinutes)
+		lines = append(lines, texts.Of("server.ask_reboot_programs", "n", api.ShutdownMinutes))
 	}
 	if status.Reboot != nil {
-		text += "\n" + inQuestion(rebootReason(status.Reboot))
+		lines = append(lines, rebootReason(status.Reboot))
 	}
-	return text, true, nil
+	return texts.Lines(lines...), true, nil
 }
 
 // rebootServer runs after prepareReboot and with a valid code.
 func (s *server) rebootServer(w http.ResponseWriter, r *http.Request) error {
-	return s.startJob(w, r, api.OpServerReboot, api.ServerReboot{Boot: r.PostForm.Get("boot")}, "Restart the server")
+	return s.startJob(w, r, api.OpServerReboot, api.ServerReboot{Boot: r.PostForm.Get("boot")}, texts.Of("titles.reboot"))
 }
 
 // uptime says how long something has been like that.

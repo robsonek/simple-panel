@@ -141,7 +141,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		},
 		"Since":    noDoubt("a row without it only says less"),
 		"Disabled": {inPHP(func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off It does not start again with the server: after the next restart, the site shows only errors.")},
-		"OldSince": {inPHP(func(s *api.ServiceState) { s.OldSince = time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC) }, "Running, but not updated")},
+		"OldSince": {inPHP(func(s *api.ServiceState) { s.OldSince = time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC) }, "Running in the old version")},
 		"OldReason": {inPHP(func(s *api.ServiceState) {
 			s.OldSince, s.OldReason = time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC), "no room"
 		}, "not in force: no room.")},
@@ -233,7 +233,7 @@ var doubtsElsewhere = map[string]doubt{
 	"services": {func(p *serverPanel) { p.silent[api.OpServiceList] = true }, calmPHP, "could not be checked: the services"},
 	"updates":  {func(p *serverPanel) { p.silent[api.OpUpdatesList] = true }, calmLists, "could not be checked: the updates"},
 	"state": {func(p *serverPanel) { p.silent[api.OpServerStatus] = true }, calmAdvice,
-		"could not be checked: the disks, the load, the memory and whether the server has to be restarted and the e-mail address for Let's Encrypt."},
+		"could not be checked: the disks, the load, the memory, and whether the server has to be restarted and the e-mail address for Let's Encrypt."},
 }
 
 func calmServer(t *testing.T) *serverPanel {

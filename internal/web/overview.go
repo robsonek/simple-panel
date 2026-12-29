@@ -109,7 +109,13 @@ func (row *overviewRow) among(how howBad, label statusLabel, name texts.Text) {
 	row.Lines = append(row.Lines, overviewLine{statusLabel: label, Bad: how, Of: []texts.Text{name}})
 }
 
+// saysTheSame compares two texts by their words. Those are always English ones, so that no language makes two of one or one of two.
 func saysTheSame(a, b texts.Text) bool { return texts.InEnglish(a) == texts.InEnglish(b) }
+
+// isSaid reports whether one of the lines says this.
+func isSaid(lines []texts.Text, one texts.Text) bool {
+	return slices.ContainsFunc(lines, func(line texts.Text) bool { return saysTheSame(line, one) })
+}
 
 // lastJob says that the job which was to apply a list of the site has not succeeded, as the tab does.
 func (row *overviewRow) lastJob(failed *store.Job) {
@@ -121,9 +127,9 @@ func (row *overviewRow) lastJob(failed *store.Job) {
 
 func whatBecameOf(job store.Job) texts.Text {
 	if job.Status == store.JobInterrupted {
-		return texts.Of("site_blocks.job_cut_off", "title", job.Title)
+		return texts.Of("site_blocks.job_cut_off", "title", jobTitle(job.NewJob))
 	}
-	return texts.Of("site_blocks.job_failed", "title", job.Title)
+	return texts.Of("site_blocks.job_failed", "title", jobTitle(job.NewJob))
 }
 
 // worst is how bad the worst line is.
@@ -476,7 +482,7 @@ func (s *server) databasesRow(r *http.Request, site store.Site, row *overviewRow
 	}
 	if tab.Unlisted == nil {
 		row.add(len(tab.Rows) > 0, isCalm, texts.Of("sites_show.databases", "n", len(tab.Rows)))
-		row.add(len(tab.Rows) == 0, isCalm, texts.Of("sites_show.none"))
+		row.add(len(tab.Rows) == 0, isCalm, texts.Of("sites_show.no_databases"))
 	}
 	return nil
 }
@@ -509,7 +515,7 @@ func (s *server) redisRow(r *http.Request, site store.Site, row *overviewRow) er
 		}
 		row.among(isOdd, statusLabel{label, "status-orange"}, texts.Verbatim(one.Name.String()))
 	}
-	row.add(len(row.Lines) == 0, isCalm, texts.Of("sites_show.none"))
+	row.add(len(row.Lines) == 0, isCalm, texts.Of("sites_show.no_redis"))
 	return nil
 }
 
@@ -551,7 +557,7 @@ func (s *server) cronRow(r *http.Request, site store.Site, row *overviewRow) err
 	}
 	n := len(tab.Jobs) + len(tab.Unlisted)
 	row.add(n > 0, isCalm, texts.Of("sites_show.cron_jobs", "n", n))
-	row.add(tab.None, isCalm, texts.Of("sites_show.none"))
+	row.add(tab.None, isCalm, texts.Of("sites_show.no_cron_jobs"))
 	row.add(len(row.Lines) == 0, isUnknown, texts.Of("sites_cron.none_listed"))
 	return nil
 }
@@ -613,7 +619,7 @@ func (s *server) programsRow(r *http.Request, site store.Site, row *overviewRow)
 	if queue := sameQueue(all, programForm{}, cron.Jobs); len(queue) > 0 {
 		row.add(true, isOdd, texts.Of("sites_programs.same_queue", "n", len(queue), "cron", sitePathOf(site)+"/cron"))
 	}
-	row.add(all.silent == nil && all.count()+len(all.list.Going) == 0, isCalm, texts.Of("sites_show.none"))
+	row.add(all.silent == nil && all.count()+len(all.list.Going) == 0, isCalm, texts.Of("sites_show.no_programs"))
 	return nil
 }
 
@@ -762,9 +768,9 @@ func sizeOnOverview(of siteSpace) texts.Text {
 	case of.Last == nil:
 		return texts.Of("sites_show.size_uncounted")
 	case of.AtLeast:
-		return texts.Of("sites_show.size_at_least", "size", humanSize(of.Amount.Bytes), "time", of.Last.Time)
+		return texts.Of("sites_show.size_at_least", "size", texts.Size(of.Amount.Bytes), "time", of.Last.Time)
 	}
-	return texts.Of("sites_show.size", "size", humanSize(of.Amount.Bytes), "time", of.Last.Time)
+	return texts.Of("sites_show.size", "size", texts.Size(of.Amount.Bytes), "time", of.Last.Time)
 }
 
 // overviewTab is what the overview has without the agent.

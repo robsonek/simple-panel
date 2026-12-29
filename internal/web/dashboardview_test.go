@@ -198,7 +198,7 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 		p.backups.Places[i].Sites[2].LastSuccess = p.time.Add(-300 * time.Hour)
 	}
 	home = p.get("/")
-	if wantText(t, "an old one", home, "s02.example has no recent backup. What changes there is saved nowhere.", "s02.example: Too old (On this server); Too old (Remote).", "Sites 1 with a problem 2 active"); !strings.Contains(p.get("/backups").text(), "s02.example has no recent backup") {
+	if wantText(t, "an old one", home, "s02.example has no recent backup. New changes are saved nowhere.", "s02.example: Too old (On this server); Too old (Remote).", "Sites 1 with a problem 2 active"); !strings.Contains(p.get("/backups").text(), "s02.example has no recent backup") {
 		t.Error("the page Backups does not say it")
 	}
 
@@ -259,20 +259,20 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	p, _ = sitesWith(t, 2)
 	p.firewall.Fixed = []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH", Open: true}, {Port: "80", Proto: "tcp", Purpose: "Websites", Closed: "ufw deny 80"}, {Port: "443", Proto: "tcp", Purpose: "Websites"}}
 	home = p.get("/")
-	wantText(t, "closed ports", home, "Dashboard 2 ports that this server needs are closed. 80/tcp, Websites: Closed. Because of the rule ufw deny 80 . The setup leaves that as it is. 443/tcp, Websites: Not open to everybody. No rule opens it to everybody.", "Go to the firewall : 2 ports",
+	wantText(t, "closed ports", home, "Dashboard 2 ports that this server needs are closed. 80/tcp, websites: Closed. Because of the rule ufw deny 80 . The setup leaves that as it is. 443/tcp, websites: Not open to everybody. No rule opens it to everybody.", "Go to the firewall : 2 ports",
 		"Sites 2 without a problem of their own", "Firewall Warning: On, but not all is as usual")
 	if !strings.Contains(home.body, `<div class="alert alert-warning notice" role="status">`) || strings.Contains(home.text(), "Can wait") || strings.Contains(home.text(), "Nothing needs you") || p.serverReport().ExitCode() != 0 {
 		t.Errorf("closed ports: %s", home.text())
 	}
 	p.firewall.Fixed = []api.FixedPort{{Port: "8443", Proto: "tcp", Purpose: "The panel", Closed: "ufw deny 8443"}}
-	wantText(t, "one", p.get("/"), "A port that this server needs is closed. 8443/tcp, The panel: Closed.")
+	wantText(t, "one", p.get("/"), "A port that this server needs is closed. 8443/tcp, the panel: Closed.")
 	p.firewall.Fixed = []api.FixedPort{{Port: "80", Proto: "tcp", Purpose: "Websites", Only: "IPv4", Closed: "ufw deny 80 (v6)"}}
 	home = p.get("/")
-	if wantText(t, "for one kind", home, "A port that this server needs is not open to everybody. 80/tcp, Websites: Only for IPv4."); strings.Contains(home.text(), "is closed") {
+	if wantText(t, "for one kind", home, "A port that this server needs is not open to everybody. 80/tcp, websites: Only for IPv4."); strings.Contains(home.text(), "is closed") {
 		t.Errorf("for one kind: %s", home.text())
 	}
 	p.firewall.Fixed = append(p.firewall.Fixed, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites", Closed: "ufw deny 443"})
-	wantText(t, "one of each", p.get("/"), "2 ports that this server needs are not open to everybody. 80/tcp, Websites: Only for IPv4.", "443/tcp, Websites: Closed.")
+	wantText(t, "one of each", p.get("/"), "2 ports that this server needs are not open to everybody. 80/tcp, websites: Only for IPv4.", "443/tcp, websites: Closed.")
 	// Without HTTP/3, browsers take HTTP/2.
 	p.firewall.Fixed = []api.FixedPort{{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3", Closed: "ufw deny 443/udp"}}
 	home = p.get("/")

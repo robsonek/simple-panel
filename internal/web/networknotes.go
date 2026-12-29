@@ -379,9 +379,6 @@ func oneLine(text string) string {
 	}, text)), " ")
 }
 
-// agentSays is agentAnswer for what stays English.
-func agentSays(err error) string { return inQuestion(agentAnswer(err)) }
-
 // agentAnswer explains an error of an operation whose errors are for people. What the agent says is English in every language,
 // and what the panel says about it is not.
 func agentAnswer(err error) texts.Text {
@@ -663,28 +660,28 @@ func newestRefusal(answer *api.SiteNetwork) *networkRefusal {
 }
 
 // today asks what is at these ports of the server and in these networks, for a question. There is a line for each.
-func (s *server) today(ctx context.Context, site ident.Domain, about api.NetworkSpec) []string {
+func (s *server) today(ctx context.Context, site ident.Domain, about api.NetworkSpec) []texts.Text {
 	if len(about.Texts()) == 0 {
 		return nil
 	}
 	answer, err := s.askNetwork(ctx, site, about)
 	if err != nil {
-		return []string{point(texts.Of("sites_network.today_not_known", "reason", agentAnswer(err)))}
+		return []texts.Text{texts.Point(texts.Of("sites_network.today_not_known", "reason", agentAnswer(err)))}
 	}
 	return todayLines(site, about, answer.Ports, answer.Networks, answer.Unknown)
 }
 
-func todayLines(site ident.Domain, about api.NetworkSpec, ports []api.NetworkPort, places []api.NetworkPlace, unknown []string) (lines []string) {
+func todayLines(site ident.Domain, about api.NetworkSpec, ports []api.NetworkPort, places []api.NetworkPlace, unknown []string) (lines []texts.Text) {
 	notFound := []texts.Text{texts.Of("sites_network.today_not_found")}
 	for _, port := range about.Ports {
 		says := notFound
 		if i := slices.IndexFunc(ports, func(use api.NetworkPort) bool { return use.Port == port }); i >= 0 {
 			says = portToday(ports[i].Use, site)
 		}
-		lines = append(lines, point(append([]texts.Text{texts.Of("sites_network.today_port", "port", port)}, says...)...))
+		lines = append(lines, texts.Point(append([]texts.Text{texts.Of("sites_network.today_port", "port", port)}, says...)...))
 	}
 	if slices.ContainsFunc(ports, func(use api.NetworkPort) bool { return use.Use.Bridge && slices.Contains(about.Ports, use.Port) }) {
-		lines = append(lines, point(texts.Of("sites_network.today_elsewhere")))
+		lines = append(lines, texts.Point(texts.Of("sites_network.today_elsewhere")))
 	}
 	for _, access := range about.Networks {
 		says := notFound
@@ -693,10 +690,10 @@ func todayLines(site ident.Domain, about api.NetworkSpec, ports []api.NetworkPor
 				says = []texts.Text{texts.OnlyEnglish(sentenceEnd(oneLine(places[i].Never)))}
 			}
 		}
-		lines = append(lines, point(append([]texts.Text{texts.Of("sites_network.today_network", "network", accessName(access))}, says...)...))
+		lines = append(lines, texts.Point(append([]texts.Text{texts.Of("sites_network.today_network", "network", accessName(access))}, says...)...))
 	}
 	for _, sentence := range unknown {
-		lines = append(lines, point(texts.Of("sites_network.today_not_certain", "reason", oneLine(sentence))))
+		lines = append(lines, texts.Point(texts.Of("sites_network.today_not_certain", "reason", oneLine(sentence))))
 	}
 	return lines
 }
@@ -754,20 +751,47 @@ func keptExceptions(form url.Values) (kept api.NetworkSpec, err error) {
 const reachedField = "reached_lately"
 
 // reachedLately says in one line for a question what the site has reached and loses.
-func (s *server) reachedLately(ctx context.Context, site store.Site, kept api.NetworkSpec, form url.Values) string {
-	if form.Has(reachedField) {
-		return "- " + oneLine(form.Get(reachedField))
+func (s *server) reachedLately(ctx context.Context, site store.Site, kept api.NetworkSpec, form url.Values) texts.Text {
+	was := asItWasAsked(ctx, form, reachedField)
+	if was == "" {
+		says := s.askReached(ctx, site, kept)
+		if was = noteForAnswer(ctx, form, reachedField, says); was == "" {
+			return texts.Point(says)
+		}
 	}
-	line := s.askReached(ctx, site, kept)
-	form.Set(reachedField, line)
-	return "- " + line
+	// The titles that askReached can have.
+	return texts.Point(texts.Said(was, texts.Of("sites_network.ask_reached_nothing"), texts.Of("sites_network.ask_reached_not_certain"),
+		texts.Of("sites_network.ask_reached_lost", "names", ""), texts.Of("sites_network.ask_reached_not_known")))
 }
 
-func (s *server) askReached(ctx context.Context, site store.Site, kept api.NetworkSpec) string {
+// asItWasAsked returns what a question has said, from the field of the form that confirms it, or "" if there is nothing. If that
+// was in another language, it is worth nothing: the question is asked again then.
+func asItWasAsked(ctx context.Context, form url.Values, field string) string {
+	tag, words, _ := strings.Cut(form.Get(field), " ")
+	if tag != languageIn(ctx).Tag {
+		return ""
+	}
+	return oneLine(words)
+}
+
+// noteForAnswer writes what a question says into a field of its form, with the language before it, and returns the words as
+// asItWasAsked will. If they cannot be written it is "": whoever asks then has to put says itself into the question, which is not
+// asked because of that.
+func noteForAnswer(ctx context.Context, form url.Values, field string, says texts.Text) string {
+	language := languageIn(ctx)
+	words, err := language.Plain(says)
+	if err != nil {
+		return ""
+	}
+	form.Set(field, language.Tag+" "+words)
+	return oneLine(words)
+}
+
+func (s *server) askReached(ctx context.Context, site store.Site, kept api.NetworkSpec) texts.Text {
 	unknown := texts.Of("sites_network.ask_reached_not_known")
 	answer, err := s.askNetwork(ctx, site.Spec.Domain, kept)
 	if err != nil {
-		return inQuestion(unknown, agentAnswer(err))
+		return texts.Sentences(unknown, agentAnswer(err))
 	}
 	now := site.Spec
 	if answer.Applied != nil {
@@ -776,7 +800,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	list := notesOf(afterwards(answer.Reached, now, withNetwork(site.Spec, kept)), answer, site.Spec, api.NetworkReachedFor, s.now())
 	list.partOf(site.Spec)
 	if list.Unknown && list.Entries() == 0 {
-		return inQuestion(unknown, texts.Of("sites_network.ask_reached_unread"))
+		return texts.Sentences(unknown, texts.Of("sites_network.ask_reached_unread"))
 	}
 	// First the mail server, if a box is there for it, and what was reached first: that is most likely what the site needs.
 	rows := slices.Clone(list.Rows)
@@ -823,7 +847,7 @@ func (s *server) askReached(ctx context.Context, site store.Site, kept api.Netwo
 	if list.Full || list.Cut || list.More > 0 || list.Unknown {
 		says = append(says, texts.Of("sites_network.ask_reached_more"))
 	}
-	return inQuestion(append([]texts.Text{begins}, says...)...)
+	return texts.Sentences(append([]texts.Text{begins}, says...)...)
 }
 
 // unreadField says why the backup could not be read when the question about a restore was asked. The request that confirms
@@ -832,44 +856,46 @@ const unreadField = "network_unread"
 
 // restoredNetwork says for the question before a site is brought back what it reaches then. That is in the backup, which has
 // to be read for it. cannotClose says why no network can be closed at present, if so.
-func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url.Values, cannotClose string) []string {
-	unread := func(reason string) (lines []string) {
-		if cannotClose != "" {
-			lines = append(lines, point(texts.Of("backups_restore.ask_in_the_way_if", "why", cannotClose)))
+func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url.Values, cannotClose texts.Text) []texts.Text {
+	unread := func(reason texts.Text) (lines []texts.Text) {
+		if cannotClose != nil {
+			lines = append(lines, texts.Point(texts.Of("backups_restore.ask_in_the_way_if", "why", cannotClose)))
 		}
-		return append(lines, point(texts.Of("backups_restore.ask_network_unknown", "why", reason)))
+		return append(lines, texts.Point(texts.Of("backups_restore.ask_network_unknown", "why", reason)))
 	}
-	if reason := oneLine(form.Get(unreadField)); reason != "" {
-		return unread(reason)
+	if reason := asItWasAsked(ctx, form, unreadField); reason != "" {
+		return unread(texts.Verbatim(reason))
 	}
 	backup, err := callAgentWithin[api.BackupNetwork](ctx, s, s.backupTimeout, api.OpBackupNetwork, want.SiteRestore)
 	if err != nil {
-		reason := agentSays(err)
+		reason := agentAnswer(err)
 		if errors.Is(err, context.DeadlineExceeded) {
-			reason = inQuestion(texts.Of("backups_restore.not_read_in_time"))
+			reason = texts.Of("backups_restore.not_read_in_time")
 		}
-		form.Set(unreadField, reason)
+		if words := noteForAnswer(ctx, form, unreadField, reason); words != "" {
+			reason = texts.Verbatim(words)
+		}
 		return unread(reason)
 	}
 	network := backup.Network
 	then := api.SiteSpec{Domain: want.Site, Network: network, Proxy: backup.Target}
-	var application []string // whether the site was open or not
+	var application []texts.Text // whether the site was open or not
 	if then.Proxy != nil {
-		application = append(application, notRestricted(then)+" "+inQuestion(texts.Of("backups_restore.ask_requests_again")))
+		application = append(application, texts.Point(notRestricted(then), texts.Of("backups_restore.ask_requests_again")))
 	}
 	if !network.Closed {
-		return append([]string{point(texts.Of("backups_restore.ask_open"))}, application...)
+		return append([]texts.Text{texts.Point(texts.Of("backups_restore.ask_open"))}, application...)
 	}
-	lines := []string{point(texts.Of("backups_restore.ask_closed"))}
+	lines := []texts.Text{texts.Point(texts.Of("backups_restore.ask_closed"))}
 	if own, _ := ownTarget(then); own != nil {
-		lines[0] = point(texts.Of("backups_restore.ask_closed_proxy", "application", applicationName(then)))
+		lines[0] = texts.Point(texts.Of("backups_restore.ask_closed_proxy", "application", applicationName(then)))
 	}
-	if cannotClose != "" {
-		lines = append(lines, point(texts.Of("backups_restore.ask_in_the_way", "why", cannotClose)))
+	if cannotClose != nil {
+		lines = append(lines, texts.Point(texts.Of("backups_restore.ask_in_the_way", "why", cannotClose)))
 	}
 	lines = append(lines, application...)
 	if allowed := exceptionNames(network); len(allowed) > 0 {
-		lines = append(lines, point(texts.Of("backups_restore.ask_allowed_again", "exceptions", allowed)))
+		lines = append(lines, texts.Point(texts.Of("backups_restore.ask_allowed_again", "exceptions", allowed)))
 		lines = append(lines, todayLines(want.Site, network, backup.Ports, backup.Networks, backup.Unknown)...)
 	}
 	return lines

@@ -48,12 +48,12 @@ func New(db *store.Store, agent *rpc.Client) *Queue {
 // Nothing secret may go through the queue: payload, title and progress are
 // stored and stay in the history. An operation that takes or returns a secret
 // must call the agent directly.
-func (q *Queue) Enqueue(ctx context.Context, op string, payload any, title string, actor int64) (jobID int64, err error) {
+func (q *Queue) Enqueue(ctx context.Context, op string, payload any, title store.Title, actor int64) (jobID int64, err error) {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return 0, fmt.Errorf("enqueue %s: %w", op, err)
 	}
-	jobID, err = q.store.CreateJob(ctx, store.NewJob{Op: op, Title: title, Payload: data, ActorID: actor}, time.Now())
+	jobID, err = q.store.CreateTitledJob(ctx, op, title, data, actor, time.Now())
 	if err != nil {
 		return 0, err
 	}

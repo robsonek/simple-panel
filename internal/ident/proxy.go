@@ -1,7 +1,6 @@
 package ident
 
 import (
-	"errors"
 	"net"
 	"net/netip"
 	"strings"
@@ -49,12 +48,12 @@ var AzurePlatform = netip.MustParseAddr("168.63.129.16")
 // the kernel drops everything it sends to link-local addresses and to
 // MetadataIPv6. For the others, nothing does that yet.
 func ParseProxyTarget(s string) (ProxyTarget, error) {
-	fail := func(reason string) (ProxyTarget, error) {
-		return ProxyTarget{}, invalid("proxy target", s, reason)
+	fail := func(reason string, values ...any) (ProxyTarget, error) {
+		return ProxyTarget{}, invalid("proxy target", s, reason, values...)
 	}
 	// Checked first and without repeating the input: it may hold a password.
 	if strings.Contains(s, "@") {
-		return ProxyTarget{}, errors.New("invalid proxy target: user names and passwords are not allowed")
+		return ProxyTarget{}, Rule("invalid proxy target: user names and passwords are not allowed")
 	}
 	if hasControl(s) || strings.Contains(s, " ") {
 		return fail("spaces and control characters are not allowed")

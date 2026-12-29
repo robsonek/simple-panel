@@ -3,7 +3,7 @@
   "changed": "Password changed. Your other sessions were signed out.",
   "passkey_added": "The passkey was added. Try it: sign out, and sign in with it.",
   "passkey_removed": "The passkey was removed. Whoever had signed in with it somewhere else is signed out. Delete it in your password manager as well, or it goes on offering it. If you have lost the device, [change your password](password) too: that ends the sessions that were opened with a code.",
-  "copied": "**There may be a copy of your passkey \"{name}\".** On {time}, it signed without counting up. Remove it, and add another one with another key.",
+  "copied": "**There may be a copy of your passkey {name}.** On {time}, it signed without counting up. Remove it, and add another one with another key.",
   "no_codes": "**You have no recovery codes left.** If you lose your authenticator app as well, only root can let you in again, unless you have a passkey. To get new codes, run this on the server and open the link: `sudo simple-panel user reset {login}`. It also replaces your password and the entry in the app, removes your passkeys and signs you out everywhere.",
 
   "you": "Your account",
@@ -16,8 +16,8 @@
     "other": "**{n}** more are open. [Change your password](password) to end them."
   },
   "recovery_codes": "Recovery codes",
-  "codes_left": "{number} left",
-  "codes_few": "Only {number} left",
+  "codes_left": {"one": "{n} left", "other": "{n} left"},
+  "codes_few": {"one": "Only {n} left", "other": "Only {n} left"},
   "codes_none": "None left",
   "codes_hint": "each works once, in place of a code from the app",
   "new_codes": "How to get new ones",
@@ -33,7 +33,7 @@
   "language_changed": "Language changed.",
   "as_the_browser": "As the browser",
   "unfinished_language": "{name} (not finished)",
-  "language_hint": "Messages of the server, the names of jobs, mails and the documentation stay English.",
+  "language_hint": "Messages of the server, logs of jobs, mails and the documentation stay English.",
   "language_too_often": "This account has changed its language five times within ten minutes. Try again later.",
   "save_language": "Save",
   "no_such_language": "The panel does not have this language. Choose another one.",
@@ -61,7 +61,7 @@
   "too_many_at_once": "Too many passkeys are being used at the moment, so nothing was done, and your code is still good. Try again in five minutes.",
   "wrong_for_passkey": "Wrong password or code. Each code works once, so wait for a new one if you have just used it.",
   "not_added": "No passkey was added. {reason} Your device may have kept one nevertheless. The next one that you add takes its place, or you delete it there.",
-  "ask_remove": "This removes the passkey \"{name}\" of your account, which was added on {time}. Nobody can sign in with it any more, and all other sessions that were opened with it end. You can still sign in with your password and a code.",
+  "ask_remove": "This removes the passkey {name} of your account, which was added on {time}. Nobody can sign in with it any more, and all other sessions that were opened with it end. You can still sign in with your password and a code.",
 
   "all_accounts": "All accounts of this panel",
   "everybody": "Everybody in this list can do everything in the panel.",

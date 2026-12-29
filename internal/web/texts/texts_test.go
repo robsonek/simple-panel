@@ -4,17 +4,21 @@ import (
 	"encoding/json"
 	"html/template"
 	"log/slog"
+	"math/rand/v2"
 	"net/netip"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+	"unicode"
 )
 
-const ownTexts = `{"name": "English", "direction": "ltr", "finished": "yes", "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "comma": "{list}, {next}", "semicolon": "{list}; {next}", "sentences": "{sentence} {next}", "thousands": ","}`
+const ownTexts = `{"name": "English", "direction": "ltr", "finished": "yes", "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "comma": "{list}, {next}", "semicolon": "{list}; {next}", "sentences": "{sentence} {next}", "thousands": ",", "thousands_from": "1000", "decimal": ".", "size": "{number} {unit}", "size_units": "B KB MB GB TB", "size_unknown": "Unknown", "percent": "{number}%", "quoted": "\"{words}\""}`
 
-const polishTexts = `{"name": "Polski", "direction": "ltr", "finished": "no", "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "comma": "{list}, {next}", "semicolon": "{list}; {next}", "sentences": "{sentence} {next}", "thousands": "\u00a0"}`
+const polishTexts = `{"name": "Polski", "direction": "ltr", "finished": "no", "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "comma": "{list}, {next}", "semicolon": "{list}; {next}", "sentences": "{sentence} {next}", "thousands": "\u00a0", "thousands_from": "10000", "decimal": ",", "size": "{number}\u00a0{unit}", "size_units": "B KB MB GB TB", "size_unknown": "Nieznany", "percent": "{number}%", "quoted": "„{words}”"}`
 
 // with makes the files of languages, each with the page p.
 func with(pages map[string]string) fstest.MapFS {
@@ -63,7 +67,7 @@ func TestPlurals(t *testing.T) {
 	})
 	for tag, wants := range map[string]map[any]string{
 		"en": {0: "0 backups", 1: "1 backup", 2: "2 backups", 5: "5 backups", 12: "12 backups", 21: "21 backups", 22: "22 backups", 25: "25 backups", -1: "-1 backup", uint8(1): "1 backup", int64(1240518): "1,240,518 backups"},
-		"pl": {0: "0 kopii", 1: "1 kopia", 2: "2 kopie", 4: "4 kopie", 5: "5 kopii", 12: "12 kopii", 14: "14 kopii", 21: "21 kopii", 22: "22 kopie", 25: "25 kopii", 101: "101 kopii", 102: "102 kopie", 112: "112 kopii", uint64(1000): "1\u00a0000 kopii"},
+		"pl": {0: "0 kopii", 1: "1 kopia", 2: "2 kopie", 4: "4 kopie", 5: "5 kopii", 12: "12 kopii", 14: "14 kopii", 21: "21 kopii", 22: "22 kopie", 25: "25 kopii", 101: "101 kopii", 102: "102 kopie", 112: "112 kopii", uint64(1000): "1000 kopii", 9999: "9999 kopii", -10000: "-10\u00a0000 kopii", 1240518: "1\u00a0240\u00a0518 kopii"},
 	} {
 		for n, want := range wants {
 			if got, err := languages[tag].Plain(Of("p.backups", "n", n)); got != want || err != nil {
@@ -261,10 +265,23 @@ func TestSeveralTexts(t *testing.T) {
 	if got, err := l.HTML(Lines(a, b)); got != "One &lt;i&gt;.\n<strong>Two.</strong>" || err != nil {
 		t.Errorf("%s, %v", got, err)
 	}
-	for _, none := range []Text{Sentences(), Lines(nil, Verbatim("")), Commas(nil)} {
+	for _, empty := range []Text{Commas(nil), Commas([]Text{Verbatim("")}), Semicolons(nil), List(nil), List([]string{""})} {
+		if got, err := l.Plain(Of("p.a", "x", empty)); got != "One ." || err != nil {
+			t.Errorf("an empty list in a text: %q, %v", got, err)
+		}
+	}
+	for _, none := range []Text{Sentences(), Lines(nil, Verbatim(""))} {
 		if none != nil {
 			t.Errorf("%#v is there", none)
 		}
+	}
+	for want, text := range map[string]Text{"Two.": Else(Of("p.gone"), b), "One 1.": Else(Of("p.a", "x", 1), b)} {
+		if got, err := l.Plain(text); got != want || err != nil {
+			t.Errorf("%q, %v, want %q", got, err, want)
+		}
+	}
+	if got, err := l.HTML(Else(Of("p.a", "x", Of("p.gone")), Verbatim("<i>"))); got != "&lt;i&gt;" || err != nil {
+		t.Errorf("%q, %v", got, err)
 	}
 	// One that cannot be written is no reason to say nothing.
 	broken := Lines(a, Sentences(b, Of("p.c")), b)
@@ -343,8 +360,8 @@ func TestTheTextsForDatesAndNumbers(t *testing.T) {
 		"twelve different words":                              {" Dec", ""},
 		"twelve different words ":                             {"Dec", "Jan"},
 		"words without digits":                                {"Dec", "12"},
-		`thousands is "0"`:                                    {`","}`, `"0"}`},
-		"nothing uses language.weeks":                         {`","}`, `",", "weeks": "x"}`},
+		`thousands is "0"`:                                    {`"thousands": ","`, `"thousands": "0"`},
+		"nothing uses language.weeks":                         {`"thousands": ","`, `"thousands": ",", "weeks": "x"`},
 		"language.thousands is missing":                       {`, "thousands": ","`, ""},
 		"language.months are not twelve":                      {`"Jan `, `"1 `},
 		"and with one usual space":                            {"Jan Feb", "Jan\u00a0Feb"},
@@ -364,6 +381,18 @@ func TestTheTextsForDatesAndNumbers(t *testing.T) {
 		"language.time cannot have bold text":                 {`{clock} UTC`, `{clock} **UTC**`},
 		"language.and cannot have bold text, code or a link":  {`{list} and {last}`, `[{list} and {last}](last)`},
 		"language.thousands cannot have bold text":            {`"thousands": ","`, `"thousands": "**,**"`},
+		`language.thousands_from is "5000"`:                   {`"1000"`, `"5000"`},
+		`language.decimal is ";"`:                             {`"decimal": "."`, `"decimal": ";"`},
+		"are the same sign":                                   {`"decimal": "."`, `"decimal": ","`},
+		"language.size needs each":                            {`"{number} {unit}"`, `"{number} GB"`},
+		"language.size_units are not 5 different words":       {`B KB MB GB TB`, `B KB MB GB`},
+		"language.size_units are not 5 different words ":      {`B KB MB GB TB`, `B KB MB GB GB`},
+		"language.percent needs each":                         {`"{number}%"`, `"%"`},
+		"language.quoted is a quotation mark":                 {`"\"{words}\""`, `"\"{words}"`},
+		"language.quoted is a quotation mark ":                {`"\"{words}\""`, `"the name {words} here"`},
+		"language.quoted is a quotation mark  ":               {`"\"{words}\""`, `"({words})"`},
+		"language.quoted is a quotation mark   ":              {`"\"{words}\""`, `",,{words}”"`},
+		"language.quoted needs each":                          {`"\"{words}\""`, `"x"`},
 		"language.months cannot have bold text":               {`Dec"`, `**Dec**"`},
 	} {
 		changed := strings.Replace(ownTexts, change[0], change[1], 1)
@@ -417,8 +446,107 @@ func TestTheOwnTextsAreWrittenOnce(t *testing.T) {
 	}
 }
 
+// What somebody reads as a number is written as his language does it, and only the files say how that is.
+func TestNumbersOfALanguage(t *testing.T) {
+	const page = `{"a": "{x}", "none": "it's nameless"}`
+	files := with(map[string]string{"en": page, "pl": page})
+	languages, err := Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["pl/language.json"].Data = []byte(strings.NewReplacer(`"10000"`, `"never"`, `{number}\u00a0{unit}`, `{number}\u202f{unit}`, "B KB MB GB TB", "o Ko Mo Go To", "{number}%", `{number}\u00a0%`, "„{words}”", `«\u00a0{words}\u00a0»`).Replace(polishTexts))
+	other, err := Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	some, all := SizeOf(29<<30/10, 39<<30/10)
+	little, much := SizeOf(5<<20, 39<<30/10)
+	unknown, whole := SizeOf(-1, 5)
+	known, unsaid := SizeOf(5, -1)
+	for name, tt := range map[string]struct {
+		text                   Text
+		english, polish, never string
+	}{
+		"bytes":                 {Size(1000), "1000 B", "1000\u00a0B", "1000\u202fo"},
+		"a size":                {Size(5<<30 + 1<<29), "5.5 GB", "5,5\u00a0GB", "5,5\u202fGo"},
+		"a large one":           {Size(2 << 50), "2048.0 TB", "2048,0\u00a0TB", "2048,0\u202fTo"},
+		"none":                  {Size(-1), "Unknown", "Nieznany", "Nieznany"},
+		"a part":                {both(some, all), "2.9 and 3.9 GB", "2,9 i 3,9\u00a0GB", "2,9 i 3,9\u202fGo"},
+		"with another unit":     {both(little, much), "5.0 MB and 3.9 GB", "5,0\u00a0MB i 3,9\u00a0GB", "5,0\u202fMo i 3,9\u202fGo"},
+		"of what nobody knows":  {both(known, unsaid), "5 B and Unknown", "5\u00a0B i Nieznany", "5\u202fo i Nieznany"},
+		"that nobody knows":     {both(unknown, whole), "Unknown and 5 B", "Nieznany i 5\u00a0B", "Nieznany i 5\u202fo"},
+		"a fraction":            {Decimal(0.421, 2), "0.42", "0,42", "0,42"},
+		"a share":               {Percent(41), "41%", "41%", "41\u00a0%"},
+		"a number":              {Count(-12345), "-12,345", "-12\u00a0345", "-12345"},
+		"a small one":           {Count(1234), "1,234", "1234", "1234"},
+		"a name":                {Quoted(`a" (b) “c„`), `"a· (b) ·c·"`, "„a· (b) ·c·”", "«\u00a0a· (b) ·c·\u00a0»"},
+		"a text in their place": {QuotedText(Of("p.none")), `"it's nameless"`, "„it's nameless”", "«\u00a0it's nameless\u00a0»"},
+	} {
+		for language, want := range map[*Language]string{languages["en"]: tt.english, languages["pl"]: tt.polish, other["pl"]: tt.never} {
+			for _, shown := range []Text{tt.text, Of("p.a", "x", tt.text)} {
+				if got, err := language.Plain(shown); got != want || err != nil {
+					t.Errorf("%s: %q, %v, want %q", name, got, err, want)
+				}
+			}
+		}
+		if FindUnwritten([]byte(tt.text.String())) == "" {
+			t.Errorf("%s: nobody finds it on a page", name)
+		}
+	}
+	if got, err := languages["en"].HTML(Quoted("<b>")); got != "&#34;&lt;b&gt;&#34;" || err != nil {
+		t.Errorf("%s, %v", got, err)
+	}
+	if got, err := languages["en"].Plain(QuotedText(nil)); err == nil {
+		t.Errorf("no name at all: %q", got)
+	}
+}
+
+// marksOfLanguages are the quotation marks of the languages that the panel can have, and what looks like them.
+const marksOfLanguages = "\"“”„‟«»‹›「」『』＂〝〞〟'‘’‚‛＇" + "`´¨˝′″‴‵‶‷ʹʺʻʼʽˈˊˋˮ˵˶ˮ՚՛׳״ײ❛❜❝❞❮❯〃Ꞌꞌᐥᑊꓹﾞ゛᾿῾，､、‥⹂⁾\u115f\u1160\u3164\uffa0\u034f\ufe0f\u200b\u202e\u2068\u00ad\u0315\u0313\u3000\u00a0\u2028\n\t"
+
+// What a site or somebody else has chosen as the name of a key stands in a question before a code, with a fingerprint next to it.
+func TestNoNameEndsItsQuotation(t *testing.T) {
+	seed := uint64(time.Now().UnixNano())
+	random := rand.New(rand.NewPCG(seed, 0))
+	signs := append([]rune(marksOfLanguages), []rune(",,,,<<>>''  ab1é(:)SHA256")...)
+	for range 5000 {
+		name := make([]rune, 1+random.IntN(12))
+		for i := range name {
+			name[i] = signs[random.IntN(len(signs))]
+		}
+		plain := plainName(string(name))
+		if strings.ContainsAny(plain, marksOfLanguages) {
+			t.Fatalf("seed %d: %q has a mark: %q", seed, string(name), plain)
+		}
+		for _, twice := range []string{",,", "<<", ">>", "  "} {
+			if strings.Contains(plain, twice) {
+				t.Fatalf("seed %d: %q has %q: %q", seed, string(name), twice, plain)
+			}
+		}
+	}
+	// Whatever Unicode has, only letters, digits, their marks and ASCII stay.
+	for r := rune(0x80); r <= unicode.MaxRune; r++ {
+		plain := plainName("a" + string(r))
+		if stays := plain == "a"+string(r); stays && !unicode.In(r, unicode.L, unicode.M, unicode.Nd) && r != inName ||
+			stays && unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf, unicode.Z, unicode.C, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
+			t.Fatalf("U+%04X stays in a name: %q", r, plain)
+		}
+	}
+	for name, want := range map[string]string{
+		"Ola Nowak, laptop (2026)": "Ola Nowak, laptop (2026)", "żółć@host-1": "żółć@host-1", "Ősz, e\u0301te\u0301": "Ősz, e\u0301te\u0301", "おおの サーバー 佐々木": "おおの サーバー 佐々木", "สมชาย": "สมชาย",
+		"ключ ноутбука": "ключ ноутбука", "المفتاح": "المفتاح", "מפתח": "מפתח", "Ola's key": "Ola·s key", "a – b": "a · b", " x  y ": "x y", "a\u0301\u0301\u0301\u0301\u0301\u0301": "a\u0301\u0301\u0301\u0301··", "\u0301": "·", "": "",
+	} {
+		if got := plainName(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// both is a list of two, as sizes stand in one.
+func both(a, b Text) Text { return item{[]Text{a, b}} }
+
 func TestTranslations(t *testing.T) {
-	const english = `{"a": "Run ` + "`ls {dir}`" + ` on [the page](page).", "b": "Only here", "c": {"one": "a site", "other": "sites"}, "d": {"one": "{n} file", "other": "{n} files"}, "e": {"one": "{n} site has {what} since {at}", "other": "{n} sites have {what} since {at}"}, "f": "Of {what}", "g": "[here](to) {what}", "h": {"one": "{n} of {what}", "other": "{n} of {what}"}}`
+	const english = `{"a": "Run ` + "`ls {dir}`" + ` on [the page](page).", "b": "Only here", "c": {"one": "a site", "other": "sites"}, "d": {"one": "{n} file", "other": "{n} files"}, "e": {"one": "{n} site has {what} since {at}", "other": "{n} sites have {what} since {at}"}, "f": "Of {what}", "g": "[here](to) {what}", "h": {"one": "{n} of {what}", "other": "{n} of {what}"}, "t": "**Stays:** its settings.", "u": {"one": "**{n}:** x", "other": "**{n}:** x"}}`
 	at := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	languages := load(t, map[string]string{"en": english, "pl": `{"a": "[Strona](page): ` + "`ls {dir}`" + `", "c": "witryny", "d": {"one": "{n} plik", "few": "{n} pliki", "many": "{n} plików", "other": "{n} pliku"}}`})
 	for text, want := range map[Text]string{
@@ -439,6 +567,12 @@ func TestTranslations(t *testing.T) {
 		}
 	}
 	for page, want := range map[string]string{
+		`{"t": "Zostaje: ustawienia."}`:       "p.t lacks the title",
+		`{"t": "**Zostaje** wszystko."}`:      "p.t lacks the title",
+		`{"t": "Tu **Zostaje:** wszystko."}`:  "p.t lacks the title",
+		`{"t": "**Zostaje:**wszystko: tu."}`:  "no space behind the title",
+		`{"t": "**Zostaje: tu:** wszystko."}`: "with a colon within",
+		`{"u": {"one": "**{n}:** x", "few": "**{n}:** x", "many": "{n}: x", "other": "**{n}:** x"}}`: "p.u lacks the title",
 		`{"x": "Nowy"}`: "no such text in English",
 		`{"b": "{x}"}`:  "p.b has",
 		`{"a": "Run ` + "`dir {dir}`" + ` on [x](page)."}`:                                                           "p.a has",
@@ -455,6 +589,11 @@ func TestTranslations(t *testing.T) {
 	} {
 		if _, err := Load(with(map[string]string{"en": english, "pl": page})); err == nil || !strings.Contains(err.Error(), "pl") || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", page, err, want)
+		}
+	}
+	for _, page := range []string{`{"t": "**Zostaje:** ustawienia."}`, `{"t": "**Zostaje\u00a0:** ustawienia."}`, "{\"t\": \"**\u4fdd\u7559\uff1a**x\"}"} {
+		if _, err := Load(with(map[string]string{"en": english, "pl": page})); err != nil {
+			t.Errorf("%s: %v", page, err)
 		}
 	}
 	if _, err := Load(with(map[string]string{"en": english, "xx": `{}`})); err == nil || !strings.Contains(err.Error(), "plurals.go") {
@@ -535,10 +674,43 @@ func TestAFinishedLanguageHasEveryText(t *testing.T) {
 	}
 }
 
+// notes.json says to whoever translates where a text stands and what its values are, where nobody can see that from the text.
+func TestTheNotesForTranslators(t *testing.T) {
+	content, err := os.ReadFile("notes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := readFile(content)
+	if err != nil || len(notes) < 100 {
+		t.Fatalf("%d notes, %v", len(notes), err)
+	}
+	texts := English().entries
+	named := regexp.MustCompile(`\b[a-z_]+\.[a-z][a-z0-9_]*`)
+	for key, note := range notes {
+		words := note[""]
+		if texts[key] == nil {
+			t.Errorf("there is a note about %s, and no such text", key)
+		}
+		if len(note) != 1 || !strings.HasSuffix(words, ".") {
+			t.Errorf("%s: %q is no sentence", key, words)
+		}
+		for _, other := range named.FindAllString(words, -1) {
+			if file, name, _ := strings.Cut(other, "."); texts[other] == nil && name != "json" && file != "nginx" {
+				t.Errorf("%s: the note names the text %s, which is not there", key, other)
+			}
+		}
+		for _, value := range regexp.MustCompile(`^\{(\w+)\}`).FindAllStringSubmatch(words, -1) {
+			if e := texts[key]; e != nil && !slices.Contains(e.names, value[1]) {
+				t.Errorf("%s: the note begins with a value that the text does not have: %s", key, value[1])
+			}
+		}
+	}
+}
+
 // Some languages have no space between sentences, no word before the last of a list, and the year first.
 func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
 	files := with(map[string]string{"en": `{"a": "Of {what}.", "b": "Run ` + "`ls {what}`" + `."}`})
-	files["ja/language.json"] = &fstest.MapFile{Data: []byte(`{"name": "日本語", "direction": "ltr", "finished": "no", "months": "1 2 3 4 5 6 7 8 9 10 11 12", "day": "{year}年{month}月{day}日", "time": "{year}年{month}月{day}日 {clock} UTC", "lately": "{month}月{day}日 {clock}", "and": "{list}、{last}", "comma": "{list}、{next}", "semicolon": "{list}；{next}", "sentences": "{sentence}{next}", "thousands": ","}`)}
+	files["ja/language.json"] = &fstest.MapFile{Data: []byte(`{"name": "日本語", "direction": "ltr", "finished": "no", "months": "1 2 3 4 5 6 7 8 9 10 11 12", "day": "{year}年{month}月{day}日", "time": "{year}年{month}月{day}日 {clock} UTC", "lately": "{month}月{day}日 {clock}", "and": "{list}、{last}", "comma": "{list}、{next}", "semicolon": "{list}；{next}", "sentences": "{sentence}{next}", "thousands": ",", "thousands_from": "1000", "decimal": ".", "size": "{number} {unit}", "size_units": "B KB MB GB TB", "size_unknown": "?", "percent": "{number}%", "quoted": "「{words}」"}`)}
 	files["ja/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "{what}の。"}`)}
 	files["he/language.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("ltr", "rtl", "Polski", "עברית").Replace(polishTexts))}
 	files["he/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "של {what}."}`)}
@@ -569,6 +741,10 @@ func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
 			t.Errorf("%s: %s, %v, want %s", tt.tag, got, err, tt.want)
 		}
 	}
+	asked, err := languages["he"].Question(Lines(of("/var/www"), Point(of([]string{"a.example", "b"})), Verbatim("x\u2069 y")))
+	if want := "של \u2068/var/www\u2069.\n- של \u2068a.example\u2069 i \u2068b\u2069.\n\u2068x\ufffd y\u2069"; asked.String() != want || err != nil {
+		t.Errorf("a question: %q, %v, want %q", asked.String(), err, want)
+	}
 	if got, err := languages["he"].HTML("/var/www"); got != "<bdi>/var/www</bdi>" || err != nil {
 		t.Errorf("a string: %s, %v", got, err)
 	}
@@ -584,6 +760,50 @@ func TestWordsAreWhatSomebodyReads(t *testing.T) {
 	for key, want := range map[string][]string{"p.a": {"Open the {page} and run du -h {dir}."}, "p.b": {"{n} site", "{n} sites"}, "p.c": nil} {
 		if !slices.Equal(words[key], want) {
 			t.Errorf("%s: %q, want %q", key, words[key], want)
+		}
+	}
+}
+
+// What is stored can be written in any language later, and is the same text.
+func TestStoredTexts(t *testing.T) {
+	const page = `{"a": "{x} at {at}", "b": {"one": "{n} of {x}", "other": "{n} of {x}"}}`
+	languages := load(t, map[string]string{"en": page, "pl": `{"a": "{at}: {x}", "b": {"one": "{n} z {x}", "few": "{n} z {x}", "many": "{n} z {x}", "other": "{n} z {x}"}}`})
+	at := time.Date(2026, 12, 3, 1, 5, 0, 0, time.FixedZone("", 7200))
+	for name, text := range map[string]Text{
+		"strings and times": Of("p.a", "x", `<b> "x"`, "at", at),
+		"numbers":           Of("p.b", "n", uint16(12345), "x", -7),
+		"what has a String": Of("p.a", "x", netip.MustParseAddr("::1"), "at", siteKind("proxy")),
+		"lists":             Of("p.a", "x", []string{"a", "b", "c"}, "at", []Text{Of("p.b", "n", 1, "x", "y"), Verbatim("z")}),
+		"texts":             Of("p.a", "x", Of("p.a", "x", 1, "at", 2), "at", Verbatim("")),
+	} {
+		stored, err := Marshal(text)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		back, err := Unmarshal(stored)
+		if err != nil {
+			t.Errorf("%s: %s: %v", name, stored, err)
+			continue
+		}
+		for tag, l := range languages {
+			want, err := l.HTML(text)
+			if got, wrong := l.HTML(back); got != want || err != nil || wrong != nil {
+				t.Errorf("%s, %s: %q %v, want %q %v", name, tag, got, wrong, want, err)
+			}
+		}
+	}
+	for name, text := range map[string]Text{
+		"nothing": nil, "words": Verbatim("x"), "several": Sentences(Of("p.a"), Of("p.a")), "a size": Of("p.a", "x", Size(1), "at", 1), "an error": Of("p.a", "x", failure("secret"), "at", 1),
+		"a duration": Of("p.a", "x", time.Hour, "at", 1), "a fraction": Of("p.a", "x", 1.5, "at", 1), "a day": Of("p.a", "x", Day(at), "at", 1), "nil in a list": Of("p.a", "x", []any{nil}, "at", 1),
+	} {
+		if stored, err := Marshal(text); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s is stored as %s, %v", name, stored, err)
+		}
+	}
+	for _, stored := range []string{"", "x", `"x"`, "1", "[]", "{}", `{"key":"p"}`, `{"key":"p.a","values":{"x":1.5}}`, `{"key":"p.a","values":{"x":null}}`, `{"key":"p.a","values":{"at":true}}`, `{"time":"2026-12-03T01:05:00Z"}`} {
+		if text, err := Unmarshal(stored); err == nil {
+			t.Errorf("%s is the text %#v", stored, text)
 		}
 	}
 }

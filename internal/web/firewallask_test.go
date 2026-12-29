@@ -89,7 +89,7 @@ func TestTheQuestionBeforeAPortIsClosedSaysWhoIsShutOut(t *testing.T) {
 		if name == "one half" {
 			tt.state.Rules[1] = half(tt.state.Rules[1], "IPv4")
 		}
-		got := closingQuestion(tt.state, nil, tt.list, *tt.rule)
+		got := inQuestion(closingQuestion(tt.state, nil, tt.list, *tt.rule))
 		for _, want := range tt.says {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: %q lacks %q", name, got, want)
@@ -100,20 +100,20 @@ func TestTheQuestionBeforeAPortIsClosedSaysWhoIsShutOut(t *testing.T) {
 		}
 	}
 	// It is not certain where the rule of the setup stands, so one that keeps the address out may count once that of the panel is gone.
-	got := closingQuestion(withSSH(ruled(t, ofOne, "deny from 192.0.2.0/24")), nil, listed(), *one)
+	got := inQuestion(closingQuestion(withSSH(ruled(t, ofOne, "deny from 192.0.2.0/24")), nil, listed(), *one))
 	if !strings.Contains(got, "that opens port 3000/tcp to 192.0.2.7. This server itself uses the port (SSH), but another rule may keep somebody out then: ufw deny from 192.0.2.0/24.") || !strings.Contains(got, saysLockout) {
 		t.Errorf("a port of SSH with a rule against the address: %s", got)
 	}
 	// Such a port that goes along is no way in that is lost.
 	along := listed()
 	along.Closing = []api.FirewallRule{*one}
-	if got := applyQuestion(withSSH(ruled(t, ofOne)), nil, along); strings.Contains(got, saysLockout) || !strings.Contains(got, "this does it as well: 3000/tcp to 192.0.2.7.") {
+	if got := inQuestion(applyQuestion(withSSH(ruled(t, ofOne)), nil, along)); strings.Contains(got, saysLockout) || !strings.Contains(got, "this does it as well: 3000/tcp to 192.0.2.7.") {
 		t.Errorf("a port of SSH along: %s", got)
 	}
 	// While the change that brings a rule waits, nobody can say that it is not there.
 	waiting := listed()
 	waiting.Apply = &store.Job{Status: store.JobQueued, NewJob: store.NewJob{Payload: []byte(`{"Rules":[],"Remove":[{"Port":"3001","Proto":"tcp","From":"192.0.2.8/32","Note":""}]}`)}}
-	if got := closingQuestion(ruled(t, "+allow from 192.0.2.8 to any port 3001 proto tcp"), nil, waiting, *everybody); !strings.Contains(got, "The change that brings it to the server still waits.") || !strings.Contains(got, "does it as well: 3001/tcp to 192.0.2.8.") || !strings.Contains(got, saysLockout) {
+	if got := inQuestion(closingQuestion(ruled(t, "+allow from 192.0.2.8 to any port 3001 proto tcp"), nil, waiting, *everybody)); !strings.Contains(got, "The change that brings it to the server still waits.") || !strings.Contains(got, "does it as well: 3001/tcp to 192.0.2.8.") || !strings.Contains(got, saysLockout) {
 		t.Errorf("a change waits: %s", got)
 	}
 }
@@ -128,7 +128,7 @@ func TestTheQuestionsBeforeRulesAreAddedOrApplied(t *testing.T) {
 	closing.Closing = []api.FirewallRule{*portRule("3005", "tcp", "")}
 	silent := errors.New("no")
 	open1 := func(state api.FirewallStatus, problem error, list store.FirewallRules) string {
-		return openingQuestion(state, problem, list, *one)
+		return inQuestion(openingQuestion(state, problem, list, *one))
 	}
 	for name, tt := range map[string]struct {
 		got  string
@@ -143,15 +143,15 @@ func TestTheQuestionsBeforeRulesAreAddedOrApplied(t *testing.T) {
 		"open, policy not known":  {open1(odd, nil, listed()), []string{"This opens port 3000/tcp to 192.0.2.7. ", "It is not certain what the firewall does with connections"}, []string{saysNoOther}},
 		"open, no answer":         {open1(none, silent, listed()), []string{"This opens port 3000/tcp to 192.0.2.7. ", "Rules of your list that the server lacks come with it."}, []string{saysNoOther, saysLockout}},
 		"open, and one goes":      {open1(ruled(t, "+allow 3005/tcp"), nil, closing), []string{"this does it as well: 3005/tcp to everybody.", saysLockout}, nil},
-		"open what was to go":     {openingQuestion(none, silent, closing, *portRule("3005", "tcp", "")), []string{"This opens port 3005/tcp to everybody"}, []string{saysLockout, "3005/tcp to everybody."}},
-		"apply, nothing to do":    {applyQuestion(ruled(t, "+allow 3000/tcp"), nil, listed(everybody)), []string{saysAllDone}, []string{saysLockout}},
-		"apply, none":             {applyQuestion(none, nil, listed(everybody)), []string{"This server has no firewall, so no rule can be applied", "sudo simple-panel setup"}, []string{saysAllDone}},
-		"apply, off":              {applyQuestion(off, nil, listed(everybody)), []string{"The firewall is off, so everybody reaches every port, before and after this.", "gets them as well: 3000/tcp to everybody."}, []string{saysAllDone}},
-		"apply, no policy":        {applyQuestion(open, nil, listed(one)), []string{"so these rules keep nobody out."}, []string{saysAllDone}},
-		"apply, policy not known": {applyQuestion(odd, nil, listed(one)), []string{"It is not certain what the firewall does with connections"}, []string{saysAllDone}},
-		"apply, always refused":   {applyQuestion(withoutIPv6, nil, listed(portRule("3002", "tcp", "2001:db8::7/128"))), []string{"The server refuses these rules of your list, so the job ends with an error, after everything else: 3002/tcp to 2001:db8::7."}, []string{saysAllDone}},
-		"apply, limited":          {applyQuestion(ruled(t, "+limit 3000/tcp"), nil, listed(everybody)), []string{"This takes that limit away: 3000/tcp to everybody."}, []string{saysAllDone, saysLockout}},
-		"apply, no answer":        {applyQuestion(none, silent, closing), []string{"Which ones is not known now.", "as well: 3005/tcp to everybody.", saysLockout}, []string{saysAllDone}},
+		"open what was to go":     {inQuestion(openingQuestion(none, silent, closing, *portRule("3005", "tcp", ""))), []string{"This opens port 3005/tcp to everybody"}, []string{saysLockout, "3005/tcp to everybody."}},
+		"apply, nothing to do":    {inQuestion(applyQuestion(ruled(t, "+allow 3000/tcp"), nil, listed(everybody))), []string{saysAllDone}, []string{saysLockout}},
+		"apply, none":             {inQuestion(applyQuestion(none, nil, listed(everybody))), []string{"This server has no firewall, so no rule can be applied", "sudo simple-panel setup"}, []string{saysAllDone}},
+		"apply, off":              {inQuestion(applyQuestion(off, nil, listed(everybody))), []string{"The firewall is off, so everybody reaches every port, before and after this.", "gets them as well: 3000/tcp to everybody."}, []string{saysAllDone}},
+		"apply, no policy":        {inQuestion(applyQuestion(open, nil, listed(one))), []string{"so these rules keep nobody out."}, []string{saysAllDone}},
+		"apply, policy not known": {inQuestion(applyQuestion(odd, nil, listed(one))), []string{"It is not certain what the firewall does with connections"}, []string{saysAllDone}},
+		"apply, always refused":   {inQuestion(applyQuestion(withoutIPv6, nil, listed(portRule("3002", "tcp", "2001:db8::7/128")))), []string{"The server refuses these rules of your list, so the job ends with an error, after everything else: 3002/tcp to 2001:db8::7."}, []string{saysAllDone}},
+		"apply, limited":          {inQuestion(applyQuestion(ruled(t, "+limit 3000/tcp"), nil, listed(everybody))), []string{"This takes that limit away: 3000/tcp to everybody."}, []string{saysAllDone, saysLockout}},
+		"apply, no answer":        {inQuestion(applyQuestion(none, silent, closing)), []string{"Which ones is not known now.", "as well: 3005/tcp to everybody.", saysLockout}, []string{saysAllDone}},
 	} {
 		for _, want := range tt.says {
 			if !strings.Contains(tt.got, want) {
@@ -409,9 +409,9 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 		}
 		// Whatever opens something needs a code, by the connections as well as by the rules.
 		for _, deletes := range append([]*api.FirewallRule{nil}, ports...) {
-			plan, question := planFirewall(state, nil, list, nil, deletes), applyQuestion(state, nil, list)
+			plan, question := planFirewall(state, nil, list, nil, deletes), inQuestion(applyQuestion(state, nil, list))
 			if deletes != nil {
-				question = closingQuestion(state, nil, list, *deletes)
+				question = inQuestion(closingQuestion(state, nil, list, *deletes))
 			}
 			limits := slices.ContainsFunc(plan.Removed, func(rule api.FirewallRule) bool {
 				return slices.ContainsFunc(ownRules(state, rule), func(e api.FirewallEntry) bool { return e.Action == "limit" })
@@ -472,14 +472,14 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 				}
 			}
 		}
-		check("apply", applyQuestion(state, nil, list), nil, nil)
+		check("apply", inQuestion(applyQuestion(state, nil, list)), nil, nil)
 		for _, rule := range ports {
 			listed := slices.ContainsFunc(list.Rules, func(known store.FirewallRule) bool { return known.Same(*rule) })
 			switch {
 			case listed:
-				check("close "+portName(*rule)+" "+sourceName(*rule), closingQuestion(state, nil, list, *rule), nil, rule)
+				check("close "+portName(*rule)+" "+sourceName(*rule), inQuestion(closingQuestion(state, nil, list, *rule)), nil, rule)
 			case portProblem(state, list, *rule) == nil && (rule.From == nil || state.IPv6 || !rule.From.Addr().Is6()):
-				check("open "+portName(*rule)+" "+sourceName(*rule), openingQuestion(state, nil, list, *rule), rule, nil)
+				check("open "+portName(*rule)+" "+sourceName(*rule), inQuestion(openingQuestion(state, nil, list, *rule)), rule, nil)
 			}
 		}
 	})

@@ -265,7 +265,7 @@ func TestAFormOpensNothingThatTheServerKeepsClosed(t *testing.T) {
 	p.onServer(func(access *api.AccessSpec) {
 		access.CloudflareOnly, access.BasicAuth = false, &api.BasicAuth{User: "eve", Hash: siteHash}
 	})
-	wantText(t, "another password", p.save(p.get(p.path), "http3", "on"), "Another password than now lets visitors in, with the user name bob.")
+	wantText(t, "another password", p.save(p.get(p.path), "http3", "on"), "Another user name or password than now lets visitors in, with the user name bob.")
 	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
 	wantText(t, "not known", p.save(p.get(p.path), "http3", "on"), "So it is not known who can open the site now. If the server is stricter than the settings of the panel, this opens what they allow.")
 	p.agentHas(func() { delete(p.fails, api.OpSiteList); p.applied = nil })
@@ -360,7 +360,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 				t.Errorf("%s %d: %d", name, i, page.StatusCode)
 			}
 		}
-		for _, form := range [][]string{{""}, {"", "blocked", "0.0.0.0/0"}, {"", "blocked", clientIP}, {"", "blocked", "192.0.2.0/23"}, {"", "redirects", "/x"}, {"", "cloudflare_only", "on"},
+		for _, form := range [][]string{{""}, {"", "blocked", "0.0.0.0/0"}, {"", "blocked", clientIP}, {"", "blocked", "192.0.2.0/23"}, {"", "redirects", "/x"}, {"", "redirects", "/old /new 303"}, {"", "redirects", "/old http://-/"}, {"", "blocked", "x"}, {"", "cloudflare_only", "on"},
 			{"/password"}, {"/password", "user", "robot", "password", ""}, {"/password", "user", "robot", "password", sitePassword}, {"/password", "user", "robot", "password", sitePassword, codeField, ""},
 			{"/password/delete"}} {
 			for _, version := range []string{p.version(), "99"} {
@@ -382,11 +382,8 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 				_, after, _ = strings.Cut(after, "</div>")
 				content = before + after
 			}
-			// What the rules for an address, a redirect and a name say is the same everywhere in the panel, and English.
-			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
-				if !slices.ContainsFunc(found, func(text string) bool { return strings.Contains(text, "user name must have") }) || len(found) > 1 {
-					t.Errorf("%s, in English: %q", name, found)
-				}
+			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set", "old", "new", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
+				t.Errorf("%s, in English: %q", name, found)
 			}
 		}
 	}
@@ -402,8 +399,8 @@ func TestLongListsInQuestionsAboutAccess(t *testing.T) {
 		before.BlockedIPs = append(before.BlockedIPs, netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, 100, byte(i)}), 32))
 	}
 	opens := accessOpens(ident.Domain{}, before, api.AccessSpec{})
-	if len(opens) != 1 || !strings.Contains(opens[0], "198.51.100.19 and 10 more.") || strings.Contains(opens[0], "198.51.100.20") {
-		t.Errorf("%q", opens)
+	if len(opens) != 1 || !strings.Contains(inQuestion(opens[0]), "198.51.100.19 and 10 more.") || strings.Contains(inQuestion(opens[0]), "198.51.100.20") {
+		t.Errorf("%q", wordsOf(opens))
 	}
 }
 
@@ -472,7 +469,7 @@ func TestWhoCanOpenASiteWithSeveralTroubles(t *testing.T) {
 
 // What the tab says of itself: what a new password does, from where you come, and that nothing can be sent now.
 func TestTheFormsOfTheTabAccess(t *testing.T) {
-	const only, nobody = "a.example only accepts this user name and, if you enter one, this password. Whoever has the present one is kept out.", "nobody opens a.example without this user name and password, but the redirects go on without them."
+	const only, nobody = "a.example only accepts this user name and, if you enter one, this password. Whoever still uses what you change here is kept out.", "nobody opens a.example without this user name and password, but the redirects go on without them."
 	for _, tt := range []struct {
 		access    api.AccessSpec
 		says, not string
@@ -606,7 +603,7 @@ func TestWordsAboutAPasswordThatDoesNotCount(t *testing.T) {
 func TestBlockedAddressesThatStayBlocked(t *testing.T) {
 	p := newAccessServer(t, api.AccessSpec{BlockedIPs: blocking("198.51.100.0/24")})
 	res := p.save(p.get(p.path), "blocked", "198.51.100.0/25 203.0.113.0/24")
-	wantText(t, "a part", res, "These are no longer blocked: 198.51.100.0/24.", "Blocked as well: 203.0.113.0/24. Still blocked: 198.51.100.0/25.")
+	wantText(t, "a part", res, "These are only blocked in part from then on: 198.51.100.0/24.", "Blocked as well: 203.0.113.0/24. Still blocked: 198.51.100.0/25.")
 }
 
 // Three conditions of the part on top.
@@ -673,7 +670,7 @@ func TestWhoOpensASiteOnceItIsEnabled(t *testing.T) {
 	} {
 		after := api.SiteSpec{Domain: domain("a.example"), Kind: api.KindStatic, Access: access}
 		want = "What it is then: Static files. Its visitors see what is in /var/www/a.example.|Its names then: a.example.|" + want
-		if got := strings.Join(opensWhenEnabled(after, nil), "|"); got != want {
+		if got := strings.Join(wordsOf(opensWhenEnabled(after, nil)), "|"); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}

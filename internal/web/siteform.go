@@ -131,9 +131,9 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 		domain, err := ident.ParseDomain(f.Domain)
 		switch {
 		case err != nil:
-			refuse("domain", ruleOf(err))
+			refuse("domain", ruleText(err))
 		case len(domain.String()) > api.MaxSiteDomain:
-			refuse("domain", texts.Of("site_blocks.domain_too_long", "most", api.MaxSiteDomain))
+			refuse("domain", texts.Of("site_blocks.domain_too_long", "n", api.MaxSiteDomain))
 		}
 		spec.Domain, spec.User = domain, ident.DeriveSiteUser(domain)
 	}
@@ -142,7 +142,7 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	} else if err := (api.AccessSpec{Redirects: spec.Access.Redirects}).Check(append([]ident.Domain{spec.Domain}, spec.Aliases...)); err != nil {
 		// What leads to another site would lead to this one with a new alias.
 		r := spec.Access.Redirects[err.Index]
-		refuse("aliases", texts.Of("site_blocks.redirect_in_the_way", "from", r.From, "to", r.To, "reason", err.Reason.Error()))
+		refuse("aliases", texts.Of("site_blocks.redirect_in_the_way", "from", r.From, "to", r.To, "reason", ruleText(err.Reason)))
 	}
 
 	i := slices.IndexFunc(siteKinds, func(k siteKind) bool { return k.Value == f.Kind })
@@ -162,7 +162,7 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 		field, dir = "laravel_dir", f.LaravelDir
 	}
 	if spec.PublicDir, err = ident.ParsePublicDir(strings.TrimSpace(dir)); err != nil {
-		refuse(field, ruleOf(err))
+		refuse(field, ruleText(err))
 	}
 
 	php := defaultLimits
@@ -183,7 +183,7 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	if kind.kind == api.KindProxy {
 		target, err := ident.ParseProxyTarget(strings.TrimSpace(f.Proxy))
 		if err != nil {
-			refuse("proxy", ruleOf(err))
+			refuse("proxy", ruleText(err))
 		}
 		spec.Proxy = &target
 		// Without https there is no certificate at all.
@@ -194,9 +194,6 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	}
 	return len(f.Errors) == 0
 }
-
-// ruleOf says what is wrong with a value, in the words of package ident, which are English in every language.
-func ruleOf(err error) texts.Text { return texts.OnlyEnglish(sentence(err)) }
 
 // noteDifferences notes at each field what typed has there instead, or in Hidden if
 // the form shows the field only for another kind. It leaves out the fields that do not
@@ -272,14 +269,14 @@ func (f *siteForm) fillAliases(spec *api.SiteSpec) (why texts.Text) {
 	for name := range strings.FieldsFuncSeq(f.Aliases, func(r rune) bool { return unicode.IsSpace(r) || r == ',' || r == ';' }) {
 		alias, err := ident.ParseDomain(name)
 		if err != nil {
-			return ruleOf(err)
+			return ruleText(err)
 		}
 		if alias != spec.Domain && !slices.Contains(spec.Aliases, alias) {
 			spec.Aliases = append(spec.Aliases, alias)
 		}
 	}
 	if len(spec.Aliases) > api.MaxAliases {
-		return texts.Of("site_blocks.too_many_names", "most", api.MaxAliases)
+		return texts.Of("site_blocks.too_many_names", "n", api.MaxAliases)
 	}
 	return nil
 }
@@ -293,7 +290,7 @@ func (f *siteForm) phpVersion() (version ident.PHPVersion, why texts.Text) {
 	}
 	version, err := ident.ParsePHPVersion(f.PHP)
 	if err != nil {
-		return version, ruleOf(err)
+		return version, ruleText(err)
 	}
 	return version, nil
 }

@@ -181,7 +181,7 @@ func whyItWaits(wait jobs.Wait) texts.Text {
 	case jobs.OneChange:
 		return texts.Of("job.one_change")
 	case jobs.EnoughLongOnes:
-		return texts.Of("job.enough_long_ones", "most", jobs.MaxLong)
+		return texts.Of("job.enough_long_ones", "n", jobs.MaxLong)
 	}
 	return nil
 }
@@ -222,7 +222,7 @@ func (s *server) jobPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, "job", texts.OnlyEnglish(view.Title), view)
+	return s.render(w, r, http.StatusOK, "job", jobTitle(view.NewJob), view)
 }
 
 // jobProgress returns the part of the job page that changes, or no content if

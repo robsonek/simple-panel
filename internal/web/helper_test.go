@@ -403,6 +403,14 @@ func (p *panel) send(r *http.Request) response {
 	}
 	res.body = string(body)
 	if strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+		if words := englishAsked(res); words != "" {
+			p.t.Errorf("%s %s: in English in a question: %s", r.Method, r.URL, words)
+		}
+		for n := range res.nodes() { // each point of a question has a title, whatever has found it
+			if n.Data == "li" && attr(n.Parent, "class") == "question" && (n.FirstChild == nil || n.FirstChild.Data != "strong") {
+				p.t.Errorf("%s %s: a point of the question has no title: %s", r.Method, r.URL, textOf(n))
+			}
+		}
 		for _, problem := range wrongIDs(res) {
 			p.t.Errorf("%s %s: %s", r.Method, r.URL, problem)
 		}
@@ -630,7 +638,7 @@ func (p *panel) wantAudit(want string) {
 // createJob adds a job. Nothing runs it.
 func (p *panel) createJob(title string) int64 {
 	p.t.Helper()
-	id, err := p.Queue.Enqueue(p.t.Context(), "test.op", nil, title, 0)
+	id, err := p.Queue.Enqueue(p.t.Context(), "test.op", nil, store.Title(title), 0)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -698,3 +706,13 @@ func wordsOf(all []texts.Text) (words []string) {
 	}
 	return words
 }
+
+// inQuestion writes texts in English as a line of a question.
+func inQuestion(sentences ...texts.Text) string {
+	if says := texts.Sentences(sentences...); says != nil {
+		return texts.InEnglish(says)
+	}
+	return ""
+}
+
+func networkInShort(spec api.NetworkSpec) string { return inQuestion(networkSettings(spec)) }
