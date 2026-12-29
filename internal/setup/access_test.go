@@ -191,6 +191,25 @@ func TestRootTurnsTheGateOnAndOff(t *testing.T) {
 	h.gateIs(false)
 }
 
+// The addresses that the panel has left out stay with another password, and go with the password.
+func TestCommandsOfRootKnowTheAddressesThatAreNotAsked(t *testing.T) {
+	h := ready(t)
+	h.withGate()
+	next := *h.record
+	next.Ungated = agent.Ungated(must(ParseNetworks([]string{"192.0.2.7", "2001:db8:1:2::/64"})))
+	if err := h.save(next); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSetup(answers())
+	golden(t, "panel-ungated.conf", []byte(h.read(panelConf)))
+	if err := h.ResetGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "These are not asked for it:\n  192.0.2.7/32\n  2001:db8:1:2::/64\n") || !strings.Contains(h.loaded["nginx.service"], "192.0.2.7/32 off;") {
+		t.Errorf("%v\n%s", err, h.out)
+	}
+	if err := h.RemoveGate(t.Context()); err != nil || strings.Contains(h.read(agentSetupPath), "192.0.2.7") || strings.Contains(h.read(panelConf), "$panel_asks") {
+		t.Errorf("%v\n%s", err, h.read(panelConf))
+	}
+}
+
 func TestResetUser(t *testing.T) {
 	h := ready(t)
 	h.accounts = []string{"bob", "-x"}

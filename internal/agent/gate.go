@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -38,13 +39,14 @@ func (a *Agent) changeGate(ctx context.Context, req api.PanelGate, p rpc.Progres
 	if err != nil {
 		return struct{}{}, rpc.Failed("another command is changing this server, try again in a moment", err)
 	}
-	return struct{}{}, a.setGate(ctx, req.Auth, p)
+	return struct{}{}, a.setGate(ctx, req, p)
 }
 
-// setGate gives the gate a user name and a password, or takes it away with nil. The password comes
+// setGate gives the gate a user name and a password, or takes it away without them. The password comes
 // before the virtual host that asks for it and goes after it, and the record before both: whatever
 // is cut off here, the agent makes the virtual host from the record when it starts.
-func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress) error {
+func (a *Agent) setGate(ctx context.Context, req api.PanelGate, p rpc.Progress) error {
+	auth := req.Auth
 	setup, err := a.panelSetup()
 	if err != nil {
 		return err
@@ -52,19 +54,27 @@ func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress
 	if !setup.Finished {
 		return rpc.Conflict("this server is not set up yet")
 	}
-	was := setup.NoGate
-	setup.NoGate = auth == nil
+	was := setup
+	setup.NoGate, setup.Ungated = auth == nil, req.Except
 	host := panelVhostFile(setup)
 	if byHand, err := a.handmade(PanelVhost); err != nil {
 		return err
-	} else if byHand && was != setup.NoGate {
+	} else if byHand && (was.NoGate != setup.NoGate || !slices.Equal(was.Ungated, setup.Ungated)) {
 		return rpc.Conflict("somebody has changed " + PanelVhost + ", so the password in front of the panel was not changed. The page Server can write the file again")
 	}
-	record, err := a.setupRecord("NoGate", setup.NoGate)
+	record, err := a.setupRecord(map[string]any{"NoGate": setup.NoGate, "Ungated": setup.Ungated})
 	if err != nil {
 		return err
 	}
 	files := []file{record, host}
+	if auth != nil && auth.Hash == "" {
+		if was.NoGate {
+			return rpc.Invalid("there is no password yet that could stay")
+		}
+		if auth, err = a.presentGate(auth.User); err != nil {
+			return err
+		}
+	}
 	if auth != nil {
 		webGID, err := a.webGID()
 		if err != nil {
@@ -112,6 +122,18 @@ func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress
 	return nil
 }
 
+// presentGate returns the present password for a user name, which can be another one.
+func (a *Agent) presentGate(user string) (*api.BasicAuth, error) {
+	entries, err := a.gateEntries()
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) != 1 {
+		return nil, rpc.Conflict("the present password cannot stay, because there is none or more than one. Enter a new one")
+	}
+	return &api.BasicAuth{User: user, Hash: entries[0].Hash}, nil
+}
+
 // panelAccess is for the page about the server.
 func (a *Agent) panelAccess() (api.PanelAccess, error) {
 	setup, err := a.panelSetup()
@@ -120,9 +142,14 @@ func (a *Agent) panelAccess() (api.PanelAccess, error) {
 	}
 	access := api.PanelAccess{Gate: !setup.NoGate}
 	if access.Gate {
-		if access.Users, err = a.gateUsers(); err != nil {
+		entries, err := a.gateEntries()
+		if err != nil {
 			return access, err
 		}
+		for _, entry := range entries {
+			access.Users = append(access.Users, entry.User)
+		}
+		access.Except = setup.Ungated
 	}
 	wrong, err := a.check(panelVhostFile(setup))
 	if err != nil {
@@ -136,16 +163,16 @@ func (a *Agent) panelAccess() (api.PanelAccess, error) {
 	return access, nil
 }
 
-// gateUsers returns the names that the gate takes. Root may have added others by hand.
-func (a *Agent) gateUsers() (names []string, err error) {
+// gateEntries returns the names and passwords that the gate takes. Root may have added others by hand.
+func (a *Agent) gateEntries() (entries []api.BasicAuth, err error) {
 	data, err := os.ReadFile(a.at(PanelPasswords))
 	if os.IsNotExist(err) {
 		return nil, nil // nobody gets in then
 	}
 	for line := range bytes.Lines(data) {
 		if name, hash, ok := strings.Cut(strings.TrimSpace(string(line)), ":"); ok && name != "" && hash != "" && !strings.HasPrefix(name, "#") {
-			names = append(names, name)
+			entries = append(entries, api.BasicAuth{User: name, Hash: hash})
 		}
 	}
-	return names, err
+	return entries, err
 }

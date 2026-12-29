@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"time"
 
@@ -68,21 +69,50 @@ var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdat
 
 // PanelGate is the user name and password that nginx asks for in front of the panel.
 type PanelGate struct {
-	Auth *BasicAuth // nil if it asks for none
+	Auth *BasicAuth // nil if it asks for none; without a Hash, the present password stays
+	// Except are the addresses that are not asked for it, at most MaxBlockedIPs.
+	Except []netip.Prefix
 }
 
 // Check returns what is wrong with it, or nil.
 func (g PanelGate) Check() error {
-	if g.Auth == nil {
-		return nil
+	if g.Auth == nil && len(g.Except) > 0 {
+		return ident.Rule("there is no password that some addresses are not asked for")
 	}
-	return g.Auth.check()
+	if g.Auth != nil && g.Auth.Hash == "" {
+		if err := CheckSiteUser(g.Auth.User); err != nil {
+			return err
+		}
+	} else if g.Auth != nil {
+		if err := g.Auth.check(); err != nil {
+			return err
+		}
+	}
+	return CheckGateExcept(g.Except)
+}
+
+// CheckGateExcept checks the addresses that are not asked for the password in front of the panel.
+func CheckGateExcept(networks []netip.Prefix) error {
+	if len(networks) > MaxBlockedIPs {
+		return ident.Rule("at most %d addresses and networks can be left out", MaxBlockedIPs)
+	}
+	for _, network := range networks {
+		if err := ident.CheckNetwork(network); err != nil && !errors.Is(err, ident.ErrEverybody) {
+			return err
+		}
+	}
+	if family := ident.CoveredFamily(networks); family != "" {
+		return ident.Rule("everybody with an %s address would be left out", family)
+	}
+	return nil
 }
 
 // PanelAccess says whether nginx asks for a password before anybody sees the sign-in of the panel.
 type PanelAccess struct {
 	Gate  bool     // it does
 	Users []string // the names that it takes, usually one
+	// Except are the addresses that are not asked for it.
+	Except []netip.Prefix
 	// Unclear: nginx may do something else, because it has not read its files yet or somebody has changed them.
 	Unclear bool
 }

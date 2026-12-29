@@ -31,6 +31,17 @@ map "$status:$http_authorization" $panel_gate_failed {
     "~^401:." 1;
 }
 log_format panel_gate '$time_iso8601 $remote_addr gate login failed';
+{{- if and .Gate .Ungated}}
+
+# These are not asked for the password in front of the panel. The sign-in of the panel itself
+# is the same for everybody.
+geo $panel_asks {
+    default "simple-panel";
+{{- range .Ungated}}
+    {{.}} off;
+{{- end}}
+}
+{{- end}}
 
 server {
     listen 8443 ssl default_server;
@@ -69,7 +80,7 @@ server {
 {{- if .Gate}}
 
     # For everything. A location must not turn it off.
-    auth_basic "simple-panel";
+    auth_basic {{if .Ungated}}$panel_asks{{else}}"simple-panel"{{end}};
     auth_basic_user_file {{.Passwords}};
 {{- end}}
 

@@ -65,6 +65,8 @@ type record struct {
 	// NoGate: nginx asks for no password in front of the panel. The agent changes this as well, with
 	// SetupLock. Records of earlier versions do not have it, and their servers keep the password.
 	NoGate bool
+	// Ungated are the addresses that are not asked for it. The agent changes this as well.
+	Ungated agent.Ungated `json:",omitempty"`
 	// Finished: every step was done and the secrets were shown.
 	Finished bool
 	// Unfinished are parts whose files a later run has changed, but whose services may

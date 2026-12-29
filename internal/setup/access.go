@@ -120,6 +120,9 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	if jails, err := os.ReadFile(s.at(jailConf)); err == nil && strings.Count(string(jails), "\nport = "+panelPort+"\n") < 2 {
 		closed = "the panel and SSH for an hour, until \"sudo simple-panel setup\" has been run again, which leaves SSH open."
 	}
+	if n := len(s.record.Ungated); n > 0 {
+		fmt.Fprintf(&b, "These are not asked for it:\n%s", list(s.record.Ungated))
+	}
 	b.WriteString("To ask for no password in front of the panel: sudo simple-panel access off\n" +
 		"Reload every open page of the panel, and enter the new password there: until then, the browser can go on sending the previous one.\n" +
 		"After 5 wrong passwords within 10 minutes, an address cannot reach " + closed + " To end that sooner: sudo fail2ban-client unban ADDRESS\n")
@@ -136,7 +139,7 @@ func (s *Setup) RemoveGate(ctx context.Context) error {
 	err := s.exclusively(ctx, s.run, func() error {
 		if !s.record.NoGate {
 			next := *s.record
-			next.NoGate = true
+			next.NoGate, next.Ungated = true, nil
 			if err := s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil }); err != nil {
 				return err
 			}
