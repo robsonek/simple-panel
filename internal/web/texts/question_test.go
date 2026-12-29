@@ -1,7 +1,6 @@
 package texts
 
 import (
-	"cmp"
 	"html/template"
 	"io/fs"
 	"regexp"
@@ -59,21 +58,22 @@ func TestAQuestionIsShownAsItIsSigned(t *testing.T) {
 	for name, tt := range map[string]struct {
 		text             Text
 		tag, words, html string
-		noted            string // if it is not the words
 	}{
-		"a value":            {Of("p.a", "what", evil), "pl", "To dodaje " + words + ".", "To dodaje " + escaped + ".", ""},
-		"in English":         {Of("p.a", "what", evil), "en", "This adds " + words + ".", "This adds " + escaped + ".", ""},
-		"from right to left": {Of("p.a", "what", evil), "he", "כן \u2068" + words + "\u2069.", "כן <bdi>" + escaped + "</bdi>.", ""},
-		"a list":             {Of("p.a", "what", []string{"a", "b"}), "he", "כן \u2068a\u2069 i \u2068b\u2069.", "כן <bdi>a</bdi> i <bdi>b</bdi>.", ""},
-		"the title":          {Point(Of("p.b", "what", "x")), "pl", "- Zostaje\u00a0: x, ls.", "<strong>Zostaje\u00a0:</strong> x, ls.", "Zostaje\u00a0: x, ls."},
-		"no title in a line": {Of("p.b", "what", "x"), "pl", "Zostaje\u00a0: x, ls.", "Zostaje\u00a0: x, ls.", ""},
-		"the first title":    {Point(Of("p.a", "what", "x"), Of("p.b", "what", "x")), "pl", "- To dodaje x. Zostaje\u00a0: x, ls.", "To dodaje x. Zostaje\u00a0: x, ls.", "To dodaje x. Zostaje\u00a0: x, ls."},
-		"the agent":          {Of("p.a", "what", OnlyEnglish(evil)), "pl", "To dodaje " + words + ".", "To dodaje " + begins + escaped + ends + ".", "To dodaje \u2066" + words + "\u2069."},
-		"it, right to left":  {Sentences(Of("p.a", "what", 1), OnlyEnglish("No.")), "he", "כן \u20681\u2069. No.", "כן <bdi>1</bdi>. " + begins + "No." + ends, "כן \u20681\u2069. \u2066No.\u2069"},
-		"it, on English":     {OnlyEnglish("No."), "en", "No.", "No.", ""},
-		"what is lacking":    {Point(Of("p.c", "to", "/x", "what", OnlyEnglish("No."))), "he", "- Not known: this. No.", begins + "<strong>Not known:</strong> this. No." + ends, "\u2066Not known: this. No.\u2069"},
-		"a name for no name": {Of("p.d", "what", QuotedText(Of("p.e"))), "pl", "Nazwa: „nameless”.", "Nazwa: „" + begins + "nameless" + ends + "”.", "Nazwa: „\u2066nameless\u2069”."},
-		"a time":             {Of("p.a", "what", at), "pl", "To dodaje 3 gru 2026, 01:05 UTC.", `To dodaje <time datetime="2026-12-03T01:05:00Z">3 gru 2026, 01:05 UTC</time>.`, ""},
+		"a value":            {Of("p.a", "what", evil), "pl", "To dodaje " + words + ".", "To dodaje " + escaped + "."},
+		"in English":         {Of("p.a", "what", evil), "en", "This adds " + words + ".", "This adds " + escaped + "."},
+		"from right to left": {Of("p.a", "what", evil), "he", "כן \u2068" + words + "\u2069.", "כן <bdi>" + escaped + "</bdi>."},
+		"a list":             {Of("p.a", "what", []string{"a", "b"}), "he", "כן \u2068a\u2069 i \u2068b\u2069.", "כן <bdi>a</bdi> i <bdi>b</bdi>."},
+		"the title":          {Point(Of("p.b", "what", "x")), "pl", "- Zostaje\u00a0: x, ls.", "<strong>Zostaje\u00a0:</strong> x, ls."},
+		"no title in a line": {Of("p.b", "what", "x"), "pl", "Zostaje\u00a0: x, ls.", "Zostaje\u00a0: x, ls."},
+		"the first title":    {Point(Of("p.a", "what", "x"), Of("p.b", "what", "x")), "pl", "- To dodaje x. Zostaje\u00a0: x, ls.", "To dodaje x. Zostaje\u00a0: x, ls."},
+		"the agent":          {Of("p.a", "what", OnlyEnglish(evil)), "pl", "To dodaje \u2066" + words + "\u2069.", "To dodaje " + begins + escaped + ends + "."},
+		"it, right to left":  {Sentences(Of("p.a", "what", 1), OnlyEnglish("No.")), "he", "כן \u20681\u2069. \u2066No.\u2069", "כן <bdi>1</bdi>. " + begins + "No." + ends},
+		"it, on English":     {OnlyEnglish("No."), "en", "No.", "No."},
+		"what is lacking":    {Point(Of("p.c", "to", "/x", "what", OnlyEnglish("No."))), "he", "- \u2066Not known: this. No.\u2069", begins + "<strong>Not known:</strong> this. No." + ends},
+		"a name for no name": {Of("p.d", "what", QuotedText(Of("p.e"))), "pl", "Nazwa: „\u2066nameless\u2069”.", "Nazwa: „" + begins + "nameless" + ends + "”."},
+		"one of two":         {Point(Else(Of("p.b", "what", OnlyEnglish("No")), Verbatim("y"))), "pl", "- Zostaje\u00a0: \u2066No\u2069, ls.", "<strong>Zostaje\u00a0:</strong> " + begins + "No" + ends + ", ls."},
+		"the other one":      {Point(Else(Of("p.gone"), Of("p.b", "what", "x")), Of("p.b", "what", "x")), "pl", "- Zostaje\u00a0: x, ls. Zostaje\u00a0: x, ls.", "<strong>Zostaje\u00a0:</strong> x, ls. Zostaje\u00a0: x, ls."},
+		"a time":             {Of("p.a", "what", at), "pl", "To dodaje 3 gru 2026, 01:05 UTC.", `To dodaje <time datetime="2026-12-03T01:05:00Z">3 gru 2026, 01:05 UTC</time>.`},
 	} {
 		l := languages[tt.tag]
 		got, err := l.Question(tt.text)
@@ -85,7 +85,7 @@ func TestAQuestionIsShownAsItIsSigned(t *testing.T) {
 		if p, ok := tt.text.(point); ok {
 			note, err = l.Note(p.of)
 		}
-		if err != nil || note != cmp.Or(tt.noted, tt.words) {
+		if err != nil || note != strings.TrimPrefix(tt.words, "- ") {
 			t.Errorf("%s: the note is %q, %v", name, note, err)
 		}
 		again := Said(note, Of("p.a", "what", ""), Of("p.b", "what", ""), Of("p.c", "to", "/", "what", ""))
@@ -109,8 +109,8 @@ func TestWordsFromBeforeHaveTheirTitle(t *testing.T) {
 	for _, tt := range []struct{ tag, note, words, html string }{
 		{"en", "Reached lately: port 25: nothing.", "Reached lately: port 25: nothing.", "<strong>Reached lately:</strong> port 25: nothing."},
 		{"en", "Not known: all.", "Not known: all.", "<strong>Not known:</strong> all."}, {"en", "Safe: all.", "Safe: all.", "Safe: all."},
-		{"pl", "\u2066Reached lately: <b>\u2069 Nie wiadomo: x", "Reached lately: <b> Nie wiadomo: x", begins + "<strong>Reached lately:</strong> &lt;b&gt;" + ends + " Nie wiadomo: x"},
-		{"pl", "\u2069a\u2066b\u2068c\u2069\u2069\nd\u2066", "\ufffdab\ufffdc\ufffd␊d", "\ufffda" + begins + "b\ufffdc" + ends + "\ufffd␊d" + begins + ends},
+		{"pl", "\u2066Reached lately: <b>\u2069 Nie wiadomo: x", "\u2066Reached lately: <b>\u2069 Nie wiadomo: x", begins + "<strong>Reached lately:</strong> &lt;b&gt;" + ends + " Nie wiadomo: x"},
+		{"pl", "\u2069a\u2066b\u2068c\u2069\u2069\nd\u2066", "\ufffda\u2066b\ufffdc\u2069\ufffd␊d\u2066\u2069", "\ufffda" + begins + "b\ufffdc" + ends + "\ufffd␊d" + begins + ends},
 	} {
 		got, err := languages[tt.tag].Question(Point(Said(tt.note, Of("p.a", "names", ""), Of("p.b"))))
 		if err != nil || !slices.Equal(got, Question{{true, tt.words, template.HTML(tt.html)}}) {

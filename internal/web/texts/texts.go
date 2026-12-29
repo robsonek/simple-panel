@@ -174,10 +174,11 @@ func (either) String() string { return unwritten("one of two texts") }
 func (either) text()          {}
 
 func (e either) write(w *writer) error {
-	try := &writer{language: w.language, html: w.html, question: w.question}
+	try := &writer{language: w.language, html: w.html, question: w.question, title: w.title}
 	if try.text(e.first) != nil {
 		return w.text(e.second)
 	}
+	w.title = false
 	w.WriteString(try.String())
 	return nil
 }
@@ -368,7 +369,6 @@ type writer struct {
 	html     bool // escaped
 	question bool // no value can begin a line, and bold text, code and links are words only, see Question
 	title    bool // the next text begins a point, so its title is bold in a question
-	noted    bool // see Note
 }
 
 // tag writes a tag of a question.
@@ -390,7 +390,9 @@ func (w *writer) words(words string) {
 
 func (w *writer) text(t Text) error {
 	titled := w.title
-	if _, several := t.(*joined); !several {
+	switch t.(type) {
+	case *joined, either: // the first of its texts begins the point
+	default:
 		w.title = false
 	}
 	switch t := t.(type) {
@@ -554,7 +556,7 @@ func (w *writer) marks(of string) (begin, end string) {
 	case of != source || w.language.Tag == source:
 	case w.html:
 		return `<span lang="` + source + `" dir="ltr">`, "</span>"
-	case w.noted:
+	case w.question: // so the direction that English has on the page is signed as well
 		return englishBegins, apartEnds
 	}
 	return "", ""

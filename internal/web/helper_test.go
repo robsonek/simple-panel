@@ -480,8 +480,8 @@ func askedOn(within *html.Node) (lines []string) {
 				switch {
 				case one.Type == html.TextNode:
 					words.WriteString(one.Data)
-				case one.Data == "bdi": // for which there are signs in what is signed
-					words.WriteString("\u2068")
+				case one.Data == "bdi" || attr(one, "lang") == "en": // for which there are signs in what is signed
+					words.WriteString(map[bool]string{true: "\u2068", false: "\u2066"}[one.Data == "bdi"])
 					write(one)
 					words.WriteString("\u2069")
 				default:
