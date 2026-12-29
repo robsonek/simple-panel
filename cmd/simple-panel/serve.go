@@ -39,7 +39,7 @@ const (
 	webShutdownGrace = 10 * time.Second
 
 	// unfinishedLanguages is a variable of the environment with the tags of languages that the panel offers although they are
-	// not finished, separated by spaces. Only somebody who tries a translation sets it.
+	// not finished, separated by spaces. Only somebody who tries a translation sets it: see docs/translating.md.
 	unfinishedLanguages = "SIMPLE_PANEL_UNFINISHED_LANGUAGES"
 )
 

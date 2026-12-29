@@ -13,10 +13,11 @@
 <div class="mb-3">
   <label class="form-label" for="{{or .id .name}}">{{say .label}}</label>
   {{if .rows -}}
-  <textarea class="form-control{{if .error}} is-invalid{{end}}" rows="{{.rows}}" autocapitalize="none" autocorrect="off" spellcheck="false" {{template "field-attributes" .}}>{{.value}}</textarea>
+  <textarea class="form-control{{if .error}} is-invalid{{end}}" rows="{{.rows}}"{{template "typed-attributes"}} autocapitalize="none" autocorrect="off" spellcheck="false" {{template "field-attributes" .}}>{{.value}}</textarea>
   {{- else -}}
   <input class="form-control{{if .error}} is-invalid{{end}}{{if .code}} code-input{{end}}"
     {{- if .password}} type="password"{{else}} type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="{{.value}}"{{end}}
+    {{- template "typed-attributes"}}
     {{- if .numeric}} inputmode="numeric"{{end}}
     {{- with .placeholder}} placeholder="{{.}}"{{end}}
     {{- with .pattern}} pattern="{{.}}"{{end}}
@@ -48,6 +49,9 @@
   {{template "field-notes" .}}
 </div>
 {{- end}}
+
+{{/* What somebody types can be a domain or a path, which goes from left to right in every language. */}}
+{{define "typed-attributes"}}{{if eq direction "rtl"}} dir="auto"{{end}}{{end}}
 
 {{define "field-attributes" -}}
 id="{{or .id .name}}" name="{{.name}}"

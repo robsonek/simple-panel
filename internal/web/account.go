@@ -1,9 +1,13 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"sync"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -22,6 +26,9 @@ type accountForm struct {
 	Codes         int // recovery codes that he has left
 
 	Passkeys passkeyList
+
+	Languages     []option // none if there is nothing to choose
+	LanguageError texts.Text
 
 	Accounts []store.Account
 	Links    []store.Invitation
@@ -42,6 +49,81 @@ func (f accountForm) CodesLeft() texts.Text {
 	return texts.Of("account.codes_left", "n", f.Codes)
 }
 
+// Language is the chosen one of the list.
+func (f accountForm) Language() any {
+	for _, o := range f.Languages {
+		if o.Selected {
+			return o.Label
+		}
+	}
+	return nil // there is always one, see languageOptions
+}
+
+// languageOptions lists the languages that an account can have. setting is what it has now.
+func (s *server) languageOptions(setting string) []option {
+	if len(s.languages) == 1 {
+		return nil
+	}
+	// Also for a language that this version of the panel does not have, because it has the same effect.
+	list := []option{{Value: "", Label: texts.Of("account.as_the_browser"), Selected: !s.offered(setting)}}
+	for _, o := range s.languages {
+		label := texts.Verbatim(o.Name)
+		if !o.Finished {
+			label = texts.Of("account.unfinished_language", "name", o.Name)
+		}
+		list = append(list, option{o.Tag, label, o.Tag == setting})
+	}
+	return list
+}
+
+const (
+	// Each change of the language has the questions that are open asked again. Somebody with a session alone could keep the owner
+	// of the account from confirming anything by going on with that, so an account can change it only so often.
+	maxLanguageChanges   = 5
+	languageChangePeriod = 10 * time.Minute
+)
+
+// languageChanges has the times of the last changes of each account, by its ID.
+type languageChanges struct {
+	mu    sync.Mutex
+	times map[int64][]time.Time
+}
+
+// allow counts a change, unless there were too many.
+func (c *languageChanges) allow(account int64, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	recent := slices.DeleteFunc(slices.Clone(c.times[account]), func(at time.Time) bool { return now.Sub(at) >= languageChangePeriod })
+	if len(recent) >= maxLanguageChanges {
+		return false
+	}
+	if c.times == nil {
+		c.times = map[int64][]time.Time{}
+	}
+	c.times[account] = append(recent, now)
+	return true
+}
+
+// changeLanguage takes no code: it gives nobody anything, and changes nothing but the words of this account's pages. The audit log
+// names the language, because whoever has not chosen it wants to know.
+func (s *server) changeLanguage(w http.ResponseWriter, r *http.Request) error {
+	tag, session := r.PostForm.Get("language"), visitOf(r).session
+	if tag != "" && !s.offered(tag) || !r.PostForm.Has("language") {
+		return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{LanguageError: texts.Of("account.no_such_language")})
+	}
+	if tag != session.Language {
+		if !s.languageChanges.allow(session.UserID, s.now()) {
+			return s.renderAccount(w, r, http.StatusTooManyRequests, accountForm{LanguageError: texts.Of("account.language_too_often")})
+		}
+		if err := s.Auth.SetLanguage(r.Context(), session, tag); err != nil {
+			return err
+		}
+		s.audit(r, session.Login, "account.language", session.Login+": "+cmp.Or(tag, "as the browser"), resultOK)
+	}
+	s.sayOnce(w, r, session.ID(), "/account", texts.Of("account.language_changed"))
+	return nil
+}
+
 // renderAccount shows the page with all accounts of the panel.
 func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status int, form accountForm) error {
 	var err error
@@ -57,6 +139,7 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	if form.Codes, err = s.Auth.RecoveryCodes(r.Context(), session); err != nil {
 		return err
 	}
+	form.Languages = s.languageOptions(session.Language)
 	form.Passkeys.Domain = placeOf(r).Domain()
 	if form.Passkeys.Rows, err = s.Auth.Passkeys(r.Context(), session); err != nil {
 		return err

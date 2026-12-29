@@ -1,6 +1,7 @@
 package texts
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -235,23 +236,23 @@ func (l *Language) checkNumbers() error {
 		return ""
 	}
 	if sign := word("thousands"); !slices.Contains(thousands, sign) {
-		return fmt.Errorf("%s: language.thousands is %q, and can be one of %q", l.Tag, sign, thousands)
+		return fmt.Errorf("language.thousands is %q, and can be one of %q", sign, thousands)
 	}
 	if from := word("thousands_from"); !slices.Contains(thousandsFrom, from) {
-		return fmt.Errorf("%s: language.thousands_from is %q, and can be one of %q", l.Tag, from, thousandsFrom)
+		return fmt.Errorf("language.thousands_from is %q, and can be one of %q", from, thousandsFrom)
 	}
 	if sign := word("decimal"); sign != "." && sign != "," {
-		return fmt.Errorf("%s: language.decimal is %q, and can be a point or a comma", l.Tag, sign)
+		return fmt.Errorf("language.decimal is %q, and can be a point or a comma", sign)
 	}
 	if word("decimal") == word("thousands") && word("thousands_from") != "never" {
-		return fmt.Errorf("%s: language.decimal and language.thousands are the same sign", l.Tag)
+		return errors.New("language.decimal and language.thousands are the same sign")
 	}
 	if units := strings.Fields(word("size_units")); len(units) != sizeUnits || len(slices.Compact(slices.Sorted(slices.Values(units)))) != sizeUnits {
-		return fmt.Errorf("%s: language.size_units are not %d different words, for a byte and the four larger units", l.Tag, sizeUnits)
+		return fmt.Errorf("language.size_units are not %d different words, for a byte and the four larger units", sizeUnits)
 	}
 	around := l.entries["language.quoted"].forms[""]
 	if len(around) != 3 || !isQuotationMark(around[0].text) || !isQuotationMark(around[2].text) {
-		return fmt.Errorf("%s: language.quoted is a quotation mark, {words} and another one, with nothing else but a space at which no line ends", l.Tag)
+		return errors.New("language.quoted is a quotation mark, {words} and another one, with nothing else but a space at which no line ends")
 	}
 	return nil
 }
