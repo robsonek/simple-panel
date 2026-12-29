@@ -10,6 +10,7 @@
   {{end}}{{end -}}
   <input type="hidden" name="{{backField}}" value="{{.Back}}">
   <input type="hidden" name="{{readField}}" value="{{.Read}}">
+  {{template "form-language"}}
   {{if .NeedsCode}}{{template "code-field" .CodeError}}{{end}}
   <div class="btn-list">
     <button class="btn {{if .Destroys}}btn-danger{{else}}btn-primary{{end}}">{{say $.Title}}</button>

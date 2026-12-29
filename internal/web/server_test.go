@@ -321,11 +321,7 @@ func TestMenuListsExistingPages(t *testing.T) {
 				}
 			}
 		}
-		want := 1
-		if m.Path == "/docs" {
-			want = 2 // the documentation has a navigation of its own
-		}
-		if current != want {
+		if current != 1 {
 			t.Errorf("%s: %d current entries", m.Path, current)
 		}
 	}

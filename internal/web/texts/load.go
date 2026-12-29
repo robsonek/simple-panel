@@ -28,6 +28,7 @@ type entry struct {
 	plural   *plural           // nil if it does not depend on a number
 	names    []string          // of the values that it takes
 	hash     string            // see notesFile
+	raw      map[string]string // the forms as the file has them, until they are packed. English has none
 }
 
 // own are the texts that this package needs itself, and their values.
@@ -259,6 +260,7 @@ func choices(files fs.FS, english *Language) ([]Choice, error) {
 	all := []Choice{{english.About, func() (*Language, error) { return english, nil }}}
 	tags, err := otherTags(files)
 	wrong := []error{err}
+	at := sync.OnceValue(english.places)
 	for _, tag := range tags {
 		// Only what it says about itself. All of it would take as long as English for each of them, whether somebody uses it or not.
 		l, err := loadLanguage(files, tag, ownFile)
@@ -269,7 +271,9 @@ func choices(files fs.FS, english *Language) ([]Choice, error) {
 			wrong = append(wrong, err)
 			continue
 		}
-		all = append(all, Choice{l.About, sync.OnceValues(func() (*Language, error) { return loadOther(files, tag, english) })})
+		all = append(all, Choice{l.About, sync.OnceValues(func() (*Language, error) {
+			return readPacked(func() (*Language, error) { return loadOther(files, tag, english) }, english, at)
+		})})
 	}
 	return all, errors.Join(wrong...)
 }
@@ -424,6 +428,9 @@ func loadLanguage(files fs.FS, dir, only string) (*Language, error) {
 				continue
 			}
 			e.language, e.hash = l, hashOf(texts[key])
+			if dir != source {
+				e.raw = texts[key]
+			}
 			l.entries[page+"."+key] = e
 		}
 	}

@@ -62,15 +62,14 @@ func New(d Deps) (handler http.Handler, finish func()) {
 
 type server struct {
 	Deps
-	failedLogins    *log.Logger
-	refusals        *refusals
-	noticed         *refusals   // setup links that nobody has, and requests from this server, for the log and not for the audit log
-	ownAddresses    ownNetworks // see fromHere
-	languageChanges languageChanges
-	said            saidOnce      // what the next page of a session says, see sayOnce
-	authTimeout     time.Duration // for a request that checks or sets a password
-	agentTimeout    time.Duration // for a page that asks the agent something
-	agentRoom       chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
+	failedLogins *log.Logger
+	refusals     *refusals
+	noticed      *refusals     // setup links that nobody has, and requests from this server, for the log and not for the audit log
+	ownAddresses ownNetworks   // see fromHere
+	said         saidOnce      // what the next page of a session says, see sayOnce
+	authTimeout  time.Duration // for a request that checks or sets a password
+	agentTimeout time.Duration // for a page that asks the agent something
+	agentRoom    chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
 	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
 	networkTimeout  time.Duration // for what a site reaches, which no page waits for
@@ -116,7 +115,7 @@ func newServer(d Deps) *server {
 	if err != nil { // which must not keep the panel from starting
 		d.Log.Error("a language of the panel is left out", "error", err)
 	}
-	s.languages = offers(s.static, choices, d.UnfinishedLanguages, d.Log)
+	s.languages = offers(choices, d.UnfinishedLanguages, d.Log)
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -399,6 +398,9 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 	r.Body = http.MaxBytesReader(w, r.Body, rt.maxBody)
 	if err := parseForm(r); err != nil {
 		return err
+	}
+	if !rt.wordless {
+		s.answerAsAsked(r)
 	}
 	if rt.destructive != "" || rt.asks != "" {
 		if confirmed, err := s.confirm(w, r, rt); !confirmed || err != nil {
