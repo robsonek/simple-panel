@@ -1,0 +1,14 @@
+{
+  "back": "Toutes les tâches cron de ce site",
+  "title": "Sortie de la dernière exécution",
+  "not_read": "{why} La sortie n’a pas pu être lue.",
+  "output_of_last": "Voici la sortie de la dernière exécution lancée.",
+  "truncated": "La tâche a écrit davantage. Seuls les 64 derniers Ko sont conservés.",
+  "nothing": "Aucune sortie n’est enregistrée.",
+  "perhaps_not_last": "On ne sait pas si c’est la sortie de la dernière exécution.",
+  "unreadable": "On ne sait pas si la tâche a écrit quelque chose : le serveur n’a pas pu lire sa sortie.",
+  "nothing_yet": "Aucune sortie n’est encore enregistrée.",
+  "refreshed": "Ceci s’actualise pendant que la tâche s’exécute.",
+  "ended": "L’exécution s’est terminée entre-temps. [Rechargez la liste](page) pour voir l’état actuel de la tâche.",
+  "reload": "Rechargez la page pour en voir plus."
+}

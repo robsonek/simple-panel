@@ -1,0 +1,22 @@
+{
+  "title": "Journal d’audit",
+  "words": "Seulement les entrées avec ces mots",
+  "words_hint": "Par exemple un nom, une adresse, un site ou un résultat.",
+  "search": "Rechercher",
+  "caption": "Entrées du journal d’audit, les plus récentes en premier",
+  "when": "Quand",
+  "who": "Qui",
+  "what": "Quoi",
+  "on_what": "Objet",
+  "from": "Depuis",
+  "result": "Résultat",
+  "on_the_server": "sur le serveur",
+  "no_match": "Aucune entrée ne contient cela.",
+  "no_older_match": "Aucune entrée plus ancienne ne contient cela.",
+  "none": "Il n’y a pas d’entrées.",
+  "none_older": "Il n’y a pas d’entrées plus anciennes.",
+  "pages": "Pages du journal d’audit",
+  "newest": "Entrées les plus récentes",
+  "older": "Entrées plus anciennes",
+  "what_is_here": "Les entrées restent au moins un an. Ce que root fait sur le serveur sans passer par une commande du panneau n’est pas ici."
+}

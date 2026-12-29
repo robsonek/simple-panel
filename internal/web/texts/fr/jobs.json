@@ -1,0 +1,12 @@
+{
+  "title": "Opérations",
+  "caption": "Opérations récentes, les plus récentes en premier",
+  "job": "Opération",
+  "status": "État",
+  "started_by": "Lancée par",
+  "added": "Ajoutée",
+  "panel": "panneau",
+  "no_agent": "Le panneau n’arrive pas à joindre son agent, le service qui effectue les modifications sur ce serveur, donc aucune opération ne commence. Si cela dure plus d’une minute, regardez le service sur le serveur :",
+  "only_the_last": {"one": "Seule la dernière opération est affichée ({n}).", "many": "Seules les {n} dernières opérations sont affichées.", "other": "Seules les {n} dernières opérations sont affichées."},
+  "none": "**Aucune opération pour l’instant.** Chaque modification de ce serveur est une opération, et figure ici."
+}
