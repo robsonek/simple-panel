@@ -254,7 +254,7 @@ func TestAFormOpensNothingThatTheServerKeepsClosed(t *testing.T) {
 		if refused := name != "a password"; (res.StatusCode == 409) != refused || (p.jobs() == jobs) != refused {
 			t.Errorf("%s, a new password: %d %s", name, res.StatusCode, res.text())
 		} else if refused {
-			wantText(t, name, res, "Nothing was done yet, because this also opens something else", there+" "+tt.says, "If you want that together with the password, enter the password and a new code again.")
+			wantText(t, name, res, "Nothing was done yet, because this also opens something else", there+" "+tt.says, "If you want that as well, fill in what is empty again, with a new code.")
 		}
 	}
 

@@ -99,6 +99,8 @@ type tlsTab struct {
 	Resend    bool              // the forms can be sent again although a job runs
 	Locked    string            // why the forms cannot be used, see lockReason
 	Blocked   string            // why nothing can be uploaded
+	Opens     []string          // what the job of an upload also opens
+	Read      string            // says that this was read, see questionID
 }
 
 // InUse reports whether the site really has the uploaded certificate: its nginx file can
@@ -225,7 +227,7 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) storeTLSMode(r *http.Request, site store.Site, mode tlsMode) (title string, changed store.Site, err error) {
 	title = mode.title + site.Spec.Domain.String()
-	changed, err = s.updateSettings(r, site, func(spec *api.SiteSpec) { spec.TLS.Mode = mode.Value }, title)
+	changed, err = s.updateSite(r, site, func(spec *api.SiteSpec) { spec.TLS.Mode = mode.Value }, title)
 	return title, changed, err
 }
 
@@ -250,8 +252,14 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
 		return "", false, err
 	}
-	if modeOf(site.Spec) != api.TLSCustom && s.networkOpens(r.Context(), site, site.Spec) != "" { // which has the site applied
-		return "", false, s.renderTLS(w, r, http.StatusConflict, site, texts.InEnglish(opensNetworkFirst), tab)
+	opens, description := s.uploadOpens(r.Context(), site)
+	if unread(r, opens, description) {
+		if r.PostForm.Get(confirmPasskeyField) == beginPasskey { // the script sends the form then
+			askBrowser(w, []byte(`{"ask":true}`))
+			return "", false, nil
+		}
+		tab.Opens, tab.Read = opens, questionID(description)
+		return "", false, s.renderTLS(w, r, http.StatusConflict, site, texts.InEnglish(texts.Of("common.also_opens")), tab)
 	}
 	for field, missing := range map[string]string{"certificate": "Paste the certificate.", "key": "Paste the private key."} {
 		if strings.TrimSpace(r.PostForm.Get(field)) == "" {
@@ -277,7 +285,16 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 		tab.Errors = map[string]string{res.Field: res.Refusal}
 		return refused(http.StatusUnprocessableEntity, "")
 	}
-	return "This uploads a certificate for " + site.Spec.Domain.String() + ".", true, nil
+	return description, true, nil
+}
+
+// uploadOpens says what else an upload opens, and with what the form says that this was read. Unless the site uses an uploaded
+// certificate already, its settings are applied.
+func (s *server) uploadOpens(ctx context.Context, site store.Site) (opens []string, description string) {
+	if modeOf(site.Spec) != api.TLSCustom {
+		opens = s.opensOnServer(ctx, site, site.Spec, nil)
+	}
+	return opens, strings.Join(append([]string{"This uploads a certificate for " + site.Spec.Domain.String() + "."}, opens...), "\n")
 }
 
 // askUploadAgain shows the form again if the code is missing or wrong.
@@ -286,9 +303,11 @@ func (s *server) askUploadAgain(w http.ResponseWriter, r *http.Request, status i
 	if err != nil {
 		return err
 	}
-	return s.renderTLS(w, r, status, site, "", tlsTab{
-		Typed: typedCertificate(r), CodeError: codeError, Errors: map[string]string{"key": "Paste the private key again."},
-	})
+	tab := tlsTab{Typed: typedCertificate(r), CodeError: codeError, Errors: map[string]string{"key": "Paste the private key again."}}
+	if opens, description := s.uploadOpens(r.Context(), site); len(opens) > 0 {
+		tab.Opens, tab.Read = opens, questionID(description)
+	}
+	return s.renderTLS(w, r, status, site, "", tab)
 }
 
 // uploadCertificate runs after prepareUpload and with a valid code. It gives a certificate and

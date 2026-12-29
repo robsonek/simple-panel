@@ -1,0 +1,252 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// sendsNothing are the routes about one site that do not bring its settings to the server, and why.
+var sendsNothing = map[string]string{
+	"/recreate": "the server has nothing of the site, which it looks at first", "/delete": "nothing of it is left",
+	"/tls/issue": "a certificate", "/databases": "a database", "/databases/password": "a database", "/databases/delete": "a database",
+	"/redis": "Redis", "/redis/apply": "Redis", "/redis/{name}": "Redis", "/redis/{name}/remove": "Redis",
+	"/cron": "cron jobs", "/cron/apply": "cron jobs", "/cron/{job}": "cron jobs", "/cron/{job}/enable": "cron jobs", "/cron/{job}/run": "cron jobs",
+	"/cron/{job}/stop": "cron jobs", "/cron/{job}/delete": "cron jobs",
+	"/programs": "programs", "/programs/apply": "programs", "/program/{name}": "programs", "/program/{name}/restart": "programs", "/program/{name}/delete": "programs",
+	"/ssh": "SSH keys", "/ssh/apply": "SSH keys", "/ssh/{key}/delete": "SSH keys", "/ssh/unlisted/delete": "SSH keys",
+	"/backups/run": "a backup", "/backups/restore": "files and databases, and no settings",
+}
+
+// Whatever brings the settings of a site to the server says what it opens there and takes a code, whatever its form is about.
+func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
+	// What each form sends, and whether it asks in a form of its own.
+	forms := map[string]struct {
+		fields []string
+		itself bool
+	}{
+		"/apply": {}, "/php": {}, "/settings": {}, "/access": {}, "/tls/mode": {fields: []string{"mode", api.TLSSelfSigned}},
+		"/access/password": {[]string{"user", "bob", "password", sitePassword}, true}, "/access/password/delete": {},
+		"/tls/upload":            {[]string{"certificate", "x", "key", "x"}, true},
+		"/network/close":         {},
+		"/network/open":          {},
+		"/network/allow-port":    {fields: []string{"port", "9999"}},
+		"/network/allow-network": {fields: []string{"network", "10.0.0.5"}},
+		"/network/remove":        {fields: []string{"exception", "port 25 of this server"}},
+	}
+	closed := closedExcept([]string{"25"})
+	newPanel := func(action string) *networkPanel {
+		p := newNetworkPanel(t, "kind", "php")
+		if action != "/network/close" { // each of them has something to do
+			p.set(closed)
+		}
+		if action == "/access/password/delete" {
+			if _, err := p.Store.UpdateSite(t.Context(), p.site().ID, p.site().Version(), func(spec *api.SiteSpec) { spec.Access = withPassword("bob") }, "x", 0, p.time); err != nil {
+				t.Fatal(err)
+			}
+			p.done()
+		}
+		return p
+	}
+	send := func(p *networkPanel, action string) response {
+		site := sitePath(p.site())
+		if action == "/php" || action == "/settings" || action == "/access" { // with all that they have
+			return p.change(p.panel.get(site+action), site+action)
+		}
+		fields := append([]string{"version", p.version()}, forms[action].fields...)
+		if forms[action].itself {
+			fields = append(fields, codeField, p.code())
+		}
+		return p.post(site+action, fields...)
+	}
+	for _, rt := range newPanel("").routes {
+		action, ok := strings.CutPrefix(rt.pattern, "POST /sites/{id}")
+		if _, sends := forms[action]; ok && !sends && sendsNothing[action] == "" {
+			t.Errorf("%s is new: does it bring the settings of the site to the server? Then it belongs into this test, and needs opensOnServer and updateSite", rt.pattern)
+		}
+	}
+	for name, tt := range map[string]struct {
+		change func(p *networkPanel)
+		says   string
+	}{
+		"a password":      {func(p *networkPanel) { p.applied.Access = withPassword("eve") }, "with the user name eve"},
+		"only Cloudflare": {func(p *networkPanel) { p.applied.Access.CloudflareOnly = true }, "Everybody can reach the site directly, past Cloudflare"},
+		"disabled":        {func(p *networkPanel) { p.applied.Enabled = false }, "It is enabled: visitors reach it again"},
+		"by hand":         {func(p *networkPanel) { p.byHand = []string{"/etc/x.conf"} }, "and this writes them again: /etc/x.conf. If he has closed something there, this opens it."},
+		"not known":       {func(p *networkPanel) { p.fails[api.OpSiteList] = errors.New("hang up") }, "So it is not known who can open the site now."},
+		"files not known": {func(p *networkPanel) { p.fails[api.OpSiteStatus] = errors.New("hang up") }, "It is not known whether somebody has changed files of this site"},
+	} {
+		for action, form := range forms {
+			p := newPanel(action)
+			p.agentHas(func() { tt.change(p) })
+			jobs := p.jobs()
+			page := send(p, action)
+			if name == "a password" && action == "/access/password" { // it takes the place of the other one, as the form says
+				continue
+			}
+			if p.jobs() != jobs || page.StatusCode == 303 {
+				t.Errorf("%s, %s: done without a word: %d", name, action, page.StatusCode)
+				continue
+			}
+			if name == "a password" && action == "/access/password/delete" { // which is about that anyway
+				continue
+			}
+			wantText(t, name+", "+action, page, tt.says)
+			if asks := page.inputs().Has(codeField) || form.itself; !asks || page.isQuestion() == form.itself {
+				t.Errorf("%s, %s: no question with a code: %d %s", name, action, page.StatusCode, page.text())
+			}
+		}
+	}
+	// If nothing is closed there, none of them says so.
+	for action := range forms {
+		if page := send(newPanel(action), action); strings.Contains(page.text(), "this opens") || strings.Contains(page.text(), "other settings than the panel now") {
+			t.Errorf("%s: %s", action, page.text())
+		}
+	}
+}
+
+// Whatever forgets to ask does nothing at all, so it cannot be released like that.
+func TestSettingsThatNobodyHasAskedAboutAreNotStored(t *testing.T) {
+	p := newNetworkPanel(t)
+	r := httptest.NewRequestWithContext(context.WithValue(t.Context(), visitKey{}, &visit{session: p.session()}), "POST", "/", nil)
+	r.PostForm = url.Values{"version": {p.version()}}
+	jobs := p.jobs()
+	if _, err := p.updateSite(r, p.site(), nil, "x"); !errors.Is(err, store.ErrSiteBusy) || p.jobs() != jobs {
+		t.Errorf("not asked: %v", err)
+	}
+	p.opensOnServer(r.Context(), p.site(), p.site().Spec, nil)
+	if _, err := p.updateSite(r, p.site(), nil, "x"); err != nil || p.jobs() != jobs+1 {
+		t.Errorf("asked: %v", err)
+	}
+}
+
+// senders are the functions of the panel that make a job which brings settings of a site to the server, and why they may.
+var senders = map[string]string{
+	"updateSite":      "the only one for a form, see opens.go",
+	"createSite":      "prepareCreation asks opensForVisitors about a site that the server has already",
+	"recreateSite":    "the server has nothing of the site, which prepareRecreation looks at",
+	"restoreSite":     "the server has nothing of the site, and its question is about the settings of the backup",
+	"restoreUnlisted": "the same for a site that the panel does not list",
+	"takeOverSites":   "it takes the settings of the server",
+}
+
+func TestWhoSendsTheSettingsOfASite(t *testing.T) {
+	// The methods of the store that make such a job, themselves or through another function of it.
+	functions := functionsOf(t, "../store")
+	makes := func(f *ast.FuncDecl) (found bool) {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.CompositeLit); ok && nameOf(lit.Type) == "NewJob" {
+				ast.Inspect(lit, func(n ast.Node) bool {
+					found = found || nameOf(n) == "OpSiteApply" || nameOf(n) == "OpSiteRestore"
+					return !found
+				})
+			}
+			return !found
+		})
+		return found
+	}
+	jobs := map[string]bool{}
+	for name, f := range functions {
+		jobs[name] = makes(f)
+	}
+	for range functions { // until nothing is added: each round goes one call further
+		for name, f := range functions {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok && jobs[nameOf(call.Fun)] {
+					jobs[name] = true
+				}
+				return true
+			})
+		}
+	}
+	for _, known := range []string{"UpdateSite", "CreateSite", "TakeOverSite", "RecreateSite", "RestoreSite", "ImportSite", "ReplaceSite"} {
+		if !jobs[known] {
+			t.Errorf("%s is not found", known)
+		}
+	}
+	if jobs["DeleteSite"] || jobs["AddSSHKey"] {
+		t.Error("too much is found")
+	}
+	found := map[string]bool{}
+	for name, f := range functionsOf(t, ".") {
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch s, ok := n.(*ast.SelectorExpr); {
+			case ok && nameOf(s.X) == "Store" && ast.IsExported(s.Sel.Name) && jobs[s.Sel.Name]:
+				found[name] = true
+			case ok && (s.Sel.Name == "OpSiteApply" || s.Sel.Name == "OpSiteRestore") && nameOf(s.X) == "api":
+				return true
+			}
+			if call, ok := n.(*ast.CallExpr); ok && (nameOf(call.Fun) == "startJob" || nameOf(call.Fun) == "CreateJob") {
+				ast.Inspect(call, func(n ast.Node) bool {
+					if nameOf(n) == "OpSiteApply" || nameOf(n) == "OpSiteRestore" {
+						t.Errorf("%s sends the settings of a site past the store of sites", name)
+					}
+					return true
+				})
+			}
+			return true
+		})
+	}
+	for name := range found {
+		if senders[name] == "" {
+			t.Errorf("%s brings settings of a site to the server. A form has to ask opensOnServer and to store them with updateSite", name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(senders)) {
+		if !found[name] {
+			t.Errorf("%s sends no settings any more", name)
+		}
+	}
+}
+
+func functionsOf(t *testing.T, dir string) map[string]*ast.FuncDecl {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Fatal(paths, err)
+	}
+	all := map[string]*ast.FuncDecl{}
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, content, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			if f, ok := decl.(*ast.FuncDecl); ok && f.Body != nil {
+				all[f.Name.Name] = f
+			}
+		}
+	}
+	return all
+}
+
+// nameOf is the last part of a name, or "".
+func nameOf(n ast.Node) string {
+	switch n := n.(type) {
+	case *ast.Ident:
+		return n.Name
+	case *ast.SelectorExpr:
+		return n.Sel.Name
+	}
+	return ""
+}

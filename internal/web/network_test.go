@@ -32,6 +32,7 @@ type networkPanel struct {
 	silent              bool            // the list of all sites lacks it, for example because it is being changed
 	onAsking            func(op string) // is called before each answer
 	deleting            bool            // so nothing about it can be changed
+	byHand              []string        // files that somebody has changed
 	server              api.ServerStatus
 	answer              api.SiteNetwork           // without its Network, and without the Ports
 	uses                map[string]api.NetworkUse // by port
@@ -60,7 +61,7 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 		switch op {
 		case api.OpSiteStatus:
 			state := p.siteState(req)
-			state.Deleting = p.deleting
+			state.Deleting, state.ByHand = p.deleting, p.byHand
 			return state, nil
 		case api.OpServerStatus:
 			return p.server, nil
@@ -802,7 +803,7 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 			"closed, and no answer":  {api.NetworkSpec{Closed: true}, errors.New("hang up"), ""},
 			"closed, and in no list": {api.NetworkSpec{Closed: true}, nil, ""},
 		} {
-			if action == "/access" && tt.want == "" { // the server can also be stricter about who opens the site
+			if tt.want == "" { // the server can also be stricter about who opens the site
 				tt.want = "So it is not known who can open the site now. If the server is stricter than the settings of the panel, this opens what they allow."
 			}
 			p.set(tt.network)
@@ -944,11 +945,15 @@ func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
 		p.agentHas(func() { p.applied.Proxy = &there })
 		site := sitePath(p.site())
 		res := p.post(site+"/apply", "version", p.version())
-		if res.isQuestion() != (tt.asks != no) {
+		// Its visitors get to another application, also if that is no matter of the network.
+		if res.isQuestion() != (tt.here != tt.there) || res.isQuestion() && !strings.Contains(res.text(), "are passed on to "+p.site().Spec.Proxy.String()) {
 			t.Errorf("%+v: %d %s", tt, res.StatusCode, res.text())
 			continue
 		}
 		if tt.asks == no {
+			if strings.Contains(res.text(), "The server refuses the site now") {
+				t.Errorf("%+v: it reaches nothing else: %s", tt, res.text())
+			}
 			continue
 		}
 		application := "the application behind it, at " + p.site().Spec.Proxy.String()
@@ -984,11 +989,11 @@ func TestAFormThatWasNotAskedAboutDoesNothing(t *testing.T) {
 	}
 	p.done() // now it could be used
 	jobs := p.jobs()
-	if _, err := p.updateSettings(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteBusy) {
+	if _, err := p.updateSite(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteBusy) {
 		t.Error(err)
 	}
 	r.PostForm.Set("version", "1")
-	if _, err := p.updateSettings(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteChanged) {
+	if _, err := p.updateSite(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteChanged) {
 		t.Error(err)
 	}
 	if p.jobs() != jobs {

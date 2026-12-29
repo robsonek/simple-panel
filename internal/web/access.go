@@ -411,7 +411,7 @@ func (s *server) refuseAccessForm(w http.ResponseWriter, r *http.Request, site s
 // storeAccess stores new access settings and starts the job that applies them.
 func (s *server) storeAccess(w http.ResponseWriter, r *http.Request, site store.Site, title string, tab accessTab, password bool, change func(*api.SiteSpec)) error {
 	title += site.Spec.Domain.String()
-	changed, err := s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), change, title, visitOf(r).session.UserID, time.Now())
+	changed, err := s.updateSite(r, site, change, title)
 	if errors.Is(err, store.ErrSiteChanged) {
 		if site, err = s.siteOf(r); err != nil {
 			return err
@@ -527,11 +527,6 @@ func (s *server) passwordOpens(ctx context.Context, site store.Site) (opens []st
 	return opens, strings.Join(append([]string{inQuestion(texts.Of("sites_access.ask_password", "site", site.Spec.Domain))}, opens...), "\n")
 }
 
-// unread reports whether a form that says itself what it does has to say more first, because its job opens something else as well.
-func unread(r *http.Request, opens []string, description string) bool {
-	return len(opens) > 0 && r.PostForm.Get(readField) != questionID(description)
-}
-
 // prepareSitePassword checks everything about a new password except the code. The form itself
 // says what happens. If the job opens something else, the form comes back with that, and never leads elsewhere: whoever wants a
 // password must not open the site first.
@@ -550,7 +545,7 @@ func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (de
 	}
 	tab.PasswordOpens, tab.PasswordRead = opens, questionID(description)
 	tab.PasswordError["password"] = passwordAgain
-	return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("sites_access.also_opens"), tab)
+	return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
 }
 
 // askSitePasswordAgain shows the form again if the code is missing or wrong.

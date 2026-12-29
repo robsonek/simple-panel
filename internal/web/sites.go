@@ -395,6 +395,7 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		if present, err := s.recordOf(r.Context(), store.Site{Spec: spec}); err == nil && present != nil {
 			network, kept = present.Network, true
 			does = append(does, differences(*present, spec)...)
+			does = append(does, s.opensForVisitors(r.Context(), store.Site{Spec: spec}, spec, does, func(*api.SiteSpec) {})...)
 		}
 	default:
 		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
@@ -885,9 +886,7 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, err
 	}
 	does := siteOpens(site.Spec, spec)
-	if opens := s.networkOpens(r.Context(), site, spec); opens != "" {
-		does = append(does, opens)
-	}
+	does = append(does, s.opensOnServer(r.Context(), site, spec, does)...)
 	if len(does) == 0 {
 		return "", true, nil
 	}
@@ -957,8 +956,7 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	title := "Change " + spec.Domain.String()
-	changed, err := s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), func(spec *api.SiteSpec) { form.fill(spec) },
-		title, visitOf(r).session.UserID, time.Now())
+	changed, err := s.updateSite(r, site, func(spec *api.SiteSpec) { form.fill(spec) }, title)
 	if errors.Is(err, store.ErrSiteChanged) {
 		return s.renderChangedSettings(w, r, &form)
 	}
@@ -986,7 +984,7 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 		return s.renderSettings(w, r, http.StatusConflict, site, "", s.settingsOf(r, site))
 	}
 	title := "Apply the settings of " + site.Spec.Domain.String()
-	site, err = s.updateSettings(r, site, nil, title)
+	site, err = s.updateSite(r, site, nil, title)
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 

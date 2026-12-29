@@ -93,6 +93,7 @@
     {{with .Tab.Blocked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
     <p>The site uses it as soon as the server has checked it.</p>
     {{with .Tab.State.Uploaded}}<p>There is one of yours on the server, valid until {{template "time" .NotAfter}}. A new one replaces it.</p>{{end}}
+    {{template "also-opens" (args "lines" .Tab.Opens "read" .Tab.Read)}}
     {{template "field" (args "name" "certificate" "label" "Certificate" "value" .Tab.Typed "rows" 6 "autocomplete" "off" "error" .Tab.Errors.certificate
       "hint" "In PEM format, together with the intermediate certificates, in any order. Each begins with -----BEGIN CERTIFICATE-----")}}
     {{template "field" (args "name" "key" "label" "Private key" "rows" 6 "autocomplete" "off" "error" .Tab.Errors.key

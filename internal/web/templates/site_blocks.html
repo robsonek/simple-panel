@@ -10,6 +10,19 @@
      that the page shows. Argument: a siteView or a store.Site. */}}
 {{define "site-version"}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
 
+{{/* What the job of a form also opens that says itself what it does. Arguments: lines, those of opensOnServer, and read, see
+     questionID. */}}
+{{define "also-opens" -}}
+{{if .lines -}}
+<div class="alert alert-warning" role="status" data-question>
+  {{range .lines}}<p>{{.}}</p>
+  {{end -}}
+  <p class="mb-0">{{text "common.also_opens_again"}}</p>
+</div>
+<input type="hidden" name="{{readField}}" value="{{.read}}">
+{{- end}}
+{{- end}}
+
 {{/* For the pages whose forms apply a site. Argument: a siteView. */}}
 {{define "ask-changed-by-hand" -}}
 {{if ne .Status "working"}}<div class="form-card" hx-get="/sites/{{.ID}}/changed-by-hand" hx-trigger="load" aria-live="polite"></div>{{end}}
