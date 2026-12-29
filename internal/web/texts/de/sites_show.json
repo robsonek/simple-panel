@@ -42,7 +42,7 @@
   "end_failed": "Auf dem Server gelten die Einstellungen, die das Panel zeigt, aber der Vorgang ist fehlgeschlagen. Was fehlt, steht im Vorgang.",
   "unchanged": "Die Website ist noch so, wie sie vor dem fehlgeschlagenen Vorgang war.",
   "next": "**Die Website hat noch keine Dateien, deshalb bekommen Besucher einen Fehler.** So geht es weiter:",
-  "next_key": "[Fügen Sie Ihren SSH-Schlüssel hinzu](ssh). Jene Seite sagt dann, wie Sie sich anmelden.",
+  "next_key": "[Fügen Sie Ihren SSH-Schlüssel hinzu](ssh). Dort steht dann auch, wie Sie sich anmelden.",
   "next_files": "Kopieren Sie die Dateien nach `{dir}`, zum Beispiel über SFTP.",
   "next_project": "Legen Sie das Projekt in `{dir}` ab, sodass `artisan` dort liegt.",
   "next_database": "Falls die Website eine braucht, [erstellen Sie eine Datenbank](databases).",

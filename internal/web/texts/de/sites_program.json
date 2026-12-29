@@ -4,7 +4,7 @@
   "title_unlisted": "Programm {name}, nur auf dem Server",
   "not_deleted": "Es sollte gelöscht werden, aber das hat nicht funktioniert, es läuft also möglicherweise weiter. Löschen Sie es noch einmal.",
   "unlisted": "Das Panel führt dieses Programm nicht auf, zum Beispiel weil das Panel neu installiert wurde. Übernehmen Sie es unten, um es hier zu ändern, oder löschen Sie es.",
-  "differs_form": "Die Einstellungen unten sind die des Servers, und beim Speichern bleiben sie erhalten. **Alle Programme erneut anwenden** stellt die des Panels wieder her.",
+  "differs_form": "Die Einstellungen unten sind die des Servers, und beim Speichern bleiben sie erhalten. **Alle Programme erneut einrichten** stellt die des Panels wieder her.",
   "restart": "Neu starten",
   "output": "Ausgabe",
   "output_file": "Die neueste Zeile ist die letzte. Der Server bewahrt die letzten 10 bis 20 MB in `{file}` auf. Der Benutzer dieser Website kann sie über [SFTP](ssh) lesen.",

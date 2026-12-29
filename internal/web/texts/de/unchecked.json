@@ -17,7 +17,7 @@
   "services": "die Dienste",
   "service": "wie {service} läuft",
   "service_strange": "Der Agent gibt eine Antwort, die das Panel nicht kennt.",
-  "old_programs": "in welchen Diensten noch das Programm von vor einem Update läuft",
+  "old_programs": "welche Dienste nach einem Update noch in der alten Version laufen",
   "nginx": "die Konfiguration von nginx",
   "network": "die Regeln dafür, was Websites im Netzwerk erreichen",
   "network_not_yet": "Der Agent ist gestartet und hat sie noch nicht geprüft.",

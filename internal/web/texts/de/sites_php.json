@@ -21,7 +21,7 @@
   "now_other": "Auf dem Server gilt noch: {settings}. Die [Übersicht](overview) der Website wendet die Einstellungen des Panels erneut an.",
   "now_other_locked": "Auf dem Server gilt noch: {settings}.",
   "without": "Noch keines",
-  "now_without": "Die Website hat auf dem Server noch kein PHP. Ihre [Übersicht](overview) wendet die Einstellungen des Panels an.",
+  "now_without": "Die Website hat auf dem Server noch kein PHP. Die [Übersicht](overview) der Website wendet die Einstellungen des Panels an.",
   "now_without_yet": "Die Website hat auf dem Server noch kein PHP.",
   "down": "Läuft nicht",
   "now_down": "Das PHP dieser Website läuft nicht, deshalb zeigt sie nur Fehler. Auf der Seite [Server](server) können Sie es starten.",

@@ -1,5 +1,5 @@
 {
-  "title": "Zertifikat in Verwendung",
+  "title": "Verwendetes Zertifikat",
   "not_known": "Unbekannt",
   "no_answer": "{reason} Deshalb ist nicht bekannt, wie es um das Zertifikat steht.",
   "missing": "Fehlt",
@@ -18,7 +18,7 @@
   "expires_soon": "Läuft bald ab",
   "own_ends": "Ihr Zertifikat läuft am {time} ab. Laden Sie vorher ein neues hoch.",
   "failed": "Anforderung fehlgeschlagen",
-  "order_has_failed": "Das letzte Zertifikat, das bei Let's Encrypt angefordert wurde, wurde nicht ausgestellt.",
+  "order_has_failed": "Die letzte Anforderung bei Let's Encrypt ist fehlgeschlagen.",
   "in_the_way": "Nicht für jeden Namen möglich",
   "name_in_the_way": "Einem Namen steht etwas im Weg, deshalb bekommt er zurzeit kein neues Zertifikat von Let's Encrypt.",
   "warned": "Browser warnen",
@@ -91,6 +91,6 @@
   "maybe_in_use": "Der Agent des Servers hat nicht rechtzeitig geantwortet, deshalb ist noch nicht bekannt, ob die Website das hochgeladene Zertifikat verwendet. Laden Sie diese Seite in einer Minute noch einmal: Sie zeigt, welches verwendet wird.",
   "accepted_not_stored": "Das Zertifikat wurde angenommen, aber das Panel konnte nicht speichern, dass die Website es verwenden soll. Der Grund steht in seinem Log auf dem Server. Unten steht, was der Server jetzt verwendet.",
   "accepted_changed": "Das Zertifikat wurde angenommen, aber die Website wurde inzwischen geändert. Deshalb hat das Panel nicht gespeichert, dass die Website es verwenden soll. Unten steht, was der Server jetzt verwendet.",
-  "accepted_busy": "Das Zertifikat wurde angenommen, aber eine andere Änderung der Website ist noch nicht beendet. Deshalb hat das Panel nicht gespeichert, dass die Website es verwenden soll. Jene Änderung bringt möglicherweise das vorherige Zertifikat zurück. Unten steht, was der Server jetzt verwendet.",
+  "accepted_busy": "Das Zertifikat wurde angenommen, aber eine andere Änderung der Website ist noch nicht beendet. Deshalb hat das Panel nicht gespeichert, dass die Website es verwenden soll. Diese Änderung bringt möglicherweise das vorherige Zertifikat zurück. Unten steht, was der Server jetzt verwendet.",
   "ask_upload": "Das lädt ein Zertifikat für {site} hoch."
 }
