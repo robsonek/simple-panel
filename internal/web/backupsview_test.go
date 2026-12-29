@@ -96,7 +96,7 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 			at.Sites[0].LastSuccess, at.Sites[0].LastSaved = at.LastRun.Add(-time.Hour), time.Time{}
 		}, "a.example Left out Remote: The last backup of everything left it out, most likely because something else was at work with it. Its last backup there is from 23 Dec 2026, 01:01 UTC ."),
 			inRemote(func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(time.Hour) }, "Remote Time not certain last complete backup")},
-		"CutOff":        {inRemote(func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-2 * time.Hour) }, "Remote Cut off last complete backup 23 Dec 2026, 02:01 UTC Show")},
+		"CutOff":        {inRemote(func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-2 * time.Hour) }, "a.example Cut off Remote: The backup of everything that began at 23 Dec 2026, 08:01 UTC was cut off before this site was saved. Its "+siteSaved)},
 		"CutOffUnknown": {inRemote(func(at *api.BackupPlace) { at.CutOffUnknown = true }, "Whether the last backup of everything was cut off is not known.")},
 		"Checked": {
 			inRemote(func(at *api.BackupPlace) { at.Checked = time.Time{} }, "Remote Not checked"),
@@ -131,7 +131,7 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 		"Domain": noDoubt("it only says which one it is"),
 		"LastSuccess": {inSavedSite(func(one *api.BackupSite) {
 			one.LastSuccess, one.LastSaved = timeOfTests.Add(-49*time.Hour), time.Time{}
-		}, "a.example Too old Remote: Its last backup there is from 21 Dec 2026, 09:01 UTC .")},
+		}, "a.example Too old Remote: There is no recent one of it there. Its last backup there is from 21 Dec 2026, 09:01 UTC .")},
 		"Error":     {inSavedSite(func(one *api.BackupSite) { one.Error = "a table\ncannot be read" }, "a.example Failed Remote: a table. cannot be read. Its "+siteSaved)},
 		"Note":      {inSavedSite(func(one *api.BackupSite) { one.Note = "2 files are missing" }, "a.example Lacks files Remote: 2 files are missing. Its "+siteSaved)},
 		"LastSaved": {inSavedSite(func(one *api.BackupSite) { one.LastSaved = timeOfTests.Add(time.Hour) }, "a.example Time not certain")},
@@ -332,6 +332,141 @@ func eachBackupState(t *testing.T, look func(state backupState, p *serverPanel))
 	}
 }
 
+// placeTrouble makes one thing wrong with the remote place, or with the site in it.
+type placeTrouble struct {
+	name, about string // two about the same cannot come together
+	bad         func(at *api.BackupPlace)
+	word        string // of the place, "" if it is about the site alone
+	place, site string // sentences about the place, and about the site
+}
+
+func placeTroubles() []placeTrouble {
+	now, hour := timeOfTests, time.Hour
+	return []placeTrouble{
+		{"failed", "run", func(at *api.BackupPlace) { at.Own.Error = "access denied" }, "Failed", "access denied.", ""},
+		{"nothing saved", "run", func(at *api.BackupPlace) { at.Own.Error, at.Own.Whole = "no route", true }, "Failed", "no route.", ""},
+		{"old", "run", func(at *api.BackupPlace) {
+			ago := at.LastRun.Sub(now.Add(-90 * hour))
+			at.Own.LastSuccess, at.LastRun = now.Add(-90*hour), now.Add(-90*hour)
+			if !at.LastBegan.IsZero() { // that belongs to this run
+				at.LastBegan, at.Sites[0].LastSuccess = at.LastBegan.Add(-ago), at.Sites[0].LastSuccess.Add(-ago)
+			}
+		}, "Too old", "is more than 48 hours old.", ""},
+		{"none has ended", "run", func(at *api.BackupPlace) {
+			at.Own, at.LastRun, at.LastSuccess, at.LastBegan = nil, time.Time{}, time.Time{}, time.Time{}
+		}, "Overdue", "no backup of everything has ended here.", ""},
+		{"cut off", "cut off", func(at *api.BackupPlace) { at.CutOff = now.Add(-hour) }, "Cut off", "was cut off, for example because the server was restarted.", "was cut off before this site was saved."},
+		{"nobody knows whether it was cut off", "cut off", func(at *api.BackupPlace) { at.CutOffUnknown = true }, "Not known", "was cut off is not known.", ""},
+		{"damaged", "check", func(at *api.BackupPlace) { at.CheckError = "pack 1" }, "Maybe damaged", "has found a problem: pack 1.", ""},
+		{"not checked", "check", func(at *api.BackupPlace) { at.Checked = now.Add(-900 * hour) }, "Not checked", "", ""},
+		{"no address", "address", func(at *api.BackupPlace) { at.Address = "" }, "Address not known", "", ""},
+		{"nothing expires", "expiry", func(at *api.BackupPlace) { at.ExpiryError = "the clock" }, "Old ones stay", "The reason: the clock.", ""},
+		{"nobody has said for how long", "expiry", func(at *api.BackupPlace) { at.AsksRetention = true }, "Old ones stay", "Not said yet", ""},
+		{"a clock that was ahead", "clock", func(at *api.BackupPlace) { at.Since = now.Add(hour) }, "Time not certain", "A time there is in the future", ""},
+		{"nothing recorded about the site", "site", func(at *api.BackupPlace) { at.Sites = nil }, "Not all sites yet", "Nothing recorded there since it was created or brought back: a.example.", ""},
+		{"the site has failed", "site", func(at *api.BackupPlace) { at.Sites[0].Error = "a table" }, "Not complete", "", "a table."},
+		{"the site lacks a database", "site", func(at *api.BackupPlace) { at.Sites[0].Error, at.Sites[0].Lacks = "shop is gone", []string{"shop"} }, "Not complete", "", "shop is gone."},
+		{"the site is old", "site", func(at *api.BackupPlace) {
+			at.Sites[0].LastSuccess, at.Sites[0].LastSaved = now.Add(-300*hour), time.Time{}
+		}, "Not complete", "", "There is no recent one of it there."},
+		{"the site was left out", "began", func(at *api.BackupPlace) {
+			at.LastBegan, at.Sites[0].LastSuccess, at.Sites[0].LastSaved = at.LastRun.Add(-hour), at.LastRun.Add(-2*hour), time.Time{}
+		}, "Not complete", "", "left it out, most likely"},
+		{"the site has a time to come", "site", func(at *api.BackupPlace) { at.Sites[0].LastSaved = now.Add(hour) }, "Not complete", "", "One of its times is in the future"},
+		{"the site lacks files", "note", func(at *api.BackupPlace) { at.Sites[0].Note = "2 files" }, "Not complete", "", "2 files."},
+	}
+}
+
+// goTogether reports whether two of them can be true at the same time, and are both to be said.
+func goTogether(a, b placeTrouble) bool {
+	never := [][2]string{
+		{"none has ended", "not checked"}, {"none has ended", "the site was left out"}, {"none has ended", "nothing recorded about the site"}, // no run has come to it
+		{"nothing saved", "the site was left out"}, {"nothing saved", "nothing recorded about the site"}, // it was not left out more than the others
+		{"cut off", "the site has a time to come"}, // that is later than the run
+		{"nothing recorded about the site", "the site was left out"}, {"nothing recorded about the site", "the site lacks files"},
+		{"the site has failed", "the site was left out"}, {"the site lacks a database", "the site was left out"}, {"the site is old", "the site was left out"}, {"the site has a time to come", "the site was left out"},
+	}
+	return a.about != b.about && !slices.ContainsFunc(never, func(pair [2]string) bool {
+		return pair == [2]string{a.name, b.name} || pair == [2]string{b.name, a.name}
+	})
+}
+
+// eachPair calls look for each two of them, in both orders.
+func eachPair(t *testing.T, look func(p *serverPanel, a, b placeTrouble)) {
+	t.Helper()
+	p := calmBackups(t)
+	well := p.backups
+	n, all := 0, placeTroubles()
+	for _, a := range all {
+		for _, b := range all {
+			if !goTogether(a, b) {
+				continue
+			}
+			n++
+			p.backups.Places = slices.Clone(well.Places)
+			at := &p.backups.Places[1]
+			own := *at.Own
+			at.Own, at.Sites = &own, slices.Clone(at.Sites)
+			a.bad(at)
+			b.bad(at)
+			look(p, a, b)
+		}
+	}
+	if n < 200 {
+		t.Errorf("only %d pairs", n)
+	}
+}
+
+// Nothing that is found gets lost on its way to the page: each word of the place is there, each sentence, and the name of
+// the site with what is wrong with it.
+func TestEveryTroubleIsOnThePage(t *testing.T) {
+	eachPair(t, func(p *serverPanel, a, b placeTrouble) {
+		page := p.get("/backups")
+		text := page.text()
+		_, place, _ := strings.Cut(page.body, `<li id="place-remote">`)
+		place, _, _ = strings.Cut(place, "<dl ")
+		row := response{body: place}.text()
+		_, sites, _ := strings.Cut(text, "Sites with a problem")
+		sites, _, _ = strings.Cut(sites, "Only on the server")
+		for _, one := range []placeTrouble{a, b} {
+			if one.word != "" && !strings.Contains(row, one.word) {
+				t.Errorf("%s, and %s: no word %q: %s", a.name, b.name, one.word, row)
+			}
+			if !strings.Contains(text, one.place) {
+				t.Errorf("%s, and %s: not %q: %s", a.name, b.name, one.place, text)
+			}
+			if one.site != "" && one.about != "cut off" && !(strings.Contains(sites, "a.example") && strings.Contains(sites, one.site)) {
+				t.Errorf("%s, and %s: the site and %q are not in the list: %s", a.name, b.name, one.site, sites)
+			}
+		}
+		if cut := a.name == "cut off" || b.name == "cut off"; cut && a.name != "nothing recorded about the site" && b.name != "nothing recorded about the site" && !strings.Contains(sites, "was cut off before this site was saved.") {
+			t.Errorf("%s, and %s: the list does not name the site: %s", a.name, b.name, sites)
+		}
+	})
+}
+
+// After a run that was cut off, each site can have only an earlier backup. All have a name, and the worst come first.
+func TestManySitesWithAProblem(t *testing.T) {
+	p := calmBackups(t)
+	at := &p.backups.Places[1]
+	at.CutOff, at.Sites = p.time.Add(-time.Hour), nil
+	for _, name := range manySites(23) {
+		at.Sites = append(at.Sites, api.BackupSite{Domain: domain(name), LastSuccess: at.LastSuccess})
+	}
+	at.Sites[22].Error = "a table"
+	page := p.get("/backups")
+	_, sites, _ := strings.Cut(page.text(), "Sites with a problem")
+	wantText(t, "many", page, "3 more sites")
+	for _, name := range manySites(23) {
+		if !strings.Contains(sites, name+" ") {
+			t.Errorf("%s has no name", name)
+		}
+	}
+	if strings.Index(sites, "s22.example Failed") > strings.Index(sites, "s00.example Cut off") {
+		t.Errorf("the worst is not the first: %s", sites)
+	}
+}
+
 // Whatever comes together, nothing hides a failure or its reason, and no calm word is there that is not proved.
 func TestNoStateHidesAnother(t *testing.T) {
 	n := 0
@@ -509,7 +644,7 @@ func TestAPlaceThatIsClosed(t *testing.T) {
 	at := &p.backups.Places[1]
 	at.Own.Whole, at.Own.Error, at.Sites[0].Note, at.LastBegan = true, "no route", "2 files", p.time.Add(-time.Hour)
 	page := p.get("/backups")
-	wantText(t, "closed", page, "Remote: the last backup did not succeed. no route.", "Remote Failed the last one that succeeded: 23 Dec 2026, 02:01 UTC", "a.example Lacks files Remote: 2 files.")
+	wantText(t, "closed", page, "Remote: the last backup did not succeed. no route.", "Remote Failed Not complete the last one that succeeded: 23 Dec 2026, 02:01 UTC", "a.example Lacks files Remote: 2 files.")
 	if strings.Contains(page.text(), "site has failed") || strings.Contains(page.text(), "Left out") || strings.Contains(page.text(), "left it out") {
 		t.Errorf("no site has, and none was left out: %s", page.text())
 	}
