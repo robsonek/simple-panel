@@ -166,6 +166,12 @@ type CronJobStatus struct {
 	// Skipped is when cron last wanted to start a job with Overlap that had MaxCronOverlap
 	// runs, so that nothing was started. Zero if that has not happened.
 	Skipped time.Time
+	// Missed is the first time since the last recorded run that the job was due, if it was due once more after that and no run
+	// is recorded. It counts from when cron began to run or the jobs of the site were written, if that is later. Before is when
+	// the job was due first after the last run and before that moment: no run is recorded for that either, and nobody can say
+	// whether there should be one. Without Looked, neither is known.
+	Missed, Before time.Time
+	Looked         bool
 	// Problem says what systemd reports to be wrong with the job, or is empty.
 	Problem string
 	// Next is when cron starts it next, in the time zone of the server; zero if
