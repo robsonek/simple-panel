@@ -2650,7 +2650,7 @@ func TestAnotherTimeDoesNotMoveTheEndOfAProgram(t *testing.T) {
 		for _, address := range []string{path, own, path + "/states", own + "/log"} {
 			wantText(t, minutes+": "+address, p.get(address), ", until "+shownTime(end)+" at the latest")
 		}
-		wantText(t, minutes+": the question", p.change(p.get(own), own+"/delete"), "for which it has time until "+shownTime(end)+".", "Time to finish its work: "+counted(must(strconv.Atoi(minutes)), "minute"))
+		wantText(t, minutes+": the question", p.change(p.get(own), own+"/delete"), "for which it has time until "+shownTime(end)+" .", "Time to finish its work: "+counted(must(strconv.Atoi(minutes)), "minute"))
 	}
 }
 
