@@ -137,11 +137,11 @@ func loadPages(static *staticFiles) pages {
 }
 
 // functions are those that the templates have. in returns the language of the page that is being written.
-func functions(static *staticFiles, in func() *texts.Language) template.FuncMap {
+func functions(static *staticFiles, in texts.Now) template.FuncMap {
 	return template.FuncMap{
-		"text":           func(key string, pairs ...any) (template.HTML, error) { return in().Text(key, pairs...) },
-		"say":            func(shown any) (template.HTML, error) { return in().HTML(shown) }, // what comes from Go, or from a page to a block
-		"plain":          func(shown any) (string, error) { return in().Plain(shown) },       // the same where no tag can be
+		"text":           in.Text,
+		"say":            in.HTML,                                                      // what comes from Go, or from a page to a block
+		"plain":          func(shown any) (string, error) { return in().Plain(shown) }, // the same where no tag can be
 		"language":       func() string { return in().Tag },
 		"direction":      func() string { return in().Direction },
 		"jobTitle":       jobTitle,
