@@ -11,6 +11,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/status"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const gb = 1 << 30
@@ -119,7 +120,9 @@ func TestADiskThatFills(t *testing.T) {
 			t.Fatalf("%+v", r.Problems)
 		}
 		text := r.Problems[0].Title + ". " + r.Problems[0].Text
-		wantText(t, "the page", p.get("/server/disk"), r.Problems[0].Title, r.Problems[0].Text)
+		if page := p.get("/server/disk"); !page.hasText(r.Problems[0].Title) || !page.hasText(r.Problems[0].Text) {
+			t.Errorf("the page does not say %q: %s", text, page.text())
+		}
 		for _, want := range tt.want {
 			if !strings.Contains(text, want) {
 				t.Errorf("%q is missing in %q", want, text)
@@ -164,7 +167,7 @@ func TestAWarningIsAboutItsDisk(t *testing.T) {
 		"the system, and nothing to count": {[]string{}, api.Growing{}, []string{"The panel counts nothing that is on this one, so look on the server what takes the most.", "nothing can be written to it any more."}, []string{page, "Everything else", "grown much", "site", "databases"}},
 	} {
 		tt.g.Span, tt.g.Pace, tt.g.Room = 24*time.Hour, gb, 20*gb
-		text := growthText(&tt.g, api.DiskUse{Disk: api.Disk{Free: 20 * gb}, Holds: tt.holds})
+		text := texts.InEnglish(growthText(&tt.g, api.DiskUse{Disk: api.Disk{Free: 20 * gb}, Holds: tt.holds}))
 		for _, want := range tt.want {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s: %q lacks %q", name, text, want)
@@ -196,7 +199,7 @@ func TestTheMailNamesWhoHasGrown(t *testing.T) {
 		name := strings.Repeat("a", 60) + "." + strings.Repeat("b", api.MaxSiteDomain-63) + "." + string(rune('x'+i))
 		g.By = append(g.By, api.Grown{Name: name[:min(len(name), api.MaxSiteDomain)], More: 1 << 40, From: time.Now(), To: time.Now()})
 	}
-	text := growthText(g, api.DiskUse{Disk: api.Disk{Free: 1 << 50}, Holds: everyPart})
+	text := texts.InEnglish(growthText(g, api.DiskUse{Disk: api.Disk{Free: 1 << 50}, Holds: everyPart}))
 	for _, one := range g.By[:2] {
 		if at := strings.Index(text, one.Name); at < 0 || at+len(one.Name) > inMail {
 			t.Errorf("%s is at %d", one.Name, at)
@@ -238,7 +241,7 @@ func TestWhatIsNotKnownAboutGrowth(t *testing.T) {
 
 func TestInAbout(t *testing.T) {
 	for want, left := range map[string]time.Duration{"10 minutes": 0, "40 minutes": 38 * time.Minute, "2 hours": 100 * time.Minute, "47 hours": 47 * time.Hour, "2 days": 50 * time.Hour, "13 days": 14*day - time.Minute} {
-		if got := inAbout(left); got != want {
+		if got := texts.InEnglish(inAbout(left)); got != want {
 			t.Errorf("%s: %q, want %q", left, got, want)
 		}
 	}

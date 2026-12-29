@@ -17,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // lastJob returns the newest job and its request.
@@ -869,9 +870,9 @@ func TestTheServerPageNamesOnlyWhatIsUnknownAboutIt(t *testing.T) {
 		t.Errorf("%s", page)
 	}
 	h := new(health)
-	h.cannotCheckAt("a.example", "how its programs run", "x")
-	h.cannotCheck("something new", "x")
-	if here := fmt.Sprint(h.unknownHere()); strings.Contains(here, "programs") || !strings.Contains(here, "something new") {
+	h.cannotCheckAt("a.example", texts.Verbatim("how its programs run"), texts.Verbatim("x"))
+	h.cannotCheck(texts.Verbatim("something new"), texts.Verbatim("x"))
+	if here := strings.Join(wordsOf(allUnchecked(h.unknownHere())), ", "); strings.Contains(here, "programs") || !strings.Contains(here, "something new") {
 		t.Errorf("%s", here)
 	}
 	for op, want := range map[string]string{
@@ -926,29 +927,14 @@ func TestTheQuestionAboutAFileSaysWhatRestarts(t *testing.T) {
 	}
 }
 
-// The page in a language that has only files, in all the states that it has words for. The warnings are those of the
-// dashboard, which have not moved.
+// The page in a language that has only files, in all the states that it has words for.
 func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	p := newServerPanel(t)
 	p.pages = loadPages(p.static, anotherLanguage(t))
 	look := func(state string, wants ...string) {
 		t.Helper()
-		h, err := p.pageHealth(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
 		values := []string{"nginx", "MariaDB", "fail2ban", "cron", "PHP", "Redis", "Debian", "Let's Encrypt", "Europe/Warsaw", "UTC", "DB", "a.example", "b.example", "c.example", "d.example",
 			"packages.sury.org", "nginx.org", "dlm.mariadb.com", "panel.example", "ola@example.com", "panel@example.com", "smtp.example.com:587", "cronie", "Look for updates"}
-		for _, w := range h.Warnings {
-			values = append(values, w.Title, w.Link)
-			values = append(values, strings.Split(w.Text, "\n")...)
-		}
-		for _, unknown := range h.unknownHere() {
-			values = append(append(values, unknown.Reason), unknown.What...)
-		}
-		for _, s := range h.Services.Services {
-			values = append(values, oldProgram(s))
-		}
 		page := p.get("/server")
 		if found := englishOn(page, slices.DeleteFunc(values, func(s string) bool { return len(s) < 2 })...); len(found) > 0 || page.StatusCode != 200 {
 			t.Errorf("%s: %d, in English: %q", state, page.StatusCode, found)

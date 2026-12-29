@@ -239,9 +239,9 @@ func TestAdviceNamesWhatIsNotKnown(t *testing.T) {
 		tt.change(&s)
 		var got []string
 		for _, u := range unknownSettings(s) {
-			text := strings.Join(u.What, ", ")
+			text := strings.Join(wordsOf(u.What), ", ")
 			if u.Reason != inAgentLog {
-				text += " (" + u.Reason + ")"
+				text += " (" + texts.InEnglish(u.Reason) + ")"
 			}
 			got = append(got, text)
 		}

@@ -24,13 +24,9 @@ const soonMonths = 3
 
 const day = 24 * time.Hour
 
-// unsupported is the warning at a site whose version gets no security fixes any
-// more, or "".
-func unsupported(v ident.PHPVersion, now time.Time) string {
-	if now.Before(v.EOL().Add(day)) {
-		return ""
-	}
-	return fmt.Sprintf("PHP %s has had no security fixes since %s.", v, v.EOL().Format("2 Jan 2006"))
+// unsupported reports whether a version gets no security fixes any more.
+func unsupported(v ident.PHPVersion, now time.Time) bool {
+	return !now.Before(v.EOL().Add(day)) // EOL is the last day with fixes
 }
 
 // refusedPHP is an answer to a form of the page PHP that cannot be done.

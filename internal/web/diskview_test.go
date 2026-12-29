@@ -376,15 +376,6 @@ func TestThePageAboutTheDiskInAnotherLanguage(t *testing.T) {
 		for i := range 12 {
 			values = append(values, string(rune('a'+i))+".example")
 		}
-		// The warnings are those of the dashboard, which has not moved, and so is what is not known about them.
-		r := p.serverReport()
-		for _, w := range r.Problems {
-			values = append(values, w.Title, w.Text)
-		}
-		for _, unknown := range r.Unknown {
-			values = append(values, unknown.What, unknown.Reason)
-		}
-		values = append(values, "SSH state unknown: the server agent does not answer, so the panel cannot tell whether SSH still accepts passwords or logins of root.", "how full the disks are right now", "what is on the disks", "The panel cannot reach its agent, the service that manages this server.", inAgentLog)
 		if found := englishOn(page, values...); len(found) > 0 || page.StatusCode != 200 {
 			t.Errorf("%s: %d, in English: %q", state, page.StatusCode, found)
 		}
@@ -420,7 +411,7 @@ func TestThePageAboutTheDiskInAnotherLanguage(t *testing.T) {
 	p.silent = map[string]bool{api.OpDiskUsage: true}
 	look("not what is on them", "Ｗｈａｔ ｉｓ ｏｎ ｉｔ ｉｓ ｎｏｔ ｋｎｏｗｎ.")
 	p.silent[api.OpServerStatus] = true
-	if page := p.get("/server/disk"); page.StatusCode != 200 || strings.Contains(page.body, "room-title") || !strings.Contains(page.text(), "how full the disks are right now") {
+	if page := p.get("/server/disk"); page.StatusCode != 200 || strings.Contains(page.body, "room-title") || !strings.Contains(page.text(), "ｈｏｗ ｆｕｌｌ ｔｈｅ ｄｉｓｋｓ ａｒｅ ｒｉｇｈｔ ｎｏｗ") {
 		t.Errorf("nothing is known: %s", page.text())
 	}
 }

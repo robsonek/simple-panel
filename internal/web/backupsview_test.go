@@ -507,7 +507,9 @@ func TestNoStateHidesAnother(t *testing.T) {
 			h.Server = &p.status
 		}
 		h.aboutBackups(p.server)
-		danger := slices.ContainsFunc(h.Warnings, func(w warning) bool { return w.Kind == "danger" && strings.HasSuffix(w.Title, ": Remote") })
+		danger := slices.ContainsFunc(h.Warnings, func(w warning) bool {
+			return w.Kind == "danger" && strings.HasSuffix(texts.InEnglish(w.Title), ": Remote")
+		})
 		if onTop := strings.Contains(text, "What to do : Remote:"); onTop != danger {
 			wrong(fmt.Sprintf("dangerous for the dashboard: %t", danger))
 		}

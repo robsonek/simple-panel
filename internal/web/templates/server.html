@@ -12,7 +12,7 @@
     {{if .More -}}
     <details class="fold mt-2">
       <summary>{{text "server.what_to_do"}}</summary>
-      <p class="multiline{{if not .Command}} mb-0{{end}}">{{.More}}</p>
+      <p class="multiline{{if not .Command}} mb-0{{end}}">{{say .More}}</p>
       {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
     </details>
     {{- else}}{{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}{{end}}
@@ -209,7 +209,7 @@
       {{if .Unlisted}}<p class="mb-0 mt-1">{{text "server.not_listed"}}</p>{{end}}
       {{with .Enable}}<p class="mb-0 mt-1">{{text "server.not_after_restart" "command" .}}</p>{{end}}
       {{with .Install}}<p class="mb-0 mt-1">{{text "server.cron_replaced" "command" .}}</p>{{end}}
-      {{with .Old}}<details class="fold mt-1"><summary>{{text "server.old_program"}}</summary><p class="mb-0 multiline">{{.}}</p></details>{{end}}
+      {{with .Old}}<details class="fold mt-1"><summary>{{text "server.old_program"}}</summary><p class="mb-0 multiline">{{say .}}</p></details>{{end}}
     </div>
     {{if .Can}}{{template "restart" (args "service" .)}}{{end}}
   </div>

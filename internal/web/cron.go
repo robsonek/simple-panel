@@ -69,18 +69,6 @@ func visible(data []byte) string {
 
 var signalNames = map[int]string{1: "SIGHUP", 2: "SIGINT", 6: "SIGABRT", 9: "SIGKILL", 11: "SIGSEGV", 13: "SIGPIPE", 15: "SIGTERM"}
 
-func signalName(signal int) string {
-	if name, ok := signalNames[signal]; ok {
-		return name
-	}
-	return "signal " + strconv.Itoa(signal)
-}
-
-// exitCode names the code with which a command has ended, and what bash means with it.
-func exitCode(code int) string {
-	return fmt.Sprintf("exit code %d%s", code, map[int]string{126: " (not executable)", 127: " (command not found)"}[code])
-}
-
 // cronTime writes a time in the time zone of the server.
 func cronTime(t time.Time, zone *time.Location) string {
 	if t.IsZero() {
