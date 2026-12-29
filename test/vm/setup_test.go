@@ -469,7 +469,7 @@ func checkOpen(t *testing.T, from string) {
 func checkGateSwitch(t *testing.T, b *browser) {
 	t.Helper()
 	const password = "in front of the panel 7"
-	a := b.post(t, "/server/gate", url.Values{"user": {"team"}, "password": {password}, "confirm_code": {b.freshCode(t)}})
+	a := b.post(t, "/server/gate", url.Values{"user": {"team"}, "password": {password}, "except": {clientIP(11) + " 2001:db8::/32"}, "confirm_code": {b.freshCode(t)}})
 	if a.status != 303 {
 		t.Fatalf("turn the password on: %d %s", a.status, a.body)
 	}
@@ -487,6 +487,7 @@ func checkGateSwitch(t *testing.T, b *browser) {
 	if a := visitor.get(t, "/login"); a.status != 401 {
 		t.Errorf("after another setup: %d", a.status)
 	}
+	checkGateExcept(t, b)
 	a = b.confirm(t, "/server/gate/remove", b.post(t, "/server/gate/remove", url.Values{}), "removes the password in front of the panel")
 	eventually(t, "nginx asks for no password", func() bool { return visitor.get(t, "/login").status == 200 })
 	b.gate = ""
@@ -497,6 +498,38 @@ func checkGateSwitch(t *testing.T, b *browser) {
 	checkOpen(t, clientIP(9))
 	mustRun(t, "setup", "--non-interactive") // the agent and the setup write the same record in another order
 	checkOpen(t, clientIP(9))
+}
+
+// checkGateExcept looks from which addresses nginx asks for the password in front of the panel. One is on the list already.
+func checkGateExcept(t *testing.T, b *browser) {
+	t.Helper()
+	first, second, other, other6 := newBrowser(clientIP(11)), newBrowser(clientIP(13)), newBrowser(clientIP(14)), newBrowser("fd00:5::2")
+	look := func(when string, want map[*browser]int) {
+		t.Helper()
+		for visitor, status := range want {
+			eventually(t, fmt.Sprintf("%s: %s gets the status %d", when, visitor.from, status), func() bool {
+				a, err := visitor.try("GET", "/login", nil)
+				return err == nil && a.status == status && (status == 401) == (a.header.Get("WWW-Authenticate") != "")
+			})
+		}
+	}
+	look("one address", map[*browser]int{first: 200, second: 401, other: 401, other6: 401})
+	if a := first.get(t, "/server"); a.status != 303 || a.header.Get("Location") != "/login" {
+		t.Errorf("without the password in front of it, the panel asks for no sign-in: %d", a.status)
+	}
+	form := url.Values{"user": {"team"}, "except": {clientIP(11) + " " + clientIP(13) + " fd00:5::/64"}}
+	question := b.post(t, "/server/gate", form)
+	read := regexp.MustCompile(`name="confirm_read" value="([^"]+)"`).FindStringSubmatch(question.body)
+	if question.status != 409 || read == nil || !strings.Contains(question.body, clientIP(13)+" and fd00:5::/64") {
+		t.Fatalf("the form does not say which addresses are new: %d", question.status)
+	}
+	form.Set("confirm_read", read[1])
+	form.Set("confirm_code", b.freshCode(t))
+	a := b.post(t, "/server/gate", form)
+	look("two addresses", map[*browser]int{first: 200, second: 200, other: 401, other6: 200})
+	b.jobSucceeds(t, "more addresses", a) // whose password still counts
+	other.gate = b.gate
+	look("with the password", map[*browser]int{other: 200})
 }
 
 // setupState is what the test needs again after the reboot.

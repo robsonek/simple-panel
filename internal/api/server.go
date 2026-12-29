@@ -71,13 +71,13 @@ var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdat
 type PanelGate struct {
 	Auth *BasicAuth // nil if it asks for none; without a Hash, the present password stays
 	// Except are the addresses that are not asked for it, at most MaxBlockedIPs.
-	Except []netip.Prefix
+	Except []netip.Prefix `json:",omitempty"`
 }
 
 // Check returns what is wrong with it, or nil.
 func (g PanelGate) Check() error {
 	if g.Auth == nil && len(g.Except) > 0 {
-		return ident.Rule("there is no password that some addresses are not asked for")
+		return errors.New("there is no password that some addresses are not asked for")
 	}
 	if g.Auth != nil && g.Auth.Hash == "" {
 		if err := CheckSiteUser(g.Auth.User); err != nil {
@@ -102,7 +102,7 @@ func CheckGateExcept(networks []netip.Prefix) error {
 		}
 	}
 	if family := ident.CoveredFamily(networks); family != "" {
-		return ident.Rule("everybody with an %s address would be left out", family)
+		return ident.Rule("everybody with an %s address would be left out. Remove the password instead", family)
 	}
 	return nil
 }
