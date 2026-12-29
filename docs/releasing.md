@@ -70,15 +70,16 @@ On a new Mac, restore with `gpg --import /Volumes/USB/simple-panel-signing-key.a
 
 ## The tests before a release
 
-GitHub runs the tests, and your Mac only builds, compares and signs. `release.sh` signs nothing unless GitHub has tested just the commit of the release, and all of it is green:
-
-- **CI,** which runs after each push: `make check`, `make test` on arm64, and all race tests.
-- **VM tests:** every test in the source that changes a whole server, each in a new virtual machine. You start them, before the tag. They take about half an hour:
+GitHub runs the tests, and your Mac only builds, compares and signs. `release.sh` signs nothing unless GitHub has tested just the commit of the release, and all of it is green. Every release begins with this, which starts the tests for the commit that is checked out:
 
 ```sh
-gh workflow run vm.yml --ref main
-gh run list --workflow vm.yml --limit 1
+git push origin HEAD:refs/heads/vm/1.0.0
 ```
+
+- **CI:** `make check`, `make test` on arm64, and all race tests.
+- **VM tests:** every test in the source that changes a whole server, each in a new virtual machine. They take half an hour to an hour.
+
+Do not count on the run of CI on `main`: the next merge ends it.
 
 Then ask whether this commit could become the release. This builds, signs and changes nothing, and it matters because a tag cannot be taken back:
 
@@ -86,12 +87,17 @@ Then ask whether this commit could become the release. This builds, signs and ch
 scripts/release.sh --check 1.0.0
 ```
 
-It needs the same settings as the release itself, see [Publishing a release](#publishing-a-release). If the tests still run, it waits for them, for up to two hours.
+It needs the same settings as the release itself, see [Publishing a release](#publishing-a-release). If the tests still run, it waits for them, for up to two hours. If something is missing or not green, it says which command starts it.
 
-- **The results count for this commit only.** If something is merged meanwhile, the next commit needs a run of its own. To test a commit that is not the last one of a branch, push it to a branch `vm/NAME`.
-- **If a test has failed,** `gh run download ID` gets its output and the journal of its virtual machine. If it was a download that broke off, `gh run rerun ID --failed` repeats what has failed. The script then says that it was not green at once, so look at the first attempt as well: a test that fails now and then can have found a mistake.
-- **GitHub keeps the results for 14 days.** After that, start them again.
-- **One test upgrades a server from the newest release.** It has to be the one in `dist/repo/`. If you have given up a version whose tag is still there, name the right one: `gh workflow run vm.yml --ref main -f newest=1.0.0`.
+- **The results count for this commit only,** and GitHub keeps them for 14 days.
+- **If a test has failed,** look at why before you repeat it, because a repeat replaces the logs. This gets its output and the journal of its virtual machine:
+
+  ```sh
+  gh run download ID --pattern 'share-*' --dir dist/vm-ID
+  ```
+
+  If it was a download that broke off, `gh run rerun ID --failed` repeats what has failed. That works for three days. A test that fails now and then can have found a mistake, so the script names each run that was not green at once.
+- **One test upgrades a server from the newest release.** It has to be the one in `dist/repo/`. If you have given up a version whose tag is still there, the script says how to start the tests with the right one.
 - **The first release of a fork** has nothing to upgrade from. Run the tests on your computer for it.
 - **Known vulnerabilities** are the one thing that is looked up again on your computer, because the tests can be some days old.
 
@@ -144,8 +150,23 @@ Versions are `1.2.0`, or `1.2.0-rc1` for a pre-release, which sorts before `1.2.
 
 **Publish pre-releases to a [staging address](#trying-a-release-before-every-server-gets-it) only.** There is one suite, `stable`, and every server installs whatever is in it by itself.
 
-1. Commit everything you want in the release, and wait until the checks at GitHub have passed. Look at what is new since the last release, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it. Start the [VM tests](#the-tests-before-a-release), and ask with `scripts/release.sh --check 1.0.0` whether everything is there.
-2. Tag the commit and push the tag. GitHub begins to build then, which takes some minutes. Look first that `gh workflow list` shows the workflow Release as active. If `gh run list --workflow release.yml` shows nothing for the tag after ten minutes, GitHub has missed it, as it can for a repository that is quite new. Where a tag cannot be pushed again, take the next number:
+Set this first, in the terminal in which you release:
+
+```sh
+FPR=$(gpg --list-secret-keys --with-colons "<releases@example.com>" | awk -F: '/^fpr/ {print $10; exit}')
+export GPG_TTY=$(tty)
+export SP_REPO_URL=https://packages.example.com
+export SP_SIGNING_KEY="$FPR"
+```
+
+1. Commit and push everything you want in the release. Look at what is new since the last one, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it. Have it [tested](#the-tests-before-a-release), and ask whether everything is there:
+
+```sh
+git push origin HEAD:refs/heads/vm/1.0.0
+scripts/release.sh --check 1.0.0
+```
+
+2. Tag the commit and push the tag. **A tag that is pushed cannot be taken back.** GitHub begins to build then, which takes some minutes. Look first that `gh workflow list` shows the workflow Release as active. If `gh run list --workflow release.yml` shows nothing for the tag after ten minutes, GitHub has missed it, as it can for a repository that is quite new. Where a tag cannot be pushed again, take the next number:
 
 ```sh
 git tag -a v1.0.0 -m "simple-panel 1.0.0"
@@ -155,12 +176,10 @@ git push origin v1.0.0
 3. Build it here, compare and sign:
 
 ```sh
-FPR=$(gpg --list-secret-keys --with-colons "<releases@example.com>" | awk -F: '/^fpr/ {print $10; exit}')
-export GPG_TTY=$(tty)
-export SP_REPO_URL=https://packages.example.com
-export SP_SIGNING_KEY="$FPR"
 scripts/release.sh 1.0.0
 ```
+
+If it stops before the end, for example because nobody has entered the passphrase, nothing was published: run it again with the same tag. If it has found a new vulnerability, correct that and take the next number, from step 1.
 
 The script builds the commit that is checked out when it starts, which must have the tag, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, a missing key, and a public key in the source that is not the one in your gpg. It also stops at once if Docker or GnuPG is missing, if the tag of the newest release is not in your clone, or if GitHub has not [tested this commit](#the-tests-before-a-release). It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository).
 
@@ -168,7 +187,7 @@ It gets the packages that GitHub has built from the tag, and checks [who has att
 
 `SP_REPO_URL` is built into `install.sh`, and every server keeps using it. Choose the domain for good. The script refuses another address than the one in `dist/repo/install.sh`, so that the address of a test repository, left in the shell, does not send new servers there. If the repository really moves, set `SP_MOVE_REPOSITORY=yes` once and keep the old address working.
 
-4. Upload. Look first at what would be copied, then do it:
+4. Upload. **Servers install this by themselves, and only a higher version replaces it.** Look first at what would be copied, then do it:
 
 ```sh
 scripts/upload.sh --dry-run USER@HOST:WEBROOT
@@ -202,7 +221,7 @@ Never use `--without-github` to get past a build that differs, and never `--test
 
 Whoever can push to the repository can have GitHub attest any file: with a workflow of his own in a branch, or with a tag for other code. So `scripts/github-build.sh` only accepts an attestation that was made by `.github/workflows/release.yml` as it is in the commit of the release, for its tag and this commit, on a computer of GitHub. The workflow starts only for a pushed tag and gets no secrets and no cache. Its one job builds and attests, so the attestation also says on which computer the packages were built. `scripts/workflows_test.go` has the triggers and permissions of every workflow, and refuses an action that is not pinned by its commit.
 
-For the tests, `scripts/github-tests.sh` does not go by the colour of a run. It takes only runs of `.github/workflows/ci.yml` and `vm.yml` for the commit of the release, in this repository, and GitHub takes both files from that commit. A pull request does not count, because it is tested together with something else, and the daily run does not, because it leaves the tests out. Every job has to be green and on a computer of GitHub: one that was left out counts as green there. And the results of the VM tests have to name each test in the source once, as passed: somebody can start them with a few tests, and that is green as well. If GitHub does not answer, nothing is signed.
+For the tests, `scripts/github-tests.sh` does not go by the colour of a run. Each test has run for this commit, and its result is not from the cache of Go. What CI has compiled can be: other runs of the repository fill that cache. The script takes only runs of `.github/workflows/ci.yml` and `vm.yml` for the commit of the release, in this repository, and GitHub takes both files from that commit. A pull request does not count, because it is tested together with something else, and the daily run does not, because it leaves the tests out. Every job has to be green and on a computer of GitHub: one that was left out counts as green there. And the results of the VM tests have to name each test in the source once, as passed: somebody can start them with a few tests, and that is green as well. The upgrade must have begun with the newest release, built from the commit that its tag has here. If GitHub does not answer, nothing is signed.
 
 **This protects against mistakes:** a release that nobody has tested, or only a part of it, another commit, a test that was left out. **It does not protect against somebody who has your GitHub account.** He cannot change what the tests of this commit do, but he can make GitHub say something else, for example with a computer of his own, a cache that he has filled, or simply a commit of his own whose tests are green. Against him stand the things that are only on your Mac: you look at what is new, you build it yourself and compare, and only you have the key.
 
@@ -430,4 +449,4 @@ Tried in the automated tests with local directories: `upload-docs.sh`, with its 
 
 Tried with releases of this project: the workflow at GitHub, and `release.sh` with its build; the repository and the documentation on GitHub Pages, but copied there with git and not with the scripts for an upload; installing and updating over HTTPS from there.
 
-**Not tried:** `upload.sh` and `upload-docs.sh` with a real web host or over SSH; the interactive passphrase questions of gpg; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
+**Not tried:** a release with the tests of GitHub, from the tag to the signature; the commands for arm64 above; `upload.sh` and `upload-docs.sh` with a real web host or over SSH; the interactive passphrase questions of gpg; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
