@@ -274,7 +274,7 @@ type accessTab struct {
 	Now     *accessNow // nil if it is loaded afterwards
 	AtOnce  string     // where the tab has it without JavaScript
 	Resend  bool       // the forms can be sent again although a job runs
-	Locked  string     // why the forms cannot be used, see lockReason
+	Locked  texts.Text // why the forms cannot be used, see lockReason
 }
 
 // OpenBlocked reports whether the blocked addresses are unfolded: something in the field is not what the panel has.
@@ -402,7 +402,7 @@ func (s *server) refuseAccessForm(w http.ResponseWriter, r *http.Request, site s
 		}
 		tab.Resend = true
 		return true, s.renderAccess(w, r, http.StatusConflict, site, notice, tab)
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		return true, s.renderAccess(w, r, http.StatusConflict, site, nil, tab)
 	}
 	return false, nil

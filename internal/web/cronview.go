@@ -201,7 +201,7 @@ type cronTab struct {
 	Drift   []string   // what is not as the panel has left it, and applying the jobs again repairs
 	Shared  []string   // the same for what others need as well
 	Lacking bool       // the server has not all jobs as they are in the list
-	Locked  string     // why the forms cannot be used
+	Locked  texts.Text // why the forms cannot be used
 	Pending *store.Job // that applies the jobs and has not ended
 	Failed  *store.Job // the one that applied them last, if it did not succeed
 	Wait    string     // to poll while Pending

@@ -13,6 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const recentJobs = 50
@@ -116,7 +117,7 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 	page := resultPage{fmt.Sprintf("/sites/%d%s", site.ID, tab), "Go to " + site.Spec.Domain.String()}
 	for _, t := range siteTabs {
 		if t.Path == tab && tab != "" {
-			page.Label = "Go to the tab " + t.Label + " of " + site.Spec.Domain.String()
+			page.Label = "Go to the tab " + texts.InEnglish(t.Label) + " of " + site.Spec.Domain.String()
 		}
 	}
 	return page, nil

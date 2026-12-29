@@ -542,6 +542,12 @@ func englishOn(res response, values ...string) (found []string) {
 	return found
 }
 
+// siteContent is a page of a site without what stands above the header of the site, which is about the server.
+func siteContent(page response) response {
+	_, content, _ := strings.Cut(page.body, `<p class="back">`)
+	return response{body: `<main><p class="back">` + content}
+}
+
 // The list of sites in a language that has only files.
 func TestAPageInAnotherLanguage(t *testing.T) {
 	p := sitesPanel(t)

@@ -15,6 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 func domain(name string) ident.Domain {
@@ -504,7 +505,7 @@ func TestTabs(t *testing.T) {
 	for _, tab := range siteTabs {
 		res := p.get(sitePath(site) + tab.Path)
 		// In the tabs and the history of a browser, only the title tells one page from another.
-		if !strings.Contains(res.body, "<title>"+tab.Label+" · a.example · simple-panel</title>") {
+		if !strings.Contains(res.body, "<title>"+texts.InEnglish(tab.Label)+" · a.example · simple-panel</title>") {
 			t.Errorf("%s has another title: %s", tab.Label, res.body[:min(600, len(res.body))])
 		}
 		var current []string
@@ -849,7 +850,7 @@ func TestAFailedJobNeedsAttention(t *testing.T) {
 	wantText(t, "list", p.get("/sites"), "Needs attention")
 	for _, tab := range siteTabs {
 		page := p.get(sitePath(site) + tab.Path)
-		wantText(t, tab.Label, page, "Needs attention", "nginx rejected <it>", "Try again")
+		wantText(t, texts.InEnglish(tab.Label), page, "Needs attention", "nginx rejected <it>", "Try again")
 		if !strings.Contains(page.body, fmt.Sprintf(`href="/jobs/%d"`, site.Job.ID)) {
 			t.Errorf("%s: no link to the job", tab.Label)
 		}

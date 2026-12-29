@@ -378,7 +378,7 @@ type phpSettings struct {
 	Memory  texts.Text // a warning about the memory of the server, or nil
 	Accept  string     // asks to confirm these limits in spite of Memory
 	Resend  bool       // the form can be sent again although a job runs
-	Locked  string     // why the form cannot be used, see lockReason
+	Locked  texts.Text // why the form cannot be used, see lockReason
 }
 
 // tabState is something that is known about a thing on a tab: a word with its color, or none, and what it means.
@@ -571,7 +571,7 @@ func typedPHP(site store.Site, form url.Values) phpSettings {
 
 func (s *server) renderPHPTab(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, settings phpSettings) error {
 	settings.Locked = s.lockReason(r.Context(), site)
-	settings.Support, settings.Now = phpSupport(settings.Version, s.now()), phpStates(s.phpFactsOf(r.Context(), site, settings.Locked != ""))
+	settings.Support, settings.Now = phpSupport(settings.Version, s.now()), phpStates(s.phpFactsOf(r.Context(), site, settings.Locked != nil))
 	return s.renderSite(w, r, status, "sites_php", site, notice, settings)
 }
 
@@ -616,7 +616,7 @@ func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
 		settings := typedPHP(site, r.PostForm)
 		settings.Resend = true
 		return s.renderPHPTab(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), settings)
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		return s.renderPHPTab(w, r, http.StatusConflict, site, nil, typedPHP(site, r.PostForm))
 	}
 	settings := phpSettingsOf(site)

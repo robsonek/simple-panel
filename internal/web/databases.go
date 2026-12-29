@@ -65,7 +65,7 @@ type databasesTab struct {
 	Deletable                    []api.Database // without those of a deletion that waits
 	DeleteName                   string         // chosen to be deleted
 	DeleteError                  texts.Text     // about the name that confirms a deletion, or nil
-	Locked                       string         // why the forms cannot be used, see lockReason
+	Locked                       texts.Text     // why the forms cannot be used, see lockReason
 	SSH                          sshTarget
 	NoKey                        bool // the panel has no key for the site
 }
@@ -80,6 +80,24 @@ type databaseRow struct {
 	api.Database
 	Deletion    int64 // the job that is about to delete it, or 0
 	NotFinished int64 // the job that was to delete it and has not succeeded, or 0
+}
+
+// States says what is not as it should be about a database, in the order of the page. Without any, it is there as far as
+// MariaDB has answered.
+func (r databaseRow) States() (states []statusLabel) {
+	switch {
+	case r.Unfinished:
+		states = append(states, statusLabel{texts.Of("sites_databases.not_complete"), "status-orange"})
+	case r.Missing:
+		states = append(states, statusLabel{texts.Of("sites_databases.missing"), "status-red"})
+	}
+	if r.NotFinished != 0 {
+		states = append(states, statusLabel{texts.Of("sites_databases.not_deleted"), "status-orange"})
+	}
+	if r.Deletion != 0 {
+		states = append(states, statusLabel{texts.Of("sites_databases.being_deleted"), "status-blue"})
+	}
+	return states
 }
 
 // dbSecret is a new password together with what it is for.
@@ -157,16 +175,8 @@ func namesOf(list []api.Database) []string {
 }
 
 func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, tab databasesTab) error {
-	deletions, err := s.lastDeletions(r.Context(), site) // before the list, or one that ends meanwhile would leave a wrong row
+	list, err := s.askDatabases(r.Context(), site, &tab)
 	if err != nil {
-		return err
-	}
-	list, err := s.databasesOf(r.Context(), site)
-	tab.Silent, tab.Connections, tab.NextConnections = list.Silent, list.Connections, list.NextConnections
-	if err != nil {
-		tab.Unlisted = texts.Of("sites_databases.unlisted", "reason", aboutAgent(err))
-	}
-	if tab.Rows, err = s.databaseRows(r.Context(), site, list.Databases, deletions); err != nil {
 		return err
 	}
 	for _, row := range tab.Rows {
@@ -187,6 +197,21 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 	return s.renderSite(w, r, status, "sites_databases", site, notice, tab)
 }
 
+// askDatabases fills in how the databases of a site are, for the tab and for the overview.
+func (s *server) askDatabases(ctx context.Context, site store.Site, tab *databasesTab) (list api.DBList, err error) {
+	deletions, err := s.lastDeletions(ctx, site) // before the list, or one that ends meanwhile would leave a wrong row
+	if err != nil {
+		return list, err
+	}
+	list, err = s.databasesOf(ctx, site)
+	tab.Silent, tab.Connections, tab.NextConnections = list.Silent, list.Connections, list.NextConnections
+	if err != nil {
+		tab.Unlisted = texts.Of("sites_databases.unlisted", "reason", aboutAgent(err))
+	}
+	tab.Rows, err = s.databaseRows(ctx, site, list.Databases, deletions)
+	return list, err
+}
+
 func (s *server) siteDatabasesPage(w http.ResponseWriter, r *http.Request) error {
 	site, err := s.siteOf(r)
 	if err != nil {
@@ -203,7 +228,7 @@ func (s *server) refuseDatabaseForm(w http.ResponseWriter, r *http.Request, site
 		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), databasesTab{})
 	case site.Status() == store.SiteWorking:
 		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_done"), databasesTab{})
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		return true, s.renderDatabases(w, r, http.StatusConflict, site, nil, databasesTab{})
 	}
 	return false, nil

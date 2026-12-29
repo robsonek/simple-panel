@@ -35,7 +35,7 @@
 {{- end}}
 {{with $tab.Shared -}}
 <div class="alert alert-warning" role="status">
-  <p class="mb-0">{{text "sites_cron.drift_shared" "overview" (printf "/sites/%d" $site.ID)}}</p>
+  <p class="mb-0">{{text "sites_cron.drift_shared"}} {{text "sites_cron.overview_helps" "overview" (printf "/sites/%d" $site.ID)}}</p>
   <ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>
 </div>
 {{- end}}

@@ -452,8 +452,8 @@ type networkTab struct {
 	CameBack                   texts.Text // the same in words or what was ticked, if the page has no form for it any more
 	Errors                     map[string]texts.Text
 
-	Resend bool   // the forms can be sent again although a job runs
-	Locked string // why the forms cannot be used, see lockReason
+	Resend bool       // the forms can be sent again although a job runs
+	Locked texts.Text // why the forms cannot be used, see lockReason
 
 	Ticked []string     // the boxes of a form that comes back, see networkViewOf
 	View   *networkView // what the page asks for afterwards otherwise
@@ -504,7 +504,7 @@ func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status in
 		tab.CameBack = texts.Of("sites_network.came_back_ticked", "what", atMost(portNames(ports)))
 	}
 	if len(tab.Ticked) > 0 || r.Method == http.MethodGet && r.Form.Has("now") { // without a script, nothing is loaded afterwards
-		tab.View = new(s.networkViewOf(r.Context(), site, tab.Ticked, tab.Locked != ""))
+		tab.View = new(s.networkViewOf(r.Context(), site, tab.Ticked, tab.Locked != nil))
 	}
 	return s.renderSite(w, r, status, "sites_network", site, notice, tab)
 }
@@ -647,7 +647,7 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 	case site.Status() == store.SiteWorking:
 		tab.Resend = true
 		return refuse(http.StatusConflict, texts.Of("common.site_busy_nothing_done"))
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		return refuse(http.StatusConflict, nil)
 	}
 	change, notice := plan(r.Context(), site, &tab, r.PostForm)

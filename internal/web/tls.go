@@ -226,7 +226,7 @@ type tlsTab struct {
 	CodeError string                // of the code in that form
 	Unstored  bool                  // the server uses an uploaded certificate, but the settings do not say so
 	Resend    bool                  // the forms can be sent again although a job runs
-	Locked    string                // why the forms cannot be used, see lockReason
+	Locked    texts.Text            // why the forms cannot be used, see lockReason
 	Blocked   texts.Text            // why nothing can be uploaded, or nil
 	Opens     []string              // what the job of an upload also opens
 	Read      string                // says that this was read, see questionID
@@ -244,7 +244,21 @@ func (t tlsTab) InUse() bool {
 func (t tlsTab) CanOrder() bool { return t.State.Mode == api.TLSLetsEncrypt }
 
 func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, tab tlsTab) error {
-	state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
+	s.askTLS(r.Context(), site, &tab)
+	switch {
+	case tab.Mode != "":
+	case tab.Unstored:
+		tab.Mode = api.TLSCustom
+	default:
+		tab.Mode = modeOf(site.Spec)
+	}
+	tab.Modes, tab.Locked = tlsModes, s.lockReason(r.Context(), site)
+	return s.renderSite(w, r, status, "sites_tls", site, notice, tab)
+}
+
+// askTLS has the agent say how the certificate is, for the tab and for the overview.
+func (s *server) askTLS(ctx context.Context, site store.Site, tab *tlsTab) {
+	state, err := callAgent[api.TLSState](ctx, s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
 	// A certificate that somebody has uploaded says what he likes, and so does whoever has refused an order.
 	state.Error = oneLine(state.Error)
 	if cert := state.Certificate; cert != nil {
@@ -255,7 +269,7 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 	}
 	names := namesOfSite(site.Spec)
 	tab.State, tab.Now = state, tlsStates(state, err, names, s.now())
-	tab.Names, tab.Modes = nameRows(state, names), tlsModes
+	tab.Names = nameRows(state, names)
 	tab.Orders = slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return !n.Covered })
 	pause := checksPause
 	if state.Error != "" { // it waits for up to a day then, and says until when only as long as that is ahead
@@ -285,15 +299,6 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 	if tab.Chosen = modeName(modeOf(site.Spec)); err == nil && state.Mode != "" && state.Mode != modeOf(site.Spec) {
 		tab.Chosen = texts.Of("sites_tls.server_differs", "mode", tab.Chosen, "other", modeName(state.Mode))
 	}
-	switch {
-	case tab.Mode != "":
-	case tab.Unstored:
-		tab.Mode = api.TLSCustom
-	default:
-		tab.Mode = modeOf(site.Spec)
-	}
-	tab.Locked = s.lockReason(r.Context(), site)
-	return s.renderSite(w, r, status, "sites_tls", site, notice, tab)
 }
 
 func (s *server) siteTLSPage(w http.ResponseWriter, r *http.Request) error {
@@ -341,7 +346,7 @@ func (s *server) refuseTLSForm(w http.ResponseWriter, r *http.Request, site stor
 	case site.Status() == store.SiteWorking:
 		tab.Resend = true
 		return true, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), tab)
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		return true, s.renderTLS(w, r, http.StatusConflict, site, nil, tab)
 	}
 	return false, nil

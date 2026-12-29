@@ -435,7 +435,7 @@ func TestRedisThatTheServerDoesNotHave(t *testing.T) {
 	p.add(path, running(mainRedis, 256, false, 1))
 	p.onServer()
 	page := p.get(path)
-	wantText(t, "missing", page, "The Redis on the server is not as it is listed here.", "main Not on the server", "Apply it again")
+	wantText(t, "missing", page, "The Redis on the server is not as the panel lists it.", "main Not on the server", "Apply it again")
 	if !strings.Contains(page.body, "status-red") {
 		t.Error("nothing red")
 	}
@@ -1182,7 +1182,7 @@ func TestRedisOfASiteThatIsBeingDeleted(t *testing.T) {
 	jobs := p.jobs()
 	for _, tt := range [][]string{{path, "name", "second", "memory", "64", "full", "remove"}, {path + "/main", "memory", "64", "full", "remove"}, {path + "/apply"}, {path + "/main/remove"}} {
 		res := p.post(tt[0], append(tt[1:], "redis_version", version)...)
-		if res.StatusCode != 409 || !strings.Contains(res.text(), "The site is being deleted, so its Redis cannot be changed any more.") {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "The site is being deleted, so nothing about it can be changed any more.") {
 			t.Errorf("%s: %d %s", tt[0], res.StatusCode, res.text())
 		}
 	}
@@ -1274,7 +1274,7 @@ func TestOtherSettingsOnTheServer(t *testing.T) {
 		}
 		p.onServer(tt.server)
 		page := p.get(path)
-		wantText(t, name, page, "main Other settings", "On the server it has "+tt.there+".", "The Redis on the server is not as it is listed here.", "Apply it again")
+		wantText(t, name, page, "main Other settings", "On the server it has "+tt.there+".", "The Redis on the server is not as the panel lists it.", "Apply it again")
 		if strings.Contains(page.body, sessions) != tt.jobs {
 			t.Errorf("%s: the lines: %s", name, page.text())
 		}

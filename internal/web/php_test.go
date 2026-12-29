@@ -385,10 +385,7 @@ func TestSitesWarnAboutAnUnsupportedPHP(t *testing.T) {
 	p := phpPanel(t)
 	old := p.activeSite("old.example", "php", "8.1")
 	soon := p.activeSite("soon.example", "php", "8.2")
-	const warning = "PHP 8.1 has had no security fixes since 31 Dec 2025"
-	for _, tab := range siteTabs {
-		wantText(t, tab.Label, p.get(sitePath(old)+tab.Path), warning)
-	}
+	wantText(t, "the tab PHP", p.get(sitePath(old)+"/php"), "Not supported any more", "It has had no security fixes since 31 Dec 2025")
 	list := p.get("/sites")
 	if n := strings.Count(list.text(), "no security fixes"); n != 1 {
 		t.Errorf("%d warnings in the list: %s", n, list.text())
@@ -848,7 +845,7 @@ func TestThePHPTabInAnotherLanguage(t *testing.T) {
 			if page.isQuestion() || page.StatusCode == 303 {
 				continue // that page has not moved yet
 			}
-			if found := englishOn(belowHeader(t, page), "a.example", "PHP", "many"); len(found) > 0 {
+			if found := englishOn(siteContent(page), "Change the PHP limits of a.example", "a.example", "PHP", "many", "no"); len(found) > 0 {
 				t.Errorf("%s, %d: %d, in English: %q", name, i, page.StatusCode, found)
 			}
 		}

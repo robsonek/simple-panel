@@ -130,7 +130,7 @@ func (s *server) prepareSettings(w http.ResponseWriter, r *http.Request) (descri
 	if err != nil {
 		return "", false, err
 	}
-	if versionOf(r) != site.Version() || site.Status() == store.SiteWorking || s.lockReason(r.Context(), site) != "" {
+	if versionOf(r) != site.Version() || site.Status() == store.SiteWorking || s.lockReason(r.Context(), site) != nil {
 		return "", true, nil // the form does nothing then, and says why
 	}
 	opens := s.opensOnServer(r.Context(), site, site.Spec, nil)

@@ -722,7 +722,7 @@ func TestTheCertificateTabInAnotherLanguage(t *testing.T) {
 		}
 		for _, page := range pages {
 			// What the agent says is English in every language, and what is about a code comes from a page that has not moved.
-			if found := englishOn(belowHeader(t, page), "From the agent", "from the agent", "www.a.example", "a.example", "Test Issuer", "AB:CD:EF", "UTC", "CERTIFICATE", "BEGIN",
+			if found := englishOn(siteContent(page), "Use the uploaded certificate for a.example", "Another change:", "From the agent", "from the agent", "www.a.example", "a.example", "Test Issuer", "AB:CD:EF", "UTC", "CERTIFICATE", "BEGIN",
 				"Enter a new code to confirm this."); len(found) > 0 {
 				t.Errorf("%s: %d, in English: %q", name, page.StatusCode, found)
 			}

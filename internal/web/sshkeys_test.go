@@ -332,7 +332,7 @@ func TestSSHTabComparesWithTheServer(t *testing.T) {
 
 	p.onServer(func() { p.keysState = api.SSHKeysStatus{} })
 	missing := p.get(path)
-	wantText(t, "missing", missing, "The server does not have all of these keys", "Not on the server")
+	wantText(t, "missing", missing, "The server does not have all SSH keys that the panel lists", "Not on the server")
 	missing.form(path + "/apply")
 
 	p.onServer(func() {

@@ -760,7 +760,7 @@ type programPage struct {
 type programsState struct {
 	Version string
 	Unknown texts.Text // why nothing is known about the programs
-	Locked  any        // why else the forms cannot be used, or nil
+	Locked  texts.Text // why else the forms cannot be used, or nil
 	Pending *store.Job // that applies the programs and has not ended
 	Failed  *store.Job // the one that applied them last, if it did not succeed
 	Reapply bool       // applying the programs again would help
@@ -774,10 +774,7 @@ type programsState struct {
 func (t programsState) Closed() bool { return t.Unknown != nil || t.Locked != nil || t.Pending != nil }
 
 func (s *server) programsState(r *http.Request, all sitePrograms) programsState {
-	state := programsState{Version: all.version()}
-	if reason := s.listLock(r, all.site, "programs"); reason != "" {
-		state.Locked = reason
-	}
+	state := programsState{Version: all.version(), Locked: s.listLock(r, all.site)}
 	state.Pending, state.Failed = splitApply(all.list.Applied)
 	if state.Pending != nil && r.Method == http.MethodGet {
 		state.Wait = fmt.Sprintf("/sites/%d/programs/wait?job=%d", all.site.ID, state.Pending.ID)
@@ -788,11 +785,16 @@ func (s *server) programsState(r *http.Request, all sitePrograms) programsState 
 	if all.silent != nil {
 		state.Unknown = texts.Of("sites_programs.unknown", "reason", aboutAgent(all.silent))
 	}
-	state.Reapply = state.Failed != nil || slices.ContainsFunc(all.list.Programs, func(wanted api.Program) bool {
-		return all.silent == nil && all.settled() && !asWanted(wanted, all.onServer(wanted.Name))
-	})
+	state.Reapply = state.Failed != nil || all.lacking()
 	state.HasAll = all.silent == nil && len(all.changes()) == 0
 	return state
+}
+
+// lacking reports whether the server does not have all programs as the panel lists them.
+func (all sitePrograms) lacking() bool {
+	return slices.ContainsFunc(all.list.Programs, func(wanted api.Program) bool {
+		return all.silent == nil && all.settled() && !asWanted(wanted, all.onServer(wanted.Name))
+	})
 }
 
 func (s *server) renderPrograms(w http.ResponseWriter, r *http.Request, status int, all sitePrograms, notice texts.Text, form programForm) error {

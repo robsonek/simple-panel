@@ -945,13 +945,10 @@ func TestTheDatabasesTabInAnotherLanguage(t *testing.T) {
 			pages = append(pages, page)
 		}
 		for _, page := range pages {
-			// The header of a site has not moved yet, but for what it says about a form.
-			_, content, ok := strings.Cut(page.body, `aria-label="Pages of this site"`)
-			_, content, _ = strings.Cut(content, "</nav>")
 			// What the agent and package ident say is English in every language.
 			values := []string{"gone", "shop_u", "shop", "blog_u", "blog", "a_example_2", "a_example", "localhost", "MariaDB", "PHP", "SSH", "SFTP", "KB", "db_", "a.example", dbPassword,
 				"The database a_example already exists.", noName("!"), noName("")}
-			if found := englishOn(response{body: content}, values...); !ok || len(found) > 0 {
+			if found := englishOn(siteContent(page), values...); len(found) > 0 {
 				t.Errorf("%s: %d, in English: %q", name, page.StatusCode, found)
 			}
 		}
@@ -1012,8 +1009,7 @@ func TestStatesOfDatabasesTogether(t *testing.T) {
 	}
 }
 
-// belowHeader is a page of a site from its first card on, and what stands above that about a form. The header itself has not
-// moved into the files yet.
+// belowHeader is a page of a site from its first card on, without the links of the tabs, and what stands above that about a form.
 func belowHeader(t *testing.T, page response) response {
 	t.Helper()
 	_, content, ok := strings.Cut(page.body, `<section class="card`)

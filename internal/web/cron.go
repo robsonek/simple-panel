@@ -192,7 +192,7 @@ func cronJobOf(r *http.Request, list store.CronList) (api.CronJob, error) {
 
 func (s *server) renderCron(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, notice texts.Text, form cronForm) error {
 	tab := newCronTab(site, list, form)
-	tab.Locked = s.listLock(r, site, "cron jobs")
+	tab.Locked = s.listLock(r, site)
 	if tab.Pending != nil && r.Method == http.MethodGet {
 		tab.Wait = fmt.Sprintf("/sites/%d/cron/wait?job=%d", site.ID, tab.Pending.ID)
 	}
@@ -239,7 +239,7 @@ func (s *server) refuseCronForm(w http.ResponseWriter, r *http.Request, site sto
 	switch {
 	case err != nil || version != list.Version():
 		return true, s.cronConflict(w, r, site, list, cronChanged)
-	case s.listLock(r, site, "cron jobs") != "":
+	case s.listLock(r, site) != nil:
 		return true, s.cronConflict(w, r, site, list, nil)
 	}
 	return false, nil
@@ -349,7 +349,7 @@ func (s *server) applyCronJobs(w http.ResponseWriter, r *http.Request) error {
 func (s *server) renderCronJob(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, job api.CronJob, notice texts.Text, form cronForm) error {
 	form.Present = true
 	tab := newCronTab(site, list, form)
-	tab.Locked = s.listLock(r, site, "cron jobs")
+	tab.Locked = s.listLock(r, site)
 	tab.Job = rowOf(job)
 	return s.renderSitePage(w, r, status, "sites_cron_job", "sites_cron", site, notice, tab)
 }

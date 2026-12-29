@@ -1948,7 +1948,7 @@ func TestProgramsOfASiteThatIsBeingDeleted(t *testing.T) {
 	jobs, own := p.jobs(), pageOf(site, "queue")
 	for _, tt := range [][]string{{path, "name", "bot", "command", "x", "minutes", "1"}, {own, "command", "y", "minutes", "1"}, {own + "/restart"}, {own + "/delete"}, {path + "/apply"}} {
 		res := p.post(tt[0], append(tt[1:], "programs_version", version)...)
-		if res.StatusCode != 409 || !strings.Contains(res.text(), "The site is being deleted, so its programs cannot be changed any more.") {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "The site is being deleted, so nothing about it can be changed any more.") {
 			t.Errorf("%s: %d %s", tt[0], res.StatusCode, res.text())
 		}
 	}
