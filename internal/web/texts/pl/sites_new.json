@@ -19,7 +19,7 @@
 
   "there_with_redis": "Ta witryna jest już na serwerze i ma Redisa, a mogą go mieć tylko witryny z PHP. Wybierz rodzaj z PHP. Potem możesz usunąć Redisa i zmienić rodzaj.",
   "there_with_programs": "Ta witryna jest już na serwerze i ma programy, które działają cały czas, a mogą je mieć tylko witryny z PHP. Wybierz rodzaj z PHP. Potem możesz je usunąć i zmienić rodzaj.",
-  "ask_maybe_there": "{reason} Nie wiadomo więc, czy na serwerze jest już witryna {site}. Jeśli jest, to ją przejmuje: jej pliki, bazy danych, zadania crona, programy, klucze SSH i Redis zostają, a jej ustawienia są zastępowane ustawieniami z tego formularza.",
+  "ask_maybe_there": "{reason} Nie wiadomo więc, czy na serwerze jest już witryna {site}. Jeśli jest, ta operacja ją przejmuje: jej pliki, bazy danych, zadania crona, programy, klucze SSH i Redis zostają, a jej ustawienia są zastępowane ustawieniami z tego formularza.",
   "ask_there": "Na serwerze jest już witryna {site}, której panel nie zna, na przykład dlatego, że panel zainstalowano od nowa. To ją przejmuje.",
   "ask_keeps": "Zostają: {what}.",
   "its_files": "jej pliki",

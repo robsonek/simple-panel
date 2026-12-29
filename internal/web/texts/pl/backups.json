@@ -100,7 +100,7 @@
   "not_here": "Nie ma na tym serwerze",
   "what_comes_back": "Te witryny zostały usunięte albo pochodzą z wcześniejszego serwera. Wybierz **Przywróć**, a witryna wróci ze wszystkim, także z ustawieniami, zadaniami crona, programami i kluczami SSH.",
   "last_until": "ostatnia kopia: {time}, przechowywana do {day}",
-  "last_over": "ostatnia kopia: {time}, może zniknąć w każdej chwili",
+  "last_over": "ostatnia kopia: {time}, może zostać usunięta w każdej chwili",
   "last_stays": "ostatnia kopia: {time}, zostaje, dopóki nie usunie jej root",
   "restore": "Przywróć",
   "more_sites": {"one": "Jeszcze {n} witryna", "few": "Jeszcze {n} witryny", "many": "Jeszcze {n} witryn", "other": "Jeszcze {n} witryny"},

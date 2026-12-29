@@ -54,7 +54,7 @@
   "too_many_at_once": "W tej chwili używa się zbyt wielu kluczy dostępu, więc nic nie zrobiono, a Twój kod jest nadal ważny. Spróbuj ponownie za pięć minut.",
   "wrong_for_passkey": "Błędne hasło albo kod. Każdy kod działa raz, więc jeśli ten był przed chwilą użyty, poczekaj na nowy.",
   "not_added": "Nie dodano klucza dostępu. {reason} Mógł jednak zostać na Twoim urządzeniu. Zastąpi go następny dodany klucz albo możesz go tam usunąć.",
-  "ask_remove": "To usuwa klucz dostępu „{name}” z Twojego konta, dodany {time}. Nikt się już nim nie zaloguje, a wszystkie inne sesje, które nim otwarto, zostaną zakończone. Nadal możesz logować się hasłem i kodem.",
+  "ask_remove": "To usuwa z Twojego konta klucz dostępu „{name}”, dodany {time}. Nikt się już nim nie zaloguje, a wszystkie inne sesje, które nim otwarto, zostaną zakończone. Nadal możesz logować się hasłem i kodem.",
 
   "all_accounts": "Wszystkie konta tego panelu",
   "everybody": "Każdy z tej listy może w panelu wszystko.",

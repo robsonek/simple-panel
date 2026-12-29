@@ -80,7 +80,7 @@
   "certificate_hint": "W formacie PEM, razem z certyfikatami pośrednimi, w dowolnej kolejności. Każdy zaczyna się od -----BEGIN CERTIFICATE-----",
   "key": "Klucz prywatny",
   "key_hint": "Trafia prosto na serwer i nigdy nie jest już pokazywany.",
-  "who_has_the_key": "Każdy inny, kto ma ten klucz, może podszyć się pod witrynę {site} wobec jej odwiedzających, więc wgraj tylko taki, którego nie ma nikt inny.",
+  "who_has_the_key": "Każdy, kto oprócz Ciebie ma ten klucz, może wobec odwiedzających podszyć się pod witrynę {site}, więc wgraj tylko taki, którego nie ma nikt inny.",
   "upload_and_use": "Wgraj i używaj",
   "blocked_no_answer": "{reason} Dopóki nie odpowie, nic nie można wgrać.",
 

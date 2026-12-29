@@ -66,7 +66,7 @@
 
   "ask_password": "To ustawia nowe hasło użytkownika {user} bazy danych {name} witryny {site}. Następna strona pokaże je tylko raz. Każdy, kto je ma, może czytać i zmieniać wszystko w tej bazie.",
   "ask_cut_off": "Programy z obecnym hasłem tracą dostęp, dopóki nie dostaną nowego.",
-  "ask_silent": "MariaDB teraz nie odpowiada, więc nie wiadomo, czy nadal ma tę bazę danych. Jeśli nie, to tworzy ją od nowa, pustą.",
+  "ask_silent": "MariaDB teraz nie odpowiada, więc nie wiadomo, czy nadal ma tę bazę danych. Jeśli nie, ta operacja utworzy ją od nowa, pustą.",
   "ask_empty": "To tworzy bazę danych {name} witryny {site}, pustą, bo MariaDB nie ma jej wcale albo nie ma jej w całości. Jej użytkownik {user} dostaje nowe hasło, które następna strona pokaże tylko raz.",
   "ask_delete": "To usuwa bazę danych {name} witryny {site} ze wszystkimi danymi oraz jej użytkownika {user}.",
   "ask_delete_unlisted": "To usuwa bazę danych {name} witryny {site} ze wszystkimi danymi oraz jej użytkownika.",

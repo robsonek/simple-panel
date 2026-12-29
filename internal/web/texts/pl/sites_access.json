@@ -17,7 +17,7 @@
   "now_cloudflare": "Witrynę może otworzyć każdy, ale tylko przez Cloudflare, chyba że Twoje własne dyrektywy nginx kogoś nie wpuszczają.",
   "now_disabled": "Witryna jest wyłączona, więc odwiedzający widzą tylko błąd. Dopóki nie będzie znów włączona, z tych ustawień działają tylko te dotyczące Cloudflare i zablokowanych adresów.",
   "now_no_answer": "{reason} Nie wiadomo więc, kto może teraz otworzyć tę witrynę.",
-  "files_not_known": "Jeśli ktoś zmienił ręcznie pliki tej witryny na serwerze, to cokolwiek tu zapiszesz, panel zapisze te pliki od nowa.",
+  "files_not_known": "Jeśli ktoś ręcznie zmienił pliki tej witryny na serwerze, cokolwiek tu zapiszesz, nadpisze te pliki.",
   "now_not_told": "Agent nie podaje teraz, co serwer ma dla tej witryny.",
   "now_blocked": {"one": "Zablokowany jest {n} adres lub zakres.", "few": "Zablokowane są {n} adresy i zakresy.", "many": "Zablokowanych jest {n} adresów i zakresów.", "other": "Zablokowane jest {n} adresu lub zakresu."},
   "now_blocks_you": "Dotyczy to też Twojego adresu {address}.",

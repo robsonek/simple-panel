@@ -2,7 +2,7 @@
   "agent_could_not_check": "Agent serwera nie mógł tego sprawdzić. Powód jest w logu panelu.",
   "agent_late": "Agent serwera nie odpowiedział na czas.",
   "agent_not_reached": "Panel nie może połączyć się ze swoim agentem, czyli usługą, która zarządza tym serwerem.",
-  "also_opens": "Nic jeszcze nie zrobiono, bo to otwiera także coś innego albo nie wiadomo, czy otwiera. Przeczytaj poniżej, co to jest.",
+  "also_opens": "Nic jeszcze nie zrobiono, bo to otwiera także coś innego albo nie wiadomo, czy tak jest. Poniżej przeczytasz, co to jest.",
   "also_opens_again": "Jeśli tego też chcesz, wypełnij ponownie puste pola i wpisz nowy kod.",
   "authentication_code": "Kod uwierzytelniający",
   "cancel": "Anuluj",

@@ -1,7 +1,7 @@
 {
   "title": "Utwórz konto",
   "title_reset": "Zresetuj konto",
-  "reset_does": "To zastępuje hasło, wpis w aplikacji uwierzytelniającej i kody odzyskiwania konta **{login}**, usuwa jego klucze dostępu i wszędzie je wylogowuje.",
+  "reset_does": "To zastępuje hasło, wpis w aplikacji uwierzytelniającej i kody odzyskiwania konta **{login}**, usuwa jego klucze dostępu i wszędzie wylogowuje to konto.",
   "step_app": "1. Dodaj panel do aplikacji uwierzytelniającej",
   "scan": "Zeskanuj ten kod aplikacją taką jak 1Password, Google Authenticator albo Aegis.",
   "qr_code": "Kod QR dla aplikacji uwierzytelniającej",
