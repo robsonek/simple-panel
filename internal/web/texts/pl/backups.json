@@ -109,7 +109,7 @@
   "why_only_root": "Uruchom te polecenia na serwerze przez SSH. Panel tego nie potrafi, żeby nikt, kto się do niego włamie, nie mógł zaszkodzić kopiom.",
   "recovery_key": "Klucz odzyskiwania",
   "nobody_without_key": "Bez niego nikt nie odczyta kopii. Przechowuj go gdzie indziej niż na tym serwerze.",
-  "keep_key": "Konfiguracja pokazała go tylko raz. Jeśli nikt go nie zapisał, sprawdź go, dopóki ten serwer działa:",
+  "keep_key": "Instalator pokazał go tylko raz. Jeśli nikt go nie zapisał, sprawdź go, dopóki ten serwer działa:",
   "remote_key": "Zdalne miejsce ma ten sam klucz, chyba że należało do wcześniejszego serwera:",
   "how_long": "Jak długo są przechowywane",
   "kept_beyond": "{days}, potem po jednej z każdego tygodnia lub miesiąca: {times}",
