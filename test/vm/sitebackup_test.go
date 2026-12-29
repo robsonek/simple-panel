@@ -40,6 +40,9 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	mustRun(t, "backup", "run")
 	sshAccepts(t, "no")
 	wantStatus(t, "all is well", 4*time.Minute, func() statusAsked { return asksAsRoot(t) })
+	if page := b.get(t, "/backups"); strings.Count(page.body, "In order</span>") != 2 || strings.Count(page.body, "last complete backup") != 2 || strings.Contains(page.body, "alert-danger") {
+		t.Errorf("the page Backups after a whole run: %s", page.body)
+	}
 	s := mailServer(t, 587)
 	if out, err := setsUpMails(t, mailSecret); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -85,7 +88,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	if a := asksAsRoot(t, "blog.test"); a.code != 0 {
 		t.Errorf("the other site alone: %s", a.out)
 	}
-	if page := b.get(t, "/backups"); !strings.Contains(page.body, "Not complete") || !strings.Contains(page.body, "Sites whose last backup did not succeed") {
+	if page := b.get(t, "/backups"); !strings.Contains(page.body, "Not complete") || !strings.Contains(page.body, "Sites with a problem") || !strings.Contains(page.body, "Lacks a database") {
 		t.Error("the page Backups does not name the site")
 	}
 	looks(t, 6)
