@@ -46,4 +46,7 @@ func TestWordsFromBeforeHaveTheirTitle(t *testing.T) {
 			t.Errorf("%q: %+v, %v, want %+v", words, got, err, want)
 		}
 	}
+	if got, err := l.Question(Point(Said(""))); err == nil {
+		t.Errorf("no words at all: %+v", got)
+	}
 }

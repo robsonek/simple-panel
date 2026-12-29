@@ -1,6 +1,7 @@
 package texts
 
 import (
+	"errors"
 	"strings"
 	"unicode"
 )
@@ -110,6 +111,9 @@ func (said) String() string { return unwritten("words from before") }
 func (said) text()          {}
 
 func (s said) write(w *writer) error {
+	if s.words == "" { // a question that lacks what it has said is not asked
+		return errors.New("texts: there are no words from before")
+	}
 	w.words(s.words)
 	return nil
 }
