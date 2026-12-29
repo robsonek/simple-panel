@@ -24,7 +24,7 @@ The choice under **When it is full** decides what a Redis is good for:
 
 One Redis cannot do both. If a site has its cache and its queue in the same one, either jobs and sessions disappear when the memory is full, or a large cache keeps new jobs out. So a site that wants both has two, which are called main and second. WordPress needs only one, for its cache.
 
-You can change the memory and this choice at any time: unfold the settings of the Redis, and choose **Save**. The data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks whether you mean it, because it can have jobs and sessions.
+You can change the memory and this choice at any time: unfold the settings of the Redis, and choose **Save**. The data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks whether you mean it, because it can have jobs and sessions. If it has more in use than fits then, the rest goes at once, and the question says so.
 
 ## How much memory
 
@@ -39,6 +39,7 @@ A cache that is full is nothing bad: the tab then says how many entries were rem
 - **"Takes no new data":** it is full, or cannot write to the disk. Pages that add a job or use a session show an error until that is solved. The top of the tab says what to do.
 - **"Not in order":** it runs, but the last copy of its data to the disk has failed, see [If something does not work](#if-something-does-not-work).
 - **"Other settings":** it runs, but not with the settings that the panel lists, or the site has changed them itself. The line says how it is on the server.
+- **"Being changed", "Being removed" or "Not known":** a job is still at it, or the site was put back and its settings are not there yet. The page shows once that has ended.
 - **"Starting":** it is reading its data, which takes longer if there is much of it.
 - **"Runs, but gives no answer":** it is there, but the panel cannot tell how it is. A long script of the site can be the reason. Load the page again in a moment.
 - **"Does not run", "Not set up" or "Not on the server":** what the site keeps in it is missing. The top of the tab says what to do.
@@ -66,7 +67,7 @@ A site that is turned off keeps its Redis. A site with Redis cannot become one w
 
 ## Looking into it
 
-Log in to the site [over SSH](ssh.md) and use `redis-cli` with the socket, which is on the tab under **Use it in the site**. This shows how it is, and the second command deletes everything in it, for example an old cache:
+Log in to the site [over SSH](ssh.md) and use `redis-cli` with the socket, which is on the tab under **Use it in the site**, or in the row of one that only the server has. This shows how it is, and the second command deletes everything in it, for example an old cache:
 
 ```sh
 redis-cli -s SOCKET INFO

@@ -259,7 +259,7 @@
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">
     {{with $tab.Failed -}}
-    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "sites_programs.job_cut_off" "title" .Title}}{{else}}{{text "sites_programs.job_failed" "title" .Title}}{{end}}</p>
+    <p class="mb-0">{{if eq .Status "interrupted"}}{{if $tab.HasAll}}{{text "sites_programs.job_cut_off_all" "title" .Title}}{{else}}{{text "sites_programs.job_cut_off" "title" .Title}}{{end}}{{else}}{{if $tab.HasAll}}{{text "sites_programs.job_failed_all" "title" .Title}}{{else}}{{text "sites_programs.job_failed" "title" .Title}}{{end}}{{end}}</p>
     {{with .Message}}<p class="mb-0 multiline">{{.}}</p>{{end}}
     {{- else -}}
     <p class="mb-0">{{text "sites_programs.not_as_listed"}}</p>
@@ -276,7 +276,8 @@
 {{- end}}
 
 {{/* The programs that do not do their work, on top of the tab. A page that asks again gets new ones, without being told
-     each time: only what is there when the page opens is an alert. Argument: programBars. */}}
+     each time: only what is there when the page opens is an alert. The buttons have IDs, so that whoever is on one with the
+     keyboard stays there. Argument: programBars. */}}
 {{define "program-bars" -}}
 {{$all := . -}}
 <div id="program-bars"{{if .Replaces}} hx-swap-oob="true"{{end}}>
@@ -287,10 +288,10 @@
   <form method="post" action="{{.Path}}/restart">
     <fieldset{{if $all.Closed}} disabled{{end}}>
       <input type="hidden" name="programs_version" value="{{$all.Version}}">
-      <button class="btn btn-primary">{{text "sites_program.restart"}}<span class="visually-hidden">: {{say .Title}}</span></button>
+      <button class="btn btn-primary" id="restart-{{.Name}}">{{text "sites_program.restart"}}<span class="visually-hidden">: {{say .Title}}</span></button>
     </fieldset>
   </form>
-  {{- else}}<a class="btn" href="{{.Path}}#output-title">{{text "sites_programs.show_output"}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
+  {{- else}}<a class="btn" id="output-of-{{.Name}}" href="{{.Path}}#output-title">{{text "sites_programs.show_output"}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
 </div>
 {{end -}}
 </div>
@@ -301,9 +302,10 @@
 {{define "program-facts" -}}
 <div id="state-{{.Name}}"{{if .Replaces}} hx-swap-oob="true"{{end}}>
   <div>{{template "status-label" .State}}
+    {{- with .Also}}<span class="visually-hidden">, </span> <span>{{say .}}</span>{{end}}
     {{- if or (not .Since.IsZero) (not .Until.IsZero)}}<span class="visually-hidden">, </span> <span>{{if .Until.IsZero}}{{text "sites_programs.since" "time" .Since}}{{else if .Since.IsZero}}{{text "sites_programs.until" "until" .Until}}{{else}}{{text "sites_programs.since_until" "time" .Since "until" .Until}}{{end}}</span>{{end}}
     {{- with .Memory}}{{if and $.Since.IsZero $.Until.IsZero}}<span class="visually-hidden">, </span> {{else}}{{template "dot"}}{{end}}<span class="quiet">{{text "sites_programs.memory" "size" .}}</span>{{end}}</div>
-  {{with .Ended}}<div{{if $.Usual}} class="quiet"{{end}}>{{say .}}</div>{{end}}
+  {{with .Ended}}<div{{if not $.Lately}} class="quiet"{{end}}>{{range $i, $end := .}}{{if $i}} {{end}}{{say $end}}{{end}}</div>{{end}}
   {{with .Notes}}<div>{{range $i, $note := .}}{{if $i}} {{end}}{{say $note}}{{end}}</div>{{end}}
   {{if .Apart}}<div class="quiet">{{text "sites_programs.apart"}}</div>{{end}}
 </div>

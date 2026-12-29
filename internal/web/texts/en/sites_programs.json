@@ -7,6 +7,8 @@
   "show_progress": "Show progress",
   "job_cut_off": "**{title}: this job was cut off.** The server may still have other programs than the panel lists.",
   "job_failed": "**{title}: this job failed.** The server may still have other programs than the panel lists.",
+  "job_cut_off_all": "**{title}: this job was cut off.** The server has all that is listed here. To apply all programs again only finishes what was cut off.",
+  "job_failed_all": "**{title}: this job failed.** The server has all that is listed here. To apply all programs again only finishes what was cut off.",
   "not_as_listed": "The programs on the server are not as the panel lists them.",
   "apply": "Apply all programs again",
 
@@ -30,6 +32,10 @@
   "running": "Running",
   "started_again": "Started again",
   "running_again": "Runs again after an error",
+  "ended_lately": "Ended with errors",
+  "word_not_deleted": "Not deleted",
+  "word_being_deleted": "Being deleted",
+  "being_changed": "Being changed",
   "not_known_now": "Not known right now",
   "finishing": "Finishing its work",
   "paused": "Paused",
@@ -51,6 +57,10 @@
   "crashes": {
     "one": "It has ended with an error once.",
     "other": "It has ended with an error {n} times."
+  },
+  "crashes_when": {
+    "one": "It has ended with an error once. It is not known when that was.",
+    "other": "It has ended with an error {n} times. It is not known when the last time was."
   },
   "crashes_last": {
     "one": "It has ended with an error once, {time}, {how}.",
@@ -154,11 +164,19 @@
   "ask_until_now": "Until now:",
   "ask_present": "The present one may first finish what it is doing.",
   "ask_paused": "It is paused with the command \"simple-panel program stop\". So it starts only once the site ends that, or once somebody restarts it here.",
-  "ask_ends_pause": "It is paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pause.",
-  "ask_restart": {
-    "one": "This restarts the program {name} of {site}. It may first finish what it is doing, for which it has {n} minute. What is not done by then is cut off.",
-    "other": "This restarts the program {name} of {site}. It may first finish what it is doing, for which it has {n} minutes. What is not done by then is cut off."
+  "ask_restart": "This restarts the program {name} of {site}.",
+  "ask_work": {
+    "one": "It may first finish what it is doing, for which it has {n} minute. What is not done by then is cut off.",
+    "other": "It may first finish what it is doing, for which it has {n} minutes. What is not done by then is cut off."
   },
+  "ask_finishes_already": "It is finishing its work already, and starts again after that.",
+  "ask_ends_pause": "It is paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pause.",
+  "ask_ends_pausing": {
+    "one": "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends that. For what it is doing it had no limit until now, and has {n} minute from then on: what is not done by then is cut off.",
+    "other": "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends that. For what it is doing it had no limit until now, and has {n} minutes from then on: what is not done by then is cut off."
+  },
+  "ask_pause_unknown": "It is not known whether the site has paused it. If it has, this ends the pause.",
+  "ask_pausing": "It is being paused with the command \"simple-panel program stop\". The present one may first finish what it is doing, but no longer without a limit: what is not done within its time is cut off. The new one starts only once the site ends the pause, or once somebody restarts it here.",
 
   "ask_delete": "This deletes the program {name} of {site}. Its log goes as well.",
   "ask_delete_unlisted": "This deletes the program {name} of {site} that only the server has. The panel cannot bring it back. Its log goes as well.",

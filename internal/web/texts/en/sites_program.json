@@ -13,12 +13,12 @@
   "change": "Change",
   "settings": "Settings",
   "settings_on": {
-    "one": "Runs, with {n} minute to finish its work",
-    "other": "Runs, with {n} minutes to finish its work"
+    "one": "Switched on, with {n} minute to finish its work",
+    "other": "Switched on, with {n} minutes to finish its work"
   },
   "settings_off": {
-    "one": "Off, with {n} minute to finish its work",
-    "other": "Off, with {n} minutes to finish its work"
+    "one": "Switched off, with {n} minute to finish its work",
+    "other": "Switched off, with {n} minutes to finish its work"
   },
   "take_over": "Take over",
   "save": "Save",

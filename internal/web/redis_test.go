@@ -286,6 +286,9 @@ func TestRedisFormErrors(t *testing.T) {
 	if strings.Contains(page.text(), "is not as it is listed here") || strings.Contains(page.body, path+"/apply") {
 		t.Errorf("a difference that nobody knows: %s", page.text())
 	}
+	if !strings.Contains(page.body, `status-orange"><span class="status-dot" aria-hidden="true"></span>Not known`) {
+		t.Errorf("the colour of what is not known: %s", page.body)
+	}
 	wantText(t, "without answers", page, "So it is not known how the Redis of this site is.", "main Not known , in no backup", "At least 16 MB.")
 	if res := p.send(page, first, "memory", "9000", "full", "refuse"); res.StatusCode != 303 {
 		t.Errorf("without answers: %d %s", res.StatusCode, res.text())
@@ -396,7 +399,7 @@ func TestRedisThatOnlyTheServerHas(t *testing.T) {
 	site, path := p.open()
 	p.onServer(running(mainRedis, 512, true, 3))
 	page := p.get(path)
-	wantText(t, "unknown to the panel", page, "Only on the server main Running , 3.0 MB of 512.0 MB (0%)", "The panel does not know this one", "Take over")
+	wantText(t, "unknown to the panel", page, "Only on the server main Running , 3.0 MB of 512.0 MB (0%)", "The panel does not know this one", "Socket of Redis main "+mainSocket, "Take over")
 	// The first form of the page is that of the instance, and the other one has the other name.
 	form := page.form(path)
 	if !slices.Equal(form["name"], []string{"main", "second"}) || !slices.Equal(form["memory"], []string{"512", "256"}) || !slices.Equal(form["full"], []string{"refuse", "remove"}) {
@@ -659,6 +662,70 @@ func TestCombinedStatesOfRedis(t *testing.T) {
 		if home := p.get("/").text(); len(says) > 0 && is(disk) && !strings.Contains(home, one.Problem) {
 			t.Errorf("%b: the dashboard hides the reason: %s", flags, home)
 		}
+	}
+}
+
+// A job that waits is a reason for the difference of the instance that it is about, and hides nothing about the other one.
+func TestAJobHidesNothingAboutAnotherRedis(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.add(path, running(mainRedis, 256, false, 1))
+	p.onServer(running(mainRedis, 128, false, 1), running(secondRedis, 64, true, 1)) // one is otherwise, and one is not in the list
+	if res := p.post(path, "redis_version", p.get(path).inputs().Get("redis_version"), "name", "second", "memory", "32", "full", "refuse", "take_over", "yes"); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	page := p.get(path)
+	wantText(t, "while the other one is taken over", page, "main Other settings", "On the server it has 128 MB", "second Being changed", "Its new settings do not count yet.")
+	if strings.Contains(page.body, "status-green") || strings.Contains(page.body, path+"/apply") {
+		t.Errorf("calm, or to be applied while a job waits: %s", page.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	p.confirm(p.send(p.get(path), path+"/second/remove"))
+	page = p.get(path)
+	if wantText(t, "while the other one goes", page, "main Other settings"); strings.Contains(page.text(), "Only on the server") || strings.Contains(page.body, `id="redis-second"`) {
+		t.Errorf("while the other one goes: %s", page.text())
+	}
+}
+
+// After a restore that has failed, the panel lacks the settings from the backup, so nobody knows whether those of the server
+// are right.
+func TestRedisWithoutTheSettingsOfTheBackup(t *testing.T) {
+	p := newRedisPanel(t)
+	site, path := p.open()
+	p.add(path, running(mainRedis, 256, false, 1))
+	if _, err := p.Store.RestoreSite(t.Context(), site.ID, site.Version(), api.SiteRestore{Site: site.Spec.Domain, Place: api.BackupLocal, Snapshot: snapID}, "x", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	p.finish(store.JobFailed, "x")
+	p.onServer(running(mainRedis, 128, true, 1))
+	page := p.get(path)
+	if wantText(t, "other settings", page, "main Not known"); !strings.Contains(page.body, `status-orange"><span class="status-dot" aria-hidden="true"></span>Not known`) {
+		t.Errorf("the colour: %s", page.body)
+	}
+	p.onServer(running(mainRedis, 256, false, 1))
+	wantText(t, "the same", p.get(path), "main Running")
+}
+
+// What has become of the last job, and whether there is anything left to do.
+func TestTheLastJobAboutRedis(t *testing.T) {
+	for status, says := range map[store.JobStatus]string{store.JobFailed: "this job failed.", store.JobInterrupted: "this job was cut off."} {
+		p := newRedisPanel(t)
+		_, path := p.open()
+		p.add(path, running(mainRedis, 256, false, 1))
+		if res := p.send(p.get(path), path+"/main", "memory", "128"); res.StatusCode != 303 {
+			t.Fatal(res.StatusCode)
+		}
+		p.finish(status, "x")
+		wantText(t, string(status), p.get(path), "Change the Redis of a.example: "+says+" The server may still have other settings than the ones below.")
+		p.onServer(running(mainRedis, 128, false, 1))
+		wantText(t, string(status)+", done all the same", p.get(path), "Change the Redis of a.example: "+says+" The server has all that is listed here. To apply it again only finishes what was cut off.")
+		p.answers(false)
+		wantText(t, string(status)+", nobody knows", p.get(path), "The server may still have other settings than the ones below.")
+		p.answers(true)
+		p.confirm(p.send(p.get(path), path+"/main/remove"))
+		p.finish(status, "x")
+		p.answers(false)
+		wantText(t, string(status)+", nobody knows whether it has gone", p.get(path), "The server may still have other settings than the ones below.")
 	}
 }
 
@@ -1575,8 +1642,9 @@ func TestApplyingAgainSaysWhatItChanges(t *testing.T) {
 // An instance that refuses new data can have jobs and sessions. Whatever makes it one that removes data asks
 // first, whether somebody has chosen that or only applies all again.
 func TestMakingACacheOfAQueueIsAsked(t *testing.T) {
+	const unknown = "The server does not say right now what Redis main of a.example has. What does not fit into 256 MB goes at once. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost."
 	const loses = "Redis main of a.example keeps all that it has now. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost."
-	for name, silent := range map[string]bool{"save": false, "save, without an answer": true, "apply": false, "take over": false} {
+	for name, silent := range map[string]bool{"save": false, "save, without an answer": true, "apply": false, "take over": false, "take over, without an answer": true} {
 		p := newRedisPanel(t)
 		_, path := p.open()
 		queue, action := running(mainRedis, 256, true, 1), path+"/main"
@@ -1585,24 +1653,47 @@ func TestMakingACacheOfAQueueIsAsked(t *testing.T) {
 		case "apply":
 			p.add(path, running(mainRedis, 256, false, 1))
 			action, fields = path+"/apply", nil
-		case "take over":
+		case "take over", "take over, without an answer":
 			action, fields = path, []string{"name", "main", "memory", "256", "full", "remove", "take_over", "yes"}
 		default:
 			p.add(path, queue)
 		}
 		p.onServer(queue)
-		p.answers(!silent)
+		page := p.get(path)
+		p.answers(!silent) // since the page was opened
 		jobs := p.jobs()
-		question := p.send(p.get(path), action, fields...)
+		question := p.send(page, action, fields...)
 		if !question.isQuestion() || p.jobs() != jobs {
 			t.Fatalf("%s: %d, not asked: %s", name, question.StatusCode, question.text())
 		}
-		wantText(t, name, question, loses)
+		wantText(t, name, question, map[bool]string{false: loses, true: unknown}[silent])
 		if res := p.agree(question, action); res.StatusCode != 303 || p.jobs() != jobs+1 {
 			t.Errorf("%s: with the answer: %d %s", name, res.StatusCode, res.text())
 		}
 		if _, req := p.lastRequest(); name != "apply" && (len(req.Instances) != 1 || req.Instances[0] != (api.RedisInstance{Name: mainRedis, MemoryMB: 256})) {
 			t.Errorf("%s: %+v", name, req)
+		}
+	}
+	// What does not fit any more goes at once, which is not "keeps all that it has now".
+	for name, tt := range map[string]struct {
+		change func(one *api.RedisInstanceStatus)
+		says   string
+	}{
+		"more than fits": {func(one *api.RedisInstanceStatus) { one.UsedBytes = 200 * megabyte }, "Redis main of a.example has 200.0 MB in use, and only 16 MB of that fit from then on. The rest goes at once, first what was used least recently: jobs that wait in it and sessions are lost with it."},
+		"all fits":       {func(one *api.RedisInstanceStatus) { one.UsedBytes = 16 * megabyte }, loses},
+		"does not run":   {func(one *api.RedisInstanceStatus) { one.State, one.UsedBytes = api.ServiceFailed, 0 }, "Redis main of a.example does not say right now how much it has. What does not fit into 16 MB goes at once."},
+	} {
+		p := newRedisPanel(t)
+		_, path := p.open()
+		p.add(path, running(mainRedis, 16, false, 1))
+		one := running(mainRedis, 256, true, 1)
+		tt.change(&one)
+		p.onServer(one)
+		for _, action := range []string{"/main", "/apply"} {
+			question := p.send(p.get(path), path+action)
+			if wantText(t, name+action, question, tt.says); !question.isQuestion() || tt.says != loses && strings.Contains(question.text(), "keeps all") {
+				t.Errorf("%s%s: %s", name, action, question.text())
+			}
 		}
 	}
 	// The other direction loses nothing.
@@ -1659,7 +1750,7 @@ func TestNobodyIsBlamedForALimitDuringAChange(t *testing.T) {
 	status.LimitBytes, status.Altered = 512*megabyte, true
 	p.onServer(status)
 	const blames = "The site itself has set its limit to 512.0 MB"
-	if text := p.get(path).text(); strings.Contains(text, "The site itself") || !strings.Contains(text, "main Running") || !strings.Contains(text, "Its new settings do not count yet.") {
+	if text := p.get(path).text(); strings.Contains(text, "The site itself") || !strings.Contains(text, "main Being changed") || !strings.Contains(text, "Its new settings do not count yet.") {
 		t.Error(text)
 	}
 	p.finish(store.JobSucceeded, "")

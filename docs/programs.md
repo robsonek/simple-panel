@@ -22,7 +22,7 @@ A site can have 10 programs. They share its memory with PHP, the cron jobs and [
 A program reads its code once, when it starts. After you have changed the code, it has to start again:
 
 - **After a deployment,** `simple-panel site reload` runs at the end, which restarts the programs of the site as well, see [Deployments](deployment.md#why-the-reload-comes-last).
-- **By hand,** run `simple-panel site reload` in an SSH session, or `simple-panel program restart` with the name for one alone, or choose **Restart** on the page of the program. The panel asks first, and says how long the program has for what it is doing.
+- **By hand,** run `simple-panel site reload` in an SSH session, or `simple-panel program restart` with the name for one alone, or choose **Restart** on the page of the program. If it is at work, the panel asks first, and says how long it has for that.
 
 An update of PHP and another PHP version for the site restart the programs too.
 
@@ -88,9 +88,11 @@ How the command starts the program does not matter. After `cd current &&`, with 
 
 ## What the states mean
 
+If several things are true, the worst comes first, and how the program runs stands beside it, for example "Other settings, Running".
+
 - **"Running":** all is well. The line below it says if it has ended by itself or with an error since the server has started, or since somebody has restarted or changed it in the panel.
 - **"Started again":** it has ended by itself a moment ago, and runs again. See "Starts again in a moment".
-- **"Runs again after an error":** it has ended with an error within the last hour, and the server has started it again. If the number grows, look at what the program has written: **Show** leads to it.
+- **"Runs again after an error" or "Ended with errors":** it has ended with an error within the last hour, or with some that can be as young: the server only knows when the last end was, also if that was one without an error. If the number grows, look at what the program has written: **Show** leads to it.
 - **"Finishing its work":** see above.
 - **"Starts again in a moment":** it has ended. One that ends itself now and then, such as `queue:work --max-time=3600`, is there for a second. If it ends right after each start, the pauses grow to a minute: then it has nothing to do, or is no program that runs all the time.
 - **"Broken":** it ends with an error right after each start, at least three times in a row, or the server cannot start it at all. The overview of the site and the dashboard say so as well. The server goes on trying once a minute, so it comes back by itself once the reason is gone.
@@ -99,6 +101,8 @@ How the command starts the program does not matter. After `cd current &&`, with 
 - **"Off":** you have switched it off, or the site is disabled.
 - **"Does not run":** somebody has stopped it on the server. **Restart** brings it back.
 - **"Stopped for a restore":** the site is being [restored](backups.md#restoring-a-site), or that was cut off. It starts again by itself once that has ended or was undone.
+- **"Not deleted":** you have deleted it, but that has not worked, and it may go on running. Delete it again.
+- **"Being changed", "Being deleted" or "Not known":** a job is still at it, or the site was put back and its settings are not there yet.
 - **"Other settings", "Change not finished" or "Not on the server":** see [If the panel and the server differ](#if-the-panel-and-the-server-differ).
 
 ## The output
@@ -107,7 +111,7 @@ How the command starts the program does not matter. After `cd current &&`, with 
 
 ## Changing and deleting
 
-- **For another command,** you need a code, and so for whatever else you do here that starts a command that does not run now. The present one finishes its work first. Without such a command, **Restart** only asks whether you mean it.
+- **For another command,** you need a code, and so for whatever else you do here that starts a command that does not run now. The present one finishes its work first. **Restart** of a program that runs only asks whether you mean it, and one that is broken, about to start or finishing its work already is restarted at once.
 - **For another time to finish its work,** you need none, and the program is not restarted. If it is finishing its work at that moment, the new time counts only from the next time on.
 - **For another tick at Restart it for new code,** you need none either, and the program goes on.
 - **Without the tick at Runs,** the program finishes its work and stays off.
