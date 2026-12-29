@@ -222,6 +222,7 @@ type CronJob struct {
 	Ended    *time.Time `json:"ended"`
 	ExitCode *int       `json:"exit_code"`
 	Next     *time.Time `json:"next"`
+	Certain  bool       `json:"certain"` // it has missed no start since then, as far as the records say
 }
 
 // Values of CronJob.Result.

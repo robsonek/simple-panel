@@ -79,7 +79,8 @@
           "started": "2026-12-26T21:10:00Z",
           "ended": "2026-12-26T21:10:00Z",
           "exit_code": 3,
-          "next": null
+          "next": null,
+          "certain": true
         },
         {
           "id": 9,
@@ -89,7 +90,30 @@
           "started": null,
           "ended": null,
           "exit_code": null,
-          "next": null
+          "next": null,
+          "certain": true
+        },
+        {
+          "id": 10,
+          "schedule": "@daily",
+          "enabled": true,
+          "result": "succeeded",
+          "started": "2026-12-23T04:10:00Z",
+          "ended": null,
+          "exit_code": null,
+          "next": null,
+          "certain": false
+        },
+        {
+          "id": 11,
+          "schedule": "@daily",
+          "enabled": true,
+          "result": "succeeded",
+          "started": "2026-12-26T13:10:00Z",
+          "ended": null,
+          "exit_code": null,
+          "next": null,
+          "certain": true
         }
       ],
       "network": {
