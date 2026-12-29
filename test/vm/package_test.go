@@ -27,6 +27,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // Two versions of the package, which run.sh builds for tests that install it, see
@@ -846,7 +847,7 @@ func TestPackageHonoursThePolicyForServices(t *testing.T) {
 	answer := func(code int) {
 		t.Helper()
 		script := fmt.Sprintf("#!/bin/sh\necho \"$@\" >> %s\nexit %d\n", asked, code)
-		if err := os.WriteFile(policy, []byte(script), 0o755); err != nil {
+		if err := sysruntest.WriteProgram(policy, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		os.Remove(asked)

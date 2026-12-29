@@ -24,15 +24,33 @@ const (
 	uploadCheckTimeout = 5 * time.Second
 
 	expiresSoon = 14 * day
+
+	// renewalPatience is how long a renewal can be late without a word.
+	renewalPatience = 3 * day
+
+	// checksPause is after how long the agent has not looked at the names, which it does every 15 minutes as long as one is missing.
+	checksPause = 2 * time.Hour
 )
 
-// tlsMode is a choice for the certificate of a site.
-type tlsMode struct{ Value, Label, Hint, title string }
+// tlsMode is a choice for the certificate of a site. title is for the job, before the name of the site.
+type tlsMode struct {
+	Value       string
+	Label, Hint texts.Text
+	title       string
+}
 
 var tlsModes = []tlsMode{
-	{api.TLSLetsEncrypt, "Let's Encrypt", "Free and trusted by all browsers. The panel orders and renews it by itself, for all names whose DNS leads to this server.", "Use Let's Encrypt for "},
-	{api.TLSCustom, "Your own certificate", "One that you upload below, and again before it expires.", "Use the uploaded certificate for "},
-	{api.TLSSelfSigned, "Self-signed", "Encrypted as well, but browsers warn about it. For tests, or behind a proxy that does not mind.", "Use a self-signed certificate for "},
+	{api.TLSLetsEncrypt, texts.Of("sites_tls.lets_encrypt"), texts.Of("sites_tls.lets_encrypt_hint"), "Use Let's Encrypt for "},
+	{api.TLSCustom, texts.Of("sites_tls.own"), texts.Of("sites_tls.own_hint"), "Use the uploaded certificate for "},
+	{api.TLSSelfSigned, texts.Of("sites_tls.self_signed"), texts.Of("sites_tls.self_signed_hint"), "Use a self-signed certificate for "},
+}
+
+// modeName is what a mode is called.
+func modeName(mode string) texts.Text {
+	if i := slices.IndexFunc(tlsModes, func(m tlsMode) bool { return m.Value == mode }); i >= 0 {
+		return tlsModes[i].Label
+	}
+	return texts.Verbatim(mode) // of an agent that knows more
 }
 
 // modeOf returns the mode of a site. An empty one is that of sites from before
@@ -44,63 +62,174 @@ func modeOf(spec api.SiteSpec) string {
 	return spec.TLS.Mode
 }
 
-// tlsSummary is the state of a certificate in one sentence.
-type tlsSummary struct {
-	Label, Class string // as for the status of a job
-	Text         string
-	Site         int64 // for a link to the tab
-}
-
-func summarizeTLS(state api.TLSState, err error, now time.Time) tlsSummary {
-	cert := state.Certificate
+// tlsStates returns everything that is known to be wrong with the certificate of a site or with its renewal, what is worst
+// first, so that nothing that is also true hides it. The tab and the overview say it with these words. "Valid" is what is
+// left if there is nothing: the server has told so, each of the names is covered, those of the server and those that the
+// panel has, and the time is right. The last one can have no label: it says until when a certificate is valid nevertheless.
+func tlsStates(state api.TLSState, err error, names []string, now time.Time) (states []tabState) {
+	const quiet, good, doubt, bad = "status-secondary", "status-green", "status-orange", "status-red"
+	add := func(is bool, label texts.Text, class string, text texts.Text) {
+		if is {
+			states = append(states, tabState{statusLabel{label, class}, text})
+		}
+	}
+	cert, ordered := state.Certificate, state.Mode == api.TLSLetsEncrypt
 	switch {
 	case err != nil:
-		return tlsSummary{Label: "Unknown", Class: "status-secondary", Text: agentProblem(err) + " The state of the certificate is therefore not known."}
-	case cert == nil:
-		return tlsSummary{Label: "Unknown", Class: "status-secondary", Text: "The site does not exist on the server, so it has no certificate."}
-	case cert.Source == api.TLSSelfSigned && state.Mode == api.TLSLetsEncrypt:
-		return tlsSummary{Label: "Self-signed", Class: "status-orange", Text: "No certificate from Let's Encrypt yet, so browsers warn about https. The site works over http meanwhile."}
-	case cert.Source == api.TLSSelfSigned:
-		return tlsSummary{Label: "Self-signed", Class: "status-secondary", Text: "The site has a self-signed certificate, so browsers warn about https."}
-	case !now.Before(cert.NotAfter):
-		return tlsSummary{Label: "Expired", Class: "status-red", Text: "The certificate expired on " + cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC") + ", so browsers warn about https."}
+		add(true, texts.Of("sites_tls.not_known"), quiet, texts.Of("sites_tls.no_answer", "reason", aboutAgent(err)))
+		return states
+	case cert == nil && len(state.Names) == 0: // the server has at least one name of each of its sites
+		add(true, texts.Of("sites_tls.not_known"), quiet, texts.Of("sites_tls.not_there"))
+		return states
+	case state.Foreign: // what is known about the other one does not matter
+		add(true, texts.Of("sites_tls.foreign"), doubt, texts.Of("sites_tls.foreign_why"))
+		return states
 	}
-	complete := true
-	for _, name := range state.Names {
-		complete = complete && name.Covered
+	failed := ordered && state.Error != ""
+	inTheWay := ordered && slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Problem != "" })
+	addOrders := func() {
+		add(failed, texts.Of("sites_tls.failed"), doubt, texts.Of("sites_tls.order_has_failed"))
+		add(inTheWay, texts.Of("sites_tls.in_the_way"), doubt, texts.Of("sites_tls.name_in_the_way"))
 	}
-	own := cert.Source == api.TLSCustom
-	switch {
-	case cert.NotAfter.Sub(now) < expiresSoon:
-		text := "The certificate expires on " + cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC")
-		if own {
-			return tlsSummary{Label: "Expires soon", Class: "status-orange", Text: text + ". Upload a new one before that."}
+	if cert == nil {
+		add(true, texts.Of("sites_tls.missing"), bad, texts.Of("sites_tls.unreadable"))
+		addOrders()
+		return states
+	}
+	if cert.Source == api.TLSSelfSigned {
+		label := texts.Of("sites_tls.self_signed")
+		add(ordered, label, doubt, texts.Of("sites_tls.waits_for_order"))
+		add(state.Mode == api.TLSCustom, label, doubt, texts.Of("sites_tls.self_signed_not_own"))
+		add(!ordered && state.Mode != api.TLSCustom, label, quiet, texts.Of("sites_tls.self_signed_chosen"))
+		addOrders()
+		return states
+	}
+
+	own, over, early, left := cert.Source == api.TLSCustom, !now.Before(cert.NotAfter), now.Before(cert.NotBefore), cert.NotAfter.Sub(now)
+	missing := uncoveredNames(state, names)
+	add(over, texts.Of("sites_tls.expired"), bad, texts.Of("sites_tls.expired_at", "time", cert.NotAfter))
+	add(early, texts.Of("sites_tls.too_early"), bad, texts.Of("sites_tls.valid_from", "time", cert.NotBefore))
+	for _, warning := range state.Warnings {
+		// Its first one is about names, which the next state says, also of those that only the panel has.
+		if len(missing) == 0 || !strings.HasPrefix(warning, "The certificate is not for ") {
+			add(true, texts.Of("sites_tls.warned"), doubt, texts.Verbatim(sentenceEnd(oneLine(warning))))
 		}
-		return tlsSummary{Label: "Expires soon", Class: "status-orange", Text: text + " and was not renewed yet, although it should have been."}
-	case own:
-		return tlsSummary{Label: "Your certificate", Class: "status-green", Text: "The site has the certificate that you uploaded. It expires on " + cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC") + ", and nobody renews it but you."}
-	case !complete:
-		return tlsSummary{Label: "Incomplete", Class: "status-orange", Text: "The certificate from Let's Encrypt does not cover all names of the site yet."}
 	}
-	return tlsSummary{Label: "Trusted", Class: "status-green", Text: "The certificate from Let's Encrypt covers all names of the site and is renewed by itself."}
+	add(len(missing) > 0, texts.Of("sites_tls.incomplete"), doubt, texts.Of("sites_tls.not_for", "names", atMost(missing)))
+	// certbot renews once a third of the time is left, and tries twice a day.
+	soon, late := left < expiresSoon, left < cert.NotAfter.Sub(cert.NotBefore)/3-renewalPatience
+	add(!over && soon && own, texts.Of("sites_tls.expires_soon"), doubt, texts.Of("sites_tls.own_ends", "time", cert.NotAfter))
+	add(!over && soon && !own, texts.Of("sites_tls.expires_soon"), doubt, texts.Of("sites_tls.not_renewed", "time", cert.NotAfter))
+	add(!over && !soon && late && !own, texts.Of("sites_tls.overdue"), doubt, texts.Of("sites_tls.not_renewed", "time", cert.NotAfter))
+	addOrders()
+	switch {
+	case len(states) == 0 && own:
+		add(true, texts.Of("sites_tls.valid"), good, texts.Of("sites_tls.own_valid", "time", cert.NotAfter))
+	case len(states) == 0:
+		add(true, texts.Of("sites_tls.valid"), good, texts.Of("sites_tls.order_valid", "time", cert.NotAfter))
+	case over || soon: // that has the time already
+	case own:
+		add(true, nil, "", texts.Of("sites_tls.own_until", "time", cert.NotAfter))
+	case !late:
+		add(true, nil, "", texts.Of("sites_tls.order_until", "time", cert.NotAfter))
+	}
+	return states
+}
+
+// uncoveredNames returns the names for which the certificate is not, of those that the server has for the site and of those
+// of the panel.
+func uncoveredNames(state api.TLSState, names []string) (missing []texts.Text) {
+	covered := func(name string) bool {
+		return slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Name == name && n.Covered })
+	}
+	for _, n := range state.Names {
+		if !slices.Contains(names, n.Name) {
+			names = append(slices.Clip(names), n.Name)
+		}
+	}
+	for _, name := range names {
+		if !covered(name) {
+			missing = append(missing, texts.Verbatim(name))
+		}
+	}
+	return missing
+}
+
+// namesOfSite returns all names of a site, the domain first.
+func namesOfSite(spec api.SiteSpec) []string {
+	names := []string{spec.Domain.String()}
+	for _, alias := range spec.Aliases {
+		names = append(names, alias.String())
+	}
+	return names
+}
+
+// tlsNameRow is a name of the site while not all of them are in order.
+type tlsNameRow struct {
+	Name string
+	statusLabel
+	Notes []string // from the agent
+}
+
+// nameRows says how each name does with Let's Encrypt, or returns nil if there is nothing to say about any of them. names
+// are those of the panel, of which the server can lack some until a job has succeeded.
+func nameRows(state api.TLSState, names []string) (rows []tlsNameRow) {
+	inOrder := true
+	for _, n := range state.Names {
+		row := tlsNameRow{Name: n.Name}
+		switch {
+		case n.Covered:
+			row.statusLabel = statusLabel{texts.Of("sites_tls.covered"), "status-green"}
+		case n.Problem != "":
+			row.statusLabel = statusLabel{texts.Of("sites_tls.not_possible"), "status-orange"}
+		case state.Checked.IsZero():
+			row.statusLabel = statusLabel{texts.Of("sites_tls.not_checked"), "status-secondary"}
+		default:
+			row.statusLabel = statusLabel{texts.Of("sites_tls.name_missing"), "status-orange"}
+		}
+		for _, note := range []string{n.Problem, n.Advice, n.Warning} {
+			if note != "" {
+				row.Notes = append(row.Notes, sentenceEnd(oneLine(note)))
+			}
+		}
+		inOrder = inOrder && n.Covered && len(row.Notes) == 0
+		rows = append(rows, row)
+	}
+	for _, name := range names {
+		if !slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Name == name }) {
+			inOrder = false
+			rows = append(rows, tlsNameRow{Name: name, statusLabel: statusLabel{texts.Of("sites_tls.only_here"), "status-orange"}})
+		}
+	}
+	if inOrder {
+		return nil
+	}
+	return rows
 }
 
 // tlsTab is the data of the Certificate tab.
 type tlsTab struct {
-	Summary   tlsSummary
+	Now       []tabState // about the certificate, the worst first
 	State     api.TLSState
+	Names     []tlsNameRow
+	Orders    bool // a name is missing, so the agent goes on ordering
+	Stalled   bool // but it has not looked for longer than it should
 	Uploaded  bool // a moment ago
 	Mode      string
+	Chosen    texts.Text // the mode in the settings, and what the server has if that is another one
 	Modes     []tlsMode
-	Errors    map[string]string // by field
-	Typed     string            // the certificate of an upload that was refused
-	CodeError string            // of the code in that form
-	Unstored  bool              // the server uses an uploaded certificate, but the settings do not say so
-	Resend    bool              // the forms can be sent again although a job runs
-	Locked    string            // why the forms cannot be used, see lockReason
-	Blocked   string            // why nothing can be uploaded
-	Opens     []string          // what the job of an upload also opens
-	Read      string            // says that this was read, see questionID
+	Choosing  bool                  // the form for the mode comes back
+	Uploading bool                  // the form for an upload comes back
+	Present   texts.Text            // what was uploaded before, nil if that is not known
+	Errors    map[string]texts.Text // by field
+	Typed     string                // the certificate of an upload that was refused
+	CodeError string                // of the code in that form
+	Unstored  bool                  // the server uses an uploaded certificate, but the settings do not say so
+	Resend    bool                  // the forms can be sent again although a job runs
+	Locked    string                // why the forms cannot be used, see lockReason
+	Blocked   texts.Text            // why nothing can be uploaded, or nil
+	Opens     []string              // what the job of an upload also opens
+	Read      string                // says that this was read, see questionID
 }
 
 // InUse reports whether the site really has the uploaded certificate: its nginx file can
@@ -111,22 +240,51 @@ func (t tlsTab) InUse() bool {
 }
 
 // CanOrder reports whether the server gets certificates from Let's Encrypt for
-// the site.
-func (t tlsTab) CanOrder() bool {
-	return t.State.Mode == api.TLSLetsEncrypt && t.State.Certificate != nil
-}
+// the site, also if the present one is missing.
+func (t tlsTab) CanOrder() bool { return t.State.Mode == api.TLSLetsEncrypt }
 
-func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, tab tlsTab) error {
+func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, tab tlsTab) error {
 	state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
-	tab.State, tab.Summary = state, summarizeTLS(state, err, s.now())
-	tab.Modes = tlsModes
-	tab.Blocked = state.UploadsBlocked
-	if err != nil {
+	// A certificate that somebody has uploaded says what he likes, and so does whoever has refused an order.
+	state.Error = oneLine(state.Error)
+	if cert := state.Certificate; cert != nil {
+		cert.Issuer = oneLine(cert.Issuer)
+		for i, name := range cert.Names {
+			cert.Names[i] = oneLine(name)
+		}
+	}
+	names := namesOfSite(site.Spec)
+	tab.State, tab.Now = state, tlsStates(state, err, names, s.now())
+	tab.Names, tab.Modes = nameRows(state, names), tlsModes
+	tab.Orders = slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return !n.Covered })
+	pause := checksPause
+	if state.Error != "" { // it waits for up to a day then, and says until when only as long as that is ahead
+		pause += day
+	}
+	// It only looks while a name is missing, so after a change of the site it can have been long ago.
+	changing := site.Status() == store.SiteWorking || s.now().Sub(site.Job.FinishedAt) < checksPause
+	tab.Stalled = !changing && state.Next.IsZero() && !state.Checked.IsZero() && s.now().Sub(state.Checked) > pause
+	switch {
+	case err != nil:
 		// Perhaps nothing may be sent, and nothing could be done with it anyway.
-		tab.Blocked = agentProblem(err) + " Nothing can be uploaded until it answers."
+		tab.Blocked = texts.Of("sites_tls.blocked_no_answer", "reason", aboutAgent(err))
+	case state.UploadsBlocked != "":
+		tab.Blocked = texts.Verbatim(state.UploadsBlocked)
+	}
+	switch up := state.Uploaded; {
+	case err != nil: // then nobody knows
+	case up == nil:
+		tab.Present = texts.Of("sites_tls.upload_none")
+	case !s.now().Before(up.NotAfter):
+		tab.Present = texts.Of("sites_tls.upload_expired", "time", up.NotAfter)
+	default:
+		tab.Present = texts.Of("sites_tls.upload_there", "time", up.NotAfter)
 	}
 	// After an upload whose outcome was unknown or could not be stored.
 	tab.Unstored = err == nil && state.Mode == api.TLSCustom && modeOf(site.Spec) != api.TLSCustom && site.Status() != store.SiteWorking
+	if tab.Chosen = modeName(modeOf(site.Spec)); err == nil && state.Mode != "" && state.Mode != modeOf(site.Spec) {
+		tab.Chosen = texts.Of("sites_tls.server_differs", "mode", tab.Chosen, "other", modeName(state.Mode))
+	}
 	switch {
 	case tab.Mode != "":
 	case tab.Unstored:
@@ -143,7 +301,7 @@ func (s *server) siteTLSPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderTLS(w, r, http.StatusOK, site, "", tlsTab{Uploaded: r.Form.Has("uploaded")})
+	return s.renderTLS(w, r, http.StatusOK, site, nil, tlsTab{Uploaded: r.Form.Has("uploaded")})
 }
 
 // siteTLSSummary is for the overview, which loads it separately, because the agent
@@ -154,9 +312,11 @@ func (s *server) siteTLSSummary(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
-	summary := summarizeTLS(state, err, s.now())
-	summary.Site = site.ID
-	return s.renderBlock(w, "sites_show", "tls-summary", summary)
+	view := struct {
+		States []tabState
+		Site   int64
+	}{tlsStates(state, err, namesOfSite(site.Spec), s.now()), site.ID}
+	return s.renderBlock(w, "sites_show", "tls-summary", view)
 }
 
 // orderCertificate has the agent look at the DNS and order a certificate if it can.
@@ -177,12 +337,12 @@ func (s *server) orderCertificate(w http.ResponseWriter, r *http.Request) error 
 func (s *server) refuseTLSForm(w http.ResponseWriter, r *http.Request, site store.Site, tab tlsTab) (refused bool, err error) {
 	switch {
 	case versionOf(r) != site.Version():
-		return true, s.renderTLS(w, r, http.StatusConflict, site, "This site was changed meanwhile, so nothing was done. This is its current state.", tlsTab{})
+		return true, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("sites_tls.site_changed"), tlsTab{})
 	case site.Status() == store.SiteWorking:
 		tab.Resend = true
-		return true, s.renderTLS(w, r, http.StatusConflict, site, busyNotice, tab)
+		return true, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("sites_tls.site_busy"), tab)
 	case s.lockReason(r.Context(), site) != "":
-		return true, s.renderTLS(w, r, http.StatusConflict, site, "", tab)
+		return true, s.renderTLS(w, r, http.StatusConflict, site, nil, tab)
 	}
 	return false, nil
 }
@@ -192,17 +352,17 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	tab := tlsTab{Mode: r.PostForm.Get("mode")}
+	tab := tlsTab{Mode: r.PostForm.Get("mode"), Choosing: true}
 	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
 		return err
 	}
-	refuse := func(reason string) error {
-		tab.Errors = map[string]string{"mode": reason}
-		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, "", tab)
+	refuse := func(reason texts.Text) error {
+		tab.Errors = map[string]texts.Text{"mode": reason}
+		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
 	i := slices.IndexFunc(tlsModes, func(m tlsMode) bool { return m.Value == tab.Mode })
 	if i < 0 {
-		return refuse("Choose what the site is to use.")
+		return refuse(texts.Of("sites_tls.choose"))
 	}
 	mode := tlsModes[i]
 	name, fingerprint := site.Spec.Domain.String(), ""
@@ -210,11 +370,11 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 		state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
 		switch {
 		case err != nil:
-			return refuse(agentProblem(err))
+			return refuse(aboutAgent(err))
 		case state.Uploaded == nil:
-			return refuse("There is no certificate of yours on the server. Upload one below. The site uses it then.")
+			return refuse(texts.Of("sites_tls.nothing_uploaded"))
 		case !s.now().Before(state.Uploaded.NotAfter):
-			return refuse("Your certificate on the server has expired, so browsers would refuse the site. Upload a new one below.")
+			return refuse(texts.Of("sites_tls.uploaded_expired"))
 		}
 		fingerprint = state.Uploaded.Fingerprint
 	}
@@ -248,7 +408,7 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 	if err != nil {
 		return "", false, err
 	}
-	tab := tlsTab{Typed: typedCertificate(r), Errors: map[string]string{}}
+	tab := tlsTab{Uploading: true, Typed: typedCertificate(r), Errors: map[string]texts.Text{}}
 	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
 		return "", false, err
 	}
@@ -259,31 +419,31 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 			return "", false, nil
 		}
 		tab.Opens, tab.Read = opens, questionID(description)
-		return "", false, s.renderTLS(w, r, http.StatusConflict, site, texts.InEnglish(texts.Of("common.also_opens")), tab)
+		return "", false, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
 	}
-	for field, missing := range map[string]string{"certificate": "Paste the certificate.", "key": "Paste the private key."} {
+	for field, missing := range map[string]texts.Text{"certificate": texts.Of("sites_tls.paste_certificate"), "key": texts.Of("sites_tls.paste_key")} {
 		if strings.TrimSpace(r.PostForm.Get(field)) == "" {
 			tab.Errors[field] = missing
 		}
 	}
 	if len(tab.Errors) > 0 {
-		return "", false, s.renderTLS(w, r, http.StatusUnprocessableEntity, site, "", tab)
+		return "", false, s.renderTLS(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
 	upload := api.TLSUpload{Domain: site.Spec.Domain, Certificate: r.PostForm.Get("certificate"), Key: r.PostForm.Get("key")}
 	res, err := callAgentWithin[api.TLSUploaded](r.Context(), s, uploadCheckTimeout, api.OpTLSCheck, upload)
 	var reported *rpc.Error
-	refused := func(status int, notice string) (string, bool, error) {
+	refused := func(status int, notice texts.Text) (string, bool, error) {
 		s.audit(r, visitOf(r).session.Login, api.OpTLSUpload, site.Spec.Domain.String(), "refused")
 		return "", false, s.renderTLS(w, r, status, site, notice, tab)
 	}
 	switch {
 	case errors.As(err, &reported):
-		return refused(http.StatusUnprocessableEntity, "The certificate was not accepted, and nothing was changed. Your code was not used. "+sentence(errors.New(reported.Message)))
+		return refused(http.StatusUnprocessableEntity, texts.Of("sites_tls.not_accepted", "reason", sentence(errors.New(reported.Message))))
 	case err != nil:
-		return "", false, s.renderTLS(w, r, http.StatusServiceUnavailable, site, "The server agent did not answer, so the certificate could not be checked and nothing was changed. Your code was not used. Try again in a moment.", tab)
+		return "", false, s.renderTLS(w, r, http.StatusServiceUnavailable, site, texts.Of("sites_tls.not_checked_no_answer"), tab)
 	case res.Refusal != "":
-		tab.Errors = map[string]string{res.Field: res.Refusal}
-		return refused(http.StatusUnprocessableEntity, "")
+		tab.Errors = map[string]texts.Text{res.Field: texts.Verbatim(res.Refusal)}
+		return refused(http.StatusUnprocessableEntity, nil)
 	}
 	return description, true, nil
 }
@@ -303,11 +463,13 @@ func (s *server) askUploadAgain(w http.ResponseWriter, r *http.Request, status i
 	if err != nil {
 		return err
 	}
-	tab := tlsTab{Typed: typedCertificate(r), CodeError: codeError, Errors: map[string]string{"key": "Paste the private key again."}}
+	tab := tlsTab{
+		Uploading: true, Typed: typedCertificate(r), CodeError: codeError, Errors: map[string]texts.Text{"key": texts.Of("sites_tls.paste_key_again")},
+	}
 	if opens, description := s.uploadOpens(r.Context(), site); len(opens) > 0 {
 		tab.Opens, tab.Read = opens, questionID(description)
 	}
-	return s.renderTLS(w, r, status, site, "", tab)
+	return s.renderTLS(w, r, status, site, nil, tab)
 }
 
 // uploadCertificate runs after prepareUpload and with a valid code. It gives a certificate and
@@ -320,7 +482,7 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 	}
 	upload := api.TLSUpload{Domain: site.Spec.Domain, Certificate: r.PostForm.Get("certificate"), Key: r.PostForm.Get("key")}
 	r.PostForm.Del("key")
-	tab := tlsTab{Typed: typedCertificate(r)}
+	tab := tlsTab{Uploading: true, Typed: typedCertificate(r)}
 	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
 		return err
 	}
@@ -332,19 +494,19 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 	switch {
 	case errors.As(err, &reported):
 		s.audit(r, login, api.OpTLSUpload, name, "refused")
-		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, "The certificate was not accepted, and the site has the one from before. "+sentence(errors.New(reported.Message)), tab)
+		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, texts.Of("sites_tls.kept_the_old_one", "reason", sentence(errors.New(reported.Message))), tab)
 	case errors.Is(err, rpc.ErrNotConnected):
 		s.Log.Warn("a certificate was not uploaded", "site", name, "error", err)
 		s.audit(r, login, api.OpTLSUpload, name, "not sent")
-		return s.renderTLS(w, r, http.StatusServiceUnavailable, site, "The panel cannot reach its agent, so nothing was changed. Try again in a moment.", tab)
+		return s.renderTLS(w, r, http.StatusServiceUnavailable, site, texts.Of("sites_tls.not_sent"), tab)
 	case err != nil:
 		s.Log.Warn("the outcome of an upload is unknown", "site", name, "error", err)
 		s.audit(r, login, api.OpTLSUpload, name, "unknown")
-		return s.renderTLS(w, r, http.StatusBadGateway, site, "The server agent did not answer in time, so it is not known yet whether the site uses the uploaded certificate. Load this page again in a minute: it shows the one in use.", tab)
+		return s.renderTLS(w, r, http.StatusBadGateway, site, texts.Of("sites_tls.maybe_in_use"), tab)
 	case res.Refusal != "":
 		s.audit(r, login, api.OpTLSUpload, name, "refused")
-		tab.Errors = map[string]string{res.Field: res.Refusal}
-		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, "", tab)
+		tab.Errors = map[string]texts.Text{res.Field: texts.Verbatim(res.Refusal)}
+		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
 	s.audit(r, login, api.OpTLSUpload, name, "ok, SHA-256 "+res.Certificate.Fingerprint)
 	if modeOf(site.Spec) == api.TLSCustom {
@@ -359,17 +521,17 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 		return s.siteJob(w, r, api.OpSiteApply, title, changed, nil)
 	}
 	s.audit(r, login, api.OpTLSUpload, name, "accepted, but not stored")
-	why := "the panel could not store that the site is to use it. The reason is in its log on the server."
+	why := texts.Of("sites_tls.accepted_not_stored")
 	switch {
 	case errors.Is(err, store.ErrSiteChanged):
-		why = "the site was changed meanwhile, so the panel has not stored that the site is to use it."
+		why = texts.Of("sites_tls.accepted_changed")
 	case errors.Is(err, store.ErrSiteBusy):
-		why = "another change of the site has not ended, so the panel has not stored that the site is to use it. That change may bring the previous certificate back."
+		why = texts.Of("sites_tls.accepted_busy")
 	default:
 		s.Log.Error("the mode of a certificate was not stored", "site", name, "error", err)
 	}
 	if site, err = s.siteOf(r); err != nil {
 		return err
 	}
-	return s.renderTLS(w, r, http.StatusConflict, site, "The certificate was accepted, but "+why+" Below is what the server uses now.", tlsTab{})
+	return s.renderTLS(w, r, http.StatusConflict, site, why, tlsTab{})
 }

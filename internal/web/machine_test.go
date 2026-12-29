@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -997,4 +998,31 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	look("a new server", "ｉｎ ａ ｆｅｗ ｍｉｎｕｔｅｓ")
 	p.updates = api.UpdatesList{}
 	look("never", "ｈａｓ ｎｏｔ ｌｏｏｋｅｄ")
+}
+
+// What the page says about an agent that does not answer is in its language as well.
+func TestARefusalOfTheServerPageIsInItsLanguage(t *testing.T) {
+	p := newServerPanel(t)
+	p.pages = loadPages(p.static, anotherLanguage(t))
+	for path, op := range map[string]string{"/server/updates/install": api.OpUpdatesList, "/server/files/repair": api.OpFileList, "/server/reboot": api.OpServerStatus} {
+		p.silent[op] = true
+		page := p.post(path, "finish", "yes")
+		notices := 0
+		for n := range page.nodes() {
+			if has(n, "data-notice") {
+				notices++
+				var b strings.Builder
+				if err := html.Render(&b, n); err != nil {
+					t.Fatal(err)
+				}
+				if found := englishOn(response{body: b.String()}); len(found) > 0 {
+					t.Errorf("%s: in English: %q", path, found)
+				}
+			}
+		}
+		if page.StatusCode != http.StatusServiceUnavailable || notices != 1 {
+			t.Errorf("%s: %d with %d notices", path, page.StatusCode, notices)
+		}
+		p.silent[op] = false
+	}
 }

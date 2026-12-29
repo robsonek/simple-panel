@@ -555,7 +555,7 @@ func (a *Agent) sayStillOpen(ctx context.Context, deleted []api.FirewallRule, fi
 			p(fmt.Sprintf("Port %s/%s can still be reached, at least by some, because of another rule: %s", r.Port, r.Proto, entries[i].Text))
 		}
 		if incoming == "allow" {
-			p(fmt.Sprintf("The firewall lets in every connection that no rule is about, so port %s/%s can still be reached. To change that, run on the server: sudo ufw default deny incoming", r.Port, r.Proto))
+			p(fmt.Sprintf("The firewall lets in every connection that no rule is about, so port %s/%s can still be reached. To change that, run on the server: sudo simple-panel setup", r.Port, r.Proto))
 		}
 	}
 }

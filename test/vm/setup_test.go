@@ -37,6 +37,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // The namespace "outside" is a computer on the network of this server, with
@@ -1128,7 +1129,7 @@ func sshClient(t *testing.T, from, target string, by proof, command string, opti
 		args = append(args, "-i", by.key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes")
 	} else {
 		answer := filepath.Join(t.TempDir(), "askpass")
-		if err := os.WriteFile(answer, []byte("#!/bin/sh\necho '"+by.password+"'\n"), 0o700); err != nil {
+		if err := sysruntest.WriteProgram(answer, []byte("#!/bin/sh\necho '"+by.password+"'\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		args = append(args, "-o", "PubkeyAuthentication=no", "-o", fmt.Sprintf("NumberOfPasswordPrompts=%d", max(by.tries, 1)))

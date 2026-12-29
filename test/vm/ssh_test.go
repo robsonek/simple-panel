@@ -910,7 +910,7 @@ func checkLoginInProgress(t *testing.T, a api.SiteSpec, public string) {
 	defer os.WriteFile(pam, original, 0o644)
 	needBackups(t) // not in the middle of the deletion
 	// The deletion makes a last backup first, during which the login may still go on.
-	if err := os.WriteFile(delay, []byte("#!/bin/sh\nfor i in $(seq 300); do [ -e "+slow+" ] || break; sleep 0.1; done\n"), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(delay, []byte("#!/bin/sh\nfor i in $(seq 300); do [ -e "+slow+" ] || break; sleep 0.1; done\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// Before pam_systemd puts the session into its slice.
