@@ -1,0 +1,28 @@
+{
+  "title": "Logi",
+  "log": "Log",
+  "requests": "Żądania",
+  "nginx": "Błędy nginx",
+  "php": "PHP",
+  "cron": "Zadania crona, ostatnie uruchomienie",
+  "contains": "Tylko wiersze z tym tekstem",
+  "contains_hint": "Wielkość liter ma znaczenie.",
+  "too_long": {"one": "Wpisz najwyżej {n} znak.", "few": "Wpisz najwyżej {n} znaki.", "many": "Wpisz najwyżej {n} znaków.", "other": "Wpisz najwyżej {n} znaku."},
+  "how_many": "Liczba wierszy",
+  "refresh": "Odśwież",
+  "older": "Najnowszy wiersz jest na końcu. Ze starszych plików przeszukiwany jest tu tylko najnowszy. Wszystkie są w `{dir}`, użytkownik tej witryny ma do nich dostęp przez [SFTP](ssh).",
+
+  "refreshes": "Odświeżaj co 5 sekund",
+  "text_of_log": "Treść logu",
+  "job": "Zadanie {number}",
+  "not_read": "{reason} Nie udało się odczytać logu.",
+  "not_all": "Przeszukana została tylko część logu, bo z całym trwałoby to za długo.",
+  "older_left_out": "Starsze wiersze zostały pominięte, bo z długiego logu widać tu tylko koniec.",
+  "unreadable": "Nie wiadomo, czy udało się odczytać cały log, więc czegoś może tu brakować.",
+  "signs": "Znaki takie jak ␛ zastępują znaki sterujące, których nie da się wyszukać.",
+  "lines": {"one": "{n} wiersz", "few": "{n} wiersze", "many": "{n} wierszy", "other": "{n} wiersza"},
+  "no_match": "Żaden wiersz nie zawiera tego tekstu.",
+  "no_match_there": "W przeszukanej części żaden wiersz nie zawiera tego tekstu.",
+  "empty": "Log jest pusty.",
+  "nothing_there": "W tej części nic nie ma."
+}

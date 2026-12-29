@@ -7,12 +7,12 @@ import "embed"
 // Files has every page by its name. What is only for developers is not here, so a new page has to
 // be added to this list, and to the contents in internal/docs.
 //
-// The pages of all other languages are one more line, which comes with the first of them, because go
-// refuses a pattern without a file: //go:embed */*.md */translated.json
+// The last line has the pages of all other languages.
 //
 //go:embed README.md installation.md access.md
 //go:embed sites.md php.md databases.md redis.md certificates.md ssh.md cron.md programs.md logs.md
 //go:embed wordpress.md laravel.md deployment.md
 //go:embed backups.md recovery.md
 //go:embed server.md notifications.md status.md firewall.md own-settings.md security.md php-without-sury.md
+//go:embed */*.md */translated.json
 var Files embed.FS

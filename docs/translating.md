@@ -106,9 +106,9 @@ The pages of the documentation are in `docs/`, and those of a language in a dire
 
 1. Translate the pages one by one, under the same names. `README.md` is the overview.
 2. Run `make translated-docs TAG=de`. It says which pages are missing and what is wrong with the others.
-3. When a page is done, run `make translated-docs TAG=de DONE=backups`, with several names as `DONE="backups sites"`. That notes in `docs/de/translated.json` from which English page yours was made. Never write into that file yourself. `DONE=all` notes every page that is not noted yet.
+3. When a page is done, run `make translated-docs TAG=de DONE=backups`, with several names as `DONE="backups sites"`. That notes in `docs/de/translated.json` from which English page yours was made. Never write into that file yourself. `DONE=all` notes every page that is not noted yet. Note your pages before you pull a newer version: the note is about the English pages as they are on your computer at that moment.
 
-**These are the same as in the English page, in the same order:** the headings with their level, and below each heading the blocks of code, the numbered lists, and the rows and columns of tables. Comments in a block of code can be translated. Commands, paths and settings within a sentence stay as they are. If a part of your page has more or fewer paragraphs or items of a list than the English one, the command says so. That can be right, but something may be missing.
+**These are the same as in the English page, in the same order:** the headings with their level, and below each heading the blocks of code, the numbered lists, and the rows and columns of tables. Comments in a block of code can be translated, where nothing else can be meant: not within quotation marks, and not below the beginning of a here-document. Commands, paths and settings within a sentence stay as they are. If a part of your page has more or fewer paragraphs or items of a list than the English one, the command says so. That can be right, but something may be missing.
 
 **Links stay as they are,** also what stands after the `#`: `[Eine Website wiederherstellen](backups.md#restoring-a-site)`. The headings of your page get the anchors of the English ones, the first the first one and so on. So a link leads to the same place in every language. GitHub does not know that: if you look at your page there, a link with a `#` leads to the top of the other page.
 
@@ -124,7 +124,7 @@ If your page has a command, a path, a setting, an address or a bold name that is
 
 ### When an English page gets another name or goes
 
-No translation has to be changed for that. Links to the old name become plain text in the translations, and `make translated-docs TAG=de` names the file that is left over.
+No translation has to be changed for that. Links to the old name become plain text in the translations that are behind, and `make translated-docs TAG=de` names the file that is left over.
 
 - **The page has another name:** until somebody renames the translation too, readers get the English page. To keep the translation, run `git mv docs/de/redis.md docs/de/valkey.md` for each language, and change the name of the page in its `translated.json`. This is the only change there by hand.
 - **The page is gone:** delete the file of each language as well, now or later.

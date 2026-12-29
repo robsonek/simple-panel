@@ -86,6 +86,8 @@ The program has to end properly when it gets the signal `SIGTERM`. `queue:work` 
 
 How the command starts the program does not matter. After `cd current &&`, with more commands behind it, in a loop, in a pipe or with `flock`, the signal still goes to the program and not to the shell around it. What would come after it in the command is not run then. Only a command with a `trap` for `TERM` of its own has to pass the signal on to the program itself, or the program works on until its time is over, and is then cut off.
 
+If your program is a `bash` script with such a `trap`, leave the `trap` out and start the real program in its last line with `exec`, or have the script run by `sh` instead of `bash`, if it needs nothing that only `bash` has. `bash` itself can lose the signal if it comes right before a `$(...)`, and then the script works on until its time is over.
+
 ## What the states mean
 
 If several things are true, the worst comes first, and how the program runs stands beside it, for example "Other settings, Running".

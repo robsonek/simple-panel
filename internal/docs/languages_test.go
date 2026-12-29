@@ -202,6 +202,139 @@ func TestCommandsThatHaveChangedAreNeverShown(t *testing.T) {
 	}
 }
 
+// In a page that is behind, a link that was right when it was made can lead nowhere now. Any other one that leads nowhere is a mistake.
+func TestALinkThatNeverWasRightIsAMistake(t *testing.T) {
+	for to, want := range map[string]string{
+		"b.md#gone":     `<a href="/docs/b">`, // the heading is gone since
+		"gone.md":       "Zobacz x.",          // the page is gone since
+		"gone.md#gone":  "Zobacz x.",
+		"#old":          `<a href="/docs/a">`,
+		"b.md":          `<a href="/docs/b">`,
+		"b.md#here":     `<a href="/docs/b#here">`, // it is new
+		"bb.md":         "",
+		"gone.md#other": "",
+		"b.md#gon":      "",
+		"#od":           "",
+		"../b.md":       "",
+	} {
+		files := fstest.MapFS{
+			"a.md":    {Data: []byte("# A\n\n## Old\n\n[a](b.md#gone) [b](gone.md) [c](gone.md#gone) [d](#old)")},
+			"b.md":    {Data: []byte("# B\n\n## Gone")},
+			"gone.md": {Data: []byte("# G\n\n## Gone")},
+			"pl/a.md": {Data: []byte("# Ą\n\n## Stare\n\n[a](b.md#gone) [b](gone.md) [c](gone.md#gone) [d](#old)")},
+		}
+		three := []chapter{{texts.Of("docs.chapter_sites"), []string{"a.md", "b.md", "gone.md"}}}
+		p, err := look(files, three, polish(t), []string{"a.md"})
+		if err != nil || len(p.Wrong) > 0 {
+			t.Fatal(err, p.Wrong)
+		}
+		files["pl/"+NotesFile] = &fstest.MapFile{Data: p.Notes}
+		delete(files, "gone.md")
+		files["a.md"] = &fstest.MapFile{Data: []byte("# A\n\n## New\n\n[b](b.md)")}
+		files["b.md"] = &fstest.MapFile{Data: []byte("# B\n\n## Here")}
+		files["pl/a.md"] = &fstest.MapFile{Data: []byte("# Ą\n\n## Stare\n\nZobacz [x](" + to + ").")}
+		d, err := inPolish(t, files)
+		p, wrong := look(files, twoPages, polish(t), nil)
+		if wrong != nil {
+			t.Fatal(wrong)
+		}
+		if to == "#old" { // which the translation still has
+			want = `<a href="/docs/a#old">`
+		}
+		a := d.Page("a")
+		if want != "" && (err != nil || len(p.Wrong) > 0 || a.Language != "pl" || !strings.Contains(string(a.HTML), want)) {
+			t.Errorf("%s: %v, %v, %s", to, err, p.Wrong, a.HTML)
+		}
+		if want == "" && (err == nil || a.Language != "en" || !strings.Contains(inOneLine(p.Wrong), "pl/a.md: the") && !strings.Contains(inOneLine(p.Wrong), "pl/a.md: there is no page for the link to")) {
+			t.Errorf("%s: %v, %v, in %s", to, err, p.Wrong, a.Language)
+		}
+	}
+}
+
+// A translation that cannot be shown takes the anchors with it that only it still had, also for pages before it, and for one that then
+// cannot be shown either.
+func TestNoLinkKeepsAnAnchorThatIsGone(t *testing.T) {
+	names := []string{"a.md", "b.md", "c.md"}
+	three := []chapter{{texts.Of("docs.chapter_sites"), names}}
+	files := fstest.MapFS{
+		"a.md":    {Data: []byte("# A\n\n[c](c.md#old)")},
+		"b.md":    {Data: []byte("# B\n\n## Old")},
+		"c.md":    {Data: []byte("# C\n\n## Old")},
+		"pl/a.md": {Data: []byte("# Ą\n\n[c](c.md#old)")},
+		"pl/b.md": {Data: []byte("# Be\n\n## Stare")},
+		"pl/c.md": {Data: []byte("# Ce\n\n## Stare")},
+	}
+	p, err := look(files, three, polish(t), names)
+	if err != nil || len(p.Wrong) > 0 {
+		t.Fatal(err, p.Wrong)
+	}
+	files["pl/"+NotesFile] = &fstest.MapFile{Data: p.Notes}
+	files["a.md"] = &fstest.MapFile{Data: []byte("# A\n\nNew.")}
+	files["b.md"] = &fstest.MapFile{Data: []byte("# B\n\n## New")}
+	files["c.md"] = &fstest.MapFile{Data: []byte("# C\n\n## New")}
+	files["pl/b.md"] = &fstest.MapFile{Data: []byte("# Be\n\n## Stare\n\n[c](c.md#old)")} // which it did not have
+	page := func(name string) *Page {
+		t.Helper()
+		d, err := load(files, three, polish(t), inPanel)
+		if (err == nil) != (files["pl/c.md"].Data[2] == 'C') {
+			t.Fatal(err)
+		}
+		return d.Page(name)
+	}
+	if a, b := page("a"), page("b"); !strings.Contains(string(a.HTML), `"/docs/c#old"`) || !strings.Contains(string(b.HTML), `"/docs/c#old"`) {
+		t.Errorf("as long as the translation has the heading: %s, %s", a.HTML, b.HTML)
+	}
+	files["pl/c.md"] = &fstest.MapFile{Data: []byte("# <b>Ce\n\n## Stare")}
+	if a, b, c := page("a"), page("b"), page("c"); c.Language != "en" || a.Language != "pl" || !strings.Contains(string(a.HTML), `"/docs/c"`) || b.Language != "en" {
+		t.Errorf("a link to a heading that is gone: %s, %s in %s, %s", a.HTML, b.HTML, b.Language, c.HTML)
+	}
+}
+
+// What cannot be told from a command counts as a part of it.
+func TestOnlyCertainCommentsAreLeftOut(t *testing.T) {
+	for name, tt := range map[string]struct {
+		language, one, other string
+		same                 bool
+	}{
+		"alone":                         {"sh", "# old\nls", "# new\nls", true},
+		"after a command":               {"sh", "ls  # old", "ls  # new", true},
+		"with an apostrophe":            {"sh", "# it's\nls 'a' # b", "# its\nls 'a' # c", true},
+		"behind quotation marks":        {"sh", `ls "a" 'b' # old`, `ls "a" 'b' # new`, true},
+		"another command":               {"sh", "ls # x", "rm # x", false},
+		"within quotation marks":        {"sh", `grep " # old" config`, `grep " # new" config`, false},
+		"within single ones":            {"sh", "grep ' # old' config", "grep ' # new' config", false},
+		"one kind within the other":     {"sh", `echo "it's # old"`, `echo "it's # new"`, false},
+		"an escaped mark":               {"sh", `echo "a\" # old"`, `echo "a\" # new"`, false},
+		"in the second line of a word":  {"sh", "echo 'a\n# old\n'", "echo 'a\n# new\n'", false},
+		"in a here-document":            {"sh", "cat <<E\n# old\nE", "cat <<E\n# new\nE", false},
+		"in a command within a word":    {"sh", `echo "$(echo "a # old")"`, `echo "$(echo "a # new")"`, false},
+		"after a backslash":             {"sh", "echo \\\n# old", "echo \\\n# new", false},
+		"an address":                    {"sh", "curl http://a // old", "curl http://a // new", false},
+		"without a space":               {"sh", "ls #old", "ls #new", false},
+		"which program":                 {"sh", "#!/bin/sh", "#!/bin/ksh", false},
+		"PHP":                           {"php", "// old\n$a = 1; # old\nuse A\\B;\n// old", "// new\n$a = 1; # new\nuse A\\B;\n// new", true},
+		"PHP, within quotation marks":   {"php", "$a = 'it\\'s // old';", "$a = 'it\\'s // new';", false},
+		"PHP, below a block of comment": {"php", "/* it's */ $a = 'x // old';", "/* it's */ $a = 'x // new';", false},
+		"ini":                           {"ini", "; old\na = b", "; new\na = b", true},
+		"ini, after a value":            {"ini", "a = b ; old", "a = b ; new", false},
+		"nginx":                         {"nginx", "return 301; # old", "return 301; # new", true},
+		"text":                          {"text", "a # old", "a # new", false},
+		"no language":                   {"", "# old", "# new", false},
+	} {
+		page := func(code string) *Page {
+			p, err := parse(texts.English(), "a.md", []byte("# A\n\n```"+tt.language+"\n"+code+"\n```\n"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+		wrong, _ := differences(page(tt.one), page(tt.other))
+		if (len(wrong) == 0) != tt.same {
+			t.Errorf("%s: %q and %q: %q", name, tt.one, tt.other, wrong)
+		}
+	}
+}
+
 func TestATranslationWithAMistakeIsShownInEnglish(t *testing.T) {
 	for name, tt := range map[string]struct{ page, want string }{
 		"another heading": {"# Ą\n\n## B\n\n## C", "pl/a.md: it has 3 headings, and the English page that it was made from 2"},
