@@ -40,9 +40,7 @@ var templateData = map[string]any{
 	"nginx.service":       map[string]any{},
 	"panel.conf":          map[string]any{},
 	"mariadb.service":     nil,
-	"fail2ban-gate.conf":  nil,
 	"fail2ban-jails.conf": map[string]any{},
-	"fail2ban-login.conf": nil,
 	"sandbox":             nil, // only has definitions for others
 }
 
@@ -96,9 +94,8 @@ var inserted = []struct{ data, fields, why string }{
 	{"nginx.conf", "Resolvers", "addresses that netip has parsed, see NameServers"},
 	{"nginx.service", "Conf", constant},
 	{"panel.conf", "Domain", "an ident.Domain"},
-	{"panel.conf", "Certificate AccessLog GateLog AllowListPattern Passwords Socket ACMEDir", constant},
-	{"fail2ban-jails.conf", "AllPorts", "numbers"},
-	{"fail2ban-jails.conf", "GateLog PanelPort", constant},
+	{"panel.conf", "Certificate AccessLog AllowListPattern Passwords Socket ACMEDir", constant},
+	{"fail2ban-jails.conf", "Ports", "numbers"},
 }
 
 // A value with a line break or a semicolon in it could add directives to a file that systemd or nginx reads as root, and

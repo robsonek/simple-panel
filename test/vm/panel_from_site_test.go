@@ -104,12 +104,14 @@ func TestSetupPanelFromInsideASite(t *testing.T) {
 			if err == nil && strings.Contains(a.body, "<form") {
 				t.Fatalf("the panel answers through a proxy to %s", target)
 			}
-			return err == nil && strings.Contains(a.body, "does not answer this server itself")
+			// The request has the name of the site, so nginx refuses it before the panel does.
+			return err == nil && (a.status == 421 && strings.Contains(a.body, "not the address of the panel") || strings.Contains(a.body, "does not answer this server itself"))
 		})
 	}
 
 	// The panel starts and has no agent to ask. It answers nobody, until it knows.
 	output(t, "/usr/bin/systemctl", "stop", agentSock, agentUnit)
+	output(t, "/usr/bin/systemctl", "mask", "--runtime", agentSock, agentUnit) // the panel would start them
 	output(t, "/usr/bin/systemctl", "restart", serveUnit)
 	outside("without the agent", 503)
 	if got := php(t, open, ask(name, serverIP, second, "/login")); !strings.Contains(got, "status 503") {
@@ -119,6 +121,7 @@ func TestSetupPanelFromInsideASite(t *testing.T) {
 	if !strings.Contains(refusedAtOnce, "status 403") {
 		t.Errorf("without the agent, at its own address: %s", refusedAtOnce)
 	}
+	output(t, "/usr/bin/systemctl", "unmask", "--runtime", agentSock, agentUnit)
 	output(t, "/usr/bin/systemctl", "start", agentSock, agentUnit)
 	outside("with the agent again", 200)
 

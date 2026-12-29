@@ -42,18 +42,21 @@ func localRoutes(data []byte) ([]netip.Prefix, error) {
 		if m.Header.Type != syscall.RTM_NEWROUTE || len(m.Data) < syscall.SizeofRtMsg || m.Data[7] != syscall.RTN_LOCAL {
 			continue
 		}
-		attributes, err := syscall.ParseNetlinkRouteAttr(&m)
-		if err != nil {
-			return nil, fmt.Errorf("the local routes: %w", err)
-		}
-		for _, attribute := range attributes {
-			if attribute.Attr.Type != syscall.RTA_DST {
+		// The function of syscall for the attributes panics if the last one is not filled up.
+		for rest := m.Data[syscall.SizeofRtMsg:]; len(rest) >= syscall.SizeofRtAttr; {
+			length := int(binary.NativeEndian.Uint16(rest))
+			if length < syscall.SizeofRtAttr || length > len(rest) {
+				return nil, errors.New("the local routes: an attribute is cut off")
+			}
+			kind, value := binary.NativeEndian.Uint16(rest[2:]), rest[syscall.SizeofRtAttr:length]
+			rest = rest[min((length+3)&^3, len(rest)):]
+			if kind != syscall.RTA_DST {
 				continue
 			}
-			address, ok := netip.AddrFromSlice(attribute.Value)
+			address, ok := netip.AddrFromSlice(value)
 			network := netip.PrefixFrom(address, int(m.Data[1]))
 			if !ok || !network.IsValid() {
-				return nil, fmt.Errorf("the local routes: one leads to %x/%d", attribute.Value, m.Data[1])
+				return nil, fmt.Errorf("the local routes: one leads to %x/%d", value, m.Data[1])
 			}
 			own = append(own, network.Masked())
 		}
