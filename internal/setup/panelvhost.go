@@ -53,7 +53,7 @@ func (s *Setup) panel(ctx context.Context) error {
 			return err
 		}
 	}
-	return s.exclusively(ctx, s.run, func() error {
+	err = s.exclusively(ctx, s.run, func() error {
 		conf := s.panelHost()
 		if err := s.panelFiles(); err != nil {
 			return err
@@ -85,6 +85,10 @@ func (s *Setup) panel(ctx context.Context) error {
 		s.tellReplaced(byHand)
 		return s.done(panelPart)
 	})
+	if err != nil {
+		return err
+	}
+	return s.closeFormerPanel(ctx)
 }
 
 func (s *Setup) panelHost() []byte {
@@ -336,10 +340,16 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 		return 0, err
 	}
 	res.Body.Close()
+	return panelStatus(res), nil
+}
+
+// panelStatus is the status of an answer to requestPanel. If the panel itself refuses this server, nginx has let the request
+// through, which is all that can be seen from here.
+func panelStatus(res *http.Response) int {
 	if res.StatusCode == http.StatusForbidden && res.Header.Get(api.FromHereHeader) != "" {
-		return http.StatusOK, nil // nginx has let it through, and the panel only refuses where it comes from
+		return http.StatusOK
 	}
-	return res.StatusCode, nil
+	return res.StatusCode
 }
 
 // requestSocket asks the panel itself for its login page, in the way of nginx, and returns

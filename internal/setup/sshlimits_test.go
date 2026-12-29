@@ -684,6 +684,9 @@ func TestLimitedPortsOfTheServerAreNotOpened(t *testing.T) {
 				if everybody := !slices.Contains([]string{"port 443", "port 443, only TCP", "port 443, denied in a list", "an application"}, name); strings.Contains(out, "Everybody can reach its sign-in") != everybody {
 					t.Errorf("%s, who reaches the panel:\n%s", when, out)
 				}
+				if n := strings.Count(out, " at port 443, because of"); n > 1 && name != "port 443, denied in a list" { // which only closes TCP, so UDP has other rules
+					t.Errorf("%s: a limit is named %d times:\n%s", when, n, out)
+				}
 				for rule := range strings.Lines(tt.rules) {
 					if text := strings.TrimSpace(rule); !slices.Contains(h.rules, rule) || strings.HasPrefix(tt.rules, rule) && h.halves[text] != tt.half {
 						t.Errorf("%s: %q was changed: %q %q", when, rule, h.rules, h.halves)

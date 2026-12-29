@@ -60,7 +60,7 @@ func (s *Setup) nameSSHDoubts(ctx context.Context) error {
 // for some people, or returns "".
 func webLimit(present firewall.Rules, port string) string {
 	what := "the websites"
-	if port == "443/tcp" {
+	if strings.HasPrefix(port, "443/") { // the same words for both, so that a rule about both is named once
 		what = "the websites and the panel"
 	}
 	return present.Web(port).Limit(what, port)

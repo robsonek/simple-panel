@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/notify"
@@ -297,6 +299,35 @@ func (h *host) killedAt() (line string) {
 	h.mustSetup(answers())
 	h.t.Error("the setup was not killed")
 	return ""
+}
+
+// Without its new virtual host the panel may still be where it was, and the way there has to stay.
+func TestTheFormerPortStaysUntilThePanelHasMoved(t *testing.T) {
+	h := ready(t)
+	h.rules = append(h.rules, "ufw allow 8443/tcp comment 'simple-panel: panel'\n")
+	h.write(panelConf, "# of an earlier version\n")
+	h.fail["nginx -t"] = "broken"
+	if err := h.setup(answers()); err == nil || !strings.Contains(strings.Join(h.rules, ""), "simple-panel: panel") {
+		t.Errorf("%v, rules %q", err, h.rules)
+	}
+	delete(h.fail, "nginx -t")
+	h.mustSetup(answers())
+	if strings.Contains(strings.Join(h.rules, ""), "8443") {
+		t.Errorf("rules %q", h.rules)
+	}
+}
+
+func TestTheRefusalOfThePanelCountsAsAnAnswer(t *testing.T) {
+	refused := http.Header{api.FromHereHeader: {"refused"}}
+	for _, c := range []struct {
+		status int
+		header http.Header
+		want   int
+	}{{403, refused, 200}, {403, nil, 403}, {401, nil, 401}, {200, nil, 200}, {503, refused, 503}} {
+		if got := panelStatus(&http.Response{StatusCode: c.status, Header: c.header}); got != c.want {
+			t.Errorf("%d %v: %d, want %d", c.status, c.header, got, c.want)
+		}
+	}
 }
 
 func TestAnswersCanChangeUntilTheSetupHasFinished(t *testing.T) {
@@ -720,6 +751,10 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			all := strings.Join(h.rules, "")
 			return !strings.Contains(all, "simple-panel: panel") && strings.Contains(all, "8443/tcp comment 'mine'")
 		})},
+		"the panel is still at the port of an earlier version": {func(h *host) {
+			h.rules = append(h.rules, "ufw allow 8443/tcp comment 'simple-panel: panel'\n")
+			h.listen("00000000:20FB", "nginx", 4711)
+		}, kept(func(h *host) bool { return strings.Contains(strings.Join(h.rules, ""), "simple-panel: panel") }, "still opens port 8443", "because nginx listens there")},
 		"a rule is only in the file": {func(h *host) { h.unloaded = map[string]bool{"ufw allow 443/tcp": true} }, repaired(func(h *host) bool { return len(h.unloaded) == 0 })},
 		"the kernel refuses a rule":  {func(h *host) { h.unloaded, h.deadRules = map[string]bool{"ufw allow 443/tcp": true}, true }, named("port 443/tcp is open in the files of the firewall and closed in the kernel for IPv4")},
 		"ufw.service is disabled":    {func(h *host) { h.enabled["ufw.service"] = "disabled" }, left("ufw.service", "every port is open after the next start")},

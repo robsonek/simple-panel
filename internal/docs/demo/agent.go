@@ -373,7 +373,7 @@ func (a *agent) firewall() (api.FirewallStatus, error) {
 		Fixed: []api.FixedPort{
 			{Port: "22", Proto: "tcp", Purpose: "SSH", Open: true},
 			{Port: "80", Proto: "tcp", Purpose: "Websites", Open: true},
-			{Port: "443", Proto: "tcp", Purpose: "Websites", Open: true},
+			{Port: "443", Proto: "tcp", Purpose: "Websites and the panel", Open: true},
 			{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3", Open: true},
 		},
 		Services: []api.Service{
