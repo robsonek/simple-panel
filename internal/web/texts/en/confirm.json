@@ -1,0 +1,6 @@
+{
+  "changed": "What this does has changed since you have read it. Read it again, and then confirm it.",
+  "changed_code_unused": "What this does has changed since you have read it. Read it again, and then confirm it. Your code was not used.",
+  "passkey_refused": "The panel does not accept this passkey here. Try it once more, or enter a code.",
+  "wrong_code": "Wrong code. Each code works once, so wait for a new one if you have just used it."
+}

@@ -1,97 +1,144 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
-<p class="lead-text">You are signed in as <strong>{{.Session.Login}}</strong>.</p>
-{{with .Data.Passkeys.Note}}{{template "alert" (args "kind" "success" "text" .)}}{{end}}
-{{with .Data.Passkeys.Problem}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
-<div class="narrow">
-{{if .Data.Changed}}{{template "alert" (args "kind" "success" "text" "Password changed. Your other sessions were signed out.")}}{{end}}
-<form class="card card-body" method="post" action="/account/password">
-  <h2>Change password</h2>
-  {{with .Data.Error}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
-  {{/* Tells password managers which entry to update. */ -}}
-  <input type="text" name="username" value="{{.Session.Login}}" autocomplete="username" readonly hidden>
-  {{template "field" (args "name" "current" "label" "Current password" "password" true "autocomplete" "current-password")}}
-  {{template "new-password" .Data.Errors}}
-  {{template "field" (args "name" "code" "label" "Authentication code" "code" true "autocomplete" "one-time-code"
-    "hint" codeHint)}}
-  <div><button class="btn btn-primary">Change password</button></div>
-  {{template "confirm-passkey" $}}
-</form>
-<form class="card card-body" method="post" action="/logout">
-  <h2>Sign out</h2>
-  <p>Ends the session in this browser. An unused session ends by itself after one hour.</p>
-  <div><button class="btn">Sign out</button></div>
-</form>
+<h1>{{say .Title}}</h1>
+{{with .Data -}}
+{{$page := . -}}
+{{with .Note}}{{template "alert" (args "kind" "success" "text" .)}}{{end}}
+{{with .Passkeys.Problem}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
+{{range .Passkeys.Rows}}{{if not .CopiedAt.IsZero -}}
+<div class="alert alert-danger notice" role="alert">
+  <p class="notice-text mb-0">{{text "account.copied" "name" .Name "time" .CopiedAt}}</p>
+  {{template "remove-passkey" .}}
 </div>
-{{with .Data.Passkeys -}}
-<section class="card form-card mt-3" aria-labelledby="passkeys-title">
+{{end}}{{end -}}
+{{if not .Codes -}}
+<div class="alert alert-warning" role="status"><p class="mb-0">{{text "account.no_codes" "login" $.Session.Login}}</p></div>
+{{end -}}
+<section class="card form-card mb-3" aria-labelledby="you-title">
   <div class="card-body">
-    <h2 id="passkeys-title">Your passkeys</h2>
-    <p>With a passkey you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code, and confirm what the panel asks a code for. The browser still asks for the password in front of the panel. Your password, the codes and the recovery codes go on working.</p>
-    {{if .Rows}}<p class="mb-0">If you do not know one of these, remove it, and <a href="{{docs "access.md#a-passkey-that-you-do-not-know"}}">read what else to do</a>. A new password does not remove passkeys.</p>{{end}}
+    <h2 id="you-title">{{text "account.you"}}</h2>
+    <ul class="rows">
+      <li>
+        <div class="row-line">
+          <span>{{text "account.login"}}</span>
+          <div class="fact">{{$.Session.Login}}</div>
+          <form method="post" action="/logout"><button class="btn btn-sm">{{text "account.sign_out"}}</button></form>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>{{text "account.other_sessions"}}</span>
+          <div class="fact">{{with .OtherSessions}}{{text "account.sessions_open" "n" . "password" "#change-password"}}{{else}}{{text "account.no_sessions"}}{{end}}</div>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>{{text "account.recovery_codes"}}</span>
+          <div class="fact">
+            {{- if .FewCodes}}{{template "status-label" (args "Label" .CodesLeft "Class" "status-orange")}} <a href="{{docs "access.md#new-recovery-codes"}}">{{text "account.new_codes"}}</a>
+            {{- else}}<span>{{say .CodesLeft}}</span>{{template "dot"}}<span class="quiet">{{text "account.codes_hint"}}</span>{{end}}</div>
+        </div>
+      </li>
+      <li id="change-password">
+        <details class="fold-row"{{if .PasswordOpen}} open{{end}}>
+          <summary><span class="row-line"><span>{{text "account.password"}}</span> <span class="fact quiet">{{text "account.password_does"}}</span> <span class="btn btn-sm">{{text "account.change"}}</span></span></summary>
+          <form method="post" action="/account/password">
+            {{with .Error}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
+            {{/* Tells password managers which entry to update. */ -}}
+            <input type="text" name="username" value="{{$.Session.Login}}" autocomplete="username" readonly hidden>
+            {{template "field" (args "name" "current" "label" (text "account.current_password") "password" true "autocomplete" "current-password")}}
+            {{template "new-password" .Errors}}
+            {{template "field" (args "name" "code" "label" (text "common.authentication_code") "code" true "autocomplete" "one-time-code" "hint" codeHint)}}
+            <button class="btn btn-primary">{{text "account.change_password"}}</button>
+            {{template "confirm-passkey" $}}
+          </form>
+        </details>
+      </li>
+    </ul>
   </div>
-  {{if .Rows -}}
-  <ul class="entries">
-    {{range .Rows -}}
-    <li>
-      <strong class="entry-title">{{.Name}}</strong>{{if not .CopiedAt.IsZero}} {{template "status-label" (args "Label" "There may be a copy" "Class" "status-red")}}{{end}}{{if ne .Domain $.Data.Passkeys.Domain}} {{template "status-label" (args "Label" "Does not work here" "Class" "status-orange")}}{{end}}
-      <dl class="facts">
-        <div><dt>Works at</dt><dd>{{.Domain}}</dd></div>
-        <div><dt>Kept</dt><dd>{{if .BackedUp}}On several devices{{else}}On one device{{end}}</dd></div>
-        <div><dt>Added</dt><dd>{{template "time" .CreatedAt}}</dd></div>
-        <div><dt>Last used</dt><dd>{{if .LastUsedAt.IsZero}}Never{{else}}{{template "time" .LastUsedAt}}{{end}}</dd></div>
-      </dl>
-      {{if not .CopiedAt.IsZero}}<p>On {{template "time" .CopiedAt}}, it signed without counting up. Somebody may have a copy of it. Remove it, and add another one with another key.</p>{{end}}
-      <div class="entry-actions">
-        <form method="post" action="/account/passkeys/{{.ID}}/remove"><button class="btn btn-sm">Remove<span class="visually-hidden">: {{.Name}}</span></button></form>
-      </div>
-    </li>
-    {{end -}}
-  </ul>
-  {{- end}}
 </section>
-<section class="card form-card mt-3" aria-labelledby="new-passkey-title">
+{{with .Passkeys -}}
+<section class="card form-card mb-3" aria-labelledby="passkeys-title">
   <div class="card-body">
-    <h2 id="new-passkey-title">Add a passkey</h2>
-    {{if .Domain -}}
-    <p data-no-passkeys>This browser cannot make passkeys. That needs JavaScript and a recent browser.</p>
-    <form method="post" action="/account/passkeys" data-passkeys hidden>
-      {{with .Refused}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
-      <p>Whoever can unlock the device or the password manager that keeps the passkey can then sign in without your password and confirm almost everything without a code, until you remove it. So the panel asks for both now, and takes no other passkey for them.</p>
-      {{template "field" (args "name" "name" "label" "Name" "value" .Name "error" .Error "maxlength" 40 "autocomplete" "off"
-        "hint" "So that you know it again, for example the device or the password manager that will keep it.")}}
-      {{template "field" (args "name" "current" "id" "passkey-current" "label" "Current password" "password" true "autocomplete" "current-password")}}
-      {{template "field" (args "name" "code" "id" "passkey-code" "label" "Authentication code" "code" true "autocomplete" "one-time-code" "hint" codeHint)}}
-      <button class="btn">Add a passkey</button>
-    </form>
+    <h2 id="passkeys-title">{{text "account.passkeys"}}</h2>
+    {{if .Rows -}}
+    <p>{{text "account.unknown_passkey" "what" (docs "access.md#a-passkey-that-you-do-not-know")}}</p>
+    <ul class="rows">
+      {{range .Rows -}}
+      <li>
+        <div class="row-line">
+          <span>{{.Name}}</span>
+          <div class="fact">
+            {{if not .CopiedAt.IsZero}}{{template "status-label" (args "Label" (text "account.maybe_copy") "Class" "status-red")}}{{end}}
+            {{if ne .Domain $page.Passkeys.Domain}}{{template "status-label" (args "Label" (text "account.not_here") "Class" "status-orange")}} <span>{{text "account.only_at" "domain" .Domain}}</span>{{template "dot"}}{{end}}
+            <span>{{if .BackedUp}}{{text "account.several_devices"}}{{else}}{{text "account.one_device"}}{{end}}</span>
+            {{- template "dot"}}<span class="quiet">{{text "account.added" "time" .CreatedAt}}</span>
+            {{- template "dot"}}<span class="quiet">{{if .LastUsedAt.IsZero}}{{text "account.never_used"}}{{else}}{{text "account.last_used" "time" .LastUsedAt}}{{end}}</span>
+          </div>
+          {{template "remove-passkey" .}}
+        </div>
+      </li>
+      {{end -}}
+    </ul>
     {{- else -}}
-    <p>Passkeys belong to a domain, and you have opened the panel at its IP address. Open it at its domain. If it has none yet, <a href="{{docs "access.md#another-domain-or-e-mail-address"}}">give it one</a>.</p>
+    <p>{{text "account.no_passkey" "more" (docs "access.md#passkeys")}}</p>
+    {{- end}}
+    {{if .Domain -}}
+    <details class="fold below" id="add-passkey"{{if .Open}} open{{end}}>
+      <summary>{{text "account.add_passkey"}}</summary>
+      <p class="mb-0" data-no-passkeys>{{text "account.browser_cannot"}}</p>
+      <form method="post" action="/account/passkeys" data-passkeys hidden>
+        {{with .Refused}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
+        <p>{{text "account.passkey_gives"}}</p>
+        {{template "field" (args "name" "name" "label" (text "account.passkey_name") "value" .Name "error" .Error "maxlength" 40 "autocomplete" "off" "hint" (text "account.passkey_name_hint"))}}
+        {{template "field" (args "name" "current" "id" "passkey-current" "label" (text "account.current_password") "password" true "autocomplete" "current-password")}}
+        {{template "field" (args "name" "code" "id" "passkey-code" "label" (text "common.authentication_code") "code" true "autocomplete" "one-time-code" "hint" codeHint)}}
+        <button class="btn btn-primary">{{text "account.add_passkey"}}</button>
+      </form>
+    </details>
+    {{- else -}}
+    <p class="below mb-0">{{text "account.at_address" "domain" (docs "access.md#another-domain-or-e-mail-address")}}</p>
     {{- end}}
   </div>
 </section>
 {{- end}}
-<section class="card form-card mt-3" aria-labelledby="accounts-title">
+<section class="card form-card" aria-labelledby="accounts-title">
   <div class="card-body">
-    <h2 id="accounts-title">All accounts of this panel</h2>
-    <p>Everybody in this list can do everything in the panel.</p>
-    <ul class="entries">
-      {{range .Data.Accounts -}}
+    <h2 id="accounts-title">{{text "account.all_accounts"}}</h2>
+    <p>{{text "account.everybody"}}</p>
+    <ul class="rows">
+      {{range .Accounts -}}
       <li>
-        <strong class="entry-title">{{.Login}}</strong>{{if eq .Login $.Session.Login}} (you){{end}}
-        <p class="mb-0">Created {{template "time" .CreatedAt}}. {{if .Sessions}}Signed in, last seen {{template "time" .LastSeen}}.{{else}}Not signed in.{{end}}{{with .Passkeys}} {{.}} {{if eq . 1}}passkey{{else}}passkeys{{end}}.{{end}}</p>
+        <div class="row-line">
+          <span>{{.Login}}{{if eq .Login $.Session.Login}} <span class="quiet">{{text "account.this_is_you"}}</span>{{end}}</span>
+          <div class="fact">
+            <span>{{if .Sessions}}{{text "account.signed_in" "time" .LastSeen}}{{else}}{{text "account.not_signed_in"}}{{end}}</span>
+            {{- with .Passkeys}}{{template "dot"}}<span>{{text "account.passkeys_of" "n" .}}</span>{{end}}
+            {{- template "dot"}}<span class="quiet">{{text "account.created" "time" .CreatedAt}}</span>
+          </div>
+        </div>
       </li>
       {{end -}}
-      {{range .Data.Links -}}
+      {{range .Links -}}
       <li>
-        <strong class="entry-title">{{.Login}}</strong>
-        <p class="mb-0">Not created yet. The link for it works until {{template "time" .ExpiresAt}}.</p>
+        <div class="row-line">
+          <span>{{.Login}}</span>
+          <div class="fact">{{text "account.link_until" "time" .ExpiresAt}}</div>
+        </div>
       </li>
       {{end -}}
     </ul>
-    <p>Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session here could give himself an account that stays.</p>
-    <pre class="commands mb-0">sudo simple-panel user add LOGIN
+    <details class="fold below">
+      <summary>{{text "account.only_root"}}</summary>
+      <pre class="commands mb-0">sudo simple-panel user add LOGIN
 sudo simple-panel user reset LOGIN
 sudo simple-panel user delete LOGIN</pre>
+    </details>
   </div>
 </section>
+{{- end}}
+{{- end}}
+
+{{/* Argument: a passkey. */}}
+{{define "remove-passkey" -}}
+<form method="post" action="/account/passkeys/{{.ID}}/remove"><button class="btn btn-sm">{{text "account.remove"}}<span class="visually-hidden">: {{.Name}}</span></button></form>
 {{- end}}

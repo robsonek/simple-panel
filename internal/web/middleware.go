@@ -17,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/docs"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -118,10 +119,10 @@ func clientAddr(r *http.Request) (netip.Addr, error) {
 // statusError is an error that the user caused and may read.
 type statusError struct {
 	status  int
-	message string
+	message any // a text, or a string of a page that has not moved into the files yet
 }
 
-func (e *statusError) Error() string { return e.message }
+func (e *statusError) Error() string { return texts.InEnglish(e.message) }
 
 // fail answers a request with an error page. Only a statusError shows its text;
 // the details of an unexpected error go to the log.
@@ -159,12 +160,15 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	err = s.render(w, r, known.status, "error", http.StatusText(known.status), errorPage{known.message, more})
 	if err != nil {
 		s.Log.Error("error page", "error", err)
-		http.Error(w, known.message, known.status)
+		http.Error(w, known.Error(), known.status)
 	}
 }
 
 // errorPage is the data of an error page. More is the address of a page about it, or "".
-type errorPage struct{ Text, More string }
+type errorPage struct {
+	Text any // see statusError
+	More string
+}
 
 func toLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Request") != "" {

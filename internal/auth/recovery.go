@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base32"
 	"io"
@@ -48,4 +49,9 @@ func recoveryHash(code string) ([]byte, bool) {
 	}
 	hash := sha256.Sum256([]byte(code))
 	return hash[:], true
+}
+
+// RecoveryCodes returns how many recovery codes the user of the session has left.
+func (s *Service) RecoveryCodes(ctx context.Context, session *Session) (int, error) {
+	return s.store.RecoveryCodes(ctx, session.UserID)
 }

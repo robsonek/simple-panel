@@ -1,17 +1,16 @@
 {{define "content" -}}
-<p class="back"><a href="/account">Account</a></p>
-<h1>{{.Title}}</h1>
+<p class="back"><a href="/account">{{text "account.title"}}</a></p>
+<h1>{{say .Title}}</h1>
 <div class="narrow">
 {{with .Data -}}
 <form class="card card-body" method="post" action="/account/passkeys/new">
-  <p>The browser now makes the passkey "{{.Name}}". It asks where to keep it, and for your fingerprint, your face or the PIN of the device.</p>
-  <p>That has to happen within ten minutes.</p>
+  <p>{{text "account_passkey.what_happens" "name" .Name}}</p>
   <input type="hidden" name="passkey">
   <p class="field-error mb-3" role="alert" data-passkey-error hidden></p>
-  <p data-no-passkeys>This browser cannot make passkeys. That needs JavaScript and a recent browser.</p>
+  <p data-no-passkeys>{{text "account.browser_cannot"}}</p>
   <div class="btn-list">
-    <button type="button" class="btn btn-primary" data-passkey="create" data-options="{{.Options}}" data-passkeys hidden>Create the passkey</button>
-    <a class="btn" href="/account">Cancel</a>
+    <button type="button" class="btn btn-primary" data-passkey="create" data-options="{{.Options}}" data-passkeys hidden>{{text "account_passkey.create"}}</button>
+    <a class="btn" href="/account">{{text "common.cancel"}}</a>
   </div>
 </form>
 {{- end}}

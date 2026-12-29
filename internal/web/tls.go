@@ -223,7 +223,7 @@ type tlsTab struct {
 	Present   texts.Text            // what was uploaded before, nil if that is not known
 	Errors    map[string]texts.Text // by field
 	Typed     string                // the certificate of an upload that was refused
-	CodeError string                // of the code in that form
+	CodeError texts.Text            // of the code in that form
 	Unstored  bool                  // the server uses an uploaded certificate, but the settings do not say so
 	Resend    bool                  // the forms can be sent again although a job runs
 	Locked    string                // why the forms cannot be used, see lockReason
@@ -458,7 +458,7 @@ func (s *server) uploadOpens(ctx context.Context, site store.Site) (opens []stri
 }
 
 // askUploadAgain shows the form again if the code is missing or wrong.
-func (s *server) askUploadAgain(w http.ResponseWriter, r *http.Request, status int, codeError string) error {
+func (s *server) askUploadAgain(w http.ResponseWriter, r *http.Request, status int, codeError texts.Text) error {
 	site, err := s.siteOf(r)
 	if err != nil {
 		return err

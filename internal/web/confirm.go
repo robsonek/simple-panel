@@ -12,6 +12,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -66,18 +67,18 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		return true, nil // it needs no code this time
 	}
 
-	status, message := http.StatusOK, ""
+	status, message := http.StatusOK, texts.Text(nil)
 	switch {
 	case onlyAsks && asked && read == questionID(description) && !toRead:
 		return true, nil
 	case asked && read != questionID(description):
-		status, message = http.StatusConflict, "What this does has changed since you have read it. Read it again, and then confirm it."
+		status, message = http.StatusConflict, texts.Of("confirm.changed")
 		if code != "" {
-			message += " Your code was not used."
+			message = texts.Of("confirm.changed_code_unused")
 		}
 	case onlyAsks:
 	case signed == "" && code == "" && rt.askAgain != nil:
-		status, message = http.StatusUnprocessableEntity, "Enter a new code to confirm this."
+		status, message = http.StatusUnprocessableEntity, texts.Of("common.code_missing")
 	case signed == "" && code == "":
 	default:
 		var confirmed bool
@@ -109,7 +110,9 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 
 // question is the data of the page that asks for a code, or only whether somebody means it.
 type question struct {
-	Action, Description, CodeError, Back string
+	Action, Description string
+	CodeError           texts.Text
+	Back                string
 
 	Read      string
 	Fields    url.Values
@@ -139,7 +142,7 @@ func (s *server) passkeyOptions(r *http.Request, what, description string) (stri
 // checkConfirmation checks and uses up a code, or a signature if there is no code, and records a wrong
 // one. A signature can be left in a form from the last time, and what somebody has typed counts more.
 // status and message are the answer if it is not right.
-func (s *server) checkConfirmation(r *http.Request, what, description, code, signed string) (confirmed bool, status int, message string, err error) {
+func (s *server) checkConfirmation(r *http.Request, what, description, code, signed string) (confirmed bool, status int, message texts.Text, err error) {
 	session := visitOf(r).session
 	var result string
 	var ok bool
@@ -149,16 +152,16 @@ func (s *server) checkConfirmation(r *http.Request, what, description, code, sig
 			// Whoever finds a passkey that he does not know has to see what was done with it.
 			s.audit(r, session.Login, "confirm", what, byPasskey(name))
 		}
-		status, message, result, ok = passkeyRefusal(r.Context(), err, "The panel does not accept this passkey here. Try it once more, or enter a code.")
+		status, message, result, ok = passkeyRefusal(r.Context(), err, texts.Of("confirm.passkey_refused"))
 	} else {
 		err = s.Auth.Reauth(r.Context(), session, code)
-		status, message, result, ok = refusal(r.Context(), err, "Wrong code. Each code works once, so wait for a new one if you have just used it.")
+		status, message, result, ok = refusal(r.Context(), err, texts.Of("confirm.wrong_code"))
 	}
 	if err == nil {
-		return true, 0, "", nil
+		return true, 0, nil, nil
 	}
 	if !ok {
-		return false, 0, "", err
+		return false, 0, nil, err
 	}
 	if result != "" {
 		s.audit(r, session.Login, "confirm", what, result)
@@ -170,7 +173,7 @@ func (s *server) checkConfirmation(r *http.Request, what, description, code, sig
 func (s *server) beginConfirmation(w http.ResponseWriter, r *http.Request, what, description string) error {
 	options, err := s.Auth.BeginPasskeyConfirmation(r.Context(), visitOf(r).session, placeOf(r), signedRequest(r, what, description))
 	if errors.Is(err, auth.ErrPasskeysBusy) {
-		return &statusError{http.StatusServiceUnavailable, sentence(err)}
+		return &statusError{http.StatusServiceUnavailable, aboutAuth(err)}
 	}
 	if err != nil {
 		return err
