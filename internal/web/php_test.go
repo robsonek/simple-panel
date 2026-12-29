@@ -35,6 +35,9 @@ func phpPanel(t *testing.T) *panel {
 			}
 			list.Extensions = map[string][]string{"8.5": {"mysql", "sqlite3"}, "8.4": {"imagick", "mysql"}}
 			list.Outdated, list.GhostscriptKnown = map[string][]string{}, true
+			list.Packages = map[string]api.PHPPackage{ // of the others nothing is known
+				"7.4": {Version: "7.4.33", Built: time.Date(2026, 12, 15, 18, 32, 41, 0, time.UTC)}, "8.1": {Version: "8.1.34"}, "8.4": {Version: "8.4.29", Built: time.Date(2026, 12, 23, 7, 0, 0, 0, time.UTC)},
+			}
 			return list, nil
 		case api.OpServerStatus:
 			return api.ServerStatus{MemoryMB: 1967}, nil
@@ -88,12 +91,12 @@ func TestPHPPage(t *testing.T) {
 		t.Fatalf("%d %s", page.StatusCode, page.text())
 	}
 	for v, want := range map[string][]string{
-		"8.1": {"PHP 8.1 Not supported any more No security fixes since 31 Dec 2025 , old.example Choose a newer version on the tab Settings of this site."},
-		"8.2": {"PHP 8.2 Support ends soon Security fixes end on 31 Dec 2026 , No sites", "Remove : PHP 8.2"},
-		"8.4": {"PHP 8.4 Security fixes until 31 Dec 2028 , a.example , b.example 2 extensions: imagick and 1 that is always there"},
-		"8.5": {"PHP 8.5 Security fixes until 31 Dec 2029 , No sites", "Remove : PHP 8.5"},
-		"8.3": {"PHP 8.3 Security fixes until 31 Dec 2027 , No sites Install : PHP 8.3"},
-		"7.4": {"PHP 7.4 No security fixes since 28 Nov 2022 , No sites Install : PHP 7.4"},
+		"8.1": {"PHP 8.1 End of life since 31 Dec 2025 , 8.1.34 , old.example Choose a newer version on the tab Settings of this site."},
+		"8.2": {"PHP 8.2 Support ends soon Security support until 31 Dec 2026 , No sites", "Remove : PHP 8.2"},
+		"8.4": {"PHP 8.4 Security support until 31 Dec 2028 , 8.4.29, package of 23 Dec 2026 , a.example , b.example 2 extensions: imagick and 1 that is always there"},
+		"8.5": {"PHP 8.5 Security support until 31 Dec 2029 , No sites", "Remove : PHP 8.5"},
+		"8.3": {"PHP 8.3 Security support until 31 Dec 2027 , No sites Install : PHP 8.3"},
+		"7.4": {"PHP 7.4 End of life since 28 Nov 2022 , 7.4.33, package of 15 Dec 2026 , No sites Install : PHP 7.4"},
 	} {
 		for _, w := range want {
 			if !strings.Contains(page.row(v), w) {
@@ -111,7 +114,7 @@ func TestPHPPage(t *testing.T) {
 			t.Errorf("no form %s for %s", action, v)
 		}
 	}
-	if text := page.text(); !strings.Contains(text, "2 versions without security fixes PHP 8.0") || strings.Contains(page.body, "alert") || strings.Contains(text, "not known whether") {
+	if text := page.text(); !strings.Contains(text, "2 versions at their end of life PHP itself no longer supports them. Install one only for a site that does not work with a newer version. The maintainer of the packages still carries security fixes over to them from newer versions, without a promise. The day of the package says when it was last built. PHP 8.0 End of life since 26 Nov 2023 , No sites") || strings.Contains(page.body, "alert") || strings.Contains(text, "not known whether") {
 		t.Errorf("%s", text)
 	}
 	if polled(page) != "" || strings.Contains(page.body, "/php/wait") {
@@ -419,13 +422,13 @@ func TestSitesWarnAboutAnUnsupportedPHP(t *testing.T) {
 	p := phpPanel(t)
 	old := p.activeSite("old.example", "php", "8.1")
 	soon := p.activeSite("soon.example", "php", "8.2")
-	p.wantRow(old, "PHP", "Not supported any more", "It has had no security fixes since 31 Dec 2025")
-	wantText(t, "the tab PHP", p.get(sitePath(old)+"/php"), "Not supported any more", "It has had no security fixes since 31 Dec 2025")
+	p.wantRow(old, "PHP", "End of life", "PHP itself has not supported it since 31 Dec 2025")
+	wantText(t, "the tab PHP", p.get(sitePath(old)+"/php"), "End of life", "PHP itself has not supported it since 31 Dec 2025")
 	list := p.get("/sites")
-	if n := strings.Count(list.text(), "no security fixes"); n != 1 {
+	if n := strings.Count(list.text(), "end of life"); n != 1 {
 		t.Errorf("%d warnings in the list: %s", n, list.text())
 	}
-	if row := p.overviewRow(soon, "PHP"); row == "" || strings.Contains(row, "Not supported") || !strings.Contains(row, "Support ends soon") {
+	if row := p.overviewRow(soon, "PHP"); row == "" || strings.Contains(row, "End of life") || !strings.Contains(row, "Support ends soon") {
 		t.Errorf("warns too early: %s", row)
 	}
 	// The last day of support is one with fixes.
@@ -813,9 +816,9 @@ func TestTheColorsOfPHP(t *testing.T) {
 func TestTheTabSaysUntilWhenAVersionIsSupported(t *testing.T) {
 	p := phpPanel(t)
 	for _, tt := range []struct{ version, want string }{
-		{"8.1", "PHP 8.1 Not supported any more It has had no security fixes since 31 Dec 2025. Change to a newer version."},
-		{"8.2", "PHP 8.2 Support ends soon After 31 Dec 2026 it gets no security fixes. Change to a newer version before that."},
-		{"8.4", "PHP 8.4 Security fixes until 31 Dec 2028 Change"},
+		{"8.1", "PHP 8.1 End of life PHP itself has not supported it since 31 Dec 2025. Change to a newer version."},
+		{"8.2", "PHP 8.2 Support ends soon After 31 Dec 2026 PHP itself no longer supports it. Change to a newer version before that."},
+		{"8.4", "PHP 8.4 Security support until 31 Dec 2028 Change"},
 	} {
 		site := p.activeSite("a"+strings.ReplaceAll(tt.version, ".", "-")+".example", "php", tt.version)
 		wantText(t, tt.version, p.get(sitePath(site)+"/php"), tt.want)
@@ -826,7 +829,7 @@ func TestTheTabSaysUntilWhenAVersionIsSupported(t *testing.T) {
 func TestTheLastDayOfSupport(t *testing.T) {
 	last := version("8.2").EOL()
 	for at, want := range map[time.Time]string{
-		last.AddDate(0, -soonMonths, -1): "", last.AddDate(0, -soonMonths, 0): "Support ends soon", last: "Support ends soon", last.Add(day - time.Second): "Support ends soon", last.Add(day): "Not supported any more",
+		last.AddDate(0, -soonMonths, -1): "", last.AddDate(0, -soonMonths, 0): "Support ends soon", last: "Support ends soon", last.Add(day - time.Second): "Support ends soon", last.Add(day): "End of life",
 	} {
 		got := ""
 		if label := phpSupport(version("8.2"), at).Label; label != nil {

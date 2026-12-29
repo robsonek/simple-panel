@@ -4,7 +4,7 @@
   "kind": "Art",
   "change": "Ändern",
   "change_kind": "die Art der Website",
-  "old_php": "{version} bekommt seit {day} keine Sicherheitsupdates mehr. Wählen Sie eine neuere Version.",
+  "old_php": "{version} wird seit {day} nicht mehr unterstützt (End of Life). Wählen Sie eine neuere Version.",
   "availability": "Verfügbarkeit",
   "enabled": "Die Website ist aktiviert",
   "off_only": "Ausschalten können Sie die Website trotzdem.",

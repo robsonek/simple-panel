@@ -22,8 +22,8 @@
   "installing": "Installation en cours",
   "removing": "Désinstallation en cours",
   "changing_extensions": "Extensions en cours de modification",
-  "fixes_end": "Fin des correctifs de sécurité le {day}",
-  "fixes_ended": "Plus de correctifs de sécurité depuis le {day}",
+  "life_ended": "Fin de vie (End of life) depuis le {day}",
+  "package": "{version}, paquet du {day}",
   "choose_newer": {"one": "Choisissez une version plus récente dans l’onglet Paramètres de ce site.", "many": "Choisissez une version plus récente dans l’onglet Paramètres de chacun de ces sites.", "other": "Choisissez une version plus récente dans l’onglet Paramètres de chacun de ces sites."},
   "no_sites": "Aucun site",
   "sites": {"one": "{n} site", "many": "{n} de sites", "other": "{n} sites"},
@@ -51,7 +51,9 @@
 
   "available": "Disponibles",
   "begins_without": "Une nouvelle version commence sans les extensions que vous avez ajoutées à une autre.",
-  "old_versions": {"one": "{n} version sans correctifs de sécurité", "many": "{n} de versions sans correctifs de sécurité", "other": "{n} versions sans correctifs de sécurité"},
+  "old_versions": {"one": "{n} version en fin de vie (End of life)", "many": "{n} de versions en fin de vie (End of life)", "other": "{n} versions en fin de vie (End of life)"},
+  "old_about": "PHP lui-même ne les prend plus en charge. N’en installez une que pour un site qui ne fonctionne pas avec une version plus récente.",
+  "old_carried": "Le responsable des paquets continue d’y reporter des correctifs de sécurité de versions plus récentes, mais sans engagement. Le jour du paquet indique quand il a été compilé pour la dernière fois.",
 
   "unknown_version": "Le panneau ne connaît pas cette version de PHP.",
   "unknown_extension": "Le panneau ne connaît pas cette extension de PHP.",

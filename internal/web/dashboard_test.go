@@ -240,7 +240,7 @@ func serverTroubles() []serverTrouble {
 			p.files.Notes = []string{"fail2ban does not know the port", "The kernel allows too much"}
 		}, "/server", []string{"Something about the files of the panel is not as it should be", "fail2ban does not know the port. The kernel allows too much."}},
 		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server/disk", []string{"85%", "/", "backups on this server stop"}},
-		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has had no security fixes since 31 Dec 2028"}},
+		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has been at its end of life since 31 Dec 2028"}},
 		{"a job that failed", func(p *serverPanel, site store.Site) {
 			p.submitApply(site)
 			p.finish(store.JobFailed, "nginx rejected it")

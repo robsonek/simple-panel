@@ -9,7 +9,7 @@
   "size": "Speicherplatz",
   "state": "Status",
   "requested": "{setting} (angefordert)",
-  "no_fixes": "keine Sicherheitsupdates",
+  "end_of_life": "nicht mehr unterstützt",
   "size_on_phone": "Platz:",
   "size_unknown": "nicht bekannt",
   "size_uncounted": "noch nicht erfasst",

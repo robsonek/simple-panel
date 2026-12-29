@@ -9,7 +9,7 @@
   "size": "Espaço em disco",
   "state": "Status",
   "requested": "{setting} (solicitado)",
-  "no_fixes": "sem correções de segurança",
+  "end_of_life": "sem suporte",
   "size_on_phone": "Disco:",
   "size_unknown": "desconhecido",
   "size_uncounted": "ainda não contado",

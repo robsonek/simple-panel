@@ -8,11 +8,13 @@ Obok siebie może być zainstalowanych kilka wersji PHP, a każda witryna używa
 2. Otwórz witrynę i przejdź do zakładki **Ustawienia**. Wybierz wersję w polu **Wersja PHP**, a potem **Zapisz i zastosuj**. Następna strona mówi, że PHP witryny uruchomi się ponownie, i nie wymaga kodu.
 3. Obejrzyj witrynę. Jeśli nie działa, wybierz z powrotem poprzednią wersję.
 
-Strona **PHP** i zakładka **PHP** witryny mówią, do kiedy wersja dostaje poprawki bezpieczeństwa. Wybierz najnowszą, którą obsługuje Twoja aplikacja. Panel ostrzega przed witryną, której wersja już ich nie dostaje.
+Strona **PHP** i zakładka **PHP** witryny mówią, do kiedy twórcy PHP wspierają wersję, tak jak [php.net](https://www.php.net/supported-versions.php). Potem jest to **Koniec wsparcia (End of life)**. Wybierz najnowszą wersję, którą obsługuje Twoja aplikacja. Panel ostrzega przed witryną, której wersja jest już po końcu wsparcia.
+
+Pakiety takiej wersji mogą być mimo to nowe: ich opiekun, [packages.sury.org](https://packages.sury.org/php/), przenosi do nich poprawki bezpieczeństwa z nowszych wersji, ale niczego nie obiecuje. Strona **PHP** mówi, z którego dnia jest pakiet każdej wersji, jeśli to wiadomo. Zmień więc wersję na nowszą, gdy tylko witryna na to pozwoli, ale nie spiesz się z powodu samej daty.
 
 Zadania crona, programy i sesje SSH też używają wersji tej witryny.
 
-**Usuń** usuwa wersję z serwera. Ten przycisk jest tylko wtedy, gdy wersji nie używa żadna witryna. **Już bez wsparcia** i **Wkrótce koniec wsparcia** to napisy przy wersjach, które nie dostają już poprawek bezpieczeństwa albo będą je dostawać krócej niż trzy miesiące, a starsze, których nikt nie używa, są zwinięte na końcu listy **Dostępne**.
+**Usuń** usuwa wersję z serwera. Ten przycisk jest tylko wtedy, gdy wersji nie używa żadna witryna. Napis "Koniec wsparcia (End of life)" z dniem przy wersji mówi, że twórcy PHP już jej nie wspierają, a **Wkrótce koniec wsparcia**, że będą to robić krócej niż trzy miesiące. Wersje po końcu wsparcia, których nikt nie używa, są zwinięte na końcu listy **Dostępne**.
 
 To, co trzeba zrobić, jest na górze strony: **Napraw**, jeśli pakietów wersji brakuje albo są zainstalowane tylko częściowo, i **Zainstaluj**, jeśli witryna ma używać wersji, której serwer nie ma, na przykład dlatego, że ktoś ją tam usunął. Bez niej PHP takiej witryny nie może się uruchomić.
 

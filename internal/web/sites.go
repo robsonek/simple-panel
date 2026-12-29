@@ -231,7 +231,7 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	old := map[string]bool{} // versions without security fixes
+	old := map[string]bool{} // versions at their end of life
 	for _, v := range ident.PHPVersions() {
 		old[v.String()] = unsupported(v, s.now())
 	}
@@ -760,7 +760,7 @@ type siteSettings struct {
 	OffOnly     bool       // Locked, but the site can still be turned off, and the form has nothing else
 	DeleteError texts.Text // about the domain that confirms a deletion, or nil
 	Absent      bool       // the server does not have the site, so there is nothing to delete but what the panel has
-	OldPHP      texts.Text // the version gets no security fixes any more, or nil
+	OldPHP      texts.Text // the version is at its end of life, or nil
 	NamePattern string     // of the domain that confirms a deletion, for the browser
 }
 

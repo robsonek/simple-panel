@@ -9,7 +9,7 @@
   "size": "Disk space",
   "state": "State",
   "requested": "{setting} (requested)",
-  "no_fixes": "no security fixes",
+  "end_of_life": "end of life",
   "size_on_phone": "Disk:",
   "size_unknown": "not known",
   "size_uncounted": "not counted yet",

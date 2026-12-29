@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const (
@@ -480,6 +481,79 @@ func TestEnsureRepoInstallsGnupg(t *testing.T) {
 	}
 	if args := calls[2].Args; args[len(args)-1] != "gnupg" {
 		t.Errorf("apt-get %v does not install gnupg", args)
+	}
+}
+
+// A package says at its beginning when it was built. No more than that is downloaded.
+func TestBuilt(t *testing.T) {
+	const start = "!<arch>\ndebian-binary   1798395005  0     0     100644  4         `\n2.0\n"
+	content, asked := start, ""
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Path + " " + r.Header.Get("Range")
+		if content == "" {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(content+strings.Repeat("x", 5000)))
+	}))
+	t.Cleanup(server.Close)
+	old := fetchStart
+	fetchStart = func(ctx context.Context, url string) ([]byte, error) {
+		data, err := downloadStart(ctx, server.Client(), url, arHeader)
+		if len(data) > arHeader {
+			t.Errorf("%d bytes were read", len(data))
+		}
+		return data, err
+	}
+	t.Cleanup(func() { fetchStart = old })
+	repo := Repo{URI: server.URL + "/php/"}
+	const file = "pool/main/p/php7.4/php7.4-common_7.4.33-44+debsuryorg13.1+1_amd64.deb"
+	built, err := repo.Built(t.Context(), Candidate{File: file})
+	if err != nil || !built.Equal(time.Date(2026, 12, 27, 18, 10, 5, 0, time.UTC)) || asked != "/php/"+file+" bytes=0-67" {
+		t.Errorf("%v, %v, asked for %q", built, err, asked)
+	}
+	for _, content = range []string{"", "<html>", strings.Replace(start, "1798395005", "yesterday ", 1), "!<arch>\n"} {
+		if built, err := repo.Built(t.Context(), Candidate{File: file}); err == nil {
+			t.Errorf("%q was taken for %v", content, built)
+		}
+	}
+	// apt has the name from the signed list, so this is only for a list that is wrong.
+	asked = ""
+	for _, file := range []string{"../../other", "/../x"} {
+		if _, err := repo.Built(t.Context(), Candidate{File: file}); err == nil || asked != "" {
+			t.Errorf("%q: %v, asked for %q", file, err, asked)
+		}
+	}
+}
+
+func TestCandidates(t *testing.T) {
+	const shown = `Package: php7.4-common
+Source: php7.4
+Version: 1:7.4.33-44+debsuryorg13.1+1
+Description: documentation, examples and common module for PHP
+ Version: this is no field
+Filename: pool/main/p/php7.4/php7.4-common_7.4.33-44+debsuryorg13.1+1_amd64.deb
+
+Package: php8.6-common
+Version: 8.6.0~rc1-1+debsuryorg13.1+1
+Filename: pool/main/p/php8.6/x.deb
+
+Package: php8.5-common
+Version: 8.5.14-2
+`
+	r := &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
+		if c.Path != aptCache || strings.Join(c.Args, " ") != "show --no-all-versions -- php7.4-common php8.0-common" {
+			t.Errorf("ran %s %q", c.Path, c.Args)
+		}
+		return sysrun.Result{Stdout: shown}, nil
+	}}
+	found, err := Candidates(t.Context(), r, "php7.4-common", "php8.0-common")
+	if err != nil || len(found) != 2 || found["php7.4-common"].Upstream() != "7.4.33" || found["php8.6-common"].Upstream() != "8.6.0~rc1" ||
+		found["php7.4-common"].File != "pool/main/p/php7.4/php7.4-common_7.4.33-44+debsuryorg13.1+1_amd64.deb" {
+		t.Errorf("%+v, %v", found, err)
+	}
+	if _, err := Candidates(t.Context(), r, "--all-versions"); err == nil {
+		t.Error("an option was taken for a name")
 	}
 }
 

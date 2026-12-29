@@ -8,11 +8,13 @@ Several versions of PHP can be installed next to each other, and each site uses 
 2. Open the site and go to **Settings**. Choose the version under **PHP version**, and then **Save and apply**. The next page says that PHP of the site restarts, and needs no code.
 3. Look at the site. If it does not work, choose the previous version again.
 
-The page **PHP** and the tab **PHP** of a site say until when a version gets security fixes. Take the newest one that your application supports. The panel warns about a site whose version gets none any more.
+The page **PHP** and the tab **PHP** of a site say until when PHP itself supports a version, as [php.net](https://www.php.net/supported-versions.php) does. After that it is at its **End of life**. Take the newest version that your application supports. The panel warns about a site whose version is at its end of life.
+
+The packages of such a version can still be new: their maintainer, [packages.sury.org](https://packages.sury.org/php/), carries security fixes over to them from newer versions, but promises nothing. The page **PHP** says from which day the package of each version is, if that is known. So take a newer version as soon as your site allows it, and do not hurry because of the date alone.
 
 Cron jobs, programs and SSH sessions use the version of the site, too.
 
-**Remove** takes a version off the server. The button is only there if no site uses the version. **Not supported any more** and **Support ends soon** stand beside versions that get no security fixes any more, or for less than three months, and older ones that nobody uses are folded at the end of **Available**.
+**Remove** takes a version off the server. The button is only there if no site uses the version. Beside a version, "End of life" and a day says that PHP itself no longer supports it, and **Support ends soon** that it does so for less than three months. Versions at their end of life that nobody uses are folded at the end of **Available**.
 
 What has to be done is at the top of the page: **Repair** if packages of a version are missing or half installed, and **Install** if a site is set to a version that the server does not have, for example because somebody has removed it there. PHP of such a site cannot start without it.
 

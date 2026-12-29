@@ -41,7 +41,10 @@ type updateServer struct {
 	keys       map[string]apt.Key // that end soon
 	asked      int                // how often apt was asked what is pending
 	refreshed  int                // how often the lists were read
-	ensured    []string           // repositories whose keys were looked at
+	found      map[string]apt.Candidate
+	built      map[string]time.Time // by file
+	askedAbout []string             // files
+	ensured    []string             // repositories whose keys were looked at
 	// upgrade is what happens when the updates are installed.
 	upgrade func(ctx context.Context) error
 }
@@ -90,6 +93,16 @@ func newUpdates(t *testing.T) *updateServer {
 		markAutomatic: func(_ context.Context, _ sysrun.Runner, names []string) error { s.marked = names; return nil },
 		outdated:      func(repo apt.Repo) (bool, error) { return s.outdated[repo.Name], nil },
 		altered:       func(repo apt.Repo) (string, error) { return s.altered[repo.Name], nil },
+		found: func(context.Context, sysrun.Runner, ...string) (map[string]apt.Candidate, error) {
+			return s.found, nil
+		},
+		built: func(_ context.Context, c apt.Candidate) (time.Time, error) {
+			s.askedAbout = append(s.askedAbout, c.File)
+			if built, ok := s.built[c.File]; ok {
+				return built, nil
+			}
+			return time.Time{}, errors.New("404 Not Found")
+		},
 	}
 	s.packages.finish = func(_ context.Context, _ apt.Runner, _ rpc.Progress, listed []apt.Update) error {
 		s.finishes = append(s.finishes, listed)

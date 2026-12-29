@@ -44,6 +44,7 @@
       <li>
         <details class="fold">
           <summary>{{text "php.old_versions" "n" (len .)}}</summary>
+          <p>{{text "php.old_about"}}{{if $.Data.Carried}} {{text "php.old_carried"}}{{end}}</p>
           <ul class="rows">{{range .}}{{template "php-version" .}}{{end}}</ul>
         </details>
       </li>
@@ -63,7 +64,8 @@
   <div class="row-line">
     <span>{{text "php.version" "version" .Version}}</span>
     <div class="fact">
-      {{range .Labels}}{{template "status-label" .}} {{end}}<span>{{say .Support}}</span>
+      {{range .Labels}}{{template "status-label" .}} {{end}}{{with .Support}}<span>{{say .}}</span>{{end}}
+      {{- with .Package}}{{template "dot"}}<span>{{say .}}</span>{{end}}
       {{- if .Many -}}
       <details class="fold mt-1">
         <summary>{{text "php.sites" "n" (len .Sites)}}</summary>

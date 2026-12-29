@@ -95,10 +95,12 @@ type packageManager struct {
 	outdated      func(apt.Repo) (bool, error)
 	candidates    func(context.Context, sysrun.Runner, apt.Repo, ...string) error
 	removeRepo    func(apt.Repo) error
+	found         func(context.Context, sysrun.Runner, ...string) (map[string]apt.Candidate, error)
+	built         func(context.Context, apt.Candidate) (time.Time, error)
 }
 
 func realPackages() packageManager {
-	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Unmet, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo, apt.Repo.Outdated, apt.CheckCandidates, apt.RemoveRepo}
+	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Unmet, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo, apt.Repo.Outdated, apt.CheckCandidates, apt.RemoveRepo, apt.Candidates, apt.Sury.Built}
 }
 
 // updatesRecord is what the agent remembers about the lists of packages.
@@ -114,6 +116,8 @@ type updatesRecord struct {
 	Keys        time.Time // when the keys were last looked at
 	KeyProblems []api.SourceProblem
 	OldKeys     map[string]apt.Key // those that end soon, by repository
+
+	PHP map[string]phpBuild `json:",omitempty"` // by version, see noteBuilds
 }
 
 // updatesRun is an installation, in updatesRunFile.
@@ -389,7 +393,7 @@ func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo) error {
 	if err != nil {
 		problems = []apt.Problem{{Message: tail(err.Error())}}
 	}
-	return a.changeUpdates(func(record *updatesRecord) {
+	err = a.changeUpdates(func(record *updatesRecord) {
 		record.Tried, record.Problems = a.now().UTC(), nil
 		for _, problem := range problems {
 			slog.Warn("a list of packages cannot be read", "source", problem.Source, "reason", problem.Message)
@@ -399,6 +403,13 @@ func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo) error {
 			record.Refreshed = record.Tried
 		}
 	})
+	if err != nil {
+		return err
+	}
+	if err := a.noteBuilds(ctx); err != nil {
+		slog.Info("it is not known when all packages of PHP were built", "error", err)
+	}
+	return ctx.Err()
 }
 
 func (a *Agent) loadUpdates() (record updatesRecord, err error) {
