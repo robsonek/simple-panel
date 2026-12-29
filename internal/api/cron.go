@@ -187,4 +187,6 @@ type CronOutput struct {
 	CronJobStatus
 	Zone   string
 	Output []byte // at most CronOutputLimit bytes, whatever the job wrote
+	// AllRead: see LogTail. The file belongs to the site.
+	AllRead bool
 }

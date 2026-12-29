@@ -181,9 +181,7 @@ func (a *Agent) tailCron(ctx context.Context, spec api.SiteSpec, uid int, search
 		if job.Overlap {
 			var last *api.CronRun
 			if last, slot, _ = a.lastCronRun(ctx, home, jobUnit{job.ID, true}, nil, time.Time{}); last == nil {
-				// It has not run yet, or the site has made its records unreadable, and nobody knows which output is the last.
-				_, err := home.ReadTail(ctx, api.CronRunFile(job.ID, slot), 0)
-				tail.AllRead = tail.AllRead && errors.Is(err, fs.ErrNotExist)
+				tail.AllRead = tail.AllRead && hasNoRecord(ctx, home, job.ID, slot)
 			}
 		}
 		output, err := home.ReadTail(ctx, api.CronLogFile(job.ID, slot), api.CronOutputLimit)

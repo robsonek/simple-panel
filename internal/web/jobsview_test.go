@@ -316,7 +316,7 @@ func TestTheTabLogsInAnotherLanguage(t *testing.T) {
 
 // Never says that there is nothing if not everything was looked at.
 func TestWhatALogSaysAboutItself(t *testing.T) {
-	const partial, unread, shortened = "Not all of the log was searched, because that would take too long.", "Something of the log could not be read, so this may not be all of it.", "Older lines were left out, because only the end of a long log is shown."
+	const partial, unread, shortened = "Not all of the log was searched, because that would take too long.", "It is not known whether all of the log could be read, so this may not be all of it.", "Older lines were left out, because only the end of a long log is shown."
 	for mask := range 32 {
 		v := logView{Partial: mask&1 > 0, Shortened: mask&2 > 0, Filtered: mask&4 > 0, AllRead: mask&16 == 0}
 		if mask&8 > 0 {

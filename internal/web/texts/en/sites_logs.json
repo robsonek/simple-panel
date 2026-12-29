@@ -10,7 +10,7 @@
   "too_long": "Enter at most {most} characters.",
   "how_many": "Lines",
   "refresh": "Refresh",
-  "older": "The newest line is the last one. Older files are not searched here: they are in `{dir}`, for the user of this site over [SFTP](ssh).",
+  "older": "The newest line is the last one. Of the older files, only the newest is searched here. All are in `{dir}`, for the user of this site over [SFTP](ssh).",
 
   "refreshes": "Refresh every 5 seconds",
   "text_of_log": "Text of the log",
@@ -18,7 +18,7 @@
   "not_read": "{reason} The log could not be read.",
   "not_all": "Not all of the log was searched, because that would take too long.",
   "older_left_out": "Older lines were left out, because only the end of a long log is shown.",
-  "unreadable": "Something of the log could not be read, so this may not be all of it.",
+  "unreadable": "It is not known whether all of the log could be read, so this may not be all of it.",
   "signs": "Signs such as ␛ stand for control characters, which cannot be looked for.",
   "lines": {"one": "{n} line", "other": "{n} lines"},
   "no_match": "No line contains this text.",

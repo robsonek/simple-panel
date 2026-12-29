@@ -204,7 +204,7 @@ func TestLogNotes(t *testing.T) {
 	p.onServer(func() { p.tail.AllRead = false })
 	for query, not := range map[string]string{"": "The log is empty", "?contains=x": "No line contains this text"} {
 		page := p.get(path + query)
-		if wantText(t, "unreadable", page, "Something of the log could not be read, so this may not be all of it."); strings.Contains(page.text(), not) {
+		if wantText(t, "unreadable", page, "It is not known whether all of the log could be read, so this may not be all of it."); strings.Contains(page.text(), not) {
 			t.Errorf("%s: %s", query, page.text())
 		}
 	}

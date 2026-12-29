@@ -99,7 +99,7 @@ func (a *agent) cronOutput(site store.Site, id int64) (api.CronOutput, error) {
 	if i < 0 {
 		return api.CronOutput{}, fmt.Errorf("there is no cron job %d", id)
 	}
-	result := api.CronOutput{CronJobStatus: runOf(list.Jobs[i]), Zone: zone}
+	result := api.CronOutput{AllRead: true, CronJobStatus: runOf(list.Jobs[i]), Zone: zone}
 	if list.Jobs[i].Enabled {
 		result.Output = []byte(outcomes[list.Jobs[i].Command].output)
 	}

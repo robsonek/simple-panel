@@ -21,7 +21,7 @@ What a [program that runs all the time](programs.md#the-output) writes is on its
 
 **Only lines with this text** shows the lines with an address or a path, for example. Upper and lower case differ. Signs such as ␛ stand for control characters, and cannot be looked for.
 
-Below the text, the page says if not all of a long log was searched, if older lines were left out, and if something could not be read. The output of a cron job belongs to the site, which can make it unreadable. "The log is empty" and "No line contains this text" are only there if nothing of that is so. The older files below are not searched.
+Below the text, the page says if not all of a long log was searched, if older lines were left out, and if something could not be read. The output of a cron job belongs to the site, which can make it unreadable. "The log is empty" and "No line contains this text" are only there if nothing of that is so. Of the older files, only the newest is searched.
 
 ## Older logs
 

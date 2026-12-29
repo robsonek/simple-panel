@@ -1760,7 +1760,7 @@ func TestTheOutputOfAProgramIsOnlyText(t *testing.T) {
 		t.Error("the state does not follow the log")
 	}
 	p.tell(func() { p.output, p.unread = nil, true })
-	if page := p.get(own); !strings.Contains(page.text(), "Something of the log could not be read") || strings.Contains(page.text(), "The log is empty.") {
+	if page := p.get(own); !strings.Contains(page.text(), "It is not known whether all of the log could be read") || strings.Contains(page.text(), "The log is empty.") {
 		t.Errorf("unreadable: %s", page.text())
 	}
 	// The browser keeps the text that it has, and stops asking.
