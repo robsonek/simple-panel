@@ -22,7 +22,7 @@
   "files": "Solo i file",
   "databases": "Solo i database",
   "backups": "Backup",
-  "all_backups": {"one": "{n} backup: {time}", "many": "{n} backup, il più vecchio: {time}", "other": "{n} backup, il più vecchio: {time}"},
+  "all_backups": {"one": "{n} backup, del giorno {time}", "many": "{n} backup, il più vecchio del giorno {time}", "other": "{n} backup, il più vecchio del giorno {time}"},
   "none": "Non c’è ancora alcun backup di questo sito.",
   "each_has": "Ognuno contiene i file, i database e le impostazioni del sito, se la nota non dice altro.",
   "time": "Data",

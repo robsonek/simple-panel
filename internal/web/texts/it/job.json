@@ -1,7 +1,7 @@
 {
   "all": "Tutte le operazioni",
   "state": "Stato",
-  "cut_off": "Durante questa operazione il pannello è stato riavviato o ha perso il contatto con l’agente del server. La modifica può essere completa, parziale o mancante. Controlla il risultato prima di avviarla di nuovo.",
+  "cut_off": "Durante questa operazione il pannello è stato riavviato o ha perso il contatto con l’agente del server. La modifica può essere completa, parziale o mancante. Controlla il risultato prima di ripetere l’operazione.",
   "restore_cut_off": "Un ripristino già iniziato prosegue senza il pannello, e finisce con tutto il sito oppure con nulla. Uno ancora in attesa non inizia più.",
   "maybe_not_restarted": "Se l’estensione è stata aggiunta, alcuni siti potrebbero non essere stati riavviati, e quindi non usarla ancora: li elenca la pagina [PHP](php). Riavvia il loro PHP nella pagina [Server](server).",
   "no_agent": "Il pannello aspetta il suo agente, il servizio che esegue le modifiche su questo server. L’operazione inizia appena l’agente è raggiungibile. Se ci vuole più di un minuto, controlla il servizio sul server:",

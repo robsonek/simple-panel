@@ -45,5 +45,5 @@
   "ask_closed_proxy": "**Raggiunge nella rete:** internet, i suoi database, i siti web su questo server (non tramite HTTP/3), i server DNS e {application}. Allora la rete era chiusa.",
   "ask_allowed_again": "**Di nuovo consentito:** {exceptions}. Queste eccezioni valgono subito, anche se oggi lì c’è qualcos’altro, per esempio perché questo è un altro server.",
   "ask_replaced": "**Vengono sostituiti:** le impostazioni, i cron job, i programmi, le chiavi SSH e il Redis che il pannello elenca ancora per questo sito.",
-  "ask_end": "Se qualcuno aveva violato il sito, scegli un backup di prima. Se il ripristino non riesce, sul server non rimane nulla del sito."
+  "ask_end": "Se qualcuno aveva violato il sito, scegli un backup precedente a quel momento. Se il ripristino non riesce, sul server non rimane nulla del sito."
 }
