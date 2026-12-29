@@ -1,75 +1,118 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
+<p class="back"><a href="/server">{{text "server.title"}}</a></p>
+<h1>{{say .Title}}</h1>
 {{with .Data -}}
-{{template "warnings" .Warnings}}
-{{template "unchecked" .}}
-{{$looked := .Looked -}}
-{{range $i, $disk := .Used -}}
+{{range .Bars -}}
+<div class="alert alert-{{.Kind}} notice" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
+  <div class="notice-text">
+    <p class="mb-0"><strong>{{.Title}}.</strong>{{with .Text}} {{say .}}{{end}}</p>
+    {{if .Grown}}<p class="mb-0 mt-2"><strong>{{text "server_disk.growing"}}</strong>{{range $i, $one := .Grown}}{{if $i}},{{end}} {{if .Path}}<a href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}} ({{say .By}}){{end}}{{with .MoreGrown}} {{text "server_disk.more_grown" "n" .}}{{end}}.{{if .Disable}} {{text "server_disk.disable"}}{{end}}</p>{{end}}
+    {{with .NotGrown}}<p class="mb-0 mt-2">{{say .}}</p>{{end}}
+    {{if .Open}}<p class="mb-0 mt-2">{{text "server_disk.open"}}</p>{{end}}
+    {{if .Unsure}}<p class="mb-0 mt-2">{{if .MoreUnsure}}{{text "server_disk.unsure_and_more" "names" .Unsure "n" .MoreUnsure}}{{else}}{{text "server_disk.unsure" "names" .Unsure}}{{end}}</p>{{end}}
+    {{if .BackupsHere}}<p class="mb-0 mt-2">{{text "server_disk.backups_at_once" "backups" "/backups"}}</p>{{end}}
+    <details class="fold mt-2">
+      <summary>{{text "server_disk.in_full"}}<span class="visually-hidden">: {{.Title}}</span></summary>
+      <p class="mb-0 multiline">{{.More}}</p>
+    </details>
+  </div>
+</div>
+{{end -}}
+{{template "unknown" .Unknown}}
+{{range $i, $disk := .Disks -}}
 <section class="card form-card mb-3" aria-labelledby="disk-{{$i}}">
   <div class="card-body">
-    <h2 id="disk-{{$i}}">Disk {{.Path}}</h2>
+    <h2 id="disk-{{$i}}">{{text "server_disk.disk" "path" .Path}}</h2>
     {{if .Silent -}}
-    <p class="mb-0">Not known: it does not answer as it should. {{/* as on the page Server */}}The reason is in the log of the agent.</p>
+    <p>{{template "status-label" (args "Label" (text "server_disk.not_known") "Class" "status-orange")}} {{text "server_disk.silent"}}</p>
     {{- else -}}
-    <dl class="facts mb-0">
-      <div><dt>Space</dt><dd>{{bytes .Used}} of {{bytes .Total}} used, {{bytes .Free}} left{{if not $looked.IsZero}}, at {{template "time" $looked}}{{end}}</dd></div>
-      {{if .MostFiles}}<div><dt>Number of files</dt><dd>{{number .Files}} of {{number .MostFiles}} that are possible</dd></div>{{end}}
-      {{if not .Mapped}}<div><dt>What is on it</dt><dd>Not known yet. The panel looks every ten minutes.</dd></div>{{end}}
-    </dl>
+    <div{{if .Mapped}} class="mb-3"{{end}}>
+      <p class="mb-0">{{if .Looked.IsZero}}{{text "server_disk.used" "used" (usedOf .Used .Total) "free" (bytes .Free)}}{{else}}{{text "server_disk.used_then" "used" (usedOf .Used .Total) "free" (bytes .Free) "time" .Looked}}{{end}}</p>
+      {{if and .ByFiles .MostFiles}}<p class="mb-0">{{text "server_disk.files" "files" (number .Files) "most" (number .MostFiles)}}</p>{{end}}
+      {{if not .Mapped}}<p class="mb-0">{{if .Asked}}{{text "server_disk.not_looked"}}{{else}}{{text "server_disk.nobody_knows"}}{{end}}</p>{{end}}
+    </div>
+    {{if .Mapped -}}
+    <ul class="rows">
+      {{range .Rows}}{{template "disk-row" .}}{{end}}
+      {{- if .More -}}
+      <li>
+        <details class="fold">
+          <summary>{{if or .Doubt .Missing}}{{template "warning-dot"}} {{end}}{{text "server_disk.more_sites" "n" (len .More)}}{{with .Together}}{{template "dot"}}<strong>{{say .}}</strong>{{end}}{{with .Missing}}{{template "dot"}}<span>{{text "server_disk.without_number" "n" .}}</span>{{end}}{{if .Doubt}}{{template "dot"}}<span class="quiet">{{text "server_disk.more_doubt"}}</span>{{end}}</summary>
+          <ul class="rows">{{range .More}}{{template "disk-row" .}}{{end}}</ul>
+        </details>
+      </li>
+      {{- end}}
+      {{range .Besides}}{{template "disk-row" .}}{{end}}
+      {{- with .Lost -}}
+      <li>
+        <div class="row-line">
+          <span>{{text "server_disk.perhaps"}}</span>
+          <span class="fact">{{text "server_disk.lost" "names" .}}</span>
+        </div>
+      </li>
+      {{- end}}
+      <li>
+        <div class="row-line">
+          <span>{{text "server_disk.rest"}}</span>
+          <div class="fact"><strong>{{if .RestAtMost}}{{text "server_disk.at_most" "size" (size .Rest)}}{{else}}{{size .Rest}}{{end}}</strong>{{template "dot"}}<span class="quiet">{{if .RestAtMost}}{{text "server_disk.rest_and_more"}}{{else}}{{text "server_disk.rest_is"}}{{end}}</span></div>
+        </div>
+      </li>
+    </ul>
+    {{- end}}
     {{- end}}
   </div>
-  {{if .Mapped -}}
-  <table class="table table-vcenter card-table list-table">
-    <caption class="visually-hidden">What is on the disk {{.Path}}, the sites {{if .ByFiles}}with the most files{{else}}that take the most space{{end}} first</caption>
-    <thead><tr><th scope="col">What</th><th scope="col">Space</th><th scope="col">Made of</th><th scope="col">Files</th><th scope="col">Counted</th></tr></thead>
-    <tbody>
-    {{range .Sites -}}
-    <tr>
-      <td class="list-title">{{if .ID}}<a href="/sites/{{.ID}}">{{.Domain}}</a>{{else}}{{.Domain}}{{end}}{{template "site-notes" .}}</td>
-      <td>{{if .Last}}<strong class="text-nowrap">{{capital .Size}}</strong>{{else}}{{capital .Size}}{{end}}</td>
-      {{if .Last -}}
-      <td>{{template "site-parts" .Parts}}</td>
-      <td>{{if .AtLeast}}At least {{end}}{{number .Amount.Files}}<span class="phone-only"> files</span></td>
-      <td><span class="phone-only">Counted </span>{{template "time" .Last.Time}}</td>
-      {{- else -}}
-      <td></td><td></td><td></td>
-      {{- end}}
-    </tr>
-    {{end -}}
-    {{range .Others -}}
-    <tr>
-      <td class="list-title">{{if eq .Name "backups"}}<a href="/backups">Backups on this server</a>{{else}}MariaDB itself, without the databases of the sites{{end}}{{if .AtLeast}}<p class="mb-0">It is too much to count all of it.</p>{{end}}{{if .Old}}<p class="mb-0">It was not counted for longer than it should be.</p>{{end}}{{if and .Time.IsZero (not .Missing)}}<p class="mb-0">It could not be counted. The reason is in the log of the agent.</p>{{end}}</td>
-      {{if .Time.IsZero}}<td>{{if .Missing}}Not counted yet{{else}}Not known{{end}}</td><td></td><td></td><td></td>
-      {{- else}}<td><strong class="text-nowrap">{{if .AtLeast}}At least {{end}}{{size .Bytes}}</strong></td><td></td><td>{{if .AtLeast}}At least {{end}}{{number .Files}}<span class="phone-only"> files</span></td><td><span class="phone-only">Counted </span>{{template "time" .Time}}</td>{{end}}
-    </tr>
-    {{end -}}
-    {{with .Lost -}}
-    <tr>
-      <td class="list-title">{{capital (join .)}}<p class="mb-0">A disk did not answer when the panel last looked, so it is not known whether this is here. The panel looks every ten minutes.</p></td>
-      <td>Not known yet</td><td></td><td></td><td></td>
-    </tr>
-    {{end -}}
-    <tr>
-      <td class="list-title">Everything else: the system, its programs, logs and temporary files{{if .RestAtMost}}, and what was not counted{{end}}</td>
-      <td><strong class="text-nowrap">{{if .RestAtMost}}At most {{end}}{{size .Rest}}</strong></td><td></td><td></td><td></td>
-    </tr>
-    </tbody>
-  </table>
-  {{- end}}
 </section>
 {{end -}}
-{{if .Used -}}
+{{if .Disks -}}
 <section class="card form-card" aria-labelledby="room-title">
   <div class="card-body">
-    <h2 id="room-title">Making room</h2>
-    <ul class="mb-0">
-      <li><strong>Files:</strong> log in over SSH as the user of the site, and run <code>du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v</code>. Old releases, caches and logs in the directory of the site are usually the largest.</li>
-      <li><strong>Databases:</strong> delete old rows, such as those of a log or of sessions. MariaDB gives the space back only after <code>OPTIMIZE TABLE</code>, which needs room for a copy of the table while it runs.</li>
-      <li><strong>Backups:</strong> the page <a href="/backups">Backups</a> has the command that keeps them for a shorter time. That makes room at once.</li>
-      <li><strong>A site that nobody needs:</strong> delete it on its tab Settings. Its last backup stays for some time.</li>
+    <h2 id="room-title">{{text "server_disk.making_room"}}</h2>
+    <ul class="rows">
+      <li>
+        <details class="fold">
+          <summary>{{text "server_disk.room_files"}}</summary>
+          <p class="mb-2">{{text "server_disk.room_files_how"}}</p>
+          <code class="cron-command" id="command-largest">du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v</code>
+          {{template "copy" (args "id" "command-largest")}}
+        </details>
+      </li>
+      <li>
+        <details class="fold">
+          <summary>{{text "server_disk.room_databases"}}</summary>
+          <p class="mb-0">{{text "server_disk.room_databases_how"}}</p>
+        </details>
+      </li>
+      <li>
+        <details class="fold">
+          <summary>{{text "server_disk.room_backups"}}</summary>
+          <p class="mb-0">{{text "server_disk.room_backups_how" "backups" "/backups"}}</p>
+        </details>
+      </li>
+      <li>
+        <details class="fold">
+          <summary>{{text "server_disk.room_sites"}}</summary>
+          <p class="mb-0">{{text "server_disk.room_sites_how"}}</p>
+        </details>
+      </li>
     </ul>
   </div>
 </section>
 {{- end}}
 {{- end}}
+{{- end}}
+
+{{/* Something that takes room. Argument: a diskRow. */}}
+{{define "disk-row" -}}
+<li>
+  <div class="row-line">
+    <span>{{if .Path}}<a href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}}</span>
+    <div class="fact">
+      {{if .Known}}<strong>{{say .Amount}}</strong>{{else}}{{say .Amount}}{{end}}
+      {{- with .About}}{{template "dot"}}<span class="quiet">{{say .}}</span>{{end}}
+      {{- if .Parts}}{{template "dot"}}<span class="quiet">{{range $i, $part := .Parts}}{{if $i}}, {{end}}{{say $part}}{{end}}</span>{{end}}
+      {{- if not .Counted.IsZero}}{{template "dot"}}<span class="quiet">{{text "server_disk.counted" "time" .Counted}}</span>{{end}}
+      {{range .Notes}}<p class="mb-0 mt-1">{{say .}}</p>{{end}}
+    </div>
+  </div>
+</li>
 {{- end}}
