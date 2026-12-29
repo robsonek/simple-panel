@@ -49,6 +49,23 @@ func textOf(n *html.Node) string {
 	return strings.Join(strings.Fields(words.String()), " ")
 }
 
+// sees reports whether a paragraph with this text can be seen, folded or not.
+func (r response) sees(text string) bool {
+	for n := range r.nodes() {
+		if n.Data != "p" || !strings.Contains(textOf(n), text) {
+			continue
+		}
+		hidden := has(n, "hidden")
+		for around := range n.Ancestors() {
+			hidden = hidden || has(around, "hidden")
+		}
+		if !hidden {
+			return true
+		}
+	}
+	return false
+}
+
 // open returns the parts of a page that are unfolded, by the ID of the part or of what is around it.
 func (r response) open() (ids []string) {
 	for n := range r.nodes() {
@@ -79,7 +96,7 @@ func TestTheAccountSaysHowManyRecoveryCodesAreLeft(t *testing.T) {
 	}
 	p.useRecoveryCodes(1)
 	page := p.get("/account")
-	wantText(t, "none", page, none, "sudo simple-panel user reset bob", "removes your passkeys")
+	wantText(t, "none", page, none, "sudo simple-panel user reset bob", "removes your passkeys and signs you out everywhere")
 	if row := page.rowOf("Recovery codes"); row != "None left How to get new ones" {
 		t.Errorf("none left: %q", row)
 	}
@@ -111,9 +128,51 @@ func TestTheAccountSaysWhichSessionsAreOpen(t *testing.T) {
 		p.get("/")
 	}
 	row("None right now")
+	// Those of somebody else are not mixed up with one's own, whoever is first in the list.
+	mine = p.cookie
 	p.account("bob")
 	p.signIn()
 	row("None right now")
+	p.signIn()
+	row("1 more is open. Change your password to end it.")
+	p.cookie = mine
+	row("None right now")
+}
+
+// What somebody can only see or use, and what no other test asks for.
+func TestTheAccountHasWhatItsFormsNeed(t *testing.T) {
+	p := signedIn(t)
+	page := p.get("/account")
+	if !page.sees("Everybody in this list can do everything in the panel.") {
+		t.Error("nobody sees who can do everything")
+	}
+	leads := ""
+	for n := range page.nodes() {
+		if attr(n, "class") == "row-line" && strings.HasPrefix(textOf(n), "Login admin") {
+			for form := range n.Descendants() {
+				if form.Data == "form" {
+					leads += attr(form, "method") + " " + attr(form, "action")
+				}
+			}
+		}
+	}
+	if leads != "post /logout" {
+		t.Errorf("the button to sign out leads to %q", leads)
+	}
+	// A password manager reads there which entry it has to update.
+	var user *html.Node
+	for n := range slices.Collect(page.forms("/account/password"))[0].Descendants() {
+		if attr(n, "autocomplete") == "username" {
+			user = n
+		}
+	}
+	if user == nil || attr(user, "value") != "admin" || !has(user, "hidden") || !has(user, "readonly") {
+		t.Errorf("the login in the form for the password: %v", user)
+	}
+	p.at("192.0.2.1:8443")
+	if page := p.get("/account"); !page.sees("you have opened the panel at its IP address") || len(slices.Collect(page.forms("/account/passkeys"))) != 0 {
+		t.Errorf("at an address: %s", page.text())
+	}
 }
 
 func TestTheFormsOfTheAccountUnfoldWhenTheyComeBack(t *testing.T) {
@@ -169,6 +228,12 @@ func TestWhatIsWrongWithTheAccountIsOnTop(t *testing.T) {
 			alerts = append(alerts, n)
 		}
 	}
+	if len(alerts) == 0 {
+		t.Fatal(page.text())
+	}
+	if role := attr(alerts[0], "role"); role != "alert" || attr(alerts[0], "class") != "alert alert-danger notice" {
+		t.Errorf("a copy of a passkey is no danger: %q", role)
+	}
 	if len(alerts) != 2 || !strings.Contains(textOf(alerts[0]), `your passkey "iPhone"`) || !strings.Contains(textOf(alerts[1]), "no recovery codes left") {
 		t.Fatalf("%d alerts: %s", len(alerts), page.text())
 	}
@@ -204,12 +269,23 @@ func TestTheNameOfAPasskeyStaysInItsPlace(t *testing.T) {
 	p := signedIn(t)
 	p.at(panelHost)
 	const name = `x" of nobody. "<b>**y**`
-	p.addPasskey(&passkeytest.Browser{Origin: panelOrigin}, name)
+	b := &passkeytest.Browser{Origin: panelOrigin}
+	p.addPasskey(b, name)
+	mine := p.cookie
+	b.Counts = true
+	copied := b.Copy()
+	p.signInWithPasskey(b)
+	p.signInWithPasskey(copied)
+	p.cookie = mine
+	wantText(t, "the warning", p.get("/account"), `a copy of your passkey "x' of nobody. '<b>**y**".`)
 	page := p.get("/account")
 	if strings.Contains(page.body, "<b>") || !strings.Contains(page.text(), name) {
 		t.Errorf("account: %s", page.text())
 	}
 	question := p.post(attr(slices.Collect(page.forms("/remove"))[0], "action"))
+	if warning := p.askForPasskey(`y" z`); !strings.Contains(warning.text(), `keep the passkey "y' z", and`) {
+		t.Errorf("the page that makes one: %s", warning.text())
+	}
 	if want := `This removes the passkey "x' of nobody. '<b>**y**" of your account, which was added on 23 Dec 2026, 10:0`; !strings.Contains(question.text(), want) || strings.Contains(question.body, "<b>") {
 		t.Errorf("question: %s", question.text())
 	}

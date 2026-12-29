@@ -81,7 +81,9 @@ If you bring back a backup of the panel itself, passkeys that were removed after
 
 The page **Account**, behind your name at the top, says how many recovery codes you have left and how many other sessions of yours are open, for example on another computer. It changes your password, has your passkeys and lists all accounts. Everybody in this list can do everything in the panel.
 
-To change the password, choose **Change** beside it. Your other sessions are signed out then, and your passkeys stay. Do that as well if there is a session that you do not know.
+To change the password, choose **Change** beside it. Your other sessions are signed out then, and your passkeys stay.
+
+A new password also ends a copy of the session that you are in. A browser that was closed without signing out counts as another session for up to an hour. If there is one that you cannot explain, somebody may have been signed in as you, who had your password and a code, or one of your passkeys. A new password ends his session but takes no passkey away, so do what [A passkey that you do not know](#a-passkey-that-you-do-not-know) says.
 
 Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session could give himself an account that stays.
 

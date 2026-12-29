@@ -4,7 +4,7 @@
 <div class="narrow">
 {{with .Data -}}
 <form class="card card-body" method="post" action="/account/passkeys/new">
-  <p>{{text "account_passkey.what_happens" "name" .Name}}</p>
+  <p>{{text "account_passkey.what_happens" "name" (inQuotes .Name)}}</p>
   <input type="hidden" name="passkey">
   <p class="field-error mb-3" role="alert" data-passkey-error hidden></p>
   <p data-no-passkeys>{{text "account.browser_cannot"}}</p>
