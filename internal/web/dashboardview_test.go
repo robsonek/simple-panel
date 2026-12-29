@@ -181,6 +181,17 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	if got := shownOn(home); !slices.Equal(got, []string{"warning The last backup of s01.example did not succeed", "warning Something about the backups is not as usual"}) {
 		t.Errorf("two sites: %q", got)
 	}
+	// Many are five, and how many more there are. None of them is green.
+	at.Failing = nil
+	for i := range 8 {
+		name := domain(fmt.Sprintf("x%d.example", i))
+		at.Sites = append(at.Sites, api.BackupSite{Domain: name, LastSuccess: at.LastSuccess, OfRun: true, Note: "2 files"})
+	}
+	wantText(t, "many", p.get("/"), "x2.example: Lacks files (Remote). The page Backups names 5 other sites. Go to")
+	at.Sites = at.Sites[:3]
+	// A failure that the agent only has in the list of the sites is in no warning.
+	at.Failing = nil
+	wantText(t, "in one list", p.get("/"), "s00.example: Lacks files (Remote). s01.example: Failed (Remote). Go to")
 	// Nor is one of which no place has a recent backup, although none has failed. That is as bad as a failure.
 	at.Sites[0].Note, at.Sites[1].Error, at.Failing = "", "", nil
 	for i := range p.backups.Places {
