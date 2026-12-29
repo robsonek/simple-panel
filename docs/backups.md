@@ -71,7 +71,7 @@ The **Dashboard** tells apart whether a place has failed or single sites, and [t
 - **A place:** nobody can reach it, none of several sites could be saved there, there was no room, even if only for one site, or something of the panel itself was not saved. This is urgent.
 - **Single sites:** one warning names all of them, with the place and the reason, for example a table that cannot be read. Their earlier backups stay, and the next backup of everything tries it again. To do that at once, choose **Back up now** on the tab **Backups** of the site.
 - **Sites that have lost a database:** MariaDB does not have a database any more that the panel lists for the site. New backups have everything else, so this is not urgent, but no other attempt ends it. Restore the databases from an earlier backup, or delete the database in the panel if it can go.
-- **Sites without a recent backup in any place:** this is urgent as well. What is recent depends on how often you back up, see below. If the server was off, the backup that it makes then comes first.
+- **Sites that have no recent backup anywhere:** this is urgent as well. What is recent depends on how often you back up, see below. If the server was off for some time, it makes a backup by itself then, and the panel waits for that before it calls this urgent, unless the site had no recent backup before that either.
 
 A site that is new and was not saved yet is no problem: the next backup of everything has it. The warning goes away with the next backup of the site that succeeds in the same place, whoever has started it.
 
@@ -177,7 +177,7 @@ The page **Backups** says where the present one is. To use another place, run `s
 sudo simple-panel backup forget-remote
 ```
 
-In both cases, nothing is deleted at the previous place, and nothing expires there any more. Keep the recovery key as long as you may need those backups, and delete them there yourself once you do not. The command says which key that is and what else is left to do, such as deleting the access key at your provider. To come back to the place, run the setup again. A script has to give `--yes`.
+In both cases, nothing is deleted at the previous place, and nothing expires there any more. Keep the recovery key as long as you may need those backups, and delete them there yourself once you do not. The command says which key that is and what else is left to do, such as deleting the access key at your provider. To come back to the place, run the setup again. A script has to give `--yes` to `backup forget-remote`.
 
 ## If somebody takes the server over
 
