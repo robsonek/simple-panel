@@ -1,0 +1,12 @@
+{
+  "title": "Operaciones",
+  "caption": "Operaciones recientes, las más nuevas primero",
+  "job": "Operación",
+  "status": "Estado",
+  "started_by": "Iniciada por",
+  "added": "Añadida",
+  "panel": "panel",
+  "no_agent": "El panel no puede comunicarse con su agente, el servicio que hace los cambios en este servidor, así que no empieza ninguna operación. Si esto dura más de un minuto, mira el servicio en el servidor:",
+  "only_the_last": {"one": "Solo aparece la última operación.", "many": "Solo aparecen las últimas {n} de operaciones.", "other": "Solo aparecen las últimas {n} operaciones."},
+  "none": "**Aún no hay operaciones.** Cada cambio de este servidor se ejecuta como una operación y aparece aquí."
+}
