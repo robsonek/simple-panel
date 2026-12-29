@@ -1,0 +1,22 @@
+{
+  "title": "Audit log",
+  "words": "Only entries with these words",
+  "words_hint": "For example a name, an address, a site or a result.",
+  "search": "Search",
+  "caption": "Entries of the audit log, the newest first",
+  "when": "When",
+  "who": "Who",
+  "what": "What",
+  "on_what": "On what",
+  "from": "From",
+  "result": "Result",
+  "on_the_server": "on the server",
+  "no_match": "No entry has this.",
+  "no_older_match": "No older entry has this.",
+  "none": "There are no entries.",
+  "none_older": "There are no older entries.",
+  "pages": "Pages of the audit log",
+  "newest": "Newest entries",
+  "older": "Older entries",
+  "what_is_here": "Entries stay for a year at least. What root does on the server without a command of the panel is not here."
+}

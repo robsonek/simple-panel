@@ -547,6 +547,7 @@ type cronOutputView struct {
 	Run       *cronRun
 	Output    string
 	Truncated bool
+	Unread    bool // the server could not read it, or does not say whether it could
 	Unknown   texts.Text
 	Ended     string // the page that still shows the job as running, or ""
 }
@@ -563,7 +564,7 @@ func (s *server) cronOutputOf(r *http.Request, site store.Site, job api.CronJob)
 		return view
 	}
 	view.Run = describeRun(out.CronJobStatus, job.Command, zoneOf(out.Zone))
-	view.Output = visible(out.Output)
+	view.Output, view.Unread = visible(out.Output), !out.AllRead
 	view.Truncated = out.Last != nil && out.Last.Truncated
 	switch {
 	case out.Running:

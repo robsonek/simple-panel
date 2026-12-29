@@ -173,5 +173,5 @@ func (s *server) auditPage(w http.ResponseWriter, r *http.Request) error {
 			view.Rows[i].Job = 0
 		}
 	}
-	return s.render(w, r, http.StatusOK, "audit", "Audit log", view)
+	return s.render(w, r, http.StatusOK, "audit", texts.Of("audit.title"), view)
 }

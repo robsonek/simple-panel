@@ -165,15 +165,15 @@ type statusLabel struct {
 func statusOf(s store.JobStatus) statusLabel {
 	switch s {
 	case store.JobQueued:
-		return statusLabel{"Queued", "status-secondary"}
+		return statusLabel{texts.Of("common.job_queued"), "status-secondary"}
 	case store.JobRunning:
-		return statusLabel{"Running", "status-blue"}
+		return statusLabel{texts.Of("common.job_running"), "status-blue"}
 	case store.JobSucceeded:
-		return statusLabel{"Succeeded", "status-green"}
+		return statusLabel{texts.Of("common.job_succeeded"), "status-green"}
 	case store.JobFailed:
-		return statusLabel{"Failed", "status-red"}
+		return statusLabel{texts.Of("common.job_failed"), "status-red"}
 	case store.JobInterrupted:
-		return statusLabel{"Interrupted", "status-orange"}
+		return statusLabel{texts.Of("common.job_interrupted"), "status-orange"}
 	}
 	return statusLabel{string(s), "status-secondary"}
 }

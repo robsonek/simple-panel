@@ -67,11 +67,13 @@ The sites are counted every six hours, and earlier once a disk has changed a lot
 
 ## Jobs
 
-Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page **Jobs** lists the last ones.
+Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page **Jobs** lists the last 50.
 
 - **Failed:** the message says why. Most changes are taken back then, and you can try again once the reason is gone.
 - **Interrupted:** the panel was restarted meanwhile. Look at the result before you start the job again.
-- **A job waits:** another one has to end first, and the page says which.
+- **Queued:** the job has not begun. Another one has to end first, and the page says which and why, or the panel cannot reach its agent, the service that makes the changes: `sudo systemctl status simple-panel-agent` on the server says how that is.
+
+Nobody can stop a job in the panel, also not one that waits. Without JavaScript, reload the page to see how it goes on.
 
 ## Restarting services
 
@@ -251,7 +253,7 @@ See [Settings of your own](own-settings.md) for changes that stay.
 
 ## The audit log
 
-It says who has done what, from which address and with which result, in the panel and with the commands of the panel on the server. Open it with **Show** beside **Audit log**, at the end of the page **Server**. Entries stay for at least a year. What else root does on the server is not in it.
+It says who has done what, from which address and with which result, in the panel and with the commands of the panel on the server. Open it with **Show** beside **Audit log**, at the end of the page **Server**. Entries stay for at least a year. What else root does on the server is not in it. What somebody types into the wrong field, such as a password in place of a name, never gets into it.
 
 ## If the panel does not open
 
