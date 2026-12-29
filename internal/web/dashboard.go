@@ -16,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // The dashboard is the first page after the login. It says what needs somebody, and where that
@@ -552,8 +553,10 @@ func (h *health) aboutFirewall() {
 		add("firewall-off", "This server has no firewall")
 	case !h.Firewall.Active:
 		add("firewall-off", "The firewall is off")
-	case h.Firewall.Incoming == "allow":
+	case letsInAll(*h.Firewall):
 		add("firewall-open", "The firewall lets in whatever no rule is about")
+	case !isFirewallOn(*h.Firewall):
+		h.cannotCheck("what the firewall does with connections that no rule is about", "It gives an answer that the panel does not know. Look at the output of ufw status verbose on the server.", "firewall-open")
 	}
 	if !h.Firewall.Installed || !h.Firewall.Active {
 		h.skip("", "what the firewall lets in", "There is none, or it is off.", "firewall-open")
@@ -602,23 +605,28 @@ func (h *health) aboutBackups(s *server) {
 				}
 			}
 		}
-		place := s.describePlace(p, limit)
-		title := "Backups: " + place.Title
-		switch {
-		case place.Stale != "" && h.makesUp(p, s.now()):
+		title, condition := "Backups: "+placeNames[p.Name], h.conditionOf(p, s.now())
+		switch condition {
+		case placeWell:
+		case placeNotKnown:
+			if h.Server != nil { // or that is said already, see dashboardQuestions
+				h.cannotCheck("since when the server runs", inAgentLog, "backup-old")
+			}
+		case placeCatchesUp:
 			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", aboutSavedSites...)
-		case place.Stale != "":
-			text := place.Stale
+		case placeOld, placeNeverComplete, placeNeverUsed:
+			text := texts.InEnglish(condition.whatIsWrong(limit))
 			if own.Error != "" {
 				text += " The last attempt did not succeed: " + own.Error
 			}
 			add("backup-old", "danger", title, text)
-		case own.Error != "":
+		case placeFailed:
 			add("backup-failed", "danger", title, "The last backup did not succeed: "+own.Error)
-		case p.LastRun.IsZero() && h.Server != nil && !h.Server.Started.IsZero() && s.now().Sub(h.Server.Started) > limit:
-			add("backup-old", "danger", title, fmt.Sprintf("The server has been running for more than %d hours, but no backup was ever made here.", limit/time.Hour))
-		case p.LastRun.IsZero(): // after a restart of the server, that is said again only once it has run for long enough
-			h.skip("", "whether the backups are too old", "None was made yet in a place, and the server has not been running for long.", "backup-old")
+			if h.makesUp(p, s.now()) {
+				h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old")
+			}
+		case placeNew: // after a restart of the server, that is said again only once it has run for long enough
+			h.skip("", "whether the backups are too old", "None has ended yet in a place, and none is overdue.", "backup-old")
 		}
 		if p.CheckError != "" {
 			add("backup-damaged", "danger", title, "The last check has found a problem, so backups there may be damaged: "+p.CheckError)
@@ -798,12 +806,38 @@ func (h *health) failureKind(site string, now time.Time) string {
 	if !expected {
 		return "warning"
 	}
-	if slices.ContainsFunc(h.Backups.Places, func(p api.BackupPlace) bool { return h.makesUp(p, now) }) {
+	if !h.wasOld(site) && slices.ContainsFunc(h.Backups.Places, func(p api.BackupPlace) bool { return h.makesUp(p, now) }) {
 		// If all that is left to say is that it lacks a database, the other warning is not over.
 		h.skip(site, "whether "+site+" has a recent backup", "The server was off for some time, and makes one now.", "backup-failed")
 		return "warning"
 	}
 	return "danger"
+}
+
+// wasOld reports whether a site had no recent backup already when it failed last, in each place that knows it. That the
+// server was off since then is no reason to wait then.
+func (h *health) wasOld(site string) bool {
+	limit, known := backupAgeLimit(h.Backups.Hours), false
+	for _, p := range h.Backups.Places {
+		for _, one := range append(knownSites(p), siteOfPlace(p)...) {
+			if one.Domain.String() != site {
+				continue
+			}
+			if last := lastSaved(one); one.Error == "" || !last.IsZero() && p.LastRun.Sub(last) <= limit {
+				return false
+			}
+			known = true
+		}
+	}
+	return known
+}
+
+// siteOfPlace returns what a place says about the site that was asked for alone.
+func siteOfPlace(p api.BackupPlace) []api.BackupSite {
+	if p.Site == nil {
+		return nil
+	}
+	return []api.BackupSite{*p.Site}
 }
 
 // namesOfFailed returns the names of sites, and a sentence with them if there are several: that comes before any reason,

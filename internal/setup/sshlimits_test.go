@@ -682,7 +682,7 @@ func TestLimitedPortsOfTheServerAreNotOpened(t *testing.T) {
 					t.Errorf("%s:\n%s", when, out)
 				}
 				for rule := range strings.Lines(tt.rules) {
-					if text := strings.TrimSpace(rule); !slices.Contains(h.rules, rule) || rule == h.rules[0] && h.halves[text] != tt.half {
+					if text := strings.TrimSpace(rule); !slices.Contains(h.rules, rule) || strings.HasPrefix(tt.rules, rule) && h.halves[text] != tt.half {
 						t.Errorf("%s: %q was changed: %q %q", when, rule, h.rules, h.halves)
 					}
 				}

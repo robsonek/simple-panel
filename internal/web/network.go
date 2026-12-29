@@ -280,9 +280,6 @@ func opensTarget(before, after api.SiteSpec) texts.Text {
 	return texts.Of("sites_network.application_at", "target", after.Proxy)
 }
 
-// websites is what every closed site reaches at the ports 80 and 443 of this server: over TCP, at each of its addresses.
-const websites = "the websites on this server (not over HTTP/3)"
-
 // withoutPort says what a closed site reaches at a port of this server without an exception, and what an exception adds to
 // that, which is for TCP and UDP and for each address of this server. added is nil if that is everything or nothing.
 func withoutPort(spec api.SiteSpec, port ident.Port) (stays, added texts.Text) {
@@ -441,7 +438,7 @@ func (s *server) updateSettings(r *http.Request, site store.Site, change func(*a
 }
 
 // opensNetworkFirst answers a form that cannot name what it would open, because it says itself what it does.
-const opensNetworkFirst = "Nothing was done, because this would also open what the server refuses the site in the network now, or it is not known at present whether it would. First bring the server to the settings of the panel: \"Try again\" on this page, if it is there, or \"Apply the settings again\" on the overview. That says what it opens and asks for a code. If nothing is wrong there, the agent did not answer for a moment, and you can try this again."
+var opensNetworkFirst = texts.Of("common.opens_network_first")
 
 func sameNetwork(a, b api.NetworkSpec) bool {
 	return a.Closed == b.Closed && slices.Equal(a.Texts(), b.Texts())

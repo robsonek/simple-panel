@@ -1,10 +1,13 @@
 {
   "agent_could_not_check": "The server agent could not check this. The reason is in the log of the panel.",
   "agent_not_reached": "The panel cannot reach its agent, the service that manages this server.",
+  "authentication_code": "Authentication code",
+  "code_hint": "From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.",
   "copy_command": "Copy the command",
   "kind_php": "PHP application",
   "kind_proxy": "Reverse proxy",
   "kind_static": "Static files",
+  "opens_network_first": "Nothing was done, because this would also open what the server refuses the site in the network now, or it is not known at present whether it would. First bring the server to the settings of the panel: \"Try again\" on this page, if it is there, or \"Apply the settings again\" on the overview. That says what it opens and asks for a code. If nothing is wrong there, the agent did not answer for a moment, and you can try this again.",
   "site_active": "Active",
   "site_attention": "Needs attention",
   "site_being_restored": "Being put back",

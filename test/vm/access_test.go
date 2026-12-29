@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -1113,6 +1114,18 @@ func TestSetupFirewallRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { ln.Close() })
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					defer conn.Close()
+					_, _ = io.Copy(conn, conn) // until the client has gone
+				}()
+			}
+		}()
 	}
 	check := func(what string, want map[string]bool) {
 		t.Helper()
@@ -1243,6 +1256,13 @@ func TestSetupFirewallRules(t *testing.T) {
 		t.Errorf("port 443/udp: %+v", s)
 	}
 
+	// The question before a port is closed says that whoever is connected can go on.
+	open9101, err := dialOutside(t.Context(), clientIP(3), "tcp", net.JoinHostPort(serverIP, "9101"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer open9101.Close()
+
 	// SSH moves to a port that the owner has opened here. It must not be closed.
 	conf := "/etc/ssh/sshd_config.d/00-port.conf"
 	if err := os.WriteFile(conf, []byte("Port 22\nPort 9100\n"), 0o600); err != nil {
@@ -1253,6 +1273,15 @@ func TestSetupFirewallRules(t *testing.T) {
 	}
 	if err := applyFirewall(t); err != nil {
 		t.Error(err)
+	}
+	check("closed meanwhile", map[string]bool{clientIP(3) + " 9101": false})
+	if err := open9101.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Error(err)
+	}
+	if _, err := open9101.Write([]byte("x")); err != nil {
+		t.Errorf("an open connection to a port that was closed: %v", err)
+	} else if _, err := io.ReadFull(open9101, make([]byte, 1)); err != nil {
+		t.Errorf("no answer over an open connection to a port that was closed: %v", err)
 	}
 	check("the port of SSH", map[string]bool{clientIP(2) + " 9100": true, clientIP(3) + " 9101": false})
 	checkGame("after removing the UDP rule", false)

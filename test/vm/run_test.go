@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // fakeLima stands in for limactl. Every test passes in its VMs, and "delete" fails
@@ -79,7 +81,7 @@ func runScript(t *testing.T, jobs, run string, undeletable bool, env ...string) 
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		if err := sysruntest.WriteProgram(path, []byte(content), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
