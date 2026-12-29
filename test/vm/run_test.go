@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,7 +19,7 @@ import (
 )
 
 // fakeLima stands in for limactl. Every test passes in its VMs, and "delete" fails
-// if $FAKE_DIR/undeletable exists.
+// if $FAKE_DIR/undeletable exists. Tests named TestFails* fail.
 const fakeLima = `#!/bin/sh
 shift # --tty=false
 echo "$*" >>"$FAKE_DIR/calls"
@@ -26,6 +28,8 @@ case "$*" in
 "list "*.Arch*) echo aarch64 ;;
 "list "*) echo sp-base ;;
 "delete "*) [ ! -e "$FAKE_DIR/undeletable" ] ;;
+*journalctl*) echo "what has happened" ;;
+*-test.run=*TestFails*) exit 1 ;;
 esac
 `
 
@@ -139,6 +143,48 @@ func TestRunScriptStopsWhenAVMIsLeft(t *testing.T) {
 		if got := strings.Count(calls, "clone "); got != want {
 			t.Errorf("JOBS=%s: %d VMs were started, want %d:\n%s", jobs, got, want, calls)
 		}
+	}
+}
+
+// On a computer that nobody looks at, all tests run, and what a failure leaves is there afterwards.
+func TestRunScriptGoesOnForAListOfResults(t *testing.T) {
+	dir := t.TempDir()
+	results := filepath.Join(dir, "results.txt")
+	out, status, calls := runScript(t, "2", "^TestFailsA$ ^TestB$ TestC ^TestFailsD$ ^TestE$", false, "SP_VM_RESULTS="+results, "SP_VM_OUT="+dir)
+	if status == 0 || strings.Contains(out, "Not run after the failure") {
+		t.Errorf("status %d, output:\n%s", status, out)
+	}
+	if clones, deleted := strings.Count(calls, "clone "), strings.Count(calls, "delete "); clones != 5 || deleted != 5 {
+		t.Errorf("%d VMs were started and %d deleted, want 5 of each:\n%s", clones, deleted, calls)
+	}
+	data, err := os.ReadFile(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for line := range strings.Lines(string(data)) {
+		name, result, seconds := strings.Fields(line)[0], strings.Fields(line)[1], strings.Fields(line)[2]
+		if _, err := strconv.Atoi(seconds); err != nil {
+			t.Errorf("%q has no seconds", line)
+		}
+		got = append(got, name+" "+result)
+	}
+	slices.Sort(got)
+	if want := []string{"TestB ok", "TestC ok", "TestE ok", "TestFailsA FAIL", "TestFailsD FAIL"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+	journals, err := filepath.Glob(dir + "/*/*.journal")
+	if err != nil || len(journals) != 2 {
+		t.Fatalf("%q, %v", journals, err)
+	}
+	if data, err := os.ReadFile(journals[0]); err != nil || string(data) != "what has happened\n" {
+		t.Errorf("%q, %v", data, err)
+	}
+
+	// Two tests that do not end their VMs are as many as there may be.
+	out, _, calls = runScript(t, "2", "TestA TestB TestC TestD", true, "SP_VM_RESULTS="+results, "SP_VM_OUT="+dir)
+	if clones := strings.Count(calls, "clone "); clones != 2 {
+		t.Errorf("%d VMs were started, although none could be deleted:\n%s", clones, out)
 	}
 }
 

@@ -454,7 +454,7 @@ in_new_clone() {
 }
 
 # run_in_clone SOURCE NAME PATTERN BUILD_DIR
-# Returns 0 if the tests matching PATTERN pass and the clone is deleted.
+# Returns 0 if the tests matching PATTERN pass and the clone is deleted, and 2 if one is left that nobody wants.
 run_in_clone() {
 	local source=$1 name=$2 pattern=$3 build=$4
 	local log=$build/$name.log
@@ -481,7 +481,7 @@ run_in_clone() {
 FAIL: $pattern passed, but the VM $name could not be deleted and may still run (log: $log).
   delete it:  limactl delete -f $name
 MSG
-			return 1
+			return 2
 		fi
 		# go test exits 0 when nothing matches; that must not look like a pass.
 		if grep -q 'no tests to run' "$build/$name.out"; then
@@ -500,8 +500,9 @@ MSG
 		echo "FAIL: $pattern (log and journal: $build/$name.*)."
 		lima shell --workdir / "$name" sudo timeout 60 journalctl --boot --no-pager >"$build/$name.journal" 2>>"$log" </dev/null
 		cp "$lima_home/$name/serial.log" "$build/$name.serial" 2>/dev/null
-		delete_clone "$name" >>"$log" 2>&1 || echo "The VM $name could not be deleted (log: $log)."
-		return 1
+		delete_clone "$name" >>"$log" 2>&1 && return 1
+		echo "The VM $name could not be deleted and may still run (log: $log)."
+		return 2
 	fi
 	cat <<MSG
 FAIL: $pattern. The VM $name was kept (log: $log).
@@ -513,10 +514,10 @@ MSG
 
 # timed_in_clone is run_in_clone with a line for $SP_VM_RESULTS.
 timed_in_clone() {
-	local result=ok began=$SECONDS name=${3#^}
-	run_in_clone "$@" || result=FAIL
+	local result=ok status=0 began=$SECONDS name=${3#^}
+	run_in_clone "$@" || result=FAIL status=$?
 	[ -z "${SP_VM_RESULTS:-}" ] || echo "${name%\$} $result $((SECONDS - began))" >>"$SP_VM_RESULTS"
-	[ "$result" = ok ]
+	return "$status"
 }
 
 # Stops a process and all its descendants. It is frozen first so that it cannot
@@ -625,8 +626,8 @@ run_tests() {
 	# Run in batches of $jobs and stop after a failing batch, so that clones that
 	# are left (and still running) never add up to more than two. Tests always run in
 	# background jobs: that way the INT trap runs at once, during "wait".
-	local n=0 failed=0 i count pids
-	while [ $# -gt 0 ] && { [ "$failed" -eq 0 ] || [ -n "${SP_VM_RESULTS:-}" ]; }; do
+	local n=0 failed=0 left='' i count pids
+	while [ $# -gt 0 ] && { [ "$failed" -eq 0 ] || [ -n "${SP_VM_RESULTS:-}" ] && [ -z "$left" ]; }; do
 		pids=()
 		count=0
 		while [ $# -gt 0 ] && [ "$count" -lt "$jobs" ]; do
@@ -641,7 +642,10 @@ run_tests() {
 			shift
 		done
 		for i in $(seq 1 "$count"); do
-			wait "${pids[i]}" || failed=1
+			wait "${pids[i]}" || {
+				[ $? -ne 2 ] || left=1
+				failed=1
+			}
 			if [ "$jobs" -gt 1 ]; then
 				cat "$build/$i.report"
 				rm "$build/$i.report"
