@@ -135,7 +135,7 @@ The panel notes in a table of nftables what the sites on this server reach. On a
 sudo simple-panel ssh confirm
 ```
 
-As long as SSH accepts passwords, everybody on the internet can try to guess one. Log in with your key and run the command in that session: from then on, SSH accepts only keys. In a session that was opened in another way, it changes nothing and says why, so that you do not lock yourself out. If you need passwords, hide the recommendation. Nothing else warns of them, and nobody gets a mail about it.
+As long as SSH accepts passwords, whoever can reach it can try to guess one. Log in with your key and run the command in that session: from then on, SSH accepts only keys. In a session that was opened in another way, it changes nothing and says why, so that you do not lock yourself out. If you need passwords, hide the recommendation. Nothing else warns of them, and nobody gets a mail about it.
 
 ### The clock
 

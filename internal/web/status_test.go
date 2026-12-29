@@ -994,6 +994,7 @@ var notInMails = map[string]string{
 	"sudo simple-panel server overcommit":         "it is advice",
 	"sudo simple-panel server user-numbers":       "it is advice",
 	"sudo simple-panel server mariadb-memory %dM": "it is advice",
+	"sudo simple-panel ssh confirm":               "it is advice",
 }
 
 // Each command that the panel shows is one that a mail has, too, or somebody has decided that it does not. That it has

@@ -279,7 +279,6 @@ func checkStatusTroubles(t *testing.T, b *browser, shop api.SiteSpec, job int64)
 	}{
 		{"a stopped service", systemctl("stop", "fail2ban"), systemctl("start", "fail2ban"), []string{"service-down"}, nil},
 		{"a restart is needed", func() { write(t, "/run/reboot-required", "") }, func() { os.Remove("/run/reboot-required") }, []string{"reboot-needed"}, nil},
-		{"SSH that accepts passwords", func() { sshAccepts(t, "yes") }, func() { sshAccepts(t, "no") }, nil, nil}, // which is only recommended against
 		{"the PHP of the site", systemctl("stop", fpmUnit(shop)+".socket", fpmUnit(shop)+".service"), systemctl("start", fpmUnit(shop)+".socket", fpmUnit(shop)+".service"),
 			[]string{"service-down"}, []string{"service-down", "site-differs"}},
 		{"a pause", func() { asSite(t, shop, programCommand+"stop bot") }, func() { asSite(t, shop, programCommand+"start bot") }, []string{"program-paused"}, []string{"program-paused"}},
@@ -304,6 +303,13 @@ func checkStatusTroubles(t *testing.T, b *browser, shop api.SiteSpec, job int64)
 		wantStatus(t, "after "+tt.what+", the server", time.Minute, server)
 		wantStatus(t, "after "+tt.what+", the site", time.Minute, owner)
 	}
+	// Passwords over SSH are no trouble, and the report recommends to turn them off.
+	advised := func() bool { return slices.Contains(server().recommended(), "ssh-passwords") }
+	sshAccepts(t, "yes")
+	within(t, 30*time.Second, "passwords over SSH are among the recommendations", advised)
+	wantStatus(t, "SSH that accepts passwords", 30*time.Second, server)
+	sshAccepts(t, "no")
+	within(t, 30*time.Second, "the recommendation about SSH goes", func() bool { return !advised() })
 	// Root does the same with a program as the site.
 	mustRun(t, "program", "stop", "shop.test", "bot")
 	wantStatus(t, "root has paused a program", 30*time.Second, server, "program-paused")
