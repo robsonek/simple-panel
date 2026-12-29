@@ -27,10 +27,10 @@
   "who_gets_in": "Kto wejdzie z jednym z tych kluczy, jest użytkownikiem `{user}` i może zmieniać wszystkie pliki witryny i uruchamiać programy.",
   "not_compared": "Operacja tej witryny jeszcze się nie zakończyła, więc to, które klucze ma serwer, może się jeszcze zmienić.",
   "unlisted": {
-    "one": "**Panel nie zna jednego z tych kluczy.** Ktoś dodał go na serwerze, usuwanie się nie dokończyło albo panel zainstalowano od nowa. Usuń go, jeśli nikt go nie potrzebuje.",
-    "few": "**Panel nie zna {n} z tych kluczy.** Ktoś dodał je na serwerze, usuwanie się nie dokończyło albo panel zainstalowano od nowa. Usuń te, których nikt nie potrzebuje.",
-    "many": "**Panel nie zna {n} z tych kluczy.** Ktoś dodał je na serwerze, usuwanie się nie dokończyło albo panel zainstalowano od nowa. Usuń te, których nikt nie potrzebuje.",
-    "other": "**Panel nie zna {n} z tych kluczy.** Ktoś dodał je na serwerze, usuwanie się nie dokończyło albo panel zainstalowano od nowa. Usuń te, których nikt nie potrzebuje."
+    "one": "**Panel nie zna jednego z tych kluczy.** Ktoś dodał go na serwerze, jakieś usuwanie nie dobiegło końca albo panel zainstalowano od nowa. Usuń go, jeśli nikt go nie potrzebuje.",
+    "few": "**Panel nie zna {n} z tych kluczy.** Ktoś dodał je na serwerze, jakieś usuwanie nie dobiegło końca albo panel zainstalowano od nowa. Usuń te, których nikt nie potrzebuje.",
+    "many": "**Panel nie zna {n} z tych kluczy.** Ktoś dodał je na serwerze, jakieś usuwanie nie dobiegło końca albo panel zainstalowano od nowa. Usuń te, których nikt nie potrzebuje.",
+    "other": "**Panel nie zna {n} z tych kluczy.** Ktoś dodał je na serwerze, jakieś usuwanie nie dobiegło końca albo panel zainstalowano od nowa. Usuń te, których nikt nie potrzebuje."
   },
   "only_server": "Tylko na serwerze",
   "not_on_server": "Nie ma na serwerze",

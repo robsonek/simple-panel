@@ -26,7 +26,7 @@
   "gate_changed": "Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. Mogło zostać zmienione. Załaduj stronę ponownie i wpisz aktualne.",
   "signed_out": "Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować.",
   "log_idle": "Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony.",
-  "log_paused": "Wstrzymano na czas czytania. Log ruszy dalej na końcu tekstu.",
+  "log_paused": "Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu.",
   "log_signed_out": "Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować.",
   "log_failed": "Zatrzymano, bo nie udało się załadować logu.",
   "passkey_not_made": "Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione.",

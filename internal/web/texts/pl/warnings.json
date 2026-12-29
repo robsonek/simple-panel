@@ -32,7 +32,7 @@
   "service_hangs": "Usługa {service} nie może dokończyć uruchamiania",
   "service_off": "Usługa {service} jest wyłączona",
   "service_off_text": "Ktoś zrobił to na serwerze.",
-  "service_disabled": "Usługa {service} nie uruchomi się ponownie razem z serwerem",
+  "service_disabled": "Usługa {service} nie uruchomi się razem z serwerem",
   "service_disabled_text": "Ktoś ją wyłączył, a potem została znowu uruchomiona.",
   "service_missing": "Usługa {service} nie jest zainstalowana",
   "setup_installs": "Instalator zainstaluje ją ponownie. Wykonaj na serwerze:",

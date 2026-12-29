@@ -51,13 +51,13 @@
   "at_address": "Klucze dostępu należą do domeny, a panel jest teraz otwarty pod adresem IP. Otwórz go pod jego domeną. Jeśli jeszcze jej nie ma, [nadaj mu ją](domain).",
   "not_at_address": "Klucze dostępu nie działają pod adresem IP. Otwórz panel pod jego domeną.",
   "not_with_passkey": "Nowy klucz dostępu wymaga hasła i kodu, a inny klucz dostępu ich nie zastąpi. Nic nie zrobiono, a jeśli wpisano kod, jest on nadal ważny.",
-  "too_many_at_once": "W tej chwili używa się zbyt wielu kluczy dostępu, więc nic nie zrobiono, a Twój kod jest nadal ważny. Spróbuj ponownie za pięć minut.",
+  "too_many_at_once": "W tej chwili w użyciu jest zbyt wiele kluczy dostępu, więc nic nie zrobiono, a Twój kod jest nadal ważny. Spróbuj ponownie za pięć minut.",
   "wrong_for_passkey": "Błędne hasło albo kod. Każdy kod działa raz, więc jeśli ten był przed chwilą użyty, poczekaj na nowy.",
   "not_added": "Nie dodano klucza dostępu. {reason} Mógł jednak zostać na Twoim urządzeniu. Zastąpi go następny dodany klucz albo możesz go tam usunąć.",
   "ask_remove": "To usuwa z Twojego konta klucz dostępu „{name}”, dodany {time}. Nikt się już nim nie zaloguje, a wszystkie inne sesje, które nim otwarto, zostaną zakończone. Nadal możesz logować się hasłem i kodem.",
 
   "all_accounts": "Wszystkie konta tego panelu",
-  "everybody": "Każdy z tej listy może w panelu wszystko.",
+  "everybody": "Każdy z tej listy może zrobić w panelu wszystko.",
   "this_is_you": "(Ty)",
   "signed_in": "Zalogowane, ostatnia aktywność {time}",
   "not_signed_in": "Niezalogowane",
@@ -69,5 +69,5 @@
   },
   "created": "utworzone {time}",
   "link_until": "Jeszcze nieutworzone. Link do niego działa do {time}.",
-  "only_root": "Tylko root może dodać, zresetować albo usunąć konto, na serwerze"
+  "only_root": "Konta dodaje, resetuje i usuwa tylko root, na serwerze"
 }

@@ -34,7 +34,7 @@
 
   "used": "zajęte {used}",
   "used_of": "zajęte {used} z {limit} ({percent}%)",
-  "in_no_backup": "nie ma go w kopiach zapasowych",
+  "in_no_backup": "nie ma go w żadnej kopii zapasowej",
   "copy": "Kopiuj",
   "socket_of": "Gniazdo Redisa {name}",
   "evicted": {

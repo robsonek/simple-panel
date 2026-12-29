@@ -53,7 +53,7 @@
   "needs_more_space": "Dopóki to trwa, kopie zajmują tam coraz więcej miejsca.",
   "needs_more_space_why": "Dopóki to trwa, kopie zajmują tam coraz więcej miejsca. Powód: {why}",
   "time_ahead": "Jeden z zapisanych tam czasów jest z przyszłości",
-  "clock_wrong": "Zegar tego serwera chodzi źle teraz albo chodził źle wtedy. Dopóki się to nie wyjaśni, nie da się powiedzieć, z kiedy są te kopie. To ustawia zegar:",
+  "clock_wrong": "Zegar tego serwera chodzi źle teraz albo chodził źle wtedy. Dopóki się to nie wyjaśni, nie da się powiedzieć, z kiedy są te kopie. To polecenie ustawia zegar:",
   "show": "Pokaż",
   "change": "Zmień",
   "address": "Adres",

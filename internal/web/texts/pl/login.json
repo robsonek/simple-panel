@@ -5,7 +5,7 @@
   "password": "Hasło",
   "code_hint": "Z aplikacji uwierzytelniającej albo jeden z Twoich kodów odzyskiwania.",
   "sign_in": "Zaloguj się",
-  "passkeys_elsewhere": "Klucze dostępu działają tylko w tej domenie panelu, w której powstały, a nie tutaj.",
+  "passkeys_elsewhere": "Klucze dostępu działają tylko w domenie panelu, w której powstały, a nie pod tym adresem.",
 
   "wrong": "Błędny login, hasło albo kod.",
   "passkey_refused": "Panel nie przyjmuje tego klucza dostępu. Jeśli został usunięty z Twojego konta, usuń go także z menedżera haseł.",

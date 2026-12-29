@@ -30,7 +30,7 @@
   "passkey_known": "Ten klucz dostępu jest już w panelu.",
   "passkey_name": "Nazwa musi mieć od 1 do 40 znaków i nie może zawierać znaków sterujących.",
   "passkey_name_taken": "Masz już klucz dostępu o tej nazwie.",
-  "passkeys_busy": "W tej chwili używa się zbyt wielu kluczy dostępu. Spróbuj ponownie za pięć minut albo użyj kodu.",
+  "passkeys_busy": "W tej chwili w użyciu jest zbyt wiele kluczy dostępu. Spróbuj ponownie za pięć minut albo użyj kodu.",
   "passkeys_full": "Konto może mieć najwyżej 20 kluczy dostępu.",
   "password_least": "Co najmniej {least} znaków.",
   "password_length": "Hasło musi mieć od 12 do 1024 znaków.",
