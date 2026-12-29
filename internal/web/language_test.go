@@ -64,6 +64,35 @@ func TestTheLanguageOfABrowser(t *testing.T) {
 			t.Errorf("%q: %q, want %q", header, got, want)
 		}
 	}
+	// A language that is refused, or wanted less, is not one of all others, also if it is the fallback.
+	for header, want := range map[string]string{
+		"en;q=0,*;q=0.9,pl;q=0.5":    "pl",
+		"en;q=0,*":                   "pl",
+		"*,en;q=0":                   "pl",
+		"en-US;q=0,*":                "pl",
+		"en;q=0.1,*;q=0.9,pl;q=0.5":  "pl",
+		"en;q=0.1,*;q=0.9":           "pl",
+		"pl-PL;q=0.1,en;q=0,*;q=0.9": "pl",
+		"pl;q=0,*":                   "en",
+		"pl;q=0,en;q=0,*":            "",
+		"en;q=0":                     "",
+		"en;q=0,en-GB,pl;q=0.5":      "pl",
+		"en-GB;q=0,en":               "en",
+		"*;q=0,pl;q=0.5":             "pl",
+		"*;q=0":                      "",
+	} {
+		if got := accepted(header, []string{"en", "pl"}); got != want {
+			t.Errorf("%q, with English and Polish: %q, want %q", header, got, want)
+		}
+	}
+	for _, refused := range []string{"pt", "pt-BR"} {
+		if got := accepted("en;q=0,"+refused+";q=0,*", []string{"en", "pt-BR", "de"}); got != "de" {
+			t.Errorf("without %s: %q", refused, got)
+		}
+	}
+	if got := accepted("en;q=0,zh;q=0,*", []string{"en", "zh-Hant"}); got != "" {
+		t.Errorf("no Chinese, in no script: %q", got)
+	}
 	if got := accepted("zh-TW,de;q=0.5", []string{"en", "de", "zh-Hans"}); got != "de" {
 		t.Errorf("Traditional Chinese, and there is only the simplified one: %q", got)
 	}

@@ -109,14 +109,19 @@ func (s *server) tags() []string {
 // request ends.
 func languageOf(r *http.Request) *texts.Language { return visitOf(r).spoken.Language }
 
-// accepted returns which of the languages that are offered the header Accept-Language wants most, or "" if it wants none of
-// them. The order counts only between languages with the same q.
-func accepted(header string, offered []string) string {
-	type wish struct {
-		tag string
-		q   float64
-	}
-	var wishes []wish
+// wish is a language in the header Accept-Language, in small letters, or "*" for any that is not named beside it. With a q of 0,
+// it is one that the browser refuses.
+type wish struct {
+	tag string
+	q   float64
+}
+
+// names reports whether a wish is about a language, and not only as one of all others.
+func (w wish) names(offered string) bool {
+	return w.tag != "*" && (offeredFor(w.tag, []string{offered}) != "" || strings.HasPrefix(strings.ToLower(offered), w.tag+"-"))
+}
+
+func wishesOf(header string) (wishes []wish) {
 	for one := range strings.SplitSeq(header, ",") {
 		if len(wishes) == 50 {
 			break // nobody speaks more
@@ -129,17 +134,34 @@ func accepted(header string, offered []string) string {
 				continue
 			}
 		}
-		if w.tag != "" && w.q > 0 {
+		if w.tag != "" {
 			wishes = append(wishes, w)
 		}
 	}
+	return wishes
+}
+
+// accepted returns which of the languages that are offered the header Accept-Language wants most, or "" if it wants none of
+// them. The order counts only between languages with the same q. One that is refused is not chosen by way of another wish either.
+func accepted(header string, offered []string) string {
+	wishes := wishesOf(header)
+	offered = slices.DeleteFunc(slices.Clone(offered), func(one string) bool {
+		return slices.ContainsFunc(wishes, func(w wish) bool { return w.q == 0 && strings.EqualFold(w.tag, one) })
+	})
 	slices.SortStableFunc(wishes, func(a, b wish) int { return cmp.Compare(b.q, a.q) })
 	for _, w := range wishes {
-		if w.tag == "*" {
-			return offered[0]
-		}
-		if tag := offeredFor(w.tag, offered); tag != "" {
-			return tag
+		switch {
+		case w.q == 0:
+		case w.tag == "*":
+			for _, one := range offered {
+				if !slices.ContainsFunc(wishes, func(w wish) bool { return w.names(one) }) {
+					return one
+				}
+			}
+		default:
+			if tag := offeredFor(w.tag, offered); tag != "" {
+				return tag
+			}
 		}
 	}
 	return ""
