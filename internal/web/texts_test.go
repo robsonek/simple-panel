@@ -548,7 +548,10 @@ func englishOn(res response, values ...string) (found []string) {
 
 // siteContent is a page of a site without what stands above the header of the site, which is about the server.
 func siteContent(page response) response {
-	_, content, _ := strings.Cut(page.body, `<p class="back">`)
+	_, content, ok := strings.Cut(page.body, `<p class="back">`)
+	if !ok { // in what is empty, nobody would find anything wrong
+		panic(fmt.Sprintf("no page of a site: %d %s", page.StatusCode, page.text()))
+	}
 	return response{body: `<main><p class="back">` + content}
 }
 
