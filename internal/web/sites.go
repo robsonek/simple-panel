@@ -909,7 +909,7 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 	does := siteOpens(site.Spec, spec)
 	does = append(does, s.opensOnServer(r.Context(), site, spec, does)...)
 	visitOf(r).needsCode = len(does) > 0
-	rest := append(otherChanges(site.Spec, spec), s.programsRestart(r.Context(), site.Spec, spec)...)
+	rest := s.interrupts(r.Context(), site, spec)
 	switch {
 	case len(does)+len(rest) == 0:
 		return "", true, nil
@@ -917,6 +917,37 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 		rest = append([]string{inQuestion(texts.Of("sites_settings.ask_also"))}, rest...)
 	}
 	return strings.Join(slices.Concat([]string{inQuestion(texts.Of("sites_settings.ask_change", "site", spec.Domain))}, does, rest), "\n"), true, nil
+}
+
+// interrupts says what the job that brings these settings to the server interrupts or takes away there. The server can have others
+// than the panel, for example after a job that has failed, so what counts is what it has. What nobody has changed in the form
+// stands under a line of its own.
+func (s *server) interrupts(ctx context.Context, site store.Site, after api.SiteSpec) []string {
+	from := func(before api.SiteSpec) []string {
+		return append(otherChanges(before, after), s.programsRestart(ctx, before, after)...)
+	}
+	record, err := s.recordOf(ctx, site)
+	switch {
+	case record == nil && s.neverThere(ctx, site.Spec.Domain):
+		return from(site.Spec)
+	case record == nil:
+		reason := texts.Of("sites_access.now_not_told")
+		if err != nil {
+			reason = aboutAgent(err)
+		}
+		return append(from(site.Spec), point(texts.Of("sites_settings.rest_not_known", "reason", reason)))
+	}
+	there := from(*record)
+	if record.Fingerprint() == site.Spec.Fingerprint() {
+		return there
+	}
+	form := from(site.Spec)
+	more := slices.DeleteFunc(slices.Clone(there), func(line string) bool { return slices.Contains(form, line) })
+	lines := slices.DeleteFunc(there, func(line string) bool { return slices.Contains(more, line) })
+	if len(more) > 0 {
+		lines = append(append(lines, inQuestion(texts.Of("sites_settings.rest_there"))), more...)
+	}
+	return lines
 }
 
 // siteOpens says what a change of settings gives to visitors, or to whoever can put files into

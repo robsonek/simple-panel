@@ -155,10 +155,35 @@ func closedSiteOf(site networkSite) (closedSite, error) {
 	return c, err
 }
 
+// withinReach returns the settings that are asked for a site with nothing in the network that those it has refuse it, and names
+// for people what it has left out. Whatever gives a site something there of its own goes through closedSiteOf, and what that has
+// must not grow here: TestRandomSitesThatAreTurnedOffReachNoMore compares the rules.
+func withinReach(asked, has api.SiteSpec) (within api.SiteSpec, wider []string) {
+	within = asked
+	within.Network, wider = asked.Network.Within(has.Network)
+	if !has.Network.Closed || within.Proxy == nil {
+		return within, wider
+	}
+	within.Network.NoTarget = false
+	addresses, port, err := reachableTarget(within)
+	had, hadPort, hadErr := reachableTarget(has)
+	reached := func(address netip.Addr) bool {
+		// Which other addresses are those of this server, nobody can say for certain here.
+		return hadErr == nil && port == hadPort && slices.Contains(had, address) || address.IsLoopback() && (slices.Contains(has.Network.Ports, port) || port.String() == "80" || port.String() == "443") // the websites
+	}
+	if err != nil || slices.ContainsFunc(addresses, func(address netip.Addr) bool { return !reached(address) }) {
+		within.Network.NoTarget = true
+		if asked.Network.Closed { // otherwise it is among "everything"
+			wider = append(wider, "the application at "+within.Proxy.String())
+		}
+	}
+	return within, wider
+}
+
 // reachableTarget is where the application of a proxy site listens, which the site itself reaches, for example to test it
 // after a deployment. It is exactly that address. A name is not looked up: its owner could lead it anywhere.
 func reachableTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port, err error) {
-	if spec.Proxy == nil {
+	if spec.Proxy == nil || spec.Network.NoTarget {
 		return nil, port, nil
 	}
 	host, number, err := hostPort(*spec.Proxy)
