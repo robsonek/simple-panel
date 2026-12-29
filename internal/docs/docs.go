@@ -73,7 +73,7 @@ type Docs struct {
 
 // Chapter is a part of the navigation.
 type Chapter struct {
-	Title string
+	Title template.HTML // which marks an English one among those of another language, as every text does
 	Pages []*Page
 }
 
@@ -112,11 +112,14 @@ func New(link func(name string) string) (*Docs, error) {
 	return load(source.Files, contents, texts.English(), link)
 }
 
-// In is New for another language. A page that this does not have is there in English. With an error, too, there are all
-// pages: it is about the notes, without which all translations count as behind, or about translated pages that cannot be shown, which
-// are then English as well.
-func In(language *texts.Language, link func(name string) string) (*Docs, error) {
-	return load(source.Files, contents, language, link)
+// Files has the pages of the program, those of other languages in a directory each.
+var Files fs.FS = source.Files
+
+// In is New for another language, with the pages in files. A page that this does not have is there in English. With an error, too,
+// there are all pages: it is about the notes, without which all translations count as behind, or about translated pages that cannot be
+// shown, which are then English as well.
+func In(files fs.FS, language *texts.Language, link func(name string) string) (*Docs, error) {
+	return load(files, contents, language, link)
 }
 
 func load(files fs.FS, contents []chapter, language *texts.Language, link func(string) string) (*Docs, error) {
@@ -130,7 +133,7 @@ func (t *translations) load(contents []chapter, link func(string) string) (*Docs
 	var wrong []error
 	var pages []*Page
 	for _, c := range contents {
-		title, err := t.language.Plain(c.title)
+		title, err := t.language.HTML(c.title)
 		if err != nil {
 			return nil, err
 		}

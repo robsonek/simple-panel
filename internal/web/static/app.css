@@ -1149,6 +1149,26 @@ p.question,
 	overflow-x: auto;
 }
 
+/* It stays in view, and a link to a heading leads to the place below it. */
+.docs-behind {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	padding-block: 0.5rem;
+	background: color-mix(in srgb, var(--tblr-warning) 12%, var(--tblr-bg-surface));
+
+	/* Enough for a line more than English has, which other languages need. */
+	~ article [id] {
+		scroll-margin-top: 6rem;
+	}
+}
+
+@media (max-width: 575.98px) {
+	.docs-behind ~ article [id] {
+		scroll-margin-top: 10rem;
+	}
+}
+
 .docs-pages {
 	margin-top: 1rem;
 
@@ -1197,7 +1217,7 @@ p.question,
 		display: none;
 	}
 
-	.docs > article {
+	.docs > .docs-page {
 		grid-column: 2;
 	}
 

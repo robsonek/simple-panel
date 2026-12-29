@@ -1,7 +1,10 @@
 {
   "all_pages": "All pages of the documentation",
   "documentation": "Documentation",
-  "in_english": "The documentation is in English.",
+  "not_translated": "There is no up-to-date translation of this page, so it is in English.",
+  "in_english": "[Read this page in English](english)",
+  "english_pages": "These are the English pages. [Go back to your language](page)",
+  "behind": "The English page has changed since this translation was made, so steps can be missing or wrong here. [Read the English page](english)",
   "for_version": "For simple-panel {version}",
   "link_to": "Link to: {heading}",
 
