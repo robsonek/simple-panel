@@ -13,6 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -209,6 +210,84 @@ func decides(state api.FirewallStatus, port api.FirewallRule, from netip.Addr, o
 	return action
 }
 
+// withSetup has the rules of the setup for the ports of the server itself at one place among the others, as they are on the server. The
+// answer of the agent leaves them out, and nobody can tell from it where they are.
+func withSetup(state api.FirewallStatus, place int) api.FirewallStatus {
+	rules := slices.Clone(state.Rules)
+	for i := range rules {
+		if rules[i].IPv4 >= place {
+			rules[i].IPv4 += len(state.Fixed)
+		}
+		if rules[i].IPv6 >= place {
+			rules[i].IPv6 += len(state.Fixed)
+		}
+	}
+	for i, port := range state.Fixed {
+		number := portNumber(portRule(port.Port, port.Proto, "").Port)
+		rules = append(rules, api.FirewallEntry{Text: "ufw allow " + port.Port + "/" + port.Proto, Action: "allow", IPv4: place + i, IPv6: place + i,
+			Match: &api.FirewallMatch{Ports: []api.PortRange{{First: number, Last: number}}, Proto: port.Proto}})
+	}
+	state.Rules, state.Fixed = rules, nil
+	return state
+}
+
+// checkRowsOfOthers looks up connections at some ports, and compares them with what the page says about rules that others have made,
+// which can be for ranges and lists of ports, and about the ports of the server, of which several share a row.
+func checkRowsOfOthers(t *testing.T, state api.FirewallStatus, view firewallView, addresses []netip.Addr) {
+	t.Helper()
+	const everybody, only = "Everybody on the internet", "Only "
+	each := func(check func(port api.FirewallRule, from netip.Addr, on string)) {
+		for _, number := range []string{"80", "2995", "3000", "3001", "3002", "3003", "3005"} {
+			for _, proto := range []string{"tcp", "udp"} {
+				for _, from := range addresses {
+					for _, on := range []string{"eth0", "wg0"} {
+						if !from.Is6() || state.IPv6 {
+							check(*portRule(number, proto, ""), from, on)
+						}
+					}
+				}
+			}
+		}
+	}
+	for place := 1; place <= len(state.Rules)+1; place++ {
+		server, rows := withSetup(state, place), view.Opening
+		for _, e := range state.Rules {
+			if e.Own || !e.Opens() || e.Match == nil && e.Unclear == nil {
+				continue
+			}
+			row := rows[0]
+			if rows = rows[1:]; e.Match == nil || len(row.Facts) == 0 {
+				continue
+			}
+			fact, label := inQuestion(row.Facts[0]), inQuestion(row.State.Label.(texts.Text))
+			some, none := false, false // of those whom it is for get in, or do not
+			alone := e
+			alone.Action, alone.IPv4, alone.IPv6 = "allow", 1, 1
+			with := api.FirewallStatus{Installed: true, Active: true, Incoming: "deny", IPv6: true, Rules: []api.FirewallEntry{alone}}
+			each(func(port api.FirewallRule, from netip.Addr, on string) {
+				if connects(with, port, from, on) && isPlaced(e, from.Is6()) {
+					in := connects(server, port, from, on)
+					some, none = some || in, none || !in
+				}
+			})
+			plain := fact == everybody || strings.HasPrefix(fact, only) && !strings.Contains(fact, "except")
+			if row.State == portClosed && some || row.State == portOpenToo && !some && none || row.State == portOpenToo && none && plain || row.State == portClosedToo {
+				t.Fatalf("%s: %q, %q; some get in: %t, some do not: %t\n%v", e.Text, label, fact, some, none, server.Rules)
+			}
+		}
+		for _, row := range view.Fixed {
+			if len(row.Facts) < 2 || inQuestion(row.Facts[1]) != everybody {
+				continue
+			}
+			each(func(port api.FirewallRule, from netip.Addr, on string) {
+				if strings.Contains(inQuestion(row.Name), portName(port)) && !connects(server, port, from, on) {
+					t.Fatalf("%s: everybody, but not %s over %s at %s\n%v", inQuestion(row.Name), from, on, portName(port), server.Rules)
+				}
+			})
+		}
+	}
+}
+
 // Whatever the rules are: if somebody gets in now and not afterwards, the question warns of that, and what it says about the
 // others is so. TestRandomChangesOfTheFirewallDoWhatThePanelSays in the agent looks whether the server does what is planned.
 func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
@@ -233,21 +312,34 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 			if rule.From != nil {
 				what = "from " + networkName(*rule.From) + " to any port " + rule.Port.String() + " proto tcp"
 			}
-			what = one(what, what, "3000", "2990:3010/tcp", "in on wg0", "in on eth0 to any port 3000", "from 192.0.2.0/25", "from 10.0.0.0/8", "3000/udp")
+			what = one(what, what, "3000", "2990:3010/tcp", "2990:3010/tcp", "3001,3005/tcp", "3001:3009/tcp", "3000,3001/udp", "from 192.0.2.0/25 to any port 2990:3010 proto tcp", "from 192.0.2.0/25 to any port 3002 proto tcp", "from 10.0.0.0/8 to any port 3001,3005 proto tcp", "in on wg0", "in on eth0 to any port 3000", "from 192.0.2.0/25", "from 10.0.0.0/8", "3000/udp")
 			if !about[what] {
 				about[what] = true
 				lines = append(lines, one("+", "+", "")+one("allow", "allow", "allow", "limit", "deny", "reject")+" "+what)
 			}
 		}
+		if random.IntN(4) == 0 { // a range that is closed for all or for some before it is opened
+			lines = append(lines, one("deny 3001:3010/tcp", "deny 3001:3010/tcp", "deny from 192.0.2.0/24 to any port 3001:3010 proto tcp"), "allow "+one("3001:3009/udp", "3002,3003/tcp", "3003:3005/tcp"))
+		}
+		pair := len(lines)
+		if !about["3000/tcp"] && random.IntN(3) == 0 { // somebody has changed one half of a rule for itself
+			lines = append(lines, "+"+one("allow", "allow", "limit", "deny")+" 3000/tcp", one("+", "+", "")+one("allow", "allow", "limit", "deny")+" 3000/tcp")
+		}
 		state := ruled(t, lines...)
+		if len(lines) > pair {
+			state.Rules[pair], state.Rules[pair+1] = half(state.Rules[pair], "IPv4"), half(state.Rules[pair+1], "IPv6")
+			if random.IntN(2) == 0 {
+				state.Rules[pair], state.Rules[pair+1] = state.Rules[pair+1], state.Rules[pair]
+			}
+		}
 		for i, e := range state.Rules {
 			if e.IPv4 > 0 && e.IPv6 > 0 && random.IntN(5) == 0 {
 				state.Rules[i] = half(e, one("IPv4", "IPv6"))
 			}
 		}
 		state.IPv6, state.Active, state.Incoming = random.IntN(5) > 0, random.IntN(10) > 0, one("deny", "deny", "deny", "reject", "allow")
-		if random.IntN(4) == 0 { // SSH has moved to a port of the list
-			state.Fixed = []api.FixedPort{{Port: "3001", Proto: "tcp", Purpose: "SSH", Open: true}}
+		if random.IntN(3) == 0 { // SSH has moved to a port of the list
+			state.Fixed = []api.FixedPort{{Port: "3001", Proto: "tcp", Purpose: "SSH", Open: true}, {Port: "3002", Proto: "tcp", Purpose: "SSH", Open: true}}
 		}
 		list := listed()
 		for _, rule := range ports {
@@ -307,6 +399,7 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 		}
 		// What the page says about the same rules.
 		view := newFirewallView(state, nil, list)
+		checkRowsOfOthers(t, state, view, addresses)
 		for i, rule := range list.Rules {
 			for _, from := range addresses {
 				in := connects(state, rule.FirewallRule, from, "eth0")
@@ -316,6 +409,16 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 				inside, row := rule.From == nil || rule.From.Contains(from), view.Ports[i]
 				if inside && in && row.State.Label == portClosed.Label || !inside && !listed && in && row.State.isUsual() && !slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && e.Rule != nil && e.Rule.From != nil && e.Opens() }) || in && !listed && view.Calm {
 					t.Fatalf("%s to %s, from %s, who gets in: %t; the page is calm: %t; %+v\n%q %v", portName(rule.FirewallRule), sourceName(rule.FirewallRule), from, in, view.Calm, row, lines, state.Rules)
+				}
+			}
+		}
+		for _, rule := range list.Rules {
+			is := compareRule(state, rule.FirewallRule)
+			for _, from := range addresses {
+				for _, on := range []string{"eth0", "wg0"} {
+					if in := connects(state, rule.FirewallRule, from, on); !in && is.State == portOpenToAll && !(from.Is6() && !state.IPv6) {
+						t.Fatalf("%s to %s is open to everybody, but not to %s over %s\n%v %q %v", portName(rule.FirewallRule), sourceName(rule.FirewallRule), from, on, state.Incoming, lines, state.Rules)
+					}
 				}
 			}
 		}

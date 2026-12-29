@@ -1,0 +1,20 @@
+{
+  "title_not_accepted": "This was not accepted",
+  "title_refused": "This was refused",
+  "title_not_found": "Not found",
+  "title_not_done": "This was not done",
+  "title_failed": "Something went wrong",
+  "title_not_now": "Not possible right now",
+  "title_disk_full": "The disk is full",
+  "title_other": "This did not work",
+  "more": "More about this",
+  "start_page": "Go to the start page",
+  "other_site": "This request came from another site.",
+  "form_format": "The panel does not accept forms in this format.",
+  "form_large": "The form is too large.",
+  "form_unreadable": "The form could not be read.",
+  "no_page": "This page does not exist.",
+  "failed": "The panel could not do this. The reason is in its log on the server.",
+  "disk_full": "The disk of the server is full, so the panel cannot store anything. Free some space over SSH, for example by deleting backups that are older than 7 days: `sudo simple-panel backup retention --days 7 --only local`. If this server has taken over the backups of a lost one on its disk, it counts for those too, so take a number that is large enough for them.",
+  "disk_full_freed": "The disk of the server is full, so the panel cannot store anything. It has just freed the small reserve that it keeps for this, so try the same once more, and then disable or delete what fills the disk. If it does not work, free some space over SSH, for example by deleting backups that are older than 7 days: `sudo simple-panel backup retention --days 7 --only local`. If this server has taken over the backups of a lost one on its disk, it counts for those too, so take a number that is large enough for them."
+}

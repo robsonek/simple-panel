@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -69,7 +70,7 @@ func newPausing(t *testing.T) *pausing {
 	}
 	// The last one is what has come to the first process of a namespace. Here that would be those of the system.
 	if runtime.GOOS != "linux" {
-		script = regexp.MustCompile(`read -r (\w+) <"/proc/(\S+)/cmdline"`).ReplaceAll(script, []byte("$1=$$(ps -o args= -p $2)"))
+		script = bytes.Replace(script, []byte(`head -c 1000 "/proc/$1/cmdline"`), []byte(`ps -o args= -p "$1"`), 1)
 	}
 	if _, err := os.Stat("/bin/dash"); err == nil { // which is the shell of Debian, and each one deals with signals in its own way
 		script = bytes.Replace(script, []byte("#!/bin/sh\n"), []byte("#!/bin/dash\n"), 1)
@@ -489,7 +490,7 @@ func TestTwoSignalsAtOnceAreOne(t *testing.T) {
 	p := newPausing(t)
 	script := p.read("run")
 	for _, change := range [][2]string{
-		{"\tsettle 2>/dev/null\n", "\t: >\"$HOME/asked\"; sleep 0.5\n\tsettle 2>/dev/null\n"},
+		{"\tsettle\n", "\t: >\"$HOME/asked\"; sleep 0.5\n\tsettle\n"},
 		{"\t\tkill -TERM \"$pid\"\n", "\t\tkill -TERM \"$pid\"; echo told >>\"$HOME/told\"\n"},
 	} {
 		if strings.Count(script, change[0]) != 1 {
@@ -511,18 +512,265 @@ func TestTwoSignalsAtOnceAreOne(t *testing.T) {
 	p.did("begins with one", "ends")
 }
 
+// change replaces what is in the script. Of several, those are changed that are there, and one has to be.
+func change(t *testing.T, script string, replace ...string) string {
+	t.Helper()
+	found := false
+	for i := 0; i < len(replace); i += 2 {
+		switch strings.Count(script, replace[i]) {
+		case 0:
+		case 1:
+			found = true
+			script = strings.Replace(script, replace[i], replace[i+1], 1)
+		default:
+			t.Fatalf("the script has %q more than once", replace[i])
+		}
+	}
+	if !found {
+		t.Fatalf("the script has nothing of %q", replace)
+	}
+	return script
+}
+
+// A second signal in the middle of the first one makes dash forget how the last command has ended. It must come at just that moment,
+// so here the script sends it to itself: after it has found what it was looking for. $$ is the script also in a process of its own.
+func TestASecondSignalInTheMiddleOfTheFirst(t *testing.T) {
+	const (
+		again = "kill -TERM $$"
+		own   = `"$(exec perl -e 'print getppid')"` // the process that looks
+		looks = "\ttrap '' TERM USR1\n"
+		look  = "\techo look >>\"$HOME/looks\"\n"
+	)
+	for name, tt := range map[string]struct {
+		change []string
+		held   bool   // the command does not become its program before the test lets it
+		looks  string // how often it has looked for the one to tell, if that matters
+	}{
+		// Otherwise a process of the program gets a signal as well, in the middle of its work.
+		"the program has asked for the signal": {change: []string{"\nfirst() {\n", "\nsecond() {\n",
+			"\ncatches() {\n", "\ncatches() { " + again + "; }\nfirst() { echo child >>\"$HOME/told\"; return 1; }\nunused() {\n"}},
+		// Otherwise nobody tells the program at all. The second and third are ways to ask that are wrong: with a condition, and in two
+		// steps with room for a signal between them.
+		"it was counted": {change: []string{"\t\t1)\n", "\t\t1)\n" + again + "\n",
+			`[ "$told" = 1 ] ||`, `{ [ "$told" = 1 ] && ` + again + `; } ||`,
+			"told=$((told + 1))\n", "told=$((told + 1))\ncase $told in 1) " + again + " ;; esac\n"}},
+		// Otherwise the copy of the script gets the signal, and drops it.
+		"the copy is still there": {change: []string{`	[ "$its" = "$mine" ] || return 0`, `	{ [ "$its" = "$mine" ] && ` + again + `; } || return 0`}, held: true},
+		// Any process of the site can end the one that looks, before it ignores that, and not afterwards.
+		"the look is cut off":     {change: []string{looks, look + "\tif mkdir \"$HOME/once\"; then kill -TERM " + own + "; fi\n" + looks}, looks: "look\nlook"},
+		"the look is not cut off": {change: []string{looks, look + looks, "\tsettle\n", "\tkill -TERM " + own + "; kill -USR1 " + own + "\n\tsettle\n"}, looks: "look"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPausing(t)
+			const tells = "\t\tkill -TERM \"$pid\"\n"
+			script := change(t, p.read("run"), tells, tells+"\t\techo told >>\"$HOME/told\"\n")
+			script = change(t, script, tt.change...)
+			if tt.held {
+				script = heldBack(t, script)
+			}
+			p.write("run", script)
+			p.start()
+			if tt.held {
+				p.until("the start", func() bool { return p.read("logs/program-queue.state") == "runs" })
+			} else {
+				p.did("begins with one")
+			}
+			p.signals()
+			if tt.held {
+				p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+				time.Sleep(500 * time.Millisecond)
+				if told := p.read("told"); told != "" {
+					t.Errorf("the copy was told: %q", told)
+				}
+				p.write("go", "")
+			}
+			if code := p.ended(); code != 0 || p.read("told") != "told" {
+				t.Errorf("exit code %d, and it was told %q", code, p.read("told"))
+			}
+			if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {
+				t.Errorf("it did %q", did)
+			}
+			if tt.looks != "" && p.read("looks") != tt.looks {
+				t.Errorf("it has looked %q, want %q", p.read("looks"), tt.looks)
+			}
+		})
+	}
+}
+
+// Nobody has asked for a pause, but the signal for one comes, and more of them while the script looks whether there is one. All can be
+// from any process of the site. An answer is then the status from before the first signal, whatever that is, and must not be taken for
+// a pause.
+func TestSignalsForAPauseThatIsNotThere(t *testing.T) {
+	// Without a pause, the first look fails and the second one does not. Each sends one more signal and ends as before: "kill" fails for
+	// a number that is nobody's.
+	const (
+		isOne = `[ -s "$place.pause" ]`
+		none  = `[ ! -s "$place.pause" ]`
+		fails = `{ [ -e "$HOME/first" ] && [ -z "$sent1" ] && sent1=1 && kill -USR1 $$ 999999999 2>/dev/null; }`
+		works = `{ [ -n "$sent2" ] || { sent2=1; kill -USR1 $$; }; }`
+	)
+	for name, first := range map[string]string{
+		"after something that went well": "\tchild=$!\n\t[ -e \"$HOME/first\" ] || { : >\"$HOME/first\"; sleep 0.5; kill -USR1 $$; }\n",
+		"while the script waits":         "\tchild=$!\n\t[ -e \"$HOME/first\" ] || { (sleep 0.5; kill -USR1 $$) & : >\"$HOME/first\"; }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPausing(t)
+			script := change(t, p.read("run"), "\tchild=$!\n", first)
+			// The last one is for a look with "paused".
+			p.write("run", change(t, script, "\t"+isOne+" &&", "\t{ "+isOne+" || "+fails+"; } &&", "\t"+none+" ||", "\t{ "+none+" && "+works+"; } ||",
+				"paused() { "+isOne+"; }", "paused() { "+isOne+" || "+fails+"; }"))
+			p.start()
+			p.did("begins with one")
+			p.until("the first signal", func() bool { _, err := os.Stat(filepath.Join(p.root, "first")); return err == nil })
+			time.Sleep(1200 * time.Millisecond)
+			if did := p.read("did"); did != "begins with one" {
+				t.Fatalf("the program was told to end without a pause: it did %q", did)
+			}
+			if _, code := p.stop(); code != 0 {
+				t.Errorf("exit code %d", code)
+			}
+			p.did("begins with one", "ends")
+		})
+	}
+}
+
+// The site can write what it likes into the file of a pause, and as much. As long as something is in it, it is a pause, and the script
+// must see it at once.
+func TestAPauseWithSomethingElseInIt(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change  []string
+		content string
+		size    int64
+		paused  bool
+	}{
+		"a line":           {content: newPause(time.Now(), lasting), paused: true},
+		"only white space": {content: " \n\t\n", paused: true},
+		"no end of a line": {content: "x", size: 1 << 33, paused: true},
+		"nothing":          {},
+		// Between the two looks, somebody ends it.
+		"gone in the middle": {content: "x", change: []string{"\t[ ! -s \"$place.pause\" ] || full=1\n", "\t: >\"$place.pause\"\n\t[ ! -s \"$place.pause\" ] || full=1\n"}},
+		// The second one does the same in the middle of the first one.
+		"two signals": {content: "x", paused: true, change: []string{" && some=1\n", " && some=1\n\t[ -n \"$sent\" ] || { sent=1; kill -USR1 $$; }\n"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPausing(t)
+			const tells = "\t\tkill -TERM \"$pid\"\n"
+			script := change(t, p.read("run"), tells, tells+"\t\techo told >>\"$HOME/told\"\n")
+			script = change(t, script, "\t\t! paused || kill -USR1 $$\n", "\t\t:\n") // only the test sends it
+			if tt.change != nil {
+				script = change(t, script, tt.change...)
+			}
+			p.write("run", script)
+			p.start()
+			p.did("begins with one")
+			p.write("logs/program-queue.pause", tt.content)
+			if tt.size > 0 {
+				if err := os.Truncate(filepath.Join(p.root, "logs/program-queue.pause"), tt.size); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := syscall.Kill(p.pid, syscall.SIGUSR1); err != nil {
+				t.Fatal(err)
+			}
+			if !tt.paused {
+				time.Sleep(time.Second)
+				if did, told := p.read("did"), p.read("told"); did != "begins with one" || told != "" {
+					t.Errorf("without a pause: it did %q and was told %q", did, told)
+				}
+				return
+			}
+			p.did("begins with one", "ends")
+			p.until("the pause", func() bool { return p.read("logs/program-queue.state") == "paused" })
+			if told := p.read("told"); told != "told" {
+				t.Errorf("it was told %q", told)
+			}
+			if _, code := p.stop(); code != 0 {
+				t.Errorf("exit code %d", code)
+			}
+		})
+	}
+}
+
+// Somebody restarts the program while the script looks whether it is paused.
+func TestASignalToEndInTheMiddleOfTheLookForAPause(t *testing.T) {
+	for _, paused := range []string{"", "x"} {
+		t.Run(fmt.Sprintf("paused: %t", paused != ""), func(t *testing.T) {
+			p := newPausing(t)
+			const tells = "\t\tkill -TERM \"$pid\"\n"
+			script := change(t, p.read("run"), tells, tells+"\t\techo told >>\"$HOME/told\"\n")
+			p.write("run", change(t, script, " && some=1\n", " && some=1\n\tkill -TERM $$\n"))
+			p.start()
+			p.did("begins with one")
+			p.write("logs/program-queue.pause", paused)
+			if err := syscall.Kill(p.pid, syscall.SIGUSR1); err != nil {
+				t.Fatal(err)
+			}
+			if code := p.ended(); code != 0 || p.read("told") != "told" {
+				t.Errorf("exit code %d, and it was told %q", code, p.read("told"))
+			}
+			p.did("begins with one", "ends")
+		})
+	}
+}
+
+// The site has as many processes as it may, so nothing can look for the one to tell. The script must not end for that: with it,
+// the program would be gone in the middle of its work. Root has no such limit.
+func TestASignalWithoutRoomForAnotherProcess(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may have any number of processes")
+	}
+	if _, err := os.Stat("/bin/dash"); err != nil {
+		t.Skip("another shell tries again and again")
+	}
+	for name, begins := range map[string]func(p *pausing){
+		"a restart": (*pausing).signals,
+		"a pause":   func(p *pausing) { p.write("logs/program-queue.pause", newPause(time.Now(), lasting)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPausing(t)
+			p.write(pausingWork, "")
+			p.write("run", change(t, p.read("run"), "\tsay ends\n", "\tsay ends\n\tulimit -S -p 1\n"))
+			p.start()
+			p.did("begins with one")
+			begins(p)
+			p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+			time.Sleep(200 * time.Millisecond)
+			if len(p.end) != 0 {
+				t.Fatalf("the script has ended with %d, and the program with it", <-p.end)
+			}
+			p.remove(pausingWork)
+			p.did("begins with one", "ends")
+			if name == "a restart" {
+				if code := p.ended(); code != 0 {
+					t.Errorf("exit code %d", code)
+				}
+			}
+		})
+	}
+}
+
+// heldBack has the copy of the script wait for the file "go", with the arguments and the traps of the script, before it becomes the
+// command.
+func heldBack(t *testing.T, script string) string {
+	t.Helper()
+	held := regexp.MustCompile(`(?s)\t/usr/bin/env -i.*?9>&- &\n`).ReplaceAllStringFunc(script, func(starts string) string {
+		return "\t{\n\t\ttrap : TERM\n\t\twhile [ ! -e \"$HOME/go\" ]; do sleep 0.05; done\n\t\texec " + strings.TrimPrefix(strings.TrimSuffix(starts, " &\n"), "\t") + "\n\t} &\n"
+	})
+	if !strings.Contains(held, "exec /usr/bin/env -i") {
+		t.Fatal("the script starts the command in another way")
+	}
+	return held
+}
+
 // On a server without room, the copy of the script can take long to become the command. It is told after that.
 func TestASignalLongBeforeTheCommandIsThere(t *testing.T) {
 	p := newPausing(t)
-	const start, tells = "\t/usr/bin/env -i", "\t\tkill -TERM \"$pid\"\n"
-	// The copy waits for the test, with the arguments and the traps of the script, before it becomes the command.
-	script := regexp.MustCompile(`(?s)\t/usr/bin/env -i.*?9>&- &\n`).ReplaceAllStringFunc(p.read("run"), func(starts string) string {
-		return "\t{\n\t\ttrap : TERM\n\t\twhile [ ! -e \"$HOME/go\" ]; do sleep 0.05; done\n\t\texec " + strings.TrimPrefix(strings.TrimSuffix(starts, " &\n"), "\t") + "\n\t} &\n"
-	})
-	if !strings.Contains(script, "exec "+strings.TrimPrefix(start, "\t")) || strings.Count(script, tells) != 1 {
-		t.Fatal("the script starts the command, or tells it to end, in another way")
+	const tells = "\t\tkill -TERM \"$pid\"\n"
+	script := heldBack(t, p.read("run"))
+	if strings.Count(script, tells) != 1 {
+		t.Fatal("the script tells the command to end in another way")
 	}
-	p.write("run", strings.Replace(script, tells, tells+"\t\techo told >>\"$HOME/told\"\n", 1))
+	p.write("run", strings.Replace(script, tells, tells+"\t\techo \"$pid\" >>\"$HOME/told\"\n", 1))
 	p.start()
 	p.until("the start", func() bool { return p.read("logs/program-queue.state") == "runs" })
 	p.signals()
@@ -532,8 +780,10 @@ func TestASignalLongBeforeTheCommandIsThere(t *testing.T) {
 		t.Errorf("before the command is there, it was told %q, and the script has ended: %v", told, len(p.end) != 0)
 	}
 	p.write("go", "")
-	if code := p.ended(); code != 0 || p.read("told") != "told" {
-		t.Errorf("exit code %d, and the command was told %q", code, p.read("told"))
+	// The shell of the command can have started the program by then, but nothing in it asks for the signal yet: then both are told.
+	code, told := p.ended(), strings.Fields(p.read("told"))
+	if once := slices.Compact(slices.Sorted(slices.Values(told))); code != 0 || len(told) == 0 || len(once) != len(told) {
+		t.Errorf("exit code %d, and these processes were told: %q", code, told)
 	}
 	// It can be told before its first line, and then it does nothing at all.
 	if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {

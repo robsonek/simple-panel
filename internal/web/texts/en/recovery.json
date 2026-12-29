@@ -1,0 +1,8 @@
+{
+  "title": "Save your recovery codes",
+  "what_for": "Your account is ready. If you lose your authenticator app, these codes let you in: each works once, in place of a code from the app.",
+  "only_now": "**They are shown only now.** Store them in a password manager or print them before you leave this page.",
+  "copy": "Copy all codes",
+  "next_code": "**Before you sign in:** the code you have just entered cannot be used again. Wait until the app shows the next one, up to 30 seconds.",
+  "done": "I have stored the codes, go to sign in"
+}

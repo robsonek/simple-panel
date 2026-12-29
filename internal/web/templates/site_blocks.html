@@ -224,11 +224,11 @@
 <div class="log-auto" data-js hidden>
   <label class="form-check" for="log-auto">
     <input class="form-check-input" type="checkbox" id="log-auto" checked>
-    <span class="form-check-label">Refresh every 5 seconds</span>
+    <span class="form-check-label">{{text "sites_logs.refreshes"}}</span>
   </label>
   <span id="log-state" role="status"></span>
 </div>
-<div class="log" id="log" tabindex="0" role="region" aria-label="Text of the log" hx-get="{{.refresh}}" hx-trigger="refresh-log" hx-swap="innerHTML">
+<div class="log" id="log" tabindex="0" role="region" aria-label="{{text "sites_logs.text_of_log"}}" hx-get="{{.refresh}}" hx-trigger="refresh-log" hx-swap="innerHTML">
   {{template "log-text" .view}}
 </div>
 {{- end}}
@@ -236,22 +236,15 @@
 {{/* The text of a log. Argument: a logView. */}}
 {{define "log-text" -}}
 {{if .Failed -}}
-<p class="log-note" data-failed>{{.Failed}}</p>
+<p class="log-note" data-failed>{{say .Failed}}</p>
 {{- else -}}
 {{range .Parts -}}
-{{with .Title}}<code class="cron-command">{{.}}</code>{{end -}}
+{{with .Title}}<code class="cron-command">{{say .}}</code>{{end -}}
 <pre class="log-lines">
 {{.Text}}</pre>
 {{end -}}
-{{with .Partial}}<p class="log-note">Only the end of the log was searched, because it is long.</p>{{end}}
-{{with .Shortened}}<p class="log-note">Older lines were left out, because this is as much as fits on a page.</p>{{end}}
-{{if .Lines -}}
-<p class="log-note">{{.Lines}} line{{if ne .Lines 1}}s{{end}}</p>
-{{- else if .Filtered -}}
-<p class="log-note">No line contains this text. Upper and lower case differ.</p>
-{{- else -}}
-<p class="log-note">The log is empty.</p>
-{{- end}}
+{{range .Notes}}<p class="log-note">{{say .}}</p>
+{{end}}
 {{- end}}
 {{- end}}
 

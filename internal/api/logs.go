@@ -37,6 +37,9 @@ type LogTail struct {
 	Partial bool
 	// Shortened: there were more matching lines than fit into an answer.
 	Shortened bool
+	// AllRead: nothing that was to be looked at could not be read. It is also false if an earlier agent answers. Without it,
+	// nobody may say that there is nothing in a log: a site can make a file of its own unreadable.
+	AllRead bool
 }
 
 // LogPart has lines of one file.

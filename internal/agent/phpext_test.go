@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -451,12 +452,17 @@ func TestTheListNamesSitesWithoutAnExtension(t *testing.T) {
 	if got := list(); len(got.Outdated) != 1 || !slices.Equal(got.Outdated["8.3"], []string{"b.test"}) {
 		t.Errorf("%v", got.Outdated)
 	}
-	if got := list(); got.Ghostscript {
+	if got := list(); got.Ghostscript || !got.GhostscriptKnown {
 		t.Error("there is no Ghostscript")
 	}
 	s.write("/usr/bin/gs", "")
-	if got := list(); !got.Ghostscript {
+	if got := list(); !got.Ghostscript || !got.GhostscriptKnown {
 		t.Error("Ghostscript is there")
+	}
+	// An error is no answer.
+	s.mustDo(errors.Join(os.RemoveAll(s.at("/usr/bin")), os.WriteFile(s.at("/usr/bin"), nil, 0o600)))
+	if got := list(); got.GhostscriptKnown {
+		t.Error("nobody knows whether Ghostscript is there")
 	}
 }
 

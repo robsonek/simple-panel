@@ -78,8 +78,8 @@ id="{{or .id .name}}" name="{{.name}}"
 {{if .HasPasskey -}}
 <div class="passkey-choice" data-passkeys hidden>
   <input type="hidden" name="{{passkeyField}}">
-  <p class="mb-2">Or without a code:</p>
-  <button type="button" class="btn" data-passkey="confirm"{{with .PasskeyOptions}} data-options="{{.}}"{{end}}>Confirm with a passkey</button>
+  <p class="mb-2">{{text "common.passkey_instead"}}</p>
+  <button type="button" class="btn" data-passkey="confirm"{{with .PasskeyOptions}} data-options="{{.}}"{{end}}>{{text "common.confirm_with_passkey"}}</button>
   <p class="field-error" role="alert" data-passkey-error hidden></p>
 </div>
 {{- end}}
@@ -104,9 +104,9 @@ id="{{or .id .name}}" name="{{.name}}"
 
 {{/* The two fields for a new password. Argument: the errors by field. */}}
 {{define "new-password" -}}
-{{template "field" (args "name" "password" "label" "New password" "password" true "minlength" minPassword "maxlength" 1024 "autocomplete" "new-password"
-  "error" .password "hint" (printf "At least %d characters." minPassword))}}
-{{template "field" (args "name" "password2" "label" "Repeat the new password" "password" true "autocomplete" "new-password" "error" .password2)}}
+{{template "field" (args "name" "password" "label" (text "common.new_password") "password" true "minlength" minPassword "maxlength" 1024 "autocomplete" "new-password"
+  "error" .password "hint" (text "common.password_least" "least" minPassword))}}
+{{template "field" (args "name" "password2" "label" (text "common.repeat_password") "password" true "autocomplete" "new-password" "error" .password2)}}
 {{- end}}
 
 {{/* What needs somebody. Argument: a list of warning. */}}
@@ -175,13 +175,3 @@ id="{{or .id .name}}" name="{{.name}}"
 {{define "load"}}{{if lt (index .Load 0) 0.0}}Not known{{else}}{{printf "%.2f" (index .Load 0)}} now, {{printf "%.2f" (index .Load 1)}} within 5 minutes, {{printf "%.2f" (index .Load 2)}} within 15 minutes, on {{.CPUs}} {{if eq .CPUs 1}}processor{{else}}processors{{end}}{{end}}{{end}}
 {{define "memory"}}{{if .MemoryMB}}{{megabytes (minus .MemoryMB .FreeMB)}} of {{megabytes .MemoryMB}} used{{else}}Not known{{end}}{{end}}
 {{define "disk"}}{{.Percent}}% used, {{bytes .Used}} of {{bytes .Total}}{{end}}
-
-{{/* What a site takes of a disk. Argument: a siteSpace, for "site-parts" its Parts. */}}
-{{define "site-parts"}}{{range $i, $part := .}}{{if $i}}, {{end}}{{$part.Name}} {{size $part.Bytes}}{{end}}{{end}}
-{{define "site-notes" -}}
-{{range .Notes}}<p class="mb-0">{{.}}</p>
-{{end -}}
-{{if .Failed}}<p class="mb-0">It could not be counted{{if not .Tried.IsZero}} at {{template "time" .Tried}}{{end}}: {{.Failed}}</p>
-{{else if .Overdue}}<p class="mb-0">It was not counted for longer than it should be.</p>
-{{else if .Old}}<p class="mb-0">This number is more than a week old. Large sites are counted seldom.</p>{{end}}
-{{- end}}

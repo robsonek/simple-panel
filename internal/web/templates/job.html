@@ -1,6 +1,6 @@
 {{define "content" -}}
-<p class="back"><a href="/jobs">All jobs</a></p>
-<h1>{{.Title}}</h1>
+<p class="back"><a href="/jobs">{{text "job.all"}}</a></p>
+<h1>{{say .Title}}</h1>
 {{/* Screen readers announce changes only in an element that was there before. */ -}}
 <p class="visually-hidden" id="job-result" role="status"></p>
 {{template "job-progress" .Data}}
@@ -9,47 +9,52 @@
 {{/* The status and log of a job. It replaces itself every second until the job
      has ended. Argument: a jobView. */}}
 {{define "job-progress" -}}
-<div class="card" id="job-progress"{{if .Active}} hx-get="/jobs/{{.ID}}/progress?seen={{.Seen}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
-  <div class="card-body">
-    {{template "job-status" .Status}}
-    {{if eq .Status "interrupted" -}}
-    <p class="message">The panel was restarted or lost contact with the server agent while this job ran. The change may be complete, partial or missing. Check the result before you start it again.</p>
-    {{- end}}
-    {{if and .RestoresSite (eq .Status "interrupted") -}}
-    <p class="message">A restore that had begun goes on without the panel, and ends with all of the site or nothing of it. One that was still waiting does not begin any more.</p>
-    {{- end}}
-    {{if and .AddsExtension (or (eq .Status "interrupted") (eq .Status "failed")) -}}
-    <p class="message">If the extension was added, some sites may not have been restarted, so they do not use it yet: the page PHP names them. Restart their PHP on the page Server.</p>
-    {{- end}}
-    {{if .NoAgent -}}
-    <p class="message">The panel is waiting for its agent, the service that makes the changes on this server. The job starts as soon as the agent can be reached. If this takes more than a minute, check the service on the server.</p>
-    {{- end}}
-    {{with .Wait -}}
-    <p class="message">This job waits for <a href="/jobs/{{.For.ID}}">{{.For.Title}}</a>, which has to end first. {{.Why}}</p>
-    {{- end}}
-    {{with .Message}}<p class="message">{{.}}</p>{{end}}
-    <dl class="job-facts">
-      <div><dt>Started by</dt><dd>{{or .Actor "panel"}}</dd></div>
-      <div><dt>Added</dt><dd>{{template "time" .CreatedAt}}</dd></div>
-      {{if not .StartedAt.IsZero}}<div><dt>Started</dt><dd>{{template "time" .StartedAt}}</dd></div>{{end}}
-      {{if not .FinishedAt.IsZero}}<div><dt>Ended</dt><dd>{{template "time" .FinishedAt}}</dd></div>{{end}}
-    </dl>
-    {{with .Result}}{{if .Path}}<p class="job-next"><a class="btn btn-primary" href="{{.Path}}">{{.Label}}</a></p>{{end}}{{end}}
-  </div>
-  <div class="card-body">
-    <h2>Log</h2>
+<div class="card form-card" id="job-progress"{{if .Active}} hx-get="/jobs/{{.ID}}/progress?seen={{.Seen}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
+  <section class="card-body" aria-labelledby="state-title">
+    <h2 id="state-title">{{text "job.state"}}</h2>
+    <div>
+      <p class="mb-0">{{template "job-status" .Status}}{{if .Active}} <span class="quiet">{{text "job.goes_on"}}</span>{{end}}</p>
+      {{if .Active}}<noscript><p class="message">{{text "job.reload"}}</p></noscript>{{end}}
+      {{if eq .Status "interrupted" -}}
+      <p class="message">{{text "job.cut_off"}}</p>
+      {{- end}}
+      {{if and .RestoresSite (eq .Status "interrupted") -}}
+      <p class="message">{{text "job.restore_cut_off"}}</p>
+      {{- end}}
+      {{if and .AddsExtension (or (eq .Status "interrupted") (eq .Status "failed")) -}}
+      <p class="message">{{text "job.maybe_not_restarted" "php" "/php" "server" "/server#services-title"}}</p>
+      {{- end}}
+      {{if .NoAgent -}}
+      <p class="message">{{text "job.no_agent"}}</p>
+      <code>sudo systemctl status simple-panel-agent</code>
+      {{- end}}
+      {{with .Wait -}}
+      <p class="message">{{text "job.waits_for" "title" .For.Title "job" (printf "/jobs/%d" .For.ID)}}{{with $.Why}} {{say .}}{{end}}</p>
+      {{- end}}
+      {{with .Message}}<p class="message">{{.}}</p>{{end}}
+      <dl class="job-facts">
+        <div><dt>{{text "job.started_by"}}</dt><dd>{{if .Actor}}{{.Actor}}{{else}}{{text "job.panel"}}{{end}}</dd></div>
+        <div><dt>{{text "job.added"}}</dt><dd>{{template "time" .CreatedAt}}</dd></div>
+        {{if not .StartedAt.IsZero}}<div><dt>{{text "job.started"}}</dt><dd>{{template "time" .StartedAt}}</dd></div>{{end}}
+        {{if not .FinishedAt.IsZero}}<div><dt>{{text "job.ended"}}</dt><dd>{{template "time" .FinishedAt}}</dd></div>{{end}}
+      </dl>
+      {{with .Result}}{{if .Path}}<p class="job-next"><a class="btn btn-primary" href="{{.Path}}">{{say .Label}}</a></p>{{end}}{{end}}
+    </div>
+  </section>
+  <section class="card-body" aria-labelledby="log-title">
+    <h2 id="log-title">{{text "job.log"}}</h2>
     {{if .Log -}}
-    <p class="mb-2">Times are in <span data-zone>UTC</span>.</p>
+    <p class="mb-2 quiet">{{text "job.time_zone"}}: <span data-zone>{{text "job.utc"}}</span></p>
     <ol class="job-log">
       {{range .Log}}<li><time datetime="{{machine .At}}" data-clock>{{clock .At}}</time> <span>{{.Text}}</span></li>
       {{end -}}
     </ol>
     {{- else -}}
-    <p class="mb-0">Nothing {{if .Active}}yet{{else}}was logged{{end}}.</p>
+    <p class="mb-0">{{if .Active}}{{text "job.nothing_yet"}}{{else}}{{text "job.nothing_logged"}}{{end}}</p>
     {{- end}}
-  </div>
+  </section>
 </div>
 {{- if and .Fragment (not .Active)}}
-<div id="job-result" hx-swap-oob="innerHTML">Job ended: {{(status .Status).Label}}.</div>
+<div id="job-result" hx-swap-oob="innerHTML">{{text "job.has_ended" "status" (status .Status).Label}}</div>
 {{- end}}
 {{- end}}
