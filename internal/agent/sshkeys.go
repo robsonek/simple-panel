@@ -1143,21 +1143,23 @@ func startOf(stat string) int64 {
 }
 
 // revokeSSHKeys takes the keys of a site that remove names out of the file of sshd and ends
-// the sessions. If that does not get to its end, finishRevocation does the rest.
+// the sessions, also if one is not there any more: somebody can have deleted its line, which ends nothing. If that does not
+// get to its end, finishRevocation does the rest.
 func (a *Agent) revokeSSHKeys(ctx context.Context, user string, uid int, remove []string, p rpc.Progress) error {
 	present, err := a.presentSSHKeys(user)
 	if err != nil {
 		return err
 	}
 	kept := slices.DeleteFunc(slices.Clone(present), func(key presentKey) bool { return slices.Contains(remove, key.ID) })
-	if len(kept) < len(present) {
+	if len(remove) > 0 {
 		p("Ending the SSH sessions of the site, because a key is removed")
 		if err := a.mark(sshSessionsMarker(user), markApply); err != nil {
 			return err
 		}
-		if len(kept) == 0 {
+		switch {
+		case len(kept) == 0:
 			err = a.remove(sshKeysPath(user))
-		} else {
+		case len(kept) < len(present):
 			err = a.writeFile(sshKeysFile(user, uid, nil, kept))
 		}
 		if err != nil {
@@ -1244,7 +1246,10 @@ func (a *Agent) presentSSHKeys(user string) ([]presentKey, error) {
 		present := presentKey{line: line}
 		if key, err := ident.ParseSSHKey(line); err == nil {
 			present.PresentKey = api.PresentKey{ID: key.Fingerprint(), Name: key.Comment()}
-		} else if key, comment, _, _, err := ssh.ParseAuthorizedKey([]byte(line)); err == nil {
+		} else if key, comment, options, _, err := ssh.ParseAuthorizedKey([]byte(line)); err == nil {
+			if slices.ContainsFunc(options, func(option string) bool { return strings.EqualFold(option, "cert-authority") }) {
+				comment += " (an authority, which lets in every key that it has signed)"
+			}
 			present.PresentKey = api.PresentKey{ID: ssh.FingerprintSHA256(key), Name: strings.TrimSpace(comment + " (written by hand)")}
 		} else {
 			present.PresentKey = api.PresentKey{ID: fmt.Sprintf("line %.8x", sha256.Sum256([]byte(line))), Name: "a line that the panel cannot read"}
@@ -1448,36 +1453,61 @@ func (a *Agent) sshKeysStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 	if err != nil {
 		return status, err
 	}
-	if len(keys) == 0 {
-		status.Problem, status.Repairable, err = a.sshStillOpen(ctx, spec.User.String())
-		status.Closed = err == nil && status.Problem == ""
-		return status, err
-	}
 	for _, key := range keys {
 		status.Keys = append(status.Keys, key.PresentKey)
 	}
-	status.Problem, status.Repairable, err = a.sshProblem(ctx, spec.User.String(), uid)
+	left, err := a.sshLeft(spec.User.String(), uid, len(keys) > 0)
+	if err != nil {
+		return status, err
+	}
+	if len(keys) == 0 {
+		status.Problem, err = a.sshStillOpen(ctx, spec.User.String())
+	} else {
+		status.Problem, status.Repairable, err = a.sshProblem(ctx, spec.User.String(), uid)
+	}
+	if left != "" { // both count: nothing else says that somebody may be in right now
+		if status.Repairable = true; status.Problem != "" {
+			left += " " + capital(status.Problem)
+		}
+		status.Problem = left
+	}
+	status.Closed = err == nil && len(keys) == 0 && status.Problem == ""
 	return status, err
 }
 
-// sshStillOpen says why somebody may be in a site that has no key, or get in, or returns "". mends is as for sshProblem.
-func (a *Agent) sshStillOpen(ctx context.Context, user string) (problem string, mends bool, err error) {
+// sshLeft says why somebody may be in a site whose key is gone, or returns "". To apply the keys again ends that.
+func (a *Agent) sshLeft(user string, uid int, keys bool) (string, error) {
 	if kind, err := a.unfinished(sshSessionsMarker(user)); err != nil {
-		return "", false, err
+		return "", err
 	} else if kind != "" {
-		return "SSH sessions from before may still be open. Apply the keys again.", true, nil
+		return "SSH sessions of a removed key may still be open. Apply the keys again to end them.", nil
 	}
-	day, err := a.expiryOf(user)
+	if keys {
+		return "", nil // nobody can tell whose a session is
+	}
+	pids, err := a.processes(uid)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
-	if a.expired(day) { // so sshd lets nobody in, whatever it has read
-		return "", false, nil
+	if slices.ContainsFunc(pids, func(pid string) bool {
+		group, _ := os.ReadFile(filepath.Join(a.at("/proc"), pid, "cgroup"))
+		return strings.Contains(string(group), "/"+userSlice(uid)+"/")
+	}) {
+		return "Somebody is still in over SSH, although the site has no key any more. Apply the keys again to end that.", nil
+	}
+	return "", nil
+}
+
+// sshStillOpen says why somebody may get into a site that has no key, or returns "".
+func (a *Agent) sshStillOpen(ctx context.Context, user string) (string, error) {
+	day, err := a.expiryOf(user)
+	if err != nil || a.expired(day) { // so sshd lets nobody in, whatever it has read
+		return "", err
 	}
 	if doubt := a.sshDoubt(ctx, user); doubt != "" {
-		return doubt + ". So it is not certain that nobody can log in to this site over SSH", false, nil
+		return doubt + ". So it is not certain that nobody can log in to this site over SSH", nil
 	}
-	return "", false, nil
+	return "", nil
 }
 
 // sshProblem says why nobody can log in to a site that has keys, or from where
