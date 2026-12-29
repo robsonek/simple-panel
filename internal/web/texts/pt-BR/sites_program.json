@@ -1,0 +1,31 @@
+{
+  "all": "Todos os programas deste site",
+  "title": "Programa {name}",
+  "title_unlisted": "Programa {name}, só no servidor",
+  "not_deleted": "Ele deveria ser excluído, mas isso não funcionou, por isso pode ser que continue em execução. Exclua-o novamente.",
+  "unlisted": "O painel não lista este programa, por exemplo porque foi instalado novamente. Adote-o abaixo para alterá-lo aqui ou exclua-o.",
+  "differs_form": "As configurações abaixo são as do servidor, e salvar as mantém. **Aplicar todos os programas novamente** traz de volta as do painel.",
+  "restart": "Reiniciar",
+  "output": "Saída",
+  "output_file": "A linha mais nova é a última. O servidor mantém os últimos 10 a 20 MB em `{file}`. O usuário deste site pode lê-la por [SFTP](ssh).",
+  "output_unknown": "Não foi possível lê-la.",
+  "output_none": "Não há nenhuma, porque o servidor não tem este programa.",
+  "change": "Alterar",
+  "change_title": "Alterar",
+  "settings": "Configurações",
+  "settings_on": {
+    "one": "Ativado, com {n} minuto para terminar o trabalho",
+    "many": "Ativado, com {n} de minutos para terminar o trabalho",
+    "other": "Ativado, com {n} minutos para terminar o trabalho"
+  },
+  "settings_off": {
+    "one": "Desativado, com {n} minuto para terminar o trabalho",
+    "many": "Desativado, com {n} de minutos para terminar o trabalho",
+    "other": "Desativado, com {n} minutos para terminar o trabalho"
+  },
+  "take_over": "Adotar",
+  "save": "Salvar",
+  "save_hint": "Se isso iniciar um comando que não está em execução agora, você confirma o próximo passo com um código.",
+  "delete": "Excluir",
+  "delete_what": "Com o log dele"
+}

@@ -36,7 +36,7 @@
   "ask_proxy": "Todas as requisições ao site {site}, com as senhas e os cookies que elas contêm, são repassadas a {target}. Se isso fica dentro deste servidor ou da rede dele, os visitantes chegam a um programa que talvez não possam acessar de outra forma.",
   "ask_proxy_name": "Quem controla o DNS de {name} pode fazê-lo levar a outros endereços, também dentro deste servidor e da rede dele.",
   "ask_proxy_any": "O certificado do destino não é verificado, por isso quem conseguir ficar no meio do caminho pode ler e alterar tudo.",
-  "rest_there": "O servidor tem agora configurações diferentes das do painel, por isso isto também acontece:",
+  "rest_there": "O servidor tem agora configurações diferentes das do painel, e com isso também acontece o seguinte:",
   "rest_not_known": "**Não se sabe:** o que o servidor tem agora. {reason} Se for algo diferente do que está no painel, pode ser interrompido mais do que consta aqui.",
   "rest_names": "**Deixam de ser nomes dele:** {names}. Quem abrir um deles não recebe mais este site.",
   "rest_php": "**PHP {now} em vez de {before}:** o PHP do site é reiniciado. As requisições que ele está respondendo têm até 10 segundos para terminar.",
