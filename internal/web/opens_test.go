@@ -167,6 +167,9 @@ func TestWhoSendsTheSettingsOfASite(t *testing.T) {
 			if lit, ok := n.(*ast.CompositeLit); ok && nameOf(lit.Type) == "NewJob" && mentions(lit, "OpSiteApply", "OpSiteRestore") {
 				jobs[f.Name.Name] = true
 			}
+			if call, ok := n.(*ast.CallExpr); ok && nameOf(call.Fun) == "newJob" && mentions(call, "OpSiteApply", "OpSiteRestore") {
+				jobs[f.Name.Name] = true
+			}
 			return true
 		})
 	}

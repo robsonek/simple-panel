@@ -33,7 +33,7 @@
   "language_changed": "Language changed.",
   "as_the_browser": "As the browser",
   "unfinished_language": "{name} (not finished)",
-  "language_hint": "Messages of the server, the names of jobs, mails and the documentation stay English.",
+  "language_hint": "Messages of the server, logs of jobs, mails and the documentation stay English.",
   "save_language": "Save",
   "no_such_language": "The panel does not have this language. Choose another one.",
 
