@@ -560,7 +560,7 @@ func (a *Agent) certifyRestored(ctx context.Context, domain ident.Domain, p rpc.
 	if err != nil {
 		slog.Error("no certificate for a restored site", "site", domain.String(), "error", err)
 	} else if spec != nil {
-		a.certifyApplied(ctx, *spec, p)
+		a.certifyApplied(ctx, *spec, chosen, p)
 	}
 }
 

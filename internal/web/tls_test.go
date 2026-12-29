@@ -165,6 +165,11 @@ func TestCheckAndOrderNow(t *testing.T) {
 		t.Fatalf("%d %s, %+v", res.StatusCode, res.Header.Get("Location"), jobs[0])
 	}
 	p.wantAudit(fmt.Sprintf("admin | tls.issue | Check the certificate of a.example | 192.0.2.1 | queued as job %d", jobs[0].ID))
+	// Once more in another tab, while that one waits.
+	before := p.jobs()
+	if again := p.post(action); !again.redirectsTo(fmt.Sprintf("/jobs/%d", jobs[0].ID)) || p.jobs() != before {
+		t.Errorf("a second click: %d %s, %d jobs and not %d", again.StatusCode, again.Header.Get("Location"), p.jobs(), before)
+	}
 	// It is no change of the site, whatever comes of it.
 	p.finish(store.JobFailed, "a.example points to 203.0.113.5, this server is 198.51.100.7")
 	if site := p.site(); site.Status() != store.SiteActive {
@@ -174,6 +179,9 @@ func TestCheckAndOrderNow(t *testing.T) {
 	wantText(t, "job", page, "a.example points to 203.0.113.5", "Go to the tab Certificate of a.example")
 	if !strings.Contains(page.body, `href="`+sitePath(site)+`/tls"`) {
 		t.Error("no link to the tab")
+	}
+	if again := p.post(action); again.redirectsTo(fmt.Sprintf("/jobs/%d", jobs[0].ID)) || p.jobs() != before+1 {
+		t.Errorf("after its end: %s, %d jobs", again.Header.Get("Location"), p.jobs())
 	}
 }
 

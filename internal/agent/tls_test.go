@@ -659,6 +659,127 @@ func TestAnOrderThatSomebodyAsksForNeverWaits(t *testing.T) {
 	}
 }
 
+// Whoever saves something else has not asked for a certificate. With other names or another kind of certificate he has.
+func TestASavedSiteOrdersOnlyForItsCertificate(t *testing.T) {
+	s := newTLS(t)
+	for _, name := range []string{"a.test", "b.test", "c.test"} {
+		s.records[name] = ownAddress
+	}
+	s.refuse = "no"
+	spec := leSite(t, "a.test", "b.test", "c.test")
+	s.apply(spec)
+	s.wantOrders("a new site", "a.test b.test c.test")
+	saves := func(what string, orders ...string) string {
+		t.Helper()
+		s.reset()
+		said := s.applied(spec)
+		s.wantOrders(what, orders...)
+		return said
+	}
+	for i := range 5 {
+		spec.Access.HTTP3 = i%2 == 0
+		if said := saves("HTTP/3"); !strings.Contains(said, "The last order failed. The next one is at ") || !strings.Contains(said, "\"Check and order now\"") {
+			t.Errorf("it says %q", said)
+		}
+	}
+	if r, err := s.loadRecord(spec.Domain); err != nil || r.Failures != 1 {
+		t.Errorf("%+v, %v", r, err)
+	}
+	spec.Aliases[0], spec.Aliases[1] = spec.Aliases[1], spec.Aliases[0]
+	saves("the names in another order")
+	spec.Aliases = spec.Aliases[:1]
+	saves("other names", "a.test c.test")
+	saves("the same names again")
+	spec.TLS.Mode = api.TLSSelfSigned
+	saves("a self-signed one")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	saves("Let's Encrypt again", "a.test c.test")
+	s.time = s.time.Add(checkEvery)
+	saves("after the pause", "a.test c.test")
+	s.time = s.time.Add(checkEvery)
+	saves("which is longer now")
+	if _, err := s.issue(spec); err == nil {
+		t.Error("the failure was not reported")
+	}
+	s.wantOrders("somebody asks", "a.test c.test")
+
+	// The panel has no button for its own, so a command of root never waits.
+	s.reset()
+	s.write(SetupPath, `{"Email": "admin@example.com", "Domain": "b.test"}`)
+	for range 2 {
+		if complete, _, err := s.certifyPanel(t.Context(), quiet); complete || err != nil {
+			t.Errorf("%t, %v", complete, err)
+		}
+	}
+	s.wantOrders("the panel", "b.test", "b.test")
+}
+
+// The time that Let's Encrypt has named counts until it has passed, or until Let's Encrypt has looked at the names again.
+func TestTheTimeOfLetsEncryptIsKept(t *testing.T) {
+	const network, names = "requests.exceptions.ConnectionError: Max retries exceeded with url: /directory", "  Domain: a.test\n  Type:   connection\n  Detail: x\n"
+	s := newTLS(t)
+	s.time = s.time.Truncate(time.Second)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	until := s.time.Add(50 * time.Hour)
+	fails := func(what, refuse string, want time.Time) {
+		t.Helper()
+		s.refuse = refuse
+		if _, err := s.issue(spec); err == nil {
+			t.Errorf("%s: no error", what)
+		}
+		if next := s.tls(spec).Next; !next.Equal(want) {
+			t.Errorf("%s: the next one is at %v, want %v", what, next, want)
+		}
+	}
+	s.refuse = limitWordsOf(until)
+	s.apply(spec)
+	fails("a limit", limitWordsOf(until), until)
+	fails("no answer", network, until)
+	fails("an error of certbot", "An unexpected error occurred:\nValueError: x", until)
+	s.during = func() { panic("killed") }
+	func() {
+		defer func() { _ = recover() }()
+		s.issue(spec)
+	}()
+	s.during = nil
+	if next := s.tls(spec).Next; !next.Equal(until) {
+		t.Errorf("cut off: the next one is at %v", next)
+	}
+	fails("busy", "Another instance of Certbot is already running.", until)
+	fails("it has looked", names, s.time.Add(checkEvery))
+	fails("a time without an end", limitWordsOf(s.time.Add(20000*time.Hour)), s.time.Add(longestRefusal))
+	fails("a time that is over", limitWordsOf(s.time.Add(-time.Hour)), s.time.Add(checkEvery))
+	// With other names it is another order, about which nothing is known.
+	fails("a limit again", limitWordsOf(until), until)
+	s.records["b.test"], s.refuse = ownAddress, network
+	spec.Aliases = append(spec.Aliases, domain(t, "b.test"))
+	s.apply(spec)
+	if next := s.tls(spec).Next; !next.Equal(s.time.Add(checkEvery)) {
+		t.Errorf("other names: the next one is at %v", next)
+	}
+}
+
+// The record of 0.6 has other fields for the time of an order.
+func TestARecordOfOrdersFromBefore(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	s.refuse = "no"
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	at := s.time.UTC().Format(time.RFC3339)
+	s.write(recordPath(spec.Domain), `{"Checked": "`+at+`", "Names": null, "Attempts": ["`+at+`"], "Failures": 6, "Error": "no"}`)
+	s.reset()
+	for range 4 {
+		s.time = s.time.Add(checkEvery)
+		s.tendCertificates(t.Context())
+	}
+	s.wantOrders("the pause goes on")
+	s.time = s.time.Add(8 * time.Hour)
+	s.tendCertificates(t.Context())
+	s.wantOrders("it is over", "a.test")
+}
+
 // What the agent remembers about a site goes with it.
 func TestTheRecordOfADeletedSiteGoes(t *testing.T) {
 	s := newTLS(t)
@@ -858,7 +979,7 @@ func TestLoopWaitsLongerAfterEachFailure(t *testing.T) {
 	}
 	// In the end it is once a day.
 	r := certificateRecord{Failures: 100, Tried: start}
-	if next := r.nextByItself(start.Add(time.Hour)); !next.Equal(start.Add(24 * time.Hour)) {
+	if next := r.nextByItself(start.Add(time.Hour), nil); !next.Equal(start.Add(24 * time.Hour)) {
 		t.Errorf("after 100 failures: %v", next.Sub(start))
 	}
 }

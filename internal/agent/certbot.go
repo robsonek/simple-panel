@@ -47,6 +47,10 @@ const (
 	recordDir = stateDir + "/tls"
 
 	refusedFor = 24 * time.Hour
+
+	// longestRefusal is how long a time that Let's Encrypt has named counts at most.
+	// The longest of its limits is about a week.
+	longestRefusal = 8 * 24 * time.Hour
 )
 
 // certificateRecord is what the agent remembers about the orders for a site or
@@ -56,9 +60,11 @@ type certificateRecord struct {
 	Checked time.Time
 	Names   []nameCheck // as they were then
 
-	Tried    time.Time // the last order, if it failed or if nobody has seen its end
+	// What follows is about the last order, if it failed or if nobody has seen its end.
+	Tried    time.Time
+	For      []string  // the names that the certificate was to have in the end. Without them, it was for the present ones
 	Failures int       // in a row. Those of orders that somebody asked for are at most one of them
-	Error    string    // of the last order, "" if it did not fail
+	Error    string    // "" if it did not fail
 	Until    time.Time // Let's Encrypt refuses orders until then, if it has said so
 
 	// Refused are aliases that made an order fail, and when. The loop leaves them
@@ -92,6 +98,8 @@ func (a *Agent) loadRecord(domain ident.Domain) (*certificateRecord, error) {
 	now := a.now()
 	if now.Before(r.Tried) {
 		r.Tried = time.Time{}
+	} else if r.Tried.IsZero() && r.Failures > 0 {
+		r.Tried = r.Checked // a record from before 0.7 does not say it like this
 	}
 	maps.DeleteFunc(r.Refused, func(_ string, refused refusedName) bool { return now.Before(refused.At) })
 	if now.Before(r.Checked) {
@@ -113,7 +121,12 @@ func (a *Agent) saveRecord(domain ident.Domain, r *certificateRecord) error {
 
 // succeeded forgets all about the last failure.
 func (r *certificateRecord) succeeded() {
-	r.Tried, r.Failures, r.Error, r.Until = time.Time{}, 0, "", time.Time{}
+	r.Tried, r.For, r.Failures, r.Error, r.Until = time.Time{}, nil, 0, "", time.Time{}
+}
+
+// isFor reports whether the last failure is about these names, in any order.
+func (r *certificateRecord) isFor(names []string) bool {
+	return len(r.For) == 0 || slices.Equal(slices.Sorted(slices.Values(r.For)), slices.Sorted(slices.Values(names)))
 }
 
 // recordedDomains returns the domains that there are records of.
@@ -131,13 +144,14 @@ func (a *Agent) recordedDomains() ([]ident.Domain, error) {
 	return domains, nil
 }
 
-// nextByItself returns when the agent places the next order without being asked:
-// after each failure in a row it waits twice as long, for up to a day, and always
-// until the time that Let's Encrypt has named. Let's Encrypt stops to serve accounts
-// whose orders fail for weeks. An order that somebody asks for never waits: if Let's
-// Encrypt refuses it, he reads its own answer.
-func (r *certificateRecord) nextByItself(now time.Time) time.Time {
-	if r.Failures == 0 {
+// nextByItself returns when there is the next order for these names without somebody who
+// asks for it: after each failure in a row the agent waits twice as long, for up to a day,
+// and always until the time that Let's Encrypt has named. Let's Encrypt stops to serve
+// accounts whose orders fail for weeks. Other names than those of the last order wait for
+// nothing, and neither does an order that somebody asks for: if Let's Encrypt refuses it,
+// he reads its own answer.
+func (r *certificateRecord) nextByItself(now time.Time, names []string) time.Time {
+	if r.Failures == 0 || !r.isFor(names) {
 		return time.Time{}
 	}
 	var next time.Time

@@ -33,9 +33,9 @@ Dopóki brakuje którejś nazwy, zakładka **Certyfikat** wymienia każdą z nic
 - **Port 80 jest zamknięty,** w zaporze Twojego dostawcy. Let's Encrypt go potrzebuje.
 - **Nie potrzebujesz tej nazwy.** Usuń ją z pola **Inne nazwy (opcjonalnie)** na zakładce **Ustawienia**.
 
-Po nieudanym zamówieniu panel czeka dłużej, zanim sam spróbuje ponownie. Zakładka mówi, do kiedy.
+Po nieudanym zamówieniu panel czeka dłużej, zanim sam spróbuje ponownie. Zakładka mówi, do kiedy. Zapisanie innych ustawień witryny też niczego nie zamawia. Jeśli witryna dostanie inne nazwy, panel zamawia od razu.
 
-Let's Encrypt ma własne limity. Na dwa z nich można czasem trafić: pięć nieudanych sprawdzeń tej samej nazwy w ciągu godziny i pięć certyfikatów dla dokładnie tych samych nazw w ciągu tygodnia. Panel tego nie liczy. **Sprawdź i zamów teraz** za każdym razem pyta Let's Encrypt, a jeśli odmówi, widzisz jego odpowiedź i godzinę, od której przyjmie zamówienie, o ile ją poda. Do tego czasu panel niczego sam nie zamawia.
+Let's Encrypt ma własne limity. Na dwa z nich można czasem trafić: pięć nieudanych sprawdzeń tej samej nazwy w ciągu godziny i pięć certyfikatów dla dokładnie tych samych nazw w ciągu tygodnia. Panel tego nie liczy. **Sprawdź i zamów teraz** za każdym razem pyta Let's Encrypt, a jeśli odmówi, widzisz jego odpowiedź i godzinę, od której przyjmie zamówienie, o ile ją poda. Do tego czasu panel sam nie zamawia niczego dla tych samych nazw.
 
 ## Inny certyfikat
 

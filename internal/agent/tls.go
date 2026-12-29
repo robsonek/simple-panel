@@ -497,9 +497,12 @@ type occasion int
 
 const (
 	askedFor  occasion = iota // by the user, who also wants to know where the names lead now
-	afterward                 // after a change, which matters only if something is missing now
-	byItself                  // by the loop, which also waits longer after each failure
+	chosen                    // by the user as well, with something else, which matters only if something is missing now
+	afterward                 // after another change, which waits after a failure as the loop does
+	byItself                  // by the loop
 )
+
+func (o occasion) waits() bool { return o == afterward || o == byItself }
 
 // forgetFailure ends the last failure in a record, because the certificate covers every
 // name now: that which made the order fail is gone.
@@ -574,8 +577,12 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		}
 		return false, "", err
 	}
-	if until := r.nextByItself(a.now()); when == byItself && !until.IsZero() {
-		return false, "The last order failed. The next one is at " + until.UTC().Format("2 Jan 2006, 15:04 UTC") + ".", nil
+	if until := r.nextByItself(a.now(), c.names); when.waits() && !until.IsZero() {
+		message := "The last order failed. The next one is at " + until.UTC().Format("2 Jan 2006, 15:04 UTC") + "."
+		if c.site != nil {
+			message += " \"Check and order now\" on the tab Certificate does not wait."
+		}
+		return false, message, nil
 	}
 
 	setup, err := a.panelSetup()
@@ -590,8 +597,11 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	p("Ordering a certificate from Let's Encrypt for " + strings.Join(names, ", "))
 	// It counts from now on: the agent may be killed before it knows the end.
 	before := *r
-	r.Tried = a.now()
-	if when == byItself || r.Failures == 0 {
+	if !r.isFor(c.names) {
+		r.succeeded() // what was is about something else
+	}
+	r.Tried, r.For = a.now(), c.names
+	if when.waits() || r.Failures == 0 {
 		r.Failures++ // whoever tries again and again does not have the agent wait longer for that
 	}
 	r.Error = "The order was cut off."
@@ -608,9 +618,18 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 			return slices.Contains(names, name) || !slices.Contains(c.names, name)
 		})
 	case errors.As(err, &failure) && failure.free:
-		r.Tried, r.Failures, r.Error = before.Tried, before.Failures, before.Error
+		r.Tried, r.For, r.Failures, r.Error, r.Until = before.Tried, before.For, before.Failures, before.Error, before.Until
 	case errors.As(err, &failure):
-		r.Error, r.Until = failure.message, failure.until
+		r.Error = failure.message
+		switch {
+		case !failure.until.IsZero():
+			r.Until = failure.until
+			if latest := a.now().Add(longestRefusal); r.Until.After(latest) {
+				r.Until = latest
+			}
+		case len(failure.names) > 0:
+			r.Until = time.Time{} // it has looked at the names, so it does not refuse orders any more
+		}
 		// If the domain itself is refused, the aliases hardly are the reason.
 		if _, main := failure.names[c.names[0]]; !main {
 			for name, reason := range failure.names {
@@ -719,11 +738,11 @@ func (a *Agent) repeatCertificates(ctx context.Context, spec api.SiteSpec) {
 
 // certifyApplied follows up on a change of a site. A certificate never makes that
 // fail: the site has another one. The caller does not have changeLock.
-func (a *Agent) certifyApplied(ctx context.Context, spec api.SiteSpec, p rpc.Progress) {
+func (a *Agent) certifyApplied(ctx context.Context, spec api.SiteSpec, when occasion, p rpc.Progress) {
 	if spec.TLS.Mode != api.TLSLetsEncrypt {
 		return
 	}
-	complete, message, err := a.certify(ctx, spec.Domain, afterward, applyLockWait, p)
+	complete, message, err := a.certify(ctx, spec.Domain, when, applyLockWait, p)
 	switch {
 	case err != nil:
 		slog.Error("no certificate", "site", spec.Domain.String(), "error", err)
@@ -952,7 +971,7 @@ func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (a
 		if r, err = a.loadRecord(ref.Domain); err != nil {
 			return state, err
 		}
-		state.Checked, state.Error, state.Next = r.Checked, r.Error, r.nextByItself(a.now())
+		state.Checked, state.Error, state.Next = r.Checked, r.Error, r.nextByItself(a.now(), siteNames(*spec))
 	}
 	for _, name := range siteNames(*spec) {
 		n := api.TLSName{Name: name, Covered: cert != nil && sourceOf(use.path) != api.TLSSelfSigned && cert.VerifyHostname(name) == nil}
@@ -1133,6 +1152,7 @@ func (a *Agent) forgetCertificate(ctx context.Context, domain ident.Domain) erro
 
 // certifyPanel gets a certificate for the domain of the panel, if there is one and
 // it can be had. message says what came of it. The caller does not have changeLock.
+// Only commands of root do this, and nobody can ask for that certificate in another way.
 func (a *Agent) certifyPanel(ctx context.Context, p rpc.Progress) (complete bool, message string, err error) {
 	setup, err := a.panelSetup()
 	if err != nil {
@@ -1141,7 +1161,7 @@ func (a *Agent) certifyPanel(ctx context.Context, p rpc.Progress) (complete bool
 	if setup.Domain == (ident.Domain{}) {
 		return false, "The panel has no domain, and Let's Encrypt has no certificate for an address.", nil
 	}
-	return a.certify(ctx, setup.Domain, afterward, issueLockWait, p)
+	return a.certify(ctx, setup.Domain, chosen, issueLockWait, p)
 }
 
 // CertifyPanel gets a certificate from Let's Encrypt for the domain in SetupPath,

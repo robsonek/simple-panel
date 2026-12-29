@@ -43,6 +43,7 @@ type tlsWalk struct {
 type tlsOrder struct {
 	at     time.Time
 	domain string
+	names  []string
 	until  time.Time // when Let's Encrypt goes on, if it has said so
 }
 
@@ -78,6 +79,9 @@ func (w *tlsWalk) certbot(c sysruntest.Call) (sysrun.Result, error) {
 		w.orders++
 		if err != nil {
 			failed := tlsOrder{at: w.s.time, domain: strings.TrimPrefix(argument(c.Args, "--cert-name"), lineagePrefix)}
+			if spec, err := w.s.loadSpec(specPath(domain(w.t, failed.domain))); err == nil && spec != nil {
+				failed.names = siteNames(*spec)
+			}
 			if w.limited {
 				failed.until = w.s.time.Add(limitedFor).Truncate(time.Second)
 			}
@@ -115,11 +119,15 @@ func (w *tlsWalk) pass(d time.Duration) {
 }
 
 // tend has the agent look after all certificates. It places no order sooner than checkEvery after the last one of a site that has
-// failed, or than Let's Encrypt has said, as long as that failure is not over.
+// failed, or than Let's Encrypt has said, as long as that failure is not over and the site has the same names.
 func (w *tlsWalk) tend() {
 	wait := map[string]time.Time{}
 	for _, order := range w.failed {
 		if r, err := w.s.loadRecord(domain(w.t, order.domain)); err != nil || r.Failures == 0 {
+			delete(wait, order.domain)
+			continue
+		}
+		if spec, err := w.s.loadSpec(specPath(domain(w.t, order.domain))); err != nil || spec == nil || !(&certificateRecord{For: order.names}).isFor(siteNames(*spec)) {
 			delete(wait, order.domain)
 			continue
 		}
@@ -329,6 +337,12 @@ func (w *tlsWalk) step() {
 		w.failed = w.failed[:min(len(w.failed), known+placed)]
 		srv, _, _ := point.start(w.t)
 		w.wire(srv)
+		for i := known; i < len(w.failed); i++ {
+			// The power may have failed before the agent could write down what it was told.
+			if r, err := w.s.loadRecord(domain(w.t, w.failed[i].domain)); err == nil && r.Until.IsZero() {
+				w.failed[i].until = time.Time{}
+			}
+		}
 		w.s.time = w.s.time.Add(2 * time.Minute)
 		// The panel repeats what was cut off.
 		if err := do(); err != nil {

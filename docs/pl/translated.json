@@ -15,7 +15,7 @@
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails #when-something-goes-wrong notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#going-back-to-an-earlier-version server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "0b5c42bac18ef7cfbcb51193bec9cb2798aaecdd",
+    "english": "d4dadd3d2435d8adb88838b295c18ca8619df2ba",
     "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate the-kind-of-key the-certificate-of-the-panel",
     "links": "access.md#another-domain-or-e-mail-address"
   },

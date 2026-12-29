@@ -322,12 +322,18 @@ func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Pro
 // applyCertified is applySite with the certificate. It takes changeLock itself, and not for the time
 // that a certificate needs.
 func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
+	// Whoever changes something else has not asked for a certificate. Other names are found by the record of the last order.
+	// If the present settings cannot be read, applySite says so.
+	when := afterward
+	if before, err := a.loadSpec(specPath(spec.Domain)); err != nil || before == nil || before.TLS.Mode != spec.TLS.Mode {
+		when = chosen
+	}
 	// The page of the site shows what somebody has changed, and offers this.
 	_, err := exclusively(a, a.applySite)(overwriting(ctx, p), spec, p)
 	if _, applied := errors.AsType[notOpened](err); err != nil && !applied {
 		return struct{}{}, err
 	}
-	a.certifyApplied(ctx, spec, p)
+	a.certifyApplied(ctx, spec, when, p)
 	return struct{}{}, err
 }
 
