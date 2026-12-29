@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
@@ -416,7 +417,7 @@ func TestTheLanguageOfAnAccount(t *testing.T) {
 	}
 	said := p.get(res.Header.Get("Location"))
 	wantText(t, "after the choice", said, "Ｌａｎｇｕａｇｅ ｃｈａｎｇｅｄ.", other.Name+" (ｎｏｔ ｆｉｎｉｓｈｅｄ)")
-	p.wantAudit("admin | account.language | admin | " + clientIP + " | ok")
+	p.wantAudit("admin | account.language | admin: pl-test | " + clientIP + " | ok")
 	if got := p.accountIn("en"); got != other.Tag {
 		t.Errorf("the choice counts more than the browser, and the page is in %q", got)
 	}
@@ -458,8 +459,51 @@ func TestTheLanguageOfAnAccount(t *testing.T) {
 		t.Errorf("English for a browser that wants another one: %q", got)
 	}
 	choose("")
+	p.wantAudit("bob | account.language | bob: as the browser | " + clientIP + " | ok")
 	if got := p.accountIn(other.Tag); got != other.Tag {
 		t.Errorf("as the browser: %q", got)
+	}
+}
+
+// Whoever has a session and no code must not keep the owner from confirming anything by changing the language again and again.
+func TestTheLanguageDoesNotChangeAllTheTime(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	p.now = func() time.Time { return p.time }
+	choose := func(tag string) int { return p.post("/account/language", "language", tag).StatusCode }
+	for i := range 20 { // the same again is no change
+		if status := choose(""); status != http.StatusSeeOther {
+			t.Fatalf("%d: %d", i, status)
+		}
+	}
+	tags := []string{other.Tag, "en"}
+	for i := range maxLanguageChanges {
+		if status := choose(tags[i%2]); status != http.StatusSeeOther {
+			t.Fatalf("change %d: %d", i, status)
+		}
+		p.time = p.time.Add(time.Minute)
+	}
+	before := len(p.audited())
+	for range 3 {
+		res := p.post("/account/language", "language", "en")
+		if res.StatusCode != http.StatusTooManyRequests || res.language() != other.Tag || !strings.Contains(res.errorAt("language"), "ｆｉｖｅ ｔｉｍｅｓ") {
+			t.Errorf("one more: %d in %q: %s", res.StatusCode, res.language(), res.errorAt("language"))
+		}
+	}
+	if got := len(p.audited()); got != before {
+		t.Errorf("%d entries in the audit log for what was not done", got-before)
+	}
+	mine := p.cookie
+	p.account("bob")
+	p.signIn()
+	if status := choose(other.Tag); status != http.StatusSeeOther {
+		t.Errorf("another account: %d", status)
+	}
+	p.cookie, p.time = mine, p.time.Add(languageChangePeriod-maxLanguageChanges*time.Minute)
+	if status := choose("en"); status != http.StatusSeeOther {
+		t.Errorf("ten minutes after the first one: %d", status)
+	}
+	if status := choose(other.Tag); status != http.StatusTooManyRequests {
+		t.Errorf("and one more at once: %d", status)
 	}
 }
 
@@ -498,6 +542,9 @@ func TestAChosenLanguageThatIsGone(t *testing.T) {
 	p.languages = append(p.languages, offer{texts.About{Tag: "yy", Name: "Y", Finished: true}, languages[1].ready})
 	if row := p.get("/account").rowOf("Language"); row != "As the browser Change" {
 		t.Errorf("others are left: %q", row)
+	}
+	if got := p.accountIn("yy, en;q=0.5"); got != other.Tag { // which the one with this tag returns
+		t.Errorf("the browser wants one that is there: %q", got)
 	}
 	p.languages = languages
 	if got := p.accountIn("en"); got != other.Tag {
