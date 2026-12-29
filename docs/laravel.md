@@ -128,7 +128,7 @@ Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION
    ```
 
 3. If the project keeps its settings in a cache, make that anew with `php current/artisan config:cache`.
-4. On the tab **Programs** of the site, choose **Fill the form for Horizon**, and confirm it with a code. It runs this all the time:
+4. On the tab **Programs** of the site, unfold **Add a program** if it is folded, choose **Fill the form for Horizon**, and confirm it with a code. It runs this all the time:
 
    ```sh
    php current/artisan horizon

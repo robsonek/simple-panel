@@ -115,7 +115,7 @@ The box below sends the visitors of all other names to the domain of the site, f
 
 ### A password for the site
 
-With a password, the browser asks for it before anything but the redirects is shown. That suits a site that is not finished yet. Enter a user name and a password of at least 8 characters under **Password**, and choose **Ask for a password**. The panel cannot show it later. **Remove the password** opens the site to everybody again. If the panel says that something else opens together with the new password, read it, and enter the password and a new code once more.
+With a password, the browser asks for it before anything but the redirects is shown. That suits a site that is not finished yet. Unfold **Ask for a password** under **Password**, enter a user name, a password of at least 8 characters and a code, and choose the button **Ask for a password**. The panel cannot show it later. **Remove the password** opens the site to everybody again. If the panel says that something else opens together with the new password, read it, and enter the password and a new code once more.
 
 These get past the password:
 
