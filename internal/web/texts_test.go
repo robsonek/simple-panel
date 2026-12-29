@@ -608,7 +608,6 @@ func TestAPageInAnotherLanguage(t *testing.T) {
 	}
 }
 
-// A name that somebody else has chosen comes through every way into a page and is never HTML there.
 // What is around the text of the documentation is a page of the panel like any other.
 func TestTheDocumentationInAnotherLanguage(t *testing.T) {
 	p := signedIn(t)
@@ -623,6 +622,7 @@ func TestTheDocumentationInAnotherLanguage(t *testing.T) {
 	}
 }
 
+// A name that somebody else has chosen comes through every way into a page and is never HTML there.
 func TestValuesInTextsAreEscaped(t *testing.T) {
 	p := signedIn(t)
 	const evil = `"><img src=x onerror=alert(1)>`
