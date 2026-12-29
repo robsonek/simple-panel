@@ -526,6 +526,7 @@ func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome sit
 				return nil
 			}
 			_, slow := errors.AsType[*slowError](err)
+			saved := a.now()
 			of.Error, of.Note, of.Slow, of.Lacks = "", outcome.note, slow, nil
 			of.UID = cmp.Or(uid, of.UID)
 			lacking, lacks := errors.AsType[*lackingError](err)
@@ -535,10 +536,10 @@ func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome sit
 			if err != nil {
 				of.Error = plain(err)
 			} else {
-				of.LastSuccess = a.now()
+				of.LastSuccess = saved
 			}
 			if err == nil || lacks {
-				of.LastSaved, of.Read = a.now(), outcome.read
+				of.LastSaved, of.Read = saved, outcome.read
 				if outcome.reason == api.BackupBeforeDeletion {
 					of.LastDeletion = of.LastSaved
 				}
@@ -783,7 +784,9 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 				before = place.Own.LastSuccess
 			}
 			place.LastBegan, place.Began = began, time.Time{}
-			place.LastRun, place.Error, place.Own = a.now(), problem, own[r.place].result(problem, before, a.now())
+			// One time for all of it, so that whoever compares them sees that they are of the same run.
+			ended := a.now()
+			place.LastRun, place.Error, place.Own = ended, problem, own[r.place].result(problem, before, ended)
 			maps.DeleteFunc(place.Sites, func(host string, _ siteBackupState) bool {
 				return !slices.ContainsFunc(present, func(d ident.Domain) bool { return d.String() == host })
 			})

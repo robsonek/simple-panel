@@ -149,7 +149,9 @@ type BackupRestored struct {
 // BackupPlace is a repository. The times are zero if there was none yet.
 type BackupPlace struct {
 	Name    string
-	Address string    // where it is, without any secret; "" if that is not known
+	Address string // where it is, without any secret; "" if that is not known
+	// Since is when this server began to use the place, or zero if that was not recorded.
+	Since   time.Time `json:",omitzero"`
 	LastRun time.Time // of everything
 	// LastBegan is when that run had begun, or zero if that was not recorded. A site whose last backup is older was left out,
 	// because something else was at work with it.
