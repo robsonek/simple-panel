@@ -26,13 +26,13 @@ Domeny witryny nie można zmienić, bo od niej pochodzą nazwy jej użytkownika 
 
 Odwiedzający widzą tylko to, co jest w katalogu publicznym witryny. Jest nim `public`, chyba że to zmienisz. Konfiguracja, kopie zapasowe i wszystko inne, co prywatne, powinno leżeć obok niego, a nie w nim.
 
-Serwer WWW nigdy nie wydaje ukrytych plików, takich jak `.env`, ani kodu źródłowego PHP. Pliki o nazwie `.htaccess` nie działają, bo są przeznaczone dla innego serwera WWW. To, czego z nich potrzebujesz, możesz zapisać jako przekierowania albo jako [własne dyrektywy](own-settings.md#directives-for-nginx).
+Serwer WWW nigdy nie udostępnia ukrytych plików, takich jak `.env`, ani kodu źródłowego PHP. Pliki o nazwie `.htaccess` nie działają, bo są przeznaczone dla innego serwera WWW. To, czego z nich potrzebujesz, możesz zapisać jako przekierowania albo jako [własne dyrektywy](own-settings.md#directives-for-nginx).
 
 ### Odwrotne proxy
 
 W polu **Przekazuj żądania do** wpisz, dokąd mają trafiać żądania: protokół, host i port, na przykład `http://127.0.0.1:3000`. WebSockety też działają, a przesyłany plik może mieć do 100 MB.
 
-Aplikacja na tym serwerze musi działać jako osobna usługa, którą konfigurujesz jako root. PHP, zadania crona, programy i sesje SSH witryny nie mogą wybrać portu, na którym chcą nasłuchiwać: `npm start` albo `npm run dev` kończy się tam błędem `listen EPERM`. Niech aplikacja nasłuchuje pod adresem `127.0.0.1`, na porcie poniżej 32768, bo wyższe system zwykle przydziela dowolnym programom, które o jakiś poproszą. Witryna na tym serwerze, której [sieć jest otwarta](#what-a-site-reaches), może połączyć się z aplikacją bezpośrednio, z pominięciem hasła jej witryny.
+Aplikacja na tym serwerze musi działać jako osobna usługa, którą konfigurujesz jako root. PHP, zadania crona, programy i sesje SSH witryny nie mogą wybrać portu, na którym chcą nasłuchiwać: `npm start` albo `npm run dev` kończy się tam błędem `listen EPERM`. Niech aplikacja nasłuchuje pod adresem `127.0.0.1`, na porcie poniżej 32768, bo wyższe system zwykle przydziela każdemu programowi, który o jakiś poprosi. Witryna na tym serwerze, której [sieć jest otwarta](#what-a-site-reaches), może połączyć się z aplikacją bezpośrednio, z pominięciem hasła jej witryny.
 
 Celem nie może być adres, pod którym chmura wydaje tajne dane serwera, taki jak `169.254.169.254`: odwiedzający mogliby je tam przeczytać. Nie może nim być też `168.63.129.16`, gdzie Azure mówi swoim serwerom, co mają robić. Jeśli celem jest nazwa, panel tego nie sprawdza, bo jej właściciel może w każdej chwili zmienić, dokąd ona prowadzi, także na adres na tym serwerze albo w jego sieci. Używaj więc tylko nazw, którym ufasz.
 
@@ -158,7 +158,7 @@ Zamknięta witryna ma dostęp tylko do:
 
 Wszystko inne na tym serwerze jest odrzucane, na przykład serwer poczty, SSH, panel, kontenery, Redis uruchomiony przez Ciebie i aplikacje za innymi witrynami. Tak samo wszystko w sieciach prywatnych: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, z którego korzysta Tailscale, i ich odpowiedniki dla IPv6. Dotyczy to PHP, zadań crona, programów i sesji SSH witryny, także gdy witryna jest wyłączona. Gniazdo, które jest plikiem, takie jak gniazdo PostgreSQL w `/run/postgresql`, nie należy do sieci: o tym, kto może je otworzyć, decydują jego uprawnienia.
 
-**Aplikacja za odwrotnym proxy nie jest zamknięta.** Nie jest częścią witryny i nic tutaj jej nie ogranicza: na tym serwerze jest osobną usługą, która ma dostęp do tego samego co przedtem. W takiej witrynie zamknięte są tylko sesje SSH i zadania crona. Jeśli ktoś włamie się do aplikacji, to go nie powstrzyma: jeśli tego potrzebujesz, ogranicz jej usługę samodzielnie.
+**Aplikacja za odwrotnym proxy nie jest zamknięta.** Nie jest częścią witryny i nic tutaj jej nie ogranicza: na tym serwerze jest osobną usługą, która ma dostęp do tego samego co przedtem. W takiej witrynie zamknięte są tylko sesje SSH i zadania crona. Jeśli ktoś włamie się do aplikacji, zamknięta sieć witryny go nie powstrzyma. Jeśli tego potrzebujesz, ogranicz usługę aplikacji samodzielnie.
 
 Na serwerze, który [nie zna takich reguł](server.md#the-rules-for-the-network), nie można zamknąć żadnej witryny. Nowa jest tam otwarta, strona mówi o tym, zanim zaczniesz, i wymaga to kodu.
 
@@ -180,7 +180,7 @@ Te adresy są w ustawieniach aplikacji, często w `.env`, `wp-config.php` albo `
 
 ### Zamykanie sieci
 
-Zakładka **Sieć** otwartej witryny ma część **Zamknij sieć**. Wymienia ona to, co wtedy przestanie działać: z czym witryna łączyła się w ciągu ostatnich 30 dni albo od uruchomienia serwera, a co zamknięta sieć odrzuca. Wybierz przycisk i przeczytaj pytanie, które mówi też, od kiedy panel ma notatki. Witryna ma potem dostęp tylko do tego co każda zamknięta. Połączenia, które ma w tym momencie z tym, do czego traci dostęp, zostają przerwane. Odwiedzający niczego nie zauważą, chyba że sama witryna potrzebuje czegoś z listy.
+Zakładka **Sieć** otwartej witryny ma część **Zamknij sieć**. Wymienia ona to, co wtedy przestanie działać: z czym witryna łączyła się w ciągu ostatnich 30 dni albo od uruchomienia serwera, a co zamknięta sieć odrzuca. Wybierz przycisk i przeczytaj pytanie, które mówi też, od kiedy panel to notuje. Witryna ma potem dostęp tylko do tego co każda zamknięta. Połączenia, które ma w tym momencie z tym, do czego traci dostęp, zostają przerwane. Odwiedzający niczego nie zauważą, chyba że sama witryna potrzebuje czegoś z listy.
 
 Jeśli witryna potrzebuje czegoś z listy, zezwól na to na tej samej zakładce, gdy tylko sieć będzie zamknięta, zobacz [Gdy coś jest odrzucane](#if-something-is-refused). Lista tam zostaje: rozwiń **Używane, gdy sieć była otwarta**. Pole **Zachowaj** może mieć tylko serwer poczty Debiana na tym serwerze, jeśli panel ma pewność, że na jego porcie nie może być nikogo innego. Jeśli je zaznaczysz, maile będą wychodzić bez przerwy. Jeśli do chwili zamknięcia sieci mógł się tam pojawić ktoś inny, zakładka o tym mówi i zachowuje Twoje zaznaczenie.
 
@@ -219,7 +219,7 @@ Dwa formularze:
 
 Aplikacja za inną witryną nie potrzebuje wyjątku, jeśli łączysz się z nią przez domenę jej witryny, na przykład `https://api.example.com`. Obowiązuje wtedy hasło tamtej witryny.
 
-Witryna może mieć 20 wyjątków. Zanim panel na coś zezwoli, prosi o kod, bo pomaga to także komuś, kto włamał się do witryny. **Usuń** zabiera wyjątek bez kodu. Nie można zezwolić na port, który system przydziela dowolnym programom, które o jakiś poproszą, a są to zwykle porty od 32768: ustaw w aplikacji niższy.
+Witryna może mieć 20 wyjątków. Zanim panel na coś zezwoli, prosi o kod, bo pomaga to także komuś, kto włamał się do witryny. **Usuń** zabiera wyjątek bez kodu. Nie można zezwolić na port z tych, które system przydziela każdemu programowi, który o jakiś poprosi, zwykle od 32768 w górę: ustaw w aplikacji niższy.
 
 **Pozwól tej witrynie łączyć się ze wszystkim** znów otwiera sieć, a panel zapomina wtedy wyjątki.
 

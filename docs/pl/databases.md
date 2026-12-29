@@ -33,13 +33,13 @@ Zaloguj się poleceniem z zakładki **SSH** tej witryny. W poleceniach poniżej 
 mariadb-dump --single-transaction --routines --events -u USER -p DATABASE > dump.sql
 ```
 
-To wczytuje taki plik, na przykład z witryny, którą tu przenosisz:
+A to wczytuje taki plik, na przykład z witryny, którą tu przenosisz:
 
 ```sh
 mariadb -u USER -p DATABASE < dump.sql
 ```
 
-Oba pytają o hasło bazy danych. Plik skopiuj przez SFTP, a potem go usuń. Nigdy nie umieszczaj go w katalogu publicznym.
+Oba polecenia pytają o hasło bazy danych. Plik skopiuj przez SFTP, a potem go usuń. Nigdy nie umieszczaj go w katalogu publicznym.
 
 ## Program do baz danych na Twoim komputerze
 
@@ -51,7 +51,7 @@ MariaDB przyjmuje połączenia tylko z samego serwera. Program na Twoim komputer
 
 ## Inne bazy danych
 
-Panel zarządza tylko MariaDB. Aplikacja może jednak używać innej bazy danych, na przykład zainstalowanego przez Ciebie na tym serwerze PostgreSQL albo bazy na osobnym serwerze. Nowa witryna na początku nie może się z nią połączyć i dostaje „Connection refused”, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). Przy PostgreSQL pojawia się wtedy pytanie „Is the server running on that host and accepting TCP/IP connections?”, chociaż serwer bazy działa. Zezwól na to połączenie na zakładce **Sieć** tej witryny:
+Panel zarządza tylko MariaDB. Aplikacja może jednak używać innej bazy danych, na przykład PostgreSQL, który instalujesz na tym serwerze, albo bazy na osobnym serwerze. Nowa witryna na początku nie może się z nią połączyć i dostaje „Connection refused”, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). Przy PostgreSQL pojawia się wtedy pytanie „Is the server running on that host and accepting TCP/IP connections?”, chociaż serwer bazy działa. Zezwól na to połączenie na zakładce **Sieć** tej witryny:
 
 - **Na tym serwerze:** port tej bazy, na przykład 5432.
 - **W kontenerze na tym serwerze:** port, który publikuje kontener, a w aplikacji `127.0.0.1` jako host. Publiczny adres serwera do tego nie działa.

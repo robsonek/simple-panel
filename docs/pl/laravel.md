@@ -2,7 +2,7 @@
 
 Panel przygotowuje witrynę dla Laravela, ale go nie instaluje. Oto kroki od pustej witryny do działającej. Zamiast `example.com` wpisz swoją domenę.
 
-To jest krótka droga, na której zmieniasz projekt bezpośrednio na serwerze. Do projektu, nad którym pracujesz, użyj [wdrożeń](deployment.md): jedno polecenie na Twoim komputerze przenosi wtedy nową wersję na serwer, bez przerwy dla odwiedzających, a drugie cofa zmianę. Jeśli chcesz tak od początku, zrób tutaj kroki 1 i 2, utwórz bazę danych z kroku 6, przejdź na tamtą stronę i wróć tu do kroków 7 i 8.
+To krótsza droga: zmieniasz projekt bezpośrednio na serwerze. Do projektu, nad którym pracujesz, użyj [wdrożeń](deployment.md): jedno polecenie na Twoim komputerze przenosi wtedy nową wersję na serwer, bez przerwy dla odwiedzających, a drugie cofa zmianę. Jeśli chcesz tak od początku, zrób tutaj kroki 1 i 2, utwórz bazę danych z kroku 6, przejdź na tamtą stronę i wróć tu do kroków 7 i 8.
 
 Najpierw skieruj DNS domeny na serwer. Witryna sama dostanie wtedy certyfikat z Let's Encrypt. Do tego czasu przeglądarki ostrzegają przed certyfikatem, który wystawił serwer.
 
@@ -117,7 +117,7 @@ Poczekaj najpierw, aż kolejka będzie pusta. W `current/.env` ustaw `CACHE_STOR
 
 [Horizon](https://laravel.com/docs/horizon) wykonuje zadania z kolejki tyloma workerami, na ile jest pracy, i ma stronę, która je pokazuje. Potrzebuje kolejki w Redisie.
 
-1. [Dodaj Redisa](#a-cache-a-queue-and-sessions-in-redis) do witryny, w tym jednego, który odrzuca nowe dane, dla kolejki, i sprawdź, czy w `.env` jest `QUEUE_CONNECTION=redis`.
+1. [Dodaj Redisa](#a-cache-a-queue-and-sessions-in-redis) do witryny. Dla kolejki potrzebny jest taki, który odrzuca nowe dane. Sprawdź też, czy w `.env` jest `QUEUE_CONNECTION=redis`.
 2. Dodaj Horizon do projektu. Jeśli używasz [wdrożeń](deployment.md), wykonaj `composer require laravel/horizon` i `php artisan horizon:install` na swoim komputerze, zatwierdź w git to, co się zmieniło, i wdróż. W przeciwnym razie wykonaj to na serwerze:
 
    ```sh
@@ -222,7 +222,7 @@ simple-panel site reload
 
 Jeśli nie uda się któryś z wierszy po `php artisan down`, na przykład migracja, odwiedzający dalej widzą tę stronę, bo projekt może wtedy nie pasować do swojej bazy danych. Ostatni komunikat mówi dlaczego. Napraw to i wykonaj wszystko jeszcze raz albo [przywróć pliki i bazy danych](backups.md#restoring-a-site) z kopii zapasowej. Jeśli nic się jeszcze nie zmieniło, `php current/artisan up` znowu wpuszcza odwiedzających.
 
-`simple-panel site reload` uruchamia ponownie workera kolejki albo Horizon, gdy dokończy on bieżące zadanie, bo ma jeszcze stary kod. O aktualizacjach bez przerwy piszą [Wdrożenia](deployment.md#if-the-site-is-in-use-already).
+`simple-panel site reload` uruchamia ponownie workera kolejki albo Horizon, gdy dokończy on bieżące zadanie, bo ma jeszcze stary kod. Jak aktualizować bez przerwy dla odwiedzających, mówi strona [Wdrożenia](deployment.md#if-the-site-is-in-use-already).
 
 Jeśli migracje zmieniają coś, czego potrzebuje jeszcze trwające zadanie, zatrzymaj wcześniej kolejkę: potrzebne wiersze, z Deployerem i bez niego, są w części [Wdrożenie, które musi zatrzymać kolejkę](deployment.md#a-deployment-that-has-to-stop-the-queue).
 

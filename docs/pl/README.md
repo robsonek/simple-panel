@@ -8,7 +8,7 @@ Te strony mówią, jak to robić. **Dokumentacja** w menu panelu pokazuje te sam
 
 1. [Zainstaluj panel](installation.md) i utwórz swoje konto.
 2. Wykonaj [dwa kroki, które zabezpieczają serwer](installation.md#two-steps-that-make-the-server-safe).
-3. [Dodaj witrynę](sites.md#adding-a-site). [WordPress](wordpress.md) i [Laravel](laravel.md) mają strony, które opisują każdy krok, a [Wdrożenia](deployment.md) mówią, jak jednym poleceniem przenieść na serwer nową wersję projektu. Witryna, która potrzebuje pamięci podręcznej albo kolejki, może mieć własnego [Redisa](redis.md) i [programy, które działają cały czas](programs.md), na przykład worker kolejki.
+3. [Dodaj witrynę](sites.md#adding-a-site). [WordPress](wordpress.md) i [Laravel](laravel.md) mają strony, które opisują każdy krok, a [Wdrożenia](deployment.md) mówią, jak jednym poleceniem przenieść na serwer nową wersję projektu. Witryna, która potrzebuje pamięci podręcznej albo kolejki, może mieć własnego [Redisa](redis.md) i [programy, które działają cały czas](programs.md), na przykład workera kolejki.
 4. Zajrzyj do [kopii zapasowych](backups.md), żeby wiedzieć, co masz, gdy będą potrzebne.
 5. Ustaw, żeby serwer [wysyłał Ci maila](notifications.md), gdy coś wymaga Twojej uwagi.
 
@@ -21,7 +21,7 @@ Te strony mówią, jak to robić. **Dokumentacja** w menu panelu pokazuje te sam
 
 ## Czego panel nie robi
 
-Nie ma serwera poczty, DNS, menedżera plików, phpMyAdmina ani kont dla klientów. Każdy, kto może zalogować się do panelu, jest administratorem całego panelu. Panel jest po angielsku i po polsku, ale instalator, polecenia na serwerze i komunikaty samego serwera są tylko po angielsku.
+Nie ma serwera poczty, serwera DNS, menedżera plików, phpMyAdmina ani kont dla klientów. Każdy, kto może zalogować się do panelu, jest administratorem całego panelu. Panel jest po angielsku i po polsku, ale instalator, polecenia na serwerze i komunikaty samego serwera są tylko po angielsku.
 
 ## Słowa używane na tych stronach
 

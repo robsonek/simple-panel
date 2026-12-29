@@ -1,6 +1,6 @@
 # Zadania crona
 
-Zadanie crona to polecenie, które serwer sam wykonuje dla witryny, na przykład co pięć minut albo co noc. Do czegoś, co ma działać cały czas, jak worker kolejki, użyj [programu](programs.md).
+Zadanie crona to polecenie, które serwer sam wykonuje dla witryny, na przykład co pięć minut albo co noc. Do czegoś, co ma działać cały czas, na przykład workera kolejki, użyj [programu](programs.md).
 
 ## Dodawanie zadania crona
 
@@ -46,18 +46,18 @@ Uruchomienie może trwać dowolnie długo. **Zatrzymaj** kończy takie, które s
 
 ## Gdy zadanie się nie uruchamia
 
-Zakładka mówi, jeśli na godzinach, które pokazuje, nie można polegać:
+Gdy na godzinach, które pokazuje zakładka, nie można polegać, jest to na niej napisane:
 
 - **„Witryna jest nadal wyłączona na serwerze”:** włączono ją w panelu, ale to się nie udało albo jeszcze czeka. Dopóki to się nie wykona, nie uruchamia się żadne zadanie witryny. Na górze strony jest operacja, która tego dotyczy, a jeśli się nie udała, także **Spróbuj ponownie**. Odwrotnie też bywa: witryna wyłączona tylko w panelu może nadal uruchamiać swoje zadania i zakładka mówi także o tym.
 - **„The cron daemon is not running”:** cron nie działa, więc żadne zadanie żadnej witryny nie uruchamia się samo. Uruchom crona na stronie **Serwer** w części **Usługi**.
 - **„To nie jest już takie, jak zostawił to panel”:** ktoś zmienił albo usunął na serwerze pliki zadań, na przykład tabelę w `/etc/cron.d`. Zadania mogą się wtedy uruchamiać o innych porach albo wcale. **Zastosuj ponownie zadania crona** zapisuje te pliki od nowa, tak samo jak każda zmiana zadania na zakładce. Ręczne zmiany wtedy przepadają: wprowadź je zamiast tego do zadań na zakładce.
 - **„Niektóre zadania crona są na serwerze inne niż w panelu albo ich tam nie ma”:** jakaś zmiana tam nie dotarła. Wiersz zadania mówi, co ma serwer. **Zastosuj ponownie zadania crona** wprowadza listę na serwer.
 
-Jeśli zakładka nie wymienia niczego z tej listy, a zadanie miało się uruchomić i tego nie zrobiło, zajrzyj do logu crona na serwerze: `sudo journalctl -u cron --since today`. Po `sudo systemctl restart cron` cron czyta wszystkie tabele od nowa. Możliwe też, że zapis uruchomienia usunął program witryny, zobacz wyżej.
+Jeśli zakładka nie wymienia niczego z tej listy, a zadanie mimo to nie uruchomiło się o swojej porze, zajrzyj do logu crona na serwerze: `sudo journalctl -u cron --since today`. Po `sudo systemctl restart cron` cron czyta wszystkie tabele od nowa. Możliwe też, że zapis uruchomienia usunął program witryny, zobacz wyżej.
 
 ## Uruchomienia, które się nakładają
 
-Z opcją **Uruchamiaj, nawet gdy poprzednie uruchomienie jeszcze trwa** zadanie rusza o każdej swojej porze, niezależnie od tego, co robią wcześniejsze uruchomienia. To dobre dla zadania, które tylko sprawdza, co jest do zrobienia, jak scheduler Laravela. To złe dla takiego, które zrobiłoby tę samą pracę dwa razy, jak import.
+Z opcją **Uruchamiaj, nawet gdy poprzednie uruchomienie jeszcze trwa** zadanie rusza o każdej swojej porze, niezależnie od tego, co robią wcześniejsze uruchomienia. Ta opcja pasuje do zadania, które tylko sprawdza, co jest do zrobienia, na przykład schedulera Laravela. Nie nadaje się do takiego, które zrobiłoby tę samą pracę dwa razy, na przykład importu.
 
 Jednocześnie może trwać najwyżej 10 uruchomień. Jeśli wszystkie jeszcze trwają, następne jest pomijane, a wiersz zadania mówi, kiedy to było. Zwykle znaczy to, że zadanie się zawiesza. Wszystkie uruchomienia dzielą pamięć witryny z jej PHP.
 

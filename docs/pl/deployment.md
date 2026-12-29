@@ -2,7 +2,7 @@
 
 Wdrożenie przenosi nową wersję Twojego projektu na serwer. Ta strona pokazuje, jak to robić jednym poleceniem i bez przerwy dla odwiedzających. Używa do tego [Deployera](https://deployer.org), darmowego programu, który działa na Twoim komputerze i nadaje się do każdego projektu PHP. [Pełny przykład dla Laravela](#a-complete-example-for-laravel) jest na końcu. Zamiast `example.com` wpisz swoją domenę.
 
-Deployer umieszcza każdą wersję, zwaną wydaniem, w osobnym katalogu. `current` to link do tego, które widzą odwiedzający:
+Deployer umieszcza każdą wersję, zwaną wydaniem, w osobnym katalogu. `current` to link do wydania, które widzą odwiedzający:
 
 ```text
 /var/www/example.com/
@@ -91,7 +91,7 @@ Jeśli któryś z nich się nie uda, następne się nie wykonają i dla odwiedza
 
 ## Wdrażanie
 
-Najpierw wypchnij swoje zmiany, bo serwer bierze kod z repozytorium. Potem wykonaj to w katalogu projektu:
+Najpierw wypchnij swoje zmiany, bo serwer bierze kod z repozytorium. Potem wykonaj w katalogu projektu:
 
 ```sh
 vendor/bin/dep deploy

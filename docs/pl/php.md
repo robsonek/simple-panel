@@ -12,7 +12,7 @@ Strona **PHP** i zakładka **PHP** witryny mówią, do kiedy wersja dostaje popr
 
 Zadania crona, programy i sesje SSH też używają wersji tej witryny.
 
-**Usuń** usuwa wersję z serwera. Ten przycisk jest tylko wtedy, gdy wersji nie używa żadna witryna. **Już bez wsparcia** i **Wkrótce koniec wsparcia** są obok wersji, które nie dostają już poprawek bezpieczeństwa albo będą je dostawać krócej niż trzy miesiące, a starsze, których nikt nie używa, są zwinięte na końcu listy **Dostępne**.
+**Usuń** usuwa wersję z serwera. Ten przycisk jest tylko wtedy, gdy wersji nie używa żadna witryna. **Już bez wsparcia** i **Wkrótce koniec wsparcia** to napisy przy wersjach, które nie dostają już poprawek bezpieczeństwa albo będą je dostawać krócej niż trzy miesiące, a starsze, których nikt nie używa, są zwinięte na końcu listy **Dostępne**.
 
 To, co trzeba zrobić, jest na górze strony: **Napraw**, jeśli pakietów wersji brakuje albo są zainstalowane tylko częściowo, i **Zainstaluj**, jeśli witryna ma używać wersji, której serwer nie ma, na przykład dlatego, że ktoś ją tam usunął. Bez niej PHP takiej witryny nie może się uruchomić.
 
@@ -31,7 +31,7 @@ Zakładka **PHP** witryny ma te limity:
 - **„Allowed memory size exhausted” w logu:** zwiększ **Limit pamięci (MB)**.
 - **Witryna jest wolna, gdy odwiedza ją wiele osób:** zwiększ **Procesy**. PHP, zadania crona, [programy](programs.md) i [Redis](redis.md) witryny mogą razem zająć 75% pamięci serwera, a panel ostrzega, jeśli same procesy PHP mogą zająć więcej.
 
-**Na serwerze**, na górze zakładki, mówi, czy to właśnie obowiązuje. Jeśli naraz prawdziwych jest kilka z tych stanów, najgorszy jest na początku:
+**Na serwerze**, na górze zakładki, mówi, czy to właśnie obowiązuje. Jeśli pasuje kilka naraz, najgorszy jest na początku:
 
 - **Obowiązują:** PHP witryny działa z tym, co jest zapisane.
 - **Jeszcze nie:** operacja, która wprowadza zmianę na serwer, jeszcze się nie zakończyła. Jeśli do tego czasu serwer ma inne wartości, zakładka je wymienia.
@@ -45,7 +45,7 @@ Po zmianie limitów żądania, na które PHP właśnie odpowiada, mają do 10 se
 
 Każda wersja ma to, czego potrzebują WordPress i Laravel. Na stronie **PHP** wiersz pod wersją mówi, ile ma ona rozszerzeń i które z nich zostały dodane. Można go rozwinąć: najpierw jest to, co jest zainstalowane, razem z tym, co jest dołączone do każdej wersji, a potem to, co można dodać, z opisem, do czego służy. Wybierz **Dodaj** obok rozszerzenia. Dostaną je wszystkie witryny z tą wersją, także w swoich zadaniach crona, programach i sesjach SSH, a ich PHP uruchomi się w tym celu ponownie. Tego, co PHP ma zawsze, na przykład JSON, OpenSSL i PDO, nie ma na liście. Wersja zainstalowana później nie ma na początku tego, co zostało dodane do innej.
 
-Zastanów się dwa razy nad imagick, jeśli witryna przyjmuje pliki od odwiedzających: czyta setki formatów, a luki w jego zabezpieczeniach są znajdowane raz po raz. Gorzej jest, jeśli na serwerze jest Ghostscript, bo ImageMagick uruchamia go dla plików PDF. Wiersz ma pomarańczową kropkę, jeśli wersja ma imagick, a na serwerze jest Ghostscript albo nie wiadomo, czy jest.
+Zastanów się dwa razy nad imagick, jeśli witryna przyjmuje pliki od odwiedzających: czyta setki formatów, a luki bezpieczeństwa znajduje się w nim raz po raz. Gorzej jest, jeśli na serwerze jest Ghostscript, bo ImageMagick uruchamia go dla plików PDF. Wiersz ma pomarańczową kropkę, jeśli wersja ma imagick, a na serwerze jest Ghostscript albo nie wiadomo, czy jest.
 
 Jeśli strona mówi, że nie wszystkie witryny używają już rozszerzeń swojej wersji, uruchom ponownie PHP tych, które wymienia, na stronie **Serwer** w części **Usługi**.
 

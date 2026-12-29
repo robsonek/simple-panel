@@ -54,7 +54,7 @@ Pełny przykład to [Wdrożenie, które musi zatrzymać kolejkę](deployment.md#
 
 Co warto o tym wiedzieć:
 
-- **Praca nie ma limitu czasu.** `stop` i `restart` czekają tak długo, jak trzeba, i mówią o tym. Jeśli przerwiesz je przez Ctrl-C, program i tak dokończy pracę. Po `stop` będzie potem stać, a po `restart` uruchomi się ponownie. Tylko jeśli przerwiesz `restart` w ciągu pierwszych dwóch sekund, może się jeszcze nie zacząć i wtedy nic się nie stanie.
+- **Praca nie ma limitu czasu.** `stop` i `restart` czekają tak długo, jak trzeba, i mówią o tym. Jeśli przerwiesz je przez Ctrl-C, program i tak dokończy pracę. Po `stop` nie będzie potem działać, a po `restart` uruchomi się ponownie. Tylko jeśli przerwiesz `restart` w ciągu pierwszych dwóch sekund, może się jeszcze nie zacząć i wtedy nic się nie stanie.
 - **Wstrzymanie trwa, dopóki ktoś go nie zakończy,** także mimo `simple-panel site reload`, zmiany polecenia, ponownego uruchomienia serwera i aktualizacji panelu. Skrypt, który je zaczyna, musi więc je też zakończyć, również wtedy, gdy coś po drodze się nie uda.
 - **Panel to pokazuje:** program ma stan „Wstrzymany”, a na pulpicie i na zakładce Przegląd witryny jest ostrzeżenie. **Uruchom ponownie** na jego stronie kończy wstrzymanie i uruchamia program. To wymaga kodu, bo wdrożenie może jeszcze trwać.
 - **To, co włączasz w panelu, nie jest wstrzymane,** nawet jeśli było wstrzymane przed wyłączeniem.
@@ -96,7 +96,7 @@ Jeśli pasuje kilka naraz, najgorszy jest pierwszy, a obok niego jest to, jak pr
 - **„Kończy pracę”:** zobacz wyżej.
 - **„Za chwilę uruchomi się ponownie”:** zakończył się. Program, który co jakiś czas sam się kończy, na przykład `queue:work --max-time=3600`, ma ten stan przez sekundę. Jeśli kończy się zaraz po każdym uruchomieniu, przerwy wydłużają się do minuty: nie ma wtedy nic do zrobienia albo nie jest programem, który działa cały czas.
 - **„Nie daje się uruchomić”:** co najmniej trzy razy z rzędu zakończył się błędem zaraz po uruchomieniu albo serwer w ogóle nie może go uruchomić. Mówią o tym też zakładka Przegląd i pulpit. Serwer próbuje dalej raz na minutę, więc program wróci sam, gdy zniknie przyczyna.
-- **„Wstrzymany”:** witryna zatrzymała go poleceniem `simple-panel program stop`, zobacz [Wstrzymywanie programu z witryny](#pausing-a-program-from-the-site). Jeśli nie trwa żadne wdrożenie, ktoś zapomniał uruchomić go znowu i nikt nie robi tego, co do niego należy. **Uruchom ponownie** to kończy.
+- **„Wstrzymany”:** witryna zatrzymała go poleceniem `simple-panel program stop`, zobacz [Wstrzymywanie programu z witryny](#pausing-a-program-from-the-site). Jeśli nie trwa żadne wdrożenie, ktoś zapomniał uruchomić go znowu i jego praca stoi. **Uruchom ponownie** to kończy.
 - **„Teraz nie wiadomo”:** program jest, ale panel nie może stwierdzić, czy pracuje, czy jest wstrzymany, bo nie da się odczytać tego, co witryna o tym zapisała. Zwykle mija to po chwili. Jeśli nie minie, wybierz **Uruchom ponownie**.
 - **„Wyłączony”:** program jest wyłączony w panelu albo wyłączona jest cała witryna.
 - **„Nie działa”:** ktoś zatrzymał go na serwerze. **Uruchom ponownie** przywraca go do działania.
@@ -107,7 +107,7 @@ Jeśli pasuje kilka naraz, najgorszy jest pierwszy, a obok niego jest to, jak pr
 
 ## Co wypisał program
 
-**Co wypisał program** na jego stronie pokazuje koniec tego, co wypisał, i odświeża się co 5 sekund. Serwer trzyma ostatnie 10–20 MB w pliku, który podaje ta strona. Możesz go przeczytać przez [SFTP](ssh.md), także wcześniejszą część, której nazwa kończy się na `.1`. Nie ma go w kopiach zapasowych.
+Część **Co wypisał program** na jego stronie pokazuje koniec tego, co wypisał, i odświeża się co 5 sekund. Serwer trzyma ostatnie 10–20 MB w pliku, który podaje ta strona. Możesz go przeczytać przez [SFTP](ssh.md), także wcześniejszą część, której nazwa kończy się na `.1`. Nie ma go w kopiach zapasowych.
 
 ## Zmienianie i usuwanie
 
@@ -151,8 +151,8 @@ sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER
 
 - **„Nie daje się uruchomić” i „z kodem wyjścia 127”:** nie znaleziono polecenia. Sprawdź, czy jest dobrze zapisane.
 - **„Nie daje się uruchomić”, a program wypisał nazwę pliku, którego nie ma:** polecenie wykonuje się w katalogu witryny, a nie projektu. W Laravelu `artisan` jest w `current`.
-- **„Nie daje się uruchomić”, z uwagą, że serwer nie może go uruchomić:** witryna wyczerpała swój limit procesów albo pamięci. Program zadziała znowu, gdy zwolni się miejsce.
-- **„sygnałem SIGKILL”:** zajął za dużo pamięci. Dzielą ją wszystkie programy, PHP, zadania crona i Redis witryny.
+- **„Nie daje się uruchomić”, z uwagą, że serwer nie może go uruchomić:** witryna wyczerpała swój limit procesów albo pamięci. Program zadziała znowu, gdy będzie ich dość.
+- **„sygnałem SIGKILL”:** program zajął za dużo pamięci. Dzielą ją wszystkie programy, PHP, zadania crona i Redis witryny.
 - **Nadal robi to, co stary kod:** jeszcze nie uruchomił się ponownie. Jego strona mówi, od kiedy działa. Wykonaj `simple-panel site reload`. Jeśli to polecenie go nie wymienia, na jego stronie nie jest zaznaczone **Uruchamiaj ponownie, gdy pojawi się nowy kod**.
 - **Nic nie robi, a panel nie pokazuje błędu:** być może witryna go wstrzymała. Mówi o tym jego strona, a także `simple-panel program list` w sesji SSH.
 - **Zadanie z kolejki wykonuje się dwa razy albo zostaje przerwane po minucie:** to ustawienie projektu, zobacz [Zadania, które trwają długo](laravel.md#jobs-that-take-long).

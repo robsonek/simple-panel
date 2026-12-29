@@ -55,7 +55,7 @@ Strona **Miejsce na dysku** pokazuje, ile zajmuje każda witryna, od największe
 - **Bazy danych:** pliki MariaDB. Po usunięciu wierszy nie maleją, więc zakładka **Bazy danych** może pokazywać mniej.
 - **Logi:** logi serwera WWW i PHP.
 - **Co najmniej:** czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu, że wszystkiego było za dużo, by to przejrzeć, albo że ostatnie liczenie się nie udało. Strona mówi, czego brakuje. To, czego jeszcze nie policzono albo o czym nic nie wiadomo, ma własny wiersz bez liczby. Jeśli w katalogu witryny jest zamontowany osobny dysk, jej pliki nie są na tej stronie liczone i strona o tym mówi.
-- **Wszystko inne:** to, co według dysku jest zajęte, bez wszystkiego powyżej. Czyli system ze swoimi programami, logami i plikami tymczasowymi oraz to, nad czym pracuje przywracanie kopii. Jeśli coś powyżej nie jest pewne, przy tej liczbie stoi „Najwyżej”. Dysk jest pytany w tej chwili, a witryny policzono kilka godzin temu, więc liczba nie jest dokładna. Jeśli jest duża, sprawdź to na serwerze.
+- **Wszystko inne:** to, co według dysku jest zajęte, bez wszystkiego powyżej. To system ze swoimi programami, logami i plikami tymczasowymi oraz to, nad czym pracuje przywracanie kopii. Jeśli coś powyżej nie jest pewne, przy tej liczbie stoi „Najwyżej”. Dysk jest pytany w tej chwili, a witryny policzono kilka godzin temu, więc liczba nie jest dokładna. Jeśli jest duża, sprawdź to na serwerze.
 
 To polecenie pokazuje największe katalogi witryny, gdy zalogujesz się przez SSH jako jej użytkownik. `cat -v` na końcu zapisuje nietypowe znaki w nazwach jako litery, żeby żadna nazwa nie mogła zrobić nic z Twoim terminalem:
 
@@ -181,7 +181,7 @@ Każde konto na serwerze ma numer, a te od 20000 do 29999 są przeznaczone dla w
 
 Ten plik należy do Ciebie. Polecenie obniża to, co jest wyższe niż 19999, a niższy limit ustawiony przez Ciebie zostawia. Jeśli przy przejściu na następną wersję Debian zapyta, co zrobić z tym plikiem, zachowaj swój albo wykonaj potem polecenie jeszcze raz.
 
-Jeśli konto człowieka ma już taki numer, strona je wymienia. Nadal może ono robić wszystko to, co wcześniej, i możesz to zalecenie ukryć. Strona wymienia też konto, które ma dokładnie ten sam numer co witryna: liczy się ono jako ta witryna. [Konta dla ludzi](own-settings.md#accounts-for-people) opisują, jak dać mu inny numer.
+Jeśli konto człowieka ma już taki numer, strona je wymienia. Nadal może ono robić wszystko to, co wcześniej, i możesz to zalecenie ukryć. Strona wymienia też konto, które ma dokładnie ten sam numer co witryna: liczy się ono jako ta witryna. Jak dać mu inny numer, mówi część [Konta dla ludzi](own-settings.md#accounts-for-people).
 
 ### Powiadomienia mailem
 
@@ -195,7 +195,7 @@ To, co ma do powiedzenia Let's Encrypt, przychodzi na inny adres, wspólny dla c
 
 ## Strefa czasowa
 
-Harmonogramy [zadań crona](cron.md) są w strefie czasowej serwera. Strona **Serwer** pokazuje ją w części **Stan**. Aby ją zmienić, wykonaj to na serwerze, z nazwą taką jak `Europe/Warsaw` zamiast `Area/City`:
+Harmonogramy [zadań crona](cron.md) są w strefie czasowej serwera. Strona **Serwer** pokazuje ją w części **Stan**. Aby ją zmienić, wykonaj na serwerze to polecenie, z nazwą taką jak `Europe/Warsaw` zamiast `Area/City`:
 
 ```sh
 sudo timedatectl set-timezone Area/City && sudo systemctl restart cron
@@ -236,7 +236,7 @@ sudo apt-mark unhold simple-panel
 sudo apt-get update && sudo apt-get install simple-panel
 ```
 
-To nie zadziała, jeśli pakiet był budowany samodzielnie, bo wtedy żadne repozytorium nie ma panelu: zbuduj późniejszą wersję i zainstaluj ten plik przez `sudo apt install ./simple-panel_VERSION_amd64.deb`.
+To nie zadziała, jeśli używasz pakietu zbudowanego samodzielnie, bo wtedy żadne repozytorium nie ma panelu: zbuduj późniejszą wersję i zainstaluj ten plik przez `sudo apt install ./simple-panel_VERSION_amd64.deb`.
 
 Jeśli nowa wersja ma błąd, zostaw ją zainstalowaną: witryny nie potrzebują panelu. [Zgłoś błąd](https://github.com/robsonek/simple-panel/issues), żeby naprawiła go następna wersja.
 

@@ -10,7 +10,7 @@ Do tego czasu witryna ma certyfikat, który serwer wystawił sam i przed którym
 
 ## Co mówi zakładka
 
-Jeśli naraz dotyczy witryny kilka z tych stanów, są tam wszystkie, najgorszy na początku. To samo mówi zakładka Przegląd tej witryny.
+Jeśli pasuje kilka naraz, są tam wszystkie, najgorszy na początku. To samo mówi zakładka Przegląd tej witryny.
 
 - **Ważny:** certyfikat obejmuje wszystkie nazwy witryny, a panel nie wie o niczym, co przeszkadzałoby w jego odnowieniu.
 - **Samopodpisany:** serwer wystawił go sam, więc przeglądarki ostrzegają. Certyfikatu z Let's Encrypt jeszcze nie ma albo tak zostało wybrane.
@@ -18,9 +18,9 @@ Jeśli naraz dotyczy witryny kilka z tych stanów, są tam wszystkie, najgorszy 
 - **Przeglądarki ostrzegają:** dotyczy certyfikatu wgranego przez Ciebie, a powód jest obok, na przykład brakuje certyfikatu jego wystawcy.
 - **Zamówienie się nie udało** i **Nie dla wszystkich nazw:** co przeszkadza, jest napisane w części **Let's Encrypt**.
 - **Wkrótce się kończy,** gdy zostało mniej niż 14 dni, i **Wygasł:** swój własny certyfikat wgraj ponownie. Certyfikat z Let's Encrypt powinien był się odnowić dużo wcześniej.
-- **Jeszcze nieodnowiony:** certyfikat z Let's Encrypt odnawia się około 30 dni przed końcem, a ten się nie odnowił. Panel sam zamawia nowy około 22 dni przed końcem, a jeśli to się nie uda, zakładka to mówi. Jeśli nie chcesz czekać, poszukaj powodu na serwerze: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
+- **Jeszcze nieodnowiony:** certyfikat z Let's Encrypt odnawia się około 30 dni przed końcem, a ten się nie odnowił. Panel sam zamawia nowy około 22 dni przed końcem, a jeśli to się nie uda, zakładka o tym mówi. Jeśli nie chcesz czekać, poszukaj powodu na serwerze: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
 - **Brak:** certyfikatu nie ma albo nie da się go odczytać. Naprawia to **Zastosuj ponownie ustawienia** na zakładce Przegląd, jeśli jest tam ten przycisk.
-- **Jeszcze nieważny:** certyfikat zacznie obowiązywać dopiero później albo zegar serwera źle chodzi.
+- **Jeszcze nieważny:** certyfikat zacznie obowiązywać dopiero później albo zegar serwera chodzi źle.
 - **Inny certyfikat:** ktoś ręcznie zmienił plik nginx tej witryny. Panel nie zajmuje się tym certyfikatem.
 - **Nie wiadomo:** serwer nie odpowiada albo nie ma tej witryny.
 
@@ -47,7 +47,7 @@ Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla `*.e
 
 ## Rodzaj klucza
 
-Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Certyfikaty sprzed wersji 0.1.3 mają klucz na P-256 i dostają nowy rodzaj przy odnowieniu, bez Twojego udziału. Jeśli krzywa certyfikatu została wybrana samodzielnie w certbocie, zostaje.
+Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Certyfikaty sprzed wersji 0.1.3 mają klucz na P-256 i dostają nowy rodzaj przy odnowieniu, bez Twojego udziału. Krzywa wybrana dla certyfikatu ręcznie w certbocie zostaje bez zmian.
 
 ## Certyfikat panelu
 

@@ -14,7 +14,7 @@ sudo simple-panel notify setup
 
 Polecenie pyta o to wszystko i o Twój adres, a potem wysyła testowy mail. Jeśli serwer poczty go nie przyjmie, polecenie mówi dlaczego i nic nie zostaje zapisane. Poszukaj testowego maila także w spamie.
 
-Niech maile trafiają do skrzynki, która nie zależy od tego serwera. Jeśli jej domena jest utrzymywana tutaj, mail o zepsutym serwerze może do Ciebie nie dotrzeć.
+Niech maile trafiają do skrzynki, która nie zależy od tego serwera. Jeśli jej domenę obsługuje ten serwer, mail o jego awarii może do Ciebie nie dotrzeć.
 
 ### W skrypcie
 
@@ -31,10 +31,10 @@ Port to 587, chyba że podasz inny przez `--smtp-port`. Nadawcą maili jest uży
 
 Mail wymienia to, co nowe, i podaje polecenie, które pomaga, jeśli takie jest. Program, który wysyła maile, sam zna te polecenia i od nikogo innego ich nie przyjmuje. Jeśli jakiegoś nie zna, mail mówi, że jest ono na pulpicie. Niżej jest to, co minęło, a potem to, co było już we wcześniejszym mailu i nadal trwa.
 
-- **Pilne problemy przychodzą po pięciu do dziesięciu minut,** na przykład gdy nie działa MariaDB. Na pulpicie są czerwone. To, co trwa tylko chwilę, na przykład gdy aktualizacja uruchamia ponownie usługę, nie wywołuje maila.
-- **Ostrzeżenia przychodzą po pół godzinie.** Na pulpicie są pod nagłówkiem **Może poczekać**. To na przykład aktualizacja, która wymaga ponownego uruchomienia serwera.
-- **To, co minęło, przychodzi po kwadransie,** w którym problem się nie pojawił. Jeśli do tego czasu z tą samą rzeczą dzieje się coś innego, na przykład usługa nie działała, a teraz jest wyłączona, mail o obu mówi dopiero wtedy, gdy oba miną.
-- **Problem, który trwa, przychodzi raz,** i jeszcze raz, jeśli się pogorszy. Nie ma przypomnień.
+- **O pilnym problemie mail przychodzi po pięciu do dziesięciu minut,** na przykład gdy nie działa MariaDB. Na pulpicie takie problemy są czerwone. To, co trwa tylko chwilę, na przykład gdy aktualizacja uruchamia ponownie usługę, nie wywołuje maila.
+- **O ostrzeżeniu mail przychodzi po pół godzinie.** Na pulpicie ostrzeżenia są pod nagłówkiem **Może poczekać**. To na przykład aktualizacja, która wymaga ponownego uruchomienia serwera.
+- **O tym, co minęło, mail przychodzi po kwadransie,** w którym problem się nie pojawił. Jeśli do tego czasu z tą samą rzeczą dzieje się coś innego, na przykład usługa nie działała, a teraz jest wyłączona, mail o obu mówi dopiero wtedy, gdy oba miną.
+- **O problemie, który trwa, dostajesz jeden mail,** i jeszcze jeden, jeśli się pogorszy. Nie ma przypomnień.
 - **O tym, co wraca, dostajesz nowy mail.** Za trzecim razem w ciągu doby mail mówi, że problem pojawia się i znika. Potem dostaniesz już tylko jeden, gdy problemu nie będzie przez sześć godzin.
 - **To, co zdarza się w tym samym czasie, jest w jednym mailu,** a w ciągu doby wychodzi najwyżej 20 maili. Dwa rodzaje się do tego nie liczą: pilne i pierwszy w ciągu doby o każdej witrynie. Reszta czeka i przychodzi później, jeśli nadal jest aktualna. Jeśli naraz pojawi się lub minie ponad 200 rzeczy, mail mówi, ile zostało, a następne maile je zawierają.
 - **Jedna witryna nie może zużyć wszystkich Twoich maili.** Z powodu jednej witryny wychodzą najwyżej cztery na dobę, a sześć, jeśli część z nich jest pilna. Potem nic, co dotyczy tej witryny, nie wywołuje maila, dopóki od pierwszych nie minie doba. Mówi o tym ostatni mail, a reszta jest na pulpicie. To, co pilne dla serwera albo dla innej witryny, zawsze przychodzi w zwykłym czasie, cokolwiek robi witryna, do której ktoś się włamał. Jeśli w ciągu doby wyjdzie ponad trzydzieści maili o pilnych sprawach serwera, następne są zbierane, każdy przez pół godziny. Tylko gdy naraz przejętych jest ponad piętnaście witryn, pilne wiadomości o pozostałych mogą musieć poczekać. Te o serwerze nadal przychodzą.
@@ -62,7 +62,7 @@ Jeśli musisz wiedzieć także o tym, niech serwera pilnuje coś z zewnątrz: us
 
 Strona **Serwer** pokazuje to samo w części **Więcej**, w wierszu **Powiadomienia**. W panelu nikt nie może tego zmienić, więc ten, kto przejmie konto w panelu, nie skieruje maili gdzie indziej ani nie odczyta hasła.
 
-Jeśli podasz inny adres, pierwszy mail na ten adres wymienia wszystko, co jest w tej chwili.
+Jeśli podasz inny adres, pierwszy mail na ten adres wymienia wszystkie problemy, które są w tej chwili.
 
 ## Gdy maile nie przychodzą
 

@@ -59,14 +59,14 @@ Potem uruchom ponownie fail2ban na stronie **Serwer** w części **Usługi**.
 
 Jeśli oprócz zapory panelu używasz reguł `nftables`, umieść je we własnej tabeli. Tabela `simple_panel` należy do panelu, który zapisuje ją od nowa, gdy tylko zostanie zmieniona albo zniknie. `flush ruleset` usuwa też reguły zapory i fail2ban, a te same nie wracają: wykonaj potem `sudo ufw reload && sudo systemctl restart fail2ban`. Otwiera też na chwilę witryny, których [sieć jest zamknięta](sites.md#what-a-site-reaches), a jeśli agent nie działa, to dopóki znów nie zacznie działać.
 
-Dwa Twoje własne rozwiązania mogą odciąć witrynę z zamkniętą siecią od czegoś więcej, niż robi to panel:
+W dwóch przypadkach Twoja własna konfiguracja może odciąć witrynę z zamkniętą siecią od czegoś więcej, niż robi to panel:
 
 - **Program, który ustawia znacznik połączeń,** na przykład klient VPN albo routing według Twoich własnych reguł, może odciąć witrynę od jej własnych programów pomocniczych, takich jak przeglądarka, która tworzy dla niej pliki PDF.
 - **Tunel IPsec, którego drugi koniec ma adres prywatny:** witryna nie może połączyć się z tym, co jest dostępne przez ten tunel.
 
 ## Własne programy
 
-Możesz instalować inne pakiety przez `apt` i uruchamiać własne usługi. Daj każdej usłudze własnego użytkownika systemowego, poleceniem `sudo useradd --system NAME` z jego nazwą zamiast `NAME`, i niech nasłuchuje na `127.0.0.1`, jeśli odwiedzający łączą się z nią przez [odwrotne proxy](sites.md#a-reverse-proxy). Dla człowieka zobacz [Konta dla ludzi](#accounts-for-people).
+Możesz instalować inne pakiety przez `apt` i uruchamiać własne usługi. Daj każdej usłudze własnego użytkownika systemowego, poleceniem `sudo useradd --system NAME` z jego nazwą zamiast `NAME`, i niech nasłuchuje na `127.0.0.1`, jeśli odwiedzający łączą się z nią przez [odwrotne proxy](sites.md#a-reverse-proxy). Jak utworzyć konto dla człowieka, mówi część [Konta dla ludzi](#accounts-for-people).
 
 Nowa witryna nie może połączyć się z taką usługą bezpośrednio. Jeśli jej aplikacja tego potrzebuje, na przykład wyszukiwarki albo serwera poczty, [zezwól na port tej usługi](sites.md#an-application-that-needs-more) dla tej jednej witryny.
 
@@ -76,12 +76,12 @@ Nie instaluj drugiego serwera WWW, drugiej bazy danych ani drugiego panelu. Redi
 
 Konto dla człowieka utwórz poleceniem `sudo adduser NAME`. Każde konto ma numer, a numery od 20000 do 29999 są dla witryn, które nie mogą otwierać portów i mają [jeszcze inne ograniczenia](security.md#what-a-site-cannot-do). `adduser` bierze niski numer. `useradd` może wziąć któryś z tych, chyba że nie pozwala mu na to [ustawienie serwera](server.md#the-numbers-of-accounts).
 
-Konto człowieka z takim numerem nie jest dla panelu witryną: może otwierać porty i łączyć się z siecią, żadna witryna nie dostaje jego numeru, a przy usuwaniu witryny nic z tego konta nie jest kończone. Przy nowym koncie może to potrwać pięć minut. Strona **Serwer** je wymienia. Inaczej jest w dwóch przypadkach:
+Konto człowieka z takim numerem nie jest dla panelu witryną: może otwierać porty i łączyć się z siecią, żadna witryna nie dostaje jego numeru, a usunięcie witryny nie przerywa niczego, co działa na tym koncie. Przy nowym koncie może to potrwać pięć minut. Strona **Serwer** je wymienia. Inaczej jest w dwóch przypadkach:
 
 - Konto, którego nazwa zaczyna się od `sp_`, oraz proces z takim numerem, ale bez konta w `/etc/passwd`, na przykład w kontenerze, liczą się jako witryna i obowiązują je te same ograniczenia. Tak samo jest z kontami z katalogu takiego jak LDAP, które mają taki numer: nadaj im tam inne. Nowa witryna bierze numer, którego żadne z nich nie ma.
 - Konto z numerem witryny liczy się we wszystkim jako ta witryna: obowiązują je te same ograniczenia, jego sesje SSH kończą się razem z sesjami witryny, a panel usuwa i przywraca tę witrynę dopiero wtedy, gdy to się zmieni. Dzieje się tak tylko wtedy, gdy ktoś użył `useradd -o` albo ręcznie usunął użytkownika witryny. Strona **Serwer** wymienia także takie konto.
 
-Kontu możesz nadać inny numer. Tutaj `jan` ma numer 20001 i dostaje 1500. Zaloguj się na inne konto, które może używać `sudo`, i najpierw sprawdź, czy 1500 jest wolne. To polecenie nie może nic wypisać:
+Kontu możesz nadać inny numer. W tym przykładzie `jan` ma numer 20001 i dostaje 1500. Zaloguj się na inne konto, które może używać `sudo`, i najpierw sprawdź, czy 1500 jest wolne. To polecenie nie może nic wypisać:
 
 ```sh
 getent passwd 1500; getent group 1500

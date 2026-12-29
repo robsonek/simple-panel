@@ -2,7 +2,7 @@
 
 Zapora wpuszcza tylko to, czego potrzebuje serwer. Dla witryn nie musisz niczego zmieniać.
 
-**Stan** na stronie **Zapora** mówi, czy jest włączona. Jeśli jest tam, że wpuszcza tylko to, co jest poniżej, żadna reguła `ufw` dla tego serwera nie otwiera niczego więcej. W przeciwnym razie wymienia, czemu trzeba się przyjrzeć.
+**Stan** na stronie **Zapora** mówi, czy jest włączona. Jeśli jest tam napisane, że wpuszcza tylko to, co jest poniżej, żadna reguła `ufw` dla tego serwera nie otwiera niczego więcej. W przeciwnym razie wymienia to, co trzeba sprawdzić.
 
 ## Porty, które są otwarte
 
@@ -26,7 +26,7 @@ Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć s
 
 Lista mówi potem przy każdym porcie, kto ma dostęp i co tam nasłuchuje. Zielone **Otwarty** oznacza, że jest tak, jak ma być. Pomarańczowy kolor oznacza, że coś jest inaczej, na przykład inna reguła `ufw` zamyka port albo wpuszcza też innych. Czerwony oznacza, że dostęp ma więcej osób, niż wynika z Twojej reguły, bo zapora wpuszcza wszystko, czego nie dotyczy żadna reguła.
 
-Otwarte porty są wykrywane w ciągu kilku minut. Jeśli połączyć może się każdy, program, który tam działa, musi sam dbać o to, aby nie wpuszczać obcych.
+Obcy znajdują otwarte porty w ciągu kilku minut. Jeśli połączyć może się każdy, program, który tam działa, musi sam dbać o to, aby nie wpuszczać obcych.
 
 **Usuń** obok portu znów go zamyka. Wcześniej panel mówi, co tam nasłuchuje i kto nadal ma dostęp z powodu innej reguły. O kod pyta tylko wtedy, gdy ta sama zmiana otwiera coś innego albo znosi ograniczenie, zobacz [niżej](#a-code-when-something-opens). Kto jest już połączony, może działać dalej do końca tego połączenia.
 
@@ -45,7 +45,7 @@ Jeśli strona mówi, że serwer nie ma wszystkich Twoich portów albo że ostatn
 
 Każda zmiana wprowadza na serwer całą listę. Dlatego zamknięcie portu albo **Zastosuj ponownie reguły** może przywrócić inną regułę, którą ktoś usunął, zmienił albo ograniczył tam przez `ufw`. Pytanie ją wymienia, a panel prosi wtedy o kod, tak jak przy otwieraniu portu, także jeśli te same adresy wpuszcza w tej chwili inna reguła. Prosi o niego również wtedy, gdy nie może tego ustalić, na przykład dlatego, że serwer nie odpowiada.
 
-Zamknięcie portu wymaga kodu także wtedy, gdy ktoś ograniczył jego regułę przez `ufw limit`, a po usunięciu tej reguły inni mają dostęp bez tego ograniczenia, na przykład z powodu szerszej reguły. Pytanie to mówi. We wszystkich innych przypadkach zamknięcie portu nie wymaga kodu, jeśli serwer ma resztę Twojej listy bez zmian.
+Zamknięcie portu wymaga kodu także wtedy, gdy ktoś ograniczył jego regułę przez `ufw limit`, a po usunięciu tej reguły inni mają dostęp bez tego ograniczenia, na przykład z powodu szerszej reguły. Pytanie o tym mówi. We wszystkich innych przypadkach zamknięcie portu nie wymaga kodu, jeśli serwer ma resztę Twojej listy bez zmian.
 
 Jeśli nie masz pod ręką kodu, a port trzeba zamknąć od razu, zrób to przez SSH, na przykład poleceniem `sudo ufw delete allow 3000/tcp`. Strona mówi potem, że serwer nie ma wszystkich Twoich portów.
 

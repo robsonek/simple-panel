@@ -45,7 +45,7 @@ Wybierz **Usuń** obok klucza. Kończą się wtedy wszystkie otwarte sesje tej w
 
 Wyłączona witryna nadal wpuszcza swoje klucze. Usuń je, jeśli tego nie chcesz.
 
-Klucze z napisem **Tylko na serwerze** też kogoś wpuszczają, ale panel ich nie zna. Zdarza się to, gdy panel zainstalowano od nowa, gdy jakieś usuwanie nie dobiegło końca albo gdy ktoś dodał klucz na serwerze. Panel ich nie rusza, dopóki nie usuniesz ich tutaj. Usuń te, których nikt nie potrzebuje.
+Klucze z napisem **Tylko na serwerze** też pozwalają się zalogować, ale panel ich nie zna. Zdarza się to, gdy panel zainstalowano od nowa, gdy jakieś usuwanie nie dobiegło końca albo gdy ktoś dodał klucz na serwerze. Panel ich nie rusza, dopóki nie usuniesz ich tutaj. Usuń te, których nikt nie potrzebuje.
 
 Klucz z napisem **Nie ma na serwerze** nikogo teraz nie wpuszcza, na przykład dlatego, że ktoś go tam usunął. Sesje, które nim otwarto, trwają dalej, a następna zmiana kluczy go przywraca: mówi o tym pytanie przed nią. Jeśli nikt nie ma się nim logować, usuń go także tutaj, a to zakończy te sesje.
 
@@ -65,14 +65,14 @@ Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je adminis
 
 ### Nikt nie może wejść do żadnej witryny
 
-Komunikat „The SSH server may not have read its configuration for sites” na zakładce **SSH** znaczy, że panel nie ma pewności, czy serwer SSH oddziela witryny od siebie. Dopóki jej nie ma, nikogo nie wpuszcza do witryny, a otwarte sesje witryn się kończą. Same witryny działają dalej, tak samo jak Twój własny dostęp jako administratora. Przez cały ten czas pulpit pokazuje „Nikt nie może zalogować się przez SSH do witryny” i jej nazwę.
+Komunikat „The SSH server may not have read its configuration for sites” na zakładce **SSH** znaczy, że panel nie ma pewności, czy serwer SSH oddziela witryny od siebie. Dopóki jej nie ma, nikogo nie wpuszcza do żadnej witryny, a otwarte sesje witryn się kończą. Same witryny działają dalej, tak samo jak Twój własny dostęp jako administratora. Przez cały ten czas pulpit pokazuje „Nikt nie może zalogować się przez SSH do witryny” i jej nazwę.
 
 Może się to zdarzyć przy aktualizacji z wersji 0.4 lub wcześniejszej, bo tamte nie sprawdzały tego dość dokładnie. Jeśli panel nie ma wtedy pewności, każe serwerowi SSH jeszcze raz wczytać pliki. Nie robi tego, jeśli mogłoby to odciąć Ci dostęp albo jeśli konfiguracja serwera SSH nie działa. Zakładka mówi wtedy, co stoi na przeszkodzie:
 
 - **Plik serwera SSH został zmieniony, a serwer jeszcze go nie wczytał.** Najczęściej chodzi właśnie o to. Przed aktualizacją pulpit mówi, w starej wersji po angielsku, „Somebody has changed the files of the SSH server, and it has not read them since”: jeśli załatwisz to najpierw, witryny pozostaną otwarte.
 - **Jego konfiguracja nie działa.** `sudo sshd -t` podaje wiersz z błędem. Popraw go.
 - **Nasłuchuje na innym porcie, niż mówi jego konfiguracja.** Wykonaj `sudo simple-panel setup`, które mówi, co zrobić, a nie polecenie poniżej: zapora może Cię nie wpuścić na nowym porcie.
-- **Jest Twój użytkownik, którego nazwa zaczyna się od `sp_`,** tak jak nazwy użytkowników witryn. Zmień mu nazwę, gdy będzie to możliwe. Polecenie poniżej otwiera witryny znów także bez tego.
+- **Na serwerze jest Twój własny użytkownik, którego nazwa zaczyna się od `sp_`,** tak jak nazwy użytkowników witryn. Zmień mu nazwę, gdy będzie to możliwe. Polecenie poniżej otwiera witryny znów także bez tego.
 
 Potem każ serwerowi wczytać pliki. Nie zamykaj swojej sesji, dopóki nie zalogujesz się w drugiej, bo to polecenie włącza także to, co ktoś zmienił:
 

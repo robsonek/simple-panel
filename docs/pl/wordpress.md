@@ -26,7 +26,7 @@ Jeśli witryna ma inny katalog publiczny niż `public`, użyj go w poleceniach.
 
 5. **Instalacja.** Otwórz `https://example.com/`. WordPress pyta o bazę danych: wpisz to, co masz zanotowane, a jako host zostaw `localhost`. Wtyczki, motywy i aktualizacje działają potem bez FTP, bo pliki należą do użytkownika witryny.
 
-6. **WP-Cron.** WordPress wykonuje swoje zaplanowane czynności, takie jak publikacja wpisów o ustalonej porze, tylko wtedy, gdy ktoś otworzy stronę. Aby działy się na czas, wstaw ten wiersz do `public/wp-config.php`, nad komentarzem, który mówi, żeby dalej już nic nie zmieniać („stop editing”):
+6. **WP-Cron.** WordPress wykonuje swoje zaplanowane czynności, takie jak publikacja wpisów o ustalonej porze, tylko wtedy, gdy ktoś otworzy stronę. Aby wykonywały się na czas, wstaw ten wiersz do `public/wp-config.php`, nad komentarzem, który mówi, żeby dalej już nic nie zmieniać („stop editing”):
 
    ```php
    define('DISABLE_WP_CRON', true);
@@ -40,7 +40,7 @@ Jeśli witryna ma inny katalog publiczny niż `public`, użyj go w poleceniach.
 
 ## Przenoszenie istniejącej witryny
 
-1. Wykonaj kroki od 1 do 3 z góry strony. Jeśli baza danych będzie mieć tę samą nazwę co wcześniej, później będzie mniej do zmiany.
+1. Wykonaj kroki 1–3 opisane wyżej. Jeśli baza danych będzie mieć tę samą nazwę co wcześniej, później będzie mniej do zmiany.
 2. Wyeksportuj bazę danych u poprzedniego dostawcy, na przykład w phpMyAdminie.
 3. Ustaw hasło na zakładce **Dostęp**, zanim cokolwiek skopiujesz.
 4. Skopiuj pliki do `public` przez SFTP, wszystkie oprócz `wp-config.php`. W kopii tego pliku wpisz nazwę, użytkownika i hasło nowej bazy danych, z hostem `localhost`, i skopiuj ją na końcu.
