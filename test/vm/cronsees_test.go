@@ -49,12 +49,14 @@ func TestCronSeesEveryJob(t *testing.T) {
 	if exists(home + "first")() {
 		t.Fatal("cron has seen the job by itself, so this proves nothing")
 	}
+	within(t, 3*time.Minute, "the agent says that the job was due and has not run", func() bool { return !cronStatus(t, spec, 1).Missed.IsZero() })
 	write(t, "/etc/simple-panel/setup.json", `{"Finished": true}`)
 	if err := a.signal(t, syscall.SIGTERM); err != nil {
 		t.Fatalf("the agent ended with %v", err)
 	}
 	startAgent(t)
 	within(t, 3*time.Minute, "the job runs once the agent has started again", exists(home+"first"))
+	within(t, 10*time.Second, "and nothing is missed any more", func() bool { state := cronStatus(t, spec, 1); return state.Looked && state.Missed.IsZero() })
 
 	// The same for a table that cron has read before it was changed once more.
 	applyCron(t, spec, job(2, "second"))

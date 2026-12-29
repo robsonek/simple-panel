@@ -1165,10 +1165,11 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 		units = append(units, jobUnit{job.ID, job.Overlap}.runs(user))
 	}
 	asked := a.now()
-	shown, err := a.showUnits(ctx, "Id,ActiveState,SubState,Result,Job", units)
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--timestamp=unix", "--property=Id,ActiveState,SubState,Result,Job,ActiveEnterTimestamp", "--"}, units...)})
 	if err != nil {
-		return "", nil, rpc.Failed("cannot ask systemd about the jobs", err)
+		return "", nil, rpc.Failed("cannot ask systemd about the jobs", withStderr(err))
 	}
+	shown := parseUnits(res.Stdout)
 	installed, err := a.exists(crontabDir)
 	if err != nil {
 		return "", nil, err
@@ -1185,6 +1186,9 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 	}
 	_, location := a.zone()
 	for _, job := range jobs {
+		if err := ctx.Err(); err != nil {
+			return "", nil, err // nobody waits any more
+		}
 		unit := jobUnit{job.ID, job.Overlap}
 		state := jobState{CronJobStatus: api.CronJobStatus{ID: job.ID, Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled, Overlap: job.Overlap}}
 		active := map[int]bool{} // by slot
@@ -1206,16 +1210,75 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 				result, unit.runs(user))
 		}
 		if spec.Enabled && job.Enabled && problem == "" && location != nil {
-			state.Next, _ = job.Schedule.Next(a.now().In(location))
+			if next, certain := job.Schedule.Next(a.now().In(location)); certain {
+				state.Next = next
+			}
 		}
 		if job.Overlap {
 			state.Skipped = a.readSkipped(user, job.ID)
 		}
 		state.Last, state.slot, state.Running = a.lastCronRun(ctx, home, unit, active, asked)
+		switch {
+		case !spec.Enabled || !job.Enabled:
+			state.Looked = true // nothing is due
+		case !job.Overlap && state.Runs > 0 || state.Running && (state.Last == nil || !state.Last.End.IsZero()):
+			state.Looked = true // cron starts no other one, or one begins just now
+		case problem == "" && location != nil:
+			since := unixTime(shown[cronService]["ActiveEnterTimestamp"])
+			if err := a.lookForStarts(user, job, &state.CronJobStatus, since, location); err != nil {
+				return "", nil, err
+			}
+		}
 		states = append(states, state)
 	}
 	return problem, states, nil
 }
+
+// lookForStarts finds out whether a job should have started and has not: see api.CronJobStatus.Missed, which it sets. since is
+// when cron began to run. The site can write its records, so it can hide this and have itself accused, and nothing else.
+func (a *Agent) lookForStarts(user string, job api.CronJob, state *api.CronJobStatus, since time.Time, zone *time.Location) error {
+	record, err := os.Lstat(a.at(filepath.Join(cronRecords(user), api.CronJobFile(job.ID))))
+	if errors.Is(err, fs.ErrNotExist) || err == nil && since.IsZero() {
+		return nil // it is being deleted, or systemd does not say it
+	}
+	if err != nil {
+		return err
+	}
+	now, begins := a.now(), latest(since, record.ModTime())
+	// One start alone can be about to begin.
+	due := func(from, until time.Time) time.Time {
+		if at, ok := job.Schedule.DueBy(from.In(zone), until); ok && now.Sub(at) >= cronPatience {
+			return at
+		}
+		return time.Time{}
+	}
+	if last := state.Last; last != nil {
+		until := last.End // while it runs, cron starts no other one
+		if job.Overlap {
+			until = last.Start
+		}
+		if until.IsZero() {
+			return nil // it was cut off, and nobody knows when
+		}
+		until = latest(until, state.Skipped)
+		if begins.After(until) {
+			state.Before = due(until, begins)
+		}
+		begins = latest(begins, until)
+	}
+	state.Looked = true
+	begins = latest(begins, state.Skipped)
+	// The first one can also have fallen into the moment in which something changed.
+	if first := due(begins, now); !first.IsZero() && !due(first, now).IsZero() {
+		state.Missed = first
+	}
+	return nil
+}
+
+// cronPatience is how long after its time a start has been recorded at the latest.
+const cronPatience = 2 * time.Minute
+
+func latest(times ...time.Time) time.Time { return slices.MaxFunc(times, time.Time.Compare) }
 
 // readSkipped returns when cronStarter found no free slot last, or zero.
 func (a *Agent) readSkipped(user string, id int64) time.Time {
