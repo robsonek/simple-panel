@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -2267,6 +2268,117 @@ func TestARunThatIsStoppedNotesNothing(t *testing.T) {
 			t.Errorf("%+v", place)
 		}
 	})
+}
+
+// All times of one end are the same, also with a clock that goes on: the panel compares them.
+func TestTheTimesOfOneRunAreTheSame(t *testing.T) {
+	s, _, _ := backupServer(t)
+	at, clock := s.now(), new(sync.Mutex)
+	s.now = func() time.Time {
+		clock.Lock()
+		defer clock.Unlock()
+		at = at.Add(time.Nanosecond)
+		return at
+	}
+	s.backUp(t)
+	place := s.backups(t, "").Places[0]
+	if place.LastRun.IsZero() || !place.LastSuccess.Equal(place.LastRun) || place.Own == nil || !place.Own.LastSuccess.Equal(place.LastRun) {
+		t.Errorf("the place: %+v, itself %+v", place, place.Own)
+	}
+	if place.Since.IsZero() || !place.Since.Before(place.LastBegan) || !place.LastBegan.Before(place.LastRun) {
+		t.Errorf("since %v, began %v, ended %v", place.Since, place.LastBegan, place.LastRun)
+	}
+	for _, one := range place.Sites {
+		if !one.LastSaved.Equal(one.LastSuccess) || one.LastSuccess.Before(place.LastBegan) || one.LastSuccess.After(place.LastRun) {
+			t.Errorf("%+v", one)
+		}
+	}
+	// The record is lost, and begins anew with the next backup.
+	if err := os.Remove(s.at(backupStatePath)); err != nil {
+		t.Fatal(err)
+	}
+	s.backUp(t)
+	if again := s.backups(t, "").Places[0]; !again.Since.After(place.LastRun) {
+		t.Errorf("since %v", again.Since)
+	}
+}
+
+// Without an answer about the lock nobody says that a run was cut off, or that none was.
+func TestARunOfWhichNobodyKnowsWhetherItGoesOn(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.changePlace(repos[0], func(_ *backupState, place *placeState) error { place.Began = s.now(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.RemoveAll(s.at(runLock)), os.Symlink(s.at(runLock), s.at(runLock))); err != nil { // nobody can open it, not even root
+		t.Fatal(err)
+	}
+	list := s.backups(t, "a.test")
+	if at := list.Places[0]; !at.CutOff.IsZero() || !at.CutOffUnknown || len(list.Snapshots) == 0 {
+		t.Errorf("%+v, with %d backups to restore", at, len(list.Snapshots))
+	}
+}
+
+// The panel gets to know that the last run was cut off, but not while one goes on, and which sites the last whole run left out.
+func TestWhatARunHasNotDoneIsKnown(t *testing.T) {
+	s, _, _ := backupServer(t)
+	place := func() api.BackupPlace { return s.backups(t, "").Places[0] }
+	s.backUp(t)
+	if at := place(); at.LastBegan.IsZero() || at.LastBegan.After(at.LastRun) || !at.CutOff.IsZero() || len(at.Sites) == 0 || at.Sites[0].LastSuccess.Before(at.LastBegan) {
+		t.Errorf("a whole run: %+v", at)
+	}
+	before := place()
+	ctx, stop := context.WithCancel(t.Context())
+	during := time.Time{}
+	err := s.RunBackups(ctx, func(string) {
+		if ctx.Err() == nil {
+			during = place().CutOff
+			stop()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if !during.IsZero() {
+		t.Error("it is called cut off while it goes on")
+	}
+	if at := place(); at.CutOff.IsZero() || !at.LastRun.Equal(before.LastRun) || !at.LastBegan.Equal(before.LastBegan) {
+		t.Errorf("a run that was cut off: %+v", at)
+	}
+	// It has ended between the question for the record and the one for the lock.
+	if at, err := s.cutOffRun(api.BackupLocal, &placeState{Began: s.now().Add(-time.Minute)}, new(RemoteConfig)); err != nil || !at.IsZero() {
+		t.Errorf("a record from before the end: %v, %v", at, err)
+	}
+	// Another one goes on, and the record is still that of the first.
+	release, err := s.acquire(t.Context(), runLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := place(); !at.CutOff.IsZero() {
+		t.Errorf("while one goes on: %+v", at)
+	}
+	release()
+
+	// Something else is at work with the site, which has a backup from a moment ago.
+	release, err = s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	was := siteTurn
+	siteTurn = 10 * time.Millisecond
+	defer func() { siteTurn = was }()
+	later := s.now().Add(5 * time.Minute)
+	s.now = func() time.Time { return later }
+	s.backUp(t)
+	at := place()
+	if i := slices.IndexFunc(at.Sites, func(one api.BackupSite) bool { return one.Domain.String() == "a.test" }); !at.CutOff.IsZero() || i < 0 || at.Sites[i].Error != "" || !at.Sites[i].LastSuccess.Before(at.LastBegan) {
+		t.Errorf("a site that was left out: %+v", at)
+	}
 }
 
 // Backups of a site that was lost and not deleted do not end some day.
