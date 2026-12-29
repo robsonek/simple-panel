@@ -369,30 +369,40 @@ func awaitsSettings(site store.Site) bool {
 
 // withoutSettings says why nothing about a site can be changed that has come back from a backup, but
 // whose settings here are still those from before.
-func withoutSettings(ctx context.Context, domain ident.Domain) string {
-	const first = "This site was restored, but the panel does not have its settings from the backup yet. Until then, nothing about it can be changed here. "
-	if reason := nameInTheWay(ctx, domain); reason != "" {
-		return first + reason
+func withoutSettings(ctx context.Context, domain ident.Domain) texts.Text {
+	if name := nameInTheWay(ctx, domain); name != nil {
+		return texts.Of("site_blocks.no_settings_name", "name", name)
 	}
-	return first + "The restore may still be running. Load this page again in a moment."
+	return texts.Of("site_blocks.no_settings")
 }
 
 // notTaken says why the panel shows settings for a site that was to be created which are not those
-// of the server, or returns "". Nothing can be applied then: the agent refuses it.
-func notTaken(ctx context.Context, site store.Site) string {
-	reason := nameInTheWay(ctx, site.Spec.Domain)
-	if !notCreated(site) || reason == "" {
-		return ""
+// of the server, or returns nil. Nothing can be applied then: the agent refuses it.
+func notTaken(ctx context.Context, site store.Site) texts.Text {
+	name := nameInTheWay(ctx, site.Spec.Domain)
+	if !notCreated(site) || name == nil {
+		return nil
 	}
-	return "The server has this site already, with other settings, for example because somebody has restored it there. The panel cannot show or change those yet. " + reason
+	return texts.Of("site_blocks.not_taken", "name", name)
 }
 
-// nameInTheWay says which name has kept importSites from taking over the settings of a site, and
-// what to do, or returns "".
-func nameInTheWay(ctx context.Context, domain ident.Domain) string {
+// nameInTheWay says which name has kept importSites from taking over the settings of a site, and to whom it belongs, or
+// returns nil.
+func nameInTheWay(ctx context.Context, domain ident.Domain) texts.Text {
 	var taken *store.ErrDomainTaken
 	if v, ok := ctx.Value(visitKey{}).(*visit); !ok || !errors.As(v.notTakenOver[domain], &taken) {
-		return ""
+		return nil
 	}
-	return "The reason: " + taken.Error() + ". Take the name away from that site or delete it, and load this page again."
+	return ownerOf(taken)
+}
+
+// ownerOf says why a site cannot have a name: who has it.
+func ownerOf(taken *store.ErrDomainTaken) texts.Text {
+	switch {
+	case taken.Restoring:
+		return texts.Of("site_blocks.name_being_restored", "name", taken.Name)
+	case taken.Given:
+		return texts.Of("site_blocks.name_given_up", "name", taken.Name, "site", taken.Owner)
+	}
+	return texts.Of("site_blocks.name_taken", "name", taken.Name, "site", taken.Owner)
 }

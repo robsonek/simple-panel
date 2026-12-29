@@ -4,7 +4,15 @@ The server looks after itself for the most part. What needs you is on the **Dash
 
 ## The dashboard
 
-If something is wrong, the **Dashboard** has it at the top, and it goes away once it is solved. "Everything that the panel checks is in order" means that nothing needs you. If it says "Nothing needs you right now" instead, there are [recommendations](#recommendations) that can wait, or that somebody has hidden. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.
+Look at the top of the **Dashboard** first:
+
+- **What is dangerous is red,** the worst first, with the button that solves it or the page on which you do. If the same is wrong with several sites, that is one bar with their names, and each name leads to its place.
+- **What keeps visitors or you out,** without any danger to the server, is orange below that, such as a rule of the firewall that closes the port of your websites. A port that you have opened for some networks only, or closed for HTTP/3, just has a dot at **Firewall** there.
+- **What could not be checked,** and why, is one line below that. Nothing is well only because the panel could not look at it.
+- **Can wait** has one row for each thing that is not dangerous. The line with the arrow says more about it.
+- **All is well,** says a green line if there is nothing of all that. "Everything that the panel checks is in order" is only said if all of it was looked at. "Nothing needs you right now" means that there is something besides that needs nobody: a [recommendation](#recommendations), a site that is turned off or being changed, or a firewall that lets only you reach SSH. A cron job that has failed is never on the dashboard: the pages of its site say it.
+
+Something goes away once it is solved. Below that are the number of the recommendations, your sites by how they are, the load, the memory and the disks of the server, updates, the firewall, the last backup and the last jobs. An orange or red dot is before what one of the warnings is about. "Without a problem of their own" are sites that would be well, but for something that is wrong with the whole server.
 
 Look at it once a week, for example, and have the server [send you a mail](notifications.md) when something is new there. `sudo simple-panel status` says the same on the server, and a monitoring system can run it for you, see [Status on the command line](status.md).
 
@@ -201,7 +209,7 @@ The panel itself shows times in the time zone of your browser, except for those 
 
 Updates are installed by themselves every day, also those of the panel. You do not have to do anything.
 
-During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, as 0.5 does, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.
+During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, as 0.5 did, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.
 
 The server looks for updates every 6 hours, and before an installation. Under **Updates**, the page **Server** shows what waits, and **Install** installs that at once. Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards: nginx is away for a moment, which cuts off downloads, and PHP lets requests that it is answering end for up to 10 seconds. If a service cannot be restarted, its line under **Services** says why, and the server tries it again. How an installation went is on the page **Jobs**.
 
@@ -215,10 +223,10 @@ If an installation was cut off, the page offers **Finish the installation** at i
 
 ### Going back to an earlier version
 
-**Do not install an earlier version over a later one.** The panel does not start with a database that a later version has changed, and no command puts one from before in its place. The websites go on. From 0.5 to 0.4 that is so, and this as well:
+**Do not install an earlier version over a later one.** The panel does not start with a database that a later version has changed, and no command puts one from before in its place. The websites go on. That is so from 0.6 to 0.5, and from 0.5 to 0.4. If you go back to 0.4, this is so as well:
 
 - A site whose network is closed stays closed, also after a restart of the server. But nothing allows it anything more, and if something else removes the rules, nothing brings them back before the next restart, and the site is open until then.
-- Backups that 0.5 has made of a closed site cannot be restored. Those of open sites can, but as long as any site on the server is closed, a site that you bring back is closed as well, until 0.5 is there again.
+- Backups that 0.5 or a later version has made of a closed site cannot be restored. Those of open sites can, but as long as any site on the server is closed, a site that you bring back is closed as well, until the later version is there again.
 - If you have set [weeks or months](backups.md#keeping-backups-for-longer) for backups, no old backup is deleted, and the disk fills in the end.
 
 If it has happened, install the later version again. It goes on where it was:

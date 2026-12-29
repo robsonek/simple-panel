@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-const ownTexts = `{"months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "and": "{list} and {last}", "thousands": ","}`
+const ownTexts = `{"months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "thousands": ","}`
 
-const polishTexts = `{"months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "and": "{list} i {last}", "thousands": "\u00a0"}`
+const polishTexts = `{"months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "thousands": "\u00a0"}`
 
 // with makes the files of languages, each with the page p.
 func with(pages map[string]string) fstest.MapFS {
@@ -226,6 +226,51 @@ func TestInEnglishTakesNothingElseAway(t *testing.T) {
 	}
 	if got := InEnglish("as it is"); got != "as it is" {
 		t.Error(got)
+	}
+}
+
+func TestSeveralTexts(t *testing.T) {
+	l := load(t, map[string]string{"en": `{"a": "One {x}.", "b": "**Two.**"}`})["en"]
+	a, b := Of("p.a", "x", "<i>"), Of("p.b")
+	for want, text := range map[string]Text{
+		"One <i>. Two.":       Sentences(a, b),
+		"One <i>.\nTwo.":      Lines(a, nil, Verbatim(""), b),
+		"One <i>.\nTwo. Two.": Lines(a, Sentences(b, b)),
+		"One <i>., Two.":      Commas([]Text{a, b}),
+		"One <i>.; Two.":      Semicolons([]Text{a, b}),
+		"Two.":                Sentences(nil, b),
+		"x, y and z":          List([]string{"x", "y", "z"}),
+	} {
+		if got, err := l.Plain(text); got != want || err != nil || inEnglish(l, text, false) != want {
+			t.Errorf("%q, %v, want %q", got, err, want)
+		}
+	}
+	if got, err := l.HTML(Lines(a, b)); got != "One &lt;i&gt;.\n<strong>Two.</strong>" || err != nil {
+		t.Errorf("%s, %v", got, err)
+	}
+	for _, none := range []Text{Sentences(), Lines(nil, Verbatim("")), Commas(nil)} {
+		if none != nil {
+			t.Errorf("%#v is there", none)
+		}
+	}
+	// One that cannot be written is no reason to say nothing.
+	broken := Lines(a, Sentences(b, Of("p.c")), b)
+	if _, err := l.Plain(broken); err == nil {
+		t.Error("a page shows it")
+	}
+	if got := inEnglish(l, broken, false); !strings.HasPrefix(got, "One <i>.\nTwo. (The text p.c is missing here.") || !strings.HasSuffix(got, ")\nTwo.") {
+		t.Errorf("%q", got)
+	}
+	if FindUnwritten([]byte(broken.String())) == "" {
+		t.Error("nobody finds it on a page")
+	}
+}
+
+func TestLately(t *testing.T) {
+	l := load(t, map[string]string{"en": `{"a": "{x}"}`})["en"]
+	at := time.Date(2026, 12, 23, 7, 1, 0, 0, time.UTC)
+	if got, err := l.HTML(Of("p.a", "x", Lately(at))); got != "23 Dec, 07:01" || err != nil {
+		t.Errorf("%s, %v", got, err)
 	}
 }
 

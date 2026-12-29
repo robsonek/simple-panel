@@ -3,45 +3,68 @@
 {{template "site-header" .}}
 {{template "ask-changed-by-hand" .}}
 {{$busy := eq .Status "working" -}}
-{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
-<form class="card form-card" method="post" action="/sites/{{.ID}}/settings">
-<fieldset{{if or (and $busy (not .Tab.Resend)) .Tab.Locked}} disabled{{end}}>
+{{$tab := .Tab -}}
+{{$form := $tab.Form -}}
+{{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{if $tab.OffOnly}}<p class="form-card">{{text "sites_settings.off_only"}}</p>{{end}}
+<form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/settings">
+<fieldset{{if or (and $busy (not $tab.Resend)) (and $tab.Locked (not $tab.OffOnly))}} disabled{{end}}>
   {{template "site-version" .}}
+  {{- if not $tab.OffOnly}}
   <section class="card-body">
-    <h2>Names</h2>
-    <p>The domain of a site is fixed: its user and directory are named after it.</p>
-    {{template "field" (args "name" "aliases" "label" "Other names (optional)" "value" .Tab.Form.Aliases "rows" 3 "optional" true "error" .Tab.Form.Errors.aliases
-      "hint" "More domains that show the same site, separated by spaces or lines.")}}
+    <h2>{{text "sites_settings.names"}}</h2>
+    {{template "field" (args "name" "aliases" "label" (text "site_blocks.field_aliases") "value" $form.Aliases "rows" 2 "optional" true "error" $form.Errors.aliases "hint" (text "site_blocks.aliases_hint"))}}
   </section>
   <section class="card-body">
-    <h2>Content</h2>
-    <p>Changes here neither move nor delete files of the site.</p>
-    {{template "site-kind" .Tab.Form}}
+    <h2>{{text "sites_settings.content"}}</h2>
+    <div>
+      <ul class="rows mb-3">
+        <li>
+          <details class="fold-row" id="kind" data-as-loaded{{if $form.KindOpen .Spec}} data-differs open{{end}}>
+            <summary><span class="row-line"><span>{{text "sites_settings.kind"}}</span> <span class="fact">{{say (kindOf .Spec).Label}}</span> <span class="btn btn-sm">{{text "sites_settings.change"}}<span class="visually-hidden">: {{text "sites_settings.change_kind"}}</span></span></span></summary>
+            {{template "site-kind" $form}}
+          </details>
+        </li>
+      </ul>
+      {{with $form.Hidden -}}
+      <div class="alert alert-warning" role="status">
+        <p>{{text "site_blocks.hidden"}}</p>
+        <ul class="mb-0">
+          {{range .}}<li>{{say .}}</li>
+          {{end -}}
+        </ul>
+      </div>
+      {{- end}}
+      {{with $tab.OldPHP}}<fieldset data-kinds="php wordpress laravel">{{template "alert" (args "kind" "warning" "text" .)}}</fieldset>{{end}}
+      {{template "site-files" $form}}
+      {{template "site-target" $form}}
+    </div>
   </section>
+  {{- end}}
   <section class="card-body">
-    <h2>Availability</h2>
-    {{template "checkbox" (args "name" "enabled" "label" "The site is enabled" "checked" .Tab.Form.Enabled "optional" true "error" .Tab.Form.Errors.enabled
-      "hint" "A disabled site keeps its files, but answers every request with status 503. Its PHP and cron jobs stop. Its programs have 30 seconds to finish what they are doing, and what takes longer is cut off. Its SSH keys still let people in, and open sessions and tunnels to MariaDB go on: if somebody has broken in, also delete the keys on the tab SSH.")}}
-    <p>The new configuration is tested first. If the server refuses it, the site goes on as before.</p>
-    <div><button class="btn btn-primary">Save and apply</button></div>
+    <h2>{{text "sites_settings.availability"}}</h2>
+    {{template "checkbox" (args "name" "enabled" "label" (text "sites_settings.enabled") "checked" $form.Enabled "optional" true "error" $form.Errors.enabled "hint" ($tab.Off .Site))}}
+    <div><button class="btn btn-primary">{{text "sites_settings.save"}}</button></div>
   </section>
 </fieldset>
 </form>
-<form class="card form-card" id="delete" method="post" action="/sites/{{.ID}}/delete">
-<fieldset{{if $busy}} disabled{{end}}>
-  {{template "site-version" .}}
-  <section class="card-body">
-    <h2>Delete this site</h2>
-    <p>{{.Tab.Deletion}}</p>
-    <input type="hidden" name="deletes" value="{{.Tab.Deletion}}">
-    {{template "field" (args "name" "confirm_domain" "label" (printf "Enter %s to confirm" .Spec.Domain) "autocomplete" "off" "error" .Tab.DeleteError
-      "pattern" .Tab.NamePattern "title" (printf "Enter %s." .Spec.Domain))}}
-    {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code"
-      "hint" codeHint)}}
-    <div><button class="btn btn-danger">Delete site</button></div>
-    {{template "confirm-passkey" $}}
-  </section>
-</fieldset>
-</form>
+<section class="card form-card" aria-labelledby="delete-title">
+  <div class="card-body">
+    <h2 id="delete-title">{{text "sites_settings.delete"}}</h2>
+    <div>
+      <p>{{if $tab.Absent}}{{text "sites_settings.delete_absent"}}{{else}}{{text "sites_settings.delete_what"}}{{end}}</p>
+      <details class="fold" id="delete"{{if $tab.DeletionOpen}} open{{end}}>
+        <summary>{{text "sites_settings.delete_site" "site" .Spec.Domain}}</summary>
+        <form method="post" action="/sites/{{.ID}}/delete">
+        <fieldset{{if $busy}} disabled{{end}}>
+          {{template "site-version" .}}
+          {{template "field" (args "name" "confirm_domain" "label" (text "sites_settings.confirm" "site" .Spec.Domain) "autocomplete" "off" "error" $tab.DeleteError "pattern" $tab.NamePattern "title" (text "sites_settings.enter" "site" .Spec.Domain))}}
+          <button class="btn btn-danger">{{text "common.continue"}}<span class="visually-hidden">: {{text "sites_settings.delete"}}</span></button>
+        </fieldset>
+        </form>
+      </details>
+    </div>
+  </div>
+</section>
 {{- end}}
 {{- end}}

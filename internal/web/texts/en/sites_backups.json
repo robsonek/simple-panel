@@ -1,6 +1,7 @@
 {
   "not_listed": "{why} The backups of the site could not be listed.",
-  "running": "A backup or a restore is running. This page shows when it has ended.",
+  "running": "A backup or a restore is running.",
+  "running_shows": "This page shows when it has ended.",
 
   "state": "State",
   "saved": "Saved",

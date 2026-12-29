@@ -164,7 +164,7 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (descrip
 	if !ok {
 		return "", false, s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, nil, form)
 	}
-	return openingQuestion(state, stateErr, list, rule), true, nil
+	return askedAbout(r, planFirewall(state, stateErr, list, &rule, nil), openingQuestion(state, stateErr, list, rule)), true, nil
 }
 
 // portProblem says why a rule cannot be added, or returns nil.
@@ -200,9 +200,38 @@ func (s *server) openPort(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, nil, form)
 	}
+	kept, ok, err := s.confirmedFirewall(w, r, list)
+	if !ok {
+		return err
+	}
 	title := fmt.Sprintf("Open port %s to %s", portName(rule), sourceName(rule))
-	id, err := s.Store.AddFirewallRule(r.Context(), list.Version(), rule, title, visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.AddFirewallRule(r.Context(), list.Version(), rule, kept, title, visitOf(r).session.UserID, time.Now())
 	return s.firewallQueued(w, r, title, id, err)
+}
+
+// askedAbout notes what the answer to a question about the firewall does, from what the server has when the answer comes. Somebody
+// may have closed a port on the server on purpose since the list got it, or limited it. So whatever is added there or loses its limit
+// needs a code, whoever has confirmed it before, and the job does nothing of that which the question has not named.
+func askedAbout(r *http.Request, plan firewallPlan, question string) string {
+	v := visitOf(r)
+	v.needsCode, v.firewall = plan.opens(), &firewallAnswer{question, plan.kept()}
+	return question
+}
+
+// firewallAnswer is what somebody has to confirm before a job about the firewall.
+type firewallAnswer struct {
+	question string
+	kept     []api.FirewallRule // which the job must not add or rid of a limit, because the question does not name them
+}
+
+// confirmedFirewall returns what firewallPlan.kept says about a job, if somebody has confirmed the question about it. Otherwise it has
+// answered. So what is done is what was asked, and not what the server has come to in between.
+func (s *server) confirmedFirewall(w http.ResponseWriter, r *http.Request, list store.FirewallRules) (kept []api.FirewallRule, ok bool, err error) {
+	v := visitOf(r)
+	if v.firewall == nil || !v.confirms(v.firewall.question) {
+		return nil, false, s.renderFirewall(w, r, http.StatusConflict, list, firewallChanged, readFirewallForm(r.PostForm))
+	}
+	return v.firewall.kept, true, nil
 }
 
 // ruleToClose returns the rule of the list that a request is about, if its form was made from the present list. Otherwise
@@ -223,15 +252,15 @@ func (s *server) ruleToClose(w http.ResponseWriter, r *http.Request) (list store
 	return list, list.Rules[i], true, nil
 }
 
-// prepareClosing needs no code: it takes nothing that cannot be had again, and never a port of the server itself. But
-// somebody may need the port, or have no other way to the server.
+// prepareClosing only needs a code if the job also opens something, see askedAbout: it takes nothing that cannot be had again, and
+// never a port of the server itself. But somebody may need the port, or have no other way to the server.
 func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	list, rule, ok, err := s.ruleToClose(w, r)
 	if !ok {
 		return "", false, err
 	}
 	state, err := s.firewallState(r)
-	return closingQuestion(state, err, list, rule.FirewallRule), true, nil
+	return askedAbout(r, planFirewall(state, err, list, nil, &rule.FirewallRule), closingQuestion(state, err, list, rule.FirewallRule)), true, nil
 }
 
 func (s *server) closePort(w http.ResponseWriter, r *http.Request) error {
@@ -239,19 +268,23 @@ func (s *server) closePort(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
+	kept, ok, err := s.confirmedFirewall(w, r, list)
+	if !ok {
+		return err
+	}
 	title := fmt.Sprintf("Close port %s to %s", portName(rule.FirewallRule), sourceName(rule.FirewallRule))
-	job, err := s.Store.DeleteFirewallRule(r.Context(), list.Version(), rule.ID, title, visitOf(r).session.UserID, time.Now())
+	job, err := s.Store.DeleteFirewallRule(r.Context(), list.Version(), rule.ID, kept, title, visitOf(r).session.UserID, time.Now())
 	return s.firewallQueued(w, r, title, job, err)
 }
 
-// prepareFirewall says what a repetition changes. It needs no code: it only brings what somebody has confirmed before.
+// prepareFirewall says what a repetition changes. It needs a code if that opens something, see askedAbout.
 func (s *server) prepareFirewall(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	list, ok, err := s.firewallToChange(w, r)
 	if !ok {
 		return "", false, err
 	}
 	state, err := s.firewallState(r)
-	return applyQuestion(state, err, list), true, nil
+	return askedAbout(r, planFirewall(state, err, list, nil, nil), applyQuestion(state, err, list)), true, nil
 }
 
 func (s *server) applyFirewall(w http.ResponseWriter, r *http.Request) error {
@@ -259,8 +292,12 @@ func (s *server) applyFirewall(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
+	kept, ok, err := s.confirmedFirewall(w, r, list)
+	if !ok {
+		return err
+	}
 	const title = "Apply the firewall rules"
-	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), nil, title, visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), nil, kept, title, visitOf(r).session.UserID, time.Now())
 	return s.firewallQueued(w, r, title, id, err)
 }
 
@@ -289,18 +326,22 @@ func (s *server) prepareUnlisted(w http.ResponseWriter, r *http.Request) (descri
 	if !ok {
 		return "", false, err
 	}
-	return closingQuestion(state, nil, list, rule), true, nil
+	return askedAbout(r, planFirewall(state, nil, list, nil, &rule), closingQuestion(state, nil, list, rule)), true, nil
 }
 
 // closeUnlisted deletes a rule that the panel has made and does not know any more. Somebody may
-// need the port, so nothing else does that. As with closePort it needs no code.
+// need the port, so nothing else does that. For the code it is as with closePort.
 func (s *server) closeUnlisted(w http.ResponseWriter, r *http.Request) error {
 	list, _, rule, ok, err := s.unlistedToClose(w, r)
 	if !ok {
 		return err
 	}
+	kept, ok, err := s.confirmedFirewall(w, r, list)
+	if !ok {
+		return err
+	}
 	title := fmt.Sprintf("Close port %s to %s", portName(rule), sourceName(rule))
-	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), []api.FirewallRule{rule}, title, visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), []api.FirewallRule{rule}, kept, title, visitOf(r).session.UserID, time.Now())
 	return s.firewallQueued(w, r, title, id, err)
 }
 

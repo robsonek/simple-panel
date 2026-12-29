@@ -190,11 +190,12 @@ The first one gives the panel another domain. If it leads to this server, the pa
 
 ## Commands on the server
 
-Most things happen in the browser. New accounts, the password in front of the panel, SSH of the server itself, and where backups are and how long they are kept are only in the hands of root:
+Most things happen in the browser. New accounts, the password in front of the panel, SSH of the server itself, the mails about problems, and where backups are and how long they are kept are only in the hands of root:
 
 | Command | What it does |
 |---|---|
 | `sudo simple-panel setup` | goes through the setup again and repairs the server |
+| `sudo simple-panel status` | says what needs attention, see [Status on the command line](status.md) |
 | `sudo simple-panel ssh confirm` | turns off SSH logins with a password and as root |
 | `sudo simple-panel domain NAME` | gives the panel another domain |
 | `sudo simple-panel email ADDRESS` | changes the address for Let's Encrypt |
@@ -209,6 +210,9 @@ Most things happen in the browser. New accounts, the password in front of the pa
 | `sudo simple-panel server clock` | has a program set the clock, see [Recommendations](server.md#recommendations) |
 | `sudo simple-panel server swap` | makes a file for swap |
 | `sudo simple-panel server mariadb-memory SIZE` | gives MariaDB so much memory for its data, for example `1152M`, and restarts it |
+| `sudo simple-panel server overcommit` | lets Redis always write its data to the disk |
+| `sudo simple-panel server user-numbers` | keeps new accounts from getting a number that is meant for sites |
+| `sudo simple-panel notify ...` | `setup`, `show`, `test` and `off`, see [Notifications by mail](notifications.md) |
 | `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` and `unlock`, see [Backups](backups.md) |
 | `sudo simple-panel version` | shows the version of the panel |
 

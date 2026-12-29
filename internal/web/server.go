@@ -65,13 +65,16 @@ type server struct {
 	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
 	networkTimeout  time.Duration // for what a site reaches, which no page waits for
-	backupTimeout   time.Duration // for the question before a site is brought back, which needs its backup
-	now             func() time.Time
-	static          *staticFiles
-	pages           pages
-	routes          []route
-	mux             *http.ServeMux
-	handler         http.Handler // the mux behind the check for requests from other sites
+	// overviewLimits are for what the overview may ask longer than agentTimeout. The agent looks at each file of a site for its
+	// status. About the network it waits for others that ask the same: the tab gives it half a minute, for which nobody waits here.
+	overviewLimits map[string]time.Duration
+	backupTimeout  time.Duration // for the question before a site is brought back, which needs its backup
+	now            func() time.Time
+	static         *staticFiles
+	pages          pages
+	routes         []route
+	mux            *http.ServeMux
+	handler        http.Handler // the mux behind the check for requests from other sites
 
 	sshMu       sync.Mutex
 	sshAskAfter time.Time // the agent did not answer and is left alone until then
@@ -86,6 +89,7 @@ func newServer(d Deps) *server {
 		agentTimeout:    2 * time.Second,
 		databaseTimeout: api.DBSecretTimeout,
 		networkTimeout:  api.SiteNetworkWait + 2*time.Second,
+		overviewLimits:  map[string]time.Duration{api.OpSiteStatus: 8 * time.Second, api.OpSiteNetwork: 4 * time.Second},
 		backupTimeout:   api.BackupNetworkAnswer + 2*time.Second,
 		now:             time.Now,
 		static:          loadStatic(),
@@ -120,17 +124,15 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/unlisted", s.unlistedSites)
 	s.handle("GET /sites/{id}", s.sitePage)
 	s.handle("GET /sites/{id}/server", s.siteOnServer)
-	s.handle("GET /sites/{id}/disk", s.siteOnDisk)
 	s.handle("GET /sites/{id}/changed-by-hand", s.changedByHand)
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
-	s.handle("POST /sites/{id}/settings", s.changeSite, destructive("Change the site"), prepared(s.prepareChange))
-	s.handle("POST /sites/{id}/apply", s.applySite, destructive("Apply the settings again"), prepared(s.prepareSettings))
+	s.handle("POST /sites/{id}/settings", s.changeSite, asks("Change the site"), prepared(s.prepareChange))
+	s.handle("POST /sites/{id}/apply", s.applySite, destructive("Apply the settings again"), prepared(s.prepareApply))
 	s.handle("POST /sites/{id}/recreate", s.recreateSite, destructive("Create the site anew"), prepared(s.prepareRecreation))
 	s.handle("POST /sites/{id}/delete", s.deleteSite, destructive("Delete the site"), prepared(s.prepareDeletion))
 	s.handle("GET /sites/{id}/php", s.sitePHPPage)
 	s.handle("POST /sites/{id}/php", s.changePHP, destructive("Change the limits of PHP"), prepared(s.prepareSettings))
 	s.handle("GET /sites/{id}/tls", s.siteTLSPage)
-	s.handle("GET /sites/{id}/tls/summary", s.siteTLSSummary)
 	s.handle("POST /sites/{id}/tls/issue", s.orderCertificate)
 	s.handle("POST /sites/{id}/tls/mode", s.changeTLSMode, destructive("Change the certificate"), prepared(s.prepareSettings))
 	s.handle("POST /sites/{id}/tls/upload", s.uploadCertificate, destructive("Upload a certificate"), prepared(s.prepareUpload), inForm(s.askUploadAgain))
@@ -180,7 +182,6 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/ssh/{key}/delete", s.deleteSSHKey, destructive("Delete the SSH key"), prepared(s.prepareKeyDeletion))
 	s.handle("POST /sites/{id}/ssh/unlisted/delete", s.deleteUnlistedKey, destructive("Delete the SSH key"), prepared(s.prepareUnlistedKeyDeletion))
 	s.handle("GET /sites/{id}/network", s.siteNetworkPage)
-	s.handle("GET /sites/{id}/network/line", s.siteNetworkLine)
 	s.handle("GET /sites/{id}/network/now", s.siteNetworkNow)
 	s.handle("POST /sites/{id}/network/close", s.changeNetwork(s.closeNetwork), asks("Close the network"), prepared(s.prepareNetwork(s.closeNetwork)))
 	s.handle("POST /sites/{id}/network/open", s.changeNetwork(s.openNetwork), destructive("Let this site reach everything"), prepared(s.prepareNetwork(s.openNetwork)))

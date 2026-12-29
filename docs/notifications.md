@@ -29,10 +29,10 @@ The port is 587 unless you give another one with `--smtp-port`. The mails are fr
 
 ## What you get
 
-A mail names what is new, in the same words as the dashboard, with the command that helps if there is one. The program that sends the mails knows these commands itself and takes none from anybody else; if it does not know one, the mail says that the dashboard has it. Below that is what is over, and what is still there from an earlier mail.
+A mail names what is new, mostly in the same words as the dashboard, with the command that helps if there is one. The program that sends the mails knows these commands itself and takes none from anybody else; if it does not know one, the mail says that the dashboard has it. Below that is what is over, and what is still there from an earlier mail.
 
-- **Urgent problems come after five to ten minutes,** such as MariaDB that does not run. These are the red ones on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.
-- **Warnings come after half an hour.** These are the yellow ones, such as an update for which the server has to be restarted.
+- **Urgent problems come after five to ten minutes,** such as MariaDB that does not run. These are red on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.
+- **Warnings come after half an hour.** On the dashboard, these are below **Can wait**, such as an update for which the server has to be restarted.
 - **What is over comes after a quarter of an hour** without the problem. If something else about the same is wrong by then, such as a service that did not run and is turned off now, both are told as over together.
 - **A problem that stays comes once,** and once more if it gets worse. There are no reminders.
 - **What comes back is told again.** At the third time within a day, the mail says that it comes and goes. From then on, you only get one more when it has stayed away for six hours.
@@ -43,7 +43,7 @@ What could not be looked at counts neither as a problem nor as solved. So while 
 
 A backup of a single site that has failed is in the mails as well. If the site has no recent backup in any place, that is urgent, see [When a backup fails](backups.md#when-a-backup-fails).
 
-A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does [`simple-panel status`](status.md#the-whole-server) with its domain.
+Some things are only on the dashboard and in no mail, such as a change of the firewall that did not succeed, see [The whole server](status.md#the-whole-server). A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does [`simple-panel status`](status.md#the-whole-server) with its domain.
 
 ## If the server is down
 

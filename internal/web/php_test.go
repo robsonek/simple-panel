@@ -419,24 +419,22 @@ func TestSitesWarnAboutAnUnsupportedPHP(t *testing.T) {
 	p := phpPanel(t)
 	old := p.activeSite("old.example", "php", "8.1")
 	soon := p.activeSite("soon.example", "php", "8.2")
-	const warning = "PHP 8.1 has had no security fixes since 31 Dec 2025"
-	for _, tab := range siteTabs {
-		wantText(t, tab.Label, p.get(sitePath(old)+tab.Path), warning)
-	}
+	p.wantRow(old, "PHP", "Not supported any more", "It has had no security fixes since 31 Dec 2025")
+	wantText(t, "the tab PHP", p.get(sitePath(old)+"/php"), "Not supported any more", "It has had no security fixes since 31 Dec 2025")
 	list := p.get("/sites")
 	if n := strings.Count(list.text(), "no security fixes"); n != 1 {
 		t.Errorf("%d warnings in the list: %s", n, list.text())
 	}
-	if res := p.get(sitePath(soon)); strings.Contains(res.text(), "security fixes") {
-		t.Errorf("warns too early: %s", res.text())
+	if row := p.overviewRow(soon, "PHP"); row == "" || strings.Contains(row, "Not supported") || !strings.Contains(row, "Support ends soon") {
+		t.Errorf("warns too early: %s", row)
 	}
 	// The last day of support is one with fixes.
 	p.time = time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC)
 	p.now = func() time.Time { return p.time }
-	if unsupported(version("8.2"), p.time) != "" {
+	if unsupported(version("8.2"), p.time) {
 		t.Error("warns on the last day")
 	}
-	if unsupported(version("8.2"), p.time.Add(2*time.Hour)) == "" {
+	if !unsupported(version("8.2"), p.time.Add(2*time.Hour)) {
 		t.Error("does not warn after the last day")
 	}
 }
@@ -886,9 +884,9 @@ func TestThePHPTabInAnotherLanguage(t *testing.T) {
 		for i, page := range []response{p.get(tab), p.post(tab, append(slices.Clone(limits), "5")...), p.post(tab, append(slices.Clone(limits), "1")...), p.post(tab, append(slices.Clone(limits), "many")...),
 			p.post(tab, "version", "99", "input_vars", "1")} {
 			if page.isQuestion() || page.StatusCode == 303 {
-				continue // that page has not moved yet
+				continue // that page has tests of its own
 			}
-			if found := englishOn(belowHeader(t, page), "a.example", "PHP", "many"); len(found) > 0 {
+			if found := englishOn(page, "Change the PHP limits of a.example", "a.example", "PHP", "many", "no"); len(found) > 0 {
 				t.Errorf("%s, %d: %d, in English: %q", name, i, page.StatusCode, found)
 			}
 		}

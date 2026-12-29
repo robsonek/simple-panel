@@ -29,10 +29,6 @@ import (
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
-// notMoved are the templates that still have English in them. Whoever moves the texts of a page into the files takes
-// it off, and nothing is ever added: a new page has its texts in the files from the start.
-var notMoved = strings.Fields(`blocks dashboard docs site_blocks sites_new sites_settings sites_show`)
-
 // textUse is a place that names a text.
 type textUse struct {
 	where, key string
@@ -327,7 +323,11 @@ func englishIn(t *testing.T, name, content string) (found []string) {
 				}
 			}
 		})
-		for _, text := range seen(written.String()) {
+		html := written.String()
+		if strings.HasSuffix(tree.Name, "-attributes") { // a block for within an element
+			html = "<input " + html + ">"
+		}
+		for _, text := range seen(html) {
 			if letters.MatchString(strings.ReplaceAll(text, "simple-panel", "")) { // the name of the panel is the same everywhere
 				found = append(found, text)
 			}
@@ -413,21 +413,10 @@ func seen(content string) (found []string) {
 	}
 }
 
-func TestMovedPagesHaveNoEnglish(t *testing.T) {
-	all := templateFiles(t)
-	for name, content := range all {
-		found := englishIn(t, name, content)
-		waits := slices.Contains(notMoved, name)
-		if !waits && len(found) > 0 {
+func TestNoTemplateHasEnglish(t *testing.T) {
+	for name, content := range templateFiles(t) {
+		if found := englishIn(t, name, content); len(found) > 0 {
 			t.Errorf("%s.html has texts of its own, which belong into texts/en/%s.json: %q", name, name, found)
-		}
-		if waits && len(found) == 0 {
-			t.Errorf("%s.html has no text of its own any more: take it off notMoved", name)
-		}
-	}
-	for _, name := range notMoved {
-		if _, ok := all[name]; !ok {
-			t.Errorf("there is no template %s any more: take it off notMoved", name)
 		}
 	}
 }
@@ -446,6 +435,8 @@ func TestEnglishInATemplateIsFound(t *testing.T) {
 		`{{printf "%d left" 1}}`:                                                "%d left",
 		`<title>{{plain .X}} · simple-panel</title><b>simple-panel left</b>`:    "simple-panel left",
 		`{{define "other"}}Left{{end}}`:                                         "Left",
+		`{{define "x-attributes"}}id="{{.}}" required{{end}}`:                   "",
+		`{{define "x-attributes"}}title="Left"{{end}}`:                          "Left",
 		`{{template "field" (args "label" "left" "name" "right")}}`:             "left",
 		`<b>{{"left"}}</b>{{if eq .X "right"}}{{end}}`:                          "left",
 		`{{or .X "left"}}`:                                                      "left",
@@ -478,6 +469,15 @@ func TestEnglishInATemplateIsFound(t *testing.T) {
 // wide one, and there are the four forms of Polish. So whatever stays in usual letters on a page is not from the files.
 func anotherLanguage(t *testing.T) *texts.Language {
 	t.Helper()
+	language, err := madeUpLanguage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return language
+}
+
+// madeUpLanguage makes it once: hundreds of states are looked at in it, some of them at the same time.
+var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) {
 	outside := regexp.MustCompile("\\{[^}]*\\}|`[^`]*`|\\]\\([^)]*\\)|[A-Za-z]+")
 	wide := func(text string) string {
 		return outside.ReplaceAllStringFunc(text, func(found string) string {
@@ -490,17 +490,17 @@ func anotherLanguage(t *testing.T) *texts.Language {
 	files := fstest.MapFS{}
 	paths, err := filepath.Glob("texts/en/*.json")
 	if err != nil || len(paths) == 0 {
-		t.Fatal(paths, err)
+		return nil, fmt.Errorf("%q: %w", paths, err)
 	}
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		files["en/"+filepath.Base(path)] = &fstest.MapFile{Data: content}
 		page := map[string]any{}
 		if err := json.Unmarshal(content, &page); err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		for name, text := range page {
 			if forms, ok := text.(map[string]any); ok {
@@ -512,16 +512,16 @@ func anotherLanguage(t *testing.T) *texts.Language {
 		}
 		made, err := json.Marshal(page)
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		files["pl-test/"+filepath.Base(path)] = &fstest.MapFile{Data: made}
 	}
 	languages, err := texts.Load(files)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	return languages["pl-test"]
-}
+	return languages["pl-test"], nil
+})
 
 // properNames are the same in every language.
 var properNames = []string{"simple-panel", "WordPress", "Laravel", "GB", "MB"}
@@ -605,6 +605,20 @@ func TestAPageInAnotherLanguage(t *testing.T) {
 	}
 	if page := p.get("/sites").body; !strings.Contains(page, `<html lang="pl-test">`) || !strings.Contains(page, "<title>Ｓｉｔｅｓ · simple-panel</title>") {
 		t.Errorf("the head of the page: %.600s", page)
+	}
+}
+
+// What is around the text of the documentation is a page of the panel like any other.
+func TestTheDocumentationInAnotherLanguage(t *testing.T) {
+	p := signedIn(t)
+	p.pages = loadPages(p.static, anotherLanguage(t))
+	page := p.get("/docs")
+	if page.StatusCode != 200 {
+		t.Fatalf("%d", page.StatusCode)
+	}
+	wantText(t, "the frame", page, "Ａｌｌ ｐａｇｅｓ ｏｆ ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ", "Ｆｏｒ ｓｉｍｐｌｅ-ｐａｎｅｌ "+testVersion)
+	if !strings.Contains(page.body, `aria-label="Ｄｏｃｕｍｅｎｔａｔｉｏｎ"`) || strings.Contains(page.text(), "All pages of") {
+		t.Errorf("%s", page.text())
 	}
 }
 

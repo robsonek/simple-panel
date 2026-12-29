@@ -1,9 +1,7 @@
 package web
 
 import (
-	"cmp"
 	"errors"
-	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -21,7 +19,7 @@ import (
 type siteKind struct {
 	Value string
 	Label texts.Text
-	Hint  string
+	Hint  texts.Text
 
 	kind   api.SiteKind
 	preset string
@@ -29,11 +27,11 @@ type siteKind struct {
 
 // The values are also in the attributes data-kinds of the form.
 var siteKinds = []siteKind{
-	{"php", texts.Of("common.kind_php"), "Suits most PHP code.", api.KindPHP, api.PresetGeneral},
-	{"wordpress", texts.Verbatim("WordPress"), "Settings that suit WordPress. You upload it yourself: the panel does not install it.", api.KindPHP, api.PresetWordPress},
-	{"laravel", texts.Verbatim("Laravel"), "PHP that runs only through index.php.", api.KindPHP, api.PresetLaravel},
-	{"static", texts.Of("common.kind_static"), "HTML, images and other files. Nothing is executed.", api.KindStatic, ""},
-	{"proxy", texts.Of("common.kind_proxy"), "Passes requests on to a program or another server.", api.KindProxy, ""},
+	{"php", texts.Of("common.kind_php"), texts.Of("site_blocks.php_hint"), api.KindPHP, api.PresetGeneral},
+	{"wordpress", texts.Verbatim("WordPress"), texts.Of("site_blocks.wordpress_hint"), api.KindPHP, api.PresetWordPress},
+	{"laravel", texts.Verbatim("Laravel"), texts.Of("site_blocks.laravel_hint"), api.KindPHP, api.PresetLaravel},
+	{"static", texts.Of("common.kind_static"), texts.Of("site_blocks.static_hint"), api.KindStatic, ""},
+	{"proxy", texts.Of("common.kind_proxy"), texts.Of("site_blocks.proxy_hint"), api.KindProxy, ""},
 }
 
 // kindFields are the fields that the form shows only for some kinds, by the Value of
@@ -82,12 +80,12 @@ type siteForm struct {
 	AnyCertificate bool // of the target of a proxy
 	Enabled        bool // of an existing site
 
-	Errors     map[string]string // by field
-	Hidden     []string          // see noteDifferences
-	Versions   []string          // of PHP that are installed, oldest first
-	NoVersions string            // why there are none
-	// CannotClose says why the network of a new site is open, or is empty.
-	CannotClose string
+	Errors     map[string]texts.Text // by field
+	Hidden     []texts.Text          // see noteDifferences
+	Versions   []string              // of PHP that are installed, oldest first
+	NoVersions texts.Text            // why there are none
+	// CannotClose says why the network of a new site is open, or is nil.
+	CannotClose texts.Text
 }
 
 func readSiteForm(values url.Values) siteForm {
@@ -126,30 +124,30 @@ func formOf(spec api.SiteSpec) siteForm {
 // such as the limits of PHP. If a field is wrong, it returns false and notes in
 // Errors what is wrong with it.
 func (f *siteForm) fill(spec *api.SiteSpec) bool {
-	f.Errors = map[string]string{}
-	refuse := func(field string, err error) { f.Errors[field] = sentence(err) }
+	f.Errors = map[string]texts.Text{}
+	refuse := func(field string, why texts.Text) { f.Errors[field] = why }
 
 	if f.New {
 		domain, err := ident.ParseDomain(f.Domain)
-		if err == nil && len(domain.String()) > api.MaxSiteDomain {
-			err = fmt.Errorf("the domain of a site can have at most %d characters", api.MaxSiteDomain)
-		}
-		if err != nil {
-			refuse("domain", err)
+		switch {
+		case err != nil:
+			refuse("domain", ruleOf(err))
+		case len(domain.String()) > api.MaxSiteDomain:
+			refuse("domain", texts.Of("site_blocks.domain_too_long", "most", api.MaxSiteDomain))
 		}
 		spec.Domain, spec.User = domain, ident.DeriveSiteUser(domain)
 	}
-	if err := f.fillAliases(spec); err != nil {
-		refuse("aliases", err)
+	if why := f.fillAliases(spec); why != nil {
+		refuse("aliases", why)
 	} else if err := (api.AccessSpec{Redirects: spec.Access.Redirects}).Check(append([]ident.Domain{spec.Domain}, spec.Aliases...)); err != nil {
 		// What leads to another site would lead to this one with a new alias.
 		r := spec.Access.Redirects[err.Index]
-		refuse("aliases", fmt.Errorf("with these names, the redirect from %s to %s cannot stay: %w. Change it in the Access tab first", r.From, r.To, err.Reason))
+		refuse("aliases", texts.Of("site_blocks.redirect_in_the_way", "from", r.From, "to", r.To, "reason", err.Reason.Error()))
 	}
 
 	i := slices.IndexFunc(siteKinds, func(k siteKind) bool { return k.Value == f.Kind })
 	if i < 0 {
-		refuse("kind", errors.New("choose what the site is"))
+		refuse("kind", texts.Of("site_blocks.choose_kind"))
 		return false
 	}
 	kind := siteKinds[i]
@@ -164,7 +162,7 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 		field, dir = "laravel_dir", f.LaravelDir
 	}
 	if spec.PublicDir, err = ident.ParsePublicDir(strings.TrimSpace(dir)); err != nil {
-		refuse(field, err)
+		refuse(field, ruleOf(err))
 	}
 
 	php := defaultLimits
@@ -174,8 +172,9 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	spec.PHP = nil
 	if kind.kind == api.KindPHP {
 		php.Preset = kind.preset
-		if php.Version, err = f.phpVersion(); err != nil {
-			refuse("php", err)
+		var why texts.Text
+		if php.Version, why = f.phpVersion(); why != nil {
+			refuse("php", why)
 		}
 		spec.PHP = &php
 	}
@@ -184,7 +183,7 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	if kind.kind == api.KindProxy {
 		target, err := ident.ParseProxyTarget(strings.TrimSpace(f.Proxy))
 		if err != nil {
-			refuse("proxy", err)
+			refuse("proxy", ruleOf(err))
 		}
 		spec.Proxy = &target
 		// Without https there is no certificate at all.
@@ -196,25 +195,30 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	return len(f.Errors) == 0
 }
 
+// ruleOf says what is wrong with a value, in the words of package ident, which are English in every language.
+func ruleOf(err error) texts.Text { return texts.Verbatim(sentence(err)) }
+
 // noteDifferences notes at each field what typed has there instead, or in Hidden if
 // the form shows the field only for another kind. It leaves out the fields that do not
 // belong to the kind in typed.
 func (f *siteForm) noteDifferences(typed siteForm) {
-	f.Errors = map[string]string{}
+	f.Errors = map[string]texts.Text{}
 	note := func(field, now, had string) {
 		if had = strings.TrimSpace(had); had == now {
 			return
 		}
 		if had == "" {
-			f.Errors[field] = "Your form had nothing here."
+			f.Errors[field] = texts.Of("site_blocks.you_had_nothing")
 		} else {
-			f.Errors[field] = "Your form had: " + had
+			f.Errors[field] = texts.Of("site_blocks.you_had", "value", had)
 		}
 	}
 	list := func(names string) string { return strings.Join(strings.Fields(names), ", ") }
 	note("aliases", list(f.Aliases), list(typed.Aliases))
 	if typed.Enabled != f.Enabled {
-		f.Errors["enabled"] = "Your form had the site " + map[bool]string{true: "enabled", false: "disabled"}[typed.Enabled] + "."
+		if f.Errors["enabled"] = texts.Of("site_blocks.you_had_disabled"); typed.Enabled {
+			f.Errors["enabled"] = texts.Of("site_blocks.you_had_enabled")
+		}
 	}
 	i := slices.IndexFunc(siteKinds, func(k siteKind) bool { return k.Value == typed.Kind })
 	if i < 0 {
@@ -222,39 +226,45 @@ func (f *siteForm) noteDifferences(typed siteForm) {
 	}
 	kind := siteKinds[i]
 	if typed.Kind != f.Kind {
-		f.Errors["kind"] = "Your form had: " + texts.InEnglish(kind.Label)
+		f.Errors["kind"] = texts.Of("site_blocks.you_had", "value", kind.Label)
 	}
 	// A field that both kinds have is visible.
 	shown := kindFields[f.Kind]
-	compare := func(field, label, now, had string) {
+	compare := func(field string, label texts.Text, now, had string) {
 		if slices.Contains(shown, field) {
 			note(field, now, had)
 		} else {
-			f.Hidden = append(f.Hidden, label+": "+cmp.Or(strings.TrimSpace(had), "nothing"))
+			value := texts.Of("site_blocks.nothing")
+			if had = strings.TrimSpace(had); had != "" {
+				value = texts.Verbatim(had)
+			}
+			f.Hidden = append(f.Hidden, texts.Of("site_blocks.setting", "name", label, "value", value))
 		}
 	}
 	for _, field := range kindFields[kind.Value] {
 		switch field {
 		case "php":
-			compare(field, "PHP version", f.PHP, typed.PHP)
+			compare(field, texts.Of("site_blocks.field_php"), f.PHP, typed.PHP)
 		case "public_dir":
-			compare(field, "Public directory", f.PublicDir, typed.PublicDir)
+			compare(field, texts.Of("site_blocks.field_public_dir"), f.PublicDir, typed.PublicDir)
 		case "laravel_dir":
-			compare(field, "Public directory of Laravel", f.LaravelDir, typed.LaravelDir)
+			compare(field, texts.Of("site_blocks.field_laravel_dir"), f.LaravelDir, typed.LaravelDir)
 		case "proxy":
-			compare(field, "Forward requests to", f.Proxy, typed.Proxy)
+			compare(field, texts.Of("site_blocks.field_proxy"), f.Proxy, typed.Proxy)
 		case "any_certificate":
 			switch {
 			case !slices.Contains(shown, field) && typed.AnyCertificate:
-				f.Hidden = append(f.Hidden, "Accept any certificate: yes")
+				f.Hidden = append(f.Hidden, texts.Of("site_blocks.setting", "name", texts.Of("site_blocks.field_any_certificate"), "value", texts.Of("site_blocks.yes")))
 			case slices.Contains(shown, field) && typed.AnyCertificate != f.AnyCertificate:
-				f.Errors[field] = "Your form had this " + map[bool]string{true: "turned on", false: "turned off"}[typed.AnyCertificate] + "."
+				if f.Errors[field] = texts.Of("site_blocks.you_had_off"); typed.AnyCertificate {
+					f.Errors[field] = texts.Of("site_blocks.you_had_on")
+				}
 			}
 		}
 	}
 }
 
-func (f *siteForm) fillAliases(spec *api.SiteSpec) error {
+func (f *siteForm) fillAliases(spec *api.SiteSpec) (why texts.Text) {
 	spec.Aliases = nil
 	if proposed, ok := f.proposedAlias(); ok && f.WWW {
 		spec.Aliases = append(spec.Aliases, proposed)
@@ -262,26 +272,30 @@ func (f *siteForm) fillAliases(spec *api.SiteSpec) error {
 	for name := range strings.FieldsFuncSeq(f.Aliases, func(r rune) bool { return unicode.IsSpace(r) || r == ',' || r == ';' }) {
 		alias, err := ident.ParseDomain(name)
 		if err != nil {
-			return err
+			return ruleOf(err)
 		}
 		if alias != spec.Domain && !slices.Contains(spec.Aliases, alias) {
 			spec.Aliases = append(spec.Aliases, alias)
 		}
 	}
 	if len(spec.Aliases) > api.MaxAliases {
-		return fmt.Errorf("a site can have at most %d aliases", api.MaxAliases)
+		return texts.Of("site_blocks.too_many_names", "most", api.MaxAliases)
 	}
 	return nil
 }
 
-func (f *siteForm) phpVersion() (ident.PHPVersion, error) {
+func (f *siteForm) phpVersion() (version ident.PHPVersion, why texts.Text) {
 	switch {
 	case f.PHP == "":
-		return ident.PHPVersion{}, errors.New("choose a PHP version")
+		return version, texts.Of("site_blocks.choose_php")
 	case len(f.Versions) > 0 && !slices.Contains(f.Versions, f.PHP):
-		return ident.PHPVersion{}, fmt.Errorf("PHP %s is not installed on this server", f.PHP)
+		return version, texts.Of("site_blocks.php_not_installed", "version", f.PHP)
 	}
-	return ident.ParsePHPVersion(f.PHP)
+	version, err := ident.ParsePHPVersion(f.PHP)
+	if err != nil {
+		return version, ruleOf(err)
+	}
+	return version, nil
 }
 
 // taken notes at its field that a name of the site belongs to another one. It
@@ -291,7 +305,7 @@ func (f *siteForm) taken(err error, spec api.SiteSpec) bool {
 	if !errors.As(err, &taken) {
 		return false
 	}
-	f.Errors = map[string]string{f.fieldOf(taken.Name, spec): taken.Error() + "."} // begins with a name, so no sentence
+	f.Errors = map[string]texts.Text{f.fieldOf(taken.Name, spec): texts.Of("site_blocks.name_cannot_be_had", "why", ownerOf(taken))}
 	return true
 }
 
@@ -336,8 +350,57 @@ func (f siteForm) Subdomain() bool {
 
 type option struct {
 	Value    string
-	Label    any // a text, or a string as long as the page has not moved into the files
+	Label    any // a text, or a string that is the same in every language
 	Selected bool
+}
+
+// Version is the one that is chosen for the form.
+func (f siteForm) Version() string {
+	options := f.PHPOptions()
+	if i := slices.IndexFunc(options, func(o option) bool { return o.Selected }); i >= 0 {
+		return options[i].Value
+	}
+	return ""
+}
+
+// filesLine is what the line says that unfolds the version and the public directory of a new site.
+type filesLine struct {
+	Kinds  string // for which it is, see app.js
+	Chosen bool   // one of them is
+	Says   texts.Text
+}
+
+// FilesLines returns one for each kind that has these fields.
+func (f siteForm) FilesLines() []filesLine {
+	version := f.Version()
+	line := func(kinds, dir string, php bool) filesLine {
+		one := filesLine{Kinds: kinds, Chosen: slices.Contains(strings.Fields(kinds), f.Kind)}
+		switch dir = strings.TrimSpace(dir); {
+		case php && version != "" && dir != "":
+			one.Says = texts.Of("sites_new.files", "version", version, "dir", dir)
+		case php && version != "":
+			one.Says = texts.Of("sites_new.files_whole", "version", version)
+		case dir != "":
+			one.Says = texts.Of("sites_new.files_static", "dir", dir)
+		default:
+			one.Says = texts.Of("sites_new.files_static_whole")
+		}
+		return one
+	}
+	return []filesLine{line("php wordpress", f.PublicDir, true), line("laravel", f.LaravelDir, true), line("static", f.PublicDir, false)}
+}
+
+// FilesOpen reports whether the version and the public directory of a new site are unfolded: something about them is wrong or
+// not as usual.
+func (f siteForm) FilesOpen() bool {
+	usual := siteForm{New: true, Versions: f.Versions}.Version()
+	return f.NoVersions != nil || f.Errors["php"] != nil || f.Errors["public_dir"] != nil || f.Errors["laravel_dir"] != nil ||
+		f.PublicDir != defaultPublicDir || f.LaravelDir != defaultLaravelDir || f.Version() != usual
+}
+
+// KindOpen reports whether the kinds are unfolded in the settings of a site: something else was chosen, or is wrong with it.
+func (f siteForm) KindOpen(present api.SiteSpec) bool {
+	return f.Errors["kind"] != nil || f.Kind != kindOf(present).Value
 }
 
 // PHPOptions returns the versions to choose from. A site keeps its version on
@@ -352,9 +415,9 @@ func (f siteForm) PHPOptions() []option {
 	}
 	var options []option
 	if !f.New && selected != "" && !slices.Contains(f.Versions, selected) {
-		label := selected
+		label := texts.Verbatim(selected)
 		if len(f.Versions) > 0 {
-			label += " (not installed)"
+			label = texts.Of("site_blocks.not_installed", "version", selected)
 		}
 		options = append(options, option{selected, label, true})
 	}

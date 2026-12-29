@@ -7,7 +7,7 @@ A cron job is a command that the server runs for a site by itself, for example e
 1. Open the site and go to **Cron**.
 2. Open **Add a cron job**. Choose one of the **Common schedules**, or write your own, see [Writing a schedule](#writing-a-schedule).
 3. Enter the command, choose **Continue**, and confirm it with a code.
-4. Choose **Run now** beside the job, and then open **Output and more** below it, to see whether it works.
+4. Choose **Run now** beside the job, which takes a new code, and then open **Output and more** below it, to see whether it works.
 
 The command is one line, which `bash` runs as the user of the site, in the directory of the site. `php` is the version of the site. For a site with WordPress or Laravel, the tab has a link that fills the form with the job that they need, as long as this job is not in the list. It changes nothing by itself: you look at the job and confirm it like any other.
 
@@ -51,7 +51,7 @@ The tab says it if nobody can rely on the times that it shows:
 - **"The site is still disabled on the server":** it was enabled in the panel, but that has failed or still waits. Until it is done, no job of the site starts. The top of the page has the job about that, with **Try again** if it has failed. The other way round, a site that is disabled in the panel only may still run its jobs, and the tab says that too.
 - **"The cron daemon is not running":** no job of any site starts by itself. Start it on the page **Server**, under **Services**.
 - **"This is not as the panel has left it":** somebody has changed or deleted files of the jobs on the server, for example the table in `/etc/cron.d`. Then jobs can start at other times, or not at all. **Apply the cron jobs again** writes these files again, and so does each change of a job on the tab. What was changed there by hand is lost then: put it into the jobs on the tab instead.
-- **"Some of these jobs are not on the server as they are here":** a change has not got there. The row of the job says what the server has. **Apply the cron jobs again** brings the list to the server.
+- **"Some cron jobs are not on the server as the panel lists them":** a change has not got there. The row of the job says what the server has. **Apply the cron jobs again** brings the list to the server.
 
 If the tab names none of these, and a job was due and has not run, look into the log of cron on the server: `sudo journalctl -u cron --since today`. `sudo systemctl restart cron` has it read all tables again. A program of the site can also have deleted the record of a run, see above.
 
@@ -65,7 +65,7 @@ The row and the output are about the run that was started last. The row also say
 
 ## Changing and stopping jobs
 
-**Stop** is beside the job, in place of **Run now** and only while it runs. The others are below **Output and more**.
+**Stop** is beside the job, in place of **Run now** and only while it runs. The others are below **Output and more**. **Stop** and **Disable** take no code, and everything else does.
 
 - **Stop** ends a run that is going on, and **Stop all** each of them.
 - **Disable** keeps the job, but its schedule does not start it any more. A run that is going on is not stopped.

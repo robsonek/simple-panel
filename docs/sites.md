@@ -6,8 +6,8 @@ A site is a domain with a directory of its own on the server. Each site has its 
 
 1. Point the DNS of the domain to the server. You can also do that later, but until then browsers warn about the certificate of the site.
 2. Open **Sites** and choose **Add site**.
-3. Enter the domain. For one such as `example.com`, the panel offers to answer for `www.example.com` as well. More names go into **Other names (optional)**.
-4. Choose what the site is, see below, and then **Create site**.
+3. Enter the domain. For one such as `example.com`, the panel offers to answer for `www.example.com` as well. More names go into **Other names (optional)**, which unfolds.
+4. Choose what the site is, see below, and then **Create site**. The line below the kinds says which version of PHP the site gets and which directory visitors see. Unfold it to change that.
 5. The tab **Overview** of the site says what to do next: add your SSH key, copy the files, and create a database if the site needs one.
 
 A new site reaches the internet, its databases and the websites on this server, and nothing else here. If its application also uses something else on this server or in a private network, such as a mail server or PostgreSQL, [allow that](#an-application-that-needs-more) before you try it.
@@ -32,19 +32,36 @@ The web server never hands out hidden files such as `.env`, or the source code o
 
 Enter under **Forward requests to** where the requests go: scheme, host and port, for example `http://127.0.0.1:3000`. WebSockets work as well, and an upload can have up to 100 MB.
 
-An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on: `npm start` or `npm run dev` ends there with `listen EPERM`. Let the application listen at `127.0.0.1`, at a port below 32768. A site here whose [network is open](#what-a-site-reaches) can connect to it directly, past the password of its site.
+An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on: `npm start` or `npm run dev` ends there with `listen EPERM`. Let the application listen at `127.0.0.1`, at a port below 32768, because the system usually gives those above to any program that asks for one. A site here whose [network is open](#what-a-site-reaches) can connect to it directly, past the password of its site.
 
-The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. It cannot be `168.63.129.16` either, where Azure tells its servers what to do. A name as the target is not checked for that, because its owner can change where it leads, so use only names that you trust.
+The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. It cannot be `168.63.129.16` either, where Azure tells its servers what to do. A name as the target is not checked for that, because its owner can change where it leads at any time, also to an address inside of this server or its network. So use only names that you trust.
 
 If the target has `https`, its certificate has to be valid. Turn on **Accept any certificate** only for a target that you trust and that has no valid one.
 
 ## The overview of a site
 
-The tab **Overview** shows the addresses, the certificate and the directories of the site. It also compares the site with what is really on the server. If something is different, it says what, and **Apply the settings again** puts it right.
+The tab **Overview** says at a glance whether the site is well. **On the server** has a word for the site as a whole, and below it a row for each tab with what that tab says. A row leads to its tab, which has the details and the buttons.
 
-For PHP sites this includes the socket through which nginx sends requests to PHP. If the socket is missing or its permissions have changed, applying the settings again restarts PHP for that site and creates the socket again. If another file is in its place or the directory has unexpected permissions, the panel stops and asks you to check it on the server.
+The word is always the worst that is true of the site and of its tabs, and the sentences beside it name the tabs.
 
-Under **Disk space** it says how much the site takes, see [What takes space on the disk](server.md#what-takes-space-on-the-disk).
+- **"In order":** the server matches the settings, and nothing on any tab needs you.
+- **"In order, with a warning":** the same, but the server has something to tell about the site, which stands below.
+- **"Disabled":** the site is turned off, as you wanted, and nothing else needs you.
+- **"Something is wrong":** something does not work, for example a cron job that has failed or a program that does not run.
+- **"Needs a look":** nothing is broken as far as is known, but a tab has something for you, such as a certificate that ends soon.
+- **"Not certain":** the server could not say how something is.
+- **"Not all was told in time":** the server was busy and has not answered everything within some seconds. That is no trouble of the site. Load the page again in a moment. If only the disk space was not told in time, its row alone says so.
+- **"Not all is ready yet":** something is under way or still to come, such as the first backup of a new site.
+- **"Not known":** the server has not answered about the site itself. What the panel knows without it still stands there.
+- **"Needs attention" and "Not complete":** a change of the site was cut off or has not come to its end. The page says what to do.
+- **"Missing":** the server does not have the site. The page says how to have it back.
+- **"Restored" and "Not taken over":** the panel does not have the settings of the site yet, and says why.
+- **"Changed":** somebody has changed files of the site on the server, or it has other settings there than in the panel. The page says which, and **Apply the settings again** puts it right.
+- **"As before the job":** the last job did not succeed. What that means for the site stands beside it.
+
+For PHP sites, the panel also looks at the socket through which nginx sends requests to PHP. If the socket is missing or its permissions have changed, applying the settings again restarts PHP for that site and creates the socket again. If another file is in its place or the directory has unexpected permissions, the panel stops and asks you to check it on the server.
+
+**Disk space** says how much the site takes, see [What takes space on the disk](server.md#what-takes-space-on-the-disk). Further down are the addresses, the public directory, and the directories and the user of the site. While a job of the site has not ended, the page waits for it before it asks the server.
 
 In an SSH session of the site, `simple-panel status` shows how it is without the panel, see [Your own site](status.md#your-own-site).
 
@@ -52,17 +69,21 @@ If somebody has changed files of the site's configuration by hand, the panel sho
 
 ## Changing a site
 
-The tab **Settings** changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. The new configuration is tested first, and if the server refuses it, the site goes on as before.
+The tab **Settings** changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. **Change** beside the kind has the other kinds. After **Save and apply**, a page says what the change interrupts and what it opens, and asks for a code if it opens something. Another PHP version also restarts the [programs](programs.md) of the site, except those that have nothing to do with its code. The new configuration is tested first, and if the server refuses it, the site goes on as before.
 
 ### Turning a site off
 
-Take away the tick at **The site is enabled** and choose **Save and apply**. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
+Take away the tick at **The site is enabled** and choose **Save and apply**. If you change nothing else, this happens at once, without a question and without a code, also if the server agent does not answer right now: then it happens as soon as the agent answers again. If you change other things as well, the next page asks about all of it. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
 
 Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab **SSH** as well.
 
+The server can keep the [network](#what-a-site-reaches) of a site more closed than the panel says, for example because somebody has closed it on the server. Turning the site off does not open it then, and neither does a change of other settings while it is off. The same counts for the application behind a [reverse proxy](#a-reverse-proxy), if the panel has another one than the server. The tab **Network** shows the difference. **Apply the settings again** on the overview, and turning the site on, bring the network of the panel as well: they say what that opens, and need a code.
+
+Turning the site on again needs a code. The page that asks for it says what the site is, which names it has, who can open it, and what it reaches in the network.
+
 ### Deleting a site
 
-Enter the domain and a code at the end of the tab **Settings**, and choose **Delete site**. This deletes the site with its files, logs, databases, Redis, cron jobs, programs and SSH keys.
+Unfold the last line of the tab **Settings**, enter the domain and choose **Continue**. The next page names everything that is lost, and for how long the last backup stays. It asks for a code. This deletes the site with its files, logs, databases, Redis, cron jobs, programs and SSH keys.
 
 The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed that number, you can [bring the site back](backups.md#a-site-that-was-deleted) on the page **Backups**. This deletes a site on the server, without a last backup:
 
@@ -94,7 +115,7 @@ The box below sends the visitors of all other names to the domain of the site, f
 
 ### A password for the site
 
-With a password, the browser asks for it before anything but the redirects is shown. That suits a site that is not finished yet. Enter a user name and a password of at least 8 characters under **Password**, and choose **Ask for a password**. The panel cannot show it later. **Remove the password** opens the site to everybody again. If the panel says that something else opens together with the new password, read it, and enter the password and a new code once more.
+With a password, the browser asks for it before anything but the redirects is shown. That suits a site that is not finished yet. Unfold **Ask for a password** under **Password**, enter a user name, a password of at least 8 characters and a code, and choose the button **Ask for a password**. The panel cannot show it later. **Remove the password** opens the site to everybody again. If the panel says that something else opens together with the new password, read it, and enter the password and a new code once more.
 
 These get past the password:
 

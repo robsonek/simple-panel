@@ -9,7 +9,7 @@
   "job_failed": "**{title}: this job failed.** The server may still have other settings than the ones below.",
   "job_cut_off_all": "**{title}: this job was cut off.** The server has all that is listed here. To apply it again only finishes what was cut off.",
   "job_failed_all": "**{title}: this job failed.** The server has all that is listed here. To apply it again only finishes what was cut off.",
-  "not_as_listed": "The Redis on the server is not as it is listed here.",
+  "not_as_listed": "The Redis on the server is not as the panel lists it.",
   "apply": "Apply it again",
 
   "changed": "The Redis of this site was changed meanwhile, so nothing was done.",

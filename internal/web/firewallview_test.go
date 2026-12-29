@@ -194,7 +194,7 @@ func TestTheQuestionBeforeAPortIsClosed(t *testing.T) {
 		if strings.Contains(res.text(), lockout) != slices.Contains(tt.wants, lockout) || len(p.rules().Rules) != 2 {
 			t.Errorf("%s: %s", name, res.text())
 		}
-		if res := p.agree(res); res.StatusCode != http.StatusSeeOther || len(p.rules().Rules) != 1 {
+		if res := p.answer(res); res.StatusCode != http.StatusSeeOther || len(p.rules().Rules) != 1 {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 		}
 	}
@@ -315,7 +315,7 @@ func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 		"left": func(p *firewallPanel) { p.state.Rules[0].Own, p.state.Rules[0].Left = false, true },
 		"full": func(p *firewallPanel) {
 			for i := len(p.rules().Rules); i < api.MaxFirewallRules; i++ {
-				if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), "x", 0, p.time); err != nil {
+				if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), nil, "x", 0, p.time); err != nil {
 					t.Fatal(err)
 				}
 				p.finish(store.JobSucceeded, "")
@@ -352,7 +352,7 @@ func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 			{"/firewall", "port", "80", "proto", "tcp"}, {"/firewall", "port", "3000", "proto", "tcp"}, {"/firewall", "port", "5432", "proto", "tcp"}, {"/firewall", "port", "3003", "proto", "tcp", "source", "0.0.0.0/0"},
 			{"/firewall", "port", "3003", "proto", "tcp", "source", "2001:db8::7"}, {"/firewall/apply"}, {first}, {"/firewall/unlisted/delete", "port", "1", "proto", "tcp"}} {
 			for _, version := range []string{fmt.Sprint(p.rules().Version()), "99"} {
-				// The page with a question has not moved yet.
+				// The page with a question has tests of its own.
 				if page := p.post(form[0], append(slices.Clone(form[1:]), firewallVersionField, version)...); !page.inputs().Has(readField) {
 					refused++
 					look(strings.Join(form, " "), page)
@@ -650,7 +650,7 @@ func TestThePartsOfTheFirewallPage(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 	for i := len(p.rules().Rules); i < api.MaxFirewallRules; i++ {
-		if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), "x", 0, p.time); err != nil {
+		if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), nil, "x", 0, p.time); err != nil {
 			t.Fatal(err)
 		}
 		p.finish(store.JobSucceeded, "")
@@ -747,5 +747,21 @@ func TestTheWarningAboutContainersIsAlwaysThere(t *testing.T) {
 		if wantText(t, name, page, warning); strings.Count(page.text(), warning) != 1 || strings.Contains(page.text(), "closes the rest") {
 			t.Errorf("%s: %s", name, page.text())
 		}
+	}
+}
+
+// One half of a rule, or another rule that only perhaps counts, does not make a port closed.
+func TestARuleOfOthersThatIsClosedInPart(t *testing.T) {
+	p := calmFirewall(t)
+	was := p.state.Rules
+	deny := inOrder(serverRule(t, "ufw deny 6000:6100/tcp", false))[0]
+	p.state.Rules = inOrder(append([]api.FirewallEntry{half(deny, "IPv4"), serverRule(t, "ufw allow 6000:6100/tcp", false)}, was...)...)
+	wantText(t, "closed for IPv4 alone", p.get("/firewall"), "ufw allow 6000:6100/tcp Open Everybody, except whom another rule keeps out")
+	p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny in on wg0 from 203.0.113.0/24", false), serverRule(t, "ufw allow 25/tcp", false)}, was...)...)
+	wantText(t, "perhaps closed for some", p.get("/firewall"), "ufw allow 25/tcp Open Everybody, perhaps except whom another rule keeps out")
+	p.state.Rules, p.state.Incoming = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny in on wg0", false), serverRule(t, "ufw allow from 192.0.2.9 to any port 25 proto tcp", false)}, was...)...), "allow"
+	page := p.get("/firewall")
+	if wantText(t, "no policy, and perhaps closed", page, "port 25 proto tcp Not certain"); strings.Contains(page.text(), "port 25 proto tcp Closed") {
+		t.Errorf("%s", page.text())
 	}
 }

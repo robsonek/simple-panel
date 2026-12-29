@@ -239,9 +239,9 @@ func TestAdviceNamesWhatIsNotKnown(t *testing.T) {
 		tt.change(&s)
 		var got []string
 		for _, u := range unknownSettings(s) {
-			text := strings.Join(u.What, ", ")
+			text := strings.Join(wordsOf(u.What), ", ")
 			if u.Reason != inAgentLog {
-				text += " (" + u.Reason + ")"
+				text += " (" + texts.InEnglish(u.Reason) + ")"
 			}
 			got = append(got, text)
 		}
@@ -443,13 +443,13 @@ func TestAdviceOnTheDashboard(t *testing.T) {
 	}
 	p.settings.SwapMB, p.settings.Database.PoolMB = 0, 128
 	page := p.get("/")
-	if wantText(t, "two", page, "2 recommendations", "Nothing needs you right now"); strings.Contains(page.body, "alert-warning") || strings.Contains(page.text(), "is in order") || !strings.Contains(page.body, `href="/server#advice-title"`) {
+	if wantText(t, "two", page, "2 recommendations", "Nothing needs you right now"); len(shownOn(page)) > 0 || strings.Contains(page.text(), "is in order") || !strings.Contains(page.body, `href="/server#advice-title"`) {
 		t.Errorf("%s", page.text())
 	}
 	p.settings = goodSettings()
 	p.settings.ClockSynced = false
 	page = p.get("/")
-	if wantText(t, "the clock", page, "The clock of this server is not synchronized", "Go to the server", "sudo simple-panel server clock"); !strings.Contains(page.body, "alert-warning") || strings.Contains(page.text(), "is in order") || strings.Contains(page.text(), "ecommendation") {
+	if wantText(t, "the clock", page, "The clock of this server is not synchronized", "Go to the server", "sudo simple-panel server clock"); len(shownOn(page)) != 1 || strings.Contains(page.text(), "is in order") || strings.Contains(page.text(), "ecommendation") {
 		t.Errorf("%s", page.text())
 	}
 	// It is once on the page of the server, in the card.
@@ -459,7 +459,7 @@ func TestAdviceOnTheDashboard(t *testing.T) {
 	}
 	p.submit("/server/advice/hide", page.form("/server/advice/hide"))
 	page = p.get("/")
-	if wantText(t, "hidden", page, "Nothing needs you right now"); strings.Contains(page.body, "alert-warning") || strings.Contains(page.text(), "is in order") {
+	if wantText(t, "hidden", page, "Nothing needs you right now"); len(shownOn(page)) > 0 || strings.Contains(page.text(), "is in order") {
 		t.Errorf("hidden: %s", page.text())
 	}
 }
@@ -584,8 +584,8 @@ func TestOpenSitesAreARecommendation(t *testing.T) {
 	}
 	home := p.get("/")
 	wantText(t, "the dashboard", home, some, dashboard, "1 recommendation")
-	if len(warningsOn(home)) > 0 || !strings.Contains(home.body, `href="/server#advice-of-open-sites"`) {
-		t.Errorf("the dashboard: %q", warningsOn(home))
+	if len(shownOn(home)) > 0 || !strings.Contains(home.body, `href="/server#advice-of-open-sites"`) {
+		t.Errorf("the dashboard: %q", shownOn(home))
 	}
 	r := p.serverReport()
 	if r.ExitCode() != 0 || len(r.Problems) > 0 || len(r.Server.Recommendations) != 1 || !slices.Equal(r.Server.Recommendations[0].Names, []string{"a.example", "b.example"}) {
@@ -643,8 +643,8 @@ func TestAClosedSiteIsNoTrouble(t *testing.T) {
 	p.activeSite("a.example", "kind", "static")
 	p.networks = map[string]*api.NetworkSpec{"a.example": {Closed: true}}
 	p.status.NetworkClosed = true
-	if page := p.get("/"); len(warningsOn(page)) > 0 || !strings.Contains(page.text(), "Everything that the panel checks is in order.") {
-		t.Errorf("the dashboard warns: %q: %s", warningsOn(page), page.text())
+	if page := p.get("/"); len(shownOn(page)) > 0 || !strings.Contains(page.text(), "Everything that the panel checks is in order.") {
+		t.Errorf("the dashboard warns: %q: %s", shownOn(page), page.text())
 	}
 	if r := p.serverReport(); r.ExitCode() != 0 || len(r.Problems)+len(r.Unknown) > 0 {
 		t.Errorf("the report: %q, %+v", problemsOf(r), r.Unknown)

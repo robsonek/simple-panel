@@ -40,29 +40,37 @@ func serviceTitle(ref api.ServiceRef) string {
 	return ref.Name
 }
 
-// serviceEffect says what a restart of a service interrupts, and what is missing without it.
-func serviceEffect(name string) (restart, without string) {
-	switch name {
-	case api.ServiceNginx:
-		return "All sites and this panel cannot be reached for a moment, and downloads that are running are cut off.", "nobody can reach any site"
-	case api.ServiceMariaDB:
-		return "All databases are gone for some seconds, on a busy server for longer. Until then, sites that need one show errors.", "sites have no database"
-	case api.ServiceFail2ban:
-		return "Sites are not affected. Addresses that are blocked stay blocked.", "nobody is kept from guessing passwords"
-	case api.ServiceCron:
-		return "Sites are not affected. Jobs that are running go on, and one that is due in this moment may be left out.", "no cron job of any site runs"
-	case api.ServicePHP:
-		return "Requests that this site is answering have up to 10 seconds to end, and new ones wait for that long.", "the site shows only errors"
+// serviceName is serviceTitle for a page.
+func serviceName(ref api.ServiceRef) texts.Text {
+	if ref.Name == api.ServicePHP {
+		return texts.Of("server.php_of", "site", ref.Site.String())
 	}
-	return "", "it cannot do its work"
+	return texts.Verbatim(serviceTitle(ref)) // a name in any language
 }
 
-// oldProgram says why a service still runs the program from before an update, or returns "".
-func oldProgram(s api.ServiceState) string {
-	if s.OldSince.IsZero() {
-		return ""
+// serviceEffect says what a restart of a service interrupts.
+func serviceEffect(name string) string {
+	switch name {
+	case api.ServiceNginx:
+		return "All sites and this panel cannot be reached for a moment, and downloads that are running are cut off."
+	case api.ServiceMariaDB:
+		return "All databases are gone for some seconds, on a busy server for longer. Until then, sites that need one show errors."
+	case api.ServiceFail2ban:
+		return "Sites are not affected. Addresses that are blocked stay blocked."
+	case api.ServiceCron:
+		return "Sites are not affected. Jobs that are running go on, and one that is due in this moment may be left out."
+	case api.ServicePHP:
+		return "Requests that this site is answering have up to 10 seconds to end, and new ones wait for that long."
 	}
-	return fmt.Sprintf("It was not restarted after the update of %s, so what that has fixed is not in force: %s The server tries it again every 15 minutes, and this goes away once it has worked.", backupTime(s.OldSince), sentenceEnd(s.OldReason))
+	return ""
+}
+
+// oldProgram says why a service still runs the program from before an update, or returns nil.
+func oldProgram(s api.ServiceState) texts.Text {
+	if s.OldSince.IsZero() {
+		return nil
+	}
+	return texts.Of("warnings.service_old_text", "time", s.OldSince, "reason", sentenceEnd(s.OldReason))
 }
 
 // isDown reports whether a service does not run, so that starting it interrupts nothing.
@@ -84,7 +92,7 @@ type serviceRow struct {
 	statusLabel
 	Title     texts.Text
 	Without   texts.Text // what is missing because it does not run, or nil
-	Old       string     // why it runs an old program, or ""
+	Old       texts.Text // why it runs an old program, or nil
 	Enable    string     // the command that has it start again with the server, or ""
 	Install   string     // the command that brings back one that was replaced, or ""
 	SiteID    int64      // for the PHP of a site that the panel knows
@@ -126,7 +134,7 @@ func (h *health) serviceRows() (rows, php []serviceRow) {
 		return nil, nil
 	}
 	for _, service := range h.Services.Services {
-		row := serviceRow{ServiceState: service, Title: texts.Verbatim(serviceTitle(service.ServiceRef)), Can: true, Down: isDown(service.State), Old: oldProgram(service)}
+		row := serviceRow{ServiceState: service, Title: serviceName(service.ServiceRef), Can: true, Down: isDown(service.State), Old: oldProgram(service)}
 		if row.Down {
 			row.Without = missesWithout[service.Name]
 		}
@@ -138,7 +146,7 @@ func (h *health) serviceRows() (rows, php []serviceRow) {
 				if service.Site == nil {
 					row.Enable = "sudo systemctl enable " + service.Name + ".service"
 				}
-			} else if row.Old != "" {
+			} else if row.Old != nil {
 				row.statusLabel = statusLabel{texts.Of("server.running_but_old"), "status-orange"}
 			}
 		case api.ServiceStarting:
@@ -149,11 +157,13 @@ func (h *health) serviceRows() (rows, php []serviceRow) {
 			row.statusLabel = statusLabel{texts.Of("server.failed"), "status-red"}
 		case api.ServiceOff:
 			row.statusLabel = statusLabel{texts.Of("server.turned_off"), "status-orange"}
-		default:
+		case api.ServiceMissing:
 			row.statusLabel, row.Can = statusLabel{texts.Of("server.not_installed"), "status-red"}, false
 			if service.Instead != "" {
 				row.statusLabel, row.Install = statusLabel{texts.Of("server.replaced", "package", service.Instead), "status-orange"}, "sudo apt-get install cron"
 			}
+		default: // of a later agent
+			row.statusLabel, row.Can = statusLabel{texts.Of("server.not_known"), "status-orange"}, false
 		}
 		if service.Site == nil {
 			rows = append(rows, row)
@@ -313,8 +323,7 @@ func (s *server) prepareServiceRestart(w http.ResponseWriter, r *http.Request) (
 	}) {
 		return "", true, nil
 	}
-	effect, _ := serviceEffect(ref.Name)
-	text := "This restarts " + strings.TrimPrefix(restartTitle(ref), "Restart ") + ". " + effect
+	text := "This restarts " + strings.TrimPrefix(restartTitle(ref), "Restart ") + ". " + serviceEffect(ref.Name)
 	if ref.Name != api.ServiceCron { // whose files nothing can test
 		text += "\nBefore that, the panel tests whether it can start again with its present files. If it cannot, it goes on as before."
 	}
@@ -363,7 +372,7 @@ func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 				names = append(names, source.title)
 			}
 		}
-		title = "Install the updates of " + enumerate(names)
+		title = "Install the updates of " + texts.InEnglish(texts.List(names))
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpUpdatesInstall)
 	if err != nil {
@@ -389,15 +398,6 @@ func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 		return s.renderServer(w, r, http.StatusConflict, texts.Of("server.other_updates"))
 	}
 	return s.startJob(w, r, api.OpUpdatesInstall, req, title)
-}
-
-// enumerate writes "a, b and c".
-func enumerate(names []string) string {
-	last := len(names) - 1
-	if last < 1 {
-		return strings.Join(names, "")
-	}
-	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 // chosenMode reads the form that says how the updates of a source are installed.
@@ -538,7 +538,7 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 		text += fmt.Sprintf("\nPrograms of sites that run all the time may first finish what they are doing, for up to %d minutes. It can take that much longer.", api.ShutdownMinutes)
 	}
 	if status.Reboot != nil {
-		text += "\n" + rebootReason(status.Reboot)
+		text += "\n" + inQuestion(rebootReason(status.Reboot))
 	}
 	return text, true, nil
 }

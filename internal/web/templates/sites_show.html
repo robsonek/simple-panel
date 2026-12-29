@@ -1,125 +1,119 @@
 {{define "content" -}}
 {{with .Data -}}
 {{template "site-header" .}}
-{{if .Requested -}}
-<p>The settings below were requested. The server may still use earlier ones{{if .Deleting}}, or have deleted parts of the site{{end}}.</p>
-{{- end}}
+{{$tab := .Tab -}}
+<section class="card form-card mb-3" id="state" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">{{text "sites_show.on_the_server"}}</h2>
+    {{if eq .Status "working" -}}
+    <p class="mb-0">{{text "sites_show.after_the_job"}}</p>
+    {{- else -}}
+    <div{{if not $tab.Now}} hx-get="/sites/{{.ID}}/server" hx-trigger="load"{{end}} aria-live="polite">
+      {{if $tab.Now}}{{template "server-state" $tab.Now}}{{else -}}
+      <p class="mb-0" data-loading data-js hidden>{{text "sites_show.loading"}}</p>
+      <p class="mb-0" data-not-loaded role="alert" hidden>{{text "sites_show.not_loaded"}}</p>
+      <noscript><p class="mb-0">{{text "sites_show.without_script" "now" $tab.AtOnce}}</p></noscript>
+      {{- end}}
+    </div>
+    {{- end}}
+  </div>
+</section>
 <div class="card form-card">
   <section class="card-body">
-    <h2>{{if .Requested}}Requested addresses{{else}}Addresses{{end}}</h2>
-    <ul class="addresses">
-      {{template "addresses-of" .Spec.Domain}}
-      {{range .Spec.Aliases}}{{template "addresses-of" .}}
-      {{end -}}
-    </ul>
-    <div class="tls-summary"{{if ne .Status "working"}} hx-get="/sites/{{.ID}}/tls/summary" hx-trigger="load"{{end}}>
-      <p class="mb-0"><a href="/sites/{{.ID}}/tls">Show the certificate</a></p>
-    </div>
-  </section>
-  <section class="card-body">
-    <h2>On the server</h2>
-    {{if eq .Status "working" -}}
-    <p class="mb-0">Checked again when the job has ended.</p>
-    {{- else -}}
-    <div hx-get="/sites/{{.ID}}/server" hx-trigger="load" aria-live="polite">
-      <p class="mb-0">Checking the server.</p>
-      <noscript><p class="mb-0">This needs JavaScript.</p></noscript>
-    </div>
-    <dl class="facts mt-3">
-      <div><dt>Network</dt><dd hx-get="/sites/{{.ID}}/network/line" hx-trigger="load"><a href="/sites/{{.ID}}/network">Show what it reaches</a></dd></div>
-    </dl>
-    {{- end}}
-  </section>
-  <section class="card-body">
-    <h2>Disk space</h2>
-    <div hx-get="/sites/{{.ID}}/disk" hx-trigger="load" aria-live="polite">
-      <p class="mb-0"><a href="/server/disk">Show what is on the disk</a></p>
-    </div>
-  </section>
-  <section class="card-body">
-    <h2>{{if .Requested}}Requested settings{{else}}Details{{end}}</h2>
-    <dl class="facts">
-      <div><dt>Kind</dt><dd>{{say (kindOf .Spec).Label}}</dd></div>
-      {{with .Spec.PHP}}<div><dt>PHP version</dt><dd>{{.Version}}</dd></div>{{end}}
-      {{with .Spec.Proxy -}}
-      <div><dt>Forwards to</dt><dd><code>{{.}}</code>{{if $.Data.Spec.AnyCertificate}}, with any certificate{{end}}</dd></div>
-      {{- else -}}
-      <div><dt>Public directory</dt><dd><code>{{.Tab.Public}}</code></dd></div>
+    <h2>{{text "sites_show.addresses"}}</h2>
+    <div>
+      <ul class="addresses">{{template "address-of" .Spec.Domain}}{{if le (len .Spec.Aliases) 4}}{{range .Spec.Aliases}}{{template "address-of" .}}{{end}}{{end}}</ul>
+      {{if gt (len .Spec.Aliases) 4 -}}
+      <details class="fold mt-2">
+        <summary>{{text "sites_show.more_names" "n" (len .Spec.Aliases)}}</summary>
+        <ul class="addresses">{{range .Spec.Aliases}}{{template "address-of" .}}{{end}}</ul>
+      </details>
       {{- end}}
-      <div><dt>Directory</dt><dd><code>{{.Tab.Dir}}</code></dd></div>
-      <div><dt>Logs</dt><dd><code>{{.Tab.Logs}}</code></dd></div>
-      <div><dt>System user</dt><dd><code>{{.Spec.User}}</code></dd></div>
-    </dl>
+    </div>
+  </section>
+  <section class="card-body">
+    <h2>{{text "sites_show.details"}}</h2>
+    <div>
+      {{if .Requested}}<p>{{if .Deleting}}{{text "sites_show.requested_deleting"}}{{else}}{{text "sites_show.requested"}}{{end}}</p>{{end}}
+      <dl class="facts mb-2">
+        <div><dt>{{text "sites_show.kind"}}</dt><dd>{{$kind := (kindOf .Spec).Label}}{{with .Spec.PHP}}{{text "sites_show.kind_php" "kind" $kind "version" .Version}}{{else}}{{say $kind}}{{end}}</dd></div>
+        {{with .Spec.Proxy -}}
+        <div><dt>{{text "sites_show.forwards_to"}}</dt><dd>{{if $.Data.Spec.AnyCertificate}}{{text "sites_show.any_certificate" "target" .}}{{else}}<code>{{.}}</code>{{end}}</dd></div>
+        {{- else -}}
+        <div><dt>{{text "sites_show.public_dir"}}</dt><dd><code>{{$tab.Public}}</code></dd></div>
+        {{- end}}
+      </dl>
+      <details class="fold">
+        <summary>{{text "sites_show.more"}}</summary>
+        <dl class="facts">
+          <div><dt>{{text "sites_show.dir"}}</dt><dd><code>{{$tab.Dir}}</code></dd></div>
+          <div><dt>{{text "sites_show.logs"}}</dt><dd><code>{{$tab.Logs}}</code></dd></div>
+          <div><dt>{{text "sites_show.user"}}</dt><dd><code>{{.Spec.User}}</code></dd></div>
+        </dl>
+      </details>
+    </div>
   </section>
 </div>
 {{- end}}
 {{- end}}
 
-{{/* The certificate in one sentence. Arguments: States, a list of tabState, and Site. */}}
-{{define "tls-summary" -}}
-<p class="mb-0">{{range .States}}{{say .Text}} {{end}}<a href="/sites/{{.Site}}/tls">Show the certificate</a></p>
-{{- end}}
-
-{{/* What the site takes of the disk. Argument: its Space, and a Problem if that is not known. */}}
-{{define "site-disk" -}}
-{{if .Problem -}}
-<p class="mb-0">Not known. {{.Problem}}</p>
-{{- else}}{{with .Space -}}
-<p{{if not .Notes}} class="mb-0"{{end}}>{{say .Size}}{{if .Last}} in {{number .Amount.Files}} files and directories{{if .Parts}}: {{range $i, $part := .Parts}}{{if $i}}, {{end}}{{say $part.Text}}{{end}}{{end}}. Counted {{template "time" .Last.Time}}. <a href="/server/disk">Compare it with the others</a>{{else}}.{{if not .Failed}} The server counts a new site within some minutes.{{end}}{{end}}</p>
-{{range .Notes}}<p class="mb-0">{{say .}}</p>
-{{end}}
-{{- end}}{{end}}
-{{- end}}
-
-{{/* What the site reaches in the network. Argument: a networkLine. */}}
-{{define "network-line" -}}
-{{template "status-label" .}}{{with .Exceptions}} with {{.}}.{{end}} {{if .Differs}}{{if .Waits}}A job is about to change that.{{else if .Stays}}The settings of the panel are others.{{end}} {{end}}{{with .Refused}}New on the list of refusals: {{say .Name}}, since {{template "time" .First}}. {{end}}<a href="/sites/{{.Site}}/network">Show what it reaches</a>
-{{- end}}
-
-{{/* How the site looks on the server. Argument: a serverState. */}}
+{{/* How the site is on the server, and its tabs. Argument: a siteOverview. */}}
 {{define "server-state" -}}
-{{template "status-label" .}}
-<p class="message">{{.Text}}</p>
-{{with .Drift -}}
-<ul class="drift">
-  {{range .}}<li>{{.}}</li>
-  {{end -}}
-</ul>
-{{- end}}
+<div>{{template "status-label" .}} {{range .Text}}<span>{{say .}}</span> {{end}}</div>
+{{with .Drift}}<ul class="drift mb-2">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{range .Beside}}<p class="mb-0">{{say .}}</p>
+{{end -}}
 {{range .Warnings}}<div class="alert alert-warning message" role="status">{{.}}</div>
 {{end -}}
 {{with .Next -}}
-<p class="message">The site has no files yet, so visitors get an error. What to do next:</p>
+<p class="message">{{text "sites_show.next"}}</p>
 <ol>
-  <li><a href="/sites/{{.ID}}/ssh">Add your SSH key</a>. That page then says how to log in.</li>
-  <li>{{if .Laravel}}Put the project into <code>{{.Dir}}</code>, so that <code>artisan</code> is there{{else}}Copy the files to <code>{{.Dir}}</code>, for example over SFTP{{end}}.</li>
-  {{if .Databases}}<li>If the site needs one, <a href="/sites/{{.ID}}/databases">create a database</a>.</li>{{end}}
-  {{if .Closed}}<li>If it uses something else on this server or in a private network, such as a mail server at <code>127.0.0.1</code>, PostgreSQL or a Redis of your own, <a href="/sites/{{.ID}}/network">allow that</a>. Until then it gets "Connection refused" or "Could not connect to server" there.</li>{{end}}
+  <li>{{text "sites_show.next_key" "ssh" (printf "/sites/%d/ssh" .ID)}}</li>
+  <li>{{if .Laravel}}{{text "sites_show.next_project" "dir" .Dir}}{{else}}{{text "sites_show.next_files" "dir" .Dir}}{{end}}</li>
+  {{if .Databases}}<li>{{text "sites_show.next_database" "databases" (printf "/sites/%d/databases" .ID)}}</li>{{end}}
+  {{if .Closed}}<li>{{text "sites_show.next_network" "network" (printf "/sites/%d/network" .ID)}}</li>{{end}}
 </ol>
-{{template "guide" .}}
+{{with guideOf .Spec}}<p><a href="{{docs .Page}}" target="_blank" rel="noopener">{{text "sites_show.step_by_step" "name" .Title}}<span class="visually-hidden">{{text "sites_show.new_tab"}}</span></a></p>{{end}}
 {{- end}}
 {{with .Missing -}}
-<p class="message">If it can go, delete it here as well. A new beginning creates it anew and empty.</p>
+<p class="message">{{text "sites_show.can_go"}}</p>
 <div class="btn-list mt-3">
-  {{if .Backups}}<a class="btn btn-primary" href="/sites/{{.ID}}/backups">Restore it from a backup</a>{{end}}
-  <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete it here as well</a>
-  <form method="post" action="/sites/{{.ID}}/recreate">{{template "site-version" .}}<button class="btn">Create it anew, empty</button></form>
+  {{if .Backups}}<a class="btn btn-primary" href="/sites/{{.ID}}/backups">{{text "sites_show.restore"}}</a>{{end}}
+  <a class="btn" href="/sites/{{.ID}}/settings#delete">{{text "sites_show.delete_here"}}</a>
+  <form method="post" action="/sites/{{.ID}}/recreate">{{template "site-version" .}}<button class="btn">{{text "sites_show.recreate"}}</button></form>
 </div>
 {{- end}}
 {{if .ByHand -}}
 <div class="alert alert-warning mt-3 mb-0" role="status">
-  <p class="mb-0">Applying the settings again writes these files as the panel makes them. What somebody has changed by hand is lost, and no copy of it is kept.</p>
+  <p class="mb-0">{{text "sites_show.by_hand_lost"}}</p>
   {{template "own-directives" .Repair.Spec.Domain}}
 </div>
 {{- end}}
 {{with .Repair -}}
-<form class="message" method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Apply the settings again</button></form>
+<form class="message" method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">{{text "sites_show.apply"}}</button></form>
+{{- end}}
+{{with .Rows -}}
+<ul class="rows below overview-rows">
+  {{range . -}}
+  <li>
+    <div class="row-line">
+      <span><a href="{{.Path}}">{{say .Name}}</a></span>
+      <div class="fact">{{range .Lines}}{{template "overview-line" .}}{{end}}</div>
+    </div>
+  </li>
+  {{end -}}
+</ul>
 {{- end}}
 {{- end}}
 
-{{/* The site answers for every one of its names with and without encryption.
-     Argument: the name. */}}
-{{define "addresses-of" -}}
-<li><a href="https://{{.}}">https://{{.}}</a></li>
-<li><a href="http://{{.}}">http://{{.}}</a></li>
+{{/* Something about a tab. Argument: an overviewLine. */}}
+{{define "overview-line" -}}
+<div>{{if .Label}}{{template "status-label" .}} {{else if .Broken}}{{template "danger-dot"}} {{else if .Warns}}{{template "warning-dot"}} {{end -}}
+  {{range $i, $one := .Of}}{{if $i}}, {{else if $.Label}}<span class="visually-hidden">: </span>{{end}}{{if $.Commands}}<code>{{say $one}}</code>{{else}}<span>{{say $one}}</span>{{end}}{{end}}{{if and .Of .Says}}: {{end -}}
+  {{range .Says}}<span>{{say .}}</span> {{end}}
+  {{- with .List}}<ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
 {{- end}}
+
+{{/* Only the address with https: once a trusted certificate covers every name, the other one leads there, and until then the row
+     Certificate says what is missing. Argument: the name. */}}
+{{define "address-of"}}<li><a href="https://{{.}}">{{printf "https://%s" .}}</a></li>{{end}}

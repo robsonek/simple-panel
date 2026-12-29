@@ -140,7 +140,7 @@ func newPanel(t *testing.T) *panel {
 		Version:      testVersion,
 	})
 	// A busy computer can take longer to answer than people wait for a page. TestHowLongAPageWaits has the real time.
-	p.agentTimeout = time.Minute
+	p.agentTimeout, p.overviewLimits = time.Minute, map[string]time.Duration{}
 	return p
 }
 
@@ -249,6 +249,44 @@ func TestACodeThatTwoStepsShare(t *testing.T) {
 		var ok bool
 		if step, ok = p.totp.Verify(code, p.time, step); !ok {
 			t.Fatalf("the code of %s is refused", p.time)
+		}
+	}
+}
+
+// deletion asks for the deletion of a site, and returns the page with the question.
+func (p *panel) deletion(site store.Site) response {
+	p.t.Helper()
+	path := fmt.Sprintf("/sites/%d", site.ID)
+	return p.change(p.get(path+"/settings"), path+"/delete", "confirm_domain", site.Spec.Domain.String())
+}
+
+// overviewRow returns what the overview of a site says about a tab, or "" if it has no row for it.
+func (p *panel) overviewRow(site store.Site, tab string) string {
+	p.t.Helper()
+	for n := range p.get(fmt.Sprintf("/sites/%d/server", site.ID)).nodes() {
+		if n.Data != "li" {
+			continue
+		}
+		var words strings.Builder
+		for child := range n.Descendants() {
+			if child.Type == html.TextNode {
+				words.WriteString(child.Data + " ")
+			}
+		}
+		if row, ok := strings.CutPrefix(strings.TrimSpace(spaces.ReplaceAllString(words.String(), " ")), tab+" "); ok {
+			return row
+		}
+	}
+	return ""
+}
+
+// wantRow looks for words in what the overview of a site says about a tab.
+func (p *panel) wantRow(site store.Site, tab string, want ...string) {
+	p.t.Helper()
+	row := p.overviewRow(site, tab)
+	for _, words := range want {
+		if !strings.Contains(row, words) {
+			p.t.Errorf("the overview says about %s: %q, without %q", tab, row, words)
 		}
 	}
 }
@@ -440,6 +478,11 @@ func (r response) text() string {
 		}
 	}
 	return strings.TrimSpace(spaces.ReplaceAllString(b.String(), " "))
+}
+
+// hasText reports whether a page has a text of a report. A point in time is an element of its own there, so spaces do not count.
+func (r response) hasText(text string) bool {
+	return strings.Contains(spaces.ReplaceAllString(r.text(), ""), spaces.ReplaceAllString(text, ""))
 }
 
 func (r response) nodes() func(yield func(*html.Node) bool) {
@@ -638,4 +681,12 @@ func (p *panel) startOldest() (store.Job, error) {
 		}
 	}
 	return store.Job{}, store.ErrNotFound
+}
+
+// wordsOf writes texts as the report does.
+func wordsOf(all []texts.Text) (words []string) {
+	for _, text := range all {
+		words = append(words, texts.InEnglish(text))
+	}
+	return words
 }

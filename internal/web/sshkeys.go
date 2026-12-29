@@ -55,7 +55,7 @@ func (s *server) sshTargetOf(r *http.Request, site store.Site) sshTarget {
 		target.Host = host
 	}
 	status, unknown := s.sshStatus(r.Context())
-	if target.PortUnknown = unknown != "" || status.Port <= 0 || status.OtherPort; status.Port > 0 {
+	if target.PortUnknown = unknown != nil || status.Port <= 0 || status.OtherPort; status.Port > 0 {
 		target.Port = status.Port
 	}
 	return target
@@ -172,7 +172,7 @@ type sshTab struct {
 	Compared    bool          // otherwise a key is in Unlisted that a job is about to delete, or puts into the list
 	Missing     bool          // the server lacks some of the keys
 	Disabled    bool          // the site is, and its keys are not
-	Locked      string        // why the forms cannot be used
+	Locked      texts.Text    // why the forms cannot be used
 	Pending     *store.Job    // that applies the keys and has not ended
 	Failed      *store.Job    // the one that applied them last, if it did not succeed
 	Reapply     bool          // applying the keys again would help
@@ -197,7 +197,7 @@ func (s *server) sshSiteOf(r *http.Request) (store.Site, store.SSHKeyList, error
 func (s *server) renderSSH(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.SSHKeyList, notice texts.Text, form sshForm) error {
 	tab := sshTab{
 		Version: list.Version(), Form: form, Full: len(list.Keys) >= api.MaxSSHKeys, Most: api.MaxSSHKeys, Target: s.sshTargetOf(r, site),
-		Locked: s.listLock(r, site, "SSH keys"),
+		Locked: s.listLock(r, site),
 	}
 	tab.Pending, tab.Failed = splitApply(list.Applied)
 	if tab.Pending != nil && r.Method == http.MethodGet {
@@ -222,7 +222,7 @@ func (s *server) refuseSSHForm(w http.ResponseWriter, r *http.Request, site stor
 	switch {
 	case err != nil || version != list.Version():
 		return true, s.renderSSH(w, r, http.StatusConflict, site, list, sshChanged, readSSHForm(r.PostForm))
-	case s.listLock(r, site, "SSH keys") != "":
+	case s.listLock(r, site) != nil:
 		return true, s.renderSSH(w, r, http.StatusConflict, site, list, nil, readSSHForm(r.PostForm))
 	}
 	return false, nil

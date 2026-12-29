@@ -1061,6 +1061,29 @@ func checkKernelRules(t *testing.T, app api.FirewallRule, check func(what string
 	check("deleted", map[string]bool{clientIP(2) + " 9100": false, v6 + " 9100": false})
 }
 
+// checkLimitOfRule limits the first rule, as somebody does on the server, with another one behind it that lets everybody in. The first
+// one only goes if somebody has confirmed that the limit goes as well.
+func checkLimitOfRule(t *testing.T, rules ...api.FirewallRule) {
+	t.Helper()
+	const around = "9090:9110/tcp"
+	limited, others := rules[0], rules[1:]
+	port := limited.Port.String() + "/" + limited.Proto
+	output(t, "/usr/sbin/ufw", "limit", port, "comment", "simple-panel rule")
+	output(t, "/usr/sbin/ufw", "allow", around)
+	for _, kept := range [][]api.FirewallRule{{limited}, nil} {
+		_, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: others, Remove: []api.FirewallRule{limited}, Kept: kept})
+		if stays := kept != nil; (err != nil) != stays || stays && !strings.Contains(err.Error(), "nobody has confirmed that, so it stays") {
+			t.Errorf("a limit, confirmed: %t: %v", !stays, err)
+		} else if left := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(left, "ufw limit "+port) != stays {
+			t.Errorf("a limit, confirmed: %t:\n%s", !stays, left)
+		}
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", around)
+	if err := applyFirewall(t, rules...); err != nil {
+		t.Error(err)
+	}
+}
+
 // checkHalvesOfRules deletes halves of rules by their numbers, as somebody does who
 // reads "ufw status numbered". Port 9100 is one of the panel, 9103 one of the owner.
 func checkHalvesOfRules(t *testing.T, rules ...api.FirewallRule) {
@@ -1275,6 +1298,7 @@ func TestSetupFirewallRules(t *testing.T) {
 		}
 	}
 	checkHalvesOfRules(t, app, some, game)
+	checkLimitOfRule(t, app, some, game)
 	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(added) {
 		t.Errorf("after the halves:\n%s", left)
 	}

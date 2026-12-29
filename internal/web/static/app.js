@@ -312,6 +312,29 @@
 	document.addEventListener("change", showKind);
 	window.addEventListener("pageshow", showKind); // the browser may restore a choice
 
+	// The line of what is folded in a form says what the server has put there. Once something in it is another one, it stays
+	// unfolded, or the line would say what the form does not send.
+	const isAsLoaded = (field) => {
+		if (field.matches(":disabled")) {
+			return true;
+		}
+		if (field.options) {
+			return [...field.options].every((option) => option.selected === option.defaultSelected);
+		}
+		return field.type === "radio" || field.type === "checkbox" ? field.checked === field.defaultChecked : field.value === field.defaultValue;
+	};
+	const keepUnfolded = () => {
+		for (const fold of document.querySelectorAll("details[data-as-loaded]")) {
+			// In a form that comes back, the server has already put something else there than the line says.
+			fold.open ||= fold.matches("[data-differs]") || ![...fold.querySelectorAll("input, select, textarea")].every(isAsLoaded);
+		}
+	};
+	for (const change of ["DOMContentLoaded", "input", "change"]) {
+		document.addEventListener(change, keepUnfolded);
+	}
+	document.addEventListener("toggle", keepUnfolded, true); // whoever folds it
+	window.addEventListener("pageshow", keepUnfolded); // the browser may restore what was typed
+
 	// A common schedule of a cron job goes into the field, where it can be
 	// changed. What is typed there counts, not the choice.
 	document.addEventListener("input", (event) => {

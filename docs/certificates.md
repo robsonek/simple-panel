@@ -40,7 +40,7 @@ After a failed order, the panel waits longer before it tries again. The tab says
 Choose **Change** beside **Chosen**, and then one of these:
 
 - **Let's Encrypt:** free and trusted by all browsers. New sites have it.
-- **Your own certificate:** one that you have from somewhere else. Choose **Upload** beside **Upload your own certificate**, and paste it together with its intermediate certificates and its private key, and then choose **Upload and use**. Nobody renews it but you, and the panel warns 14 days before it expires.
+- **Your own certificate:** one that you have from somewhere else. Choose **Upload** beside **Upload your own certificate**, paste it together with its intermediate certificates and its private key, enter a code, and choose **Upload and use**. Nobody renews it but you, and the panel warns 14 days before it expires.
 - **Self-signed:** encrypted as well, but browsers warn about it. It is for tests.
 
 The panel orders no wildcard certificates, such as one for `*.example.com`. Upload one of your own if you need it.

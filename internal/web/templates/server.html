@@ -4,30 +4,7 @@
 {{$view := . -}}
 {{template "site-wait" .Wait}}
 {{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
-{{range .Bars -}}
-<div class="alert alert-danger notice" role="alert">
-  <div class="notice-text">
-    <p class="mb-0 multiline"><strong>{{say .Title}}.</strong> {{say .Text}}</p>
-    {{if .Finish}}{{template "repair" $view.Pending}}{{end}}
-    {{if .More -}}
-    <details class="fold mt-2">
-      <summary>{{text "server.what_to_do"}}</summary>
-      <p class="multiline{{if not .Command}} mb-0{{end}}">{{.More}}</p>
-      {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
-    </details>
-    {{- else}}{{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}{{end}}
-  </div>
-  {{if .Service}}{{template "restart" (args "service" .Service "bar" true)}}{{end}}
-  {{if .Finish -}}
-  <form method="post" action="/server/updates/install">
-    <input type="hidden" name="finish" value="yes">
-    <input type="hidden" name="list" value="{{$view.Pending.RepairList}}">
-    <button class="btn btn-primary">{{text "server.finish"}}</button>
-  </form>
-  {{- end}}
-  {{if .Path}}<a class="btn" href="{{.Path}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
-</div>
-{{end -}}
+{{template "bars" (args "bars" .Bars "pending" .Pending)}}
 {{range .Jobs -}}
 <div class="alert alert-info notice" role="status">
   <p class="notice-text mb-0"><strong>{{.Title}}:</strong> {{text "common.job_goes_on"}}</p>
@@ -209,39 +186,12 @@
       {{if .Unlisted}}<p class="mb-0 mt-1">{{text "server.not_listed"}}</p>{{end}}
       {{with .Enable}}<p class="mb-0 mt-1">{{text "server.not_after_restart" "command" .}}</p>{{end}}
       {{with .Install}}<p class="mb-0 mt-1">{{text "server.cron_replaced" "command" .}}</p>{{end}}
-      {{with .Old}}<details class="fold mt-1"><summary>{{text "server.old_program"}}</summary><p class="mb-0 multiline">{{.}}</p></details>{{end}}
+      {{with .Old}}<details class="fold mt-1"><summary>{{text "server.old_program"}}</summary><p class="mb-0 multiline">{{say .}}</p></details>{{end}}
     </div>
     {{if .Can}}{{template "restart" (args "service" .)}}{{end}}
   </div>
 </li>
 {{end}}
-
-{{/* The button that restarts or starts a service. service: a serviceRow. bar: true if it is on top. */}}
-{{define "restart" -}}
-<form method="post" action="/server/services/restart">
-  <input type="hidden" name="service" value="{{.service.Name}}">
-  {{if .service.SiteID}}<input type="hidden" name="site" value="{{.service.SiteID}}">{{end}}
-  {{if .bar -}}
-  <button class="btn btn-primary">{{if .service.Down}}{{text "server.start_it" "service" .service.Title}}{{else}}{{text "server.restart_it" "service" .service.Title}}{{end}}</button>
-  {{- else -}}
-  <button class="btn btn-sm{{if .service.Down}} btn-primary{{end}}">{{if .service.Down}}{{text "server.start"}}{{else}}{{text "server.restart"}}{{end}}<span class="visually-hidden">: {{say .service.Title}}</span></button>
-  {{- end}}
-</form>
-{{- end}}
-
-{{/* What finishing a cut off installation installs. Argument: an updatesView. */}}
-{{define "repair" -}}
-{{if .Repair -}}
-<details class="fold mt-2">
-  <summary>{{text "server.repair_installs" "n" (len .Repair)}}</summary>
-  <ul class="drift mt-0">{{range .Repair}}<li>{{say (updateLine .)}}</li>{{end}}</ul>
-</details>
-{{- else if .RepairProblem -}}
-<p class="mb-0">{{text "server.repair_unknown" "reason" .RepairProblem}}</p>
-{{- else -}}
-<p class="mb-0">{{text "server.repair_only"}}</p>
-{{- end}}
-{{- end}}
 
 {{/* updates: an updatesView. about: the warnings by section. */}}
 {{define "updates" -}}
@@ -322,7 +272,7 @@
           <div class="row-line">
             <span>{{say (sourceTitle .Name)}}</span>
             <span class="fact">
-              {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really $updates.Unmet (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.waits_for_installation") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.turned_off") "Class" "status-orange")}}{{end}}
+              {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really $updates.Unmet (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.waits_for_installation") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{if $updates.Off}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-orange")}}{{end}}{{else}}{{template "status-label" (args "Label" (text "server.turned_off") "Class" "status-orange")}}{{end}}
               <span class="quiet">{{.Host}}</span>
             </span>
             {{if .Host -}}

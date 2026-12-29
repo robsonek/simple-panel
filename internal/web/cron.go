@@ -69,18 +69,6 @@ func visible(data []byte) string {
 
 var signalNames = map[int]string{1: "SIGHUP", 2: "SIGINT", 6: "SIGABRT", 9: "SIGKILL", 11: "SIGSEGV", 13: "SIGPIPE", 15: "SIGTERM"}
 
-func signalName(signal int) string {
-	if name, ok := signalNames[signal]; ok {
-		return name
-	}
-	return "signal " + strconv.Itoa(signal)
-}
-
-// exitCode names the code with which a command has ended, and what bash means with it.
-func exitCode(code int) string {
-	return fmt.Sprintf("exit code %d%s", code, map[int]string{126: " (not executable)", 127: " (command not found)"}[code])
-}
-
 // cronTime writes a time in the time zone of the server.
 func cronTime(t time.Time, zone *time.Location) string {
 	if t.IsZero() {
@@ -192,7 +180,7 @@ func cronJobOf(r *http.Request, list store.CronList) (api.CronJob, error) {
 
 func (s *server) renderCron(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, notice texts.Text, form cronForm) error {
 	tab := newCronTab(site, list, form)
-	tab.Locked = s.listLock(r, site, "cron jobs")
+	tab.Locked = s.listLock(r, site)
 	if tab.Pending != nil && r.Method == http.MethodGet {
 		tab.Wait = fmt.Sprintf("/sites/%d/cron/wait?job=%d", site.ID, tab.Pending.ID)
 	}
@@ -239,7 +227,7 @@ func (s *server) refuseCronForm(w http.ResponseWriter, r *http.Request, site sto
 	switch {
 	case err != nil || version != list.Version():
 		return true, s.cronConflict(w, r, site, list, cronChanged)
-	case s.listLock(r, site, "cron jobs") != "":
+	case s.listLock(r, site) != nil:
 		return true, s.cronConflict(w, r, site, list, nil)
 	}
 	return false, nil
@@ -353,7 +341,7 @@ func (s *server) applyCronJobs(w http.ResponseWriter, r *http.Request) error {
 func (s *server) renderCronJob(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, job api.CronJob, notice texts.Text, form cronForm) error {
 	form.Present = true
 	tab := newCronTab(site, list, form)
-	tab.Locked = s.listLock(r, site, "cron jobs")
+	tab.Locked = s.listLock(r, site)
 	tab.Job = rowOf(job)
 	return s.renderSitePage(w, r, status, "sites_cron_job", "sites_cron", site, notice, tab)
 }

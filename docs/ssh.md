@@ -10,7 +10,7 @@ With SSH you run commands in a site, and with SFTP you copy its files. Both need
    ssh-keygen -t ed25519
    ```
 
-2. Open the site and go to **SSH**. Under **Add a key**, paste the content of `~/.ssh/id_ed25519.pub`, which is one line. The file without `.pub` is the private key and never leaves the computer.
+2. Open the site and go to **SSH**. Unfold **Add a key** if it is folded, and paste the content of `~/.ssh/id_ed25519.pub`, which is one line. The file without `.pub` is the private key and never leaves the computer.
 3. Enter a name, so that you know later whose key it is. Choose **Continue**, and confirm it with a code.
 
 Whoever has the key can change all files of this site, read the passwords in them and run programs.

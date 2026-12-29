@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/status"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const gb = 1 << 30
@@ -45,6 +45,38 @@ func (p *serverPanel) lookUp(name string) ident.Domain {
 		p.t.Fatal(err)
 	}
 	return d
+}
+
+// What stops on a full disk depends on what is on it. A disk with everything has the words that it always had.
+func TestAFullDiskSaysWhatStops(t *testing.T) {
+	const room, shorter = " Delete what is not needed, or get a larger one.", " The page Backups has the command that keeps backups for a shorter time, which makes room at once."
+	all := append(slices.Clone(everyPart), api.UseBackups, api.UseMariaDB)
+	for name, tt := range map[string]struct {
+		holds       []string
+		short, text string // the bar on both pages, and the report
+	}{
+		"everything":        {all, "Once the disk is full, databases stop, uploads fail and backups on this server stop.", "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that." + room + shorter},
+		"only backups":      {[]string{api.UseBackups}, "Once the disk is full, backups on this server stop.", "Once the disk is full, backups on this server stop." + room + shorter},
+		"files and MariaDB": {[]string{api.UseFiles, api.UseMariaDB}, "Once the disk is full, databases stop and uploads fail.", "Once the disk is full, databases stop and uploads fail." + room},
+		"nothing known":     {nil, "Once the disk is full, nothing can be written to it any more.", "Once the disk is full, nothing can be written to it any more." + room},
+	} {
+		p := newServerPanel(t)
+		p.status.Disks[0].Percent = 96
+		p.usage = func(u *api.DiskUsage) { u.Disks[0].Holds = tt.holds }
+		r := p.serverReport()
+		if len(r.Problems) != 1 || !strings.HasPrefix(r.Problems[0].Text, tt.text) || !strings.Contains(tt.text, "The page Backups") && strings.Contains(r.Problems[0].Text, "The page Backups") {
+			t.Errorf("%s: %+v", name, r.Problems)
+		}
+		for _, path := range []string{"/", "/server"} {
+			wantText(t, name+", "+path, p.get(path), "The disk with / is 96% full. "+tt.short)
+		}
+	}
+	p := newServerPanel(t)
+	p.status.Disks[0].Percent, p.silent[api.OpDiskUsage] = 96, true
+	const unknown = "Once the disk is full, nothing can be written to it any more. Databases, uploads and backups that are on it stop."
+	if wantText(t, "no answer", p.get("/"), unknown); p.serverReport().Problems[0].Text != unknown+room {
+		t.Errorf("no answer: %+v", p.serverReport().Problems)
+	}
 }
 
 func TestAFullDiskNamesTheLargest(t *testing.T) {
@@ -120,7 +152,9 @@ func TestADiskThatFills(t *testing.T) {
 			t.Fatalf("%+v", r.Problems)
 		}
 		text := r.Problems[0].Title + ". " + r.Problems[0].Text
-		wantText(t, "the page", p.get("/server/disk"), r.Problems[0].Title, r.Problems[0].Text)
+		if page := p.get("/server/disk"); !page.hasText(r.Problems[0].Title) || !page.hasText(r.Problems[0].Text) {
+			t.Errorf("the page does not say %q: %s", text, page.text())
+		}
 		for _, want := range tt.want {
 			if !strings.Contains(text, want) {
 				t.Errorf("%q is missing in %q", want, text)
@@ -165,7 +199,7 @@ func TestAWarningIsAboutItsDisk(t *testing.T) {
 		"the system, and nothing to count": {[]string{}, api.Growing{}, []string{"The panel counts nothing that is on this one, so look on the server what takes the most.", "nothing can be written to it any more."}, []string{page, "Everything else", "grown much", "site", "databases"}},
 	} {
 		tt.g.Span, tt.g.Pace, tt.g.Room = 24*time.Hour, gb, 20*gb
-		text := growthText(&tt.g, api.DiskUse{Disk: api.Disk{Free: 20 * gb}, Holds: tt.holds})
+		text := texts.InEnglish(growthText(&tt.g, api.DiskUse{Disk: api.Disk{Free: 20 * gb}, Holds: tt.holds}))
 		for _, want := range tt.want {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s: %q lacks %q", name, text, want)
@@ -197,7 +231,7 @@ func TestTheMailNamesWhoHasGrown(t *testing.T) {
 		name := strings.Repeat("a", 60) + "." + strings.Repeat("b", api.MaxSiteDomain-63) + "." + string(rune('x'+i))
 		g.By = append(g.By, api.Grown{Name: name[:min(len(name), api.MaxSiteDomain)], More: 1 << 40, From: time.Now(), To: time.Now()})
 	}
-	text := growthText(g, api.DiskUse{Disk: api.Disk{Free: 1 << 50}, Holds: everyPart})
+	text := texts.InEnglish(growthText(g, api.DiskUse{Disk: api.Disk{Free: 1 << 50}, Holds: everyPart}))
 	for _, one := range g.By[:2] {
 		if at := strings.Index(text, one.Name); at < 0 || at+len(one.Name) > inMail {
 			t.Errorf("%s is at %d", one.Name, at)
@@ -239,7 +273,7 @@ func TestWhatIsNotKnownAboutGrowth(t *testing.T) {
 
 func TestInAbout(t *testing.T) {
 	for want, left := range map[string]time.Duration{"10 minutes": 0, "40 minutes": 38 * time.Minute, "2 hours": 100 * time.Minute, "47 hours": 47 * time.Hour, "2 days": 50 * time.Hour, "13 days": 14*day - time.Minute} {
-		if got := inAbout(left); got != want {
+		if got := texts.InEnglish(inAbout(left)); got != want {
 			t.Errorf("%s: %q, want %q", left, got, want)
 		}
 	}
@@ -330,13 +364,13 @@ func TestThePageAboutTheDisk(t *testing.T) {
 	if !strings.Contains(list.body, `href="/server/disk"`) || !strings.Contains(p.get("/").body, `href="/server/disk"`) || !strings.Contains(p.get("/server").body, `href="/server/disk"`) {
 		t.Error("nothing leads to the page")
 	}
-	wantText(t, "a site", p.get(sitePath(small)+"/disk"), "3.0 GB in 1,005 files and directories: files 2.0 GB, databases 1.0 GB. Counted")
-	wantText(t, "a site with a closed directory", p.get(sitePath(large)+"/disk"), "At least 8.0 GB", "4 directories or files could not be looked at")
-	wantText(t, "a new site", p.get(sitePath(fresh)+"/disk"), "Not counted yet.")
+	p.wantRow(small, "Disk space", "3.0 GB, counted on")
+	p.wantRow(large, "Disk space", "At least 8.0 GB, counted on") // the page says what is missing
+	p.wantRow(fresh, "Disk space", "Not counted yet.")
 
 	p.silent[api.OpDiskUsage] = true
 	wantText(t, "without an answer", p.get("/server/disk"), "what is on the disks. ", "Disk / 60.0 of 100.0 GB used, 35.0 GB left What is on it is not known. Disk")
-	wantText(t, "without an answer", p.get(sitePath(small)+"/disk"), "Not known.")
+	p.wantRow(small, "Disk space", "So it is not known how much the site takes.")
 	p.silent = map[string]bool{api.OpServerStatus: true}
 	wantText(t, "without how full they are", p.get("/server/disk"), "how full the disks are right now. ", "50.0 of 100.0 GB used, 93.0 GB left at 23 Dec 2026, 09:56 UTC . How full it is right now is not known.")
 }
@@ -456,18 +490,17 @@ func TestTheSizeOnTheOverview(t *testing.T) {
 		want   string
 		not    string
 	}{
-		"counted":                {func(*api.DiskUsage) {}, "3.0 GB in 1,005 files and directories: files 2.0 GB, databases 1.0 GB. Counted", "within some minutes"},
+		"counted":                {func(*api.DiskUsage) {}, "3.0 GB, counted on", "within some minutes"},
 		"new":                    {func(u *api.DiskUsage) { u.Sites[0].Last = nil }, "Not counted yet. The server counts a new site within some minutes.", "Not known"},
-		"failed":                 {func(u *api.DiskUsage) { u.Sites[0].Last, u.Sites[0].Failed = nil, "no memory" }, "Not known. The last count did not succeed: no memory.", "within some minutes"},
+		"failed":                 {func(u *api.DiskUsage) { u.Sites[0].Last, u.Sites[0].Failed = nil, "no memory" }, "Not known, because it could not be counted.", "within some minutes"},
 		"not on the server":      {func(u *api.DiskUsage) { u.Sites = nil }, "Not known. The server does not have this site, or not yet.", "within some minutes"},
-		"with a disk for itself": {func(u *api.DiskUsage) { u.Sites[0].Last.OwnDisk = true }, "3.0 GB in 1,005 files", "disk of its own"},
+		"with a disk for itself": {func(u *api.DiskUsage) { u.Sites[0].Last.OwnDisk = true }, "3.0 GB, counted on", "disk of its own"},
 	} {
 		p := newServerPanel(t)
 		site := p.activeSite("a.example")
 		p.usage = tt.change
-		page := p.get(fmt.Sprintf("/sites/%d/disk", site.ID))
-		if wantText(t, name, page, tt.want); strings.Contains(page.text(), tt.not) {
-			t.Errorf("%s: %s", name, page.text())
+		if row := p.overviewRow(site, "Disk space"); !strings.Contains(row, tt.want) || strings.Contains(row, tt.not) {
+			t.Errorf("%s: %s", name, row)
 		}
 	}
 }

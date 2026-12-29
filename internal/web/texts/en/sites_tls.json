@@ -53,7 +53,8 @@
   "checked": "The names were last checked on {time}.",
   "keeps_checking": "As long as one is missing, the panel checks them every 15 minutes and orders a certificate by itself.",
   "checks_later": "As long as one is missing, the panel checks them every 15 minutes and orders a certificate by itself, but because of the failure not before {time}.",
-  "stalled": "The panel should look every 15 minutes and order a certificate by itself, but has not for longer than that. The button does it at once.",
+  "stalled": "The panel should look every 15 minutes and order a certificate by itself, but has not for longer than that.",
+  "button_does": "The button does it at once.",
   "check_now": "Check and order now",
 
   "which": "Which certificate",

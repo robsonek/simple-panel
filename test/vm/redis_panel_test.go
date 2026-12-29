@@ -127,7 +127,10 @@ func TestRedisInThePanel(t *testing.T) {
 	mustSetRedis(t, spec, []string{"main 64", "second 32 refuse"})
 	for place, address := range places {
 		difference := "Redis second has other settings on the server than in the panel. There it has 32 MB and refuses new data when it is full."
-		if address == path {
+		switch place {
+		case "the overview":
+			difference = ">Other settings</span>"
+		case "the tab":
 			difference = "On the server it has 32 MB and refuses new data when it is full."
 		}
 		wantPage(t, "other settings, "+place, b.get(t, address), difference)

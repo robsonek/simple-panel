@@ -33,6 +33,12 @@ type FirewallApply struct {
 	// Remove has rules that go, if they are there. It must be there even if it is empty: a
 	// request without it is from before the panel was updated.
 	Remove []FirewallRule
+
+	// Kept has those of Rules that the server had when somebody asked for this, or that it refuses. Nobody has confirmed that
+	// they open a port or lose a limit, so one that is not there any more as it should be is left, and the operation ends with an
+	// error. It also has those of Remove of which nobody has confirmed that a limit goes with them: if somebody has limited one
+	// since, and others would get in without the limit, it stays in the same way.
+	Kept []FirewallRule
 }
 
 // FirewallRule lets connections in.

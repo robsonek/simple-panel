@@ -2,9 +2,11 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
@@ -12,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -44,22 +47,24 @@ import (
 //
 // While lockReason has a reason, the site can only be deleted.
 var siteTabs = []struct {
-	Path, Label, Page string
-	OnlyPHP           bool // the tab of sites that run PHP
+	Path    string
+	Label   texts.Text
+	Page    string
+	OnlyPHP bool // the tab of sites that run PHP
 }{
-	{"", "Overview", "sites_show", false},
-	{"/settings", "Settings", "sites_settings", false},
-	{"/php", "PHP", "sites_php", true},
-	{"/tls", "Certificate", "sites_tls", false},
-	{"/access", "Access", "sites_access", false},
-	{"/databases", "Databases", "sites_databases", false},
-	{"/redis", "Redis", "sites_redis", true},
-	{"/cron", "Cron", "sites_cron", false},
-	{"/programs", "Programs", "sites_programs", true},
-	{"/ssh", "SSH", "sites_ssh", false},
-	{"/network", "Network", "sites_network", false},
-	{"/backups", "Backups", "sites_backups", false},
-	{"/logs", "Logs", "sites_logs", false},
+	{"", texts.Of("site_blocks.tab_overview"), "sites_show", false},
+	{"/settings", texts.Of("site_blocks.tab_settings"), "sites_settings", false},
+	{"/php", texts.Of("site_blocks.tab_php"), "sites_php", true},
+	{"/tls", texts.Of("site_blocks.tab_certificate"), "sites_tls", false},
+	{"/access", texts.Of("site_blocks.tab_access"), "sites_access", false},
+	{"/databases", texts.Of("site_blocks.tab_databases"), "sites_databases", false},
+	{"/redis", texts.Of("site_blocks.tab_redis"), "sites_redis", true},
+	{"/cron", texts.Of("site_blocks.tab_cron"), "sites_cron", false},
+	{"/programs", texts.Of("site_blocks.tab_programs"), "sites_programs", true},
+	{"/ssh", texts.Of("site_blocks.tab_ssh"), "sites_ssh", false},
+	{"/network", texts.Of("site_blocks.tab_network"), "sites_network", false},
+	{"/backups", texts.Of("site_blocks.tab_backups"), "sites_backups", false},
+	{"/logs", texts.Of("site_blocks.tab_logs"), "sites_logs", false},
 }
 
 // siteView is the data of a site's page.
@@ -68,16 +73,14 @@ type siteView struct {
 	Page string // the current one of siteTabs
 	Wait string // see waitURL; empty unless the site is working
 
-	Unsupported string // a warning about the PHP version of the site
-
 	Trouble   *siteTrouble // on the server, nil if none is known
 	Unchecked bool         // whether there is any
 
 	// Earlier says that there are backups of a site with this name, if this one is still to be
 	// created.
-	Earlier string
+	Earlier texts.Text
 
-	NotTaken string // see notTaken
+	NotTaken texts.Text // see notTaken
 
 	Notice any // about the request, for the top of the page
 	Tab    any // for the tab
@@ -101,40 +104,37 @@ func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, 
 // whose tab is that of page.
 func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status int, name, page string, site store.Site, notice, tab any) error {
 	view := siteView{Site: site, Page: page, Notice: notice, Tab: tab}
-	if site.Spec.PHP != nil {
-		view.Unsupported = unsupported(site.Spec.PHP.Version, s.now())
-	}
 	troubles, err := s.siteTroubles(r.Context(), site)
 	view.Trouble, view.Unchecked = troubles[site.ID], err != nil
 	if site.Status() == store.SiteAttention && site.Creating() && s.absent(r.Context(), site.Spec.Domain) {
 		if last, err := s.backupOfMissing(r.Context(), site.Spec.Domain); err == nil && !last.IsZero() {
-			view.Earlier = fmt.Sprintf("There are backups of a site with this name, the last one from %s. To try again creates an empty one, whose backups take their place day by day.", backupTime(last))
+			view.Earlier = texts.Of("site_blocks.earlier", "time", last)
 		}
 	}
 	view.NotTaken = notTaken(r.Context(), site)
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
 		view.Wait = waitURL(site)
 	}
-	return s.render(w, r, status, name, siteTitle(name, page)+" · "+site.Spec.Domain.String(), view)
+	return s.render(w, r, status, name, texts.Of("site_blocks.title", "page", siteTitle(name, page), "site", site.Spec.Domain), view)
 }
 
 // siteTitle tells the pages of a site from each other in the tabs and the history of a browser. page
 // is that of the tab, and name the one that is shown.
-func siteTitle(name, page string) string {
+func siteTitle(name, page string) texts.Text {
 	switch name {
 	case "sites_cron_job":
-		return "Cron job"
+		return texts.Of("site_blocks.page_cron_job")
 	case "sites_cron_output":
-		return "Output of a cron job"
+		return texts.Of("site_blocks.page_cron_output")
 	case "sites_program":
-		return "Program"
+		return texts.Of("site_blocks.page_program")
 	}
 	for _, tab := range siteTabs {
 		if tab.Page == page {
 			return tab.Label
 		}
 	}
-	return "Site"
+	return texts.Of("site_blocks.page_site")
 }
 
 // versionOf returns the version of the site that the form of a request was made
@@ -192,8 +192,7 @@ func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op, title strin
 		if err != nil {
 			return err
 		}
-		return s.renderOverview(w, r, http.StatusConflict, now,
-			"This site was changed meanwhile, so nothing was done. Look at it as it is now before you try again.")
+		return s.renderOverview(w, r, http.StatusConflict, now, texts.Of("sites_show.site_changed"))
 	case err != nil:
 		s.audit(r, visitOf(r).session.Login, op, title, "not queued")
 		return err
@@ -215,7 +214,7 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 	}
 	old := map[string]bool{} // versions without security fixes
 	for _, v := range ident.PHPVersions() {
-		old[v.String()] = unsupported(v, s.now()) != ""
+		old[v.String()] = unsupported(v, s.now())
 	}
 	troubles, err := s.siteTroubles(r.Context(), sites...)
 	return s.render(w, r, http.StatusOK, "sites_list", texts.Of("sites_list.title"), struct {
@@ -231,9 +230,10 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 // siteTrouble is what an owner has to know at once about a site on the server.
 type siteTrouble struct {
 	statusLabel
-	Key               string // one of status.Keys
-	Kind, Title, Text string // of the warning on the first page
-	Missing           bool   // the server does not have the site any more
+	Key         string // one of status.Keys
+	Kind        string // of the warning on the first page
+	Title, Text texts.Text
+	Missing     bool // the server does not have the site any more
 }
 
 // siteTroubles asks the agent about all sites at once and returns those of these that are not as they
@@ -277,27 +277,27 @@ func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble
 			continue
 		}
 		name := site.Spec.Domain.String()
-		trouble := func(key, kind string, label texts.Text, title, text string) {
+		trouble := func(key, kind string, label, title, text texts.Text) {
 			class := map[string]string{"danger": "status-red", "warning": "status-orange"}[kind]
 			troubles[site.ID] = &siteTrouble{statusLabel{label, class}, key, kind, title, text, !there}
 		}
 		switch {
 		case !there:
-			trouble("site-missing", "danger", texts.Of("common.site_missing"), name+" is not on this server any more", "Nobody reaches it here. Somebody may have deleted it on the server. Its page says how to have it back, and can delete it here as well.")
+			trouble("site-missing", "danger", texts.Of("common.site_missing"), texts.Of("warnings.site_missing", "site", name), texts.Of("warnings.site_missing_text"))
 		case state.State == api.SiteNoFiles:
-			trouble("site-damaged", "danger", texts.Of("common.site_no_files"), "The files of "+name+" are gone", "The directory "+path.Join(api.WebDir, name)+" is not there any more, so visitors get an error. The page of the site says how to bring it back.")
+			trouble("site-damaged", "danger", texts.Of("common.site_no_files"), texts.Of("warnings.site_no_files", "site", name), texts.Of("warnings.site_no_files_text", "path", path.Join(api.WebDir, name)))
 		case state.State == api.SiteNoUser:
-			trouble("site-damaged", "danger", texts.Of("common.site_no_user"), "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs and programs can run without it. Apply the site again: that creates the user again.")
+			trouble("site-damaged", "danger", texts.Of("common.site_no_user"), texts.Of("warnings.site_no_user", "site", name), texts.Of("warnings.site_no_user_text"))
 		case state.State == api.SiteIncomplete:
-			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), name+" was not completely created", "Apply its settings again on its page, or delete it.")
+			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), texts.Of("warnings.site_incomplete", "site", name), texts.Of("warnings.site_incomplete_text"))
 		case state.State == api.SiteCutOff:
-			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), "The last change of "+name+" is not finished", "Its page says why. To apply its settings again there finishes it.")
+			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), texts.Of("warnings.site_cut_off", "site", name), texts.Of("warnings.site_cut_off_text"))
 		case state.State == api.SiteDeletion:
-			trouble("site-unfinished", "danger", texts.Of("common.site_not_deleted"), "The deletion of "+name+" was cut off", "Delete it again on its page to finish that.")
+			trouble("site-unfinished", "danger", texts.Of("common.site_not_deleted"), texts.Of("warnings.site_deletion", "site", name), texts.Of("warnings.site_deletion_text"))
 		case state.State == api.SiteRestoring:
-			trouble("site-unfinished", "danger", texts.Of("common.site_being_restored"), "A restore of "+name+" was cut off", state.Text)
+			trouble("site-unfinished", "danger", texts.Of("common.site_being_restored"), texts.Of("warnings.site_restoring", "site", name), texts.Verbatim(state.Text))
 		case state.State == api.SiteUnknown:
-			trouble("site-unknown", "warning", texts.Of("common.site_unknown"), "It is not known how "+name+" is", "A record of it on the server cannot be read. "+inAgentLog)
+			trouble("site-unknown", "warning", texts.Of("common.site_unknown"), texts.Of("warnings.site_unknown", "site", name), texts.Sentences(texts.Of("warnings.site_unknown_text"), inAgentLog))
 		}
 	}
 	return troubles, nil
@@ -336,13 +336,13 @@ func (s *server) waitForSites(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) newSitePage(w http.ResponseWriter, r *http.Request) error {
-	form := siteForm{New: true, WWW: true, Kind: defaultKind, PublicDir: defaultPublicDir, LaravelDir: defaultLaravelDir, CannotClose: whyNotClosed(s.serverNow(r.Context()))}
+	form := siteForm{New: true, WWW: true, Kind: defaultKind, PublicDir: defaultPublicDir, LaravelDir: defaultLaravelDir, CannotClose: notClosable(s.serverNow(r.Context()))}
 	s.offerPHP(r.Context(), &form)
 	return s.renderNewSite(w, r, http.StatusOK, form)
 }
 
 func (s *server) renderNewSite(w http.ResponseWriter, r *http.Request, status int, form siteForm) error {
-	return s.render(w, r, status, "sites_new", "Add a site", form)
+	return s.render(w, r, status, "sites_new", texts.Of("sites_new.title"), form)
 }
 
 // newSiteWWW returns the part of the form for a new site that depends on the
@@ -355,7 +355,7 @@ func (s *server) newSiteWWW(w http.ResponseWriter, r *http.Request) error {
 func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm, spec api.SiteSpec, ok bool, err error) {
 	form = readSiteForm(r.PostForm)
 	server := s.serverNow(r.Context())
-	form.New, form.CannotClose = true, whyNotClosed(server)
+	form.New, form.CannotClose = true, notClosable(server)
 	s.offerPHP(r.Context(), &form)
 	spec = api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
 	if !form.fill(&spec) || !acceptNames(server, &form, spec) || !s.acceptTarget(r.Context(), &form, spec, nil) || !s.acceptTakeover(r.Context(), &form, spec) {
@@ -383,19 +383,22 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		return "", false, err
 	}
 	var does []string
-	network, kept := api.NetworkSpec{Closed: form.CannotClose == ""}, false
+	add := func(note string, sentences ...texts.Text) { does = append(does, inQuestion(sentences...)+note) }
+	network, kept := api.NetworkSpec{Closed: form.CannotClose == nil}, false
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
 	switch {
 	case err != nil:
 		visitOf(r).takesOver = true
-		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
+		add("", texts.Of("sites_new.ask_maybe_there", "reason", aboutAgent(err), "site", spec.Domain))
 	case state.Exists:
 		visitOf(r).takesOver = true
-		does = append(does, s.takeover(r.Context(), spec))
+		does = append(does, s.takeover(r.Context(), spec)...)
 		if present, err := s.recordOf(r.Context(), store.Site{Spec: spec}); err == nil && present != nil {
 			network, kept = present.Network, true
 			does = append(does, differences(*present, spec)...)
-			does = append(does, s.opensForVisitors(r.Context(), store.Site{Spec: spec}, spec, does, func(*api.SiteSpec) {})...)
+			does = append(does, s.programsRestart(r.Context(), *present, spec)...)
+			opens, _ := s.opensForVisitors(r.Context(), store.Site{Spec: spec}, spec, does, func(*api.SiteSpec) {})
+			does = append(does, opens...)
 		}
 	default:
 		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
@@ -405,20 +408,21 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 	if spec.Proxy != nil && !slices.Contains(does, proxyQuestion(spec)) {
 		does = append(does, proxyQuestion(spec))
 	}
+	note := applicationNote(spec)
 	switch takesOver := visitOf(r).takesOver; {
 	case kept:
-		does = append(does, "What it reaches in the network stays: "+networkNamed(network)+applicationNote(spec))
-		if network.Closed && form.CannotClose != "" {
-			does = append(does, form.CannotClose+" Until that is repaired, the site cannot be taken over.")
+		add(note, texts.Of("sites_new.ask_network_stays", "network", networkNamed(network)))
+		if network.Closed && form.CannotClose != nil {
+			add("", texts.Of("sites_new.ask_not_closable", "why", form.CannotClose))
 		}
 	case !network.Closed && takesOver:
-		does = append(does, form.CannotClose+" So the network of "+spec.Domain.String()+" is open then, also if it was closed: "+opensEverything+applicationNote(spec))
+		add(note, form.CannotClose, texts.Of("sites_new.ask_open_also", "site", spec.Domain))
 	case !network.Closed:
-		does = append(does, form.CannotClose+" So the network of "+spec.Domain.String()+" is open: "+opensEverything+applicationNote(spec))
+		add(note, form.CannotClose, texts.Of("sites_new.ask_open", "site", spec.Domain))
 	case takesOver:
-		does = append(does, networkTaken+applicationNote(spec))
+		add(note, texts.Of("sites_new.ask_network_not_known"))
 	case spec.Proxy != nil:
-		does = append(does, "The network of the site is closed."+applicationNote(spec))
+		add(note, texts.Of("sites_new.ask_closed"))
 	}
 	visitOf(r).network = &network
 	if len(does) == 0 {
@@ -432,13 +436,12 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 func (s *server) earlierBackups(ctx context.Context, domain ident.Domain) string {
 	last, err := s.backupOfMissing(ctx, domain)
 	if err != nil {
-		return fmt.Sprintf("%s It is therefore not known whether there are backups of a site %s, for example of a server that was lost. If there are, those of the new site take their place day by day.", agentProblem(err), domain)
+		return inQuestion(texts.Of("sites_new.ask_maybe_backups", "reason", aboutAgent(err), "site", domain))
 	}
 	if last.IsZero() {
 		return ""
 	}
-	return fmt.Sprintf("There are backups of a site %s that is not on this server any more, the last one from %s. This creates a new site without its files and databases, and the backups of the new site take the place of the old ones day by day. "+
-		"To have the old site back, do not create it here, but restore it on the page Backups.", domain, backupTime(last))
+	return inQuestion(texts.Of("sites_new.ask_backups", "site", domain, "time", last), texts.Of("sites_new.ask_backups_instead"))
 }
 
 // backupOfMissing returns the time of the last backup of a site that is not on the server, or the
@@ -452,37 +455,31 @@ func (s *server) backupOfMissing(ctx context.Context, domain ident.Domain) (last
 }
 
 // takeover says what it means to create a site that the server has already.
-func (s *server) takeover(ctx context.Context, spec api.SiteSpec) string {
+func (s *server) takeover(ctx context.Context, spec api.SiteSpec) []string {
 	cron, keys, err := s.belongings(ctx, spec.Domain)
 	databases, databasesErr := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: spec.Domain})
-	has := fmt.Sprintf("It keeps its files, %s, %s and %s.", counted(len(databases.Databases), "database"), counted(cron, "cron job"), counted(keys, "SSH key"))
+	has := texts.Of("sites_new.ask_keeps", "what", []texts.Text{texts.Of("sites_new.its_files"), texts.Of("sites_show.databases", "n", len(databases.Databases)),
+		texts.Of("sites_settings.n_cron", "n", cron), texts.Of("sites_settings.n_keys", "n", keys)})
 	if err != nil || databasesErr != nil {
-		has = "It keeps its files, databases, cron jobs and SSH keys, which could not be counted right now."
+		has = texts.Of("sites_new.ask_keeps_all")
 	}
+	sentences := []texts.Text{texts.Of("sites_new.ask_there", "site", spec.Domain), has}
 	if redis, err := s.redisStatusOf(ctx, spec.Domain); err != nil || len(redis.Instances) > 0 {
-		has += " Any Redis that it has stays as well, and the tab Redis offers to take it over."
+		sentences = append(sentences, texts.Of("sites_new.ask_keeps_redis"))
 	}
 	if n, err := s.programsOnServer(ctx, spec.Domain); err != nil || n > 0 {
-		has += " Any programs that it has go on running, and the tab Programs offers to take them over."
+		sentences = append(sentences, texts.Of("sites_new.ask_keeps_programs"))
 	}
-	return fmt.Sprintf("The server has a site %s already, which the panel does not know, for example because the panel was installed again. This takes it over. %s\n"+
-		"Its settings, such as its kind, public directory, PHP version, other names, redirects, password and certificate, are replaced by those of this form, and what the form does not have is reset.", spec.Domain, has)
+	return []string{inQuestion(sentences...), inQuestion(texts.Of("sites_new.ask_replaced"))}
 }
-
-// networkTaken is for a site that is taken over and gets a closed network, because it is not known what it reaches now.
-const networkTaken = "It is not known what it reaches in the network now. Its network is closed then: what it needs on this server or in a private network besides its databases and the websites, you allow on its tab Network."
 
 // networkNamed says what a site has, for a question that does not change it.
-func networkNamed(network api.NetworkSpec) string {
-	text := "its network is " + networkInShort(network)
+func networkNamed(network api.NetworkSpec) texts.Text {
 	if network.Closed {
-		return text + "."
+		return texts.Of("sites_new.network_closed", "network", networkSettings(network))
 	}
-	return text + ": " + opensEverything + " You can close it on its tab Network afterwards."
+	return texts.Of("sites_new.network_open", "network", networkSettings(network))
 }
-
-// opensEverything is what an open network means, for a question.
-const opensEverything = "the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords."
 
 // serverNow asks the agent how the server is, and returns nil without an answer.
 func (s *server) serverNow(ctx context.Context) *api.ServerStatus {
@@ -538,11 +535,16 @@ func counted(n int, what string) string {
 
 // proxyQuestion says what a proxy does with the requests for a site.
 func proxyQuestion(spec api.SiteSpec) string {
-	text := fmt.Sprintf("All requests for %s, with the passwords and cookies in them, are passed on to %s. If that is inside of this server or its network, visitors get to a program that they may not reach otherwise.", spec.Domain, spec.Proxy)
-	if spec.AnyCertificate {
-		text += " Its certificate is not checked, so whoever gets in between can read and change everything."
+	sentences := []texts.Text{texts.Of("sites_settings.ask_proxy", "site", spec.Domain, "target", spec.Proxy)}
+	if target, err := url.Parse(spec.Proxy.String()); err == nil && target.Hostname() != "localhost" {
+		if _, err := netip.ParseAddr(target.Hostname()); err != nil {
+			sentences = append(sentences, texts.Of("sites_settings.ask_proxy_name", "name", target.Hostname()))
+		}
 	}
-	return text
+	if spec.AnyCertificate {
+		sentences = append(sentences, texts.Of("sites_settings.ask_proxy_any"))
+	}
+	return inQuestion(sentences...)
 }
 
 // createSite runs after prepareCreation.
@@ -592,32 +594,18 @@ func (s *server) unlistedSites(w http.ResponseWriter, r *http.Request) error {
 	return s.renderBlock(w, "sites_list", "unlisted-sites", unlisted)
 }
 
-func (s *server) sitePage(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	return s.renderOverview(w, r, http.StatusOK, site, "")
-}
-
-func (s *server) renderOverview(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string) error {
-	return s.renderSite(w, r, status, "sites_show", site, notice, struct{ Dir, Public, Logs string }{
-		Dir:    path.Join(api.WebDir, site.Spec.Domain.String()),
-		Public: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()),
-		Logs:   path.Join(api.SiteLogDir, site.Spec.Domain.String()),
-	})
-}
-
-// serverState is how a site looks on the server, for the "server-state" block.
+// serverState is how a site looks on the server, for the "server-state" block. Its Redis, its programs and whatever else has
+// a tab of its own are not among that, see siteOverview.
 type serverState struct {
-	Label, Class string // as for the status of a job
-	Text         string
-	Drift        []string
-	Warnings     []string    // see api.SiteState
-	Repair       *store.Site // to apply again, nil if that would not help
-	ByHand       bool        // Repair replaces what somebody has changed
-	Next         *nextSteps  // of a site without files, else nil
-	Missing      *missingSite
+	statusLabel
+	Text     []texts.Text // sentences
+	Others   bool         // the server has other settings than the panel
+	Drift    []string
+	Warnings []string    // see api.SiteState
+	Repair   *store.Site // to apply again, nil if that would not help
+	ByHand   bool        // Repair replaces what somebody has changed
+	Next     *nextSteps  // of a site without files, else nil
+	Missing  *missingSite
 }
 
 // missingSite is one that the server does not have any more.
@@ -659,98 +647,73 @@ func siteSettled(site store.Site) bool {
 	return site.Status() == store.SiteActive || site.Status() == store.SiteDisabled
 }
 
-// describeState says how a site is on the server, from what the agent has answered. Its Redis and its programs are
-// not among that.
+func nextStepsOf(site store.Site) *nextSteps {
+	next := &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil, Closed: site.Spec.Network.Closed && site.Spec.PHP != nil}
+	if next.Laravel = site.Spec.PHP != nil && site.Spec.PHP.Preset == api.PresetLaravel && site.Spec.PublicDir.String() != ""; next.Laravel {
+		next.Dir = path.Dir(next.Dir)
+	}
+	return next
+}
+
+// describeState says how a site is on the server, from what the agent has answered. The status report goes by it as well.
 func (s *server) describeState(ctx context.Context, site store.Site, state api.SiteState, err error) serverState {
-	view := serverState{Class: "status-orange", Repair: &site}
-	settled := siteSettled(site)
+	const red, orange, green, blue, gray = "status-red", "status-orange", "status-green", "status-blue", "status-secondary"
+	view := serverState{}
+	is := func(label texts.Text, class string, says ...texts.Text) {
+		view.statusLabel, view.Text = statusLabel{label, class}, says
+	}
+	changed, before, settled := texts.Of("sites_show.changed"), texts.Of("sites_show.as_before"), siteSettled(site)
 	switch {
 	case err != nil:
-		view = serverState{Label: "Unknown", Class: "status-secondary", Text: agentProblem(err)}
+		is(texts.Of("sites_show.not_known"), gray, aboutAgent(err))
 	case state.Busy:
-		view = serverState{Label: "Working", Class: "status-blue", Text: "The site is being changed right now."}
+		is(texts.Of("common.site_working"), blue, texts.Of("sites_show.busy"))
 	case state.Attention != "":
-		view.Label, view.Text = "Needs attention", state.Attention
+		is(texts.Of("common.site_attention"), orange, texts.Verbatim(state.Attention))
+		view.Repair = &site
 	case !state.Exists:
-		view = serverState{Label: "Missing", Class: "status-orange", Text: "The site does not exist on the server."}
+		is(texts.Of("sites_show.missing"), orange, texts.Of("sites_show.not_there"))
 		if site.Creating() {
 			break // the header says what to do
 		}
 		// Whatever would apply the settings creates an empty site, see lockReason.
-		view.Class, view.Missing = "status-red", &missingSite{Site: site}
+		view.Class, view.Missing = red, &missingSite{Site: site}
 		switch last, err := s.backupOfMissing(ctx, site.Spec.Domain); {
 		case err != nil:
-			view.Text += " It is not known whether there are backups of it, from which it could be restored: " + agentProblem(err)
+			view.Text = append(view.Text, texts.Of("sites_show.backups_not_known", "reason", aboutAgent(err)))
 		case last.IsZero():
-			view.Text += " There is no backup of it, so it cannot be restored."
+			view.Text = append(view.Text, texts.Of("sites_show.no_backup"))
 		default:
-			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. One of them brings it back with its files, databases, settings, cron jobs, programs and SSH keys.", backupTime(last))
-			view.Missing.Backups = true
+			view.Text, view.Missing.Backups = append(view.Text, texts.Of("sites_show.some_backups", "time", last)), true
 		}
-	case notTaken(ctx, site) != "":
-		view = serverState{Label: "Not taken over", Class: "status-orange", Text: notTaken(ctx, site)}
+	case notTaken(ctx, site) != nil:
+		is(texts.Of("sites_show.not_taken"), orange, notTaken(ctx, site))
 	case awaitsSettings(site):
-		view = serverState{Label: "Restored", Class: "status-orange", Text: withoutSettings(ctx, site.Spec.Domain)}
+		is(texts.Of("sites_show.restored"), orange, withoutSettings(ctx, site.Spec.Domain))
 	case len(state.Drift) > 0:
-		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
+		is(changed, orange, texts.Of("sites_show.drift"))
+		view.Drift, view.Repair = state.Drift, &site
 	// Somebody may have deleted the site on the server and restored an older backup of it.
 	case settled && state.Applied != "" && state.Applied != site.Spec.Fingerprint():
-		view.Label, view.Text = "Changed", "The server has other settings for this site than the panel, most likely because somebody has restored it on the server. So what the panel shows here and under Settings, PHP, Certificate, Access and Network is not in force. Apply the settings again to use those of the panel."
+		is(changed, orange, texts.Of("sites_show.other_settings"))
+		view.Others, view.Repair = true, &site
 	case site.Job.Status == store.JobInterrupted:
 		// The agent knows only what it applied last, not the present settings.
-		view = serverState{Label: "In order", Class: "status-green", Text: "The site is complete. It may or may not have the changes of the job that was cut off."}
+		is(before, gray, texts.Of("sites_show.maybe_changed"))
 	case !settled && site.Job.Op == api.OpSiteApply && state.Applied != "" && state.Applied == site.Spec.Fingerprint():
-		view = serverState{Label: "Not complete", Class: "status-orange", Text: "The server has the settings that the panel shows, but the job has failed. The job says what is missing."}
+		is(texts.Of("sites_show.not_complete"), orange, texts.Of("sites_show.end_failed"))
 	case !settled:
-		view = serverState{Label: "In order", Class: "status-green", Text: "The site still is as it was before the job that failed."}
+		is(before, gray, texts.Of("sites_show.unchanged"))
 	default:
-		view = serverState{Label: "In order", Class: "status-green", Text: "The server matches the settings."}
+		is(texts.Of("sites_show.in_order"), green, texts.Of("sites_show.matches"))
 	}
 	return view
-}
-
-// siteOnServer asks the agent about a site. The overview loads it separately,
-// because the agent may take its time.
-func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	settled := siteSettled(site)
-	view := s.describeState(r.Context(), site, state, err)
-	if !settled {
-		view.Repair = nil // the header says what to do
-	}
-	view.ByHand = view.Repair != nil && len(state.ByHand) > 0
-	if view.Warnings = state.Warnings; err == nil && state.Exists && !state.Busy { // meanwhile everything can be different
-		warnings, differences := s.redisNotes(r.Context(), site)
-		more, others := s.programNotes(r.Context(), site)
-		warnings, differences = append(warnings, more...), append(differences, others...)
-		view.Warnings = append(view.Warnings, warnings...)
-		if len(differences) > 0 && view.Class == "status-green" {
-			// To apply the site again would not change that.
-			view = serverState{Label: "Changed", Class: "status-orange", Text: "This is not as the panel shows it:", Drift: differences, Warnings: view.Warnings}
-		} else {
-			view.Warnings = append(view.Warnings, differences...)
-		}
-	}
-	if len(view.Warnings) > 0 && view.Class == "status-green" {
-		view.Label, view.Class = view.Label+", with a warning", "status-orange"
-	}
-	if err == nil && state.Empty && state.Exists && state.Attention == "" && settled {
-		view.Next = &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil, Closed: site.Spec.Network.Closed && site.Spec.PHP != nil}
-		if view.Next.Laravel = site.Spec.PHP != nil && site.Spec.PHP.Preset == api.PresetLaravel && site.Spec.PublicDir.String() != ""; view.Next.Laravel {
-			view.Next.Dir = path.Dir(view.Next.Dir)
-		}
-	}
-	return s.renderBlock(w, "sites_show", "server-state", view)
 }
 
 type changedFiles struct {
 	Domain  ident.Domain
 	Files   []string
-	Problem string // why they are not known
+	Problem texts.Text // why they are not known
 }
 
 // changedByHand is a part of the pages whose forms apply a site. It names the files that
@@ -763,9 +726,9 @@ func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
 	view := changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}
 	if err != nil {
-		view.Problem = agentProblem(err)
+		view.Problem = aboutAgent(err)
 	}
-	return s.renderBlock(w, "sites_settings", "changed-by-hand", view)
+	return s.renderBlock(w, "sites_show", "changed-by-hand", view)
 }
 
 func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error {
@@ -773,19 +736,18 @@ func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	return s.renderSettings(w, r, http.StatusOK, site, "", s.settingsOf(r, site))
+	return s.renderSettings(w, r, http.StatusOK, site, nil, s.settingsOf(r, site))
 }
-
-// busyNotice answers a form that was sent while a job of the site runs.
-const busyNotice = "A job of this site has not ended yet, so nothing was saved. Send the form again once it has."
 
 type siteSettings struct {
 	Form        siteForm
-	Resend      bool   // the form can be sent again although a job runs
-	Locked      string // why the form cannot be used, see lockReason
-	DeleteError string // about the domain that confirms a deletion
-	Deletion    string // what it does
-	NamePattern string // of the domain that confirms a deletion, for the browser
+	Resend      bool       // the form can be sent again although a job runs
+	Locked      texts.Text // why the form cannot be used, see lockReason
+	OffOnly     bool       // Locked, but the site can still be turned off, and the form has nothing else
+	DeleteError texts.Text // about the domain that confirms a deletion, or nil
+	Absent      bool       // the server does not have the site, so there is nothing to delete but what the panel has
+	OldPHP      texts.Text // the version gets no security fixes any more, or nil
+	NamePattern string     // of the domain that confirms a deletion, for the browser
 }
 
 func (s *server) settingsOf(r *http.Request, site store.Site) siteSettings {
@@ -794,9 +756,29 @@ func (s *server) settingsOf(r *http.Request, site store.Site) siteSettings {
 	return siteSettings{Form: form}
 }
 
-func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, settings siteSettings) error {
-	settings.Locked = s.lockReason(r.Context(), site)
-	settings.Deletion = s.deletionOf(r.Context(), site)
+// Off says beside the box what it does to turn the site off, because no question does.
+func (siteSettings) Off(site store.Site) texts.Text {
+	keys := sitePathOf(site) + "/ssh"
+	switch {
+	case site.Spec.PHP != nil:
+		return texts.Of("sites_settings.off", "ssh", keys)
+	case site.Spec.Proxy != nil:
+		return texts.Of("sites_settings.off_proxy", "ssh", keys)
+	}
+	return texts.Of("sites_settings.off_static", "ssh", keys)
+}
+
+// DeletionOpen reports whether the form for the deletion is unfolded: it comes back, or it is the only one that can be used.
+func (s siteSettings) DeletionOpen() bool { return s.DeleteError != nil || s.Locked != nil }
+
+func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, settings siteSettings) error {
+	var unsure bool
+	settings.Locked, unsure = s.lockOf(r.Context(), site)
+	settings.OffOnly = unsure && site.Spec.Enabled
+	settings.Absent = s.absent(r.Context(), site.Spec.Domain)
+	if php := site.Spec.PHP; php != nil && unsupported(php.Version, s.now()) {
+		settings.OldPHP = texts.Of("sites_settings.old_php", "version", texts.Of("sites_php.version", "version", php.Version), "day", texts.Day(php.Version.EOL()))
+	}
 	settings.NamePattern = `\s*` + regexp.QuoteMeta(site.Spec.Domain.String()) + `\s*`
 	return s.renderSite(w, r, status, "sites_settings", site, notice, settings)
 }
@@ -810,40 +792,46 @@ func (s *server) renderChangedSettings(w http.ResponseWriter, r *http.Request, t
 		return err
 	}
 	settings := s.settingsOf(r, site)
-	notice := "This site was changed meanwhile, so nothing was done. These are its current settings."
+	notice := texts.Of("sites_settings.changed")
 	if typed != nil {
 		settings.Form.noteDifferences(*typed)
-		notice = "This site was changed meanwhile, so nothing was saved. These are its current settings, with a note where your form had something else."
+		notice = texts.Of("sites_settings.changed_typed")
 	}
 	return s.renderSettings(w, r, http.StatusConflict, site, notice, settings)
 }
 
-// lockReason says why a site can only be deleted, or returns "". Its deletion may
+// lockReason says why a site can only be deleted, or returns nil. Its deletion may
 // have begun and not finished, which only the agent knows. A deletion that was
 // refused at its start changes nothing.
-func (s *server) lockReason(ctx context.Context, site store.Site) string {
+func (s *server) lockReason(ctx context.Context, site store.Site) texts.Text {
+	reason, _ := s.lockOf(ctx, site)
+	return reason
+}
+
+// lockOf also reports whether it is only that the agent does not tell whether the deletion has begun.
+func (s *server) lockOf(ctx context.Context, site store.Site) (reason texts.Text, unsure bool) {
 	if troubles, err := s.siteTroubles(ctx, site); err == nil && troubles[site.ID] != nil && troubles[site.ID].Missing {
 		// The agent looks again before it applies anything, see api.SiteApply.
-		return "The server does not have this site any more, so nothing about it can be changed. Its overview says how to have it back. You can also delete it here as well, or create it anew and empty."
+		return texts.Of("site_blocks.locked_missing", "overview", sitePathOf(site)), false
 	}
-	if reason := notTaken(ctx, site); reason != "" {
-		return reason
+	if reason := notTaken(ctx, site); reason != nil {
+		return reason, false
 	}
 	if awaitsSettings(site) {
-		return withoutSettings(ctx, site.Spec.Domain)
+		return withoutSettings(ctx, site.Spec.Domain), false
 	}
 	if site.Status() != store.SiteAttention {
-		return ""
+		return nil, false
 	}
 	deletion := site.Job.Op == api.OpSiteDelete
 	state, err := callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
 	switch {
 	case state.Deleting || deletion && state.Busy:
-		return "The deletion of this site has begun, so its settings cannot be changed any more. Delete it again to finish that."
+		return texts.Of("site_blocks.locked_deleting"), false
 	case err != nil && deletion:
-		return agentProblem(err) + " It is not known whether the deletion has begun, so the settings cannot be changed now."
+		return texts.Of("site_blocks.locked_not_known", "reason", aboutAgent(err)), true
 	}
-	return ""
+	return nil, false
 }
 
 // changedSite reads the form for the settings of a site. ok is false if it has answered.
@@ -852,17 +840,25 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 		return
 	}
 	form = readSiteForm(r.PostForm)
+	if !r.PostForm.Has("kind") { // see siteSettings.OffOnly
+		form = formOf(site.Spec)
+		form.Enabled = r.PostForm.Has("enabled")
+	}
 	switch {
 	case versionOf(r) != site.Version():
 		return site, form, spec, false, s.renderChangedSettings(w, r, &form)
 	case site.Status() == store.SiteWorking:
 		s.offerPHP(r.Context(), &form)
-		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, busyNotice, siteSettings{Form: form, Resend: true})
-	case s.lockReason(r.Context(), site) != "":
-		s.offerPHP(r.Context(), &form)
-		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, "", siteSettings{Form: form})
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), siteSettings{Form: form, Resend: true})
+	}
+	if spec = site.Spec; form.fill(&spec) && onlyTurnsOff(site.Spec, spec) && !s.deletionBegun(r.Context(), site) {
+		visitOf(r).asked = true // about nothing: see onlyTurnsOff
+		return site, form, spec, true, nil
 	}
 	s.offerPHP(r.Context(), &form)
+	if s.lockReason(r.Context(), site) != nil {
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, nil, siteSettings{Form: form})
+	}
 	spec = site.Spec
 	refused := !form.fill(&spec) || !s.acceptKind(r.Context(), &form, site, spec) || !acceptNames(s.serverNow(r.Context()), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
 	if !refused { // before somebody uses up a code for it
@@ -873,69 +869,170 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 		}
 	}
 	if refused {
-		return site, form, spec, false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form})
 	}
 	return site, form, spec, true, nil
 }
 
-// prepareChange checks everything about new settings except the code. That is needed for those
-// which show or run other files, lead the requests elsewhere, or bring a site back.
+// onlyTurnsOff reports whether a form does nothing but turn a site off. That is the emergency switch: it is done at once, without
+// a question and whatever the agent answers, or if it does not. What stops then stands beside the box. The job brings all
+// settings of the panel, also those with which the server is stricter, except for a wider network, which an SSH session could use
+// (updateSite). What opens by that is said, with a code, once the site is enabled (opensWhenEnabled). If the server does not have the site any more, the agent refuses the job.
+func onlyTurnsOff(before, after api.SiteSpec) bool {
+	was := after
+	was.Enabled = true
+	return before.Enabled && !after.Enabled && was.Fingerprint() == before.Fingerprint()
+}
+
+// deletionBegun reports whether nothing about a site can be changed any more, for certain: it is half deleted, or the panel does
+// not have its settings yet.
+func (s *server) deletionBegun(ctx context.Context, site store.Site) bool {
+	if notTaken(ctx, site) != nil || awaitsSettings(site) {
+		return true
+	}
+	if site.Status() != store.SiteAttention || site.Job.Op != api.OpSiteDelete {
+		return false
+	}
+	state, err := callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
+	return err == nil && (state.Deleting || state.Busy)
+}
+
+// prepareChange checks everything about new settings except the code, and says what they interrupt and open. A code is needed
+// for those which show or run other files, lead the requests elsewhere, or bring a site back.
 func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, _, spec, ok, err := s.changedSite(w, r)
 	if !ok {
 		return "", false, err
 	}
-	does := siteOpens(site.Spec, spec)
-	does = append(does, s.opensOnServer(r.Context(), site, spec, does)...)
-	if len(does) == 0 {
+	if onlyTurnsOff(site.Spec, spec) {
 		return "", true, nil
 	}
-	return "This changes " + spec.Domain.String() + ":\n" + strings.Join(does, "\n") + alsoChanges(otherChanges(site.Spec, spec)), true, nil
+	does := siteOpens(site.Spec, spec)
+	does = append(does, s.opensOnServer(r.Context(), site, spec, does)...)
+	visitOf(r).needsCode = len(does) > 0
+	rest := s.interrupts(r.Context(), site, spec)
+	switch {
+	case len(does)+len(rest) == 0:
+		return "", true, nil
+	case len(does) > 0 && len(rest) > 0:
+		rest = append([]string{inQuestion(texts.Of("sites_settings.ask_also"))}, rest...)
+	}
+	return strings.Join(slices.Concat([]string{inQuestion(texts.Of("sites_settings.ask_change", "site", spec.Domain))}, does, rest), "\n"), true, nil
+}
+
+// interrupts says what the job that brings these settings to the server interrupts or takes away there. The server can have others
+// than the panel, for example after a job that has failed, so what counts is what it has. What nobody has changed in the form
+// stands under a line of its own.
+func (s *server) interrupts(ctx context.Context, site store.Site, after api.SiteSpec) []string {
+	from := func(before api.SiteSpec) []string {
+		return append(otherChanges(before, after), s.programsRestart(ctx, before, after)...)
+	}
+	record, err := s.recordOf(ctx, site)
+	switch {
+	case record == nil && s.neverThere(ctx, site.Spec.Domain):
+		return from(site.Spec)
+	case record == nil:
+		reason := texts.Of("sites_access.now_not_told")
+		if err != nil {
+			reason = aboutAgent(err)
+		}
+		return append(from(site.Spec), point(texts.Of("sites_settings.rest_not_known", "reason", reason)))
+	}
+	there := from(*record)
+	if record.Fingerprint() == site.Spec.Fingerprint() {
+		return there
+	}
+	form := from(site.Spec)
+	more := slices.DeleteFunc(slices.Clone(there), func(line string) bool { return slices.Contains(form, line) })
+	lines := slices.DeleteFunc(there, func(line string) bool { return slices.Contains(more, line) })
+	if len(more) > 0 {
+		lines = append(append(lines, inQuestion(texts.Of("sites_settings.rest_there"))), more...)
+	}
+	return lines
 }
 
 // siteOpens says what a change of settings gives to visitors, or to whoever can put files into
 // the site, that they did not have before.
 func siteOpens(before, after api.SiteSpec) []string {
 	var does []string
-	if was, is := kindOf(before), kindOf(after); was != is {
-		does = append(does, fmt.Sprintf("It becomes %s instead of %s. Other files than before can be shown to visitors or run as programs.", texts.InEnglish(is.Label), texts.InEnglish(was.Label)))
+	add := func(text texts.Text) { does = append(does, inQuestion(text)) }
+	was, is := kindOf(before), kindOf(after)
+	if was != is {
+		add(texts.Of("sites_settings.ask_kind", "now", is.Label, "before", was.Label))
 	}
-	public := func(spec api.SiteSpec) string {
-		return path.Join(api.WebDir, spec.Domain.String(), spec.PublicDir.String())
+	shows := after.Kind != api.KindProxy && (before.Kind == api.KindProxy || before.PublicDir != after.PublicDir)
+	if shows {
+		add(texts.Of("sites_settings.ask_public", "dir", path.Join(api.WebDir, after.Domain.String(), after.PublicDir.String())))
 	}
-	if after.Kind != api.KindProxy && (before.Kind == api.KindProxy || before.PublicDir != after.PublicDir) {
-		does = append(does, "Everybody can see what is in "+public(after)+", which is the public directory from then on.")
+	if shows || was != is {
+		add(texts.Of("sites_settings.ask_files_stay"))
 	}
 	if after.Proxy != nil && (before.Proxy == nil || *before.Proxy != *after.Proxy || after.AnyCertificate && !before.AnyCertificate) {
 		does = append(does, proxyQuestion(after))
 	}
 	if after.Enabled && !before.Enabled {
-		does = append(does, "It is enabled: visitors reach it again, and its programs and enabled cron jobs run again. If it was disabled because somebody had broken in, clean it up first.")
+		add(texts.Of("sites_settings.ask_enabled"))
 	}
 	// Another site may have given it up a moment ago, without a code: then its visitors get to
 	// this one, with their cookies.
 	if added := newNames(before.Aliases, after.Aliases); len(added) > 0 {
-		does = append(does, fmt.Sprintf("It also answers for %s from then on. Whoever opens such a name gets this site, also if it belonged to another one before.", strings.Join(added, ", ")))
+		add(texts.Of("sites_settings.ask_names", "names", added))
 	}
 	return does
 }
 
-// otherChanges says what a change of settings does besides siteOpens.
-func otherChanges(before, after api.SiteSpec) string {
-	var changes []string
-	if gone := newNames(after.Aliases, before.Aliases); len(gone) > 0 {
-		changes = append(changes, "it does not answer for "+strings.Join(gone, ", ")+" any more")
+// programsRestart says which programs of a site restart because it gets another version of PHP. Those that are set apart do not.
+func (s *server) programsRestart(ctx context.Context, before, after api.SiteSpec) []string {
+	if before.PHP == nil || after.PHP == nil || before.PHP.Version == after.PHP.Version || !before.Enabled || !after.Enabled {
+		return nil
 	}
-	if before.PHP != nil && after.PHP != nil && before.PHP.Version != after.PHP.Version {
-		changes = append(changes, fmt.Sprintf("PHP %s instead of %s", after.PHP.Version, before.PHP.Version))
+	state, err := callAgent[api.ProgramsStatus](ctx, s, api.OpProgramsStatus, api.SiteRef{Domain: after.Domain})
+	if err != nil {
+		return []string{point(texts.Of("sites_settings.rest_any_programs"))}
+	}
+	var names []texts.Text
+	for _, one := range state.Programs {
+		if one.Enabled && !one.Apart {
+			names = append(names, texts.Verbatim(one.Name.String()))
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return []string{point(texts.Of("sites_settings.rest_programs", "programs", names))}
+}
+
+// otherChanges says what a change of settings interrupts or takes away, for which nobody needs a code, each as a point of a list.
+func otherChanges(before, after api.SiteSpec) (changes []string) {
+	add := func(text texts.Text) { changes = append(changes, point(text)) }
+	if gone := newNames(after.Aliases, before.Aliases); len(gone) > 0 {
+		add(texts.Of("sites_settings.rest_names", "names", gone))
+	}
+	switch goesOn := before.Enabled && after.Enabled; {
+	case before.PHP == nil:
+	case after.PHP == nil && goesOn:
+		add(texts.Of("sites_settings.rest_php_stops"))
+	case after.PHP == nil || before.PHP.Version == after.PHP.Version:
+	case goesOn:
+		add(texts.Of("sites_settings.rest_php", "now", after.PHP.Version, "before", before.PHP.Version))
+	default: // nothing of it runs
+		add(texts.Of("sites_settings.rest_php_off", "now", after.PHP.Version, "before", before.PHP.Version))
 	}
 	if before.AnyCertificate && !after.AnyCertificate && after.Proxy != nil && strings.HasPrefix(after.Proxy.String(), "https://") {
-		changes = append(changes, "the certificate of the target is checked")
+		add(texts.Of("sites_settings.rest_certificate"))
 	}
 	if before.Enabled && !after.Enabled {
-		changes = append(changes, "the site is disabled")
+		switch {
+		case before.PHP != nil:
+			add(texts.Of("sites_settings.rest_disabled"))
+		case before.Proxy != nil:
+			add(texts.Of("sites_settings.rest_disabled_proxy", "target", before.Proxy))
+		default:
+			add(texts.Of("sites_settings.rest_disabled_static"))
+		}
+		add(texts.Of("sites_settings.rest_keys_stay"))
 	}
-	return strings.Join(changes, "; ")
+	return changes
 }
 
 // newNames returns those of after that are not in before.
@@ -961,15 +1058,15 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 		return s.renderChangedSettings(w, r, &form)
 	}
 	if errors.Is(err, store.ErrHasRedis) { // since a moment ago
-		form.Errors["kind"] = kindWithRedis
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
+		form.Errors["kind"] = kindWithRedis()
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form})
 	}
 	if errors.Is(err, store.ErrHasPrograms) {
-		form.Errors["kind"] = kindWithPrograms
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
+		form.Errors["kind"] = kindWithPrograms()
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form})
 	}
 	if form.taken(err, spec) {
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form})
 	}
 	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
@@ -980,8 +1077,8 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if versionOf(r) == site.Version() && s.lockReason(r.Context(), site) != "" {
-		return s.renderSettings(w, r, http.StatusConflict, site, "", s.settingsOf(r, site))
+	if versionOf(r) == site.Version() && s.lockReason(r.Context(), site) != nil {
+		return s.renderSettings(w, r, http.StatusConflict, site, nil, s.settingsOf(r, site))
 	}
 	title := "Apply the settings of " + site.Spec.Domain.String()
 	site, err = s.updateSite(r, site, nil, title)
@@ -1002,29 +1099,29 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 	}
 	troubles, err := s.siteTroubles(r.Context(), site)
 	if err != nil {
-		return "", false, &statusError{http.StatusServiceUnavailable, "It is not known right now whether the server has this site, so nothing was done. Try again in a moment."}
+		return "", false, &statusError{http.StatusServiceUnavailable, texts.InEnglish(texts.Of("sites_settings.maybe_there"))}
 	}
 	if trouble := troubles[site.ID]; trouble == nil || !trouble.Missing {
-		return "", false, s.renderOverview(w, r, http.StatusConflict, site, "The server has this site, so it was not created anew.")
+		return "", false, s.renderOverview(w, r, http.StatusConflict, site, texts.Of("sites_show.site_is_there"))
 	}
 	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
-		return "", false, s.renderOverview(w, r, http.StatusConflict, site, texts.InEnglish(restoreGoesOnNotice))
+		return "", false, s.renderOverview(w, r, http.StatusConflict, site, restoreGoesOnNotice)
 	}
-	listed := []string{"cron jobs", "SSH keys"}
+	listed := []texts.Text{texts.Of("sites_settings.listed_cron"), texts.Of("sites_settings.listed_keys")}
 	if redis, err := s.Store.Redis(r.Context(), site.ID); err != nil {
 		return "", false, err
 	} else if len(redis.Instances) > 0 {
-		listed = append(listed, "Redis")
+		listed = append(listed, texts.Verbatim("Redis"))
 	}
 	if programs, err := s.Store.Programs(r.Context(), site.ID); err != nil {
 		return "", false, err
 	} else if len(programs.Programs) > 0 {
-		listed = append(listed, "programs")
+		listed = append(listed, texts.Of("sites_settings.listed_programs"))
 	}
-	description = fmt.Sprintf("This creates %s anew on the server, with the settings that the panel has and without any files or databases. The %s that the panel still lists come back once you apply them on their tabs.", site.Spec.Domain, enumerate(listed))
-	description += "\nIt has the network that the panel has for it: " + networkNamed(site.Spec.Network) + applicationNote(site.Spec)
-	if why := whyNotClosed(s.serverNow(r.Context())); why != "" && site.Spec.Network.Closed {
-		description += " " + why + " Until that is repaired, the site cannot be created."
+	description = inQuestion(texts.Of("sites_settings.ask_recreate", "site", site.Spec.Domain, "listed", listed))
+	description += "\n" + inQuestion(texts.Of("sites_settings.ask_recreate_network", "network", networkNamed(site.Spec.Network))) + applicationNote(site.Spec)
+	if why := notClosable(s.serverNow(r.Context())); why != nil && site.Spec.Network.Closed {
+		description += " " + inQuestion(texts.Of("sites_settings.ask_not_closable", "why", why))
 	}
 	if backups := s.earlierBackups(r.Context(), site.Spec.Domain); backups != "" {
 		description += "\n" + backups
@@ -1043,10 +1140,8 @@ func (s *server) recreateSite(w http.ResponseWriter, r *http.Request) error {
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 
-// deletionField has what somebody has read about a deletion before he confirms it.
-const deletionField = "deletes"
-
-// prepareDeletion checks everything about a deletion except the code.
+// prepareDeletion checks everything about a deletion except the code, which the page with the question asks for: that has
+// everything that is lost, also what has come since the form was loaded.
 func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
@@ -1059,84 +1154,79 @@ func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (descri
 		return "", false, siteBusy()
 	}
 	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
-		return "", false, s.renderSettings(w, r, http.StatusConflict, site, texts.InEnglish(restoreGoesOnNotice), s.settingsOf(r, site))
+		return "", false, s.renderSettings(w, r, http.StatusConflict, site, restoreGoesOnNotice, s.settingsOf(r, site))
 	}
-	name := site.Spec.Domain.String()
-	if typed := strings.TrimSpace(r.PostForm.Get("confirm_domain")); !strings.EqualFold(typed, name) {
+	if typed := strings.TrimSpace(r.PostForm.Get("confirm_domain")); !strings.EqualFold(typed, site.Spec.Domain.String()) {
 		settings := s.settingsOf(r, site)
-		settings.DeleteError = fmt.Sprintf("Enter %s to delete this site.", name)
-		return "", false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", settings)
+		settings.DeleteError = texts.Of("sites_settings.enter_to_delete", "site", site.Spec.Domain)
+		return "", false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, settings)
 	}
-	// A new database changes no version of the site, but nobody has read its name yet.
-	description = s.deletionOf(r.Context(), site)
-	if r.PostForm.Has(deletionField) && r.PostForm.Get(deletionField) != description {
-		settings := s.settingsOf(r, site)
-		settings.DeleteError = "What this deletes has changed since you have read it. Read it again, and then confirm it."
-		return "", false, s.renderSettings(w, r, http.StatusConflict, site, "", settings)
-	}
-	r.PostForm.Set(deletionField, description)
-	return description, true, nil
+	return s.deletionOf(r.Context(), site), true, nil
 }
 
-// deletionOf says what the deletion of a site deletes.
+// deletionOf says what the deletion of a site deletes, and what stays.
 func (s *server) deletionOf(ctx context.Context, site store.Site) string {
 	if s.absent(ctx, site.Spec.Domain) {
-		listed := "the cron jobs and SSH keys that are listed here"
-		cron, cronErr := s.Store.CronJobs(ctx, site.ID)
-		keys, keysErr := s.Store.SSHKeys(ctx, site.ID)
-		if cronErr == nil && keysErr == nil {
-			all := []string{counted(len(cron.Jobs), "cron job"), counted(len(keys.Keys), "SSH key")}
-			if programs, err := s.Store.Programs(ctx, site.ID); err == nil && len(programs.Programs) > 0 {
-				all = append(all, counted(len(programs.Programs), "program"))
-			}
-			if redis, err := s.Store.Redis(ctx, site.ID); err == nil && len(redis.Instances) > 0 {
-				all = append(all, "the settings of its Redis")
-			}
-			listed = enumerate(all) + " that are listed here"
-		}
-		return fmt.Sprintf("The server does not have %s, so this only removes it from the panel, with %s. No backup is made. %s", site.Spec.Domain, listed, s.backupsLeft(ctx, site.Spec.Domain))
+		return inQuestion(texts.Of("sites_settings.ask_delete_absent", "site", site.Spec.Domain, "what", s.listedHere(ctx, site))) + "\n" + s.backupsLeft(ctx, site.Spec.Domain)
 	}
-	what := "its logs and its system user"
+	what := []texts.Text{texts.Of("sites_settings.ask_delete_logs"), texts.Of("sites_settings.ask_delete_user")}
 	list, err := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
-	var names []string
+	var names []texts.Text
 	for _, db := range list.Databases {
-		names = append(names, db.Name.String())
+		names = append(names, texts.Verbatim(db.Name.String()))
 	}
-	switch last := len(names) - 1; {
-	case err != nil:
-		what += ". Any databases it has are deleted too, but they cannot be listed right now"
-	case last == 0:
-		what = "its logs, its system user and its database " + names[0] + " with its user"
-	case last > 0:
-		what = "its logs, its system user and its databases " + strings.Join(names[:last], ", ") + " and " + names[last] + " with their users"
+	switch {
+	case len(names) == 1:
+		what = append(what, texts.Of("sites_settings.ask_delete_database", "name", names[0]))
+	case len(names) > 1:
+		what = append(what, texts.Of("sites_settings.ask_delete_databases", "names", names))
 	}
-	text := fmt.Sprintf("This deletes the site %s with all files in %s, %s.", site.Spec.Domain, path.Join(api.WebDir, site.Spec.Domain.String()), what)
-	return text + " " + s.alsoDeleted(ctx, site) + " " + s.afterDeletion(ctx, site)
+	sentences := []texts.Text{texts.Of("sites_settings.ask_delete", "site", site.Spec.Domain, "dir", path.Join(api.WebDir, site.Spec.Domain.String()), "what", what)}
+	if err != nil {
+		sentences = append(sentences, texts.Of("sites_settings.ask_delete_unlisted"))
+	}
+	return strings.Join([]string{inQuestion(sentences...), inQuestion(s.alsoDeleted(ctx, site)...), s.afterDeletion(ctx, site)}, "\n")
+}
+
+// listedHere names what the panel has of a site that the server does not have.
+func (s *server) listedHere(ctx context.Context, site store.Site) []texts.Text {
+	cron, cronErr := s.Store.CronJobs(ctx, site.ID)
+	keys, keysErr := s.Store.SSHKeys(ctx, site.ID)
+	if cronErr != nil || keysErr != nil {
+		return []texts.Text{texts.Of("sites_settings.the_lists")}
+	}
+	all := []texts.Text{texts.Of("sites_settings.n_cron", "n", len(cron.Jobs)), texts.Of("sites_settings.n_keys", "n", len(keys.Keys))}
+	if programs, err := s.Store.Programs(ctx, site.ID); err == nil && len(programs.Programs) > 0 {
+		all = append(all, texts.Of("sites_settings.n_programs", "n", len(programs.Programs)))
+	}
+	if redis, err := s.Store.Redis(ctx, site.ID); err == nil && len(redis.Instances) > 0 {
+		all = append(all, texts.Of("sites_settings.redis_settings"))
+	}
+	return all
 }
 
 // alsoDeleted names what else goes with a site.
-func (s *server) alsoDeleted(ctx context.Context, site store.Site) string {
+func (s *server) alsoDeleted(ctx context.Context, site store.Site) []texts.Text {
 	cron, keys, err := s.belongings(ctx, site.Spec.Domain)
 	tls, tlsErr := callAgent[api.TLSState](ctx, s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
-	text := fmt.Sprintf("It has %s and %s, which go as well, and so do its certificates.", counted(cron, "cron job"), counted(keys, "SSH key"))
 	if err != nil || tlsErr != nil {
-		return "Its cron jobs, programs, SSH keys, Redis and certificates go as well, also a certificate that you have uploaded, whose key you cannot get back from the panel."
+		return []texts.Text{texts.Of("sites_settings.ask_delete_any")}
+	}
+	goes := []texts.Text{texts.Of("sites_settings.ask_delete_has", "what", []texts.Text{texts.Of("sites_settings.n_cron", "n", cron), texts.Of("sites_settings.n_keys", "n", keys)})}
+	if tls.Uploaded != nil {
+		goes = append(goes, texts.Of("sites_settings.ask_delete_uploaded"))
 	}
 	if redis, err := s.redisNamesOf(ctx, site); err != nil || redis.Unknown && !redis.some() {
-		text += " Any Redis that it has goes with all of its data, which is in no backup."
+		goes = append(goes, texts.Of("sites_settings.ask_delete_any_redis"))
 	} else if redis.some() {
-		text += " Its Redis goes with all of its data, which is in no backup."
+		goes = append(goes, texts.Of("sites_settings.ask_delete_redis"))
 	}
-	const cutOff = " go as well, and what they do not finish within 30 seconds is cut off."
 	if programs, err := s.hasPrograms(ctx, site); err != nil || programs.unknown && !programs.some {
-		text += " Any programs that it has" + cutOff
+		goes = append(goes, texts.Of("sites_settings.ask_delete_any_programs"))
 	} else if programs.some {
-		text += " Its programs" + cutOff
+		goes = append(goes, texts.Of("sites_settings.ask_delete_programs"))
 	}
-	if tls.Uploaded != nil {
-		text += " One of them is the certificate that you have uploaded: you cannot get it or its key back from the panel."
-	}
-	return text
+	return goes
 }
 
 // deleteSite runs after prepareDeletion and with a valid code.
@@ -1160,20 +1250,18 @@ func (s *server) acceptKind(ctx context.Context, form *siteForm, site store.Site
 		return true
 	}
 	if redis, err := s.redisNamesOf(ctx, site); err == nil && redis.some() {
-		form.Errors["kind"] = kindWithRedis
+		form.Errors["kind"] = kindWithRedis()
 		return false
 	}
 	if programs, err := s.hasPrograms(ctx, site); err == nil && programs.some {
-		form.Errors["kind"] = kindWithPrograms
+		form.Errors["kind"] = kindWithPrograms()
 		return false
 	}
 	return true
 }
 
-const (
-	kindWithRedis    = "This site has Redis, which only sites with PHP can have. Remove it on the tab Redis first."
-	kindWithPrograms = "This site has programs, which only sites with PHP can have. Delete them on the tab Programs first."
-)
+func kindWithRedis() texts.Text    { return texts.Of("sites_settings.has_redis") }
+func kindWithPrograms() texts.Text { return texts.Of("sites_settings.has_programs") }
 
 // acceptTakeover is acceptKind for a site that the panel does not list. The server can have it already, and
 // without PHP there would be no tab on which its Redis can be removed, or its programs.
@@ -1181,13 +1269,12 @@ func (s *server) acceptTakeover(ctx context.Context, form *siteForm, spec api.Si
 	if spec.PHP != nil {
 		return true
 	}
-	const refusal = "The server has this site already, with %s, which only sites with PHP can have. Choose one with PHP. You can remove %s then and change the kind."
 	if redis, err := s.redisStatusOf(ctx, spec.Domain); err == nil && len(redis.Instances) > 0 {
-		form.Errors["kind"] = fmt.Sprintf(refusal, "Redis", "the Redis")
+		form.Errors["kind"] = texts.Of("sites_new.there_with_redis")
 		return false
 	}
 	if n, err := s.programsOnServer(ctx, spec.Domain); err == nil && n > 0 {
-		form.Errors["kind"] = fmt.Sprintf(refusal, "programs that run all the time", "them")
+		form.Errors["kind"] = texts.Of("sites_new.there_with_programs")
 		return false
 	}
 	return true
@@ -1199,7 +1286,7 @@ func acceptNames(server *api.ServerStatus, form *siteForm, spec api.SiteSpec) bo
 	if server == nil || server.Panel == (ident.Domain{}) || server.Panel != spec.Domain && !slices.Contains(spec.Aliases, server.Panel) {
 		return true
 	}
-	form.Errors[form.fieldOf(server.Panel, spec)] = server.Panel.String() + " is the domain of the panel, so no site can have it. To free it, give the panel another one. Run on the server: sudo simple-panel domain NAME"
+	form.Errors[form.fieldOf(server.Panel, spec)] = texts.Of("site_blocks.name_of_the_panel", "name", server.Panel)
 	return false
 }
 
@@ -1214,8 +1301,101 @@ func (s *server) acceptTarget(ctx context.Context, form *siteForm, spec api.Site
 	if err != nil || verdict.Refusal == "" {
 		return true
 	}
-	form.Errors["proxy"] = sentence(errors.New(verdict.Refusal))
+	form.Errors["proxy"] = texts.Verbatim(sentence(errors.New(verdict.Refusal)))
 	return false
+}
+
+// heard are the answers of the agent to one page of which several parts need the same, so that no part says something else than
+// another one because the server has changed between two questions.
+type heard struct {
+	ctx context.Context // that of the page: a question goes on although the part that has asked first has given up
+
+	mu       sync.Mutex
+	all      map[string]func() (json.RawMessage, error)
+	answered bool     // at least once, also with an error
+	took     []string // how long each question took, see timing
+}
+
+type heardKey struct{}
+
+// askingOnce makes callAgent ask each question only once, with the limits of the overview. It is only for a page that changes
+// nothing.
+func askingOnce(ctx context.Context) (context.Context, *heard) {
+	all := &heard{ctx: ctx, all: map[string]func() (json.RawMessage, error){}}
+	return context.WithValue(ctx, heardKey{}, all), all
+}
+
+// timing has how long each question took, as the header Server-Timing has it: a browser shows that beside the request.
+func (h *heard) timing() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return strings.Join(h.took, ", ")
+}
+
+func (h *heard) ask(s *server, op string, req any) (json.RawMessage, error) {
+	limit := s.agentTimeout
+	if longer, ok := s.overviewLimits[op]; ok {
+		limit = longer
+	}
+	ctx, cancel := context.WithTimeout(h.ctx, limit)
+	defer cancel()
+	began := time.Now()
+	answer, err := rpc.Call[any, json.RawMessage](ctx, s.Agent, op, req, nil)
+	var reported *rpc.Error
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.answered = h.answered || err == nil || errors.As(err, &reported)
+	h.took = append(h.took, fmt.Sprintf("%s;dur=%.1f", op, time.Since(began).Seconds()*1000))
+	return answer, err
+}
+
+// unheard notes for a part of a page why it has not got all answers.
+type unheard struct{ late, failed atomic.Bool }
+
+type unheardKey struct{}
+
+// note is called by several goroutines at once, so it never takes back what another one has found.
+func (u *unheard) note(err error) {
+	if isLateAnswer(err) {
+		u.late.Store(true)
+	} else {
+		u.failed.Store(true)
+	}
+}
+
+// onlyLate reports whether all that is missing was only not told in time: nothing has failed.
+func (u *unheard) onlyLate() bool { return u.late.Load() && !u.failed.Load() }
+
+// isLateAnswer reports whether the agent was there, and only took longer than a page waits.
+func isLateAnswer(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, rpc.ErrNotConnected)
+}
+
+func askOnce[Resp any](ctx context.Context, s *server, op string, req any) (resp Resp, err error) {
+	known, ok := ctx.Value(heardKey{}).(*heard)
+	if !ok {
+		return rpc.Call[any, Resp](ctx, s.Agent, op, req, nil)
+	}
+	question, err := json.Marshal(req)
+	if err != nil {
+		return resp, err
+	}
+	known.mu.Lock()
+	ask, ok := known.all[op+" "+string(question)]
+	if !ok {
+		ask = sync.OnceValues(func() (json.RawMessage, error) { return known.ask(s, op, req) })
+		known.all[op+" "+string(question)] = ask
+	}
+	known.mu.Unlock()
+	answer, err := ask()
+	if part, ok := ctx.Value(unheardKey{}).(*unheard); ok && err != nil {
+		part.note(err)
+	}
+	if err != nil {
+		return resp, err
+	}
+	err = json.Unmarshal(answer, &resp) // each part gets one of its own, which it can change
+	return resp, err
 }
 
 // callAgent asks the agent something for a page, which must not wait for long.
@@ -1235,21 +1415,21 @@ func callAgentWithin[Resp any](ctx context.Context, s *server, limit time.Durati
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	resp, err := rpc.Call[any, Resp](ctx, s.Agent, op, req, nil)
+	resp, err := askOnce[Resp](ctx, s, op, req)
 	if err != nil {
 		s.Log.Warn("no answer from the agent for a page", "op", op, "error", err)
 	}
 	return resp, err
 }
 
-// agentProblem explains an error of callAgent, for a page that has not moved into the files yet.
-func agentProblem(err error) string { return texts.InEnglish(aboutAgent(err)) }
-
-// aboutAgent is agentProblem for the pages whose texts are in the files.
+// aboutAgent explains an error of callAgent.
 func aboutAgent(err error) texts.Text {
 	var reported *rpc.Error
 	if errors.As(err, &reported) {
 		return texts.Of("common.agent_could_not_check")
+	}
+	if isLateAnswer(err) {
+		return texts.Of("common.agent_late")
 	}
 	return texts.Of("common.agent_not_reached")
 }
@@ -1262,8 +1442,8 @@ func (s *server) offerPHP(ctx context.Context, form *siteForm) {
 	}
 	switch {
 	case err != nil:
-		form.NoVersions = agentProblem(err) + " The installed PHP versions are therefore not known."
+		form.NoVersions = texts.Of("site_blocks.no_versions_known", "reason", aboutAgent(err))
 	case len(form.Versions) == 0:
-		form.NoVersions = "No PHP version is installed on this server."
+		form.NoVersions = texts.Of("site_blocks.no_versions")
 	}
 }

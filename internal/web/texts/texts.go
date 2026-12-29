@@ -100,7 +100,7 @@ type verbatim string
 // types of the values. There are
 //
 //   - strings and whole numbers, also with a type of their own, and what has a String, such as a domain,
-//   - a time.Time, which is written with the minute, and a Day,
+//   - a time.Time, which is written with the minute, a Day, and Lately,
 //   - another Text,
 //   - a list of all of these, which becomes "a, b and c".
 //
@@ -118,6 +118,48 @@ func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
 // title of a job, a name.
 func Verbatim(words string) Text { return verbatim(words) }
 
+// Sentences has texts one after the other, each of them a sentence or more. It is for what only some of the time has to
+// be said as well, such as what helps, and never for pieces of a sentence. What is nil or empty is left out.
+func Sentences(all ...Text) Text { return join(" ", all) }
+
+// Lines is Sentences with each text on a line of its own.
+func Lines(all ...Text) Text { return join("\n", all) }
+
+// List has names, as "a, b and c".
+func List(names []string) Text { return item{names} }
+
+// Commas has texts as "a, b, c", for a sentence that goes on with how many others there are. Semicolons is for those that
+// have commas.
+func Commas(all []Text) Text { return join(", ", all) }
+
+// Semicolons has texts as "a; b".
+func Semicolons(all []Text) Text { return join("; ", all) }
+
+func join(between string, all []Text) Text {
+	some := make([]Text, 0, len(all))
+	for _, one := range all {
+		if one != nil && one != verbatim("") {
+			some = append(some, one)
+		}
+	}
+	switch len(some) {
+	case 0:
+		return nil
+	case 1:
+		return some[0]
+	}
+	return &joined{between, some}
+}
+
+// joined are several texts.
+type joined struct {
+	between string
+	parts   []Text
+}
+
+func (j *joined) String() string { return unwritten("several texts") }
+func (j *joined) text()          {}
+
 func (k *keyed) String() string   { return unwritten(k.key) }
 func (v verbatim) String() string { return unwritten("words as they are") }
 func (k *keyed) text()            {}
@@ -127,13 +169,24 @@ func (v verbatim) text()          {}
 // the minute, and a browser shows it in its own time zone.
 type Day time.Time
 
+// Lately is a time.Time without the year and the zone, for a list of times of the last days that has to be short because
+// a mail has it. The text says that they are in UTC.
+type Lately time.Time
+
 // InEnglish writes a text, or a string, for what stays English, such as the status report and the mails,
-// and for sentences of the program that have not moved into the files yet. One that cannot be written,
+// and for sentences of the program that are not in the files. One that cannot be written,
 // because it has other values than it takes, must not take the rest of a report with it: it says so in
 // its place, and the log says why. In a test it panics.
 func InEnglish(shown any) string { return inEnglish(English(), shown, testing.Testing()) }
 
 func inEnglish(english *Language, shown any, test bool) string {
+	if several, ok := shown.(*joined); ok && several != nil { // one that is missing takes no other with it
+		words := make([]string, len(several.parts))
+		for i, one := range several.parts {
+			words[i] = inEnglish(english, one, test)
+		}
+		return strings.Join(words, several.between)
+	}
 	words, err := english.Plain(shown)
 	if err == nil {
 		return words
@@ -155,7 +208,7 @@ type Language struct {
 	entries map[string]*entry
 }
 
-// HTML writes a Text, or a string that has not moved into the files yet. Whatever the values are, they
+// HTML writes a Text, or a string that is the same in every language. Whatever the values are, they
 // are escaped and their marks count as nothing. HTML that a template has made passes.
 func (l *Language) HTML(shown any) (template.HTML, error) {
 	if made, ok := shown.(template.HTML); ok {
@@ -204,8 +257,11 @@ func (l *Language) date(key string, t time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pairs := []any{"day", t.Day(), "month", strings.Fields(months)[t.Month()-1], "year", t.Year()}
-	if key == "language.time" {
+	pairs := []any{"day", t.Day(), "month", strings.Fields(months)[t.Month()-1]}
+	if key != "language.lately" {
+		pairs = append(pairs, "year", t.Year())
+	}
+	if key != "language.day" {
 		pairs = append(pairs, "clock", t.Format("15:04"))
 	}
 	return l.Plain(Of(key, pairs...))
@@ -234,6 +290,16 @@ func (w *writer) text(t Text) error {
 		for i, one := range t {
 			if i > 0 {
 				w.words(", ")
+			}
+			if err := w.text(one); err != nil {
+				return err
+			}
+		}
+		return nil
+	case *joined:
+		for i, one := range t.parts {
+			if i > 0 {
+				w.words(t.between)
 			}
 			if err := w.text(one); err != nil {
 				return err
@@ -360,6 +426,10 @@ func (w *writer) value(name string, value any) error {
 	case Day:
 		day, err := w.language.date("language.day", time.Time(v))
 		w.words(day)
+		return err
+	case Lately:
+		at, err := w.language.date("language.lately", time.Time(v))
+		w.words(at)
 		return err
 	case error, time.Duration, time.Month, time.Weekday, *time.Time:
 		return fmt.Errorf("the value %s is a %T", name, value)
