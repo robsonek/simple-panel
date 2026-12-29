@@ -475,7 +475,7 @@ func TestTheLanguageDoesNotChangeAllTheTime(t *testing.T) {
 			t.Fatalf("%d: %d", i, status)
 		}
 	}
-	tags := []string{other.Tag, "en"}
+	tags, first := []string{other.Tag, "en"}, p.time
 	for i := range maxLanguageChanges {
 		if status := choose(tags[i%2]); status != http.StatusSeeOther {
 			t.Fatalf("change %d: %d", i, status)
@@ -498,7 +498,7 @@ func TestTheLanguageDoesNotChangeAllTheTime(t *testing.T) {
 	if status := choose(other.Tag); status != http.StatusSeeOther {
 		t.Errorf("another account: %d", status)
 	}
-	p.cookie, p.time = mine, p.time.Add(languageChangePeriod-maxLanguageChanges*time.Minute)
+	p.cookie, p.time = mine, first.Add(languageChangePeriod)
 	if status := choose("en"); status != http.StatusSeeOther {
 		t.Errorf("ten minutes after the first one: %d", status)
 	}
