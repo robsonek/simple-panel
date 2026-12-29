@@ -134,9 +134,14 @@ func (row overviewRow) worst() (worst howBad) {
 	return worst
 }
 
-// toLookAt reports whether the tab has something that the overview does not say above.
-func (row overviewRow) toLookAt(how howBad) bool {
-	return slices.ContainsFunc(row.Lines, func(line overviewLine) bool { return line.Bad == how && !line.Above })
+// besides is how bad the worst line is that does not only repeat what the overview says above.
+func (row overviewRow) besides() (worst howBad) {
+	for _, line := range row.Lines {
+		if !line.Above {
+			worst = max(worst, line.Bad)
+		}
+	}
+	return worst
 }
 
 // knownWithoutTheAgent keeps what the panel itself knows to need somebody, such as a job that has failed.
@@ -218,8 +223,11 @@ func (s *server) overviewOf(w http.ResponseWriter, r *http.Request, site store.S
 			view.Beside = []texts.Text{texts.Of("sites_show.nothing_else_known")}
 		}
 	}
-	if troublesErr == nil && troubles[site.ID] != nil {
+	switch {
+	case troublesErr == nil && troubles[site.ID] != nil:
 		of = view.also(of, *troubles[site.ID])
+	case troublesErr != nil && stateErr == nil: // otherwise the page says already that the site was not looked at
+		of = view.unchecked(of, troublesErr)
 	}
 	view.judge(site, of)
 	return view, nil
@@ -232,7 +240,8 @@ func (view *siteOverview) also(of howBad, trouble siteTrouble) howBad {
 	if how <= of {
 		return of
 	}
-	if of == isCalm {
+	calm := !slices.ContainsFunc(view.Rows, func(row overviewRow) bool { return row.Path != diskPath && row.worst() != isCalm })
+	if of == isCalm && calm && len(view.Warnings) == 0 {
 		view.Text = []texts.Text{texts.Of("sites_show.two_answers")}
 	} else {
 		view.Text = append(view.Text, texts.Of("sites_show.other_answer", "word", view.wordOf(trouble)))
@@ -241,17 +250,47 @@ func (view *siteOverview) also(of howBad, trouble siteTrouble) howBad {
 	return how
 }
 
+// unchecked says that the question about all sites had no answer, which would tell whether the site is there as a whole.
+func (view *siteOverview) unchecked(of howBad, err error) howBad {
+	how, says := isUnknown, texts.Of("sites_show.not_checked")
+	if isLateAnswer(err) {
+		how, says = isLate, texts.Of("sites_show.checked_late")
+	}
+	view.Beside = append(view.Beside, says)
+	if how <= of {
+		return of
+	}
+	view.statusLabel = wordFor(how)
+	return how
+}
+
 func (*siteOverview) wordOf(trouble siteTrouble) texts.Text {
 	word, _ := trouble.Label.(texts.Text)
 	return word
 }
 
+// wordFor is the word on top for what is worse than the state of the site itself.
+func wordFor(how howBad) statusLabel {
+	return map[howBad]statusLabel{
+		isBad:     {texts.Of("sites_show.wrong"), "status-red"},
+		isOdd:     {texts.Of("sites_show.needs_look"), "status-orange"},
+		isUnknown: {texts.Of("sites_show.not_certain"), "status-orange"},
+		isLate:    {texts.Of("sites_show.not_all_told"), "status-secondary"},
+		isComing:  {texts.Of("sites_show.under_way"), "status-blue"},
+	}[how]
+}
+
 // judge gives the overview the word and the color of the worst of the site and its rows. of is how bad the site is, whose own
-// word stays unless a row is worse. "In order" is only there if everything is calm.
+// word stays unless a row is worse. What a row only repeats from the state of the site does not count: that has its word already.
+// "In order" is only there if everything is calm.
 func (view *siteOverview) judge(site store.Site, of howBad) {
-	which := func(how howBad) (names []texts.Text) {
+	how := overviewRow.besides
+	if of == isCalm { // then nothing above has the reason, whatever a row says
+		how = overviewRow.worst
+	}
+	which := func(bad howBad) (names []texts.Text) {
 		for _, row := range view.Rows {
-			if row.worst() == how && row.toLookAt(how) {
+			if how(row) == bad {
 				names = append(names, row.Name)
 			}
 		}
@@ -276,7 +315,7 @@ func (view *siteOverview) judge(site store.Site, of howBad) {
 	worst := isCalm
 	for _, row := range view.Rows {
 		if row.Path != diskPath { // how much it takes says nothing about how it is
-			worst = max(worst, row.worst())
+			worst = max(worst, how(row))
 		}
 	}
 	if len(view.Warnings) > 0 && of < isOdd {
@@ -284,7 +323,7 @@ func (view *siteOverview) judge(site store.Site, of howBad) {
 			view.statusLabel = statusLabel{texts.Of("sites_show.with_warning"), "status-orange"}
 			return
 		}
-		view.statusLabel = statusLabel{texts.Of("sites_show.needs_look"), "status-orange"}
+		view.statusLabel = wordFor(isOdd)
 	}
 	if worst <= of {
 		if of == isCalm && !site.Spec.Enabled {
@@ -292,13 +331,7 @@ func (view *siteOverview) judge(site store.Site, of howBad) {
 		}
 		return
 	}
-	view.statusLabel = map[howBad]statusLabel{
-		isBad:     {texts.Of("sites_show.wrong"), "status-red"},
-		isOdd:     {texts.Of("sites_show.needs_look"), "status-orange"},
-		isUnknown: {texts.Of("sites_show.not_certain"), "status-orange"},
-		isLate:    {texts.Of("sites_show.not_all_told"), "status-secondary"},
-		isComing:  {texts.Of("sites_show.under_way"), "status-blue"},
-	}[worst]
+	view.statusLabel = wordFor(worst)
 }
 
 // askRow fills in a row.
@@ -330,7 +363,9 @@ func (s *server) overviewRows(r *http.Request, site store.Site) ([]overviewRow, 
 			errs[i] = ask.safely(name, r.WithContext(context.WithValue(r.Context(), unheardKey{}, missing)), site, &rows[i])
 			for at := range rows[i].Lines {
 				if line := &rows[i].Lines[at]; line.Bad == isUnknown && missing.onlyLate() {
-					line.Bad = isLate
+					if line.Bad = isLate; line.Class == "status-orange" {
+						line.Class = "status-secondary"
+					}
 				}
 			}
 		})
@@ -397,9 +432,12 @@ func (s *server) phpRow(r *http.Request, site store.Site, row *overviewRow) erro
 func (s *server) accessRow(r *http.Request, site store.Site, row *overviewRow) error {
 	now := s.accessOf(r, site, true)
 	how, says := isCalm, []texts.Text(nil)
+	certain := len(now.Doubts) == 0 && len(now.Files.Files) == 0
 	switch {
 	case now.Unknown:
 		how, says = isUnknown, []texts.Text{now.Text}
+	case certain && now.Class == "status-orange" && len(now.Warnings) == 0:
+		how = isUnknown // the reason is among those of Unsure
 	case now.Class == "status-orange":
 		how, says = isOdd, []texts.Text{now.Text}
 	case now.Off:
@@ -412,7 +450,7 @@ func (s *server) accessRow(r *http.Request, site store.Site, row *overviewRow) e
 		row.add(true, isOdd, one)
 	}
 	for i := range row.Lines { // so far, all of it comes from the state of the site
-		row.Lines[i].Above = how == isOdd && len(now.Warnings)+len(now.Unsure) == 0
+		row.Lines[i].Above = !certain
 	}
 	for _, one := range now.Warnings {
 		row.add(true, isOdd, one)
