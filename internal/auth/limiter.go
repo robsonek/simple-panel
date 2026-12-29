@@ -15,8 +15,9 @@ const (
 	//
 	// A failed login only leaves an entry if a password hash was computed for
 	// it, and an entry expires after pause. So a table cannot fill up as long as
-	// the server checks fewer than maxTracked/pause, about 73, passwords per
-	// second. With two hashSlots that means at least 28 ms per hash.
+	// the server checks fewer than maxTracked/pause, about 73, passwords of
+	// strangers per second. One after the other, that means at least 14 ms per hash.
+	// Passkeys leave no entry: nobody can guess a signature.
 	maxTracked = 1 << 16
 )
 
@@ -88,10 +89,10 @@ func networkOf(addr netip.Addr) netip.Prefix {
 	return network
 }
 
-// sessionLimiter counts, per account, the failed attempts of someone who is
-// already logged in. It is separate from limiter, so that failed logins, which
-// anyone can cause, do not block a user at work. It needs no addresses, and has
-// at most one entry per existing account.
+// sessionLimiter counts failed attempts of somebody who is not just anybody: of an account that is
+// signed in, or of a browser that is known. It is separate from limiter, so that failed logins, which
+// anyone can cause, block neither. It needs no addresses, and only gets entries for accounts that exist
+// and for marks that the panel has given out.
 type sessionLimiter struct {
 	mu       sync.Mutex
 	accounts counters[string]

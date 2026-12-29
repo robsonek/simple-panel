@@ -126,8 +126,18 @@ func checkPasskey(t *testing.T, b *browser) {
 func checkSessionCookie(t *testing.T, r answer, expired bool) {
 	t.Helper()
 	cookies := (&http.Response{Header: r.header}).Cookies()
-	if len(cookies) != 1 {
-		t.Fatalf("got %d cookies, want one session cookie", len(cookies))
+	// Whoever signs in also gets the mark by which the browser is known. It stays when he signs out.
+	want := 2
+	if expired {
+		want = 1
+	}
+	if len(cookies) != want {
+		t.Fatalf("got %d cookies, want %d", len(cookies), want)
+	}
+	if !expired {
+		if k := cookies[1]; k.Name != "__Host-known" || k.Path != "/" || k.Domain != "" || !k.Secure || !k.HttpOnly || k.SameSite != http.SameSiteStrictMode || k.MaxAge <= 0 {
+			t.Errorf("incorrect mark of the browser through nginx: %s", k.Name)
+		}
 	}
 	c := cookies[0]
 	if c.Name != "__Host-simple_panel" || c.Path != "/" || c.Domain != "" || !c.Secure || !c.HttpOnly ||

@@ -129,6 +129,7 @@ Run these commands on the server, in an SSH session as its administrator.
   sudo fail2ban-client unban ADDRESS
   ```
 
+- **The panel says that too many attempts have failed, but you have made none.** Somebody else guesses passwords for your login, and nobody can sign in to it with a password for 15 minutes, which he can repeat. That does not count for a browser with which you have signed in during the last 90 days and since your last new password, and not for a [passkey](#passkeys). If you have neither, for example on a new device, run `sudo simple-panel user reset LOGIN` on the server: the browser in which you open that link is known at once. A new password in front of the panel (`sudo simple-panel access reset`) ends it for good, and so does [letting only some addresses in](#letting-only-some-addresses-in).
 - **SSH does not let you in, because the key is lost.** See [A lost key](#a-lost-key).
 
 ## The keys of the administrator

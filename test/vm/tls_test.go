@@ -777,7 +777,7 @@ func checkNginxUpdate(t *testing.T) {
 		{panel, `(?m)^(limit_\w+_zone) \$client_network `, "$1 $$binary_remote_addr "},
 		{panel, `\bpanel_rate\b`, "panel_requests"},
 		{panel, `\bpanel_visitors\b`, "panel_connections"},
-		{panel, `(?m)^    client_body_buffer_size .*\n`, ""},
+		{panel, `(?m)^    proxy_request_buffering .*\n`, ""},
 	} {
 		present, err := os.ReadFile(edit.path)
 		if err != nil {
@@ -820,7 +820,7 @@ func checkNginxUpdate(t *testing.T) {
 	pid := property(t, "nginx.service", "MainPID")
 	output(t, "/usr/bin/systemctl", "restart", agentUnit)
 	eventually(t, "nginx has the configuration of this version", inFile(conf, "limit_conn_zone $limited_site "))
-	eventually(t, "so has the panel", inFile(panel, "client_body_buffer_size "))
+	eventually(t, "so has the panel", inFile(panel, "proxy_request_buffering "))
 	updated(1)
 	if now := property(t, "nginx.service", "MainPID"); now != pid {
 		t.Errorf("nginx was restarted, not reloaded: %s, then %s", pid, now)

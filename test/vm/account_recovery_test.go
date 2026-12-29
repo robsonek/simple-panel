@@ -44,7 +44,9 @@ func TestSetupAccountRecovery(t *testing.T) {
 		secrets[label+" password"] = password
 		secrets[label+" link"] = strings.TrimPrefix(link, "/setup/")
 		secrets[label+" TOTP"] = totp.Text()
-		secrets[label+" session"] = (&http.Response{Header: login.header}).Cookies()[0].Value
+		for _, cookie := range (&http.Response{Header: login.header}).Cookies() { // of the session and of the browser
+			secrets[label+" cookie "+cookie.Name] = cookie.Value
+		}
 		for i, code := range codes {
 			secrets[fmt.Sprintf("%s recovery code %d", label, i)] = code
 		}

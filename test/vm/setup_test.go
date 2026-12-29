@@ -915,6 +915,8 @@ func checkRequests(t *testing.T, b *browser) {
 	}
 	time.Sleep(5 * time.Second)
 
+	checkForms(t, b)
+
 	// The panel sees the real address, whatever the client says, and only it.
 	stranger := newBrowser(clientIP(5))
 	stranger.gate = b.gate

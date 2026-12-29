@@ -429,7 +429,7 @@ func (s *story) invited(when time.Time, login string) {
 func (s *story) signedIn(when time.Time, login string) (cookie *http.Cookie) {
 	s.clock = when
 	s.try(func() (err error) {
-		cookie, _, err = s.accounts.Login(s.ctx, login, s.password, s.devices[login].Code(when), netip.MustParseAddr(addresses[login]))
+		cookie, _, err = s.accounts.Login(s.ctx, login, s.password, s.devices[login].Code(when), netip.MustParseAddr(addresses[login]), "")
 		return err
 	})
 	s.noted(when, login, "login", login, "ok")
