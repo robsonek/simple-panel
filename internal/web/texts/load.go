@@ -31,15 +31,18 @@ type entry struct {
 
 // own are the texts that this package needs itself, and their values.
 var own = map[string][]string{
-	"language.months":    nil, // twelve words, as they stand in a date
+	"language.months":    nil, // twelve words, as they stand in a date, or the numbers 1 to 12
 	"language.day":       {"day", "month", "year"},
 	"language.time":      {"clock", "day", "month", "year"},
 	"language.lately":    {"clock", "day", "month"},
 	"language.and":       {"last", "list"},
-	"language.thousands": nil, // the sign between them
-	"language.name":      nil, // as it calls itself
-	"language.direction": nil, // "ltr", or "rtl" if it is written from right to left
-	"language.finished":  nil, // "yes" if the panel offers it to everybody, or "no"
+	"language.comma":     {"list", "next"}, // between the others of a list
+	"language.semicolon": {"list", "next"},
+	"language.sentences": {"next", "sentence"}, // between two sentences
+	"language.thousands": nil,                  // the sign between them
+	"language.name":      nil,                  // as it calls itself
+	"language.direction": nil,                  // "ltr", or "rtl" if it is written from right to left
+	"language.finished":  nil,                  // "yes" if the panel offers it to everybody, or "no"
 }
 
 // Own reports whether this package uses a text itself.
@@ -78,10 +81,22 @@ func (l *Language) checkOwn() error {
 			return fmt.Errorf("%s: %s needs each of the values %q once", l.Tag, key, own[key])
 		}
 	}
-	months := strings.Fields(l.entries["language.months"].forms[""][0].text)
-	if slices.ContainsFunc(months, func(month string) bool { return strings.ContainsFunc(month, unicode.IsDigit) }) ||
-		len(slices.Compact(slices.Sorted(slices.Values(months)))) != 12 || len(months) != 12 {
-		return fmt.Errorf("%s: language.months are not twelve different words without digits", l.Tag)
+	months := strings.Fields(l.own("months"))
+	if hasDigit := func(month string) bool { return strings.ContainsFunc(month, unicode.IsDigit) }; l.own("months") != numbers &&
+		(slices.ContainsFunc(months, hasDigit) || len(slices.Compact(slices.Sorted(slices.Values(months)))) != 12 || len(months) != 12) {
+		return fmt.Errorf("%s: language.months are not twelve different words without digits, and not %s", l.Tag, numbers)
+	}
+	if !slices.ContainsFunc(l.entries["language.time"].forms[""], func(p part) bool { return strings.Contains(p.text, "UTC") }) {
+		return fmt.Errorf("%s: language.time does not say UTC, in place of which a browser writes its own time zone", l.Tag)
+	}
+	for between, name := range map[separator]string{comma: "comma", semicolon: "semicolon", sentences: "sentences"} {
+		parts := l.entries["language."+name].forms[""]
+		if first, last := parts[0], parts[len(parts)-1]; len(parts) > 3 || first.kind != value || first.text == "next" || last.kind != value {
+			return fmt.Errorf("%s: language.%s is what stands between two values, with {next} at the end", l.Tag, name)
+		}
+		if len(parts) == 3 {
+			l.between[between] = parts[1].text
+		}
 	}
 	if sign := l.entries["language.thousands"].forms[""][0].text; !slices.Contains(thousands, sign) {
 		return fmt.Errorf("%s: language.thousands is %q, and can be one of %q", l.Tag, sign, thousands)
@@ -122,6 +137,9 @@ func (l *Language) writeOwn() error {
 	}
 	return nil
 }
+
+// numbers are the months of a language that writes them with their number.
+const numbers = "1 2 3 4 5 6 7 8 9 10 11 12"
 
 // thousands are the signs that are between them in some language: also a space, and a narrow one, at which
 // no line ends. Where a language writes 1000 without a sign, as Polish does, that cannot be said yet.
@@ -238,7 +256,7 @@ func loadLanguage(files fs.FS, dir, only string) (*Language, error) {
 	if !tag.MatchString(dir) || !ok {
 		return nil, fmt.Errorf("%s: this is no language with a rule in plurals.go", dir)
 	}
-	l := &Language{About: About{Tag: dir}, entries: map[string]*entry{}}
+	l := &Language{About: About{Tag: dir}, entries: map[string]*entry{}, between: map[separator]string{lines: "\n"}}
 	list, err := fs.ReadDir(files, dir)
 	if err != nil {
 		return nil, err

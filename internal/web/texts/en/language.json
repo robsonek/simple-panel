@@ -7,5 +7,8 @@
   "time": "{day} {month} {year}, {clock} UTC",
   "lately": "{day} {month}, {clock}",
   "and": "{list} and {last}",
+  "comma": "{list}, {next}",
+  "semicolon": "{list}; {next}",
+  "sentences": "{sentence} {next}",
   "thousands": ","
 }

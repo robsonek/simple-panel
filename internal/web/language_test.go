@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -437,5 +438,40 @@ func TestAChosenLanguageThatIsGone(t *testing.T) {
 	p.languages = languages
 	if got := p.accountIn("en"); got != other.Tag {
 		t.Errorf("it is back: %q", got)
+	}
+}
+
+// From right to left, but for what is the same everywhere.
+func TestALanguageFromRightToLeft(t *testing.T) {
+	p := signedIn(t)
+	other, err := makeUpLanguage("rtl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.speaks(texts.English(), other)
+	p.createSite("domain", "a.example", "kind", "static")
+	p.finish(store.JobSucceeded, "")
+	path := sitePath(p.site()) + "/settings"
+	page := p.get(path, "Accept-Language", other.Tag)
+	if !strings.Contains(page.body, `<html lang="pl-test" dir="rtl">`) {
+		t.Errorf("the page: %.200s", page.body)
+	}
+	if docs := p.get("/docs", "Accept-Language", other.Tag); !strings.Contains(docs.body, "<bdi>"+testVersion+"</bdi>") {
+		t.Error("a value has no direction of its own")
+	}
+	typed := 0
+	for n := range page.nodes() {
+		if attr(n, "type") == "text" || n.Data == "textarea" {
+			if typed++; attr(n, "dir") != "auto" {
+				t.Errorf("the field %s has the direction %q", attr(n, "name"), attr(n, "dir"))
+			}
+		}
+	}
+	if english := p.get(path); typed == 0 || strings.Contains(english.body, "dir=") && !strings.Contains(english.body, `lang="en" dir="ltr"`) || strings.Contains(english.body, "<bdi>") {
+		t.Errorf("%d fields; the English page: %.200s", typed, english.body)
+	}
+	p.cookie = nil
+	if again := p.get("/", "Accept-Language", other.Tag, "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate"); !strings.Contains(again.body, `<html lang="pl-test" dir="rtl">`) {
+		t.Errorf("the page that loads once more: %.200s", again.body)
 	}
 }
