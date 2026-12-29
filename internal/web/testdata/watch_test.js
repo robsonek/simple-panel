@@ -1,11 +1,12 @@
 // Runs app.js in a browser that has very little, on a page that asks again and again how something is.
-// Called by script_test.go with the path of app.js.
+// Called by script_test.go with the path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
 const script = fs.readFileSync(process.argv[2], "utf8");
+const words = JSON.parse(process.argv[3]);
 
 class Target {
 	listeners = {};
@@ -29,7 +30,7 @@ class Clock extends Date {
 const document = new Target();
 const main = { shown: [], prepend(element) { this.shown.unshift(element); } };
 Object.assign(document, {
-	documentElement: { dataset: {} },
+	documentElement: { dataset: {} }, currentScript: { dataset: words },
 	querySelectorAll: () => [], querySelector: () => null,
 	getElementById: (id) => (id === "main" ? main : null),
 	createElement: () => ({ setAttribute() {} }),

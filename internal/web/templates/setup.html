@@ -1,34 +1,31 @@
 {{define "content" -}}
 {{with .Data -}}
-<h1>{{$.Title}}</h1>
-{{if .Reset -}}
-<p class="lead-text">This replaces the password, the authenticator entry and the recovery codes of <strong>{{.Login}}</strong> and signs the account out everywhere.</p>
-{{- end}}
+<h1>{{say $.Title}}</h1>
+{{if .Reset}}<p class="lead-text">{{text "setup.reset_does" "login" .Login}}</p>{{end}}
 {{with .Error}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
 <form class="card" method="post">
   <section class="card-body">
-    <h2>1. Add the panel to your authenticator app</h2>
-    <p>Scan this code with an app such as 1Password, Google Authenticator or Aegis.</p>
-    <img class="qr" src="{{.QR}}" alt="QR code for the authenticator app" width="200" height="200">
-    <p class="mb-1">If you cannot scan it, type this key into the app:</p>
+    <h2>{{text "setup.step_app"}}</h2>
+    <p>{{text "setup.scan"}}</p>
+    <img class="qr" src="{{.QR}}" alt="{{text "setup.qr_code"}}" width="200" height="200">
+    <p class="mb-1">{{text "setup.type_key"}}</p>
     <p class="mb-0"><code class="secret" id="secret">{{.Secret}}</code></p>
   </section>
   <section class="card-body">
-    <h2>2. Choose how you sign in</h2>
+    <h2>{{text "setup.step_choose"}}</h2>
     {{if .Fixed -}}
-    {{template "field" (args "name" "login" "label" "Login" "value" .Login "readonly" true "autocomplete" "username" "error" .Errors.login)}}
+    {{template "field" (args "name" "login" "label" (text "setup.login") "value" .Login "readonly" true "autocomplete" "username" "error" .Errors.login)}}
     {{- else -}}
-    {{template "field" (args "name" "login" "label" "Login" "value" .Login "maxlength" 64 "autocomplete" "username" "error" .Errors.login
-      "hint" "Letters, digits and . _ @ + - are allowed.")}}
+    {{template "field" (args "name" "login" "label" (text "setup.login") "value" .Login "maxlength" 64 "autocomplete" "username" "error" .Errors.login "hint" (text "setup.login_hint"))}}
     {{- end}}
     {{template "new-password" .Errors}}
   </section>
   <section class="card-body">
-    <h2>3. Enter the code that the app shows now</h2>
-    {{template "field" (args "name" "code" "label" "Authentication code" "code" true "autocomplete" "one-time-code" "error" .Errors.code)}}
-    <button class="btn btn-primary w-100">{{if .Reset}}Reset account{{else}}Create account{{end}}</button>
+    <h2>{{text "setup.step_code"}}</h2>
+    {{template "field" (args "name" "code" "label" (text "common.authentication_code") "code" true "autocomplete" "one-time-code" "error" .Errors.code)}}
+    <button class="btn btn-primary w-100">{{if .Reset}}{{text "setup.reset"}}{{else}}{{text "setup.create"}}{{end}}</button>
   </section>
 </form>
-<p class="note">This link works once and expires on {{template "time" .ExpiresAt}}.</p>
+<p class="note">{{text "setup.link_until" "time" .ExpiresAt}}</p>
 {{- end}}
 {{- end}}

@@ -1,0 +1,21 @@
+{
+  "title": "Create your account",
+  "title_reset": "Reset your account",
+  "reset_does": "This replaces the password, the entry in the authenticator app and the recovery codes of **{login}**, removes its passkeys and signs the account out everywhere.",
+  "step_app": "1. Add the panel to your authenticator app",
+  "scan": "Scan this code with an app such as 1Password, Google Authenticator or Aegis.",
+  "qr_code": "QR code for the authenticator app",
+  "type_key": "If you cannot scan it, type this key into the app:",
+  "step_choose": "2. Choose how you sign in",
+  "login": "Login",
+  "login_hint": "Letters, digits and . _ @ + - are allowed.",
+  "step_code": "3. Enter the code that the app shows now",
+  "create": "Create account",
+  "reset": "Reset account",
+  "link_until": "This link works once and expires on {time}.",
+
+  "link_gone": "This link is no longer valid. A link works once, for 30 minutes. Create a new one on the server.",
+  "login_rule": "The login must have 1 to 64 letters, digits or . _ @ + - and start with a letter or digit. It cannot be root or panel, which are others in the audit log.",
+  "login_taken": "This login is already taken.",
+  "code_wrong": "The code does not match; check the clock of your device."
+}
