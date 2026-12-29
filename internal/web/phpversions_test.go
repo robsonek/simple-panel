@@ -55,7 +55,7 @@ func (r response) alerts(kind string) (found []string) {
 
 func fullPHP() *api.PHPList {
 	return &api.PHPList{Versions: []ident.PHPVersion{version("8.4"), version("8.5")}, Broken: []ident.PHPVersion{},
-		Extensions: map[string][]string{"8.4": {"mysql"}, "8.5": {"mysql"}}, Outdated: map[string][]string{}}
+		Extensions: map[string][]string{"8.4": {"mysql"}, "8.5": {"mysql"}}, Outdated: map[string][]string{}, GhostscriptKnown: true}
 }
 
 // The page is quiet if all is well, and each field of the answer of the agent says something if it is bad, outside of what is
@@ -84,6 +84,9 @@ func TestWhatIsWrongWithPHPIsSaid(t *testing.T) {
 			{func(l *api.PHPList) { l.Outdated = nil }, "It is not known whether all sites use the extensions of their PHP."},
 			{func(l *api.PHPList) { l.Outdated["8.4"] = []string{"a.example"} }, "Warning: Not all sites with PHP 8.4 use its extensions yet: a.example. Restart their PHP on the page Server"},
 		},
+		"GhostscriptKnown": {
+			{func(l *api.PHPList) { l.GhostscriptKnown, l.Extensions["8.4"] = false, []string{"imagick"} }, "Warning: 1 extension : PHP 8.4"},
+		},
 		"Ghostscript": {
 			{func(l *api.PHPList) { l.Ghostscript, l.Extensions["8.4"] = true, []string{"imagick"} }, "Warning: 1 extension : PHP 8.4"},
 		},
@@ -104,7 +107,7 @@ func TestWhatIsWrongWithPHPIsSaid(t *testing.T) {
 		}
 	}
 	for field := range reflect.TypeFor[api.PHPList]().Fields() {
-		if !slices.Contains([]string{"Versions", "Broken", "Extensions", "Outdated", "Ghostscript"}, field.Name) {
+		if !slices.Contains([]string{"Versions", "Broken", "Extensions", "Outdated", "Ghostscript", "GhostscriptKnown"}, field.Name) {
 			t.Errorf("what does the page say if %s is bad?", field.Name)
 		}
 	}
@@ -182,6 +185,63 @@ func TestAllStatesOfAVersionTogether(t *testing.T) {
 		if row := phpRowOf(version("8.1"), *list, sites, nil, now); len(row.Labels) != 1 || row.Labels[0].Class != want {
 			t.Errorf("used=%v: %+v", used, row.Labels)
 		}
+	}
+}
+
+// The last day with fixes is no day without them.
+func TestTheLastDayOfAVersion(t *testing.T) {
+	last := version("8.4").EOL()
+	for now, want := range map[time.Time]string{last.Add(-time.Second): "Support ends soon", last: "Support ends soon", last.Add(24*time.Hour - time.Second): "Support ends soon", last.Add(24 * time.Hour): "Not supported any more"} {
+		if row := phpRowOf(version("8.4"), *fullPHP(), nil, nil, now); len(row.Labels) != 1 || texts.InEnglish(row.Labels[0].Label) != want {
+			t.Errorf("%s: %+v, want %s", now, row.Labels, want)
+		}
+	}
+}
+
+// A page follows a job from the time that it waits to its end.
+func TestThePagePHPFollowsAJob(t *testing.T) {
+	p := phpServer(t, fullPHP())
+	p.post("/php/install", "php", "8.3")
+	follow := func(want string) string {
+		t.Helper()
+		page := p.get("/php")
+		if row := page.row("8.3"); !strings.Contains(row, want) {
+			t.Errorf("%q lacks %q", row, want)
+		}
+		for n := range page.nodes() {
+			if address := attr(n, "hx-get"); strings.HasPrefix(address, "/php/wait") {
+				return address
+			}
+		}
+		return ""
+	}
+	news := func(address string) bool {
+		t.Helper()
+		res := p.get(address, "HX-Request", "true")
+		if refresh := res.Header.Get("HX-Refresh") == "true"; refresh != (res.StatusCode == 200) {
+			t.Errorf("%s: %d %v", address, res.StatusCode, res.Header)
+		}
+		return res.Header.Get("HX-Refresh") == "true"
+	}
+	waits := follow("A job waits")
+	if news(waits) {
+		t.Error("news although it still waits")
+	}
+	if _, err := p.startOldest(); err != nil {
+		t.Fatal(err)
+	}
+	if !news(waits) {
+		t.Error("the page goes on saying that the job waits")
+	}
+	runs := follow("Installing")
+	if news(runs) {
+		t.Error("news although it still runs")
+	}
+	if err := p.Store.FinishJob(t.Context(), p.lastID(), store.JobSucceeded, "", p.time); err != nil {
+		t.Fatal(err)
+	}
+	if !news(runs) || follow("Install : PHP 8.3") != "" {
+		t.Error("the page does not see the end")
 	}
 }
 
@@ -314,7 +374,7 @@ func TestThePHPPageInAnotherLanguage(t *testing.T) {
 	onServer(func() {
 		list.Outdated["8.4"], list.Ghostscript, list.Extensions["8.4"] = []string{"a.example"}, true, []string{"imagick"}
 	})
-	look("many sites", "6 ｓｉｔｅｓ (5…)", "Ａｄｄｅｄ")
+	look("many sites", "6 ｓｉｔｅｓ (5…)", "Ｉｎｓｔａｌｌｅｄ")
 	onServer(func() {
 		list.Broken, list.Versions = []ident.PHPVersion{version("8.4"), version("8.3")}, []ident.PHPVersion{version("8.4"), version("8.1"), version("8.2")}
 	})

@@ -106,6 +106,17 @@ var aboutExtension = map[string]texts.Text{
 // riskyExtension is the one whose question says more, because it reads the files that visitors upload.
 const riskyExtension = "imagick"
 
+// aboutPDF says what the server does with PDF files once it has riskyExtension.
+func aboutPDF(list api.PHPList) texts.Text {
+	switch {
+	case !list.GhostscriptKnown:
+		return texts.Of("php.pdf_unknown")
+	case list.Ghostscript:
+		return texts.Of("php.reads_pdf")
+	}
+	return texts.Of("php.no_pdf")
+}
+
 // extensionToChange returns the extension that the form of the PHP page names, and refuses it while
 // a job changes its version.
 func (s *server) extensionToChange(r *http.Request) (ref api.PHPExtensionRef, err error) {
@@ -147,11 +158,7 @@ func (s *server) prepareExtension(_ http.ResponseWriter, r *http.Request) (descr
 		if err != nil {
 			return "", false, refusedPHP(http.StatusServiceUnavailable, texts.Of("php.nothing_changed", "reason", aboutAgent(err)))
 		}
-		pdf := texts.Of("php.no_pdf")
-		if list.Ghostscript {
-			pdf = texts.Of("php.reads_pdf")
-		}
-		lines = append(lines, inQuestion(texts.Of("php.imagick_risk"), pdf))
+		lines = append(lines, inQuestion(texts.Of("php.imagick_risk"), aboutPDF(list)))
 	}
 	return strings.Join(append(lines, inQuestion(texts.Of("php.maybe_update"))), "\n"), true, nil
 }

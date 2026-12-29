@@ -29,7 +29,7 @@
   "extensions": {"one": "{n} extension", "other": "{n} extensions"},
   "extensions_unknown": "Its extensions are not known.",
   "not_all_use": "**Not all sites with PHP {version} use its extensions yet:** {sites}. Restart their PHP on the page [Server](server).",
-  "is_there": "Added",
+  "is_there": "Installed",
   "others": "Also there: {names}.",
   "more": "All others can only be installed on the server. [How to do that](help)",
   "apcu": "Keeps data that a site needs again and again in the memory of the server. No site sees that of another.",
@@ -60,6 +60,8 @@
   "none_loses_it": "No site uses PHP {version} right now. Its settings stay.",
   "restarts": "Their PHP is restarted one after the other, each only if it would start again. What a site is answering at that moment has up to 10 seconds to end. Programs of these sites may first finish what they are doing.",
   "imagick_risk": "ImageMagick reads hundreds of formats, and security holes are found in it again and again. A site that accepts uploads gives them to it, so add it only if a site needs it.",
+  "holes": "Security holes are found in it again and again, so take care if a site accepts uploads.",
+  "pdf_unknown": "It is not known whether Ghostscript is on this server. If it is, ImageMagick runs it for the PDF files that visitors upload, and that is one more program with a history of holes.",
   "reads_pdf": "Ghostscript is installed on this server, and ImageMagick runs it for the PDF files that visitors upload. That is one more program with a history of holes. If nothing else needs it, remove it on the server: sudo apt remove ghostscript",
   "no_pdf": "It cannot read PDF files here, because that would take Ghostscript, one more program with a history of holes.",
   "maybe_update": "If an update of this version is waiting, it may be installed as well."

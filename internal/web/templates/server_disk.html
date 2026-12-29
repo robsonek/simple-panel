@@ -6,6 +6,10 @@
 <div class="alert alert-{{.Kind}} notice" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
   <div class="notice-text">
     <p class="mb-0"><strong>{{.Title}}.</strong> {{say .Text}}</p>
+    {{if .Grown}}<p class="mb-0 mt-2"><strong>{{text "server_disk.growing"}}</strong>{{range $i, $one := .Grown}}{{if $i}},{{end}} {{if .Path}}<a href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}} ({{say .By}}){{end}}{{with .MoreGrown}} {{text "server_disk.more_grown" "n" .}}{{end}}.{{if .Disable}} {{text "server_disk.disable"}}{{end}}</p>{{end}}
+    {{if .Open}}<p class="mb-0 mt-2">{{text "server_disk.open"}}</p>{{end}}
+    {{if .Unsure}}<p class="mb-0 mt-2">{{if .MoreUnsure}}{{text "server_disk.unsure_and_more" "names" .Unsure "n" .MoreUnsure}}{{else}}{{text "server_disk.unsure" "names" .Unsure}}{{end}}</p>{{end}}
+    {{if .BackupsHere}}<p class="mb-0 mt-2">{{text "server_disk.backups_at_once" "backups" "/backups"}}</p>{{end}}
     <details class="fold mt-2">
       <summary>{{text "server_disk.in_full"}}<span class="visually-hidden">: {{.Title}}</span></summary>
       <p class="mb-0 multiline">{{.More}}</p>
@@ -32,7 +36,7 @@
       {{- if .More -}}
       <li>
         <details class="fold">
-          <summary>{{if .Doubt}}{{template "warning-dot"}} {{end}}{{text "server_disk.more_sites" "n" (len .More)}}{{template "dot"}}<strong>{{say .Together}}</strong>{{if .Doubt}}{{template "dot"}}<span class="quiet">{{text "server_disk.more_doubt"}}</span>{{end}}</summary>
+          <summary>{{if or .Doubt .Missing}}{{template "warning-dot"}} {{end}}{{text "server_disk.more_sites" "n" (len .More)}}{{with .Together}}{{template "dot"}}<strong>{{say .}}</strong>{{end}}{{with .Missing}}{{template "dot"}}<span>{{text "server_disk.without_number" "n" .}}</span>{{end}}{{if .Doubt}}{{template "dot"}}<span class="quiet">{{text "server_disk.more_doubt"}}</span>{{end}}</summary>
           <ul class="rows">{{range .More}}{{template "disk-row" .}}{{end}}</ul>
         </details>
       </li>
