@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -20,11 +19,12 @@ import (
 
 type dashboard struct {
 	Bars      []bar
+	Look      []bar        // of kindLook, orange
 	MoreBars  []bar        // those beyond mostBars, folded into one that names each of them
 	MoreNames texts.Text   // their titles
 	Pending   *updatesView // for the bar that finishes an installation
 	Unknown   []unchecked
-	Silent    bool       // the agent has answered nothing, which is one of the bars
+	Silent    bool       // the agent has answered nothing at all, which is one of the bars
 	Calm      texts.Text // if there is nothing of all that, and nothing that can wait
 	Waiting   []waitingRow
 	Advice    *adviceLine
@@ -76,9 +76,11 @@ var worstFirst = []string{
 }
 
 // urgency is the place of a warning on the page. The lowest comes first.
-func urgency(w warning) int {
+func (h *health) urgency(w warning) int {
 	switch at := slices.Index(worstFirst, w.Key); {
-	case strings.HasPrefix(w.Key, "backup-"):
+	case w.Key == "nginx-config" && h.nginxIsDown(): // it is why nginx does not run, and to start it helps only afterwards
+		return -1
+	case strings.HasPrefix(w.Key, "backup-") || w.Path == "/backups":
 		return len(worstFirst) + 2
 	case at < 0 || w.Site != "":
 		return len(worstFirst) + 1
@@ -118,14 +120,14 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 	h.Warnings = slices.Concat(h.sshTroubles(), h.Warnings, h.notes(firewall, now))
 	h.Unchecked = append(h.Unchecked, h.NotKnown...)
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int {
-		return cmp.Or(cmp.Compare(severity(x), severity(y)), cmp.Compare(urgency(x), urgency(y)))
+		return cmp.Or(cmp.Compare(severity(x), severity(y)), cmp.Compare(h.urgency(x), h.urgency(y)))
 	})
 
 	for i := range h.Warnings {
 		h.leadsSomewhere(&h.Warnings[i])
 	}
 
-	view := dashboard{Pending: h.updatesView(now), Unknown: h.Unchecked, Silent: agent != status.Running}
+	view := dashboard{Pending: h.updatesView(now), Unknown: h.Unchecked, Silent: h.silent()}
 	rows, _ := h.serviceRows()
 	said := map[string]bool{}
 	for _, w := range h.Warnings {
@@ -138,6 +140,8 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 			said[kind] = true
 		}
 		switch {
+		case w.Kind == kindLook:
+			view.Look = append(view.Look, bar{Title: w.Title, Text: w.Text, Path: w.Path, Link: w.Link})
 		case w.Kind != "danger":
 			view.Waiting = append(view.Waiting, waitingRowOf(w, many))
 		case len(many) > 0:
@@ -169,37 +173,100 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 	return view
 }
 
-// notes are what a page to which the dashboard leads has on top, or in orange, and what is no problem for the report and the
-// mails: nobody has to be woken up for it. The dashboard must not be calmer than these pages.
+// silent reports whether the agent has answered nothing at all.
+func (h *health) silent() bool {
+	return h.Server == nil && h.Services == nil && h.Updates == nil && h.Backups == nil && h.Certificates == nil && h.Files == nil &&
+		h.Firewall == nil && h.Check == nil && h.Nginx == nil && h.Settings == nil && h.Notify == nil && h.Usage == nil
+}
+
+const (
+	// noKey is the key of a warning that is only on the dashboard: a page to which it leads has it on top, or in orange, but it
+	// is no problem for the report and the mails, because nobody has to be woken up for it.
+	noKey = ""
+
+	// kindLook is the kind of one that is no danger to the server, but keeps out those for whom it is there. It is a bar as well.
+	kindLook = "look"
+)
+
+// notes are the warnings without a key. The dashboard must not be calmer than the pages Firewall and Backups.
 func (h *health) notes(firewall firewallFact, now time.Time) []warning {
-	const noKey = "" // of a report
 	var notes []warning
-	if firewall.Differs {
-		notes = append(notes, warning{Key: noKey, Kind: "danger", Title: texts.Of("dashboard.firewall_differs"), Text: texts.Of("dashboard.firewall_differs_text"), Path: "/firewall", Link: texts.Of("warnings.go_to_firewall")})
+	note := func(is bool, w warning) {
+		if w.Key = noKey; is {
+			notes = append(notes, w)
+		}
 	}
+	toFirewall := texts.Of("warnings.go_to_firewall")
+	note(firewall.Differs, warning{Key: noKey, Kind: "danger", Title: texts.Of("dashboard.firewall_differs"), Text: texts.Of("dashboard.firewall_differs_text"), Path: "/firewall", Link: toFirewall})
+	note(len(firewall.Closed) > 0, warning{Key: noKey, Kind: kindLook, Title: texts.Of("dashboard.ports_closed", "n", len(firewall.Closed)), Text: texts.Lines(firewall.Closed...), Path: "/firewall", Link: toFirewall})
 	if h.Backups == nil || !h.Backups.Ready {
 		return notes
 	}
-	aboutSites := h.worstAbout(func(w warning) bool { return strings.HasPrefix(w.Key, "backup-") && h.namesSites(w) }) != ""
-	var odd []texts.Text
-	for _, p := range h.Backups.Places {
-		if h.worstAbout(func(w warning) bool { return strings.HasPrefix(w.Key, "backup-") && slices.Contains(w.Names, p.Name) }) != "" {
-			continue // which says something worse about it
+	if unsaved := h.unsavedSites(now); len(unsaved) > 0 {
+		note(true, warning{Key: noKey, Kind: "danger", Names: unsaved, Title: texts.Of("backups.bar_sites", "n", len(unsaved), "site", unsaved[0]), Text: texts.Of("backups.saved_nowhere"), Path: "/backups", Link: goToBackups})
+	}
+	odd, sites := h.oddBackups(now)
+	note(len(odd) > 0, warning{Key: noKey, Kind: "warning", Names: sites, Title: texts.Of("dashboard.backups_odd"), Text: texts.Lines(odd...), Path: "/backups", Link: goToBackups})
+	return notes
+}
+
+// reported reports whether a problem of the report says that a site is not saved: that it has failed, that nothing of it is
+// left to save, or that a whole place has failed.
+func (h *health) reported(site string) bool {
+	return h.worstAbout(func(w warning) bool {
+		return w.Key != noKey && (w.Site == site || strings.HasPrefix(w.Key, "backup-") && slices.Contains(w.Names, site))
+	}) != ""
+}
+
+// unsavedSites are those of which no place has a recent backup, although no attempt has failed.
+func (h *health) unsavedSites(now time.Time) (names []string) {
+	rows, _ := h.troubledSites(now)
+	for _, row := range rows {
+		if row.Danger && !h.reported(row.Name) {
+			names = append(names, row.Name)
 		}
+	}
+	return names
+}
+
+// oddBackups returns everything that is orange on the page Backups and that no warning says, a line for each place and each
+// site, and the names of these sites.
+func (h *health) oddBackups(now time.Time) (lines []texts.Text, sites []string) {
+	about := map[string][]texts.Text{} // each site
+	for _, p := range h.Backups.Places {
 		var words []texts.Text
 		for _, state := range h.placeStates(p, now) {
-			if state.Class == "status-orange" && !(state.ByItself || state.OfSites && aboutSites) {
+			said := state.Expiry && p.ExpiryError != "" // which is a warning
+			if state.Class == "status-orange" && !state.ByItself && !state.OfSites && !said {
 				words = append(words, state.Label.(texts.Text))
 			}
 		}
 		if len(words) > 0 {
-			odd = append(odd, texts.Of("dashboard.place_odd", "place", placeTitle(p.Name), "words", words))
+			lines = append(lines, texts.Of("dashboard.place_odd", "place", placeTitle(p.Name), "words", words))
+		}
+		for _, one := range knownSites(p) {
+			name := one.Domain.String()
+			words = nil
+			for _, state := range h.ownStates(p, one, now) {
+				if !(state.Failed && h.reported(name)) && !state.CutOff { // the word of the place says that for all of them
+					words = append(words, state.Label.(texts.Text))
+				}
+			}
+			if len(words) > 0 {
+				if about[name] == nil {
+					sites = append(sites, name)
+				}
+				about[name] = append(about[name], texts.Of("dashboard.place_of_site", "place", placeTitle(p.Name), "words", words))
+			}
 		}
 	}
-	if len(odd) > 0 {
-		notes = append(notes, warning{Key: noKey, Kind: "warning", Title: texts.Of("dashboard.backups_odd"), Text: texts.Sentences(odd...), Path: "/backups", Link: goToBackups})
+	for _, name := range sites[:min(len(sites), namedSites)] {
+		lines = append(lines, texts.Of("dashboard.site_odd", "site", name, "places", texts.Semicolons(about[name])))
 	}
-	return notes
+	if more := len(sites) - namedSites; more > 0 {
+		lines = append(lines, texts.Of("dashboard.more_sites_odd", "n", more))
+	}
+	return lines, sites
 }
 
 // leadsSomewhere gives a warning that has neither a page nor a command the page that is nearest to it.
@@ -375,17 +442,18 @@ type serverFacts struct {
 	Firewall          firewallFact
 }
 
-// odd reports whether something about the server is not as usual, although it may be nothing that needs somebody.
+// odd reports whether something about the server is not known, or not as usual, although it may be nothing that needs somebody.
 func (f serverFacts) odd() bool {
-	return f.UpdatesOdd != "" || f.BackupOdd != "" || f.Firewall.Odd != ""
+	return f.ServerStatus == nil || f.Load[0] < 0 || f.MemoryMB == 0 || f.UpdatesOdd != "" || f.BackupOdd != "" || f.Firewall.Odd != ""
 }
 
 // firewallFact is what the page Firewall says about itself.
 type firewallFact struct {
 	State   texts.Text
-	Odd     string // the same
-	Look    bool   // it is on, but something there is not as usual
-	Differs bool   // it does not have the rules of the panel
+	Odd     string       // the same
+	Look    bool         // it is on, but something there is not as usual
+	Differs bool         // it does not have the rules of the panel
+	Closed  []texts.Text // the ports of the server that nobody reaches, with the reason
 }
 
 func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
@@ -393,8 +461,19 @@ func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
 		return firewallFact{State: texts.Of("server.not_known")}
 	}
 	view := newFirewallView(*h.Firewall, nil, rules)
+	var closed []texts.Text
+	if view.On() {
+		for _, port := range h.Firewall.Fixed {
+			if port.Open || port.Limited != "" { // that only some reach one can be on purpose
+				continue
+			}
+			row := fixedRow(*h.Firewall, port)
+			line := texts.Of("dashboard.port_closed", "port", row.Name, "purpose", purposeOf(port), "state", row.State.Label.(texts.Text))
+			closed = append(closed, texts.Sentences(slices.Concat([]texts.Text{line}, row.Says)...))
+		}
+	}
 	underWay := view.Pending != nil && len(view.Doubts) == 1 // which is all that is not as usual
-	fact := firewallFact{State: view.Now.Label.(texts.Text), Look: view.On() && !view.Calm && !underWay, Differs: view.On() && (view.Failed != nil || view.Lacking)}
+	fact := firewallFact{State: view.Now.Label.(texts.Text), Look: view.On() && !view.Calm && !underWay, Differs: view.On() && (view.Failed != nil || view.Lacking), Closed: closed}
 	switch {
 	case view.Now.Class == "status-red" || fact.Differs:
 		fact.Odd = "danger"
@@ -417,9 +496,10 @@ func (h *health) serverFacts(now time.Time) serverFacts {
 		}
 	}
 	if view := h.updatesView(now); view != nil {
-		f.Pending = len(view.Pending)
-		if f.Updates = texts.Of("server.nothing_to_install"); view.State.Label != nil {
+		if view.State.Label != nil {
 			f.Updates = view.State.Label.(texts.Text)
+		} else { // the list on the page Server says it all
+			f.Pending = len(view.Pending)
 		}
 		if view.State.Class == "status-orange" {
 			f.UpdatesOdd = "warning"
@@ -510,7 +590,9 @@ func (h *health) sitesFacts() sitesFacts {
 	add(unknown, "status-orange", texts.Of("dashboard.sites_unknown", "n", unknown))
 	add(working, "status-blue", texts.Of("dashboard.sites_working", "n", working))
 	// A bar about the server is about all of them: no word here may be calmer than that.
-	if h.worstAbout(func(w warning) bool { return w.Site == "" && !h.namesSites(w) }) == "danger" {
+	if slices.ContainsFunc(h.Warnings, func(w warning) bool {
+		return w.Kind == kindLook || w.Kind == "danger" && w.Site == "" && !h.namesSites(w)
+	}) {
 		add(active, "status-secondary", texts.Of("dashboard.sites_not_alone", "n", active))
 	} else {
 		add(active, "status-green", texts.Of("dashboard.sites_active", "n", active))
@@ -521,7 +603,7 @@ func (h *health) sitesFacts() sitesFacts {
 
 // namesSites reports whether a warning without a site names those that it is about.
 func (h *health) namesSites(w warning) bool {
-	return w.Key == "ssh-sites" || w.Key == "backup-lacks" || w.Key == "backup-failed" && !h.aboutPlace(w)
+	return w.Key == noKey && len(w.Names) > 0 || w.Key == "ssh-sites" || w.Key == "backup-lacks" || w.Key == "backup-failed" && !h.aboutPlace(w)
 }
 
 // aboutPlace reports whether a warning about backups is about a whole place, whatever sites it names as well.

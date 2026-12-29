@@ -55,6 +55,8 @@
 
   "disk_full": "The disk with {path} is {percent}% full",
   "disk_full_text": "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once.",
+  "make_room_on_disk": "Delete what is not needed, or get a larger one.",
+  "keep_backups_shorter": "The page Backups has the command that keeps backups for a shorter time, which makes room at once.",
   "largest_not_counted": "What takes the most there is not known yet: the panel is still counting.",
   "largest": "The largest there that the panel has counted: {names}. These numbers are from {time} or later.",
   "largest_is_elsewhere": "Most of what is used is in nothing that was counted.",
@@ -84,6 +86,7 @@
   "unsure": "Not counted as a whole, so nobody can tell for: {names}.",
   "unsure_and_others": {"one": "Not counted as a whole, so nobody can tell for: {names} and {n} other.", "other": "Not counted as a whole, so nobody can tell for: {names} and {n} others."},
   "once_full": "Once the disk is full, {what}.",
+  "once_full_unknown": "Once the disk is full, nothing can be written to it any more. Databases, uploads and backups that are on it stop.",
   "once_full_nothing": "Once the disk is full, nothing can be written to it any more.",
   "databases_stop": "databases stop",
   "uploads_fail": "uploads fail",

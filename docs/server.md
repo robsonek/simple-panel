@@ -7,9 +7,10 @@ The server looks after itself for the most part. What needs you is on the **Dash
 Look at the top of the **Dashboard** first:
 
 - **What is dangerous is red,** the worst first, with the button that solves it or the page on which you do. If the same is wrong with several sites, that is one bar with their names, and each name leads to its place.
+- **What keeps visitors or you out** is orange below that, such as a rule of the firewall that closes the port of your websites.
 - **What could not be checked,** and why, is one line below that. Nothing is well only because the panel could not look at it.
 - **Can wait** has one row for each thing that is not dangerous. The line with the arrow says more about it.
-- **All is well,** says a green line if there is nothing of all that. "Everything that the panel checks is in order" is only said if all of it was looked at. "Nothing needs you right now" means that there is something besides that needs nobody: a [recommendation](#recommendations), a site that is turned off or being changed, or a firewall that lets only you reach SSH.
+- **All is well,** says a green line if there is nothing of all that. "Everything that the panel checks is in order" is only said if all of it was looked at. "Nothing needs you right now" means that there is something besides that needs nobody: a [recommendation](#recommendations), a site that is turned off or being changed, or a firewall that lets only you reach SSH. A cron job that has failed is never on the dashboard: the pages of its site say it.
 
 Something goes away once it is solved. Below that are the number of the recommendations, your sites by how they are, the load, the memory and the disks of the server, updates, the firewall, the last backup and the last jobs. An orange or red dot is before what one of the warnings is about. "Without a problem of their own" are sites that would be well, but for something that is wrong with the whole server.
 

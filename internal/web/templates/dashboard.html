@@ -10,6 +10,7 @@
   </details>
 </div>
 {{- end}}
+{{template "bars" (args "bars" .Look "orange" true)}}
 {{if .Silent -}}
 <div class="mb-3" role="status">
   <details class="fold">

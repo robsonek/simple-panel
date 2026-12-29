@@ -91,6 +91,7 @@ type placeState struct {
 
 	ByItself bool // it is over soon, because a new backup runs or is about to
 	OfSites  bool // it is about single sites, which have words of their own
+	Expiry   bool // old backups are not deleted
 }
 
 // placeStates returns why it is not certain that all is saved in a place and can be had back. "In order" is only true
@@ -152,7 +153,7 @@ func (h *health) placeStates(p api.BackupPlace, now time.Time) (states []placeSt
 	add(h.someTroubled(p, now), placeState{statusLabel: statusLabel{texts.Of("backups.not_complete"), "status-orange"}, OfSites: true})
 	add(clockIsWrong(p, now), placeState{statusLabel: statusLabel{texts.Of("backups.not_certain"), "status-orange"}})
 	add(p.Address == "", placeState{statusLabel: statusLabel{texts.Of("backups.address_not_known"), "status-orange"}})
-	add(p.ExpiryError != "" || p.AsksRetention, placeState{statusLabel: statusLabel{texts.Of("backups.old_ones_stay"), "status-orange"}})
+	add(p.ExpiryError != "" || p.AsksRetention, placeState{statusLabel: statusLabel{texts.Of("backups.old_ones_stay"), "status-orange"}, Expiry: true})
 	add(!p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld, placeState{statusLabel: statusLabel{texts.Of("backups.not_checked"), "status-orange"}})
 	add(len(h.neverSaved(p)) > 0, placeState{statusLabel: statusLabel{texts.Of("backups.not_all_yet"), "status-secondary"}})
 	return states
@@ -202,6 +203,8 @@ type siteState struct {
 	Rank    int        // the lowest is the worst, also of those of several places
 	Says    texts.Text // what it means. Only the worst one has its word on the pages, so each has a sentence
 	OfPlace bool       // it is so for all sites there, and the word of the place says it, so a list of sites does not
+	Failed  bool       // it was not saved, or not a database that MariaDB has lost
+	CutOff  bool       // the run was cut off before it came to the site
 }
 
 // siteStates returns all of them. A site is only saved without any: the last run of everything has saved it there, or
@@ -211,20 +214,29 @@ func (h *health) siteStates(p api.BackupPlace, one api.BackupSite, now time.Time
 	rank := 0
 	add := func(is bool, class string, label, says texts.Text, ofPlace bool) {
 		if rank++; is {
-			states = append(states, siteState{statusLabel{label, class}, rank, says, ofPlace})
+			states = append(states, siteState{statusLabel: statusLabel{label, class}, Rank: rank, Says: says, OfPlace: ofPlace})
 		}
 	}
 	next := func(is bool, label, says texts.Text, ofPlace bool) { add(is, "status-orange", label, says, ofPlace) }
+	// mark is about the state right before it, if that is there.
+	mark := func(set func(*siteState)) {
+		if last := len(states) - 1; last >= 0 && states[last].Rank == rank {
+			set(&states[last])
+		}
+	}
 	alsoOfPlace := one.Error == "" || !strings.Contains(own.Error, one.Error)
 	next(one.Error != "" && len(one.Lacks) == 0, texts.Of("backups.failed"), oneReason(one.Error), false)
+	mark(func(s *siteState) { s.Failed = true })
 	add(p.Own != nil && own.Whole && alsoOfPlace, "status-red", texts.Of("backups.failed"), texts.Of("backups.nothing_saved", "reason", oneReason(own.Error)), true)
 	// A version before 0.5 did not tell whether the place had failed or other sites in it.
 	next(p.Own == nil && own.Error != "" && alsoOfPlace, texts.Of("backups.next_not_known"), texts.Of("backups.run_failed", "reason", oneReason(own.Error)), true)
 	add(p.CheckError != "", "status-red", texts.Of("backups.damaged"), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)), true)
 	next(len(one.Lacks) > 0, texts.Of("backups.lacks_database"), oneReason(one.Error), false)
+	mark(func(s *siteState) { s.Failed = len(one.Lacks) > 0 })
 	next(!last.IsZero() && one.Error == "" && now.Sub(last) > backupAgeLimit(h.Backups.Hours), texts.Of("backups.too_old"), texts.Of("backups.site_too_old"),
 		(condition == placeOld || condition == placeCatchesUp) && own.LastSuccess.Sub(last) <= backupAgeLimit(h.Backups.Hours))
 	next(!p.CutOff.IsZero() && !last.IsZero() && last.Before(p.CutOff) && !p.CutOff.After(now), texts.Of("backups.cut_off"), texts.Of("backups.cut_off_before", "time", p.CutOff), false)
+	mark(func(s *siteState) { s.CutOff = true })
 	next(p.CutOffUnknown, texts.Of("backups.next_not_known"), texts.Of("backups.cut_off_not_known"), true)
 	// If the clock was put back during the run, nobody can compare the two.
 	next(!last.IsZero() && one.Error == "" && !own.Whole && last.Before(p.LastBegan) && !p.LastBegan.After(p.LastRun), texts.Of("backups.left_out"), texts.Of("backups.was_left_out"), false)

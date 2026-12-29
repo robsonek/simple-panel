@@ -10,7 +10,7 @@ Run this on the server:
 sudo simple-panel status
 ```
 
-It begins with everything that the **Dashboard** warns about, mostly in the same words, and with what it could not find out. Two things are only on the dashboard, because nobody has to be woken up for them: that something about the backups is not as usual although they go on, such as a check that is overdue, and that a change of the firewall did not succeed. Below that are the server, and one line for each site.
+It begins with everything that the **Dashboard** warns about, mostly in the same words, and with what it could not find out. What nobody has to be woken up for is only on the dashboard: that something about the backups is not as usual although none has failed, such as a check that is overdue, that a change of the firewall did not succeed, and that a rule of the firewall closes a port that the server itself needs. Below that are the server, and one line for each site.
 
 For more about one site, put its domain behind it. That also names cron jobs and backups of this site that have failed, and how the server is not as the panel has left it:
 
@@ -148,7 +148,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `service-replaced` | Another package has taken the place of cron |
 | `service-old-program` | A service still runs the program from before an update |
 | `network-rules` | The rules for what sites reach in the network are missing or out of date, a closed site could start without them, or closed sites did not start with the server because of them |
-| `disk-full` | A disk is almost full |
+| `disk-full` | A disk is almost full. The text says what stops then, by what is on that disk |
 | `disk-growing` | A disk will be full soon if it goes on like this |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
