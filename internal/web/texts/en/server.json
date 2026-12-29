@@ -44,7 +44,6 @@
   "what_is_on_it": "what is on it",
   "restart_server": "Restart the server",
   "no_restart": "The server cannot be restarted here at present.",
-  "restart_again": "The server can be restarted here again at {time}.",
 
   "services": "Services",
   "running": "Running",
@@ -183,7 +182,6 @@
   "writing_already": "A file is being written already. Try again once that has ended.",
   "no_answer_not_restarted": "{problem} So the server was not restarted.",
   "has_restarted": "The server has restarted since you have opened this page, so it was not restarted again.",
-  "has_just_started": "The server has only just started, so it was not restarted. The panel can do that again at {time}. Until then, run on the server: `sudo systemctl reboot`",
   "server_restarting_already": "The server is being restarted already.",
   "ask_restart_nginx": "This restarts nginx. All sites and this panel cannot be reached for a moment, and downloads that are running are cut off.",
   "ask_restart_mariadb": "This restarts MariaDB. All databases are gone for some seconds, on a busy server for longer. Until then, sites that need one show errors.",

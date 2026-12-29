@@ -286,25 +286,6 @@ func TestRedisIsNotInstalledFromElsewhere(t *testing.T) {
 	}
 }
 
-func TestInstallationsOfRedisHaveALimit(t *testing.T) {
-	s := newServer(t)
-	f := s.installsRedis()
-	spec := phpSite(t, "a.test")
-	s.apply(spec)
-	f.fail = errors.New("no space")
-	for range maxPHP {
-		wantError(t, s.setsRedis(spec, []string{"main 256"}), rpc.CodeFailed, "cannot install Redis")
-	}
-	f.did, f.fail = nil, nil
-	wantError(t, s.setsRedis(spec, []string{"main 256"}), rpc.CodeConflict, "an installation of Redis was begun from the panel 20 times within the last hour")
-	if len(f.did) > 0 {
-		t.Errorf("did %q", f.did)
-	}
-	// Once it is there, nothing of that counts any more.
-	s.withRedisPackages()
-	s.mustSetRedis(spec, []string{"main 256"})
-}
-
 // As long as a site comes back from a backup, or the undoing of that is open, nobody else changes it.
 func TestNoRedisForASiteThatIsBeingRestored(t *testing.T) {
 	s, _, _ := backupServer(t)

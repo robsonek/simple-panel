@@ -537,7 +537,7 @@ func TestFailureEndsWithItsReason(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.Error, r.Failures, r.Attempts = "b.test: CAA record forbids it", 3, []time.Time{s.now()}
+		r.Error, r.Failures, r.Tried, r.Until = "b.test: CAA record forbids it", 3, s.now(), s.now().Add(time.Hour)
 		if err := s.saveRecord(spec.Domain, r); err != nil {
 			t.Fatal(err)
 		}
@@ -547,9 +547,6 @@ func TestFailureEndsWithItsReason(t *testing.T) {
 		end(s, spec)
 		if state := s.tls(spec); state.Error != "" || !state.Next.IsZero() {
 			t.Errorf("%s: %q, next %v", name, state.Error, state.Next)
-		}
-		if r, err := s.loadRecord(spec.Domain); err != nil || len(r.Attempts) != 1 {
-			t.Errorf("%s: the attempts are gone: %+v, %v", name, r, err)
 		}
 	}
 }
@@ -603,95 +600,251 @@ func TestRefusedAliasIsLeftOutForADay(t *testing.T) {
 	s.wantOrders("a day later", "a.test b.test", "a.test b.test")
 }
 
-func TestOnlyThreeFailedOrdersPerHour(t *testing.T) {
+// limitWordsOf is what certbot prints if a limit of Let's Encrypt refuses an order, with the words of its program.
+func limitWordsOf(until time.Time) string {
+	return "Requesting a certificate for a.test\nAn unexpected error occurred:\ntoo many failed authorizations (5) for \"a.test\" in the last 1h0m0s, retry after " +
+		until.UTC().Format("2006-01-02 15:04:05") + " UTC: see https://letsencrypt.org/docs/rate-limits/#authorization-failures-per-identifier-per-account\n" +
+		"Ask for help or search for solutions at https://community.letsencrypt.org."
+}
+
+// Whoever asks for an order gets one each time, and reads what Let's Encrypt says. Only the agent itself waits.
+func TestAnOrderThatSomebodyAsksForNeverWaits(t *testing.T) {
 	s := newTLS(t)
-	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
+	s.time = time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	s.records["a.test"] = ownAddress
 	s.refuse = "no"
 	spec := leSite(t, "a.test")
 	s.apply(spec)
-	for range 2 {
+	want := []string{"a.test"}
+	for range 9 {
 		if _, err := s.issue(spec); err == nil {
 			t.Error("the failure was not reported")
 		}
+		want = append(want, "a.test")
 	}
-	s.wantOrders("three", "a.test", "a.test", "a.test")
-	// The count is on the disk, so a new agent goes on with it.
+	s.wantOrders("ten", want...)
+	// They do not have the agent wait longer than after one.
+	if next := s.tls(spec).Next; !next.Equal(s.time.Add(checkEvery)) {
+		t.Errorf("the next one by itself is at %v", next)
+	}
+
+	until := s.time.Add(3*time.Hour + 30*time.Second)
+	s.refuse = limitWordsOf(until)
+	_, err := s.issue(spec)
+	wantError(t, err, rpc.CodeConflict, "Let's Encrypt itself refuses this for now, until 29 Dec 2026, 13:01 UTC. Its words: too many failed authorizations (5) for \"a.test\"")
+	if state := s.tls(spec); !state.Next.Equal(until) || !strings.Contains(state.Error, "until 29 Dec 2026, 13:01 UTC") {
+		t.Errorf("the page says %q, next %v", state.Error, state.Next)
+	}
+	s.reset()
+	// Also a new agent knows it, because it is on the disk.
 	again := New(s)
 	again.root, again.owner, again.lookup, again.addresses, again.fetch, again.now = s.root, s.owner, s.lookup, s.addresses, s.fetch, s.now
-	_, err := again.issueTLS(t.Context(), api.SiteRef{Domain: spec.Domain}, func(string) {})
-	want := "3 orders have failed within an hour. The next one is possible at " + s.time.Add(time.Hour).UTC().Format("2 Jan 2006, 15:04 UTC")
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("the fourth: %v, want %q", err, want)
+	for range 11 { // until 12:45
+		s.time = s.time.Add(checkEvery)
+		again.tendCertificates(t.Context())
 	}
-	s.wantOrders("four", "a.test", "a.test", "a.test")
-	// Another site has a count of its own.
-	s.apply(leSite(t, "b.test"))
-	s.wantOrders("another site", "a.test", "a.test", "a.test", "b.test")
-
-	s.time = s.time.Add(time.Hour)
-	if _, err := s.issue(spec); err == nil || strings.Contains(err.Error(), "within an hour") {
-		t.Errorf("an hour later: %v", err)
+	s.wantOrders("by itself before that time")
+	if _, err := s.issue(spec); err == nil {
+		t.Error("the failure was not reported")
 	}
-	s.wantOrders("an hour later", "a.test", "a.test", "a.test", "b.test", "a.test")
+	s.wantOrders("somebody asks before that time", "a.test")
+	s.reset()
+	s.refuse = ""
+	s.time = until
+	s.tendCertificates(t.Context())
+	s.wantOrders("by itself at that time", "a.test")
+	s.uses("at that time", spec, api.TLSLetsEncrypt, true)
+	if r, err := s.loadRecord(spec.Domain); err != nil || r.Failures != 0 || !r.Tried.IsZero() || !r.Until.IsZero() || r.Error != "" {
+		t.Errorf("after a success: %+v, %v", r, err)
+	}
 }
 
-func TestLimitSurvivesTheDeletionOfASite(t *testing.T) {
+// Whoever saves something else has not asked for a certificate. With other names or another kind of certificate he has.
+func TestASavedSiteOrdersOnlyForItsCertificate(t *testing.T) {
+	s := newTLS(t)
+	for _, name := range []string{"a.test", "b.test", "c.test"} {
+		s.records[name] = ownAddress
+	}
+	s.refuse = "no"
+	spec := leSite(t, "a.test", "b.test", "c.test")
+	s.apply(spec)
+	s.wantOrders("a new site", "a.test b.test c.test")
+	saves := func(what string, orders ...string) string {
+		t.Helper()
+		s.reset()
+		said := s.applied(spec)
+		s.wantOrders(what, orders...)
+		return said
+	}
+	for i := range 5 {
+		spec.Access.HTTP3 = i%2 == 0
+		if said := saves("HTTP/3"); !strings.Contains(said, "The last order failed. The next one is at ") || !strings.Contains(said, "\"Check and order now\"") {
+			t.Errorf("it says %q", said)
+		}
+	}
+	if r, err := s.loadRecord(spec.Domain); err != nil || r.Failures != 1 {
+		t.Errorf("%+v, %v", r, err)
+	}
+	spec.Aliases[0], spec.Aliases[1] = spec.Aliases[1], spec.Aliases[0]
+	saves("the names in another order")
+	spec.Aliases = spec.Aliases[:1]
+	saves("other names", "a.test c.test")
+	saves("the same names again")
+	spec.TLS.Mode = api.TLSSelfSigned
+	saves("a self-signed one")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	saves("Let's Encrypt again", "a.test c.test")
+	s.time = s.time.Add(checkEvery)
+	saves("after the pause", "a.test c.test")
+	s.time = s.time.Add(checkEvery)
+	saves("which is longer now")
+	if _, err := s.issue(spec); err == nil {
+		t.Error("the failure was not reported")
+	}
+	s.wantOrders("somebody asks", "a.test c.test")
+
+	// The panel has no button for its own, so a command of root never waits.
+	s.reset()
+	s.write(SetupPath, `{"Email": "admin@example.com", "Domain": "b.test"}`)
+	for range 2 {
+		if complete, _, err := s.certifyPanel(t.Context(), quiet); complete || err != nil {
+			t.Errorf("%t, %v", complete, err)
+		}
+	}
+	s.wantOrders("the panel", "b.test", "b.test")
+}
+
+// The time that Let's Encrypt has named counts until it has passed, or until Let's Encrypt has looked at the names again.
+func TestTheTimeOfLetsEncryptIsKept(t *testing.T) {
+	const network, names = "requests.exceptions.ConnectionError: Max retries exceeded with url: /directory", "  Domain: a.test\n  Type:   connection\n  Detail: x\n"
+	s := newTLS(t)
+	s.time = s.time.Truncate(time.Second)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	until := s.time.Add(50 * time.Hour)
+	fails := func(what, refuse string, want time.Time) {
+		t.Helper()
+		s.refuse = refuse
+		if _, err := s.issue(spec); err == nil {
+			t.Errorf("%s: no error", what)
+		}
+		if next := s.tls(spec).Next; !next.Equal(want) {
+			t.Errorf("%s: the next one is at %v, want %v", what, next, want)
+		}
+	}
+	s.refuse = limitWordsOf(until)
+	s.apply(spec)
+	fails("a limit", limitWordsOf(until), until)
+	fails("no answer", network, until)
+	fails("an error of certbot", "An unexpected error occurred:\nValueError: x", until)
+	s.during = func() { panic("killed") }
+	func() {
+		defer func() { _ = recover() }()
+		s.issue(spec)
+	}()
+	s.during = nil
+	if next := s.tls(spec).Next; !next.Equal(until) {
+		t.Errorf("cut off: the next one is at %v", next)
+	}
+	fails("busy", "Another instance of Certbot is already running.", until)
+	fails("it has looked", names, s.time.Add(checkEvery))
+	fails("a time without an end", limitWordsOf(s.time.Add(20000*time.Hour)), s.time.Add(longestRefusal))
+	fails("a time that is over", limitWordsOf(s.time.Add(-time.Hour)), s.time.Add(checkEvery))
+	// With other names it is another order, about which nothing is known.
+	fails("a limit again", limitWordsOf(until), until)
+	s.records["b.test"], s.refuse = ownAddress, network
+	spec.Aliases = append(spec.Aliases, domain(t, "b.test"))
+	s.apply(spec)
+	if next := s.tls(spec).Next; !next.Equal(s.time.Add(checkEvery)) {
+		t.Errorf("other names: the next one is at %v", next)
+	}
+}
+
+// The record of 0.6 has other fields for the time of an order.
+func TestARecordOfOrdersFromBefore(t *testing.T) {
 	s := newTLS(t)
 	s.records["a.test"] = ownAddress
 	s.refuse = "no"
 	spec := leSite(t, "a.test")
-	for range 3 {
-		s.apply(spec)
-		s.apply(spec)
-		if err := s.delete(spec); err != nil {
-			t.Fatal(err)
-		}
-	}
-	s.wantOrders("created three times", "a.test", "a.test", "a.test")
-	s.tendCertificates(t.Context())
-	if ok, _ := s.exists(recordPath(spec.Domain)); !ok {
-		t.Error("the count was swept")
-	}
 	s.apply(spec)
-	if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), "within an hour") {
-		t.Errorf("a new site: %v", err)
+	at := s.time.UTC().Format(time.RFC3339)
+	s.write(recordPath(spec.Domain), `{"Checked": "`+at+`", "Names": null, "Attempts": ["`+at+`"], "Failures": 6, "Error": "no"}`)
+	s.reset()
+	for range 4 {
+		s.time = s.time.Add(checkEvery)
+		s.tendCertificates(t.Context())
 	}
+	s.wantOrders("the pause goes on")
+	s.time = s.time.Add(8 * time.Hour)
+	s.tendCertificates(t.Context())
+	s.wantOrders("it is over", "a.test")
+
+	// It does not say for which names it was. Whoever saves others has asked for a certificate all the same.
+	s.write(recordPath(spec.Domain), `{"Checked": "`+s.time.UTC().Format(time.RFC3339)+`", "Names": null, "Failures": 6, "Error": "no"}`)
+	s.reset()
+	spec.Access.HTTP3 = !spec.Access.HTTP3
+	s.apply(spec)
+	s.wantOrders("something else")
+	s.records["b.test"] = ownAddress
+	spec.Aliases = append(spec.Aliases, domain(t, "b.test"))
+	s.apply(spec)
+	s.wantOrders("other names", "a.test b.test")
+}
+
+// What the agent remembers about a site goes with it.
+func TestTheRecordOfADeletedSiteGoes(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	s.refuse = limitWordsOf(s.time.Add(100 * time.Hour))
+	spec := leSite(t, "a.test")
+	s.apply(spec)
 	if err := s.delete(spec); err != nil {
 		t.Fatal(err)
 	}
-	s.time = s.time.Add(failureWindow)
-	s.tendCertificates(t.Context())
 	if ok, _ := s.exists(recordPath(spec.Domain)); ok {
-		t.Error("the record of a deleted site stays for ever")
+		t.Error("the record is left")
+	}
+	s.refuse = ""
+	s.apply(spec)
+	s.wantOrders("created again", "a.test", "a.test")
+	s.uses("created again", spec, api.TLSLetsEncrypt, true)
+
+	// certbot was busy when it was deleted.
+	s.refuse = "no"
+	s.records["b.test"] = ownAddress
+	other := leSite(t, "b.test")
+	s.apply(other)
+	s.write(recordDir+"/gone.test.json", "{}")
+	release, err := s.acquire(t.Context(), certbotLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.delete(other); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.exists(recordPath(other.Domain)); !ok {
+		t.Error("it was deleted without the lock")
+	}
+	release()
+	s.tendCertificates(t.Context())
+	domains, err := s.recordedDomains()
+	if err != nil || !slices.Equal(domains, []ident.Domain{spec.Domain}) {
+		t.Errorf("there are records of %v, %v", domains, err)
 	}
 }
 
-// All sites share one account at Let's Encrypt.
-func TestLimitForTheWholeServer(t *testing.T) {
+// Somebody moves many sites whose names do not lead to this server yet. The failures of one stop no other.
+func TestFailedOrdersOfManySites(t *testing.T) {
 	s := newTLS(t)
 	s.refuse = "no"
-	for i := range maxServerFailures + 5 {
+	const many = 25
+	for i := range many {
 		spec := leSite(t, fmt.Sprintf("s%d.test", i))
 		s.records[spec.Domain.String()] = ownAddress
 		s.apply(spec)
-		if err := s.delete(spec); err != nil {
-			t.Fatal(err)
-		}
 	}
-	if n := len(s.orders()); n != maxServerFailures {
-		t.Errorf("%d orders failed, want %d", n, maxServerFailures)
-	}
-	spec := leSite(t, "a.test")
-	s.records["a.test"] = ownAddress
-	s.apply(spec)
-	want := fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s", maxServerFailures, s.time.Add(failureWindow).UTC().Format("2 Jan 2006, 15:04 UTC"))
-	if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("another site: %v, want %q", err, want)
-	}
-	s.refuse = ""
-	s.time = s.time.Add(failureWindow)
-	if _, err := s.issue(spec); err != nil {
-		t.Errorf("an hour later: %v", err)
+	if n := len(s.orders()); n != many {
+		t.Errorf("%d orders, want %d", n, many)
 	}
 }
 
@@ -759,8 +912,6 @@ func TestSiteDeletedWhileTheLoopWorks(t *testing.T) {
 		}
 		s.tendCertificates(t.Context())
 		s.wantOrders("deleted meanwhile", "a.test")
-		s.time = s.time.Add(failureWindow)
-		s.tendCertificates(t.Context())
 		for _, path := range []string{recordPath(spec.Domain), renewalConf(spec.Domain), letsencryptPath(spec.Domain)} {
 			if ok, _ := s.exists(path); ok {
 				t.Errorf("certbot says %q: %s is left", refuse, path)
@@ -838,8 +989,8 @@ func TestLoopWaitsLongerAfterEachFailure(t *testing.T) {
 		t.Errorf("orders after %v, want %v", at, want)
 	}
 	// In the end it is once a day.
-	r := certificateRecord{Failures: 100, Attempts: []time.Time{start}}
-	if next := r.nextByItself(start.Add(time.Hour)); !next.Equal(start.Add(24 * time.Hour)) {
+	r := certificateRecord{Failures: 100, Tried: start}
+	if next := r.nextByItself(start.Add(time.Hour), nil); !next.Equal(start.Add(24 * time.Hour)) {
 		t.Errorf("after 100 failures: %v", next.Sub(start))
 	}
 }
@@ -872,9 +1023,12 @@ func TestOrderCutOffCounts(t *testing.T) {
 	}
 	s.during = nil
 	s.uses("after the agent was killed", spec, api.TLSSelfSigned, false)
-	if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), "within an hour") {
-		t.Errorf("error %v", err)
+	if state := s.tls(spec); state.Error != "The order was cut off." || !state.Next.Equal(s.time.Add(checkEvery)) {
+		t.Errorf("%q, next %v", state.Error, state.Next)
 	}
+	s.reset()
+	s.tendCertificates(t.Context())
+	s.wantOrders("at once again")
 	// certbot goes on without the agent. What it got is used.
 	s.lineage("sp-a.test", defaultACME, "a.test")
 	s.tendCertificates(t.Context())
@@ -1627,21 +1781,27 @@ func TestOwnerOfAName(t *testing.T) {
 
 func TestExplainCertbot(t *testing.T) {
 	for output, want := range map[string]string{
-		"  Domain: a.test\n  Type:   dns\n  Detail: DNS problem: NXDOMAIN looking up A for a.test\n":                                                                                                                  "Let's Encrypt found no usable DNS record for a.test",
-		"  Domain: a.test\n  Type:   unauthorized\n  Detail: 1.2.3.4: Invalid response from http://a.test: 404\n":                                                                                                     "Let's Encrypt got another answer from a.test than this server gives",
-		"  Domain: a.test\n  Type:   caa\n  Detail: CAA record for a.test prevents issuance\n":                                                                                                                        "The CAA record of a.test does not allow Let's Encrypt",
-		"  Domain: a.test\n  Type:   weird\n  Detail: Something new\n":                                                                                                                                                "Let's Encrypt refused a.test: Something new",
-		"  Domain: a.test\n  Type:   connection\n  Detail: x\n\n  Domain: b.test\n  Type:   dns\n  Detail: y\n":                                                                                                       "b.test",
-		"An unexpected error occurred:\ntoo many certificates (5) already issued for this exact set of domains in the last 168h0m0s: a.test, retry after 2026-12-24 01:02:03 UTC: see https://letsencrypt.org/docs\n": "retry after 2026-12-24 01:02:03 UTC",
-		"There were too many requests of a given type :: Error creating new order :: too many failed authorizations recently":                                                                                         "Let's Encrypt accepts no more orders for now",
-		"Error creating new order :: Cannot issue for \"a.test\": Domain name does not end with a valid public suffix (TLD)":                                                                                          "Let's Encrypt does not issue certificates for these names",
-		"requests.exceptions.ConnectionError: HTTPSConnectionPool(host='acme-v02.api.letsencrypt.org', port=443): Max retries exceeded with url: /directory":                                                          "This server cannot reach Let's Encrypt",
-		"Unable to register an account with ACME server. contact email has invalid domain":                                                                                                                            "e-mail address",
-		"The service is down for maintenance or had an internal error. Check https://letsencrypt.status.io/ for more details.":                                                                                        "a problem of its own",
-		"An unexpected error occurred:\nOrder included an identifier for which issuance is forbidden by policy: \"a.test\"":                                                                                           "Let's Encrypt does not issue certificates for these names",
+		"  Domain: a.test\n  Type:   dns\n  Detail: DNS problem: NXDOMAIN looking up A for a.test\n":                                                                                                                          "Let's Encrypt found no usable DNS record for a.test",
+		"  Domain: a.test\n  Type:   unauthorized\n  Detail: 1.2.3.4: Invalid response from http://a.test: 404\n":                                                                                                             "Let's Encrypt got another answer from a.test than this server gives",
+		"  Domain: a.test\n  Type:   caa\n  Detail: CAA record for a.test prevents issuance\n":                                                                                                                                "The CAA record of a.test does not allow Let's Encrypt",
+		"  Domain: a.test\n  Type:   weird\n  Detail: Something new\n":                                                                                                                                                        "Let's Encrypt refused a.test: Something new",
+		"  Domain: a.test\n  Type:   connection\n  Detail: x\n\n  Domain: b.test\n  Type:   dns\n  Detail: y\n":                                                                                                               "b.test",
+		"An unexpected error occurred:\ntoo many certificates (5) already issued for this exact set of identifiers in the last 168h0m0s, retry after 2026-12-24 01:02:03 UTC: see https://letsencrypt.org/docs\nAsk for help": "Let's Encrypt itself refuses this for now, until 24 Dec 2026, 01:03 UTC. Its words: too many certificates (5) already issued for this exact set of identifiers in the last 168h0m0s, retry after 2026-12-24 01:02:03 UTC: see https://letsencrypt.org/docs",
+		"An unexpected error occurred:\ntoo many new orders (300) from this account in the last 3h0m0s, retry after some time":                                                                                                "Let's Encrypt itself refuses this for now. Its words: too many new orders (300) from this account in the last 3h0m0s, retry after some time",
+		"An unexpected error occurred:\nYour account is temporarily prevented from requesting certificates for a.test and possibly others. Please visit: https://portal.example/sfe/v1/unpause?jwt=ab.cd\nAsk for help":       "Let's Encrypt itself refuses this for now. Its words: Your account is temporarily prevented from requesting certificates for a.test and possibly others. Please visit: https://portal.example/sfe/v1/unpause?jwt=ab.cd",
+		"An unexpected error occurred:\nThere were too many requests of a given type\nAsk for help":                                                                                                                           "Let's Encrypt itself refuses this for now, and does not say until when.",
+		"An unexpected error occurred:\nService busy; retry later.\nAsk for help":                                                                                                                                             "Let's Encrypt says: Service busy; retry later.",
+		"An unexpected error occurred:\nToo many flowers :: Come back tomorrow\nAsk for help":                                                                                                                                 "Let's Encrypt says: Too many flowers :: Come back tomorrow",
+		"An unexpected error occurred:\nValueError: x\nAsk for help":                                                                                                                                                          "journalctl -t simple-panel-certbot",
+		"There were too many requests of a given type :: Error creating new order :: too many failed authorizations recently":                                                                                                 "Let's Encrypt itself refuses this for now. Its words: There were too many requests of a given type :: Error creating new order :: too many failed authorizations recently",
+		"Error creating new order :: Cannot issue for \"a.test\": Domain name does not end with a valid public suffix (TLD)":                                                                                                  "Let's Encrypt does not issue certificates for these names",
+		"requests.exceptions.ConnectionError: HTTPSConnectionPool(host='acme-v02.api.letsencrypt.org', port=443): Max retries exceeded with url: /directory":                                                                  "This server cannot reach Let's Encrypt",
+		"Unable to register an account with ACME server. contact email has invalid domain":                                                                                                                                    "e-mail address",
+		"The service is down for maintenance or had an internal error. Check https://letsencrypt.status.io/ for more details.":                                                                                                "a problem of its own",
+		"An unexpected error occurred:\nOrder included an identifier for which issuance is forbidden by policy: \"a.test\"":                                                                                                   "Let's Encrypt does not issue certificates for these names",
 		"Traceback": "journalctl -t simple-panel-certbot",
 	} {
-		got, _ := explainCertbot(output)
+		got := explainCertbot(output).message
 		if !strings.Contains(got, want) || strings.Contains(got, "\n") {
 			t.Errorf("%q: %q, want %q", output, got, want)
 		}

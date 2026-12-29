@@ -75,9 +75,7 @@
       {{- range .UnknownDisks}}<div><dt>{{text "server.disk_with" "path" .}}</dt><dd>{{text "server.not_known"}}</dd></div>
       {{end -}}
     </dl>
-    {{if not $view.Reboot.IsZero -}}
-    <p>{{text "server.restart_again" "time" $view.Reboot}}</p>
-    {{- else if .Boot -}}
+    {{if .Boot -}}
     <form method="post" action="/server/reboot">
       <input type="hidden" name="boot" value="{{.Boot}}">
       <button class="btn">{{text "server.restart_server"}}</button>

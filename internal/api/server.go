@@ -239,11 +239,6 @@ type RebootNeeded struct {
 	Packages []string // can be empty
 }
 
-// RebootAfter is how long the server has to run before the panel can restart it. Whoever has got
-// into the panel could otherwise restart it for ever, and the owner would have no time to log in
-// over SSH.
-const RebootAfter = 15 * time.Minute
-
 // ServerReboot asks for a restart. Boot is that of the ServerStatus that somebody has seen: if
 // the server has restarted since, there is nothing left to do.
 type ServerReboot struct{ Boot string }

@@ -44,7 +44,6 @@
   "what_is_on_it": "o que há nele",
   "restart_server": "Reiniciar o servidor",
   "no_restart": "No momento, o servidor não pode ser reiniciado aqui.",
-  "restart_again": "O servidor pode ser reiniciado aqui novamente a partir de {time}.",
 
   "services": "Serviços",
   "running": "Em execução",
@@ -187,7 +186,6 @@
   "writing_already": "Um arquivo já está sendo gravado. Tente novamente quando isso terminar.",
   "no_answer_not_restarted": "{problem} Por isso, o servidor não foi reiniciado.",
   "has_restarted": "O servidor reiniciou desde que você abriu esta página, por isso não foi reiniciado de novo.",
-  "has_just_started": "O servidor acabou de iniciar, por isso não foi reiniciado. O painel pode fazer isso novamente a partir de {time}. Até lá, execute no servidor: `sudo systemctl reboot`",
   "server_restarting_already": "O servidor já está sendo reiniciado.",
   "ask_restart_nginx": "Isso reinicia o nginx. Todos os sites e este painel ficam inacessíveis por um momento, e os downloads em andamento são interrompidos.",
   "ask_restart_mariadb": "Isso reinicia o MariaDB. Todos os bancos de dados ficam fora do ar por alguns segundos, em um servidor muito ocupado por mais tempo. Até lá, os sites que precisam de um mostram erros.",

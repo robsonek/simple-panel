@@ -61,6 +61,22 @@ func (q *Queue) Enqueue(ctx context.Context, op string, payload any, title store
 	return jobID, nil
 }
 
+// EnqueueOnce is Enqueue, unless the same job waits or runs. Then it returns that one, and added is false.
+func (q *Queue) EnqueueOnce(ctx context.Context, op string, payload any, title store.Title, actor int64) (jobID int64, added bool, err error) {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return 0, false, fmt.Errorf("enqueue %s: %w", op, err)
+	}
+	jobID, added, err = q.store.CreateTitledJobOnce(ctx, op, title, data, actor, time.Now())
+	if err != nil {
+		return 0, false, err
+	}
+	if added {
+		q.Wake()
+	}
+	return jobID, added, nil
+}
+
 // Wake makes the queue look for a job that was added without Enqueue, because it
 // had to be stored together with something else. See store.CreateSite.
 func (q *Queue) Wake() {

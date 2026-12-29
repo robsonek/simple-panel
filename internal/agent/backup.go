@@ -154,7 +154,6 @@ func lockFor(waiting context.Context, begin func() error, take func(context.Cont
 type backupState struct {
 	Places   map[string]*placeState
 	Notes    map[string]*repositoryNotes `json:",omitempty"` // see backupState.notes
-	Manual   []time.Time                 // starts of backups by the web process within the last hour
 	Restores map[string]siteRestoreState `json:",omitempty"` // the last one of each site, by domain
 }
 
@@ -633,22 +632,8 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 			return none, err
 		}
 	}
-	// Whoever could start any number would keep the server busy and fill the disk. Restores,
-	// which make a backup too, have a limit of their own that is higher: somebody who looks
-	// for the right one needs several. Whoever has taken over the web process can fill the disk with the files of a
-	// site as well; what is in the repository stays in both cases.
-	err := a.changeBackupState(func(s *backupState) error {
-		s.Manual = slices.DeleteFunc(s.Manual, func(t time.Time) bool { return a.now().Sub(t) >= time.Hour })
-		if len(s.Manual) >= api.MaxManualBackups {
-			next := s.Manual[0].Add(time.Hour)
-			return rpc.Conflict(fmt.Sprintf("%d backups were started within the last hour, which is the most that is possible from the panel. The next one can start at %s", len(s.Manual), next.UTC().Format("2 Jan 2006, 15:04 UTC")))
-		}
-		s.Manual = append(s.Manual, a.now())
-		return nil
-	})
-	if err != nil {
-		return none, err
-	}
+	// Whoever asks while the same one runs or waits gets no second one. Those of several sites can run at once.
+	var err error
 	shows := "The page Backups"
 	if req.Site == nil {
 		err = a.systemctl(ctx, "start", "--no-block", backupService)
@@ -755,9 +740,6 @@ func (a *Agent) startRestore(ctx context.Context, site ident.Domain, args []stri
 	err = check()
 	release() // the command takes them itself
 	if err != nil {
-		return err
-	}
-	if err := a.oncePer("a restore was started", maxRestores, ". Until then, run on the server: sudo simple-panel backup restore --site "+site.String()); err != nil {
 		return err
 	}
 	err = a.startCommand(ctx, backupUnit("restore", site), true, p, nil, append([]string{"backup", "restore", "--no-wait", "--site=" + site.String()}, args...)...)
