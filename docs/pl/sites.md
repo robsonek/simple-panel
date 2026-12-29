@@ -242,4 +242,4 @@ Serwer może mieć inne ustawienia niż panel co do sieci, aplikacji za odwrotny
 - **Przeglądarka ostrzega przed certyfikatem.** Patrz [Jeśli certyfikat się nie pojawia](certificates.md#if-no-certificate-comes).
 - **Wgrywany plik jest za duży.** Limit jest na zakładce **PHP**.
 - **Po wielu wdrożeniach witryna działa wolniej.** Każde wdrożenie musi kończyć się poleceniem `simple-panel site reload`, patrz [Wdrożenia](deployment.md#why-the-reload-comes-last).
-- **Wcześniej działała.** Wróć do kopii zapasowej, patrz [Jedna witryna nie działa](recovery.md#one-site-is-broken).
+- **Wcześniej działała.** Wróć do kopii zapasowej, patrz [Jedna witryna jest zepsuta](recovery.md#one-site-is-broken).
