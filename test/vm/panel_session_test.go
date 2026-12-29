@@ -28,7 +28,7 @@ func TestSetupTLSPanelSession(t *testing.T) {
 	stopDailyApt(t)
 
 	b := newBrowser(clientIP(2))
-	b.base = "https://panel.test:8443"
+	b.base = "https://panel.test"
 	// Most VM tests use a self-signed certificate. Here the client must
 	// verify both the name and the chain before sending any credentials.
 	b.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
@@ -51,13 +51,13 @@ func TestSetupTLSPanelSession(t *testing.T) {
 		}
 	}
 	checkPage()
-	old := served(t, "panel.test", "8443")
+	old := served(t, "panel.test", "443")
 	output(t, "/usr/bin/certbot", "renew", "--cert-name", "sp-panel.test", "--force-renewal", "--no-random-sleep-on-renew")
 	within(t, 30*time.Second, "nginx serves the new certificate", func() bool {
-		return !served(t, "panel.test", "8443").Equal(old)
+		return !served(t, "panel.test", "443").Equal(old)
 	})
 	checkPage()
-	if r := b.post(t, "/logout", url.Values{}, "Origin", "https://panel.test"); r.status != 403 {
+	if r := b.post(t, "/logout", url.Values{}, "Origin", "https://panel.test:8443"); r.status != 403 {
 		t.Errorf("logout from a different port: got %d, want 403", r.status)
 	}
 	checkPage()

@@ -127,9 +127,9 @@ type browser struct {
 
 func newBrowser(from string) *browser {
 	jar, _ := cookiejar.New(nil)
-	b := &browser{base: "https://" + serverIP + ":8443", from: from}
+	b := &browser{base: "https://" + serverIP, from: from}
 	if strings.Contains(from, ":") {
-		b.base = "https://[" + serverIPv6 + "]:8443"
+		b.base = "https://[" + serverIPv6 + "]"
 	}
 	b.Client = &http.Client{
 		Timeout: 20 * time.Second,
@@ -142,7 +142,10 @@ func newBrowser(from string) *browser {
 				return nil
 			}},
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				_, port, _ := net.SplitHostPort(addr)
+				name, port, _ := net.SplitHostPort(addr)
+				if base := strings.TrimPrefix(b.base, "https://"); port == "443" && strings.Trim(base, "[]") == name && panelOfAnEarlierVersion() {
+					port = "8443"
+				}
 				host := serverIP
 				if strings.Contains(from, ":") {
 					host = serverIPv6
@@ -153,6 +156,12 @@ func newBrowser(from string) *browser {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return b
+}
+
+// panelOfAnEarlierVersion reports whether the panel has a port of its own, as before version 0.7.
+func panelOfAnEarlierVersion() bool {
+	conf, err := os.ReadFile("/etc/simple-panel/nginx/sites/panel.conf")
+	return err == nil && strings.Contains(string(conf), "listen 8443 ")
 }
 
 func fingerprintOf(der []byte) string {
@@ -621,7 +630,7 @@ func afterReboot(t *testing.T, state setupState) {
 	checkLoginOverSSH(t, state.Key)
 	eventually(t, "fail2ban has all jails", func() bool {
 		out, _ := exec.Command("/usr/bin/fail2ban-client", "status").Output()
-		return strings.Contains(string(out), "simple-panel-gate, simple-panel-login, sshd")
+		return strings.Contains(string(out), "Jail list:\tsshd\n")
 	})
 	if state := property(t, stockFPM, "ActiveState"); state != "inactive" {
 		t.Errorf("the stock PHP service is %s", state)
@@ -791,7 +800,7 @@ func checkPanelNames(t *testing.T, gate, domain string) {
 		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = 421, 421, 421
 	}
 	for name, want := range names {
-		a, err := b.try("GET", "https://"+name+":8443/login", nil)
+		a, err := b.try("GET", "https://"+name+"/login", nil)
 		if err != nil || a.status != want || want == 421 && (strings.Contains(a.body, "<form") || len(a.header["Set-Cookie"]) > 0 || !strings.Contains(a.body, "not the address of the panel")) {
 			t.Errorf("the panel as %s: %d, %v, want %d\n%.200s", name, a.status, err, want, a.body)
 		}
@@ -802,7 +811,7 @@ func checkPanelNames(t *testing.T, gate, domain string) {
 func checkTLSVersions(t *testing.T) {
 	t.Helper()
 	for version, want := range map[uint16]bool{tls.VersionTLS10: false, tls.VersionTLS11: false, tls.VersionTLS12: true, tls.VersionTLS13: true} {
-		conn, err := dialOutside(t.Context(), clientIP(2), "tcp", serverIP+":8443")
+		conn, err := dialOutside(t.Context(), clientIP(2), "tcp", serverIP+":443")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -828,7 +837,7 @@ func checkOpenPorts(t *testing.T) {
 		if host == serverIPv6 {
 			from = "fd00:5::2"
 		}
-		for port, want := range map[int]bool{22: true, 80: true, 443: true, 8443: true, 3306: false, tcpProbe: false} {
+		for port, want := range map[int]bool{22: true, 80: true, 443: true, 8443: false, 3306: false, tcpProbe: false} {
 			if got := reaches(from, host, port); got != want {
 				t.Errorf("port %d of %s can be reached from outside: %v, want %v", port, host, got, want)
 			}
@@ -1000,11 +1009,11 @@ func checkRequests(t *testing.T, b *browser) {
 	if strings.Contains(journalOf(t, serveUnit), "8.8.") {
 		t.Error("the panel believed the client")
 	}
-	// Its own origin includes the port; the check of the panel compares both.
+	// The check of the panel compares the name and the port.
 	if a := stranger.post(t, "/login", form, "Origin", stranger.base); a.status != 422 {
 		t.Errorf("form from the panel: %d", a.status)
 	}
-	for _, origin := range []string{"https://" + serverIP, "https://evil.example:8443"} {
+	for _, origin := range []string{"https://" + serverIP + ":8443", "https://evil.example"} {
 		if a := stranger.post(t, "/login", form, "Origin", origin); a.status != 403 {
 			t.Errorf("form from %s: %d", origin, a.status)
 		}

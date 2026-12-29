@@ -28,7 +28,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	output(t, "/usr/sbin/ufw", "allow", "in", "on", "vpn0")
 	first := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
-	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", "8443/tcp"} {
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
 		if !strings.Contains(rules, "\nufw allow "+port+" comment ") {
 			t.Errorf("the first setup has not opened port %s:\n%s", port, rules)
 		}
@@ -38,12 +38,12 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	idleDailyApt(t) // the timers are part of the test
 	// Later it may be the way in that the owner has left.
-	output(t, "/usr/sbin/ufw", "delete", "allow", "8443/tcp")
-	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), `The firewall opens port 8443 only under conditions, because of your firewall rules: "ufw allow in on vpn0"`) {
+	output(t, "/usr/sbin/ufw", "delete", "allow", "80/tcp")
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), `The firewall opens port 80 only under conditions, because of your firewall rules: "ufw allow in on vpn0"`) {
 		t.Errorf("a later setup does not name the rule:\n%s", out)
 	}
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, "8443") {
-		t.Errorf("a later setup has opened the panel for everybody:\n%s", rules)
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, " 80/tcp") {
+		t.Errorf("a later setup has opened the websites for everybody:\n%s", rules)
 	}
 	output(t, "/usr/sbin/ufw", "delete", "allow", "in", "on", "vpn0")
 	output(t, "/usr/sbin/ip", "link", "delete", "vpn0")
@@ -70,7 +70,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		if status := output(t, "/usr/sbin/ufw", "status", "verbose"); !strings.Contains(status, "Status: active") || !strings.Contains(status, "deny (incoming)") {
 			t.Errorf("%s: %s", name, status)
 		}
-		output(t, "/usr/bin/fail2ban-client", "status", "simple-panel-gate")
+		output(t, "/usr/bin/fail2ban-client", "status", "sshd")
 		output(t, "/usr/bin/mariadb-admin", "ping")
 		if state := property(t, stockFPM, "UnitFileState") + property(t, stockFPM, "ActiveState"); state != "maskedinactive" {
 			t.Errorf("%s: PHP of the package: %s", name, state)
@@ -112,8 +112,8 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 
 	// Less visible: what is missing is in the kernel, in fail2ban, or in sshd.
-	output(t, "/usr/sbin/iptables", "-D", "ufw-user-input", "-p", "tcp", "--dport", "8443", "-j", "ACCEPT")
-	output(t, "/usr/bin/fail2ban-client", "stop", "simple-panel-gate")
+	output(t, "/usr/sbin/iptables", "-D", "ufw-user-input", "-p", "tcp", "--dport", "80", "-j", "ACCEPT")
+	output(t, "/usr/bin/fail2ban-client", "stop", "sshd")
 	ctl("mask", "--now", "nginx.service")
 	ctl("disable", "--now", serveSock)
 	if err := os.RemoveAll("/etc/simple-panel/tls/panel"); err != nil {
@@ -130,7 +130,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 			t.Errorf("the setup does not say %q", want)
 		}
 	}
-	if rules = output(t, "/usr/sbin/iptables", "-S", "ufw-user-input"); !strings.Contains(rules, "--dport 8443 -j ACCEPT") {
+	if rules = output(t, "/usr/sbin/iptables", "-S", "ufw-user-input"); !strings.Contains(rules, "--dport 80 -j ACCEPT") {
 		t.Errorf("the rule is not in the kernel:\n%s", rules)
 	}
 
@@ -243,7 +243,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	const mine, local, later = "/etc/mysql/mariadb.conf.d/99-mine.cnf", "/etc/fail2ban/jail.local", "/etc/apt/apt.conf.d/99-mine"
 	write(mine, "[mariadbd]\nbind-address = 0.0.0.0\n")
-	write(local, "[simple-panel-login]\nenabled = false\n")
+	write(local, "[sshd]\nenabled = false\n")
 	write(later, "APT::Periodic::Unattended-Upgrade \"0\";\n")
 	ctl("restart", "mariadb.service")
 	if err := os.Remove(sudoers); err != nil {
@@ -258,7 +258,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	t.Logf("simple-panel setup after changes of the owner, in %v:\n%s", time.Since(began), out)
 	for _, want := range []string{
-		"MariaDB listens at more than 127.0.0.1", "the jail simple-panel-login of fail2ban is turned off", "APT::Periodic::Unattended-Upgrade off",
+		"MariaDB listens at more than 127.0.0.1", "the jail sshd of fail2ban is turned off", "APT::Periodic::Unattended-Upgrade off",
 		"the administrator admin cannot use sudo", "systemctl enable --now cron.service",
 		"no site is backed up by itself", "systemctl enable --now " + backupTimer,
 	} {
@@ -320,16 +320,11 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	output(t, "/usr/sbin/ufw", "delete", "deny", "OpenSSH")
 	again("without the rule that may have closed SSH")
 
-	// He lets only some addresses reach the panel and the websites. Nothing is opened next to
+	// He lets only some addresses reach the websites, and so the panel. Nothing is opened next to
 	// that, in no half.
 	allowed := func() string {
 		t.Helper()
 		return output(t, "/usr/sbin/iptables", "-S", "ufw-user-input") + output(t, "/usr/sbin/ip6tables", "-S", "ufw6-user-input")
-	}
-	output(t, "/usr/sbin/ufw", "delete", "allow", "8443/tcp")
-	output(t, "/usr/sbin/ufw", "allow", "from", "192.0.2.0/24", "to", "any", "port", "8443", "proto", "tcp")
-	if out := again("the panel for some addresses"); strings.Count(out, `Only some addresses can reach the panel at port 8443, because of your firewall rules: "ufw allow from 192.0.2.0/24 to any port 8443 proto tcp"`) != 2 {
-		t.Errorf("the setup does not name the protection of the panel:\n%s", out)
 	}
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
 		output(t, "/usr/sbin/ufw", "delete", "allow", port)
@@ -341,13 +336,12 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("the websites for some addresses: %v\n%s", err, out)
 	}
 	t.Logf("simple-panel setup with limited ports:\n%s", out)
-	if now := allowed(); now != limited || strings.Contains(now, "--dport 8443 -j ACCEPT") != strings.Contains(now, "-s 192.0.2.0/24 -p tcp -m tcp --dport 8443 -j ACCEPT") {
+	if now := allowed(); now != limited {
 		t.Errorf("rules before:\n%s\nand after:\n%s", limited, now)
 	}
 	output(t, "/usr/sbin/ufw", "delete", "allow", "from", "192.0.2.0/24", "to", "any", "app", "WWW Full")
-	output(t, "/usr/sbin/ufw", "delete", "allow", "from", "192.0.2.0/24", "to", "any", "port", "8443", "proto", "tcp")
 	again("without the limited rules")
-	if now := allowed(); strings.Count(now, "-p tcp -m tcp --dport 8443 -j ACCEPT") != 2 || strings.Count(now, "--dport 80 -j ACCEPT") != 2 {
+	if now := allowed(); strings.Count(now, "-p tcp -m tcp --dport 443 -j ACCEPT") != 2 || strings.Count(now, "--dport 80 -j ACCEPT") != 2 {
 		t.Errorf("the ports were not opened again:\n%s", now)
 	}
 

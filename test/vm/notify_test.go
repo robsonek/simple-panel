@@ -454,14 +454,14 @@ func attemptsThatNeverEnd(t *testing.T, s *mailtest.Server) {
 func theMailsNameThePanel(t *testing.T, s *mailtest.Server) {
 	t.Helper()
 	n := len(s.Mails())
-	if text := textOf(t, s, n-1); strings.Contains(text, ":8443") {
+	if text := textOf(t, s, n-1); strings.Contains(text, "https://panel.") {
 		t.Errorf("the panel has no domain, and a mail names one:\n%s", text)
 	}
 	out, err := simplePanel("domain", "panel.example.com")
 	t.Logf("a domain for the panel: %v\n%s", err, out) // nobody can reach it, so there is no certificate
 	output(t, "/usr/bin/systemctl", "stop", "cron")
 	looks(t, 2)
-	if len(s.Mails()) != n+1 || !strings.Contains(textOf(t, s, n), "https://panel.example.com:8443\n") {
+	if len(s.Mails()) != n+1 || !strings.Contains(textOf(t, s, n), "https://panel.example.com\n") {
 		t.Errorf("%d mails, the last one:\n%s", len(s.Mails())-n, textOf(t, s, len(s.Mails())-1))
 	}
 	output(t, "/usr/bin/systemctl", "start", "cron")
@@ -493,7 +493,7 @@ func TestOnlyPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 50 { // each may be another thread
-		for address, want := range map[string]bool{"127.0.0.1:587": true, "127.0.0.1:22": false, "127.0.0.1:3306": false, "127.0.0.1:8443": false} {
+		for address, want := range map[string]bool{"127.0.0.1:587": true, "127.0.0.1:22": false, "127.0.0.1:3306": false, "127.0.0.1:443": false} {
 			conn, err := net.DialTimeout("tcp", address, 5*time.Second)
 			if (err == nil) != want || !want && !errors.Is(err, syscall.EACCES) {
 				t.Fatalf("%s: %v", address, err)

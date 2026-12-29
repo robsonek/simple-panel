@@ -127,7 +127,7 @@ func checkFilesAreRenewed(t *testing.T) {
 	eventually(t, "the swap of a site is limited", func() bool { return read(calmLimit) == "536870912\n" })
 	eventually(t, "fail2ban has its jails", func() bool {
 		out := output(t, "/usr/bin/fail2ban-client", "status")
-		return strings.Contains(string(out), "simple-panel-gate") && strings.Contains(string(out), "simple-panel-login") && strings.Contains(string(out), "sshd")
+		return strings.Contains(string(out), "sshd")
 	})
 	if limit := property(t, fpmUnit(shop)+".service", "LimitNOFILE"); limit != "16384" {
 		t.Errorf("PHP runs with the limit %s", limit)

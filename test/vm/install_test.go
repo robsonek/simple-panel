@@ -121,7 +121,7 @@ func checkNotInstalled(t *testing.T) {
 			t.Errorf("expected no %s after the refused installation, got %v", path, err)
 		}
 	}
-	if reaches(clientIP(2), serverIP, 8443) || reaches("fd00:5::2", serverIPv6, 8443) {
+	if reaches(clientIP(2), serverIP, 443) || reaches("fd00:5::2", serverIPv6, 443) {
 		t.Error("the panel port is open after the refused installation")
 	}
 }

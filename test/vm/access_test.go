@@ -857,7 +857,7 @@ func setupWithRules(t *testing.T, public string) setupOutput {
 	}
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	stopDailyApt(t)
-	for _, port := range []int{22, 80, 443, 8443} {
+	for _, port := range []int{22, 80, 443} {
 		if !reaches(clientIP(2), serverIP, port) {
 			t.Errorf("port %d is closed after the setup:\n%s", port, added())
 		}
@@ -931,20 +931,21 @@ func checkOwnersRules(t *testing.T, app api.FirewallRule, check func(what string
 	ufw("allow", "443/tcp", "comment", "simple-panel: websites")
 
 	// He lets only some reach the panel. The page says so, and nothing opens it for others.
-	limit := []string{"from", clientIP(2), "to", "any", "port", "8443", "proto", "tcp"}
-	ufw("delete", "allow", "8443/tcp")
+	limit := []string{"from", clientIP(2), "to", "any", "port", "443", "proto", "tcp"}
+	ufw("delete", "allow", "443/tcp")
+	ufw("delete", "allow", "443/udp")
 	ufw(append([]string{"allow"}, limit...)...)
 	before = added()
 	limited := func() string {
 		t.Helper()
 		for _, f := range firewallState(t).Fixed {
-			if f.Port == "8443" && !f.Open {
+			if f.Port == "443" && f.Proto == "tcp" && !f.Open {
 				return f.Limited
 			}
 		}
 		return ""
 	}
-	if got := limited(); !strings.HasPrefix(got, "Only some addresses can reach the panel at port 8443") || !strings.Contains(got, clientIP(2)) {
+	if got := limited(); !strings.HasPrefix(got, "Only some addresses can reach the websites and the panel at port 443") || !strings.Contains(got, clientIP(2)) {
 		t.Errorf("the limited panel: %q", got)
 	}
 	if err := applyFirewall(t); err != nil {
@@ -957,8 +958,9 @@ func checkOwnersRules(t *testing.T, app api.FirewallRule, check func(what string
 	if after := added(); after != before {
 		t.Errorf("rules with a limited panel:\n%s\nbefore\n%s", after, before)
 	}
-	check("a limited panel", map[string]bool{clientIP(2) + " 8443": true, clientIP(3) + " 8443": false})
-	ufw("allow", "8443/tcp", "comment", "simple-panel: panel")
+	check("a limited panel", map[string]bool{clientIP(2) + " 443": true, clientIP(3) + " 443": false})
+	ufw("allow", "443/tcp", "comment", "simple-panel: websites")
+	ufw("allow", "443/udp", "comment", "simple-panel: websites")
 	ufw(append([]string{"delete", "allow"}, limit...)...)
 
 	// An application is known by the ports that ufw has for it.
@@ -1215,7 +1217,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	open := map[string]bool{
 		clientIP(2) + " 9100": true, v6 + " 9100": true, clientIP(2) + " 9101": false, clientIP(3) + " 9101": true, v6 + " 9101": false,
 		clientIP(2) + " 9102": false, v6 + " 9102": false,
-		clientIP(2) + " 9103": true, clientIP(2) + " 22": true, clientIP(2) + " 8443": true,
+		clientIP(2) + " 9103": true, clientIP(2) + " 22": true, clientIP(2) + " 443": true,
 	}
 	if _, err := os.Stat(rebootFile); err == nil {
 		if err := os.Remove(rebootFile); err != nil {
@@ -1282,7 +1284,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	if again := output(t, "/usr/sbin/ufw", "show", "added"); again != added || len(different(before, etc(t))) > 0 {
 		t.Errorf("applying again changed %v:\n%s", different(before, etc(t)), again)
 	}
-	for _, port := range []string{"22", "80", "443", "8443"} {
+	for _, port := range []string{"22", "80", "443"} {
 		if err := applyFirewall(t, app, some, game, firewallRule(t, port, "tcp", "", "")); err == nil || !strings.Contains(err.Error(), "conflict: Port "+port+"/tcp is used by this server itself") {
 			t.Errorf("port %s: %v", port, err)
 		}
