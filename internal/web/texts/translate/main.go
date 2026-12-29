@@ -8,6 +8,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,7 +25,7 @@ import (
 
 func main() {
 	dir := flag.String("dir", "internal/web/texts", "the `directory` with a directory for each language")
-	done := flag.String("done", "", "note that these `texts` fit the English ones: names of files, or of texts such as login.title, or all that have no note yet")
+	done := flag.String("done", "", "note that these `texts` fit the English ones: single ones such as login.title, or those without a note of a file such as login, or of all")
 	flag.Parse()
 	if flag.NArg() != 1 || flag.Arg(0) == "" {
 		fmt.Fprintln(os.Stderr, "usage: make language TAG=de [DONE=\"login backups.next\"]")
@@ -50,7 +51,7 @@ func run(dir, tag, done string, out io.Writer) error {
 		return err
 	}
 	if done != "" {
-		if err := note(dir, tag, strings.Fields(done)); err != nil {
+		if err := note(dir, tag, strings.Fields(done), out); err != nil {
 			return err
 		}
 	}
@@ -61,20 +62,27 @@ func run(dir, tag, done string, out io.Writer) error {
 	return wrong
 }
 
-// note writes that texts of a language fit the present English ones: some of a file, whole files, or all that have no note yet. Those
-// that have changed in English since have to be named, or "all" would hide them from everybody.
-func note(dir, tag string, names []string) error {
-	found := map[string]bool{}
+// note writes that texts of a language fit the present English ones: single texts, or what has no note yet of some files or of all. A
+// text that has changed in English since has to be named itself, or it would be hidden from everybody who has not looked at it.
+func note(dir, tag string, names []string, out io.Writer) error {
+	before, err := texts.Open(os.DirFS(dir), tag)
+	if before == nil {
+		return err
+	}
+	found, count := map[string]bool{}, 0
 	notes, err := texts.Translated(os.DirFS(dir), tag, func(key string, noted bool) bool {
 		file, _, _ := strings.Cut(key, ".")
 		is := false
 		for _, name := range names {
 			switch {
-			case name == "all":
-				is, found[name] = is || !noted, true
-			case name == key || strings.TrimSuffix(name, ".json") == file:
+			case name == key:
 				is, found[name] = true, true
+			case name == "all" || strings.TrimSuffix(name, ".json") == file:
+				is, found[name] = is || !noted, true
 			}
+		}
+		if is {
+			count++
 		}
 		return is
 	})
@@ -86,7 +94,35 @@ func note(dir, tag string, names []string) error {
 			return fmt.Errorf("nothing was noted, because %s has no text or file %q", tag, name)
 		}
 	}
-	return os.WriteFile(filepath.Join(dir, tag, "translated.json"), notes, 0o644)
+	if err := os.WriteFile(filepath.Join(dir, tag, "translated.json"), notes, 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Texts noted as translated from the English files as they are here now: %d\n", count)
+	for _, key := range before.Outdated() {
+		if !found[key] {
+			continue
+		}
+		words, err := englishOf(dir, key)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s was behind. In English it is now: %s\n", key, words)
+	}
+	return nil
+}
+
+// englishOf returns an English text as its file has it.
+func englishOf(dir, key string) (string, error) {
+	file, name, _ := strings.Cut(key, ".")
+	data, err := os.ReadFile(filepath.Join(dir, "en", file+".json"))
+	if err != nil {
+		return "", err
+	}
+	page := map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &page); err != nil {
+		return "", err
+	}
+	return string(page[name]), nil
 }
 
 // begin makes the directory of a language with the only file that has to be complete.
@@ -142,12 +178,15 @@ func report(l *texts.Language, out io.Writer) {
 	list(l.Lacks(), "are missing", "are missing")
 	list(l.Outdated(), "have changed in English since you translated them", "have changed in English since you translated them")
 	list(l.Unnoted(), "are not noted yet", "are not noted yet")
+	if gone := l.Gone(); len(gone) > 0 {
+		fmt.Fprintf(out, "English does not have these any more, so nothing shows them: %s\n", strings.Join(gone, ", "))
+	}
 	fmt.Fprintf(out, "%s has %d%% of the texts. The panel shows the rest in English.\n", l.Tag, l.Percent())
 	if len(l.Outdated()) > 0 {
-		fmt.Fprintf(out, "Compare what has changed with the English files, change it if it says something else now, and note it: make language TAG=%s DONE=\"%s\"\n", l.Tag, l.Outdated()[0])
+		fmt.Fprintf(out, "Compare what has changed with the English files, change it if it says something else now, and note it by its own name: make language TAG=%s DONE=\"%s\"\n", l.Tag, l.Outdated()[0])
 	}
 	if len(l.Unnoted()) > 0 {
-		fmt.Fprintf(out, "Note what you have translated, by the names of the files: make language TAG=%s DONE=\"%s\", or DONE=all, which notes only what has no note yet.\n", l.Tag, strings.SplitN(l.Unnoted()[0], ".", 2)[0])
+		fmt.Fprintf(out, "Note what you have translated, by the names of the files: make language TAG=%s DONE=\"%s\", or DONE=all.\n", l.Tag, strings.SplitN(l.Unnoted()[0], ".", 2)[0])
 	}
 	switch whole := l.Percent() == 100; {
 	case l.Finished && !whole:

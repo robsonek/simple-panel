@@ -281,8 +281,9 @@ func (l *Language) follow(english *Language) error {
 	for _, key := range slices.Sorted(maps.Keys(l.entries)) {
 		is, want := l.entries[key], english.entries[key]
 		if want == nil {
-			wrong = append(wrong, fmt.Errorf("%s: %s: there is no such text in English", l.Tag, key))
-			delete(l.entries, key)
+			if delete(l.entries, key); !isOwn(key) { // about which checkOwn says something
+				l.gone = append(l.gone, key)
+			}
 			continue
 		}
 		note := l.notes[key]
@@ -449,11 +450,16 @@ func readMembers(in *json.Decoder, member func(name string, value json.Token) er
 }
 
 // hidden reports whether words have a sign that nobody sees. Two of these are a part of how some languages are written, such as
-// Persian, but only between two letters.
+// Persian, but only within a word. A value, code or bold text can be a part of that word.
 func hidden(words string) bool {
+	letter := func(r rune) bool { return unicode.In(r, unicode.L, unicode.M) }
 	runes := []rune(words)
 	for i, r := range runes {
-		joins := (r == '\u200c' || r == '\u200d') && i > 0 && i < len(runes)-1 && unicode.IsLetter(runes[i-1]) && unicode.IsLetter(runes[i+1])
+		joins := false
+		if (r == '\u200c' || r == '\u200d') && i > 0 && i < len(runes)-1 {
+			before, after := runes[i-1], runes[i+1]
+			joins = letter(before) && (letter(after) || strings.ContainsRune("{`*[", after)) || letter(after) && strings.ContainsRune("}`*)", before)
+		}
 		if !joins && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return true
 		}
