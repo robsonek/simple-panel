@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -96,11 +97,14 @@ func (n *accessNow) describe(spec api.SiteSpec, address netip.Addr) {
 		if access.CloudflareOnly {
 			n.Text = texts.Of("sites_access.now_password_cloudflare", "user", access.BasicAuth.User)
 		}
+		if len(n.Warnings) > 0 {
+			n.Class = "status-orange"
+		}
 		if n.Password = true; spec.Proxy != nil {
 			n.Application = spec.Proxy.String()
 		}
 	case access.CloudflareOnly:
-		n.statusLabel, n.Text = statusLabel{texts.Of("sites_access.only_cloudflare"), "status-green"}, texts.Of("sites_access.now_cloudflare")
+		n.statusLabel, n.Text = statusLabel{texts.Of("sites_access.only_cloudflare"), "status-blue"}, texts.Of("sites_access.now_cloudflare")
 	default:
 		n.statusLabel, n.Text = statusLabel{texts.Of("sites_access.public"), "status-blue"}, texts.Of("sites_access.now_public")
 	}
@@ -121,7 +125,10 @@ func accessDoubts(site store.Site, state api.SiteState) (doubts []texts.Text) {
 	if reason := sentenceEnd(capital(oneLine(state.Attention))); reason != "" {
 		doubts = append(doubts, texts.Of("sites_access.doubt_attention", "reason", reason))
 	}
-	if len(state.Drift) > 0 && len(state.ByHand) == 0 {
+	others := slices.DeleteFunc(slices.Clone(state.Drift), func(what string) bool { // changed files have a warning of their own
+		return slices.ContainsFunc(state.ByHand, func(file string) bool { return strings.Contains(what, file) })
+	})
+	if len(others) > 0 {
 		doubts = append(doubts, texts.Of("sites_access.doubt_drift", "overview", sitePathOf(site)))
 	}
 	return doubts
@@ -222,48 +229,75 @@ func accessRest(before, after api.AccessSpec) (rest []string) {
 	if !before.CloudflareOnly && after.CloudflareOnly {
 		add(texts.Of("sites_access.rest_cloudflare"))
 	}
-	if added := missingIn(blockedNames(after.BlockedIPs), blockedNames(before.BlockedIPs)); len(added) > 0 {
+	var added, still []string
+	for _, network := range after.BlockedIPs {
+		switch {
+		case slices.Contains(before.BlockedIPs, network):
+		case slices.ContainsFunc(before.BlockedIPs, func(n netip.Prefix) bool { return n.Bits() <= network.Bits() && n.Contains(network.Addr()) }):
+			still = append(still, networkName(network))
+		default:
+			added = append(added, networkName(network))
+		}
+	}
+	if len(added) > 0 {
 		add(texts.Of("sites_access.rest_blocked", "addresses", plain(added)))
+	}
+	if len(still) > 0 {
+		add(texts.Of("sites_access.rest_still_blocked", "addresses", plain(still)))
 	}
 	return rest
 }
 
-// accessOpensThere says what these settings open that the server still keeps out, besides what already says so. The server can
-// be stricter than the panel, for example after a restore there, and the job brings all settings. What is not known counts as
-// stricter, as in networkOpens.
-func (s *server) accessOpensThere(ctx context.Context, site store.Site, after api.AccessSpec, already []string) (lines []string) {
-	return s.opensThere(ctx, site, already, func(there api.AccessSpec) []string { return accessOpens(site.Spec.Domain, there, after) })
+// opensOnServer says what a job opens that brings these settings of a site to the server, which still keeps it closed, besides
+// the lines that already say so. The server can be stricter than the panel, for example after a restore there or because
+// somebody has closed something by hand, and each job of a site brings all of its settings. What is not known counts as
+// stricter. Whoever sends them needs a code for that.
+func (s *server) opensOnServer(ctx context.Context, site store.Site, after api.SiteSpec, already []string) []string {
+	return s.opensBesides(ctx, site, after, already, func(*api.SiteSpec) {})
 }
 
-// accessOpensBesides is accessOpensThere for a form about the password, which says itself what becomes of that.
-func (s *server) accessOpensBesides(ctx context.Context, site store.Site, after api.AccessSpec) []string {
-	after.BasicAuth = nil
-	return s.opensThere(ctx, site, nil, func(there api.AccessSpec) []string {
-		there.BasicAuth = nil
-		return accessOpens(site.Spec.Domain, there, after)
-	})
+// opensBesidesPassword is opensOnServer for a form about the password of a site, which says itself what becomes of that.
+func (s *server) opensBesidesPassword(ctx context.Context, site store.Site, after api.SiteSpec) []string {
+	return s.opensBesides(ctx, site, after, nil, func(there *api.SiteSpec) { there.Access.BasicAuth = after.Access.BasicAuth })
 }
 
-func (s *server) opensThere(ctx context.Context, site store.Site, already []string, opens func(there api.AccessSpec) []string) (lines []string) {
+// opensBesides is opensOnServer. known changes what the server has to what the form says about that already.
+func (s *server) opensBesides(ctx context.Context, site store.Site, after api.SiteSpec, already []string, known func(there *api.SiteSpec)) (lines []string) {
 	record, err := s.recordOf(ctx, site)
+	if record == nil && s.neverThere(ctx, site.Spec.Domain) {
+		return networkLines(s.opensInNetwork(ctx, site, after)) // its creation has failed
+	}
+	add := func(text texts.Text) { lines = append(lines, inQuestion(text)) }
 	if record == nil {
-		if s.neverThere(ctx, site.Spec.Domain) {
-			return nil
-		}
 		reason := texts.Of("sites_access.now_not_told")
 		if err != nil {
 			reason = aboutAgent(err)
 		}
-		return []string{inQuestion(texts.Of("sites_access.opens_not_known", "reason", reason))}
+		add(texts.Of("sites_access.opens_not_known", "reason", reason))
+		return append(lines, networkLines(s.opensInNetwork(ctx, site, after))...)
 	}
-	for _, line := range opens(record.Access) {
+	known(record)
+	for _, line := range append(siteOpens(*record, after), accessOpens(site.Spec.Domain, record.Access, after.Access)...) {
 		if !slices.Contains(already, line) {
 			lines = append(lines, line)
 		}
 	}
-	lines = append(lines, siteOpens(*record, site.Spec)...)
 	if len(lines) > 0 {
 		lines = append([]string{inQuestion(texts.Of("sites_access.opens_there"))}, lines...)
 	}
-	return lines
+	state, err := callAgentWithin[api.SiteState](ctx, s, 4*s.agentTimeout, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
+	switch {
+	case err != nil:
+		add(texts.Of("sites_access.opens_by_hand_not_known"))
+	case len(state.ByHand) > 0:
+		add(texts.Of("sites_access.opens_by_hand", "files", plain(state.ByHand)))
+	}
+	return append(lines, networkLines(s.opensInNetwork(ctx, site, after))...)
+}
+
+func networkLines(sentences []texts.Text) []string {
+	if len(sentences) == 0 {
+		return nil
+	}
+	return []string{inQuestion(sentences...)}
 }

@@ -110,12 +110,12 @@ func TestWhoCanOpenASite(t *testing.T) {
 		wants  []string
 		not    string
 	}{
-		"everybody": {wants: []string{"Open to everybody Everybody on the internet can open this site."}, not: "without the password"},
+		"everybody": {wants: []string{"Open to everybody Everybody on the internet can open this site, unless directives of your own for nginx keep somebody out."}, not: "without the password"},
 		"a password": {access: withPassword("bob"), wants: []string{"Asks for a password Visitors have to enter the user name bob and the password. " + goesOn},
 			not: "does not ask for the password"},
 		"an application": {access: withPassword("bob"), fields: []string{"kind", "proxy", "proxy", "http://127.0.0.1:3000"},
 			wants: []string{goesOn, "The application behind the site, at http://127.0.0.1:3000, does not ask for the password. Whoever reaches it there directly gets in without it."}},
-		"Cloudflare":     {access: api.AccessSpec{CloudflareOnly: true}, wants: []string{"Only through Cloudflare Everybody can open this site, but only through Cloudflare."}},
+		"Cloudflare":     {access: api.AccessSpec{CloudflareOnly: true}, wants: []string{"Only through Cloudflare Everybody can open this site, but only through Cloudflare, and unless directives of your own for nginx keep somebody out."}},
 		"some addresses": {access: api.AccessSpec{BlockedIPs: blocking("198.51.100.0/24")}, wants: []string{"Open to everybody", "1 address or range is blocked."}, not: "among them"},
 		"your address":   {access: api.AccessSpec{BlockedIPs: blocking("198.51.100.0/24", "192.0.2.0/24")}, wants: []string{"2 addresses and ranges are blocked. Yours, " + clientIP + ", is among them."}},
 		"disabled": {access: withPassword("bob"), change: func(p *accessServer) {
@@ -137,6 +137,11 @@ func TestWhoCanOpenASite(t *testing.T) {
 		}
 		if strings.Contains(now.body, "$6$") || strings.Contains(now.body, "alert") != strings.HasPrefix(name, "over http") {
 			t.Errorf("%s: %s", name, now.body)
+		}
+		// Green only without any remark.
+		class := map[string]string{"a password": "status-green", "over http": "status-orange", "over http, unknown": "status-orange", "Cloudflare": "status-blue", "everybody": "status-blue"}[name]
+		if class != "" && !strings.Contains(now.body, `class="status `+class+`"`) {
+			t.Errorf("%s: want %s: %s", name, class, now.body)
 		}
 		// Without JavaScript, the tab has the same at once.
 		wantText(t, name+", at once", p.get(p.path+"?now=1"), tt.wants...)
@@ -244,12 +249,12 @@ func TestAFormOpensNothingThatTheServerKeepsClosed(t *testing.T) {
 		if !res.isQuestion() || p.jobs() != jobs {
 			t.Errorf("%s: %d", name, res.StatusCode)
 		}
-		// This form has no room for it, and leads to the other one. A password there is what it changes itself.
+		// This form says itself what it does, and has to say more first. A password there is what it changes itself.
 		res = p.change(page, p.path+"/password", "user", "bob", "password", sitePassword, codeField, p.code())
 		if refused := name != "a password"; (res.StatusCode == 409) != refused || (p.jobs() == jobs) != refused {
 			t.Errorf("%s, a new password: %d %s", name, res.StatusCode, res.text())
 		} else if refused {
-			wantText(t, name, res, "First choose \"Save and apply\" at the end of this page")
+			wantText(t, name, res, "Nothing was done yet, because this also opens something else", there+" "+tt.says, "If you want that together with the password, enter the password and a new code again.")
 		}
 	}
 
@@ -378,6 +383,11 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 					_, content, _ = strings.Cut(content, job)
 				}
 			}
+			// What a form opens is a question, and those have not moved yet.
+			if before, after, ok := strings.Cut(content, "<div class=\"alert alert-warning\" role=\"status\" data-question>"); ok {
+				_, after, _ = strings.Cut(after, "</div>")
+				content = before + after
+			}
 			// What the rules for an address, a redirect and a name say is the same everywhere in the panel, and English.
 			if found := englishOn(response{body: content}, "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
 				if !slices.ContainsFunc(found, func(text string) bool { return strings.Contains(text, "user name must have") }) || len(found) > 1 {
@@ -485,8 +495,14 @@ func TestTheFormsOfTheTabAccess(t *testing.T) {
 				t.Errorf("%s: something can be sent: %s", name, page.body)
 			}
 		}
+		if !strings.Contains(page.body, `/access/cloudflare"`) {
+			t.Error("nobody asks where the names lead")
+		}
 		p.requestNetwork(api.NetworkSpec{Closed: true})
 		disabled("a job runs", p.get(p.path))
+		if strings.Contains(p.get(p.path).body, `/access/cloudflare"`) { // the page is loaded again anyway
+			t.Error("a question while a job runs")
+		}
 		p.finish(store.JobSucceeded, "")
 		if strings.Contains(p.get(p.path).body, " disabled>") {
 			t.Error("nothing can be sent")
@@ -500,4 +516,127 @@ func TestTheFormsOfTheTabAccess(t *testing.T) {
 	}
 	p := newAccessServer(t, api.AccessSpec{})
 	wantText(t, "Cloudflare", p.save(p.get(p.path), "cloudflare_only", "on", "redirects", "/a /b"), "The form also changes: Only through Cloudflare: on.")
+	// What the form itself opens is said once, although the server has it closed as well.
+	p = newAccessServer(t, api.AccessSpec{CloudflareOnly: true})
+	if res := p.save(p.get(p.path), "cloudflare_only", "-"); strings.Count(res.text(), "past Cloudflare") != 1 || strings.Contains(res.text(), "other settings than the panel") {
+		t.Errorf("twice: %s", res.text())
+	}
+}
+
+// Whoever wants a password must not have to open the site first: the server still has one, and more, that the panel does not know.
+func TestAPasswordNeverOpensTheSiteFirst(t *testing.T) {
+	p := newAccessServer(t, api.AccessSpec{})
+	path := p.path + "/password"
+	p.onServer(func(access *api.AccessSpec) {
+		access.CloudflareOnly, access.BasicAuth = true, &api.BasicAuth{User: "eve", Hash: siteHash}
+	})
+	jobs := p.jobs()
+	unused := p.code()
+	first := p.change(p.get(p.path), path, "user", "bob", "password", sitePassword, codeField, unused)
+	if first.StatusCode != 409 || first.form(path).Get("user") != "bob" || first.form(path).Get(readField) == "" || strings.Contains(first.body, sitePassword) {
+		t.Fatalf("%d %s", first.StatusCode, first.text())
+	}
+	wantText(t, "what else it opens", first, "Everybody can reach the site directly, past Cloudflare and the rules there.")
+	if strings.Contains(first.text(), "Nobody is asked for a password") || strings.Contains(first.text(), "Save and apply at the end") {
+		t.Errorf("it opens the site: %s", first.text())
+	}
+	// The script asks before it has a page to show, and then sends the form for that page.
+	if res := p.change(p.get(p.path), path, "user", "bob", "password", sitePassword, confirmPasskeyField, beginPasskey); res.body != `{"ask":true}` {
+		t.Errorf("a passkey: %d %s", res.StatusCode, res.body)
+	}
+	if res := p.change(p.get(p.path), path, "user", "bob", "password", sitePassword, confirmPasskeyField, askQuestion); res.StatusCode != 409 || res.form(path).Get(readField) != first.form(path).Get(readField) {
+		t.Errorf("the page for a passkey: %d", res.StatusCode)
+	}
+	// Without a code it says that once more.
+	again := p.change(first, path, "password", sitePassword)
+	if again.StatusCode != 422 || again.form(path).Get(readField) != first.form(path).Get(readField) {
+		t.Errorf("without a code: %d %s", again.StatusCode, again.text())
+	}
+	// Another thing meanwhile, and none.
+	p.onServer(func(access *api.AccessSpec) { access.BlockedIPs = blocking("198.51.100.0/24") })
+	if res := p.change(first, path, "password", sitePassword, codeField, unused); res.StatusCode != 409 || !strings.Contains(res.text(), "no longer blocked: 198.51.100.0/24") {
+		t.Errorf("another one: %d %s", res.StatusCode, res.text())
+	}
+	p.onServer(func(access *api.AccessSpec) { access.BlockedIPs, access.CloudflareOnly = nil, false })
+	if res := p.change(first, path, "password", sitePassword, codeField, unused); res.StatusCode != 409 || res.form(path).Has(readField) {
+		t.Errorf("nothing any more: %d %s", res.StatusCode, res.text())
+	}
+	p.onServer(func(access *api.AccessSpec) { access.CloudflareOnly = true })
+	if p.jobs() != jobs {
+		t.Fatal("a job without a confirmation")
+	}
+	if res := p.change(first, path, "password", sitePassword, codeField, unused); res.StatusCode != 303 || p.jobs() != jobs+1 || p.access().BasicAuth == nil || p.access().BasicAuth.User != "bob" {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	// Changed by hand counts as well, and what cannot be found out.
+	for name, change := range map[string]func(){
+		"Somebody has changed files of this site on the server by hand, and this writes them again: /etc/x.conf. If he has closed something there, this opens it.": func() { p.state.ByHand = []string{"/etc/x.conf"} },
+		"It is not known whether somebody has changed files of this site on the server by hand.":                                                                   func() { p.fails[api.OpSiteStatus] = errors.New("no") },
+	} {
+		p.agentHas(func() {
+			p.state, p.fails = api.SiteState{Exists: true}, map[string]error{}
+			spec := p.site().Spec
+			p.applied = &spec
+			change()
+		})
+		wantText(t, name, p.save(p.get(p.path), "http3", "on"), name, "enter a new code")
+		if res := p.change(p.get(p.path), path, "user", "eve", codeField, p.code()); res.StatusCode != 409 || !strings.Contains(res.text(), name) {
+			t.Errorf("%s: a password: %d", name, res.StatusCode)
+		}
+	}
+}
+
+// What the page says of the password on the server, when it is removed or its site is asked about.
+func TestWordsAboutAPasswordThatDoesNotCount(t *testing.T) {
+	p := newAccessServer(t, withPassword("bob"))
+	remove := func() response { return p.change(p.get(p.path), p.path+"/password/delete") }
+	const now = "which visitors have to enter with the user name bob now"
+	wantText(t, "it counts", remove(), now)
+	p.onServer(func(access *api.AccessSpec) { access.BasicAuth = nil })
+	wantText(t, "it does not", remove(), "This removes the password of a.example with the user name bob. Everybody on the internet can open the site then")
+	if strings.Contains(remove().text(), now) {
+		t.Error("the server has none")
+	}
+	wantText(t, "the tab", p.get(p.path), "In the panel, the user name is bob .")
+}
+
+func TestBlockedAddressesThatStayBlocked(t *testing.T) {
+	p := newAccessServer(t, api.AccessSpec{BlockedIPs: blocking("198.51.100.0/24")})
+	res := p.save(p.get(p.path), "blocked", "198.51.100.0/25 203.0.113.0/24")
+	wantText(t, "a part", res, "These are no longer blocked: 198.51.100.0/24.", "Blocked as well: 203.0.113.0/24. Still blocked: 198.51.100.0/25.")
+}
+
+// Three conditions of the part on top.
+func TestWhoCanOpenASiteThatAJobWorksOn(t *testing.T) {
+	p := newAccessServer(t, withPassword("bob"))
+	p.agentHas(func() { p.state = api.SiteState{Busy: true} }) // it is being created
+	if now := p.get(p.path + "/now"); strings.Contains(now.text(), "Not on the server") {
+		t.Errorf("busy: %s", now.text())
+	}
+	const about = "A job is about to bring the server to the settings of the panel"
+	p.agentHas(func() { p.state, p.applied.Access.BasicAuth = api.SiteState{Exists: true}, nil })
+	p.requestNetwork(api.NetworkSpec{Closed: true})
+	wantText(t, "a change", p.get(p.path+"/now"), about)
+	p.finish(store.JobSucceeded, "")
+	if _, err := p.Store.DeleteSite(t.Context(), p.site().ID, p.site().Version(), "Delete", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	if now := p.get(p.path + "/now"); strings.Contains(now.text(), about) {
+		t.Errorf("a deletion: %s", now.text())
+	}
+	off := newAccessServer(t, withPassword("bob"))
+	off.agentHas(func() { off.applied.Enabled, off.tls.Redirect = false, false })
+	if now := off.get(off.path + "/now"); strings.Contains(now.text(), "over http") {
+		t.Errorf("a disabled site shows nothing: %s", now.text())
+	}
+	// Two reasons, of which one is about other files.
+	off.agentHas(func() {
+		off.state.ByHand, off.state.Drift = []string{"/etc/x.conf"}, []string{"/etc/x.conf was changed", "/etc/y is missing"}
+	})
+	wantText(t, "two", off.get(off.path+"/now"), "/etc/x.conf", "the site on the server is no longer as the panel left it")
+	off.agentHas(func() { off.state.Drift = off.state.Drift[:1] })
+	if now := off.get(off.path + "/now"); strings.Contains(now.text(), "no longer as the panel left it") {
+		t.Errorf("the same twice: %s", now.text())
+	}
 }

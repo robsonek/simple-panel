@@ -267,6 +267,8 @@ type accessTab struct {
 	PasswordError map[string]texts.Text // by field of that form
 	CodeError     string                // of the code in that form
 	PasswordTyped bool                  // that form comes back
+	PasswordOpens []string              // what its job also opens
+	PasswordRead  string                // says that this was read, see questionID
 
 	Address string     // of the user
 	Now     *accessNow // nil if it is loaded afterwards
@@ -459,10 +461,7 @@ func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (descript
 	}
 	before := site.Spec.Access
 	opens := accessOpens(site.Spec.Domain, before, after)
-	opens = append(opens, s.accessOpensThere(r.Context(), site, after, opens)...)
-	if network := s.networkOpens(r.Context(), site, site.Spec); network != "" {
-		opens = append(opens, network)
-	}
+	opens = append(opens, s.opensOnServer(r.Context(), site, withAccess(site.Spec, after), opens)...)
 	if len(opens) == 0 {
 		return "", true, nil
 	}
@@ -517,18 +516,41 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 
 var passwordAgain = texts.Of("sites_access.password_again")
 
+func withAccess(spec api.SiteSpec, access api.AccessSpec) api.SiteSpec {
+	spec.Access = access
+	return spec
+}
+
+// passwordOpens says what else the job of a new password opens, and with what the form says that this was read.
+func (s *server) passwordOpens(ctx context.Context, site store.Site) (opens []string, description string) {
+	opens = s.opensBesidesPassword(ctx, site, site.Spec)
+	return opens, strings.Join(append([]string{inQuestion(texts.Of("sites_access.ask_password", "site", site.Spec.Domain))}, opens...), "\n")
+}
+
+// unread reports whether a form that says itself what it does has to say more first, because its job opens something else as well.
+func unread(r *http.Request, opens []string, description string) bool {
+	return len(opens) > 0 && r.PostForm.Get(readField) != questionID(description)
+}
+
 // prepareSitePassword checks everything about a new password except the code. The form itself
-// says what happens.
+// says what happens. If the job opens something else, the form comes back with that, and never leads elsewhere: whoever wants a
+// password must not open the site first.
 func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, tab, _, ok, err := s.newSitePassword(w, r)
 	if !ok {
 		return "", false, err
 	}
-	// The form cannot say what else its job would open. The other one can.
-	if s.networkOpens(r.Context(), site, site.Spec) != "" || len(s.accessOpensBesides(r.Context(), site, site.Spec.Access)) > 0 {
-		return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("sites_access.other_form_first"), tab)
+	opens, description := s.passwordOpens(r.Context(), site)
+	switch {
+	case !unread(r, opens, description):
+		return description, true, nil
+	case r.PostForm.Get(confirmPasskeyField) == beginPasskey: // the script sends the form then
+		askBrowser(w, []byte(`{"ask":true}`))
+		return "", false, nil
 	}
-	return inQuestion(texts.Of("sites_access.ask_password", "site", site.Spec.Domain)), true, nil
+	tab.PasswordOpens, tab.PasswordRead = opens, questionID(description)
+	tab.PasswordError["password"] = passwordAgain
+	return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("sites_access.also_opens"), tab)
 }
 
 // askSitePasswordAgain shows the form again if the code is missing or wrong.
@@ -541,6 +563,9 @@ func (s *server) askSitePasswordAgain(w http.ResponseWriter, r *http.Request, st
 	tab.User, tab.CodeError, tab.PasswordTyped = strings.TrimSpace(r.PostForm.Get("user")), codeError, true
 	if r.PostForm.Get("password") != "" {
 		tab.PasswordError = map[string]texts.Text{"password": passwordAgain}
+	}
+	if opens, description := s.passwordOpens(r.Context(), site); len(opens) > 0 {
+		tab.PasswordOpens, tab.PasswordRead = opens, questionID(description)
 	}
 	return s.renderAccess(w, r, status, site, nil, tab)
 }
@@ -599,11 +624,13 @@ func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return "", false, err
 	}
-	lines := []string{inQuestion(texts.Of("sites_access.ask_remove", "site", site.Spec.Domain, "user", site.Spec.Access.BasicAuth.User), texts.Of("sites_access.ask_remove_opens"))}
-	lines = append(lines, s.accessOpensBesides(r.Context(), site, site.Spec.Access)...)
-	if network := s.networkOpens(r.Context(), site, site.Spec); network != "" {
-		lines = append(lines, network)
+	auth, after := site.Spec.Access.BasicAuth, site.Spec
+	after.Access.BasicAuth = nil
+	first := texts.Of("sites_access.ask_remove", "site", site.Spec.Domain, "user", auth.User)
+	if record, err := s.recordOf(r.Context(), site); err == nil && record != nil && record.Access.BasicAuth != nil && *record.Access.BasicAuth == *auth && record.Enabled {
+		first = texts.Of("sites_access.ask_remove_now", "site", site.Spec.Domain, "user", auth.User)
 	}
+	lines := append([]string{inQuestion(first, texts.Of("sites_access.ask_remove_opens"))}, s.opensBesidesPassword(r.Context(), site, after)...)
 	return strings.Join(lines, "\n"), true, nil
 }
 

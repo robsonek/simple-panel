@@ -832,12 +832,12 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 	jobs := p.jobs()
 	for action, fields := range map[string][]string{"/access/password": {"user", "bob", "password", "long enough"}, "/tls/upload": {"certificate", "x", "key", "x"}} {
 		res := p.post(site+action, append([]string{"version", p.version(), codeField, p.code()}, fields...)...)
-		if res.StatusCode != 409 || !strings.Contains(res.text(), "Nothing was done, because this would also open ") || p.jobs() != jobs {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "Nothing was done") || p.jobs() != jobs {
 			t.Errorf("%s: %d %s", action, res.StatusCode, res.text())
 		}
 	}
 	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
-	if res := p.post(site+"/access/password", "version", p.version(), codeField, p.code(), "user", "bob", "password", "long enough"); res.StatusCode != 409 || !strings.Contains(res.text(), "or it is not known at present whether it would") {
+	if res := p.post(site+"/access/password", "version", p.version(), codeField, p.code(), "user", "bob", "password", "long enough"); res.StatusCode != 409 || !strings.Contains(res.text(), "So it is not known whether the network of the site is closed on the server") {
 		t.Errorf("a password without an answer: %d %s", res.StatusCode, res.text())
 	}
 	p.agentHas(func() { delete(p.fails, api.OpSiteList) })
