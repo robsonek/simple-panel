@@ -202,7 +202,7 @@ func (h *health) describePlace(p api.BackupPlace, now time.Time) backupPlace {
 		}
 		place.Notes = append(place.Notes, note)
 	}
-	if fromTheFuture(now, p.LastRun, own.LastSuccess, p.Checked) {
+	if clockIsWrong(p, now) {
 		place.Notes = append(place.Notes, placeNote{Title: texts.Of("backups.time_ahead"), Text: texts.Of("backups.clock_wrong"), Command: "sudo simple-panel server clock"})
 	}
 	return place

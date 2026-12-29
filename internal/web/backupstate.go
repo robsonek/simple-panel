@@ -59,7 +59,7 @@ func (h *health) conditionOf(p api.BackupPlace, now time.Time) placeCondition {
 		return placeFailed
 	case !p.LastRun.IsZero():
 		return placeWell
-	case h.Backups.Running, !p.Since.IsZero() && now.Sub(p.Since) <= limit: // the first one can take many hours
+	case h.Backups.Running, !p.Since.IsZero() && !fromTheFuture(now, p.Since) && now.Sub(p.Since) <= limit: // the first one can take many hours
 		return placeNew
 	case h.Server == nil || h.Server.Started.IsZero():
 		return placeNotKnown
@@ -133,6 +133,7 @@ func (h *health) placeStates(p api.BackupPlace, now time.Time) (states []placeSt
 	}
 	add(condition == placeCatchesUp, placeState{statusLabel{texts.Of("backups.too_old"), "status-orange"}, nil, []texts.Text{soon}})
 	add(!p.CutOff.IsZero(), placeState{statusLabel{texts.Of("backups.cut_off"), "status-orange"}, nil, []texts.Text{texts.Of("backups.was_cut_off", "time", p.CutOff)}})
+	add(p.CutOffUnknown, placeState{statusLabel{texts.Of("backups.next_not_known"), "status-orange"}, nil, []texts.Text{texts.Of("backups.cut_off_not_known")}})
 	add(condition == placeNotKnown, placeState{statusLabel{texts.Of("backups.next_not_known"), "status-orange"}, nil, []texts.Text{texts.Of("backups.overdue_not_known")}})
 	waits := texts.Of("backups.not_used_yet")
 	if len(knownSites(p)) > 0 || slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return slices.Contains(d.Places, p.Name) }) {
@@ -145,7 +146,7 @@ func (h *health) placeStates(p api.BackupPlace, now time.Time) (states []placeSt
 	add(condition == placeNew, first)
 	// p.Error can still name a site that was saved by itself since the last run, so only the sites count.
 	add(h.someTroubled(p, now), placeState{statusLabel{texts.Of("backups.not_complete"), "status-orange"}, nil, nil})
-	add(fromTheFuture(now, p.LastRun, own.LastSuccess, p.Checked), placeState{statusLabel{texts.Of("backups.not_certain"), "status-orange"}, nil, nil})
+	add(clockIsWrong(p, now), placeState{statusLabel{texts.Of("backups.not_certain"), "status-orange"}, nil, nil})
 	add(p.Address == "", placeState{statusLabel{texts.Of("backups.address_not_known"), "status-orange"}, nil, nil})
 	add(p.ExpiryError != "" || p.AsksRetention, placeState{statusLabel{texts.Of("backups.old_ones_stay"), "status-orange"}, nil, nil})
 	add(!p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld, placeState{statusLabel{texts.Of("backups.not_checked"), "status-orange"}, nil, nil})
@@ -218,9 +219,12 @@ func (h *health) siteStates(p api.BackupPlace, one api.BackupSite, now time.Time
 	add(p.CheckError != "", "status-red", texts.Of("backups.damaged"), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)), true)
 	next(len(one.Lacks) > 0, texts.Of("backups.lacks_database"), oneReason(one.Error), false)
 	next(!last.IsZero() && one.Error == "" && now.Sub(last) > backupAgeLimit(h.Backups.Hours), texts.Of("backups.too_old"), nil, condition == placeOld || condition == placeCatchesUp)
-	next(!p.CutOff.IsZero() && !last.IsZero() && last.Before(p.CutOff), texts.Of("backups.cut_off"), texts.Of("backups.cut_off_before", "time", p.CutOff), true)
-	next(!last.IsZero() && one.Error == "" && !own.Whole && last.Before(p.LastBegan), texts.Of("backups.left_out"), texts.Of("backups.was_left_out"), false)
+	next(!p.CutOff.IsZero() && !last.IsZero() && last.Before(p.CutOff) && !p.CutOff.After(now), texts.Of("backups.cut_off"), texts.Of("backups.cut_off_before", "time", p.CutOff), true)
+	next(p.CutOffUnknown, texts.Of("backups.next_not_known"), texts.Of("backups.cut_off_not_known"), true)
+	// If the clock was put back during the run, nobody can compare the two.
+	next(!last.IsZero() && one.Error == "" && !own.Whole && last.Before(p.LastBegan) && !p.LastBegan.After(p.LastRun), texts.Of("backups.left_out"), texts.Of("backups.was_left_out"), false)
 	next(fromTheFuture(now, one.LastSuccess, one.LastSaved), texts.Of("backups.not_certain"), nil, false)
+	next(p.CutOff.After(now), texts.Of("backups.not_certain"), nil, true)
 	next(one.Note != "", texts.Of("backups.lacks_files"), oneReason(one.Note), false)
 	return states
 }
@@ -260,6 +264,11 @@ func timetable(list api.BackupList) (label statusLabel, says texts.Text) {
 		return statusLabel{texts.Of("backups.not_scheduled"), "status-red"}, nil
 	}
 	return statusLabel{}, texts.Of("backups.next_at", "time", list.Next, "every", intervalName(list.Hours))
+}
+
+// clockIsWrong reports whether something about a place has a time that is still to come.
+func clockIsWrong(p api.BackupPlace, now time.Time) bool {
+	return fromTheFuture(now, p.Since, p.LastBegan, p.CutOff, p.LastRun, itself(p).LastSuccess, p.Checked)
 }
 
 func fromTheFuture(now time.Time, times ...time.Time) bool {

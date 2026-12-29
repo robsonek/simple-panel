@@ -2317,8 +2317,9 @@ func TestARunOfWhichNobodyKnowsWhetherItGoesOn(t *testing.T) {
 	if err := errors.Join(os.RemoveAll(s.at(runLock)), os.Symlink(s.at(runLock), s.at(runLock))); err != nil { // nobody can open it, not even root
 		t.Fatal(err)
 	}
-	if list, err := s.listBackups(t.Context(), api.BackupQuery{}, quiet); err == nil {
-		t.Errorf("%+v", list.Places)
+	list := s.backups(t, "a.test")
+	if at := list.Places[0]; !at.CutOff.IsZero() || !at.CutOffUnknown || len(list.Snapshots) == 0 {
+		t.Errorf("%+v, with %d backups to restore", at, len(list.Snapshots))
 	}
 }
 

@@ -47,6 +47,7 @@
   "new_one_runs": "A new backup of everything runs now.",
   "new_one_soon": "A new backup of everything begins within the hour.",
   "was_cut_off": "The backup of everything that began at {time} was cut off, for example because the server was restarted.",
+  "cut_off_not_known": "Whether the last backup of everything was cut off is not known. The reason is in the log of the agent.",
   "overdue_not_known": "No backup of everything has ended here yet. Whether one is overdue is not known, because the server does not tell since when it runs.",
   "nothing_expires": "No old backup is deleted there",
   "needs_more_space": "Until that is solved, the backups there need more and more space.",
