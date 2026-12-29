@@ -177,7 +177,7 @@
   "network_with_port": "Enter only the address here, {address}, and the port {port} in the next field.",
   "network_in_brackets": "Enter the address without brackets: {address}",
   "network_all": "This is every address there is. To allow all of that, let the site reach everything.",
-  "network_public": "{reason} What is really in the internet, a site reaches without an exception. If this is an address of this server, allow a port of this server instead. If it is another way to write a private IPv4 address, enter that one.",
+  "network_public": "{network} is not within a private network, such as 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7. What is really in the internet, a site reaches without an exception. If this is an address of this server, allow a port of this server instead. If it is another way to write a private IPv4 address, enter that one.",
   "network_allowed": "{exception} is allowed already.",
 
   "whole_site": "**For whom:** everything that runs in the site, and so also whoever has broken into it.",

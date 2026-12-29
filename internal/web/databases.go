@@ -235,11 +235,11 @@ func (s *server) createDatabase(w http.ResponseWriter, r *http.Request) error {
 	tab := databasesTab{Name: strings.TrimSpace(r.PostForm.Get("new_name")), User: strings.TrimSpace(r.PostForm.Get("new_user")), Errors: map[string]texts.Text{}}
 	name, err := ident.ParseDBName(tab.Name)
 	if err != nil {
-		tab.Errors["new_name"] = texts.OnlyEnglish(sentence(err))
+		tab.Errors["new_name"] = ruleText(err)
 	}
 	user, err := ident.ParseDBName(tab.User)
 	if err != nil {
-		tab.Errors["new_user"] = texts.OnlyEnglish(sentence(err))
+		tab.Errors["new_user"] = ruleText(err)
 	}
 	if len(tab.Errors) > 0 {
 		return s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, nil, tab)
@@ -297,7 +297,7 @@ func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (re
 	}
 	name, err := ident.ParseDBName(r.PostForm.Get("name"))
 	if err != nil {
-		return refuse(http.StatusUnprocessableEntity, texts.OnlyEnglish(sentence(err)))
+		return refuse(http.StatusUnprocessableEntity, ruleText(err))
 	}
 	passwords, err := strconv.Atoi(r.PostForm.Get("passwords"))
 	if err != nil {
@@ -429,7 +429,7 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 	}
 	parsed, err := ident.ParseDBName(name)
 	if err != nil {
-		return refuse(texts.OnlyEnglish(sentence(err)))
+		return refuse(ruleText(err))
 	}
 	if waits, err := s.waitsForDeletion(r.Context(), site, databaseKey{parsed, id}); err != nil {
 		return nil, false, err

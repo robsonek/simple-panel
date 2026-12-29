@@ -54,7 +54,7 @@ func (f *firewallForm) parse() (rule api.FirewallRule, ok bool) {
 	if rule.Port, err = ident.ParsePort(f.Port); f.Port == "" {
 		f.Errors["port"] = texts.Of("firewall.port_missing")
 	} else if err != nil {
-		f.Errors["port"] = texts.OnlyEnglish(sentence(err))
+		f.Errors["port"] = ruleText(err)
 	}
 	if f.Proto != "tcp" && f.Proto != "udp" {
 		f.Errors["proto"] = texts.Of("firewall.proto_missing")
@@ -65,13 +65,13 @@ func (f *firewallForm) parse() (rule api.FirewallRule, ok bool) {
 		case errors.Is(err, ident.ErrEverybody):
 			f.Errors["source"] = texts.Of("firewall.source_all")
 		case err != nil:
-			f.Errors["source"] = texts.OnlyEnglish(sentence(err))
+			f.Errors["source"] = ruleText(err)
 		default:
 			rule.From = &network
 		}
 	}
 	if err := ident.CheckLine("note", f.Note, api.MaxFirewallNote); err != nil {
-		f.Errors["note"] = texts.OnlyEnglish(sentence(err))
+		f.Errors["note"] = ruleText(err)
 	}
 	return rule, len(f.Errors) == 0
 }

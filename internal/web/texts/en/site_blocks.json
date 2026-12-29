@@ -82,7 +82,7 @@
   "you_had_off": "Your form had this turned off.",
   "domain_too_long": {"one": "The domain of a site can have at most {n} character.", "other": "The domain of a site can have at most {n} characters."},
   "too_many_names": {"one": "A site can have at most {n} other name.", "other": "A site can have at most {n} other names."},
-  "redirect_in_the_way": "With these names, the redirect from {from} to {to} cannot stay: {reason}. Change it on the tab Access first.",
+  "redirect_in_the_way": "With these names, the redirect from {from} to {to} cannot stay. {reason} Change it on the tab Access first.",
   "choose_kind": "Choose what the site is.",
   "choose_php": "Choose a PHP version.",
   "php_not_installed": "PHP {version} is not installed on this server.",

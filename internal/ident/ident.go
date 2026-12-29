@@ -19,11 +19,6 @@ import (
 // maxQuoted is how much of a rejected input an error message repeats.
 const maxQuoted = 40
 
-// invalid builds an error that is safe to show next to a form field.
-func invalid(what, input, reason string) error {
-	return fmt.Errorf("invalid %s %s: %s", what, quote(input), reason)
-}
-
 func quote(s string) string {
 	n := 0
 	for i := range s {

@@ -613,7 +613,7 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 		return refuse(http.StatusUnprocessableEntity, nil)
 	}
 	if err := change.After.Check(); err != nil {
-		return refuse(http.StatusUnprocessableEntity, texts.Of("sites_network.nothing_done", "reason", sentence(err)))
+		return refuse(http.StatusUnprocessableEntity, texts.Of("sites_network.nothing_done", "reason", ruleText(err)))
 	}
 	// The job brings all settings of the site, and not only this change.
 	lines := append(change.Lines, s.alongside(r.Context(), site, withNetwork(site.Spec, change.After))...)
@@ -680,7 +680,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	}
 	kept, err := keptExceptions(form)
 	if err != nil {
-		return change, texts.Of("sites_network.nothing_changed", "reason", sentence(err))
+		return change, texts.Of("sites_network.nothing_changed", "reason", ruleText(err))
 	}
 	if reason := s.notOffered(ctx, site.Spec.Domain, kept); reason != nil {
 		return change, reason
@@ -737,14 +737,14 @@ func (s *server) allowPort(ctx context.Context, site store.Site, tab *networkTab
 	case tab.Port == "":
 		tab.Errors["port"] = texts.Of("sites_network.port_missing")
 	case err != nil:
-		tab.Errors["port"] = texts.OnlyEnglish(sentence(err))
+		tab.Errors["port"] = ruleText(err)
 	case slices.Contains(before.Ports, port):
 		tab.Errors["port"] = texts.Of("sites_network.port_allowed")
 	case port.String() == "53":
 		tab.Errors["port"] = texts.Of("sites_network.port_of_names")
 	default:
-		if reason := s.refusedPort(ctx, port); reason != "" {
-			tab.Errors["port"] = texts.OnlyEnglish(reason)
+		if reason := s.refusedPort(ctx, port); reason != nil {
+			tab.Errors["port"] = reason
 		}
 	}
 	if len(tab.Errors) > 0 {
@@ -766,18 +766,18 @@ func (s *server) allowPort(ctx context.Context, site store.Site, tab *networkTab
 }
 
 // refusedPort asks the agent whether a port is one that nobody can rely on, and returns why it cannot be allowed then. Such a
-// port is no target of a proxy either, for the same reason. Without an answer it returns "": the agent looks again when it
+// port is no target of a proxy either, for the same reason. Without an answer it returns nil: the agent looks again when it
 // applies the site.
-func (s *server) refusedPort(ctx context.Context, port ident.Port) string {
+func (s *server) refusedPort(ctx context.Context, port ident.Port) texts.Text {
 	target, err := ident.ParseProxyTarget("http://127.0.0.1:" + port.String())
 	if err != nil {
-		return sentence(err)
+		return ruleText(err)
 	}
 	verdict, err := callAgent[api.TargetVerdict](ctx, s, api.OpSiteCheckTarget, api.SiteTarget{Target: target})
 	if err != nil || verdict.Refusal == "" {
-		return ""
+		return nil
 	}
-	return sentence(errors.New(verdict.Refusal))
+	return texts.OnlyEnglish(sentence(errors.New(verdict.Refusal)))
 }
 
 // allowNetwork is a networkPlan.
@@ -840,13 +840,13 @@ func networkMistake(typed string) texts.Text {
 	case errors.Is(err, ident.ErrEverybody):
 		return texts.Of("sites_network.network_all")
 	case err != nil:
-		return texts.OnlyEnglish(sentence(err))
+		return ruleText(err)
 	}
 	address := network.Addr()
 	if err := (api.NetworkAccess{Network: network}).Check(); err != nil && !address.IsPrivate() && !address.IsLoopback() && !address.IsUnspecified() && !address.IsLinkLocalUnicast() && !slices.Contains(ident.Metadata, address) && address != ident.AzurePlatform {
-		return texts.Of("sites_network.network_public", "reason", strings.TrimSuffix(sentence(err), " What is in the internet, a site reaches without an exception."))
+		return texts.Of("sites_network.network_public", "network", network)
 	} else if err != nil {
-		return texts.OnlyEnglish(sentence(err))
+		return ruleText(err)
 	}
 	return nil
 }
@@ -856,14 +856,14 @@ func (tab *networkTab) access(before api.NetworkSpec) (access api.NetworkAccess,
 	if mistake := networkMistake(tab.Network); mistake != nil {
 		tab.Errors["network"] = mistake
 	} else if network, err := ident.ParseNetwork(tab.Network); err != nil {
-		tab.Errors["network"] = texts.OnlyEnglish(sentence(err))
+		tab.Errors["network"] = ruleText(err)
 	} else {
 		access.Network = network
 	}
 	if tab.NetworkPort != "" {
 		port, err := ident.ParsePort(tab.NetworkPort)
 		if err != nil {
-			tab.Errors["network_port"] = texts.OnlyEnglish(sentence(err))
+			tab.Errors["network_port"] = ruleText(err)
 		} else if port.String() == "53" {
 			tab.Errors["network_port"] = texts.Of("sites_network.port_of_names")
 		}

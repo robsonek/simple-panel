@@ -25,7 +25,7 @@ type PHPExtension struct{ name string }
 
 func ParsePHPExtension(s string) (PHPExtension, error) {
 	if !slices.Contains(phpExtensions, s) {
-		return PHPExtension{}, invalid("PHP extension", s, "the panel can add "+strings.Join(phpExtensions, ", "))
+		return PHPExtension{}, invalid("PHP extension", s, "the panel can add %s", strings.Join(phpExtensions, ", "))
 	}
 	return PHPExtension{s}, nil
 }

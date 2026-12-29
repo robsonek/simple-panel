@@ -212,7 +212,8 @@ type machineView struct {
 	Wait       string     // see waitForServer
 	Notice     texts.Text // why what was sent was not done, or nil
 
-	Email, EmailError string // of the form
+	Email      string // of the form
+	EmailError texts.Text
 }
 
 func (s *server) serverPage(w http.ResponseWriter, r *http.Request) error {
@@ -239,7 +240,7 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	view.OldUnknown = h.Services != nil && h.Services.OldUnknown
 	view.Bars, view.Unknown, view.About, view.Pending = h.bars(view.Services, s.now()), h.unknownHere(), h.waiting(), h.updatesView(s.now())
 	if h.Server != nil {
-		if view.EmailError == "" {
+		if view.EmailError == nil {
 			view.Email = h.Server.Email
 		}
 		if !h.Server.Started.IsZero() {
@@ -443,7 +444,7 @@ func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
 	typed := r.PostForm.Get("email")
 	email, err := ident.ParseEmail(typed)
 	if err != nil {
-		return s.renderMachine(w, r, http.StatusUnprocessableEntity, machineView{Email: typed, EmailError: sentence(err)})
+		return s.renderMachine(w, r, http.StatusUnprocessableEntity, machineView{Email: typed, EmailError: ruleText(err)})
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpTLSEmail)
 	if err != nil {

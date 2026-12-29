@@ -382,11 +382,8 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 				_, after, _ = strings.Cut(after, "</div>")
 				content = before + after
 			}
-			// What the rules for an address, a redirect and a name say is the same everywhere in the panel, and English.
 			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
-				if !slices.ContainsFunc(found, func(text string) bool { return strings.Contains(text, "user name must have") }) || len(found) > 1 {
-					t.Errorf("%s, in English: %q", name, found)
-				}
+				t.Errorf("%s, in English: %q", name, found)
 			}
 		}
 	}
