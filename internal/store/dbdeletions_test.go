@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,5 +133,46 @@ func TestDeletionsThatWaitAreListed(t *testing.T) {
 	}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("%v, %v, want %v", got, err, want)
+	}
+}
+
+// planOf is how SQLite is going to answer a query.
+func (s *Store) planOf(t *testing.T, query string, args ...any) (plan string) {
+	t.Helper()
+	rows, err := s.db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan += detail + "\n"
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+// Without these indexes, the page of one site took seconds with some failed deletions and a long audit log. SQLite only takes
+// one if the query has the condition of the index, word for word.
+func TestTheDeletionsAreFoundByIndexes(t *testing.T) {
+	s := openTemp(t)
+	for first, plan := range map[string]string{
+		"SEARCH jobs USING INDEX database_deletions": s.planOf(t, deletionsOfSite, "a.example"),
+		"SEARCH jobs USING INDEX jobs_by_status":     s.planOf(t, failedDeletions),
+	} {
+		for _, want := range []string{first, "SEARCH later USING INDEX database_deletions", "SEARCH gone USING INDEX site_deletions", "SEARCH audit USING INDEX database_repairs"} {
+			if !strings.Contains(plan, want) {
+				t.Errorf("no %q in\n%s", want, plan)
+			}
+		}
+		if strings.Contains(plan, "SCAN") {
+			t.Errorf("something is read from beginning to end:\n%s", plan)
+		}
 	}
 }
