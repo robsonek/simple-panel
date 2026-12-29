@@ -138,5 +138,5 @@
 
   "ask_fewer": "Kopia całości będzie powstawać {every} zamiast {now}.",
   "ask_unknown": "Kopia całości będzie odtąd powstawać {every}. {why} Nie wiadomo więc, jak często powstaje teraz.",
-  "ask_loss": {"one": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z {n} godziny.", "few": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z {n} godzin.", "many": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z {n} godzin.", "other": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z {n} godziny."}
+  "ask_loss": {"one": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z ostatniej godziny.", "few": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z ostatnich {n} godzin.", "many": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z ostatnich {n} godzin.", "other": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z ostatnich {n} godziny."}
 }
