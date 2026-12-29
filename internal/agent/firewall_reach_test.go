@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -109,7 +110,7 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 		wholeBefore := whole()
 		before, wanted, remove := s.present(), some(20), some(40)
 		remove = slices.DeleteFunc(remove, func(r api.FirewallRule) bool { return slices.ContainsFunc(wanted, r.Same) })
-		rules := slices.Clone(s.rules)
+		rules, halves := slices.Clone(s.rules), maps.Clone(s.halves)
 
 		was, err := s.ufwRules(t.Context())
 		if err != nil {
@@ -190,6 +191,30 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 					if span.Before != span.After {
 						t.Errorf("nothing was to change, but port %s from %s: %03b, then %03b", r.Port, span.First, span.Before, span.After)
 					}
+				}
+			}
+		}
+		// The same once more, with nothing that somebody has confirmed to open: nobody gets in who did not before.
+		again := newFirewall(t)
+		again.noIPv6, again.active, again.incoming, again.sshPorts, again.rules, again.halves = s.noIPv6, true, "deny", s.sshPorts, rules, halves
+		first := again.present()
+		_, change = reach.After(first, wanted, remove)
+		_, err = again.applyFirewall(t.Context(), api.FirewallApply{Rules: wanted, Remove: append([]api.FirewallRule{}, remove...), Kept: wanted}, func(string) {})
+		if len(change.Added) > 0 && err == nil {
+			t.Errorf("%v is missing, and the agent does not say it", change.Added)
+		}
+		for _, e := range first.Rules {
+			if (e.Own || e.Left) && slices.ContainsFunc(wanted, e.Is) && !slices.ContainsFunc(again.present().Rules, func(now api.FirewallEntry) bool {
+				return now.Text == e.Text && now.Own == e.Own && now.Left == e.Left
+			}) {
+				t.Errorf("nobody has confirmed it, and %q is another rule now", e.Text)
+			}
+		}
+		for _, r := range mine {
+			for _, span := range reach.Compare(first, again.present(), r) {
+				// Where an interface decides, a limit that goes away looks like a way in.
+				if span.Gains() && (span.Before == reach.Out || span.GetsIn()) {
+					t.Errorf("nobody has confirmed it, and port %s opens for %s: %03b, then %03b", r.Port, span.First, span.Before, span.After)
 				}
 			}
 		}

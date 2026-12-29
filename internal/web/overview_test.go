@@ -438,10 +438,10 @@ func TestTheAddressesOfASite(t *testing.T) {
 	p := sitesPanel(t)
 	few := p.activeSite("a.example", "aliases", "b.example c.example")
 	many := p.activeSite("d.example", "aliases", "e.example f.example g.example h.example")
-	if page := p.get(sitePath(few)); strings.Contains(page.text(), "more names") || !page.hasLink("https://c.example") || !page.hasLink("http://c.example") {
+	if page := p.get(sitePath(few)); strings.Contains(page.text(), "more names") || !page.hasLink("https://c.example") || strings.Contains(page.body, "http://") {
 		t.Errorf("few: %s", page.text())
 	}
-	if page := p.get(sitePath(many)); !strings.Contains(page.text(), "5 more names") || !page.hasLink("https://d.example") || !page.hasLink("http://h.example") {
+	if page := p.get(sitePath(many)); !strings.Contains(page.text(), "5 more names") || !page.hasLink("https://d.example") || !page.hasLink("https://h.example") || strings.Contains(page.body, "http://") {
 		t.Errorf("many: %s", page.text())
 	}
 }
