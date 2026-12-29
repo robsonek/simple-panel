@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -380,26 +382,51 @@ func (a *Agent) processes(uid int) ([]string, error) {
 	})
 }
 
+// ofProcess reads a file of a process, or returns "" if that has ended. Another error is not taken for that.
+func (a *Agent) ofProcess(pid, name string) (string, error) {
+	data, err := os.ReadFile(a.at(filepath.Join("/proc", pid, name)))
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return "", nil
+	}
+	return string(data), err
+}
+
+// linkOfProcess is ofProcess for a link.
+func (a *Agent) linkOfProcess(pid, name string) (string, error) {
+	target, err := os.Readlink(a.at(filepath.Join("/proc", pid, name)))
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return "", nil
+	}
+	return target, err
+}
+
 // findProcesses returns the processes whose /proc/PID/status matches, except for
 // ended ones that their parent has not noticed yet.
 func (a *Agent) findProcesses(match func(status map[string][]string) bool) ([]string, error) {
-	paths, err := filepath.Glob(a.at("/proc/[0-9]*/status"))
-	if err != nil {
+	entries, err := os.ReadDir(a.at("/proc"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) { // which only a test does not have
 		return nil, err
 	}
 	var pids []string
-	for _, path := range paths {
-		data, err := os.ReadFile(path)
+	for _, entry := range entries {
+		pid := entry.Name()
+		if pid[0] < '0' || pid[0] > '9' {
+			continue
+		}
+		data, err := a.ofProcess(pid, "status")
 		if err != nil {
-			continue // it has ended
+			return nil, err // nobody knows whose it is
+		}
+		if data == "" {
+			continue
 		}
 		status := map[string][]string{}
-		for line := range strings.Lines(string(data)) {
+		for line := range strings.Lines(data) {
 			key, value, _ := strings.Cut(line, ":")
 			status[key] = strings.Fields(value)
 		}
 		if zombie := slices.Contains(status["State"], "Z"); !zombie && match(status) {
-			pids = append(pids, filepath.Base(filepath.Dir(path)))
+			pids = append(pids, pid)
 		}
 	}
 	return pids, nil
