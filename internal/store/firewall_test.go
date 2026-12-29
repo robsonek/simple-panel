@@ -51,30 +51,30 @@ func TestFirewallRulesAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	app, db := firewallRule(t, "3000", "tcp", "", "App"), firewallRule(t, "3306", "tcp", "2001:db8::/32", "")
-	id, err := s.AddFirewallRule(t.Context(), 0, app, "x", 0, testTime)
+	id, err := s.AddFirewallRule(t.Context(), 0, app, nil, "x", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rules := applied(id); len(rules) != 1 || rules[0] != app || list().Version() != id {
 		t.Errorf("%+v", rules)
 	}
-	if _, err := s.AddFirewallRule(t.Context(), 0, db, "x", 0, testTime); !errors.Is(err, ErrFirewallChanged) {
+	if _, err := s.AddFirewallRule(t.Context(), 0, db, nil, "x", 0, testTime); !errors.Is(err, ErrFirewallChanged) {
 		t.Errorf("an old version: %v", err)
 	}
-	if _, err := s.AddFirewallRule(t.Context(), id, firewallRule(t, "3000", "tcp", "", "Again"), "x", 0, testTime); !errors.Is(err, ErrFirewallRuleExists) {
+	if _, err := s.AddFirewallRule(t.Context(), id, firewallRule(t, "3000", "tcp", "", "Again"), nil, "x", 0, testTime); !errors.Is(err, ErrFirewallRuleExists) {
 		t.Errorf("the same rule: %v", err)
 	}
-	if id, err = s.AddFirewallRule(t.Context(), id, db, "x", 0, testTime); err != nil {
+	if id, err = s.AddFirewallRule(t.Context(), id, db, nil, "x", 0, testTime); err != nil {
 		t.Fatal(err)
 	}
 	got := list()
 	if len(got.Rules) != 2 || !got.Rules[1].Same(db) || !got.Rules[1].AddedAt.Equal(testTime) || len(applied(id)) != 2 {
 		t.Errorf("%+v", got)
 	}
-	if _, err := s.DeleteFirewallRule(t.Context(), id, 999, "x", 0, testTime); !errors.Is(err, ErrNotFound) {
+	if _, err := s.DeleteFirewallRule(t.Context(), id, 999, nil, "x", 0, testTime); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no such rule: %v", err)
 	}
-	if id, err = s.DeleteFirewallRule(t.Context(), id, got.Rules[0].ID, "x", 0, testTime); err != nil {
+	if id, err = s.DeleteFirewallRule(t.Context(), id, got.Rules[0].ID, nil, "x", 0, testTime); err != nil {
 		t.Fatal(err)
 	}
 	if rules := applied(id); len(rules) != 1 || !rules[0].Same(db) {
@@ -93,10 +93,10 @@ func TestFirewallRulesAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 	if err := s.FinishJob(t.Context(), id, JobSucceeded, "", testTime); err != nil {
 		t.Fatal(err)
 	}
-	if id, err = s.ApplyFirewall(t.Context(), id, nil, "x", 0, testTime); err != nil || removes() != "[]}" {
+	if id, err = s.ApplyFirewall(t.Context(), id, nil, nil, "x", 0, testTime); err != nil || removes() != `[],"Kept":null}` {
 		t.Errorf("applying the rules again deletes %s, %v", removes(), err)
 	}
-	if id, err = s.ApplyFirewall(t.Context(), id, nil, "x", 0, testTime); err != nil || len(applied(id)) != 1 || list().Version() != id {
+	if id, err = s.ApplyFirewall(t.Context(), id, nil, nil, "x", 0, testTime); err != nil || len(applied(id)) != 1 || list().Version() != id {
 		t.Errorf("%v %+v", err, list())
 	}
 }
@@ -109,7 +109,7 @@ func TestAtMostAHundredFirewallRules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := s.AddFirewallRule(t.Context(), version, api.FirewallRule{Port: port, Proto: "udp"}, "x", 0, testTime)
+		id, err := s.AddFirewallRule(t.Context(), version, api.FirewallRule{Port: port, Proto: "udp"}, nil, "x", 0, testTime)
 		if i < api.MaxFirewallRules && err != nil || i == api.MaxFirewallRules && !errors.Is(err, ErrTooManyFirewallRules) {
 			t.Fatalf("rule %d: %v", i+1, err)
 		}
@@ -149,7 +149,7 @@ func TestAPortThatWasNotClosedIsNotForgotten(t *testing.T) {
 	id := int64(0)
 	for _, rule := range []api.FirewallRule{app, db} {
 		var err error
-		if id, err = s.AddFirewallRule(t.Context(), id, rule, "x", 0, testTime); err != nil {
+		if id, err = s.AddFirewallRule(t.Context(), id, rule, nil, "x", 0, testTime); err != nil {
 			t.Fatal(err)
 		}
 		end(id, JobSucceeded)
@@ -168,16 +168,16 @@ func TestAPortThatWasNotClosedIsNotForgotten(t *testing.T) {
 		end(id, status)
 	}
 	next("the deletion", "3000", JobFailed, func(v int64) (int64, error) {
-		return s.DeleteFirewallRule(t.Context(), v, list.Rules[0].ID, "x", 0, testTime)
+		return s.DeleteFirewallRule(t.Context(), v, list.Rules[0].ID, nil, "x", 0, testTime)
 	})
-	next("applying again", "3000", JobInterrupted, func(v int64) (int64, error) { return s.ApplyFirewall(t.Context(), v, nil, "x", 0, testTime) })
-	next("another port", "3000", JobFailed, func(v int64) (int64, error) { return s.AddFirewallRule(t.Context(), v, mail, "x", 0, testTime) })
+	next("applying again", "3000", JobInterrupted, func(v int64) (int64, error) { return s.ApplyFirewall(t.Context(), v, nil, nil, "x", 0, testTime) })
+	next("another port", "3000", JobFailed, func(v int64) (int64, error) { return s.AddFirewallRule(t.Context(), v, mail, nil, "x", 0, testTime) })
 	next("the same by name", "3000", JobFailed, func(v int64) (int64, error) {
-		return s.ApplyFirewall(t.Context(), v, []api.FirewallRule{app}, "x", 0, testTime)
+		return s.ApplyFirewall(t.Context(), v, []api.FirewallRule{app}, nil, "x", 0, testTime)
 	})
 	next("the second deletion", "5432 3000", JobFailed, func(v int64) (int64, error) {
-		return s.DeleteFirewallRule(t.Context(), v, list.Rules[1].ID, "x", 0, testTime)
+		return s.DeleteFirewallRule(t.Context(), v, list.Rules[1].ID, nil, "x", 0, testTime)
 	})
-	next("opening the port again", "5432", JobSucceeded, func(v int64) (int64, error) { return s.AddFirewallRule(t.Context(), v, app, "x", 0, testTime) })
-	next("after it has worked", "", JobSucceeded, func(v int64) (int64, error) { return s.ApplyFirewall(t.Context(), v, nil, "x", 0, testTime) })
+	next("opening the port again", "5432", JobSucceeded, func(v int64) (int64, error) { return s.AddFirewallRule(t.Context(), v, app, nil, "x", 0, testTime) })
+	next("after it has worked", "", JobSucceeded, func(v int64) (int64, error) { return s.ApplyFirewall(t.Context(), v, nil, nil, "x", 0, testTime) })
 }
