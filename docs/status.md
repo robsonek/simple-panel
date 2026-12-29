@@ -141,7 +141,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 |---|---|
 | `panel-stopped` | The web interface of the panel does not run |
 | `agent-stopped` | The agent, which manages the server, does not run or does not answer |
-| `nginx-config` | Nginx cannot start again with its present files |
+| `nginx-config` | Nginx cannot start again with its present files. The text says whether the sites go on until then, or whether nginx has stopped already and nobody reaches them |
 | `service-down` | A service does not run, or does not come to the end of its start |
 | `service-off` | Somebody has turned a service off, now or from the next restart of the server on |
 | `service-missing` | A service is not installed |

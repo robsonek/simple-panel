@@ -382,8 +382,12 @@ func (h *health) aboutNginx() {
 	case h.Nginx.Unknown != "":
 		h.cannotCheck(texts.Of("unchecked.nginx"), texts.Verbatim(h.Nginx.Unknown), "nginx-config")
 	case h.Nginx.Problem != "":
+		text := texts.Of("warnings.nginx_config_text")
+		if h.nginxIsDown() {
+			text = texts.Of("warnings.nginx_config_down")
+		}
 		h.warn(warning{Key: "nginx-config", Kind: "danger", Path: "/server", Title: texts.Of("warnings.nginx_config"),
-			Text:    texts.Lines(texts.Of("warnings.nginx_says", "problem", sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] "))), texts.Of("warnings.nginx_config_text")),
+			Text:    texts.Lines(texts.Of("warnings.nginx_says", "problem", sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] "))), text),
 			Command: "sudo simple-panel nginx reload"})
 	}
 }

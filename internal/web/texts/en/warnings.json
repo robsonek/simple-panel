@@ -25,6 +25,7 @@
 
   "nginx_config": "nginx cannot start again with its present files",
   "nginx_says": "nginx says: {problem}",
+  "nginx_config_down": "nginx does not run, and cannot start before that is corrected, so nobody reaches any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says, and starts it:",
   "nginx_config_text": "The nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says:",
 
   "service_down": "{service} does not run",

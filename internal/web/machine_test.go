@@ -259,6 +259,35 @@ func TestTheButtonsOnTop(t *testing.T) {
 	}
 }
 
+// The sites only go on with a mistake in a file for nginx as long as it runs.
+func TestAMistakeForNginxThatDoesNotRun(t *testing.T) {
+	p := newServerPanel(t)
+	p.nginx.Problem = "unexpected end of file"
+	const goesOn, staysDown = "The nginx that runs goes on with what it has read before.", "nginx does not run, and cannot start before that is corrected, so nobody reaches any site or this panel."
+	for state, runs := range map[string]bool{api.ServiceRuns: true, api.ServiceFailed: false, api.ServiceStopped: false, api.ServiceOff: false} {
+		p.services.Services[0].State = state
+		if text := p.serverReport().Problems; strings.Contains(text[0].Text+text[len(text)-1].Text, goesOn) != runs || strings.Contains(text[0].Text+text[len(text)-1].Text, staysDown) == runs {
+			t.Errorf("%s: %+v", state, text)
+		}
+		for _, path := range []string{"/", "/server"} {
+			page := p.get(path).text()
+			if strings.Contains(page, goesOn) != runs || strings.Contains(page, staysDown) == runs || strings.Contains(page, "The sites go on until nginx next starts.") != runs {
+				t.Errorf("%s, %s: %s", state, path, page)
+			}
+		}
+	}
+	// What is wrong with the file comes first, with its command in sight, and then the button that helps only afterwards.
+	p.services.Services[0].State = api.ServiceFailed
+	const wrong = "nginx cannot start again with its present files. nginx says: unexpected end of file. nginx does not run, and"
+	const start = "nginx does not run. Nobody can reach any site until it runs again. Correct the mistake in its files first: before that, it cannot start. Start nginx"
+	for _, path := range []string{"/", "/server"} {
+		page := p.get(path)
+		if text := page.outsideFolds(); !strings.Contains(text, wrong) || !strings.Contains(text, "sudo simple-panel nginx reload") || strings.Index(text, start) < strings.Index(text, wrong) {
+			t.Errorf("%s: %s", path, text)
+		}
+	}
+}
+
 // What a file of the owner limits is so in each row, also if the line above says it.
 func TestTheRowsOfAutomaticUpdates(t *testing.T) {
 	p := newServerPanel(t)
