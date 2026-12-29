@@ -120,7 +120,7 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 	if s.Database == nil {
 		reason := inAgentLog
 		if s.DatabaseUnknown != "" {
-			reason = texts.Verbatim(s.DatabaseUnknown)
+			reason = texts.OnlyEnglish(s.DatabaseUnknown)
 		}
 		h.cannotCheck(texts.Of("unchecked.mariadb_memory"), reason)
 	}

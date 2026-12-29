@@ -13,7 +13,7 @@ export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" {print $$2}' go.mod)
 export GOENV := off
 unexport GOPROXY GOSUMDB GONOSUMDB GONOSUMCHECK GOPRIVATE GONOPROXY GOINSECURE
 
-.PHONY: check fmt-check vet lint test race random browser-test vulncheck shellcheck actionlint verify-frontend deb docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet lint test race random browser-test vulncheck shellcheck actionlint verify-frontend deb docs language vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet lint test vulncheck shellcheck actionlint verify-frontend
 
@@ -83,10 +83,17 @@ verify-frontend:
 deb:
 	ARCH='$(ARCH)' VERSION='$(VERSION)' OUT='$(OUT)' KEYRING='$(KEYRING)' scripts/build-deb.sh
 
-# The documentation as a site, with a demo of the panel, in dist/docs unless OUT is another directory.
+# The documentation as a site, with a demo of the panel, in dist/docs unless OUT is another directory. DEMO_LANGUAGE=xx makes the
+# demo in another language, to look at all pages of a translation. What is published has the English one.
 # VERSION is what the documentation says that it is about, which only a release gives.
 docs:
-	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg '$(or $(OUT),dist/docs)'
+	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg -demo-language '$(or $(DEMO_LANGUAGE),en)' '$(or $(OUT),dist/docs)'
+
+# For whoever translates the panel: TAG=de makes the directory of a language, or says what one that is there lacks and what is
+# wrong with it. DONE="login backups.next" notes that these texts fit the present English ones,
+# and DONE=all that those without a note do. See docs/translating.md.
+language:
+	go run ./internal/web/texts/translate -done '$(DONE)' '$(TAG)'
 
 vm-base:
 	test/vm/run.sh base

@@ -996,7 +996,7 @@ func TestAFormThatWasNotAskedAboutDoesNothing(t *testing.T) {
 	p := newNetworkPanel(t)
 	p.post(sitePath(p.site())+"/apply", "version", p.version())
 	r := httptest.NewRequest("POST", "/", nil)
-	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: p.session()}))
+	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: p.session(), spoken: p.languages[0].ready()}))
 	r.SetPathValue("id", fmt.Sprint(p.site().ID))
 	r.PostForm = url.Values{"version": {p.version()}}
 	if description, ok, err := p.prepareSettings(httptest.NewRecorder(), r); description != "" || !ok || err != nil {

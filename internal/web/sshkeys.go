@@ -118,14 +118,14 @@ func (f *sshForm) parse() (key api.SSHKey, ok bool) {
 	case f.Key == "":
 		f.Errors["public_key"] = texts.Of("sites_ssh.key_missing")
 	case err != nil:
-		f.Errors["public_key"] = texts.Verbatim(sentence(err))
+		f.Errors["public_key"] = texts.OnlyEnglish(sentence(err))
 	}
 	name := f.Name
 	if name == "" && err == nil {
 		name = parsed.Comment()
 	}
 	if err := ident.CheckSSHKeyName(name); name != "" && err != nil {
-		f.Errors["key_name"] = texts.Verbatim(sentence(err))
+		f.Errors["key_name"] = texts.OnlyEnglish(sentence(err))
 	} else if name == "" && len(f.Errors) == 0 {
 		f.Errors["key_name"] = texts.Of("sites_ssh.name_missing")
 	}

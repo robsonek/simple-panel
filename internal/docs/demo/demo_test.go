@@ -17,10 +17,11 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/robsonek/simple-panel/internal/docs"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // built is one run for all tests that only read.
-var built = sync.OnceValues(func() (map[string][]byte, error) { return Build(context.Background()) })
+var built = sync.OnceValues(func() (map[string][]byte, error) { return Build(context.Background(), "en") })
 
 func theDemo(t *testing.T) map[string][]byte {
 	t.Helper()
@@ -224,7 +225,7 @@ func TestNothingComesFromElsewhere(t *testing.T) {
 // The session, the password and the secrets of the accounts are others in each run, so this also
 // shows that none of them is in a page.
 func TestTwoRunsMakeTheSameFiles(t *testing.T) {
-	again, err := Build(context.Background())
+	again, err := Build(context.Background(), "en")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,6 +408,23 @@ func TestOnlyTheSiteHasTheDemo(t *testing.T) {
 	for name, want := range map[string]string{"internal/docs/demo": "internal/docs/site", "internal/rpc/rpctest": "internal/docs/demo", "internal/docs/site": ""} {
 		if got := strings.Join(users[name], " "); got != want {
 			t.Errorf("%s is used by %q, want %q", name, got, want)
+		}
+	}
+}
+
+// Whoever looks at a translation gets the demo in it, also before the panel offers it, or an error and no English one.
+func TestTheDemoInAnotherLanguage(t *testing.T) {
+	if _, err := Build(context.Background(), "xx"); err == nil || !strings.Contains(err.Error(), "xx") {
+		t.Errorf("a language that is not there: %v", err)
+	}
+	all, err := texts.Choices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range all[1:] {
+		files, err := Build(context.Background(), language.Tag)
+		if err != nil || !bytes.Contains(files["index.html"], []byte(`<html lang="`+language.Tag+`"`)) {
+			t.Errorf("%s: %v", language.Tag, err)
 		}
 	}
 }

@@ -614,7 +614,7 @@ func TestTheFormsOfASiteInAnotherLanguage(t *testing.T) {
 		if version == "" { // the form cannot be used now
 			version = pages["settings"].inputs().Get("version")
 		}
-		p.pages = loadPages(p.static, english)
+		p.speaks(english)
 		for what, address := range map[string]string{"settings": path + "/settings", "new": "/sites/new", "by hand": path + "/changed-by-hand"} {
 			pages[what] = p.get(address)
 		}

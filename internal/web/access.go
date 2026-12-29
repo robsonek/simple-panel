@@ -100,7 +100,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 		if f.Errors[api.FieldRedirects] == nil {
 			reason := texts.Of("sites_access.redirect_parts")
 			if err != nil {
-				reason = texts.Verbatim(sentence(err))
+				reason = texts.OnlyEnglish(sentence(err))
 			}
 			f.Errors[api.FieldRedirects] = texts.Of("sites_access.line", "line", line, "reason", reason)
 		}
@@ -127,7 +127,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 	for word := range strings.FieldsFuncSeq(f.Blocked, func(r rune) bool { return unicode.IsSpace(r) || r == ',' || r == ';' }) {
 		network, err := ident.ParseNetwork(word)
 		if err != nil {
-			f.Errors[api.FieldBlocked] = texts.Verbatim(sentence(err))
+			f.Errors[api.FieldBlocked] = texts.OnlyEnglish(sentence(err))
 			if errors.Is(err, ident.ErrEverybody) {
 				f.Errors[api.FieldBlocked] = texts.Of("sites_access.blocks_all", "network", word)
 			}
@@ -143,7 +143,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 		refuseLine(lines[err.Index], err.Reason)
 	}
 	if err := (api.AccessSpec{BlockedIPs: access.BlockedIPs}).Check(names); err != nil && f.Errors[api.FieldBlocked] == nil {
-		f.Errors[api.FieldBlocked] = texts.Verbatim(sentence(err.Reason))
+		f.Errors[api.FieldBlocked] = texts.OnlyEnglish(sentence(err.Reason))
 	}
 	spec.Access = access
 	return len(f.Errors) == 0
@@ -347,7 +347,7 @@ func (s *server) siteCloudflare(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderBlock(w, "sites_access", "cloudflare-names", cloudflareReport{site.Spec.Access.CloudflareOnly, s.cloudflareProblems(r, site)})
+	return s.renderBlock(w, r, "sites_access", "cloudflare-names", cloudflareReport{site.Spec.Access.CloudflareOnly, s.cloudflareProblems(r, site)})
 }
 
 // accessWarning is about a change that may keep out more people than somebody
@@ -486,7 +486,7 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 	}
 	tab.PasswordError = map[string]texts.Text{}
 	if err := api.CheckSiteUser(tab.User); err != nil {
-		tab.PasswordError["user"] = texts.Verbatim(sentence(err))
+		tab.PasswordError["user"] = texts.OnlyEnglish(sentence(err))
 	}
 	switch {
 	case password == "" && site.Spec.Access.BasicAuth != nil:
@@ -494,13 +494,14 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 		tab.PasswordError["password"] = texts.Of("sites_access.password_missing")
 	default:
 		if err := api.CheckSitePassword(password); err != nil {
-			tab.PasswordError["password"] = texts.Verbatim(sentence(err))
+			tab.PasswordError["password"] = texts.OnlyEnglish(sentence(err))
 		} else if len(tab.PasswordError) > 0 {
 			tab.PasswordError["password"] = passwordAgain
 		}
 	}
 	if len(tab.PasswordError) > 0 {
-		tab.say(s.passwordOpens(r.Context(), site))
+		opens, description := s.passwordOpens(r.Context(), site)
+		tab.say(r, opens, description)
 		return site, tab, "", false, s.renderAccess(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
 	return site, tab, password, true, nil
@@ -515,9 +516,9 @@ func withAccess(spec api.SiteSpec, access api.AccessSpec) api.SiteSpec {
 
 // say has the form for the password show what else it opens, and send that this was read. It needs that each time that it comes
 // back, or whoever has read it already would have to do so again.
-func (tab *accessTab) say(opens []string, description string) {
+func (tab *accessTab) say(r *http.Request, opens []string, description string) {
 	if len(opens) > 0 {
-		tab.PasswordOpens, tab.PasswordRead = opens, questionID(description)
+		tab.PasswordOpens, tab.PasswordRead = opens, questionID(languageOf(r), description)
 	}
 }
 
@@ -543,7 +544,7 @@ func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (de
 		askBrowser(w, []byte(`{"ask":true}`))
 		return "", false, nil
 	}
-	tab.say(opens, description)
+	tab.say(r, opens, description)
 	tab.PasswordError["password"] = passwordAgain
 	return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
 }
@@ -559,7 +560,8 @@ func (s *server) askSitePasswordAgain(w http.ResponseWriter, r *http.Request, st
 	if r.PostForm.Get("password") != "" {
 		tab.PasswordError = map[string]texts.Text{"password": passwordAgain}
 	}
-	tab.say(s.passwordOpens(r.Context(), site))
+	opens, description := s.passwordOpens(r.Context(), site)
+	tab.say(r, opens, description)
 	return s.renderAccess(w, r, status, site, nil, tab)
 }
 
@@ -577,7 +579,8 @@ func (s *server) setSitePassword(w http.ResponseWriter, r *http.Request) error {
 		auth.Hash = site.Spec.Access.BasicAuth.Hash
 	} else if auth.Hash, err = s.hashSitePassword(r.Context(), password); err != nil {
 		s.Log.Warn("a password of a site was not hashed", "site", site.Spec.Domain.String(), "error", err)
-		tab.say(s.passwordOpens(r.Context(), site))
+		opens, description := s.passwordOpens(r.Context(), site)
+		tab.say(r, opens, description)
 		return s.renderAccess(w, r, http.StatusBadGateway, site, texts.Of("sites_access.not_hashed"), tab)
 	}
 	return s.storeAccess(w, r, site, "Set the password of ", tab, true, func(spec *api.SiteSpec) { spec.Access.BasicAuth = &auth })

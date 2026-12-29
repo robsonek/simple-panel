@@ -41,16 +41,19 @@ var files embed.FS
 // Build returns all files of the demo by their names. They are for a directory next to the pages
 // of the documentation, with the home page above both: docs/demo, docs and the root of the site.
 // The same source code gives the same files.
-func Build(ctx context.Context) (map[string][]byte, error) {
+//
+// language is the tag of the one in which the pages are, also of one that is not finished. What the demo itself says is
+// English in all of them.
+func Build(ctx context.Context, language string) (map[string][]byte, error) {
 	dir, err := os.MkdirTemp("/tmp", "sp-demo-") // others are too long for a socket on macOS
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	return build(ctx, dir)
+	return build(ctx, dir, language)
 }
 
-func build(ctx context.Context, dir string) (map[string][]byte, error) {
+func build(ctx context.Context, dir, language string) (map[string][]byte, error) {
 	db, err := store.Open(filepath.Join(dir, "panel.db"))
 	if err != nil {
 		return nil, err
@@ -75,11 +78,11 @@ func build(ctx context.Context, dir string) (map[string][]byte, error) {
 	var log bytes.Buffer // the handler has answered before anybody reads it
 	handler, finish := web.New(web.Deps{
 		Store: db, Auth: auth.New(db, clock, strings.NewReader("")), Agent: client, Queue: jobs.New(db, client),
-		Log: slog.New(slog.NewTextHandler(&log, nil)), FailedLogins: io.Discard, Now: clock,
+		Log: slog.New(slog.NewTextHandler(&log, nil)), FailedLogins: io.Discard, Now: clock, UnfinishedLanguages: []string{language},
 	})
 	defer finish()
 
-	v := &visitor{handler: handler, cookie: cookie, files: map[string][]byte{}}
+	v := &visitor{handler: handler, cookie: cookie, language: language, files: map[string][]byte{}}
 	err = v.visitAll(ctx)
 	if err = errors.Join(err, server.failure()); err == nil && log.Len() > 0 {
 		err = fmt.Errorf("the panel has logged: %s", log.String())
@@ -92,11 +95,12 @@ func build(ctx context.Context, dir string) (map[string][]byte, error) {
 
 // visitor asks for pages as a browser would, and keeps them.
 type visitor struct {
-	handler http.Handler
-	cookie  *http.Cookie
-	files   map[string][]byte
-	queue   []string        // addresses of pages that are still to be asked for
-	known   map[string]bool // those that are or were in the queue, by the names of their files
+	handler  http.Handler
+	cookie   *http.Cookie
+	language string
+	files    map[string][]byte
+	queue    []string        // addresses of pages that are still to be asked for
+	known    map[string]bool // those that are or were in the queue, by the names of their files
 }
 
 // visitAll begins at the dashboard and follows every link.
@@ -196,6 +200,7 @@ func (v *visitor) get(ctx context.Context, address string, want int) ([]byte, er
 	}
 	r.RemoteAddr = net.JoinHostPort(addresses[admin], "50000")
 	r.AddCookie(v.cookie)
+	r.Header.Set("Accept-Language", v.language)
 	w := &recorder{header: http.Header{}, status: http.StatusOK}
 	v.handler.ServeHTTP(w, r)
 	if w.status != want {

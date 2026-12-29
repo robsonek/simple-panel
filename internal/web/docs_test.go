@@ -116,7 +116,7 @@ var withoutHelp = map[string]string{
 
 func TestEveryPageOfThePanelHasHelp(t *testing.T) {
 	p := newPanel(t)
-	for name := range p.pages {
+	for name := range p.languages[0].ready().pages {
 		place, ok := help[name]
 		if ok == (withoutHelp[name] != "") {
 			t.Errorf("the page %s has to be in either help or withoutHelp", name)
@@ -126,7 +126,7 @@ func TestEveryPageOfThePanelHasHelp(t *testing.T) {
 		}
 	}
 	for name := range help {
-		if p.pages[name] == nil {
+		if p.languages[0].ready().pages[name] == nil {
 			t.Errorf("there is no page %s", name)
 		}
 	}

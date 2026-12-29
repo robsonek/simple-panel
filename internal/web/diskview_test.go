@@ -365,7 +365,7 @@ func TestTheWaysOfThePageAboutTheDisk(t *testing.T) {
 
 func TestThePageAboutTheDiskInAnotherLanguage(t *testing.T) {
 	p := newServerPanel(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	for i := range 12 {
 		p.activeSite(string(rune('a'+i)) + ".example")
 	}

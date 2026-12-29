@@ -67,7 +67,7 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 		run.Now = append(run.Now, cronNote{texts.Of("sites_cron.left_out", "time", serverTime(s.Skipped, zone), "most", api.MaxCronOverlap), true})
 	}
 	if s.Problem != "" {
-		run.Now = append(run.Now, cronNote{texts.Verbatim(sentenceEnd(capital(oneLine(s.Problem)))), true})
+		run.Now = append(run.Now, cronNote{texts.OnlyEnglish(sentenceEnd(capital(oneLine(s.Problem)))), true})
 	}
 	label := func(text texts.Text, class string) {
 		run.Words, run.Outcome, run.Result = text, statusLabel{text, class}, cronResults[class]

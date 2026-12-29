@@ -118,7 +118,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	switch {
 	case (signed == beginPasskey || signed == askQuestion) && needsNothing:
 		return false, &statusError{http.StatusConflict, texts.Of("confirm.needs_none")}
-	case signed == beginPasskey && (onlyAsks || rt.askAgain == nil && read != questionID(description)):
+	case signed == beginPasskey && (onlyAsks || rt.askAgain == nil && read != questionID(languageOf(r), description)):
 		// Only what the user can see is signed: the question that he has read, or a form that says itself
 		// what happens. So the script gets the question first, also one that takes no code any more.
 		askBrowser(w, []byte(`{"ask":true}`))
@@ -133,12 +133,18 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 
 	status, message := http.StatusOK, texts.Text(nil)
 	switch {
-	case onlyAsks && asked && read == questionID(description) && !toRead:
+	case onlyAsks && asked && read == questionID(languageOf(r), description) && !toRead:
 		return true, nil
-	case asked && read != questionID(description):
+	case asked && read != questionID(languageOf(r), description):
 		status, message = http.StatusConflict, texts.Of("confirm.changed")
 		if code != "" {
 			message = texts.Of("confirm.changed_code_unused")
+		}
+		if i := strings.LastIndex(read, "-"); i > 0 && read[:i] != languageOf(r).Tag && s.offered(read[:i]) {
+			message = texts.Of("confirm.other_language")
+			if code != "" {
+				message = texts.Of("confirm.other_language_code_unused")
+			}
 		}
 	case onlyAsks:
 	case signed == "" && code == "" && rt.askAgain != nil:
@@ -169,7 +175,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 	destroys := slices.ContainsFunc([]string{"Delete ", "Remove ", "Restore "}, func(verb string) bool { return strings.HasPrefix(rt.destructive, verb) })
 	return false, s.render(w, r, status, "confirm", actionTitle(what),
-		question{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, !onlyAsks, destroys, options})
+		question{r.URL.RequestURI(), description, message, back, questionID(languageOf(r), description), r.PostForm, !onlyAsks, destroys, options})
 }
 
 // question is the data of the page that asks for a code, or only whether somebody means it.
@@ -250,8 +256,8 @@ func passkeyAnswer(r *http.Request, what, description, signed string) auth.Passk
 	return auth.PasskeyAnswer{At: placeOf(r), Request: signedRequest(r, what, description), Answer: signed}
 }
 
-// signedRequest is all that a signature is for: the route and the address with what it is about, what the
-// page says, and every field of the form, but for those of the confirmation itself. If any of it is
+// signedRequest is all that a signature is for: the route and the address with what it is about, the language of the page and what
+// it says, and every field of the form, but for those of the confirmation itself. If any of it is
 // another one when the signature comes, that is worth nothing.
 func signedRequest(r *http.Request, what, description string) []string {
 	form := make(url.Values, len(r.PostForm))
@@ -261,7 +267,7 @@ func signedRequest(r *http.Request, what, description string) []string {
 			form.Add(name, lineEnds.Replace(value))
 		}
 	}
-	return []string{r.Pattern, r.URL.RequestURI(), what, description, form.Encode()}
+	return []string{r.Pattern, r.URL.RequestURI(), languageOf(r).Tag, what, description, form.Encode()}
 }
 
 var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
@@ -295,9 +301,10 @@ func questionParts(description string) []questionPart {
 }
 
 // questionID tells a question from any other one. The text itself can be too long to be sent
-// back together with the form that it is about.
-func questionID(description string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(description)))
+// back together with the form that it is about. The same question in another language is another one, also if a translation
+// lacks it: whoever confirms it has read the title and the button as well.
+func questionID(language *texts.Language, description string) string {
+	return fmt.Sprintf("%s-%x", language.Tag, sha256.Sum256([]byte(description)))
 }
 
 // localPath returns path if it leads to this server, and "" otherwise.

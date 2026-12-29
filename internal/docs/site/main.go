@@ -34,12 +34,13 @@ var files embed.FS
 func main() {
 	version := flag.String("version", "", "the `version` that the documentation is about; without one, it says that it is about none")
 	icon := flag.String("icon", "", "the `file` with the icon")
+	language := flag.String("demo-language", "en", "the `tag` of the language of the demo, for whoever looks at a translation")
 	flag.Parse()
 	if flag.NArg() != 1 || *icon == "" {
-		fmt.Fprintln(os.Stderr, "usage: site [-version VERSION] -icon FILE DIRECTORY")
+		fmt.Fprintln(os.Stderr, "usage: site [-version VERSION] [-demo-language TAG] -icon FILE DIRECTORY")
 		os.Exit(2)
 	}
-	if err := write(flag.Arg(0), *version, *icon); err != nil {
+	if err := write(flag.Arg(0), *version, *icon, *language); err != nil {
 		fmt.Fprintln(os.Stderr, "site:", err)
 		os.Exit(1)
 	}
@@ -55,7 +56,7 @@ type view struct {
 }
 
 // write makes the directory anew, so that it has no page from before that is gone by now.
-func write(dir, version, icon string) error {
+func write(dir, version, icon, language string) error {
 	all, err := docs.New(docs.SitePage)
 	if err != nil {
 		return err
@@ -85,7 +86,7 @@ func write(dir, version, icon string) error {
 	if out["docs/icon.svg"], err = os.ReadFile(icon); err != nil {
 		return err
 	}
-	demoPages, err := demo.Build(context.Background())
+	demoPages, err := demo.Build(context.Background(), language)
 	if err != nil {
 		return err
 	}

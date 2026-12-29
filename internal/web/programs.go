@@ -870,7 +870,7 @@ func (s *server) programStates(w http.ResponseWriter, r *http.Request) error {
 		row.Facts.Replaces = true
 		view.Facts = append(view.Facts, row.Facts)
 	}
-	return s.execute(w, status, "sites_programs", "program-states", view)
+	return s.execute(w, r, status, "sites_programs", "program-states", view)
 }
 
 // programOf returns the program that the path names.
@@ -919,7 +919,7 @@ func (s *server) siteProgramPage(w http.ResponseWriter, r *http.Request) error {
 func (s *server) programLog(r *http.Request, site store.Site, name ident.ProgramName) (view logView, status *api.ProgramStatus) {
 	out, err := callAgent[api.ProgramOutput](r.Context(), s, api.OpProgramOutput, api.ProgramRef{Site: site.Spec.Domain, Name: name})
 	if reported, ok := errors.AsType[*rpc.Error](err); ok && reported.Code == rpc.CodeConflict {
-		view.Failed = texts.Verbatim(sentence(errors.New(reported.Message)))
+		view.Failed = texts.OnlyEnglish(sentence(errors.New(reported.Message)))
 		return view, nil
 	} else if err != nil {
 		view.Failed = texts.Of("sites_logs.not_read", "reason", aboutAgent(err))
@@ -958,7 +958,7 @@ func (s *server) programLogText(w http.ResponseWriter, r *http.Request) error {
 	}
 	log, state := s.programLog(r, site, name)
 	if state == nil {
-		return s.execute(w, http.StatusBadGateway, "sites_program", "log-text", log) // the browser keeps the text it has, and stops asking
+		return s.execute(w, r, http.StatusBadGateway, "sites_program", "log-text", log) // the browser keeps the text it has, and stops asking
 	}
 	list, err := s.Store.Programs(r.Context(), site.ID)
 	if err != nil {
@@ -966,7 +966,7 @@ func (s *server) programLogText(w http.ResponseWriter, r *http.Request) error {
 	}
 	row, _ := s.programRow(sitePrograms{site: site, list: list, server: []api.ProgramStatus{*state}}, name)
 	row.Facts.Replaces = true
-	return s.renderBlock(w, "sites_program", "program-log", struct {
+	return s.renderBlock(w, r, "sites_program", "program-log", struct {
 		Log   logView
 		Facts programFacts
 	}{log, row.Facts})
