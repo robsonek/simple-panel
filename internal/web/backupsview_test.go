@@ -796,7 +796,7 @@ func TestASiteIsNotSavedBecauseSomethingIsMissing(t *testing.T) {
 		change func(at *api.BackupPlace)
 		says   string
 	}{
-		"LastSuccess":                {func(at *api.BackupPlace) { at.Site.LastSuccess = timeOfTests.Add(-49 * time.Hour) }, "Remote Too old Its last backup there is from 21 Dec 2026, 09:01 UTC ."},
+		"LastSuccess":                {func(at *api.BackupPlace) { at.Site.LastSuccess = timeOfTests.Add(-49 * time.Hour) }, "Remote Too old There is no recent one of it there. Its last backup there is from 21 Dec 2026, 09:01 UTC ."},
 		"LastSaved":                  {func(at *api.BackupPlace) { at.Site.LastSaved = timeOfTests.Add(time.Hour) }, "Remote Time not certain"},
 		"Error":                      {func(at *api.BackupPlace) { at.Site.Error, at.Site.LastSuccess = "too slow", time.Time{} }, "Remote Failed too slow. There is no backup of it there."},
 		"Lacks":                      {func(at *api.BackupPlace) { at.Site.Error, at.Site.Lacks = "shop is gone", []string{"shop"} }, "Remote Lacks a database shop is gone. Its last backup there, which has everything else, is from"},
@@ -805,7 +805,7 @@ func TestASiteIsNotSavedBecauseSomethingIsMissing(t *testing.T) {
 		"LastBegan":                  {func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(-7 * time.Hour) }, "Remote Left out The last backup of everything left it out"},
 		"nothing":                    {func(at *api.BackupPlace) { at.Own = &api.PlaceItself{Error: "no route", Whole: true} }, "Remote Failed The last backup of everything could save nothing there: no route. Its last backup"},
 		"CutOffUnknown":              {func(at *api.BackupPlace) { at.CutOffUnknown = true }, "Remote Not known Whether the last backup of everything was cut off is not known."},
-		"cut off, at a time to come": {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(time.Hour) }, "Remote Time not certain Its last backup there is from 23 Dec 2026, 02:01 UTC . The backup of everything that began at 23 Dec 2026, 11:01 UTC was cut off, for example"},
+		"cut off, at a time to come": {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(time.Hour) }, "Remote Time not certain The backup of everything that began at 23 Dec 2026, 11:01 UTC was cut off, for example because the server was restarted. Its last backup there is from 23 Dec 2026, 02:01 UTC . How long"},
 		"created later":              {func(at *api.BackupPlace) { at.Site, at.CutOff = nil, timeOfTests.Add(-time.Hour) }, "Remote No backup yet The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off, for example"},
 		"before 0.5":                 {func(at *api.BackupPlace) { at.Error = "no route" }, "Remote Not known The last backup of everything did not succeed there: no route. Its last backup"},
 		"closed, before 0.5":         {func(at *api.BackupPlace) { at.Error, at.Site.Error = "a.example: a table", "a table" }, "Remote Failed a table. Its last backup"},
@@ -841,6 +841,10 @@ func TestASiteThatWasSavedAfterACutOffRun(t *testing.T) {
 	at := &p.list.Places[1]
 	at.CutOff, at.Site = timeOfTests.Add(-9*time.Hour), &api.BackupSite{Domain: domain("a.example"), LastSuccess: timeOfTests.Add(-8 * time.Hour)}
 	wantText(t, "saved since", p.get(path), "Remote Saved Its last backup there is from 23 Dec 2026, 02:01 UTC . The backup of everything that began at 23 Dec 2026, 01:01 UTC was cut off, for example")
+	at.CutOff, at.Site = timeOfTests.Add(time.Hour), nil
+	if text := p.get(path).text(); strings.Count(text, "was cut off") != 1 {
+		t.Errorf("a time to come, and nothing recorded: %s", text)
+	}
 }
 
 // The tab says nothing that the page Backups does not, whatever comes together.
@@ -876,6 +880,35 @@ func TestTheTabHidesNoStateEither(t *testing.T) {
 		}
 		if disabled := strings.Count(page.body, "<fieldset disabled>"); disabled != map[bool]int{true: 2}[state.next == "runs"] {
 			wrong(fmt.Sprintf("%d forms cannot be used", disabled))
+		}
+	})
+}
+
+// The same on the tab of the site: whatever is wrong with it, and whatever is so for each site of the place.
+func TestEveryTroubleIsOnTheTab(t *testing.T) {
+	path := ""
+	eachPair(t, func(p *serverPanel, a, b placeTrouble) {
+		if path == "" {
+			path = sitePath(p.site()) + "/backups"
+		}
+		text := p.get(path).text()
+		none := a.name == "nothing recorded about the site" || b.name == "nothing recorded about the site"
+		for _, one := range []placeTrouble{a, b} {
+			says := one.site
+			switch one.name {
+			case "failed", "nothing saved", "damaged", "nobody knows whether it was cut off":
+				says = one.place
+			case "cut off":
+				if none { // it can have been created since then
+					says = one.place
+				}
+			}
+			if !strings.Contains(text, says) {
+				t.Errorf("%s, and %s: not %q: %s", a.name, b.name, says, text)
+			}
+			if says != "" && one.name != "failed" && !(one.name == "cut off" && none) && strings.Contains(text, "Remote Saved") {
+				t.Errorf("%s, and %s: it is called saved: %s", a.name, b.name, text)
+			}
 		}
 	})
 }
