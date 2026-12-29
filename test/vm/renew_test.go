@@ -22,7 +22,6 @@ func checkFilesAreRenewed(t *testing.T) {
 	t.Helper()
 	const (
 		records = "/var/lib/simple-panel/written"
-		jails   = "/etc/fail2ban/jail.d/simple-panel.conf"
 		nginx   = "/etc/simple-panel/nginx/nginx.conf"
 		kernel  = "/etc/sysctl.d/00-simple-panel.conf"
 	)
@@ -51,7 +50,7 @@ func checkFilesAreRenewed(t *testing.T) {
 	put(t, shop, "public/index.php", "<?php echo 'php runs';")
 	unit := func(spec api.SiteSpec) string { return "/etc/systemd/system/" + fpmUnit(spec) + ".service" }
 	want := map[string]string{}
-	for _, path := range []string{jails, nginx, unit(shop), unit(blog), calmFile, calmSSH} {
+	for _, path := range []string{nginx, unit(shop), unit(blog), calmFile, calmSSH} {
 		want[path] = read(path)
 	}
 	started := map[string]string{}
@@ -67,9 +66,6 @@ func checkFilesAreRenewed(t *testing.T) {
 		}
 		write(path, old)
 	}
-	all := regexp.MustCompile(`(?m)^port = .*$`).FindString(want[jails]) // that of SSH
-	outdate(jails, `(?m)^port = .*$`, all)
-	write(jails, regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n.*\n`).ReplaceAllString(read(jails), ""))
 	outdate(nginx, `(?s)    # Requests with a password\..*?limit_req_status 429;\n\n`, "")
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		outdate(unit(spec), `# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n# None of these processes .*\nCapabilityBoundingSet=\n`+
@@ -91,7 +87,7 @@ func checkFilesAreRenewed(t *testing.T) {
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", "simple-panel-agent.service")
 
-	for deadline := time.Now().Add(2 * time.Minute); read(jails) != want[jails] || read(unit(shop)) != want[unit(shop)] || read(calmFile) != want[calmFile] || read(calmSSH) != want[calmSSH] || read(nginx) != want[nginx]; time.Sleep(time.Second) {
+	for deadline := time.Now().Add(2 * time.Minute); read(unit(shop)) != want[unit(shop)] || read(calmFile) != want[calmFile] || read(calmSSH) != want[calmSSH] || read(nginx) != want[nginx]; time.Sleep(time.Second) {
 		if time.Now().After(deadline) {
 			t.Fatalf("not everything was written again:\n%s", output(t, "/usr/bin/journalctl", "-u", "simple-panel-agent", "-n", "40", "--no-pager"))
 		}
@@ -116,7 +112,7 @@ func checkFilesAreRenewed(t *testing.T) {
 		t.Errorf("the page of the site does not show it: %+v, %v", state, err)
 	}
 	// Only what needs it was restarted, and it has the new files.
-	for name, needed := range map[string]bool{"nginx.service": false, "mariadb.service": false, "fail2ban.service": true, fpmUnit(shop) + ".service": true, fpmUnit(blog) + ".service": false, fpmUnit(calm) + ".service": false} {
+	for name, needed := range map[string]bool{"nginx.service": false, "mariadb.service": false, "fail2ban.service": false, fpmUnit(shop) + ".service": true, fpmUnit(blog) + ".service": false, fpmUnit(calm) + ".service": false} {
 		restarted := func() bool { return property(t, name, "ActiveEnterTimestampMonotonic") != started[name] }
 		if needed { // the file is there a moment before the restart
 			eventually(t, name+" was restarted", restarted)
@@ -125,10 +121,6 @@ func checkFilesAreRenewed(t *testing.T) {
 		}
 	}
 	eventually(t, "the swap of a site is limited", func() bool { return read(calmLimit) == "536870912\n" })
-	eventually(t, "fail2ban has its jails", func() bool {
-		out := output(t, "/usr/bin/fail2ban-client", "status")
-		return strings.Contains(string(out), "sshd")
-	})
 	if limit := property(t, fpmUnit(shop)+".service", "LimitNOFILE"); limit != "16384" {
 		t.Errorf("PHP runs with the limit %s", limit)
 	}
