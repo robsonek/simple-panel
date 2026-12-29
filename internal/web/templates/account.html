@@ -6,7 +6,7 @@
 {{with .Passkeys.Problem}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
 {{range .Passkeys.Rows}}{{if not .CopiedAt.IsZero -}}
 <div class="alert alert-danger notice" role="alert">
-  <p class="notice-text mb-0">{{text "account.copied" "name" .Name "time" .CopiedAt}}</p>
+  <p class="notice-text mb-0">{{text "account.copied" "name" (inQuotes .Name) "time" .CopiedAt}}</p>
   {{template "remove-passkey" .}}
 </div>
 {{end}}{{end -}}
