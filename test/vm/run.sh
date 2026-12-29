@@ -16,6 +16,9 @@
 # SP_VM_OUT  the directory for the logs, an absolute path: dist/vm by default
 # SP_VM_NEWEST  the release that TestUpgradeFromTheNewestRelease begins with, for example 0.5.0: that of
 #               "run.sh newest" by default. With "none" that test is left out, for a first release
+# SP_VM_RESULTS  a file that gets a line for each test: its name, ok or FAIL, and its seconds. With it, all
+#                tests run, also after a failure: the VM leaves its journal next to the log and is deleted. What
+#                belongs to a test that has passed is deleted as well
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
@@ -31,6 +34,8 @@
 # $handover_file.
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
+#
+# The exit status is 3 if a clone could not be deleted, so that nobody starts more of them, and 1 for any other failure.
 #
 # The VMs have the architecture of this machine: arm64 on a Mac, arm64 or amd64 on Linux.
 #
@@ -408,6 +413,25 @@ test_in() {
 	lima shell --workdir / "$1" sudo /tmp/vm.test -test.v -test.timeout=30m "-test.run=$2"
 }
 
+# start_vm NAME BUILD_DIR starts a VM of a test. Lima looks for free ports for the login and for the DNS, and lets go of
+# them again before it uses them. If a connection of the other VM gets one in between, Lima or QEMU ends at once. Nothing
+# of the VM has begun then, so that is no fault of the test: it is tried once more, and the report says so. A VM that does
+# not come up is one.
+start_vm() {
+	local said
+	said=$(lima start "$1" 2>&1) && echo "$said" && return
+	said="$said
+What Lima has written meanwhile:
+$(tail -n 40 "$lima_home/$1/ha.stderr.log" 2>&1 || true)"
+	echo "$said"
+	grep -qE 'Driver stopped due to error|address already in use' <<<"$said" || return
+	echo "NOTE: the VM $1 did not start, because Lima or QEMU ended with an error. It was started once more (log: $2/$1.log)." |
+		tee -a "$2/$1.note"
+	lima stop --force "$1"
+	sleep 5
+	lima start "$1"
+}
+
 # after_reboot NAME PATTERN BUILD_DIR runs the tests again after a reboot, if
 # they asked for one.
 after_reboot() {
@@ -435,7 +459,7 @@ after_reboot() {
 		;;
 	esac
 	echo "Rebooting $1..."
-	lima stop "$1" >&2 && lima start "$1" >&2 && send_files "$1" "$3" >&2 && test_in "$1" "$2"
+	lima stop "$1" >&2 && start_vm "$1" "$3" >&2 && send_files "$1" "$3" >&2 && test_in "$1" "$2"
 }
 
 # in_new_clone SOURCE NAME PATTERN BUILD_DIR runs the tests again in a new clone with
@@ -445,14 +469,14 @@ in_new_clone() {
 	lima shell --workdir / "$2" sudo sh -c "[ ! -e $handover_dir ] || tar -C $handover_dir -cf - ." >"$file" || return
 	[ -s "$file" ] || return 0
 	echo "Losing $2 and starting a new one..."
-	delete_clone "$2" >&2 && lima clone "$1" "$2" >&2 && lima start "$2" >&2 && send_files "$2" "$4" >&2 &&
+	delete_clone "$2" >&2 && lima clone "$1" "$2" >&2 && start_vm "$2" "$4" >&2 && send_files "$2" "$4" >&2 &&
 		lima copy "$file" "$2:$handover_file" >&2 &&
 		lima shell --workdir / "$2" sudo install -m 0755 /tmp/simple-panel /usr/bin/simple-panel >&2 &&
 		test_in "$2" "$3"
 }
 
 # run_in_clone SOURCE NAME PATTERN BUILD_DIR
-# Returns 0 if the tests matching PATTERN pass and the clone is deleted.
+# Returns 0 if the tests matching PATTERN pass and the clone is deleted, and 2 if one is left that nobody wants.
 run_in_clone() {
 	local source=$1 name=$2 pattern=$3 build=$4
 	local log=$build/$name.log
@@ -464,7 +488,7 @@ run_in_clone() {
 		return 1
 	}
 
-	if lima start "$name" >>"$log" 2>&1 &&
+	if start_vm "$name" "$build" >>"$log" 2>&1 &&
 		send_files "$name" "$build" >>"$log" 2>&1 &&
 		lima shell --workdir / "$name" sudo install -m 0755 \
 			/tmp/simple-panel /usr/bin/simple-panel >>"$log" 2>&1 &&
@@ -479,7 +503,7 @@ run_in_clone() {
 FAIL: $pattern passed, but the VM $name could not be deleted and may still run (log: $log).
   delete it:  limactl delete -f $name
 MSG
-			return 1
+			return 2
 		fi
 		# go test exits 0 when nothing matches; that must not look like a pass.
 		if grep -q 'no tests to run' "$build/$name.out"; then
@@ -494,12 +518,33 @@ MSG
 	else
 		tail -n 30 "$log"
 	fi
+	if [ -n "${SP_VM_RESULTS:-}" ]; then
+		echo "FAIL: $pattern (log and journal: $build/$name.*)."
+		lima shell --workdir / "$name" sudo timeout 60 journalctl --boot --no-pager >"$build/$name.journal" 2>>"$log" </dev/null
+		cp "$lima_home/$name/serial.log" "$build/$name.serial" 2>/dev/null
+		cp "$lima_home/$name/ha.stderr.log" "$build/$name.qemu" 2>/dev/null
+		delete_clone "$name" >>"$log" 2>&1 && return 1
+		echo "The VM $name could not be deleted and may still run (log: $log)."
+		return 2
+	fi
 	cat <<MSG
 FAIL: $pattern. The VM $name was kept (log: $log).
   enter it:   limactl shell $name sudo -i
   delete it:  limactl delete -f $name
 MSG
 	return 1
+}
+
+# timed_in_clone is run_in_clone with a line for $SP_VM_RESULTS.
+timed_in_clone() {
+	local result=ok status=0 began=$SECONDS name=${3#^}
+	run_in_clone "$@" || result=FAIL status=$?
+	[ ! -e "$4/$2.note" ] || cat "$4/$2.note"
+	if [ -n "${SP_VM_RESULTS:-}" ]; then
+		echo "${name%\$} $result $((SECONDS - began))" >>"$SP_VM_RESULTS"
+		[ "$result" != ok ] || rm -f "$4/$2.log" "$4/$2.out" "$4/$2.note" "$4/$2.handover"
+	fi
+	return "$status"
 }
 
 # Stops a process and all its descendants. It is frozen first so that it cannot
@@ -608,23 +653,26 @@ run_tests() {
 	# Run in batches of $jobs and stop after a failing batch, so that clones that
 	# are left (and still running) never add up to more than two. Tests always run in
 	# background jobs: that way the INT trap runs at once, during "wait".
-	local n=0 failed=0 i count pids
-	while [ $# -gt 0 ] && [ "$failed" -eq 0 ]; do
+	local n=0 failed=0 left='' i count pids
+	while [ $# -gt 0 ] && { [ "$failed" -eq 0 ] || [ -n "${SP_VM_RESULTS:-}" ] && [ -z "$left" ]; }; do
 		pids=()
 		count=0
 		while [ $# -gt 0 ] && [ "$count" -lt "$jobs" ]; do
 			n=$((n + 1))
 			count=$((count + 1))
 			if [ "$jobs" -eq 1 ]; then
-				run_in_clone "$source" "sp-test-$id-$n" "$1" "$build" &
+				timed_in_clone "$source" "sp-test-$id-$n" "$1" "$build" &
 			else
-				run_in_clone "$source" "sp-test-$id-$n" "$1" "$build" >"$build/$count.report" 2>&1 &
+				timed_in_clone "$source" "sp-test-$id-$n" "$1" "$build" >"$build/$count.report" 2>&1 &
 			fi
 			pids[count]=$!
 			shift
 		done
 		for i in $(seq 1 "$count"); do
-			wait "${pids[i]}" || failed=1
+			wait "${pids[i]}" || {
+				[ $? -ne 2 ] || left=1
+				failed=1
+			}
 			if [ "$jobs" -gt 1 ]; then
 				cat "$build/$i.report"
 				rm "$build/$i.report"
@@ -634,6 +682,7 @@ run_tests() {
 
 	if [ "$failed" -ne 0 ]; then
 		[ $# -eq 0 ] || echo "Not run after the failure: $*"
+		[ -z "$left" ] || exit 3
 		exit 1
 	fi
 	rm -rf "$build"

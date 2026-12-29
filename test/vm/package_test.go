@@ -55,7 +55,7 @@ func aptGet(t *testing.T, args ...string) string {
 	defer holdDailyApt(t)()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/apt-get", append([]string{"-y", "-o", "DPkg::Lock::Timeout=60"}, args...)...)
+	cmd := exec.CommandContext(ctx, "/usr/bin/apt-get", append([]string{"-y", "-o", "DPkg::Lock::Timeout=60", "-o", "Acquire::Retries=5"}, args...)...)
 	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

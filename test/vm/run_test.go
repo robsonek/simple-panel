@@ -5,11 +5,14 @@ package vm
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,7 +20,8 @@ import (
 )
 
 // fakeLima stands in for limactl. Every test passes in its VMs, and "delete" fails
-// if $FAKE_DIR/undeletable exists.
+// if $FAKE_DIR/undeletable exists. Tests named TestFails* fail.
+// The first start of a VM fails as long as $FAKE_DIR/unstartable has something for it: a line that limactl says.
 const fakeLima = `#!/bin/sh
 shift # --tty=false
 echo "$*" >>"$FAKE_DIR/calls"
@@ -25,7 +29,11 @@ case "$*" in
 "list "*.Status*) echo Stopped ;;
 "list "*.Arch*) echo aarch64 ;;
 "list "*) echo sp-base ;;
+"clone "*) [ ! -e "$FAKE_DIR/unclonable" ] || { echo "no space left"; exit 1; } ;;
 "delete "*) [ ! -e "$FAKE_DIR/undeletable" ] ;;
+"start "*) [ ! -s "$FAKE_DIR/unstartable" ] || { cat "$FAKE_DIR/unstartable" >&2; rm "$FAKE_DIR/unstartable"; exit 1; } ;;
+*journalctl*) echo "what has happened" ;;
+*-test.run=*TestFails*) exit 1 ;;
 esac
 `
 
@@ -74,7 +82,12 @@ case "$*" in *" tag --list "*) printf 'v0.10.0-rc1\nv0.9.0\nv0.8.0\n' ;; esac
 // without content. It returns the output, the exit status and the calls of limactl.
 func runScript(t *testing.T, jobs, run string, undeletable bool, env ...string) (out string, status int, calls string) {
 	t.Helper()
-	dir := t.TempDir()
+	return runScriptIn(t, t.TempDir(), jobs, run, undeletable, env...)
+}
+
+// runScriptIn is runScript with a directory that has files for fakeLima.
+func runScriptIn(t *testing.T, dir, jobs, run string, undeletable bool, env ...string) (out string, status int, calls string) {
+	t.Helper()
 	write := func(name, content string) {
 		t.Helper()
 		path := filepath.Join(dir, name)
@@ -138,6 +151,136 @@ func TestRunScriptStopsWhenAVMIsLeft(t *testing.T) {
 		}
 		if got := strings.Count(calls, "clone "); got != want {
 			t.Errorf("JOBS=%s: %d VMs were started, want %d:\n%s", jobs, got, want, calls)
+		}
+	}
+}
+
+// QEMU can end before the VM has begun, for example if somebody else has taken its port. That is no failure of the test. A VM that does
+// not come up may be one, so it is not tried again.
+func TestRunScriptStartsAVMOnceMore(t *testing.T) {
+	for said, again := range map[string]bool{
+		"[hostagent] Driver stopped due to error: `exit status 1`":        true,
+		"panic: listen tcp 127.0.0.1:42721: bind: address already in use": true,
+		"did not receive an event with the \"running\" status":            false,
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "unstartable"), []byte(said+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, status, calls := runScriptIn(t, dir, "1", "TestA", false)
+		if starts := strings.Count(calls, "start "); (status == 0) != again || strings.Contains(out, "was started once more") != again || again && starts != 2 || !again && starts != 1 {
+			t.Errorf("%s: status %d, %d starts, output:\n%s", said, status, starts, out)
+		}
+	}
+}
+
+// On a computer that nobody looks at, all tests run, and what a failure leaves is there afterwards.
+func TestRunScriptGoesOnForAListOfResults(t *testing.T) {
+	dir := t.TempDir()
+	results := filepath.Join(dir, "results.txt")
+	out, status, calls := runScript(t, "2", "^TestFailsA$ ^TestB$ TestC ^TestFailsD$ ^TestE$", false, "SP_VM_RESULTS="+results, "SP_VM_OUT="+dir)
+	if status == 0 || strings.Contains(out, "Not run after the failure") {
+		t.Errorf("status %d, output:\n%s", status, out)
+	}
+	if clones, deleted := strings.Count(calls, "clone "), strings.Count(calls, "delete "); clones != 5 || deleted != 5 {
+		t.Errorf("%d VMs were started and %d deleted, want 5 of each:\n%s", clones, deleted, calls)
+	}
+	data, err := os.ReadFile(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for line := range strings.Lines(string(data)) {
+		name, result, seconds := strings.Fields(line)[0], strings.Fields(line)[1], strings.Fields(line)[2]
+		if _, err := strconv.Atoi(seconds); err != nil {
+			t.Errorf("%q has no seconds", line)
+		}
+		got = append(got, name+" "+result)
+	}
+	slices.Sort(got)
+	if want := []string{"TestB ok", "TestC ok", "TestE ok", "TestFailsA FAIL", "TestFailsD FAIL"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+	journals, err := filepath.Glob(dir + "/*/*.journal")
+	if err != nil || len(journals) != 2 {
+		t.Fatalf("%q, %v", journals, err)
+	}
+	if status == 3 {
+		t.Error("the status says that a VM is left")
+	}
+	// Only those that have failed leave something.
+	if logs, err := filepath.Glob(dir + "/*/*.log"); err != nil || len(logs) != 2 {
+		t.Errorf("%q, %v", logs, err)
+	}
+	if outs, err := filepath.Glob(dir + "/*/*.out"); err != nil || len(outs) != 2 {
+		t.Errorf("%q, %v", outs, err)
+	}
+	if data, err := os.ReadFile(journals[0]); err != nil || string(data) != "what has happened\n" {
+		t.Errorf("%q, %v", data, err)
+	}
+
+	// Two tests that do not end their VMs are as many as there may be.
+	dir = t.TempDir()
+	out, status, calls = runScript(t, "2", "TestA TestB TestC TestD", true, "SP_VM_RESULTS="+results, "SP_VM_OUT="+dir)
+	if clones := strings.Count(calls, "clone "); clones != 2 || status != 3 {
+		t.Errorf("status %d, and %d VMs were started, although none could be deleted:\n%s", status, clones, out)
+	}
+	if logs, err := filepath.Glob(dir + "/*/*.log"); err != nil || len(logs) != 2 {
+		t.Errorf("the logs of the VMs that are left: %q, %v", logs, err)
+	}
+
+	// One that could not even be cloned has no journal, and its log says why.
+	fakes, dir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(fakes, "unclonable"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, status, _ = runScriptIn(t, fakes, "1", "TestA", false, "SP_VM_RESULTS="+results, "SP_VM_OUT="+dir)
+	logs, err := filepath.Glob(dir + "/*/*.log")
+	if err != nil || len(logs) != 1 || status != 1 {
+		t.Fatalf("status %d, %q, %v\n%s", status, logs, err, out)
+	}
+	if data, err := os.ReadFile(logs[0]); err != nil || !strings.Contains(string(data), "no space left") {
+		t.Errorf("%q, %v", data, err)
+	}
+}
+
+// A share of github.sh has tests for both bases. If a VM is left, the second ones must not come on top of it.
+func TestAShareEndsIfAVMIsLeft(t *testing.T) {
+	for status, want := range map[string]string{"0": "clean web ", "1": "clean web ", "3": "clean "} {
+		dir := t.TempDir()
+		write := func(name, content string) {
+			t.Helper()
+			path := filepath.Join(dir, name)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), sysruntest.WriteProgram(path, []byte(content), 0o755)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script, err := os.ReadFile("github.sh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("repo/test/vm/github.sh", string(script))
+		write("repo/test/vm/run.sh", `#!/bin/sh
+printf '%s ' "$BASE" >>"$FAKE_DIR/bases"
+mkdir -p "$SP_VM_OUT/1" && echo why >"$SP_VM_OUT/1/$BASE.log" && echo large >"$SP_VM_OUT/1/vm.test"
+exit "$STATUS"
+`)
+		write("bin/go", "#!/bin/sh\nprintf 'clean ^TestA$\\nweb ^TestB$\\n'\n")
+		out := filepath.Join(dir, "out")
+		cmd := exec.Command(filepath.Join(dir, "repo/test/vm/github.sh"), "run", out)
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "STATUS="+status, "SHARES=1", "SHARE=1", "TESTS=all")
+		said, err := cmd.CombinedOutput()
+		if (err == nil) != (status == "0") {
+			t.Errorf("run.sh ends with %s: %v\n%s", status, err, said)
+		}
+		if bases, err := os.ReadFile(filepath.Join(dir, "bases")); err != nil || string(bases) != want {
+			t.Errorf("run.sh ends with %s: it ran for %q, %v, want %q", status, bases, err, want)
+		}
+		if _, err := os.Stat(filepath.Join(out, "1/clean.log")); err != nil {
+			t.Error(err)
+		}
+		if _, err := os.Stat(filepath.Join(out, "1/vm.test")); err == nil {
+			t.Error("the program stays")
 		}
 	}
 }
