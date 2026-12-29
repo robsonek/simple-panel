@@ -119,7 +119,7 @@ func clientAddr(r *http.Request) (netip.Addr, error) {
 // statusError is an error that the user caused and may read.
 type statusError struct {
 	status  int
-	message any // a text, or a string of a page that has not moved into the files yet
+	message any // a text, or a string that is English in every language
 }
 
 func (e *statusError) Error() string { return texts.InEnglish(e.message) }

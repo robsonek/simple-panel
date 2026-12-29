@@ -1673,7 +1673,7 @@ func TestThePagesOfProgramsInAnotherLanguage(t *testing.T) {
 			if i == 2 && page.StatusCode == 404 || i == 3 && page.StatusCode == 204 { // it is gone, and without an answer
 				continue
 			}
-			// The header of a site and the log have not moved yet, but for what the header says about a form.
+			// The header of a site and the log have tests of their own, but for what the header says about a form.
 			content := page.body
 			if i != 3 {
 				_, content, _ = strings.Cut(content, "</nav>")

@@ -111,7 +111,7 @@ func TestErrorsInAnotherLanguage(t *testing.T) {
 				titles[status] = n.FirstChild.Data
 			}
 		}
-		// The frame as well, but for what a site or the owner has named. The warnings about SSH have not moved yet.
+		// The frame as well, but for what a site or the owner has named.
 		page.body = strings.Split(page.body, `<main`)[0]
 		if found := englishOn(page, "admin", "width=device-width, initial-scale=1", "MariaDB"); len(found) > 0 {
 			t.Errorf("%s, the frame in English: %q", what, found)

@@ -473,7 +473,7 @@ func TestTheTabNetworkInAnotherLanguage(t *testing.T) {
 		} else {
 			pages = append(pages, p.get(p.path), p.panel.get(p.path), p.panel.get(p.path+"?now=1"))
 		}
-		// Whatever a form says if it is refused, in each state. If it is not, it leads to a question, whose page has not moved yet.
+		// Whatever a form says if it is refused, in each state. If it is not, it leads to a question, whose page has tests of its own.
 		for _, form := range [][]string{{"/close"}, {"/close", "keep", "25"}, {"/close", "keep", "4000"}, {"/open"}, {"/remove"}, {"/allow-port"}, {"/allow-port", "port", "3000"},
 			{"/allow-port", "port", "25"}, {"/allow-network"}, {"/allow-network", "network", "10.0.0.7", "network_port", "80"}, {"/allow-network", "network", "10.0.0.5", "network_port", "80"}} {
 			for _, version := range []string{p.version(), "99"} {
@@ -484,7 +484,7 @@ func TestTheTabNetworkInAnotherLanguage(t *testing.T) {
 			}
 		}
 		for _, page := range pages {
-			// The header of a site has not moved yet, but for what it says about a form.
+			// The header of a site has tests of its own, but for what it says about a form.
 			_, content, ok := strings.Cut(page.body, `id="network-said" aria-live="polite">`)
 			for n := range page.nodes() {
 				if has(n, "data-notice") {

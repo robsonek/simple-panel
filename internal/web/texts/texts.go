@@ -174,7 +174,7 @@ type Day time.Time
 type Lately time.Time
 
 // InEnglish writes a text, or a string, for what stays English, such as the status report and the mails,
-// and for sentences of the program that have not moved into the files yet. One that cannot be written,
+// and for sentences of the program that are not in the files. One that cannot be written,
 // because it has other values than it takes, must not take the rest of a report with it: it says so in
 // its place, and the log says why. In a test it panics.
 func InEnglish(shown any) string { return inEnglish(English(), shown, testing.Testing()) }
@@ -208,7 +208,7 @@ type Language struct {
 	entries map[string]*entry
 }
 
-// HTML writes a Text, or a string that has not moved into the files yet. Whatever the values are, they
+// HTML writes a Text, or a string that is the same in every language. Whatever the values are, they
 // are escaped and their marks count as nothing. HTML that a template has made passes.
 func (l *Language) HTML(shown any) (template.HTML, error) {
 	if made, ok := shown.(template.HTML); ok {

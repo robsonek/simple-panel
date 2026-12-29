@@ -453,7 +453,7 @@ func TestTheTabCronInAnotherLanguage(t *testing.T) {
 		p.pages = loadPages(p.static, anotherLanguage(t))
 		look := func(what string, page response) {
 			t.Helper()
-			// The header of a site has not moved yet, but for what it says about a form.
+			// The header of a site has tests of its own, but for what it says about a form.
 			_, content, ok := strings.Cut(page.body, "</nav>\n")
 			_, content, _ = strings.Cut(content, "</nav>")
 			if strings.HasPrefix(page.body, "<div data-times") {
@@ -479,7 +479,7 @@ func TestTheTabCronInAnotherLanguage(t *testing.T) {
 			}
 			for _, version := range []string{fmt.Sprint(p.cron(p.site()).Version()), "99"} {
 				page := p.post(form[0], append(slices.Clone(form[1:]), cronVersionField, version)...)
-				// The pages with a question and with an error have not moved yet.
+				// The pages with a question and with an error have tests of their own.
 				if !page.inputs().Has(readField) && page.StatusCode != http.StatusNotFound && page.StatusCode != http.StatusServiceUnavailable {
 					refused++
 					look(strings.Join(form, " "), page)

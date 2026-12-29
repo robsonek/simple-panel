@@ -47,7 +47,7 @@ var menu = []menuEntry{
 
 // page is what the layout gets. Data is for the "content" block of the page.
 type page struct {
-	Title   any // a text, or a string of a page that has not moved into the files yet
+	Title   any // a text, or a string that is the same in every language
 	Path    string
 	Session *auth.Session // nil hides the menu
 	SSH     []warning     // about who can log in to the server
@@ -91,7 +91,7 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"status":         statusOf,
 		"siteStatus":     siteStatusOf,
 		"siteKinds":      func() []siteKind { return siteKinds },
-		"ownNginxDir":    func() string { return api.OwnNginxDir },
+		"ownNginxFiles":  func(domain ident.Domain) string { return path.Join(api.OwnNginxDir, domain.String(), "*.conf") },
 		"siteTabs":       func() any { return siteTabs },
 		"kindOf":         kindOf,
 		"guideOf":        guideOf,
@@ -156,8 +156,7 @@ func args(pairs ...any) (map[string]any, error) {
 	return m, nil
 }
 
-// statusLabel is a status in words. Label is a text, or a string as long as the page has not moved into
-// the files.
+// statusLabel is a status in words. Label is a text, or a string that is the same in every language.
 type statusLabel struct {
 	Label any
 	Class string
@@ -194,7 +193,7 @@ func siteStatusOf(s store.SiteStatus) statusLabel {
 }
 
 // render sends a page. If it returns an error, it has sent nothing.
-// The title is a text, or a string as long as the page has not moved into the files.
+// The title is a text, or a string that is the same in every language.
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name string, title, data any) error {
 	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
 	p.hasPasskey = func() (bool, error) { return s.hasPasskey(r) }

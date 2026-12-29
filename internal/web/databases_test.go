@@ -941,7 +941,7 @@ func TestTheDatabasesTabInAnotherLanguage(t *testing.T) {
 			// What the agent and package ident say is English in every language.
 			values := []string{"gone", "shop_u", "shop", "blog_u", "blog", "a_example_2", "a_example", "localhost", "MariaDB", "PHP", "SSH", "SFTP", "KB", "db_", "a.example", dbPassword,
 				"The database a_example already exists.", noName("!"), noName("")}
-			if found := englishOn(siteContent(page), values...); len(found) > 0 {
+			if found := englishOn(page, values...); len(found) > 0 {
 				t.Errorf("%s: %d, in English: %q", name, page.StatusCode, found)
 			}
 		}

@@ -884,9 +884,9 @@ func TestThePHPTabInAnotherLanguage(t *testing.T) {
 		for i, page := range []response{p.get(tab), p.post(tab, append(slices.Clone(limits), "5")...), p.post(tab, append(slices.Clone(limits), "1")...), p.post(tab, append(slices.Clone(limits), "many")...),
 			p.post(tab, "version", "99", "input_vars", "1")} {
 			if page.isQuestion() || page.StatusCode == 303 {
-				continue // that page has not moved yet
+				continue // that page has tests of its own
 			}
-			if found := englishOn(siteContent(page), "Change the PHP limits of a.example", "a.example", "PHP", "many", "no"); len(found) > 0 {
+			if found := englishOn(page, "Change the PHP limits of a.example", "a.example", "PHP", "many", "no"); len(found) > 0 {
 				t.Errorf("%s, %d: %d, in English: %q", name, i, page.StatusCode, found)
 			}
 		}
