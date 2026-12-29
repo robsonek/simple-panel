@@ -27,11 +27,12 @@ type entry struct {
 	forms    map[string][]part // by category, or only one with the name ""
 	plural   *plural           // nil if it does not depend on a number
 	names    []string          // of the values that it takes
+	hash     string            // see notesFile
 }
 
 // own are the texts that this package needs itself, and their values.
 var own = map[string][]string{
-	"language.months":         nil, // twelve words, as they stand in a date
+	"language.months":         nil, // twelve words, as they stand in a date, or the numbers 1 to 12
 	"language.day":            {"day", "month", "year"},
 	"language.time":           {"clock", "day", "month", "year"},
 	"language.lately":         {"clock", "day", "month"},
@@ -43,10 +44,13 @@ var own = map[string][]string{
 	"language.size_units":     nil, // for a byte and the four larger ones
 	"language.size_unknown":   nil, // in place of a size
 	"language.percent":        {"number"},
-	"language.quoted":         {"words"}, // a name in quotation marks
-	"language.name":           nil,       // as it calls itself
-	"language.direction":      nil,       // "ltr", or "rtl" if it is written from right to left
-	"language.finished":       nil,       // "yes" if the panel offers it to everybody, or "no"
+	"language.quoted":         {"words"},        // a name in quotation marks
+	"language.name":           nil,              // as it calls itself
+	"language.direction":      nil,              // "ltr", or "rtl" if it is written from right to left
+	"language.finished":       nil,              // "yes" if the panel offers it to everybody, or "no"
+	"language.comma":          {"list", "next"}, // between the others of a list
+	"language.semicolon":      {"list", "next"},
+	"language.sentences":      {"next", "sentence"}, // between two sentences
 }
 
 // Own reports whether this package uses a text itself.
@@ -58,51 +62,103 @@ func Own(key string) bool {
 // checkOwn looks at the texts that this package needs. They change dates and numbers on every page, so
 // what cannot be a date or a number is refused, and so is every mark: they are written into other texts.
 func (l *Language) checkOwn() error {
+	var wrong []error
 	for key := range l.entries {
-		if strings.HasPrefix(key, "language.") && !Own(key) {
-			return fmt.Errorf("%s: nothing uses %s", l.Tag, key)
+		if isOwn(key) && !Own(key) {
+			wrong = append(wrong, fmt.Errorf("%s: nothing uses %s", l.Tag, key))
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(own)) {
-		e := l.entries[key]
-		if e == nil {
-			return fmt.Errorf("%s: %s is missing", l.Tag, key)
-		}
-		if e.plural != nil {
-			return fmt.Errorf("%s: %s cannot have forms for a number", l.Tag, key)
-		}
-		var once []string
-		for _, p := range e.forms[""] {
-			switch p.kind {
-			case words:
-			case value:
-				once = append(once, p.text)
-			default:
-				return fmt.Errorf("%s: %s cannot have bold text, code or a link", l.Tag, key)
-			}
-		}
-		if slices.Sort(once); !slices.Equal(once, own[key]) {
-			return fmt.Errorf("%s: %s needs each of the values %q once", l.Tag, key, own[key])
+		if err := l.entries[key].isOwn(own[key]); err != nil {
+			wrong = append(wrong, fmt.Errorf("%s: %s %w", l.Tag, key, err))
 		}
 	}
-	months := strings.Fields(l.entries["language.months"].forms[""][0].text)
-	if slices.ContainsFunc(months, func(month string) bool { return strings.ContainsFunc(month, unicode.IsDigit) }) ||
-		len(slices.Compact(slices.Sorted(slices.Values(months)))) != 12 || len(months) != 12 {
-		return fmt.Errorf("%s: language.months are not twelve different words without digits", l.Tag)
+	if len(wrong) > 0 {
+		return errors.Join(wrong...) // the rest takes for granted that all of this is there
 	}
-	if err := l.checkNumbers(); err != nil {
-		return err
+	for _, check := range []func() error{l.checkMonths, l.checkTime, l.checkSeparators, l.checkNumbers, l.checkAbout} {
+		if err := check(); err != nil {
+			wrong = append(wrong, fmt.Errorf("%s: %w", l.Tag, err))
+		}
 	}
+	if len(wrong) > 0 {
+		return errors.Join(wrong...)
+	}
+	return l.writeOwn()
+}
+
+// isOwn looks at a text that this package needs with these values.
+func (e *entry) isOwn(names []string) error {
+	if e == nil {
+		return errors.New("is missing")
+	}
+	if e.plural != nil {
+		return errors.New("cannot have forms for a number")
+	}
+	var once []string
+	for _, p := range e.forms[""] {
+		switch p.kind {
+		case words:
+		case value:
+			once = append(once, p.text)
+		default:
+			return errors.New("cannot have bold text, code or a link")
+		}
+	}
+	if slices.Sort(once); !slices.Equal(once, names) {
+		return fmt.Errorf("needs each of the values %q once", names)
+	}
+	return nil
+}
+
+func (l *Language) checkMonths() error {
+	all := l.own("months")
+	if all == numbers {
+		return nil
+	}
+	months := strings.Split(all, " ") // as app.js does
+	for _, month := range months {
+		if month == "" || strings.ContainsFunc(month, func(r rune) bool { return unicode.IsDigit(r) || unicode.IsSpace(r) }) {
+			months = nil
+		}
+	}
+	if len(months) != 12 || len(slices.Compact(slices.Sorted(slices.Values(months)))) != 12 {
+		return fmt.Errorf("language.months are not twelve different words without digits and with one usual space between them, and not %s", numbers)
+	}
+	return nil
+}
+
+func (l *Language) checkTime() error {
+	if !slices.ContainsFunc(l.entries["language.time"].forms[""], func(p part) bool { return strings.Contains(p.text, "UTC") }) {
+		return errors.New("language.time does not say UTC, in place of which a browser writes its own time zone")
+	}
+	return nil
+}
+
+func (l *Language) checkSeparators() error {
+	for between, name := range map[separator]string{comma: "comma", semicolon: "semicolon", sentences: "sentences"} {
+		parts := l.entries["language."+name].forms[""]
+		if first, last := parts[0], parts[len(parts)-1]; len(parts) > 3 || first.kind != value || first.text == "next" || last.kind != value {
+			return fmt.Errorf("language.%s is what stands between two values, with {next} at the end", name)
+		}
+		if len(parts) == 3 {
+			l.between[between] = parts[1].text
+		}
+	}
+	return nil
+}
+
+func (l *Language) checkAbout() error {
 	l.Name, l.Direction = l.own("name"), l.own("direction")
 	if l.Direction != "ltr" && l.Direction != "rtl" {
-		return fmt.Errorf("%s: language.direction is %q, and can be ltr or rtl", l.Tag, l.Direction)
+		return fmt.Errorf("language.direction is %q, and can be ltr or rtl", l.Direction)
 	}
 	finished := l.own("finished")
 	if finished != "yes" && finished != "no" {
-		return fmt.Errorf("%s: language.finished is %q, and can be yes or no", l.Tag, finished)
+		return fmt.Errorf("language.finished is %q, and can be yes or no", finished)
 	}
 	l.Finished = finished == "yes"
-	return l.writeOwn()
+	return nil
 }
 
 // own returns a text of language.json that has no values, once checkOwn has looked at it.
@@ -130,6 +186,9 @@ func (l *Language) writeOwn() error {
 	return nil
 }
 
+// numbers are the months of a language that writes them with their number.
+const numbers = "1 2 3 4 5 6 7 8 9 10 11 12"
+
 // Load reads all languages, by their tags. Its error names what is wrong in English, or if that is right, in
 // all other languages: for each text the first thing that is wrong with it. That is a text that cannot be
 // read, or one of another language that has other values, links or code than the English one, or that
@@ -155,6 +214,16 @@ func Load(files fs.FS) (map[string]*Language, error) {
 	return languages, errors.Join(wrong...)
 }
 
+// Open reads English and another language, for whoever translates. The error names everything that is wrong with it, and the language is
+// nil if it cannot be read at all. What it lacks is no error.
+func Open(files fs.FS, tag string) (*Language, error) {
+	english, err := loadEnglish(files)
+	if err != nil {
+		return nil, err
+	}
+	return loadOther(files, tag, english)
+}
+
 func otherTags(files fs.FS) (tags []string, err error) {
 	dirs, err := fs.ReadDir(files, ".")
 	for _, dir := range dirs {
@@ -167,19 +236,22 @@ func otherTags(files fs.FS) (tags []string, err error) {
 
 func loadEnglish(files fs.FS) (*Language, error) {
 	english, err := loadLanguage(files, source, "")
+	if err == nil {
+		err = english.checkOwn()
+	}
 	if err != nil {
 		return nil, err
 	}
-	return english, english.checkOwn()
+	return english, nil
 }
 
 // loadOther returns a language although something is wrong with it, or nil if it cannot be read at all.
 func loadOther(files fs.FS, tag string, english *Language) (*Language, error) {
 	l, err := loadLanguage(files, tag, "")
-	if err != nil {
+	if l == nil {
 		return nil, err
 	}
-	return l, errors.Join(l.checkOwn(), l.follow(english))
+	return l, errors.Join(err, l.checkOwn(), l.follow(english))
 }
 
 // choices is Choices for these files.
@@ -202,23 +274,29 @@ func choices(files fs.FS, english *Language) ([]Choice, error) {
 	return all, errors.Join(wrong...)
 }
 
-// follow compares a language with the English one, and takes from that what is missing.
+// follow compares a language with the English one, and takes from that what is missing, what was made from another English text, and
+// what says nothing about that.
 func (l *Language) follow(english *Language) error {
 	var wrong []error
 	for _, key := range slices.Sorted(maps.Keys(l.entries)) {
 		is, want := l.entries[key], english.entries[key]
 		if want == nil {
 			wrong = append(wrong, fmt.Errorf("%s: %s: there is no such text in English", l.Tag, key))
+			delete(l.entries, key)
 			continue
 		}
-		if has, wants := is.content(), want.content(); !slices.Equal(has, wants) {
-			wrong = append(wrong, fmt.Errorf("%s: %s has %q, and the English text %q", l.Tag, key, has, wants))
-		} else if is.plural != nil && !slices.Contains(want.names, "n") {
-			wrong = append(wrong, fmt.Errorf("%s: %s has forms for a number, and the English text gets none", l.Tag, key))
-		} else if err := is.titledAs(want); err != nil {
-			wrong = append(wrong, fmt.Errorf("%s: %s: %w", l.Tag, key, err))
+		note := l.notes[key]
+		if !isOwn(key) && note != "" && note != want.hash {
+			l.entries[key], l.outdated = want, append(l.outdated, key) // so it need not fit, and somebody has to look at it
+			continue
+		}
+		if err := is.fits(want); err != nil {
+			wrong = append(wrong, fmt.Errorf("%s: %s %w", l.Tag, key, err))
 		}
 		is.names = want.names
+		if !isOwn(key) && note == "" {
+			l.entries[key], l.unnoted = want, append(l.unnoted, key)
+		}
 	}
 	for key, e := range english.entries {
 		if l.entries[key] == nil {
@@ -251,14 +329,28 @@ func (e *entry) titledAs(english *entry) error {
 	for _, form := range e.forms {
 		found, is := title(form)
 		if !is {
-			return errors.New("it lacks the title with which the English text begins: bold, with a colon at its end")
+			return errors.New("lacks the title with which the English text begins: bold, with a colon at its end")
 		}
 		if after := form[1:]; strings.HasSuffix(found, ":") && len(after) > 0 && (after[0].kind != words || !strings.HasPrefix(after[0].text, " ")) {
-			return fmt.Errorf("there is no space behind the title %q", found)
+			return fmt.Errorf("has no space behind the title %q", found)
 		}
 		if strings.ContainsAny(strings.TrimRight(found, ":\uff1a"), ":\uff1a") {
-			return fmt.Errorf("the title %q has a colon within", found)
+			return fmt.Errorf("has the title %q with a colon within", found)
 		}
+	}
+	return nil
+}
+
+// fits says what a translation has that the English text has not, or the other way round.
+func (e *entry) fits(english *entry) error {
+	if has, wants := e.content(), english.content(); !slices.Equal(has, wants) {
+		return fmt.Errorf("has %q, and the English text %q", has, wants)
+	}
+	if e.plural != nil && !slices.Contains(english.names, "n") {
+		return errors.New("has forms for a number, and the English text gets none")
+	}
+	if err := e.titledAs(english); err != nil {
+		return err
 	}
 	return nil
 }
@@ -270,19 +362,30 @@ var (
 	markup = regexp.MustCompile(`<[A-Za-z/!]|&#?[A-Za-z0-9]+;`)
 )
 
-// loadLanguage reads a language, or only one of its files.
+// loadLanguage reads a language, or only one of its files. It returns what can be read together with an error about the rest, or nil.
 func loadLanguage(files fs.FS, dir, only string) (*Language, error) {
+	if usual := UsualTag(dir); usual != dir {
+		return nil, fmt.Errorf("%s: the tag for this is %s, by which a browser finds it", dir, usual)
+	}
 	rule, ok := pluralOf(dir)
 	if !tag.MatchString(dir) || !ok {
 		return nil, fmt.Errorf("%s: this is no language with a rule in plurals.go", dir)
 	}
-	l := &Language{About: About{Tag: dir}, entries: map[string]*entry{}}
+	l := &Language{About: About{Tag: dir}, entries: map[string]*entry{}, between: map[separator]string{lines: "\n"}}
 	list, err := fs.ReadDir(files, dir)
 	if err != nil {
 		return nil, err
 	}
 	var wrong []error
+	if only == "" && dir != source {
+		if l.notes, err = readNotes(files, dir); err != nil {
+			wrong = append(wrong, err)
+		}
+	}
 	for _, file := range list {
+		if file.Name() == notesFile && dir != source {
+			continue
+		}
 		if only != "" && file.Name() != only {
 			continue
 		}
@@ -310,7 +413,7 @@ func loadLanguage(files fs.FS, dir, only string) (*Language, error) {
 				wrong = append(wrong, fmt.Errorf("%s: %s: %w", path, key, err))
 				continue
 			}
-			e.language = l
+			e.language, e.hash = l, hashOf(texts[key])
 			l.entries[page+"."+key] = e
 		}
 	}
@@ -381,8 +484,17 @@ func readMembers(in *json.Decoder, member func(name string, value json.Token) er
 	return err
 }
 
-func invisible(r rune) bool {
-	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+// hidden reports whether words have a sign that nobody sees. Two of these are a part of how some languages are written, such as
+// Persian, but only between two letters.
+func hidden(words string) bool {
+	runes := []rune(words)
+	for i, r := range runes {
+		joins := (r == '\u200c' || r == '\u200d') && i > 0 && i < len(runes)-1 && unicode.IsLetter(runes[i-1]) && unicode.IsLetter(runes[i+1])
+		if !joins && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return true
+		}
+	}
+	return false
 }
 
 func newEntry(forms map[string]string, rule plural) (*entry, error) {
@@ -396,7 +508,9 @@ func newEntry(forms map[string]string, rule plural) (*entry, error) {
 			return nil, errors.New("it begins or ends with a space, so it is a piece of a sentence")
 		case markup.MatchString(words):
 			return nil, fmt.Errorf("%q is HTML, and a sign that is meant comes in as a value", markup.FindString(words))
-		case strings.ContainsFunc(words, invisible):
+		case strings.Contains(words, "  "):
+			return nil, errors.New("it has two spaces, one after the other")
+		case hidden(words):
 			return nil, errors.New("it has a sign that nobody sees, or that turns the direction of the text")
 		}
 		parts, err := parse(words)

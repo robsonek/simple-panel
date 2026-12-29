@@ -81,7 +81,7 @@ func TestTheScriptHasItsWords(t *testing.T) {
 		t.Errorf("what the script puts together: %q, %q, %q", words["time"], words["months"], words["passkeyFailed"])
 	}
 	for name, text := range scriptWords(t, anotherLanguage(t)) {
-		if regexp.MustCompile(`[A-Za-z]{2,}`).MatchString(text) {
+		if regexp.MustCompile(`[A-Za-z]{2,}`).MatchString(strings.ReplaceAll(text, "UTC", "")) {
 			t.Errorf("%s is not from the files: %q", name, text)
 		}
 	}
