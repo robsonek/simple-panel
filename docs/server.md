@@ -78,7 +78,7 @@ The sites are counted every six hours, and earlier once a disk has changed a lot
 Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page **Jobs** lists the last 50.
 
 - **Failed:** the message says why. Most changes are taken back then, and you can try again once the reason is gone.
-- **Interrupted:** the panel was restarted meanwhile. Look at the result before you start the job again.
+- **Interrupted:** the panel was restarted or has lost contact with its agent during the job. The change may be complete, partial or missing, so look at the result before you start the job again.
 - **Queued:** the job has not begun. Another one has to end first, and the page says which and why, or the panel cannot reach its agent, the service that makes the changes: `sudo systemctl status simple-panel-agent` on the server says how that is.
 
 Nobody can stop a job in the panel, also not one that waits. Without JavaScript, reload the page to see how it goes on.
@@ -215,9 +215,9 @@ The server looks for updates every 6 hours, and before an installation. Under **
 
 A package that is held back is not installed: somebody holds it with `apt-mark hold`, or others would have to be removed for it. The page names it.
 
-If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, unfold **Automatic updates** and choose **Turn off** beside this source. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.
+If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, unfold **Automatic updates** and choose **Turn off** beside the source from which the update comes, here MariaDB. Security updates from there wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.
 
-If you have added a repository of your own, for example that of Docker, the panel does not have its packages updated by themselves. The page names it as "other repositories" once something from there is pending, and **Install** installs it.
+If you have added a repository of your own, for example that of Docker, the panel does not have its packages updated by themselves. Once something from there is pending, the page lists it as "Other repositories", and **Install** installs it.
 
 If an installation was cut off, the page offers **Finish the installation** at its top.
 
