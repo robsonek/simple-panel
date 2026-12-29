@@ -1,0 +1,5 @@
+{
+  "title": "Crea la passkey",
+  "what_happens": "Il browser chiede dove conservare la passkey {name}, e poi l’impronta digitale, il viso o il PIN del dispositivo. Hai dieci minuti.",
+  "create": "Crea la passkey"
+}

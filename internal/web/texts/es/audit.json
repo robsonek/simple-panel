@@ -1,0 +1,22 @@
+{
+  "title": "Registro de auditoría",
+  "words": "Solo entradas con estas palabras",
+  "words_hint": "Por ejemplo, un nombre, una dirección, un sitio o un resultado.",
+  "search": "Buscar",
+  "caption": "Entradas del registro de auditoría, las más recientes primero",
+  "when": "Cuándo",
+  "who": "Quién",
+  "what": "Qué",
+  "on_what": "Sobre qué",
+  "from": "Desde",
+  "result": "Resultado",
+  "on_the_server": "en el servidor",
+  "no_match": "Ninguna entrada contiene esto.",
+  "no_older_match": "Ninguna entrada anterior contiene esto.",
+  "none": "No hay entradas.",
+  "none_older": "No hay entradas anteriores.",
+  "pages": "Páginas del registro de auditoría",
+  "newest": "Entradas más recientes",
+  "older": "Entradas anteriores",
+  "what_is_here": "Las entradas se conservan al menos un año. Lo que root hace en el servidor sin un comando del panel no aparece aquí."
+}

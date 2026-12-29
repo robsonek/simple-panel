@@ -1,11 +1,11 @@
 {
   "README.md": {
-    "english": "3376c9506f22ad3c86c6965ca3da8da19d456d8e",
+    "english": "ab1893d17d841f8a0e0218b1f14201d5612490cd",
     "anchors": "overview where-to-begin if-something-is-wrong-now what-the-panel-does-not-do words-that-these-pages-use",
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "3e28b9c57dbd7604210f532a280668bfe9df91a1",
+    "english": "9d39cb3d3a7a3c9def4af38a7fd2aa022dfc0b89",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key letting-only-some-addresses-in another-domain-or-e-mail-address commands-on-the-server what-php-reports",
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery server.md#recommendations status.md"
   },

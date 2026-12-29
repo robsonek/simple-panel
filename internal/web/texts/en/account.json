@@ -34,7 +34,6 @@
   "as_the_browser": "As the browser",
   "unfinished_language": "{name} (not finished)",
   "language_hint": "Messages of the server, logs of jobs, and mails stay English.",
-  "language_too_often": "This account has changed its language five times within ten minutes. Try again later.",
   "save_language": "Save",
   "no_such_language": "The panel does not have this language. Choose another one.",
 

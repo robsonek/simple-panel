@@ -70,6 +70,9 @@ id="{{or .id .name}}" name="{{.name}}"
   {{with .hint}}<p class="form-hint" id="{{or $.id $.name}}-hint">{{say .}}</p>{{end}}
 {{- end}}
 
+{{/* For each form that takes a code or the answer to a question: whatever language the account has by then, it counts in this one. */}}
+{{define "form-language"}}<input type="hidden" name="{{languageField}}" value="{{language}}">{{end}}
+
 {{/* The field for the code that confirms a destructive operation. Argument: the
      error, or "". */}}
 {{define "code-field" -}}

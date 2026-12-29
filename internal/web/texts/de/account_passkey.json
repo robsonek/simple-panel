@@ -1,0 +1,5 @@
+{
+  "title": "Passkey erstellen",
+  "what_happens": "Der Browser fragt, wo er den Passkey {name} speichern soll, und nach Ihrem Fingerabdruck, Ihrem Gesicht oder der PIN des Geräts. Sie haben zehn Minuten Zeit.",
+  "create": "Passkey erstellen"
+}

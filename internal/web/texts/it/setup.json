@@ -1,0 +1,20 @@
+{
+  "title": "Crea il tuo account",
+  "title_reset": "Reimposta il tuo account",
+  "reset_does": "Così vengono sostituiti la password, la voce nell’app di autenticazione e i codici di recupero dell’account **{login}**, vengono rimosse le sue passkey e terminano tutte le sue sessioni.",
+  "step_app": "1. Aggiungi il pannello alla tua app di autenticazione",
+  "scan": "Scansiona questo codice con un’app come 1Password, Google Authenticator o Aegis.",
+  "qr_code": "Codice QR per l’app di autenticazione",
+  "type_key": "Se non puoi scansionarlo, scrivi questa chiave nell’app:",
+  "step_choose": "2. Scegli come accedere",
+  "login": "Nome utente",
+  "login_hint": "Sono ammesse lettere, cifre e . _ @ + -.",
+  "step_code": "3. Inserisci il codice che l’app mostra adesso",
+  "create": "Crea l’account",
+  "reset": "Reimposta l’account",
+  "link_until": "Questo link funziona una sola volta e scade il giorno {time}.",
+  "link_gone": "Questo link non è più valido. Un link funziona una sola volta, per 30 minuti. Creane uno nuovo sul server.",
+  "login_rule": "Il nome utente deve avere da 1 a 64 caratteri, tra lettere, cifre e . _ @ + -, e iniziare con una lettera o una cifra. Non può essere root o panel, che nel registro di controllo indicano altri.",
+  "login_taken": "Questo nome utente è già in uso.",
+  "code_wrong": "Il codice non corrisponde; controlla l’ora del tuo dispositivo."
+}

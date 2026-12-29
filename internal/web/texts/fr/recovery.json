@@ -1,0 +1,8 @@
+{
+  "title": "Conservez vos codes de secours",
+  "what_for": "Votre compte est prêt. Si vous perdez votre application d’authentification, ces codes vous donnent accès au panneau : chacun sert une seule fois, à la place d’un code de l’application.",
+  "only_now": "**Ils ne sont affichés que maintenant.** Rangez-les dans un gestionnaire de mots de passe ou imprimez-les avant de quitter cette page.",
+  "copy": "Copier tous les codes",
+  "next_code": "**Avant de vous connecter :** le code que vous venez de saisir ne peut plus servir. Attendez que l’application affiche le suivant, jusqu’à 30 secondes.",
+  "done": "J’ai conservé les codes, aller à la connexion"
+}

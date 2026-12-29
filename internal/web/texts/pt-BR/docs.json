@@ -1,0 +1,34 @@
+{
+  "all_pages": "Todas as páginas da documentação",
+  "documentation": "Documentação",
+  "not_translated": "Não há uma tradução atualizada desta página, por isso ela está em inglês.",
+  "in_english": "[Ler esta página em inglês](english)",
+  "english_pages": "Estas são as páginas em inglês. [Voltar ao seu idioma](page)",
+  "behind": "A página em inglês mudou depois que esta tradução foi feita, por isso pode haver passos faltando ou errados aqui. [Ler a página em inglês](english)",
+  "for_version": "Para o simple-panel {version}",
+  "link_to": "Link para: {heading}",
+
+  "site_home": "Início",
+  "site_demo": "Demonstração",
+  "site_source": "Código-fonte",
+  "site_install": "Instalar",
+  "site_language": "Idioma:",
+  "site_version": "Isto é sobre o simple-panel {version}. O painel no seu servidor tem as páginas da própria versão: escolha Documentação no menu dele.",
+  "site_no_version": "Isto é sobre uma versão do simple-panel que ainda não foi publicada.",
+
+  "demo_title": "{title} – demonstração",
+  "demo_message": "Isto é uma demonstração, por isso nada acontece. [Instalar o painel](installation)",
+  "demo_close": "Fechar",
+  "demo_notice": "Nada acontece aqui",
+  "demo_nothing": "Isto é uma demonstração, por isso nada acontece.",
+  "demo_made_up": "Todos os sites, nomes e números aqui são inventados, e não há nenhum servidor por trás deles.",
+  "demo_install": "O painel para um servidor seu é instalado com um único comando, veja [Instalação](installation).",
+  "demo_dashboard": "Voltar à visão geral",
+  "demo_home": "Página inicial",
+
+  "chapter_first_steps": "Primeiros passos",
+  "chapter_sites": "Sites",
+  "chapter_step_by_step": "Passo a passo",
+  "chapter_backups": "Backups",
+  "chapter_server": "O servidor"
+}

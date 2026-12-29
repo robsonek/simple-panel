@@ -1,0 +1,34 @@
+{
+  "all_pages": "Toutes les pages de la documentation",
+  "documentation": "Documentation",
+  "not_translated": "Il n’existe pas de traduction à jour de cette page, elle est donc en anglais.",
+  "in_english": "[Lire cette page en anglais](english)",
+  "english_pages": "Ce sont les pages en anglais. [Revenir à votre langue](page)",
+  "behind": "La page en anglais a changé depuis cette traduction. Des étapes peuvent donc manquer ici ou être fausses. [Lire la page en anglais](english)",
+  "for_version": "Pour simple-panel {version}",
+  "link_to": "Lien vers : {heading}",
+
+  "site_home": "Accueil",
+  "site_demo": "Démo",
+  "site_source": "Code source",
+  "site_install": "Installer",
+  "site_language": "Langue :",
+  "site_version": "Ces pages concernent simple-panel {version}. Le panneau de votre serveur a les pages de sa propre version : choisissez Documentation dans son menu.",
+  "site_no_version": "Ces pages concernent une version de simple-panel qui n’est pas encore publiée.",
+
+  "demo_title": "{title} (démo)",
+  "demo_message": "Ceci est une démo, rien ne se passe. [Installer le panneau](installation)",
+  "demo_close": "Fermer",
+  "demo_notice": "Rien ne se passe ici",
+  "demo_nothing": "Ceci est une démo, rien ne se passe.",
+  "demo_made_up": "Tous les sites, noms et chiffres sont ici inventés, et il n’y a aucun serveur derrière.",
+  "demo_install": "Le panneau s’installe sur votre propre serveur avec une seule commande, voir [Installation](installation).",
+  "demo_dashboard": "Retour au tableau de bord",
+  "demo_home": "Page d’accueil",
+
+  "chapter_first_steps": "Premiers pas",
+  "chapter_sites": "Sites",
+  "chapter_step_by_step": "Pas à pas",
+  "chapter_backups": "Sauvegardes",
+  "chapter_server": "Le serveur"
+}

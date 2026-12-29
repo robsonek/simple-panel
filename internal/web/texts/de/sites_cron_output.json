@@ -1,0 +1,14 @@
+{
+  "back": "Alle Cronjobs dieser Website",
+  "title": "Ausgabe der letzten Ausführung",
+  "not_read": "{why} Die Ausgabe konnte nicht gelesen werden.",
+  "output_of_last": "Das ist die Ausgabe der Ausführung, die zuletzt gestartet wurde.",
+  "truncated": "Der Cronjob hat mehr geschrieben. Nur die letzten 64 KB werden aufbewahrt.",
+  "nothing": "Es ist keine Ausgabe gespeichert.",
+  "perhaps_not_last": "Es ist nicht bekannt, ob das die Ausgabe der letzten Ausführung ist.",
+  "unreadable": "Es ist nicht bekannt, ob der Cronjob etwas geschrieben hat: Der Server konnte seine Ausgabe nicht lesen.",
+  "nothing_yet": "Es ist noch keine Ausgabe gespeichert.",
+  "refreshed": "Das wird aktualisiert, während der Cronjob läuft.",
+  "ended": "Die Ausführung ist inzwischen beendet. [Laden Sie die Liste neu](page), um den jetzigen Stand des Cronjobs zu sehen.",
+  "reload": "Laden Sie die Seite neu, um mehr zu sehen."
+}

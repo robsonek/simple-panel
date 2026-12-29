@@ -1,0 +1,20 @@
+{
+  "title": "Crea tu cuenta",
+  "title_reset": "Restablece tu cuenta",
+  "reset_does": "Esto reemplaza la contraseña, la entrada en la aplicación de autenticación y los códigos de recuperación de **{login}**, quita sus llaves de acceso y cierra todas las sesiones de la cuenta.",
+  "step_app": "1. Añade el panel a tu aplicación de autenticación",
+  "scan": "Escanea este código con una aplicación como 1Password, Google Authenticator o Aegis.",
+  "qr_code": "Código QR para la aplicación de autenticación",
+  "type_key": "Si no puedes escanearlo, escribe esta clave en la aplicación:",
+  "step_choose": "2. Elige cómo iniciar sesión",
+  "login": "Usuario",
+  "login_hint": "Se permiten letras, dígitos y . _ @ + -",
+  "step_code": "3. Escribe el código que muestra ahora la aplicación",
+  "create": "Crear la cuenta",
+  "reset": "Restablecer la cuenta",
+  "link_until": "Este enlace funciona una sola vez y caduca el {time}.",
+  "link_gone": "Este enlace ya no es válido. Un enlace funciona una sola vez, durante 30 minutos. Crea uno nuevo en el servidor.",
+  "login_rule": "El usuario debe tener de 1 a 64 letras, dígitos o . _ @ + - y empezar con una letra o un dígito. No puede ser root ni panel, que en el registro de auditoría son otros.",
+  "login_taken": "Este usuario ya está en uso.",
+  "code_wrong": "El código no coincide; comprueba el reloj de tu dispositivo."
+}

@@ -1,0 +1,5 @@
+{
+  "title": "Crear la llave de acceso",
+  "what_happens": "El navegador pregunta dónde guardar la llave de acceso {name}, y pide tu huella, tu cara o el PIN del dispositivo. Tienes diez minutos.",
+  "create": "Crear la llave de acceso"
+}

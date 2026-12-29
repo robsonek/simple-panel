@@ -1,0 +1,21 @@
+{
+  "name": "Español",
+  "direction": "ltr",
+  "finished": "yes",
+  "months": "ene feb mar abr may jun jul ago sept oct nov dic",
+  "day": "{day} {month} {year}",
+  "time": "{day} {month} {year}, {clock} UTC",
+  "lately": "{day} {month}, {clock}",
+  "and": "{list} y {last}",
+  "comma": "{list}, {next}",
+  "semicolon": "{list}; {next}",
+  "sentences": "{sentence} {next}",
+  "thousands": "\u202f",
+  "thousands_from": "10000",
+  "decimal": ",",
+  "size": "{number}\u00a0{unit}",
+  "size_units": "B KB MB GB TB",
+  "size_unknown": "No se sabe",
+  "percent": "{number}\u00a0%",
+  "quoted": "“{words}”"
+}

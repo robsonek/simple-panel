@@ -21,7 +21,7 @@ Te strony mówią, jak to robić. **Dokumentacja** w menu panelu pokazuje te sam
 
 ## Czego panel nie robi
 
-Nie ma serwera poczty, serwera DNS, menedżera plików, phpMyAdmina ani kont dla klientów. Każdy, kto może zalogować się do panelu, jest administratorem całego panelu. Panel i te strony są po angielsku i po polsku, ale instalator, polecenia na serwerze i komunikaty samego serwera są tylko po angielsku.
+Nie ma serwera poczty, serwera DNS, menedżera plików, phpMyAdmina ani kont dla klientów. Każdy, kto może zalogować się do panelu, jest administratorem całego panelu. Panel jest po angielsku, francusku, hiszpańsku, niemiecku, polsku, włosku i portugalsku (w odmianie brazylijskiej), a te strony są po angielsku i po polsku. Natomiast instalator, polecenia na serwerze i komunikaty samego serwera są tylko po angielsku.
 
 ## Słowa używane na tych stronach
 

@@ -1,0 +1,13 @@
+{
+  "title": "Accedi",
+  "with_passkey": "Accedi con una passkey",
+  "login": "Nome utente",
+  "password": "Password",
+  "code_hint": "Dalla tua app di autenticazione, oppure uno dei tuoi codici di recupero.",
+  "sign_in": "Accedi",
+  "passkeys_elsewhere": "Le passkey funzionano solo sul dominio del pannello su cui sono state create, e non qui.",
+  "wrong": "Nome utente, password o codice errati.",
+  "passkey_refused": "Il pannello non accetta questa passkey. Se è stata rimossa dal tuo account, eliminala anche nel tuo gestore di password.",
+  "refused": "{reason} Dopo cinque tentativi non riusciti in dieci minuti, il server può chiudere il pannello al tuo indirizzo per un’ora. SSH rimane aperto.",
+  "too_many": "Non è stato fatto alcun controllo, perché prima ci sono stati troppi tentativi non riusciti. Riprova tra 15 minuti. Se il pannello non ti risponde più, tornerà a rispondere al tuo indirizzo entro un’ora."
+}
