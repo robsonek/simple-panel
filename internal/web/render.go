@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -60,8 +61,12 @@ type page struct {
 	passkeyError error
 }
 
-// HasPasskey says whether the user can confirm something with a passkey here. Only pages with a field
-// for a code ask, and only they are an error if nobody knows. It is found out before the page is written, see pageTemplates.
+// pagesWithPasskey can have the block "confirm-passkey", which has to know whether the user has a passkey here. That is asked of the
+// database before the page is written, see pageTemplates, and for no other page.
+var pagesWithPasskey = []string{"account", "confirm", "sites_access", "sites_tls"}
+
+// HasPasskey says whether the user can confirm something with a passkey here. If nobody knows, that is an error of the page, but only if
+// it comes to a field for a code.
 func (p page) HasPasskey() (bool, error) { return p.hasPasskey, p.passkeyError }
 
 // PasskeyOptions is what a passkey has to sign for the question on this page, or "" if the script has
@@ -253,8 +258,12 @@ func siteStatusOf(s store.SiteStatus) statusLabel {
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name string, title, data any) error {
 	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
 	if p.Session != nil {
-		p.hasPasskey, p.passkeyError = s.hasPasskey(r)
 		p.Help = help[name]
+	}
+	if slices.Contains(pagesWithPasskey, name) {
+		p.hasPasskey, p.passkeyError = s.hasPasskey(r)
+	} else {
+		p.passkeyError = errors.New("the page is not among pagesWithPasskey")
 	}
 	if p.Session != nil && name != "dashboard" { // which has this among its own warnings, by how bad it is
 		ssh, unknown := s.sshStatus(r.Context())

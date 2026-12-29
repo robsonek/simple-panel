@@ -48,10 +48,10 @@ func samePacked(t *testing.T, is, want *Language) {
 // What is English in a language, for whatever reason, is English when it is packed as well.
 func TestPackedTextsThatAreEnglish(t *testing.T) {
 	files := with(map[string]string{
-		"en": `{"a": "One", "b": "Two", "c": {"one": "{n} file", "other": "{n} files"}, "d": "Of {what}"}`,
-		"pl": `{"a": "Raz", "b": "Dwa", "c": {"one": "{n} plik", "few": "{n} pliki", "many": "{n} plików", "other": "{n} pliku"}}`,
+		"en": `{"a": "One", "b": "Two", "c": {"one": "{n} file", "other": "{n} files"}, "d": "Of {what}", "f": {"one": "{n} site", "other": "{n} sites"}}`,
+		"pl": `{"a": "Raz", "b": "Dwa", "c": {"one": "{n} plik", "few": "{n} pliki", "many": "{n} plików", "other": "{n} pliku"}, "f": {"one": "{n} witryna", "few": "{n} witryny", "many": "{n} witryn", "other": "{n} witryny"}}`,
 	})
-	files["en/p.json"].Data = []byte(`{"a": "One", "b": "Two and more", "c": {"one": "{n} file", "other": "{n} files"}, "d": "Of {what}", "e": "New"}`)
+	files["en/p.json"].Data = []byte(`{"a": "One", "b": "Two and more", "c": {"one": "{n} file", "other": "{n} files"}, "d": "Of {what}", "e": "New", "f": {"one": "{n} old site", "other": "{n} old sites"}}`)
 	whole, err := Load(files)
 	if err != nil {
 		t.Fatal(err)
@@ -65,10 +65,13 @@ func TestPackedTextsThatAreEnglish(t *testing.T) {
 		t.Fatal(err)
 	}
 	samePacked(t, is, whole["pl"])
-	if !slices.Equal(is.Outdated(), []string{"p.b"}) || !slices.Equal(is.Lacks(), []string{"p.d", "p.e"}) {
+	if words := is.Words(); is.aside != nil || !slices.Equal(words["p.b"], []string{"Dwa"}) || len(words["p.f"]) != 4 {
+		t.Errorf("translations that are not shown: %q", words)
+	}
+	if !slices.Equal(is.Outdated(), []string{"p.b", "p.f"}) || !slices.Equal(is.Lacks(), []string{"p.d", "p.e"}) {
 		t.Errorf("outdated %q, missing %q", is.Outdated(), is.Lacks())
 	}
-	for text, want := range map[Text]string{Of("p.a"): "Raz", Of("p.b"): "Two and more", Of("p.c", "n", 3): "3 pliki", Of("p.d", "what", []string{"x", "y"}): "Of x and y"} {
+	for text, want := range map[Text]string{Of("p.a"): "Raz", Of("p.b"): "Two and more", Of("p.c", "n", 3): "3 pliki", Of("p.f", "n", 3): "3 old sites", Of("p.f", "n", 1): "1 old site", Of("p.d", "what", []string{"x", "y"}): "Of x and y"} {
 		if got, err := is.Plain(text); got != want || err != nil {
 			t.Errorf("%q, %v, want %q", got, err, want)
 		}

@@ -13,10 +13,11 @@ import (
 // The texts of language.json are not in here: they stay in Language.entries, because each date and each number needs them.
 type packed struct {
 	language *Language
-	english  *Language      // which has whatever the language lacks, and the names of the values
-	at       map[string]int // where the text with a key is in begin, the same map for all languages
-	begin    []uint32       // where each text begins in all, and at the end where the last one ends
-	all      string         // a text that depends on a number has ends before each of its forms, in the order of their categories
+	english  *Language           // which has whatever the language lacks, and the names of the values
+	at       map[string]int      // where the text with a key is in begin, the same map for all languages
+	begin    []uint32            // where each text begins in all, and at the end where the last one ends
+	all      string              // a text that depends on a number has ends before each of its forms, in the order of their categories
+	aside    map[string][]string // the words of Language.aside, for Words. A finished language has none
 }
 
 // ends is a sign that no text has, see hidden.
@@ -55,7 +56,13 @@ func (l *Language) pack(english *Language, at map[string]int) {
 		}
 	}
 	p.begin, p.all = append(p.begin, uint32(all.Len())), strings.Clone(all.String())
-	l.entries, l.packed, l.notes = kept, p, nil
+	if len(l.aside) > 0 {
+		p.aside = make(map[string][]string, len(l.aside))
+	}
+	for key, e := range l.aside {
+		p.aside[key] = e.words()
+	}
+	l.entries, l.packed, l.notes, l.aside = kept, p, nil, nil
 }
 
 func (p *packed) entry(key string) *entry {

@@ -3,6 +3,7 @@ package docs
 import (
 	"encoding/json"
 	"errors"
+	"html/template"
 	"io/fs"
 	"os"
 	"slices"
@@ -567,5 +568,44 @@ func TestPagesTakeLittleRoom(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Only what is the very same page in both is had once.
+func TestPagesThatAreNotShared(t *testing.T) {
+	docsOf := func(page Page) (*Docs, *Page) {
+		page.Name, page.file, page.Link = "a", "a.md", "/docs/a"
+		return &Docs{Chapters: []Chapter{{Pages: []*Page{&page}}}, files: map[string]*Page{"a.md": &page}}, &page
+	}
+	english, shared := docsOf(Page{HTML: "x", Language: "en"})
+	for name, tt := range map[string]struct {
+		page Page
+		want bool
+	}{
+		"the same":            {Page{HTML: "x", Language: "en"}, true},
+		"a translation":       {Page{HTML: "x", Language: "pl"}, false},
+		"other links":         {Page{HTML: "y", Language: "en"}, false},
+		"anchors for a while": {Page{HTML: "x", Language: "en", Added: []string{"new"}}, false},
+	} {
+		d, own := docsOf(tt.page)
+		d.ShareWith(english)
+		want := own
+		if tt.want {
+			want = shared
+		}
+		if d.Page("a") != d.Chapters[0].Pages[0] || d.Chapters[0].Pages[0] != want {
+			t.Errorf("%s: shared %v", name, d.Chapters[0].Pages[0] == shared)
+		}
+	}
+}
+
+func TestADamagedPageIsAnError(t *testing.T) {
+	page := &Page{HTML: "<p>" + template.HTML(strings.Repeat("x y z ", 100)) + "</p>", Language: "pl"}
+	if err := (&Docs{files: map[string]*Page{"a.md": page}}).Pack(); err != nil {
+		t.Fatal(err)
+	}
+	page.packed = page.packed[:len(page.packed)-3]
+	if html, err := page.Text(); err == nil {
+		t.Errorf("half a page: %s", html)
 	}
 }
