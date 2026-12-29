@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/robsonek/simple-panel/security/advisories/new
+    about: Report it in private, and not in a public issue.
+  - name: A question
+    url: https://robsonek.github.io/simple-panel/docs/
+    about: The documentation has everything from the installation to the recovery of a server. If the answer is missing there, report that as a mistake.
