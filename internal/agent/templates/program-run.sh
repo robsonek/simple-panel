@@ -7,6 +7,9 @@
 # are doing, and loses that work if they all get the signal at once. Every process whose parent has ended
 # comes to the first one, and the shell clears it away while it waits.
 #
+# A signal can come while the action for another one runs. After that, the shell has forgotten how the last command has
+# ended, so nothing that a trap calls may ask for that: no "if", "while", "&&", "||", "!" or bare "return". See finish.
+#
 # It needs nothing of the panel, so programs go on after that was removed, and an update of the panel
 # has no reason to restart them.
 #
@@ -20,7 +23,7 @@
 child='' asked='' again='' code='' target='' told=0
 trap 'asked=1 again=1; finish' TERM
 # watch sends this for a pause, and any process of the site can.
-trap 'again=1; ! paused || finish' USR1
+trap 'again=1; halt' USR1
 
 place=${2%.log}
 paused() { [ -s "$place.pause" ]; }
@@ -31,16 +34,47 @@ paused() { [ -s "$place.pause" ]; }
 # reads it must not find an empty file in between.
 say() { printf '%-7s\n' "$1" 2>/dev/null 1<>"$place.state"; }
 
-# finish asks the command to end, if it runs and was not asked yet. A second signal can come at any moment in here,
-# and does the same in the middle of the first one. So it counts before it looks: some programs take a second TERM
-# for "at once".
+# finish asks the command to end, if it runs and was not asked yet. Some programs take a second TERM for "at once".
+#
+# A second signal can come at any moment in here, and does the same in the middle of the first one. dash then goes on
+# with the status from before the first signal, and what was true counts as false. "case" asks for no status, and
+# counts and looks in one step. What has to ask is done by ask, in a process of its own. If a signal ends that before it
+# ignores them, nobody was told, there is no target, and it is tried again.
 finish() {
-	[ -n "$child" ] || return 0
-	told=$((told + 1))
-	[ "$told" = 1 ] || return 0
-	say ends
-	settle 2>/dev/null
-	tell "$child" 2>/dev/null
+	case $child in
+	?*)
+		case $((told += 1)) in
+		1)
+			say ends
+			for _ in 1 2 3; do
+				case $target in
+				'') target=$(ask 2>/dev/null) ;;
+				esac
+			done
+			;;
+		esac
+		;;
+	esac
+}
+
+# ask tells the command to end and prints whom it has told. The signals are for the script, but any process of the site
+# can send them to this process too.
+ask() {
+	trap '' TERM USR1
+	settle
+	tell "$child"
+	echo "$target"
+}
+
+# halt is finish for a pause, under the same rule.
+halt() {
+	case $child:$told in
+	?*:0)
+		case $(paused && echo yes) in
+		yes) finish ;;
+		esac
+		;;
+	esac
 }
 
 # settle waits until the command has taken the place of the copy of this shell that is to become it. For a moment,

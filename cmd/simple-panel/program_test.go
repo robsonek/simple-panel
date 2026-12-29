@@ -485,7 +485,7 @@ func TestTwoSignalsAtOnceAreOne(t *testing.T) {
 	p := newPausing(t)
 	script := p.read("run")
 	for _, change := range [][2]string{
-		{"\tsettle 2>/dev/null\n", "\t: >\"$HOME/asked\"; sleep 0.5\n\tsettle 2>/dev/null\n"},
+		{"\tsettle\n", "\t: >\"$HOME/asked\"; sleep 0.5\n\tsettle\n"},
 		{"\t\tkill -TERM \"$pid\"\n", "\t\tkill -TERM \"$pid\"; echo told >>\"$HOME/told\"\n"},
 	} {
 		if strings.Count(script, change[0]) != 1 {
@@ -507,16 +507,84 @@ func TestTwoSignalsAtOnceAreOne(t *testing.T) {
 	p.did("begins with one", "ends")
 }
 
+// A second signal in the middle of the first one makes dash forget how the last command has ended. It must come at just that moment,
+// so here the script sends it to itself: after it has found what it was looking for. $$ is the script also in a process of its own.
+func TestASecondSignalInTheMiddleOfTheFirst(t *testing.T) {
+	const again, tells = "kill -TERM $$", "\t\tkill -TERM \"$pid\"\n"
+	for name, tt := range map[string]struct {
+		from, to string
+		held     bool // the command does not become its program before the test lets it
+	}{
+		// Otherwise a process of the program gets a signal as well, in the middle of its work.
+		"the program has asked for the signal": {"\ncatches() {\n", "\ncatches() { " + again + "; }\nfirst() { echo child >>\"$HOME/told\"; return 1; }\nunused() {\n", false},
+		// Otherwise nobody tells the program at all.
+		"it was counted": {"\t\t1)\n", "\t\t1)\n" + again + "\n", false},
+		// Otherwise the copy of the script gets the signal, and drops it.
+		"the copy is still there": {`	[ "$its" = "$mine" ] || return 0`, `	{ [ "$its" = "$mine" ] && ` + again + `; } || return 0`, true},
+		// Any process of the site can end the one that looks, before it ignores that.
+		"the look is cut off": {"\ttrap '' TERM USR1\n", "\tif mkdir \"$HOME/once\"; then kill -KILL \"$(exec sh -c 'echo $PPID')\"; fi\n\ttrap '' TERM USR1\n\t" + again + "\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPausing(t)
+			script := p.read("run")
+			// The definition of "first" that comes later would count.
+			if strings.Contains(tt.to, "\nfirst() {") {
+				script = strings.Replace(script, "\nfirst() {\n", "\nsecond() {\n", 1)
+			}
+			if strings.Count(script, tt.from) != 1 || strings.Count(script, tells) != 1 {
+				t.Fatalf("the script has no %q", tt.from)
+			}
+			script = strings.Replace(script, tells, tells+"\t\techo told >>\"$HOME/told\"\n", 1)
+			script = strings.Replace(script, tt.from, tt.to, 1)
+			if tt.held {
+				script = heldBack(t, script)
+			}
+			p.write("run", script)
+			p.start()
+			if tt.held {
+				p.until("the start", func() bool { return p.read("logs/program-queue.state") == "runs" })
+			} else {
+				p.did("begins with one")
+			}
+			p.signals()
+			if tt.held {
+				p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+				time.Sleep(500 * time.Millisecond)
+				if told := p.read("told"); told != "" {
+					t.Errorf("the copy was told: %q", told)
+				}
+				p.write("go", "")
+			}
+			if code := p.ended(); code != 0 || p.read("told") != "told" {
+				t.Errorf("exit code %d, and it was told %q", code, p.read("told"))
+			}
+			if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {
+				t.Errorf("it did %q", did)
+			}
+		})
+	}
+}
+
+// heldBack has the copy of the script wait for the file "go", with the arguments and the traps of the script, before it becomes the
+// command.
+func heldBack(t *testing.T, script string) string {
+	t.Helper()
+	held := regexp.MustCompile(`(?s)\t/usr/bin/env -i.*?9>&- &\n`).ReplaceAllStringFunc(script, func(starts string) string {
+		return "\t{\n\t\ttrap : TERM\n\t\twhile [ ! -e \"$HOME/go\" ]; do sleep 0.05; done\n\t\texec " + strings.TrimPrefix(strings.TrimSuffix(starts, " &\n"), "\t") + "\n\t} &\n"
+	})
+	if !strings.Contains(held, "exec /usr/bin/env -i") {
+		t.Fatal("the script starts the command in another way")
+	}
+	return held
+}
+
 // On a server without room, the copy of the script can take long to become the command. It is told after that.
 func TestASignalLongBeforeTheCommandIsThere(t *testing.T) {
 	p := newPausing(t)
-	const start, tells = "\t/usr/bin/env -i", "\t\tkill -TERM \"$pid\"\n"
-	// The copy waits for the test, with the arguments and the traps of the script, before it becomes the command.
-	script := regexp.MustCompile(`(?s)\t/usr/bin/env -i.*?9>&- &\n`).ReplaceAllStringFunc(p.read("run"), func(starts string) string {
-		return "\t{\n\t\ttrap : TERM\n\t\twhile [ ! -e \"$HOME/go\" ]; do sleep 0.05; done\n\t\texec " + strings.TrimPrefix(strings.TrimSuffix(starts, " &\n"), "\t") + "\n\t} &\n"
-	})
-	if !strings.Contains(script, "exec "+strings.TrimPrefix(start, "\t")) || strings.Count(script, tells) != 1 {
-		t.Fatal("the script starts the command, or tells it to end, in another way")
+	const tells = "\t\tkill -TERM \"$pid\"\n"
+	script := heldBack(t, p.read("run"))
+	if strings.Count(script, tells) != 1 {
+		t.Fatal("the script tells the command to end in another way")
 	}
 	p.write("run", strings.Replace(script, tells, tells+"\t\techo told >>\"$HOME/told\"\n", 1))
 	p.start()
