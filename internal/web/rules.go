@@ -144,6 +144,7 @@ var brokenRules = map[string]func(v []any) texts.Text{
 	`%s is given twice`:                                                           func(v []any) texts.Text { return texts.Of("rules.given_twice", "what", word(v, 0)) },
 	`everybody with an %s address would be left out. Remove the password instead`: func(v []any) texts.Text { return texts.Of("rules.gate_for_nobody", "kind", word(v, 0)) },
 	`%s has addresses of this server itself in it, 127.0.0.1 or ::1. Nobody opens the panel from there`: func(v []any) texts.Text { return texts.Of("rules.gate_for_itself", "network", word(v, 0)) },
+	`%s has addresses of Cloudflare in it, so nobody who comes through its proxy would be asked`:        func(v []any) texts.Text { return texts.Of("rules.gate_for_cloudflare", "network", word(v, 0)) },
 	`at most %d addresses and networks can be left out`:                                                 func(v []any) texts.Text { return texts.Of("rules.many_left_out", "n", number(v, 0)) },
 	`together these cover every %s address, so nobody with one could open the site`:                     func(v []any) texts.Text { return texts.Of("rules.covers_all", "kind", word(v, 0)) },
 	`the old path must begin with /`:                                                                    func(_ []any) texts.Text { return texts.Of("rules.old_begins") },

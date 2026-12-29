@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
@@ -218,10 +219,10 @@ type machineView struct {
 	Address    string // of the user, and for IPv6 his network, because the rest of the address changes
 }
 
-// usualNetwork returns what belongs to one visitor: his address, or the /64 of IPv6 in which it changes. It is "" for one who
-// comes through this server itself, for example with a tunnel of SSH.
+// usualNetwork returns what belongs to one visitor: his address, or the /64 of IPv6 in which it changes. It is "" for one
+// whose address the panel does not see, behind the proxy of Cloudflare or a tunnel to this server.
 func usualNetwork(addr netip.Addr) string {
-	if addr.Unmap().IsLoopback() {
+	if addr.Unmap().IsLoopback() || cloudflare.BuiltIn().Contains(addr) {
 		return ""
 	}
 	if addr = addr.Unmap(); addr.Is6() {

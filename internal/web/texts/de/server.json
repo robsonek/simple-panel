@@ -147,7 +147,7 @@
   "gate_hint": "Mindestens 12 Zeichen. Es kann später nicht angezeigt werden.",
   "ask_gate": "Das legt das Passwort vor dem Panel fest, mit dem Benutzernamen {user}.",
   "gate_except": "Diese Adressen werden nicht danach gefragt",
-  "gate_except_unseen": "Adressen und Bereiche wie `192.0.2.7`, `198.51.100.0/24` oder `2001:db8::/32`, durch Leerzeichen oder Zeilen getrennt. Das Panel sieht nicht, woher Sie jetzt kommen.",
+  "gate_except_unseen": "Adressen und Bereiche wie `192.0.2.7`, `198.51.100.0/24` oder `2001:db8::/32`, durch Leerzeichen oder Zeilen getrennt. Hinter dem Proxy von Cloudflare oder durch einen Tunnel sieht das Panel Ihre Adresse nicht, also wirkt das dort nicht.",
   "gate_not_asked": {"one": "{n} Adresse oder Bereich wird nicht danach gefragt.", "other": "{n} Adressen und Bereiche werden nicht danach gefragt."},
   "gate_keep_hint": "Mindestens 12 Zeichen. Leer lassen, um das aktuelle zu behalten, das nicht angezeigt werden kann.",
   "ask_gate_except": "Unter diesen Adressen wird niemand mehr nach dem Passwort vor dem Panel gefragt: {addresses}.",

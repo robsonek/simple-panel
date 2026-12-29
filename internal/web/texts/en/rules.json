@@ -69,6 +69,7 @@
   "many_left_out": {"one": "At most {n} address or network can be left out.", "other": "At most {n} addresses and networks can be left out."},
   "gate_for_nobody": "Everybody with an {kind} address would be left out. Remove the password instead.",
   "gate_for_itself": "{network} has addresses of this server itself in it, `127.0.0.1` or `::1`. Nobody opens the panel from there.",
+  "gate_for_cloudflare": "{network} has addresses of Cloudflare in it, so nobody who comes through its proxy would be asked.",
   "given_twice": "{what} is given twice.",
   "covers_all": "Together these cover every {kind} address, so nobody with one could open the site.",
   "old_begins": "The old path must begin with /.",

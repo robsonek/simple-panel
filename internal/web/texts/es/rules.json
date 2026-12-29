@@ -69,6 +69,7 @@
   "many_left_out": {"one": "Como máximo {n} dirección o red puede quedar exenta.", "many": "Como máximo {n} direcciones y redes pueden quedar exentas.", "other": "Como máximo {n} direcciones y redes pueden quedar exentas."},
   "gate_for_nobody": "Todos los que tienen una dirección {kind} quedarían exentos. Quita la contraseña en su lugar.",
   "gate_for_itself": "{network} contiene direcciones de este mismo servidor, `127.0.0.1` o `::1`. Nadie abre el panel desde ahí.",
+  "gate_for_cloudflare": "{network} contiene direcciones de Cloudflare, así que no se le pediría a nadie que llegue a través de su proxy.",
   "given_twice": "{what} aparece dos veces.",
   "covers_all": "Juntas incluyen todas las direcciones {kind}, así que nadie que tenga una podría abrir el sitio.",
   "old_begins": "La ruta antigua debe empezar con /.",

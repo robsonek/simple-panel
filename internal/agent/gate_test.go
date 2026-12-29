@@ -393,6 +393,7 @@ func TestADamagedListLeavesNobodyOut(t *testing.T) {
 	for name, list := range map[string]string{
 		"no list": `"192.0.2.7"`, "no address": `["192.0.2.7/32", "x"]`, "everybody": `["0.0.0.0/0"]`, "two halves": `["0.0.0.0/1", "128.0.0.0/1"]`,
 		"a line of nginx": `["192.0.2.7/32; } evil {"]`, "null": `null`, "empty": `[]`, "not a network": `["192.0.2.7/24"]`,
+		"the server itself": `["192.0.2.7/32", "127.0.0.1/32"]`, "Cloudflare": `["2606:4700::/32"]`,
 	} {
 		s := installed(t)
 		s.write(PanelPasswords, "team:x\n")

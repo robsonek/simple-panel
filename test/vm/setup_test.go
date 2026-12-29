@@ -528,6 +528,12 @@ func checkGateExcept(t *testing.T, b *browser) {
 	a := b.post(t, "/server/gate", form)
 	look("two addresses", map[*browser]int{first: 200, second: 200, other: 401, other6: 200})
 	b.jobSucceeds(t, "more addresses", a) // whose password still counts
+	// Only the connection counts, whatever somebody says about himself.
+	for _, header := range []string{"CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For"} {
+		if a := other.get(t, "/login", header, clientIP(11)); a.status != 401 {
+			t.Errorf("with a %s of somebody who is not asked: %d", header, a.status)
+		}
+	}
 	other.gate = b.gate
 	look("with the password", map[*browser]int{other: 200})
 }
