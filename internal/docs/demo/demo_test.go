@@ -254,7 +254,7 @@ func TestTwoRunsMakeTheSameFiles(t *testing.T) {
 var shown = map[string][2]string{
 	"account":           {"account.html", "All accounts of this panel"},
 	"audit":             {"server-audit.html", "Entries stay for a year at least."},
-	"backups":           {"backups.html", "Where the backups are"},
+	"backups":           {"backups.html", "Remote In order last complete backup"},
 	"backups_restore":   {"backups-restore-old.example.com.html", "The server does not have this site. A backup brings all of it back"},
 	"dashboard":         {"index.html", "Last jobs"},
 	"firewall":          {"firewall.html", "Ports of the server"},
@@ -339,7 +339,7 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 		"jobs-34.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
 		"sites-5-cron.html":                "2 runs are going at the same time.",
 		"sites-5-programs-fill-queue.html": "The form is filled for a queue worker", "sites-5-programs.html": "php current/artisan horizon",
-		"backups.html": "Last backup from 11 Dec 2026", noticePage: "This is a demo, so nothing happens.",
+		"backups.html": "old.example.com last backup 11 Dec 2026", noticePage: "This is a demo, so nothing happens.",
 	} {
 		if doc := pages(t)[name]; doc == nil || !strings.Contains(text(doc), words) {
 			t.Errorf("%s does not have %q", name, words)

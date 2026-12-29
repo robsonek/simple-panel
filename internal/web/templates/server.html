@@ -47,7 +47,7 @@
           <p class="mb-2">{{say .Why}}{{range $i, $site := .Sites}}{{if $i}},{{end}} <a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>
           {{with .Command}}<code class="cron-command" id="command-{{$advice.Key}}">{{.}}</code>{{end}}
           <div class="entry-actions mt-0">
-            {{if .Command}}<button type="button" class="btn btn-sm" data-copy="command-{{.Key}}" data-js hidden>{{text "server.copy_command"}}</button>{{end}}
+            {{if .Command}}<button type="button" class="btn btn-sm" data-copy="command-{{.Key}}" data-js hidden>{{text "common.copy_command"}}</button>{{end}}
             <form method="post" action="/server/advice/hide">
               <input type="hidden" name="key" value="{{.Key}}">
               <input type="hidden" name="state" value="{{.State}}">

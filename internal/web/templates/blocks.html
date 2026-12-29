@@ -141,6 +141,9 @@ id="{{or .id .name}}" name="{{.name}}"
 {{/* Between two things that are texts of their own. */}}
 {{define "dot"}}<span class="visually-hidden">, </span><span class="dot"></span> {{end}}
 
+{{/* The button that copies a command, which stands before it as <code class="cron-command" id="...">. id: that ID */}}
+{{define "copy"}}<button type="button" class="btn btn-sm" data-copy="{{.id}}" data-js hidden aria-describedby="{{.id}}">{{text "common.copy_command"}}</button>{{end}}
+
 {{/* What nobody could look at, in one line. Argument: a list of unchecked. */}}
 {{define "unknown" -}}
 {{if eq (len .) 1 -}}
