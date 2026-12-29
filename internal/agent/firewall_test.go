@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"slices"
@@ -23,6 +24,7 @@ type firewallServer struct {
 	*server
 	rules    []string          // as "ufw show added" prints them, without "ufw "
 	halves   map[string]string // see firewalltest.Ufw
+	last     *firewalltest.Ufw // after the last change, for the order of the rules for IPv6
 	noIPv6   bool
 	active   bool
 	incoming string
@@ -44,9 +46,12 @@ var setupRules = []string{
 	"allow 8443/tcp comment 'simple-panel: panel'",
 }
 
+// newFirewallPorts is what sshd -T prints about the ports of a new server.
+const newFirewallPorts = "listenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"
+
 func newFirewall(t *testing.T) *firewallServer {
 	t.Helper()
-	s := &firewallServer{server: newServer(t), rules: slices.Clone(setupRules), active: true, incoming: "deny", socket: "ActiveState=inactive\n", mainPID: 650, sshPorts: "listenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"}
+	s := &firewallServer{server: newServer(t), rules: slices.Clone(setupRules), active: true, incoming: "deny", socket: "ActiveState=inactive\n", mainPID: 650, sshPorts: newFirewallPorts}
 	s.write(ufwProgram, "")
 	s.write("/proc/net/tcp", "")
 	s.server.ufw = s.ufw
@@ -100,7 +105,7 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 	if !u.Change(args...) {
 		return sysrun.Result{Stdout: "Could not delete non-existent rule\n"}, nil
 	}
-	s.halves, s.rules = u.Halves, nil
+	s.halves, s.rules, s.last = u.Halves, nil, u
 	for _, rule := range u.Rules {
 		s.rules = append(s.rules, strings.TrimPrefix(rule, "ufw "))
 	}
@@ -112,6 +117,9 @@ func (s *firewallServer) stored() *firewalltest.Ufw {
 	u := &firewalltest.Ufw{Halves: s.halves, NoIPv6: s.noIPv6, Applications: map[string]string{"'Nginx Full'": "80,443/tcp"}}
 	for _, rule := range s.rules {
 		u.Rules = append(u.Rules, "ufw "+rule)
+	}
+	if s.last != nil && slices.Equal(u.Rules, s.last.Rules) && maps.Equal(u.Halves, s.last.Halves) {
+		u.Six = s.last.Six
 	}
 	return u
 }

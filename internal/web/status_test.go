@@ -40,6 +40,15 @@ func usageFor(req json.RawMessage) (any, error) {
 	return all, nil
 }
 
+// All questions about sites share this time. With less, a report on a busy computer leaves something out, and says so.
+func init() { lookWait = time.Minute }
+
+func TestHowLongTheCommandWaits(t *testing.T) {
+	if lookTimeout < 5*time.Second || lookTimeout > 10*time.Second {
+		t.Errorf("the command waits for %s: the agent needs a moment, and nobody waits for long", lookTimeout)
+	}
+}
+
 func (p *panel) reportDeps() Deps {
 	return Deps{Store: p.Store, Agent: p.Agent, Log: p.Log, Version: testVersion, Now: p.now}
 }

@@ -1,65 +1,64 @@
 {{define "content" -}}
 {{with .Data -}}
 {{template "site-header" .}}
-{{$site := . -}}
-{{$disabled := or (eq .Status "working") .Tab.Locked (not .Tab.List.Ready) -}}
-{{if .Tab.Runs}}<div hx-get="/sites/{{.ID}}/backups/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
-{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
-{{if .Tab.Unknown}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .Tab.Unknown)}}</div>
-{{- else if not .Tab.List.Ready -}}
+{{$tab := .Tab -}}
+{{$disabled := or (eq .Status "working") $tab.Locked (not $tab.List.Ready) $tab.List.Running -}}
+{{if $tab.Runs}}<div hx-get="/sites/{{.ID}}/backups/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
+{{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{if $tab.Unknown}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" $tab.Unknown)}}</div>
+{{- else if not $tab.List.Ready -}}
 <div class="alert alert-danger form-card" role="alert">
-  <p class="mb-1">This server makes no backups yet. To set them up, run on the server:</p>
-  <code>sudo simple-panel setup</code>
+  <p><strong>{{text "backups.bar_no_backups"}}</strong> {{text "backups.cannot_be_had_back"}}</p>
+  <code class="cron-command" id="command-setup">sudo simple-panel setup</code>
+  {{template "copy" (args "id" "command-setup")}}
 </div>
 {{- end}}
-{{if .Tab.Runs}}<div class="alert alert-info form-card" role="status">A backup or a restore is running. This page shows when it has ended.</div>{{end}}
-{{range .Tab.Places}}{{$place := .}}{{with .Site -}}
-{{if .Error}}<div class="alert alert-danger form-card" role="alert"><strong>{{$place.Title}}:</strong> the last backup of this site failed: <span class="multiline">{{.Error}}</span></div>{{end}}
-{{if .Note}}<div class="alert alert-warning form-card" role="status"><strong>{{$place.Title}}:</strong> {{.Note}}</div>{{end}}
-{{- end}}{{end}}
-{{with .Tab.Missing}}{{template "restore-missing" .}}{{end}}
-{{if or (not .Tab.Missing) .Tab.Recent -}}
-<section class="card form-card mb-3" aria-labelledby="list-title">
+{{if $tab.Runs}}<div class="alert alert-info form-card" role="status">{{text "sites_backups.running"}}</div>{{end}}
+{{if $tab.Missing}}{{template "restore-missing" $tab.Missing}}
+{{- else if $tab.List.Ready -}}
+<section class="card form-card mb-3" aria-labelledby="state-title">
   <div class="card-body">
-    <h2 id="list-title">Backups</h2>
-    <p>Each one has the files, the databases and the settings of the site, unless its remark says otherwise.{{if and .Tab.List.Ready (not .Tab.Missing)}} It is kept for {{.Tab.Kept}}.{{with .Tab.Beyond}} For longer stays {{.}}.{{end}} All sites are backed up together, see <a href="/backups">Backups</a>.{{end}}</p>
-    {{if and .Tab.List.Ready (not .Tab.Recent)}}<p>There is no backup of this site yet.</p>{{end}}
-    {{if not .Tab.Missing -}}
-    {{with .Tab.Blocked}}<p>{{.}}</p>{{end}}
-    <form method="post" action="/sites/{{.ID}}/backups/run">
-      <fieldset{{if or $disabled .Tab.List.Running}} disabled{{end}}>
+    <h2 id="state-title">{{text "sites_backups.state"}}</h2>
+    <ul class="rows">
+      {{range $tab.Places -}}
+      <li><div class="row-line"><span>{{say .Title}}</span> <span class="fact">{{template "status-label" .}}{{range .Says}} {{say .}}{{end}}</span></div></li>
+      {{end -}}
+      <li><div class="row-line"><span>{{text "sites_backups.how_long"}}</span> <span class="fact">{{template "kept" $tab.Kept}}</span></div></li>
+      <li><div class="row-line"><span>{{text "backups.next"}}</span>
+        <div class="fact">{{template "next-backup" (args "label" $tab.NoNext "says" $tab.Next)}}
+          <p class="mb-0 mt-1 quiet">{{text "sites_backups.with_all" "backups" "/backups"}}</p>
+        </div></div></li>
+    </ul>
+    <form class="below" method="post" action="/sites/{{.ID}}/backups/run">
+      <fieldset{{if $disabled}} disabled{{end}}>
         {{template "site-version" .}}
-        <button class="btn">Back up now</button>
+        <button class="btn">{{text "sites_backups.run_now"}}</button>
       </fieldset>
     </form>
-    {{- end}}
   </div>
-  {{if .Tab.Recent}}{{template "backup-table" .Tab.Recent}}{{end}}
-  {{template "older-backups" .Tab.Older}}
 </section>
 {{- end}}
-{{if .Tab.Missing -}}
-{{- else if .Tab.Choices -}}
-<form class="card form-card" id="restore" method="post" action="/sites/{{.ID}}/backups/restore">
-<fieldset{{if or $disabled .Tab.List.Running}} disabled{{end}}>
+{{if $tab.Missing -}}
+{{- else if $tab.Choices -}}
+<form class="card form-card mb-3" id="restore" method="post" action="/sites/{{.ID}}/backups/restore">
+<fieldset{{if $disabled}} disabled{{end}}>
   {{template "site-version" .}}
   <section class="card-body">
-    <h2>Restore</h2>
-    <p>This replaces the present state of the site. A backup of that is made first, so you can go back.</p>
-    {{with .Tab.Blocked}}<p>{{.}}</p>{{end}}
-    {{with .Tab.Restored}}{{template "last-restore" .}}{{end}}
-    {{template "select" (args "name" "backup" "label" "Backup" "options" .Tab.Choices "error" .Tab.Error)}}
+    <h2>{{text "sites_backups.restore"}}</h2>
+    <p>{{text "sites_backups.what_it_does"}}</p>
+    {{with $tab.Restored}}{{template "last-restore" .}}{{end}}
+    {{template "select" (args "name" "backup" "label" (text "sites_backups.backup") "options" $tab.Choices "error" $tab.Error)}}
     <fieldset class="mb-3 choices">
-      <legend class="form-label">What to restore</legend>
-      <label class="form-check" for="what-both"><input class="form-check-input" type="radio" id="what-both" name="what" value="both"{{if eq .Tab.What "both"}} checked{{end}}><span class="form-check-label">Files and databases</span></label>
-      <label class="form-check" for="what-files"><input class="form-check-input" type="radio" id="what-files" name="what" value="files"{{if eq .Tab.What "files"}} checked{{end}}><span class="form-check-label">Only the files</span></label>
-      <label class="form-check" for="what-databases"><input class="form-check-input" type="radio" id="what-databases" name="what" value="databases"{{if eq .Tab.What "databases"}} checked{{end}}><span class="form-check-label">Only the databases</span></label>
+      <legend class="form-label">{{text "sites_backups.what"}}</legend>
+      <label class="form-check" for="what-both"><input class="form-check-input" type="radio" id="what-both" name="what" value="both"{{if eq $tab.What "both"}} checked{{end}}><span class="form-check-label">{{text "sites_backups.both"}}</span></label>
+      <label class="form-check" for="what-files"><input class="form-check-input" type="radio" id="what-files" name="what" value="files"{{if eq $tab.What "files"}} checked{{end}}><span class="form-check-label">{{text "sites_backups.files"}}</span></label>
+      <label class="form-check" for="what-databases"><input class="form-check-input" type="radio" id="what-databases" name="what" value="databases"{{if eq $tab.What "databases"}} checked{{end}}><span class="form-check-label">{{text "sites_backups.databases"}}</span></label>
     </fieldset>
-    <p>You confirm the next step with a code.</p>
-    <div><button class="btn btn-danger">Continue</button></div>
+    <div><button class="btn btn-danger">{{text "sites_backups.continue"}}</button></div>
   </section>
 </fieldset>
 </form>
-{{- else if .Tab.Error}}<div class="form-card">{{template "alert" (args "kind" "danger" "text" .Tab.Error)}}</div>{{end}}
+{{- else if $tab.Error}}<div class="form-card">{{template "alert" (args "kind" "danger" "text" $tab.Error)}}</div>{{end}}
+{{if or $tab.Backups (and $tab.List.Ready (not $tab.Missing))}}{{template "backup-list" $tab.Backups}}{{end}}
 {{- end}}
 {{- end}}

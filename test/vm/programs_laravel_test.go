@@ -259,7 +259,8 @@ func TestProgramsWithARealLaravel(t *testing.T) {
 	survives("horizon-rollback", "horizon", "release 3", "release 1", func() { dev.run(rollback) })
 	running("after a rollback")
 	survives("horizon-restart", "horizon", "release 1", "release 1", func() {
-		job(t, b, pages.send(t, pages.own("horizon"), pages.own("horizon")+"/restart"), "Succeeded")
+		action := pages.own("horizon") + "/restart"
+		job(t, b, b.agree(t, action, pages.send(t, pages.own("horizon"), action), "This restarts the program horizon"), "Succeeded")
 	})
 	running("after a restart")
 

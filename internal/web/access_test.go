@@ -39,6 +39,8 @@ func newAccessPanel(t *testing.T) *accessPanel {
 		switch op {
 		case api.OpSiteStatus:
 			return p.siteState(req), nil
+		case api.OpSiteList:
+			return p.siteList(req), nil
 		case api.OpSiteCloudflare:
 			return p.names, p.namesErr
 		case api.OpTLSStatus:
@@ -88,7 +90,7 @@ func TestAccessSettings(t *testing.T) {
 	res := p.save(page, "redirects", "/old /new\n\n  /shop   https://shop.example.com/  302\n", "main_domain_only", "on", "http3", "on",
 		"blocked", "192.0.2.7, 198.51.100.9/24\n2001:DB8::/32 192.0.2.7")
 	wantText(t, "the question", res, "Whoever opens /old is sent to /new (301).", "Whoever opens /shop is sent to https://shop.example.com/ (302), which is not under a.example.",
-		"The form also changes: all other names redirect to the domain: on; HTTP/3: on; blocked addresses added: 192.0.2.7, 198.51.100.0/24, 2001:db8::/32.")
+		"The form also changes: All other names redirect to the domain: on. HTTP/3: on. Blocked as well: 192.0.2.7, 198.51.100.0/24 and 2001:db8::/32.")
 	res = p.confirm(res)
 	if res.StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
@@ -125,7 +127,8 @@ func TestAccessSettings(t *testing.T) {
 		t.Errorf("audit log %q", changes)
 	}
 	res = p.save(p.get(p.path), "redirects", "/shop https://shop.example.com/ 301", "blocked", "", "http3", "-", "main_domain_only", "-")
-	wantText(t, "the question", res, "These are no longer blocked: 192.0.2.7, 198.51.100.0/24, 2001:db8::/32.", "/shop is sent", "The form also changes: redirects removed: /old to /new (301), /shop to https://shop.example.com/ (302); all other names redirect to the domain: off; HTTP/3: off.")
+	wantText(t, "the question", res, "These are no longer blocked: 192.0.2.7, 198.51.100.0/24 and 2001:db8::/32.", "/shop is sent",
+		"The form also changes: Redirects removed: /old to /new (301) and /shop to https://shop.example.com/ (302). All other names redirect to the domain: off. HTTP/3: off.")
 	if res := p.confirm(res); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
@@ -447,14 +450,14 @@ func TestPasswordOverHTTPIsWarnedAbout(t *testing.T) {
 	p := newAccessPanel(t)
 	p.redirect = false
 	const warning = "can be read by others on the way"
-	if strings.Contains(p.get(p.path).text(), warning) {
+	if strings.Contains(p.get(p.path+"/now").text(), warning) {
 		t.Error("a warning without a password")
 	}
 	p.change(p.get(p.path), p.path+"/password", "user", "bob", "password", sitePassword, codeField, p.code())
 	p.finish(store.JobSucceeded, "")
-	wantText(t, "without https", p.get(p.path), warning)
+	wantText(t, "without https", p.get(p.path+"/now"), warning, "Asks for a password")
 	p.redirect = true
-	if strings.Contains(p.get(p.path).text(), warning) {
+	if strings.Contains(p.get(p.path+"/now").text(), warning) {
 		t.Error("a warning with https")
 	}
 }

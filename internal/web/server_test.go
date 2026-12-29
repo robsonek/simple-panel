@@ -699,9 +699,9 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/databases":              never, // a new and empty one, which nobody reaches from outside
 		"POST /sites/{id}/databases/password":     always,
 		"POST /sites/{id}/databases/delete":       always,
-		"POST /sites/{id}/redis":                  never, // a new and empty one, which only the site reaches
-		"POST /sites/{id}/redis/apply":            never, // only what somebody has confirmed before
-		"POST /sites/{id}/redis/{name}":           never, // nothing that must stay is lost
+		"POST /sites/{id}/redis":                  asked, // if one that is there would lose jobs. A new one is empty, and only the site reaches it
+		"POST /sites/{id}/redis/apply":            asked, // only what somebody has confirmed before
+		"POST /sites/{id}/redis/{name}":           asked, // if jobs can be lost, which the site can do itself
 		"POST /sites/{id}/redis/{name}/remove":    always,
 		"POST /sites/{id}/cron":                   always,
 		"POST /sites/{id}/cron/apply":             asked, // only what somebody has confirmed before
@@ -713,10 +713,10 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/programs":               always,
 		"POST /sites/{id}/programs/apply":         sometimes, // if it starts what does not run
 		"POST /sites/{id}/program/{name}":         sometimes, // if it starts what does not run
-		"POST /sites/{id}/program/{name}/restart": sometimes, // if it does not run, otherwise the site can do that itself
+		"POST /sites/{id}/program/{name}/restart": sometimes, // if it does not run. Otherwise it only asks, and the site can do that itself
 		"POST /sites/{id}/program/{name}/delete":  always,
 		"POST /sites/{id}/ssh":                    always,
-		"POST /sites/{id}/ssh/apply":              never, // only what somebody has confirmed before
+		"POST /sites/{id}/ssh/apply":              asked, // but a code if it lets in a key that the server lacks
 		"POST /sites/{id}/ssh/{key}/delete":       always,
 		"POST /sites/{id}/ssh/unlisted/delete":    always,
 		"POST /sites/{id}/network/close":          sometimes, // only takes something away, unless what the server refuses now comes along
@@ -743,9 +743,9 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /php/extensions/add":                always, // every site of the version gets it, and is restarted
 		"POST /php/extensions/remove":             always,
 		"POST /firewall":                          always,
-		"POST /firewall/apply":                    never, // only what somebody has confirmed before
-		"POST /firewall/unlisted/delete":          never, // the same for one that is not in the list
-		"POST /firewall/{rule}/delete":            never, // closes a port, and never one of the server
+		"POST /firewall/apply":                    asked, // only what somebody has confirmed before
+		"POST /firewall/unlisted/delete":          asked, // the same for one that is not in the list
+		"POST /firewall/{rule}/delete":            asked, // closes a port, and never one of the server
 		"POST /account/password":                  never, // asks for the password and a code itself
 		"POST /account/passkeys":                  never, // asks for the password and a code itself, and never takes a passkey
 		"POST /account/passkeys/new":              never, // only takes the answer to what the one above has sent after the code

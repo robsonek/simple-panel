@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"encoding/hex"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,7 +24,8 @@ type Ufw struct {
 	// that without the comment.
 	Halves map[string]string
 
-	NoIPv6 bool // IPV6=no in its settings
+	Six    []string // the rules for IPv6 in their order, if that is not the one of Rules. Change sets it.
+	NoIPv6 bool     // IPV6=no in its settings
 
 	// Applications has the ports of applications by their name in a rule. The others have 22.
 	Applications map[string]string
@@ -92,77 +92,82 @@ func (u *Ufw) Change(args ...string) (found bool) {
 	if families = cmp.Or(families, whole); u.NoIPv6 {
 		families = strings.Trim(families, "6")
 	}
-	halves := maps.Clone(u.Halves)
-	if halves == nil {
-		halves = map[string]string{}
-	}
-	at := -1
-	var rules []string
-	for _, r := range u.Rules {
-		old, note := split(r)
-		had := u.families(r)
-		if about(r) != about(line) || remove && (old != text || comment != "" && note != comment) {
-			rules = append(rules, r)
-			continue
-		}
-		left := strings.Trim(had, families)
-		if at < 0 && left != had {
-			at = len(rules)
-		}
-		found = found || left != had
-		key := strings.TrimSpace(r)
-		if _, ok := halves[key]; !ok {
-			key = old
-		}
-		delete(halves, key)
+	// It has a list for each kind of address, with an order of its own.
+	four := slices.DeleteFunc(slices.Clone(u.Rules), func(r string) bool { return u.families(r) == "6" })
+	six := u.sixth()
+	change := func(list []string) []string {
+		i := slices.IndexFunc(list, func(r string) bool {
+			old, note := split(r)
+			return about(r) == about(line) && (!remove || old == text && (comment == "" || note == comment))
+		})
 		switch {
-		case left == "":
-		case !remove && join(old, note) == line: // both halves become one rule again
-			families += left
-		default:
-			if _, ok := u.Halves[key]; !ok {
-				key = strings.TrimSpace(r)
-			}
-			halves[key] = left
-			rules = append(rules, r)
-			if at == len(rules)-1 && left == "4" { // it prints the rules for IPv6 only after all others
-				at++
-			}
+		case i < 0 && remove:
+			return list
+		case i < 0:
+			return append(list, line)
+		}
+		if found = true; remove {
+			return slices.Delete(list, i, i+1)
+		}
+		list[i] = line
+		return list
+	}
+	if strings.Contains(families, "4") || families == "" {
+		four = change(four)
+	}
+	if strings.Contains(families, "6") {
+		six = change(six)
+	}
+	halves := map[string]string{}
+	has := func(list []string, r string) bool {
+		return slices.ContainsFunc(list, func(other string) bool { return strings.TrimSpace(other) == strings.TrimSpace(r) })
+	}
+	all := slices.Clone(four)
+	for _, r := range six {
+		if !has(four, r) { // it prints the rules for IPv6 only after all others
+			all = append(all, r)
 		}
 	}
-	u.Rules, u.Halves = rules, halves
-	if remove {
-		return found
-	}
-	if at < 0 {
-		at = len(rules)
-		if i := slices.IndexFunc(rules, func(r string) bool { return u.families(r) == "6" }); i >= 0 && families != "6" {
-			at = i
+	for _, r := range all {
+		old, _ := split(r)
+		if _, whole := Tuple(old); whole == "46" && !u.NoIPv6 && has(four, r) != has(six, r) {
+			halves[strings.TrimSpace(r)] = map[bool]string{true: "4", false: "6"}[has(four, r)]
 		}
 	}
-	if len(families) < len(whole) && !u.NoIPv6 {
-		halves[line] = families
+	u.Rules, u.Halves, u.Six = all, halves, six
+	return found || !remove
+}
+
+// sixth returns the rules for IPv6 in their order.
+func (u *Ufw) sixth() []string {
+	if u.Six != nil {
+		return slices.Clone(u.Six)
 	}
-	u.Rules = slices.Insert(rules, at, line)
-	return true
+	return slices.DeleteFunc(slices.Clone(u.Rules), func(r string) bool { return !strings.Contains(u.families(r), "6") })
+}
+
+// of returns the rules for one kind of address.
+func (u *Ufw) of(ipv6 bool) []string {
+	if ipv6 {
+		return u.sixth()
+	}
+	return slices.DeleteFunc(slices.Clone(u.Rules), func(r string) bool { return !strings.Contains(u.families(r), "4") })
 }
 
 // Files are those that ufw has below its root.
 func (u *Ufw) Files() map[string]string {
 	var files [2]strings.Builder
-	for _, r := range u.Rules {
-		text, comment := split(r)
-		tuple := u.tuple(text)
-		if tuple == "" {
-			continue
-		}
-		if comment != "" {
-			tuple += " comment=" + hex.EncodeToString([]byte(comment))
-		}
-		for i, any := range []string{"0.0.0.0/0", "::/0"} {
-			if strings.Contains(u.families(r), []string{"4", "6"}[i]) {
-				fmt.Fprintf(&files[i], "### tuple ### %s\n-A ufw-user-input ...\n", strings.ReplaceAll(tuple, "ANY", any))
+	for i, any := range []string{"0.0.0.0/0", "::/0"} {
+		for _, r := range u.of(i == 1) {
+			text, comment := split(r)
+			tuple := u.tuple(text)
+			if tuple == "" {
+				continue
 			}
+			if comment != "" {
+				tuple += " comment=" + hex.EncodeToString([]byte(comment))
+			}
+			fmt.Fprintf(&files[i], "### tuple ### %s\n-A ufw-user-input ...\n", strings.ReplaceAll(tuple, "ANY", any))
 		}
 	}
 	settings := "IPV6=yes\n"
@@ -194,20 +199,20 @@ func (u *Ufw) Write(t *testing.T, root string) {
 // Kernel is what "iptables -S ufw-user-input" prints, or ip6tables with ufw6-user-input. The
 // kernel lacks the rules whose text is in without.
 func (u *Ufw) Kernel(ipv6 bool, without map[string]bool) string {
-	chain, family, any := "ufw-user-input", "4", "0.0.0.0/0"
+	chain, any := "ufw-user-input", "0.0.0.0/0"
 	if ipv6 {
-		chain, family, any = "ufw6-user-input", "6", "::/0"
+		chain, any = "ufw6-user-input", "::/0"
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "-N %s\n", chain)
-	for _, rule := range u.Rules {
+	for _, rule := range u.of(ipv6) {
 		text, _ := split(rule)
 		tuple := u.tuple(text)
 		if tuple == "" {
 			continue
 		}
 		f := strings.Fields(strings.ReplaceAll(tuple, "ANY", any))
-		if without[text] || !strings.Contains(u.families(rule), family) || strings.HasPrefix(f[len(f)-1], "out") {
+		if without[text] || strings.HasPrefix(f[len(f)-1], "out") {
 			continue
 		}
 		action, _, _ := strings.Cut(f[0], "_")

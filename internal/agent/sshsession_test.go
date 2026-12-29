@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // bubblewrap mounts nothing on a link, and then no site could log in. So the script has to name the
@@ -31,7 +32,7 @@ func TestSSHSessionWithLinks(t *testing.T) {
 	program := func(name, text string) string {
 		path := filepath.Join(root, name)
 		// That is sh on Debian. The one of macOS forgets the arguments so far after "command exec".
-		if err := os.WriteFile(path, []byte("#!/bin/dash\n"+text+"\n"), 0o755); err != nil {
+		if err := sysruntest.WriteProgram(path, []byte("#!/bin/dash\n"+text+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return path

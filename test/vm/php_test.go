@@ -17,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // panelWithWeb installs the package on the prebaked VM and sets it up for sites,
@@ -164,7 +165,7 @@ func TestPHPUpgradeRestartsSites(t *testing.T) {
 		t.Fatal(err)
 	}
 	aptGet(t, "install", "--reinstall", "hostname")
-	if err := os.WriteFile("/usr/bin/simple-panel", []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	if err := sysruntest.WriteProgram("/usr/bin/simple-panel", []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	aptGet(t, "install", "--reinstall", "hostname")
@@ -245,7 +246,7 @@ func TestPHPRemovalThatHangs(t *testing.T) {
 		t.Fatal(err)
 	}
 	head, rest, _ := strings.Cut(string(data), "\n")
-	if err := os.WriteFile(script, []byte(head+"\nwhile [ -e "+hold+" ]; do sleep 1; done\n"+rest), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(script, []byte(head+"\nwhile [ -e "+hold+" ]; do sleep 1; done\n"+rest), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(hold, nil, 0o644); err != nil {
@@ -500,7 +501,7 @@ func TestPHPUpgradeWithAHangingPHP(t *testing.T) {
 	unit := fpmUnit(spec) + ".service"
 	pids := mainPIDs(t, unit, "nginx.service", "mariadb.service")
 
-	if err := os.WriteFile("/usr/sbin/php-fpm8.4.sp-test", []byte("#!/bin/sh\nexec sleep 1000\n"), 0o755); err != nil {
+	if err := sysruntest.WriteProgram("/usr/sbin/php-fpm8.4.sp-test", []byte("#!/bin/sh\nexec sleep 1000\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename("/usr/sbin/php-fpm8.4.sp-test", "/usr/sbin/php-fpm8.4"); err != nil {
