@@ -27,12 +27,14 @@ var ruleExceptions = map[string]string{
 	"scripts/install_test.go":     `pipes install.sh into bash, as "curl | sudo bash" does; no -c`,
 }
 
-// TestOnlySysrunStartsProcesses enforces two rules for every Go file in the
+// TestOnlySysrunStartsProcesses enforces these rules for every Go file in the
 // repo, whatever its build tags:
 //
 //   - only internal/sysrun starts processes; tests in test/vm may too,
 //   - nothing passes -c to a shell;
-//   - nothing but tests imports the test helper of this package.
+//   - nothing but tests imports the test helper of this package;
+//   - tests write programs with sysruntest.WriteProgram, or a start of them
+//     fails now and then.
 //
 // It is a safety net against mistakes and not a proof. It knows string literals
 // and names that are set to one within the same package. A shell goes unnoticed
@@ -88,6 +90,9 @@ func TestOnlySysrunStartsProcesses(t *testing.T) {
 				found = processStarts(file)
 			}
 			found = append(found, testHelpers(rel, file)...)
+			if strings.HasSuffix(rel, "_test.go") {
+				found = append(found, programWrites(file)...)
+			}
 			for _, v := range append(found, shellCommands(file, names)...) {
 				t.Errorf("%s: %s", fset.Position(v.pos), v.what)
 			}
@@ -106,6 +111,31 @@ func testHelpers(rel string, file *ast.File) (found []violation) {
 			found = append(found, violation{i.Pos(), "imports " + i.Path.Value + ", which is for tests"})
 		}
 	}
+	return found
+}
+
+// programWrites finds calls of os.WriteFile that make a file executable. It goes by the mode, so one that comes from a
+// variable is not found.
+func programWrites(file *ast.File) (found []violation) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 3 {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "WriteFile" {
+			return true
+		}
+		if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "os" {
+			return true
+		}
+		if mode, ok := call.Args[2].(*ast.BasicLit); ok {
+			if bits, err := strconv.ParseUint(mode.Value, 0, 32); err == nil && bits&0o111 != 0 {
+				found = append(found, violation{call.Pos(), "os.WriteFile writes a program, which has to be sysruntest.WriteProgram"})
+			}
+		}
+		return true
+	})
 	return found
 }
 
@@ -341,6 +371,8 @@ func TestRuleChecksNoticeViolations(t *testing.T) {
 		`func g() { var c Cmd; c.Path = "/bin/sh" }`,
 		`var x = "ExecStart=/bin/sh ` + c + ` true"`,
 		`var x = "sh -e ` + c + ` true"`,
+		`import "os"; var x = os.WriteFile(p, []byte("#!/bin/true"), 0o755)`,
+		`import "os"; var x = os.WriteFile(p, nil, 0700)`,
 	}
 	good := []string{
 		`import "os"; var f = os.Getpid`,
@@ -352,6 +384,8 @@ func TestRuleChecksNoticeViolations(t *testing.T) {
 		`var x = Cmd{Path: "/usr/bin/tar", Args: args}`,
 		`var x = run(ctx, "/usr/sbin/useradd", []string{"-s", "/bin/bash", "` + c + `", comment})`,
 		`var x = "crash -course"`,
+		`import "os"; var x = os.WriteFile(p, nil, 0o644)`,
+		`var x = sysruntest.WriteProgram(p, nil, 0o755)`,
 	}
 	check := func(src string) string {
 		file, err := parser.ParseFile(token.NewFileSet(), "x.go", "package x; "+src, parser.SkipObjectResolution)
@@ -359,6 +393,7 @@ func TestRuleChecksNoticeViolations(t *testing.T) {
 			t.Fatalf("%s: %v", src, err)
 		}
 		found := append(processStarts(file), shellCommands(file, stringValues(map[string]*ast.File{"x.go": file}))...)
+		found = append(found, programWrites(file)...)
 		return fmt.Sprint(found)
 	}
 	for _, src := range bad {

@@ -256,7 +256,7 @@ func TestAnOldPortOfSSH(t *testing.T) {
 	p.finish(store.JobSucceeded, "")
 	page = p.get("/firewall")
 	wantText(t, "not taken over", page, "22/tcp Open for now", "the next setup will close it", "Apply the rules again")
-	if strings.Contains(page.text(), "by a rule that the panel has not made") {
+	if strings.Contains(page.text(), "Opened by a rule that the panel has not made") {
 		t.Error("the rule is shown as that of somebody else")
 	}
 	p.state.Rules = inOrder(serverRule(t, "ufw allow 22/tcp", true))
@@ -290,6 +290,7 @@ func TestDeleteAFirewallRule(t *testing.T) {
 	p := newFirewallPanel(t)
 	p.add("port", "3000")
 	p.finish(store.JobSucceeded, "")
+	p.state.Rules = inOrder(serverRule(t, "ufw allow 3000/tcp", true), serverRule(t, "ufw allow 3001/tcp", true))
 	path := fmt.Sprintf("/firewall/%d/delete", p.rules().Rules[0].ID)
 	old := p.get("/firewall")
 	p.add("port", "3001")
@@ -297,7 +298,11 @@ func TestDeleteAFirewallRule(t *testing.T) {
 	if res := p.change(old, path); res.StatusCode != 409 || len(p.rules().Rules) != 2 {
 		t.Errorf("an old page: %d", res.StatusCode)
 	}
-	if res := p.change(p.get("/firewall"), path); res.StatusCode != 303 || len(p.rules().Rules) != 1 || p.rules().Apply.Title != "Close port 3000/tcp to everybody" {
+	res := p.change(p.get("/firewall"), path)
+	if wantText(t, "the question", res, "This closes port 3000/tcp to everybody. A program called node listens on this port."); len(p.rules().Rules) != 2 {
+		t.Error("the rule is gone before anybody has confirmed that")
+	}
+	if res := p.agree(res); res.StatusCode != 303 || len(p.rules().Rules) != 1 || p.rules().Apply.Title != "Close port 3000/tcp to everybody" {
 		t.Errorf("%d %+v", res.StatusCode, p.rules().Apply)
 	}
 	if res := p.post(path, firewallVersionField, fmt.Sprint(p.rules().Version())); res.StatusCode != 404 {
@@ -319,8 +324,8 @@ func TestFirewallPageTellsTheTruth(t *testing.T) {
 	}
 	p.state.Fixed[0].Open = false
 	page := p.get("/firewall")
-	wantText(t, "changed by hand", page, "Not on the server", "by a rule that the panel has not made", "ufw allow 3009/tcp", "Not open to everybody", "Apply the rules again")
-	if res := p.change(page, "/firewall/apply"); res.StatusCode != 303 || p.rules().Apply.Title != "Apply the firewall rules" {
+	wantText(t, "changed by hand", page, "Not on the server", "Opened by a rule that the panel has not made", "ufw allow 3009/tcp", "Not open to everybody", "Apply the rules again")
+	if res := p.agree(p.change(page, "/firewall/apply")); res.StatusCode != 303 || p.rules().Apply.Title != "Apply the firewall rules" {
 		t.Errorf("apply: %d %+v", res.StatusCode, p.rules().Apply)
 	}
 	p.finish(store.JobFailed, "ufw has refused a rule")
@@ -366,7 +371,7 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 	own := serverRule(t, "ufw allow 3005/tcp", true)
 	p.state.Rules = inOrder(serverRule(t, "ufw deny 3005", false), own)
 	page := p.get("/firewall")
-	wantText(t, "behind a deny", page, "3005/tcp Closed", "A rule that the panel has not made keeps this port closed: ufw deny 3005")
+	wantText(t, "behind a deny", page, "3005/tcp Closed", "Kept closed by a rule that the panel has not made: ufw deny 3005")
 	if strings.Contains(page.text(), "Apply the rules again") {
 		t.Error("the page offers what does not help")
 	}
@@ -377,7 +382,7 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 
 	p.state.Rules = inOrder(serverRule(t, "ufw deny in on eth0", false), own)
 	wantText(t, "a rule that says too much", p.get("/firewall"), "3005/tcp Not certain", "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
-	wantText(t, "the question", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
+	wantText(t, "the question", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "It is not certain whether another rule keeps the port closed: ufw deny in on eth0")
 	// IPv6 has an order of its own.
 	p.state.IPv6 = true
 	p.add("port", "3006", "source", "2001:db8::7")
@@ -439,7 +444,7 @@ func TestRulesThatAreNotInTheListAreDeletedOneByOne(t *testing.T) {
 	if res := p.post("/firewall/unlisted/delete", "firewall_version", form.Get("firewall_version"), "port", "1234", "proto", "tcp"); res.StatusCode != 409 {
 		t.Errorf("another rule: %d", res.StatusCode)
 	}
-	if res := p.post("/firewall/unlisted/delete", "firewall_version", form.Get("firewall_version"), "port", "9000", "proto", "tcp", "source", "192.0.2.0/24"); res.StatusCode != 303 {
+	if res := p.post("/firewall/unlisted/delete", "firewall_version", form.Get("firewall_version"), "port", "9000", "proto", "tcp", "source", "192.0.2.0/24"); !strings.Contains(res.text(), "This closes port 9000/tcp to 192.0.2.0/24.") || p.agree(res).StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
 	jobs, err := p.Store.RecentJobs(t.Context(), 1)
@@ -469,7 +474,7 @@ func TestThePageSaysWhichPortsTheNextChangeCloses(t *testing.T) {
 	p.finish(store.JobSucceeded, "")
 	p.state.Rules = inOrder(serverRule(t, "ufw allow 3000/tcp", true), serverRule(t, "ufw allow 9000/tcp", true))
 	rule := p.rules().Rules[0]
-	p.change(p.get("/firewall"), fmt.Sprintf("/firewall/%d/delete", rule.ID))
+	p.agree(p.change(p.get("/firewall"), fmt.Sprintf("/firewall/%d/delete", rule.ID)))
 	p.finish(store.JobFailed, "no")
 	page := p.get("/firewall")
 	wantText(t, "firewall", page, "Not in your list", "9000/tcp", "The next change of the firewall, whatever it is about, also closes: 3000/tcp to everybody")

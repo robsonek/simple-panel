@@ -18,6 +18,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // pausing has a program with its script, which systemd would run, and the command for it, in a directory of its own.
@@ -112,12 +113,15 @@ func (p *pausing) write(name, content string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		p.t.Fatal(err)
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o755)
+	err := sysruntest.WithoutForks(func() error { // some of them are programs, see sysruntest.WriteProgram
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o755)
+		if err != nil {
+			return err
+		}
+		_, err = f.WriteString(content)
+		return errors.Join(err, f.Truncate(int64(len(content))), f.Close())
+	})
 	if err != nil {
-		p.t.Fatal(err)
-	}
-	_, err = f.WriteString(content)
-	if err := errors.Join(err, f.Truncate(int64(len(content))), f.Close()); err != nil {
 		p.t.Fatal(err)
 	}
 }

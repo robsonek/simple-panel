@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // The program that mail() starts, with the mail server that the server has.
@@ -45,7 +46,7 @@ func TestSendmailOfASite(t *testing.T) {
 			}
 			write := func(name, data string, mode os.FileMode) string {
 				path := filepath.Join(dir, name)
-				if err := os.WriteFile(path, []byte(data), 0o755); err != nil {
+				if err := sysruntest.WriteProgram(path, []byte(data), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Chmod(path, mode); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"slices"
@@ -23,6 +24,7 @@ type firewallServer struct {
 	*server
 	rules    []string          // as "ufw show added" prints them, without "ufw "
 	halves   map[string]string // see firewalltest.Ufw
+	last     *firewalltest.Ufw // after the last change, for the order of the rules for IPv6
 	noIPv6   bool
 	active   bool
 	incoming string
@@ -44,9 +46,12 @@ var setupRules = []string{
 	"allow 8443/tcp comment 'simple-panel: panel'",
 }
 
+// newFirewallPorts is what sshd -T prints about the ports of a new server.
+const newFirewallPorts = "listenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"
+
 func newFirewall(t *testing.T) *firewallServer {
 	t.Helper()
-	s := &firewallServer{server: newServer(t), rules: slices.Clone(setupRules), active: true, incoming: "deny", socket: "ActiveState=inactive\n", mainPID: 650, sshPorts: "listenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"}
+	s := &firewallServer{server: newServer(t), rules: slices.Clone(setupRules), active: true, incoming: "deny", socket: "ActiveState=inactive\n", mainPID: 650, sshPorts: newFirewallPorts}
 	s.write(ufwProgram, "")
 	s.write("/proc/net/tcp", "")
 	s.server.ufw = s.ufw
@@ -100,7 +105,7 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 	if !u.Change(args...) {
 		return sysrun.Result{Stdout: "Could not delete non-existent rule\n"}, nil
 	}
-	s.halves, s.rules = u.Halves, nil
+	s.halves, s.rules, s.last = u.Halves, nil, u
 	for _, rule := range u.Rules {
 		s.rules = append(s.rules, strings.TrimPrefix(rule, "ufw "))
 	}
@@ -113,6 +118,9 @@ func (s *firewallServer) stored() *firewalltest.Ufw {
 	for _, rule := range s.rules {
 		u.Rules = append(u.Rules, "ufw "+rule)
 	}
+	if s.last != nil && slices.Equal(u.Rules, s.last.Rules) && maps.Equal(u.Halves, s.last.Halves) {
+		u.Six = s.last.Six
+	}
 	return u
 }
 
@@ -124,7 +132,7 @@ func (s *firewallServer) applyRules(rules ...api.FirewallRule) (string, error) {
 		s.t.Fatal(err)
 	}
 	for _, e := range state.Rules {
-		if e.Own && e.Rule != nil {
+		if e.Own && e.Rule != nil && !slices.ContainsFunc(req.Remove, e.Is) { // two halves can be the same rule
 			req.Remove = append(req.Remove, *e.Rule)
 		}
 	}
@@ -441,6 +449,88 @@ func TestFirewallMendsHalvesOfRules(t *testing.T) {
 			t.Errorf("%s: %d changes the second time, %v", name, s.changes, err)
 		}
 	}
+}
+
+// Somebody has changed one half of a rule of the panel. The other one, which is as it should be, must not stand for both.
+func TestFirewallMendsAHalfThatWasChanged(t *testing.T) {
+	const mine = " 3000/tcp comment 'simple-panel rule'"
+	for _, action := range []string{"deny", "reject", "limit"} {
+		for changed, whole := range map[string]string{"4": "6", "6": "4"} {
+			s := newFirewall(t)
+			s.rules = append(s.rules, action+mine, "allow"+mine)
+			s.halves = map[string]string{"ufw " + action + mine: changed, "ufw allow" + mine: whole}
+			log, err := s.applyRules(rule(t, "3000", "tcp", "", ""))
+			if err != nil || strings.Contains(log, "not made") {
+				t.Errorf("%s for %s: %v %s", action, changed, err, log)
+			}
+			if s.wantAdded(action+" for "+changed, "allow"+mine); len(s.halves) > 0 || s.changes != 1 {
+				t.Errorf("%s for %s: %d changes, halves %q", action, changed, s.changes, s.halves)
+			}
+			if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err != nil || s.changes != 1 {
+				t.Errorf("%s for %s: %d changes the second time, %v", action, changed, s.changes, err)
+			}
+		}
+	}
+
+	// SSH moves to the port. Only the half that lets somebody in goes on as a rule of the setup.
+	s := newFirewall(t)
+	s.rules = append(s.rules, "deny"+mine, "allow"+mine)
+	s.halves = map[string]string{"ufw deny" + mine: "4", "ufw allow" + mine: "6"}
+	s.sshPorts += "listenaddress 0.0.0.0:3000\nlistenaddress [::]:3000\n"
+	if _, err := s.applyRules(); err != nil {
+		t.Error(err)
+	}
+	s.wantAdded("a port of SSH", "deny"+mine, "allow 3000/tcp comment 'simple-panel: SSH'")
+}
+
+// Each half goes on logging as somebody has set it, whatever else the panel mends.
+func TestFirewallLeavesTheLogOfEachHalf(t *testing.T) {
+	const left = " 3000/tcp comment 'simple-panel: SSH'"
+	mine := func(note string) string {
+		return " 3000/tcp comment '" + strings.TrimSuffix("simple-panel rule: "+note, ": ") + "'"
+	}
+	for name, tt := range map[string]struct {
+		four, six  string // the halves, "" for one that is missing
+		want       []string
+		wantHalves int
+		changes    int
+	}{
+		"as they should be":     {"allow log" + mine(""), "allow log-all" + mine(""), []string{"allow log" + mine(""), "allow log-all" + mine("")}, 2, 0},
+		"one is closed":         {"deny log" + mine(""), "allow log-all" + mine(""), []string{"allow log" + mine(""), "allow log-all" + mine("")}, 2, 1},
+		"the other is limited":  {"allow log" + mine(""), "limit" + mine(""), []string{"allow log" + mine(""), "allow" + mine("")}, 2, 1},
+		"both are closed":       {"deny log" + mine(""), "reject log-all" + mine(""), []string{"allow log" + mine(""), "allow log-all" + mine("")}, 2, 2},
+		"both have an old note": {"allow log" + mine("old"), "allow log-all" + mine("old"), []string{"allow log" + mine(""), "allow log-all" + mine("")}, 2, 2},
+		"the same log":          {"deny log" + mine(""), "allow log" + mine("old"), []string{"allow log" + mine("")}, 0, 1},
+		"one is missing":        {"", "allow log-all" + mine(""), []string{"allow log-all" + mine("")}, 0, 1},
+		"one is left by SSH":    {"allow log" + left, "allow log-all" + mine(""), []string{"allow log" + mine(""), "allow log-all" + mine("")}, 2, 1},
+	} {
+		s := newFirewall(t)
+		s.halves = map[string]string{}
+		for half, line := range map[string]string{"4": tt.four, "6": tt.six} {
+			if line != "" {
+				s.halves["ufw "+line] = half
+			}
+		}
+		s.rules = append(s.rules, slices.DeleteFunc([]string{tt.four, tt.six}, func(line string) bool { return line == "" })...)
+		for range 2 { // the second time, nothing is left to do
+			if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			if s.wantAdded(name, tt.want...); len(s.halves) != tt.wantHalves || s.changes != tt.changes {
+				t.Errorf("%s: %d changes, want %d; halves %q", name, s.changes, tt.changes, s.halves)
+			}
+		}
+	}
+
+	// SSH moves to the port, and both halves go on as rules of the setup.
+	s := newFirewall(t)
+	s.rules = append(s.rules, "allow log"+mine(""), "allow log-all"+mine(""))
+	s.halves = map[string]string{"ufw allow log" + mine(""): "4", "ufw allow log-all" + mine(""): "6"}
+	s.sshPorts += "listenaddress 0.0.0.0:3000\nlistenaddress [::]:3000\n"
+	if _, err := s.applyRules(); err != nil {
+		t.Error(err)
+	}
+	s.wantAdded("a port of SSH", "allow log"+left, "allow log-all"+left)
 }
 
 func (s *firewallServer) present() api.FirewallStatus {
