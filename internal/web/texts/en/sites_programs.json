@@ -55,16 +55,16 @@
   "until": "until {until} at the latest",
   "memory": "{size} of memory",
   "crashes": {
-    "one": "It has ended with an error once.",
-    "other": "It has ended with an error {n} times."
+    "one": "It has ended with an error once since the server has started, or since somebody has restarted or changed it here.",
+    "other": "It has ended with an error {n} times since the server has started, or since somebody has restarted or changed it here."
   },
   "crashes_when": {
-    "one": "It has ended with an error once. It is not known when that was.",
-    "other": "It has ended with an error {n} times. It is not known when the last time was."
+    "one": "It has ended with an error once since the server has started, or since somebody has restarted or changed it here. It is not known when that was.",
+    "other": "It has ended with an error {n} times since the server has started, or since somebody has restarted or changed it here. It is not known when the last time was."
   },
   "crashes_last": {
-    "one": "It has ended with an error once, {time}, {how}.",
-    "other": "It has ended with an error {n} times, the last time {time}, {how}."
+    "one": "It has ended with an error once since the server has started, or since somebody has restarted or changed it here: {time}, {how}.",
+    "other": "It has ended with an error {n} times since the server has started, or since somebody has restarted or changed it here, the last time {time}, {how}."
   },
   "last_end": "Its last end was {time}, {how}.",
   "by_kill": "by SIGKILL, which happens when it takes too much memory",
