@@ -351,6 +351,8 @@ func changeOf(wanted api.Program, found *api.ProgramStatus, site store.Site) str
 		return "is started again, which finishes its last change." + command
 	case found.Unfinished && begins:
 		return "is stopped, which finishes its last change. It starts once the site is enabled." + command
+	case found.Unfinished && atWork(found):
+		return "is stopped, which finishes its last change.\n" + inQuestion(texts.Of("sites_programs.ask_present"))
 	case found.Unfinished:
 		return "is stopped, which finishes its last change."
 	case begins:

@@ -1359,6 +1359,7 @@ func TestTheQuestionForAllProgramsNamesTheWork(t *testing.T) {
 		"another time":               {func(one *api.ProgramStatus) { one.StopMinutes = 99 }, false},
 		"not finished":               {func(one *api.ProgramStatus) { one.Unfinished = true }, true},
 		"not finished, and stopped":  {func(one *api.ProgramStatus) { one.Unfinished, one.State = true, api.ProgramOff }, false},
+		"off, but still at work":     {func(one *api.ProgramStatus) { one.Unfinished, one.Enabled = true, false }, true},
 		"still on, to be turned off": {nil, true},
 	} {
 		p := newProgramsPanel(t)
@@ -1370,6 +1371,12 @@ func TestTheQuestionForAllProgramsNamesTheWork(t *testing.T) {
 			p.finish(store.JobFailed, "x")
 		} else {
 			p.tell(func() { tt.change(&p.state[0]) })
+		}
+		if off := p.state[0].Program; name == "off, but still at work" { // which the panel wants as well
+			if _, err := p.Store.ChangeProgram(t.Context(), site.ID, p.programs(site).Version(), off, "x", 0, p.time); err != nil {
+				t.Fatal(err)
+			}
+			p.finish(store.JobSucceeded, "")
 		}
 		question := p.change(p.get(path), path+"/apply")
 		if !question.isQuestion() || strings.Contains(question.text(), cut) != tt.says {
