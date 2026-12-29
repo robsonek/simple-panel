@@ -10,7 +10,7 @@
   "disk_full_soon": "se un disco sarà presto pieno",
   "this_disk_full_soon": "se il disco con {path} sarà presto pieno",
   "disks_not_yet": "L’agente si è appena avviato e non ha ancora controllato i dischi.",
-  "disks_not_since": "Ultimo controllo dei dischi da parte dell’agente: {time}.",
+  "disks_not_since": "L’agente non controlla i dischi dal giorno {time}.",
   "disk_was_silent": "Non ha risposto all’ultimo controllo dell’agente, oppure è nuovo. L’agente controlla di nuovo entro dieci minuti.",
   "load_and_memory": "il carico, la memoria e se il server deve essere riavviato",
   "since_when": "da quando il server è in funzione",

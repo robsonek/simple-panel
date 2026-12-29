@@ -30,7 +30,7 @@
   "enough_long_ones": {"one": "Può essere in corso al massimo {n} operazione che può durare a lungo.", "many": "Possono essere in corso insieme al massimo {n} operazioni che possono durare a lungo.", "other": "Possono essere in corso insieme al massimo {n} operazioni che possono durare a lungo."},
   "go_to_page": "Vai alla pagina {page}",
   "go_to_site": "Vai al sito {domain}",
-  "go_to_tab": "Vai alla scheda {tab} del sito {domain}",
+  "go_to_tab": "Scheda {tab} di {domain}",
   "go_to_backups": "Vai ai backup del sito {domain}",
   "go_to_program": "Vai al programma {name}",
   "show_output": "Mostra l’output"

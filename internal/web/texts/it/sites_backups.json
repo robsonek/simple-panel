@@ -6,7 +6,7 @@
   "saved": "Salvato",
   "other_problem": "Lì l’ultimo backup di tutto ha avuto un altro problema: {reason}",
   "none_yet": "Ancora nessun backup",
-  "how_long": "Per quanto tempo vengono conservati",
+  "how_long": "Conservazione",
   "with_all": "Il backup di tutti i siti viene eseguito insieme, vedi [Backup](backups).",
   "run_now": "Esegui ora il backup",
   "restore": "Ripristina",

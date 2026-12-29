@@ -108,7 +108,7 @@
   "nobody_without_key": "Senza questa chiave nessuno può leggere un backup. Conservala in un luogo diverso da questo server.",
   "keep_key": "Il setup l’ha mostrata una volta. Se nessuno l’ha annotata, recuperala finché questo server funziona:",
   "remote_key": "La destinazione remota ha la stessa chiave, a meno che non fosse quella di un server precedente:",
-  "how_long": "Per quanto tempo vengono conservati",
+  "how_long": "Conservazione",
   "kept_beyond": "{days}, poi uno per ogni settimana o mese: {times}",
   "days": {"one": "{n} giorno", "many": "{n} giorni", "other": "{n} giorni"},
   "weeks": {"one": "{n} settimana", "many": "{n} settimane", "other": "{n} settimane"},

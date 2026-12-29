@@ -38,7 +38,7 @@
   "zone_help": "come fare, in una nuova scheda",
   "disk": "Disco {path}",
   "disk_with": "Disco con {path}",
-  "what_is_on_it": "che cosa contiene",
+  "what_is_on_it": "contenuto",
   "restart_server": "Riavvia il server",
   "no_restart": "Al momento il server non può essere riavviato da qui.",
   "restart_again": "Il server potrà essere riavviato di nuovo da qui a partire dal giorno {time}.",

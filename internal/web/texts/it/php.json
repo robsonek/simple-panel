@@ -68,5 +68,5 @@
   "pdf_unknown": "Non si sa se Ghostscript sia su questo server. Se c’è, ImageMagick lo esegue per i file PDF caricati dai visitatori, ed è un altro programma con una lunga storia di falle.",
   "reads_pdf": "Ghostscript è installato su questo server, e ImageMagick lo esegue per i file PDF caricati dai visitatori. È un altro programma con una lunga storia di falle. Se non serve a nient’altro, rimuovilo sul server: `sudo apt remove ghostscript`",
   "no_pdf": "Qui non può leggere i file PDF, perché servirebbe Ghostscript, un altro programma con una lunga storia di falle.",
-  "maybe_update": "Se è in attesa un aggiornamento di questa versione, può essere installato anche quello."
+  "maybe_update": "Se è in attesa un aggiornamento di questa versione, potrebbe essere installato anche quello."
 }
