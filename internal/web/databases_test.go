@@ -941,9 +941,9 @@ func TestTheDatabasesTabInAnotherLanguage(t *testing.T) {
 			pages = append(pages, page)
 		}
 		for _, page := range pages {
-			// What the agent and package ident say is English in every language.
+			// What the agent says is English in every language.
 			values := []string{"gone", "shop_u", "shop", "blog_u", "blog", "a_example_2", "a_example", "localhost", "MariaDB", "PHP", "SSH", "SFTP", "KB", "db_", "a.example", dbPassword,
-				"The database a_example already exists.", noName("!"), noName("")}
+				"The database a_example already exists."}
 			if found := englishOn(page, values...); len(found) > 0 {
 				t.Errorf("%s: %d, in English: %q", name, page.StatusCode, found)
 			}
@@ -952,12 +952,6 @@ func TestTheDatabasesTabInAnotherLanguage(t *testing.T) {
 	if refused < 100 {
 		t.Errorf("only %d forms were answered", refused)
 	}
-}
-
-// noName is what is wrong with a name.
-func noName(name string) string {
-	_, err := ident.ParseDBName(name)
-	return sentence(err)
 }
 
 func answered(err error) func(rpc.Progress) (any, error) {

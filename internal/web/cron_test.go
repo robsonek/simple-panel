@@ -323,7 +323,7 @@ func TestAddACronJob(t *testing.T) {
 		{"bad schedule", "", "61 * * * *", "true", "schedule", "not a valid"},
 		{"no command", "@daily", "", "  ", "command", "Enter a command"},
 		{"two lines", "@daily", "", "true\nrm -rf /", "command", "one line"},
-		{"too long", "@daily", "", long, "command", "4096"},
+		{"too long", "@daily", "", long, "command", "4,096"},
 	} {
 		res := p.change(page, path, "preset", tt.preset, "schedule", tt.schedule, "command", tt.command)
 		if res.StatusCode != 422 || !strings.Contains(res.errorAt(tt.field), tt.want) {

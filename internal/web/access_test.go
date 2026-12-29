@@ -151,7 +151,7 @@ func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
 	before, jobs := p.site(), p.jobs()
 	settings := sitePath(before) + "/settings"
 	res := p.change(p.get(settings), settings, "aliases", "shop.example")
-	if res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /shop to https://shop.example/shop cannot stay: it leads to itself. Change it on the tab Access first.") {
+	if res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /shop to https://shop.example/shop cannot stay. It leads to itself. Change it on the tab Access first.") {
 		t.Errorf("%d %q", res.StatusCode, res.errorAt("aliases"))
 	}
 	if res.form(settings).Get("aliases") != "shop.example" {
@@ -164,7 +164,7 @@ func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
 		t.Fatal(res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
-	if res := p.change(p.get(settings), settings, "aliases", "shop.example"); res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /new to /old cannot stay: it closes a circle: /new, /old, /new.") {
+	if res := p.change(p.get(settings), settings, "aliases", "shop.example"); res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /new to /old cannot stay. It closes a circle: /new, /old, /new.") {
 		t.Errorf("a circle: %d %q", res.StatusCode, res.errorAt("aliases"))
 	}
 	if res := p.save(p.get(p.path), "redirects", "/old https://shop.example/new"); res.StatusCode != 303 {

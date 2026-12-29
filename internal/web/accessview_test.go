@@ -360,7 +360,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 				t.Errorf("%s %d: %d", name, i, page.StatusCode)
 			}
 		}
-		for _, form := range [][]string{{""}, {"", "blocked", "0.0.0.0/0"}, {"", "blocked", clientIP}, {"", "blocked", "192.0.2.0/23"}, {"", "redirects", "/x"}, {"", "cloudflare_only", "on"},
+		for _, form := range [][]string{{""}, {"", "blocked", "0.0.0.0/0"}, {"", "blocked", clientIP}, {"", "blocked", "192.0.2.0/23"}, {"", "blocked", "0.0.0.0/1 128.0.0.0/1"}, {"", "redirects", "/x"}, {"", "redirects", "/old /new 303"}, {"", "redirects", "/old http://-/"}, {"", "blocked", "x"}, {"", "cloudflare_only", "on"},
 			{"/password"}, {"/password", "user", "robot", "password", ""}, {"/password", "user", "robot", "password", sitePassword}, {"/password", "user", "robot", "password", sitePassword, codeField, ""},
 			{"/password/delete"}} {
 			for _, version := range []string{p.version(), "99"} {
@@ -382,11 +382,8 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 				_, after, _ = strings.Cut(after, "</div>")
 				content = before + after
 			}
-			// What the rules for an address, a redirect and a name say is the same everywhere in the panel, and English.
-			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
-				if !slices.ContainsFunc(found, func(text string) bool { return strings.Contains(text, "user name must have") }) || len(found) > 1 {
-					t.Errorf("%s, in English: %q", name, found)
-				}
+			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set", "old", "new", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare", "IPv4"); content == "" || len(found) > 0 {
+				t.Errorf("%s, in English: %q", name, found)
 			}
 		}
 	}

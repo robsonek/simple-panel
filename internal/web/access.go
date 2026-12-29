@@ -100,7 +100,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 		if f.Errors[api.FieldRedirects] == nil {
 			reason := texts.Of("sites_access.redirect_parts")
 			if err != nil {
-				reason = texts.OnlyEnglish(sentence(err))
+				reason = ruleText(err)
 			}
 			f.Errors[api.FieldRedirects] = texts.Of("sites_access.line", "line", line, "reason", reason)
 		}
@@ -127,7 +127,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 	for word := range strings.FieldsFuncSeq(f.Blocked, func(r rune) bool { return unicode.IsSpace(r) || r == ',' || r == ';' }) {
 		network, err := ident.ParseNetwork(word)
 		if err != nil {
-			f.Errors[api.FieldBlocked] = texts.OnlyEnglish(sentence(err))
+			f.Errors[api.FieldBlocked] = ruleText(err)
 			if errors.Is(err, ident.ErrEverybody) {
 				f.Errors[api.FieldBlocked] = texts.Of("sites_access.blocks_all", "network", word)
 			}
@@ -143,7 +143,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 		refuseLine(lines[err.Index], err.Reason)
 	}
 	if err := (api.AccessSpec{BlockedIPs: access.BlockedIPs}).Check(names); err != nil && f.Errors[api.FieldBlocked] == nil {
-		f.Errors[api.FieldBlocked] = texts.OnlyEnglish(sentence(err.Reason))
+		f.Errors[api.FieldBlocked] = ruleText(err.Reason)
 	}
 	spec.Access = access
 	return len(f.Errors) == 0
@@ -495,7 +495,7 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 	}
 	tab.PasswordError = map[string]texts.Text{}
 	if err := api.CheckSiteUser(tab.User); err != nil {
-		tab.PasswordError["user"] = texts.OnlyEnglish(sentence(err))
+		tab.PasswordError["user"] = ruleText(err)
 	}
 	switch {
 	case password == "" && site.Spec.Access.BasicAuth != nil:
@@ -503,7 +503,7 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 		tab.PasswordError["password"] = texts.Of("sites_access.password_missing")
 	default:
 		if err := api.CheckSitePassword(password); err != nil {
-			tab.PasswordError["password"] = texts.OnlyEnglish(sentence(err))
+			tab.PasswordError["password"] = ruleText(err)
 		} else if len(tab.PasswordError) > 0 {
 			tab.PasswordError["password"] = passwordAgain
 		}
