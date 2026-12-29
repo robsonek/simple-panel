@@ -163,8 +163,31 @@ func (p firewallPlan) rest() (lines []string) {
 	add(len(unlimited) > 0, func() texts.Text { return texts.Of("firewall.ask_also_unlimited", "ports", unlimited) })
 	add(len(closes) > 0, func() texts.Text { return texts.Of("firewall.ask_also_closes", "ports", closes) })
 	add(len(refused) > 0, func() texts.Text { return texts.Of("firewall.ask_refused", "ports", refused) })
+	limits := p.slowedBy()
+	add(len(limits) > 0, func() texts.Text { return texts.Of("firewall.ask_slower", "rules", limits) })
 	add(p.takesAway(), func() texts.Text { return texts.Of("firewall.ask_lockout") })
 	return lines
+}
+
+// slowedBy names the rules that let somebody in only so often afterwards who gets in as often as he likes now.
+func (p firewallPlan) slowedBy() []texts.Text {
+	var slowed []reach.Span
+	done := map[string]bool{}
+	for _, rule := range append(slices.Clone(p.Added), p.Removed...) {
+		if name := portName(rule); !done[name] {
+			done[name] = true
+			slowed = append(slowed, slices.DeleteFunc(slices.Clone(p.spansOf(rule)), func(span reach.Span) bool { return !span.Slows() })...)
+		}
+	}
+	return p.limitsOf(slowed)
+}
+
+// limitsOf names the rules that let somebody of these in only so often.
+func (p firewallPlan) limitsOf(spans []reach.Span) []texts.Text {
+	certain, perhaps := p.rulesOf(spans, func(span reach.Span) []int {
+		return slices.DeleteFunc(slices.Clone(span.By), func(i int) bool { return p.After.Rules[i].Action != "limit" })
+	})
+	return append(certain, perhaps...)
 }
 
 // openingQuestion says what it means to add a rule to the list.
@@ -203,6 +226,9 @@ func openingQuestion(state api.FirewallStatus, problem error, list store.Firewal
 	if len(perhaps) > 0 {
 		first = append(first, texts.Of("firewall.ask_maybe_closed", "rules", perhaps))
 	}
+	if limits := plan.limitsOf(inside); on && len(limits) > 0 {
+		first = append(first, texts.Of("firewall.ask_open_limited", "rules", limits))
+	}
 	lines := []string{inQuestion(append(first, serviceOn(state, known, rule))...)}
 	switch {
 	case !known:
@@ -224,12 +250,10 @@ func closingQuestion(state api.FirewallStatus, problem error, list store.Firewal
 	inside, _ := plan.sides(rule)
 	var first []texts.Text
 	if closes := !known || slices.ContainsFunc(inside, reach.Span.Loses); !closes {
-		if rule.From == nil {
-			first = append(first, texts.Of("firewall.ask_delete_to_all", "port", port))
-		} else {
-			first = append(first, texts.Of("firewall.ask_delete_to", "port", port, "from", networkName(*rule.From)))
-		}
-		first = append(first, plan.whyNothingCloses(rule, inside))
+		first = append(first, deletesRule(rule), plan.whyNothingCloses(rule, inside))
+	} else if fixed, ok := fixedPortOf(state, rule); ok {
+		against, perhaps := plan.rulesOf(inside, keepsOut)
+		first = append(first, deletesRule(rule), texts.Of("firewall.ask_fixed_against", "purpose", purposeOf(fixed), "rules", append(against, perhaps...)))
 	} else {
 		var others, perhaps []texts.Text
 		if known {
@@ -253,6 +277,13 @@ func closingQuestion(state api.FirewallStatus, problem error, list store.Firewal
 		}
 	}
 	return strings.Join(append([]string{inQuestion(append(first, serviceOn(state, known, rule))...)}, plan.rest()...), "\n")
+}
+
+func deletesRule(rule api.FirewallRule) texts.Text {
+	if rule.From == nil {
+		return texts.Of("firewall.ask_delete_to_all", "port", portName(rule))
+	}
+	return texts.Of("firewall.ask_delete_to", "port", portName(rule), "from", networkName(*rule.From))
 }
 
 // whyNothingCloses says why nobody whom a rule is for loses anything if it is deleted.

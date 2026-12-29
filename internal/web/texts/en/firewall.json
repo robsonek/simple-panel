@@ -84,5 +84,8 @@
   "changed_to_limit": "Somebody has limited on the server how often one can connect. The next change takes that limit away.",
   "others_too": "Others get in as well, because of another rule: {rules}",
   "others_perhaps": "Others may get in as well, because of another rule: {rules}",
-  "ask_not_for": "But whom another rule keeps out stays out: {rules}."
+  "ask_not_for": "But whom another rule keeps out stays out: {rules}.",
+  "ask_fixed_against": "This server itself uses the port ({purpose}), but another rule may keep somebody out then: {rules}.",
+  "ask_slower": "Some get in less often afterwards, because another rule limits how often one can connect: {rules}.",
+  "ask_open_limited": "Another rule limits how often one can connect there: {rules}."
 }
