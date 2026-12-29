@@ -288,7 +288,7 @@ func readID(r *http.Request, question texts.Text) string {
 
 // questionPart is a paragraph of a question, or a list.
 type questionPart struct {
-	Text   string
+	Line   texts.QuestionLine
 	Points texts.Question
 }
 
@@ -296,7 +296,7 @@ type questionPart struct {
 func questionParts(asked texts.Question) (parts []questionPart) {
 	for _, line := range asked {
 		if !line.Point {
-			parts = append(parts, questionPart{Text: line.Text})
+			parts = append(parts, questionPart{Line: line})
 			continue
 		}
 		if len(parts) == 0 || parts[len(parts)-1].Points == nil {

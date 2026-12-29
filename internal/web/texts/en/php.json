@@ -66,7 +66,7 @@
   "all_get_it": "All sites with this version get it, also in their cron jobs, programs and SSH sessions: {sites}.",
   "none_gets_it": "No site uses PHP {version} right now. Those that use it later have the extension from the start.",
   "all_lose_it": "All sites with this version lose it, and pages, cron jobs and programs that need it show errors from then on: {sites}.",
-  "none_loses_it": "No site uses PHP {version} right now. Its settings stay.",
+  "none_loses_it": "No site uses PHP {version} right now. The settings of the extension stay.",
   "restarts": "Their PHP is restarted one after the other, each only if it would start again. What a site is answering at that moment has up to 10 seconds to end. Programs of these sites may first finish what they are doing.",
   "imagick_risk": "ImageMagick reads hundreds of formats, and security holes are found in it again and again. A site that accepts uploads gives them to it, so add it only if a site needs it.",
   "holes": "Security holes are found in it again and again, so take care if a site accepts uploads.",

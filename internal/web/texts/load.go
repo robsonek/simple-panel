@@ -393,8 +393,8 @@ func loadLanguage(files fs.FS, dir, only string) (*Language, error) {
 		}
 	}
 	for _, file := range list {
-		if file.Name() == notesFile && dir != source {
-			continue
+		if file.Name() == notesFile && dir != source || strings.HasPrefix(file.Name(), ".") {
+			continue // the second is of an editor or the system, or what an interrupted "make language" has left
 		}
 		if only != "" && file.Name() != only {
 			continue

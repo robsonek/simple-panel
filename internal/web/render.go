@@ -94,7 +94,8 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"language":       func() string { return language.Tag },
 		"direction":      func() string { return language.Direction },
 		"jobTitle":       jobTitle,
-		"comma":          language.Comma,    // between names of which each is a link of its own
+		"comma":          language.Comma, // between names of which each is a link of its own
+		"semicolons":     texts.Semicolons,
 		"english":        texts.OnlyEnglish, // for {{say}}: what no language changes, such as a message of the agent
 		"static":         static.url,
 		"docs":           documentation().Address,
@@ -138,6 +139,7 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"readField":      func() string { return readField },
 		"passkeyField":   func() string { return confirmPasskeyField },
 		"question":       questionParts,
+		"asked":          func(lines []texts.Text) (texts.Question, error) { return language.Question(texts.Lines(lines...)) },
 	}).ParseFS(files, sharedTemplates...))
 
 	all := pages{}

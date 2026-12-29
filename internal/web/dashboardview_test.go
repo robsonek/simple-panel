@@ -357,7 +357,7 @@ func TestTheSameTroubleOfManySitesIsSaidOnce(t *testing.T) {
 	home := p.get("/")
 	bars := barsOn(home)
 	if len(bars) != 2 || !strings.HasPrefix(bars[0], "PHP of 2 sites does not run. s00.example , s01.example Show each of them PHP of s00.example does not run. As long as that is so, the site shows only errors. Go to the server") ||
-		!strings.HasPrefix(bars[1], "The certificates of 7 sites have expired. s00.example , s01.example , s02.example , s03.example , s04.example , 2 others Show each of them The certificate of s00.example has expired. Browsers warn everybody who opens it. Go to the certificate") {
+		!strings.HasPrefix(bars[1], "The certificates of 7 sites have expired. s00.example , s01.example , s02.example , s03.example , s04.example , 2 others Show each of them The certificate of s00.example has expired. Browsers warn everybody who opens this address. Go to the certificate") {
 		t.Errorf("%q", bars)
 	}
 	for i, site := range sites[:7] { // each leads to its place, also those that are folded

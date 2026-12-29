@@ -659,7 +659,7 @@ func checkTheNameStays(t *testing.T, spec api.SiteSpec) {
 		return len(got) == 1 && strings.HasPrefix(got[0], "name: ") && strings.Contains(got[0], "a program of the user "+spec.User.String()+" has the name")
 	})
 	out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput()
-	if !strings.Contains(string(out), "A site can hear what this server starts") || !strings.Contains(string(out), "turn that site off in the panel") {
+	if !strings.Contains(string(out), "A site can learn what this server starts") || !strings.Contains(string(out), "turn that site off in the panel") {
 		t.Errorf("the status: %s", out)
 	}
 }

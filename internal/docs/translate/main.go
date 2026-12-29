@@ -76,7 +76,7 @@ func (c *command) run(tag string) error {
 		return nil
 	}
 	c.report(language, progress)
-	if len(done) > 0 {
+	if done != nil {
 		if slices.ContainsFunc(progress.Wrong, func(m *docs.Mistake) bool { return slices.Contains(done, m.File) }) {
 			return errors.New("nothing was noted, because this has to be right first, see above")
 		}
@@ -103,12 +103,16 @@ func writeNotes(dir string, notes []byte) error {
 // pages returns the files that are named with or without ".md". "all" are only those that nobody has noted yet: whoever notes a page
 // again whose English one has changed has to name it, or this would hide each change that nobody has looked at.
 func (c *command) pages(files fs.FS, language *texts.Language) (pages []string, err error) {
+	if c.done == "" {
+		return nil, nil
+	}
+	pages = []string{}
 	if c.done == "all" {
 		before, err := docs.Look(files, language, nil)
 		if err != nil {
 			return nil, err
 		}
-		return before.Unnoted, nil
+		return append(pages, before.Unnoted...), nil
 	}
 	for name := range strings.FieldsSeq(c.done) {
 		file := strings.TrimSuffix(name, ".md") + ".md"

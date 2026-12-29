@@ -1702,7 +1702,7 @@ func TestASingleFileIsNamed(t *testing.T) {
 	const path, line = "/etc/nginx/nginx.conf", "Match User x: PasswordAuthentication yes"
 	files := status.Problem{Key: "files-changed", Level: status.Warning, Names: []string{path}, Title: "Files of the panel were changed or deleted by hand", Text: "The panel leaves them like that: " + path + "."}
 	ssh := status.Problem{Key: "ssh-exceptions", Level: status.Warning, Names: []string{line}, Title: "SSH on this server makes exceptions", Text: "Remove these lines: " + line}
-	guard := status.Problem{Key: "kernel-guard", Level: status.Warning, Names: []string{"start"}, Title: "Sites were not kept from everything", Text: "x"}
+	guard := status.Problem{Key: "kernel-guard", Level: status.Warning, Names: []string{"start"}, Title: "Sites may not have been kept from all that they should", Text: "x"}
 	w := newWalk(t)
 	w.quiet(5, with(files, ssh, guard))
 	w.quiet(1, with(append(slices.Clone(all), files, ssh, guard)...))

@@ -83,6 +83,8 @@ The page **Account**, behind your name at the top, says how many recovery codes 
 
 To change the password, choose **Change** beside it. Your other sessions are signed out then, and your passkeys stay.
 
+The panel and its documentation are in English and Polish, in the one that your browser asks for, and in English if it asks for neither. To always have the same one with your account, choose **Change** beside **Language**. The page for the sign-in goes by the browser in any case, and messages of the server, logs of jobs and mails are always in English.
+
 A new password also ends a copy of the session that you are in. A browser that was closed without signing out counts as another session for up to an hour. If there is one that you cannot explain, somebody may have been signed in as you, who had your password and a code, or one of your passkeys. A new password ends his session but takes no passkey away, so do what [A passkey that you do not know](#a-passkey-that-you-do-not-know) says.
 
 Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session could give himself an account that stays.

@@ -16,7 +16,7 @@
   "has_ended": "Job ended: {status}.",
 
   "log": "Log",
-  "time_zone": "Time zone",
+  "time_zone": "Time zone:",
   "utc": "UTC",
   "nothing_yet": "Nothing yet.",
   "nothing_logged": "Nothing was logged.",
