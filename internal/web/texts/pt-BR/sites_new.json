@@ -11,9 +11,9 @@
   "files_static": "Os visitantes veem o diretório `{dir}`",
   "gets": "O que ele recebe",
   "what_it_gets": "O site recebe um certificado autoassinado, sobre o qual os navegadores mostram um aviso, e um do Let's Encrypt automaticamente assim que os registros DNS dele apontarem para este servidor.",
-  "closed": "A rede dele é fechada: ele acessa a internet, os bancos de dados dele e os sites neste servidor, e o que mais precisar aqui você permite na aba Rede dele. [Mais sobre isso](more)",
+  "closed": "A rede dele é fechada: ele acessa a internet, os bancos de dados dele e os sites neste servidor, e aquilo de que mais precisar aqui você permite na aba Rede dele. [Mais sobre isso](more)",
   "closed_proxy": "A aplicação por trás de um proxy reverso não faz parte do site e não é restringida por isso.",
-  "cannot_close": "{why} Por isso, um novo site fica aberto: ele acessa tudo neste servidor e nas redes privadas dele, e quem invadir o site também. Isso exige um código. Para tê-lo fechado desde o início, peça antes o reparo disso. O painel tenta de novo automaticamente a cada poucos minutos, então espere um pouco depois de um reparo e recarregue esta página.",
+  "cannot_close": "{why} Por isso, um novo site fica aberto: ele acessa tudo neste servidor e nas redes privadas dele, e quem invadir o site também. Isso exige um código. Para tê-lo fechado desde o início, faça antes com que isso seja reparado. O painel tenta de novo automaticamente a cada poucos minutos, então espere um pouco depois de um reparo e recarregue esta página.",
   "create": "Criar o site",
   "cancel": "Cancelar",
 
@@ -35,7 +35,7 @@
   "ask_not_closable": "{why} Até isso ser reparado, o site não pode ser adotado.",
   "ask_open": "Por isso, a rede do site {site} fica aberta: o site, e quem o invadir, acessa tudo neste servidor e nas redes privadas dele, também as aplicações por trás de outros sites, sem passar pelas senhas delas.",
   "ask_open_also": "Por isso, a rede do site {site} fica então aberta, mesmo que estivesse fechada: o site, e quem o invadir, acessa tudo neste servidor e nas redes privadas dele, também as aplicações por trás de outros sites, sem passar pelas senhas delas.",
-  "ask_network_not_known": "Não se sabe o que ele acessa na rede agora. A rede dele fica então fechada: o que ele precisa neste servidor ou em uma rede privada, além dos bancos de dados dele e dos sites, você permite na aba Rede dele.",
+  "ask_network_not_known": "Não se sabe o que ele acessa na rede agora. A rede dele fica então fechada: aquilo de que ele precisa neste servidor ou em uma rede privada, além dos bancos de dados dele e dos sites, você permite na aba Rede dele.",
   "ask_closed": "A rede do site fica fechada.",
   "network_closed": "a rede dele está {network}.",
   "network_open": "a rede dele está {network}: o site, e quem o invadir, acessa tudo neste servidor e nas redes privadas dele, também as aplicações por trás de outros sites, sem passar pelas senhas delas. Você pode fechá-la depois na aba Rede dele."

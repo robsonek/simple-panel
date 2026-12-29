@@ -142,7 +142,7 @@
   "minutes_hint_finishing": "Durante esse tempo, o programa pode continuar o que está fazendo antes de ser reiniciado ou parado. O que não estiver pronto até lá é interrompido. De 1 a {most}. Quando o servidor reinicia, ele tem no máximo 10. Ele está terminando o trabalho neste momento: outro tempo só vale a partir da próxima vez que ele precisar terminar.",
   "runs": "Ativado",
   "runs_hint": "Sem isso, o programa termina o trabalho e fica parado.",
-  "newcode": "Reiniciá-lo quando há código novo",
+  "newcode": "Reiniciar quando há código novo",
   "newcode_hint": "Um programa do seu projeto precisa iniciar de novo depois de um deploy e depois de uma atualização do PHP. Só retire a marca para um que não tem nada a ver com o projeto: ele continua durante isso e não recebe nada do que é novo até alguém reiniciá-lo.",
 
   "no_name": "Digite um nome.",

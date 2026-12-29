@@ -35,5 +35,5 @@
   "shared": "Para o sistema, estas contas são o site: elas podem fazer o que ele pode, e nada mais, e os arquivos dele pertencem a elas. Enquanto for assim, o site não pode ser excluído nem restaurado: {names}. Como alterar isso está na documentação, na parte sobre configurações próprias.",
   "and_more": {"one": "{names} e mais {n}", "many": "{names} e mais {n}", "other": "{names} e mais {n}"},
   "mails_title": "Você não recebe e-mail quando algo dá errado",
-  "mails": "Nesse caso, você só fica sabendo de um disco cheio ou de um backup que falta pela visão geral. O comando pergunta por uma caixa de e-mail e envia uma mensagem de teste."
+  "mails": "Nesse caso, só a visão geral mostra um disco cheio ou um backup que falta. O comando pergunta por uma caixa de e-mail e envia uma mensagem de teste."
 }

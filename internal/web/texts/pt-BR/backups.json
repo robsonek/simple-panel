@@ -145,7 +145,7 @@
   "new_server_deletes_nothing": "O novo servidor não exclui nenhum dos backups antigos até você dizer por quanto tempo mantê-los.",
 
   "ask_fewer": "O backup de tudo passa a ser feito {every} em vez de {now}.",
-  "ask_unknown": "O backup de tudo passa a ser feito {every} a partir de então. {why} Por isso, não se sabe com que frequência ele é feito agora.",
+  "ask_unknown": "O backup de tudo passa a ser feito {every}. {why} Por isso, não se sabe com que frequência ele é feito agora.",
   "ask_loss": {
     "one": "O que foi alterado desde o último backup não pode ser restaurado depois de uma falha. Podem ser as alterações de até {n} hora.",
     "many": "O que foi alterado desde o último backup não pode ser restaurado depois de uma falha. Podem ser as alterações de até {n} de horas.",

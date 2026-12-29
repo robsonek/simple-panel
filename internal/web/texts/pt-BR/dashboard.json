@@ -83,7 +83,7 @@
 
   "this_server": "Este servidor",
   "load_and_disks": "Carga, discos",
-  "load_before": "{load} em 15 minutos",
+  "load_before": "{load} nos últimos 15 minutos",
   "disk_used": "{percent} de {total} em uso",
   "firewall": "Firewall",
   "firewall_look": "{state}, mas [nem tudo está como de costume](firewall)",

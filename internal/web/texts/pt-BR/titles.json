@@ -4,7 +4,7 @@
   "access_password_remove": "Remover a senha do site {site}",
   "backup_all": "Fazer backup de tudo",
   "backup_site": "Fazer backup do site {site}",
-  "take_over_restored": "Adotar as configurações do site {site} do backup dele",
+  "take_over_restored": "Adotar do backup as configurações do site {site}",
   "take_over_settings": "Adotar as configurações do site {site}, que já estava no servidor",
   "take_over": "Adotar o site {site}, que já está no servidor",
   "restore_both": "Restaurar os arquivos e bancos de dados do site {site} com o backup {backup} de {time}",

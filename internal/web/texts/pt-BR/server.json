@@ -4,7 +4,7 @@
   "not_known_yet": "Ainda não se sabe",
 
   "what_to_do": "O que fazer",
-  "nginx_goes_on": "Os sites continuam no ar até a próxima vez que o nginx iniciar. Então ninguém conseguiria acessá-los, nem este painel.",
+  "nginx_goes_on": "Os sites continuam no ar até a próxima vez que o nginx iniciar. Depois disso, ninguém conseguiria acessá-los, nem a este painel.",
   "correct_first": "Corrija antes o erro nos arquivos dele: até lá, ele não consegue iniciar.",
   "half_installed": "O que precisa destes pacotes pode não funcionar: {names}.",
   "versions_differ": "Até que uma instalação interrompida seja terminada, nada mais pode ser instalado, nem mesmo atualizações de segurança.",
@@ -44,7 +44,7 @@
   "what_is_on_it": "o que há nele",
   "restart_server": "Reiniciar o servidor",
   "no_restart": "No momento, o servidor não pode ser reiniciado aqui.",
-  "restart_again": "O servidor pode ser reiniciado aqui novamente em {time}.",
+  "restart_again": "O servidor pode ser reiniciado aqui novamente a partir de {time}.",
 
   "services": "Serviços",
   "running": "Em execução",
@@ -177,7 +177,7 @@
   "writing_already": "Um arquivo já está sendo gravado. Tente novamente quando isso terminar.",
   "no_answer_not_restarted": "{problem} Por isso, o servidor não foi reiniciado.",
   "has_restarted": "O servidor reiniciou desde que você abriu esta página, por isso não foi reiniciado de novo.",
-  "has_just_started": "O servidor acabou de iniciar, por isso não foi reiniciado. O painel pode fazer isso novamente em {time}. Até lá, execute no servidor: `sudo systemctl reboot`",
+  "has_just_started": "O servidor acabou de iniciar, por isso não foi reiniciado. O painel pode fazer isso novamente a partir de {time}. Até lá, execute no servidor: `sudo systemctl reboot`",
   "server_restarting_already": "O servidor já está sendo reiniciado.",
   "ask_restart_nginx": "Isso reinicia o nginx. Todos os sites e este painel ficam inacessíveis por um momento, e os downloads em andamento são interrompidos.",
   "ask_restart_mariadb": "Isso reinicia o MariaDB. Todos os bancos de dados ficam fora do ar por alguns segundos, em um servidor muito ocupado por mais tempo. Até lá, os sites que precisam de um mostram erros.",

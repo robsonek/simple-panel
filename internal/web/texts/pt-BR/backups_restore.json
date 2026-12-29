@@ -17,7 +17,7 @@
   "earlier_one": "O servidor ainda não tem este site, mas há backups de um anterior com este nome. Um backup desses traz tudo daquele de volta: os arquivos e bancos de dados, as configurações, as tarefas cron, os programas e as chaves SSH. Isso toma o lugar do que o painel lista para o novo.",
   "not_created": "O servidor ainda não tem este site, por isso não há nada de que fazer backup nem nada para restaurar.",
   "lost": "O servidor não tem mais este site. Um backup traz tudo dele de volta: os arquivos e bancos de dados, as configurações, as tarefas cron, os programas e as chaves SSH. Isso toma o lugar do que o painel ainda lista para ele.",
-  "lost_no_backup": "O servidor não tem mais este site, e não há nenhum backup dele, por isso ele não pode ser restaurado. Em Configurações, você também pode excluí-lo aqui.",
+  "lost_no_backup": "O servidor não tem mais este site, e não há nenhum backup dele, por isso ele não pode ser restaurado. Em Configurações, você pode excluí-lo também aqui no painel.",
   "job_runs": "Uma operação deste site ainda não terminou.",
   "restore_runs": "Uma restauração deste site está em execução. Esta página mostra quando ela terminar.",
   "restore_not_ended": "Uma restauração deste site ainda não terminou.",

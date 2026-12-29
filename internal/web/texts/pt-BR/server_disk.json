@@ -13,7 +13,7 @@
   "nothing_counted": "O painel não conta nada do que está neste disco. Leia [como descobrir o que ocupa mais espaço](find).",
   "more_grown": {"one": "e {n} outro", "many": "e {n} de outros", "other": "e {n} outros"},
   "disable": "Se ninguém sabe por que um site cresce, desative-o na aba Configurações dele até que alguém saiba. Os visitantes veem então um erro, os arquivos permanecem, e os programas dele são encerrados.",
-  "open": "Ainda não se sabe de tudo se cresceu. Isso está sendo contado, o que geralmente leva algumas horas.",
+  "open": "De algumas coisas ainda não se sabe se cresceram. Isso está sendo contado, o que geralmente leva algumas horas.",
   "unsure": "Não contado por inteiro, por isso ninguém sabe dizer se cresce: {names}.",
   "unsure_and_more": {
     "one": "Não contado por inteiro, por isso ninguém sabe dizer se cresce: {names} e {n} outro.",

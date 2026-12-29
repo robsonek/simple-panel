@@ -45,7 +45,7 @@
     "other": "Outro pode ser adicionado quando ele tiver menos de {n}."
   },
   "database_name": "Nome do banco de dados",
-  "user_name": "Nome do usuário",
+  "user_name": "Nome de usuário",
   "password_next": "A próxima página mostra a senha, uma única vez. Se ela não chegar, escolha **Nova senha**.",
   "next_connections": {
     "one": "Com mais um banco de dados, cada usuário de um banco de dados aqui só pode ter {n} conexão ao mesmo tempo.",
