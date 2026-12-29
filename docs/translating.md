@@ -8,11 +8,12 @@ This page is for people who want to have the panel in another language. You need
 2. Run `make language TAG=de` with the tag of your language. That makes the directory `internal/web/texts/de` with the file `language.json`. If the command says that there is no rule for the language, see [Plurals](#plurals).
 3. Fill in `language.json`, see [Names, dates and lists](#names-dates-and-lists).
 4. Translate the files in `internal/web/texts/en` one by one, into files of the same name in the directory of your language. `common.json`, `layout.json` and `login.json` are a good beginning, because their words are on many pages. The names on the left stay as they are, and so does the order.
-5. Run `make language TAG=de` again as often as you like. It names what is missing and what is wrong, and says how much is done.
-6. Look at the pages, see [Looking at the result](#looking-at-the-result).
-7. Send what you have as a pull request. That is the only way in: every translation is read before it becomes part of the program. A part of a language is welcome as well, because nobody sees it as long as `finished` is `no`.
+5. When a file is done, run `make language TAG=de DONE=login`, or `DONE="login account"` for several, or `DONE=all` for everything that has no note yet. That notes in `translated.json` which English texts yours were made from. Never write into that file yourself. A text without a note is shown in English.
+6. Run `make language TAG=de` as often as you like. It names what is missing, what is wrong and what is not noted, and says how much is done.
+7. Look at the pages, see [Looking at the result](#looking-at-the-result).
+8. Send what you have as a pull request. That is the only way in: every translation is read before it becomes part of the program. A part of a language is welcome as well, because nobody sees it as long as `finished` is `no`.
 
-The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosing-language-tags): `de`, or `pt-BR` if the language of one country is meant, and `zh-Hans`, `zh-Hant`, `sr-Latn` or `sr-Cyrl` if it is written in two scripts. A browser that asks for `de-AT` gets `de`, and one that asks for `zh-TW` gets `zh-Hant`.
+The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosing-language-tags): `de`, or `pt-BR` if the language of one country is meant, and `zh-Hans`, `zh-Hant`, `sr-Latn` or `sr-Cyrl` if it is written in two scripts. A browser that asks for `de-AT` gets `de`, and one that asks for `zh-TW` gets `zh-Hant`. If browsers ask for your language by another tag than the one that you give, `make language` names the right one.
 
 ## What a text can have
 
@@ -23,7 +24,7 @@ The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosi
 | `` `sudo reboot` `` | A command, a path or a setting. It is never translated. |
 | `[the page Jobs](jobs)` | A link. Translate the words between `[` and `]`, and keep what is between `(` and `)`. |
 
-A translation has the same values, links and commands as the English text, or `make language` says what differs. There is no HTML, and no text begins or ends with a space. Bold text can be left out or added.
+A translation has the same values, links and commands as the English text, or `make language` says what differs. There is no HTML, no text begins or ends with a space, and none has two spaces in a row. Signs that nobody sees are refused, but for the two that join or part letters, as Persian needs them. Bold text can be left out or added.
 
 Translate the meaning and not the words, and write as briefly as the English text does. Questions before something is changed or deleted need the most care: somebody confirms exactly what they say. If the English text is unclear or wrong, say so in an issue.
 
@@ -35,7 +36,7 @@ A text that depends on a number has a form for each kind of number that the lang
 "backups": {"one": "{n} backup", "other": "{n} backups"}
 ```
 
-Your language can have others, by the [rules of Unicode](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html), and `make language` names them. Polish has four, for 1, 2, 5 and fractions:
+Your language can have others, by the [rules of Unicode](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html), and `make language` names them. Polish has four, for 1, 2, 5 and fractions:
 
 ```json
 "backups": {"one": "{n} kopia", "few": "{n} kopie", "many": "{n} kopii", "other": "{n} kopii"}
@@ -43,7 +44,7 @@ Your language can have others, by the [rules of Unicode](https://www.unicode.org
 
 Write all of them, also one that is only for fractions, and one that looks like another. `{n}` may be missing in a form for one single number ("a backup"), or in all forms.
 
-The rules are in `internal/web/texts/plurals.go`. If yours is not there, add it, with the examples of Unicode in `plurals_test.go`, or ask for it in an issue.
+The rules are in `internal/web/texts/plurals.go`. If yours is not there, add it, with the examples of the same release of Unicode's rules in `plurals_test.go`, or ask for it in an issue.
 
 ## Names, dates and lists
 
@@ -54,7 +55,7 @@ The rules are in `internal/web/texts/plurals.go`. If yours is not there, add it,
 | `name` | How the language calls itself: "Deutsch", not "German". |
 | `direction` | `ltr`, or `rtl` if it is written from right to left. |
 | `finished` | `no` until the whole language is there and somebody has looked at it, and then `yes`. |
-| `months` | Twelve months, separated by spaces, short and in the form that they have in a date. If your language writes them as numbers, `1 2 3 4 5 6 7 8 9 10 11 12`. |
+| `months` | Twelve months, with one space between them, short and in the form that they have in a date. If your language writes them as numbers, `1 2 3 4 5 6 7 8 9 10 11 12`. |
 | `day`, `time`, `lately` | The forms of a date, in any order: `{year}年{month}月{day}日`. In `time`, keep the word UTC: the browser writes its own time zone there. |
 | `and` | The end of a list: "a, b and c". |
 | `comma`, `semicolon` | What stands between the other things of a list. |
@@ -82,7 +83,9 @@ The language is then in the list on the page **Account**, as "not finished", and
 
 ## When the panel changes
 
-A new text of the panel is missing in every translation at first. A test then fails for each language that is finished, so whoever adds the text adds it there as well, or asks for help in the pull request.
+A new text of the panel is missing in every translation at first, and one that has changed may say something else than its translation. The panel then shows it in English, because nobody may confirm something that is not what happens. `make language TAG=de` names both. Translate them, or see that your text still fits, and then note it: `make language TAG=de DONE=backups.next`, with the name of the file and of the text, or `DONE=backups` for a whole file. `DONE=all` does not note such a text, because somebody has to have looked at it.
+
+A test fails for each finished language as long as one of its texts is missing or behind. So whoever changes a text changes it there as well, or asks for help in the pull request.
 
 ## The documentation
 
