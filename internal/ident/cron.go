@@ -100,60 +100,96 @@ func (c CronExpr) Fields() []string {
 // 30th of February, and if it falls on a day on which the clocks change: cron
 // then makes up for some skipped times and does not repeat others.
 func (c CronExpr) Next(t time.Time) (time.Time, bool) {
+	next, changes, ok := c.search(t, cronDays, false)
+	return next, ok && !changes
+}
+
+// DueBy returns the first minute after t and not after until at which cron starts a job with this schedule, in the time zone
+// of t. Days on which the clocks change are left out, because of them nobody can say it.
+func (c CronExpr) DueBy(t, until time.Time) (time.Time, bool) {
+	if !until.After(t) {
+		return time.Time{}, false
+	}
+	days := cronDays
+	if between := until.Sub(t) / (24 * time.Hour); between < cronDays-2 {
+		days = int(between) + 2 // both ends can be in the middle of a day
+	}
+	next, _, ok := c.search(t, days, true)
+	return next, ok && !next.After(until)
+}
+
+// cronDays is how far search goes at most. A 29th of February is at most eight years away.
+const cronDays = 9 * 366
+
+// search goes through the days of the calendar from that of t on, at most so many, and never by a time that came out of the
+// one before: where the clocks change at midnight, such a time can lead back to the day that it has come from. It ends at a day
+// on which the clocks change and the job may start, and says so, or leaves these days out.
+func (c CronExpr) search(t time.Time, days int, leaveOut bool) (next time.Time, changes, ok bool) {
 	fields := c.Fields()
 	if len(fields) != len(cronFields) {
-		return time.Time{}, false
+		return time.Time{}, false, false
 	}
 	var sets [5]uint64 // bit n is set if the value n matches
 	for i, field := range fields {
 		sets[i] = cronSet(field, cronFields[i].min, cronFields[i].max)
 	}
-	minutes, hours, days, months, weekdays := sets[0], sets[1], sets[2], sets[3], sets[4]
+	minutes, hours, inDays, months, weekdays := sets[0], sets[1], sets[2], sets[3], sets[4]
 	weekdays |= weekdays >> 7 // 7 is Sunday, as 0 is
 	// Like cron: if both kinds of day are restricted, either is enough.
 	either := !strings.HasPrefix(fields[2], "*") && !strings.HasPrefix(fields[4], "*")
 	has := func(set uint64, n int) bool { return set&(1<<n) != 0 }
 	year, month, day := t.Date()
-	// A 29th of February is at most eight years away.
-	for i := range 9 * 366 {
-		date := time.Date(year, month, day+i, 12, 0, 0, 0, t.Location())
+	for i := range days {
+		date := time.Date(year, month, day+i, 12, 0, 0, 0, time.UTC) // the day alone counts
 		y, m, d := date.Date()
-		inMonth, inWeek := has(days, d), has(weekdays, int(date.Weekday()))
+		inMonth, inWeek := has(inDays, d), has(weekdays, int(date.Weekday()))
 		if !has(months, int(m)) || either && !inMonth && !inWeek || !either && !(inMonth && inWeek) {
 			continue
 		}
-		if clocksChange(y, m, d, t.Location()) {
-			// Unless it is today and every time of the job is over.
-			now := -1
-			if i == 0 {
-				now = t.Hour()*60 + t.Minute()
-			}
-			for minuteOfDay := now + 1; minuteOfDay < 24*60; minuteOfDay++ {
-				if has(hours, minuteOfDay/60) && has(minutes, minuteOfDay%60) {
-					return time.Time{}, false
-				}
-			}
+		change := clocksChange(y, m, d, t.Location())
+		if change && leaveOut {
 			continue
 		}
-		for hour := range 24 {
-			for minute := range 60 {
-				if !has(hours, hour) || !has(minutes, minute) {
-					continue
-				}
-				if next := time.Date(y, m, d, hour, minute, 0, 0, t.Location()); next.After(t) {
-					return next, true
-				}
+		over := -1 // the minute of this day that is over
+		if i == 0 {
+			over = t.Hour()*60 + t.Minute()
+		}
+		for minute := over + 1; minute < 24*60; minute++ {
+			if !has(hours, minute/60) || !has(minutes, minute%60) {
+				continue
 			}
+			return time.Date(y, m, d, minute/60, minute%60, 0, 0, t.Location()), change, true
 		}
 	}
-	return time.Time{}, false
+	return time.Time{}, false, false
 }
 
-// clocksChange reports whether the offset from UTC changes during a day.
+// clocksChange reports whether a time of a day is left out or comes twice in a time zone.
 func clocksChange(year int, month time.Month, day int, loc *time.Location) bool {
-	_, before := time.Date(year, month, day, 0, 0, 0, 0, loc).Zone()
-	_, after := time.Date(year, month, day+1, 0, 0, 0, 0, loc).Zone()
-	return before != after
+	noon := time.Date(year, month, day, 12, 0, 0, 0, loc)
+	if y, m, d := noon.Date(); y != year || m != month || d != day {
+		return true // the zone has left out all of it
+	}
+	begin := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	// What a clock on the wall shows, as if that was UTC.
+	wall := func(t, offset time.Time) time.Time {
+		_, seconds := offset.In(loc).Zone()
+		return t.Add(time.Duration(seconds) * time.Second)
+	}
+	from, until := noon.ZoneBounds()
+	for _, change := range []time.Time{from, until} {
+		if change.IsZero() {
+			continue
+		}
+		before, after := wall(change, change.Add(-time.Nanosecond)), wall(change, change)
+		if after.Before(before) {
+			before, after = after, before // these times come twice, and otherwise none of them comes
+		}
+		if before.Before(after) && before.Before(begin.AddDate(0, 0, 1)) && after.After(begin) {
+			return true
+		}
+	}
+	return false
 }
 
 // cronSet returns the values that a valid field matches.

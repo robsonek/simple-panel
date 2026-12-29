@@ -420,6 +420,27 @@ func TestTroublesOfASite(t *testing.T) {
 	}
 }
 
+// A job that has never left a record is not said to have run, whatever else is said about it.
+func TestTheResultsOfCronJobsInTheReport(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(job *api.CronJobStatus, now time.Time)
+		want   string
+	}{
+		"in order":              {func(*api.CronJobStatus, time.Time) {}, "succeeded"},
+		"due, and no record":    {func(job *api.CronJobStatus, now time.Time) { job.Last, job.Missed = nil, now.Add(-time.Hour) }, "never"},
+		"due":                   {func(job *api.CronJobStatus, now time.Time) { job.Missed = now.Add(-time.Hour) }, "succeeded"},
+		"due before":            {func(job *api.CronJobStatus, now time.Time) { job.Before = now.Add(-time.Hour) }, "succeeded"},
+		"nobody could look":     {func(job *api.CronJobStatus, _ time.Time) { job.Looked = false }, "succeeded"},
+		"systemd has a problem": {func(job *api.CronJobStatus, _ time.Time) { job.Problem = "x" }, "no result"},
+	} {
+		p := newFullSitePanel(t)
+		tt.change(&p.cron.Jobs[0], p.time)
+		if r := p.siteReport(p.site.Spec.Domain, false); len(r.Sites) != 1 || len(r.Sites[0].CronJobs) != 1 || r.Sites[0].CronJobs[0].Result != tt.want {
+			t.Errorf("%s: %+v, want %s", name, r.Sites, tt.want)
+		}
+	}
+}
+
 // What is not known is said, with null in its place, and is never taken for a trouble or for none.
 func TestWhatIsNotKnownAboutASite(t *testing.T) {
 	for op, field := range map[string]string{

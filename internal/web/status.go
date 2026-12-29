@@ -707,6 +707,9 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 		if state == nil || !wanted.Enabled {
 			continue
 		}
+		if !state.Looked && job.Result != status.CronRunning {
+			h.skip(name, "whether the cron job "+job.Schedule+" of "+name+" has missed a start", "The last run was cut off, or cron does not run, or the server does not say it.", "cron-stopped")
+		}
 		title := func(what string) string { return "The cron job " + job.Schedule + " of " + name + " " + what }
 		number := []string{strconv.FormatInt(job.ID, 10)}
 		if state.Problem != "" {

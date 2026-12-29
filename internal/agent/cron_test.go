@@ -641,11 +641,33 @@ func TestACronJobThatWasDueAndHasNotRun(t *testing.T) {
 		overlap            bool
 		cron, written, now string // since when cron runs, when the jobs were written, and the time
 		run                string // the record of the last one
-		missed             string
-		unknown            bool
+		missed, before     string
+		zone               string
+		unknown, disabled  bool
 		change             func(s *server)
 	}{
-		"in time":           {schedule: "@daily", run: `{"Start":"2026-12-23T00:00:01Z","End":"2026-12-23T00:00:09Z"}`, missed: none},
+		"in time": {schedule: "@daily", run: `{"Start":"2026-12-23T00:00:01Z","End":"2026-12-23T00:00:09Z"}`, missed: none},
+		"running, may overlap": {schedule: "0 * * * *", overlap: true, run: `{"Start":"2026-12-23T01:00:01Z"}`, missed: "2026-12-23T02:00:00Z", change: func(s *server) {
+			s.states[cronSlot(phpSite(t, "a.test").User.String(), 1, 1)] = "activating start"
+		}},
+		"begins, may overlap": {schedule: "0 * * * *", overlap: true, run: `{"Start":"2026-12-23T01:00:01Z","End":"2026-12-23T01:00:09Z"}`, missed: none, change: func(s *server) {
+			s.states[cronSlot(phpSite(t, "a.test").User.String(), 1, 1)] = "activating start"
+		}},
+		"applied since":      {schedule: "@daily", written: "2026-12-23T08:00:00Z", run: `{"Start":"2025-01-23T00:00:01Z","End":"2025-01-23T00:00:09Z"}`, missed: none, before: "2025-01-24T00:00:00Z"},
+		"applied since, due": {schedule: "0 * * * *", written: "2026-12-23T05:30:00Z", run: `{"Start":"2026-12-23T01:00:01Z","End":"2026-12-23T01:00:09Z"}`, missed: "2026-12-23T06:00:00Z", before: "2026-12-23T02:00:00Z"},
+		"applied right now":  {schedule: "@daily", now: "2026-12-23T00:00:30Z", written: "2026-12-23T00:00:20Z", run: `{"Start":"2026-12-22T00:00:01Z","End":"2026-12-22T00:00:09Z"}`, missed: none},
+		"disabled":           {schedule: "0 * * * *", missed: none, disabled: true},
+		"a disabled site": {schedule: "0 * * * *", missed: none, change: func(s *server) {
+			off := phpSite(t, "a.test")
+			off.Enabled = false
+			s.apply(off)
+			old := at("2026-12-01T00:10:00Z")
+			if err := os.Chtimes(s.at(filepath.Join(cronRecords(off.User.String()), "1.json")), old, old); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"in Santiago":       {schedule: "30 20 * * *", zone: "America/Santiago", cron: "2026-09-01T00:00:00Z", written: "2026-09-01T00:00:00Z", now: "2026-09-06T02:45:00Z", run: `{"Start":"2026-09-05T00:30:01Z","End":"2026-09-06T02:20:00Z"}`, missed: none},
+		"in Warsaw":         {schedule: "@daily", zone: "Europe/Warsaw", missed: "2026-12-01T23:00:00Z"},
 		"one start":         {schedule: "@daily", run: `{"Start":"2026-12-22T00:00:01Z","End":"2026-12-22T00:00:09Z"}`, missed: none},
 		"two starts":        {schedule: "@daily", run: `{"Start":"2026-12-21T00:00:01Z","End":"2026-12-21T00:00:09Z"}`, missed: "2026-12-22T00:00:00Z"},
 		"a moment ago":      {schedule: "@daily", now: "2026-12-23T00:01:30Z", run: `{"Start":"2026-12-21T00:00:01Z","End":"2026-12-21T00:00:09Z"}`, missed: none},
@@ -683,7 +705,7 @@ func TestACronJobThatWasDueAndHasNotRun(t *testing.T) {
 		s.now = func() time.Time { return now }
 		spec := phpSite(t, "a.test")
 		s.apply(spec)
-		job, slot := cronJob(t, 1, tt.schedule, "true", true), 0
+		job, slot := cronJob(t, 1, tt.schedule, "true", !tt.disabled), 0
 		if job.Overlap = tt.overlap; tt.overlap {
 			slot = 1
 		}
@@ -695,33 +717,25 @@ func TestACronJobThatWasDueAndHasNotRun(t *testing.T) {
 		if tt.run != "" {
 			s.write("/var/www/a.test/"+api.CronRunFile(1, slot), tt.run)
 		}
+		if tt.zone != "" {
+			s.mustRemove("/etc/localtime")
+			if err := os.Symlink("/usr/share/zoneinfo/"+tt.zone, s.at("/etc/localtime")); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if tt.change != nil {
 			tt.change(s)
+		}
+		if tt.before == "" {
+			tt.before = none
 		}
 		status, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
 		if err != nil || len(status.Jobs) != 1 {
 			t.Fatalf("%s: %+v, %v", name, status, err)
 		}
-		if got := status.Jobs[0]; !got.Missed.Equal(at(tt.missed)) || got.Looked == tt.unknown {
-			t.Errorf("%s: missed %v, looked %v", name, got.Missed, got.Looked)
+		if got := status.Jobs[0]; !got.Missed.Equal(at(tt.missed)) || !got.Before.Equal(at(tt.before)) || got.Looked == tt.unknown {
+			t.Errorf("%s: missed %v, before %v, looked %v", name, got.Missed, got.Before, got.Looked)
 		}
-	}
-
-	// On the day on which the clocks change nobody can say when cron starts a job, and all others count.
-	warsaw, err := time.LoadLocation("Europe/Warsaw")
-	if err != nil {
-		t.Fatal(err)
-	}
-	daily := cronJob(t, 1, "30 2 * * *", "true", true).Schedule
-	from := time.Date(2026, 3, 28, 12, 0, 0, 0, warsaw)
-	if due, ok := dueAfter(daily, from, from.AddDate(0, 0, 1)); ok {
-		t.Errorf("the 29th: %v", due)
-	}
-	if due, ok := dueAfter(daily, from, from.AddDate(0, 0, 5)); !ok || !due.Equal(time.Date(2026, 3, 30, 2, 30, 0, 0, warsaw)) {
-		t.Errorf("after the 29th: %v, %v", due, ok)
-	}
-	if due, ok := dueAfter(cronJob(t, 1, "@daily", "true", true).Schedule, from, from.AddDate(0, 0, 5)); !ok || due.Day() != 30 {
-		t.Errorf("at midnight after the 29th: %v, %v", due, ok)
 	}
 }
 

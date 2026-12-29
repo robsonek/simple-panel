@@ -167,9 +167,11 @@ type CronJobStatus struct {
 	// runs, so that nothing was started. Zero if that has not happened.
 	Skipped time.Time
 	// Missed is the first time since the last recorded run that the job was due, if it was due once more after that and no run
-	// is recorded. It is zero if there is none, and if that is not known: only with Looked it says that all is well.
-	Missed time.Time
-	Looked bool
+	// is recorded. It counts from when cron began to run or the jobs of the site were written, if that is later. Before is when
+	// the job was due first after the last run and before that moment: no run is recorded for that either, and nobody can say
+	// whether there should be one. Without Looked, neither is known.
+	Missed, Before time.Time
+	Looked         bool
 	// Problem says what systemd reports to be wrong with the job, or is empty.
 	Problem string
 	// Next is when cron starts it next, in the time zone of the server; zero if

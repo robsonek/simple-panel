@@ -69,7 +69,9 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 	if s.Problem != "" {
 		run.Now = append(run.Now, cronNote{texts.Verbatim(sentenceEnd(capital(oneLine(s.Problem)))), true})
 	}
-	label := func(text texts.Text, class string) { run.Words, run.Outcome, run.Result = text, statusLabel{text, class}, cronResults[class] }
+	label := func(text texts.Text, class string) {
+		run.Words, run.Outcome, run.Result = text, statusLabel{text, class}, cronResults[class]
+	}
 	note := func(text texts.Text) { run.Notes = append(run.Notes, cronNote{Text: text}) }
 	if last != nil && !s.Running {
 		run.When = whenRan(*last, zone)
@@ -116,14 +118,18 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 		label(texts.Of("sites_cron.missed", "time", serverTime(s.Missed, zone)), "status-orange")
 		note(texts.Of("sites_cron.last_recorded", "when", run.When))
 		run.Result, run.When = status.CronSucceeded, nil
-	case s.Looked:
+	case s.Looked && s.Before.IsZero():
 		label(texts.Of("sites_cron.succeeded"), "status-green")
+	case s.Looked:
+		label(texts.Of("sites_cron.succeeded"), "status-secondary")
+		note(texts.Of("sites_cron.due_before", "time", serverTime(s.Before, zone)))
+		run.Result = status.CronSucceeded
 	default:
 		label(texts.Of("sites_cron.succeeded"), "status-secondary")
 		note(texts.Of("sites_cron.not_looked"))
 		run.Result = status.CronSucceeded
 	}
-	if missed && !s.Running {
+	if missed {
 		run.Now = append(run.Now, cronNote{texts.Of("sites_cron.missed_since", "time", serverTime(s.Missed, zone)), true})
 	}
 	if last != nil && last.Of != "" && last.Of != api.CronCommandID(command) {
