@@ -244,16 +244,20 @@ func inEnglish(english *Language, shown any, test bool) string {
 // Language writes texts.
 type Language struct {
 	About
-	entries map[string]*entry
-	lacks   []string
-	between map[separator]string
+	entries           map[string]*entry
+	lacks             []string
+	notes             map[string]string // of notesFile
+	outdated, unnoted []string
+	between           map[separator]string
 }
 
 // Lacks returns the keys of the texts that are English because the language does not have them.
 func (l *Language) Lacks() []string { return l.lacks }
 
-// Percent is how much of the texts the language has. It is only 100 if nothing is missing.
-func (l *Language) Percent() int { return (len(l.entries) - len(l.lacks)) * 100 / len(l.entries) }
+// Percent is how much of the texts is there in the language. It is only 100 if nothing is English.
+func (l *Language) Percent() int {
+	return (len(l.entries) - len(l.lacks) - len(l.outdated) - len(l.unnoted)) * 100 / len(l.entries)
+}
 
 // HTML writes a Text, or a string that is the same in every language. Whatever the values are, they
 // are escaped and their marks count as nothing. HTML that a template has made passes.
@@ -292,8 +296,8 @@ func (l *Language) write(shown any, html bool) (string, error) {
 		err := w.text(shown)
 		return w.String(), err
 	case string:
-		w.words(shown)
-		return w.String(), nil
+		err := w.apart("", shown)
+		return w.String(), err
 	}
 	return "", fmt.Errorf("texts: a %T is no text", shown)
 }
@@ -304,7 +308,7 @@ func (l *Language) date(key string, t time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pairs := []any{"day", t.Day(), "month", strings.Fields(months)[t.Month()-1]}
+	pairs := []any{"day", t.Day(), "month", strings.Split(months, " ")[t.Month()-1]}
 	if key != "language.lately" {
 		pairs = append(pairs, "year", t.Year())
 	}
@@ -333,10 +337,7 @@ func (w *writer) text(t Text) error {
 	case verbatim:
 		return w.apart("", string(t))
 	case onlyEnglish:
-		begin, end := "", ""
-		if w.html && w.language.Tag != source {
-			begin, end = `<span lang="`+source+`" dir="ltr">`, "</span>"
-		}
+		begin, end := w.marks(source)
 		w.WriteString(begin)
 		w.words(string(t))
 		w.WriteString(end)
@@ -391,10 +392,13 @@ func (w *writer) keyed(k *keyed) error {
 	}
 	// What a translation lacks is English, with all that is in it.
 	defer func(l *Language) { w.language = l }(w.language)
+	begin, end := w.marks(e.language.Tag)
 	w.language = e.language
+	w.WriteString(begin)
 	if err := w.parts(parts, values); err != nil {
 		return fmt.Errorf("texts: %s: %w", k.key, err)
 	}
+	w.WriteString(end)
 	return nil
 }
 
@@ -464,6 +468,14 @@ func linkTarget(value any) (string, error) {
 		return "", errors.New("this is no address for a link") // which is not for the log
 	}
 	return target, nil
+}
+
+// marks returns what stands around words in English within a text or a page of another language.
+func (w *writer) marks(of string) (begin, end string) {
+	if !w.html || of != source || w.language.Tag == source {
+		return "", ""
+	}
+	return `<span lang="` + source + `" dir="ltr">`, "</span>"
 }
 
 // apart is value for one that stands in a sentence. Where that is written from right to left, a domain, a path or an address

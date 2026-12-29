@@ -90,9 +90,9 @@ docs:
 	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg -demo-language '$(or $(DEMO_LANGUAGE),en)' '$(or $(OUT),dist/docs)'
 
 # For whoever translates the panel: TAG=de makes the directory of a language, or says what one that is there lacks and what is
-# wrong with it. See docs/translating.md.
+# wrong with it. DONE="login backups.next" or DONE=all notes that these texts fit the present English ones. See docs/translating.md.
 language:
-	go run ./internal/web/texts/translate '$(TAG)'
+	go run ./internal/web/texts/translate -done '$(DONE)' '$(TAG)'
 
 vm-base:
 	test/vm/run.sh base

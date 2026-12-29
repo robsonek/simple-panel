@@ -25,10 +25,10 @@ func TestTranslating(t *testing.T) {
 	write("en/language.json", string(own))
 	write("en/a.json", `{"x": "One {y}", "z": {"one": "{n} file", "other": "{n} files"}}`)
 	write("en/b.json", `{"x": "Two"}`)
-	look := func(tag, wrong string, wants ...string) {
+	noting := func(tag, done, wrong string, wants ...string) {
 		t.Helper()
 		var out strings.Builder
-		err := run(dir, tag, &out)
+		err := run(dir, tag, done, &out)
 		if (err == nil) != (wrong == "") || err != nil && !strings.Contains(err.Error(), wrong) {
 			t.Errorf("%s: %v, want %q", tag, err, wrong)
 		}
@@ -38,21 +38,40 @@ func TestTranslating(t *testing.T) {
 			}
 		}
 	}
-	for _, tag := range []string{"en", "xx", "../ru", "ru/..", "ru_RU", "RU"} {
+	look := func(tag, wrong string, wants ...string) { t.Helper(); noting(tag, "", wrong, wants...) }
+	for _, tag := range []string{"en", "xx", "../ru", "ru/..", "de-"} {
 		look(tag, "cannot be translated to")
+	}
+	for tag, usual := range map[string]string{"RU": "ru", "pt_BR": "pt-BR", "pt-br": "pt-BR", "zh-CN": "zh-Hans", "zh-TW": "zh-Hant", "sr": "sr-Cyrl"} {
+		look(tag, "take TAG="+usual)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "ru"), 0o755); err != nil { // that is all that an earlier run has done
+		t.Fatal(err)
 	}
 	look("ru", "", "Made "+filepath.Join(dir, "ru", "language.json"), "the forms one, few, many, other")
 	if made, err := os.ReadFile(filepath.Join(dir, "ru", "language.json")); err != nil || !strings.Contains(string(made), `"name": "ru"`) || !strings.Contains(string(made), `"finished": "no"`) {
 		t.Errorf("%s, %v", made, err)
 	}
-	look("ru", "", "a.json: all 2 are missing", "b.json: all 1 are missing", "ru (ru) has 8")
+	look("ru", "", "a.json: all 2 are missing", "b.json: all 1 are missing", "ru has 8")
 	write("ru/a.json", `{"x": "Odin {y}"}`)
-	look("ru", "", "a.json: 1 of 2 are missing: z")
-	write("ru/a.json", `{"x": "Odin", "z": {"one": "{n} f"}}`)
-	look("ru", "ru/a.json: z: it lacks the form few")
+	look("ru", "", "a.json: 1 of 2 are missing: z", "a.json: 1 of 2 are not noted yet: x", `DONE="a", or DONE=all`)
+	write("ru/a.json", `{"x": "Odin", "z": {"one": "{n} f"}, "w": "x"}`)
+	write("ru/language.json", strings.NewReplacer(`"ltr"`, `"left"`, " UTC", "").Replace(string(own)))
+	// Everything at once, and what is missing beside it.
+	for _, wrong := range []string{"ru/a.json: z: it lacks the form few", `ru: a.x has [], and the English text ["{y}"]`, "a.w: there is no such text", "language.time does not say UTC", "language.direction"} {
+		look("ru", wrong, "a.json: 1 of 2 are missing: z", "b.json: all 1")
+	}
+	write("ru/language.json", strings.Replace(string(own), `"yes"`, `"no"`, 1))
 	write("ru/a.json", `{"x": "Odin"}`)
-	look("ru", `ru: a.x has [], and the English text ["{y}"]`, "a.json: 1 of 2")
+	noting("ru", "a", "nothing was noted, because this has to be right first")
 	write("ru/a.json", `{"x": "Odin {y}", "z": {"one": "{n} f", "few": "{n} f", "many": "{n} f", "other": "{n} f"}}`)
 	write("ru/b.json", `{"x": "Dva"}`)
-	look("ru", "", "ru (ru) has 100% of the texts.", `set "finished"`)
+	noting("ru", "a.x c", `has no text or file "c"`)
+	noting("ru", "a.x b.json", "", "a.json: 1 of 2 are not noted yet: z")
+	noting("ru", "all", "", "ru has 100% of the texts.", `set "finished"`)
+	write("en/b.json", `{"x": "Three"}`)
+	look("ru", "", "b.json: all 1 have changed in English since", `DONE="b.x"`)
+	write("ru/language.json", string(own))
+	look("ru", "", "a test fails until")
+	noting("ru", "b.x", "", "ru has 100%")
 }
