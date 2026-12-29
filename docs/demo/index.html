@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -42,44 +42,71 @@
 
 
 <h1>Dashboard</h1>
-<div class="alert alert-warning notice" role="status">
-  <div class="notice-text">
-    <strong>The certificate of wiki.example.com ends on 30 Dec 2026, 12:00 UTC</strong>
-    <p class="mb-0 multiline">You have uploaded it, so the panel cannot renew it. Upload a new one before that.</p>
-    
+
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="waiting-title">
+  <div class="card-body">
+    <h2 id="waiting-title">Can wait</h2>
+    <ul class="rows">
+      <li>
+        <div class="fold-line">
+          <details class="fold fold-title">
+            <summary><span class="status-orange"><span class="status-dot" aria-hidden="true"></span><span class="visually-hidden">Warning:</span></span> The certificate of wiki.example.com ends on <time datetime="2026-12-30T12:00:00Z">30 Dec 2026, 12:00 UTC</time></summary>
+            <p class="mb-0 multiline">You have uploaded it, so the panel cannot renew it. Upload a new one before that.</p>
+            
+          </details>
+          <a class="btn btn-sm" href="sites-6-tls.html">Go to the certificate<span class="visually-hidden">: The certificate of wiki.example.com ends on <time datetime="2026-12-30T12:00:00Z">30 Dec 2026, 12:00 UTC</time></span></a>
+          
+        </div>
+      </li>
+      </ul>
   </div>
-  <a class="btn" href="sites-6-tls.html">Go to the certificate<span class="visually-hidden">: The certificate of wiki.example.com ends on 30 Dec 2026, 12:00 UTC</span></a>
-</div>
-
-
-
+</section>
+<section class="card form-card mb-3" aria-labelledby="advice-title">
+  <div class="card-body">
+    <h2 id="advice-title">Recommendations</h2>
+    <div class="spread">
+      <span><strong>1 recommendation:</strong> MariaDB has too little memory for its data</span>
+      <a class="btn btn-sm" href="server.html#advice-of-buffer-pool">Show<span class="visually-hidden">: Recommendations</span></a>
+    </div>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="sites-title">
+  <div class="card-body">
+    <h2 id="sites-title">Sites</h2>
+    <div class="spread">
+      <div class="counts"><span class="status status-orange"><span class="status-dot" aria-hidden="true"></span>1 to look at</span> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>4 active</span> <span class="status status-secondary"><span class="status-dot" aria-hidden="true"></span>1 disabled</span> </div>
+      <a class="btn btn-sm" href="sites.html">Show all 6 sites</a>
+    </div>
+  </div>
+</section>
 <section class="card form-card mb-3" aria-labelledby="state-title">
   <div class="card-body">
     <h2 id="state-title">This server</h2>
-    <dl class="facts">
-      <div><dt>Sites</dt><dd><a href="sites.html">6 sites</a></dd></div>
-      <div><dt>Load</dt><dd>0.42 now, 0.36 within 5 minutes, 0.31 within 15 minutes, on 4 processors</dd></div>
-      <div><dt>Memory</dt><dd>3.2 GB of 7.8 GB used</dd></div>
-      <div><dt>Disk /</dt><dd>41% used, 61.0 GB of 157.0 GB (<a href="server-disk.html">what is on it<span class="visually-hidden">, the disk /</span></a>)</dd></div>
-      
-      
-      <div><dt>Last backup</dt><dd><time datetime="2026-12-21T06:03:00Z">21 Dec 2026, 06:03 UTC</time></dd></div>
+    <dl class="facts facts-wide">
+      <div><dt>Load</dt><dd>0.42 on 4 processors <span class="quiet">0.31 within 15 minutes</span></dd></div>
+      <div><dt>Memory</dt><dd>3.2 of 7.8 GB</dd></div>
+      <div><dt>Disk /</dt><dd>41% of 157.0 GB used (<a href="server-disk.html">what is on it<span class="visually-hidden">, Disk /</span></a>)</dd></div>
       <div><dt>Updates</dt><dd><a href="server.html#updates-title">6 pending</a></dd></div>
-      <div><dt>Settings</dt><dd><a href="server.html#advice-title">1 recommendation</a></dd></div>
+      <div><dt>Firewall</dt><dd>On</dd></div>
+      <div><dt>Last backup</dt><dd><time datetime="2026-12-21T06:00:52Z">21 Dec 2026, 06:00 UTC</time></dd></div>
     </dl>
   </div>
 </section>
 <section class="card form-card" aria-labelledby="jobs-title">
   <div class="card-body">
     <h2 id="jobs-title">Last jobs</h2>
-    <ul class="entries">
-      <li><a class="entry-title" href="jobs-36.html">Restart the PHP of shop.example.com</a> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span><p class="mb-0"><time datetime="2026-12-21T09:17:00Z">21 Dec 2026, 09:17 UTC</time>, support</p></li>
-      <li><a class="entry-title" href="jobs-35.html">Check the certificate of app.example.com</a> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span><p class="mb-0"><time datetime="2026-12-18T08:06:00Z">18 Dec 2026, 08:06 UTC</time>, support</p></li>
-      <li><a class="entry-title" href="jobs-34.html">Check the certificate of app.example.com</a> <span class="status status-red"><span class="status-dot" aria-hidden="true"></span>Failed</span><p class="mb-0"><time datetime="2026-12-17T13:58:00Z">17 Dec 2026, 13:58 UTC</time>, support</p></li>
-      <li><a class="entry-title" href="jobs-33.html">Create app.example.com</a> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span><p class="mb-0"><time datetime="2026-12-17T13:52:00Z">17 Dec 2026, 13:52 UTC</time>, support</p></li>
-      <li><a class="entry-title" href="jobs-32.html">Open port 8025/tcp to 198.51.100.0/24</a> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span><p class="mb-0"><time datetime="2026-12-17T13:40:00Z">17 Dec 2026, 13:40 UTC</time>, support</p></li>
+    <ul class="rows">
+      <li><div class="row-line"><a href="jobs-36.html">Restart the PHP of shop.example.com</a> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span> <span class="quiet"><time datetime="2026-12-21T09:17:00Z">21 Dec 2026, 09:17 UTC</time>, support</span></span></div></li>
+      <li><div class="row-line"><a href="jobs-35.html">Check the certificate of app.example.com</a> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span> <span class="quiet"><time datetime="2026-12-18T08:06:00Z">18 Dec 2026, 08:06 UTC</time>, support</span></span></div></li>
+      <li><div class="row-line"><a href="jobs-34.html">Check the certificate of app.example.com</a> <span class="fact"><span class="status status-red"><span class="status-dot" aria-hidden="true"></span>Failed</span> <span class="quiet"><time datetime="2026-12-17T13:58:00Z">17 Dec 2026, 13:58 UTC</time>, support</span></span></div></li>
+      <li><div class="row-line"><a href="jobs-33.html">Create app.example.com</a> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span> <span class="quiet"><time datetime="2026-12-17T13:52:00Z">17 Dec 2026, 13:52 UTC</time>, support</span></span></div></li>
+      <li><div class="row-line"><a href="jobs-32.html">Open port 8025/tcp to 198.51.100.0/24</a> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span> <span class="quiet"><time datetime="2026-12-17T13:40:00Z">17 Dec 2026, 13:40 UTC</time>, support</span></span></div></li>
       </ul>
-    <p class="mb-0"><a href="jobs.html">All jobs</a></p>
+    <p class="mb-0 mt-3"><a href="jobs.html">All jobs</a></p>
   </div>
 </section>
 </main>

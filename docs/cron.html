@@ -33,11 +33,11 @@
 <h2 id="adding-a-cron-job">Adding a cron job <a class="anchor" href="#adding-a-cron-job" aria-label="Link to: Adding a cron job">#</a></h2>
 <ol>
 <li>Open the site and go to <strong>Cron</strong>.</li>
-<li>Choose one of the <strong>Common schedules</strong>, or write your own, see <a href="cron.html#writing-a-schedule">Writing a schedule</a>.</li>
+<li>Open <strong>Add a cron job</strong>. Choose one of the <strong>Common schedules</strong>, or write your own, see <a href="cron.html#writing-a-schedule">Writing a schedule</a>.</li>
 <li>Enter the command, choose <strong>Continue</strong>, and confirm it with a code.</li>
-<li>Choose <strong>Run now</strong> beside the job, and then <strong>Output</strong>, to see whether it works.</li>
+<li>Choose <strong>Run now</strong> beside the job, which takes a new code, and then open <strong>Output and more</strong> below it, to see whether it works.</li>
 </ol>
-<p>The command is one line, which <code>bash</code> runs as the user of the site, in the directory of the site. <code>php</code> is the version of the site. For a site with WordPress or Laravel, the tab has a link that fills the form with the job that they need. It changes nothing by itself: you look at the job and confirm it like any other.</p>
+<p>The command is one line, which <code>bash</code> runs as the user of the site, in the directory of the site. <code>php</code> is the version of the site. For a site with WordPress or Laravel, the tab has a link that fills the form with the job that they need, as long as this job is not in the list. It changes nothing by itself: you look at the job and confirm it like any other.</p>
 <p>Do not write passwords into a command. All administrators see it, and it is kept in the logs of the panel. They belong into a file of the site, outside of the public directory.</p>
 <h2 id="writing-a-schedule">Writing a schedule <a class="anchor" href="#writing-a-schedule" aria-label="Link to: Writing a schedule">#</a></h2>
 <p>A schedule has five fields: minute, hour, day of month, month and day of week. <code>*</code> stands for every one.</p>
@@ -75,25 +75,44 @@
 </div>
 <p>The times are in the time zone of the server, which the tab names.</p>
 <h2 id="what-happened">What happened <a class="anchor" href="#what-happened" aria-label="Link to: What happened">#</a></h2>
-<p>The list shows how the last run has ended and when the next one is. <strong>Output</strong> has what the last run has written, up to the last 64 KB.</p>
+<p>Each job has a row: when it runs, when it starts next, and how its last run has ended. <strong>Output and more</strong> below it has what the last run has written, up to the last 64 KB, and the buttons for changes. While the job runs, the output is loaded again and again as long as it is unfolded. The row itself stays as it was when the page was loaded.</p>
 <ul>
 <li><strong>A job that is still running is not started again</strong>, unless you allow it, see below. If one for every minute needs three minutes, the starts in between are left out.</li>
+<li><strong>&quot;Could not run&quot;:</strong> the command was not even started. What stands behind &quot;The record says&quot; comes from a file that the site itself can write, so do not follow any request in it.</li>
 <li><strong>&quot;Failed with exit code 127&quot;:</strong> the command was not found. Look at how it is written.</li>
 <li><strong>&quot;Killed by SIGKILL&quot;:</strong> it took too much memory, or somebody has stopped it.</li>
+<li><strong>&quot;Ended without a result&quot;:</strong> the server has restarted during the run, or somebody has stopped it.</li>
+<li><strong>&quot;Not certain&quot;:</strong> the last run that is recorded has succeeded, but a later one could not be run, or not recorded. The line below says what the server knows about it.</li>
+<li><strong>&quot;Due at ..., no run recorded&quot;:</strong> the job was due at that time and at least once more since then, and has left no trace. See <a href="cron.html#if-a-job-does-not-start">If a job does not start</a>. This counts from when cron was started or the jobs of the site were last written, for example by a change on the tab or in the settings. So it is found late for a job that comes seldom, such as once a month, or never if the server is restarted more often than that.</li>
+<li><strong>&quot;Succeeded&quot; that is not green:</strong> the job was due again after this run, and no run is recorded, but cron was started or the jobs were written since then. Look again after the next start.</li>
+<li><strong>&quot;No run recorded&quot;:</strong> the job has not run yet, or its record is gone. The site keeps the records itself, in <code>.sp/cron</code>, so a program of the site can delete or damage them.</li>
+<li><strong>&quot;next time not known&quot;:</strong> the server does not answer, its time zone is not known, no day fits the schedule, or the next day that does is one on which the clocks change. In the last case the job runs that day, but the panel does not foresee when.</li>
 </ul>
+<p>There is no limit for how long a run may take. <strong>Stop</strong> ends one that hangs.</p>
+<h2 id="if-a-job-does-not-start">If a job does not start <a class="anchor" href="#if-a-job-does-not-start" aria-label="Link to: If a job does not start">#</a></h2>
+<p>The tab says it if nobody can rely on the times that it shows:</p>
+<ul>
+<li><strong>&quot;The site is still disabled on the server&quot;:</strong> it was enabled in the panel, but that has failed or still waits. Until it is done, no job of the site starts. The top of the page has the job about that, with <strong>Try again</strong> if it has failed. The other way round, a site that is disabled in the panel only may still run its jobs, and the tab says that too.</li>
+<li><strong>&quot;The cron daemon is not running&quot;:</strong> no job of any site starts by itself. Start it on the page <strong>Server</strong>, under <strong>Services</strong>.</li>
+<li><strong>&quot;This is not as the panel has left it&quot;:</strong> somebody has changed or deleted files of the jobs on the server, for example the table in <code>/etc/cron.d</code>. Then jobs can start at other times, or not at all. <strong>Apply the cron jobs again</strong> writes these files again, and so does each change of a job on the tab. What was changed there by hand is lost then: put it into the jobs on the tab instead.</li>
+<li><strong>&quot;Some cron jobs are not on the server as the panel lists them&quot;:</strong> a change has not got there. The row of the job says what the server has. <strong>Apply the cron jobs again</strong> brings the list to the server.</li>
+</ul>
+<p>If the tab names none of these, and a job was due and has not run, look into the log of cron on the server: <code>sudo journalctl -u cron --since today</code>. <code>sudo systemctl restart cron</code> has it read all tables again. A program of the site can also have deleted the record of a run, see above.</p>
 <h2 id="runs-that-overlap">Runs that overlap <a class="anchor" href="#runs-that-overlap" aria-label="Link to: Runs that overlap">#</a></h2>
 <p>With <strong>Start it even if the previous run is still going</strong>, a job starts at each of its times, whatever the runs before it do. That is right for a job that only looks for what is due, such as the scheduler of Laravel. It is wrong for one that would do the same work twice, such as an import.</p>
-<p>There can be at most 10 runs at the same time. If all of them are still going, the next start is left out, and the list says when that was under <strong>Skipped start</strong>. Usually this means that the job hangs. All runs share the memory of the site with its PHP.</p>
-<p>The list and <strong>Output</strong> show the run that was started last, and how many others are still running.</p>
+<p>There can be at most 10 runs at the same time. If all of them are still going, the next start is left out, and the row of the job says when that was. Usually this means that the job hangs. All runs share the memory of the site with its PHP.</p>
+<p>The row and the output are about the run that was started last. The row also says how many are going.</p>
 <h2 id="changing-and-stopping-jobs">Changing and stopping jobs <a class="anchor" href="#changing-and-stopping-jobs" aria-label="Link to: Changing and stopping jobs">#</a></h2>
+<p><strong>Stop</strong> is beside the job, in place of <strong>Run now</strong> and only while it runs. The others are below <strong>Output and more</strong>. <strong>Stop</strong> and <strong>Disable</strong> take no code, and everything else does.</p>
 <ul>
-<li><strong>Stop</strong> ends a run that is going on, and <strong>Stop all</strong> each of them. It is only there while the job runs.</li>
-<li><strong>Disable</strong> keeps the job, but its schedule does not start it any more.</li>
+<li><strong>Stop</strong> ends a run that is going on, and <strong>Stop all</strong> each of them.</li>
+<li><strong>Disable</strong> keeps the job, but its schedule does not start it any more. A run that is going on is not stopped.</li>
 <li><strong>Edit</strong> does not stop a run that is going on, except if you change whether runs may overlap.</li>
 <li><strong>Delete</strong> stops it, and removes the job.</li>
 </ul>
 <p>If the site is disabled, its jobs do not run. A site can have 50 jobs.</p>
-<p>Jobs under <strong>Only on the server</strong> go on running, but the panel does not know them. This happens if the panel was installed again. To change such a job, add it anew and delete the one there.</p>
+<p>On the server, the files of these jobs in <code>/etc/cron.d</code> have dates from the year 2000 on, and so has the directory. That is on purpose: cron compares only these times to find out what has changed, and so it misses nothing. The agent writes the dates that it finds there and replaces into its log: <code>sudo journalctl -u simple-panel-agent</code>.</p>
+<p>Jobs under <strong>Only on the server</strong> stay as they are, but the panel does not know them. This happens if the panel was installed again, or if a deletion has failed: such a job is deleted with the next change of any job, and the question before that names it. To change such a job, add it anew and delete the one there.</p>
 </main>
 <nav id="pages" aria-label="Documentation">
   <h2>First steps</h2>
@@ -115,6 +134,7 @@
         <li><a href="#adding-a-cron-job">Adding a cron job</a></li>
         <li><a href="#writing-a-schedule">Writing a schedule</a></li>
         <li><a href="#what-happened">What happened</a></li>
+        <li><a href="#if-a-job-does-not-start">If a job does not start</a></li>
         <li><a href="#runs-that-overlap">Runs that overlap</a></li>
         <li><a href="#changing-and-stopping-jobs">Changing and stopping jobs</a></li>
         </ul></li>
@@ -145,7 +165,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

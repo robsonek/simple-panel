@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -47,14 +47,15 @@
 <form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
   <section class="card-body">
     <h2>Names</h2>
-    <div class="mb-3">
+    <div>
+      <div class="mb-3">
   <label class="form-label" for="domain">Domain</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="domain" required="" autofocus="" aria-describedby="domain-hint"/>
   
   <p class="form-hint" id="domain-hint">Without http://. Examples: example.com, shop.example.com</p>
 </div>
-    <div id="site-www">
-      <div class="mb-3">
+      <div id="site-www">
+        <div class="mb-3">
   <label class="form-check" for="www">
     <input class="form-check-input" type="checkbox" value="on" checked="" id="www" aria-describedby="www-hint"/>
     <span class="form-check-label">Also answer for the www. name</span>
@@ -62,17 +63,22 @@
   
   <p class="form-hint" id="www-hint">Only for a domain such as example.com, not for a subdomain.</p>
 </div>
-    </div>
-    <div class="mb-3">
+      </div>
+      <details class="fold" data-as-loaded="">
+        <summary>Other names (optional)</summary>
+        <div class="mb-3">
   <label class="form-label" for="aliases">Other names (optional)</label>
   <textarea class="form-control" rows="2" autocapitalize="none" autocorrect="off" spellcheck="false" id="aliases" aria-describedby="aliases-hint"></textarea>
   
   <p class="form-hint" id="aliases-hint">More domains that show the same site, separated by spaces or lines.</p>
 </div>
+      </details>
+    </div>
   </section>
   <section class="card-body">
     <h2>Content</h2>
-    <fieldset class="mb-3 choices">
+    <div>
+      <fieldset class="mb-3 choices">
   <legend class="form-label">What is the site?</legend>
   <label class="form-check" for="kind-php">
     <input class="form-check-input" type="radio" id="kind-php" name="kind" value="php" checked=""/>
@@ -101,8 +107,26 @@
   </label>
   
 </fieldset>
-
-<fieldset data-kinds="php wordpress laravel">
+      <fieldset data-kinds="proxy">
+  <div class="mb-3">
+  <label class="form-label" for="proxy">Forward requests to</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="proxy" aria-describedby="proxy-hint"/>
+  
+  <p class="form-hint" id="proxy-hint">Scheme, host and port, for example <code>http://127.0.0.1:3000</code>. An application on this server has to run as a service of its own, at a port below 32768. <a href="../sites.html#a-reverse-proxy">What it needs</a></p>
+</div>
+  <div class="mb-3">
+  <label class="form-check" for="any_certificate">
+    <input class="form-check-input" type="checkbox" value="on" id="any_certificate" aria-describedby="any_certificate-hint"/>
+    <span class="form-check-label">Accept any certificate</span>
+  </label>
+  
+  <p class="form-hint" id="any_certificate-hint">Only for a target with <code>https</code> that you trust and that has no valid certificate, for example a self-signed one.</p>
+</div>
+</fieldset>
+      <fieldset data-kinds="php wordpress laravel static">
+      <details class="fold" data-as-loaded="">
+        <summary><span data-kinds="php wordpress">PHP 8.5, and visitors see the directory <code>public</code></span><span data-kinds="laravel" hidden="">PHP 8.5, and visitors see the directory <code>current/public</code></span><span data-kinds="static" hidden="">Visitors see the directory <code>public</code></span></summary>
+        <fieldset data-kinds="php wordpress laravel">
   
   <div class="mb-3">
   <label class="form-label" for="php">PHP version</label>
@@ -127,35 +151,23 @@
   <label class="form-label" for="laravel_dir">Public directory of Laravel</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="current/public" id="laravel_dir" aria-describedby="laravel_dir-hint"/>
   
-  <p class="form-hint" id="laravel_dir-hint">Deployment tools such as Deployer keep the live release in current. Enter public if you upload the project without them.</p>
+  <p class="form-hint" id="laravel_dir-hint">Deployment tools such as Deployer keep the live release in <code>current</code>. Enter <code>public</code> if you upload the project without them.</p>
 </div>
 </fieldset>
-<fieldset data-kinds="proxy">
-  <div class="mb-3">
-  <label class="form-label" for="proxy">Forward requests to</label>
-  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="proxy" aria-describedby="proxy-hint"/>
-  
-  <p class="form-hint" id="proxy-hint">Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on, and only get a random one from the system. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here whose network is open can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.</p>
-</div>
-  <div class="mb-3">
-  <label class="form-check" for="any_certificate">
-    <input class="form-check-input" type="checkbox" value="on" id="any_certificate" aria-describedby="any_certificate-hint"/>
-    <span class="form-check-label">Accept any certificate</span>
-  </label>
-  
-  <p class="form-hint" id="any_certificate-hint">Only matters for https. Turn it on only for a target that you trust and that has no valid certificate, for example a self-signed one: whoever gets in between can then read and change everything that is sent, passwords included. Without it, the certificate has to be valid for the name or address above.</p>
-</div>
-</fieldset>
+      </details>
+      </fieldset>
+    </div>
   </section>
   <section class="card-body">
-    <h2>What happens next</h2>
-    <p>The panel creates a system user and a directory for the site in /var/www, and the web server starts to answer for its names.</p>
-    <p>The site starts with a self-signed certificate, which browsers warn about. As soon as its DNS records point to this server, it gets a certificate from Let&#39;s Encrypt by itself. You can choose another certificate later.</p>
-    <p>The network of the site is closed: it reaches the internet, its databases and the websites on this server. What else it needs on this server or in a private network, such as a mail server or a PostgreSQL of your own, you allow on its tab Network. <a href="../sites.html#what-a-site-reaches" rel="noopener" target="_blank">More about that<span class="visually-hidden">, in a new tab</span></a></p>
-    <fieldset data-kinds="proxy"><p>The application behind a reverse proxy is no part of the site, so this does not restrict it.</p></fieldset>
-    <div class="btn-list">
-      <button class="btn btn-primary">Create site</button>
-      <a class="btn" href="sites.html">Cancel</a>
+    <h2>What it gets</h2>
+    <div>
+      <p>The site gets a self-signed certificate, which browsers warn about, and one from Let&#39;s Encrypt by itself as soon as its DNS records point to this server.</p>
+      <p>Its network is closed: it reaches the internet, its databases and the websites on this server, and what else it needs here you allow on its tab Network. <a href="../sites.html#what-a-site-reaches">More about that</a></p>
+      <fieldset data-kinds="proxy"><p>The application behind a reverse proxy is no part of the site, so this does not restrict it.</p></fieldset>
+      <div class="btn-list">
+        <button class="btn btn-primary">Create site</button>
+        <a class="btn" href="sites.html">Cancel</a>
+      </div>
     </div>
   </section>
 </form>

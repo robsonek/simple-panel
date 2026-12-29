@@ -35,9 +35,9 @@
 <ol>
 <li>Open the site and go to <strong>Redis</strong>.</li>
 <li>Enter the memory under <strong>Add Redis</strong> and choose what happens <strong>When it is full</strong>. For a cache, both are right as they are proposed. Choose <strong>Add</strong>. The first Redis on a server also installs the program, which takes a minute or two.</li>
-<li>Go back to the tab. Under <strong>Use it in the site</strong> are the lines for the settings of your application, with a button that copies them. There may be a warning above them. Read it first.</li>
+<li>Go back to the tab. Under <strong>Use it in the site</strong>, unfold the line with your application. There are the lines for its settings, with a button that copies them. There may be a warning above them. Read it first.</li>
 </ol>
-<p>What these lines do is on the pages about <a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Laravel</a> and <a href="wordpress.html#a-faster-site-with-redis">WordPress</a>. Any other program needs only the socket: it takes the place of the host, the port is 0, and there is no password.</p>
+<p>What these lines do is on the pages about <a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Laravel</a> and <a href="wordpress.html#a-faster-site-with-redis">WordPress</a>. Any other program needs only the socket, which is there as well: it takes the place of the host, the port is 0, and there is no password.</p>
 <h2 id="one-or-two">One or two <a class="anchor" href="#one-or-two" aria-label="Link to: One or two">#</a></h2>
 <p>The choice under <strong>When it is full</strong> decides what a Redis is good for:</p>
 <div class="table-box">
@@ -69,10 +69,24 @@
 </table>
 </div>
 <p>One Redis cannot do both. If a site has its cache and its queue in the same one, either jobs and sessions disappear when the memory is full, or a large cache keeps new jobs out. So a site that wants both has two, which are called main and second. WordPress needs only one, for its cache.</p>
-<p>You can change the memory and this choice at any time with <strong>Save</strong>, and the data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks, because it can have jobs and sessions.</p>
+<p>You can change the memory and this choice at any time: unfold the settings of the Redis, and choose <strong>Save</strong>. The data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks whether you mean it, because it can have jobs and sessions. With less memory, what does not fit any more goes at once, and the question says so. The tab says how much it has in use.</p>
 <h2 id="how-much-memory">How much memory <a class="anchor" href="#how-much-memory" aria-label="Link to: How much memory">#</a></h2>
 <p>The proposed 256 MB are a good start for a cache. Redis takes only what its data needs. You can give each one at most half of the memory of the server. Redis, PHP, the cron jobs and the programs of a site together can have 75 % of it, see <a href="php.html#limits-of-a-site">Limits of a site</a>.</p>
-<p>A cache that is full is nothing bad: the tab then says how many entries were removed. If that number grows quickly, more memory makes the site faster. For one that refuses new data, the panel warns from 85 % on, on the tab, on the overview of the site and on the dashboard. Then give it more memory, or find out why so many jobs wait.</p>
+<p>A cache that is full is nothing bad: the tab then says how many entries were removed. If that number grows quickly, more memory makes the site faster. For one that refuses new data, the panel warns from 85 % on, on the tab with the words &quot;Almost full&quot;, on the overview of the site and on the dashboard. Then give it more memory, or find out why so many jobs wait.</p>
+<h2 id="what-the-states-mean">What the states mean <a class="anchor" href="#what-the-states-mean" aria-label="Link to: What the states mean">#</a></h2>
+<ul>
+<li><strong>&quot;Running&quot;:</strong> all is well, also if a cache is full and removes old entries.</li>
+<li><strong>&quot;Almost full&quot;:</strong> see <a href="redis.html#how-much-memory">How much memory</a>.</li>
+<li><strong>&quot;Takes no new data&quot;:</strong> it is full, or cannot write to the disk. Pages that add a job or use a session show an error until that is solved. The top of the tab says what to do.</li>
+<li><strong>&quot;Not in order&quot;:</strong> it runs, but the last copy of its data to the disk has failed, see <a href="redis.html#if-something-does-not-work">If something does not work</a>.</li>
+<li><strong>&quot;Other settings&quot;:</strong> it runs, but not with the settings that the panel lists, or the site has changed them itself. The line says how it is on the server.</li>
+<li><strong>&quot;Being changed&quot;, &quot;Being removed&quot; or &quot;Not known&quot;:</strong> a job is still at it, or the site was put back and its settings are not there yet. The page shows once that has ended.</li>
+<li><strong>&quot;Starting&quot;:</strong> it is reading its data, which takes longer if there is much of it.</li>
+<li><strong>&quot;Runs, but gives no answer&quot;:</strong> it is there, but the panel cannot tell how it is. A long script of the site can be the reason. Load the page again in a moment.</li>
+<li><strong>&quot;Does not run&quot;, &quot;Not set up&quot; or &quot;Not on the server&quot;:</strong> what the site keeps in it is missing. The top of the tab says what to do.</li>
+<li><strong>&quot;Not removed&quot;:</strong> you have removed it, but that has not worked, so it is still there with its data. The next change on the tab tries that again.</li>
+</ul>
+<p>A Redis under <strong>Only on the server</strong> goes on running, but the panel does not know it, for example because it was installed again. <strong>Take over</strong> brings it into the list with its data.</p>
 <h2 id="updates">Updates <a class="anchor" href="#updates" aria-label="Link to: Updates">#</a></h2>
 <p>Redis comes from <a href="https://packages.redis.io">packages.redis.io</a>, and is updated by itself like everything else, see <a href="server.html#updates">Updates</a>. Each Redis is restarted for that, one after the other. The site does not reach it for about a second, or for longer if it has much data to read, and then it has all of it again.</p>
 <h2 id="backups-and-restores">Backups and restores <a class="anchor" href="#backups-and-restores" aria-label="Link to: Backups and restores">#</a></h2>
@@ -86,7 +100,7 @@
 <p>Take the lines out of the settings of the site first, or it shows errors. The pages about <a href="laravel.html#without-redis-again">Laravel</a> and <a href="wordpress.html#a-faster-site-with-redis">WordPress</a> say how. <a href="programs.html">Programs</a> that use it, such as Horizon, have to stop using it as well. Then choose <strong>Remove</strong> on the tab, and confirm it with a code. All data in it is deleted for good.</p>
 <p>A site that is turned off keeps its Redis. A site with Redis cannot become one without PHP before you have removed it.</p>
 <h2 id="looking-into-it">Looking into it <a class="anchor" href="#looking-into-it" aria-label="Link to: Looking into it">#</a></h2>
-<p>Log in to the site <a href="ssh.html">over SSH</a> and use <code>redis-cli</code> with the socket from the tab. This shows how it is, and the second command deletes everything in it, for example an old cache:</p>
+<p>Log in to the site <a href="ssh.html">over SSH</a> and use <code>redis-cli</code> with the socket, which is on the tab under <strong>Use it in the site</strong>, or in the row of one that only the server has. This shows how it is, and the second command deletes everything in it, for example an old cache:</p>
 <pre><code class="language-sh">redis-cli -s SOCKET INFO
 redis-cli -s SOCKET FLUSHALL
 </code></pre>
@@ -100,7 +114,7 @@ redis-cli -s SOCKET FLUSHALL
 <li><strong>&quot;Connection refused&quot; or &quot;No such file or directory&quot; in the log of the site:</strong> Redis does not run, or the socket in the settings is another one than on the tab. The tab says whether it runs, and names the command that shows why not.</li>
 <li><strong>&quot;OOM command not allowed when used memory &gt; 'maxmemory'&quot;:</strong> a Redis that refuses new data is full. Give it more memory.</li>
 <li><strong>&quot;called without any password configured&quot;:</strong> the settings of the site have a password for Redis from before. Take it out: this one has none.</li>
-<li><strong>The tab says that Redis has other settings on the server than in the panel:</strong> a change has failed, or somebody has restored an older backup on the server. Nothing changes by itself. <strong>Apply it again</strong> gives it those of the panel, and the tab says what that changes. Or save others.</li>
+<li><strong>The tab says that the Redis on the server is not as it is listed:</strong> a change has failed, or somebody has restored an older backup on the server. Nothing changes by itself. <strong>Apply it again</strong> gives it the settings of the panel, and the question before that says what it changes. Or save others.</li>
 <li><strong>The tab says that the last copy to the disk has failed:</strong> make room if the disk is full. Otherwise look whether the page <strong>Server</strong> recommends something under &quot;Redis may be unable to write its data to the disk&quot;, and <a href="server.html#memory-for-redis">follow it</a>.</li>
 </ul>
 </main>
@@ -121,6 +135,7 @@ redis-cli -s SOCKET FLUSHALL
         <li><a href="#adding-redis">Adding Redis</a></li>
         <li><a href="#one-or-two">One or two</a></li>
         <li><a href="#how-much-memory">How much memory</a></li>
+        <li><a href="#what-the-states-mean">What the states mean</a></li>
         <li><a href="#updates">Updates</a></li>
         <li><a href="#backups-and-restores">Backups and restores</a></li>
         <li><a href="#removing-it">Removing it</a></li>
@@ -158,7 +173,7 @@ redis-cli -s SOCKET FLUSHALL
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

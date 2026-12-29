@@ -34,9 +34,9 @@
 <h2 id="adding-a-program">Adding a program <a class="anchor" href="#adding-a-program" aria-label="Link to: Adding a program">#</a></h2>
 <ol>
 <li>Open the site and go to <strong>Programs</strong>.</li>
-<li>For Laravel, choose <strong>Fill the form for Horizon</strong> or <strong>Fill the form for a queue worker</strong>. For anything else, enter a name and the command under <strong>Add a program</strong>.</li>
+<li>Unfold <strong>Add a program</strong>. For Laravel, choose <strong>Fill the form for Horizon</strong> or <strong>Fill the form for a queue worker</strong>. For anything else, enter a name and the command.</li>
 <li>Choose <strong>Continue</strong>, and confirm it with a code.</li>
-<li>Go back to the tab. After a moment, the program is &quot;Running&quot;. <strong>Output and settings</strong> leads to its page, which shows what it writes.</li>
+<li>Go back to the tab. After a moment, the program is &quot;Running&quot;. <strong>Show</strong> leads to its page, which has what it writes, and its settings.</li>
 </ol>
 <p>The button only fills the form. You look at the program, change it if you like, and confirm it like any other.</p>
 <p>The command is one line, which <code>bash</code> runs in the directory of the site. <code>php</code> is the version of the site. The command has to go on by itself: a program that puts itself into the background looks as if it had ended. Do not write passwords into it, because all administrators see it, and it is kept in the logs of the panel.</p>
@@ -45,12 +45,12 @@
 <p>A program reads its code once, when it starts. After you have changed the code, it has to start again:</p>
 <ul>
 <li><strong>After a deployment,</strong> <code>simple-panel site reload</code> runs at the end, which restarts the programs of the site as well, see <a href="deployment.html#why-the-reload-comes-last">Deployments</a>.</li>
-<li><strong>By hand,</strong> run <code>simple-panel site reload</code> in an SSH session, or <code>simple-panel program restart</code> with the name for one alone, or choose <strong>Restart</strong> on the page of the program.</li>
+<li><strong>By hand,</strong> run <code>simple-panel site reload</code> in an SSH session, or <code>simple-panel program restart</code> with the name for one alone, or choose <strong>Restart</strong> on the page of the program. If it is at work, the panel asks first, and says how long it has for that.</li>
 </ul>
 <p>An update of PHP and another PHP version for the site restart the programs too.</p>
 <p>An update of the panel leaves running programs alone. If it changes the sandbox, the new restrictions apply when a program next starts. To have them at once, choose <strong>Restart</strong> on the page of the program: it finishes its present job first.</p>
 <h3 id="a-program-that-deployments-leave-alone">A program that deployments leave alone <a class="anchor" href="#a-program-that-deployments-leave-alone" aria-label="Link to: A program that deployments leave alone">#</a></h3>
-<p>This is for a program that has nothing to do with the code of your project, such as one that keeps a connection to a messenger open. Take out the tick at <strong>Restart it for new code</strong>, in the form for a new program or on the page of one that is there. Then neither <code>simple-panel site reload</code> nor an update of PHP or another version of it restarts the program. You need no code for that, and the program goes on meanwhile.</p>
+<p>This is for a program that has nothing to do with the code of your project, such as one that keeps a connection to a messenger open. Take out the tick at <strong>Restart it for new code</strong>, in the form for a new program or in the <strong>Settings</strong> on the page of one that is there. Then neither <code>simple-panel site reload</code> nor an update of PHP or another version of it restarts the program. You need no code for that, and the program goes on meanwhile.</p>
 <p>It then uses what it has loaded until somebody restarts it, also if an update of PHP or of the server has closed a security hole in that. So restart it now and then, on its page or with <code>simple-panel program restart</code>. It also starts again with the server, after a crash, and with another command. For Horizon and a queue worker, leave the tick where it is, or they do their work with old code.</p>
 <h2 id="pausing-a-program-from-the-site">Pausing a program from the site <a class="anchor" href="#pausing-a-program-from-the-site" aria-label="Link to: Pausing a program from the site">#</a></h2>
 <p>This is for deployments and scripts of your project that must not have a program at work meanwhile, for example while they change the tables that it uses. The user of the site can do that himself, in an SSH session, a cron job, PHP or another program:</p>
@@ -112,8 +112,11 @@ simple-panel program restart queue
 <p>The program has to end properly when it gets the signal <code>SIGTERM</code>. <code>queue:work</code> and Horizon do. One that does nothing with the signal is ended at once, in the middle of its work.</p>
 <p>How the command starts the program does not matter. After <code>cd current &amp;&amp;</code>, with more commands behind it, in a loop, in a pipe or with <code>flock</code>, the signal still goes to the program and not to the shell around it. What would come after it in the command is not run then. Only a command with a <code>trap</code> for <code>TERM</code> of its own has to pass the signal on to the program itself, or the program works on until its time is over, and is then cut off.</p>
 <h2 id="what-the-states-mean">What the states mean <a class="anchor" href="#what-the-states-mean" aria-label="Link to: What the states mean">#</a></h2>
+<p>If several things are true, the worst comes first, and how the program runs stands beside it, for example &quot;Other settings, Running&quot;.</p>
 <ul>
-<li><strong>&quot;Running&quot;:</strong> all is well.</li>
+<li><strong>&quot;Running&quot;:</strong> all is well. The line below it says if it has ended by itself or with an error since the server has started, or since somebody has restarted or changed it in the panel.</li>
+<li><strong>&quot;Started again&quot;:</strong> it has ended by itself a moment ago, and runs again. See &quot;Starts again in a moment&quot;.</li>
+<li><strong>&quot;Runs again after an error&quot; or &quot;Ended with errors&quot;:</strong> it has ended with an error within the last hour, or with some that can be as young: the server only knows when the last end was, also if that was one without an error. If the number grows, look at what the program has written: <strong>Show</strong> leads to it.</li>
 <li><strong>&quot;Finishing its work&quot;:</strong> see above.</li>
 <li><strong>&quot;Starts again in a moment&quot;:</strong> it has ended. One that ends itself now and then, such as <code>queue:work --max-time=3600</code>, is there for a second. If it ends right after each start, the pauses grow to a minute: then it has nothing to do, or is no program that runs all the time.</li>
 <li><strong>&quot;Broken&quot;:</strong> it ends with an error right after each start, at least three times in a row, or the server cannot start it at all. The overview of the site and the dashboard say so as well. The server goes on trying once a minute, so it comes back by itself once the reason is gone.</li>
@@ -122,12 +125,15 @@ simple-panel program restart queue
 <li><strong>&quot;Off&quot;:</strong> you have switched it off, or the site is disabled.</li>
 <li><strong>&quot;Does not run&quot;:</strong> somebody has stopped it on the server. <strong>Restart</strong> brings it back.</li>
 <li><strong>&quot;Stopped for a restore&quot;:</strong> the site is being <a href="backups.html#restoring-a-site">restored</a>, or that was cut off. It starts again by itself once that has ended or was undone.</li>
+<li><strong>&quot;Not deleted&quot;:</strong> you have deleted it, but that has not worked, and it may go on running. Delete it again.</li>
+<li><strong>&quot;Being changed&quot;, &quot;Being deleted&quot; or &quot;Not known&quot;:</strong> a job is still at it, or the site was put back and its settings are not there yet.</li>
+<li><strong>&quot;Other settings&quot;, &quot;Change not finished&quot; or &quot;Not on the server&quot;:</strong> see <a href="programs.html#if-the-panel-and-the-server-differ">If the panel and the server differ</a>.</li>
 </ul>
 <h2 id="the-output">The output <a class="anchor" href="#the-output" aria-label="Link to: The output">#</a></h2>
 <p><strong>Output</strong> on the page of the program shows the end of what it has written, and is loaded again every 5 seconds. The server keeps the last 10 to 20 MB in the file that the page names. You can read it over <a href="ssh.html">SFTP</a>, also the part before that, which ends with <code>.1</code>. It is not in the backups.</p>
 <h2 id="changing-and-deleting">Changing and deleting <a class="anchor" href="#changing-and-deleting" aria-label="Link to: Changing and deleting">#</a></h2>
 <ul>
-<li><strong>For another command,</strong> you need a code, and so for whatever else you do here that starts a command that does not run now. The present one finishes its work first.</li>
+<li><strong>For another command,</strong> you need a code, and so for whatever else you do here that starts a command that does not run now. The present one finishes its work first. <strong>Restart</strong> of a program that runs only asks whether you mean it, and one that is broken, about to start or finishing its work already is restarted at once.</li>
 <li><strong>For another time to finish its work,</strong> you need none, and the program is not restarted. If it is finishing its work at that moment, the new time counts only from the next time on.</li>
 <li><strong>For another tick at Restart it for new code,</strong> you need none either, and the program goes on.</li>
 <li><strong>Without the tick at Runs,</strong> the program finishes its work and stays off.</li>
@@ -136,7 +142,7 @@ simple-panel program restart queue
 <p>There is one exception. Whatever applies the settings of the whole site, such as <strong>Apply the settings again</strong> on its overview or a change on its tab <strong>PHP</strong>, asks for no code because of its programs. But it also starts a program that somebody has stopped on the server, and finishes a change of one that was cut off. The command is always one that was confirmed before.</p>
 <p>The name cannot be changed. Add the program with another name, and delete the one from before.</p>
 <h2 id="if-the-panel-and-the-server-differ">If the panel and the server differ <a class="anchor" href="#if-the-panel-and-the-server-differ" aria-label="Link to: If the panel and the server differ">#</a></h2>
-<p>A change can fail, and somebody can restore an older backup on the server. Then the tab says how the programs there are different, and their settings do not change by themselves. What runs is what the server has. <strong>Apply all programs again</strong> gives the server what the panel lists, and the tab says before that what it changes and which commands start. Whatever you save on the page of one program is only about that one. But a deletion that has failed is tried again with every change.</p>
+<p>A change can fail, and somebody can restore an older backup on the server. Then the tab says how the programs there are different, and their settings do not change by themselves. What runs is what the server has. <strong>Apply all programs again</strong> gives the server what the panel lists, and a question before that says what it changes and which commands start. Whatever you save on the page of one program is only about that one. But a deletion that has failed is tried again with every change.</p>
 <p>A change or a deletion that the server had begun and that was cut off, for example by a power failure, is another matter: the server finishes it by itself, at its next start or within six hours.</p>
 <p>Programs under <strong>Only on the server</strong> go on running, but the panel does not know them, for example because it was installed again. The page of each one has the button <strong>Take over</strong>, and can delete it.</p>
 <h2 id="backups">Backups <a class="anchor" href="#backups" aria-label="Link to: Backups">#</a></h2>
@@ -150,10 +156,10 @@ simple-panel program restart queue
 </code></pre>
 <h2 id="if-something-does-not-work">If something does not work <a class="anchor" href="#if-something-does-not-work" aria-label="Link to: If something does not work">#</a></h2>
 <ul>
-<li><strong>&quot;Broken&quot;, with exit code 127:</strong> the command was not found. Look at how it is written.</li>
+<li><strong>&quot;Broken&quot;, and &quot;exit code 127&quot;:</strong> the command was not found. Look at how it is written.</li>
 <li><strong>&quot;Broken&quot;, and the output names a file that is not there:</strong> the command runs in the directory of the site, and not in the one of the project. With Laravel, <code>artisan</code> is in <code>current</code>.</li>
 <li><strong>&quot;Broken&quot;, and the server cannot start it:</strong> the site has used up its processes, or its memory. It runs again once there is room.</li>
-<li><strong>&quot;ended by SIGKILL&quot;:</strong> it took too much memory. All programs, PHP, the cron jobs and Redis of the site share it.</li>
+<li><strong>&quot;by SIGKILL&quot;:</strong> it took too much memory. All programs, PHP, the cron jobs and Redis of the site share it.</li>
 <li><strong>It still does what the old code did:</strong> it has not started again yet. Its page says since when it runs. Run <code>simple-panel site reload</code>. If that does not name it, the tick at <strong>Restart it for new code</strong> is missing on its page.</li>
 <li><strong>It does nothing, and the panel shows no error:</strong> the site may have paused it. Its page says so, and <code>simple-panel program list</code> in an SSH session as well.</li>
 <li><strong>A job is done twice, or is cut off after a minute:</strong> that is a setting of the project, see <a href="laravel.html#jobs-that-take-long">Jobs that take long</a>.</li>
@@ -216,7 +222,7 @@ simple-panel program restart queue
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

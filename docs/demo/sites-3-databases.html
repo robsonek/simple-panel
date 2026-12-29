@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -70,95 +70,112 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Databases</h2>
-    
-    <p>A new password takes effect at once: programs with the old one are cut off until they get the new one.</p>
-    <p class="mb-0">Each user can have 75 connections at once. The databases of a site share what one site can have, so with many databases it is less for each. PHP usually needs one for each request at the same time.</p>
-  </div>
-  <table class="table table-vcenter card-table list-table">
-    <thead><tr><th>Database</th><th>User</th><th>Size</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
-    <tbody>
-      <tr>
-        <td class="list-title"><strong>blog_example_com</strong></td>
-        <td><span class="phone-only">User </span>blog_example_com</td>
-        <td>179.7 MB</td>
-        <td class="list-action">
+    <ul class="rows">
+      <li>
+        <div class="row-line">
+          <span class="copyable">blog_example_com</span>
+          <div class="fact">
+            <span>User <code class="copyable">blog_example_com</code></span><span class="visually-hidden">, </span><span class="dot"></span> <span>179.7 MB</span>
+            
+            
+            
+          </div>
           <form method="get" action="nothing.html" data-demo="" novalidate="">
             <fieldset>
               
               
               
               
-              <button class="btn btn-sm">New password<span class="visually-hidden"> for blog_example_com</span></button>
+              <button class="btn btn-sm">New password<span class="visually-hidden">: blog_example_com</span></button>
             </fieldset>
           </form>
-        </td>
-      </tr>
-      </tbody>
-  </table>
-</section>
-<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Add a database</h2>
-    <div class="mb-3">
+        </div>
+      </li>
+      </ul>
+    <div class="below">
+      <p>An application of this site needs the name, the user and its password, and:</p>
+      <dl class="facts facts-wide mb-2"><div><dt>Host</dt><dd><code class="copyable">localhost</code></dd></div>
+<div><dt>Port</dt><dd><code class="copyable">3306</code></dd></div>
+<div><dt>Socket</dt><dd><code class="copyable">/run/mysqld/mysqld.sock</code></dd></div></dl>
+      <p class="quiet mb-0">Each user can have 75 connections at once.</p>
+    </div>
+    <div class="below">
+    <details class="fold" id="add">
+      <summary>Add a database</summary>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        <fieldset>
+          
+          <div class="two mb-3">
+            <div class="mb-3">
   <label class="form-label" for="new_name">Database name</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="blog_example_com_2" id="new_name" autocomplete="off" maxlength="48" required=""/>
   
   
 </div>
-    <div class="mb-3">
+            <div class="mb-3">
   <label class="form-label" for="new_user">User name</label>
-  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="blog_example_com_2" id="new_user" autocomplete="off" maxlength="48" required="" aria-describedby="new_user-hint"/>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="blog_example_com_2" id="new_user" autocomplete="off" maxlength="48" required=""/>
   
-  <p class="form-hint" id="new_user-hint">The user can do everything in this database and nothing outside of it.</p>
+  
 </div>
-    <p>The server makes up the password. It is shown once, on the next page. If that page does not arrive, use New password.</p>
-    
-    <div><button class="btn btn-primary">Create</button></div>
-  </section>
-</fieldset>
-</form>
-<section class="card form-card mt-3" aria-labelledby="help-title">
-  <div class="card-body">
-    <h2 id="help-title">From your computer</h2>
-    <p>MariaDB only accepts connections from this server, so from elsewhere you go through SSH, as the user of this site. The keys that may do that are on the tab <a href="sites-3-ssh.html">SSH</a>.</p>
-    <p>To use a database program, open a tunnel and leave it running. Then connect to <code>127.0.0.1</code>, port <code>3307</code>, with the database user and its password.</p>
-    <pre class="commands">ssh -N -L 3307:127.0.0.1:3306 sp_blog_example_com_bd0054@panel.example.com</pre>
-    <p>To export or import a dump, log in with <code>ssh sp_blog_example_com_bd0054@panel.example.com</code> and run one of these on the server. They ask for the password. Copy the files with scp or SFTP.</p>
-    <pre class="commands">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
-mariadb -u USER -p DATABASE &lt; dump.sql</pre>
-  </div>
-</section>
-<form class="card form-card mt-3" id="delete" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Delete a database</h2>
-    <p>This deletes the database with all its data, and its user. Only what was in it at the last backup of the site, from 21 Dec 2026, 06:02 UTC, can be restored, as long as that is kept (30 days).</p>
-    <div class="mb-3">
-      <label class="form-label" for="database">Database</label>
-      <select class="form-select" id="database" required="">
-        <option value="blog_example_com 1" selected="">blog_example_com</option>
-        </select>
+          </div>
+          <p>The next page shows the password, only once. If it does not arrive, choose <strong>New password</strong>.</p>
+          <button class="btn btn-primary">Create</button>
+        </fieldset>
+      </form>
+    </details>
     </div>
-    <div class="mb-3">
+    <div class="below">
+    <details class="fold" id="delete">
+      <summary>Delete a database</summary>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        <fieldset>
+          
+          <div class="two mb-3">
+            <div class="mb-3">
+              <label class="form-label" for="database">Database</label>
+              <select class="form-select" id="database" required="">
+                <option value="blog_example_com 1" selected="">blog_example_com</option>
+                </select>
+            </div>
+            <div class="mb-3">
   <label class="form-label" for="confirm_name">Enter its name to confirm</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="confirm_name" autocomplete="off" required=""/>
   
   
 </div>
-    <div class="mb-3">
-  <label class="form-label" for="confirm_code">Authentication code</label>
-  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="confirm_code" autocomplete="one-time-code" required="" aria-describedby="confirm_code-hint"/>
-  
-  <p class="form-hint" id="confirm_code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
-</div>
-    <div><button class="btn btn-danger">Delete database</button></div>
-    
-  </section>
-</fieldset>
-</form>
+          </div>
+          <button class="btn">Continue<span class="visually-hidden">: Delete a database</span></button>
+        </fieldset>
+      </form>
+    </details>
+    </div>
+  </div>
+</section>
+<section class="card form-card" aria-labelledby="help-title">
+  <div class="card-body">
+    <h2 id="help-title">From your computer</h2>
+    <p>MariaDB only accepts connections from this server, so from elsewhere you go through SSH, as the user of this site.</p>
+    <ul class="rows">
+      <li>
+        <details class="fold-row">
+          <summary><span class="row-line"><span>A database program</span> <span class="fact">Through a tunnel</span> <span class="btn btn-sm">Show</span></span></summary>
+          <p>Leave this running on your computer. Then connect to <code>127.0.0.1</code>, port <code>3307</code>, with the user of the database and its password.</p>
+          <code class="cron-command" id="tunnel">ssh -N -L 3307:127.0.0.1:3306 sp_blog_example_com_bd0054@panel.example.com</code>
+          <button type="button" class="btn btn-sm" data-copy="tunnel" data-js="" hidden="" aria-describedby="tunnel">Copy the command</button>
+        </details>
+      </li>
+      <li>
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Export or import</span> <span class="fact">As a file, on the server</span> <span class="btn btn-sm">Show</span></span></summary>
+          <p>Log in with <code>ssh sp_blog_example_com_bd0054@panel.example.com</code> and run one of these there. They ask for the password. Copy the files over SFTP.</p>
+          <pre class="commands mb-0">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
+mariadb -u USER -p DATABASE &lt; dump.sql</pre>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
 </main>
 
 

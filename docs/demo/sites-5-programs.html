@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -71,49 +71,43 @@
 
 
 
-
+<div id="program-bars">
+</div>
 
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Programs</h2>
-    <p>A program runs all the time, for example a worker of a queue. It starts with the server and again whenever it has ended. The command <code>simple-panel site reload</code> restarts it as well, so after a deployment it has the new code. With <code>simple-panel program</code>, the site itself can pause it, start it again and restart it.</p>
-    <p>Programs run as <code>sp_shop_example_com_951623</code> in <code>/var/www/shop.example.com</code>. <code>php</code> is PHP 8.5, the version of this site.</p>
-    <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
-    
-  </div>
-  <ul class="entries">
-    <li>
-  <h3 class="entry-title"><a href="sites-5-program-horizon.html">horizon</a></h3>
-  <code class="cron-command">php current/artisan horizon</code>
+    <ul class="rows">
+      <li>
+  <div class="row-line">
+    <span><a href="sites-5-program-horizon.html">horizon</a></span>
+    <div class="fact">
+      <div id="state-horizon">
+  <div><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span><span class="visually-hidden">, </span> <span>since <time datetime="2026-12-18T13:26:00Z">18 Dec 2026, 13:26 UTC</time></span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">205.0 MB of memory</span></div>
   
   
-  
-  <div id="state-horizon">
-  
-  <dl class="facts">
-    <div><dt>State</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span> since <time datetime="2026-12-18T13:26:00Z">18 Dec 2026, 13:26 UTC</time></dd></div>
-    <div><dt>Memory in use</dt><dd>205.0 MB</dd></div>
-    
-    
-    
-  </dl>
   
 </div>
-  <div class="entry-actions"><a class="btn btn-sm" href="sites-5-program-horizon.html">Output and settings<span class="visually-hidden"> of horizon</span></a></div>
+      
+
+      
+      <code class="cron-command mt-1 mb-0">php current/artisan horizon</code>
+    </div>
+    <a class="btn btn-sm" href="sites-5-program-horizon.html">Show<span class="visually-hidden">: horizon</span></a>
+  </div>
 </li>
-    </ul>
-</section>
-
-
-<form class="card form-card" id="add-program" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Add a program</h2>
-    <p>The queue worker does the jobs of the queue one after the other, wherever the queue is kept. To have two done at the same time, add a second one. With Horizon you need none.</p>
-    <p><a class="btn btn-sm" href="sites-5-programs-fill-queue.html#add-program">Fill the form for a queue worker</a></p>
+      </ul>
     
-    <div class="mb-3">
+    <div class="below">
+      <details class="fold" id="add-program">
+        <summary>Add a program</summary>
+        <p class="mb-2">A queue worker does the jobs of the queue one after the other, wherever the queue is kept. To have two done at the same time, add a second one. With Horizon you need none.</p>
+        <p><a class="btn btn-sm" href="sites-5-programs-fill-queue.html#add-program">Fill the form for a queue worker</a></p>
+        
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <div class="mb-3">
   <label class="form-label" for="name">Name</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="name" autocomplete="off" maxlength="31" required="" aria-describedby="name-hint"/>
   
@@ -123,7 +117,7 @@
   <label class="form-label" for="command">Command</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="command" autocomplete="off" maxlength="4096" required="" aria-describedby="command-hint"/>
   
-  <p class="form-hint" id="command-hint">One line, run by bash. It has to go on by itself, and not in the background.</p>
+  <p class="form-hint" id="command-hint">One line, run by bash as <code>sp_shop_example_com_951623</code> in <code>/var/www/shop.example.com</code>. <code>php</code> is PHP 8.5. It has to go on by itself, and not in the background. No passwords: all administrators see it, and the logs of the panel keep it.</p>
 </div>
 <div class="mb-3">
   <label class="form-label" for="minutes">Time to finish its work (minutes)</label>
@@ -148,11 +142,14 @@
   
   <p class="form-hint" id="newcode-hint">A program of your project has to start again after a deployment and after an update of PHP. Take the tick away only for one that has nothing to do with the project: it goes on over that, and gets nothing of what is new before somebody restarts it.</p>
 </div>
-    <p>You confirm the next step with a code.</p>
-    <div><button class="btn btn-primary">Continue</button></div>
-  </section>
-</fieldset>
-</form>
+            <button class="btn btn-primary">Continue</button>
+          </fieldset>
+        </form>
+      </details>
+    </div>
+  </div>
+</section>
+
 </main>
 
 

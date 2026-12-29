@@ -2,12 +2,12 @@ Acquire-By-Hash: yes
 Architectures: amd64 arm64
 Codename: stable
 Components: main
-Date: Mon, 28 Dec 2026 14:18:08 +0000
+Date: Tue, 29 Dec 2026 14:47:00 +0000
 Label: simple-panel
 Origin: simple-panel
 Suite: stable
 SHA256:
- bb690671451b2040d274dc856d3539c44b044469724e964185832998e7108b7c             8263 main/binary-amd64/Packages
- 5775dad2b628992a508b793f0cf913bfa600afcaa5bac09f27060a116404a089             2147 main/binary-amd64/Packages.gz
- ca1532d242ec4e95024bc65018b9484fe496874950226ad0152d78d0602e9f2c             8263 main/binary-arm64/Packages
- 4653a8d3284b557768e578788ef3e7ac9df2b3cbfe4777e00fd138dea02a3483             2142 main/binary-arm64/Packages.gz
+ 94fe4b29ce0446632e91e90ddc292e3466815063761e2283e7d06940d6799451             9182 main/binary-amd64/Packages
+ b413105e798e75aa146c902ab243ae6af3275c90aa23538761e0274db699ed20             2340 main/binary-amd64/Packages.gz
+ ec8917ccb36e3f7259109ddd1a25144540bc01c1e8b6ae9c84ed2467786a0d18             9182 main/binary-arm64/Packages
+ 8fe4a7f03a7601b7b02ed5b22d0f44bac2e2c9496f4024b962edc4a59ad8a096             2339 main/binary-arm64/Packages.gz

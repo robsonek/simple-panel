@@ -3,6 +3,9 @@
 (() => {
 	"use strict";
 
+	// All that this script says. The layout writes it into the attributes of the script element.
+	const words = document.currentScript.dataset;
+
 	const system = matchMedia("(prefers-color-scheme: dark)");
 	let choice = null; // "light" or "dark" if somebody wants another theme than the system has
 	const systemTheme = () => (system.matches ? "dark" : "light");
@@ -15,7 +18,7 @@
 		} catch {} // then the choice holds for this page
 		document.documentElement.dataset.bsTheme = theme();
 		for (const button of document.querySelectorAll("[data-theme-switch]")) {
-			button.textContent = theme() === "dark" ? "Light theme" : "Dark theme";
+			button.textContent = theme() === "dark" ? words.lightTheme : words.darkTheme;
 		}
 	};
 	// Whoever goes back to the theme of the system follows it again.
@@ -52,10 +55,40 @@
 			const items = [...source.querySelectorAll("li")]; // or it is a text as it is
 			try {
 				await navigator.clipboard.writeText(items.length > 0 ? items.map((item) => item.textContent).join("\n") : source.textContent);
-				button.textContent = "Copied";
+				button.textContent = words.copied;
 			} catch {
-				button.textContent = "Copying failed, select the text instead";
+				button.textContent = words.notCopied;
 			}
+		}
+	});
+
+	// A link to something that is folded unfolds it, each time: the address does not change with the second click.
+	const unfold = (hash) => {
+		const target = document.getElementById(hash.slice(1));
+		const fold = target?.matches("details") ? target : target?.querySelector(":scope > details");
+		if (fold) {
+			fold.open = true;
+			target.scrollIntoView();
+		}
+	};
+	// What is loaded once it can be seen, each time again. Folded, there is what was there before, and nothing asks for news.
+	document.addEventListener("toggle", ({ target }) => {
+		for (const place of target.querySelectorAll("[data-unfolds]")) {
+			if (target.open) {
+				place.before = [...place.childNodes];
+				htmx.trigger(place, "unfold");
+			} else if (place.before) {
+				htmx.trigger(place, "htmx:abort");
+				place.replaceChildren(...place.before);
+			}
+		}
+	}, true); // it does not bubble
+	document.addEventListener("DOMContentLoaded", () => unfold(location.hash));
+	window.addEventListener("hashchange", () => unfold(location.hash));
+	document.addEventListener("click", (event) => {
+		const link = event.target.closest('a[href^="#"]');
+		if (link) {
+			unfold(link.getAttribute("href"));
 		}
 	});
 
@@ -90,23 +123,26 @@
 	// The server writes all times in UTC. The pages show them in the time zone of the browser and
 	// name it, with UTC in the title. Only what is about cron jobs keeps the zone of the server,
 	// in which their schedules are: it is within data-times="server".
-	const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+	const english = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+	const months = words.months.split(" ");
 	const format = new Intl.DateTimeFormat("en-GB", {
 		year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
 		hourCycle: "h23", timeZoneName: "short",
 	});
 	const local = (at) => Object.fromEntries(format.formatToParts(at).map((part) => [part.type, part.value]));
-	const dateOf = (p) => `${Number(p.day)} ${months[p.month - 1]} ${p.year}`;
-	const minuteOf = (p) => `${dateOf(p)}, ${p.hour}:${p.minute} ${p.timeZoneName}`;
-	const secondOf = (p) => `${dateOf(p)}, ${p.hour}:${p.minute}:${p.second} ${p.timeZoneName}`;
+	// words.time is a time as the language of the page writes it, with signs for its parts.
+	const timeOf = (p, clock) => words.time.replace(/%[dmyc]|UTC/g, (sign) => (
+		{ "%d": Number(p.day), "%m": months[p.month - 1], "%y": p.year, "%c": clock, UTC: p.timeZoneName })[sign]);
+	const minuteOf = (p) => timeOf(p, `${p.hour}:${p.minute}`);
+	const secondOf = (p) => timeOf(p, `${p.hour}:${p.minute}:${p.second}`);
 
-	// Those within sentences, such as the messages of jobs: "2 Jan 2027, 15:04 UTC", also
-	// with seconds, or as Let's Encrypt writes them.
-	const written = new RegExp(`(\\d{1,2} (?:${months.join("|")}) \\d{4}, \\d\\d:\\d\\d(?::\\d\\d)? UTC|\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d UTC)`);
+	// Those within sentences, such as the messages of jobs, which are English in every language:
+	// "2 Jan 2027, 15:04 UTC", also with seconds, or as Let's Encrypt writes them.
+	const written = new RegExp(`(\\d{1,2} (?:${english.join("|")}) \\d{4}, \\d\\d:\\d\\d(?::\\d\\d)? UTC|\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d UTC)`);
 	const readTime = (text) => {
 		let m = /^(\d+) (\w+) (\d+), (\d+):(\d+)(?::(\d+))? UTC$/.exec(text);
 		if (m) {
-			return new Date(Date.UTC(m[3], months.indexOf(m[2]), m[1], m[4], m[5], m[6] ?? 0));
+			return new Date(Date.UTC(m[3], english.indexOf(m[2]), m[1], m[4], m[5], m[6] ?? 0));
 		}
 		m = /^(\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+) UTC$/.exec(text);
 		return new Date(Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]));
@@ -133,7 +169,7 @@
 			}
 			const parts = local(at);
 			if ("clock" in time.dataset) { // the page names the zone once
-				time.title = `${at.getUTCDate()} ${months[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${time.textContent} UTC`;
+				time.title = timeOf({ day: at.getUTCDate(), month: at.getUTCMonth() + 1, year: at.getUTCFullYear(), timeZoneName: "UTC" }, time.textContent);
 				time.textContent = `${parts.hour}:${parts.minute}:${parts.second}`;
 			} else {
 				time.title = time.textContent;
@@ -179,11 +215,11 @@
 	// page asks for news by itself any more, in this tab or another one, until it is loaded again.
 	const loaded = Date.now();
 	let refused = false;
-	const notUpdated = (reason) => {
+	const notUpdated = (why) => {
 		const message = document.createElement("div");
 		message.className = "alert alert-warning";
 		message.setAttribute("role", "alert");
-		message.textContent = "This page does not update itself any more, because " + reason;
+		message.textContent = why;
 		document.getElementById("main").prepend(message);
 	};
 	const stopAsking = () => {
@@ -191,7 +227,7 @@
 			return;
 		}
 		refused = true;
-		notUpdated("the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one.");
+		notUpdated(words.gateChanged);
 	};
 	const refusedElsewhere = () => {
 		try {
@@ -259,7 +295,7 @@
 			event.preventDefault();
 			if (watching) {
 				watching = false;
-				notUpdated("you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again.");
+				notUpdated(words.signedOut);
 			}
 		}
 	});
@@ -275,6 +311,29 @@
 	document.addEventListener("DOMContentLoaded", showKind);
 	document.addEventListener("change", showKind);
 	window.addEventListener("pageshow", showKind); // the browser may restore a choice
+
+	// The line of what is folded in a form says what the server has put there. Once something in it is another one, it stays
+	// unfolded, or the line would say what the form does not send.
+	const isAsLoaded = (field) => {
+		if (field.matches(":disabled")) {
+			return true;
+		}
+		if (field.options) {
+			return [...field.options].every((option) => option.selected === option.defaultSelected);
+		}
+		return field.type === "radio" || field.type === "checkbox" ? field.checked === field.defaultChecked : field.value === field.defaultValue;
+	};
+	const keepUnfolded = () => {
+		for (const fold of document.querySelectorAll("details[data-as-loaded]")) {
+			// In a form that comes back, the server has already put something else there than the line says.
+			fold.open ||= fold.matches("[data-differs]") || ![...fold.querySelectorAll("input, select, textarea")].every(isAsLoaded);
+		}
+	};
+	for (const change of ["DOMContentLoaded", "input", "change"]) {
+		document.addEventListener(change, keepUnfolded);
+	}
+	document.addEventListener("toggle", keepUnfolded, true); // whoever folds it
+	window.addEventListener("pageshow", keepUnfolded); // the browser may restore what was typed
 
 	// A common schedule of a cron job goes into the field, where it can be
 	// changed. What is typed there counts, not the choice.
@@ -321,9 +380,9 @@
 				return;
 			}
 			if (Date.now() - touched > patience) {
-				stop("Stopped, because nobody has used this page for half an hour.");
+				stop(words.logIdle);
 			} else if (!atEnd() || selecting()) {
-				say("Paused while you read. It goes on at the end of the text.");
+				say(words.logPaused);
 			} else {
 				say("");
 				htmx.trigger(log, "refresh-log");
@@ -349,13 +408,13 @@
 			// Otherwise the login would take the place of what somebody is reading.
 			if (signedOut(event.detail.xhr)) {
 				event.preventDefault();
-				stop("Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again.");
+				stop(words.logSignedOut);
 			}
 		});
 		log.addEventListener("htmx:afterRequest", (event) => {
 			loading = false;
 			if (!event.detail.successful) {
-				stop("Stopped, because the log could not be loaded.");
+				stop(words.logFailed);
 			}
 		});
 		log.addEventListener("htmx:afterSwap", toEnd); // where it was before
@@ -396,21 +455,18 @@
 	};
 	const forPeople = (message) => Object.assign(new Error(message), { name: "ForPeople" });
 	const passkeyProblem = (error, creates) => {
-		const certificate = " If the browser warns of the certificate of this page, passkeys do not work until that is solved.";
 		switch (error.name) {
 			case "ForPeople":
 				return error.message;
 			case "NotAllowedError":
-				return creates
-					? "No passkey was made: it was cancelled, or it took too long. You can try again." + certificate
-					: "No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code." + certificate;
+				return creates ? words.passkeyNotMade : words.passkeyNotUsed;
 			case "InvalidStateError":
-				return "This device or password manager has a passkey of your account already.";
+				return words.passkeyTwice;
 			case "TypeError": // what fetch says without a connection
 			case "TimeoutError":
-				return "The panel did not answer. Try again in a moment, or use a code.";
+				return words.noAnswer;
 			default:
-				return "The browser could not do this. It says: " + error.message;
+				return words.passkeyFailed.replace("%s", () => error.message);
 		}
 	};
 	// Why the panel has sent a page and nothing to sign. nginx sends pages as well, which say nothing.
@@ -421,10 +477,10 @@
 		if (answer.status === 409 && (notice || reasons.length === 0)) {
 			// Something is not as it was when this page was loaded. The rest of the notice is about the page
 			// that the panel has sent, which nobody sees.
-			const why = /^.*?\.(?=\s|$)/s.exec(notice)?.[0] ?? "Something was changed meanwhile, so nothing was done.";
-			return why + " Load this page again. What you have entered here is gone then, so copy it first.";
+			const why = /^.*?\.(?=\s|$)/s.exec(notice)?.[0] ?? words.changed;
+			return `${why} ${words.loadPageAgain}`;
 		}
-		return [notice, ...reasons].filter(Boolean).join(" ") || "The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code.";
+		return [notice, ...reasons].filter(Boolean).join(" ") || words.nothingToSign;
 	};
 	const isQuestion = (answer) => answer.ok && answer.headers.get("Content-Type")?.startsWith("application/json");
 	const passkeyQuestions = {
@@ -434,7 +490,7 @@
 			const question = JSON.parse(button.dataset.options);
 			const left = loaded + question.publicKey.timeout - Date.now();
 			if (left < 5000) {
-				throw forPeople("This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code.");
+				throw forPeople(words.passkeyLate);
 			}
 			question.publicKey.timeout = left;
 			return question;
@@ -462,7 +518,7 @@
 				body.set("confirm_passkey", "begin");
 				const answer = await fetch(form.getAttribute("action"), { method: "POST", body, signal: AbortSignal.timeout(20000) });
 				if (answer.redirected && new URL(answer.url).pathname === "/login") {
-					throw forPeople("You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays.");
+					throw forPeople(words.signInAgain);
 				}
 				if (!isQuestion(answer)) {
 					throw forPeople(await reasonOf(answer));

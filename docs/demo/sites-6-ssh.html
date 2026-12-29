@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -70,51 +70,73 @@
 
 
 
-
-
-<section class="card form-card mb-3" aria-labelledby="list-title">
+<section class="card form-card mb-3" aria-labelledby="connect-title">
   <div class="card-body">
-    <h2 id="list-title">SSH keys</h2>
-    <p class="mb-0">This site has no SSH key, so nobody can log in as its user <code>sp_wiki_example_com_9fc228</code>.</p>
+    <h2 id="connect-title">Connect</h2>
+    <div>
+      <p>This needs a key. <a href="#add-key">Add one below</a>.</p>
+      <ul class="rows">
+        <li>
+          <div class="row-line">
+            <span>Log in</span>
+            <div class="fact"><code class="user-select-all" id="connect-ssh">ssh sp_wiki_example_com_9fc228@panel.example.com</code></div>
+            <button type="button" class="btn btn-sm" data-copy="connect-ssh" data-js="" hidden="" aria-describedby="connect-ssh">Copy the command</button>
+          </div>
+        </li>
+        <li>
+          <div class="row-line">
+            <span>Copy files</span>
+            <div class="fact"><code class="user-select-all" id="connect-sftp">sftp sp_wiki_example_com_9fc228@panel.example.com</code></div>
+            <button type="button" class="btn btn-sm" data-copy="connect-sftp" data-js="" hidden="" aria-describedby="connect-sftp">Copy the command</button>
+          </div>
+        </li>
+        <li>
+          <div class="row-line">
+            <span>MariaDB on your computer</span>
+            <div class="fact"><code class="user-select-all" id="connect-database">ssh -N -L 3307:127.0.0.1:3306 sp_wiki_example_com_9fc228@panel.example.com</code>
+              <div class="quiet">While this runs, it is at <code>127.0.0.1</code>, port <code>3307</code>.</div></div>
+            <button type="button" class="btn btn-sm" data-copy="connect-database" data-js="" hidden="" aria-describedby="connect-database">Copy the command</button>
+          </div>
+        </li>
+      </ul>
+      
+      <p class="mt-3 mb-0"><a href="../ssh.html#what-a-session-can-do" rel="noopener" target="_blank">What a session can do<span class="visually-hidden">, in a new tab</span></a><span class="visually-hidden">, </span><span class="dot"></span> <a href="../deployment.html" rel="noopener" target="_blank">How to deploy a new version<span class="visually-hidden">, in a new tab</span></a></p>
+    </div>
   </div>
-  
 </section>
-
-
-<form class="card form-card mb-3" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Add a key</h2>
-    <div class="mb-3">
+<section class="card form-card" aria-labelledby="keys-title">
+  <div class="card-body">
+    <h2 id="keys-title">SSH keys</h2>
+    <div>
+      <p class="mb-0">This site has no SSH key, so nobody can log in as its user <code>sp_wiki_example_com_9fc228</code>.</p>
+      
+      
+      
+      <div class="below">
+        
+        <details class="fold" id="add-key" open="">
+          <summary>Add a key</summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <div class="mb-3">
   <label class="form-label" for="public_key">Public key</label>
-  <textarea class="form-control" rows="4" autocapitalize="none" autocorrect="off" spellcheck="false" id="public_key" maxlength="8192" required="" aria-describedby="public_key-hint"></textarea>
+  <textarea class="form-control" rows="3" autocapitalize="none" autocorrect="off" spellcheck="false" id="public_key" maxlength="8192" required="" aria-describedby="public_key-hint"></textarea>
   
-  <p class="form-hint" id="public_key-hint">The content of the .pub file, one line. On your computer, ssh-keygen -t ed25519 makes a new pair; the public key is then in ~/.ssh/id_ed25519.pub.</p>
+  <p class="form-hint" id="public_key-hint">The line from a file such as <code>~/.ssh/id_ed25519.pub</code> on the computer of whoever is to get in. <a href="../ssh.html#letting-somebody-in">How to make one</a></p>
 </div>
-    <div class="mb-3">
+            <div class="mb-3">
   <label class="form-label" for="key_name">Name</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="key_name" autocomplete="off" maxlength="64" aria-describedby="key_name-hint"/>
   
-  <p class="form-hint" id="key_name-hint">Whose key it is, or of which computer. Without one, the comment at the end of the key is used.</p>
+  <p class="form-hint" id="key_name-hint">Whose key it is, or of which computer. If this is empty, the comment at the end of the key is used.</p>
 </div>
-    <p>You confirm the next step with a code.</p>
-    <div><button class="btn btn-primary">Continue</button></div>
-  </section>
-</fieldset>
-</form>
-<section class="card form-card" aria-labelledby="connect-title">
-  <div class="card-body">
-    <h2 id="connect-title">Connect</h2>
-    <p>Log in to a shell in <code>/var/www/wiki.example.com</code>. <code>php</code> is PHP 8.4, the version of this site.</p>
-    <pre class="commands">ssh sp_wiki_example_com_9fc228@panel.example.com</pre>
-    <p>Copy files. scp, rsync and git use the same address.</p>
-    <pre class="commands">sftp sp_wiki_example_com_9fc228@panel.example.com</pre>
-    <p>Reach MariaDB from your computer. While this runs, it is at <code>127.0.0.1</code>, port <code>3307</code>.</p>
-    <pre class="commands">ssh -N -L 3307:127.0.0.1:3306 sp_wiki_example_com_9fc228@panel.example.com</pre>
-    <p class="mb-0">Programs that you start end with the connection, also in the background; what has to run by itself belongs on the tab <a href="sites-6-cron.html">Cron</a>. A session does not see processes outside of it, not even PHP of this site.</p>
-    <p class="message mb-0"><code>simple-panel site reload</code> reloads the PHP of this site, as the last step of a deployment. <code>simple-panel program</code> shows, pauses and restarts its <a href="sites-6-programs.html">programs</a>. <a href="../deployment.html" rel="noopener" target="_blank">How to deploy a new version<span class="visually-hidden">, in a new tab</span></a></p>
-    
+            <button class="btn btn-primary">Continue</button>
+          </fieldset>
+          </form>
+        </details>
+      </div>
+    </div>
   </div>
 </section>
 </main>

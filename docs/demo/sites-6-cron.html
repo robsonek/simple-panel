@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -75,131 +75,154 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Cron jobs</h2>
-    <p>Jobs run as <code>sp_wiki_example_com_9fc228</code> in <code>/var/www/wiki.example.com</code> with bash. <code>php</code> is PHP 8.4, the version of this site. A job that is still running is not started again, unless you allow that for the job. Disabling or changing a job does not stop a run that is going on, except if you change whether runs may overlap; a running job has a Stop button.</p>
-    <p>Schedules and the times of the runs are in the time zone of the server, <strong>UTC</strong>.</p>
-    <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
-    
-  </div>
-  <ul class="entries" data-times="server">
-    <li>
-      <code class="cron-command">php maintenance/run.php runJobs --maxjobs 200</code>
-      <dl class="facts">
-        <div><dt>Schedule</dt><dd><code>15 * * * *</code> (Every hour at minute 15)</dd></div>
-        <div><dt>Last run</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded, took 3 s</span><br/>Started 21 Dec 2026, 09:15 UTC</dd></div>
-        
-        <div><dt>Next run</dt><dd>21 Dec 2026, 10:15 UTC</dd></div>
-        
-        
-      </dl>
-      <div class="entry-actions">
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          <fieldset>
-            
-            <button class="btn btn-sm">Run now<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></button>
-          </fieldset>
-        </form>
-        
-        <a class="btn btn-sm" href="sites-6-cron-1791463440-output.html">Output<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></a>
-        <a class="btn btn-sm" href="sites-6-cron-1791463440.html">Edit<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></a>
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          <fieldset>
-            
-            
-            <button class="btn btn-sm">Disable<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></button>
-          </fieldset>
-        </form>
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          <fieldset>
-            
-            <button class="btn btn-sm">Delete<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></button>
-          </fieldset>
-        </form>
-      </div>
-    </li>
-    <li>
-      <code class="cron-command">php maintenance/export.php --to exports/pages.xml</code>
-      <dl class="facts">
-        <div><dt>Schedule</dt><dd><code>0 4 * * 0</code> (Every Sunday at 04:00)</dd></div>
-        <div><dt>Last run</dt><dd><span class="status status-red"><span class="status-dot" aria-hidden="true"></span>Failed with exit code 1, took 7 s</span><br/>Started 20 Dec 2026, 04:00 UTC</dd></div>
-        
-        <div><dt>Next run</dt><dd>27 Dec 2026, 04:00 UTC</dd></div>
-        
-        
-      </dl>
-      <div class="entry-actions">
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          <fieldset>
-            
-            <button class="btn btn-sm">Run now<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></button>
-          </fieldset>
-        </form>
-        
-        <a class="btn btn-sm" href="sites-6-cron-1791463740-output.html">Output<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></a>
-        <a class="btn btn-sm" href="sites-6-cron-1791463740.html">Edit<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></a>
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          <fieldset>
-            
-            
-            <button class="btn btn-sm">Disable<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></button>
-          </fieldset>
-        </form>
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          <fieldset>
-            
-            <button class="btn btn-sm">Delete<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></button>
-          </fieldset>
-        </form>
-      </div>
-    </li>
-    <li>
-      <code class="cron-command">php maintenance/run.php deleteArchivedRevisions</code>
-      <dl class="facts">
-        <div><dt>Schedule</dt><dd><code>0 3 1 * *</code> (Every month on day 1 at 03:00) <span class="status status-secondary"><span class="status-dot" aria-hidden="true"></span>Disabled</span></dd></div>
-        <div><dt>Last run</dt><dd><span class="status status-secondary"><span class="status-dot" aria-hidden="true"></span>Not run yet</span></dd></div>
-        
-        
-        
-        
-      </dl>
-      <div class="entry-actions">
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          <fieldset>
-            
-            <button class="btn btn-sm">Run now<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></button>
-          </fieldset>
-        </form>
-        
-        <a class="btn btn-sm" href="sites-6-cron-1791463920-output.html">Output<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></a>
-        <a class="btn btn-sm" href="sites-6-cron-1791463920.html">Edit<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></a>
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          <fieldset>
-            
-            
-            <button class="btn btn-sm">Enable<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></button>
-          </fieldset>
-        </form>
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          <fieldset>
-            
-            <button class="btn btn-sm">Delete<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></button>
-          </fieldset>
-        </form>
-      </div>
-    </li>
-    </ul>
-</section>
-
-
-<form class="card form-card" id="add-job" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
+    <p class="quiet">Times are in the time zone of the server, <strong>UTC</strong>.</p>
+    <ul class="rows cron-rows" data-times="server">
+      <li id="job-1791463440">
+        <div class="row-line">
+          <span><code>php maintenance/run.php runJobs --maxjobs 200</code></span>
+          <div class="fact">
+  <div><span>Every hour at minute 15</span><span class="visually-hidden">, </span><span class="dot"></span> <span>next 21 Dec 2026, 10:15 UTC</span></div>
+  <div><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span> <span class="quiet">21 Dec 2026, 09:15 UTC, took 3 s</span></div>
   
-  <section class="card-body">
-    <h2>Add a cron job</h2>
+  
+  
+</div>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+  <fieldset>
     
-    <div class="mb-3">
+    <button class="btn btn-sm">Run now<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></button>
+  </fieldset>
+</form>
+        </div>
+        <details class="fold mt-1">
+          <summary>Output and more<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></summary>
+          <p class="mb-1">Schedule: <code>15 * * * *</code></p>
+          
+          <div data-unfolds="">
+            <a href="sites-6-cron-1791463440-output.html">Output of the last run<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></a>
+          </div>
+          <div class="entry-actions">
+            
+            <a class="btn btn-sm" href="sites-6-cron-1791463440.html">Edit<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></a>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+              <fieldset>
+                
+                
+                <button class="btn btn-sm">Disable<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></button>
+              </fieldset>
+            </form>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+  <fieldset>
+    
+    <button class="btn btn-sm">Delete<span class="visually-hidden">: php maintenance/run.php runJobs --maxjobs 200</span></button>
+  </fieldset>
+</form>
+          </div>
+          
+        </details>
+      </li>
+      <li id="job-1791463740">
+        <div class="row-line">
+          <span><code>php maintenance/export.php --to exports/pages.xml</code></span>
+          <div class="fact">
+  <div><span>Every Sunday at 04:00</span><span class="visually-hidden">, </span><span class="dot"></span> <span>next 27 Dec 2026, 04:00 UTC</span></div>
+  <div><span class="status status-red"><span class="status-dot" aria-hidden="true"></span>Failed with exit code 1</span> <span class="quiet">20 Dec 2026, 04:00 UTC, took 7 s</span></div>
+  
+  
+  
+</div>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+  <fieldset>
+    
+    <button class="btn btn-sm">Run now<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></button>
+  </fieldset>
+</form>
+        </div>
+        <details class="fold mt-1">
+          <summary>Output and more<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></summary>
+          <p class="mb-1">Schedule: <code>0 4 * * 0</code></p>
+          
+          <div data-unfolds="">
+            <a href="sites-6-cron-1791463740-output.html">Output of the last run<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></a>
+          </div>
+          <div class="entry-actions">
+            
+            <a class="btn btn-sm" href="sites-6-cron-1791463740.html">Edit<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></a>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+              <fieldset>
+                
+                
+                <button class="btn btn-sm">Disable<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></button>
+              </fieldset>
+            </form>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+  <fieldset>
+    
+    <button class="btn btn-sm">Delete<span class="visually-hidden">: php maintenance/export.php --to exports/pages.xml</span></button>
+  </fieldset>
+</form>
+          </div>
+          
+        </details>
+      </li>
+      <li id="job-1791463920">
+        <div class="row-line">
+          <span><code>php maintenance/run.php deleteArchivedRevisions</code></span>
+          <div class="fact">
+  <div><span class="status status-secondary"><span class="status-dot" aria-hidden="true"></span>Disabled</span> <span>Every month on day 1 at 03:00</span><span class="visually-hidden">, </span><span class="dot"></span> <span>does not start by itself</span></div>
+  <div><span class="status status-secondary"><span class="status-dot" aria-hidden="true"></span>No run recorded</span></div>
+  
+  
+  
+</div>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+  <fieldset>
+    
+    <button class="btn btn-sm">Run now<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></button>
+  </fieldset>
+</form>
+        </div>
+        <details class="fold mt-1">
+          <summary>Output and more<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></summary>
+          <p class="mb-1">Schedule: <code>0 3 1 * *</code></p>
+          
+          <div data-unfolds="">
+            <a href="sites-6-cron-1791463920-output.html">Output of the last run<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></a>
+          </div>
+          <div class="entry-actions">
+            
+            <a class="btn btn-sm" href="sites-6-cron-1791463920.html">Edit<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></a>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+              <fieldset>
+                
+                
+                <button class="btn btn-sm">Enable<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></button>
+              </fieldset>
+            </form>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+  <fieldset>
+    
+    <button class="btn btn-sm">Delete<span class="visually-hidden">: php maintenance/run.php deleteArchivedRevisions</span></button>
+  </fieldset>
+</form>
+          </div>
+          
+        </details>
+      </li>
+      </ul>
+    <div class="below">
+      
+      <details class="fold" id="add-job">
+        <summary>Add a cron job</summary>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            
+            <div class="two mb-3">
+  <div class="mb-3">
   <label class="form-label" for="preset">Common schedules</label>
   <select class="form-select" id="preset">
-    <option value="" selected="">Choose one, or write your own below</option>
+    <option value="" selected="">Choose one, or write your own</option>
     <option value="* * * * *">Every minute</option>
     <option value="*/5 * * * *">Every 5 minutes</option>
     <option value="*/15 * * * *">Every 15 minutes</option>
@@ -211,17 +234,18 @@
   
   
 </div>
-<div class="mb-3">
+  <div class="mb-3">
   <label class="form-label" for="schedule">Schedule</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="schedule" autocomplete="off" maxlength="256" aria-describedby="schedule-hint"/>
   
-  <p class="form-hint" id="schedule-hint">Five fields: minute, hour, day of month, month, day of week. For example 30 2 * * * is every day at 02:30.</p>
+  <p class="form-hint" id="schedule-hint">Minute, hour, day of month, month and day of week, in the time zone of the server. <code>30 2 * * *</code> is every day at 02:30.</p>
+</div>
 </div>
 <div class="mb-3">
   <label class="form-label" for="command">Command</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="command" autocomplete="off" maxlength="4096" required="" aria-describedby="command-hint"/>
   
-  <p class="form-hint" id="command-hint">One line, run by bash.</p>
+  <p class="form-hint" id="command-hint">One line, run by bash as <code>sp_wiki_example_com_9fc228</code> in <code>/var/www/wiki.example.com</code>. <code>php</code> is PHP 8.4. All administrators can read it, so secrets belong in files of the site.</p>
 </div>
 <div class="mb-3">
   <label class="form-check" for="enabled">
@@ -237,13 +261,16 @@
     <span class="form-check-label">Start it even if the previous run is still going</span>
   </label>
   
-  <p class="form-hint" id="overlap-hint">There can be at most 10 runs at the same time.</p>
+  <p class="form-hint" id="overlap-hint">At most 10 runs at the same time.</p>
 </div>
-    <p>You confirm the next step with a code.</p>
-    <div><button class="btn btn-primary">Continue</button></div>
-  </section>
-</fieldset>
-</form>
+            <button class="btn btn-primary">Continue</button>
+          </fieldset>
+        </form>
+      </details>
+    </div>
+  </div>
+</section>
+
 </main>
 
 

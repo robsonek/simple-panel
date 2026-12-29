@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -64,20 +64,36 @@
 
 
 
-
 <div class="form-card" aria-live="polite">
 </div>
 
+<section class="card form-card mb-3" aria-labelledby="php-title">
+  <div class="card-body">
+    <h2 id="php-title">PHP</h2>
+    <ul class="rows">
+      <li>
+        <div class="row-line">
+          <span>PHP 8.4</span>
+          <div class="fact">Security fixes until 31 Dec 2028</div>
+          <a class="btn btn-sm" href="sites-4-settings.html">Change<span class="visually-hidden">: the version, on the tab Settings</span></a>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>On the server</span>
+          <div class="fact"><div><span class="status status-secondary"><span class="status-dot" aria-hidden="true"></span>Turned off</span> The site is disabled, so its PHP does not run.</div></div>
+        </div>
+      </li>
+    </ul>
+  </div>
+</section>
 <form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
 <fieldset>
   
   <section class="card-body">
-    <h2>Version</h2>
-    <p class="mb-0">This site runs PHP 8.4. <a href="sites-4-settings.html">Change the version in Settings.</a></p>
-  </section>
-  <section class="card-body">
     <h2>Limits</h2>
-    <div class="mb-3">
+    <div class="two mb-3">
+      <div class="mb-3">
   <label class="form-label" for="memory_mb">Memory limit (MB)</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="256" inputmode="numeric" id="memory_mb" required="" aria-describedby="memory_mb-hint"/>
   
@@ -103,8 +119,9 @@
   
   <p class="form-hint" id="max_children-hint">How many requests PHP handles at the same time, while others wait. From 1 to 200.</p>
 </div>
+    </div>
     
-    <p>The new configuration is tested first. If the server refuses it, the site goes on as before.</p>
+    <p>This restarts PHP of the site. Requests that it is answering have up to 10 seconds to end.</p>
     
     <div><button class="btn btn-primary">Save and apply</button></div>
   </section>

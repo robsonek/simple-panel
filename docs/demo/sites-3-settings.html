@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -64,27 +64,30 @@
 
 
 
-
 <div class="form-card" aria-live="polite">
 </div>
 
-<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+
+<form class="card form-card mb-3" method="get" action="nothing.html" data-demo="" novalidate="">
 <fieldset>
   
   <section class="card-body">
     <h2>Names</h2>
-    <p>The domain of a site is fixed: its user and directory are named after it.</p>
     <div class="mb-3">
   <label class="form-label" for="aliases">Other names (optional)</label>
-  <textarea class="form-control" rows="3" autocapitalize="none" autocorrect="off" spellcheck="false" id="aliases" aria-describedby="aliases-hint"></textarea>
+  <textarea class="form-control" rows="2" autocapitalize="none" autocorrect="off" spellcheck="false" id="aliases" aria-describedby="aliases-hint"></textarea>
   
   <p class="form-hint" id="aliases-hint">More domains that show the same site, separated by spaces or lines.</p>
 </div>
   </section>
   <section class="card-body">
     <h2>Content</h2>
-    <p>Changes here neither move nor delete files of the site.</p>
-    <fieldset class="mb-3 choices">
+    <div>
+      <ul class="rows mb-3">
+        <li>
+          <details class="fold-row" id="kind" data-as-loaded="">
+            <summary><span class="row-line"><span>Kind</span> <span class="fact">WordPress</span> <span class="btn btn-sm">Change<span class="visually-hidden">: what the site is</span></span></span></summary>
+            <fieldset class="mb-3 choices">
   <legend class="form-label">What is the site?</legend>
   <label class="form-check" for="kind-php">
     <input class="form-check-input" type="radio" id="kind-php" name="kind" value="php"/>
@@ -113,8 +116,12 @@
   </label>
   
 </fieldset>
-
-<fieldset data-kinds="php wordpress laravel">
+          </details>
+        </li>
+      </ul>
+      
+      
+      <fieldset data-kinds="php wordpress laravel">
   
   <div class="mb-3">
   <label class="form-label" for="php">PHP version</label>
@@ -139,15 +146,15 @@
   <label class="form-label" for="laravel_dir">Public directory of Laravel</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="current/public" id="laravel_dir" aria-describedby="laravel_dir-hint"/>
   
-  <p class="form-hint" id="laravel_dir-hint">Deployment tools such as Deployer keep the live release in current. Enter public if you upload the project without them.</p>
+  <p class="form-hint" id="laravel_dir-hint">Deployment tools such as Deployer keep the live release in <code>current</code>. Enter <code>public</code> if you upload the project without them.</p>
 </div>
 </fieldset>
-<fieldset data-kinds="proxy">
+      <fieldset data-kinds="proxy">
   <div class="mb-3">
   <label class="form-label" for="proxy">Forward requests to</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="proxy" aria-describedby="proxy-hint"/>
   
-  <p class="form-hint" id="proxy-hint">Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on, and only get a random one from the system. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here whose network is open can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.</p>
+  <p class="form-hint" id="proxy-hint">Scheme, host and port, for example <code>http://127.0.0.1:3000</code>. An application on this server has to run as a service of its own, at a port below 32768. <a href="../sites.html#a-reverse-proxy">What it needs</a></p>
 </div>
   <div class="mb-3">
   <label class="form-check" for="any_certificate">
@@ -155,9 +162,10 @@
     <span class="form-check-label">Accept any certificate</span>
   </label>
   
-  <p class="form-hint" id="any_certificate-hint">Only matters for https. Turn it on only for a target that you trust and that has no valid certificate, for example a self-signed one: whoever gets in between can then read and change everything that is sent, passwords included. Without it, the certificate has to be valid for the name or address above.</p>
+  <p class="form-hint" id="any_certificate-hint">Only for a target with <code>https</code> that you trust and that has no valid certificate, for example a self-signed one.</p>
 </div>
 </fieldset>
+    </div>
   </section>
   <section class="card-body">
     <h2>Availability</h2>
@@ -167,37 +175,35 @@
     <span class="form-check-label">The site is enabled</span>
   </label>
   
-  <p class="form-hint" id="enabled-hint">A disabled site keeps its files, but answers every request with status 503. Its PHP and cron jobs stop. Its programs have 30 seconds to finish what they are doing, and what takes longer is cut off. Its SSH keys still let people in, and open sessions and tunnels to MariaDB go on: if somebody has broken in, also delete the keys on the tab SSH.</p>
+  <p class="form-hint" id="enabled-hint">Without the tick, every request gets an error (status 503), and PHP, the cron jobs and the programs of the site stop. Saving does that without another question. SSH goes on: <a href="sites-3-ssh.html">its keys</a> still let people in.</p>
 </div>
-    <p>The new configuration is tested first. If the server refuses it, the site goes on as before.</p>
     <div><button class="btn btn-primary">Save and apply</button></div>
   </section>
 </fieldset>
 </form>
-<form class="card form-card" id="delete" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Delete this site</h2>
-    <p>This deletes the site blog.example.com with all files in /var/www/blog.example.com, its logs, its system user and its database blog_example_com with its user. It has 1 cron job and 1 SSH key, which go as well, and so do its certificates. A last backup is made first. If that fails, nothing is deleted. What the site writes after that backup has begun, until the site is stopped, may not be in it. The backup is kept for 30 days. After that, all earlier backups of blog.example.com are deleted together with it, also those of a server that was lost. Until then, the page Backups can bring the site back.</p>
-    
-    <div class="mb-3">
+<section class="card form-card" aria-labelledby="delete-title">
+  <div class="card-body">
+    <h2 id="delete-title">Delete this site</h2>
+    <div>
+      <p>This deletes the site with everything in it, after a last backup. The next page says all that is lost, and what stays for how long.</p>
+      <details class="fold" id="delete">
+        <summary>Delete blog.example.com</summary>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+        <fieldset>
+          
+          <div class="mb-3">
   <label class="form-label" for="confirm_domain">Enter blog.example.com to confirm</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" pattern="\s*blog\.example\.com\s*" title="Enter blog.example.com." id="confirm_domain" autocomplete="off" required=""/>
   
   
 </div>
-    <div class="mb-3">
-  <label class="form-label" for="confirm_code">Authentication code</label>
-  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="confirm_code" autocomplete="one-time-code" required="" aria-describedby="confirm_code-hint"/>
-  
-  <p class="form-hint" id="confirm_code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
-</div>
-    <div><button class="btn btn-danger">Delete site</button></div>
-    
-  </section>
-</fieldset>
-</form>
+          <button class="btn btn-danger">Continue<span class="visually-hidden">: Delete this site</span></button>
+        </fieldset>
+        </form>
+      </details>
+    </div>
+  </div>
+</section>
 </main>
 
 

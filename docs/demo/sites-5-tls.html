@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -64,107 +64,112 @@
 
 
 
-
 <div class="form-card" aria-live="polite">
 </div>
 
 
-<div class="card form-card">
-  <section class="card-body">
-    <h2>Certificate in use</h2>
-    <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Trusted</span>
-    <p class="message">The certificate from Let&#39;s Encrypt covers all names of the site and is renewed by itself.</p>
+<section class="card form-card mb-3" aria-labelledby="certificate-title">
+  <div class="card-body">
+    <h2 id="certificate-title">Certificate in use</h2>
+    <div class="mb-3"><div><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Valid</span> The certificate from Let&#39;s Encrypt covers all names of the site and is valid until <time datetime="2027-03-11T05:12:00Z">11 Mar 2027, 05:12 UTC</time>. It is to be renewed by itself about a month before.</div></div>
     
-    <dl class="facts">
+    <dl class="facts mb-2">
       <div><dt>Names</dt><dd>shop.example.com</dd></div>
-      <div><dt>Issued by</dt><dd>R12, Let&#39;s Encrypt</dd></div>
-      <div><dt>Valid until</dt><dd><time datetime="2027-03-11T05:12:00Z">11 Mar 2027, 05:12 UTC</time></dd></div>
-      <div><dt>SHA-256</dt><dd><code>2E:BA:AA:35:27:62:D1:9A:16:16:AA:53:50:79:A9:7F:21:7B:52:8B:17:DD:09:E5:6E:83:08:00:10:64:E5:5D</code></dd></div>
     </dl>
-    <p class="message">Visitors who use http are sent to https.</p>
-  </section>
-  <section class="card-body">
-    <h2>Let&#39;s Encrypt</h2>
+    <details class="fold mb-3">
+      <summary>Issued by R12, Let&#39;s Encrypt</summary>
+      <dl class="facts">
+        <div><dt>Valid from</dt><dd><time datetime="2026-12-11T05:12:00Z">11 Dec 2026, 05:12 UTC</time></dd></div>
+        <div><dt>Valid until</dt><dd><time datetime="2027-03-11T05:12:00Z">11 Mar 2027, 05:12 UTC</time></dd></div>
+        <div><dt>SHA-256</dt><dd><code>2E:BA:AA:35:27:62:D1:9A:16:16:AA:53:50:79:A9:7F:21:7B:52:8B:17:DD:09:E5:6E:83:08:00:10:64:E5:5D</code></dd></div>
+      </dl>
+    </details>
+    <p class="quiet mb-0">Visitors who use http are sent to https.</p>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="order-title">
+  <div class="card-body">
+    <h2 id="order-title">Let&#39;s Encrypt</h2>
     
-    <ul class="tls-names">
-      <li>
-        <div class="tls-name"><strong>shop.example.com</strong>
-          <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In the certificate</span>
-        </div>
-        
-        
-        
-      </li>
-      </ul>
-    <p>The names were last checked on <time datetime="2026-12-11T06:12:00Z">11 Dec 2026, 06:12 UTC</time>.
-      As long as one is missing, the panel checks them every 15 minutes and orders a certificate by itself.
-    </p>
-    <form method="get" action="nothing.html" data-demo="" novalidate="">
-      <button class="btn">Check and order now</button>
+    
+    <form class="spread" method="get" action="nothing.html" data-demo="" novalidate="">
+      <span>The names were last checked on <time datetime="2026-12-11T06:12:00Z">11 Dec 2026, 06:12 UTC</time>.</span>
+      <button class="btn btn-sm">Check and order now</button>
     </form>
-  </section>
-</div>
-<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Which certificate</h2>
+  </div>
+</section>
+<section class="card form-card" aria-labelledby="which-title">
+  <div class="card-body">
+    <h2 id="which-title">Which certificate</h2>
     
-    <fieldset class="mb-3 choices">
-      <legend class="form-label">The site uses</legend>
-      <label class="form-check" for="mode-letsencrypt">
-        <input class="form-check-input" type="radio" id="mode-letsencrypt" name="mode" value="letsencrypt" checked=""/>
-        <span class="form-check-label">Let&#39;s Encrypt</span>
-        <span class="form-check-description">Free and trusted by all browsers. The panel orders and renews it by itself, for all names whose DNS leads to this server.</span>
-      </label>
-      <label class="form-check" for="mode-custom">
-        <input class="form-check-input" type="radio" id="mode-custom" name="mode" value="custom"/>
-        <span class="form-check-label">Your own certificate</span>
-        <span class="form-check-description">One that you upload below, and again before it expires.</span>
-      </label>
-      <label class="form-check" for="mode-selfsigned">
-        <input class="form-check-input" type="radio" id="mode-selfsigned" name="mode" value="selfsigned"/>
-        <span class="form-check-label">Self-signed</span>
-        <span class="form-check-description">Encrypted as well, but browsers warn about it. For tests, or behind a proxy that does not mind.</span>
-      </label>
-      
-    </fieldset>
-    <div><button class="btn btn-primary">Save and apply</button></div>
-  </section>
-</fieldset>
-</form>
-<form class="card form-card" id="upload" method="get" action="nothing.html" autocomplete="off" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Upload your own certificate</h2>
-    
-    <p>The site uses it as soon as the server has checked it.</p>
-    
-    <div class="mb-3">
+    <ul class="rows">
+      <li>
+        <details class="fold-row" id="mode">
+          <summary><span class="row-line"><span>Chosen</span> <span class="fact">Let&#39;s Encrypt</span> <span class="btn btn-sm">Change</span></span></summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <fieldset class="mb-3 choices">
+              <legend class="visually-hidden">Which certificate</legend>
+              <label class="form-check" for="mode-letsencrypt">
+                <input class="form-check-input" type="radio" id="mode-letsencrypt" name="mode" value="letsencrypt" checked=""/>
+                <span class="form-check-label">Let&#39;s Encrypt</span>
+                <span class="form-check-description">Free and trusted by all browsers. The panel orders and renews it by itself, for all names whose DNS leads to this server.</span>
+              </label>
+              <label class="form-check" for="mode-custom">
+                <input class="form-check-input" type="radio" id="mode-custom" name="mode" value="custom"/>
+                <span class="form-check-label">Your own certificate</span>
+                <span class="form-check-description">One that you upload below, and again before it expires.</span>
+              </label>
+              <label class="form-check" for="mode-selfsigned">
+                <input class="form-check-input" type="radio" id="mode-selfsigned" name="mode" value="selfsigned"/>
+                <span class="form-check-label">Self-signed</span>
+                <span class="form-check-description">Encrypted as well, but browsers warn about it. For tests, or behind a proxy that does not mind.</span>
+              </label>
+              
+            </fieldset>
+            <button class="btn btn-primary">Save and apply</button>
+          </fieldset>
+          </form>
+        </details>
+      </li>
+      <li>
+        <details class="fold-row" id="upload">
+          <summary><span class="row-line"><span>Upload your own certificate</span> <span class="fact">None yet</span> <span class="btn btn-sm">Upload</span></span></summary>
+          
+          <form method="get" action="nothing.html" autocomplete="off" data-demo="" novalidate="">
+          <fieldset>
+            
+            <p>The site uses it as soon as the server has checked it.</p>
+            
+            <div class="mb-3">
   <label class="form-label" for="certificate">Certificate</label>
   <textarea class="form-control" rows="6" autocapitalize="none" autocorrect="off" spellcheck="false" id="certificate" autocomplete="off" required="" aria-describedby="certificate-hint"></textarea>
   
   <p class="form-hint" id="certificate-hint">In PEM format, together with the intermediate certificates, in any order. Each begins with -----BEGIN CERTIFICATE-----</p>
 </div>
-    <div class="mb-3">
+            <div class="mb-3">
   <label class="form-label" for="key">Private key</label>
   <textarea class="form-control" rows="6" autocapitalize="none" autocorrect="off" spellcheck="false" id="key" autocomplete="off" required="" aria-describedby="key-hint"></textarea>
   
   <p class="form-hint" id="key-hint">Goes directly to the server and is never shown again.</p>
 </div>
-    <p>Whoever else has this key can pose as shop.example.com towards its visitors, so upload only one that nobody else has.</p>
-    <div class="mb-3">
+            <p>Whoever else has this key can pose as shop.example.com towards its visitors, so upload only one that nobody else has.</p>
+            <div class="mb-3">
   <label class="form-label" for="confirm_code">Authentication code</label>
   <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="confirm_code" autocomplete="one-time-code" required="" aria-describedby="confirm_code-hint"/>
   
   <p class="form-hint" id="confirm_code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
 </div>
-    <div><button class="btn btn-primary">Upload and use</button></div>
-    
-  </section>
-</fieldset>
-</form>
+            <button class="btn btn-primary">Upload and use</button>
+            
+          </fieldset>
+          </form>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
 </main>
 
 

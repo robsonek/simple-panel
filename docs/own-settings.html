@@ -49,7 +49,7 @@ sudo simple-panel nginx reload
 <p>The files are within the <code>server</code> block of the site, so a <code>server</code> block of your own is not possible there. A site that is disabled does not use them.</p>
 <p>Backups have these files, but no command brings them back, see <a href="recovery.html#after-a-recovery">After a recovery</a>.</p>
 <h2 id="files-that-the-panel-writes">Files that the panel writes <a class="anchor" href="#files-that-the-panel-writes" aria-label="Link to: Files that the panel writes">#</a></h2>
-<p>Do not change those, such as the ones in <code>/etc/simple-panel/nginx</code>. An update of the panel leaves such a change alone, and the panel shows it to you. But whatever you save for the site in the panel writes its files again, and then your change is lost. Most of them say at their beginning that simple-panel manages them.</p>
+<p>Do not change those, such as the ones in <code>/etc/simple-panel/nginx</code>. An update of the panel leaves such a change alone, and the panel shows it to you. But whenever you change the settings of the site in the panel, or its Redis, cron jobs or programs, that writes files of it again, and then your change is lost. For the settings, the panel names these files first and asks for a code, unless the site is disabled. Most of them say at their beginning that simple-panel manages them.</p>
 <h2 id="how-long-wrong-passwords-block-an-address">How long wrong passwords block an address <a class="anchor" href="#how-long-wrong-passwords-block-an-address" aria-label="Link to: How long wrong passwords block an address">#</a></h2>
 <p>An address is blocked for an hour after five wrong passwords within ten minutes. This file changes that:</p>
 <pre><code class="language-sh">sudo nano /etc/fail2ban/jail.local
@@ -154,7 +154,7 @@ sudo usermod --uid 1500 jan &amp;&amp;
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

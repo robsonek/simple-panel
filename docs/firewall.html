@@ -30,6 +30,7 @@
 <main id="main">
 <h1 id="firewall">Firewall</h1>
 <p>The firewall lets in only what the server needs. For websites you do not have to change anything.</p>
+<p><strong>State</strong> on the page <strong>Firewall</strong> says whether it is on. If it says that it lets in only what is below, no rule of <code>ufw</code> for this server opens anything else. Otherwise it names what to look at.</p>
 <h2 id="ports-that-are-open">Ports that are open <a class="anchor" href="#ports-that-are-open" aria-label="Link to: Ports that are open">#</a></h2>
 <div class="table-box">
 <table class="table">
@@ -59,25 +60,44 @@
 </tbody>
 </table>
 </div>
-<p>They are under <strong>Ports of the server</strong> on the page <strong>Firewall</strong>, and the panel cannot close them.</p>
+<p>They are under <strong>Ports of the server</strong>, and the panel cannot close them. If one of them is not <strong>Open</strong>, the line below it says why, and what to do.</p>
 <h2 id="opening-a-port">Opening a port <a class="anchor" href="#opening-a-port" aria-label="Link to: Opening a port">#</a></h2>
 <p>You only need this for a program of your own that others are to reach directly. A program behind a <a href="sites.html#a-reverse-proxy">reverse proxy</a> needs no port, and neither does a database that you <a href="databases.html#using-a-database-program-on-your-computer">reach over SSH</a>.</p>
 <ol>
-<li>Open <strong>Firewall</strong>, and enter the port and the protocol under <strong>Open a port</strong>. Most programs use TCP.</li>
+<li>Choose <strong>Open a port</strong> on the page <strong>Firewall</strong>, and enter the port and the protocol. Most programs use TCP.</li>
 <li>Enter an address or a range under <strong>Only for (optional)</strong> if not everybody is to connect, for example <code>192.0.2.7</code>. If this is empty, everybody on the internet can.</li>
 <li>Write under <strong>Note (optional)</strong> what the port is for.</li>
 <li>Choose <strong>Continue</strong>, and confirm it with a code.</li>
 </ol>
+<p>The list then says beside each port who gets in and what listens there. <strong>Open</strong> in green is as you wanted it. In orange, something is different, for example because another rule of <code>ufw</code> closes the port or lets others in as well. In red, more people get in than you have said, because the firewall lets in whatever no rule is about.</p>
 <p>Open ports are found within minutes. If everybody can connect, the program behind it has to keep strangers out by itself.</p>
-<p><strong>Delete</strong> beside the port closes it again.</p>
+<p><strong>Delete</strong> beside the port closes it again. Before that, the panel says who listens there and who still gets in because of another rule. It asks for a code only if the same change opens something else or takes a limit away, see <a href="firewall.html#a-code-when-something-opens">below</a>. Whoever is connected already can go on until that connection ends.</p>
+<p>If you reach the server only through a port that you have opened, for example that of a VPN, do not close it: you would lock yourself out.</p>
 <h2 id="if-a-port-cannot-be-reached">If a port cannot be reached <a class="anchor" href="#if-a-port-cannot-be-reached" aria-label="Link to: If a port cannot be reached">#</a></h2>
 <ul>
 <li><strong>Nothing listens on it.</strong> The page <strong>Firewall</strong> says so beside the port. Start the program first. It has to listen at the address of the server, and not only at <code>127.0.0.1</code>.</li>
 <li><strong>Your provider has a firewall as well.</strong> Open the port there, too.</li>
 <li><strong>Another rule keeps it closed.</strong> The page names it.</li>
+<li><strong>Your address is blocked.</strong> After wrong passwords, your address cannot reach the panel, or neither the panel nor SSH, for an hour. See <a href="access.html#lost-access">Lost access</a>.</li>
 </ul>
+<p>If the page says that the server does not have all of your ports, or that the last change has failed, choose <strong>Apply the rules again</strong>. It says first what it opens and closes.</p>
+<h2 id="a-code-when-something-opens">A code when something opens <a class="anchor" href="#a-code-when-something-opens" aria-label="Link to: A code when something opens">#</a></h2>
+<p>Each change brings the whole list to the server. So closing a port, or <strong>Apply the rules again</strong>, can bring back another rule that somebody has deleted, changed or limited there with <code>ufw</code>. The question names it, and the panel then asks for a code, as it does when you open a port, also if another rule lets the same addresses in at the moment. It also asks if it cannot tell, for example because the server does not answer.</p>
+<p>Closing a port takes a code as well if somebody has limited its rule with <code>ufw limit</code> and others get in without that limit once the rule is gone, for example because of a wider rule. The question says so. In all other cases, closing a port takes no code if the server has the rest of your list as it is.</p>
+<p>If you have no code at hand and a port has to be closed at once, do it over SSH, for example with <code>sudo ufw delete allow 3000/tcp</code>. The page then says that the server does not have all of your ports.</p>
+<p>If somebody closes a port with <code>ufw</code> while a change is still waiting, it stays closed, and the change says so. In the same way, a rule that somebody limits in that time stays if the port would be open without a limit otherwise.</p>
+<h2 id="ports-that-are-not-in-your-list">Ports that are not in your list <a class="anchor" href="#ports-that-are-not-in-your-list" aria-label="Link to: Ports that are not in your list">#</a></h2>
+<p>The panel has opened those under <strong>Not in your list</strong>, but does not know them any more, for example because it was installed again. They stay open until you decide: open the same port again to have it in your list, or choose <strong>Delete</strong> if nobody needs it.</p>
 <h2 id="rules-that-the-panel-has-not-made">Rules that the panel has not made <a class="anchor" href="#rules-that-the-panel-has-not-made" aria-label="Link to: Rules that the panel has not made">#</a></h2>
-<p>If you have used <code>ufw</code> on the server, these rules are under <strong>Other rules</strong>. The panel leaves them alone. Do not use another firewall next to it, such as firewalld or a file of nftables: they remove the rules of each other.</p>
+<p>If you have used <code>ufw</code> on the server, these rules are under <strong>Other rules</strong>. The panel leaves them alone. Each one that lets somebody in is there with who gets in. Do not use another firewall next to it, such as firewalld or a file of nftables: they remove the rules of each other.</p>
+<p>The panel looks at the rules of <code>ufw</code> for connections to this server. It does not see:</p>
+<ul>
+<li>ports of containers and virtual machines, such as those of Docker, Podman or libvirt, which usually go past these rules,</li>
+<li>rules for traffic that the server only passes on (<code>ufw route</code>),</li>
+<li>what somebody has written into the files of <code>ufw</code> by hand, such as <code>/etc/ufw/before.rules</code>, or into nftables,</li>
+<li>whether another program has emptied the rules in the kernel since <code>ufw</code> has loaded them.</li>
+</ul>
+<p>If a port of Docker is open that the panel notices, <strong>State</strong> names it. To keep others out, publish the port only for this server, for example <code>127.0.0.1:8080:80</code> in place of <code>8080:80</code>, and use a <a href="sites.html#a-reverse-proxy">reverse proxy</a>.</p>
 <p>The panel has a table of its own in nftables, <code>simple_panel</code>. It is about what the sites on this server reach, and not about who reaches the server. It refuses something only to sites whose <a href="sites.html#what-a-site-reaches">network is closed</a>, and notes what the others reach. It changes nothing for other programs, and no other rule depends on it. If something removes it, the panel puts it back.</p>
 <p>If the page says that the firewall is off, this turns it on:</p>
 <pre><code class="language-sh">sudo simple-panel setup
@@ -123,6 +143,8 @@
         <li><a href="#ports-that-are-open">Ports that are open</a></li>
         <li><a href="#opening-a-port">Opening a port</a></li>
         <li><a href="#if-a-port-cannot-be-reached">If a port cannot be reached</a></li>
+        <li><a href="#a-code-when-something-opens">A code when something opens</a></li>
+        <li><a href="#ports-that-are-not-in-your-list">Ports that are not in your list</a></li>
         <li><a href="#rules-that-the-panel-has-not-made">Rules that the panel has not made</a></li>
         </ul></li>
     <li><a href="own-settings.html">Settings of your own</a></li>
@@ -132,7 +154,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

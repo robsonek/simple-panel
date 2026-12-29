@@ -44,10 +44,10 @@
 </code></pre>
 <p>The port is 587 unless you give another one with <code>--smtp-port</code>. The mails are from the user of the mail server; if that is no address, or if they are to come from another one, add <code>--from</code>. If you change the settings later, the sender stays as it is until you enter another user or another sender.</p>
 <h2 id="what-you-get">What you get <a class="anchor" href="#what-you-get" aria-label="Link to: What you get">#</a></h2>
-<p>A mail names what is new, in the same words as the dashboard, with the command that helps if there is one. The program that sends the mails knows these commands itself and takes none from anybody else; if it does not know one, the mail says that the dashboard has it. Below that is what is over, and what is still there from an earlier mail.</p>
+<p>A mail names what is new, mostly in the same words as the dashboard, with the command that helps if there is one. The program that sends the mails knows these commands itself and takes none from anybody else; if it does not know one, the mail says that the dashboard has it. Below that is what is over, and what is still there from an earlier mail.</p>
 <ul>
-<li><strong>Urgent problems come after five to ten minutes,</strong> such as MariaDB that does not run. These are the red ones on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.</li>
-<li><strong>Warnings come after half an hour.</strong> These are the yellow ones, such as an update for which the server has to be restarted.</li>
+<li><strong>Urgent problems come after five to ten minutes,</strong> such as MariaDB that does not run. These are red on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.</li>
+<li><strong>Warnings come after half an hour.</strong> On the dashboard, these are below <strong>Can wait</strong>, such as an update for which the server has to be restarted.</li>
 <li><strong>What is over comes after a quarter of an hour</strong> without the problem. If something else about the same is wrong by then, such as a service that did not run and is turned off now, both are told as over together.</li>
 <li><strong>A problem that stays comes once,</strong> and once more if it gets worse. There are no reminders.</li>
 <li><strong>What comes back is told again.</strong> At the third time within a day, the mail says that it comes and goes. From then on, you only get one more when it has stayed away for six hours.</li>
@@ -56,7 +56,7 @@
 </ul>
 <p>What could not be looked at counts neither as a problem nor as solved. So while a site is being changed or is turned off, no mail says that its broken program works again: that only comes once it was looked at. What is only under way makes no mail either: a backup that takes half the night, an update that stops a service for some minutes, a restore, or a certificate that is being ordered. If something cannot be found out for six hours, that is a mail of its own.</p>
 <p>A backup of a single site that has failed is in the mails as well. If the site has no recent backup in any place, that is urgent, see <a href="backups.html#when-a-backup-fails">When a backup fails</a>.</p>
-<p>A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does <a href="status.html#the-whole-server"><code>simple-panel status</code></a> with its domain.</p>
+<p>Some things are only on the dashboard and in no mail, such as a change of the firewall that did not succeed, see <a href="status.html#the-whole-server">The whole server</a>. A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does <a href="status.html#the-whole-server"><code>simple-panel status</code></a> with its domain.</p>
 <h2 id="if-the-server-is-down">If the server is down <a class="anchor" href="#if-the-server-is-down" aria-label="Link to: If the server is down">#</a></h2>
 <p>A server that is off, that cannot reach the network or whose disk is broken cannot send anything. No mail does not mean that all is well.</p>
 <p>If you have to know about that as well, let something outside look at it: a monitoring service that opens one of your websites every minute, or a system of your own that runs <a href="status.html#an-account-that-may-only-look"><code>simple-panel status</code></a> over SSH.</p>
@@ -89,7 +89,7 @@
 </tbody>
 </table>
 </div>
-<p>The page <strong>Server</strong> shows the same under <strong>Notifications</strong>. Nobody can change it in the panel, so whoever has taken over an account of the panel cannot send the mails elsewhere or read the password.</p>
+<p>The page <strong>Server</strong> shows the same under <strong>More</strong>, in the line <strong>Notifications</strong>. Nobody can change it in the panel, so whoever has taken over an account of the panel cannot send the mails elsewhere or read the password.</p>
 <p>If you enter another address, the first mail to it names everything that is there at that time.</p>
 <h2 id="if-no-mail-comes">If no mail comes <a class="anchor" href="#if-no-mail-comes" aria-label="Link to: If no mail comes">#</a></h2>
 <p>Once nothing could be sent for a quarter of an hour, the dashboard warns of it and says what the mail server has answered. The server tries again by itself: at first after five minutes, then less and less often, and in the end every hour. Without any mail for a day it signs in at the mail server and leaves again, so you learn of a password that was changed before you need a mail.</p>
@@ -187,7 +187,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

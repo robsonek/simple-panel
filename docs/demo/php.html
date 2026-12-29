@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -43,139 +43,340 @@
 
 <h1>PHP</h1>
 
-
-<div class="card">
-  <div class="card-body"><h2 class="mb-0">Installed</h2></div>
-  <table class="table table-vcenter card-table list-table php-table">
-  <caption class="visually-hidden">Installed PHP versions, the newest first</caption>
-  <thead><tr><th scope="col">Version</th><th scope="col">Security support</th><th scope="col">Sites</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
-  <tbody>
-  <tr id="php-8.5">
-    <td class="list-title">PHP 8.5</td>
-    <td class="list-state">Until 31 Dec 2029.</td>
-    <td class="list-state"><span class="phone-only">Used by </span><a href="sites-5.html">shop.example.com</a></td>
-    <td class="list-action"><span class="form-hint">In use, so it cannot be removed.</span></td>
-  </tr>
-  <tr id="php-8.4">
-    <td class="list-title">PHP 8.4</td>
-    <td class="list-state">Until 31 Dec 2028.</td>
-    <td class="list-state"><span class="phone-only">Used by </span><a href="sites-4.html">autumn.example.com</a>, <a href="sites-3.html">blog.example.com</a>, <a href="sites-6.html">wiki.example.com</a></td>
-    <td class="list-action"><span class="form-hint">In use, so it cannot be removed.</span></td>
-  </tr>
-  </tbody>
-</table>
-</div>
-<section class="card form-card" aria-labelledby="extensions-title">
+<section class="card form-card mb-3" aria-labelledby="installed-title">
   <div class="card-body">
-    <h2 id="extensions-title">Extensions</h2>
-    <p>Each version has what WordPress and Laravel need. What PHP always has, such as JSON, OpenSSL and PDO, is not in these lists. An extension is for all sites with the version. A version that is installed later begins without them, so add them before you change a site to it.</p>
-    <ul class="entries">
-      <li>
-        <strong class="entry-title">PHP 8.5</strong>
-        <p class="mb-0">bcmath, curl, gd, igbinary, intl, mbstring, mysql, opcache, readline, redis, sqlite3, xml, zip</p>
+    <h2 id="installed-title">Installed</h2>
+    <ul class="rows"><li id="php-8.5">
+  <div class="row-line">
+    <span>PHP 8.5</span>
+    <div class="fact">
+      <span>Security fixes until 31 Dec 2029</span><span class="visually-hidden">, </span><span class="dot"></span> <a href="sites-5.html">shop.example.com</a>
+      
+      
+      
+    </div>
+    
+  </div>
+  <details class="fold mt-1" id="extensions-8.5">
+  <summary>13 extensions that are always there<span class="visually-hidden">: PHP 8.5</span></summary>
+  <h3 class="rows-title">Installed</h3>
+  
+  
+  <p class="mb-2"><strong>Always there</strong>, with each version, and cannot be removed here: bcmath, curl, gd, igbinary, intl, mbstring, mysql, opcache, readline, redis, sqlite3, xml and zip.</p>
+  <h3 class="rows-title mt-4">Can be added</h3>
+  <ul class="rows mb-3">
+  <li>
+    <div class="row-line">
+      <span>apcu</span>
+      <div class="fact">
+        Keeps data that a site needs again and again in the memory of the server. No site sees that of another.
         
-        <div class="entry-actions">
-          <form class="extension-form" method="get" action="nothing.html" data-demo="" novalidate="">
-            
-            <label class="visually-hidden" for="extension-8.5">Extension for PHP 8.5</label>
-            <select class="form-select" id="extension-8.5" required="">
-              <option value="apcu">apcu</option>
-              <option value="gmp">gmp</option>
-              <option value="imagick">imagick</option>
-              <option value="ldap">ldap</option>
-              <option value="mongodb">mongodb</option>
-              <option value="pgsql">pgsql</option>
-              <option value="soap">soap</option>
-              </select>
-            <button class="btn">Add<span class="visually-hidden"> to PHP 8.5</span></button>
-          </form>
-          </div>
-      </li>
-      <li>
-        <strong class="entry-title">PHP 8.4</strong>
-        <p class="mb-0">bcmath, curl, gd, igbinary, imagick, intl, mbstring, mysql, opcache, readline, redis, sqlite3, xml, zip</p>
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
         
-        <div class="entry-actions">
-          <form class="extension-form" method="get" action="nothing.html" data-demo="" novalidate="">
-            
-            <label class="visually-hidden" for="extension-8.4">Extension for PHP 8.4</label>
-            <select class="form-select" id="extension-8.4" required="">
-              <option value="apcu">apcu</option>
-              <option value="gmp">gmp</option>
-              <option value="ldap">ldap</option>
-              <option value="mongodb">mongodb</option>
-              <option value="pgsql">pgsql</option>
-              <option value="soap">soap</option>
-              </select>
-            <button class="btn">Add<span class="visually-hidden"> to PHP 8.4</span></button>
-          </form>
-          <form method="get" action="nothing.html" data-demo="" novalidate="">
-            
-            
-            <button class="btn btn-outline-danger">Remove imagick<span class="visually-hidden"> from PHP 8.4</span></button>
-          </form>
-          </div>
-      </li>
-      </ul>
-    <p>These can be added:</p>
-    <dl class="facts mb-3">
-      <div><dt>apcu</dt><dd>Keeps data that a site needs again and again in the memory of the server. No site sees that of another.</dd></div>
-      <div><dt>gmp</dt><dd>Calculates with very large whole numbers, for example for encryption.</dd></div>
-      <div><dt>imagick</dt><dd>Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there. ImageMagick reads hundreds of formats, and security holes are found in it again and again. A site that accepts uploads gives them to it, so add it only if a site needs it. It cannot read PDF files here, because that would take Ghostscript, one more program with a history of holes.</dd></div>
-      <div><dt>ldap</dt><dd>Asks a directory of users, such as Active Directory or OpenLDAP.</dd></div>
-      <div><dt>mongodb</dt><dd>Connects to a MongoDB server, which the panel does not install.</dd></div>
-      <div><dt>pgsql</dt><dd>Connects to a PostgreSQL server, also through PDO. The panel does not install one.</dd></div>
-      <div><dt>soap</dt><dd>Talks to web services that use SOAP, as those of some shops, carriers and authorities do.</dd></div>
-      </dl>
-    <p>Others can only be installed on the server. For PHP 8.5 and YAML, for example, run <code>sudo apt install php8.5-yaml</code>, and then restart the PHP of the sites that need it on the page <a href="server.html#services-title">Server</a>. All of them are updated together with PHP.</p>
-    <p class="mb-0">This lists all that there are: <code>apt-cache search --names-only &#39;^php8.5-&#39;</code></p>
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: apcu, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>gmp</span>
+      <div class="fact">
+        Calculates with very large whole numbers, for example for encryption.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: gmp, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>imagick</span>
+      <div class="fact">
+        Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there. Security holes are found in it again and again, so take care if a site accepts uploads.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: imagick, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>ldap</span>
+      <div class="fact">
+        Asks a directory of users, such as Active Directory or OpenLDAP.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: ldap, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>mongodb</span>
+      <div class="fact">
+        Connects to a MongoDB server, which the panel does not install.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: mongodb, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>pgsql</span>
+      <div class="fact">
+        Connects to a PostgreSQL server, also through PDO. The panel does not install one.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: pgsql, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>soap</span>
+      <div class="fact">
+        Talks to web services that use SOAP, as those of some shops, carriers and authorities do.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: soap, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  </ul>
+  <p class="mb-0">All others can only be installed on the server. <a href="../php.html#extensions">How to do that</a></p>
+</details>
+</li><li id="php-8.4">
+  <div class="row-line">
+    <span>PHP 8.4</span>
+    <div class="fact">
+      <span>Security fixes until 31 Dec 2028</span><span class="visually-hidden">, </span><span class="dot"></span> <a href="sites-4.html">autumn.example.com</a>, <a href="sites-3.html">blog.example.com</a>, <a href="sites-6.html">wiki.example.com</a>
+      
+      
+      
+    </div>
+    
+  </div>
+  <details class="fold mt-1" id="extensions-8.4">
+  <summary>14 extensions: imagick and 13 that are always there<span class="visually-hidden">: PHP 8.4</span></summary>
+  <h3 class="rows-title">Installed</h3>
+  <ul class="rows mb-3">
+  <li>
+    <div class="row-line">
+      <span>imagick <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Installed</span></span>
+      <div class="fact">
+        Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there. Security holes are found in it again and again, so take care if a site accepts uploads.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Remove<span class="visually-hidden">: imagick, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  </ul>
+  
+  <p class="mb-2"><strong>Always there</strong>, with each version, and cannot be removed here: bcmath, curl, gd, igbinary, intl, mbstring, mysql, opcache, readline, redis, sqlite3, xml and zip.</p>
+  <h3 class="rows-title mt-4">Can be added</h3>
+  <ul class="rows mb-3">
+  <li>
+    <div class="row-line">
+      <span>apcu</span>
+      <div class="fact">
+        Keeps data that a site needs again and again in the memory of the server. No site sees that of another.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: apcu, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>gmp</span>
+      <div class="fact">
+        Calculates with very large whole numbers, for example for encryption.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: gmp, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>ldap</span>
+      <div class="fact">
+        Asks a directory of users, such as Active Directory or OpenLDAP.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: ldap, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>mongodb</span>
+      <div class="fact">
+        Connects to a MongoDB server, which the panel does not install.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: mongodb, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>pgsql</span>
+      <div class="fact">
+        Connects to a PostgreSQL server, also through PDO. The panel does not install one.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: pgsql, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>soap</span>
+      <div class="fact">
+        Talks to web services that use SOAP, as those of some shops, carriers and authorities do.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Add<span class="visually-hidden">: soap, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  </ul>
+  <p class="mb-0">All others can only be installed on the server. <a href="../php.html#extensions">How to do that</a></p>
+</details>
+</li></ul>
   </div>
 </section>
-<div class="card">
-  <div class="card-body"><h2 class="mb-0">Available</h2></div>
-  <table class="table table-vcenter card-table list-table php-table">
-  <caption class="visually-hidden">PHP versions that can be installed, the newest first</caption>
-  <thead><tr><th scope="col">Version</th><th scope="col">Security support</th><th scope="col">Sites</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
-  <tbody>
-  <tr id="php-8.6">
-    <td class="list-title">PHP 8.6</td>
-    <td class="list-state">Until 31 Dec 2030.</td>
-    <td class="list-state">No sites</td>
-    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.6</span></button></form></td>
-  </tr>
-  <tr id="php-8.3">
-    <td class="list-title">PHP 8.3</td>
-    <td class="list-state">Until 31 Dec 2027.</td>
-    <td class="list-state">No sites</td>
-    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.3</span></button></form></td>
-  </tr>
-  <tr id="php-8.2">
-    <td class="list-title">PHP 8.2</td>
-    <td class="list-state">Ends on 31 Dec 2026, in less than three months. <strong class="support-warning">After that day it gets no security fixes.</strong></td>
-    <td class="list-state">No sites</td>
-    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.2</span></button></form></td>
-  </tr>
-  <tr id="php-8.1">
-    <td class="list-title">PHP 8.1</td>
-    <td class="list-state">Ended on 31 Dec 2025. <strong class="support-warning">It gets no security fixes any more.</strong></td>
-    <td class="list-state">No sites</td>
-    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.1</span></button></form></td>
-  </tr>
-  <tr id="php-8.0">
-    <td class="list-title">PHP 8.0</td>
-    <td class="list-state">Ended on 26 Nov 2023. <strong class="support-warning">It gets no security fixes any more.</strong></td>
-    <td class="list-state">No sites</td>
-    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.0</span></button></form></td>
-  </tr>
-  <tr id="php-7.4">
-    <td class="list-title">PHP 7.4</td>
-    <td class="list-state">Ended on 28 Nov 2022. <strong class="support-warning">It gets no security fixes any more.</strong></td>
-    <td class="list-state">No sites</td>
-    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 7.4</span></button></form></td>
-  </tr>
-  </tbody>
-</table>
-</div>
+<section class="card form-card" aria-labelledby="available-title">
+  <div class="card-body">
+    <h2 id="available-title">Available</h2>
+    <p>A new version begins without the extensions that you have added to another one.</p>
+    <ul class="rows">
+      <li id="php-8.6">
+  <div class="row-line">
+    <span>PHP 8.6</span>
+    <div class="fact">
+      <span>Security fixes until 31 Dec 2030</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">No sites</span>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Install<span class="visually-hidden">: PHP 8.6</span></button></form>
+  </div>
+  
+</li><li id="php-8.3">
+  <div class="row-line">
+    <span>PHP 8.3</span>
+    <div class="fact">
+      <span>Security fixes until 31 Dec 2027</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">No sites</span>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Install<span class="visually-hidden">: PHP 8.3</span></button></form>
+  </div>
+  
+</li><li id="php-8.2">
+  <div class="row-line">
+    <span>PHP 8.2</span>
+    <div class="fact">
+      <span class="status status-orange"><span class="status-dot" aria-hidden="true"></span>Support ends soon</span> <span>Security fixes end on 31 Dec 2026</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">No sites</span>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Install<span class="visually-hidden">: PHP 8.2</span></button></form>
+  </div>
+  
+</li>
+      <li>
+        <details class="fold">
+          <summary>3 versions without security fixes</summary>
+          <ul class="rows"><li id="php-8.1">
+  <div class="row-line">
+    <span>PHP 8.1</span>
+    <div class="fact">
+      <span>No security fixes since 31 Dec 2025</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">No sites</span>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Install<span class="visually-hidden">: PHP 8.1</span></button></form>
+  </div>
+  
+</li><li id="php-8.0">
+  <div class="row-line">
+    <span>PHP 8.0</span>
+    <div class="fact">
+      <span>No security fixes since 26 Nov 2023</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">No sites</span>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Install<span class="visually-hidden">: PHP 8.0</span></button></form>
+  </div>
+  
+</li><li id="php-7.4">
+  <div class="row-line">
+    <span>PHP 7.4</span>
+    <div class="fact">
+      <span>No security fixes since 28 Nov 2022</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">No sites</span>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Install<span class="visually-hidden">: PHP 7.4</span></button></form>
+  </div>
+  
+</li></ul>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
 </main>
 
 

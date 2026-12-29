@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -70,36 +70,30 @@
 
 
 
-
-<section class="card form-card mb-3" aria-labelledby="redis-main">
+<section class="card form-card mb-3" aria-labelledby="redis-title">
   <div class="card-body">
-    <h2 id="redis-main">Redis main</h2>
-    
-
-<dl class="facts">
-  <div><dt>State</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span></dd></div>
-  <div><dt>Memory in use</dt><dd>253.4 MB of 256.0 MB (98%)</dd></div>
-  
-  <div><dt>Removed</dt><dd>18264 entries since its last start, because it was full</dd></div>
-  <div><dt>Socket</dt><dd class="socket"><code id="socket-main">/var/lib/simple-panel/redis/sp_shop_example_com_951623-main/redis.sock</code> <button type="button" class="btn btn-sm" data-copy="socket-main" data-js="" hidden="">Copy<span class="visually-hidden"> the socket of Redis main</span></button></dd></div>
-</dl>
-    <form class="mt-3" method="get" action="nothing.html" data-demo="" novalidate="">
-  <fieldset>
-    
-    <button class="btn">Remove<span class="visually-hidden"> Redis main</span></button>
-  </fieldset>
-</form>
-  </div>
-  <div class="card-body">
-    <h2>Settings<span class="visually-hidden"> of Redis main</span></h2>
-    <form method="get" action="nothing.html" data-demo="" novalidate="">
-      <fieldset>
-        
-        <div class="mb-3">
+    <h2 id="redis-title">Redis</h2>
+    <ul class="rows">
+      <li id="redis-main">
+  <div class="row-line">
+    <span>main</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span><span class="visually-hidden">, </span>
+      <span>253.4 MB of 256.0 MB (98%)</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">in no backup</span>
+      
+      <div class="quiet">Since its last start, it has removed 18,264 entries because it was full.</div>
+      
+      <details class="fold mt-2" id="settings-main">
+        <summary>Settings: 256 MB, removes what was used least recently when it is full<span class="visually-hidden">: Redis main</span></summary>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            
+            <div class="mb-3">
   <label class="form-label" for="memory-main">Memory (MB)</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="256" inputmode="numeric" id="memory-main" autocomplete="off" maxlength="7" required="" aria-describedby="memory-main-hint"/>
   
-  <p class="form-hint" id="memory-main-hint">From 16 to 3970 MB. The most is half of the memory of this server. Redis only takes what its data needs.</p>
+  <p class="form-hint" id="memory-main-hint">From 16 to 3970 MB. Redis only takes what its data needs.</p>
 </div>
 <fieldset class="mb-3 choices">
   <legend class="form-label">When it is full</legend>
@@ -115,41 +109,39 @@
   </label>
   
 </fieldset>
-
-        <div><button class="btn btn-primary">Save<span class="visually-hidden"> the settings of Redis main</span></button></div>
-      </fieldset>
-    </form>
-  </div>
-</section>
-<section class="card form-card mb-3" aria-labelledby="redis-second">
-  <div class="card-body">
-    <h2 id="redis-second">Redis second</h2>
-    
-
-<dl class="facts">
-  <div><dt>State</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span></dd></div>
-  <div><dt>Memory in use</dt><dd>20.4 MB of 128.0 MB (15%)</dd></div>
-  
-  
-  <div><dt>Socket</dt><dd class="socket"><code id="socket-second">/var/lib/simple-panel/redis/sp_shop_example_com_951623-second/redis.sock</code> <button type="button" class="btn btn-sm" data-copy="socket-second" data-js="" hidden="">Copy<span class="visually-hidden"> the socket of Redis second</span></button></dd></div>
-</dl>
-    <form class="mt-3" method="get" action="nothing.html" data-demo="" novalidate="">
-  <fieldset>
-    
-    <button class="btn">Remove<span class="visually-hidden"> Redis second</span></button>
-  </fieldset>
-</form>
-  </div>
-  <div class="card-body">
-    <h2>Settings<span class="visually-hidden"> of Redis second</span></h2>
+            <button class="btn btn-primary">Save<span class="visually-hidden">: Redis main</span></button>
+          </fieldset>
+        </form>
+      </details>
+    </div>
     <form method="get" action="nothing.html" data-demo="" novalidate="">
       <fieldset>
         
-        <div class="mb-3">
+        <button class="btn btn-sm">Remove<span class="visually-hidden">: Redis main</span></button>
+      </fieldset>
+    </form>
+  </div>
+</li>
+      <li id="redis-second">
+  <div class="row-line">
+    <span>second</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span><span class="visually-hidden">, </span>
+      <span>20.4 MB of 128.0 MB (15%)</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">in no backup</span>
+      
+      
+      
+      <details class="fold mt-2" id="settings-second">
+        <summary>Settings: 128 MB, refuses new data when it is full<span class="visually-hidden">: Redis second</span></summary>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            
+            <div class="mb-3">
   <label class="form-label" for="memory-second">Memory (MB)</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="128" inputmode="numeric" id="memory-second" autocomplete="off" maxlength="7" required="" aria-describedby="memory-second-hint"/>
   
-  <p class="form-hint" id="memory-second-hint">From 16 to 3970 MB. The most is half of the memory of this server. Redis only takes what its data needs.</p>
+  <p class="form-hint" id="memory-second-hint">From 16 to 3970 MB. Redis only takes what its data needs.</p>
 </div>
 <fieldset class="mb-3 choices">
   <legend class="form-label">When it is full</legend>
@@ -165,18 +157,35 @@
   </label>
   
 </fieldset>
-
-        <div><button class="btn btn-primary">Save<span class="visually-hidden"> the settings of Redis second</span></button></div>
+            <button class="btn btn-primary">Save<span class="visually-hidden">: Redis second</span></button>
+          </fieldset>
+        </form>
+      </details>
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      <fieldset>
+        
+        <button class="btn btn-sm">Remove<span class="visually-hidden">: Redis second</span></button>
       </fieldset>
     </form>
   </div>
+</li>
+      </ul>
+    
+  </div>
 </section>
+
 <section class="card form-card mb-3" aria-labelledby="ready-title">
   <div class="card-body">
     <h2 id="ready-title">Use it in the site</h2>
-    <div class="ready-lines">
-      <p>Put these lines into this file, in place of those that it has with the same names: <code>.env</code></p>
-      <pre class="commands" id="lines-env">REDIS_CLIENT=phpredis
+    <ul class="rows">
+      <li>
+        <details class="fold" id="for-laravel">
+          <summary>Laravel: the cache, the queue and sessions</summary>
+          
+          <div class="ready-lines">
+            <p>Put these lines into <code>.env</code>, in place of those that it has with the same names:</p>
+            <pre class="commands" id="lines-env">REDIS_CLIENT=phpredis
 REDIS_HOST=/var/lib/simple-panel/redis/sp_shop_example_com_951623-second/redis.sock
 REDIS_PORT=0
 REDIS_PASSWORD=null
@@ -184,17 +193,36 @@ REDIS_CACHE_HOST=/var/lib/simple-panel/redis/sp_shop_example_com_951623-main/red
 CACHE_STORE=redis
 SESSION_DRIVER=redis
 QUEUE_CONNECTION=redis</pre>
-      <button type="button" class="btn btn-sm" data-copy="lines-env" data-js="" hidden="">Copy<span class="visually-hidden"> the lines for .env</span></button>
-    </div>
-    <div class="ready-lines">
-      <p>The cache has an instance of its own, and Laravel needs one more line for that. It takes the place of <code>&#39;host&#39;</code> in the section <code>&#39;cache&#39;</code> below <code>&#39;redis&#39;</code>, in this file: <code>config/database.php</code></p>
-      <pre class="commands" id="lines-config">&#39;host&#39; =&gt; env(&#39;REDIS_CACHE_HOST&#39;, env(&#39;REDIS_HOST&#39;, &#39;127.0.0.1&#39;)),</pre>
-      <button type="button" class="btn btn-sm" data-copy="lines-config" data-js="" hidden="">Copy<span class="visually-hidden"> the lines for config/database.php</span></button>
-    </div>
-    <p>If <code>.env</code> has a line <code>REDIS_URL</code>, take it out: it leads elsewhere.</p>
-    <p>Visitors have to log in once more after this change. Jobs that wait in the present queue stay there, so let it become empty first.</p>
-    <p>If the project keeps its configuration in a cache, run <code>php artisan config:cache</code> afterwards. Up to Laravel 10, <code>CACHE_STORE</code> is called <code>CACHE_DRIVER</code>.</p>
-    </div>
+            <button type="button" class="btn btn-sm" data-copy="lines-env" data-js="" hidden="">Copy<span class="visually-hidden">: the lines for .env</span></button>
+          </div>
+          <div class="ready-lines">
+            <p>The cache has an instance of its own, and Laravel needs one more line for that. In <code>config/database.php</code>, it takes the place of <code>&#39;host&#39;</code> in the section <code>&#39;cache&#39;</code> below <code>&#39;redis&#39;</code>:</p>
+            <pre class="commands" id="lines-config">&#39;host&#39; =&gt; env(&#39;REDIS_CACHE_HOST&#39;, env(&#39;REDIS_HOST&#39;, &#39;127.0.0.1&#39;)),</pre>
+            <button type="button" class="btn btn-sm" data-copy="lines-config" data-js="" hidden="">Copy<span class="visually-hidden">: the lines for config/database.php</span></button>
+          </div>
+          <p>If <code>.env</code> has a line <code>REDIS_URL</code>, take it out: it leads elsewhere.</p>
+          <p>Visitors have to log in once more after this change. Jobs that wait in the present queue stay there, so let it become empty first.</p>
+          <p>If the project keeps its configuration in a cache, run <code>php artisan config:cache</code> afterwards. Up to Laravel 10, <code>CACHE_STORE</code> is called <code>CACHE_DRIVER</code>.</p>
+          </details>
+      </li>
+      <li>
+        <details class="fold" id="for-php">
+          <summary>Any other program: the socket</summary>
+          
+          <div class="mb-3"><div class="socket"><span>Socket of Redis main</span> <code id="socket-main">/var/lib/simple-panel/redis/sp_shop_example_com_951623-main/redis.sock</code> <button type="button" class="btn btn-sm" data-copy="socket-main" data-js="" hidden="">Copy<span class="visually-hidden">: Socket of Redis main</span></button></div></div>
+          <div class="mb-3"><div class="socket"><span>Socket of Redis second</span> <code id="socket-second">/var/lib/simple-panel/redis/sp_shop_example_com_951623-second/redis.sock</code> <button type="button" class="btn btn-sm" data-copy="socket-second" data-js="" hidden="">Copy<span class="visually-hidden">: Socket of Redis second</span></button></div></div>
+          <div class="ready-lines">
+            <p>This is how a program connects in PHP:</p>
+            <pre class="commands" id="lines-php">$redis = new Redis();
+$redis-&gt;connect(&#39;/var/lib/simple-panel/redis/sp_shop_example_com_951623-main/redis.sock&#39;);</pre>
+            <button type="button" class="btn btn-sm" data-copy="lines-php" data-js="" hidden="">Copy<span class="visually-hidden">: the lines</span></button>
+          </div>
+          <p>If a program asks for a host and a port, enter the socket as the host and 0 as the port. There is no password.</p>
+          <p>Each Redis has a socket of its own. These lines are for Redis main.</p>
+          </details>
+      </li>
+      </ul>
+  </div>
 </section>
 
 </main>

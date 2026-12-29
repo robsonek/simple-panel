@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -41,87 +41,123 @@
 <main id="main" class="container-xl content">
 
 
+<p class="back"><a href="server.html">Server</a></p>
 <h1>Disk space</h1>
-
 
 <section class="card form-card mb-3" aria-labelledby="disk-0">
   <div class="card-body">
     <h2 id="disk-0">Disk /</h2>
-    <dl class="facts mb-0">
-      <div><dt>Space</dt><dd>61.0 GB of 157.0 GB used, 88.0 GB left</dd></div>
-      <div><dt>Number of files</dt><dd>1,240,518 of 10,485,760 that are possible</dd></div>
+    <div class="mb-3">
+      <p class="mb-0"><strong>61.0 of 157.0 GB</strong> used, 88.0 GB left</p>
       
-    </dl>
+      
+    </div>
+    <ul class="rows">
+      <li>
+  <div class="row-line">
+    <span><a href="sites-6.html">wiki.example.com</a></span>
+    <div class="fact">
+      <strong>10.7 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">files 10.4 GB, logs 228.0 MB, databases 116.0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">counted <time datetime="2026-12-21T07:46:30Z">21 Dec 2026, 07:46 UTC</time></span>
+      
+    </div>
   </div>
-  <table class="table table-vcenter card-table list-table">
-    <caption class="visually-hidden">What is on the disk /, the sites that take the most space first</caption>
-    <thead><tr><th scope="col">What</th><th scope="col">Space</th><th scope="col">Made of</th><th scope="col">Files</th><th scope="col">Counted</th></tr></thead>
-    <tbody>
-    <tr>
-      <td class="list-title"><a href="sites-6.html">wiki.example.com</a></td>
-      <td><strong class="text-nowrap">10.7 GB</strong></td>
-      <td>files 10.4 GB, logs 228.0 MB, databases 116.0 MB</td>
-      <td>109,908<span class="phone-only"> files</span></td>
-      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:46:30Z">21 Dec 2026, 07:46 UTC</time></td>
-    </tr>
-    <tr>
-      <td class="list-title"><a href="sites-5.html">shop.example.com</a></td>
-      <td><strong class="text-nowrap">7.8 GB</strong></td>
-      <td>files 6.9 GB, databases 765.0 MB, logs 190.0 MB</td>
-      <td>88,178<span class="phone-only"> files</span></td>
-      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:45:30Z">21 Dec 2026, 07:45 UTC</time></td>
-    </tr>
-    <tr>
-      <td class="list-title"><a href="sites-3.html">blog.example.com</a></td>
-      <td><strong class="text-nowrap">2.5 GB</strong></td>
-      <td>files 2.2 GB, databases 224.6 MB, logs 114.0 MB</td>
-      <td>44,718<span class="phone-only"> files</span></td>
-      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:43:30Z">21 Dec 2026, 07:43 UTC</time></td>
-    </tr>
-    <tr>
-      <td class="list-title"><a href="sites-4.html">autumn.example.com</a></td>
-      <td><strong class="text-nowrap">1.1 GB</strong></td>
-      <td>files 1.0 GB, logs 76.0 MB, databases 3.4 MB</td>
-      <td>22,988<span class="phone-only"> files</span></td>
-      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:42:30Z">21 Dec 2026, 07:42 UTC</time></td>
-    </tr>
-    <tr>
-      <td class="list-title"><a href="sites-1.html">example.com</a></td>
-      <td><strong class="text-nowrap">236.0 MB</strong></td>
-      <td>logs 152.0 MB, files 84.0 MB</td>
-      <td>428<span class="phone-only"> files</span></td>
-      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:44:30Z">21 Dec 2026, 07:44 UTC</time></td>
-    </tr>
-    <tr>
-      <td class="list-title"><a href="sites-7.html">app.example.com</a></td>
-      <td><strong class="text-nowrap">122.0 MB</strong></td>
-      <td>files 84.0 MB, logs 38.0 MB</td>
-      <td>428<span class="phone-only"> files</span></td>
-      <td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:41:30Z">21 Dec 2026, 07:41 UTC</time></td>
-    </tr>
-    <tr>
-      <td class="list-title"><a href="backups.html">Backups on this server</a></td>
-      <td><strong class="text-nowrap">23.0 GB</strong></td><td></td><td>1,650<span class="phone-only"> files</span></td><td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:41:30Z">21 Dec 2026, 07:41 UTC</time></td>
-    </tr>
-    <tr>
-      <td class="list-title">MariaDB itself, without the databases of the sites</td>
-      <td><strong class="text-nowrap">310.0 MB</strong></td><td></td><td>214<span class="phone-only"> files</span></td><td><span class="phone-only">Counted </span><time datetime="2026-12-21T07:41:30Z">21 Dec 2026, 07:41 UTC</time></td>
-    </tr>
-    <tr>
-      <td class="list-title">Everything else: the system, its programs, logs and temporary files</td>
-      <td><strong class="text-nowrap">15.2 GB</strong></td><td></td><td></td><td></td>
-    </tr>
-    </tbody>
-  </table>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-5.html">shop.example.com</a></span>
+    <div class="fact">
+      <strong>7.8 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">files 6.9 GB, databases 765.0 MB, logs 190.0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">counted <time datetime="2026-12-21T07:45:30Z">21 Dec 2026, 07:45 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-3.html">blog.example.com</a></span>
+    <div class="fact">
+      <strong>2.5 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">files 2.2 GB, databases 224.6 MB, logs 114.0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">counted <time datetime="2026-12-21T07:43:30Z">21 Dec 2026, 07:43 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-4.html">autumn.example.com</a></span>
+    <div class="fact">
+      <strong>1.1 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">files 1.0 GB, logs 76.0 MB, databases 3.4 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">counted <time datetime="2026-12-21T07:42:30Z">21 Dec 2026, 07:42 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-1.html">example.com</a></span>
+    <div class="fact">
+      <strong>236.0 MB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">logs 152.0 MB, files 84.0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">counted <time datetime="2026-12-21T07:44:30Z">21 Dec 2026, 07:44 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-7.html">app.example.com</a></span>
+    <div class="fact">
+      <strong>122.0 MB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">files 84.0 MB, logs 38.0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">counted <time datetime="2026-12-21T07:41:30Z">21 Dec 2026, 07:41 UTC</time></span>
+      
+    </div>
+  </div>
+</li>
+      <li>
+  <div class="row-line">
+    <span><a href="backups.html">Backups on this server</a></span>
+    <div class="fact">
+      <strong>23.0 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">counted <time datetime="2026-12-21T07:41:30Z">21 Dec 2026, 07:41 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span>MariaDB itself</span>
+    <div class="fact">
+      <strong>310.0 MB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">without the databases of the sites</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">counted <time datetime="2026-12-21T07:41:30Z">21 Dec 2026, 07:41 UTC</time></span>
+      
+    </div>
+  </div>
+</li>
+      <li>
+        <div class="row-line">
+          <span>Everything else</span>
+          <div class="fact"><strong>15.2 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">the system, its programs, logs and temporary files</span></div>
+        </div>
+      </li>
+    </ul>
+  </div>
 </section>
 <section class="card form-card" aria-labelledby="room-title">
   <div class="card-body">
     <h2 id="room-title">Making room</h2>
-    <ul class="mb-0">
-      <li><strong>Files:</strong> log in over SSH as the user of the site, and run <code>du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v</code>. Old releases, caches and logs in the directory of the site are usually the largest.</li>
-      <li><strong>Databases:</strong> delete old rows, such as those of a log or of sessions. MariaDB gives the space back only after <code>OPTIMIZE TABLE</code>, which needs room for a copy of the table while it runs.</li>
-      <li><strong>Backups:</strong> the page <a href="backups.html">Backups</a> has the command that keeps them for a shorter time. That makes room at once.</li>
-      <li><strong>A site that nobody needs:</strong> delete it on its tab Settings. Its last backup stays for some time.</li>
+    <ul class="rows">
+      <li>
+        <details class="fold">
+          <summary>Files of a site</summary>
+          <p class="mb-2">Log in over SSH as the user of the site, and run the command below. Old releases, caches and logs in the directory of the site are usually the largest.</p>
+          <code class="cron-command" id="command-largest">du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v</code>
+          <button type="button" class="btn btn-sm" data-copy="command-largest" data-js="" hidden="" aria-describedby="command-largest">Copy the command</button>
+        </details>
+      </li>
+      <li>
+        <details class="fold">
+          <summary>Databases</summary>
+          <p class="mb-0">Delete old rows, such as those of a log or of sessions. MariaDB gives the space back only after <code>OPTIMIZE TABLE</code>, which needs room for a copy of the table while it runs.</p>
+        </details>
+      </li>
+      <li>
+        <details class="fold">
+          <summary>Backups on this server</summary>
+          <p class="mb-0">The page <a href="backups.html">Backups</a> has the command that keeps them for a shorter time. That makes room at once, and the backups that go then are gone for good.</p>
+        </details>
+      </li>
+      <li>
+        <details class="fold">
+          <summary>A site that nobody needs</summary>
+          <p class="mb-0">Delete it on its tab Settings. Its backups stay for some time, if there are any.</p>
+        </details>
+      </li>
     </ul>
   </div>
 </section>

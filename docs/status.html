@@ -34,7 +34,7 @@
 <p>Run this on the server:</p>
 <pre><code class="language-sh">sudo simple-panel status
 </code></pre>
-<p>It begins with everything that the <strong>Dashboard</strong> warns about, in the same words, and with what it could not find out. Below that are the server, and one line for each site.</p>
+<p>It begins with everything that the <strong>Dashboard</strong> warns about, mostly in the same words, and with what it could not find out. What nobody has to be woken up for is only on the dashboard: that something about the backups is not as usual although none has failed, such as a check that is overdue, that a change of the firewall did not succeed, and that a rule of the firewall closes a port that the server itself needs. Below that are the server, and one line for each site.</p>
 <p>For more about one site, put its domain behind it. That also names cron jobs and backups of this site that have failed, and how the server is not as the panel has left it:</p>
 <pre><code class="language-sh">sudo simple-panel status example.com
 </code></pre>
@@ -132,7 +132,7 @@
 <p>Each text is on one line. Times are in UTC, such as <code>2026-12-26T22:10:00Z</code>, and sizes in bytes. What is not known is <code>null</code> and never missing, and so is what there is not, such as <code>php</code> for a static site. The <code>state</code> of a site is <code>active</code>, <code>disabled</code>, <code>working</code> while it is being changed, when more than usual can be <code>null</code>, or <code>attention</code>. It is <code>missing</code> if the panel lists a site that the server does not have any more: then only its settings and its backups are there, and the rest is <code>null</code>. It is <code>damaged</code> if its files or its system user are gone. <code>differences</code> is <code>null</code> in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is <code>null</code>, because the server has not looked for any yet.</p>
 <p>A program whose <code>state</code> is <code>unknown</code> is there, but it cannot be told whether it works or is paused.</p>
 <p><code>network</code> of a site has <code>closed</code>, which is <code>false</code> for an open one, its <code>exceptions</code> as texts, and <code>certain</code>. That is <code>true</code> if the site was seen to be like that, and <code>false</code> if the rules are not in place, if nobody knows, or if the user of the site asks. The field is <code>null</code> if that is not known, such as while the site is being changed.</p>
-<p>The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel.</p>
+<p>The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel. Its <code>result</code> is that of the last run that is recorded: <code>succeeded</code>, <code>failed</code>, <code>no result</code>, <code>running</code> or <code>never</code>. <code>certain</code> is <code>true</code> if it has missed no start since then. It is <code>false</code> if one is missing, and if nobody can tell, for example because cron was started or the jobs were written after the job was due. The tab <strong>Cron</strong> shows no green word then, and the text of the command says that a start may be missing.</p>
 <h3 id="how-large-a-site-is">How large a site is <a class="anchor" href="#how-large-a-site-is" aria-label="Link to: How large a site is">#</a></h3>
 <p><code>disk</code> says what a site takes of the disk: all of it in <code>bytes</code>, which is the sum of the files, databases, logs, Redis and temporary files, and the number of <code>files</code>. The server counts that every six hours, and more seldom if there are many large sites. <code>counted</code> says when that was, and <code>old</code> that it was more than a week ago. With <code>at_least</code>, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is <code>null</code> for a site that was not counted yet.</p>
 <p><code>backup_bytes</code> is the size of a site with its databases in its last backup. It can be smaller, because a backup has no logs, no Redis and no temporary files.</p>
@@ -148,7 +148,7 @@ sudo chmod 440 /etc/sudoers.d/simple-panel-watch &amp;&amp; sudo visudo -c
 <p>The key gets the JSON at each login, and nothing else, whatever the other side asks for. The exit code comes over SSH as well:</p>
 <pre><code class="language-sh">ssh watch@ADDRESS
 </code></pre>
-<p>If your firewall lets only some addresses reach SSH, add that of the monitoring system on the page <strong>Firewall</strong>.</p>
+<p>If your firewall lets only some addresses reach SSH, let that of the monitoring system in as well, for example with <code>sudo ufw allow from 192.0.2.9 to any port 22 proto tcp</code>. The page <strong>Firewall</strong> leaves the port of SSH to the setup.</p>
 <p>To take it back, run <code>sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch &amp;&amp; sudo userdel watch</code>. If <code>userdel</code> says that a process still uses the account, its last login has ended only seconds ago: run <code>sudo userdel watch</code> a moment later. It can do nothing any more by then.</p>
 <h3 id="nagios-and-what-works-like-it">Nagios and what works like it <a class="anchor" href="#nagios-and-what-works-like-it" aria-label="Link to: Nagios and what works like it">#</a></h3>
 <p>These systems take 1 for a warning, 2 for critical and 3 for unknown. This script gives them that: critical if one of the problems is a <code>danger</code>, such as a service or the agent of the panel that does not run, a warning for other problems, and unknown if something could not be found out. Put it for example into the file <code>/usr/local/lib/check-panel</code> on the monitoring system:</p>
@@ -167,7 +167,7 @@ exit 1
 </code></pre>
 <p>If <code>ssh</code> does not reach the server, that is unknown as well.</p>
 <h2 id="keys-of-problems">Keys of problems <a class="anchor" href="#keys-of-problems" aria-label="Link to: Keys of problems">#</a></h2>
-<p>The title of a problem can change with a new version of the panel. Its key does not.</p>
+<p>The title of a problem can change with a new version of the panel. Its key does not. Its <code>text</code> depends on the state: with <code>disk-full</code> it says what stops once that disk is full, by what is on it, and with <code>nginx-config</code> whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.</p>
 <div class="table-box">
 <table class="table">
 <thead>
@@ -351,7 +351,7 @@ exit 1
 </tr>
 <tr>
 <td><code>cron-stopped</code></td>
-<td>No cron job of a site starts at its time, or systemd reports a problem with one</td>
+<td>No cron job of a site starts at its time, systemd reports a problem with one, or one was due and no run is recorded</td>
 </tr>
 <tr>
 <td><code>redis-down</code></td>
@@ -502,7 +502,7 @@ exit 1
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

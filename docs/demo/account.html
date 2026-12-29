@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -42,22 +42,44 @@
 
 
 <h1>Account</h1>
-<p class="lead-text">You are signed in as <strong>admin</strong>.</p>
 
 
-<div class="narrow">
-
-<form class="card card-body" method="get" action="nothing.html" data-demo="" novalidate="">
-  <h2>Change password</h2>
-  
-  <input type="text" value="admin" autocomplete="username" readonly="" hidden=""/>
-  <div class="mb-3">
+<section class="card form-card mb-3" aria-labelledby="you-title">
+  <div class="card-body">
+    <h2 id="you-title">Your account</h2>
+    <ul class="rows">
+      <li>
+        <div class="row-line">
+          <span>Login</span>
+          <div class="fact">admin</div>
+          <form method="get" action="../../index.html"><button class="btn btn-sm">Sign out</button></form>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>Other sessions</span>
+          <div class="fact">None right now</div>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>Recovery codes</span>
+          <div class="fact"><span>10 left</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">each works once, in place of a code from the app</span></div>
+        </div>
+      </li>
+      <li id="change-password">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Password</span> <span class="fact quiet">A new one signs out your other sessions. Your passkeys stay.</span> <span class="btn btn-sm">Change</span></span></summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            <input type="text" value="admin" autocomplete="username" readonly="" hidden=""/>
+            <div class="mb-3">
   <label class="form-label" for="current">Current password</label>
   <input class="form-control" type="password" id="current" autocomplete="current-password" required=""/>
   
   
 </div>
-  <div class="mb-3">
+            <div class="mb-3">
   <label class="form-label" for="password">New password</label>
   <input class="form-control" type="password" id="password" autocomplete="new-password" maxlength="1024" minlength="12" required="" aria-describedby="password-hint"/>
   
@@ -69,76 +91,81 @@
   
   
 </div>
-  <div class="mb-3">
+            <div class="mb-3">
   <label class="form-label" for="code">Authentication code</label>
   <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="code" autocomplete="one-time-code" required="" aria-describedby="code-hint"/>
   
   <p class="form-hint" id="code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
 </div>
-  <div><button class="btn btn-primary">Change password</button></div>
-  
-</form>
-<form class="card card-body" method="get" action="../../index.html">
-  <h2>Sign out</h2>
-  <p>Ends the session in this browser. An unused session ends by itself after one hour.</p>
-  <div><button class="btn">Sign out</button></div>
-</form>
-</div>
-<section class="card form-card mt-3" aria-labelledby="passkeys-title">
+            <button class="btn btn-primary">Change password</button>
+            
+          </form>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="passkeys-title">
   <div class="card-body">
     <h2 id="passkeys-title">Your passkeys</h2>
-    <p>With a passkey you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code, and confirm what the panel asks a code for. The browser still asks for the password in front of the panel. Your password, the codes and the recovery codes go on working.</p>
-    
-  </div>
-  
-</section>
-<section class="card form-card mt-3" aria-labelledby="new-passkey-title">
-  <div class="card-body">
-    <h2 id="new-passkey-title">Add a passkey</h2>
-    <p data-no-passkeys="">This browser cannot make passkeys. That needs JavaScript and a recent browser.</p>
-    <form method="get" action="nothing.html" data-passkeys="" hidden="" data-demo="" novalidate="">
-      
-      <p>Whoever can unlock the device or the password manager that keeps the passkey can then sign in without your password and confirm almost everything without a code, until you remove it. So the panel asks for both now, and takes no other passkey for them.</p>
-      <div class="mb-3">
+    <p>None yet. With one you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code. <a href="../access.html#passkeys">More about passkeys</a></p>
+    <details class="fold below" id="add-passkey">
+      <summary>Add a passkey</summary>
+      <p class="mb-0" data-no-passkeys="">This browser cannot make passkeys. That needs JavaScript and a recent browser.</p>
+      <form method="get" action="nothing.html" data-passkeys="" hidden="" data-demo="" novalidate="">
+        
+        <p>Whoever can unlock the device or the password manager that keeps the passkey can sign in without your password and confirm almost everything without a code, until you remove it. So this takes both, and no other passkey for them.</p>
+        <div class="mb-3">
   <label class="form-label" for="name">Name</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="name" autocomplete="off" maxlength="40" required="" aria-describedby="name-hint"/>
   
-  <p class="form-hint" id="name-hint">So that you know it again, for example the device or the password manager that will keep it.</p>
+  <p class="form-hint" id="name-hint">So that you know it again, such as the device or the password manager that will keep it.</p>
 </div>
-      <div class="mb-3">
+        <div class="mb-3">
   <label class="form-label" for="passkey-current">Current password</label>
   <input class="form-control" type="password" id="passkey-current" autocomplete="current-password" required=""/>
   
   
 </div>
-      <div class="mb-3">
+        <div class="mb-3">
   <label class="form-label" for="passkey-code">Authentication code</label>
   <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="passkey-code" autocomplete="one-time-code" required="" aria-describedby="passkey-code-hint"/>
   
   <p class="form-hint" id="passkey-code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
 </div>
-      <button class="btn">Add a passkey</button>
-    </form>
+        <button class="btn btn-primary">Add a passkey</button>
+      </form>
+    </details>
   </div>
 </section>
-<section class="card form-card mt-3" aria-labelledby="accounts-title">
+<section class="card form-card" aria-labelledby="accounts-title">
   <div class="card-body">
     <h2 id="accounts-title">All accounts of this panel</h2>
     <p>Everybody in this list can do everything in the panel.</p>
-    <ul class="entries">
+    <ul class="rows">
       <li>
-        <strong class="entry-title">admin</strong> (you)
-        <p class="mb-0">Created <time datetime="2026-09-14T09:12:00Z">14 Sep 2026, 09:12 UTC</time>. Signed in, last seen <time datetime="2026-12-21T09:41:30Z">21 Dec 2026, 09:41 UTC</time>.</p>
+        <div class="row-line">
+          <span>admin <span class="quiet">(you)</span></span>
+          <div class="fact">
+            <span>Signed in, last seen <time datetime="2026-12-21T09:41:30Z">21 Dec 2026, 09:41 UTC</time></span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">created <time datetime="2026-09-14T09:12:00Z">14 Sep 2026, 09:12 UTC</time></span>
+          </div>
+        </div>
       </li>
       <li>
-        <strong class="entry-title">support</strong>
-        <p class="mb-0">Created <time datetime="2026-10-02T09:50:00Z">2 Oct 2026, 09:50 UTC</time>. Signed in, last seen <time datetime="2026-12-21T09:14:00Z">21 Dec 2026, 09:14 UTC</time>.</p>
+        <div class="row-line">
+          <span>support</span>
+          <div class="fact">
+            <span>Signed in, last seen <time datetime="2026-12-21T09:14:00Z">21 Dec 2026, 09:14 UTC</time></span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">created <time datetime="2026-10-02T09:50:00Z">2 Oct 2026, 09:50 UTC</time></span>
+          </div>
+        </div>
       </li>
       </ul>
-    <p>Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session here could give himself an account that stays.</p>
-    <pre class="commands mb-0">sudo simple-panel user add LOGIN
+    <details class="fold below">
+      <summary>Only root can add, reset or delete an account, on the server</summary>
+      <pre class="commands mb-0">sudo simple-panel user add LOGIN
 sudo simple-panel user reset LOGIN
 sudo simple-panel user delete LOGIN</pre>
+    </details>
   </div>
 </section>
 </main>

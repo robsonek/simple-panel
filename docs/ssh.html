@@ -38,7 +38,7 @@
 </code></pre>
 </li>
 <li>
-<p>Open the site and go to <strong>SSH</strong>. Under <strong>Add a key</strong>, paste the content of <code>~/.ssh/id_ed25519.pub</code>, which is one line. The file without <code>.pub</code> is the private key and never leaves the computer.</p>
+<p>Open the site and go to <strong>SSH</strong>. Unfold <strong>Add a key</strong> if it is folded, and paste the content of <code>~/.ssh/id_ed25519.pub</code>, which is one line. The file without <code>.pub</code> is the private key and never leaves the computer.</p>
 </li>
 <li>
 <p>Enter a name, so that you know later whose key it is. Choose <strong>Continue</strong>, and confirm it with a code.</p>
@@ -66,7 +66,8 @@ sftp sp_example_com_0123ab@example.com
 <h2 id="taking-access-away">Taking access away <a class="anchor" href="#taking-access-away" aria-label="Link to: Taking access away">#</a></h2>
 <p>Choose <strong>Delete</strong> beside the key. All open sessions of the site end, whoever has opened them.</p>
 <p>A site that is disabled still lets its keys in. Delete them if that is not what you want.</p>
-<p>Keys under <strong>Only on the server</strong> let somebody in as well, but the panel does not know them. This happens if the panel was installed again, or if somebody has added a key on the server. Delete those that nobody needs.</p>
+<p>Keys with the label <strong>Only on the server</strong> let somebody in as well, but the panel does not know them. This happens if the panel was installed again, if a deletion did not finish, or if somebody has added a key on the server. The panel leaves them alone until you delete them here. Delete those that nobody needs.</p>
+<p>A key with the label <strong>Not on the server</strong> lets nobody in at present, for example because somebody has removed it there. Sessions that were opened with it go on, and the next change of the keys brings it back: the question before it says so. If nobody is to get in with it, delete it here as well, which ends the sessions.</p>
 <h2 id="two-kinds-of-logins">Two kinds of logins <a class="anchor" href="#two-kinds-of-logins" aria-label="Link to: Two kinds of logins">#</a></h2>
 <ul>
 <li><strong>A site:</strong> its user name begins with <code>sp_</code>. Its keys are on the tab <strong>SSH</strong> of the site. It cannot use <code>sudo</code>.</li>
@@ -77,7 +78,7 @@ sftp sp_example_com_0123ab@example.com
 <ul>
 <li><strong>&quot;Permission denied (publickey)&quot;:</strong> the key is not on the tab, or your program uses another one. <code>ssh -i ~/.ssh/id_ed25519</code> followed by the address names it. Look at the user name as well.</li>
 <li><strong>&quot;Connection refused&quot;, or no answer:</strong> after five failed logins within ten minutes, SSH lets nobody in from your address for an hour, and the panel does not answer it either. <a href="access.html#lost-access">Lost access</a> says how to end that at once.</li>
-<li><strong>The tab shows a warning:</strong> it says what is wrong. <strong>Apply the SSH keys again</strong> repairs what was changed on the server.</li>
+<li><strong>The tab shows a warning:</strong> it says what is wrong. <strong>Apply the SSH keys again</strong> repairs what was changed on the server, and says first what that does. It takes a code if it lets in a key that the server does not have now.</li>
 <li><strong>Nobody gets into any site since an update of the panel:</strong> see below.</li>
 </ul>
 <h3 id="nobody-gets-into-any-site">Nobody gets into any site <a class="anchor" href="#nobody-gets-into-any-site" aria-label="Link to: Nobody gets into any site">#</a></h3>
@@ -145,7 +146,7 @@ sftp sp_example_com_0123ab@example.com
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

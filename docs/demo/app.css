@@ -376,9 +376,19 @@ fieldset + fieldset:not([hidden]) {
 	margin-top: 1rem;
 }
 
-/* A command can be long and have no spaces. */
-.question {
+/* A command, a login or the name of a passkey can be long and have no spaces. */
+.question,
+.notice-text,
+.lead-text {
 	overflow-wrap: anywhere;
+}
+
+/* What somebody has written is shown as it is: two spaces within the quotes of a command are not one. */
+:not(pre) > code,
+p.question,
+.question > li,
+.audit-table td {
+	white-space: pre-wrap;
 }
 
 /* Sites */
@@ -460,6 +470,13 @@ fieldset + fieldset:not([hidden]) {
 	margin: 1rem 0 0;
 }
 
+/* The name of a site can be long. */
+.job-next > .btn {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
 .tls-summary {
 	margin-top: 0.75rem;
 }
@@ -490,7 +507,6 @@ fieldset + fieldset:not([hidden]) {
 
 /* One click selects a value to copy. */
 .copyable {
-	font-size: 1rem;
 	overflow-wrap: anywhere;
 	user-select: all;
 }
@@ -499,6 +515,42 @@ fieldset + fieldset:not([hidden]) {
 	margin: 0 0 0.75rem;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+/* Network */
+
+/* Two forms side by side, or the fields of one, where there is room. */
+.two {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+	gap: 1.5rem 2rem;
+
+	h3 {
+		margin-bottom: 0.5rem;
+		font-size: 0.875rem;
+	}
+
+	/* A field, which the gap separates already. */
+	> .mb-3 {
+		margin-bottom: 0 !important;
+	}
+}
+
+/* An address and its port. */
+.pair {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 9rem;
+	column-gap: 1rem;
+}
+
+/* Between the things that are known about one place. Next to it is a comma for whoever hears the page. */
+.dot::before {
+	content: " \00b7";
+	content: " \00b7" / "";
+}
+
+#network-lists .card-body > div > :last-child {
+	margin-bottom: 0;
 }
 
 /* Redis */
@@ -521,6 +573,174 @@ fieldset + fieldset:not([hidden]) {
 	> p,
 	> .commands {
 		margin-bottom: 0.5rem;
+	}
+}
+
+/* One thing in each row: its name, how it is, and its button at the right. */
+
+.rows {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.rows > li {
+	padding: 0.625rem 0;
+	border-top: 1px solid var(--tblr-border-color);
+}
+
+.rows > li:first-child {
+	padding-top: 0;
+	border-top: 0;
+}
+
+.rows > li:last-child {
+	padding-bottom: 0;
+}
+
+/* Above one of several lists in a section. */
+.rows-title {
+	margin-bottom: 0.5rem;
+	font-size: 0.875rem;
+}
+
+/* Its children: the name, .fact, and what has the button, which can be missing. */
+.row-line {
+	display: grid;
+	grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) auto;
+	gap: 0.25rem 1rem;
+	align-items: baseline;
+}
+
+.row-line > :first-child {
+	font-weight: var(--tblr-font-weight-semibold);
+	overflow-wrap: anywhere;
+}
+
+.row-line > .fact {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* How it is can have several lines, often with a label. */
+.row-line > .fact > div + div {
+	margin-top: 0.5rem;
+}
+
+.row-line form {
+	margin: 0;
+}
+
+/* On a phone, how it is stands below its name and the button. */
+@media (max-width: 575.98px) {
+	.row-line {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.row-line > .fact {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+}
+
+/* A command needs more room than a name. */
+@media (min-width: 576px) {
+	.cron-rows .row-line {
+		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+	}
+}
+
+/* What is good to know and asks for nothing. */
+.quiet {
+	color: var(--tblr-secondary);
+}
+
+/* What is seldom needed. The line that unfolds it says how it is inside, above all if
+   something there is not as usual. */
+.fold > summary {
+	width: fit-content;
+	overflow-wrap: anywhere;
+}
+
+.fold > summary:hover {
+	text-decoration: underline;
+}
+
+.fold[open] > summary {
+	margin-bottom: 0.75rem;
+}
+
+.fold-title > summary {
+	font-weight: var(--tblr-font-weight-semibold);
+}
+
+/* A row that unfolds: its .row-line, with what looks like a button at the right. */
+.fold-row > summary {
+	list-style: none;
+}
+
+.fold-row > summary::-webkit-details-marker {
+	display: none;
+}
+
+.fold-row[open] > summary {
+	margin-bottom: 0.75rem;
+}
+
+/* A second part of a section, below a line. */
+.below {
+	margin-top: 1rem;
+	padding-top: 1rem;
+	border-top: 1px solid var(--tblr-border-color);
+}
+
+/* Text at the left and its button at the right. */
+.spread {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem 1rem;
+
+	> * {
+		min-width: 0;
+	}
+
+	> form {
+		margin: 0;
+	}
+}
+
+/* A row that unfolds beside its button, which stays at the right. */
+.fold-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.25rem 1rem;
+
+	> details {
+		flex: 1 1 16rem;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+}
+
+/* How many of the sites are how. */
+.counts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.5rem;
+}
+
+/* .facts in as many columns as there is room for. */
+.facts-wide {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+	column-gap: 2rem;
+
+	> div {
+		display: grid;
+		grid-template-columns: 7.5rem minmax(0, 1fr);
 	}
 }
 
@@ -566,12 +786,10 @@ fieldset + fieldset:not([hidden]) {
 	.backup-table {
 		table-layout: fixed;
 	}
-}
 
-/* The rest of a long table, which has the whole width of the card as well. */
-.more-rows > summary {
-	padding: 0.75rem 1.25rem;
-	border-top: 1px solid var(--tblr-border-color);
+	.backup-table th:first-child {
+		width: 28%;
+	}
 }
 
 .cron-command {
@@ -606,31 +824,13 @@ fieldset + fieldset:not([hidden]) {
 	margin-bottom: 0;
 }
 
-.advice-command {
-	margin: 0.75rem 0 0;
-	border: 1px solid var(--tblr-border-color);
-}
-
-/* Below the list of the others, or a sentence. */
-.hidden-advice .entries > li {
-	padding-right: 0;
-	padding-left: 0;
-}
-
-.hidden-advice .entries > li:first-child {
-	border-top: 0;
-}
-
-.hidden-advice .entries > li:last-child {
-	padding-bottom: 0;
-}
-
 .entry-actions fieldset {
 	min-width: 0;
 }
 
 /* Outcomes in words can take two lines. */
 .entries .status,
+.row-line .status,
 .cron-result .status {
 	height: auto;
 	padding-top: 0.125rem;
@@ -722,63 +922,8 @@ fieldset + fieldset:not([hidden]) {
 	}
 }
 
-/* PHP */
-
 .support-warning {
 	display: block;
-}
-
-/* The two tables of the page have their columns in the same places. */
-@media (min-width: 576px) {
-	.php-table {
-		table-layout: fixed;
-	}
-
-	.php-table th:nth-child(1) {
-		width: 15%;
-	}
-
-	.php-table th:nth-child(2) {
-		width: 42%;
-	}
-
-	.php-table th:nth-child(3) {
-		width: 25%;
-	}
-
-	.php-table td {
-		overflow-wrap: anywhere;
-	}
-}
-
-.php-table form {
-	margin: 0;
-}
-
-.extension-form {
-	display: flex;
-	gap: 0.5rem;
-
-	> .form-select {
-		width: auto;
-	}
-}
-
-.list-action form + form,
-.list-action .form-hint + form {
-	margin-top: 0.5rem;
-}
-
-.list-action {
-	text-align: right;
-}
-
-/* On a phone the button follows the entry. */
-@media (max-width: 575.98px) {
-	.list-table .list-action {
-		width: 100%;
-		text-align: left;
-	}
 }
 
 /* Jobs */
@@ -882,9 +1027,20 @@ fieldset + fieldset:not([hidden]) {
 .notice + :not(.notice) {
 	margin-top: 1rem;
 }
+/* Those that a page gets again have a place of their own. */
+#program-bars > :last-child {
+	margin-bottom: 1rem;
+}
 
-.notice > .btn {
-	margin-top: 0.5rem;
+.notice > :is(.btn, form) {
+	max-width: 100%;
+	margin: 0.5rem 0 0;
+}
+
+/* The name of a site can be long. */
+.notice .btn {
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 
 @media (min-width: 768px) {
@@ -899,8 +1055,9 @@ fieldset + fieldset:not([hidden]) {
 		min-width: 0;
 	}
 
-	.notice > .btn {
+	.notice > :is(.btn, form) {
 		flex-shrink: 0;
+		max-width: 40%;
 		margin-top: 0;
 	}
 }

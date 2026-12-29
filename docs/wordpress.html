@@ -91,14 +91,14 @@
 <p>Install a plugin that sends mails over SMTP, and have it send a test mail:</p>
 <ul>
 <li><strong>With a mail provider,</strong> enter the server, the port, the user and the password that he gives you. The site reaches him in the internet, so there is nothing to allow.</li>
-<li><strong>With a mail server on this server,</strong> enter <code>127.0.0.1</code> and the port 25, without encryption, and turn off what the plugin calls &quot;Auto TLS&quot; or the like. A new site does not reach that port at first, see <a href="sites.html#what-a-site-reaches">What a site reaches</a>: open the tab <strong>Network</strong> of the site, enter 25 under <strong>Allow a port of this server</strong>, and confirm it with a code.</li>
+<li><strong>With a mail server on this server,</strong> enter <code>127.0.0.1</code> and the port 25, without encryption, and turn off what the plugin calls &quot;Auto TLS&quot; or the like. A new site does not reach that port at first, see <a href="sites.html#what-a-site-reaches">What a site reaches</a>: open the tab <strong>Network</strong> of the site, unfold <strong>Allow something else</strong>, enter 25 as <strong>A port of this server</strong>, and confirm it with a code.</li>
 </ul>
 <p>If the plugin says &quot;Could not connect to SMTP host. Failed to connect to server&quot;, the port is not allowed yet or no mail server listens there. If it says something about a certificate or <code>stream_socket_enable_crypto</code>, &quot;Auto TLS&quot; is still on.</p>
 <h2 id="a-faster-site-with-redis">A faster site with Redis <a class="anchor" href="#a-faster-site-with-redis" aria-label="Link to: A faster site with Redis">#</a></h2>
 <p>WordPress asks the database for the same things on every page. With <a href="redis.html">Redis</a>, it keeps the answers in the memory. That helps most where pages cannot be kept as a whole, for example in a shop or for visitors who are logged in.</p>
 <ol>
 <li>On the tab <strong>Redis</strong> of the site, choose <strong>Add</strong>. The proposed settings are right for WordPress, and it needs only one.</li>
-<li>Copy the lines under <strong>Use it in the site</strong> into <code>public/wp-config.php</code>, above the comment that says to stop editing.</li>
+<li>Under <strong>Use it in the site</strong>, unfold <strong>WordPress</strong>, and copy the lines into <code>public/wp-config.php</code>, above the comment that says to stop editing.</li>
 <li>Install the plugin <strong>Redis Object Cache</strong> in WordPress, and choose &quot;Enable Object Cache&quot; in its settings.</li>
 </ol>
 <p>The plugin then says that it is connected. &quot;Flush Cache&quot; there empties the cache of this site and of no other one. Before you remove Redis from the site, turn the cache off in the plugin and take the lines out.</p>
@@ -106,14 +106,14 @@
 <pre><code class="language-text">/^(wp-postpass|wordpress_logged_in|comment_author|woocommerce_items_in_cart|wp_woocommerce_session)_?/
 </code></pre>
 <h2 id="images-and-pdf-files">Images and PDF files <a class="anchor" href="#images-and-pdf-files" aria-label="Link to: Images and PDF files">#</a></h2>
-<p>WordPress recommends the extension imagick, which is not installed, but works without it. To add it, open the page <strong>PHP</strong>, choose imagick beside your PHP version under <strong>Extensions</strong>, and choose <strong>Add</strong>. All sites with this version get it. Read there first what it means for a site that accepts uploads. It comes without Ghostscript: previews of PDF files are not made then, and pictures are not affected.</p>
+<p>WordPress recommends the extension imagick, which is not installed, but works without it. To add it, open the page <strong>PHP</strong>, unfold the line with the number of extensions below your PHP version, and choose <strong>Add</strong> beside imagick. All sites with this version get it. The question before that says what it means for a site that accepts uploads. It comes without Ghostscript: previews of PDF files are not made then, and pictures are not affected.</p>
 <h2 id="if-something-does-not-work">If something does not work <a class="anchor" href="#if-something-does-not-work" aria-label="Link to: If something does not work">#</a></h2>
 <ul>
 <li><strong>WordPress asks for FTP data.</strong> The files belong to another user than that of the site. Copy them with the login from the tab <strong>SSH</strong>, and not as the administrator of the server.</li>
 <li><strong>An upload is too large.</strong> The limit is <strong>Largest upload (MB)</strong> on the tab <strong>PHP</strong>.</li>
 <li><strong>404 or 403 from nginx.</strong> The public directory of the site is empty, or the files are in another one, for example in <code>public/wordpress</code>.</li>
 <li><strong>No mail arrives.</strong> See <a href="wordpress.html#mails">Mails</a>.</li>
-<li><strong>&quot;cURL error 7: Failed to connect to ... port ...: Could not connect to server&quot;.</strong> A plugin needs another service on this server or in a private network, which a new site does not reach. The tab <strong>Network</strong> lists it under <strong>Refused lately</strong> and says what to enter to allow it, see <a href="sites.html#if-something-is-refused">If something is refused</a>. WordPress itself needs nothing there: updates, plugins and the checks under Site Health work as they are.</li>
+<li><strong>&quot;cURL error 7: Failed to connect to ... port ...: Could not connect to server&quot;.</strong> A plugin needs another service on this server or in a private network, which a new site does not reach. The tab <strong>Network</strong> lists it under <strong>Refused lately</strong>, and you allow it there, see <a href="sites.html#if-something-is-refused">If something is refused</a>. WordPress itself needs nothing there: updates, plugins and the checks under Site Health work as they are.</li>
 <li><strong>A plugin wants to change <code>.htaccess</code>.</strong> Such a file has no effect here. If the plugin offers directives for nginx, see <a href="own-settings.html#directives-for-nginx">Directives for nginx</a>.</li>
 <li>Everything else is in the log, see <a href="logs.html">Logs</a>.</li>
 </ul>
@@ -169,7 +169,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

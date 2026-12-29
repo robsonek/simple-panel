@@ -33,12 +33,13 @@
 <h2 id="changing-the-version-of-a-site">Changing the version of a site <a class="anchor" href="#changing-the-version-of-a-site" aria-label="Link to: Changing the version of a site">#</a></h2>
 <ol>
 <li>Open the page <strong>PHP</strong>. If the version is under <strong>Available</strong>, choose <strong>Install</strong> beside it. It begins without the extensions that you have added to another version, so add them now, see <a href="php.html#extensions">Extensions</a>.</li>
-<li>Open the site and go to <strong>Settings</strong>. Choose the version under <strong>PHP version</strong>, and then <strong>Save and apply</strong>.</li>
+<li>Open the site and go to <strong>Settings</strong>. Choose the version under <strong>PHP version</strong>, and then <strong>Save and apply</strong>. The next page says that PHP of the site restarts, and needs no code.</li>
 <li>Look at the site. If it does not work, choose the previous version again.</li>
 </ol>
-<p>The page <strong>PHP</strong> says until when each version gets security fixes. Take the newest one that your application supports. The panel warns about a site whose version gets none any more.</p>
+<p>The page <strong>PHP</strong> and the tab <strong>PHP</strong> of a site say until when a version gets security fixes. Take the newest one that your application supports. The panel warns about a site whose version gets none any more.</p>
 <p>Cron jobs, programs and SSH sessions use the version of the site, too.</p>
-<p><strong>Remove</strong> takes a version off the server, if no site uses it. <strong>Repair</strong> is there if packages of a version are missing or half installed.</p>
+<p><strong>Remove</strong> takes a version off the server. The button is only there if no site uses the version. <strong>Not supported any more</strong> and <strong>Support ends soon</strong> stand beside versions that get no security fixes any more, or for less than three months, and older ones that nobody uses are folded at the end of <strong>Available</strong>.</p>
+<p>What has to be done is at the top of the page: <strong>Repair</strong> if packages of a version are missing or half installed, and <strong>Install</strong> if a site is set to a version that the server does not have, for example because somebody has removed it there. PHP of such a site cannot start without it.</p>
 <h2 id="limits-of-a-site">Limits of a site <a class="anchor" href="#limits-of-a-site" aria-label="Link to: Limits of a site">#</a></h2>
 <p>The tab <strong>PHP</strong> of a site has these limits:</p>
 <div class="table-box">
@@ -89,11 +90,23 @@
 <li><strong>&quot;Allowed memory size exhausted&quot; in the log:</strong> raise <strong>Memory limit (MB)</strong>.</li>
 <li><strong>The site is slow when many people are there:</strong> raise <strong>Processes</strong>. PHP, the cron jobs, the <a href="programs.html">programs</a> and the <a href="redis.html">Redis</a> of a site together can have 75% of the memory of the server, and the panel warns if the processes of PHP alone can be more than that.</li>
 </ul>
+<p><strong>On the server</strong>, at the top of the tab, says whether this is what counts. If several things are so at once, the worst comes first:</p>
+<ul>
+<li><strong>In force:</strong> PHP of the site runs with what is saved.</li>
+<li><strong>Not yet:</strong> the job that brings a change to the server has not ended. If the server still has other values until then, the tab names them.</li>
+<li><strong>Others are in force:</strong> the server has another version or other limits, and the tab names them. This happens after a restore on the server, for example. The overview of the site applies the settings of the panel again.</li>
+<li><strong>Does not run:</strong> the site shows only errors. The page <strong>Server</strong> can start its PHP.</li>
+<li><strong>Not certain:</strong> the last job has failed, somebody has changed something of the site on the server, or the site needs you. The overview says what.</li>
+</ul>
 <p>After a change of the limits, requests that PHP is answering have up to 10 seconds to end, and new ones wait for that long. What takes longer is cut off, so change limits at a quiet time.</p>
 <h2 id="extensions">Extensions <a class="anchor" href="#extensions" aria-label="Link to: Extensions">#</a></h2>
-<p>Each version has what WordPress and Laravel need. The page <strong>PHP</strong> lists some more under <strong>Extensions</strong>, and says what each of them is for. Choose one beside the version, and then <strong>Add</strong>. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that.</p>
-<p>Think twice about imagick if a site accepts uploads: it reads hundreds of formats, and security holes are found in it again and again.</p>
-<p>Others can only be installed on the server. This is for YAML and PHP 8.5:</p>
+<p>Each version has what WordPress and Laravel need. On the page <strong>PHP</strong>, the line below a version says how many extensions it has, and which of them were added. It unfolds: first what is installed, with what comes with each version, and then what can be added, with what each of them is for. Choose <strong>Add</strong> beside it. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that. What PHP always has, such as JSON, OpenSSL and PDO, is not in the list. A version that is installed later begins without what you have added to another one.</p>
+<p>Think twice about imagick if a site accepts uploads: it reads hundreds of formats, and security holes are found in it again and again. It is worse if Ghostscript is on the server, because ImageMagick runs it for PDF files. The line has an orange dot if a version has imagick and the server has Ghostscript, or if it is not known whether it has.</p>
+<p>If the page says that not all sites use the extensions of their version yet, restart the PHP of those that it names, on the page <strong>Server</strong> under <strong>Services</strong>.</p>
+<p>Others can only be installed on the server. This lists all that there are for PHP 8.5:</p>
+<pre><code class="language-sh">apt-cache search --names-only '^php8.5-'
+</code></pre>
+<p>And this installs YAML for it:</p>
 <pre><code class="language-sh">sudo apt install php8.5-yaml
 </code></pre>
 <p>Then restart the PHP of the sites that need it, on the page <strong>Server</strong> under <strong>Services</strong>. Such an extension is updated together with PHP.</p>
@@ -101,7 +114,7 @@
 <p>The panel has no mail server. Have each site send its mails over SMTP, with the mail server of your mail provider: WordPress needs a plugin for that, and Laravel the settings <code>MAIL_...</code> in its file <code>.env</code>.</p>
 <p>The function <code>mail()</code> of PHP, which many applications use if nothing else is set, needs a program on the server. In a site it fails at once if there is none, or if you have installed Postfix or another mail server that takes mails only from programs with more rights than a site can have. The <a href="logs.html">log of PHP</a> then has &quot;mail() has sent nothing&quot; with the reason, also if a cron job, a <a href="programs.html">program</a> or an SSH session has called it. A program that sends over SMTP by itself, such as <code>msmtp-mta</code>, works.</p>
 <ul>
-<li><strong><code>mail()</code> has kept processes of PHP busy before the update to this version:</strong> restart the PHP of the site once, on the page <strong>Server</strong> under <strong>Services</strong>. That ends what still waits there. A program of the site that runs already needs a restart too. For a cron job that still runs, choose <strong>Stop</strong>: it would wait without end, and its next starts are left out meanwhile. An SSH session waits until somebody closes it.</li>
+<li><strong><code>mail()</code> has kept processes of PHP busy before the update to version 0.5:</strong> restart the PHP of the site once, on the page <strong>Server</strong> under <strong>Services</strong>. That ends what still waits there. A program of the site that runs already needs a restart too. For a cron job that still runs, choose <strong>Stop</strong>: it would wait without end, and its next starts are left out meanwhile. An SSH session waits until somebody closes it.</li>
 <li><strong>An application starts <code>/usr/sbin/sendmail</code> itself,</strong> such as Laravel with <code>MAIL_MAILER=sendmail</code>: it can wait for Postfix without end. Use SMTP there as well.</li>
 <li><strong><code>mail()</code> still waits for Postfix, although you have set no <code>sendmail_path</code>:</strong> below a line with a backslash, a <code>$</code> or a text that goes on in the next line, the panel takes each mention of <code>sendmail_path</code> in the same file for a choice of yours, even the comment <code>;sendmail_path =</code> that <code>php.ini</code> comes with, and leaves <code>mail()</code> as it was. Move such a line of yours from <code>php.ini</code> into a file of its own in the directory <code>conf.d</code> beside it, such as <code>98-own.ini</code>, both below <code>/etc/php/VERSION/fpm</code> and <code>/etc/php/VERSION/cli</code>.</li>
 <li><strong>A static site or a reverse proxy has no PHP of its own.</strong> If one of its cron jobs or SSH sessions runs <code>php</code> nevertheless, <code>mail()</code> can wait for Postfix without end there.</li>
@@ -163,7 +176,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

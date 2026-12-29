@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -47,92 +47,133 @@
 
 
 
+
+
+<section class="card form-card mb-3" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">State</h2>
+    <div>
+      <p class="mb-0"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>On</span> By the rules of ufw, it lets in only what is below.</p>
+      
+      
+    </div>
+  </div>
+</section>
 <section class="card form-card mb-3" aria-labelledby="own-title">
   <div class="card-body">
     <h2 id="own-title">Your ports</h2>
-    <p class="mb-0">Ports that you have opened for programs of your own.</p>
-  </div>
-  <ul class="entries">
-    <li>
-      <strong class="entry-title">9100/tcp</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span>
-      <p class="mb-0">Monitoring</p>
-      <p class="mb-0">This rule lets in only 198.51.100.24. node_exporter listens on this port.</p>
-      
-      
-      
-      
-      <div class="entry-actions">
+    <ul class="rows">
+  <li>
+    <div class="row-line">
+      <span>9100/tcp</span>
+      <div class="fact">
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span> <span>Only 198.51.100.24</span><span class="visually-hidden">, </span><span class="dot"></span> <span><code>node_exporter</code> listens</span> <div class="quiet">Monitoring</div>
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        <button class="btn btn-sm">Delete<span class="visually-hidden">: 9100/tcp to 198.51.100.24</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>8025/tcp</span>
+      <div class="fact">
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span> <span>Only 198.51.100.0/24</span><span class="visually-hidden">, </span><span class="dot"></span> <span><code>mailpit</code> listens</span> <div class="quiet">Test mail of the app, only for the office</div>
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        <button class="btn btn-sm">Delete<span class="visually-hidden">: 8025/tcp to 198.51.100.0/24</span></button>
+      </form>
+    </div>
+  </li>
+  </ul>
+    
+    <div class="below">
+      <details class="fold" id="open">
+        <summary>Open a port</summary>
         <form method="get" action="nothing.html" data-demo="" novalidate="">
           
-          <button class="btn btn-sm">Delete<span class="visually-hidden">: port 9100/tcp for 198.51.100.24</span></button>
-        </form>
-      </div>
-    </li>
-    <li>
-      <strong class="entry-title">8025/tcp</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span>
-      <p class="mb-0">Test mail of the app, only for the office</p>
-      <p class="mb-0">This rule lets in only 198.51.100.0/24. mailpit listens on this port.</p>
-      
-      
-      
-      
-      <div class="entry-actions">
-        <form method="get" action="nothing.html" data-demo="" novalidate="">
-          
-          <button class="btn btn-sm">Delete<span class="visually-hidden">: port 8025/tcp for 198.51.100.0/24</span></button>
-        </form>
-      </div>
-    </li>
-    </ul>
-</section>
-
-
-<form class="card form-card mb-3" method="get" action="nothing.html" data-demo="" novalidate="">
-  
-  <section class="card-body">
-    <h2>Open a port</h2>
-    <p>Websites need nothing here, and neither do databases that you reach over SSH. You confirm the next step with a code.</p>
-    <div class="mb-3">
+          <p>For a program of your own that others reach directly. Websites need nothing here, and neither do databases that you reach over SSH.</p>
+          <div class="two mb-3">
+            <div class="mb-3">
   <label class="form-label" for="port">Port</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" inputmode="numeric" id="port" autocomplete="off" maxlength="5" required=""/>
   
   
 </div>
-    <div class="mb-3">
+            <div class="mb-3">
   <label class="form-label" for="proto">Protocol</label>
-  <select class="form-select" id="proto" required="" aria-describedby="proto-hint">
+  <select class="form-select" id="proto" required="">
     <option value="tcp" selected="">TCP</option>
     <option value="udp">UDP</option>
     </select>
   
-  <p class="form-hint" id="proto-hint">Most programs use TCP.</p>
+  
 </div>
-    <div class="mb-3">
+            <div class="mb-3">
   <label class="form-label" for="source">Only for (optional)</label>
-  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="source" autocomplete="off" aria-describedby="source-hint"/>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" placeholder="192.0.2.7" id="source" autocomplete="off" aria-describedby="source-hint"/>
   
-  <p class="form-hint" id="source-hint">An address or range such as 192.0.2.7 or 2001:db8::/32. If this is empty, everybody on the internet can connect.</p>
+  <p class="form-hint" id="source-hint">An address or a range. If this is empty, everybody on the internet can connect.</p>
 </div>
-    <div class="mb-3">
+            <div class="mb-3">
   <label class="form-label" for="note">Note (optional)</label>
-  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="note" autocomplete="off" maxlength="100" aria-describedby="note-hint"/>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="note" autocomplete="off" maxlength="100"/>
   
-  <p class="form-hint" id="note-hint">What the port is for.</p>
+  
 </div>
-    <div><button class="btn btn-primary">Continue</button></div>
-  </section>
-</form>
+          </div>
+          <button class="btn btn-primary">Continue</button>
+        </form>
+      </details>
+    </div>
+  </div>
+</section>
+
 <section class="card form-card mb-3" aria-labelledby="fixed-title">
   <div class="card-body">
     <h2 id="fixed-title">Ports of the server</h2>
-    <p>The server and the panel need these. The panel cannot close them.</p>
-    <dl class="facts">
-      <div><dt>22/tcp</dt><dd>SSH <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
-      <div><dt>80/tcp</dt><dd>Websites <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
-      <div><dt>443/tcp</dt><dd>Websites <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
-      <div><dt>443/udp</dt><dd>Websites with HTTP/3 <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
-      <div><dt>8443/tcp</dt><dd>The panel <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
-      </dl>
+    <p>The panel cannot close these.</p>
+    <ul class="rows">
+  <li>
+    <div class="row-line">
+      <span>22/tcp</span>
+      <div class="fact">
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span> <span>SSH</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Everybody on the internet</span>
+      </div>
+      
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>80/tcp and 443/tcp</span>
+      <div class="fact">
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span> <span>Websites</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Everybody on the internet</span>
+      </div>
+      
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>443/udp</span>
+      <div class="fact">
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span> <span>Websites with HTTP/3</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Everybody on the internet</span>
+      </div>
+      
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>8443/tcp</span>
+      <div class="fact">
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span> <span>The panel</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Everybody on the internet</span>
+      </div>
+      
+    </div>
+  </li>
+  </ul>
+    <p class="quiet mt-3">If SSH or the panel does not let you in, your address may be blocked after wrong passwords. <a href="../access.html#lost-access">What to do</a></p>
   </div>
 </section>
 

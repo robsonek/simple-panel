@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -64,7 +64,6 @@
 
 
 
-
 <section class="card" aria-labelledby="logs-title">
   <div class="card-body">
     <h2 id="logs-title">Logs</h2>
@@ -84,7 +83,7 @@
   <label class="form-label" for="contains">Only lines with this text</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="contains" autocomplete="off" maxlength="200" aria-describedby="contains-hint"/>
   
-  <p class="form-hint" id="contains-hint">Exactly as it is in the file. Signs such as ␛ stand for control characters, which cannot be looked for.</p>
+  <p class="form-hint" id="contains-hint">Upper and lower case differ.</p>
 </div>
       <div class="mb-3">
   <label class="form-label" for="lines">Lines</label>
@@ -143,11 +142,10 @@
 198.51.100.120 - - [21/Dec/2026:09:29:59 +0000] &#34;GET / HTTP/2.0&#34; 503 612 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
 198.51.100.13 - - [21/Dec/2026:09:30:28 +0000] &#34;GET /robots.txt HTTP/2.0&#34; 503 612 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
 </pre>
-
-
 <p class="log-note">40 lines</p>
+
 </div>
-    <p class="form-hint mt-3">The newest line is the last one. The server keeps 14 older files in <code>/var/log/simple-panel/sites/autumn.example.com</code>, one for each day or 100 MB. The user of this site can read them over <a href="sites-4-ssh.html">SFTP</a>.</p>
+    <p class="form-hint mt-3">The newest line is the last one. Of the older files, only the newest is searched here. All are in <code>/var/log/simple-panel/sites/autumn.example.com</code>, for the user of this site over <a href="sites-4-ssh.html">SFTP</a>.</p>
   </div>
 </section>
 </main>

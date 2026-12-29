@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -65,29 +65,109 @@
 
 
 
-<div class="form-card" aria-live="polite">
-</div>
+<section class="card form-card mb-3" aria-labelledby="now-title">
+  <div class="card-body">
+    <h2 id="now-title">Who can open it</h2>
+    <div aria-live="polite">
 
+
+
+
+<span class="status status-blue"><span class="status-dot" aria-hidden="true"></span>Open to everybody</span>
+<p class="message mb-0">Everybody on the internet can open this site, unless directives of your own for nginx keep somebody out.</p>
+
+
+</div>
+  </div>
+</section>
+<section class="card form-card mb-3" id="password-of-the-site" aria-labelledby="password-title">
+  <div class="card-body">
+    <h2 id="password-title">Password</h2>
+    <div>
+      
+      <details class="fold">
+        <summary>Ask for a password</summary>
+        <form method="get" action="nothing.html" autocomplete="off" data-demo="" novalidate="">
+        <fieldset>
+          
+          <p>From then on, nobody opens app.example.com without this user name and password, but the redirects go on without them. Whoever knows them can open the site.</p>
+          
+          <div class="mb-3">
+  <label class="form-label" for="user">User name</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="user" autocomplete="off" maxlength="64" required=""/>
+  
+  
+</div>
+          <div class="mb-3">
+  <label class="form-label" for="password">Password</label>
+  <input class="form-control" type="password" id="password" autocomplete="new-password" maxlength="128" required="" aria-describedby="password-hint"/>
+  
+  <p class="form-hint" id="password-hint">At least 8 characters. It cannot be shown later.</p>
+</div>
+          <div class="mb-3">
+  <label class="form-label" for="confirm_code">Authentication code</label>
+  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="confirm_code" autocomplete="one-time-code" required="" aria-describedby="confirm_code-hint"/>
+  
+  <p class="form-hint" id="confirm_code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
+</div>
+          <div><button class="btn btn-primary">Ask for a password</button></div>
+          
+        </fieldset>
+        </form>
+      </details>
+    </div>
+  </div>
+</section>
 <form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
 <fieldset>
   
   <section class="card-body">
+    <h2>Blocked addresses</h2>
+    <details class="fold">
+      <summary>None</summary>
+      <div class="mb-3">
+  <label class="form-label" for="blocked">These cannot open the site</label>
+  <textarea class="form-control" rows="4" autocapitalize="none" autocorrect="off" spellcheck="false" id="blocked" aria-describedby="blocked-hint"></textarea>
+  
+  <p class="form-hint" id="blocked-hint">Addresses and ranges such as <code>192.0.2.7</code>, <code>198.51.100.0/24</code> or <code>2001:db8::/32</code>, separated by spaces or lines. You are using 192.0.2.17 now.</p>
+</div>
+    </details>
+  </section>
+  <section class="card-body">
+    <h2>Cloudflare</h2>
+    <div>
+      <div class="mb-3">
+  <label class="form-check" for="cloudflare_only">
+    <input class="form-check-input" type="checkbox" value="on" id="cloudflare_only" aria-describedby="cloudflare_only-hint"/>
+    <span class="form-check-label">Only answer visitors who come through Cloudflare</span>
+  </label>
+  
+  <p class="form-hint" id="cloudflare_only-hint">Closes every other connection. All names of the site have to be proxied at Cloudflare. <a href="../sites.html#cloudflare">What this does not keep out</a></p>
+</div>
+      <div aria-live="polite"><p class="form-hint">Wait with this until every name of the site leads to Cloudflare. app.example.com leads to 203.0.113.5 and 2001:db8:5::5, which are not addresses of Cloudflare. </p></div>
+    </div>
+  </section>
+  <section class="card-body">
     <h2>Redirects</h2>
-    <div class="mb-3">
+    <div>
+      <details class="fold mb-3">
+        <summary>No single paths</summary>
+        <div class="mb-3">
   <label class="form-label" for="redirects">Single paths</label>
   <textarea class="form-control" rows="5" autocapitalize="none" autocorrect="off" spellcheck="false" id="redirects" aria-describedby="redirects-hint"></textarea>
   
-  <p class="form-hint" id="redirects-hint">One per line: the old path, a space, and the new path or address, for example /old /new or /shop https://shop.example.com/. Only the exact path is redirected, together with its query. Add 302 at the end if it is not for good. Redirects also work without the password of the site.</p>
+  <p class="form-hint" id="redirects-hint">One per line, such as <code>/old /new</code> or <code>/shop https://shop.example.com/</code>. If it is not for good, add <code>302</code> at the end. <a href="../sites.html#redirects">More about redirects</a></p>
 </div>
-    <div class="mb-3">
+      </details>
+      <div class="mb-3">
   <label class="form-check" for="main_domain_only">
     <input class="form-check-input" type="checkbox" value="on" id="main_domain_only" aria-describedby="main_domain_only-hint"/>
     <span class="form-check-label">Send all other names to app.example.com</span>
   </label>
   
-  <p class="form-hint" id="main_domain_only-hint">Visitors get to the same page there.</p>
+  <p class="form-hint" id="main_domain_only-hint">Visitors get to the same page there. This site has no other names yet.</p>
 </div>
-    <p class="form-hint">This site has no other names yet.</p>
+    </div>
   </section>
   <section class="card-body">
     <h2>HTTP/3</h2>
@@ -97,73 +177,16 @@
     <span class="form-check-label">Offer HTTP/3</span>
   </label>
   
-  <p class="form-hint" id="http3-hint">Faster over poor connections. Browsers that know it use it by themselves, as long as the site has a certificate that they trust.</p>
+  <p class="form-hint" id="http3-hint">Faster over poor connections, as long as the site has a certificate that browsers trust.</p>
 </div>
-  </section>
-  <section class="card-body">
-    <h2>Cloudflare</h2>
-    <div class="mb-3">
-  <label class="form-check" for="cloudflare_only">
-    <input class="form-check-input" type="checkbox" value="on" id="cloudflare_only" aria-describedby="cloudflare_only-hint"/>
-    <span class="form-check-label">Only answer visitors who come through Cloudflare</span>
-  </label>
-  
-  <p class="form-hint" id="cloudflare_only-hint">Closes every connection that does not come from Cloudflare, so nobody reaches the site directly; for that, all names of the site must be proxied at Cloudflare. Other customers of Cloudflare can still send requests through it, past the rules of your own zone. Against that, Cloudflare has Authenticated Origin Pulls with a certificate of your own, which the panel does not set up.</p>
-</div>
-    <div aria-live="polite"><p class="form-hint">Wait with this until every name of the site leads to Cloudflare. app.example.com leads to 203.0.113.5 and 2001:db8:5::5, which are not addresses of Cloudflare. </p></div>
-  </section>
-  <section class="card-body">
-    <h2>Blocked addresses</h2>
-    <div class="mb-3">
-  <label class="form-label" for="blocked">These cannot open the site</label>
-  <textarea class="form-control" rows="4" autocapitalize="none" autocorrect="off" spellcheck="false" id="blocked" aria-describedby="blocked-hint"></textarea>
-  
-  <p class="form-hint" id="blocked-hint">Addresses and ranges such as 192.0.2.7, 198.51.100.0/24 or 2001:db8::/32, separated by spaces or lines.</p>
-</div>
-    <p class="form-hint">You are using 192.0.2.17 now.</p>
   </section>
   <section class="card-body">
     
     
-    <p>Let&#39;s Encrypt can always check the site, whatever is set here.</p>
     <div><button class="btn btn-primary">Save and apply</button></div>
   </section>
 </fieldset>
 </form>
-<div class="card form-card" id="password-of-the-site">
-<form method="get" action="nothing.html" autocomplete="off" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Password</h2>
-    <p>Everybody can open the site. With a password, the browser asks for it before anything is shown.</p>
-    
-    <div class="mb-3">
-  <label class="form-label" for="user">User name</label>
-  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="user" autocomplete="off" maxlength="64" required=""/>
-  
-  
-</div>
-    <div class="mb-3">
-  <label class="form-label" for="password">Password</label>
-  <input class="form-control" type="password" id="password" autocomplete="new-password" maxlength="128" required="" aria-describedby="password-hint"/>
-  
-  <p class="form-hint" id="password-hint">At least 8 characters. It cannot be shown later.</p>
-</div>
-    <p>From then on, nobody opens app.example.com without this user name and password. Whoever knows them can open the site.</p>
-    <div class="mb-3">
-  <label class="form-label" for="confirm_code">Authentication code</label>
-  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="confirm_code" autocomplete="one-time-code" required="" aria-describedby="confirm_code-hint"/>
-  
-  <p class="form-hint" id="confirm_code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
-</div>
-    <div><button class="btn btn-primary">Ask for a password</button></div>
-    
-  </section>
-</fieldset>
-</form>
-
-</div>
 </main>
 
 

@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -64,127 +64,126 @@
 
 
 
-
 <div class="form-card" aria-live="polite">
 </div>
+<p class="visually-hidden" id="network-said" aria-live="polite">Network: Closed</p>
 
 
-<p class="visually-hidden" id="network-said" aria-live="polite"></p>
-<div id="network-now">
+<div>
 <section class="card form-card mb-3">
   <div class="card-body">
-    <h2>What the site reaches</h2>
-    <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Closed</span>
-    <p class="message mb-0">This site reaches the internet, its databases, the websites on this server (not over HTTP/3) and name servers. Everything else on this server and in private networks is refused, except for 10.0.0.5 port 9200.</p>
-    
-    
-    
-    
-    
-  </div>
-</section>
-<section class="card form-card mb-3">
-  <div class="card-body">
-    <h2>Refused lately</h2>
-    
+    <h2>Network</h2>
+    <div id="network-now">
+<span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Closed</span>
 
 
+<p class="message mb-0">This site reaches the internet, its databases, the websites on this server, and what you allow here:</p>
 
-    
-    <p>What the site has tried and did not get, within the last 7 days. Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it.</p>
-<p>Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as <code>169.254.169.254</code>.</p>
-
-
-
-<ul class="entries">
+<div class="mt-3"><ul class="rows">
   <li>
-    <strong class="entry-title">Port 25 of this server</strong>
-    <p class="mb-0">First on <time datetime="2026-12-20T18:02:00Z">20 Dec 2026, 18:02 UTC</time>, TCP. Listening there today: postfix (master).</p>
-    <div class="entry-actions">
+    <div class="row-line">
+      <span>10.0.0.5 port 9200</span>
+      <div class="fact"><span>Not known who is there</span></div>
       <form method="get" action="nothing.html" data-demo="" novalidate="">
-        
-        
-        <button class="btn btn-sm">Allow<span class="visually-hidden">: port 25 of this server</span></button>
+        <fieldset>
+          
+          
+          <button class="btn btn-sm">Remove<span class="visually-hidden">: 10.0.0.5 port 9200</span></button>
+        </fieldset>
       </form>
     </div>
   </li>
-  </ul>
+  </ul></div>
 
 
-    
-  </div>
-</section>
-<div class="visually-hidden">What the site reaches: Closed</div></div>
-<section class="card form-card mb-3">
-  <div class="card-body">
-    <h2>Exceptions</h2>
-    <p>By the settings of the panel, the site also reaches:</p>
-    <ul class="entries">
-      <li>
-        <strong class="entry-title">10.0.0.5 port 9200</strong>
-        <div class="entry-actions">
-          <form method="get" action="nothing.html" data-demo="" novalidate="">
-            <fieldset>
-              
-              
-              <button class="btn btn-sm">Remove<span class="visually-hidden">: 10.0.0.5 port 9200</span></button>
-            </fieldset>
-          </form>
-        </div>
-      </li>
-      </ul>
-  </div>
-</section>
-<form class="card form-card mb-3" id="allow-port" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Allow a port of this server</h2>
-    <p>For a service on this server, such as a mail server at port 25, a container, or the application behind another site. Such an application is also reached by the domain of its site, and that needs no exception.</p>
-    <div class="mb-3">
+
+
+
+</div>
+    <div class="below">
+      <details class="fold" id="allow">
+        <summary>Allow something else</summary>
+        <div class="two">
+          <form id="allow-port" method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <h3>A port of this server</h3>
+            <div class="mb-3">
   <label class="form-label" for="port">Port</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" inputmode="numeric" id="port" autocomplete="off" maxlength="5" required=""/>
   
   
 </div>
-    <p>You confirm the next step with a code.</p>
-    <div><button class="btn btn-primary">Continue</button></div>
-  </section>
-</fieldset>
-</form>
-<form class="card form-card mb-3" id="allow-network" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
-    <h2>Allow a private network</h2>
-    <p>For another server or device that this one reaches in a private network or a VPN, such as a database server. That opens containers on this server too, if they have an address there.</p>
-    <div class="mb-3">
+            <button class="btn">Continue<span class="visually-hidden">: A port of this server</span></button>
+          </fieldset>
+          </form>
+          <form id="allow-network" method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <h3>A server in a private network</h3>
+            <div class="pair">
+              <div class="mb-3">
   <label class="form-label" for="network">Address or network</label>
-  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="network" autocomplete="off" required="" aria-describedby="network-hint"/>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" placeholder="10.0.0.5" id="network" autocomplete="off" required=""/>
   
-  <p class="form-hint" id="network-hint">An address such as 10.0.0.5, or a network such as 10.0.0.0/24. The narrower, the better.</p>
+  
 </div>
-    <div class="mb-3">
-  <label class="form-label" for="network_port">Only this port (optional)</label>
-  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" inputmode="numeric" id="network_port" autocomplete="off" maxlength="5" aria-describedby="network_port-hint"/>
+              <div class="mb-3">
+  <label class="form-label" for="network_port">Port (optional)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" inputmode="numeric" id="network_port" autocomplete="off" maxlength="5"/>
   
-  <p class="form-hint" id="network_port-hint">For example 5432 for PostgreSQL. If this is empty, every port there is open to the site.</p>
+  
 </div>
-    <p>You confirm the next step with a code.</p>
-    <div><button class="btn btn-primary">Continue</button></div>
-  </section>
-</fieldset>
-</form>
-<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
-<fieldset>
-  
-  <section class="card-body">
+            </div>
+            <button class="btn">Continue<span class="visually-hidden">: A server in a private network</span></button>
+          </fieldset>
+          </form>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<div id="network-lists"><section class="card form-card mb-3">
+  <div class="card-body">
+    <h2>Refused lately</h2>
+    <div>
+      
+
+
+      <p>Nothing has to be allowed here, unless something of the site does not work. The list also has what an intruder tries: <a href="#allow">allow above</a> only what you know that the site needs.</p>
+      <ul class="rows mb-3">
+  <li>
+    <div class="row-line">
+      <span>Port 25 of this server</span>
+      <div class="fact"><span>Mail server (postfix)</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">first on <time datetime="2026-12-20T18:02:00Z">20 Dec 2026, 18:02 UTC</time></span></div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Allow<span class="visually-hidden">: Port 25 of this server</span></button>
+      </form>
+    </div>
+  </li>
+  </ul>
+      
+
+      
+    </div>
+  </div>
+</section></div>
+</div>
+<section class="card form-card">
+  <div class="card-body">
     <h2>Open the network</h2>
-    <p>The site then reaches everything on this server and in its private networks, and so does whoever breaks into it. Rather allow one by one what it needs. You confirm the next step with a code.</p>
-    <div><button class="btn">Let this site reach everything</button></div>
-  </section>
-</fieldset>
-</form>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      <fieldset class="spread">
+        
+        <span>The site, and whoever breaks into it, then reaches everything.</span>
+        <button class="btn">Let this site reach everything</button>
+      </fieldset>
+    </form>
+  </div>
+</section>
 </main>
 
 

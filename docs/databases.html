@@ -33,7 +33,7 @@
 <h2 id="creating-a-database">Creating a database <a class="anchor" href="#creating-a-database" aria-label="Link to: Creating a database">#</a></h2>
 <ol>
 <li>Open the site and go to <strong>Databases</strong>.</li>
-<li>Enter a name and a user under <strong>Add a database</strong>, and choose <strong>Create</strong>. Small letters, digits and <code>_</code> are possible, with a letter at the beginning.</li>
+<li>Unfold <strong>Add a database</strong> if it is folded, enter a name and a user, and choose <strong>Create</strong>. Small letters, digits and <code>_</code> are possible, with a letter at the beginning.</li>
 <li>Copy the password now. The panel does not store it, and shows it only on this page.</li>
 </ol>
 <p>Your application needs these:</p>
@@ -65,6 +65,7 @@
 </tbody>
 </table>
 </div>
+<p>The tab <strong>Databases</strong> has the host, the port and the socket below the list. The name and the user are in the row of the database.</p>
 <p>The user can do everything in this database and nothing outside of it. A site can have 20 databases.</p>
 <h2 id="a-lost-password">A lost password <a class="anchor" href="#a-lost-password" aria-label="Link to: A lost password">#</a></h2>
 <p>Choose <strong>New password</strong> beside the database. Programs with the old password are cut off at once, so enter the new one in their configuration right after that.</p>
@@ -80,7 +81,7 @@
 <p>MariaDB accepts connections only from the server itself. A program on your computer reaches it through SSH:</p>
 <ol>
 <li>Add your key on the tab <strong>SSH</strong> of the site, if it is not there yet.</li>
-<li>On the tab <strong>Databases</strong>, copy the command for the tunnel under <strong>From your computer</strong>. Run it on your computer, and leave it running.</li>
+<li>On the tab <strong>Databases</strong>, unfold <strong>A database program</strong> under <strong>From your computer</strong>, and copy the command. Run it on your computer, and leave it running.</li>
 <li>Connect the program to <code>127.0.0.1</code>, port <code>3307</code>, with the user and the password of the database.</li>
 </ol>
 <h2 id="other-databases">Other databases <a class="anchor" href="#other-databases" aria-label="Link to: Other databases">#</a></h2>
@@ -93,12 +94,14 @@
 <p>A database in the internet needs nothing.</p>
 <p>If you have turned on an engine of MariaDB that connects to other servers, such as FEDERATED, CONNECT or SPIDER, each site with a database can reach through it whatever MariaDB reaches, also if its network is closed. They are off unless you turn them on.</p>
 <h2 id="deleting-a-database">Deleting a database <a class="anchor" href="#deleting-a-database" aria-label="Link to: Deleting a database">#</a></h2>
-<p>Choose it at the end of the tab, enter its name and a code, and choose <strong>Delete database</strong>. This deletes the database with all its data, and its user. What was in it at the last backup of the site can be <a href="backups.html#restoring-a-site">restored</a> as long as that backup is kept.</p>
+<p>Unfold <strong>Delete a database</strong> below the list, choose it, enter its name, and choose <strong>Continue</strong>. The next page says what is lost, and asks for a code. This deletes the database with all its data, and its user. Whatever still uses it shows errors from then on, so take it out of the configuration of the application first. What was in it at the last backup of the site can be <a href="backups.html#restoring-a-site">restored</a> as long as that backup is kept.</p>
 <h2 id="if-a-database-does-not-work">If a database does not work <a class="anchor" href="#if-a-database-does-not-work" aria-label="Link to: If a database does not work">#</a></h2>
 <ul>
 <li><strong>&quot;Access denied&quot;:</strong> the user, the password or the name in the configuration of the application is wrong.</li>
 <li><strong>&quot;Too many connections&quot;:</strong> the tab says how many connections each user can have at once. The databases of a site share what one site can have, so it is less with many databases. PHP usually needs one for each request at the same time.</li>
-<li><strong>MariaDB does not answer:</strong> the page <strong>Server</strong> says whether it runs, and can start it.</li>
+<li><strong>MariaDB does not answer:</strong> the page <strong>Server</strong> says whether it runs, and can start it. If it runs, it may only be busy: load the tab again after a minute.</li>
+<li><strong>The database has the mark &quot;Not complete&quot;:</strong> its creation was cut off, or the panel could not note that it was done. <strong>New password</strong> finishes it.</li>
+<li><strong>The database has the mark &quot;Not deleted&quot;:</strong> its last deletion has not succeeded. Its user can be gone already, and then programs get &quot;Access denied&quot;. Delete it again, or keep it: <strong>New password</strong> brings the user back.</li>
 <li><strong>The database has the mark &quot;Missing&quot;:</strong> MariaDB does not have it any more, for example because the site has deleted it. Its data comes back from a backup. <strong>New password</strong> creates it again, but empty.</li>
 </ul>
 </main>
@@ -154,7 +157,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

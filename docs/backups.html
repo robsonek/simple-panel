@@ -80,7 +80,7 @@
 </tr>
 <tr>
 <td>How often</td>
-<td>every day at about 2 o'clock; the panel offers every 1, 6, 12 or 24 hours</td>
+<td>every day at about 2 o'clock; every 1, 6, 12 or 24 hours with <strong>Change</strong> beside <strong>Next backup</strong></td>
 <td>together with the local one</td>
 </tr>
 <tr>
@@ -92,6 +92,24 @@
 </table>
 </div>
 <p>If one place fails, the other one goes on. The <strong>Dashboard</strong> and <strong>Backups</strong> pages show which place failed, warn if there is no remote place and report damage found by the weekly check.</p>
+<h3 id="what-the-page-backups-says">What the page Backups says <a class="anchor" href="#what-the-page-backups-says" aria-label="Link to: What the page Backups says">#</a></h3>
+<p>Under <strong>State</strong>, each place has a word that says how it is. If several are true, all of them are there, the worst one first. <strong>In order</strong> means that the last backup of everything has succeeded and is recent, that every site is saved with all that belongs to it, that the last check has found nothing, and that old backups are deleted. Otherwise you find one of these:</p>
+<ul>
+<li><strong>Failed</strong>: the last backup of everything did not succeed, or not for everything. The reason is at the top of the page.</li>
+<li><strong>Too old</strong> or <strong>Overdue</strong>: the last one that succeeded is too long ago, or none has ended although the server has used the place for long enough. If the server was off for some time, a new one begins by itself, and the page says that.</li>
+<li><strong>Cut off</strong>: a backup of everything did not come to its end, for example because the server was restarted. What it had not come to has only its earlier backups, and <strong>Sites with a problem</strong> names these sites. <strong>Back up everything now</strong> makes up for it.</li>
+<li><strong>Maybe damaged</strong>: the weekly check has found a problem. <strong>What to do</strong> leads to the <a href="backups.html#when-something-goes-wrong">steps for that</a>.</li>
+<li><strong>Not complete</strong>: a site could not be saved, something of it is missing, or something else was at work with it, so the last backup of everything left it out. The list <strong>Sites with a problem</strong> says which site and why. <strong>Open</strong> leads to its tab <strong>Backups</strong>, where you can start a backup of it or restore an earlier one.</li>
+<li><strong>Not all sites yet</strong>: a site was created or brought back since the last backup of everything.</li>
+<li><strong>Old ones stay</strong>: no old backup is deleted, so they need more and more space. The reason is above the name of the place.</li>
+<li><strong>Not checked</strong>: the last check is more than three weeks ago, or there was none yet.</li>
+<li><strong>Time not certain</strong>: something there has a time in the future, so the clock of the server is wrong now or was wrong then. Until that is clear, nobody can say how old the backups are.</li>
+<li><strong>Address not known</strong>: the settings of the remote place cannot be read. <code>sudo simple-panel backup setup</code> makes new ones.</li>
+<li><strong>Not used yet</strong> or <strong>No new one yet</strong>: the first backup of everything is still to come.</li>
+<li><strong>Not known</strong>: the server does not tell whether the last backup of everything was cut off, or since when it runs, so nobody can say whether one is overdue.</li>
+</ul>
+<p><strong>Recovery key</strong>, further down, has the command that shows the key as long as the server works, in case nobody has written it down.</p>
+<p>The tab <strong>Backups</strong> of a site says the same for that site alone: <strong>Saved</strong> means that its last backup in a place has everything and is recent, and that the last backup of everything did not leave it out.</p>
 <h3 id="when-a-backup-fails">When a backup fails <a class="anchor" href="#when-a-backup-fails" aria-label="Link to: When a backup fails">#</a></h3>
 <p>The <strong>Dashboard</strong> tells apart whether a place has failed or single sites, and <a href="notifications.html">the mails</a> do as well:</p>
 <ul>
@@ -187,7 +205,7 @@ sudo simple-panel backup forget-remote --yes
 </code></pre>
 <p>If the copy is to have remote backups as well, run <code>sudo simple-panel backup setup</code> there with a directory of its own. The first command also turns off the backups on the copy itself; <code>sudo systemctl enable --now simple-panel-backup.timer</code> turns them on again.</p>
 <h2 id="restoring-a-site">Restoring a site <a class="anchor" href="#restoring-a-site" aria-label="Link to: Restoring a site">#</a></h2>
-<p>In the panel, open the site, then <strong>Backups</strong>. Choose a backup and whether you want the files, the databases or both. The panel first makes a backup of the present state, so you can go back. The site works while the backup is fetched and is off only for a moment at the end. If anything fails, the site stays as it was.</p>
+<p>In the panel, open the site, then <strong>Backups</strong>. Choose a backup and whether you want the files, the databases or both, then <strong>Continue</strong>, and confirm it with a code. The panel first makes a backup of the present state, so you can go back. The site works while the backup is fetched and is off only for a moment at the end. If anything fails, the site stays as it was.</p>
 <p><strong>What changes in the site after that backup has begun, until the site is stopped at the end, is lost</strong>, as far as it is in what you restore: new orders, registrations and uploads are neither in the backup of the present state nor in the restored site. With a large site or a slow line, that can be an hour. If that matters, disable the site under <strong>Settings</strong> before you restore it, and enable it again afterwards. Its visitors then get an error, and its PHP, cron jobs and programs stop, so nothing changes any more. Only an open SSH session, an SSH key or a program that you run outside of the panel still can.</p>
 <p>When files are restored from the remote place, the whole backup of the site is first copied to the server and deleted again as soon as it is unpacked. For that time it needs room there a second time, at most as much as the files and dumps have. If there is not enough, the restore reads the remote place directly and says so: that works as well, but with many small files it takes much longer.</p>
 <p>The tab also shows how the last restore of the site went. That matters if the panel or its agent is restarted meanwhile: a restore that has begun goes on by itself, although its job has ended. One that was still waiting for a backup of the site to end does not begin any more, so start it again.</p>
@@ -336,7 +354,7 @@ sudo simple-panel backup run
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

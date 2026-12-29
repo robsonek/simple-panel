@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -44,47 +44,42 @@
 <h1>Backups</h1>
 
 
-
-
-
-
-
-
-
-<section class="card form-card mb-3" aria-labelledby="places-title">
+<section class="card form-card mb-3" aria-labelledby="state-title">
   <div class="card-body">
-    <h2 id="places-title">Where the backups are</h2>
-    <p>Each backup has the files, databases and settings of every site, and the panel itself. If one place fails, the other goes on.</p>
-    <ul class="entries">
-      <li>
-        <strong class="entry-title">On this server</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span>
-        <dl class="facts">
-          <div><dt>Address</dt><dd><code>/var/backups/simple-panel</code></dd></div>
-          <div><dt>Last success</dt><dd><time datetime="2026-12-21T06:00:52Z">21 Dec 2026, 06:00 UTC</time></dd></div>
-          
-          <div><dt>Last check</dt><dd><time datetime="2026-12-20T00:09:00Z">20 Dec 2026, 00:09 UTC</time></dd></div>
-          <div><dt>Kept for</dt><dd>30 days</dd></div>
-        </dl>
+    <h2 id="state-title">State</h2>
+    <ul class="rows">
+      <li id="place-local">
+        
+        <details class="fold-row">
+          <summary><span class="row-line"><span>On this server</span> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span> <span class="quiet">last complete backup <time datetime="2026-12-21T06:00:52Z">21 Dec 2026, 06:00 UTC</time></span></span> <span class="btn btn-sm">Show</span></span></summary>
+          <dl class="facts mb-0">
+            <div><dt>Address</dt><dd><code>/var/backups/simple-panel</code></dd></div>
+            <div><dt>Last backup of everything</dt><dd><time datetime="2026-12-21T06:00:52Z">21 Dec 2026, 06:00 UTC</time></dd></div>
+            <div><dt>Last check</dt><dd><time datetime="2026-12-20T00:09:00Z">20 Dec 2026, 00:09 UTC</time></dd></div>
+          </dl>
+        </details>
+        
+        
       </li>
-      <li>
-        <strong class="entry-title">Remote</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span>
-        <dl class="facts">
-          <div><dt>Address</dt><dd><code>s3:https://s3.example.com/backups/panel.example.com</code></dd></div>
-          <div><dt>Last success</dt><dd><time datetime="2026-12-21T06:03:00Z">21 Dec 2026, 06:03 UTC</time></dd></div>
-          
-          <div><dt>Last check</dt><dd><time datetime="2026-12-20T00:09:00Z">20 Dec 2026, 00:09 UTC</time></dd></div>
-          <div><dt>Kept for</dt><dd>30 days</dd></div>
-        </dl>
+      <li id="place-remote">
+        
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Remote</span> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span> <span class="quiet">last complete backup <time datetime="2026-12-21T06:03:00Z">21 Dec 2026, 06:03 UTC</time></span></span> <span class="btn btn-sm">Show</span></span></summary>
+          <dl class="facts mb-0">
+            <div><dt>Address</dt><dd><code>s3:https://s3.example.com/backups/panel.example.com</code></dd></div>
+            <div><dt>Last backup of everything</dt><dd><time datetime="2026-12-21T06:03:00Z">21 Dec 2026, 06:03 UTC</time></dd></div>
+            <div><dt>Last check</dt><dd><time datetime="2026-12-20T00:09:00Z">20 Dec 2026, 00:09 UTC</time></dd></div>
+          </dl>
+        </details>
+        
+        
       </li>
-      </ul>
-  </div>
-</section>
-<section class="card form-card mb-3" aria-labelledby="schedule-title">
-  <div class="card-body">
-    <h2 id="schedule-title">Schedule</h2>
-    <p>The next backup starts at about <time datetime="2026-12-21T12:00:00Z">21 Dec 2026, 12:00 UTC</time>.</p>
-    <form method="get" action="nothing.html" data-demo="" novalidate="">
-      <div class="mb-3">
+      
+      <li id="next-backup">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Next backup</span> <span class="fact"><time datetime="2026-12-21T12:00:00Z">21 Dec 2026, 12:00 UTC</time>, every 6 hours</span> <span class="btn btn-sm">Change</span></span></summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            <div class="mb-3">
   <label class="form-label" for="hours">Back up everything</label>
   <select class="form-select" id="hours" required="">
     <option value="1">every hour</option>
@@ -95,12 +90,12 @@
   
   
 </div>
-      <button class="btn btn-primary">Save</button>
-    </form>
-  </div>
-  <div class="card-body">
-    <form method="get" action="nothing.html" data-demo="" novalidate="">
-      <p>You can start four backups an hour yourself.</p>
+            <button class="btn">Save</button>
+          </form>
+        </details>
+      </li>
+    </ul>
+    <form class="below" method="get" action="nothing.html" data-demo="" novalidate="">
       <button class="btn">Back up everything now</button>
     </form>
   </div>
@@ -109,25 +104,77 @@
 <section class="card form-card mb-3" aria-labelledby="deleted-title">
   <div class="card-body">
     <h2 id="deleted-title">Not on this server</h2>
-    <p>These sites were deleted or were on an earlier server, but still have backups. A restore brings all of a site back, with its settings, cron jobs, programs and SSH keys.</p>
-    <ul class="entries">
-      <li><strong class="entry-title">old.example.com</strong><p class="mb-2">Last backup from <time datetime="2026-12-11T16:30:00Z">11 Dec 2026, 16:30 UTC</time>, kept until 10 Jan 2027.</p><a class="btn" href="backups-restore-old.example.com.html">Restore<span class="visually-hidden"> old.example.com</span></a></li>
-      </ul>
+    <p>These were deleted, or are of an earlier server. <strong>Restore</strong> brings a site back with everything, also its settings, cron jobs, programs and SSH keys.</p>
+    <ul class="rows">
+      <li>
+  <div class="row-line">
+    <span>old.example.com</span>
+    <span class="fact">last backup <time datetime="2026-12-11T16:30:00Z">11 Dec 2026, 16:30 UTC</time>, kept until 10 Jan 2027</span>
+    <a class="btn btn-sm" href="backups-restore-old.example.com.html">Restore<span class="visually-hidden">: old.example.com</span></a>
+  </div>
+</li>
+      
+    </ul>
   </div>
 </section>
 <section class="card form-card" aria-labelledby="root-title">
   <div class="card-body">
     <h2 id="root-title">Only on the server</h2>
-    <p>These are not possible in the panel, so that nobody who gets into it can harm the backups. Log in over SSH and run them there.</p>
-    <ul class="entries">
-      <li><p class="mb-1">Add or change the remote place:</p><code>sudo simple-panel backup setup</code></li>
-      <li><p class="mb-1">Give the remote place up. What is there stays:</p><code>sudo simple-panel backup forget-remote</code></li>
-      <li><p class="mb-1">Say how much space it would need to keep one backup of each week and month as well:</p><code>sudo simple-panel backup retention</code></li>
-      <li><p class="mb-1">Keep backups for another time, at least 3 days. Add for example <code>--weeks 8 --months 12</code> for one of each of the last 8 weeks and 12 months that have one. What you leave out stays as it is, but the first command for a place needs the days. Older ones go from this server at once, and from the remote place with the next backup. To change only one place, add <code>--only local</code> or <code>--only remote</code>:</p><code>sudo simple-panel backup retention --days 30</code></li>
-      <li><p class="mb-1">List all backups:</p><code>sudo simple-panel backup list</code></li>
-      <li><p class="mb-1">Bring all sites to a new server. Run these there, one after the other. The first asks for the recovery key:</p><code>sudo simple-panel backup setup</code><br/><code>sudo simple-panel backup restore --all</code><p class="mt-1 mb-0">It deletes none of the old backups until you say for how long to keep them, with the command above.</p></li>
+    <p>Run these there over SSH. The panel cannot, so that nobody who gets into it can harm the backups.</p>
+    <ul class="rows">
+      <li id="recovery-key">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Recovery key</span> <span class="fact">Nobody can read a backup without it. Keep it somewhere else than on this server.</span> <span class="btn btn-sm">Show</span></span></summary>
+          <p class="mb-2">The setup has shown it once. If nobody has written it down, look it up as long as this server works:</p>
+          <code class="cron-command" id="command-local-key">sudo cat /etc/simple-panel/backup/local.key</code>
+          <button type="button" class="btn btn-sm" data-copy="command-local-key" data-js="" hidden="" aria-describedby="command-local-key">Copy the command</button>
+          <p class="mb-2 mt-3">The remote place has the same one, unless it was that of an earlier server:</p>
+          <code class="cron-command" id="command-remote-key">sudo cat /etc/simple-panel/backup/remote.key</code>
+          <button type="button" class="btn btn-sm" data-copy="command-remote-key" data-js="" hidden="" aria-describedby="command-remote-key">Copy the command</button>
+        </details>
+      </li>
+      <li id="how-long">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>How long they are kept</span> <span class="fact">30 days</span> <span class="btn btn-sm">Change</span></span></summary>
+          <p class="mb-2">First see how much space more days, weeks and months would need:</p>
+          <code class="cron-command" id="command-retention">sudo simple-panel backup retention</code>
+          <button type="button" class="btn btn-sm" data-copy="command-retention" data-js="" hidden="" aria-describedby="command-retention">Copy the command</button>
+          <p class="mb-2 mt-3">Then say for how many days all are kept, at least 3. For the newest one of each of the last 8 weeks and 12 months that have one, add <code>--weeks 8 --months 12</code>. For one place alone, add <code>--only local</code> or <code>--only remote</code>:</p>
+          <code class="cron-command" id="command-retention-days">sudo simple-panel backup retention --days 30</code>
+          <button type="button" class="btn btn-sm" data-copy="command-retention-days" data-js="" hidden="" aria-describedby="command-retention-days">Copy the command</button>
+          <p class="mb-0 mt-3">What is older goes for good: from this server at once, from the remote place with the next backup. What you leave out stays as it is, but the first command for a place needs the days. <a href="../backups.html#keeping-backups-for-longer" rel="noopener" target="_blank">Read more<span class="visually-hidden">: How long they are kept, in a new tab</span></a></p>
+        </details>
+      </li>
+      <li id="other-remote">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Remote place</span> <span class="fact">Use another one, or none</span> <span class="btn btn-sm">Change</span></span></summary>
+          <p class="mb-2">To use another one, or to change its keys:</p>
+          <code class="cron-command" id="command-remote">sudo simple-panel backup setup</code>
+          <button type="button" class="btn btn-sm" data-copy="command-remote" data-js="" hidden="" aria-describedby="command-remote">Copy the command</button>
+          <p class="mb-2 mt-3">To have none any more. What is there stays:</p>
+          <code class="cron-command" id="command-forget-remote">sudo simple-panel backup forget-remote</code>
+          <button type="button" class="btn btn-sm" data-copy="command-forget-remote" data-js="" hidden="" aria-describedby="command-forget-remote">Copy the command</button>
+        </details>
+      </li>
+      <li id="all-backups">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>All backups</span> <span class="fact">A list with their IDs</span> <span class="btn btn-sm">Show</span></span></summary>
+          <code class="cron-command" id="command-list">sudo simple-panel backup list</code>
+          <button type="button" class="btn btn-sm" data-copy="command-list" data-js="" hidden="" aria-describedby="command-list">Copy the command</button>
+        </details>
+      </li>
+      <li id="new-server">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>All sites to a new server</span> <span class="fact">Needs the recovery key</span> <span class="btn btn-sm">Show</span></span></summary>
+          <p class="mb-2">Run these on the new server, one after the other. The first asks for the recovery key:</p>
+          <code class="cron-command" id="command-new-server-setup">sudo simple-panel backup setup</code>
+          <button type="button" class="btn btn-sm" data-copy="command-new-server-setup" data-js="" hidden="" aria-describedby="command-new-server-setup">Copy the command</button>
+          <code class="cron-command mt-3" id="command-new-server-restore">sudo simple-panel backup restore --all</code>
+          <button type="button" class="btn btn-sm" data-copy="command-new-server-restore" data-js="" hidden="" aria-describedby="command-new-server-restore">Copy the command</button>
+          <p class="mb-0 mt-3">The new server deletes none of the old backups until you say how long to keep them. <a href="../recovery.html" rel="noopener" target="_blank">Read more<span class="visually-hidden">: All sites to a new server, in a new tab</span></a></p>
+        </details>
+      </li>
     </ul>
-    <p>The recovery key was shown at the end of the setup. Nobody can read a backup without it, so keep it somewhere else than on this server.</p>
   </div>
 </section>
 </main>

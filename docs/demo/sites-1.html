@@ -6,7 +6,7 @@
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
-<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Light theme" data-dark-theme="Dark theme" data-copied="Copied" data-not-copied="Copying failed, select the text instead" data-gate-changed="This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one." data-signed-out="This page does not update itself any more, because you were signed out. That happens an hour after the last page was opened. Reload the page to sign in again." data-log-idle="Stopped, because nobody has used this page for half an hour." data-log-paused="Paused while you read. It goes on at the end of the text." data-log-signed-out="Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again." data-log-failed="Stopped, because the log could not be loaded." data-passkey-not-made="No passkey was made: it was cancelled, or it took too long. You can try again. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-not-used="No passkey was used: it was cancelled, it took too long, or there is none for this address here. Try once more, or use a code. If the browser warns of the certificate of this page, passkeys do not work until that is solved." data-passkey-twice="This device or password manager has a passkey of your account already." data-passkey-late="This page has been open for too long. Go back to the page Account and add the passkey there once more. That needs a new code." data-passkey-failed="The browser could not do this. It says: %s" data-no-answer="The panel did not answer. Try again in a moment, or use a code." data-nothing-to-sign="The panel cannot ask for a passkey at the moment. Try again in a moment, or use a code." data-changed="Something was changed meanwhile, so nothing was done." data-load-page-again="Load this page again. What you have entered here is gone then, so copy it first." data-sign-in-again="You were signed out. Sign in again in another tab, and then choose this button once more. What you have entered here stays." data-months="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec" data-time="%d %m %y, %c UTC"></script>
 
 </head>
 <body>
@@ -64,47 +64,92 @@
 
 
 
+<section class="card form-card mb-3" id="state" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">On the server</h2>
+    <div aria-live="polite"><div><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span> <span>The server matches the settings.</span> </div>
 
 
+
+
+
+<ul class="rows below overview-rows">
+  <li>
+    <div class="row-line">
+      <span><a href="sites-1-tls.html">Certificate</a></span>
+      <div class="fact"><div><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Valid</span> </div></div>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span><a href="sites-1-access.html">Access</a></span>
+      <div class="fact"><div><span class="status status-blue"><span class="status-dot" aria-hidden="true"></span>Open to everybody</span> </div></div>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span><a href="sites-1-databases.html">Databases</a></span>
+      <div class="fact"><div><span>None</span> </div></div>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span><a href="sites-1-cron.html">Cron</a></span>
+      <div class="fact"><div><span>None</span> </div></div>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span><a href="sites-1-ssh.html">SSH</a></span>
+      <div class="fact"><div><span>1 key</span> </div></div>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span><a href="sites-1-network.html">Network</a></span>
+      <div class="fact"><div><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Closed</span> </div></div>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span><a href="sites-1-backups.html">Backups</a></span>
+      <div class="fact"><div><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Saved</span> <span class="visually-hidden">: </span><span>On this server</span></div><div><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Saved</span> <span class="visually-hidden">: </span><span>Remote</span></div></div>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span><a href="server-disk.html">Disk space</a></span>
+      <div class="fact"><div><span>236.0 MB, counted on <time datetime="2026-12-21T07:44:30Z">21 Dec 2026, 07:44 UTC</time></span> </div></div>
+    </div>
+  </li>
+  </ul></div>
+  </div>
+</section>
 <div class="card form-card">
   <section class="card-body">
     <h2>Addresses</h2>
-    <ul class="addresses">
-      <li><a href="nothing.html" data-demo="">https://example.com</a></li>
-<li><a href="nothing.html" data-demo="">http://example.com</a></li>
-      <li><a href="nothing.html" data-demo="">https://www.example.com</a></li>
-<li><a href="nothing.html" data-demo="">http://www.example.com</a></li>
-      </ul>
-    <div class="tls-summary"><p class="mb-0">The certificate from Let&#39;s Encrypt covers all names of the site and is renewed by itself. <a href="sites-1-tls.html">Show the certificate</a></p></div>
-  </section>
-  <section class="card-body">
-    <h2>On the server</h2>
-    <div aria-live="polite"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span>
-<p class="message">The server matches the settings.</p>
-
-
-
-
-</div>
-    <dl class="facts mt-3">
-      <div><dt>Network</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Closed</span> <a href="sites-1-network.html">Show what it reaches</a></dd></div>
-    </dl>
-  </section>
-  <section class="card-body">
-    <h2>Disk space</h2>
-    <div aria-live="polite"><p class="mb-0">236.0 MB in 428 files and directories: logs 152.0 MB, files 84.0 MB. Counted <time datetime="2026-12-21T07:44:30Z">21 Dec 2026, 07:44 UTC</time>. <a href="server-disk.html">Compare it with the others</a></p>
-</div>
+    <div>
+      <ul class="addresses"><li><a href="nothing.html" data-demo="">https://example.com</a></li><li><a href="nothing.html" data-demo="">https://www.example.com</a></li></ul>
+      
+    </div>
   </section>
   <section class="card-body">
     <h2>Details</h2>
-    <dl class="facts">
-      <div><dt>Kind</dt><dd>Static files</dd></div>
+    <div>
       
-      <div><dt>Public directory</dt><dd><code>/var/www/example.com/public</code></dd></div>
-      <div><dt>Directory</dt><dd><code>/var/www/example.com</code></dd></div>
-      <div><dt>Logs</dt><dd><code>/var/log/simple-panel/sites/example.com</code></dd></div>
-      <div><dt>System user</dt><dd><code>sp_example_com_a379a6</code></dd></div>
-    </dl>
+      <dl class="facts mb-2">
+        <div><dt>Kind</dt><dd>Static files</dd></div>
+        <div><dt>Public directory</dt><dd><code>/var/www/example.com/public</code></dd></div>
+      </dl>
+      <details class="fold">
+        <summary>Directory, logs and system user</summary>
+        <dl class="facts">
+          <div><dt>Directory</dt><dd><code>/var/www/example.com</code></dd></div>
+          <div><dt>Logs</dt><dd><code>/var/log/simple-panel/sites/example.com</code></dd></div>
+          <div><dt>System user</dt><dd><code>sp_example_com_a379a6</code></dd></div>
+        </dl>
+      </details>
+    </div>
   </section>
 </div>
 </main>

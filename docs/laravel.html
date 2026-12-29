@@ -99,7 +99,7 @@ php current/artisan storage:link
 <p>Before version 0.3, a cron job had to do that: <code>php current/artisan queue:work --stop-when-empty</code>. It goes on working. With the program, a new job begins at once and not within a minute. To change from one to the other:</p>
 <ol>
 <li>Add the program as in step 8, and see that it is &quot;Running&quot;.</li>
-<li>On the tab <strong>Cron</strong>, choose <strong>Disable</strong> for the job. It starts no more, but a run that is going on may finish its work.</li>
+<li>On the tab <strong>Cron</strong>, open <strong>Output and more</strong> below the job, and choose <strong>Disable</strong>. It starts no more, but a run that is going on may finish its work.</li>
 <li>Once that has ended, and the tab has no button <strong>Stop</strong> for it any more, choose <strong>Delete</strong>. Do not do that earlier: a deletion cuts off what the job is doing.</li>
 </ol>
 <p>Meanwhile, both can work at the same time. Each of them takes other jobs from the queue, so none is done twice.</p>
@@ -110,7 +110,7 @@ php current/artisan storage:link
 <p>On the tab <strong>Redis</strong> of the site, choose <strong>Add</strong>. This one is for the cache. For the queue and the sessions, add a second one after that: the panel proposes <strong>Refuse new data</strong> for it, so that neither jobs nor sessions disappear.</p>
 </li>
 <li>
-<p>Under <strong>Use it in the site</strong>, the tab then has the lines for <code>current/.env</code>. They take the place of those with the same names. With two, there is one more line for <code>config/database.php</code>.</p>
+<p>Under <strong>Use it in the site</strong>, unfold &quot;Laravel&quot;. There are the lines for <code>current/.env</code>. They take the place of those with the same names. With two, there is one more line for <code>config/database.php</code>.</p>
 </li>
 <li>
 <p>If the project keeps its settings in a cache, make that anew:</p>
@@ -140,7 +140,7 @@ cd ..
 <p>If the project keeps its settings in a cache, make that anew with <code>php current/artisan config:cache</code>.</p>
 </li>
 <li>
-<p>On the tab <strong>Programs</strong> of the site, choose <strong>Fill the form for Horizon</strong>, and confirm it with a code. It runs this all the time:</p>
+<p>On the tab <strong>Programs</strong> of the site, unfold <strong>Add a program</strong> if it is folded, choose <strong>Fill the form for Horizon</strong>, and confirm it with a code. It runs this all the time:</p>
 <pre><code class="language-sh">php current/artisan horizon
 </code></pre>
 </li>
@@ -158,7 +158,7 @@ cd ..
 <pre><code class="language-ini">MAIL_MAILER=smtp
 MAIL_URL=&quot;smtp://127.0.0.1:25?auto_tls=false&quot;
 </code></pre>
-<p>Without <code>auto_tls=false</code>, Laravel wants a certificate for <code>127.0.0.1</code>, which no mail server has. A new site does not reach that port at first: open the tab <strong>Network</strong> of the site, enter 25 under <strong>Allow a port of this server</strong>, and confirm it with a code. Until then, <code>storage/logs/laravel.log</code> has &quot;Unable to connect to 127.0.0.1:25 (Connection refused)&quot;. A mail that the queue was to send has failed then, and <code>php current/artisan queue:retry all</code> does all failed jobs again.</p>
+<p>Without <code>auto_tls=false</code>, Laravel wants a certificate for <code>127.0.0.1</code>, which no mail server has. A new site does not reach that port at first: open the tab <strong>Network</strong> of the site, unfold <strong>Allow something else</strong>, enter 25 as <strong>A port of this server</strong>, and confirm it with a code. Until then, <code>storage/logs/laravel.log</code> has &quot;Unable to connect to 127.0.0.1:25 (Connection refused)&quot;. A mail that the queue was to send has failed then, and <code>php current/artisan queue:retry all</code> does all failed jobs again.</p>
 <p><code>MAIL_MAILER=sendmail</code> does not work in a site. After each change of <code>.env</code>, run <code>php current/artisan config:clear</code> and <code>simple-panel site reload</code>.</p>
 <h2 id="pdf-files-with-a-browser">PDF files with a browser <a class="anchor" href="#pdf-files-with-a-browser" aria-label="Link to: PDF files with a browser">#</a></h2>
 <p>A package such as Browsershot has Chromium print a page. That works in a site, and nothing has to be allowed in the network for it. The server needs Chromium and Node.js, which the administrator installs once for all sites:</p>
@@ -213,7 +213,7 @@ simple-panel site reload
 <ul>
 <li><strong>500, or an empty page.</strong> Look at <code>storage/logs/laravel.log</code> in the project, and at the tab <strong>Logs</strong>.</li>
 <li><strong>404 or 403 from nginx.</strong> The public directory of the site is empty, or the project is in another one. The tab <strong>Overview</strong> says which one it is.</li>
-<li><strong>&quot;Connection refused&quot; or &quot;Could not connect to server&quot;, with an address of this server or of a private network.</strong> A new site does not reach other services there. The tab <strong>Network</strong> lists it under <strong>Refused lately</strong> and says what to enter to allow it, see <a href="sites.html#if-something-is-refused">If something is refused</a>. For the mail server on this server, see <a href="laravel.html#mails">Mails</a>. For PostgreSQL on this server, allow the port 5432 on the tab <strong>Network</strong>. MariaDB, the Redis on the tab <strong>Redis</strong> and everything in the internet need nothing.</li>
+<li><strong>&quot;Connection refused&quot; or &quot;Could not connect to server&quot;, with an address of this server or of a private network.</strong> A new site does not reach other services there. The tab <strong>Network</strong> lists it under <strong>Refused lately</strong>, and you allow it there, see <a href="sites.html#if-something-is-refused">If something is refused</a>. For the mail server on this server, see <a href="laravel.html#mails">Mails</a>. For PostgreSQL on this server, allow the port 5432 on the tab <strong>Network</strong>. MariaDB, the Redis on the tab <strong>Redis</strong> and everything in the internet need nothing.</li>
 <li><strong>Nobody gets a mail, and there is no error.</strong> See <a href="laravel.html#mails">Mails</a>.</li>
 <li><strong>An upload is too large.</strong> The limit is <strong>Largest upload (MB)</strong> on the tab <strong>PHP</strong>.</li>
 <li><strong>A command says that a PHP extension is missing.</strong> See <a href="php.html#extensions">Extensions</a>.</li>
@@ -277,7 +277,7 @@ simple-panel site reload
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.5.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>
