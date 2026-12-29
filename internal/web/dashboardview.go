@@ -393,11 +393,12 @@ func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
 		return firewallFact{State: texts.Of("server.not_known")}
 	}
 	view := newFirewallView(*h.Firewall, nil, rules)
-	fact := firewallFact{State: view.Now.Label.(texts.Text), Look: view.On() && !view.Calm, Differs: view.On() && (view.Failed != nil || view.Lacking)}
+	underWay := view.Pending != nil && len(view.Doubts) == 1 // which is all that is not as usual
+	fact := firewallFact{State: view.Now.Label.(texts.Text), Look: view.On() && !view.Calm && !underWay, Differs: view.On() && (view.Failed != nil || view.Lacking)}
 	switch {
 	case view.Now.Class == "status-red" || fact.Differs:
 		fact.Odd = "danger"
-	case view.Now.Class != "status-green" || fact.Look && !(len(view.Doubts) == 1 && view.Pending != nil): // a change that is under way
+	case view.Now.Class != "status-green" || fact.Look:
 		fact.Odd = "warning"
 	}
 	return fact

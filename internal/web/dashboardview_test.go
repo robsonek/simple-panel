@@ -35,6 +35,20 @@ func howBadOn(page response) (worst int, what []string) {
 	return worst, what
 }
 
+// firewallOfAServer is a panel with rules in its list, on a server of which nothing is wrong.
+func firewallOfAServer(t *testing.T) *firewallPanel {
+	t.Helper()
+	p, server := calmFirewall(t), newServerPanel(t)
+	p.now = func() time.Time { return p.time }
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpFirewallStatus {
+			return p.state, p.stateErr
+		}
+		return server.agent(op, req, progress)
+	})
+	return p
+}
+
 // Whoever only opens the dashboard must not be calmer than somebody who opens the pages to which it leads. The causes are
 // those with which the tests of these pages look for calm words.
 func TestTheDashboardIsNeverCalmerThanAPage(t *testing.T) {
@@ -86,15 +100,11 @@ func TestTheDashboardIsNeverCalmerThanAPage(t *testing.T) {
 		}
 	})
 	firewall := func(name string, bad func(*firewallPanel)) {
-		p := calmFirewall(t)
+		p := firewallOfAServer(t)
+		if is, what := howBadOn(p.get("/")); is > 0 {
+			t.Fatalf("all is well, and the dashboard says %q", what)
+		}
 		bad(p)
-		q := newServerPanel(t) // for all other answers
-		p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
-			if op == api.OpFirewallStatus {
-				return p.state, p.stateErr
-			}
-			return q.agent(op, req, progress)
-		})
 		compare(name, p.panel, "/firewall")
 	}
 	for of, fields := range firewallDoubts(t) {
@@ -141,6 +151,43 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	p.status.Started, p.backups.Running = p.time.Add(-time.Minute), true
 	if home := p.get("/"); len(shownOn(home)) > 0 || !strings.Contains(home.text(), "Nothing needs you right now.") {
 		t.Errorf("the server was off: %s", home.text())
+	}
+
+	// A site that has failed has a row that says more than "Not complete".
+	p = calmBackups(t)
+	failing := api.BackupSite{Domain: domain("a.example"), LastSuccess: p.time.Add(-8 * time.Hour), Error: "x", OfRun: true}
+	p.backups.Places[1].Sites, p.backups.Places[1].Failing = []api.BackupSite{failing}, []api.BackupSite{failing}
+	if got := shownOn(p.get("/")); !slices.Equal(got, []string{"warning The last backup of a.example did not succeed"}) {
+		t.Errorf("a site has failed: %q", got)
+	}
+	// Two things that are wrong with a place are two bars.
+	p.backups.Places[1].Own.Error, p.backups.Places[1].CheckError = "no route", "bad pack"
+	if got := shownOn(p.get("/")); !slices.Contains(got, "danger Remote: the last backup did not succeed") || !slices.Contains(got, "danger Remote: backups may be damaged") {
+		t.Errorf("failed and damaged: %q", got)
+	}
+
+	const differs = "danger The firewall is not as in the panel"
+	for name, tt := range map[string]struct {
+		change  func(*firewallPanel)
+		differs bool
+		want    string
+	}{
+		"as listed":      {func(*firewallPanel) {}, false, "Firewall On Last backup"},
+		"a change waits": {func(p *firewallPanel) { p.add("port", "3001") }, false, "Firewall On Last backup"},
+		"it has failed, but the server has the rule": {func(p *firewallPanel) {
+			p.add("port", "3001")
+			p.finish(store.JobFailed, "no")
+			p.state.Rules = inOrder(append(p.state.Rules, serverRule(t, "ufw allow 3001/tcp", true))...)
+		}, true, "Firewall Error: On, but not all is as usual"},
+		"the server lacks a rule": {func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobSucceeded, "") }, true, "Firewall Error: On, but not all is as usual"},
+		"it is off":               {func(p *firewallPanel) { p.state.Active = false }, false, "Firewall Error: Off"},
+	} {
+		p := firewallOfAServer(t)
+		tt.change(p)
+		home := p.get("/")
+		if wantText(t, name, home, tt.want); slices.Contains(shownOn(home), differs) != tt.differs {
+			t.Errorf("%s: %q", name, shownOn(home))
+		}
 	}
 
 	p = newServerPanel(t)
