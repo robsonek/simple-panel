@@ -31,7 +31,7 @@ type visit struct {
 	addr    netip.Addr
 	session *auth.Session // nil on public routes and before the check
 	again   bool          // the page of loadAgain has asked for this
-	spoken  *spoken       // see languageOf
+	spoken  *spoken       // see languageOf, nil until speak has found it
 
 	// The answer of the agent about all sites, which several parts of a page need.
 	checking   sync.Once
@@ -83,7 +83,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	addr, err := clientAddr(r)
 	again := navigates(r) && askedAgain(w, r)
-	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{addr: addr, again: again, spoken: s.speak(r, "")}))
+	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{addr: addr, again: again}))
 	defer func() {
 		switch v := recover(); v {
 		case nil:
@@ -136,6 +136,9 @@ func (e *statusError) Error() string { return texts.InEnglish(e.message) }
 // fail answers a request with an error page. Only a statusError shows its text;
 // the details of an unexpected error go to the log.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if visitOf(r).spoken == nil {
+		s.speak(r) // it has not come as far as to its handler
+	}
 	var known *statusError
 	var full *store.FullError
 	more := "" // the address of a page about it
