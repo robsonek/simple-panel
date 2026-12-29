@@ -200,9 +200,9 @@ func (s *server) siteDatabasesPage(w http.ResponseWriter, r *http.Request) error
 func (s *server) refuseDatabaseForm(w http.ResponseWriter, r *http.Request, site store.Site) (refused bool, err error) {
 	switch {
 	case versionOf(r) != site.Version():
-		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("sites_databases.site_changed"), databasesTab{})
+		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), databasesTab{})
 	case site.Status() == store.SiteWorking:
-		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("sites_databases.site_busy"), databasesTab{})
+		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_done"), databasesTab{})
 	case s.lockReason(r.Context(), site) != "":
 		return true, s.renderDatabases(w, r, http.StatusConflict, site, nil, databasesTab{})
 	}
@@ -385,7 +385,7 @@ func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, na
 	case errors.As(err, &reported):
 		result, status, problem = "failed", http.StatusBadGateway, fromAgent(reported.Message)
 	case errors.Is(err, rpc.ErrNotConnected):
-		result, status, problem = "not sent", http.StatusServiceUnavailable, secretProblem{Text: texts.Of("sites_databases.not_sent")}
+		result, status, problem = "not sent", http.StatusServiceUnavailable, secretProblem{Text: texts.Of("common.nothing_sent")}
 	default:
 		result, status, problem = "unknown", http.StatusBadGateway, secretProblem{Text: unknown}
 	}

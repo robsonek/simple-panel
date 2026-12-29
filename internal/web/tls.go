@@ -337,10 +337,10 @@ func (s *server) orderCertificate(w http.ResponseWriter, r *http.Request) error 
 func (s *server) refuseTLSForm(w http.ResponseWriter, r *http.Request, site store.Site, tab tlsTab) (refused bool, err error) {
 	switch {
 	case versionOf(r) != site.Version():
-		return true, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("sites_tls.site_changed"), tlsTab{})
+		return true, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), tlsTab{})
 	case site.Status() == store.SiteWorking:
 		tab.Resend = true
-		return true, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("sites_tls.site_busy"), tab)
+		return true, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), tab)
 	case s.lockReason(r.Context(), site) != "":
 		return true, s.renderTLS(w, r, http.StatusConflict, site, nil, tab)
 	}
@@ -498,7 +498,7 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 	case errors.Is(err, rpc.ErrNotConnected):
 		s.Log.Warn("a certificate was not uploaded", "site", name, "error", err)
 		s.audit(r, login, api.OpTLSUpload, name, "not sent")
-		return s.renderTLS(w, r, http.StatusServiceUnavailable, site, texts.Of("sites_tls.not_sent"), tab)
+		return s.renderTLS(w, r, http.StatusServiceUnavailable, site, texts.Of("common.nothing_sent"), tab)
 	case err != nil:
 		s.Log.Warn("the outcome of an upload is unknown", "site", name, "error", err)
 		s.audit(r, login, api.OpTLSUpload, name, "unknown")

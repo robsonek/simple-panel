@@ -6,7 +6,6 @@
   "missing": "The server does not have all of these keys.",
   "apply": "Apply the SSH keys again",
   "applying": "The SSH keys are being changed on the server. Until that has ended, a key that you have deleted can still let somebody in.",
-  "show_progress": "Show progress",
   "disabled": "The site is disabled, but its SSH keys still count: they let people in, and open sessions and tunnels to MariaDB go on. To end that, delete the keys.",
 
   "connect": "Connect",
@@ -43,7 +42,6 @@
   "public_key_hint": "The line from a file such as `~/.ssh/id_ed25519.pub` on the computer of whoever is to get in. [How to make one](how)",
   "name": "Name",
   "name_hint": "Whose key it is, or of which computer. If this is empty, the comment at the end of the key is used.",
-  "continue": "Continue",
 
   "changed_meanwhile": "The SSH keys of this site were changed meanwhile, so nothing was done. What you typed is still in the form.",
   "no_more": "This site has {most} keys, the most it can have, so nothing was added.",

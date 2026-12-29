@@ -83,8 +83,6 @@
   "upload_and_use": "Upload and use",
   "blocked_no_answer": "{reason} Nothing can be uploaded until it answers.",
 
-  "site_changed": "This site was changed meanwhile, so nothing was done. This is its current state.",
-  "site_busy": "A job of this site has not ended yet, so nothing was saved. Send the form again once it has.",
   "choose": "Choose what the site is to use.",
   "nothing_uploaded": "There is no certificate of yours on the server. Upload one below. The site uses it then.",
   "uploaded_expired": "Your certificate on the server has expired, so browsers would refuse the site. Upload a new one below.",
@@ -94,7 +92,6 @@
   "not_accepted": "The certificate was not accepted, and nothing was changed. Your code was not used. {reason}",
   "not_checked_no_answer": "The server agent did not answer, so the certificate could not be checked and nothing was changed. Your code was not used. Try again in a moment.",
   "kept_the_old_one": "The certificate was not accepted, and the site has the one from before. {reason}",
-  "not_sent": "The panel cannot reach its agent, so nothing was changed. Try again in a moment.",
   "maybe_in_use": "The server agent did not answer in time, so it is not known yet whether the site uses the uploaded certificate. Load this page again in a minute: it shows the one in use.",
   "accepted_not_stored": "The certificate was accepted, but the panel could not store that the site is to use it. The reason is in its log on the server. Below is what the server uses now.",
   "accepted_changed": "The certificate was accepted, but the site was changed meanwhile, so the panel has not stored that the site is to use it. Below is what the server uses now.",

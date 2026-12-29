@@ -34,7 +34,7 @@
             {{template "site-version" .}}
             <h3>{{text "sites_network.allow_port"}}</h3>
             {{template "field" (args "name" "port" "label" (text "sites_network.field_port") "value" $tab.Port "maxlength" 5 "numeric" true "autocomplete" "off" "error" $tab.Errors.port)}}
-            <button class="btn">{{text "sites_network.continue"}}<span class="visually-hidden">: {{text "sites_network.allow_port"}}</span></button>
+            <button class="btn">{{text "common.continue"}}<span class="visually-hidden">: {{text "sites_network.allow_port"}}</span></button>
           </fieldset>
           </form>
           <form id="allow-network" method="post" action="/sites/{{.ID}}/network/allow-network">
@@ -45,7 +45,7 @@
               {{template "field" (args "name" "network" "label" (text "sites_network.field_network") "value" $tab.Network "placeholder" "10.0.0.5" "autocomplete" "off" "error" $tab.Errors.network)}}
               {{template "field" (args "name" "network_port" "label" (text "sites_network.field_network_port") "value" $tab.NetworkPort "maxlength" 5 "numeric" true "autocomplete" "off" "optional" true "error" $tab.Errors.network_port)}}
             </div>
-            <button class="btn">{{text "sites_network.continue"}}<span class="visually-hidden">: {{text "sites_network.allow_network"}}</span></button>
+            <button class="btn">{{text "common.continue"}}<span class="visually-hidden">: {{text "sites_network.allow_network"}}</span></button>
           </fieldset>
           </form>
         </div>

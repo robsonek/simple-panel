@@ -63,7 +63,7 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 	answer, err := s.askNetwork(ctx, domain, site.Spec.Network)
 	switch {
 	case err != nil && s.absent(ctx, domain):
-		return networkNow{statusLabel: statusLabel{texts.Of("sites_network.not_there"), "status-secondary"}, Text: texts.Of("sites_network.now_not_there")}, nil
+		return networkNow{statusLabel: statusLabel{texts.Of("sites_network.not_there"), "status-secondary"}, Text: texts.Of("common.site_not_there")}, nil
 	case err != nil:
 		return networkNow{statusLabel: unknown, Text: texts.Of("sites_network.now_no_answer", "reason", agentAnswer(err))}, nil
 	case answer.Rules == "":
@@ -646,7 +646,7 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 		return refuse(http.StatusConflict, networkChanged)
 	case site.Status() == store.SiteWorking:
 		tab.Resend = true
-		return refuse(http.StatusConflict, texts.Of("sites_network.job_not_ended"))
+		return refuse(http.StatusConflict, texts.Of("common.site_busy_nothing_done"))
 	case s.lockReason(r.Context(), site) != "":
 		return refuse(http.StatusConflict, nil)
 	}
@@ -681,7 +681,7 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 	return site, change, true, nil
 }
 
-var networkChanged = texts.Of("sites_network.changed_meanwhile")
+var networkChanged = texts.Of("common.site_changed_meanwhile")
 
 // prepareNetwork checks everything about a change except the code, and says what it does.
 func (s *server) prepareNetwork(plan networkPlan) prepare {

@@ -4,7 +4,6 @@
   "restored": "The site is being restored, or a restore of it was cut off. Its programs start again by themselves once that has ended or was undone, and cannot be changed before. Load this page again in a moment.",
   "unknown": "{reason} So it is not known how the programs of this site are, and they cannot be changed. Load this page again in a moment.",
   "waits": "The last change of the programs is being applied. They can be changed again once that has ended.",
-  "show_progress": "Show progress",
   "job_cut_off": "**{title}: this job was cut off.** The server may still have other programs than the panel lists.",
   "job_failed": "**{title}: this job failed.** The server may still have other programs than the panel lists.",
   "job_cut_off_all": "**{title}: this job was cut off.** The server has all that is listed here. To apply all programs again only finishes what was cut off.",
@@ -120,7 +119,6 @@
   "fill_queue": "Fill the form for a queue worker",
   "filled_horizon": "The form is filled for Horizon. Nothing is added before you confirm it.",
   "filled_queue": "The form is filled for a queue worker. Nothing is added before you confirm it.",
-  "continue": "Continue",
 
   "field_name": "Name",
   "name_hint": "Lower-case letters, digits and -, for example queue. It cannot be changed later.",

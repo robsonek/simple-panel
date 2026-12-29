@@ -10,7 +10,7 @@
 {{with $tab.Pending -}}
 <div class="alert alert-info notice" role="status">
   <p class="notice-text mb-0">{{say $tab.Waits}}</p>
-  <a class="btn" href="/jobs/{{.ID}}">{{text "sites_redis.show_progress"}}</a>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- end}}
 {{if $tab.Reapply -}}

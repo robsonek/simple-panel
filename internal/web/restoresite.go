@@ -234,10 +234,10 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 		version = want.site.Version()
 	}
 	if versionOf(r) != version {
-		return refuse(http.StatusConflict, texts.Of("sites_backups.changed_meanwhile"), nil)
+		return refuse(http.StatusConflict, texts.Of("common.site_changed_meanwhile"), nil)
 	}
 	if want.site != nil && want.site.Status() == store.SiteWorking || job != nil && working(*job) {
-		return refuse(http.StatusConflict, texts.Of("sites_backups.job_not_ended"), nil)
+		return refuse(http.StatusConflict, texts.Of("common.site_busy_nothing_done"), nil)
 	}
 	check, err := s.checkSites(ctx)
 	if err != nil || check.Sites == nil {

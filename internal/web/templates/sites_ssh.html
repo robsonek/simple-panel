@@ -30,7 +30,7 @@
 {{with $tab.Pending -}}
 <div class="alert alert-info notice" role="status">
   <p class="notice-text mb-0">{{text "sites_ssh.applying"}}</p>
-  <a class="btn" href="/jobs/{{.ID}}">{{text "sites_ssh.show_progress"}}</a>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- end}}
 {{if $tab.Disabled}}{{template "alert" (args "kind" "warning" "text" (text "sites_ssh.disabled"))}}{{end}}
@@ -126,7 +126,7 @@
               "hint" (text "sites_ssh.public_key_hint" "how" (docs "ssh.md#letting-somebody-in")))}}
             {{template "field" (args "name" "key_name" "label" (text "sites_ssh.name") "value" $tab.Form.Name "maxlength" 64 "autocomplete" "off" "optional" true "error" $tab.Form.Errors.key_name
               "hint" (text "sites_ssh.name_hint"))}}
-            <button class="btn btn-primary">{{text "sites_ssh.continue"}}</button>
+            <button class="btn btn-primary">{{text "common.continue"}}</button>
           </fieldset>
           </form>
         </details>
