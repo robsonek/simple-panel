@@ -234,9 +234,9 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request, status int, nam
 	made, err := visitOf(r).spoken.make(name, block, data)
 	if english := s.languages[0].ready(); err != nil && visitOf(r).spoken != english {
 		// Whatever is wrong with a translation must not cost the page.
-		if inEnglish, no := english.make(name, block, data); no == nil {
+		if instead, no := english.make(name, block, data); no == nil {
 			s.Log.Error("a page is in English, because it cannot be written in its language", "language", languageOf(r).Tag, "page", name, "error", err)
-			made, err = inEnglish, nil
+			made, err = instead, nil
 		}
 	}
 	if err != nil {
@@ -296,7 +296,8 @@ type staticFile struct {
 	content     []byte
 }
 
-func loadStatic() *staticFiles {
+// loadStatic reads them once.
+var loadStatic = sync.OnceValue(func() *staticFiles {
 	all := &staticFiles{map[string]string{}, map[string]staticFile{}}
 	err := fs.WalkDir(files, "static", func(file string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -320,7 +321,7 @@ func loadStatic() *staticFiles {
 		panic(err) // the files are part of the program
 	}
 	return all
-}
+})
 
 // url returns the URL of a file. It panics if there is none, which fails the
 // page that asks for it.
