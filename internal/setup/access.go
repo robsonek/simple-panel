@@ -107,8 +107,15 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Whatever nginx does, the password is shown: nobody could find it out later.
+	broken := s.checkPanel(ctx, password)
 	var b strings.Builder
-	fmt.Fprintf(&b, "The panel asks for these first:\n  User name:  %s\n  Password:   %s\n"+
+	if broken == nil {
+		b.WriteString("The panel asks for these first:\n")
+	} else {
+		b.WriteString("These are new, but it is not certain that the panel asks for them:\n")
+	}
+	fmt.Fprintf(&b, "  User name:  %s\n  Password:   %s\n"+
 		"A previous password no longer works. The new one is not stored in clear text, so save it now.\n", gateUser, password)
 	if restricted, err := s.exists(allowList); err != nil {
 		return err
@@ -125,7 +132,7 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 		"After 5 wrong passwords within 10 minutes, an address cannot reach " + closed + " To end that sooner: sudo fail2ban-client unban ADDRESS\n")
 	_, err = fmt.Fprint(s.out, b.String())
 	s.audit(ctx, "gate.password", gateUser)
-	return err
+	return errors.Join(broken, err)
 }
 
 // RemoveGate has nginx ask for no password any more in front of the panel.
@@ -134,12 +141,11 @@ func (s *Setup) RemoveGate(ctx context.Context) error {
 		return err
 	}
 	err := s.exclusively(ctx, s.run, func() error {
-		if !s.record.NoGate {
-			next := *s.record
-			next.NoGate = true
-			if err := s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil }); err != nil {
-				return err
-			}
+		next := *s.record
+		next.NoGate = true
+		// Also if the record says so already: nginx may do something else.
+		if err := s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil }); err != nil {
+			return err
 		}
 		// Last: as long as nginx asks for a password, nobody gets in without this file.
 		var txn sysrun.Txn
@@ -204,9 +210,6 @@ func (s *Setup) newGatePassword(ctx context.Context) (string, error) {
 		return txn.WriteOwned(s.at(gatePasswords), []byte(gateUser+":"+hash+"\n"), 0o640, uid, gid)
 	}
 	return password, s.exclusively(ctx, s.run, func() error {
-		if !s.record.NoGate {
-			return agent.ApplyNginx(ctx, s.run, write)
-		}
 		next := *s.record
 		next.NoGate = false
 		return s.changePanel(ctx, next, write)
