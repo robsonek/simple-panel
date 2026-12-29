@@ -16,7 +16,7 @@ const icon = "../../web/static/icon.svg"
 
 func built(t *testing.T, dir, version string) map[string]string {
 	t.Helper()
-	if err := write(dir, version, icon); err != nil {
+	if err := write(dir, version, icon, "en"); err != nil {
 		t.Fatal(err)
 	}
 	files := map[string]string{}
@@ -175,7 +175,7 @@ func TestPagesFromBeforeGoButNothingElse(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "pool"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := write(dir, "1.0.0", icon); err == nil || !strings.Contains(err.Error(), "pool") {
+	if err := write(dir, "1.0.0", icon, "en"); err == nil || !strings.Contains(err.Error(), "pool") {
 		t.Error(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "docs", "index.html")); err != nil {

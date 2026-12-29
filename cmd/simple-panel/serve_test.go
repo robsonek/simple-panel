@@ -148,6 +148,7 @@ func (s *served) do(method, path string, form url.Values, header ...string) (*ht
 }
 
 func TestServeOnAUnixSocket(t *testing.T) {
+	t.Setenv(unfinishedLanguages, "en xx")
 	s := startServe(t, filepath.Join(t.TempDir(), "panel.db"), "/nonexistent")
 	if st := lstat(t, s.socket); fs.FileMode(st.Mode)&0o777 != 0o660 || st.Gid != uint32(os.Getgid()) {
 		t.Errorf("socket mode %o, group %d", st.Mode, st.Gid)
@@ -160,6 +161,10 @@ func TestServeOnAUnixSocket(t *testing.T) {
 	}
 	if !strings.Contains("\n"+s.stderr.String(), "\n203.0.113.9 login failed\n") {
 		t.Errorf("log %q, want the line for fail2ban", s.stderr)
+	}
+
+	if log := s.stderr.String(); strings.Count(log, "the panel does not have this language") != 1 || !strings.Contains(log, "tag=xx") {
+		t.Errorf("log %q, want that the language xx is not there, and the panel goes on", log)
 	}
 
 	// Another panel must not take the socket away.

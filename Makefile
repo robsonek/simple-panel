@@ -83,10 +83,11 @@ verify-frontend:
 deb:
 	ARCH='$(ARCH)' VERSION='$(VERSION)' OUT='$(OUT)' KEYRING='$(KEYRING)' scripts/build-deb.sh
 
-# The documentation as a site, with a demo of the panel, in dist/docs unless OUT is another directory.
+# The documentation as a site, with a demo of the panel, in dist/docs unless OUT is another directory. DEMO_LANGUAGE=xx makes the
+# demo in another language, to look at all pages of a translation. What is published has the English one.
 # VERSION is what the documentation says that it is about, which only a release gives.
 docs:
-	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg '$(or $(OUT),dist/docs)'
+	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg -demo-language '$(or $(DEMO_LANGUAGE),en)' '$(or $(OUT),dist/docs)'
 
 vm-base:
 	test/vm/run.sh base
