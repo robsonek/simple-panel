@@ -1,11 +1,13 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,10 +71,8 @@ func TestNothingOnThisServerReachesThePanel(t *testing.T) {
 	}
 	look("without an answer, at the same address", "198.51.100.7", "198.51.100.7", 403)
 	look("without an answer, at the same address", "2001:db8:7::7", "2001:db8:7::7", 403)
-	if asked != 1 {
-		t.Errorf("the agent was asked %d times within some seconds", asked)
-	}
-	fails, p.ownAddresses.tried = false, time.Time{}
+	// Nobody waits for longer than the agent needs, so the next request asks again.
+	fails, asked = false, 0
 	look("somebody else", "203.0.113.9", "198.51.100.7", 200)
 	for _, visitor := range []string{"198.51.100.7", "::ffff:198.51.100.7", "10.0.0.5", "10.5.77.1", "2001:db8:7::7"} {
 		look("at another address of the server", visitor, "192.0.2.80", 403)
@@ -80,7 +80,7 @@ func TestNothingOnThisServerReachesThePanel(t *testing.T) {
 	for _, visitor := range []string{"198.51.100.8", "10.0.0.6", "2001:db8:7::8"} {
 		look("a neighbour", visitor, "198.51.100.7", 200)
 	}
-	if asked != 2 {
+	if asked != 1 {
 		t.Errorf("the agent was asked %d times", asked)
 	}
 	// Addresses can change, and the last answer counts while there is no new one.
@@ -90,6 +90,43 @@ func TestNothingOnThisServerReachesThePanel(t *testing.T) {
 	fails, p.ownAddresses.tried = true, time.Now().Add(-ownFresh)
 	look("the agent has gone", "198.51.100.8", "198.51.100.7", 403)
 	look("the agent has gone", "203.0.113.9", "198.51.100.7", 200)
+}
+
+// Whoever leaves must not end the question for those that wait for the same answer.
+func TestTheQuestionForTheAddressesOutlivesItsVisitor(t *testing.T) {
+	p := newPanel(t)
+	var asked atomic.Int32
+	begun, answer := make(chan struct{}, 10), make(chan struct{})
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op != api.OpServerAddresses {
+			return nil, nil
+		}
+		asked.Add(1)
+		begun <- struct{}{}
+		<-answer
+		return api.ServerAddresses{Own: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}, nil
+	})
+	visit := func(ctx context.Context) <-chan int {
+		status := make(chan int, 1)
+		r := httptest.NewRequestWithContext(contextWithLocalAddr(ctx, &net.UnixAddr{Name: "s", Net: "unix"}), "GET", "/login", nil)
+		r.Header.Set("X-Real-IP", "203.0.113.9")
+		go func() {
+			w := httptest.NewRecorder()
+			p.ServeHTTP(w, r)
+			status <- w.Code
+		}()
+		return status
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	first := visit(ctx)
+	<-begun
+	second := visit(t.Context())
+	leave()
+	close(answer)
+	<-first
+	if status := <-second; status != 200 || asked.Load() != 1 {
+		t.Errorf("the other one gets %d, and the agent was asked %d times", status, asked.Load())
+	}
 }
 
 // Somebody who has the panel at a port of his own computer, as developers have, uses no nginx.

@@ -21,7 +21,7 @@ import (
 // the address, see fromHere.
 const serverAddressHeader = "X-Server-IP"
 
-// ownFresh is how long the list of the addresses counts. They can change at any time.
+// ownFresh is how long a list of the addresses counts. They can change at any time.
 const ownFresh = 5 * time.Second
 
 // ownNetworks has the addresses of this server. The web process sees no network, so the agent tells them.
@@ -33,12 +33,18 @@ type ownNetworks struct {
 
 var errOwnUnknown = errors.New("the agent has not told the addresses of this server yet")
 
-// own returns the list. While the agent does not answer, the last one counts.
+// own returns the list. While the agent does not answer, the last one counts. Without any, nobody gets in, so the next request
+// asks again at once; only those that have waited for the same question take its answer.
 func (s *server) own(ctx context.Context) ([]netip.Prefix, error) {
+	came := time.Now()
 	s.ownAddresses.mu.Lock()
 	defer s.ownAddresses.mu.Unlock()
 	o := &s.ownAddresses
-	if now := time.Now(); o.tried.IsZero() || now.Sub(o.tried) >= ownFresh || now.Before(o.tried) {
+	due := o.tried.Before(came)
+	if now := time.Now(); o.list != nil {
+		due = now.Sub(o.tried) >= ownFresh || now.Before(o.tried)
+	}
+	if due {
 		// Whoever leaves must not end it for the others.
 		answer, err := callAgent[api.ServerAddresses](context.WithoutCancel(ctx), s, api.OpServerAddresses, struct{}{})
 		o.tried = time.Now()
@@ -73,7 +79,7 @@ func (s *server) refuseFromHere(w http.ResponseWriter, r *http.Request, addr net
 		w.Header().Set(api.FromHereHeader, "refused")
 		http.Error(w, "The panel does not answer this server itself. Open it on another computer.", http.StatusForbidden)
 	case err != nil:
-		w.Header().Set("Retry-After", "5")
+		w.Header().Set("Retry-After", "1")
 		http.Error(w, "The panel is not ready yet, because its agent does not answer. Try again in a moment. If this stays, run on the server: sudo journalctl -u simple-panel-agent", http.StatusServiceUnavailable)
 	default:
 		return false
