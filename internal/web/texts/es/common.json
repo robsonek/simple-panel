@@ -18,6 +18,8 @@
   "job_queued": "En cola",
   "job_running": "En curso",
   "job_succeeded": "Completada",
+  "label": "{what}:",
+  "title": "{what}.",
   "kind_php": "Aplicación PHP",
   "kind_proxy": "Proxy inverso",
   "kind_static": "Archivos estáticos",

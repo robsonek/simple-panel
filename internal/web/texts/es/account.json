@@ -46,7 +46,7 @@
   "remove": "Quitar",
   "add_passkey": "Añadir una llave de acceso",
   "browser_cannot": "Este navegador no puede crear llaves de acceso. Hacen falta JavaScript y un navegador reciente.",
-  "passkey_gives": "Quien pueda desbloquear el dispositivo o el gestor de contraseñas que guarda la llave de acceso podrá iniciar sesión sin tu contraseña y confirmar casi todo sin un código, hasta que la quites. Por eso hacen falta la contraseña y un código, y otra llave de acceso no los sustituye.",
+  "passkey_gives": "Quien pueda desbloquear el dispositivo o el gestor de contraseñas que guarda la llave de acceso podrá iniciar sesión sin tu contraseña y confirmar casi todo sin un código, hasta que la quites. Por eso hacen falta tu contraseña y un código. Otra llave de acceso no los sustituye.",
   "passkey_name": "Nombre",
   "passkey_name_hint": "Para que la reconozcas después: por ejemplo, el dispositivo o el gestor de contraseñas que la guardará.",
   "at_address": "Las llaves de acceso pertenecen a un dominio, y has abierto el panel en su dirección IP. Ábrelo en su dominio. Si aún no tiene ninguno, [asígnale uno](domain).",

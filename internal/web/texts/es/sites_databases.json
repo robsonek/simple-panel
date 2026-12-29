@@ -21,7 +21,7 @@
   "missing": "Falta",
   "why_missing": "MariaDB ya no la tiene. **Contraseña nueva** la crea de nuevo, vacía. Con sus datos, se recupera desde una [copia](backups).",
   "not_deleted": "Sin eliminar",
-  "why_not_deleted": "[La última eliminación](job) falló. Puede que su usuario ya no exista, y entonces se rechaza a los programas. Elimínala de nuevo, o elige **Contraseña nueva** para conservarla.",
+  "why_not_deleted": "[La última eliminación](job) falló o se interrumpió. Puede que su usuario ya no exista, y entonces se rechaza a los programas. Elimínala de nuevo, o elige **Contraseña nueva** para conservarla.",
   "new_password": "Contraseña nueva",
   "application_needs": "Una aplicación de este sitio necesita el nombre, el usuario y su contraseña, y además:",
   "connections": {"one": "Cada usuario puede tener {n} conexión a la vez.", "many": "Cada usuario puede tener {n} de conexiones a la vez.", "other": "Cada usuario puede tener {n} conexiones a la vez."},

@@ -15,7 +15,7 @@
   "ended": "Terminó",
   "has_ended": "Operación terminada: {status}.",
   "log": "Registro",
-  "time_zone": "Zona horaria",
+  "time_zone": "Zona horaria:",
   "utc": "UTC",
   "nothing_yet": "Todavía nada.",
   "nothing_logged": "No se registró nada.",

@@ -80,7 +80,7 @@
   "delete": "Eliminar",
   "goes_on": "Si desactivas la tarea, una ejecución en curso no se detiene.",
   "only_on_server": "Solo en el servidor",
-  "unlisted_what": "El servidor tiene estas tareas, pero el panel no las conoce. Para cambiar una, añádela primero arriba y después elimínala aquí. Una cuya eliminación falló desaparece con el próximo cambio de una tarea.",
+  "unlisted_what": "El servidor tiene estas tareas, pero el panel no las conoce. Para cambiar una, añádela primero arriba y después elimínala aquí. Una cuya eliminación no se completó desaparece con el próximo cambio de una tarea.",
   "full": {"one": "Este sitio tiene {n} tarea, el máximo posible. Elimina una para añadir otra.", "many": "Este sitio tiene {n} de tareas, el máximo posible. Elimina una para añadir otra.", "other": "Este sitio tiene {n} tareas, el máximo posible. Elimina una para añadir otra."},
   "add": "Añadir una tarea de cron",
   "edit_title": "Editar una tarea de cron",

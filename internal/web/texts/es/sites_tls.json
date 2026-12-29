@@ -39,7 +39,7 @@
   "until": "Válido hasta",
   "fingerprint": "SHA-256",
   "to_https": "A los visitantes que usan http se les envía a https.",
-  "http_too": "Para los visitantes funcionan tanto http como https. Solo se les llevará de http a https cuando un certificado de confianza cubra todos los nombres.",
+  "http_too": "Los visitantes pueden usar tanto http como https. Solo se les llevará de http a https cuando un certificado de confianza cubra todos los nombres.",
   "disabled": "El sitio está desactivado, así que responde a cualquier solicitud con el estado 503.",
   "lets_encrypt": "Let's Encrypt",
   "order_failed": "**La última solicitud falló.** {reason}",
