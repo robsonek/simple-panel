@@ -40,7 +40,7 @@
   "ask_gets_in": "Znów ma dostęp: każdy, kto ma jeden z ówczesnych kluczy SSH, także jeśli ktoś od tamtej pory ten klucz usunął.",
   "ask_in_the_way_if": "Przeszkoda, jeśli sieć witryny była zamknięta: {why} Przywracanie się wtedy nie uda, dopóki to nie zostanie naprawione.",
   "ask_in_the_way": "Przeszkoda: {why} Przywracanie się nie uda, dopóki to nie zostanie naprawione.",
-  "ask_network_unknown": "Nie wiadomo: do czego witryna będzie mieć dostęp w sieci. {why} Jeśli jej sieć była zamknięta, znów obowiązują jej wyjątki, także jeśli port 3000 albo 10.0.0.5 to dziś tutaj coś innego. Jeśli była otwarta, witryna znów ma dostęp do wszystkiego na tym serwerze i w jego sieciach prywatnych. Jeśli ją odzyskasz, sprawdź potem jej zakładkę Sieć. Jeśli była odwrotnym proxy, stoi za nią znów aplikacja z tamtego czasu. Ta aplikacja nie jest częścią witryny i nic jej tutaj nie ogranicza.",
+  "ask_network_unknown": "Nie wiadomo, do czego witryna będzie mieć dostęp w sieci. {why} Jeśli jej sieć była zamknięta, znów obowiązują jej wyjątki, także jeśli port 3000 albo 10.0.0.5 to dziś tutaj coś innego. Jeśli była otwarta, witryna znów ma dostęp do wszystkiego na tym serwerze i w jego sieciach prywatnych. Jeśli ją odzyskasz, sprawdź potem jej zakładkę Sieć. Jeśli była odwrotnym proxy, stoi za nią znów aplikacja z tamtego czasu. Ta aplikacja nie jest częścią witryny i nic jej tutaj nie ogranicza.",
   "not_read_in_time": "Nie udało się odczytać kopii na czas.",
   "ask_requests_again": "Znów trafiają tam żądania do witryny.",
   "ask_open": "Dostępne dla niej w sieci: wszystko na tym serwerze i w jego sieciach prywatnych. Jej sieć była wtedy otwarta.",

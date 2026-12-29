@@ -19,7 +19,7 @@
   "saved_nowhere": "Nowe zmiany nie są nigdzie zapisywane.",
   "what_to_do": "Co zrobić",
   "new_tab": "w nowej karcie",
-  "running": "Trwa kopia całości. Ta strona pokaże, kiedy się zakończy.",
+  "running": "Trwa tworzenie kopii całości. Ta strona pokaże, kiedy się zakończy.",
 
   "state": "Stan",
   "on_this_server": "Na tym serwerze",
@@ -98,7 +98,7 @@
   "open": "Otwórz",
 
   "not_here": "Nie ma na tym serwerze",
-  "what_comes_back": "Te witryny zostały usunięte albo pochodzą z wcześniejszego serwera. **Przywróć** przywraca witrynę ze wszystkim, także z jej ustawieniami, zadaniami crona, programami i kluczami SSH.",
+  "what_comes_back": "Te witryny zostały usunięte albo pochodzą z wcześniejszego serwera. Wybierz **Przywróć**, a witryna wróci ze wszystkim, także z ustawieniami, zadaniami crona, programami i kluczami SSH.",
   "last_until": "ostatnia kopia: {time}, przechowywana do {day}",
   "last_over": "ostatnia kopia: {time}, może zniknąć w każdej chwili",
   "last_stays": "ostatnia kopia: {time}, zostaje, dopóki nie usunie jej root",

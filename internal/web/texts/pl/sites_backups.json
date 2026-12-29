@@ -62,5 +62,5 @@
   "ask_any_redis_emptied": "Opróżnia: Redisa witryny, jeśli go ma, razem z kolejkami zadań i sesjami, które w nim są. Nie ma ich w żadnej kopii.",
   "ask_cut_off": "Przerywa: to, czego programy witryny nie skończą w ciągu 30 sekund.",
   "ask_lost": "Może przepaść: to, co zmieni się w witrynie w trakcie przywracania, na przykład nowe zamówienie. Przy dużej witrynie może to potrwać godzinę. Jeśli to ważne, najpierw wyłącz witrynę na zakładce Ustawienia, a potem włącz ją z powrotem.",
-  "ask_way_back": "Droga powrotna: kopia obecnego stanu, która powstaje najpierw. Jeśli się nie uda, nic nie zostanie przywrócone."
+  "ask_way_back": "Można wrócić: najpierw powstaje kopia obecnego stanu. Jeśli się nie uda, nic nie zostanie przywrócone."
 }
