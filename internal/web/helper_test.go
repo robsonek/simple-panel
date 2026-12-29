@@ -144,6 +144,14 @@ func newPanel(t *testing.T) *panel {
 	return p
 }
 
+// speaks has the panel offer only these languages. Whatever a browser wants, it gets the first if that is not among them.
+func (p *panel) speaks(languages ...*texts.Language) {
+	p.languages = nil
+	for _, l := range languages {
+		p.languages = append(p.languages, offer{l.About, sync.OnceValue(func() *spoken { return &spoken{l, loadPages(p.static, l)} })})
+	}
+}
+
 func (p *panel) setAgent(h rpctest.Handler) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

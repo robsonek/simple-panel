@@ -36,5 +36,5 @@ func aboutAuth(err error) texts.Text {
 			return known.text
 		}
 	}
-	return texts.Verbatim(sentence(err))
+	return texts.OnlyEnglish(sentence(err))
 }

@@ -15,8 +15,8 @@
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">
     {{with $tab.Failed -}}
-    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "sites_cron.job_cut_off" "title" .Title}}{{else}}{{text "sites_cron.job_failed" "title" .Title}}{{end}}</p>
-    {{with .Message}}<p class="mb-0 multiline">{{.}}</p>{{end}}
+    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "sites_cron.job_cut_off" "title" (english .Title)}}{{else}}{{text "sites_cron.job_failed" "title" (english .Title)}}{{end}}</p>
+    {{with .Message}}<p class="mb-0 multiline">{{say (english .)}}</p>{{end}}
     {{- else}}{{if $tab.Lacking}}<p class="mb-0">{{text "sites_cron.lacking"}}</p>{{end}}{{end}}
     {{with $tab.Drift -}}
     <p class="mb-0">{{text "sites_cron.drift"}}</p>

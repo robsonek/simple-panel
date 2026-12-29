@@ -1712,7 +1712,7 @@ func TestThePagesOfProgramsInAnotherLanguage(t *testing.T) {
 		p.add(site, "queue", "php artisan queue:work")
 		own := pageOf(site, "queue")
 		change(p, site)
-		p.pages = loadPages(p.static, anotherLanguage(t))
+		p.speaks(anotherLanguage(t))
 		pages := []response{p.get(path), p.get(path + "?fill=horizon"), p.get(own), p.get(path + "/states?bars=yes")}
 		now := p.programsVersion(site)
 		for _, version := range []string{"99", now} {

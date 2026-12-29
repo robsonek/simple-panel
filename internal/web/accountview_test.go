@@ -300,7 +300,7 @@ func TestTheAccountInAnotherLanguage(t *testing.T) {
 	if _, err := p.Auth.CreateAccountToken(t.Context(), "anna"); err != nil {
 		t.Fatal(err)
 	}
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	look := func(what string, page response, status int, wants ...string) {
 		t.Helper()
 		page.body = regexp.MustCompile(`data-options="[^"]*"`).ReplaceAllString(page.body, "") // for the script

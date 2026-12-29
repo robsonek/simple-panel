@@ -178,7 +178,7 @@ guests vm-release-security JOBS=2 || {
 	die "make vm-release-security failed. Nothing was signed.$logs See \"Security checks before signing\" in docs/releasing.md."
 }
 rmdir "$packages/vm" 2>/dev/null || true
-make docs "VERSION=$version" "OUT=$packages/docs"
+make docs "VERSION=$version" "OUT=$packages/docs" DEMO_LANGUAGE=en
 SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 
 cat <<MSG

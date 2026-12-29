@@ -463,7 +463,7 @@ func TestTheTabNetworkInAnotherLanguage(t *testing.T) {
 		p := newNetworkPanel(t, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
 		p.set(tt.network)
 		p.agentHas(func() { tt.change(p) })
-		p.pages = loadPages(p.static, anotherLanguage(t))
+		p.speaks(anotherLanguage(t))
 		var pages []response
 		if tt.send != nil {
 			page := p.post(p.path+tt.send[0], append(slices.Clone(tt.send[1:]), "version", p.version())...) // the first version counts

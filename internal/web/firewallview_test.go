@@ -331,7 +331,7 @@ func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 	}
 	// englishOn leaves out code, and a rule can have words beside it there.
 	p := calmFirewall(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	p.state.Rules = append(p.state.Rules, half(serverRule(t, "ufw allow 25/tcp", false), "IPv4"), half(serverRule(t, "ufw deny 26/tcp", false), "IPv6"))
 	wantText(t, "halves", p.get("/firewall"), "ufw allow 25/tcp (ｏｎｌｙ ｆｏｒ IPv4)", "ufw deny 26/tcp (ｏｎｌｙ ｆｏｒ IPv6)")
 
@@ -339,7 +339,7 @@ func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 	for name, change := range states {
 		p := calmFirewall(t)
 		change(p)
-		p.pages = loadPages(p.static, anotherLanguage(t))
+		p.speaks(anotherLanguage(t))
 		look := func(what string, page response) {
 			t.Helper()
 			if found := englishOn(page, values...); len(found) > 0 || page.StatusCode >= 500 && p.stateErr == nil {

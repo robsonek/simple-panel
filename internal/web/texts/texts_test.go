@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-const ownTexts = `{"months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "thousands": ","}`
+const ownTexts = `{"name": "English", "direction": "ltr", "finished": "yes", "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "thousands": ","}`
 
-const polishTexts = `{"months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "thousands": "\u00a0"}`
+const polishTexts = `{"name": "Polski", "direction": "ltr", "finished": "no", "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "thousands": "\u00a0"}`
 
 // with makes the files of languages, each with the page p.
 func with(pages map[string]string) fstest.MapFS {
@@ -322,16 +322,19 @@ func TestBrokenFiles(t *testing.T) {
 
 func TestTheTextsForDatesAndNumbers(t *testing.T) {
 	for want, change := range map[string][2]string{
-		"":                                   {"Jan", "Jan"},
-		"twelve different words":             {" Dec", ""},
-		"twelve different words ":            {"Dec", "Jan"},
-		"words without digits":               {"Dec", "12"},
-		`thousands is "0"`:                   {`","}`, `"0"}`},
-		"nothing uses language.weeks":        {`","}`, `",", "weeks": "x"}`},
-		"language.thousands is missing":      {`, "thousands": ","`, ""},
-		"language.day needs each":            {`"day": "{day} `, `"day": "{day} {day} `},
-		"language.and cannot have bold text": {`{list} and {last}`, `{list} and **{last}**`},
-		"language.and needs each":            {`{list} and {last}`, `{list} and {list}`},
+		"":                                                    {"Jan", "Jan"},
+		"twelve different words":                              {" Dec", ""},
+		"twelve different words ":                             {"Dec", "Jan"},
+		"words without digits":                                {"Dec", "12"},
+		`thousands is "0"`:                                    {`","}`, `"0"}`},
+		"nothing uses language.weeks":                         {`","}`, `",", "weeks": "x"}`},
+		"language.thousands is missing":                       {`, "thousands": ","`, ""},
+		"language.name is missing":                            {`"name": "English", `, ""},
+		`language.direction is "left"`:                        {`"ltr"`, `"left"`},
+		`language.finished is "soon"`:                         {`"yes"`, `"soon"`},
+		"language.day needs each":                             {`"day": "{day} `, `"day": "{day} {day} `},
+		"language.and cannot have bold text":                  {`{list} and {last}`, `{list} and **{last}**`},
+		"language.and needs each":                             {`{list} and {last}`, `{list} and {list}`},
 		"language.day cannot have bold text, code or a link":  {`"day": "{day} `, `"day": "[day](day) `},
 		"language.day cannot have bold text, code or a link ": {`"day": "{day} `, "\"day\": \"`{day}` "},
 		"language.time cannot have bold text, code or a link": {`{year}, {clock} UTC`, `[{year}](clock) UTC`},
@@ -380,6 +383,9 @@ func TestTheOwnTextsHaveNoForms(t *testing.T) {
 // The rules are for what is known to go wrong. What else cannot be written is found by writing it.
 func TestTheOwnTextsAreWrittenOnce(t *testing.T) {
 	for key := range own {
+		if slices.Contains([]string{"language.name", "language.direction", "language.finished"}, key) {
+			continue // see About: no page writes them as a text
+		}
 		l := load(t, map[string]string{"en": `{}`})["en"]
 		l.entries[key].names = append(slices.Clone(l.entries[key].names), "x") // which nobody gives it
 		if err := l.checkOwn(); err == nil || !strings.Contains(err.Error(), key) {
@@ -430,5 +436,71 @@ func TestTranslations(t *testing.T) {
 	}
 	if _, err := Load(with(map[string]string{"en": english, "xx": `{}`})); err == nil || !strings.Contains(err.Error(), "plurals.go") {
 		t.Errorf("a language without a rule: %v", err)
+	}
+}
+
+func TestWhatIsEnglishInEveryLanguage(t *testing.T) {
+	languages := load(t, map[string]string{"en": `{"a": "Of {what}"}`, "pl": `{"a": "O {what}"}`})
+	for tag, want := range map[string]string{"en": "Of a &lt;b&gt;", "pl": `O <span lang="en" dir="ltr">a &lt;b&gt;</span>`} {
+		if got, err := languages[tag].HTML(Of("p.a", "what", OnlyEnglish("a <b>"))); string(got) != want || err != nil {
+			t.Errorf("%s: %s, %v, want %s", tag, got, err, want)
+		}
+	}
+	if got, err := languages["pl"].Plain(OnlyEnglish("a <b>")); got != "a <b>" || err != nil {
+		t.Errorf("without tags: %s, %v", got, err)
+	}
+	if Sentences(OnlyEnglish("")) != nil {
+		t.Error("nothing is something")
+	}
+	if FindUnwritten([]byte(OnlyEnglish("x").String())) == "" {
+		t.Error("without {{say}} nobody finds it")
+	}
+}
+
+// What is wrong with a language is known when somebody wants it, and what it says about itself before that.
+func TestChoices(t *testing.T) {
+	files := with(map[string]string{"en": `{"a": "One", "b": "Two", "c": "Three"}`, "pl": `{"a": "Raz"}`})
+	files["xx/language.json"] = files["pl/language.json"] // which has no rule for plurals
+	english, err := loadEnglish(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := choices(files, english)
+	if len(all) != 2 || all[0].Tag != "en" || err == nil || !strings.Contains(err.Error(), "xx") {
+		t.Fatalf("%v, %v", all, err)
+	}
+	if want := (About{Tag: "pl", Name: "Polski", Direction: "ltr"}); all[1].About != want || !all[0].Finished {
+		t.Errorf("%+v, want %+v", all[1].About, want)
+	}
+	files["pl/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "Raz", "b": "Dwa"}`)} // nobody has read it yet
+	polish, err := all[1].Ready()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lacks := polish.Lacks(); !slices.Equal(lacks, []string{"p.c"}) || polish.Percent() < 80 || polish.Percent() > 99 || english.Percent() != 100 || len(english.Lacks()) != 0 {
+		t.Errorf("it lacks %q and has %d percent, and English %d", lacks, polish.Percent(), english.Percent())
+	}
+	files["pl/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "{x}"}`)}
+	if again, err := all[1].Ready(); again != polish || err != nil {
+		t.Errorf("it was read twice: %v", err)
+	}
+	if all, err = choices(files, english); len(all) != 2 || err == nil {
+		t.Fatalf("%v, %v", all, err)
+	}
+	if _, err := all[1].Ready(); err == nil || !strings.Contains(err.Error(), "p.a has") {
+		t.Errorf("a broken one: %v", err)
+	}
+}
+
+// Whoever chooses a finished language has no English on his pages.
+func TestAFinishedLanguageHasEveryText(t *testing.T) {
+	languages, err := Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for tag, l := range languages {
+		if lacks := l.Lacks(); l.Finished && len(lacks) > 0 {
+			t.Errorf("%s says that it is finished, and lacks %q", tag, lacks)
+		}
 	}
 }

@@ -754,14 +754,14 @@ func (s *server) allowPort(ctx context.Context, site store.Site, tab *networkTab
 	case tab.Port == "":
 		tab.Errors["port"] = texts.Of("sites_network.port_missing")
 	case err != nil:
-		tab.Errors["port"] = texts.Verbatim(sentence(err))
+		tab.Errors["port"] = texts.OnlyEnglish(sentence(err))
 	case slices.Contains(before.Ports, port):
 		tab.Errors["port"] = texts.Of("sites_network.port_allowed")
 	case port.String() == "53":
 		tab.Errors["port"] = texts.Of("sites_network.port_of_names")
 	default:
 		if reason := s.refusedPort(ctx, port); reason != "" {
-			tab.Errors["port"] = texts.Verbatim(reason)
+			tab.Errors["port"] = texts.OnlyEnglish(reason)
 		}
 	}
 	if len(tab.Errors) > 0 {
@@ -857,13 +857,13 @@ func networkMistake(typed string) texts.Text {
 	case errors.Is(err, ident.ErrEverybody):
 		return texts.Of("sites_network.network_all")
 	case err != nil:
-		return texts.Verbatim(sentence(err))
+		return texts.OnlyEnglish(sentence(err))
 	}
 	address := network.Addr()
 	if err := (api.NetworkAccess{Network: network}).Check(); err != nil && !address.IsPrivate() && !address.IsLoopback() && !address.IsUnspecified() && !address.IsLinkLocalUnicast() && !slices.Contains(ident.Metadata, address) && address != ident.AzurePlatform {
 		return texts.Of("sites_network.network_public", "reason", strings.TrimSuffix(sentence(err), " What is in the internet, a site reaches without an exception."))
 	} else if err != nil {
-		return texts.Verbatim(sentence(err))
+		return texts.OnlyEnglish(sentence(err))
 	}
 	return nil
 }
@@ -873,14 +873,14 @@ func (tab *networkTab) access(before api.NetworkSpec) (access api.NetworkAccess,
 	if mistake := networkMistake(tab.Network); mistake != nil {
 		tab.Errors["network"] = mistake
 	} else if network, err := ident.ParseNetwork(tab.Network); err != nil {
-		tab.Errors["network"] = texts.Verbatim(sentence(err))
+		tab.Errors["network"] = texts.OnlyEnglish(sentence(err))
 	} else {
 		access.Network = network
 	}
 	if tab.NetworkPort != "" {
 		port, err := ident.ParsePort(tab.NetworkPort)
 		if err != nil {
-			tab.Errors["network_port"] = texts.Verbatim(sentence(err))
+			tab.Errors["network_port"] = texts.OnlyEnglish(sentence(err))
 		} else if port.String() == "53" {
 			tab.Errors["network_port"] = texts.Of("sites_network.port_of_names")
 		}

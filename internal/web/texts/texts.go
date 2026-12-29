@@ -46,17 +46,33 @@ import (
 //go:embed */*.json
 var files embed.FS
 
-// all has the languages of the program. The tests load them as well, so none that is broken is released.
-var all = sync.OnceValue(func() map[string]*Language {
-	languages, err := Load(files)
+// English is the source of all others, and what the panel says where nobody can choose a language. The tests load it as well,
+// so none that is broken is released.
+var English = sync.OnceValue(func() *Language {
+	english, err := loadEnglish(files)
 	if err != nil {
 		panic(err)
 	}
-	return languages
+	return english
 })
 
-// English is the language of the panel, as long as nobody can choose one.
-func English() *Language { return all()[source] }
+// About is what a language says about itself.
+type About struct {
+	Tag       string // for the attribute lang
+	Name      string // as it calls itself
+	Direction string // for the attribute dir: ltr or rtl
+	Finished  bool   // it is offered to everybody, and has every text
+}
+
+// Choice is a language of the program. Ready reads its texts, once: with many languages, most are never used.
+type Choice struct {
+	About
+	Ready func() (*Language, error)
+}
+
+// Choices returns all languages of the program, also those that are not finished: English first, and the others by their tags.
+// The error is about those that are left out because something is wrong with them.
+var Choices = sync.OnceValues(func() ([]Choice, error) { return choices(files, English()) })
 
 // Text is a text that is not written in any language yet. nil is none, which is false in a template.
 type Text interface {
@@ -95,6 +111,8 @@ type keyed struct {
 
 type verbatim string
 
+type onlyEnglish string
+
 // Of returns the text with a key. The pairs are the names of its values and the values. The key and the
 // names are always written out, so that a test can compare them with the files, and it also looks at the
 // types of the values. There are
@@ -114,9 +132,17 @@ type verbatim string
 // somebody else has chosen.
 func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
 
-// Verbatim is for what no file has, as it is the same in every language: what the agent says, the
-// title of a job, a name.
+// Verbatim is for what no file has, as it is the same in every language: a name, a size, an address.
 func Verbatim(words string) Text { return verbatim(words) }
+
+// OnlyEnglish is Verbatim for words that are English in every language: what the agent says, the title of a job. A page in
+// another language tells that to screen readers and to whatever translates pages.
+func OnlyEnglish(words string) Text {
+	if words == "" {
+		return verbatim("") // which is as good as none, see Sentences
+	}
+	return onlyEnglish(words)
+}
 
 // Sentences has texts one after the other, each of them a sentence or more. It is for what only some of the time has to
 // be said as well, such as what helps, and never for pieces of a sentence. What is nil or empty is left out.
@@ -165,6 +191,9 @@ func (v verbatim) String() string { return unwritten("words as they are") }
 func (k *keyed) text()            {}
 func (v verbatim) text()          {}
 
+func (o onlyEnglish) String() string { return unwritten("words in English") }
+func (o onlyEnglish) text()          {}
+
 // Day is a value for a text that shows only the date of a time, in UTC. A time.Time is written with
 // the minute, and a browser shows it in its own time zone.
 type Day time.Time
@@ -204,9 +233,16 @@ func inEnglish(english *Language, shown any, test bool) string {
 
 // Language writes texts.
 type Language struct {
-	Tag     string // for the attribute lang
+	About
 	entries map[string]*entry
+	lacks   []string
 }
+
+// Lacks returns the keys of the texts that are English because the language does not have them.
+func (l *Language) Lacks() []string { return l.lacks }
+
+// Percent is how much of the texts the language has. It is only 100 if nothing is missing.
+func (l *Language) Percent() int { return (len(l.entries) - len(l.lacks)) * 100 / len(l.entries) }
 
 // HTML writes a Text, or a string that is the same in every language. Whatever the values are, they
 // are escaped and their marks count as nothing. HTML that a template has made passes.
@@ -285,6 +321,15 @@ func (w *writer) text(t Text) error {
 	switch t := t.(type) {
 	case verbatim:
 		w.words(string(t))
+		return nil
+	case onlyEnglish:
+		begin, end := "", ""
+		if w.html && w.language.Tag != source {
+			begin, end = `<span lang="`+source+`" dir="ltr">`, "</span>"
+		}
+		w.WriteString(begin)
+		w.words(string(t))
+		w.WriteString(end)
 		return nil
 	case commas:
 		for i, one := range t {
