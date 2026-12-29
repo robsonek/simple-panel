@@ -598,7 +598,7 @@ func TestSetupFromScratch(t *testing.T) {
 
 	checkTLSVersions(t)
 	checkOpenPorts(t)
-	checkPanelNames(t, "", "")
+	checkPanelNames(t, "")
 	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, logged) {
 		t.Errorf("the setup has replaced a rule of the owner:\n%s", rules)
 	}
@@ -820,10 +820,12 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 // checkPanelNames makes sure that the panel answers at its addresses and at its domain, if
 // it has one. With any other name, for example that of a site, it does not even ask for a
 // password: the site would get the cookie of the session.
-func checkPanelNames(t *testing.T, gate, domain string) {
+//
+// domain is one for which the panel has a trusted certificate, or empty. With one, nginx refuses every other name before the
+// panel sees anything.
+func checkPanelNames(t *testing.T, domain string) {
 	t.Helper()
 	b := newBrowser(clientIP(6))
-	b.gate = gate
 	names := map[string]int{
 		serverIP: 200, "[" + serverIPv6 + "]": 200, "192.0.2.77": 200, // behind NAT it does not know its own
 		"shop.example.com": 421, "localhost": 421, "1.2.3.4.example.com": 421, "panel-test": 421,
@@ -834,11 +836,20 @@ func checkPanelNames(t *testing.T, gate, domain string) {
 	}
 	for name, want := range names {
 		a, err := b.try("GET", "https://"+name+"/login", nil)
-		if err != nil || a.status != want || want == 421 && (strings.Contains(a.body, "<form") || len(a.header["Set-Cookie"]) > 0 || !strings.Contains(a.body, "not the address of the panel")) {
+		if domain != "" && !strings.EqualFold(name, domain) {
+			if !isUnknownName(err) {
+				t.Errorf("the panel as %s: %d, %v, want no connection", name, a.status, err)
+			}
+		} else if err != nil || a.status != want || want == 421 && (strings.Contains(a.body, "<form") || len(a.header["Set-Cookie"]) > 0 || !strings.Contains(a.body, "not the address of the panel")) {
 			t.Errorf("the panel as %s: %d, %v, want %d\n%.200s", name, a.status, err, want, a.body)
 		}
 		time.Sleep(150 * time.Millisecond) // nginx limits the rate
 	}
+}
+
+// isUnknownName reports whether nginx has ended a connection because it has no server with the name.
+func isUnknownName(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "unrecognized name")
 }
 
 func checkTLSVersions(t *testing.T) {

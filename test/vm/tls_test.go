@@ -657,8 +657,8 @@ func TestSetupTLSDomain(t *testing.T) {
 	if !trusts(roots, "panel.test", "443") {
 		t.Error("nobody trusts the panel")
 	}
-	checkDomain(t)
-	checkPanelNames(t, out.gate(t), "panel.test")
+	checkDomain(t, true)
+	checkPanelNames(t, "panel.test")
 	before := etc(t)
 	mustRun(t, "setup", "--non-interactive")
 	if changed := different(before, etc(t)); len(changed) > 0 {
