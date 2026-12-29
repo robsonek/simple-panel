@@ -758,7 +758,7 @@ func TestWhatIsWrongWithACertificateTogether(t *testing.T) {
 	p := newTLSPanel(t)
 	tab := sitePath(p.staticSite("a.example")) + "/tls"
 	for _, own := range []bool{false, true} {
-		for _, left := range []time.Duration{-day, 0, day, 20 * day, 80 * day} {
+		for _, left := range []time.Duration{-day, 0, day, 20 * day, 28 * day, 80 * day} {
 			for mask := range 16 {
 				missing, warned, failed, inTheWay := mask&1 > 0, mask&2 > 0, mask&4 > 0, mask&8 > 0
 				source := api.TLSLetsEncrypt
