@@ -238,10 +238,8 @@ func (t tlsTab) InUse() bool {
 }
 
 // CanOrder reports whether the server gets certificates from Let's Encrypt for
-// the site.
-func (t tlsTab) CanOrder() bool {
-	return t.State.Mode == api.TLSLetsEncrypt && t.State.Certificate != nil
-}
+// the site, also if the present one is missing.
+func (t tlsTab) CanOrder() bool { return t.State.Mode == api.TLSLetsEncrypt }
 
 func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, tab tlsTab) error {
 	state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})

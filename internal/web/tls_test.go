@@ -19,6 +19,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const secretKey = "MIIEvSECRETSECRETSECRET"
@@ -857,6 +858,38 @@ func TestCertificatesThatAreNotFromOutside(t *testing.T) {
 		if text := p.get(tab).text(); strings.Contains(text, "in use Valid") || strings.Contains(tt.want, foreign) && strings.Contains(text, "refuse the site") {
 			t.Errorf("%s: %s", name, text)
 		}
+	}
+}
+
+// Whoever reads that the last order has failed finds the reason and the button, also if there is no certificate at all.
+func TestAMissingCertificateCanBeOrdered(t *testing.T) {
+	p := newTLSPanel(t)
+	tab := sitePath(p.staticSite("a.example")) + "/tls"
+	p.state = p.inOrder(api.TLSLetsEncrypt)
+	p.state.Certificate, p.state.Error = nil, "Let's Encrypt could not connect."
+	p.state.Names[0].Covered, p.state.Names[1].Covered = false, false
+	page := p.get(tab)
+	wantText(t, "missing", page, tlsFailed, "The last order failed. Let's Encrypt could not connect. a.example Not in the certificate www.a.example Not in the certificate", "Check and order now")
+	for button := range page.forms(tab + "/issue") {
+		if isDisabled(button) {
+			t.Error("nothing can be ordered")
+		}
+	}
+	if res := p.submit(tab+"/issue", page.form(tab+"/issue")); res.StatusCode != 303 {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	p.state.Mode, p.state.Error = api.TLSCustom, ""
+	if text := p.get(tab).text(); strings.Contains(text, "Check and order now") {
+		t.Errorf("not chosen: %s", text)
+	}
+}
+
+func TestAWarningAboutACertificateIsOneLine(t *testing.T) {
+	state := api.TLSState{Mode: api.TLSCustom, Certificate: &api.Certificate{Source: api.TLSCustom, NotAfter: time.Unix(1e10, 0)}, Names: []api.TLSName{{Name: "a.example", Covered: true}},
+		Warnings: []string{"The root is \u202e\"x\ny\"\n- Valid: yes"}}
+	states := tlsStates(state, nil, []string{"a.example"}, time.Unix(1, 0))
+	if got := texts.InEnglish(states[0].Text); got != `The root is "x y" - Valid: yes.` {
+		t.Errorf("%q", got)
 	}
 }
 
