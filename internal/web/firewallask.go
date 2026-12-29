@@ -21,6 +21,8 @@ type firewallPlan struct {
 	Problem error                   // why nobody knows what the server has, or nil
 	List    store.FirewallRules     // before the change
 	Going   []api.FirewallRule      // rules that the job is to delete, whether the server has them or not
+	Wanted  []api.FirewallRule      // the list after the change
+	Adds    *api.FirewallRule       // the rule that is being opened, or nil
 	About   *api.FirewallRule       // what the question is about, or nil
 	spans   map[string][]reach.Span // by the port
 }
@@ -44,22 +46,21 @@ func goingAnyway(list store.FirewallRules) []api.FirewallRule {
 
 // planFirewall works out what a job does that adds one rule to the list or deletes one, or does neither.
 func planFirewall(state api.FirewallStatus, problem error, list store.FirewallRules, adds, deletes *api.FirewallRule) firewallPlan {
-	plan := firewallPlan{Before: state, Problem: problem, List: list, Going: goingAnyway(list), About: adds, spans: map[string][]reach.Span{}}
-	var wanted []api.FirewallRule
+	plan := firewallPlan{Before: state, Problem: problem, List: list, Going: goingAnyway(list), Adds: adds, About: adds, spans: map[string][]reach.Span{}}
 	for _, rule := range list.Rules {
 		if deletes == nil || !rule.Same(*deletes) {
-			wanted = append(wanted, rule.FirewallRule)
+			plan.Wanted = append(plan.Wanted, rule.FirewallRule)
 		}
 	}
 	if adds != nil {
-		wanted = append(wanted, *adds)
+		plan.Wanted = append(plan.Wanted, *adds)
 		plan.Going = slices.DeleteFunc(plan.Going, adds.Same)
 	}
 	if deletes != nil {
 		plan.About = deletes
 		plan.Going = append(slices.DeleteFunc(plan.Going, deletes.Same), *deletes)
 	}
-	plan.After, plan.Change = reach.After(state, wanted, plan.Going)
+	plan.After, plan.Change = reach.After(state, plan.Wanted, plan.Going)
 	return plan
 }
 
@@ -75,6 +76,42 @@ func (p firewallPlan) spansOf(rule api.FirewallRule) []reach.Span {
 		p.spans[name] = reach.Compare(p.Before, p.After, rule)
 	}
 	return p.spans[name]
+}
+
+// opens reports whether the job adds a rule or a half of one that the server does not have as the list wants it, or whether nobody
+// knows that. It counts although somebody else's rule lets the same ones in just now, or the firewall is off: the rule stays there
+// when that is over. It also counts if a limit goes away, or if a rule that SSH has left would go on. A rule that is deleted counts
+// if somebody may get in more freely without it.
+func (p firewallPlan) opens() bool {
+	if p.Problem != nil {
+		return len(p.Wanted) > 0
+	}
+	return len(p.Added) > 0 || slices.ContainsFunc(p.Removed, p.isLooser)
+}
+
+func (p firewallPlan) isLooser(rule api.FirewallRule) bool {
+	return reach.Looser(p.Before, p.After, rule)
+}
+
+// lifted returns the rules that the job deletes and that have limited somebody who may get in as often as he likes afterwards.
+func (p firewallPlan) lifted() []api.FirewallRule {
+	return slices.DeleteFunc(slices.Clone(p.Removed), func(rule api.FirewallRule) bool {
+		limits := slices.ContainsFunc(ownRules(p.Before, rule), func(e api.FirewallEntry) bool { return e.Action == "limit" })
+		return !limits || !p.isLooser(rule)
+	})
+}
+
+// kept returns the rules of the list that the job must not add, and those that it must not delete if that lifts a limit, because the
+// question says nothing about them.
+func (p firewallPlan) kept() []api.FirewallRule {
+	if p.Problem != nil {
+		return slices.Clone(p.Going) // the question says that whatever is missing comes along
+	}
+	named := append(slices.Clone(p.Added), p.lifted()...)
+	return slices.DeleteFunc(slices.Concat(p.Wanted, p.Going), func(rule api.FirewallRule) bool {
+		// The rule that is being opened can still be there although a job that waits deletes it.
+		return p.Adds != nil && rule.Same(*p.Adds) || slices.ContainsFunc(named, rule.Same)
+	})
 }
 
 // takesAway reports whether somebody may get in now and not afterwards. It is only false if that is certain.
@@ -156,12 +193,13 @@ func (p firewallPlan) rest() (lines []string) {
 		return lines
 	}
 	opens, closes := ruleNames(p.Added, p.About), ruleNames(p.Removed, p.About)
-	unlimited, refused := ruleNames(p.Unlimited, nil), ruleNames(p.Refused, nil)
+	unlimited, lifted, refused := ruleNames(p.Unlimited, nil), ruleNames(p.lifted(), nil), ruleNames(p.Refused, nil)
 	on := p.Before.Installed && p.Before.Active
 	add(on && !isFirewallOn(p.Before) && !letsInAll(p.Before), func() texts.Text { return texts.Of("firewall.ask_policy_unknown") })
 	add(len(opens) > 0, func() texts.Text { return texts.Of("firewall.ask_also_opens", "ports", opens) })
 	add(len(unlimited) > 0, func() texts.Text { return texts.Of("firewall.ask_also_unlimited", "ports", unlimited) })
 	add(len(closes) > 0, func() texts.Text { return texts.Of("firewall.ask_also_closes", "ports", closes) })
+	add(len(lifted) > 0, func() texts.Text { return texts.Of("firewall.ask_lifts_limit", "ports", lifted) })
 	add(len(refused) > 0, func() texts.Text { return texts.Of("firewall.ask_refused", "ports", refused) })
 	limits := p.slowedBy()
 	add(len(limits) > 0, func() texts.Text { return texts.Of("firewall.ask_slower", "rules", limits) })

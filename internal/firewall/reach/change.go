@@ -25,7 +25,9 @@ func After(state api.FirewallStatus, wanted, remove []api.FirewallRule) (api.Fir
 	state.Rules = nil
 	for _, e := range before {
 		if goes(state, e, wanted, remove) {
-			change.Removed = append(change.Removed, *e.Rule)
+			if !slices.ContainsFunc(change.Removed, e.Is) { // each half can be a rule of its own
+				change.Removed = append(change.Removed, *e.Rule)
+			}
 		} else {
 			state.Rules = append(state.Rules, e)
 		}
@@ -46,6 +48,24 @@ func After(state api.FirewallStatus, wanted, remove []api.FirewallRule) (api.Fir
 		add(&state, r)
 	}
 	return state, change
+}
+
+// StillLimited returns those rules that a change is to delete and that stay: somebody has limited them, nobody has confirmed that
+// the limit goes, and without it somebody would get in more freely. See Kept in api.FirewallApply.
+func StillLimited(state api.FirewallStatus, change api.FirewallApply) (stay []api.FirewallRule) {
+	confirmed := slices.DeleteFunc(slices.Clone(change.Rules), func(r api.FirewallRule) bool { return slices.ContainsFunc(change.Kept, r.Same) })
+	with, _ := After(state, confirmed, nil)
+	without := with
+	leaves := func(e api.FirewallEntry) bool { return goes(with, e, change.Rules, change.Remove) }
+	asks := func(e api.FirewallEntry) bool { return e.Action == "limit" && slices.ContainsFunc(change.Kept, e.Is) }
+	without.Rules = slices.DeleteFunc(slices.Clone(with.Rules), leaves)
+	with.Rules = slices.DeleteFunc(with.Rules, func(e api.FirewallEntry) bool { return leaves(e) && !asks(e) })
+	for _, e := range with.Rules {
+		if leaves(e) && Looser(with, without, *e.Rule) {
+			stay = append(stay, *e.Rule)
+		}
+	}
+	return stay
 }
 
 // same has what the firewall has about exactly the connections of a rule: the indexes of its rules for each kind of address.
