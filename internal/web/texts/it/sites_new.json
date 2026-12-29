@@ -3,7 +3,7 @@
   "field_domain": "Dominio",
   "domain_hint": "Senza http://. Esempi: example.com, shop.example.com",
   "www": "Rispondi anche al nome {name}",
-  "www_any": "Rispondi anche al nome con www.",
+  "www_any": "Rispondi anche al nome con www. davanti",
   "www_hint": "Solo per un dominio come example.com, non per un sottodominio.",
   "files": "PHP {version}, e i visitatori vedono la cartella `{dir}`",
   "files_whole": "PHP {version}, e i visitatori vedono l’intera cartella del sito",

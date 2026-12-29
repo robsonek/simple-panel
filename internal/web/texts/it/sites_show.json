@@ -65,7 +65,7 @@
   "cron_jobs": {"one": "{n} cron job", "many": "{n} cron job", "other": "{n} cron job"},
   "ssh_keys": {"one": "{n} chiave", "many": "{n} chiavi", "other": "{n} chiavi"},
   "exceptions": {"one": "Con {n} eccezione.", "many": "Con {n} eccezioni.", "other": "Con {n} eccezioni."},
-  "refused": "Nuovo nell’elenco dei rifiuti: {what} (dal primo rifiuto: {time}).",
+  "refused": "Nuovo nell’elenco dei rifiuti: {what} (primo rifiuto: {time}).",
   "last_restore": "Inizio dell’ultimo ripristino: {time}.",
   "disk": "Spazio su disco",
   "size": "{size}, misurato: {time}",
