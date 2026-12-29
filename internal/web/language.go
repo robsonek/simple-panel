@@ -31,13 +31,9 @@ type offer struct {
 	ready func() *spoken
 }
 
-// offers returns the languages that are finished, and of the others those that unfinished names. English is always the first.
-// Whatever is wrong with another one is in the log, and does not keep the panel from starting.
-func offers(static *staticFiles, unfinished []string, log *slog.Logger) (all []offer) {
-	choices, err := texts.Choices()
-	if err != nil {
-		log.Error("a language of the panel is left out", "error", err)
-	}
+// offers returns those of the choices that are finished, and of the others those that unfinished names, which is the only way to
+// one that is not. English is always the first.
+func offers(static *staticFiles, choices []texts.Choice, unfinished []string, log *slog.Logger) (all []offer) {
 	for _, tag := range unfinished {
 		if !slices.ContainsFunc(choices, func(c texts.Choice) bool { return c.Tag == tag }) {
 			log.Warn("the panel does not have this language", "tag", tag)
@@ -75,11 +71,18 @@ func makeReady(static *staticFiles, c texts.Choice, log *slog.Logger) *spoken {
 // pageLanguage is a header with the language of an open page. htmx sends it when it loads a part of that page, see the layout.
 const pageLanguage = "Page-Language"
 
-// speak returns the language for a request. setting is that of the account, or "" if it leaves that to the browser or if
-// nobody is signed in.
-func (s *server) speak(r *http.Request, setting string) *spoken {
-	wanted := setting
-	if r.Method == http.MethodGet && r.Header.Get("HX-Request") != "" && s.offered(r.Header.Get(pageLanguage)) {
+// speak finds the language for a request once it is known who has sent it. Nothing makes a language for a request that shows
+// none, such as one for a static file.
+func (s *server) speak(r *http.Request) {
+	visitOf(r).spoken = s.languageFor(r)
+}
+
+func (s *server) languageFor(r *http.Request) *spoken {
+	session, wanted := visitOf(r).session, ""
+	if session != nil {
+		wanted = session.Language // "" leaves it to the browser
+	}
+	if session != nil && r.Method == http.MethodGet && r.Header.Get("HX-Request") != "" && s.offered(r.Header.Get(pageLanguage)) {
 		// Somebody may have chosen another one in another tab since the page was loaded, and it would be in two languages.
 		wanted = r.Header.Get(pageLanguage)
 	}
@@ -106,7 +109,8 @@ func (s *server) tags() []string {
 	return tags
 }
 
-// languageOf returns the language in which a request is answered. It is never nil, and stays the same until the request ends.
+// languageOf returns the language in which a request is answered. It is never nil for a handler, and stays the same until the
+// request ends.
 func languageOf(r *http.Request) *texts.Language { return visitOf(r).spoken.Language }
 
 // languageIn is languageOf by the context of the request.
@@ -153,7 +157,10 @@ func accepted(header string, offered []string) string {
 // offeredFor returns the language for a tag of a browser: pl for pl-PL, zh-Hant for zh-TW, and if there is nothing nearer,
 // pt-BR for pt.
 func offeredFor(tag string, offered []string) string {
-	tag = usualTag(tag)
+	if language, _, _ := strings.Cut(tag, "-"); language == "nn" && !slices.Contains(offered, "nn") {
+		tag = "nb" // which whoever writes the other Norwegian reads as well
+	}
+	tag = texts.UsualTag(tag)
 	for near := tag; near != ""; near = near[:max(strings.LastIndex(near, "-"), 0)] {
 		if i := slices.IndexFunc(offered, func(one string) bool { return strings.EqualFold(one, near) }); i >= 0 {
 			return offered[i]
@@ -167,33 +174,4 @@ func offeredFor(tag string, offered []string) string {
 		return offered[i]
 	}
 	return ""
-}
-
-// usualTag brings together the names that a language has: browsers name a country where the script is what counts, and some
-// languages had another tag before.
-func usualTag(tag string) string {
-	language, rest, _ := strings.Cut(tag, "-")
-	parts := strings.Split(rest, "-")
-	has := func(any ...string) bool {
-		return slices.ContainsFunc(parts, func(part string) bool { return slices.Contains(any, part) })
-	}
-	switch language {
-	case "zh":
-		if has("hant") || has("tw", "hk", "mo") && !has("hans") {
-			return "zh-hant"
-		}
-		return "zh-hans"
-	case "sr":
-		if has("latn") || has("me") && !has("cyrl") {
-			return "sr-latn"
-		}
-		return "sr-cyrl"
-	case "no", "nn":
-		return "nb"
-	case "iw":
-		return "he"
-	case "in":
-		return "id"
-	}
-	return tag
 }

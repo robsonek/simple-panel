@@ -87,7 +87,7 @@
 {{- end}}
 
 {{/* Argument: a list of store.Site. */}}
-{{define "php-sites"}}{{range $i, $site := .}}{{if $i}}, {{end}}<a href="/sites/{{$site.ID}}">{{$site.Spec.Domain}}</a>{{end}}{{end}}
+{{define "php-sites"}}{{range $i, $site := .}}{{if $i}}{{comma}}{{end}}<a href="/sites/{{$site.ID}}">{{$site.Spec.Domain}}</a>{{end}}{{end}}
 
 {{/* The extensions of a version, folded: first what it has. Argument: a phpRow. */}}
 {{define "php-extensions" -}}

@@ -132,10 +132,10 @@ type onlyEnglish string
 // somebody else has chosen.
 func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
 
-// Verbatim is for what no file has, as it is the same in every language: a name, a size, an address.
+// Verbatim is for what no file has, as it is the same in every language: a name, a version, an address.
 func Verbatim(words string) Text { return verbatim(words) }
 
-// OnlyEnglish is Verbatim for words that are English in every language: what the agent says, the title of a job. A page in
+// OnlyEnglish is Verbatim for words that are English in every language, such as what the agent says. A page in
 // another language tells that to screen readers and to whatever translates pages.
 func OnlyEnglish(words string) Text {
 	if words == "" {
@@ -165,15 +165,40 @@ func (p point) write(w *writer) error {
 	return w.text(p.of)
 }
 
+// Else is a text, or another one if the first cannot be written, such as the title of a job that another version has stored.
+func Else(text, other Text) Text { return either{text, other} }
+
+type either struct{ first, second Text }
+
+func (either) String() string { return unwritten("one of two texts") }
+func (either) text()          {}
+
+func (e either) write(w *writer) error {
+	try := &writer{language: w.language, html: w.html, question: w.question}
+	if try.text(e.first) != nil {
+		return w.text(e.second)
+	}
+	w.WriteString(try.String())
+	return nil
+}
+
 // List has names, as "a, b and c".
 func List(names []string) Text { return item{names} }
 
 // Commas has texts as "a, b, c", for a sentence that goes on with how many others there are. Semicolons is for those that
 // have commas.
-func Commas(all []Text) Text { return join(comma, all) }
+func Commas(all []Text) Text { return orNothing(join(comma, all)) }
 
 // Semicolons has texts as "a; b".
-func Semicolons(all []Text) Text { return join(semicolon, all) }
+func Semicolons(all []Text) Text { return orNothing(join(semicolon, all)) }
+
+// orNothing is for a list that is a value: one that is empty, because it can come from outside, leaves its place empty.
+func orNothing(list Text) Text {
+	if list == nil {
+		return verbatim("")
+	}
+	return list
+}
 
 // separator is what stands between several texts. What it looks like is in language.json.
 type separator int
@@ -258,16 +283,20 @@ func inEnglish(english *Language, shown any, test bool) string {
 // Language writes texts.
 type Language struct {
 	About
-	entries map[string]*entry
-	lacks   []string
-	between map[separator]string
+	entries           map[string]*entry
+	lacks             []string
+	notes             map[string]string // of notesFile
+	outdated, unnoted []string
+	between           map[separator]string
 }
 
 // Lacks returns the keys of the texts that are English because the language does not have them.
 func (l *Language) Lacks() []string { return l.lacks }
 
-// Percent is how much of the texts the language has. It is only 100 if nothing is missing.
-func (l *Language) Percent() int { return (len(l.entries) - len(l.lacks)) * 100 / len(l.entries) }
+// Percent is how much of the texts is there in the language. It is only 100 if nothing is English.
+func (l *Language) Percent() int {
+	return (len(l.entries) - len(l.lacks) - len(l.outdated) - len(l.unnoted)) * 100 / len(l.entries)
+}
 
 // HTML writes a Text, or a string that is the same in every language. Whatever the values are, they
 // are escaped and their marks count as nothing. HTML that a template has made passes.
@@ -286,6 +315,9 @@ func (l *Language) Text(key string, pairs ...any) (template.HTML, error) {
 
 // Plain is HTML without marks and without escaping, for the title of a page and for a mail.
 func (l *Language) Plain(shown any) (string, error) { return l.write(shown, false) }
+
+// Comma is what stands between the things of a list, for a template that makes a link of each.
+func (l *Language) Comma() string { return l.between[comma] }
 
 // Time writes a time as the pages do.
 func (l *Language) Time(t time.Time) (string, error) { return l.date("language.time", t) }
@@ -306,8 +338,8 @@ func (l *Language) write(shown any, html bool) (string, error) {
 		err := w.text(shown)
 		return w.String(), err
 	case string:
-		w.words(shown)
-		return w.String(), nil
+		err := w.apart("", shown)
+		return w.String(), err
 	}
 	return "", fmt.Errorf("texts: a %T is no text", shown)
 }
@@ -318,7 +350,7 @@ func (l *Language) date(key string, t time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pairs := []any{"day", t.Day(), "month", strings.Fields(months)[t.Month()-1]}
+	pairs := []any{"day", t.Day(), "month", strings.Split(months, " ")[t.Month()-1]}
 	if key != "language.lately" {
 		pairs = append(pairs, "year", t.Year())
 	}
@@ -333,9 +365,13 @@ type writer struct {
 	strings.Builder
 	language *Language
 	html     bool
+	question bool // no value can begin a line, see Question
 }
 
 func (w *writer) words(words string) {
+	if w.question {
+		words = inOneLine(words)
+	}
 	if w.html {
 		words = template.HTMLEscapeString(words)
 	}
@@ -347,10 +383,7 @@ func (w *writer) text(t Text) error {
 	case verbatim:
 		return w.apart("", string(t))
 	case onlyEnglish:
-		begin, end := "", ""
-		if w.html && w.language.Tag != source {
-			begin, end = `<span lang="`+source+`" dir="ltr">`, "</span>"
-		}
+		begin, end := w.marks(source)
 		w.WriteString(begin)
 		w.words(string(t))
 		w.WriteString(end)
@@ -388,13 +421,29 @@ func (w *writer) text(t Text) error {
 }
 
 func (w *writer) keyed(k *keyed) error {
-	e := w.language.entries[k.key]
-	if e == nil {
-		return fmt.Errorf("texts: there is no text %q", k.key)
-	}
-	values, err := e.values(k.pairs)
+	e, parts, values, err := w.find(k)
 	if err != nil {
+		return err
+	}
+	// What a translation lacks is English, with all that is in it.
+	defer func(l *Language) { w.language = l }(w.language)
+	begin, end := w.marks(e.language.Tag)
+	w.language = e.language
+	w.WriteString(begin)
+	if err := w.parts(parts, values); err != nil {
 		return fmt.Errorf("texts: %s: %w", k.key, err)
+	}
+	w.WriteString(end)
+	return nil
+}
+
+// find returns the text with a key, in the form for its number.
+func (w *writer) find(k *keyed) (e *entry, parts []part, values map[string]any, err error) {
+	if e = w.language.entries[k.key]; e == nil {
+		return nil, nil, nil, fmt.Errorf("texts: there is no text %q", k.key)
+	}
+	if values, err = e.values(k.pairs); err != nil {
+		return nil, nil, nil, fmt.Errorf("texts: %s: %w", k.key, err)
 	}
 	form := ""
 	if e.plural != nil {
@@ -403,15 +452,9 @@ func (w *writer) keyed(k *keyed) error {
 	}
 	parts, ok := e.forms[form]
 	if !ok {
-		return fmt.Errorf("texts: %s has no form %s", k.key, form)
+		return nil, nil, nil, fmt.Errorf("texts: %s has no form %s", k.key, form)
 	}
-	// What a translation lacks is English, with all that is in it.
-	defer func(l *Language) { w.language = l }(w.language)
-	w.language = e.language
-	if err := w.parts(parts, values); err != nil {
-		return fmt.Errorf("texts: %s: %w", k.key, err)
-	}
-	return nil
+	return e, parts, values, nil
 }
 
 // values returns the values by their names. There have to be exactly those that the text takes.
@@ -482,6 +525,14 @@ func linkTarget(value any) (string, error) {
 	return target, nil
 }
 
+// marks returns what stands around words in English within a text or a page of another language.
+func (w *writer) marks(of string) (begin, end string) {
+	if !w.html || of != source || w.language.Tag == source {
+		return "", ""
+	}
+	return `<span lang="` + source + `" dir="ltr">`, "</span>"
+}
+
 // apart is value for one that stands in a sentence. Where that is written from right to left, a domain, a path or an address
 // would be torn into pieces, so it has a direction of its own.
 func (w *writer) apart(name string, value any) error {
@@ -489,12 +540,17 @@ func (w *writer) apart(name string, value any) error {
 	case Text, time.Time, Day, Lately: // which are of the language themselves
 		return w.value(name, value)
 	}
-	if !w.html || w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice {
-		return w.value(name, value)
+	begin, end := "", ""
+	switch {
+	case w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice:
+	case w.html:
+		begin, end = "<bdi>", "</bdi>"
+	case w.question: // which is words and no HTML, so these signs do the same: they are signed with it, and no value has one
+		begin, end = "\u2068", "\u2069"
 	}
-	w.WriteString("<bdi>")
+	w.WriteString(begin)
 	err := w.value(name, value)
-	w.WriteString("</bdi>")
+	w.WriteString(end)
 	return err
 }
 

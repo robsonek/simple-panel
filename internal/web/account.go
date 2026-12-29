@@ -1,9 +1,13 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"sync"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -72,16 +76,50 @@ func (s *server) languageOptions(setting string) []option {
 	return list
 }
 
-// changeLanguage takes no code: it gives nobody anything, and changes nothing but the words of this account's pages.
+const (
+	// Each change of the language has the questions that are open asked again. Somebody with a session alone could keep the owner
+	// of the account from confirming anything by going on with that, so an account can change it only so often.
+	maxLanguageChanges   = 5
+	languageChangePeriod = 10 * time.Minute
+)
+
+// languageChanges has the times of the last changes of each account, by its ID.
+type languageChanges struct {
+	mu    sync.Mutex
+	times map[int64][]time.Time
+}
+
+// allow counts a change, unless there were too many.
+func (c *languageChanges) allow(account int64, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	recent := slices.DeleteFunc(slices.Clone(c.times[account]), func(at time.Time) bool { return now.Sub(at) >= languageChangePeriod })
+	if len(recent) >= maxLanguageChanges {
+		return false
+	}
+	if c.times == nil {
+		c.times = map[int64][]time.Time{}
+	}
+	c.times[account] = append(recent, now)
+	return true
+}
+
+// changeLanguage takes no code: it gives nobody anything, and changes nothing but the words of this account's pages. The audit log
+// names the language, because whoever has not chosen it wants to know.
 func (s *server) changeLanguage(w http.ResponseWriter, r *http.Request) error {
 	tag, session := r.PostForm.Get("language"), visitOf(r).session
 	if tag != "" && !s.offered(tag) || !r.PostForm.Has("language") {
 		return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{LanguageError: texts.Of("account.no_such_language")})
 	}
-	if err := s.Auth.SetLanguage(r.Context(), session, tag); err != nil {
-		return err
+	if tag != session.Language {
+		if !s.languageChanges.allow(session.UserID, s.now()) {
+			return s.renderAccount(w, r, http.StatusTooManyRequests, accountForm{LanguageError: texts.Of("account.language_too_often")})
+		}
+		if err := s.Auth.SetLanguage(r.Context(), session, tag); err != nil {
+			return err
+		}
+		s.audit(r, session.Login, "account.language", session.Login+": "+cmp.Or(tag, "as the browser"), resultOK)
 	}
-	s.audit(r, session.Login, "account.language", session.Login, resultOK)
 	s.sayOnce(w, r, session.ID(), "/account", texts.Of("account.language_changed"))
 	return nil
 }

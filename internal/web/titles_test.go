@@ -61,6 +61,22 @@ func TestTitlesOfJobsInAnotherLanguage(t *testing.T) {
 	}
 }
 
+// The title says how often backups are made as the form does, for each choice that this has.
+func TestTheTitleOfEachSchedule(t *testing.T) {
+	for _, language := range []*texts.Language{texts.English(), anotherLanguage(t)} {
+		for _, hours := range api.BackupHours {
+			title, err := language.Plain(scheduleTitle(hours))
+			every, wrong := language.Plain(intervalName(hours))
+			if err != nil || wrong != nil || !strings.HasSuffix(title, " "+every) {
+				t.Errorf("%d hours: %q %v, and the form says %q %v", hours, title, err, every, wrong)
+			}
+		}
+	}
+	if got := texts.InEnglish(scheduleTitle(1)); got != "Back up every hour" {
+		t.Error(got)
+	}
+}
+
 // Every title in the files can be stored and comes back as it was.
 func TestEveryTitleCanBeStored(t *testing.T) {
 	content, err := os.ReadFile("texts/en/titles.json")

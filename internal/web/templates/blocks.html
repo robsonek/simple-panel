@@ -200,7 +200,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 
 {{/* The sites with the same trouble, each with the way there, and below it each for itself. Argument: a sameTrouble. */}}
-{{define "names-of-many"}}{{range $i, $one := .Names}}{{if $i}}, {{end}}{{if .Path}}<a href="{{.Path}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}{{with .Others}}, {{text "warnings.others" "n" .}}{{end}}{{end}}
+{{define "names-of-many"}}{{range $i, $one := .Names}}{{if $i}}{{comma}}{{end}}{{if .Path}}<a href="{{.Path}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}{{with .Others}}, {{text "warnings.others" "n" .}}{{end}}{{end}}
 {{define "each-of-many" -}}
 <ul class="rows">
   {{range .Each -}}

@@ -94,6 +94,7 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"language":       func() string { return language.Tag },
 		"direction":      func() string { return language.Direction },
 		"jobTitle":       jobTitle,
+		"comma":          language.Comma,    // between names of which each is a link of its own
 		"english":        texts.OnlyEnglish, // for {{say}}: what no language changes, such as a message of the agent
 		"static":         static.url,
 		"docs":           documentation().Address,
@@ -238,7 +239,9 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request, status int, nam
 	if english := s.languages[0].ready(); err != nil && visitOf(r).spoken != english {
 		// Whatever is wrong with a translation must not cost the page.
 		if instead, no := english.make(name, block, data); no == nil {
-			s.Log.Error("a page is in English, because it cannot be written in its language", "language", languageOf(r).Tag, "page", name, "error", err)
+			if _, said := s.inEnglish.LoadOrStore(languageOf(r).Tag+" "+name, true); !said {
+				s.Log.Error("a page is in English, because it cannot be written in its language", "language", languageOf(r).Tag, "page", name, "error", err)
+			}
 			made, err = instead, nil
 		}
 	}

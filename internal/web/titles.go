@@ -12,31 +12,37 @@ import (
 // titled is the title of a new job: in English, for the audit log and for whoever reads the database, and its text with the
 // values, from which the pages make it in their own language.
 func titled(title texts.Text) store.Title {
-	english := texts.InEnglish(title)
-	text, err := texts.Marshal(title)
-	if err != nil { // then it is English everywhere
+	english, err := texts.English().Plain(title)
+	text := ""
+	if err == nil {
+		text, err = texts.Marshal(title)
+	} else {
+		english = unnamedJob
+	}
+	if err != nil { // a mistake of the program, for which nobody's work has to wait
 		if testing.Testing() {
 			panic(err)
 		}
-		slog.Error("the title of a job is stored in English only", "title", english, "error", err)
+		slog.Error("the title of a job cannot be stored as it should be", "title", english, "error", err)
 	}
 	return store.NewTitle(english, text)
 }
 
-// jobTitle is the title of a job for a page. A job from before the panel stored the text has only the English title, and one
-// from another version can have a text that this one does not know.
+// unnamedJob is the title of a job whose own one cannot be written.
+const unnamedJob = "A job of the panel"
+
+// jobTitle is the title of a job for a page. A job from before the panel stored the text has only the English title, and so has
+// one whose text cannot be written, because another version has stored it.
 func jobTitle(job store.NewJob) texts.Text {
+	english := texts.OnlyEnglish(job.Title)
 	if site, ok := strings.CutPrefix(job.Title, store.SetUpCron); ok && job.TitleText == "" {
-		return texts.Of("titles.cron_set_up", "site", site)
+		return texts.Else(texts.Of("titles.cron_set_up", "site", site), english)
 	}
 	text, err := texts.Unmarshal(job.TitleText)
-	if err == nil {
-		_, err = texts.English().Plain(text)
-	}
 	if err != nil {
-		return texts.OnlyEnglish(job.Title)
+		return english
 	}
-	return text
+	return texts.Else(text, english)
 }
 
 // scheduleTitle is that of the job which changes how often backups are made.

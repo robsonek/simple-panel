@@ -1074,7 +1074,7 @@ func TestAPasskeyAtTheTabNetwork(t *testing.T) {
 	}
 	unchanged("other ticks")
 	action, form = p.signQuestion(b, question)
-	form.Set(reachedField, "en Something: else")
+	form.Set(reachedField, "en Not known: something else")
 	if res := p.submit(action, form); res.StatusCode == http.StatusSeeOther {
 		t.Error("the signature counts for another question")
 	}

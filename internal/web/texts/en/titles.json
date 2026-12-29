@@ -65,6 +65,6 @@
   "tls_self_signed": "Use a self-signed certificate for {site}",
   "tls_check": "Check the certificate of {site}",
   "backup_every_day": "Back up every day",
-  "backup_every_hours": {"one": "Back up every {n} hour", "other": "Back up every {n} hours"},
+  "backup_every_hours": {"one": "Back up every hour", "other": "Back up every {n} hours"},
   "cron_set_up": "Set up the cron jobs of {site}"
 }
