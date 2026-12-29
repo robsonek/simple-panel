@@ -475,12 +475,16 @@ func (v networkView) Restricted() string {
 // askNetwork asks what a site reaches, and what is at these ports and in these networks. It asks once per request: the answer
 // has everything else as well.
 func (s *server) askNetwork(ctx context.Context, site ident.Domain, about api.NetworkSpec) (api.SiteNetwork, error) {
+	return s.askNetworkWithin(ctx, s.networkTimeout, site, about)
+}
+
+func (s *server) askNetworkWithin(ctx context.Context, limit time.Duration, site ident.Domain, about api.NetworkSpec) (api.SiteNetwork, error) {
 	v, ok := ctx.Value(visitKey{}).(*visit)
 	if !ok {
 		v = new(visit)
 	}
 	v.askingNetwork.Do(func() {
-		v.networkAnswer, v.networkError = callAgentWithin[api.SiteNetwork](ctx, s, s.networkTimeout, api.OpSiteNetwork, api.NetworkQuery{Site: site, Ports: about.Ports, Networks: about.Networks})
+		v.networkAnswer, v.networkError = callAgentWithin[api.SiteNetwork](ctx, s, limit, api.OpSiteNetwork, api.NetworkQuery{Site: site, Ports: about.Ports, Networks: about.Networks})
 	})
 	return v.networkAnswer, v.networkError
 }
@@ -567,7 +571,7 @@ func (s *server) siteNetworkNow(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	view := s.networkViewOf(r.Context(), site, nil, s.lockReason(r.Context(), site) != "")
+	view := s.networkViewOf(r.Context(), site, nil, s.lockReason(r.Context(), site) != nil)
 	view.Closes = r.Form.Has("closes")
 	return s.renderBlock(w, "sites_network", "network-loaded", view)
 }

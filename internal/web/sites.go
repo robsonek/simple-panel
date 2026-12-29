@@ -44,22 +44,24 @@ import (
 //
 // While lockReason has a reason, the site can only be deleted.
 var siteTabs = []struct {
-	Path, Label, Page string
-	OnlyPHP           bool // the tab of sites that run PHP
+	Path    string
+	Label   texts.Text
+	Page    string
+	OnlyPHP bool // the tab of sites that run PHP
 }{
-	{"", "Overview", "sites_show", false},
-	{"/settings", "Settings", "sites_settings", false},
-	{"/php", "PHP", "sites_php", true},
-	{"/tls", "Certificate", "sites_tls", false},
-	{"/access", "Access", "sites_access", false},
-	{"/databases", "Databases", "sites_databases", false},
-	{"/redis", "Redis", "sites_redis", true},
-	{"/cron", "Cron", "sites_cron", false},
-	{"/programs", "Programs", "sites_programs", true},
-	{"/ssh", "SSH", "sites_ssh", false},
-	{"/network", "Network", "sites_network", false},
-	{"/backups", "Backups", "sites_backups", false},
-	{"/logs", "Logs", "sites_logs", false},
+	{"", texts.Of("site_blocks.tab_overview"), "sites_show", false},
+	{"/settings", texts.Of("site_blocks.tab_settings"), "sites_settings", false},
+	{"/php", texts.Of("site_blocks.tab_php"), "sites_php", true},
+	{"/tls", texts.Of("site_blocks.tab_certificate"), "sites_tls", false},
+	{"/access", texts.Of("site_blocks.tab_access"), "sites_access", false},
+	{"/databases", texts.Of("site_blocks.tab_databases"), "sites_databases", false},
+	{"/redis", texts.Of("site_blocks.tab_redis"), "sites_redis", true},
+	{"/cron", texts.Of("site_blocks.tab_cron"), "sites_cron", false},
+	{"/programs", texts.Of("site_blocks.tab_programs"), "sites_programs", true},
+	{"/ssh", texts.Of("site_blocks.tab_ssh"), "sites_ssh", false},
+	{"/network", texts.Of("site_blocks.tab_network"), "sites_network", false},
+	{"/backups", texts.Of("site_blocks.tab_backups"), "sites_backups", false},
+	{"/logs", texts.Of("site_blocks.tab_logs"), "sites_logs", false},
 }
 
 // siteView is the data of a site's page.
@@ -68,16 +70,14 @@ type siteView struct {
 	Page string // the current one of siteTabs
 	Wait string // see waitURL; empty unless the site is working
 
-	Unsupported string // a warning about the PHP version of the site
-
 	Trouble   *siteTrouble // on the server, nil if none is known
 	Unchecked bool         // whether there is any
 
 	// Earlier says that there are backups of a site with this name, if this one is still to be
 	// created.
-	Earlier string
+	Earlier texts.Text
 
-	NotTaken string // see notTaken
+	NotTaken texts.Text // see notTaken
 
 	Notice any // about the request, for the top of the page
 	Tab    any // for the tab
@@ -101,40 +101,37 @@ func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, 
 // whose tab is that of page.
 func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status int, name, page string, site store.Site, notice, tab any) error {
 	view := siteView{Site: site, Page: page, Notice: notice, Tab: tab}
-	if site.Spec.PHP != nil {
-		view.Unsupported = unsupported(site.Spec.PHP.Version, s.now())
-	}
 	troubles, err := s.siteTroubles(r.Context(), site)
 	view.Trouble, view.Unchecked = troubles[site.ID], err != nil
 	if site.Status() == store.SiteAttention && site.Creating() && s.absent(r.Context(), site.Spec.Domain) {
 		if last, err := s.backupOfMissing(r.Context(), site.Spec.Domain); err == nil && !last.IsZero() {
-			view.Earlier = fmt.Sprintf("There are backups of a site with this name, the last one from %s. To try again creates an empty one, whose backups take their place day by day.", backupTime(last))
+			view.Earlier = texts.Of("site_blocks.earlier", "time", last)
 		}
 	}
 	view.NotTaken = notTaken(r.Context(), site)
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
 		view.Wait = waitURL(site)
 	}
-	return s.render(w, r, status, name, siteTitle(name, page)+" · "+site.Spec.Domain.String(), view)
+	return s.render(w, r, status, name, texts.Of("site_blocks.title", "page", siteTitle(name, page), "site", site.Spec.Domain), view)
 }
 
 // siteTitle tells the pages of a site from each other in the tabs and the history of a browser. page
 // is that of the tab, and name the one that is shown.
-func siteTitle(name, page string) string {
+func siteTitle(name, page string) texts.Text {
 	switch name {
 	case "sites_cron_job":
-		return "Cron job"
+		return texts.Of("site_blocks.page_cron_job")
 	case "sites_cron_output":
-		return "Output of a cron job"
+		return texts.Of("site_blocks.page_cron_output")
 	case "sites_program":
-		return "Program"
+		return texts.Of("site_blocks.page_program")
 	}
 	for _, tab := range siteTabs {
 		if tab.Page == page {
 			return tab.Label
 		}
 	}
-	return "Site"
+	return texts.Of("site_blocks.page_site")
 }
 
 // versionOf returns the version of the site that the form of a request was made
@@ -687,10 +684,10 @@ func (s *server) describeState(ctx context.Context, site store.Site, state api.S
 			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. One of them brings it back with its files, databases, settings, cron jobs, programs and SSH keys.", backupTime(last))
 			view.Missing.Backups = true
 		}
-	case notTaken(ctx, site) != "":
-		view = serverState{Label: "Not taken over", Class: "status-orange", Text: notTaken(ctx, site)}
+	case notTaken(ctx, site) != nil:
+		view = serverState{Label: "Not taken over", Class: "status-orange", Text: texts.InEnglish(notTaken(ctx, site))}
 	case awaitsSettings(site):
-		view = serverState{Label: "Restored", Class: "status-orange", Text: withoutSettings(ctx, site.Spec.Domain)}
+		view = serverState{Label: "Restored", Class: "status-orange", Text: texts.InEnglish(withoutSettings(ctx, site.Spec.Domain))}
 	case len(state.Drift) > 0:
 		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
 	// Somebody may have deleted the site on the server and restored an older backup of it.
@@ -750,7 +747,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 type changedFiles struct {
 	Domain  ident.Domain
 	Files   []string
-	Problem string // why they are not known
+	Problem texts.Text // why they are not known
 }
 
 // changedByHand is a part of the pages whose forms apply a site. It names the files that
@@ -763,7 +760,7 @@ func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
 	view := changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}
 	if err != nil {
-		view.Problem = agentProblem(err)
+		view.Problem = aboutAgent(err)
 	}
 	return s.renderBlock(w, "sites_settings", "changed-by-hand", view)
 }
@@ -781,11 +778,11 @@ const busyNotice = "A job of this site has not ended yet, so nothing was saved. 
 
 type siteSettings struct {
 	Form        siteForm
-	Resend      bool   // the form can be sent again although a job runs
-	Locked      string // why the form cannot be used, see lockReason
-	DeleteError string // about the domain that confirms a deletion
-	Deletion    string // what it does
-	NamePattern string // of the domain that confirms a deletion, for the browser
+	Resend      bool       // the form can be sent again although a job runs
+	Locked      texts.Text // why the form cannot be used, see lockReason
+	DeleteError string     // about the domain that confirms a deletion
+	Deletion    string     // what it does
+	NamePattern string     // of the domain that confirms a deletion, for the browser
 }
 
 func (s *server) settingsOf(r *http.Request, site store.Site) siteSettings {
@@ -818,32 +815,32 @@ func (s *server) renderChangedSettings(w http.ResponseWriter, r *http.Request, t
 	return s.renderSettings(w, r, http.StatusConflict, site, notice, settings)
 }
 
-// lockReason says why a site can only be deleted, or returns "". Its deletion may
+// lockReason says why a site can only be deleted, or returns nil. Its deletion may
 // have begun and not finished, which only the agent knows. A deletion that was
 // refused at its start changes nothing.
-func (s *server) lockReason(ctx context.Context, site store.Site) string {
+func (s *server) lockReason(ctx context.Context, site store.Site) texts.Text {
 	if troubles, err := s.siteTroubles(ctx, site); err == nil && troubles[site.ID] != nil && troubles[site.ID].Missing {
 		// The agent looks again before it applies anything, see api.SiteApply.
-		return "The server does not have this site any more, so nothing about it can be changed. Its overview says how to have it back. You can also delete it here as well, or create it anew and empty."
+		return texts.Of("site_blocks.locked_missing", "overview", sitePathOf(site))
 	}
-	if reason := notTaken(ctx, site); reason != "" {
+	if reason := notTaken(ctx, site); reason != nil {
 		return reason
 	}
 	if awaitsSettings(site) {
 		return withoutSettings(ctx, site.Spec.Domain)
 	}
 	if site.Status() != store.SiteAttention {
-		return ""
+		return nil
 	}
 	deletion := site.Job.Op == api.OpSiteDelete
 	state, err := callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
 	switch {
 	case state.Deleting || deletion && state.Busy:
-		return "The deletion of this site has begun, so its settings cannot be changed any more. Delete it again to finish that."
+		return texts.Of("site_blocks.locked_deleting")
 	case err != nil && deletion:
-		return agentProblem(err) + " It is not known whether the deletion has begun, so the settings cannot be changed now."
+		return texts.Of("site_blocks.locked_not_known", "reason", aboutAgent(err))
 	}
-	return ""
+	return nil
 }
 
 // changedSite reads the form for the settings of a site. ok is false if it has answered.
@@ -858,7 +855,7 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 	case site.Status() == store.SiteWorking:
 		s.offerPHP(r.Context(), &form)
 		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, busyNotice, siteSettings{Form: form, Resend: true})
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		s.offerPHP(r.Context(), &form)
 		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, "", siteSettings{Form: form})
 	}
@@ -980,7 +977,7 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if versionOf(r) == site.Version() && s.lockReason(r.Context(), site) != "" {
+	if versionOf(r) == site.Version() && s.lockReason(r.Context(), site) != nil {
 		return s.renderSettings(w, r, http.StatusConflict, site, "", s.settingsOf(r, site))
 	}
 	title := "Apply the settings of " + site.Spec.Domain.String()

@@ -266,7 +266,7 @@ type backupsTab struct {
 	Choices  []option   // of backups to restore
 	What     string     // is to be restored
 	Error    texts.Text // about the backup or what is to be restored
-	Locked   string     // why the forms cannot be used, see lockReason
+	Locked   texts.Text // why the forms cannot be used, see lockReason
 	Restored *lastRestore
 	Runs     bool            // a backup or a restore that this page waits for
 	Missing  *missingRestore // instead of the forms if the server does not have the site
@@ -276,7 +276,8 @@ type backupsTab struct {
 type sitePlace struct {
 	Title texts.Text
 	statusLabel
-	Says []texts.Text // sentences
+	Says   []texts.Text // sentences
+	Beside []texts.Text // those of them that its word does not say
 }
 
 // siteInPlace says how a site is saved in a place, in the words of the page Backups. "Saved" is only true if nothing is
@@ -304,11 +305,12 @@ func (h *health) siteInPlace(p api.BackupPlace, now time.Time) sitePlace {
 	}
 	// What is wrong with the place, or with others there, if the states do not say it.
 	if own := itself(p); p.Own != nil && own.Error != "" && !own.Whole && (one.Error == "" || !strings.Contains(own.Error, one.Error)) {
-		row.Says = append(row.Says, texts.Of("sites_backups.other_problem", "reason", oneReason(own.Error)))
+		row.Beside = append(row.Beside, texts.Of("sites_backups.other_problem", "reason", oneReason(own.Error)))
 	}
 	if last := lastSaved(one); !p.CutOff.IsZero() && !p.CutOff.After(now) && (last.IsZero() || !last.Before(p.CutOff)) {
-		row.Says = append(row.Says, texts.Of("backups.was_cut_off", "time", p.CutOff))
+		row.Beside = append(row.Beside, texts.Of("backups.was_cut_off", "time", p.CutOff))
 	}
+	row.Says = append(row.Says, row.Beside...)
 	return row
 }
 
@@ -345,20 +347,11 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	if what := r.PostForm.Get("what"); what != "" {
 		tab.What = what
 	}
-	list, err := s.backupList(r.Context(), &site)
-	if err != nil {
-		tab.Unknown = texts.Of("sites_backups.not_listed", "why", aboutAgent(err))
-	}
-	tab.List, tab.Restored, tab.Backups = list, describeRestore(list), describeBackups(list.Snapshots)
-	tab.Kept, _ = keptWhere(list.Places)
-	tab.NoNext, tab.Next = timetable(list)
-	h := &health{Backups: &list}
-	for _, p := range list.Places {
-		tab.Places = append(tab.Places, h.siteInPlace(p, s.now()))
-	}
+	list, err := s.askBackups(r.Context(), site, &tab)
+	tab.Backups = describeBackups(list.Snapshots)
 	chosen := r.PostForm.Get("backup")
 	if err == nil && list.Ready && s.absent(r.Context(), site.Spec.Domain) {
-		tab.Missing, tab.Locked = restoreOf(site.Spec.Domain, &site, list, chosen, problem), ""
+		tab.Missing, tab.Locked = restoreOf(site.Spec.Domain, &site, list, chosen, problem), nil
 		if site.Status() == store.SiteAttention {
 			tab.Missing.leaveOut(site.Job)
 		}
@@ -368,6 +361,21 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 		tab.Choices = append(tab.Choices, option{b.Value(), b.label(), b.Value() == chosen || chosen == "" && i == 0})
 	}
 	return s.renderSite(w, r, status, "sites_backups", site, notice, tab)
+}
+
+// askBackups fills in how the backups of a site are, for the tab and for the overview.
+func (s *server) askBackups(ctx context.Context, site store.Site, tab *backupsTab) (list api.BackupList, err error) {
+	if list, err = s.backupList(ctx, &site); err != nil {
+		tab.Unknown = texts.Of("sites_backups.not_listed", "why", aboutAgent(err))
+	}
+	tab.List, tab.Restored = list, describeRestore(list)
+	tab.Kept, _ = keptWhere(list.Places)
+	tab.NoNext, tab.Next = timetable(list)
+	h := &health{Backups: &list}
+	for _, p := range list.Places {
+		tab.Places = append(tab.Places, h.siteInPlace(p, s.now()))
+	}
+	return list, err
 }
 
 func describeBackups(snaps []api.BackupSnapshot) (all []siteBackup) {
@@ -402,7 +410,7 @@ func (s *server) refuseBackupForm(w http.ResponseWriter, r *http.Request, site s
 		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), nil)
 	case site.Status() == store.SiteWorking:
 		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_done"), nil)
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, nil, nil)
 	}
 	return false, nil

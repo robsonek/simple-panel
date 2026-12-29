@@ -13,7 +13,7 @@
   {{template "copy" (args "id" "command-setup")}}
 </div>
 {{- end}}
-{{if $tab.Runs}}<div class="alert alert-info form-card" role="status">{{text "sites_backups.running"}}</div>{{end}}
+{{if $tab.Runs}}<div class="alert alert-info form-card" role="status">{{text "sites_backups.running"}} {{text "sites_backups.running_shows"}}</div>{{end}}
 {{if $tab.Missing}}{{template "restore-missing" $tab.Missing}}
 {{- else if $tab.List.Ready -}}
 <section class="card form-card mb-3" aria-labelledby="state-title">

@@ -48,7 +48,7 @@
     {{- end}}
     <form class="spread" method="post" action="/sites/{{.ID}}/tls/issue">
       <span>{{if not $tab.State.Checked.IsZero}}{{text "sites_tls.checked" "time" $tab.State.Checked}}{{else if $tab.Orders}}{{text "sites_tls.never_checked"}}{{end}}
-      {{- if $tab.Orders}} {{if $tab.Stalled}}{{text "sites_tls.stalled"}}{{else if $tab.State.Next.IsZero}}{{text "sites_tls.keeps_checking"}}{{else}}{{text "sites_tls.checks_later" "time" $tab.State.Next}}{{end}}{{end}}</span>
+      {{- if $tab.Orders}} {{if $tab.Stalled}}{{text "sites_tls.stalled"}} {{text "sites_tls.button_does"}}{{else if $tab.State.Next.IsZero}}{{text "sites_tls.keeps_checking"}}{{else}}{{text "sites_tls.checks_later" "time" $tab.State.Next}}{{end}}{{end}}</span>
       <button class="btn btn-sm"{{if $busy}} disabled{{end}}>{{text "sites_tls.check_now"}}</button>
     </form>
   </div>
