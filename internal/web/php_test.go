@@ -66,8 +66,8 @@ func (r response) element(id string) response {
 // WordPress asks for extensions that are not there.
 func TestThePHPPageNamesTheExtensions(t *testing.T) {
 	page := phpPanel(t).get("/php")
-	wantText(t, "PHP 8.5", page.element("php-8.5"), "2 extensions", "apcu Keeps data", "Also there: mysql and sqlite3.", "All others can only be installed on the server. How to do that")
-	wantText(t, "PHP 8.4", page.element("php-8.4"), "2 extensions", "imagick Installed Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there. Security holes are found in it again and again, so take care if a site accepts uploads.", "Also there: mysql.")
+	wantText(t, "PHP 8.5", page.element("php-8.5"), "2 extensions that are always there", "Installed Always there , with each version, and cannot be removed here: mysql and sqlite3. Can be added apcu Keeps data", "All others can only be installed on the server. How to do that")
+	wantText(t, "PHP 8.4", page.element("php-8.4"), "2 extensions: imagick and 1 that is always there : PHP 8.4 Installed imagick Installed Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there. Security holes are found in it again and again, so take care if a site accepts uploads. Remove : imagick, PHP 8.4 Always there , with each version, and cannot be removed here: mysql. Can be added apcu Keeps data")
 	if !strings.Contains(page.body, `href="/docs/php#extensions"`) {
 		t.Error("no way to those that the panel cannot add")
 	}
@@ -90,7 +90,7 @@ func TestPHPPage(t *testing.T) {
 	for v, want := range map[string][]string{
 		"8.1": {"PHP 8.1 Not supported any more No security fixes since 31 Dec 2025 , old.example Choose a newer version on the tab Settings of this site."},
 		"8.2": {"PHP 8.2 Support ends soon Security fixes end on 31 Dec 2026 , No sites", "Remove : PHP 8.2"},
-		"8.4": {"PHP 8.4 Security fixes until 31 Dec 2028 , a.example , b.example 2 extensions"},
+		"8.4": {"PHP 8.4 Security fixes until 31 Dec 2028 , a.example , b.example 2 extensions: imagick and 1 that is always there"},
 		"8.5": {"PHP 8.5 Security fixes until 31 Dec 2029 , No sites", "Remove : PHP 8.5"},
 		"8.3": {"PHP 8.3 Security fixes until 31 Dec 2027 , No sites Install : PHP 8.3"},
 		"7.4": {"PHP 7.4 No security fixes since 28 Nov 2022 , No sites Install : PHP 7.4"},
@@ -101,7 +101,7 @@ func TestPHPPage(t *testing.T) {
 			}
 		}
 	}
-	for v, not := range map[string]string{"8.4": "Remove : PHP", "8.1": "Remove : PHP", "8.5": "Install", "8.3": "Remove", "8.2": "Choose a newer"} {
+	for v, not := range map[string]string{"8.4": "Remove : PHP", "8.1": "Remove : PHP", "8.5": "Install :", "8.3": "Remove", "8.2": "Choose a newer"} {
 		if strings.Contains(page.row(v), not) {
 			t.Errorf("row of %s: %q has %q", v, page.row(v), not)
 		}
@@ -569,20 +569,20 @@ func TestWhatPeopleHaveToKnowAboutGhostscript(t *testing.T) {
 		if text := add().text(); !strings.Contains(text, tt.want) || strings.Contains(text, tt.not) {
 			t.Errorf("%v: %s", tt.there, text)
 		}
-		if row := p.get("/php").row("8.6"); strings.Contains(row, with) != tt.there || strings.Contains(row, "Warning: 1 extension") {
+		if row := p.get("/php").row("8.6"); strings.Contains(row, with) != tt.there || strings.Contains(row, "Warning: 1 extension: imagick") {
 			t.Errorf("%v: %s", tt.there, row)
 		}
 	}
 	p.mu.Lock()
 	list.Extensions["8.6"] = []string{"imagick"}
 	p.mu.Unlock()
-	wantText(t, "a version that has it", p.get("/php").element("php-8.6"), "Warning: 1 extension : PHP 8.6")
+	wantText(t, "a version that has it", p.get("/php").element("php-8.6"), "Warning: 1 extension: imagick : PHP 8.6")
 	p.mu.Lock()
 	list.Ghostscript, list.GhostscriptKnown = false, false
 	p.mu.Unlock()
 	const unknown = "It is not known whether Ghostscript is on this server. If it is, ImageMagick runs it"
 	row := p.get("/php").row("8.6")
-	if question := add().text(); !strings.Contains(question, unknown) || strings.Contains(question, without) || !strings.Contains(row, "Warning: 1 extension") || !strings.Contains(row, unknown) {
+	if question := add().text(); !strings.Contains(question, unknown) || strings.Contains(question, without) || !strings.Contains(row, "Warning: 1 extension: imagick") || !strings.Contains(row, unknown) {
 		t.Errorf("not known: %s, %s", question, row)
 	}
 	// It is about no other extension.

@@ -85,10 +85,10 @@ func TestWhatIsWrongWithPHPIsSaid(t *testing.T) {
 			{func(l *api.PHPList) { l.Outdated["8.4"] = []string{"a.example"} }, "Warning: Not all sites with PHP 8.4 use its extensions yet: a.example. Restart their PHP on the page Server"},
 		},
 		"GhostscriptKnown": {
-			{func(l *api.PHPList) { l.GhostscriptKnown, l.Extensions["8.4"] = false, []string{"imagick"} }, "Warning: 1 extension : PHP 8.4"},
+			{func(l *api.PHPList) { l.GhostscriptKnown, l.Extensions["8.4"] = false, []string{"imagick"} }, "Warning: 1 extension: imagick : PHP 8.4"},
 		},
 		"Ghostscript": {
-			{func(l *api.PHPList) { l.Ghostscript, l.Extensions["8.4"] = true, []string{"imagick"} }, "Warning: 1 extension : PHP 8.4"},
+			{func(l *api.PHPList) { l.Ghostscript, l.Extensions["8.4"] = true, []string{"imagick"} }, "Warning: 1 extension: imagick : PHP 8.4"},
 		},
 	} {
 		for _, one := range bad {
@@ -159,12 +159,17 @@ func TestAllStatesOfAVersionTogether(t *testing.T) {
 				if row.Replace != (used && support != "") || (len(row.Outdated) > 0) != (job == nil) || row.Unknown {
 					t.Errorf("%s: %+v", state, row)
 				}
-				for _, one := range row.Extensions {
-					if one.Fixed != (job != nil || broken) || one.There != (one.Name == "soap") {
-						t.Errorf("%s: %+v", state, one)
-					}
+				if row.Fixed != (there && (job != nil || broken)) {
+					t.Errorf("%s: %+v", state, row)
 				}
-				if there && (row.Count() != 2 || len(row.Extensions) != len(ident.PHPExtensions()) || !slices.Equal(row.Others, []string{"mysql"})) || !there && row.Count() != 0 {
+				var present, missing []string
+				for _, one := range row.Present {
+					present = append(present, one.Name)
+				}
+				for _, one := range row.Missing {
+					missing = append(missing, one.Name)
+				}
+				if there && (strings.Join(present, " ") != "soap" || strings.Join(missing, " ") != "apcu gmp imagick ldap mongodb pgsql" || !slices.Equal(row.Always, []string{"mysql"})) || !there && len(present)+len(missing)+len(row.Always) != 0 {
 					t.Errorf("%s: %+v", state, row)
 				}
 			}
@@ -245,19 +250,73 @@ func TestThePagePHPFollowsAJob(t *testing.T) {
 	}
 }
 
+// What is installed comes first, the worst of it on top, and the line that unfolds the list counts it.
+func TestTheExtensionsThatAreInstalled(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	about := func(op, extension string, status store.JobStatus) *phpJob {
+		return &phpJob{Job: store.Job{Status: status, NewJob: store.NewJob{Op: op}}, Version: "8.4", Extension: extension}
+	}
+	const green, blue = "status-green", "status-blue"
+	for name, tt := range map[string]struct {
+		has         []string
+		ghostscript bool
+		job         *phpJob
+		summary     string
+		present     []string // with its label
+	}{
+		"nothing added":        {[]string{"curl", "mysql"}, false, nil, "2 extensions that are always there", nil},
+		"one of those":         {[]string{"mysql"}, false, nil, "1 extension that is always there", nil},
+		"one":                  {[]string{"curl", "imagick", "mysql"}, false, nil, "3 extensions: imagick and 2 that are always there", []string{"imagick Installed " + green}},
+		"three":                {[]string{"apcu", "curl", "gmp", "soap"}, false, nil, "4 extensions: apcu, gmp, soap and 1 that is always there", []string{"apcu Installed " + green, "gmp Installed " + green, "soap Installed " + green}},
+		"five":                 {[]string{"apcu", "curl", "gmp", "ldap", "soap", "yaml"}, false, nil, "6 extensions: apcu, gmp, ldap, 2 more and 1 that is always there", []string{"apcu Installed " + green, "gmp Installed " + green, "ldap Installed " + green, "soap Installed " + green}},
+		"by hand":              {[]string{"curl", "yaml"}, false, nil, "2 extensions: yaml and 1 that is always there", nil},
+		"none that is usual":   {[]string{"soap"}, false, nil, "1 extension: soap", []string{"soap Installed " + green}},
+		"a dangerous one":      {[]string{"apcu", "imagick"}, true, nil, "2 extensions: imagick and apcu", []string{"imagick Installed " + green, "apcu Installed " + green}},
+		"one waits":            {[]string{"apcu", "curl"}, false, about(api.OpPHPExtensionAdd, "soap", store.JobQueued), "2 extensions: apcu and 1 that is always there", []string{"soap Waits to be added " + blue, "apcu Installed " + green}},
+		"one comes":            {[]string{"apcu", "curl"}, true, about(api.OpPHPExtensionAdd, "imagick", store.JobRunning), "2 extensions: apcu and 1 that is always there", []string{"imagick Installing " + blue, "apcu Installed " + green}},
+		"one waits to go":      {[]string{"apcu", "gmp"}, false, about(api.OpPHPExtensionRemove, "gmp", store.JobQueued), "2 extensions: gmp and apcu", []string{"gmp Waits to be removed " + blue, "apcu Installed " + green}},
+		"one goes":             {[]string{"apcu", "gmp"}, false, about(api.OpPHPExtensionRemove, "gmp", store.JobRunning), "2 extensions: gmp and apcu", []string{"gmp Removing " + blue, "apcu Installed " + green}},
+		"another version of a": {[]string{"apcu"}, false, about(api.OpPHPInstall, "", store.JobRunning), "1 extension: apcu", []string{"apcu Installed " + green}},
+	} {
+		row := phpRowOf(version("8.4"), api.PHPList{Versions: []ident.PHPVersion{version("8.4")}, Extensions: map[string][]string{"8.4": tt.has}, Ghostscript: tt.ghostscript, GhostscriptKnown: true}, nil, tt.job, now)
+		var present []string
+		for _, one := range row.Present {
+			present = append(present, one.Name+" "+texts.InEnglish(one.State.Label)+" "+one.State.Class)
+		}
+		if summary := texts.InEnglish(row.Summary()); summary != tt.summary || !slices.Equal(present, tt.present) || len(row.Present)+len(row.Missing) != len(ident.PHPExtensions()) {
+			t.Errorf("%s: %q, %q", name, summary, present)
+		}
+		for _, one := range row.Missing {
+			if one.State.Label != nil {
+				t.Errorf("%s: %s has a label", name, one.Name)
+			}
+		}
+	}
+	// On the page, with one from the server and a job that is about one.
+	list := fullPHP()
+	list.Extensions["8.5"] = []string{"apcu", "curl", "yaml"}
+	p := phpServer(t, list)
+	const byHand = "Also installed , and only to be changed on the server: yaml. Always there , with each version, and cannot be removed here: curl."
+	wantText(t, "the page", p.get("/php").element("extensions-8.5"), "3 extensions: apcu, yaml and 1 that is always there : PHP 8.5 Installed apcu Installed Keeps data", "Remove : apcu, PHP 8.5 "+byHand+" Can be added gmp Calculates")
+	p.confirm(p.post("/php/extensions/add", "php", "8.5", "extension", "soap"))
+	if row := p.get("/php").element("extensions-8.5"); !strings.Contains(row.text(), "Installed soap Waits to be added Talks to web services") || !strings.Contains(row.text(), byHand+" Not installed gmp") || strings.Contains(row.body, "<form") {
+		t.Errorf("while a job waits: %s", row.text())
+	}
+}
+
 func TestManySitesOfAVersion(t *testing.T) {
 	list := fullPHP()
 	p := phpServer(t, list)
 	for i := range 6 {
 		if i == 5 {
-			if text := p.get("/php").element("php-8.4").outsideFolds(); !strings.Contains(text, ", a.example , b.example , c.example , d.example , e.example 1 extension") {
+			if text := p.get("/php").element("php-8.4").outsideFolds(); !strings.Contains(text, ", a.example , b.example , c.example , d.example , e.example 1 extension that is always there") {
 				t.Errorf("five: %s", text)
 			}
 		}
 		p.activeSite(string(rune('a'+i))+".example", "php", "8.4")
 	}
 	row := p.get("/php").element("php-8.4")
-	if text := row.outsideFolds(); !strings.Contains(text, "Security fixes until 31 Dec 2028 6 sites 1 extension") || !strings.Contains(row.text(), "f.example") || !strings.Contains(row.body, `<a href="/sites/6">f.example</a>`) {
+	if text := row.outsideFolds(); !strings.Contains(text, "Security fixes until 31 Dec 2028 6 sites 1 extension that is always there") || !strings.Contains(row.text(), "f.example") || !strings.Contains(row.body, `<a href="/sites/6">f.example</a>`) {
 		t.Errorf("six: %s", row.body)
 	}
 	p.mu.Lock()

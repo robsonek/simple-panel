@@ -20,7 +20,8 @@ import (
 // phpJob is a job about PHP that has not ended.
 type phpJob struct {
 	store.Job
-	Version string
+	Version   string
+	Extension string // that it adds or removes, or ""
 }
 
 // phpOps are the operations that the page PHP starts.
@@ -34,11 +35,17 @@ func (s *server) pendingPHP(r *http.Request) ([]phpJob, error) {
 	}
 	pending := make([]phpJob, len(jobs))
 	for i, job := range jobs {
-		var ref api.PHPRef // all of them have it
+		var ref struct {
+			Version   ident.PHPVersion // all of them have it
+			Extension *ident.PHPExtension
+		}
 		if err := json.Unmarshal(job.Payload, &ref); err != nil {
 			return nil, fmt.Errorf("job %d: %w", job.ID, err)
 		}
-		pending[i] = phpJob{job, ref.Version.String()}
+		pending[i] = phpJob{Job: job, Version: ref.Version.String()}
+		if ref.Extension != nil {
+			pending[i].Extension = ref.Extension.String()
+		}
 	}
 	return pending, nil
 }
@@ -88,9 +95,12 @@ type phpRow struct {
 	Broken   bool       // that button repairs it, or it installs it
 	Outdated []string   // sites that do not use all of its extensions yet
 
-	Extensions []phpExtension // that the panel can add or remove
-	Others     []string       // extensions that somebody else has installed, or that come with it
-	Unknown    bool           // it is not known which it has
+	Present  []phpExtension // that the panel can remove, or is adding right now, what needs somebody first
+	Always   []string       // extensions that come with each version
+	ByOthers []string       // that somebody has installed on the server
+	Missing  []phpExtension // that the panel can add
+	Fixed    bool           // none of this can be changed now
+	Unknown  bool           // it is not known which it has
 
 	Install, Remove bool // there is a button for it in the row
 }
@@ -102,26 +112,42 @@ type phpExtension struct {
 	Risk  texts.Text // what is dangerous about it on every server, or nil
 	Note  texts.Text // the same on this one
 	There bool
-	Fixed bool // it cannot be changed now
+	State statusLabel // of one that is present
 }
 
 // Careful reports whether one that is there is dangerous on this server.
 func (r phpRow) Careful() bool {
-	return slices.ContainsFunc(r.Extensions, func(e phpExtension) bool { return e.There && e.Note != nil })
+	return slices.ContainsFunc(r.Present, func(e phpExtension) bool { return e.There && e.Note != nil })
 }
 
 // Many reports whether the sites are folded.
 func (r phpRow) Many() bool { return len(r.Sites) > mostSites }
 
-// Count is how many extensions the version has.
-func (r phpRow) Count() int {
-	n := len(r.Others)
-	for _, e := range r.Extensions {
+// mostExtensions is how many of those that were added the line names that unfolds the list.
+const mostExtensions = 3
+
+// Summary is that line: how many there are, which of them were added, and how many each version has.
+func (r phpRow) Summary() texts.Text {
+	var added []texts.Text
+	for _, e := range r.Present {
 		if e.There {
-			n++
+			added = append(added, texts.Verbatim(e.Name))
 		}
 	}
-	return n
+	for _, name := range r.ByOthers {
+		added = append(added, texts.Verbatim(name))
+	}
+	all, always := len(added)+len(r.Always), len(r.Always)
+	if len(added) == 0 {
+		return texts.Of("php.only_always", "n", always)
+	}
+	if more := len(added) - mostExtensions; more > 0 {
+		added = append(added[:mostExtensions], texts.Of("php.more_added", "n", more))
+	}
+	if always > 0 {
+		added = append(added, texts.Of("php.always_there", "n", always))
+	}
+	return texts.Of("php.extensions", "n", all, "names", added)
 }
 
 type phpPage struct {
@@ -178,24 +204,58 @@ func phpRowOf(v ident.PHPVersion, list api.PHPList, sites []store.Site, job *php
 		return row
 	}
 	has := list.Extensions[row.Version]
-	row.Unknown = has == nil
+	row.Unknown, row.Fixed = has == nil, job != nil || broken
 	for _, one := range ident.PHPExtensions() {
 		name := one.String()
-		extension := phpExtension{Name: name, For: aboutExtension[name], There: slices.Contains(has, name), Fixed: job != nil || broken}
+		extension := phpExtension{Name: name, For: aboutExtension[name], There: slices.Contains(has, name)}
 		if name == riskyExtension {
 			extension.Risk = texts.Of("php.holes")
 			if list.Ghostscript || !list.GhostscriptKnown {
 				extension.Note = aboutPDF(list)
 			}
 		}
-		row.Extensions = append(row.Extensions, extension)
+		switch {
+		case job != nil && job.Extension == name:
+			extension.State = statusLabel{doingExtension(*job), busy}
+		case extension.There:
+			extension.State = statusLabel{texts.Of("php.is_there"), "status-green"}
+		default:
+			row.Missing = append(row.Missing, extension)
+			continue
+		}
+		row.Present = append(row.Present, extension)
 	}
+	needs := func(e phpExtension) int { // the worst first
+		switch {
+		case e.There && e.Note != nil:
+			return 0
+		case job != nil && job.Extension == e.Name:
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(row.Present, func(x, y phpExtension) int { return needs(x) - needs(y) })
 	for _, name := range has {
-		if _, err := ident.ParsePHPExtension(name); err != nil {
-			row.Others = append(row.Others, name)
+		if ident.ComesWithPHP(name) {
+			row.Always = append(row.Always, name)
+		} else if _, err := ident.ParsePHPExtension(name); err != nil {
+			row.ByOthers = append(row.ByOthers, name)
 		}
 	}
 	return row
+}
+
+// doingExtension says what a job does with the extension that it is about.
+func doingExtension(job phpJob) texts.Text {
+	switch {
+	case job.Status == store.JobQueued && job.Op == api.OpPHPExtensionRemove:
+		return texts.Of("php.waits_to_go")
+	case job.Status == store.JobQueued:
+		return texts.Of("php.waits_to_come")
+	case job.Op == api.OpPHPExtensionRemove:
+		return texts.Of("php.removing")
+	}
+	return texts.Of("php.installing")
 }
 
 // doingPHP says what a job does with a version that has not ended.
