@@ -487,12 +487,15 @@ func TestEnsureRepoInstallsGnupg(t *testing.T) {
 // A package says at its beginning when it was built. No more than that is downloaded.
 func TestBuilt(t *testing.T) {
 	const start = "!<arch>\ndebian-binary   1798395005  0     0     100644  4         `\n2.0\n"
-	content, asked := start, ""
+	content, asked, ranges := start, "", true
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked = r.URL.Path + " " + r.Header.Get("Range")
 		if content == "" {
 			http.NotFound(w, r)
 			return
+		}
+		if !ranges {
+			r.Header.Del("Range")
 		}
 		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(content+strings.Repeat("x", 5000)))
 	}))
@@ -508,9 +511,11 @@ func TestBuilt(t *testing.T) {
 	t.Cleanup(func() { fetchStart = old })
 	repo := Repo{URI: server.URL + "/php/"}
 	const file = "pool/main/p/php7.4/php7.4-common_7.4.33-44+debsuryorg13.1+1_amd64.deb"
-	built, err := repo.Built(t.Context(), Candidate{File: file})
-	if err != nil || !built.Equal(time.Date(2026, 12, 27, 18, 10, 5, 0, time.UTC)) || asked != "/php/"+file+" bytes=0-67" {
-		t.Errorf("%v, %v, asked for %q", built, err, asked)
+	for _, ranges = range []bool{true, false} { // some servers send all of it
+		built, err := repo.Built(t.Context(), Candidate{File: file})
+		if err != nil || !built.Equal(time.Date(2026, 12, 27, 18, 10, 5, 0, time.UTC)) || asked != "/php/"+file+" bytes=0-67" {
+			t.Errorf("ranges %t: %v, %v, asked for %q", ranges, built, err, asked)
+		}
 	}
 	for _, content = range []string{"", "<html>", strings.Replace(start, "1798395005", "yesterday ", 1), "!<arch>\n"} {
 		if built, err := repo.Built(t.Context(), Candidate{File: file}); err == nil {

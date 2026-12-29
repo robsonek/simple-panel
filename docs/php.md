@@ -10,7 +10,7 @@ Several versions of PHP can be installed next to each other, and each site uses 
 
 The page **PHP** and the tab **PHP** of a site say until when PHP itself supports a version, as [php.net](https://www.php.net/supported-versions.php) does. After that it is at its **End of life**. Take the newest version that your application supports. The panel warns about a site whose version is at its end of life.
 
-The packages of such a version can still be new: their maintainer, [packages.sury.org](https://packages.sury.org/php/), carries security fixes over to them from newer versions, but promises nothing. The page **PHP** says from which day the package of each version is, if that is known. So take a newer version as soon as your site allows it, and do not hurry because of the date alone.
+The packages of such a version can still be new: their maintainer, [packages.sury.org](https://packages.sury.org/php/), carries security fixes over to them from newer versions, but promises nothing. The page **PHP** says from which day the package of each version is, if that is known. That is the day on which it was built, and a new day does not have to mean a new fix. So take a newer version as soon as your site allows it, and do not hurry because of the date alone.
 
 Cron jobs, programs and SSH sessions use the version of the site, too.
 

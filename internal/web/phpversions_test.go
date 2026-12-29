@@ -400,6 +400,23 @@ func TestTheWaysOfThePagePHP(t *testing.T) {
 	}
 }
 
+// The sentence about the maintainer of the packages is for a server that has some of these versions to offer. One without the
+// repository of PHP has none.
+func TestWhoCarriesFixesOverIsOnlySaidWithSuchPackages(t *testing.T) {
+	const says = "The maintainer of the packages still carries security fixes over"
+	list := fullPHP()
+	p := phpServer(t, list)
+	for v, want := range map[string]bool{"8.4": false, "8.3": false, "7.4": true} {
+		p.mu.Lock()
+		list.Packages = map[string]api.PHPPackage{v: {Version: v + ".9"}}
+		p.mu.Unlock()
+		text := p.get("/php").text()
+		if strings.Contains(text, says) != want || !strings.Contains(text, "PHP itself no longer supports them.") || !strings.Contains(text, v+".9") {
+			t.Errorf("with a package of %s: %q", v, text)
+		}
+	}
+}
+
 // lastID is that of the newest job.
 func (p *panel) lastID() int64 {
 	p.t.Helper()

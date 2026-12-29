@@ -35,8 +35,15 @@ type phpBuild struct {
 }
 
 // noteBuilds remembers what of PHP apt would install, and since when that is there. It belongs to the look for updates, so that no
-// page waits for the repository. Each package is only asked about once. What cannot be found out is no trouble of anybody.
-func (a *Agent) noteBuilds(ctx context.Context) error {
+// page and no installation waits for the repository. Each package is only asked about once. What cannot be found out is no trouble
+// of anybody.
+func (a *Agent) noteBuilds(ctx context.Context) {
+	if err := a.findBuilds(ctx); err != nil {
+		slog.Info("it is not known when all packages of PHP were built", "error", err)
+	}
+}
+
+func (a *Agent) findBuilds(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, phpBuildsLimit)
 	defer cancel()
 	record, err := a.loadUpdates()
@@ -51,19 +58,25 @@ func (a *Agent) noteBuilds(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Somebody who has left the repository, or has another one in its place, does not want it to be asked.
+	altered, err := a.packages.altered(apt.Sury)
+	if err != nil {
+		return err
+	}
 	builds, failed := map[string]phpBuild{}, []error(nil)
 	for _, v := range ident.PHPVersions() {
 		c, ok := found[commonPackage(v)]
 		if !ok {
 			continue
 		}
-		build := phpBuild{Version: c.Version}
-		if known := record.PHP[v.String()]; known.Version == c.Version && !known.Built.IsZero() {
-			build = known
-		} else if built, err := a.packages.built(ctx, c); err != nil {
-			failed = append(failed, err)
-		} else {
-			build.Built = built
+		build := record.PHP[v.String()]
+		if build.Version != c.Version {
+			build = phpBuild{Version: c.Version}
+		}
+		if build.Built.IsZero() && altered == "" {
+			if build.Built, err = a.packages.built(ctx, c); err != nil {
+				failed = append(failed, err)
+			}
 		}
 		builds[v.String()] = build
 	}
@@ -91,7 +104,7 @@ func (a *Agent) phpPackages(ctx context.Context, installed []ident.PHPVersion) m
 				slog.Info("it is not known when a package was built", "package", name, "error", err)
 			}
 		}
-		if p.Built.After(a.now()) || p.Built.Before(oldestBuild) {
+		if p.Built.After(a.now()) {
 			p.Built = time.Time{}
 		}
 		if p.Version != "" {
@@ -100,9 +113,6 @@ func (a *Agent) phpPackages(ctx context.Context, installed []ident.PHPVersion) m
 	}
 	return packages
 }
-
-// oldestBuild is long before the first package of any of these versions.
-var oldestBuild = time.Date(2019, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // lastEntry returns the time of the newest entry of the changelog of an installed package. Somebody can have told dpkg to leave
 // such files out.

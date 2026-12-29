@@ -10,7 +10,7 @@ Obok siebie może być zainstalowanych kilka wersji PHP, a każda witryna używa
 
 Strona **PHP** i zakładka **PHP** witryny mówią, do kiedy twórcy PHP wspierają wersję, tak jak [php.net](https://www.php.net/supported-versions.php). Potem jest to **Koniec wsparcia (End of life)**. Wybierz najnowszą wersję, którą obsługuje Twoja aplikacja. Panel ostrzega przed witryną, której wersja jest już po końcu wsparcia.
 
-Pakiety takiej wersji mogą być mimo to nowe: ich opiekun, [packages.sury.org](https://packages.sury.org/php/), przenosi do nich poprawki bezpieczeństwa z nowszych wersji, ale niczego nie obiecuje. Strona **PHP** mówi, z którego dnia jest pakiet każdej wersji, jeśli to wiadomo. Zmień więc wersję na nowszą, gdy tylko witryna na to pozwoli, ale nie spiesz się z powodu samej daty.
+Pakiety takiej wersji mogą być mimo to nowe: ich opiekun, [packages.sury.org](https://packages.sury.org/php/), przenosi do nich poprawki bezpieczeństwa z nowszych wersji, ale niczego nie obiecuje. Strona **PHP** mówi, z którego dnia jest pakiet każdej wersji, jeśli to wiadomo. To dzień, w którym pakiet zbudowano, a nowy dzień nie musi oznaczać nowej poprawki. Zmień więc wersję na nowszą, gdy tylko witryna na to pozwoli, ale nie spiesz się z powodu samej daty.
 
 Zadania crona, programy i sesje SSH też używają wersji tej witryny.
 

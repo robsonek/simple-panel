@@ -70,7 +70,7 @@
     "links": "#if-php-84-is-not-installed recovery.md#reading-a-backup-without-the-panel"
   },
   "php.md": {
-    "english": "e3008a9fdc9b14ab081c628fe1df5e931ac0efea",
+    "english": "c776ffc2abbdec1fab670f1c19307d56bb3f10a8",
     "anchors": "php changing-the-version-of-a-site limits-of-a-site extensions mails if-php-cannot-be-updated",
     "links": "#extensions logs.md php-without-sury.md programs.md redis.md"
   },

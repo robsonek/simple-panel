@@ -3,9 +3,11 @@ package agent
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"maps"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -87,8 +89,45 @@ func TestTheDayOfEachPackageOfPHP(t *testing.T) {
 			t.Errorf("%s: %+v", what, got)
 		}
 	}
+	// Whoever has left the repository does not want it to be asked. What is known stays.
+	s.altered["sury"], s.built["74b"] = "/etc/apt/sources.list.d/simple-panel-sury.sources", old
+	s.found["php8.6-common"] = apt.Candidate{Version: "8.6.2-1", File: "862"}
+	look()
+	same("another repository", map[string]api.PHPPackage{"7.4": {Version: "7.4.33"}, "8.4": {Version: "8.4.28"}, "8.6": {Version: "8.6.2"}})
+	delete(s.altered, "sury")
+	// Somebody waits for an installation of updates, so that does not ask either.
+	s.askedAbout = nil
+	if _, err := s.install(updateA, "nginx"); err != nil || len(s.askedAbout) > 0 {
+		t.Errorf("an installation has asked about %q, %v", s.askedAbout, err)
+	}
+	if err := s.changeUpdates(func(record *updatesRecord) { record.Tried = time.Time{} }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.tendUpdates(t.Context()); err != nil || !slices.Equal(s.askedAbout, []string{"862"}) {
+		t.Errorf("the look by itself has asked about %q, %v", s.askedAbout, err)
+	}
 	// Without the repository nothing is known of what can be installed.
 	s.found = nil
 	look()
 	same("without the repository", map[string]api.PHPPackage{"8.4": {Version: "8.4.28"}})
+}
+
+// A repository that does not answer holds a look up once, and not once for each version.
+func TestARepositoryThatDoesNotSayTheDays(t *testing.T) {
+	s := newUpdates(t)
+	s.found = map[string]apt.Candidate{"php7.4-common": {Version: "7.4.33-1", File: "74"}, "php8.2-common": {Version: "8.2.37-1", File: "82"}}
+	synctest.Test(t, func(t *testing.T) {
+		s.packages.built = func(ctx context.Context, _ apt.Candidate) (time.Time, error) {
+			<-ctx.Done()
+			return time.Time{}, ctx.Err()
+		}
+		began := time.Now()
+		s.noteBuilds(t.Context())
+		if took := time.Since(began); took != phpBuildsLimit {
+			t.Errorf("it took %s", took)
+		}
+	})
+	if record, err := s.loadUpdates(); err != nil || record.PHP["7.4"].Version != "7.4.33-1" || record.PHP["8.2"].Version != "8.2.37-1" {
+		t.Errorf("%+v, %v", record.PHP, err)
+	}
 }

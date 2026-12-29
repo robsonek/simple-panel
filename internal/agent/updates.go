@@ -242,6 +242,8 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 			slog.Info("looking for updates later, because another program reads the lists of packages")
 		} else if err != nil {
 			return err
+		} else {
+			a.noteBuilds(ctx)
 		}
 	}
 	// So that the first page after a change does not wait for apt.
@@ -291,6 +293,7 @@ func (a *Agent) lookForUpdates(ctx context.Context, _ struct{}, p rpc.Progress) 
 	} else if err != nil {
 		return none, err
 	}
+	a.noteBuilds(ctx)
 	record, err := a.loadUpdates()
 	if err != nil {
 		return none, err
@@ -393,7 +396,7 @@ func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo) error {
 	if err != nil {
 		problems = []apt.Problem{{Message: tail(err.Error())}}
 	}
-	err = a.changeUpdates(func(record *updatesRecord) {
+	return a.changeUpdates(func(record *updatesRecord) {
 		record.Tried, record.Problems = a.now().UTC(), nil
 		for _, problem := range problems {
 			slog.Warn("a list of packages cannot be read", "source", problem.Source, "reason", problem.Message)
@@ -403,13 +406,6 @@ func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo) error {
 			record.Refreshed = record.Tried
 		}
 	})
-	if err != nil {
-		return err
-	}
-	if err := a.noteBuilds(ctx); err != nil {
-		slog.Info("it is not known when all packages of PHP were built", "error", err)
-	}
-	return ctx.Err()
 }
 
 func (a *Agent) loadUpdates() (record updatesRecord, err error) {
