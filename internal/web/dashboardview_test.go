@@ -533,10 +533,10 @@ func TestTheWaysFromTheDashboard(t *testing.T) {
 
 // The page in a language that has only files, in all the states that it has words for.
 func TestTheDashboardInAnotherLanguage(t *testing.T) {
-	other := anotherLanguage(t)
+	pages := loadPages(loadStatic(), anotherLanguage(t)) // for all states: the templates take a lot of memory
 	look := func(state string, p *serverPanel, values ...string) {
 		t.Helper()
-		p.pages = loadPages(p.static, other)
+		p.pages = pages
 		h, err := p.pageHealth(t.Context())
 		if err != nil {
 			t.Fatal(err)
