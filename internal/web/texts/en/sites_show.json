@@ -76,7 +76,6 @@
   "size_not_known": "{reason} So it is not known how much the site takes.",
 
   "addresses": "Addresses",
-  "without_encryption": "without encryption",
   "more_names": {"one": "{n} more name", "other": "{n} more names"},
   "details": "Details",
   "requested": "These settings were requested. The server may still use earlier ones.",
