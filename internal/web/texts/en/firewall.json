@@ -161,6 +161,7 @@
   "ask_may_come": "Rules of your list that the server lacks come with it. Which ones is not known now.",
   "ask_also_opens": "The server does not have these rules of your list as they should be, and gets them as well: {ports}.",
   "ask_also_unlimited": "Somebody has limited on the server how often one can connect. This takes that limit away: {ports}.",
+  "ask_lifts_limit": "Somebody has limited on the server how often one can connect by a rule that goes: {ports}. Because of what else lets them in, some may connect as often as they like afterwards.",
   "ask_also_closes": "An earlier change was to delete these rules, and this does it as well: {ports}.",
   "ask_refused": "The server refuses these rules of your list, so the job ends with an error, after everything else: {ports}.",
   "ask_apply_none": "This server has no firewall, so no rule can be applied, and everybody reaches every port. This installs one: sudo simple-panel setup",

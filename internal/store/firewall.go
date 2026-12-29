@@ -77,9 +77,11 @@ func (s *Store) Firewall(ctx context.Context) (FirewallRules, error) {
 // now, the error is ErrFirewallChanged and nothing happens. The error can also be
 // ErrFirewallRuleExists and ErrTooManyFirewallRules.
 //
+// kept are the rules that the job must not add or rid of a limit, see api.FirewallApply.
+//
 // Like the methods below it does not start the job: see jobs.Queue.Wake.
-func (s *Store) AddFirewallRule(ctx context.Context, version int64, rule api.FirewallRule, title string, actorID int64, now time.Time) (int64, error) {
-	return s.changeFirewall(ctx, version, title, actorID, now, func(tx *sql.Tx) ([]api.FirewallRule, error) {
+func (s *Store) AddFirewallRule(ctx context.Context, version int64, rule api.FirewallRule, kept []api.FirewallRule, title string, actorID int64, now time.Time) (int64, error) {
+	return s.changeFirewall(ctx, version, kept, title, actorID, now, func(tx *sql.Tx) ([]api.FirewallRule, error) {
 		rules, err := firewallRules(ctx, tx)
 		if err != nil {
 			return nil, err
@@ -103,8 +105,8 @@ func (s *Store) AddFirewallRule(ctx context.Context, version int64, rule api.Fir
 }
 
 // DeleteFirewallRule removes a rule, or returns ErrNotFound. See AddFirewallRule.
-func (s *Store) DeleteFirewallRule(ctx context.Context, version, id int64, title string, actorID int64, now time.Time) (int64, error) {
-	return s.changeFirewall(ctx, version, title, actorID, now, func(tx *sql.Tx) ([]api.FirewallRule, error) {
+func (s *Store) DeleteFirewallRule(ctx context.Context, version, id int64, kept []api.FirewallRule, title string, actorID int64, now time.Time) (int64, error) {
+	return s.changeFirewall(ctx, version, kept, title, actorID, now, func(tx *sql.Tx) ([]api.FirewallRule, error) {
 		rules, err := firewallRules(ctx, tx)
 		if err != nil {
 			return nil, err
@@ -120,11 +122,11 @@ func (s *Store) DeleteFirewallRule(ctx context.Context, version, id int64, title
 
 // ApplyFirewall adds a job that applies the rules as they are, and deletes others that the
 // panel has made if they are in remove. See AddFirewallRule.
-func (s *Store) ApplyFirewall(ctx context.Context, version int64, remove []api.FirewallRule, title string, actorID int64, now time.Time) (int64, error) {
-	return s.changeFirewall(ctx, version, title, actorID, now, func(*sql.Tx) ([]api.FirewallRule, error) { return remove, nil })
+func (s *Store) ApplyFirewall(ctx context.Context, version int64, remove, kept []api.FirewallRule, title string, actorID int64, now time.Time) (int64, error) {
+	return s.changeFirewall(ctx, version, kept, title, actorID, now, func(*sql.Tx) ([]api.FirewallRule, error) { return remove, nil })
 }
 
-func (s *Store) changeFirewall(ctx context.Context, version int64, title string, actorID int64, now time.Time, change func(*sql.Tx) (remove []api.FirewallRule, err error)) (int64, error) {
+func (s *Store) changeFirewall(ctx context.Context, version int64, kept []api.FirewallRule, title string, actorID int64, now time.Time, change func(*sql.Tx) (remove []api.FirewallRule, err error)) (int64, error) {
 	var applying int64
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		last, err := lastFirewallJob(ctx, tx)
@@ -146,7 +148,7 @@ func (s *Store) changeFirewall(ctx context.Context, version int64, title string,
 		if err != nil {
 			return err
 		}
-		req := api.FirewallApply{Remove: append([]api.FirewallRule{}, remove...)}
+		req := api.FirewallApply{Remove: append([]api.FirewallRule{}, remove...), Kept: kept}
 		for _, rule := range pending {
 			if !slices.ContainsFunc(remove, rule.Same) {
 				req.Remove = append(req.Remove, rule)
