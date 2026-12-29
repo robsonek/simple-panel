@@ -267,7 +267,7 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 		}
 		p.finish(store.JobSucceeded, "")
 	}
-	p.cron = api.CronStatus{Zone: "UTC", Jobs: []api.CronJobStatus{{ID: job.ID, Last: &api.CronRun{Start: hour(-1), End: hour(-1).Add(3 * time.Second)}, Next: hour(1), Enabled: true, Command: job.Command}}}
+	p.cron = api.CronStatus{Zone: "UTC", Jobs: []api.CronJobStatus{{ID: job.ID, Last: &api.CronRun{Start: hour(-1), End: hour(-1).Add(3 * time.Second)}, Next: hour(1), Enabled: true, Command: job.Command, Looked: true}}}
 	p.place = api.BackupSite{Domain: d, LastSuccess: hour(-8)}
 	for _, site := range []*store.Site{&p.site, &p.other} {
 		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns})
@@ -353,7 +353,7 @@ func TestReportOfASite(t *testing.T) {
 			`"memory_bytes":125829120,"memory_limit_bytes":3221225472,"tasks":14,"tasks_limit":1024,` +
 			`"programs":[{"name":"queue","state":"running","since":"2026-12-23T07:01:00Z","memory_bytes":41943040,"crashes":0}],` +
 			fmt.Sprintf(`"redis":[{"name":"%s","state":"running","used_bytes":10485760,"limit_bytes":268435456,"refusing":false}],`, ident.RedisNames()[0]) +
-			fmt.Sprintf(`"cron_jobs":[{"id":%d,"schedule":"*/5 * * * *","enabled":true,"result":"succeeded","started":"2026-12-23T09:01:00Z","ended":"2026-12-23T09:01:03Z","exit_code":0,"next":"2026-12-23T11:01:00Z"}],`, p.cron.Jobs[0].ID) +
+			fmt.Sprintf(`"cron_jobs":[{"id":%d,"schedule":"*/5 * * * *","enabled":true,"result":"succeeded","started":"2026-12-23T09:01:00Z","ended":"2026-12-23T09:01:03Z","exit_code":0,"next":"2026-12-23T11:01:00Z","certain":true}],`, p.cron.Jobs[0].ID) +
 			fmt.Sprintf(`"network":{"closed":true,"exceptions":["port 25 of this server","10.0.0.5 port 5432"],"certain":%t},`, !owner) +
 			`"certificate":{"ends":"2027-02-21T10:01:00Z","trusted":true},` +
 			`"backups":[{"name":"local","last_success":"2026-12-23T02:01:00Z","failed":false},{"name":"remote","last_success":"2026-12-23T02:01:00Z","failed":false}],` +
@@ -392,6 +392,7 @@ func TestTroublesOfASite(t *testing.T) {
 		"a failed cron job":    {func(p *fullSitePanel) { p.cron.Jobs[0].Last.ExitCode = 3 }, "cron-failed danger", true},
 		"a killed cron job":    {func(p *fullSitePanel) { p.cron.Jobs[0].Last.Signal = 9 }, "cron-failed danger", true},
 		"no cron job starts":   {func(p *fullSitePanel) { p.cron.Problem = "cron does not run" }, "cron-stopped danger", true},
+		"a job that was due":   {func(p *fullSitePanel) { p.cron.Jobs[0].Missed = p.time.Add(-time.Hour) }, "cron-stopped warning", true},
 		"a problem with a job": {func(p *fullSitePanel) { p.cron.Jobs[0].Problem = "bad unit" }, "cron-stopped danger", true},
 		"a failed backup":      {func(p *fullSitePanel) { p.place.Error = "no room" }, "backup-failed warning", true}, // see TestSitesWithoutABackup
 		"a difference":         {func(p *fullSitePanel) { p.state.Drift = []string{"php.log is missing"} }, "site-differs warning", true},
@@ -425,6 +426,34 @@ func TestTroublesOfASite(t *testing.T) {
 			p.wantSameReport(p.get("/"))
 			p.wantNothingTakenForGone(p.coversOfSite())
 		})
+	}
+}
+
+// A job that has never left a record is not said to have run, whatever else is said about it.
+func TestTheResultsOfCronJobsInTheReport(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(job *api.CronJobStatus, now time.Time)
+		want   string
+	}{
+		"in order":              {func(*api.CronJobStatus, time.Time) {}, "succeeded"},
+		"due, and no record":    {func(job *api.CronJobStatus, now time.Time) { job.Last, job.Missed = nil, now.Add(-time.Hour) }, "never"},
+		"due":                   {func(job *api.CronJobStatus, now time.Time) { job.Missed = now.Add(-time.Hour) }, "succeeded"},
+		"due before":            {func(job *api.CronJobStatus, now time.Time) { job.Before = now.Add(-time.Hour) }, "succeeded"},
+		"nobody could look":     {func(job *api.CronJobStatus, _ time.Time) { job.Looked = false }, "succeeded"},
+		"systemd has a problem": {func(job *api.CronJobStatus, _ time.Time) { job.Problem = "x" }, "no result"},
+	} {
+		p := newFullSitePanel(t)
+		tt.change(&p.cron.Jobs[0], p.time)
+		r := p.siteReport(p.site.Spec.Domain, false)
+		if len(r.Sites) != 1 || len(r.Sites[0].CronJobs) != 1 || r.Sites[0].CronJobs[0].Result != tt.want {
+			t.Errorf("%s: %+v, want %s", name, r.Sites, tt.want)
+		}
+		if len(r.Sites) == 1 && len(r.Sites[0].CronJobs) == 1 && r.Sites[0].CronJobs[0].Certain != (name == "in order") {
+			t.Errorf("%s: certain is %v", name, r.Sites[0].CronJobs[0].Certain)
+		}
+		if says := slices.ContainsFunc(r.Skipped, func(one status.Missing) bool { return slices.Equal(one.Keys, []string{"cron-stopped"}) }); says != (name == "nobody could look" || name == "due before") {
+			t.Errorf("%s: whether nobody could look: %v in %+v", name, says, r.Skipped)
+		}
 	}
 }
 
