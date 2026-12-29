@@ -162,7 +162,7 @@ func (d usedDisk) inUse(n int64) texts.Text {
 	if d.ByFiles {
 		return texts.Of("server_disk.number_of_files", "n", n)
 	}
-	return texts.Verbatim(humanSize(n))
+	return texts.Size(n)
 }
 
 // findRest is where the documentation has the command that shows what is in no number.
@@ -235,7 +235,7 @@ func (h *health) whoFills(bar *diskBar, disk api.DiskUse) {
 		return texts.Verbatim(name)
 	}
 	for _, one := range g.By {
-		grown := grownOnDisk{Name: name(one.Name), By: texts.Verbatim(humanSize(one.More))}
+		grown := grownOnDisk{Name: name(one.Name), By: texts.Size(one.More)}
 		if g.Files {
 			grown.By = texts.Of("server_disk.number_of_files", "n", one.More)
 		}

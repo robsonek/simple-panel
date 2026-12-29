@@ -29,7 +29,7 @@
       <code>sudo systemctl status simple-panel-agent</code>
       {{- end}}
       {{with .Wait -}}
-      <p class="message">{{text "job.waits_for" "title" (english .For.Title) "job" (printf "/jobs/%d" .For.ID)}}{{with $.Why}} {{say .}}{{end}}</p>
+      <p class="message">{{text "job.waits_for" "title" (jobTitle .For.NewJob) "job" (printf "/jobs/%d" .For.ID)}}{{with $.Why}} {{say .}}{{end}}</p>
       {{- end}}
       {{with .Message}}<p class="message">{{say (english .)}}</p>{{end}}
       <dl class="job-facts">

@@ -206,7 +206,7 @@ func TestAddAnSSHKey(t *testing.T) {
 
 	// The comment is the name of a key without one.
 	res := p.change(page, path, "key_name", "", "public_key", "  "+keyOfOla+" ola@laptop\n")
-	wantText(t, "the question", res, "lets the SSH key \"ola@laptop\" (ED25519, "+printOla+") in to a.example as the user "+site.Spec.User.String(),
+	wantText(t, "the question", res, "lets the SSH key "+printOla+" (ED25519) in to a.example as the user "+site.Spec.User.String()+". Its name is \"ola@laptop\".",
 		"Whoever has it can change all files of the site, read the passwords in them and run programs, until the key is deleted here. Another password for the panel does not end that.")
 	if p.jobs() != jobs || len(p.keys(site).Keys) != 0 {
 		t.Fatal("a key without a code")
@@ -256,7 +256,7 @@ func TestAddAnSSHKey(t *testing.T) {
 		t.Error("the job page does not lead back")
 	}
 	res = p.submit(path+"/apply", failed.form(path+"/apply"))
-	wantText(t, "the question", res, "Let in as well: \"ola@laptop\" ("+printOla+"), which the panel has and the server lacks at present.")
+	wantText(t, "the question", res, "Let in as well: "+printOla+", which the panel has and the server lacks at present. Its name is \"ola@laptop\".")
 	if res = p.confirm(res); res.StatusCode != 303 {
 		t.Fatalf("apply again: %d %s", res.StatusCode, res.text())
 	}
@@ -345,7 +345,7 @@ func TestSSHTabComparesWithTheServer(t *testing.T) {
 	}
 	unlisted := path + "/unlisted/delete"
 	question := p.submit(unlisted, more.form(unlisted))
-	wantText(t, "the question", question, "deletes the SSH key \"robot\" (SHA256:other) of a.example, which only the server has", "sessions of the site end")
+	wantText(t, "the question", question, "deletes the SSH key SHA256:other of a.example, which only the server has, so nobody can log in with it any more. Its name there is \"robot\".", "sessions of the site end")
 	if res := p.confirm(question); res.StatusCode != 303 {
 		t.Fatalf("delete: %d %s", res.StatusCode, res.text())
 	}

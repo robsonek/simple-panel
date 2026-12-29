@@ -1,6 +1,6 @@
 {
   "enter_code": "To confirm this, enter a new code.",
-  "changed": "What this does has changed since you have read it. Read it again, and then confirm it.",
+  "changed": "What this does has changed since you have read it. Read what it does now, and then confirm it.",
   "changed_code_unused": "What this does has changed since you have read it. Read it again, and then confirm it. Your code was not used.",
   "other_language": "The panel now speaks another language than the page that you have read. Read it again, and then confirm it.",
   "other_language_code_unused": "The panel now speaks another language than the page that you have read. Read it again, and then confirm it. Your code was not used.",

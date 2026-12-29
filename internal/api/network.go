@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -128,17 +127,17 @@ var openable = []netip.Prefix{
 // Check returns the first thing that is wrong, or nil.
 func (s NetworkSpec) Check() error {
 	if !s.Closed && len(s.Ports)+len(s.Networks) > 0 {
-		return errors.New("a site whose network is open reaches everything, so it has no exceptions")
+		return ident.Rule("a site whose network is open reaches everything, so it has no exceptions")
 	}
 	if !s.Closed && s.NoTarget {
-		return errors.New("a site whose network is open reaches everything, so also its application")
+		return ident.Rule("a site whose network is open reaches everything, so also its application")
 	}
 	if len(s.Ports)+len(s.Networks) > MaxNetworkExceptions {
-		return fmt.Errorf("the network of a site can have at most %d exceptions", MaxNetworkExceptions)
+		return ident.Rule("the network of a site can have at most %d exceptions", MaxNetworkExceptions)
 	}
 	for i, port := range s.Ports {
 		if slices.Contains(s.Ports[:i], port) {
-			return fmt.Errorf("port %s of this server is given twice", port)
+			return ident.Rule("port %s of this server is given twice", port)
 		}
 	}
 	for i, access := range s.Networks {
@@ -146,7 +145,7 @@ func (s NetworkSpec) Check() error {
 			return err
 		}
 		if slices.ContainsFunc(s.Networks[:i], func(other NetworkAccess) bool { return other.Text() == access.Text() }) {
-			return fmt.Errorf("%s is given twice", access.Text())
+			return ident.Rule("%s is given twice", access.Text())
 		}
 	}
 	return nil
@@ -160,14 +159,14 @@ func (n NetworkAccess) Check() error {
 	address := n.Network.Addr()
 	switch {
 	case address.IsLoopback() || address.IsUnspecified():
-		return fmt.Errorf("%s is this server itself: allow a port of this server instead", n.Network)
+		return ident.Rule("%s is this server itself: allow a port of this server instead", n.Network)
 	// A larger network can contain such an address, which the rules refuse nevertheless.
 	case address.IsLinkLocalUnicast() || n.Network.IsSingleIP() && slices.Contains(ident.Metadata, address):
-		return fmt.Errorf("%s cannot be allowed: at such addresses, clouds hand out the secrets of the server", n.Network)
+		return ident.Rule("%s cannot be allowed: at such addresses, clouds hand out the secrets of the server", n.Network)
 	case n.Network.IsSingleIP() && address == ident.AzurePlatform:
-		return fmt.Errorf("%s cannot be allowed: there, Azure tells this server what to do. A site only reaches the name server at this address", address)
+		return ident.Rule("%s cannot be allowed: there, Azure tells this server what to do. A site only reaches the name server at this address", address)
 	case !slices.ContainsFunc(openable, func(whole netip.Prefix) bool { return whole.Bits() <= n.Network.Bits() && whole.Contains(address) }):
-		return fmt.Errorf("%s is not within a private network, such as 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7. What is in the internet, a site reaches without an exception", n.Network)
+		return ident.Rule("%s is not within a private network, such as 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7. What is in the internet, a site reaches without an exception", n.Network)
 	}
 	return nil
 }

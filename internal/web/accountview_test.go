@@ -277,16 +277,16 @@ func TestTheNameOfAPasskeyStaysInItsPlace(t *testing.T) {
 	p.signInWithPasskey(b)
 	p.signInWithPasskey(copied)
 	p.cookie = mine
-	wantText(t, "the warning", p.get("/account"), `a copy of your passkey "x' of nobody. '<b>**y**".`)
+	wantText(t, "the warning", p.get("/account"), `a copy of your passkey "x· of nobody. ·<b>**y**".`)
 	page := p.get("/account")
 	if strings.Contains(page.body, "<b>") || !strings.Contains(page.text(), name) {
 		t.Errorf("account: %s", page.text())
 	}
 	question := p.post(attr(slices.Collect(page.forms("/remove"))[0], "action"))
-	if warning := p.askForPasskey(`y" z`); !strings.Contains(warning.text(), `keep the passkey "y' z", and`) {
+	if warning := p.askForPasskey(`y" z`); !strings.Contains(warning.text(), `keep the passkey "y· z", and`) {
 		t.Errorf("the page that makes one: %s", warning.text())
 	}
-	if want := `This removes the passkey "x' of nobody. '<b>**y**" of your account, which was added on 23 Dec 2026, 10:0`; !strings.Contains(question.text(), want) || strings.Contains(question.body, "<b>") {
+	if want := `This removes the passkey "x· of nobody. ·<b>**y**" of your account, which was added on 23 Dec 2026, 10:0`; !strings.Contains(question.text(), want) || strings.Contains(question.body, "<b>") {
 		t.Errorf("question: %s", question.text())
 	}
 }

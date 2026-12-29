@@ -20,8 +20,8 @@ const PanelDir = ".sp"
 type PublicDir struct{ path string }
 
 func ParsePublicDir(s string) (PublicDir, error) {
-	fail := func(reason string) (PublicDir, error) {
-		return PublicDir{}, invalid("public directory", s, reason)
+	fail := func(reason string, values ...any) (PublicDir, error) {
+		return PublicDir{}, invalid("public directory", s, reason, values...)
 	}
 	if s == "" {
 		return PublicDir{}, nil
@@ -36,7 +36,7 @@ func ParsePublicDir(s string) (PublicDir, error) {
 		return fail(".. is not allowed")
 	}
 	if first, _, _ := strings.Cut(s, "/"); first == PanelDir {
-		return fail(PanelDir + " belongs to the panel")
+		return fail("%s belongs to the panel", PanelDir)
 	}
 	for part := range strings.SplitSeq(s, "/") {
 		switch {

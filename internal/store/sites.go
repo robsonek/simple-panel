@@ -106,17 +106,17 @@ func (s Site) Status() SiteStatus {
 // being restored.
 //
 // This and the methods below do not start the job: see jobs.Queue.Wake.
-func (s *Store) CreateSite(ctx context.Context, spec api.SiteSpec, title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) CreateSite(ctx context.Context, spec api.SiteSpec, title Title, actorID int64, now time.Time) (Site, error) {
 	return s.createSite(ctx, api.SiteApply{SiteSpec: spec, New: true}, title, actorID, now)
 }
 
 // TakeOverSite is CreateSite for a site that the server may have already. Somebody has confirmed
 // that it gets these settings.
-func (s *Store) TakeOverSite(ctx context.Context, spec api.SiteSpec, title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) TakeOverSite(ctx context.Context, spec api.SiteSpec, title Title, actorID int64, now time.Time) (Site, error) {
 	return s.createSite(ctx, api.SiteApply{SiteSpec: spec}, title, actorID, now)
 }
 
-func (s *Store) createSite(ctx context.Context, req api.SiteApply, title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) createSite(ctx context.Context, req api.SiteApply, title Title, actorID int64, now time.Time) (Site, error) {
 	var site Site
 	req.Network.NoTarget = false // see insertDone
 	spec := req.SiteSpec
@@ -135,7 +135,7 @@ func (s *Store) createSite(ctx context.Context, req api.SiteApply, title string,
 		if err != nil {
 			return err
 		}
-		job, err := insertJob(ctx, tx, NewJob{Op: api.OpSiteApply, Title: title, Payload: payload, ActorID: actorID}, now)
+		job, err := insertJob(ctx, tx, newJob(api.OpSiteApply, title, payload, actorID), now)
 		if err != nil {
 			return err
 		}
@@ -171,23 +171,23 @@ func (s *Store) createSite(ctx context.Context, req api.SiteApply, title string,
 //
 // Names that the site gives up stay its own until the job has succeeded, because the
 // server answers for them until then, and goes on to do so if the job fails.
-func (s *Store) UpdateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) UpdateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), title Title, actorID int64, now time.Time) (Site, error) {
 	return s.updateSite(ctx, id, version, change, false, false, title, actorID, now)
 }
 
 // UpdateSiteNoWider is UpdateSite for a form that has not said what the settings open in the network: if the site is off with
 // them, the server opens nothing there that it refuses now, see api.SiteApply.
-func (s *Store) UpdateSiteNoWider(ctx context.Context, id, version int64, change func(*api.SiteSpec), title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) UpdateSiteNoWider(ctx context.Context, id, version int64, change func(*api.SiteSpec), title Title, actorID int64, now time.Time) (Site, error) {
 	return s.updateSite(ctx, id, version, change, false, true, title, actorID, now)
 }
 
 // RecreateSite is UpdateSite without a change for a site that the server does not have any more. Its
 // job creates the site anew, which that of UpdateSite never does.
-func (s *Store) RecreateSite(ctx context.Context, id, version int64, title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) RecreateSite(ctx context.Context, id, version int64, title Title, actorID int64, now time.Time) (Site, error) {
 	return s.updateSite(ctx, id, version, nil, true, false, title, actorID, now)
 }
 
-func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), create, noWider bool, title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), create, noWider bool, title Title, actorID int64, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
 		if site, err = idleSite(ctx, tx, id, version); err != nil {
@@ -238,7 +238,7 @@ func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*
 		if err != nil {
 			return err
 		}
-		site, err = setSiteJob(ctx, tx, id, NewJob{Op: api.OpSiteApply, Title: title, Payload: payload, ActorID: actorID}, now)
+		site, err = setSiteJob(ctx, tx, id, newJob(api.OpSiteApply, title, payload, actorID), now)
 		return err
 	})
 	if err != nil {
@@ -249,7 +249,7 @@ func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*
 
 // DeleteSite adds the job that deletes a site from the server. The site stays
 // until that has succeeded. For version and the errors see UpdateSite.
-func (s *Store) DeleteSite(ctx context.Context, id, version int64, title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) DeleteSite(ctx context.Context, id, version int64, title Title, actorID int64, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
 		if site, err = idleSite(ctx, tx, id, version); err != nil {
@@ -259,7 +259,7 @@ func (s *Store) DeleteSite(ctx context.Context, id, version int64, title string,
 		if err != nil {
 			return err
 		}
-		site, err = setSiteJob(ctx, tx, id, NewJob{Op: api.OpSiteDelete, Title: title, Payload: data, ActorID: actorID}, now)
+		site, err = setSiteJob(ctx, tx, id, newJob(api.OpSiteDelete, title, data, actorID), now)
 		return err
 	})
 	if err != nil {
@@ -270,7 +270,7 @@ func (s *Store) DeleteSite(ctx context.Context, id, version int64, title string,
 
 // RestoreSite adds the job that brings a site back that the server does not have any more. What the
 // panel has for the site stays until ReplaceSite. For version and the errors see UpdateSite.
-func (s *Store) RestoreSite(ctx context.Context, id, version int64, req api.SiteRestore, title string, actorID int64, now time.Time) (Site, error) {
+func (s *Store) RestoreSite(ctx context.Context, id, version int64, req api.SiteRestore, title Title, actorID int64, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
 		if site, err = idleSite(ctx, tx, id, version); err != nil {
@@ -286,7 +286,7 @@ func (s *Store) RestoreSite(ctx context.Context, id, version int64, req api.Site
 		if err != nil {
 			return err
 		}
-		site, err = setSiteJob(ctx, tx, id, NewJob{Op: api.OpSiteRestore, Title: title, Payload: data, ActorID: actorID}, now)
+		site, err = setSiteJob(ctx, tx, id, newJob(api.OpSiteRestore, title, data, actorID), now)
 		return err
 	})
 	if err != nil {
@@ -298,7 +298,7 @@ func (s *Store) RestoreSite(ctx context.Context, id, version int64, req api.Site
 // RestoreUnlisted adds the job that brings a site back which is not in this database. The error is
 // *ErrDomainTaken if it is by now, if another site has its domain, or if it is being restored
 // already.
-func (s *Store) RestoreUnlisted(ctx context.Context, req api.SiteRestore, title string, actorID int64, now time.Time) (jobID int64, err error) {
+func (s *Store) RestoreUnlisted(ctx context.Context, req api.SiteRestore, title Title, actorID int64, now time.Time) (jobID int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		if err := checkNames(ctx, tx, 0, api.SiteSpec{Domain: req.Site}); err != nil {
 			return err
@@ -310,7 +310,7 @@ func (s *Store) RestoreUnlisted(ctx context.Context, req api.SiteRestore, title 
 		if err != nil {
 			return err
 		}
-		jobID, err = insertJob(ctx, tx, NewJob{Op: api.OpSiteRestore, Title: title, Payload: data, ActorID: actorID}, now)
+		jobID, err = insertJob(ctx, tx, newJob(api.OpSiteRestore, title, data, actorID), now)
 		return err
 	})
 	if err != nil {

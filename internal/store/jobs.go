@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -24,12 +25,30 @@ const (
 	JobInterrupted JobStatus = "interrupted"
 )
 
+// Title is what a new job is called. An untyped string is an English title and nothing else.
+type Title string
+
+// NewTitle returns a title with its text for other languages, see NewJob.TitleText.
+func NewTitle(english, text string) Title { return Title(english + "\x00" + text) }
+
+func (t Title) split() (english, text string) {
+	english, text, _ = strings.Cut(string(t), "\x00")
+	return english, text
+}
+
+// newJob describes a job with this title.
+func newJob(op string, title Title, payload []byte, actorID int64) NewJob {
+	english, text := title.split()
+	return NewJob{Op: op, Title: english, TitleText: text, Payload: payload, ActorID: actorID}
+}
+
 // NewJob describes a job to create.
 type NewJob struct {
-	Op      string // the agent operation
-	Title   string
-	Payload json.RawMessage // the request of the operation; it is stored, so no secrets; nil becomes null
-	ActorID int64           // the user who asked for it, 0 for the panel itself
+	Op        string          // the agent operation
+	Title     string          // in English, as the audit log has it
+	TitleText string          // the title as JSON for the pages, which write it in their language, or "" if it is only there in English
+	Payload   json.RawMessage // the request of the operation; it is stored, so no secrets; nil becomes null
+	ActorID   int64           // the user who asked for it, 0 for the panel itself
 }
 
 // Job is a job in the queue or in the history.
@@ -50,6 +69,11 @@ type LogLine struct {
 	Text string
 }
 
+// CreateTitledJob is CreateJob for an operation with its request and a title.
+func (s *Store) CreateTitledJob(ctx context.Context, op string, title Title, payload []byte, actorID int64, now time.Time) (int64, error) {
+	return s.CreateJob(ctx, newJob(op, title, payload, actorID), now)
+}
+
 // CreateJob adds a job to the end of the queue and returns its ID.
 func (s *Store) CreateJob(ctx context.Context, j NewJob, now time.Time) (int64, error) {
 	id, err := insertJob(ctx, s.db, j, now)
@@ -67,8 +91,8 @@ func insertJob(ctx context.Context, db interface {
 		payload = "null"
 	}
 	res, err := db.ExecContext(ctx,
-		"INSERT INTO jobs (op, title, payload, actor_id, created_at) VALUES (?, ?, ?, ?, ?)",
-		j.Op, j.Title, payload, nullID(j.ActorID), millis(now))
+		"INSERT INTO jobs (op, title, title_text, payload, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+		j.Op, j.Title, j.TitleText, payload, nullID(j.ActorID), millis(now))
 	if err != nil {
 		return 0, err
 	}
@@ -352,7 +376,7 @@ func jobByID(ctx context.Context, tx *sql.Tx, id int64) (Job, error) {
 	return job, notFound(err)
 }
 
-const jobColumns = "jobs.id, op, title, payload, actor_id, coalesce(users.login, deleted_actor), status, message, jobs.created_at, started_at, finished_at"
+const jobColumns = "jobs.id, op, title, title_text, payload, actor_id, coalesce(users.login, deleted_actor), status, message, jobs.created_at, started_at, finished_at"
 
 // selectJob selects what scanJob reads.
 const selectJob = "SELECT " + jobColumns + " FROM jobs LEFT JOIN users ON users.id = actor_id"
@@ -366,7 +390,7 @@ func scanJob(row scanner, more ...any) (Job, error) {
 	var payload string
 	var actor, started, finished sql.NullInt64
 	var created int64
-	err := row.Scan(append([]any{&job.ID, &job.Op, &job.Title, &payload, &actor, &job.Actor,
+	err := row.Scan(append([]any{&job.ID, &job.Op, &job.Title, &job.TitleText, &payload, &actor, &job.Actor,
 		&job.Status, &job.Message, &created, &started, &finished}, more...)...)
 	if err != nil {
 		return Job{}, err

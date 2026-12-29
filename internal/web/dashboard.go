@@ -497,7 +497,7 @@ func (h *health) aboutFullDisks(now time.Time) {
 		if disk.Percent < api.FullDisk {
 			continue
 		}
-		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", disk.Percent),
+		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", texts.Percent(disk.Percent)),
 			Text: texts.Sentences(h.fullText(disk.Path), h.largestOn(disk, now))}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
@@ -588,7 +588,7 @@ func rebootReason(needed *api.RebootNeeded) texts.Text {
 	if len(needed.Packages) == 0 {
 		return texts.Of("warnings.reboot_text")
 	}
-	return texts.Of("warnings.reboot_for", "names", strings.Join(needed.Packages, ", "))
+	return texts.Of("warnings.reboot_for", "names", texts.Commas(asTheyAre(needed.Packages)))
 }
 
 func (h *health) aboutBackups(s *server) {
@@ -877,6 +877,24 @@ func namesOfFailed(sites []*failedSite) (names []string, sentence texts.Text) {
 	return names, texts.Of("warnings.about_sites", "names", andOthers(names, namedFailures))
 }
 
+// asTheyAre has names, which are the same in every language.
+func asTheyAre(names []string) []texts.Text {
+	list := make([]texts.Text, len(names))
+	for i, name := range names {
+		list[i] = texts.Verbatim(name)
+	}
+	return list
+}
+
+// fromTheServer has what the agent says, which is English in every language.
+func fromTheServer(sentences []string) []texts.Text {
+	list := make([]texts.Text, len(sentences))
+	for i, sentence := range sentences {
+		list[i] = texts.OnlyEnglish(sentence)
+	}
+	return list
+}
+
 // andOthers returns the first names, and how many others there are.
 func andOthers(names []string, most int) []texts.Text {
 	var shown []texts.Text
@@ -943,11 +961,11 @@ var whatToDoAboutLoss = texts.Of("warnings.what_to_do_about_loss")
 
 // someLost names a few of the databases of a site, which can have many with long names.
 func someLost(databases []string) texts.Text {
-	names := strings.Join(databases[:min(len(databases), shownLost)], ", ")
+	names := texts.Commas(asTheyAre(databases[:min(len(databases), shownLost)]))
 	if more := len(databases) - shownLost; more > 0 {
 		return texts.Of("warnings.names_and_others", "names", names, "n", more)
 	}
-	return texts.Verbatim(names)
+	return names
 }
 
 // What the ways to other pages are called.
@@ -1110,7 +1128,7 @@ func (h *health) aboutUpdates(now time.Time) {
 		add("updates-unknown", "warning", texts.Of("warnings.updates_unknown"), texts.OnlyEnglish(sentenceEnd(u.Unknown)))
 	}
 	if len(u.Off) > 0 {
-		automatic("updates-off", "danger", texts.Of("warnings.updates_off"), texts.Of("warnings.updates_off_text", "reasons", strings.Join(u.Off, "; ")))
+		automatic("updates-off", "danger", texts.Of("warnings.updates_off"), texts.Of("warnings.updates_off_text", "reasons", texts.Semicolons(fromTheServer(u.Off))))
 	} else if !u.Security {
 		automatic("updates-off", "danger", texts.Of("warnings.security_off"), texts.Of("warnings.security_off_text"))
 	}
@@ -1170,7 +1188,7 @@ func (h *health) aboutUpdates(now time.Time) {
 		h.skip("", "whether the server looks for updates", "It has not been running for long.", "updates-not-seen")
 	}
 	if len(u.Unfinished) > 0 {
-		add("packages-broken", "danger", texts.Of("warnings.half_installed"), texts.Of("warnings.half_installed_text", "names", strings.Join(u.Unfinished, ", ")))
+		add("packages-broken", "danger", texts.Of("warnings.half_installed"), texts.Of("warnings.half_installed_text", "names", texts.Commas(asTheyAre(u.Unfinished))))
 	} else if u.Unmet {
 		add("packages-broken", "danger", texts.Of("warnings.versions_differ"), texts.Of("warnings.versions_differ_text"))
 	}
@@ -1271,7 +1289,7 @@ func (h *health) aboutFiles() {
 			paths = append(paths, f.Path)
 		}
 		h.warn(warning{Key: "files-changed", Names: paths, Kind: "warning", Path: "/server", Section: filesSection, Listed: true, Title: texts.Of("warnings.files_changed"),
-			Text: texts.Of("warnings.files_changed_text", "names", strings.Join(paths, ", "))})
+			Text: texts.Of("warnings.files_changed_text", "names", texts.Commas(asTheyAre(paths)))})
 	}
 }
 
@@ -1281,7 +1299,7 @@ func some(names []string) texts.Text {
 	if len(names) <= most {
 		return texts.List(names)
 	}
-	return texts.Of("warnings.names_and_more", "names", strings.Join(names[:most], ", "), "n", len(names)-most)
+	return texts.Of("warnings.names_and_more", "names", texts.Commas(asTheyAre(names[:most])), "n", len(names)-most)
 }
 
 // waitingUpdates counts the updates of a source.
@@ -1319,6 +1337,19 @@ var updateSources = []struct{ name, title string }{
 	{api.SourceRedis, "Redis"},
 	{api.SourcePanel, "this panel"},
 	{api.SourceOther, "other repositories"},
+}
+
+// sourceInTitle is originName in the title of a job.
+func sourceInTitle(name string) texts.Text {
+	switch name {
+	case api.SourceSecurity:
+		return texts.Of("titles.debian_security")
+	case api.SourcePanel:
+		return texts.Of("server.panel_in_text")
+	case api.SourceOther:
+		return texts.Of("server.other_in_text")
+	}
+	return texts.Verbatim(originName(name))
 }
 
 func originName(name string) string {

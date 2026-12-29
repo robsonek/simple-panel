@@ -149,7 +149,7 @@ func versionOf(r *http.Request) int64 {
 
 // siteOf returns the site that the path names.
 func (s *server) siteOf(r *http.Request) (store.Site, error) {
-	missing := &statusError{http.StatusNotFound, "This site does not exist. It may have been deleted."}
+	missing := &statusError{http.StatusNotFound, texts.Of("error.no_site")}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		return store.Site{}, missing
@@ -183,7 +183,7 @@ func (s *server) siteNamed(ctx context.Context, domain ident.Domain) (*store.Sit
 // siteJob finishes a request that was to change a site with this job, with what
 // the store returned: it starts the job, records it and leads to its progress, or
 // answers the error.
-func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op, title string, site store.Site, err error) error {
+func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op string, title texts.Text, site store.Site, err error) error {
 	switch {
 	case errors.Is(err, store.ErrSiteBusy):
 		return siteBusy()
@@ -194,7 +194,7 @@ func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op, title strin
 		}
 		return s.renderOverview(w, r, http.StatusConflict, now, texts.Of("sites_show.site_changed"))
 	case err != nil:
-		s.audit(r, visitOf(r).session.Login, op, title, "not queued")
+		s.audit(r, visitOf(r).session.Login, op, texts.InEnglish(title), "not queued")
 		return err
 	}
 	s.Queue.Wake()
@@ -203,7 +203,7 @@ func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op, title strin
 }
 
 func siteBusy() error {
-	return &statusError{http.StatusConflict, sentence(store.ErrSiteBusy)}
+	return &statusError{http.StatusConflict, texts.Of("error.site_busy")}
 }
 
 func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
@@ -377,19 +377,19 @@ func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm,
 // prepareCreation checks everything about a new site except the code. That is needed for a
 // proxy, which can lead to what nobody reaches from outside, to take over a site that the
 // server has already, and for one whose network the server cannot close.
-func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	form, spec, ok, err := s.newSite(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
-	var does []string
-	add := func(note string, sentences ...texts.Text) { does = append(does, inQuestion(sentences...)+note) }
+	var does []texts.Text
+	add := func(sentences ...texts.Text) { does = append(does, texts.Sentences(sentences...)) }
 	network, kept := api.NetworkSpec{Closed: form.CannotClose == nil}, false
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
 	switch {
 	case err != nil:
 		visitOf(r).takesOver = true
-		add("", texts.Of("sites_new.ask_maybe_there", "reason", aboutAgent(err), "site", spec.Domain))
+		add(texts.Of("sites_new.ask_maybe_there", "reason", aboutAgent(err), "site", spec.Domain))
 	case state.Exists:
 		visitOf(r).takesOver = true
 		does = append(does, s.takeover(r.Context(), spec)...)
@@ -401,47 +401,47 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 			does = append(does, opens...)
 		}
 	default:
-		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
+		if text := s.earlierBackups(r.Context(), spec.Domain); text != nil {
 			does = append(does, text)
 		}
 	}
-	if spec.Proxy != nil && !slices.Contains(does, proxyQuestion(spec)) {
+	if spec.Proxy != nil && !isSaid(does, proxyQuestion(spec)) {
 		does = append(does, proxyQuestion(spec))
 	}
 	note := applicationNote(spec)
 	switch takesOver := visitOf(r).takesOver; {
 	case kept:
-		add(note, texts.Of("sites_new.ask_network_stays", "network", networkNamed(network)))
+		add(texts.Of("sites_new.ask_network_stays", "network", networkNamed(network)), note)
 		if network.Closed && form.CannotClose != nil {
-			add("", texts.Of("sites_new.ask_not_closable", "why", form.CannotClose))
+			add(texts.Of("sites_new.ask_not_closable", "why", form.CannotClose))
 		}
 	case !network.Closed && takesOver:
-		add(note, form.CannotClose, texts.Of("sites_new.ask_open_also", "site", spec.Domain))
+		add(form.CannotClose, texts.Of("sites_new.ask_open_also", "site", spec.Domain), note)
 	case !network.Closed:
-		add(note, form.CannotClose, texts.Of("sites_new.ask_open", "site", spec.Domain))
+		add(form.CannotClose, texts.Of("sites_new.ask_open", "site", spec.Domain), note)
 	case takesOver:
-		add(note, texts.Of("sites_new.ask_network_not_known"))
+		add(texts.Of("sites_new.ask_network_not_known"), note)
 	case spec.Proxy != nil:
-		add(note, texts.Of("sites_new.ask_closed"))
+		add(texts.Of("sites_new.ask_closed"), note)
 	}
 	visitOf(r).network = &network
 	if len(does) == 0 {
-		return "", true, nil
+		return nil, true, nil
 	}
-	return strings.Join(does, "\n"), true, nil
+	return texts.Lines(does...), true, nil
 }
 
 // earlierBackups says what it means to create a site of which there are only backups, or
-// returns "". Whoever has lost a server may want to have that one back.
-func (s *server) earlierBackups(ctx context.Context, domain ident.Domain) string {
+// returns nil. Whoever has lost a server may want to have that one back.
+func (s *server) earlierBackups(ctx context.Context, domain ident.Domain) texts.Text {
 	last, err := s.backupOfMissing(ctx, domain)
 	if err != nil {
-		return inQuestion(texts.Of("sites_new.ask_maybe_backups", "reason", aboutAgent(err), "site", domain))
+		return texts.Of("sites_new.ask_maybe_backups", "reason", aboutAgent(err), "site", domain)
 	}
 	if last.IsZero() {
-		return ""
+		return nil
 	}
-	return inQuestion(texts.Of("sites_new.ask_backups", "site", domain, "time", last), texts.Of("sites_new.ask_backups_instead"))
+	return texts.Sentences(texts.Of("sites_new.ask_backups", "site", domain, "time", last), texts.Of("sites_new.ask_backups_instead"))
 }
 
 // backupOfMissing returns the time of the last backup of a site that is not on the server, or the
@@ -455,11 +455,14 @@ func (s *server) backupOfMissing(ctx context.Context, domain ident.Domain) (last
 }
 
 // takeover says what it means to create a site that the server has already.
-func (s *server) takeover(ctx context.Context, spec api.SiteSpec) []string {
+func (s *server) takeover(ctx context.Context, spec api.SiteSpec) []texts.Text {
 	cron, keys, err := s.belongings(ctx, spec.Domain)
 	databases, databasesErr := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: spec.Domain})
-	has := texts.Of("sites_new.ask_keeps", "what", []texts.Text{texts.Of("sites_new.its_files"), texts.Of("sites_show.databases", "n", len(databases.Databases)),
-		texts.Of("sites_settings.n_cron", "n", cron), texts.Of("sites_settings.n_keys", "n", keys)})
+	keeps := []texts.Text{texts.Of("sites_new.its_files")}
+	if n := len(databases.Databases); n > 0 {
+		keeps = append(keeps, texts.Of("sites_new.n_databases", "n", n))
+	}
+	has := texts.Of("sites_new.ask_keeps", "what", append(keeps, cronAndKeys(cron, keys)...))
 	if err != nil || databasesErr != nil {
 		has = texts.Of("sites_new.ask_keeps_all")
 	}
@@ -470,7 +473,7 @@ func (s *server) takeover(ctx context.Context, spec api.SiteSpec) []string {
 	if n, err := s.programsOnServer(ctx, spec.Domain); err != nil || n > 0 {
 		sentences = append(sentences, texts.Of("sites_new.ask_keeps_programs"))
 	}
-	return []string{inQuestion(sentences...), inQuestion(texts.Of("sites_new.ask_replaced"))}
+	return []texts.Text{texts.Sentences(sentences...), texts.Of("sites_new.ask_replaced")}
 }
 
 // networkNamed says what a site has, for a question that does not change it.
@@ -490,16 +493,8 @@ func (s *server) serverNow(ctx context.Context) *api.ServerStatus {
 	return &server
 }
 
-// whyNotClosed says why the network of a new site cannot be closed, or returns "". If that is not known, it is closed: then
-// the agent refuses the site if it cannot do that.
-func whyNotClosed(server *api.ServerStatus) string {
-	if reason := notClosable(server); reason != nil {
-		return inQuestion(reason)
-	}
-	return ""
-}
-
-// notClosable is whyNotClosed for the pages whose texts are in the files. It returns nil if a network can be closed.
+// notClosable says why the network of a site cannot be closed, or returns nil. If that is not known, it is closed: then the agent
+// refuses the site if it cannot do that.
 func notClosable(server *api.ServerStatus) texts.Text {
 	if server == nil || networkBroken(*server) == "" {
 		return nil
@@ -534,7 +529,7 @@ func counted(n int, what string) string {
 }
 
 // proxyQuestion says what a proxy does with the requests for a site.
-func proxyQuestion(spec api.SiteSpec) string {
+func proxyQuestion(spec api.SiteSpec) texts.Text {
 	sentences := []texts.Text{texts.Of("sites_settings.ask_proxy", "site", spec.Domain, "target", spec.Proxy)}
 	if target, err := url.Parse(spec.Proxy.String()); err == nil && target.Hostname() != "localhost" {
 		if _, err := netip.ParseAddr(target.Hostname()); err != nil {
@@ -544,7 +539,7 @@ func proxyQuestion(spec api.SiteSpec) string {
 	if spec.AnyCertificate {
 		sentences = append(sentences, texts.Of("sites_settings.ask_proxy_any"))
 	}
-	return inQuestion(sentences...)
+	return texts.Sentences(sentences...)
 }
 
 // createSite runs after prepareCreation.
@@ -557,12 +552,12 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 	if spec.Network.Closed = true; visitOf(r).network != nil {
 		spec.Network = *visitOf(r).network
 	}
-	title := "Create " + spec.Domain.String()
+	title := texts.Of("titles.site_create", "site", spec.Domain)
 	create := s.Store.CreateSite
 	if visitOf(r).takesOver {
 		create = s.Store.TakeOverSite
 	}
-	site, err := create(r.Context(), spec, title, visitOf(r).session.UserID, time.Now())
+	site, err := create(r.Context(), spec, titled(title), visitOf(r).session.UserID, time.Now())
 	if form.taken(err, spec) {
 		return s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
@@ -899,13 +894,13 @@ func (s *server) deletionBegun(ctx context.Context, site store.Site) bool {
 
 // prepareChange checks everything about new settings except the code, and says what they interrupt and open. A code is needed
 // for those which show or run other files, lead the requests elsewhere, or bring a site back.
-func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, _, spec, ok, err := s.changedSite(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	if onlyTurnsOff(site.Spec, spec) {
-		return "", true, nil
+		return nil, true, nil
 	}
 	does := siteOpens(site.Spec, spec)
 	does = append(does, s.opensOnServer(r.Context(), site, spec, does)...)
@@ -913,18 +908,18 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 	rest := s.interrupts(r.Context(), site, spec)
 	switch {
 	case len(does)+len(rest) == 0:
-		return "", true, nil
+		return nil, true, nil
 	case len(does) > 0 && len(rest) > 0:
-		rest = append([]string{inQuestion(texts.Of("sites_settings.ask_also"))}, rest...)
+		rest = append([]texts.Text{texts.Of("sites_settings.ask_also")}, rest...)
 	}
-	return strings.Join(slices.Concat([]string{inQuestion(texts.Of("sites_settings.ask_change", "site", spec.Domain))}, does, rest), "\n"), true, nil
+	return texts.Lines(slices.Concat([]texts.Text{texts.Of("sites_settings.ask_change", "site", spec.Domain)}, does, rest)...), true, nil
 }
 
 // interrupts says what the job that brings these settings to the server interrupts or takes away there. The server can have others
 // than the panel, for example after a job that has failed, so what counts is what it has. What nobody has changed in the form
 // stands under a line of its own.
-func (s *server) interrupts(ctx context.Context, site store.Site, after api.SiteSpec) []string {
-	from := func(before api.SiteSpec) []string {
+func (s *server) interrupts(ctx context.Context, site store.Site, after api.SiteSpec) []texts.Text {
+	from := func(before api.SiteSpec) []texts.Text {
 		return append(otherChanges(before, after), s.programsRestart(ctx, before, after)...)
 	}
 	record, err := s.recordOf(ctx, site)
@@ -936,26 +931,26 @@ func (s *server) interrupts(ctx context.Context, site store.Site, after api.Site
 		if err != nil {
 			reason = aboutAgent(err)
 		}
-		return append(from(site.Spec), point(texts.Of("sites_settings.rest_not_known", "reason", reason)))
+		return append(from(site.Spec), texts.Point(texts.Of("sites_settings.rest_not_known", "reason", reason)))
 	}
 	there := from(*record)
 	if record.Fingerprint() == site.Spec.Fingerprint() {
 		return there
 	}
 	form := from(site.Spec)
-	more := slices.DeleteFunc(slices.Clone(there), func(line string) bool { return slices.Contains(form, line) })
-	lines := slices.DeleteFunc(there, func(line string) bool { return slices.Contains(more, line) })
+	more := slices.DeleteFunc(slices.Clone(there), func(line texts.Text) bool { return isSaid(form, line) })
+	lines := slices.DeleteFunc(there, func(line texts.Text) bool { return isSaid(more, line) })
 	if len(more) > 0 {
-		lines = append(append(lines, inQuestion(texts.Of("sites_settings.rest_there"))), more...)
+		lines = append(append(lines, texts.Of("sites_settings.rest_there")), more...)
 	}
 	return lines
 }
 
 // siteOpens says what a change of settings gives to visitors, or to whoever can put files into
 // the site, that they did not have before.
-func siteOpens(before, after api.SiteSpec) []string {
-	var does []string
-	add := func(text texts.Text) { does = append(does, inQuestion(text)) }
+func siteOpens(before, after api.SiteSpec) []texts.Text {
+	var does []texts.Text
+	add := func(text texts.Text) { does = append(does, text) }
 	was, is := kindOf(before), kindOf(after)
 	if was != is {
 		add(texts.Of("sites_settings.ask_kind", "now", is.Label, "before", was.Label))
@@ -982,13 +977,13 @@ func siteOpens(before, after api.SiteSpec) []string {
 }
 
 // programsRestart says which programs of a site restart because it gets another version of PHP. Those that are set apart do not.
-func (s *server) programsRestart(ctx context.Context, before, after api.SiteSpec) []string {
+func (s *server) programsRestart(ctx context.Context, before, after api.SiteSpec) []texts.Text {
 	if before.PHP == nil || after.PHP == nil || before.PHP.Version == after.PHP.Version || !before.Enabled || !after.Enabled {
 		return nil
 	}
 	state, err := callAgent[api.ProgramsStatus](ctx, s, api.OpProgramsStatus, api.SiteRef{Domain: after.Domain})
 	if err != nil {
-		return []string{point(texts.Of("sites_settings.rest_any_programs"))}
+		return []texts.Text{texts.Point(texts.Of("sites_settings.rest_any_programs"))}
 	}
 	var names []texts.Text
 	for _, one := range state.Programs {
@@ -999,12 +994,12 @@ func (s *server) programsRestart(ctx context.Context, before, after api.SiteSpec
 	if len(names) == 0 {
 		return nil
 	}
-	return []string{point(texts.Of("sites_settings.rest_programs", "programs", names))}
+	return []texts.Text{texts.Point(texts.Of("sites_settings.rest_programs", "programs", names))}
 }
 
 // otherChanges says what a change of settings interrupts or takes away, for which nobody needs a code, each as a point of a list.
-func otherChanges(before, after api.SiteSpec) (changes []string) {
-	add := func(text texts.Text) { changes = append(changes, point(text)) }
+func otherChanges(before, after api.SiteSpec) (changes []texts.Text) {
+	add := func(text texts.Text) { changes = append(changes, texts.Point(text)) }
 	if gone := newNames(after.Aliases, before.Aliases); len(gone) > 0 {
 		add(texts.Of("sites_settings.rest_names", "names", gone))
 	}
@@ -1052,7 +1047,7 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := "Change " + spec.Domain.String()
+	title := texts.Of("titles.site_change", "site", spec.Domain)
 	changed, err := s.updateSite(r, site, func(spec *api.SiteSpec) { form.fill(spec) }, title)
 	if errors.Is(err, store.ErrSiteChanged) {
 		return s.renderChangedSettings(w, r, &form)
@@ -1080,53 +1075,49 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 	if versionOf(r) == site.Version() && s.lockReason(r.Context(), site) != nil {
 		return s.renderSettings(w, r, http.StatusConflict, site, nil, s.settingsOf(r, site))
 	}
-	title := "Apply the settings of " + site.Spec.Domain.String()
+	title := texts.Of("titles.site_apply", "site", site.Spec.Domain)
 	site, err = s.updateSite(r, site, nil, title)
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 
 // prepareRecreation checks everything about a new beginning of a site except the code.
-func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if versionOf(r) != site.Version() {
-		return "", false, s.siteJob(w, r, api.OpSiteApply, "", site, store.ErrSiteChanged)
+		return nil, false, s.siteJob(w, r, api.OpSiteApply, nil, site, store.ErrSiteChanged)
 	}
 	if site.Status() == store.SiteWorking {
-		return "", false, siteBusy()
+		return nil, false, siteBusy()
 	}
 	troubles, err := s.siteTroubles(r.Context(), site)
 	if err != nil {
-		return "", false, &statusError{http.StatusServiceUnavailable, texts.InEnglish(texts.Of("sites_settings.maybe_there"))}
+		return nil, false, &statusError{http.StatusServiceUnavailable, texts.Of("sites_settings.maybe_there")}
 	}
 	if trouble := troubles[site.ID]; trouble == nil || !trouble.Missing {
-		return "", false, s.renderOverview(w, r, http.StatusConflict, site, texts.Of("sites_show.site_is_there"))
+		return nil, false, s.renderOverview(w, r, http.StatusConflict, site, texts.Of("sites_show.site_is_there"))
 	}
 	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
-		return "", false, s.renderOverview(w, r, http.StatusConflict, site, restoreGoesOnNotice)
+		return nil, false, s.renderOverview(w, r, http.StatusConflict, site, restoreGoesOnNotice)
 	}
 	listed := []texts.Text{texts.Of("sites_settings.listed_cron"), texts.Of("sites_settings.listed_keys")}
 	if redis, err := s.Store.Redis(r.Context(), site.ID); err != nil {
-		return "", false, err
+		return nil, false, err
 	} else if len(redis.Instances) > 0 {
 		listed = append(listed, texts.Verbatim("Redis"))
 	}
 	if programs, err := s.Store.Programs(r.Context(), site.ID); err != nil {
-		return "", false, err
+		return nil, false, err
 	} else if len(programs.Programs) > 0 {
 		listed = append(listed, texts.Of("sites_settings.listed_programs"))
 	}
-	description = inQuestion(texts.Of("sites_settings.ask_recreate", "site", site.Spec.Domain, "listed", listed))
-	description += "\n" + inQuestion(texts.Of("sites_settings.ask_recreate_network", "network", networkNamed(site.Spec.Network))) + applicationNote(site.Spec)
+	network := []texts.Text{texts.Of("sites_settings.ask_recreate_network", "network", networkNamed(site.Spec.Network)), applicationNote(site.Spec)}
 	if why := notClosable(s.serverNow(r.Context())); why != nil && site.Spec.Network.Closed {
-		description += " " + inQuestion(texts.Of("sites_settings.ask_not_closable", "why", why))
+		network = append(network, texts.Of("sites_settings.ask_not_closable", "why", why))
 	}
-	if backups := s.earlierBackups(r.Context(), site.Spec.Domain); backups != "" {
-		description += "\n" + backups
-	}
-	return description, true, nil
+	return texts.Lines(texts.Of("sites_settings.ask_recreate", "site", site.Spec.Domain, "listed", listed), texts.Sentences(network...), s.earlierBackups(r.Context(), site.Spec.Domain)), true, nil
 }
 
 // recreateSite runs after prepareRecreation and with a valid code.
@@ -1135,39 +1126,39 @@ func (s *server) recreateSite(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	title := "Create " + site.Spec.Domain.String() + " anew"
-	site, err = s.Store.RecreateSite(r.Context(), site.ID, versionOf(r), title, visitOf(r).session.UserID, time.Now())
+	title := texts.Of("titles.site_recreate", "site", site.Spec.Domain)
+	site, err = s.Store.RecreateSite(r.Context(), site.ID, versionOf(r), titled(title), visitOf(r).session.UserID, time.Now())
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 
 // prepareDeletion checks everything about a deletion except the code, which the page with the question asks for: that has
 // everything that is lost, also what has come since the form was loaded.
-func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if versionOf(r) != site.Version() {
-		return "", false, s.renderChangedSettings(w, r, nil)
+		return nil, false, s.renderChangedSettings(w, r, nil)
 	}
 	if site.Status() == store.SiteWorking {
-		return "", false, siteBusy()
+		return nil, false, siteBusy()
 	}
 	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
-		return "", false, s.renderSettings(w, r, http.StatusConflict, site, restoreGoesOnNotice, s.settingsOf(r, site))
+		return nil, false, s.renderSettings(w, r, http.StatusConflict, site, restoreGoesOnNotice, s.settingsOf(r, site))
 	}
 	if typed := strings.TrimSpace(r.PostForm.Get("confirm_domain")); !strings.EqualFold(typed, site.Spec.Domain.String()) {
 		settings := s.settingsOf(r, site)
 		settings.DeleteError = texts.Of("sites_settings.enter_to_delete", "site", site.Spec.Domain)
-		return "", false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, settings)
+		return nil, false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, settings)
 	}
 	return s.deletionOf(r.Context(), site), true, nil
 }
 
 // deletionOf says what the deletion of a site deletes, and what stays.
-func (s *server) deletionOf(ctx context.Context, site store.Site) string {
+func (s *server) deletionOf(ctx context.Context, site store.Site) texts.Text {
 	if s.absent(ctx, site.Spec.Domain) {
-		return inQuestion(texts.Of("sites_settings.ask_delete_absent", "site", site.Spec.Domain, "what", s.listedHere(ctx, site))) + "\n" + s.backupsLeft(ctx, site.Spec.Domain)
+		return texts.Lines(texts.Of("sites_settings.ask_delete_absent", "site", site.Spec.Domain, "what", s.listedHere(ctx, site)), s.backupsLeft(ctx, site.Spec.Domain))
 	}
 	what := []texts.Text{texts.Of("sites_settings.ask_delete_logs"), texts.Of("sites_settings.ask_delete_user")}
 	list, err := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
@@ -1185,7 +1176,7 @@ func (s *server) deletionOf(ctx context.Context, site store.Site) string {
 	if err != nil {
 		sentences = append(sentences, texts.Of("sites_settings.ask_delete_unlisted"))
 	}
-	return strings.Join([]string{inQuestion(sentences...), inQuestion(s.alsoDeleted(ctx, site)...), s.afterDeletion(ctx, site)}, "\n")
+	return texts.Lines(texts.Sentences(sentences...), texts.Sentences(s.alsoDeleted(ctx, site)...), s.afterDeletion(ctx, site))
 }
 
 // listedHere names what the panel has of a site that the server does not have.
@@ -1205,6 +1196,17 @@ func (s *server) listedHere(ctx context.Context, site store.Site) []texts.Text {
 	return all
 }
 
+// cronAndKeys counts what there is of both.
+func cronAndKeys(cron, keys int) (has []texts.Text) {
+	if cron > 0 {
+		has = append(has, texts.Of("sites_settings.n_cron", "n", cron))
+	}
+	if keys > 0 {
+		has = append(has, texts.Of("sites_settings.n_keys", "n", keys))
+	}
+	return has
+}
+
 // alsoDeleted names what else goes with a site.
 func (s *server) alsoDeleted(ctx context.Context, site store.Site) []texts.Text {
 	cron, keys, err := s.belongings(ctx, site.Spec.Domain)
@@ -1212,7 +1214,10 @@ func (s *server) alsoDeleted(ctx context.Context, site store.Site) []texts.Text 
 	if err != nil || tlsErr != nil {
 		return []texts.Text{texts.Of("sites_settings.ask_delete_any")}
 	}
-	goes := []texts.Text{texts.Of("sites_settings.ask_delete_has", "what", []texts.Text{texts.Of("sites_settings.n_cron", "n", cron), texts.Of("sites_settings.n_keys", "n", keys)})}
+	goes := []texts.Text{texts.Of("sites_settings.ask_delete_certificates")}
+	if has := cronAndKeys(cron, keys); len(has) > 0 {
+		goes[0] = texts.Of("sites_settings.ask_delete_has", "what", has)
+	}
 	if tls.Uploaded != nil {
 		goes = append(goes, texts.Of("sites_settings.ask_delete_uploaded"))
 	}
@@ -1235,8 +1240,8 @@ func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	title := "Delete " + site.Spec.Domain.String()
-	site, err = s.Store.DeleteSite(r.Context(), site.ID, versionOf(r), title, visitOf(r).session.UserID, time.Now())
+	title := texts.Of("titles.site_delete", "site", site.Spec.Domain)
+	site, err = s.Store.DeleteSite(r.Context(), site.ID, versionOf(r), titled(title), visitOf(r).session.UserID, time.Now())
 	if errors.Is(err, store.ErrSiteChanged) {
 		return s.renderChangedSettings(w, r, nil)
 	}

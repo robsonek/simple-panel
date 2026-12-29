@@ -16,7 +16,7 @@ type DBName struct{ name string }
 
 func ParseDBName(s string) (DBName, error) {
 	if !dbNamePattern.MatchString(s) {
-		return DBName{}, invalid("database name", s, fmt.Sprintf("use up to %d lower-case letters, digits or _, starting with a letter", MaxDBName))
+		return DBName{}, invalid("database name", s, "use up to %d lower-case letters, digits or _, starting with a letter", MaxDBName)
 	}
 	switch s {
 	case "mysql", "sys", "information_schema", "performance_schema",

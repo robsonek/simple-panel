@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -170,7 +171,9 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
-	question := prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "It goes.", true, nil })
+	question := prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
+		return texts.Verbatim("It goes!"), true, nil
+	})
 	p.handle("POST /test/delete", act, destructive("Delete the site"), question)
 	p.handle("POST /test/close", act, asks("Close the port"), question)
 	in := func(tag, path string, form url.Values) response {
@@ -182,7 +185,7 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 		if done != 0 || res.StatusCode != http.StatusConflict || res.language() != other.Tag || !res.inputs().Has(readField) {
 			t.Fatalf("%s: %d in %q, done %d times", what, res.StatusCode, res.language(), done)
 		}
-		wantText(t, what, res, append(want, "It goes.")...)
+		wantText(t, what, res, append(want, "It goes!")...)
 	}
 
 	_, signed := p.signQuestion(b, in("en", "/test/delete", url.Values{}))
@@ -229,11 +232,9 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 	p.createSite("domain", "a.example", "kind", "static")
 	p.finish(store.JobFailed, "nginx says <no>.")
 	p.handle("GET /test/error", func(http.ResponseWriter, *http.Request) error {
-		return &statusError{http.StatusConflict, "Words of the program."}
+		return &statusError{http.StatusConflict, texts.OnlyEnglish("Words of the program.")}
 	})
-	p.handle("POST /test/question", nil, asks("Close the port"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
-		return "A line.\n- Stays: a point.", true, nil
-	}))
+	old := fmt.Sprintf("/jobs/%d", p.createJob("Paint the site"))
 	restoring := newBackupPanel(t)
 	restoring.speaks(texts.English(), other)
 	restoring.lose()
@@ -244,12 +245,12 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 		method, path string
 		other        []string // on the page in another language
 	}{
-		"a job":            {p, "GET", "/jobs/1", []string{`<p class="message">` + mark + `nginx says &lt;no&gt;.</span></p>`, "<h1>" + mark}},
-		"the list of jobs": {p, "GET", "/jobs", []string{`<a href="/jobs/1">` + mark}},
-		"an error":         {p, "GET", "/test/error", []string{mark + "Words of the program.</span>"}},
-		"a question":       {p, "POST", "/test/question", []string{`<p class="question" lang="en">A line.`, `<ul class="question" lang="en">`}},
-		"a failed restore": {restoring.panel, "GET", missingPath, []string{`<p class="message mb-0">` + mark + `the agent says no</span></p>`}},
-		"the audit log":    {p, "GET", "/server/audit", []string{`<td lang="en"><code>login</code></td>`, `<td lang="en">ok</td>`}},
+		"a job":             {p, "GET", "/jobs/1", []string{`<p class="message">` + mark + `nginx says &lt;no&gt;.</span></p>`}},
+		"a job from before": {p, "GET", old, []string{"<h1>" + mark + "Paint the site</span>"}},
+		"the list of jobs":  {p, "GET", "/jobs", []string{`<a href="` + old + `">` + mark, `<a href="/jobs/1">Ｃｒｅａｔｅ a.example</a>`}},
+		"an error":          {p, "GET", "/test/error", []string{mark + "Words of the program.</span>"}},
+		"a failed restore":  {restoring.panel, "GET", missingPath, []string{`<p class="message mb-0">` + mark + `the agent says no</span></p>`}},
+		"the audit log":     {p, "GET", "/server/audit", []string{`<td lang="en"><code>login</code></td>`, `<td lang="en">ok</td>`}},
 	} {
 		page := tt.p.do(tt.method, tt.path, nil, "Accept-Language", other.Tag)
 		for _, want := range tt.other {

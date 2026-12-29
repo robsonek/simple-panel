@@ -16,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // This file has what has happened in the demo until now, which the panel keeps in its database.
@@ -83,7 +84,7 @@ type change struct {
 	at    time.Time
 	who   string
 	op    string
-	title string
+	title texts.Text
 	about string // for the audit log, if that is not the title
 	took  time.Duration
 	log   []string
@@ -98,7 +99,7 @@ func (s *story) done(c change, add func(user int64) (job int64, err error)) {
 		return err
 	})
 	if c.about == "" {
-		c.about = c.title
+		c.about = texts.InEnglish(c.title)
 	}
 	s.noted(c.at, c.who, c.op, c.about, fmt.Sprintf("queued as job %d", id))
 	s.try(func() error {
@@ -117,6 +118,16 @@ func (s *story) done(c change, add func(user int64) (job int64, err error)) {
 	s.try(func() error { return s.db.FinishJob(s.ctx, id, status, c.fails, c.at.Add(c.took)) })
 }
 
+// titled is the title of a job as the panel stores it.
+func (s *story) titled(title texts.Text) store.Title {
+	text := ""
+	s.try(func() (err error) {
+		text, err = texts.Marshal(title)
+		return err
+	})
+	return store.NewTitle(texts.InEnglish(title), text)
+}
+
 // asked is done for a job that changes nothing in the database of the panel.
 func (s *story) asked(c change, request any) {
 	s.done(c, func(user int64) (int64, error) {
@@ -124,7 +135,7 @@ func (s *story) asked(c change, request any) {
 		if err != nil {
 			return 0, err
 		}
-		return s.db.CreateJob(s.ctx, store.NewJob{Op: c.op, Title: c.title, Payload: payload, ActorID: user}, c.at)
+		return s.db.CreateTitledJob(s.ctx, c.op, s.titled(c.title), payload, user, c.at)
 	})
 }
 
@@ -161,8 +172,8 @@ func (s *story) created(when time.Time, who string, spec api.SiteSpec) {
 	} else {
 		log = append(log, "Ordering a certificate from Let's Encrypt for "+strings.Join(namesOf(spec), ", "), covers(spec))
 	}
-	s.done(change{at: when, who: who, op: api.OpSiteApply, title: "Create " + name, took: 14 * time.Second, log: log}, func(user int64) (int64, error) {
-		site, err := s.db.CreateSite(s.ctx, spec, "Create "+name, user, when)
+	s.done(change{at: when, who: who, op: api.OpSiteApply, title: texts.Of("titles.site_create", "site", name), took: 14 * time.Second, log: log}, func(user int64) (int64, error) {
+		site, err := s.db.CreateSite(s.ctx, spec, s.titled(texts.Of("titles.site_create", "site", name)), user, when)
 		return site.Job.ID, err
 	})
 }
@@ -180,11 +191,11 @@ func covers(spec api.SiteSpec) string {
 }
 
 // changed changes the settings of a site.
-func (s *story) changed(when time.Time, who, title, name string, edit func(*api.SiteSpec), log ...string) {
+func (s *story) changed(when time.Time, who string, title texts.Text, name string, edit func(*api.SiteSpec), log ...string) {
 	site := s.site(name)
 	log = append([]string{"Preparing the user and the directories of the site", "Testing the configuration"}, log...)
-	s.done(change{at: when, who: who, op: api.OpSiteApply, title: title + name, took: 4 * time.Second, log: append(log, "Reloading nginx")}, func(user int64) (int64, error) {
-		site, err := s.db.UpdateSite(s.ctx, site.ID, site.Version(), edit, title+name, user, when)
+	s.done(change{at: when, who: who, op: api.OpSiteApply, title: title, took: 4 * time.Second, log: append(log, "Reloading nginx")}, func(user int64) (int64, error) {
+		site, err := s.db.UpdateSite(s.ctx, site.ID, site.Version(), edit, s.titled(title), user, when)
 		return site.Job.ID, err
 	})
 }
@@ -192,7 +203,7 @@ func (s *story) changed(when time.Time, who, title, name string, edit func(*api.
 // cron adds a cron job to a site.
 func (s *story) cron(when time.Time, who, name, schedule, command string, enabled, overlap bool) {
 	site := s.site(name)
-	c := change{at: when, who: who, op: api.OpCronApply, title: "Change the cron jobs of " + name, took: 2 * time.Second, log: []string{"Setting up the cron jobs of " + name}}
+	c := change{at: when, who: who, op: api.OpCronApply, title: texts.Of("titles.cron_change", "site", name), took: 2 * time.Second, log: []string{"Setting up the cron jobs of " + name}}
 	job := api.CronJob{Schedule: must(ident.ParseCronExpr(schedule)), Command: command, Enabled: enabled, Overlap: overlap}
 	c.about = fmt.Sprintf("%s job %d added: %s", name, when.Unix(), command) // see store.AddCronJob
 	s.done(c, func(user int64) (int64, error) {
@@ -200,7 +211,7 @@ func (s *story) cron(when time.Time, who, name, schedule, command string, enable
 		if err != nil {
 			return 0, err
 		}
-		_, id, err := s.db.AddCronJob(s.ctx, site.ID, list.Version(), job, c.title, user, when)
+		_, id, err := s.db.AddCronJob(s.ctx, site.ID, list.Version(), job, s.titled(c.title), user, when)
 		return id, err
 	})
 }
@@ -208,21 +219,21 @@ func (s *story) cron(when time.Time, who, name, schedule, command string, enable
 // redis adds an instance of Redis to a site.
 func (s *story) redis(when time.Time, who, name string, instance api.RedisInstance, does string, log ...string) {
 	site := s.site(name)
-	c := change{at: when, who: who, op: api.OpRedisApply, title: "Add Redis to " + name, took: time.Duration(1+len(log)*11) * time.Second, log: append(log, "Setting up Redis for "+name)}
+	c := change{at: when, who: who, op: api.OpRedisApply, title: texts.Of("titles.redis_add", "site", name), took: time.Duration(1+len(log)*11) * time.Second, log: append(log, "Setting up Redis for "+name)}
 	c.about = fmt.Sprintf("%s Redis %s added: %d MB, %s", name, instance.Name, instance.MemoryMB, does)
 	s.done(c, func(user int64) (int64, error) {
 		list, err := s.db.Redis(s.ctx, site.ID)
 		if err != nil {
 			return 0, err
 		}
-		return s.db.AddRedis(s.ctx, site.ID, list.Version(), instance, false, c.title, user, when)
+		return s.db.AddRedis(s.ctx, site.ID, list.Version(), instance, false, s.titled(c.title), user, when)
 	})
 }
 
 // program adds a program that runs all the time to a site.
 func (s *story) program(when time.Time, who, name, program, command string) {
 	site := s.site(name)
-	c := change{at: when, who: who, op: api.OpProgramsApply, title: "Add the program " + program + " to " + name, took: time.Second, log: []string{"Setting up the programs of " + name}}
+	c := change{at: when, who: who, op: api.OpProgramsApply, title: texts.Of("titles.program_add", "name", program, "site", name), took: time.Second, log: []string{"Setting up the programs of " + name}}
 	c.about = fmt.Sprintf("%s program %s added: %s", name, program, command)
 	s.done(c, func(user int64) (int64, error) {
 		list, err := s.db.Programs(s.ctx, site.ID)
@@ -230,21 +241,21 @@ func (s *story) program(when time.Time, who, name, program, command string) {
 			return 0, err
 		}
 		added := api.Program{Name: must(ident.ParseProgramName(program)), Command: command, StopMinutes: api.DefaultStopMinutes, Enabled: true}
-		return s.db.AddProgram(s.ctx, site.ID, list.Version(), added, false, c.title, user, when)
+		return s.db.AddProgram(s.ctx, site.ID, list.Version(), added, false, s.titled(c.title), user, when)
 	})
 }
 
 // key adds an SSH key to a site.
 func (s *story) key(when time.Time, who, name, owner string) {
 	site, key := s.site(name), exampleKey(owner)
-	c := change{at: when, who: who, op: api.OpSSHKeysApply, title: "Change the SSH keys of " + name, took: 2 * time.Second, log: []string{"Setting up SSH for " + name}}
+	c := change{at: when, who: who, op: api.OpSSHKeysApply, title: texts.Of("titles.ssh_change", "site", name), took: 2 * time.Second, log: []string{"Setting up SSH for " + name}}
 	c.about = fmt.Sprintf("%s SSH key added: %s (%s)", name, owner, key.Fingerprint())
 	s.done(c, func(user int64) (int64, error) {
 		list, err := s.db.SSHKeys(s.ctx, site.ID)
 		if err != nil {
 			return 0, err
 		}
-		return s.db.AddSSHKey(s.ctx, site.ID, list.Version(), api.SSHKey{Name: owner, Key: key}, c.title, user, when)
+		return s.db.AddSSHKey(s.ctx, site.ID, list.Version(), api.SSHKey{Name: owner, Key: key}, s.titled(c.title), user, when)
 	})
 }
 
@@ -262,13 +273,13 @@ func exampleKey(owner string) ident.SSHKey {
 func (s *story) opened(when time.Time, who, port, from, note string) {
 	network := must(ident.ParseNetwork(from))
 	rule := api.FirewallRule{Port: must(ident.ParsePort(port)), Proto: "tcp", From: &network, Note: note}
-	c := change{at: when, who: who, op: api.OpFirewallApply, title: "Open port " + port + "/tcp to " + from, took: time.Second}
+	c := change{at: when, who: who, op: api.OpFirewallApply, title: texts.Of("titles.port_open_to", "port", port+"/tcp", "from", from), took: time.Second}
 	s.done(c, func(user int64) (int64, error) {
 		list, err := s.db.Firewall(s.ctx)
 		if err != nil {
 			return 0, err
 		}
-		return s.db.AddFirewallRule(s.ctx, list.Version(), rule, nil, c.title, user, when)
+		return s.db.AddFirewallRule(s.ctx, list.Version(), rule, nil, s.titled(c.title), user, when)
 	})
 }
 
@@ -296,7 +307,7 @@ func (s *story) past() *http.Cookie {
 	letsEncrypt := api.TLSSpec{Mode: api.TLSLetsEncrypt}
 
 	s.invited(at(time.September, 14, 9, 12), admin)
-	s.asked(change{at: at(time.September, 14, 9, 20), who: admin, op: api.OpPHPInstall, title: "Install PHP 8.4", took: 96 * time.Second,
+	s.asked(change{at: at(time.September, 14, 9, 20), who: admin, op: api.OpPHPInstall, title: texts.Of("titles.php_install", "version", "8.4"), took: 96 * time.Second,
 		log: []string{"Checking the package repository of PHP", "Installing PHP 8.4", "PHP 8.4 is installed"}}, api.PHPRef{Version: must(ident.ParsePHPVersion("8.4"))})
 	s.created(at(time.September, 14, 9, 31), admin, api.SiteSpec{Domain: domain(mainSite), Kind: api.KindStatic, Aliases: []ident.Domain{domain("www." + mainSite)},
 		PublicDir: publicDir("public"), TLS: letsEncrypt, Access: api.AccessSpec{MainDomainOnly: true, HTTP3: true,
@@ -308,11 +319,11 @@ func (s *story) past() *http.Cookie {
 	s.noted(at(time.September, 15, 8, 14), admin, api.OpDBCreate, blogSite+" blog_example_com", "ok")
 	s.key(at(time.September, 15, 8, 16), admin, blogSite, "Office computer")
 	s.cron(at(time.September, 15, 8, 31), admin, blogSite, "*/5 * * * *", cronWordPress, true, false)
-	s.asked(change{at: at(time.September, 15, 8, 40), who: admin, op: api.OpPHPExtensionAdd, title: "Add the extension imagick to PHP 8.4", took: 31 * time.Second,
+	s.asked(change{at: at(time.September, 15, 8, 40), who: admin, op: api.OpPHPExtensionAdd, title: texts.Of("titles.extension_add", "name", "imagick", "version", "8.4"), took: 31 * time.Second,
 		log: []string{"Checking the package repository of PHP", "Installing the extension imagick for PHP 8.4", "Restarting the PHP of " + blogSite}},
 		api.PHPExtensionRef{Version: must(ident.ParsePHPVersion("8.4")), Extension: must(ident.ParsePHPExtension("imagick"))})
 	s.created(at(time.September, 18, 13, 5), admin, api.SiteSpec{Domain: domain(autumnSite), Kind: api.KindPHP, PHP: php("8.4", api.PresetGeneral), PublicDir: publicDir("public"), TLS: letsEncrypt})
-	s.asked(change{at: at(time.September, 21, 7, 58), who: admin, op: api.OpBackupSchedule, title: "Back up every 6 hours", took: time.Second, log: []string{"Backups run every 6 hours"}}, api.BackupSchedule{Hours: 6})
+	s.asked(change{at: at(time.September, 21, 7, 58), who: admin, op: api.OpBackupSchedule, title: texts.Of("titles.backup_every_hours", "n", 6), took: time.Second, log: []string{"Backups run every 6 hours"}}, api.BackupSchedule{Hours: 6})
 
 	s.invited(at(time.October, 2, 9, 50), support)
 	s.created(at(time.October, 2, 10, 2), support, api.SiteSpec{Domain: domain(shopSite), Kind: api.KindPHP, PHP: php("8.5", api.PresetLaravel), PublicDir: publicDir("current/public"), TLS: letsEncrypt})
@@ -320,7 +331,7 @@ func (s *story) past() *http.Cookie {
 	s.key(at(time.October, 2, 10, 6), support, shopSite, "Deployment")
 	s.cron(at(time.October, 2, 10, 21), support, shopSite, "* * * * *", cronLaravel, true, true)
 	s.cron(at(time.October, 2, 10, 24), support, shopSite, "30 2 * * *", cronReport, true, false)
-	s.changed(at(time.October, 6, 11, 47), support, "Change the PHP limits of ", shopSite, func(spec *api.SiteSpec) {
+	s.changed(at(time.October, 6, 11, 47), support, texts.Of("titles.php_limits", "site", shopSite), shopSite, func(spec *api.SiteSpec) {
 		limits := *spec.PHP
 		limits.MemoryMB, limits.MaxChildren = 384, 12
 		spec.PHP = &limits
@@ -331,19 +342,19 @@ func (s *story) past() *http.Cookie {
 	s.redis(at(time.October, 6, 12, 5), support, shopSite, api.RedisInstance{Name: ident.RedisNames()[1], MemoryMB: 128, Refuse: true}, "refuses new data when it is full")
 	s.program(at(time.October, 6, 12, 14), support, shopSite, "horizon", programHorizon)
 	search := api.NetworkAccess{Network: must(ident.ParseNetwork("10.0.0.5")), Port: new(must(ident.ParsePort("9200")))}
-	s.changed(at(time.October, 7, 9, 20), admin, "Allow "+search.Text()+" for ", shopSite, func(spec *api.SiteSpec) { spec.Network.Networks = []api.NetworkAccess{search} }, "Changing what the site reaches in the network")
+	s.changed(at(time.October, 7, 9, 20), admin, texts.Of("titles.network_allow", "network", texts.Of("sites_network.address_port", "address", search.Network.Addr(), "port", *search.Port), "site", shopSite), shopSite, func(spec *api.SiteSpec) { spec.Network.Networks = []api.NetworkAccess{search} }, "Changing what the site reaches in the network")
 
 	s.created(at(time.October, 8, 12, 15), admin, api.SiteSpec{Domain: domain(wikiSite), Kind: api.KindPHP, PHP: php("8.4", api.PresetGeneral), PublicDir: publicDir(""), TLS: letsEncrypt})
 	s.noted(at(time.October, 8, 12, 17), admin, api.OpDBCreate, wikiSite+" wiki_example_com", "ok")
 	s.noted(at(time.October, 8, 12, 26), admin, api.OpTLSUpload, wikiSite, "ok, SHA-256 "+fingerprint(wikiSite))
-	s.changed(at(time.October, 8, 12, 27), admin, "Use the uploaded certificate for ", wikiSite, func(spec *api.SiteSpec) { spec.TLS.Mode = api.TLSCustom })
+	s.changed(at(time.October, 8, 12, 27), admin, texts.Of("titles.tls_uploaded", "site", wikiSite), wikiSite, func(spec *api.SiteSpec) { spec.TLS.Mode = api.TLSCustom })
 	s.noted(at(time.October, 8, 12, 31), admin, "site.access", wikiSite, "password set for the user team")
-	s.changed(at(time.October, 8, 12, 31), admin, "Set the password of ", wikiSite, func(spec *api.SiteSpec) {
+	s.changed(at(time.October, 8, 12, 31), admin, texts.Of("titles.access_password", "site", wikiSite), wikiSite, func(spec *api.SiteSpec) {
 		// No password has this hash.
 		spec.Access.BasicAuth = &api.BasicAuth{User: "team", Hash: "$6$demo$" + strings.Repeat(".", 86)}
 	})
 	s.noted(at(time.October, 8, 12, 33), admin, "site.access", wikiSite, "blocked addresses added: 203.0.113.64/26")
-	s.changed(at(time.October, 8, 12, 33), admin, "Change the access settings of ", wikiSite, func(spec *api.SiteSpec) {
+	s.changed(at(time.October, 8, 12, 33), admin, texts.Of("titles.access_change", "site", wikiSite), wikiSite, func(spec *api.SiteSpec) {
 		spec.Access.BlockedIPs = []netip.Prefix{netip.MustParsePrefix("203.0.113.64/26")}
 	})
 	s.cron(at(time.October, 8, 12, 44), admin, wikiSite, "15 * * * *", cronWiki, true, false)
@@ -351,18 +362,18 @@ func (s *story) past() *http.Cookie {
 	s.cron(at(time.October, 8, 12, 52), admin, wikiSite, "0 3 1 * *", cronOldPages, false, false)
 	s.opened(at(time.October, 21, 14, 3), admin, "9100", "198.51.100.24", "Monitoring")
 
-	s.asked(change{at: at(time.December, 3, 15, 22), who: support, op: api.OpBackupRestore, title: "Restore the files of " + blogSite + " from the backup " + restoredFrom.ID[:8] + " of 3 Dec 2026, 12:00 UTC", took: 41 * time.Second,
+	s.asked(change{at: at(time.December, 3, 15, 22), who: support, op: api.OpBackupRestore, title: texts.Of("titles.restore_files", "site", blogSite, "backup", restoredFrom.ID[:8], "time", restoredFrom.Time), took: 41 * time.Second,
 		log: []string{"Looking for the backup", "Making a backup of the site as it is now", "Stopping the site for a moment", "Putting the files in place", "Starting the site", "The site was restored"}},
 		api.BackupRestore{Site: domain(blogSite), Place: restoredFrom.Place, Snapshot: restoredFrom.ID, Files: true})
-	s.changed(at(time.December, 7, 8, 9), admin, "Change ", autumnSite, func(spec *api.SiteSpec) { spec.Enabled = false }, "Stopping PHP")
+	s.changed(at(time.December, 7, 8, 9), admin, texts.Of("titles.site_change", "site", autumnSite), autumnSite, func(spec *api.SiteSpec) { spec.Enabled = false }, "Stopping PHP")
 	s.deleted(at(time.December, 11, 16, 30), admin, goneSite)
-	s.asked(change{at: at(time.December, 15, 7, 35), who: admin, op: api.OpUpdatesInstall, title: "Install the updates of MariaDB", took: 38 * time.Second,
+	s.asked(change{at: at(time.December, 15, 7, 35), who: admin, op: api.OpUpdatesInstall, title: texts.Of("titles.updates_install", "sources", []string{"MariaDB"}), took: 38 * time.Second,
 		log: []string{"Updating package lists", "Update: mariadb-server from 1:11.8.4+maria~deb13 to 1:11.8.5+maria~deb13", "All of them are installed. Services that still use a replaced file are restarted within the next minutes"}},
 		api.UpdatesInstall{Sources: []string{api.SourceMariaDB}})
 
 	s.opened(at(time.December, 17, 13, 40), support, "8025", "198.51.100.0/24", "Test mail of the app, only for the office")
 	s.created(at(time.December, 17, 13, 52), support, api.SiteSpec{Domain: domain(appSite), Kind: api.KindProxy, Proxy: new(must(ident.ParseProxyTarget("http://127.0.0.1:3000"))), TLS: letsEncrypt})
-	check := change{at: at(time.December, 17, 13, 58), who: support, op: api.OpTLSIssue, title: "Check the certificate of " + appSite, took: 3 * time.Second, log: []string{"Checking where the names lead"}, fails: noRecord}
+	check := change{at: at(time.December, 17, 13, 58), who: support, op: api.OpTLSIssue, title: texts.Of("titles.tls_check", "site", appSite), took: 3 * time.Second, log: []string{"Checking where the names lead"}, fails: noRecord}
 	s.asked(check, api.SiteRef{Domain: domain(appSite)})
 	check.at, check.took, check.fails = at(time.December, 18, 8, 6), 9*time.Second, ""
 	check.log = append(check.log, "Ordering a certificate from Let's Encrypt for "+appSite, covers(api.SiteSpec{Domain: domain(appSite)}))
@@ -371,7 +382,7 @@ func (s *story) past() *http.Cookie {
 		s.noted(at(time.December, 19, 23, minute), stranger, "login", stranger, "invalid credentials")
 	}
 	s.signedIn(at(time.December, 21, 9, 14), support)
-	s.asked(change{at: at(time.December, 21, 9, 17), who: support, op: api.OpServiceRestart, title: "Restart the PHP of " + shopSite, took: 2 * time.Second,
+	s.asked(change{at: at(time.December, 21, 9, 17), who: support, op: api.OpServiceRestart, title: texts.Of("titles.restart_php", "site", shopSite), took: 2 * time.Second,
 		log: []string{"Testing the configuration of PHP", "Restarting " + phpUnit(shopSite), phpUnit(shopSite) + " runs"}}, api.ServiceRef{Name: api.ServicePHP, Site: new(domain(shopSite))})
 	return s.signedIn(at(time.December, 21, 9, 38), admin)
 }
@@ -383,9 +394,9 @@ func phpUnit(name string) string {
 // deleted deletes a site, of which only the backups are left then.
 func (s *story) deleted(when time.Time, who, name string) {
 	site := s.site(name)
-	c := change{at: when, who: who, op: api.OpSiteDelete, title: "Delete " + name, took: 12 * time.Second, log: []string{"Making a last backup of the site"}}
+	c := change{at: when, who: who, op: api.OpSiteDelete, title: texts.Of("titles.site_delete", "site", name), took: 12 * time.Second, log: []string{"Making a last backup of the site"}}
 	s.done(c, func(user int64) (int64, error) {
-		site, err := s.db.DeleteSite(s.ctx, site.ID, site.Version(), c.title, user, when)
+		site, err := s.db.DeleteSite(s.ctx, site.ID, site.Version(), s.titled(c.title), user, when)
 		return site.Job.ID, err
 	})
 }

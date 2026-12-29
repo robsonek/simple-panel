@@ -290,3 +290,26 @@ func TestPendingJobs(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// The text of a title goes with its job wherever that is read, and the audit log has the English one.
+func TestTheTitleOfAJobHasAText(t *testing.T) {
+	s := openTemp(t)
+	const text = `{"key":"titles.x"}`
+	id, err := s.CreateTitledJob(t.Context(), "op", NewTitle("Do x", text), nil, 0, time.UnixMilli(1000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := s.CreateTitledJob(t.Context(), "op", "Do y", nil, 0, time.UnixMilli(1000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int64][2]string{id: {"Do x", text}, plain: {"Do y", ""}} {
+		if job, _, err := s.JobWithLog(t.Context(), id); err != nil || job.Title != want[0] || job.TitleText != want[1] {
+			t.Errorf("%+v, %v, want %q", job, err, want)
+		}
+	}
+	site, err := s.CreateSite(t.Context(), staticSite(t, "a.example"), NewTitle("Create a.example", text), 0, time.UnixMilli(1000))
+	if err != nil || site.Job.Title != "Create a.example" || site.Job.TitleText != text {
+		t.Errorf("%+v, %v", site.Job, err)
+	}
+}

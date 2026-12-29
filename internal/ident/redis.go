@@ -14,7 +14,7 @@ type RedisName struct{ name string }
 
 func ParseRedisName(s string) (RedisName, error) {
 	if !slices.Contains(redisNames, s) {
-		return RedisName{}, invalid("name of a Redis instance", s, "expected "+strings.Join(redisNames, " or "))
+		return RedisName{}, invalid("name of a Redis instance", s, "expected %s", strings.Join(redisNames, " or "))
 	}
 	return RedisName{s}, nil
 }

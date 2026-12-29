@@ -7,7 +7,7 @@
   "cron": "Cron jobs, last run",
   "contains": "Only lines with this text",
   "contains_hint": "Upper and lower case differ.",
-  "too_long": "Enter at most {most} characters.",
+  "too_long": {"one": "Enter at most {n} character.", "other": "Enter at most {n} characters."},
   "how_many": "Lines",
   "refresh": "Refresh",
   "older": "The newest line is the last one. Of the older files, only the newest is searched here. All are in `{dir}`, for the user of this site over [SFTP](ssh).",

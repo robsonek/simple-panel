@@ -72,11 +72,11 @@ func actor(account string) string {
 // startJob puts an operation into the queue for the user, records that, and
 // leads to the page with its progress. As with jobs.Queue.Enqueue, nothing in
 // it may be secret.
-func (s *server) startJob(w http.ResponseWriter, r *http.Request, op string, payload any, title string) error {
+func (s *server) startJob(w http.ResponseWriter, r *http.Request, op string, payload any, title texts.Text) error {
 	session := visitOf(r).session
-	id, err := s.Queue.Enqueue(r.Context(), op, payload, title, session.UserID)
+	id, err := s.Queue.Enqueue(r.Context(), op, payload, titled(title), session.UserID)
 	if err != nil {
-		s.audit(r, session.Login, op, title, "not queued")
+		s.audit(r, session.Login, op, texts.InEnglish(title), "not queued")
 		return err
 	}
 	s.showJob(w, r, op, title, id)
@@ -85,8 +85,8 @@ func (s *server) startJob(w http.ResponseWriter, r *http.Request, op string, pay
 
 // showJob records that the user added a job and leads to the page with its
 // progress.
-func (s *server) showJob(w http.ResponseWriter, r *http.Request, op, title string, id int64) {
-	s.audit(r, visitOf(r).session.Login, op, title, fmt.Sprintf("queued as job %d", id))
+func (s *server) showJob(w http.ResponseWriter, r *http.Request, op string, title texts.Text, id int64) {
+	s.audit(r, visitOf(r).session.Login, op, texts.InEnglish(title), fmt.Sprintf("queued as job %d", id))
 	http.Redirect(w, r, fmt.Sprintf("/jobs/%d", id), http.StatusSeeOther)
 }
 

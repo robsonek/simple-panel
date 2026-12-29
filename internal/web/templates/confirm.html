@@ -3,14 +3,14 @@
 <div class="narrow">
 {{with .Data -}}
 <form class="card card-body" method="post" action="{{.Action}}">
-  {{range question .Description -}}
+  {{range question .Asked -}}
   {{if .Points -}}
-  <ul class="question" lang="en">
-    {{range .Points}}<li><strong>{{.Title}}:</strong> {{.Text}}</li>
+  <ul class="question">
+    {{range .Points}}<li>{{with .Title}}<strong>{{.}}</strong> {{end}}{{.Text}}</li>
     {{end -}}
   </ul>
   {{- else -}}
-  <p class="question" lang="en">{{.Text}}</p>
+  <p class="question">{{.Text}}</p>
   {{- end}}
   {{end -}}
   {{if .NeedsCode}}<p>{{text "confirm.enter_code"}}</p>
