@@ -211,7 +211,7 @@ func (s *server) openPort(w http.ResponseWriter, r *http.Request) error {
 
 // askedAbout notes what the answer to a question about the firewall does, from what the server has when the answer comes. Somebody
 // may have closed a port on the server on purpose since the list got it, or limited it. So whatever is added there or loses its limit
-// needs a code, whoever has confirmed it before, and the job adds nothing that the question has not named.
+// needs a code, whoever has confirmed it before, and the job does nothing of that which the question has not named.
 func askedAbout(r *http.Request, plan firewallPlan, question string) string {
 	v := visitOf(r)
 	v.needsCode, v.firewall = plan.opens(), &firewallAnswer{question, plan.kept()}
@@ -221,10 +221,10 @@ func askedAbout(r *http.Request, plan firewallPlan, question string) string {
 // firewallAnswer is what somebody has to confirm before a job about the firewall.
 type firewallAnswer struct {
 	question string
-	kept     []api.FirewallRule // which the job must not add, because the question does not name them
+	kept     []api.FirewallRule // which the job must not add or rid of a limit, because the question does not name them
 }
 
-// confirmedFirewall returns the rules that a job must not add, if somebody has confirmed the question about it. Otherwise it has
+// confirmedFirewall returns what firewallPlan.kept says about a job, if somebody has confirmed the question about it. Otherwise it has
 // answered. So what is done is what was asked, and not what the server has come to in between.
 func (s *server) confirmedFirewall(w http.ResponseWriter, r *http.Request, list store.FirewallRules) (kept []api.FirewallRule, ok bool, err error) {
 	v := visitOf(r)

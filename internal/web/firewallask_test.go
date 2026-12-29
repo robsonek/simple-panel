@@ -289,6 +289,15 @@ func checkRowsOfOthers(t *testing.T, state api.FirewallStatus, view firewallView
 	}
 }
 
+// freely has how freely somebody gets in, by the answers of decides.
+var freely = map[string]int{"deny": 0, "limit": 1, "allow": 2}
+
+// turnedOn is a firewall once it is on and refuses what no rule is about.
+func turnedOn(state api.FirewallStatus) api.FirewallStatus {
+	state.Active, state.Incoming = true, "deny"
+	return state
+}
+
 // Whatever the rules are: if somebody gets in now and not afterwards, the question warns of that, and what it says about the
 // others is so. TestRandomChangesOfTheFirewallDoWhatThePanelSays in the agent looks whether the server does what is planned.
 func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
@@ -400,13 +409,26 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 		}
 		// Whatever opens something needs a code, by the connections as well as by the rules.
 		for _, deletes := range append([]*api.FirewallRule{nil}, ports...) {
-			plan := planFirewall(state, nil, list, nil, deletes)
+			plan, question := planFirewall(state, nil, list, nil, deletes), applyQuestion(state, nil, list)
+			if deletes != nil {
+				question = closingQuestion(state, nil, list, *deletes)
+			}
+			limits := slices.ContainsFunc(plan.Removed, func(rule api.FirewallRule) bool {
+				return slices.ContainsFunc(ownRules(state, rule), func(e api.FirewallEntry) bool { return e.Action == "limit" })
+			})
+			if len(plan.Added) == 0 && !limits && plan.opens() {
+				t.Fatalf("%v only closes something, and takes a code\n%q %v", plan.Removed, lines, state.Rules)
+			}
 			for _, port := range []*api.FirewallRule{ports[0], ports[4]} {
 				for _, from := range addresses {
 					for _, on := range []string{"eth0", "wg0"} {
 						was, is := decides(state, *port, from, on), decides(plan.After, *port, from, on)
-						if (was == "deny" && is != "deny" || was == "limit" && is == "allow" && deletes == nil && len(list.Closing) == 0) && !plan.opens() {
-							t.Fatalf("%s at %s over %s: %s, then %s, without a code\n%q %v\nlist: %+v", from, port.Port, on, was, is, lines, state.Rules, list.Rules)
+						wasOn, isOn := decides(turnedOn(state), *port, from, on), decides(turnedOn(plan.After), *port, from, on)
+						if (freely[is] > freely[was] || freely[isOn] > freely[wasOn]) && !plan.opens() {
+							t.Fatalf("%s at %s over %s: %s, then %s, without a code\n%q %v\nlist: %+v\nclosing: %+v", from, port.Port, on, was, is, lines, state.Rules, list.Rules, plan.Going)
+						}
+						if was == "limit" && is == "allow" && !strings.Contains(question, "limited on the server") {
+							t.Fatalf("%s at %s over %s loses his limit, and nobody says it: %s\n%q", from, port.Port, on, question, lines)
 						}
 					}
 				}
@@ -419,8 +441,10 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 					t.Fatalf("%s to %s is not there as it should be, and comes without a code\n%q %v", portName(rule), sourceName(rule), lines, state.Rules)
 				}
 			}
-			if len(plan.kept())+len(plan.Added) != len(plan.Wanted) || slices.ContainsFunc(plan.kept(), func(rule api.FirewallRule) bool { return slices.ContainsFunc(plan.Added, rule.Same) }) {
-				t.Fatalf("%v is kept, and %v added, of %v", plan.kept(), plan.Added, plan.Wanted)
+			if len(plan.kept())+len(plan.Added)+len(plan.lifted()) != len(plan.Wanted)+len(plan.Going) || slices.ContainsFunc(plan.kept(), func(rule api.FirewallRule) bool {
+				return slices.ContainsFunc(append(plan.lifted(), plan.Added...), rule.Same)
+			}) {
+				t.Fatalf("%v is kept, %v added and %v rid of a limit, of %v and %v", plan.kept(), plan.Added, plan.lifted(), plan.Wanted, plan.Going)
 			}
 		}
 		// What the page says about the same rules.
@@ -582,7 +606,10 @@ func TestWhatOpensAPortNeedsACode(t *testing.T) {
 			}
 			want := strings.Fields(tt.kept)
 			if route == "close" {
-				want = want[1:] // that of port 3000 is not in the list any more
+				want = append(want[1:], "3000") // that is not in the list any more, and must not lose a limit
+			}
+			if route == "unlisted" {
+				want = append(want, "5432")
 			}
 			if got := kept(p); !slices.Equal(got, want) {
 				t.Errorf("%s, %s: the job must not open %q, want %q", state, route, got, want)
@@ -661,6 +688,80 @@ func TestClosingTakesNoCodeWhateverOthersHave(t *testing.T) {
 			p.state.Rules, p.state.Incoming = inOrder(rules...), incoming
 			if question := p.post(fmt.Sprintf("/firewall/%d/delete", p.rules().Rules[0].ID), firewallVersionField, fmt.Sprint(p.rules().Version())); question.inputs().Has(codeField) {
 				t.Errorf("%q, policy %q: %s", others, incoming, question.text())
+			}
+		}
+	}
+}
+
+// The rule that goes can have a limit from somebody on the server, and another one behind it lets everybody in without. That is
+// also so for a closing that comes along, and it is all the same what the limit was before the question.
+func TestWhoeverTakesALimitAwayNeedsACode(t *testing.T) {
+	const says = "limited on the server how often one can connect by a rule that goes: 3000/tcp to everybody."
+	limit, allow := "ufw limit 3000/tcp", "ufw allow 3000/tcp"
+	for name, tt := range map[string]struct {
+		own, behind, incoming string
+		off, code             bool
+	}{
+		"a range":                 {limit, "ufw allow 2990:3010/tcp", "deny", false, true},
+		"a network":               {limit, "ufw allow from 192.0.2.0/24", "deny", false, true},
+		"an interface":            {limit, "ufw allow in on wg0", "deny", false, true},
+		"a range, but it is off":  {limit, "ufw allow 2990:3010/tcp", "deny", true, true},
+		"no policy":               {limit, "", "allow", false, true},
+		"an unknown policy":       {limit, "", "", false, true},
+		"nothing":                 {limit, "", "deny", false, false},
+		"another port":            {limit, "ufw allow 4000:4010/tcp", "deny", false, false},
+		"another limit":           {limit, "ufw limit 2990:3010/tcp", "deny", false, false},
+		"nothing, and it is off":  {limit, "", "deny", true, false},
+		"a range, without limits": {allow, "ufw allow 2990:3010/tcp", "deny", false, false},
+	} {
+		for _, way := range []string{"close", "unlisted", "comes along"} {
+			p := calmFirewall(t)
+			id := p.rules().Rules[0].ID
+			path, fields := fmt.Sprintf("/firewall/%d/delete", id), []string(nil)
+			set := func(own string) {
+				p.server(func() {
+					p.state.Rules[0] = serverRule(t, own, true)
+					p.state.Rules = p.state.Rules[:2]
+					if tt.behind != "" {
+						p.state.Rules = append(p.state.Rules, serverRule(t, tt.behind, false))
+					}
+					p.state.Rules, p.state.Incoming, p.state.Active = inOrder(p.state.Rules...), tt.incoming, !tt.off
+				})
+			}
+			if way != "close" { // the panel has closed it, and the server has not
+				p.answer(p.post(path, firewallVersionField, fmt.Sprint(p.rules().Version())))
+				p.finish(store.JobFailed, "no")
+				path = "/firewall/apply"
+			}
+			if way == "unlisted" {
+				path, fields = "/firewall/unlisted/delete", []string{"port", "3000", "proto", "tcp"}
+			}
+			set(allow)
+			before := p.post(path, append(slices.Clone(fields), firewallVersionField, fmt.Sprint(p.rules().Version()))...)
+			if before.inputs().Has(codeField) {
+				t.Errorf("%s, %s: a code without a limit: %s", name, way, before.text())
+			}
+			set(tt.own)
+			question := p.post(path, append(slices.Clone(fields), firewallVersionField, fmt.Sprint(p.rules().Version()))...)
+			if question.inputs().Has(codeField) != tt.code || strings.Contains(question.text(), says) != tt.code {
+				t.Errorf("%s, %s: want a code: %t: %s", name, way, tt.code, question.text())
+			}
+			if jobs := p.jobs(); tt.code { // the limit is from after the question
+				if res := p.agree(before); !res.inputs().Has(codeField) || p.jobs() != jobs {
+					t.Errorf("%s, %s: limited since the question: %d %s", name, way, res.StatusCode, res.text())
+				}
+			}
+			if res := p.answer(question); res.StatusCode != http.StatusSeeOther {
+				t.Errorf("%s, %s: %d %s", name, way, res.StatusCode, res.text())
+				continue
+			}
+			var request api.FirewallApply
+			if err := json.Unmarshal(p.rules().Apply.Payload, &request); err != nil {
+				t.Fatal(err)
+			}
+			is := func(rule api.FirewallRule) bool { return rule.Port.String() == "3000" }
+			if !slices.ContainsFunc(request.Remove, is) || slices.ContainsFunc(request.Kept, is) == tt.code {
+				t.Errorf("%s, %s: the job deletes %v and keeps %v", name, way, request.Remove, request.Kept)
 			}
 		}
 	}

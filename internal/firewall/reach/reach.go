@@ -154,10 +154,7 @@ func decide(state api.FirewallStatus, port api.FirewallRule, ipv6 bool, from net
 			return is // the first one counts
 		}
 	}
-	incoming := state.Incoming
-	if slices.ContainsFunc(state.Fixed, func(f api.FixedPort) bool { return f.Is(port) && f.Open }) {
-		incoming = "allow"
-	}
+	incoming := incomingAt(state, port)
 	switch incoming {
 	case "deny", "reject":
 		is.can |= Out
@@ -168,6 +165,14 @@ func decide(state api.FirewallStatus, port api.FirewallRule, ipv6 bool, from net
 	}
 	is.trace += incoming
 	return is
+}
+
+// incomingAt returns what happens at a port without any of the rules in a state. The setup has opened those of the server itself.
+func incomingAt(state api.FirewallStatus, port api.FirewallRule) string {
+	if slices.ContainsFunc(state.Fixed, func(f api.FixedPort) bool { return f.Is(port) && f.Open }) {
+		return "allow"
+	}
+	return state.Incoming
 }
 
 func isAbout(m api.FirewallMatch, port api.FirewallRule, from netip.Addr) bool {

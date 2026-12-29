@@ -199,7 +199,10 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 		again.noIPv6, again.active, again.incoming, again.sshPorts, again.rules, again.halves = s.noIPv6, true, "deny", s.sshPorts, rules, halves
 		first := again.present()
 		_, change = reach.After(first, wanted, remove)
-		_, err = again.applyFirewall(t.Context(), api.FirewallApply{Rules: wanted, Remove: append([]api.FirewallRule{}, remove...), Kept: wanted}, func(string) {})
+		_, err = again.applyFirewall(t.Context(), api.FirewallApply{Rules: wanted, Remove: append([]api.FirewallRule{}, remove...), Kept: slices.Concat(wanted, remove)}, func(string) {})
+		if err != nil && strings.Contains(err.Error(), "does not have the rules that it was given") {
+			t.Error(err)
+		}
 		if len(change.Added) > 0 && err == nil {
 			t.Errorf("%v is missing, and the agent does not say it", change.Added)
 		}
@@ -212,8 +215,8 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 		}
 		for _, r := range mine {
 			for _, span := range reach.Compare(first, again.present(), r) {
-				// Where an interface decides, a limit that goes away looks like a way in.
-				if span.Gains() && (span.Before == reach.Out || span.GetsIn()) {
+				// Where an interface decides, a limit that is another one now looks like a way in.
+				if span.Gains() && (span.Before == reach.Out || span.GetsIn()) || span.Before == reach.Limited && span.After == reach.In {
 					t.Errorf("nobody has confirmed it, and port %s opens for %s: %03b, then %03b", r.Port, span.First, span.Before, span.After)
 				}
 			}
