@@ -492,11 +492,11 @@ func (s *server) prepareCronApply(w http.ResponseWriter, r *http.Request) (descr
 	if refused, err := s.refuseCronForm(w, r, site, list); refused || err != nil {
 		return "", false, err
 	}
-	brings, _, known := s.cronBrings(r.Context(), site, list, 0)
-	if len(brings) == 0 && known {
-		brings = []string{inQuestion(texts.Of("sites_cron.ask_apply_nothing"))}
+	brings := s.cronBrings(r.Context(), site, list, 0)
+	if len(brings.Lines) == 0 { // it has answered then
+		brings.Lines = []string{inQuestion(texts.Of("sites_cron.ask_apply_nothing"))}
 	}
-	return strings.Join(append([]string{inQuestion(texts.Of("sites_cron.ask_apply"))}, brings...), "\n"), true, nil
+	return strings.Join(append([]string{inQuestion(texts.Of("sites_cron.ask_apply"))}, brings.Lines...), "\n"), true, nil
 }
 
 // applyCronJobs runs after prepareCronApply.

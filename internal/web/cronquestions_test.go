@@ -29,13 +29,15 @@ func calmCron(t *testing.T) (p *cronPanel, path string) {
 // Each change of a job sends all of them, so its question names what comes along.
 func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
 	const lacks, differs = "The server lacks these jobs of the list and gets them as well: other.", "The server has these jobs in another way and gets them as they are in the list: other."
-	const stops, drift = "Runs of these jobs that are going on are stopped: other.", "This is written again as the panel wants it, and what somebody has changed there by hand is lost: /etc/cron.d/sp-x was changed."
+	const stops, drift = "Runs of these jobs that are going on are stopped: other.", "This is put right, and what somebody has changed there by hand is lost: /etc/cron.d/sp-x was changed."
+	const stillOn = "The site is disabled in the panel, but not on the server, which still runs its jobs."
+	const stillOff = "The site is still disabled on the server, so none of its jobs runs before it is enabled there as well."
 	const goesOn, disabled = "A run that is going on is not stopped.", "The site is disabled, so none of its jobs runs before the site is enabled again."
 	for name, tt := range map[string]struct {
 		change      func(p *cronPanel) // the second job is another one
 		wants, nots []string
 	}{
-		"as usual":     {func(*cronPanel) {}, nil, []string{lacks, differs, stops, drift, disabled}},
+		"as usual":     {func(*cronPanel) {}, nil, []string{lacks, differs, stops, drift, disabled, stillOn, stillOff}},
 		"one lacks":    {func(p *cronPanel) { p.cronState.Jobs = p.cronState.Jobs[:1] }, []string{lacks}, []string{differs}},
 		"one differs":  {func(p *cronPanel) { p.cronState.Jobs[1].Schedule = "@hourly" }, []string{differs}, []string{lacks, stops}},
 		"one overlaps": {func(p *cronPanel) { p.cronState.Jobs[1].Overlap = true }, []string{differs, stops}, nil},
@@ -47,7 +49,14 @@ func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
 			settings := sitePath(p.site()) + "/settings"
 			p.change(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
-		}, []string{disabled}, nil},
+		}, []string{disabled}, []string{stillOn, stillOff}},
+		"a disabled site that the server runs": {func(p *cronPanel) {
+			settings := sitePath(p.site()) + "/settings"
+			p.change(p.get(settings), settings, "enabled", "-")
+			p.finish(store.JobFailed, "no")
+			p.cronState.SiteEnabled = new(true)
+		}, []string{stillOn}, []string{disabled}},
+		"a site that is only off there": {func(p *cronPanel) { p.cronState.SiteEnabled = new(false) }, []string{stillOff}, []string{disabled}},
 	} {
 		p, path := calmCron(t)
 		p.add(path, "@daily", "other")
@@ -72,13 +81,17 @@ func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
 				}
 			}
 		}
-		wantText(t, name, questions["change"], goesOn)
-		wantText(t, name, questions["enable"], goesOn)
+		runs := goesOn
+		if name == "no answer" {
+			runs = "It is not known whether runs of the job that are going on are stopped."
+		}
+		wantText(t, name, questions["change"], runs)
+		wantText(t, name, questions["enable"], runs)
 		again := p.post(path+"/apply", cronVersionField, version)
-		if name != "a disabled site" {
+		if about := strings.Contains(name, "site"); !about {
 			wantText(t, name+", apply", again, append(tt.wants, "This brings the server to the cron jobs of this list again.")...)
 		}
-		if strings.Contains(again.text(), "the server has all of them already") != (len(tt.wants) == 0 || name == "a disabled site") {
+		if strings.Contains(again.text(), "the server has all of them already") != (len(tt.wants) == 0 || strings.Contains(name, "site")) {
 			t.Errorf("%s, apply: %s", name, again.text())
 		}
 		if res := p.agree(again); res.StatusCode != http.StatusSeeOther {
@@ -87,16 +100,43 @@ func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
 	}
 }
 
-// While a change is on its way, nobody can say that the server has all jobs.
-func TestApplyingTheCronJobsAgainWhileAChangeWaits(t *testing.T) {
+// The question asks the server also while another job waits or runs, whatever that one is about, and names it.
+func TestTheQuestionsAboutCronJobsWhileAnotherJobWaits(t *testing.T) {
+	facts := []string{"Runs of the job that are going on are stopped.", "The server lacks these jobs of the list and gets them as well: other.", "This is put right, and what somebody has changed there by hand is lost: x was changed."}
+	for says, wait := range map[string]func(p *cronPanel, path string){
+		"This job of the site has not ended yet, and can change what is said here: Change a.example.": func(p *cronPanel, _ string) {
+			settings := sitePath(p.site()) + "/settings"
+			if res := p.confirmed(p.get(settings), settings, "public_dir", "web"); res.StatusCode != http.StatusSeeOther {
+				t.Fatal(res.StatusCode, res.text())
+			}
+		},
+		"An earlier change of the cron jobs is not on the server yet.": func(p *cronPanel, path string) {
+			p.confirmed(p.get(path), path, "schedule", "@hourly", "command", "third")
+			facts[1] = "The server lacks these jobs of the list and gets them as well: other and third."
+		},
+	} {
+		facts[1] = "The server lacks these jobs of the list and gets them as well: other."
+		p, path := calmCron(t)
+		p.add(path, "@daily", "other") // and the server has not got it
+		p.cronState.Jobs = p.asWanted(p.cronState).Jobs
+		p.cronState.Jobs[0].Overlap, p.cronState.Drift = true, []string{"x was changed"}
+		job := fmt.Sprintf("%s/%d", path, p.cronState.Jobs[0].ID)
+		wantText(t, "nothing waits", p.change(p.get(job), job, "command", "changed"), facts...)
+		wait(p, path)
+		wantText(t, "a job waits", p.change(p.get(job), job, "command", "changed"), append(facts, says)...)
+		again := p.post(path+"/apply", cronVersionField, fmt.Sprint(p.cron(p.site()).Version()))
+		if wantText(t, "apply", again, says); strings.Contains(again.text(), "all of them already") {
+			t.Error(again.text())
+		}
+	}
+}
+
+// Fifty of the longest commands are more than anybody reads, and more than a form sends.
+func TestAQuestionHasOnlyTheStartOfOtherCommands(t *testing.T) {
 	p, path := calmCron(t)
-	if res := p.confirmed(p.get(path), path, "schedule", "@daily", "command", "other"); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("%d %s", res.StatusCode, res.text())
-	}
-	question := p.post(path+"/apply", cronVersionField, fmt.Sprint(p.cron(p.site()).Version()))
-	if wantText(t, "waiting", question, "This brings the server to the cron jobs of this list again."); strings.Contains(question.text(), "all of them already") {
-		t.Error(question.text())
-	}
+	p.add(path, "@daily", strings.Repeat("y", 4096))
+	question := p.change(p.get(path), path, "schedule", "@daily", "command", "new")
+	wantText(t, "the question", question, "gets them as well: "+strings.Repeat("y", 200)+"….")
 }
 
 // What happens to the runs of a job depends on how the server has it, and not on the list.

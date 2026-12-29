@@ -142,6 +142,9 @@ const CronNoSense = "the recorded result makes no sense"
 type CronStatus struct {
 	// Problem says why no job starts at its time, or is empty.
 	Problem string
+	// SiteEnabled is whether the server has the site enabled, which can differ from the panel. A disabled site has no table
+	// of cron. It is nil if there is no such site, and from an agent before 0.6.
+	SiteEnabled *bool
 	// Zone is the name of the time zone of the server, in which schedules are.
 	Zone string
 	Jobs []CronJobStatus // sorted by ID

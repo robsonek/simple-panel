@@ -29,10 +29,15 @@
   "ask_overlap": "It is started even if the previous run is still going.",
   "ask_stops_runs": "Runs of the job that are going on are stopped.",
   "ask_run_goes_on": "A run that is going on is not stopped.",
+  "ask_runs_unknown": "It is not known whether runs of the job that are going on are stopped.",
   "ask_site_disabled": "The site is disabled, so none of its jobs runs before the site is enabled again.",
   "ask_server_unknown": "{why} So it is not known which cron jobs the server has now.",
+  "ask_waits": "An earlier change of the cron jobs is not on the server yet.",
+  "ask_site_waits": "This job of the site has not ended yet, and can change what is said here: {title}.",
+  "ask_site_still_enabled": "The site is disabled in the panel, but not on the server, which still runs its jobs.",
+  "ask_site_still_disabled": "The site is still disabled on the server, so none of its jobs runs before it is enabled there as well.",
   "ask_lacks": "The server lacks these jobs of the list and gets them as well: {commands}.",
   "ask_differs": "The server has these jobs in another way and gets them as they are in the list: {commands}.",
   "ask_differs_stops": "Runs of these jobs that are going on are stopped: {commands}.",
-  "ask_drift": "This is written again as the panel wants it, and what somebody has changed there by hand is lost: {files}."
+  "ask_drift": "This is put right, and what somebody has changed there by hand is lost: {files}."
 }

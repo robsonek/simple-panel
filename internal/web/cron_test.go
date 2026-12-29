@@ -44,13 +44,16 @@ func newCronPanel(t *testing.T) *cronPanel {
 	return p
 }
 
-// asWanted gives each job in an answer that has only its number what the panel has about it: the server has done what it was told.
+// asWanted gives each job in an answer that has only its number what the panel has about it, and says about the site what the panel wants: the server has done what it was told.
 func (p *cronPanel) asWanted(state api.CronStatus) api.CronStatus {
 	sites, err := p.Store.Sites(context.Background())
 	if err != nil {
 		p.t.Error(err)
 	}
 	state.Jobs = slices.Clone(state.Jobs)
+	if state.SiteEnabled == nil && len(sites) > 0 {
+		state.SiteEnabled = &sites[0].Spec.Enabled
+	}
 	for _, site := range sites {
 		list, err := p.Store.CronJobs(context.Background(), site.ID)
 		if err != nil {
