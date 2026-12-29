@@ -149,7 +149,7 @@ func versionOf(r *http.Request) int64 {
 
 // siteOf returns the site that the path names.
 func (s *server) siteOf(r *http.Request) (store.Site, error) {
-	missing := &statusError{http.StatusNotFound, "This site does not exist. It may have been deleted."}
+	missing := &statusError{http.StatusNotFound, texts.Of("error.no_site")}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		return store.Site{}, missing
@@ -203,7 +203,7 @@ func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op, title strin
 }
 
 func siteBusy() error {
-	return &statusError{http.StatusConflict, sentence(store.ErrSiteBusy)}
+	return &statusError{http.StatusConflict, texts.Of("error.site_busy")}
 }
 
 func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
@@ -1099,7 +1099,7 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 	}
 	troubles, err := s.siteTroubles(r.Context(), site)
 	if err != nil {
-		return "", false, &statusError{http.StatusServiceUnavailable, texts.InEnglish(texts.Of("sites_settings.maybe_there"))}
+		return "", false, &statusError{http.StatusServiceUnavailable, texts.Of("sites_settings.maybe_there")}
 	}
 	if trouble := troubles[site.ID]; trouble == nil || !trouble.Missing {
 		return "", false, s.renderOverview(w, r, http.StatusConflict, site, texts.Of("sites_show.site_is_there"))
@@ -1167,7 +1167,7 @@ func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (descri
 // deletionOf says what the deletion of a site deletes, and what stays.
 func (s *server) deletionOf(ctx context.Context, site store.Site) string {
 	if s.absent(ctx, site.Spec.Domain) {
-		return inQuestion(texts.Of("sites_settings.ask_delete_absent", "site", site.Spec.Domain, "what", s.listedHere(ctx, site))) + "\n" + s.backupsLeft(ctx, site.Spec.Domain)
+		return inQuestion(texts.Of("sites_settings.ask_delete_absent", "site", site.Spec.Domain, "what", s.listedHere(ctx, site))) + "\n" + inQuestion(s.backupsLeft(ctx, site.Spec.Domain))
 	}
 	what := []texts.Text{texts.Of("sites_settings.ask_delete_logs"), texts.Of("sites_settings.ask_delete_user")}
 	list, err := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
@@ -1185,7 +1185,7 @@ func (s *server) deletionOf(ctx context.Context, site store.Site) string {
 	if err != nil {
 		sentences = append(sentences, texts.Of("sites_settings.ask_delete_unlisted"))
 	}
-	return strings.Join([]string{inQuestion(sentences...), inQuestion(s.alsoDeleted(ctx, site)...), s.afterDeletion(ctx, site)}, "\n")
+	return strings.Join([]string{inQuestion(sentences...), inQuestion(s.alsoDeleted(ctx, site)...), inQuestion(s.afterDeletion(ctx, site))}, "\n")
 }
 
 // listedHere names what the panel has of a site that the server does not have.

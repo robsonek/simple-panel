@@ -358,7 +358,7 @@ func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]
 func (s *server) hideAdvice(w http.ResponseWriter, r *http.Request) error {
 	key, state := r.PostForm.Get("key"), r.PostForm.Get("state")
 	if adviceTopics[key] == "" || state == "" || len(state) > maxAdviceState {
-		return &statusError{http.StatusBadRequest, "The panel has no such recommendation."}
+		return &statusError{http.StatusBadRequest, texts.Of("error.no_recommendation")}
 	}
 	if err := s.Store.HideAdvice(r.Context(), key, state); err != nil {
 		return err
@@ -369,7 +369,7 @@ func (s *server) hideAdvice(w http.ResponseWriter, r *http.Request) error {
 func (s *server) showAdvice(w http.ResponseWriter, r *http.Request) error {
 	key := r.PostForm.Get("key")
 	if adviceTopics[key] == "" {
-		return &statusError{http.StatusBadRequest, "The panel has no such recommendation."}
+		return &statusError{http.StatusBadRequest, texts.Of("error.no_recommendation")}
 	}
 	if err := s.Store.ShowAdvice(r.Context(), key); err != nil {
 		return err

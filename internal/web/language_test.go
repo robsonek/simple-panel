@@ -262,7 +262,7 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 	p.createSite("domain", "a.example", "kind", "static")
 	p.finish(store.JobFailed, "nginx says <no>.")
 	p.handle("GET /test/error", func(http.ResponseWriter, *http.Request) error {
-		return &statusError{http.StatusConflict, "Words of the program."}
+		return &statusError{http.StatusConflict, texts.OnlyEnglish("Words of the program.")}
 	})
 	p.handle("POST /test/question", nil, asks("Close the port"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
 		return "A line.\n- Stays: a point.", true, nil

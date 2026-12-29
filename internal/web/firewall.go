@@ -237,7 +237,7 @@ func (s *server) confirmedFirewall(w http.ResponseWriter, r *http.Request, list 
 // ruleToClose returns the rule of the list that a request is about, if its form was made from the present list. Otherwise
 // it has answered, or returns an error.
 func (s *server) ruleToClose(w http.ResponseWriter, r *http.Request) (list store.FirewallRules, rule store.FirewallRule, ok bool, err error) {
-	missing := &statusError{http.StatusNotFound, "This rule does not exist. It may have been deleted."}
+	missing := &statusError{http.StatusNotFound, texts.Of("error.no_firewall_rule")}
 	id, err := strconv.ParseInt(r.PathValue("rule"), 10, 64)
 	if err != nil {
 		return list, rule, false, missing
@@ -309,7 +309,7 @@ func (s *server) unlistedToClose(w http.ResponseWriter, r *http.Request) (list s
 	}
 	form := readFirewallForm(r.PostForm)
 	if rule, ok = form.parse(); !ok {
-		return list, state, rule, false, &statusError{http.StatusBadRequest, "This is no rule of the firewall."}
+		return list, state, rule, false, &statusError{http.StatusBadRequest, texts.Of("error.no_rule")}
 	}
 	if state, err = s.firewallState(r); err != nil {
 		return list, state, rule, false, s.renderFirewall(w, r, http.StatusServiceUnavailable, list, texts.Of("firewall.nothing_deleted", "problem", aboutAgent(err)), firewallForm{})

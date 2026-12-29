@@ -822,7 +822,7 @@ func (s *server) redisQueued(w http.ResponseWriter, r *http.Request, what string
 }
 
 func noSuchRedis() error {
-	return &statusError{http.StatusNotFound, "This site has no such Redis. It may have been removed."}
+	return &statusError{http.StatusNotFound, texts.Of("error.no_redis")}
 }
 
 // redisNameOf reads which instance a request is about.
@@ -987,7 +987,7 @@ func (s *server) redisToRemove(w http.ResponseWriter, r *http.Request) (site sto
 	case listed >= 0:
 		instance = list.Instances[listed]
 	case unknown:
-		return site, list, instance, true, false, &statusError{http.StatusServiceUnavailable, "The panel does not know this Redis, and the server could not be asked about it. Nothing was removed. Try again in a moment."}
+		return site, list, instance, true, false, &statusError{http.StatusServiceUnavailable, texts.Of("error.redis_unknown")}
 	default:
 		return site, list, instance, false, false, noSuchRedis()
 	}

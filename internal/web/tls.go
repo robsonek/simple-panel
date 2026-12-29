@@ -455,7 +455,7 @@ func (s *server) uploadOpens(ctx context.Context, site store.Site) (opens []stri
 	if modeOf(site.Spec) != api.TLSCustom {
 		opens = s.opensOnServer(ctx, site, site.Spec, nil)
 	}
-	return opens, strings.Join(append([]string{"This uploads a certificate for " + site.Spec.Domain.String() + "."}, opens...), "\n")
+	return opens, strings.Join(append([]string{inQuestion(texts.Of("sites_tls.ask_upload", "site", site.Spec.Domain))}, opens...), "\n")
 }
 
 // say has the form for an upload show what else it opens, and send that this was read, each time that it comes back.

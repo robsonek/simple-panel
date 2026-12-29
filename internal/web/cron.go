@@ -175,7 +175,7 @@ func cronJobOf(r *http.Request, list store.CronList) (api.CronJob, error) {
 	if i := slices.IndexFunc(list.Jobs, func(j api.CronJob) bool { return j.ID == id }); err == nil && i >= 0 {
 		return list.Jobs[i], nil
 	}
-	return api.CronJob{}, &statusError{http.StatusNotFound, "This cron job does not exist. It may have been deleted."}
+	return api.CronJob{}, &statusError{http.StatusNotFound, texts.Of("error.no_cron_job")}
 }
 
 func (s *server) renderCron(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, notice texts.Text, form cronForm) error {
@@ -492,7 +492,7 @@ func (s *server) jobOnServer(r *http.Request, site store.Site) (api.CronJob, err
 	}
 	state, err := callAgent[api.CronStatus](r.Context(), s, api.OpCronStatus, api.SiteRef{Domain: site.Spec.Domain})
 	if err != nil {
-		return api.CronJob{}, &statusError{http.StatusServiceUnavailable, "The panel does not know this cron job, and the server could not be asked about it. Nothing was deleted. Try again in a moment."}
+		return api.CronJob{}, &statusError{http.StatusServiceUnavailable, texts.Of("error.cron_job_unknown")}
 	}
 	i := slices.IndexFunc(state.Jobs, func(job api.CronJobStatus) bool { return job.ID == id })
 	if i < 0 {

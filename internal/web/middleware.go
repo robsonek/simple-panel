@@ -128,7 +128,7 @@ func clientAddr(r *http.Request) (netip.Addr, error) {
 // statusError is an error that the user caused and may read.
 type statusError struct {
 	status  int
-	message any // a text, or a string that is English in every language, see fail
+	message texts.Text
 }
 
 func (e *statusError) Error() string { return texts.InEnglish(e.message) }
@@ -167,11 +167,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		s.Log.Error("request failed", "route", r.Pattern, "error", err)
 		known = &statusError{http.StatusInternalServerError, texts.Of("error.failed")}
 	}
-	message := known.message
-	if words, ok := message.(string); ok {
-		message = texts.OnlyEnglish(words)
-	}
-	err = s.render(w, r, known.status, "error", errorTitle(known.status), errorPage{message, more})
+	err = s.render(w, r, known.status, "error", errorTitle(known.status), errorPage{known.message, more})
 	if err != nil {
 		s.Log.Error("error page", "error", err)
 		http.Error(w, known.Error(), known.status)
@@ -201,7 +197,7 @@ func errorTitle(status int) texts.Text {
 
 // errorPage is the data of an error page. More is the address of a page about it, or "".
 type errorPage struct {
-	Text any // see statusError
+	Text texts.Text
 	More string
 }
 
